@@ -1,17 +1,20 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Deterministic: mocks the runtime-state, combat-context, and log seams at
 // module boundaries; no timers/DOM/network. Pins the stable handle() entry
-// contract: no-charges guard popup, target-selection modal (null combat
-// context / null attacker target) with payload shape, paid activation
-// (channelDivinityCharges / vowOfEnmityTarget / vowOfEnmityCostPaid writes,
-// full target activeBuffs object shape, campaign-log entry), paid transfer,
-// and free reactivation on currentHp:0 or a removed previous target.
-// falsy `||` quirk (channel_divinity: 0 falls through to class_specific) is
-// pinned here — listeners.test.js covers the other chain shapes.
+// contract: no-charges guard popup + refusal log row, target-selection modal
+// (null combat context / null attacker target) with pass-through payload,
+// paid activation (charge spend + vowOfEnmityTarget / vowOfEnmityCostPaid /
+// target activeBuffs full write census + campaign-log row), paid transfer,
+// and free reactivation on a removed previous target.
+// Quirk pinned (live defect, reported not fixed): `channel_divinity || ...`
+// treats an authored channel_divinity: 0 as absent — 2024 data (Cleric L1,
+// Paladin L1-2) falls through to the default 2 charges. listeners.test.js
+// covers the other maxCharges chain shapes.
 // Sibling lanes: vowOfEnmityHandler.applyTargetChoice.test.js owns
 // applyTargetChoice; vowOfEnmityHandler.listeners.test.js owns
-// setupVowTransferListener + shared fallbacks (level||1, terminal default 2,
-// hit_points.current/missing HP shapes).
+// setupVowTransferListener, the defeated-HP free-reactivation shapes
+// (currentHp / hit_points.current / missing-HP), cost-message wording, and
+// the level||1 / terminal-default-2 fallbacks.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './vowOfEnmityHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
@@ -69,7 +72,7 @@ describe('vowOfEnmityHandler.handle', () => {
         vi.clearAllMocks();
     });
 
-    it('returns no-charges popup when channel divinity is depleted', async () => {
+    it('returns no-charges popup and refusal log row when Channel Divinity is depleted', async () => {
         mockRuntimeValues({ channelDivinityCharges: 0 });
 
         const result = await handle(makeAction(), makePlayerStats(), campaignName);
@@ -90,7 +93,10 @@ describe('vowOfEnmityHandler.handle', () => {
         }));
     });
 
-    it('uses channel_divinity_charges fallback when channel_divinity is 0', async () => {
+    it('maxCharges quirk: channel_divinity 0 falls through to class_specific.channel_divinity_charges', async () => {
+        // Honest pin of the `||` falsy quirk (see header): an authored 0 is
+        // treated as absent, so the 3-charge class_specific value wins and
+        // the vow resolves 3 -> 2. A correct `??` chain would refuse instead.
         mockRuntimeValues({});
         vi.spyOn(damageUtils, 'getCombatContext').mockResolvedValue({
             creatures: [{ name: 'Goblin' }],
@@ -116,41 +122,32 @@ describe('vowOfEnmityHandler.handle', () => {
         );
     });
 
-    it('returns modal when combat target is unavailable', async () => {
+    it('returns the target-selection modal with pass-through payload when no combat target is available', async () => {
         // null combat context: getTargetFromAttacker is never consulted
+        const action = makeAction();
+        const playerStats = makePlayerStats();
         mockRuntimeValues({});
         vi.spyOn(damageUtils, 'getCombatContext').mockResolvedValue(null);
         vi.spyOn(damageUtils, 'getTargetFromAttacker').mockReturnValue(null);
-        let result = await handle(makeAction(), makePlayerStats(), campaignName);
+
+        let result = await handle(action, playerStats, campaignName);
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('vowOfEnmityTarget');
+        expect(result.payload).toEqual({ action, playerStats, campaignName });
 
+        // live combat but the attacker has no selected target
         vi.clearAllMocks();
         mockRuntimeValues({});
-
-        // attacker has no selected target despite live combat
         vi.spyOn(damageUtils, 'getCombatContext').mockResolvedValue({
             creatures: [{ name: 'Goblin' }],
         });
         vi.spyOn(damageUtils, 'getTargetFromAttacker').mockReturnValue(null);
-        result = await handle(makeAction(), makePlayerStats(), campaignName);
+        result = await handle(action, playerStats, campaignName);
         expect(result.type).toBe('modal');
         expect(result.modalName).toBe('vowOfEnmityTarget');
     });
 
-    it('returns modal payload with action, playerStats, and campaignName', async () => {
-        mockRuntimeValues({});
-        vi.spyOn(damageUtils, 'getCombatContext').mockResolvedValue(null);
-
-        const result = await handle(makeAction(), makePlayerStats(), campaignName);
-
-        expect(result.type).toBe('modal');
-        expect(result.payload.action.automation.type).toBe('vow_of_enmity');
-        expect(result.payload.playerStats.name).toBe('Paladin1');
-        expect(result.payload.campaignName).toBe('test-campaign');
-    });
-
-    it('activates vow with combat target, consuming one charge and setting up state', async () => {
+    it('activates the vow against the combat target: one charge spent, target/cost/buff writes, log row', async () => {
         mockRuntimeValues({ channelDivinityCharges: 2, activeBuffs: [] });
         vi.spyOn(damageUtils, 'getCombatContext').mockResolvedValue({
             creatures: [{ name: 'Goblin' }],
@@ -162,57 +159,20 @@ describe('vowOfEnmityHandler.handle', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.description).toContain('activated against Goblin');
         expect(result.payload.automation).toEqual({ type: 'vow_of_enmity' });
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'Paladin1',
-            'channelDivinityCharges',
-            1,
-            campaignName,
-        );
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'Paladin1',
-            'vowOfEnmityTarget',
-            'Goblin',
-            campaignName,
-        );
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'Paladin1',
-            'vowOfEnmityCostPaid',
-            true,
-            campaignName,
-        );
-    });
-
-    it('adds vow_of_enmity to target activeBuffs', async () => {
-        mockRuntimeValues({ channelDivinityCharges: 2, activeBuffs: [] });
-        vi.spyOn(damageUtils, 'getCombatContext').mockResolvedValue({
-            creatures: [{ name: 'Goblin' }],
-        });
-        vi.spyOn(damageUtils, 'getTargetFromAttacker').mockReturnValue({ name: 'Goblin' });
-
-        await handle(makeAction(), makePlayerStats(), campaignName);
-
-        const targetBuffsCall = vi.mocked(runtimeState.setRuntimeValue).mock.calls.find(
-            (c) => c[0] === 'Goblin' && c[1] === 'activeBuffs' && Array.isArray(c[2]),
-        );
-        expect(targetBuffsCall).toBeDefined();
-        expect(targetBuffsCall[2]).toHaveLength(1);
-        expect(targetBuffsCall[2][0]).toEqual({
-            name: 'Vow of Enmity',
-            effect: 'vow_of_enmity',
-            duration: '1_minute',
-            source: 'Paladin1',
-        });
-    });
-
-    it('logs to campaign log on activation', async () => {
-        mockRuntimeValues({ channelDivinityCharges: 2, activeBuffs: [] });
-        vi.spyOn(damageUtils, 'getCombatContext').mockResolvedValue({
-            creatures: [{ name: 'Goblin' }],
-        });
-        vi.spyOn(damageUtils, 'getTargetFromAttacker').mockReturnValue({ name: 'Goblin' });
-
-        await handle(makeAction(), makePlayerStats(), campaignName);
-
+        // Full ordered write census: charge spend, vow target, cost flag, and
+        // the target's activeBuffs entry (exact buff shape read by
+        // contextBuilder/badges). No extra writes.
+        expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+            ['Paladin1', 'channelDivinityCharges', 1, campaignName],
+            ['Paladin1', 'vowOfEnmityTarget', 'Goblin', campaignName],
+            ['Paladin1', 'vowOfEnmityCostPaid', true, campaignName],
+            ['Goblin', 'activeBuffs', [{
+                name: 'Vow of Enmity',
+                effect: 'vow_of_enmity',
+                duration: '1_minute',
+                source: 'Paladin1',
+            }], campaignName],
+        ]);
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'ability_use',
             characterName: 'Paladin1',
@@ -221,7 +181,7 @@ describe('vowOfEnmityHandler.handle', () => {
         }));
     });
 
-    it('charges CD when switching to new target with old target still alive', async () => {
+    it('charges a Channel Divinity charge when transferring to a new live target', async () => {
         mockRuntimeValues({
             channelDivinityCharges: 2,
             activeBuffs: [],
@@ -239,44 +199,25 @@ describe('vowOfEnmityHandler.handle', () => {
         const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('transferred from Goblin to Orc');
+        expect(result.payload.description).toBe(
+            'Vow of Enmity transferred from Goblin to Orc. (1 Channel Divinity charge remaining).',
+        );
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
             'Paladin1',
             'channelDivinityCharges',
             1,
             campaignName,
         );
-    });
-
-    it('free reactivation when previous target at 0 HP', async () => {
-        mockRuntimeValues({
-            channelDivinityCharges: 2,
-            activeBuffs: [],
-            vowOfEnmityTarget: 'Goblin',
-            vowOfEnmityCostPaid: true,
-        });
-        vi.spyOn(damageUtils, 'getCombatContext').mockResolvedValue({
-            creatures: [
-                { name: 'Goblin', currentHp: 0 },
-                { name: 'Orc', currentHp: 10 },
-            ],
-        });
-        vi.spyOn(damageUtils, 'getTargetFromAttacker').mockReturnValue({ name: 'Orc' });
-
-        const result = await handle(makeAction(), makePlayerStats(), campaignName);
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('reactivated against Orc');
-        expect(result.payload.description).toContain('Previous target defeated');
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+        // The vow itself moves to the new target.
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
             'Paladin1',
-            'channelDivinityCharges',
-            expect.any(Number),
+            'vowOfEnmityTarget',
+            'Orc',
             campaignName,
         );
     });
 
-    it('free reactivation when previous target missing from combatSummary', async () => {
+    it('free reactivation when the previous target is missing from the combat summary', async () => {
         mockRuntimeValues({
             channelDivinityCharges: 2,
             activeBuffs: [],
@@ -293,8 +234,9 @@ describe('vowOfEnmityHandler.handle', () => {
         const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('reactivated against Orc');
-        expect(result.payload.description).toContain('Previous target removed');
+        expect(result.payload.description).toBe(
+            'Vow of Enmity reactivated against Orc. Transferred from Goblin. Previous target removed from combat — no Channel Divinity cost.',
+        );
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith(
             'Paladin1',
             'channelDivinityCharges',

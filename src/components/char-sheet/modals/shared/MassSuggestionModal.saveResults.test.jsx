@@ -1,9 +1,12 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 // Save-result event lane of MassSuggestionModal: how the modal resolves the
-// save-result events answering player save prompts (charmed on fail, record
-// via addTargetResult, close when all prompts resolve, ignore foreign events).
-// Confirm-path/NPC resolution lives in MassSuggestionModal.test.jsx; the
-// pay-at-confirm slot lane lives in MassSuggestionModal.pay-at-confirm.test.jsx.
+// save-result events answering player save prompts — charmed on fail (day-scale
+// ladder), recorded via addTargetResult + a save_result log row, persisted to the
+// table, and closed only once EVERY pending prompt has drained. Foreign/malformed
+// events are inert and never detach the listener.
+// Sibling lanes (do not re-grow here): render/NPC-resolution →
+// MassSuggestionModal.test.jsx; pay-at-confirm slot → MassSuggestionModal.pay-at-confirm
+// .test.jsx; save-dismissed → MassSuggestionModal.save-dismissed.test.jsx.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MassSuggestionModal from './MassSuggestionModal.jsx';
@@ -61,11 +64,12 @@ const baseAction = {
     automation: { type: 'mass_suggestion' },
 };
 
+// Two player targets so the drain-to-close lane can be told apart from a
+// close-on-first-answer regression. NPCs live in the sibling render test's fixture.
 const baseCombatSummary = {
     creatures: [
-        { name: 'Goblin', type: 'npc', currentHp: 5, maxHp: 7, saveBonuses: { wis: 0 } },
-        { name: 'Orc', type: 'npc', currentHp: 15, maxHp: 22, saveBonuses: { wis: 2 } },
         { name: 'PlayerAlly', type: 'player', currentHp: 30, maxHp: 30, saveBonuses: { wis: 1 } },
+        { name: 'ClericAlly', type: 'player', currentHp: 28, maxHp: 28, saveBonuses: { wis: 2 } },
     ],
 };
 
@@ -81,20 +85,21 @@ function makeProps(overrides = {}) {
     };
 }
 
-// Helper: render modal, select the player target, confirm — returning the props
-// and the promptId the modal sent with its save prompt.
-async function selectAndConfirmPlayerTarget(renderedProps = {}) {
+// Helper: render the chooser, select the given player targets, confirm — returning
+// the promptIds the modal sent with its save prompts (in selection order).
+async function selectAndConfirmPlayerTargets(targetNames, renderedProps = {}) {
     const props = { ...makeProps(), ...renderedProps };
     render(<MassSuggestionModal {...props} />);
 
-    fireEvent.click(screen.getByLabelText(/PlayerAlly/));
+    for (const name of targetNames) {
+        fireEvent.click(screen.getByLabelText(new RegExp(name)));
+    }
 
     await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: /Mass Suggestion \(1\)/ }));
+        fireEvent.click(screen.getByRole('button', { name: new RegExp(`Mass Suggestion \\(${targetNames.length}\\)`) }));
     });
 
-    const promptId = sendSavePrompt.mock.calls[0][1].promptId;
-    return { ...props, promptId };
+    return sendSavePrompt.mock.calls.map(call => call[1].promptId);
 }
 
 function dispatchSaveResult(detail) {
@@ -103,9 +108,9 @@ function dispatchSaveResult(detail) {
     });
 }
 
-function charmedConditionWrites() {
+function charmedConditionWrites(targetName = 'PlayerAlly') {
     return setRuntimeValue.mock.calls.filter(
-        call => call[0] === 'PlayerAlly' && call[1] === 'activeConditions'
+        call => call[0] === targetName && call[1] === 'activeConditions'
     );
 }
 
@@ -113,6 +118,10 @@ function targetResultCalls(saveResult) {
     return addTargetResult.mock.calls.filter(
         call => call[0] === campaignName && call[1]?.targetName === 'PlayerAlly' && call[1]?.saveResult === saveResult
     );
+}
+
+function loggedSaveResultRows() {
+    return addEntry.mock.calls.map(c => c[1]).filter(e => e?.type === 'save_result');
 }
 
 beforeEach(() => {
@@ -125,79 +134,121 @@ beforeEach(() => {
 });
 
 describe('MassSuggestionModal - save-result event resolution', () => {
-    it('failed player save: applies charmed once, records failure with roll, closes modal', async () => {
-        const onClose = vi.fn();
-        const { promptId } = await selectAndConfirmPlayerTarget({ onClose });
-
-        await dispatchSaveResult({ promptId, success: false, roll: 5, total: 6, saveBonus: 1 });
-
-        await waitFor(() => {
-            expect(onClose).toHaveBeenCalledTimes(1);
-        });
-        const charmedWrites = charmedConditionWrites();
-        expect(charmedWrites).toHaveLength(1);
-        expect(charmedWrites[0][2]).toEqual(['charmed']);
-        expect(addExpiration).toHaveBeenCalledWith({
-            attackerName: 'Wizard1',
-            targetName: 'PlayerAlly',
-            effects: [{ type: 'charmed', condition: 'charmed' }],
-            campaignName,
-            rounds: 14400,
-            until: 'longRest',
-        });
-        const failures = targetResultCalls('failure');
-        expect(failures).toHaveLength(1);
-        expect(failures[0][1]).toEqual(expect.objectContaining({
-            roll: 5,
-            total: 6,
-            conditions: ['charmed'],
-            appliedDamage: 0,
-        }));
-    });
-
-    it('passed player save: nothing charmed, records success with roll, closes modal', async () => {
-        const onClose = vi.fn();
-        const { promptId } = await selectAndConfirmPlayerTarget({ onClose });
-
-        await dispatchSaveResult({ promptId, success: true, roll: 18, total: 19, saveBonus: 1 });
-
-        await waitFor(() => {
-            expect(onClose).toHaveBeenCalledTimes(1);
-        });
-        expect(charmedConditionWrites()).toHaveLength(0);
-        expect(addExpiration).not.toHaveBeenCalled();
-        const successes = targetResultCalls('success');
-        expect(successes).toHaveLength(1);
-        expect(successes[0][1]).toEqual(expect.objectContaining({
-            roll: 18,
-            total: 19,
-            conditions: [],
-            appliedDamage: 0,
-        }));
-    });
-
     it.each([
-        ['null detail', null],
-        ['detail without a promptId', {}],
-        ['a foreign promptId', { promptId: 'not-our-prompt-id', success: false, roll: 5, total: 6, saveBonus: 1 }],
-    ])('ignores save-result event with %s, yet still resolves its own pending prompt', async (_label, foreignDetail) => {
+        {
+            label: 'failed save',
+            detail: { success: false, roll: 5, total: 6, saveBonus: 1 },
+            charmed: true,
+        },
+        {
+            label: 'passed save',
+            detail: { success: true, roll: 18, total: 19, saveBonus: 1 },
+            charmed: false,
+        },
+    ])('player $label: records the outcome with its roll, charms only on a fail, closes the modal', async ({ detail, charmed }) => {
         const onClose = vi.fn();
-        const { promptId } = await selectAndConfirmPlayerTarget({ onClose });
+        const promptIds = await selectAndConfirmPlayerTargets(['PlayerAlly'], { onClose });
 
-        await dispatchSaveResult(foreignDetail);
+        await dispatchSaveResult({ promptId: promptIds[0], ...detail });
+
+        await waitFor(() => {
+            expect(onClose).toHaveBeenCalledTimes(1);
+        });
+
+        // Charmed state is written exactly once on a failure and never on a success.
+        const charmedWrites = charmedConditionWrites('PlayerAlly');
+        expect(charmedWrites).toHaveLength(charmed ? 1 : 0);
+        if (charmed) {
+            expect(charmedWrites[0][2]).toEqual(['charmed']);
+        }
+
+        // Day-scale ladder charm expiry (LANE G1: '24 hours' authored ⇒ finite
+        // 14,400 rounds + derived until:'longRest'). Only a failure charms.
+        if (charmed) {
+            expect(addExpiration).toHaveBeenCalledWith({
+                attackerName: 'Wizard1',
+                targetName: 'PlayerAlly',
+                effects: [{ type: 'charmed', condition: 'charmed' }],
+                campaignName,
+                rounds: 14400,
+                until: 'longRest',
+            });
+        } else {
+            expect(addExpiration).not.toHaveBeenCalled();
+        }
+
+        // Rollbook record carries the player's rolled numbers and the charm outcome.
+        const saveResult = charmed ? 'failure' : 'success';
+        const results = targetResultCalls(saveResult);
+        expect(results).toHaveLength(1);
+        expect(results[0][1]).toEqual(expect.objectContaining({
+            roll: detail.roll,
+            total: detail.total,
+            conditions: charmed ? ['charmed'] : [],
+            appliedDamage: 0,
+        }));
+
+        // The campaign log carries exactly one save_result row for this resolution.
+        const rows = loggedSaveResultRows();
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+            targetName: 'PlayerAlly',
+            success: detail.success,
+            roll: detail.roll,
+            total: detail.total,
+        });
+
+        // The resolved state is persisted/notified to the rest of the table.
+        expect(persistAndNotify).toHaveBeenCalledWith(baseCombatSummary, campaignName);
+    });
+
+    it('ignores malformed or foreign save-result events, yet still resolves its own pending prompt', async () => {
+        const onClose = vi.fn();
+        const promptIds = await selectAndConfirmPlayerTargets(['PlayerAlly'], { onClose });
+
+        // A null detail, a detail with no promptId, and a foreign promptId must all
+        // be inert — no state writes, no log rows, no close.
+        for (const detail of [
+            null,
+            {},
+            { promptId: 'not-our-prompt-id', success: false, roll: 5, total: 6, saveBonus: 1 },
+        ]) {
+            await dispatchSaveResult(detail);
+        }
 
         expect(onClose).not.toHaveBeenCalled();
-        expect(charmedConditionWrites()).toHaveLength(0);
+        expect(charmedConditionWrites('PlayerAlly')).toHaveLength(0);
         expect(addExpiration).not.toHaveBeenCalled();
-        expect(targetResultCalls('failure')).toHaveLength(0);
-        expect(targetResultCalls('success')).toHaveLength(0);
+        expect(addTargetResult).not.toHaveBeenCalled();
+        expect(loggedSaveResultRows()).toHaveLength(0);
 
-        // The ignored event must not detach the listener — the real answer still resolves.
-        await dispatchSaveResult({ promptId, success: true, roll: 18, total: 19, saveBonus: 1 });
+        // The ignored events must not detach the listener — the real answer still resolves.
+        await dispatchSaveResult({ promptId: promptIds[0], success: true, roll: 18, total: 19, saveBonus: 1 });
 
         await waitFor(() => {
             expect(onClose).toHaveBeenCalledTimes(1);
         });
         expect(addExpiration).not.toHaveBeenCalled();
+    });
+
+    it('closes only when every pending player prompt has resolved — a partial drain keeps the modal open', async () => {
+        const onClose = vi.fn();
+        const promptIds = await selectAndConfirmPlayerTargets(['PlayerAlly', 'ClericAlly'], { onClose });
+        expect(promptIds).toHaveLength(2);
+
+        // Resolving the first of two prompts must NOT close: the second player still
+        // owes an answer. Outlast the deferred-close window (500ms) to prove absence.
+        await dispatchSaveResult({ promptId: promptIds[0], success: true, roll: 16, total: 17, saveBonus: 1 });
+        await act(async () => { await new Promise(r => setTimeout(r, 550)); });
+        expect(onClose).not.toHaveBeenCalled();
+
+        // The last prompt resolves → pending drains to empty → modal closes, and the
+        // charm lands on the SECOND target (proves each prompt routes to its own player).
+        await dispatchSaveResult({ promptId: promptIds[1], success: false, roll: 4, total: 6, saveBonus: 2 });
+        await waitFor(() => {
+            expect(onClose).toHaveBeenCalledTimes(1);
+        });
+        expect(charmedConditionWrites('ClericAlly')).toHaveLength(1);
+        expect(charmedConditionWrites('ClericAlly')[0][2]).toEqual(['charmed']);
     });
 });

@@ -1,14 +1,23 @@
-// @maintained-by-ai 2026-10-15
-// Blade Ward handler contract: activation/deactivation toggle, bane_penalty
-// targetEffect registration (replace-in-place vs push), expiration, log,
-// popup passthrough, and null/empty guards. Fully mocked and deterministic.
-// G2 FACET 3 (owner ruling D3=B-then-A 2026-11-29): the lane is PER-RULESET —
-// 5e disk row '1 round'/concentration:false ⇒ zero concentration writes, the
-// clock IS the ender (house next-turn idiom rounds:2, class 1 NO marker);
-// 2024 row 'Concentration, up to 1 minute'/true ⇒ concentration as today +
-// {10,'combat'} fix#32-Hex backstop. The d20 subtraction math lives in
-// d20RollComputation.subtract-die.test.js; dispatch routing in
-// triggerSpells.test.js — none cover this lane.
+// @maintained-by-ai 2026-12-10
+// Blade Ward handler contract (G2 FACET 3, owner ruling D3=B-then-A 2026-11-29):
+// the activation/deactivation toggle is PER-RULESET —
+//   • 5e host (rules absent/'5e'): disk row '1 round'/concentration:false ⇒
+//     ZERO concentration semantics — the handler arms the house next-turn
+//     ender clock {rounds:2} with NO sweep marker (the clock IS the ender)
+//     and stamps the authored non-concentrating '1 round' byte on the
+//     self-source bane_penalty te.
+//   • 2024 caster: disk row 'Concentration, up to 1 minute'/true ⇒ the te
+//     keeps the 'concentration' stamp and the handler adds the {10,'combat'}
+//     fix#32-Hex backstop clock (concentrationService stays the primary ender).
+// Both clocks carry the FULL revert arm (buff + self-source te). Also pinned:
+// replace-in-place te write (enemy-cast Bane rows are never matched), the
+// drain-to-evict bucket DELETE on manual deactivation, action name/automation
+// passthrough (nothing hardcoded), and the null-playerStats guard.
+// Covered ELSEWHERE (not duplicated here): the armed clocks' parser derivation
+// and drain/seam behavior → concentrationBackstopDrainMatrix.test.js (Blade
+// Ward 5e class-1 no-seam doctrine + 2024 rounds:10 backstop, all-seam
+// drains, maturity); d20 subtraction math → d20RollComputation.subtract-die.
+// test.js; dispatch routing → triggerSpells.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -21,13 +30,12 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
   addExpiration: vi.fn(),
 }));
 
+// targetEffectsBucket.js stays REAL — the deactivation test pins its
+// drain-to-evict DELETE lane, not a mock stand-in.
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
-    deleteRuntimeKey: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
-  // G2 drain-matrix legs drive the REAL clearExpirationEffects merged-write lane.
-  setRuntimeObject: vi.fn(),
-  getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../ui/logService.js', () => ({
@@ -41,32 +49,27 @@ import * as buffToggle from '../../common/buffToggle.js';
 import * as expirations from '../../../rules/effects/expirations.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as logService from '../../../ui/logService.js';
-// G2 drain-matrix legs drive the REAL queue predicates (module unmocked here).
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 // ── Constants & Helpers ────────────────────────────────────────
 
 const CAMPAIGN_NAME = 'TestCampaign';
 const PLAYER_NAME = 'TestHero';
+// The only real Blade Ward automation row (public/data/2024/spells.json;
+// the 5e disk has NO Blade Ward row — automation is null there).
+const DISK_AUTOMATION = { type: 'blade_ward' };
 
-function makePlayerStats(overrides = {}) {
-  return { name: PLAYER_NAME, ...overrides };
-}
+const makePlayerStats = (overrides = {}) => ({ name: PLAYER_NAME, ...overrides });
+const makeAction = (automation = DISK_AUTOMATION) => ({ name: 'Blade Ward', automation });
+const setActive = () => buffToggle.toggleBuff.mockReturnValue({ wasActive: false });
+const setToggledOff = () => buffToggle.toggleBuff.mockReturnValue({ wasActive: true });
 
-function makeAction(automation = {}) {
-  return {
-    name: 'Blade Ward',
-    automation: { type: 'buff', ...automation },
-  };
-}
-
-function setActive() {
-  buffToggle.toggleBuff.mockReturnValue({ wasActive: false });
-}
-
-function setToggledOff() {
-  buffToggle.toggleBuff.mockReturnValue({ wasActive: true });
-}
+// Both clocks carry the full revert arm — the buff AND the self-source
+// bane_penalty te (an enemy-cast Bane te carries a foreign source and is
+// never matched).
+const REVERT_ARMS = [
+  { type: 'remove_active_buff', buffName: 'Blade Ward' },
+  { type: 'remove_target_effect', effectKey: 'bane_penalty', source: PLAYER_NAME, target: PLAYER_NAME },
+];
 
 // ── Tests ──────────────────────────────────────────────────────
 
@@ -76,30 +79,35 @@ describe('bladeWardHandler.handle', () => {
   });
 
   describe('activation (wasActive false)', () => {
-    it('toggles the buff, registers expiration, creates targetEffect, logs, and returns activation popup', async () => {
+    it('5e host (rules absent): arms the rounds:2 ender clock, writes a non-concentrating "1 round" te, logs, and returns the activation popup', async () => {
       runtimeState.getRuntimeValue.mockReturnValue([]);
       setActive();
 
-      const ps = makePlayerStats(); // rules absent ⇒ 5e host (rulesFactory.js:27 default)
-      const action = makeAction({ duration: '1 minute' });
+      const ps = makePlayerStats(); // rules absent ⇒ 5e host ('rules || 5e')
+      const action = makeAction();
 
       const result = await handle(action, ps, CAMPAIGN_NAME, null);
 
+      // The action's automation is spread wholesale and always stamped with
+      // the blade_ward effect toggleBuff keys the buff row on.
       expect(buffToggle.toggleBuff).toHaveBeenCalledWith(
         ps.name,
         action.name,
-        { type: 'buff', duration: '1 minute', effect: 'blade_ward' },
+        { ...DISK_AUTOMATION, effect: 'blade_ward' },
         CAMPAIGN_NAME
       );
-      // D3 (5e leg): the hold entry becomes the authored-'1 round' clock as
-      // ENDER — house next-turn idiom rounds:2, class 1 (NO sweep marker), and
-      // the FULL revert arm (buff + self-source bane_penalty te; an enemy-cast
-      // Bane te carries a foreign source and is never matched).
-      expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: ps.name, targetName: ps.name, effects: [
-        { type: 'remove_active_buff', buffName: action.name },
-        { type: 'remove_target_effect', effectKey: 'bane_penalty', source: ps.name, target: ps.name },
-      ], campaignName: CAMPAIGN_NAME, rounds: 2 });
-      expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects');
+      // D3 5e leg: the clock IS the ender — rounds:2 is the house "until the
+      // end of your next turn" idiom, a sub-minute class-1 clock with no
+      // sweep marker (the exact-shape match pins the absence of `until`).
+      expect(expirations.addExpiration).toHaveBeenCalledWith({
+        attackerName: ps.name,
+        targetName: ps.name,
+        effects: REVERT_ARMS,
+        campaignName: CAMPAIGN_NAME,
+        rounds: 2,
+      });
+      // The te rides the authored non-concentrating '1 round' byte — the
+      // pre-fix blanket 'concentration' stamp was FALSE for this disk row.
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
         'campaign',
         'targetEffects',
@@ -109,8 +117,6 @@ describe('bladeWardHandler.handle', () => {
             effect: 'bane_penalty',
             source: PLAYER_NAME,
             displayLabel: 'Blade Ward',
-            // D3: 5e row is concentration FALSE — the te reflects the authored
-            // '1 round' non-concentrating byte, no concentration flag.
             duration: '1 round',
           }),
         ]),
@@ -132,16 +138,36 @@ describe('bladeWardHandler.handle', () => {
         payload: {
           type: 'automation_info',
           name: 'Blade Ward',
-          automationType: 'buff',
+          automationType: 'blade_ward',
           description: 'Blade Ward activated — attackers subtract 1d4 from attack rolls against you',
           automation: action.automation,
         },
       });
     });
 
-    it('replaces an existing bane_penalty from the same source in place, preserving unrelated effects', async () => {
+    it('2024 caster: arms the {rounds:10, until:"combat"} concentration backstop and stamps the te "concentration"', async () => {
+      runtimeState.getRuntimeValue.mockReturnValue([]);
+      setActive();
+
+      await handle(makeAction(), makePlayerStats({ rules: '2024' }), CAMPAIGN_NAME, null);
+
+      // Disk 2024 'Concentration, up to 1 minute' ⇒ canonical parser
+      // {10,'combat'} — BACKSTOP only (concentrationService.js:289 stays the
+      // primary ender). Derivation + drain/seam behavior are pinned by
+      // concentrationBackstopDrainMatrix.test.js; this leg pins only that the
+      // handler passes the parsed clock through and keeps the te stamp.
+      expect(expirations.addExpiration).toHaveBeenCalledWith(
+        expect.objectContaining({ rounds: 10, until: 'combat', effects: REVERT_ARMS })
+      );
+      expect(runtimeState.setRuntimeValue.mock.calls.at(-1)[2][0]).toEqual(
+        expect.objectContaining({ duration: 'concentration' })
+      );
+    });
+
+    it('replaces the self-source bane_penalty in place — enemy-cast Bane and unrelated rows survive untouched', async () => {
       runtimeState.getRuntimeValue.mockReturnValue([
         { target: PLAYER_NAME, effect: 'bane_penalty', source: PLAYER_NAME, displayLabel: 'stale' },
+        { target: PLAYER_NAME, effect: 'bane_penalty', source: 'Goblin Warlock', displayLabel: 'Bane' },
         { target: 'Other', effect: 'bless_bonus', source: PLAYER_NAME },
       ]);
       setActive();
@@ -149,191 +175,103 @@ describe('bladeWardHandler.handle', () => {
       await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null);
 
       const written = runtimeState.setRuntimeValue.mock.calls.at(-1)[2];
-      // Replace-in-place: no stacking — exactly one bane_penalty for this source, list length unchanged.
-      expect(written).toHaveLength(2);
+      // Replace-in-place: no stacking — exactly one self-source bane_penalty,
+      // refreshed to the fresh Blade Ward row; the foreign-source Bane and
+      // the unrelated bless row are never matched and survive byte-identical.
+      expect(written).toHaveLength(3);
       const own = written.filter(te => te.target === PLAYER_NAME && te.effect === 'bane_penalty' && te.source === PLAYER_NAME);
       expect(own).toHaveLength(1);
-      // D3: rules-absent host defaults 5e ⇒ the authored non-concentrating
-      // '1 round' byte, NOT the old blanket 'concentration' stamp.
-      expect(own[0]).toEqual(expect.objectContaining({ displayLabel: 'Blade Ward', duration: '1 round' }));
+      expect(own[0]).toEqual(expect.objectContaining({ displayLabel: 'Blade Ward' }));
+      expect(written).toContainEqual(expect.objectContaining({ source: 'Goblin Warlock', displayLabel: 'Bane' }));
       expect(written).toContainEqual(expect.objectContaining({ target: 'Other', effect: 'bless_bonus' }));
     });
 
-    it('D3 5e caster: ZERO concentration semantics — rounds:2 ender clock, class-1 no marker at any seam, matures at +2', async () => {
-      runtimeState.getRuntimeValue.mockReturnValue([]);
-      setActive();
-
-      await handle(makeAction(), makePlayerStats({ rules: '5e' }), CAMPAIGN_NAME, null);
-
-      const args = expirations.addExpiration.mock.calls[0][0];
-      expect(args.rounds).toBe(2);
-      expect(args).not.toHaveProperty('until'); // class 1: sub-minute, NO sweep marker
-      // 5e: no concentration flag anywhere in the te write (zero concentration
-      // writes — the pre-fix stamp was the data defect).
-      const te = runtimeState.setRuntimeValue.mock.calls.at(-1)[2][0];
-      expect(te).not.toHaveProperty('concentration');
-      expect(te.duration).toBe('1 round');
-      // Drain matrix: class-1 rows drain at NO sweep seam; maturity (+2, the
-      // house 'until the end of your next turn' idiom) is the determinate clearer.
-      const row = { target: PLAYER_NAME, effects: args.effects, appliedRound: 7, expiryRounds: 2, expireOnCreatureName: null };
-      expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
-      expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(false);
-      expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(false);
-      expect(processExpirationList([row], 8, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody'))
-        .toEqual({ processed: [row], expiredCount: 0, changed: false });
-      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      expect(processExpirationList([row], 9, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody'))
-        .toEqual({ processed: [], expiredCount: 1, changed: true });
-      spy.mockRestore();
-    });
-
-    it('D3 2024 caster: concentration kept (te stamp as today) + {10,combat} backstop that drains at all three seams', async () => {
-      runtimeState.getRuntimeValue.mockReturnValue([]);
-      setActive();
-
-      await handle(makeAction(), makePlayerStats({ rules: '2024' }), CAMPAIGN_NAME, null);
-
-      // Disk 2024 spells.json 'Concentration, up to 1 minute' c:true ⇒ canonical
-      // parser {10,'combat'} — BACKSTOP only (concentrationService.js:289 stays
-      // the primary ender); the arm clears buff AND self-source te on maturity.
-      const args = expirations.addExpiration.mock.calls[0][0];
-      expect(args).toEqual(expect.objectContaining({ rounds: 10, until: 'combat', effects: [
-        { type: 'remove_active_buff', buffName: 'Blade Ward' },
-        { type: 'remove_target_effect', effectKey: 'bane_penalty', source: PLAYER_NAME, target: PLAYER_NAME },
-      ] }));
-      const te = runtimeState.setRuntimeValue.mock.calls.at(-1)[2][0];
-      expect(te.duration).toBe('concentration');
-      const row = { target: PLAYER_NAME, effects: args.effects, appliedRound: 7, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
-      expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(true);
-      expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
-      expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
-      expect(processExpirationList([row], 16, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody'))
-        .toEqual({ processed: [row], expiredCount: 0, changed: false });
-      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      expect(processExpirationList([row], 17, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody'))
-        .toEqual({ processed: [], expiredCount: 1, changed: true });
-      spy.mockRestore();
-    });
-
-    it('treats null or undefined storedEffects as empty when activating', async () => {
+    it('treats null or undefined storedEffects as empty when activating (fresh-campaign first cast)', async () => {
       setActive();
       for (const stored of [null, undefined]) {
         runtimeState.getRuntimeValue.mockReturnValue(stored);
         await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null);
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-          'campaign',
-          'targetEffects',
-          expect.arrayContaining([
-            expect.objectContaining({ target: PLAYER_NAME, effect: 'bane_penalty' }),
-          ]),
-          CAMPAIGN_NAME,
-          true
-        );
+        // The absent bucket key reads as empty — exactly one fresh te row,
+        // no crash and no spread of a non-array.
+        expect(runtimeState.setRuntimeValue.mock.calls.at(-1)[2]).toEqual([
+          expect.objectContaining({ target: PLAYER_NAME, effect: 'bane_penalty' }),
+        ]);
       }
     });
 
-    it('threads the action name through the log abilityName and both popup descriptions', async () => {
+    it('threads the action name and automation through the log and popup — nothing hardcoded', async () => {
       runtimeState.getRuntimeValue.mockReturnValue([]);
-      const action = { ...makeAction(), name: 'Custom Blade Ward' };
-
       setActive();
-      const on = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
+      const automation = { type: 'custom_type', customField: 'customValue' };
+
+      const result = await handle({ name: 'Custom Ward', automation }, makePlayerStats(), CAMPAIGN_NAME, null);
+
       expect(logService.addEntry).toHaveBeenCalledWith(
         CAMPAIGN_NAME,
-        expect.objectContaining({ abilityName: 'Custom Blade Ward' })
+        expect.objectContaining({ abilityName: 'Custom Ward' })
       );
-      expect(on.payload.description).toBe('Custom Blade Ward activated — attackers subtract 1d4 from attack rolls against you');
-
-      setToggledOff();
-      runtimeState.getRuntimeValue.mockReturnValue([
-        { target: PLAYER_NAME, effect: 'bane_penalty', source: PLAYER_NAME },
-      ]);
-      const off = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
-      expect(off.payload.description).toBe('Custom Blade Ward expired');
-    });
-
-    it('passes automation.type to popup automationType and the full automation object through the popup', async () => {
-      runtimeState.getRuntimeValue.mockReturnValue([]);
-      setActive();
-
-      const action = { name: 'Blade Ward', automation: { type: 'custom_type', customField: 'customValue' } };
-      const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
-
-      expect(result.payload.automationType).toBe('custom_type');
-      expect(result.payload.automation).toEqual({ type: 'custom_type', customField: 'customValue' });
+      expect(result.payload).toEqual(expect.objectContaining({
+        name: 'Custom Ward',
+        automationType: 'custom_type',
+        description: 'Custom Ward activated — attackers subtract 1d4 from attack rolls against you',
+        automation,
+      }));
     });
   });
 
   describe('deactivation (wasActive true)', () => {
-    it('toggles the buff, skips expiration, removes the targetEffect, and returns expired popup', async () => {
+    it('toggles the buff off, skips expiration, drain-to-evicts the emptied te bucket, and returns the expired popup', async () => {
       runtimeState.getRuntimeValue.mockReturnValue([
         { target: PLAYER_NAME, effect: 'bane_penalty', source: PLAYER_NAME, displayLabel: 'Blade Ward' },
       ]);
       setToggledOff();
 
-      const ps = makePlayerStats();
-      const action = makeAction();
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
+      const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null);
 
       expect(buffToggle.toggleBuff).toHaveBeenCalledWith(
-        ps.name,
-        action.name,
-        { type: 'buff', effect: 'blade_ward' },
+        PLAYER_NAME,
+        'Blade Ward',
+        { ...DISK_AUTOMATION, effect: 'blade_ward' },
         CAMPAIGN_NAME
       );
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // The ward te was the only row — drain-to-evict DELETEs the bucket.
-      expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith(
-        'campaign',
-        'targetEffects',
-        CAMPAIGN_NAME
-      );
+      // The ward te was the only row — the bucket lane DELETEs the key
+      // outright rather than persisting an emptied [] ghost (producer law),
+      // and writes nothing through setRuntimeValue.
+      expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN_NAME);
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(result).toEqual({
         type: 'popup',
         payload: {
           type: 'automation_info',
           name: 'Blade Ward',
-          automationType: 'buff',
+          automationType: 'blade_ward',
           description: 'Blade Ward expired',
-          automation: action.automation,
+          automation: DISK_AUTOMATION,
         },
       });
     });
 
-    it('does not write targetEffects when no matching bane_penalty exists (empty, non-matching, null, undefined)', async () => {
+    it('writes nothing when no self-source bane_penalty matches (empty, foreign-source, null, undefined)', async () => {
       setToggledOff();
       for (const stored of [
         [],
-        [{ target: 'Other', effect: 'bless_bonus', source: PLAYER_NAME }],
+        [{ target: PLAYER_NAME, effect: 'bane_penalty', source: 'Goblin Warlock' }],
         null,
         undefined,
       ]) {
         runtimeState.getRuntimeValue.mockReturnValue(stored);
         await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null);
+        // Nothing matched ⇒ the filter changed nothing ⇒ no bucket write and
+        // no evict DELETE (a foreign-source Bane row must survive a re-cast).
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(runtimeState.deleteRuntimeKey).not.toHaveBeenCalled();
       }
     });
   });
 
-  describe('edge cases', () => {
-    it('spreads an empty automation object but always stamps effect: blade_ward for toggleBuff', async () => {
-      runtimeState.getRuntimeValue.mockReturnValue([]);
-      setActive();
-
-      const action = { name: 'Blade Ward', automation: {} };
-      const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
-
-      expect(buffToggle.toggleBuff).toHaveBeenCalledWith(
-        makePlayerStats().name,
-        action.name,
-        { effect: 'blade_ward' },
-        CAMPAIGN_NAME
-      );
-      expect(result.payload.description).toContain('activated');
-    });
-
-    it('returns a failure popup with no side effects when playerStats is missing', async () => {
+  describe('guards', () => {
+    it('returns a failure popup with zero side effects when playerStats is missing', async () => {
       const result = await handle(makeAction(), null, CAMPAIGN_NAME, null);
 
       expect(result).toEqual(expect.objectContaining({
@@ -345,6 +283,7 @@ describe('bladeWardHandler.handle', () => {
         }),
       }));
       expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(logService.addEntry).not.toHaveBeenCalled();
     });

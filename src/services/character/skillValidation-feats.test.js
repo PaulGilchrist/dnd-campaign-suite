@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 // skillValidation PAIR seam map (this file = feats lane; siblings cite it, don't re-pin):
 //   • feats (HERE): canonical home (#2054) for the feat-granted lanes — Boon of Skill all-skills
 //     short-circuit (getSkillLimits / getPreSelectedSkills all-18), the loadFeatData fallback with
@@ -6,7 +6,8 @@
 //     feats (counted, and feat-only allowance), and the validateSkills integration that rides the
 //     short-circuit. Feat fixtures re-anchored VERBATIM to public/data/2024/feats.json (and the
 //     negative against public/data/feats.json) per the featValidation disk-re-anchor precedent —
-//     no fabricated feats. The disk boon spells its name 'Boon Of Skill' (capital O); the
+//     no fabricated feats (class rows likewise disk-anchored to public/data/2024/classes.json).
+//     The disk boon spells its name 'Boon Of Skill' (capital O); the
 //     short-circuit details string is HARDCODED lowercase in limits.js and pinned verbatim.
 //   • core: totals, fromX shapes, null-data defaults, 5e background default, getPreSelectedSkills
 //     accumulation, the 2024 base details clause verbatim — cited, not re-pinned here.
@@ -40,6 +41,7 @@ import {
 
 const diskFeats2024 = JSON.parse(readFileSync('public/data/2024/feats.json', 'utf8'));
 const diskFeats5e = JSON.parse(readFileSync('public/data/feats.json', 'utf8'));
+const diskClasses2024 = JSON.parse(readFileSync('public/data/2024/classes.json', 'utf8'));
 const diskBoon = () => JSON.parse(JSON.stringify(diskFeats2024.find((f) => f.index === 'boon-of-skill')));
 const diskTough = () => JSON.parse(JSON.stringify(diskFeats2024.find((f) => f.name === 'Tough')));
 
@@ -117,19 +119,15 @@ describe('skillValidation - feats lane (Boon of Skill + feat-granted expertise, 
     );
 
     expect([...result].sort()).toEqual([...CANONICAL_18].sort());
-    expect(result).toHaveLength(18);
   });
 
   it('getExpertiseLimits: Rogue lv2 class Expertise plus the boon Expertise benefit = 3 slots (+ 1 from feats)', async () => {
-    vi.mocked(dataLoader.fetchClassData).mockResolvedValue({
-      class_levels: [
-        { level: 1, features: [] },
-        // Live grant shape (2024 class_feature row → namedExpertiseGrantRow, default 2).
-        // The old feature_specific.expertise.count fixture pinned a branch deleted as
-        // dead vs disk (#2059 census: key is container-only).
-        { level: 2, features: [{ name: 'Expertise', type: 'class_feature' }] },
-      ],
-    });
+    // Disk-anchored class lane: the real 2024 Rogue Expertise row (type 'class_feature' →
+    // namedExpertiseGrantRow, default 2) — no fabricated class shapes, same idiom as the
+    // sibling skillValidation.expertise.test.js.
+    vi.mocked(dataLoader.fetchClassData).mockResolvedValue(
+      diskClasses2024.find((c) => c.name === 'Rogue'),
+    );
 
     const result = await getExpertiseLimits(
       { rules: '2024', class: { name: 'Rogue' }, level: 2, feats: ['Boon Of Skill'] },

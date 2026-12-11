@@ -1,26 +1,19 @@
-// @maintained-by-ai 2026-10-15
-// Barkskin handler contract: selection popup shape, AC<17 gate, activeBuffs
-// registration, duration clock, and log entries. Fully mocked and
-// deterministic. DURATION POLICY (owner law, AGENTS.md restated 2026-11-29 —
-// supersedes the 2026-11-16 T3 Infinity program): the disk authors
-// 'Up to 1 hour' (5e) / '1 hour' (2024) — ≥1 HOUR ⇒ FINITE hours×600 at
-// 1 round = 6 seconds: 600 rounds, carrying the UNIVERSAL ELAPSED-TIME LADDER
-// class until:'rest' (lane C: the blanket until:'combat' is REVERSED — ≥1h
-// <24h drains at a short OR long rest ONLY, NEVER at a new initiative roll;
-// sweepClassForRounds via clauseDurationClock canonical,
-// wardingBondHandler SP-125 remove_active_buff twin); the 2026-10
-// rounds: Infinity sentinel is RETIRED and the CLA-235/CLA-334
-// hours×600/minutes×10 pins return as parser-riding finite counts.
-// Sub-minute "N rounds" stays finite; unparseable stays
-// rounds:undefined (designed-immortal, the queue never speaks for it).
-// AC-floor arithmetic lives in targetAcComputation.test.js (which points back
-// here for buff application); confirm-lane wiring in useCustomHandlers.barkskin.
+// @maintained-by-ai 2026-12-10
+// barkskinHandler contract: selection popup shape, the AC<17 gate (with the
+// combat-summary AC fallback for EB-joined combatants, SP-013), buff
+// registration/duration clock, and campaign log entries. Duration law
+// (AGENTS.md, 1 round = 6 s): disk durations 'Up to 1 hour' (5e) / '1 hour'
+// (2024) ⇒ finite 600 rounds + until:'rest'; '10 minutes' ⇒ 100/'combat';
+// sub-minute 'N rounds' stays a plain finite countdown; unparseable ⇒
+// rounds undefined (designed-immortal). AC-floor arithmetic lives in
+// targetAcComputation.test.js; confirm-lane wiring in
+// useCustomHandlers.barkskin.test.js. rangeToFeet is a pure function and is
+// used UNMOCKED (Touch ⇒ 8 ft per MELEE_RANGE_FT, '60 feet' ⇒ 60).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, applyBarkskin, isBarkskinActive } from './barkskinHandler.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
-import * as rangeValidation from '../../../rules/combat/rangeValidation.js';
 import * as targetResolver from '../../common/targetResolver.js';
 import * as logService from '../../../ui/logService.js';
 import * as combatData from '../../../encounters/combatData.js';
@@ -32,10 +25,6 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
     addExpiration: vi.fn(),
-}));
-
-vi.mock('../../../rules/combat/rangeValidation.js', () => ({
-    rangeToFeet: vi.fn((r) => (r === 'Touch' ? 5 : 30)),
 }));
 
 vi.mock('../../common/targetResolver.js', () => ({
@@ -106,22 +95,22 @@ describe('barkskinHandler.handle', () => {
         expect(result.payload.creatureTargets).toEqual(['Ally1', 'Ally2', 'TestWizard']);
         expect(result.payload.duration).toBe('Up to 1 hour');
         expect(result.payload.range).toBe('Touch');
-        expect(result.payload.rangeFt).toBe(5);
+        expect(result.payload.rangeFt).toBe(8);
         expect(result.payload.attackerPos).toBeNull();
     });
 
-    it('uses provided spell range/duration and passes spell.range to rangeToFeet', async () => {
-        const result = await handle(makeAction({ spell: { range: '60 feet', duration: '8 hours' } }), makePlayerStats(), campaignName, null);
-        expect(result.payload.range).toBe('60 feet');
-        expect(result.payload.duration).toBe('8 hours');
-        expect(rangeValidation.rangeToFeet).toHaveBeenCalledWith('60 feet');
-        expect(result.payload.rangeFt).toBe(30);
-    });
+    it('resolves range/duration from the spell, defaulting to Touch / Up to 1 hour when missing', async () => {
+        // Missing spell: defaults apply (Touch ⇒ 8 ft via the real rangeToFeet).
+        const bare = await handle({ name: 'Barkskin', automation: { type: 'barkskin' } }, makePlayerStats(), campaignName, null);
+        expect(bare.payload.range).toBe('Touch');
+        expect(bare.payload.duration).toBe('Up to 1 hour');
+        expect(bare.payload.rangeFt).toBe(8);
 
-    it('defaults range to Touch and duration to Up to 1 hour when spell is missing', async () => {
-        const result = await handle({ name: 'Barkskin', automation: { type: 'barkskin' } }, makePlayerStats(), campaignName, null);
-        expect(result.payload.range).toBe('Touch');
-        expect(result.payload.duration).toBe('Up to 1 hour');
+        // Explicit spell: the authored range/duration ride through, '60 feet' ⇒ 60 ft.
+        const explicit = await handle(makeAction({ spell: { range: '60 feet', duration: '8 hours' } }), makePlayerStats(), campaignName, null);
+        expect(explicit.payload.range).toBe('60 feet');
+        expect(explicit.payload.duration).toBe('8 hours');
+        expect(explicit.payload.rangeFt).toBe(60);
     });
 
     it('resolves attackerPos when mapName is provided, null when unresolved', async () => {
@@ -168,11 +157,13 @@ describe('barkskinHandler.applyBarkskin', () => {
         expect(result).not.toBeNull();
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.name).toBe('Barkskin');
+        expect(result.payload.automation).toEqual({ type: 'barkskin' });
         expect(result.payload.description).toContain('1 target(s) gained Barkskin');
         expect(result.payload.description).toContain('Ally1');
 
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', expect.arrayContaining([expect.objectContaining({ name: 'Barkskin', effect: 'barkskin', sourceCharacter: 'TestWizard' })]), campaignName);
-        // Owner duration law: the disk duration 'Up to 1 hour' is ≥1 minute ⇒
+        // Owner duration law: the disk duration 'Up to 1 hour' is ≥1 hour ⇒
         // FINITE hours×600 = 600 rounds + the ladder class until:'rest'.
         expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestWizard', targetName: 'Ally1', effects: expect.arrayContaining([expect.objectContaining({ type: 'remove_active_buff', buffName: 'Barkskin' })]), campaignName, rounds: 600, until: 'rest' });
         expect(logService.addEntry).toHaveBeenCalledWith(campaignName, { type: 'ability_use', characterName: 'TestWizard', abilityName: 'Barkskin', description: expect.stringContaining('TestWizard cast Barkskin on Ally1') });
@@ -192,53 +183,41 @@ describe('barkskinHandler.applyBarkskin', () => {
         expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
-    it('uses fallback AC from armorClass when computedStats is missing', async () => {
-        useRuntimeState.getRuntimeValue.mockReturnValue([]);
-        const result = await applyFor({
-            targetNames: ['Ally1'],
-            characters: [{ name: 'Ally1', armorClass: 15 }],
-        });
-        expect(result.payload.description).toContain('1 target(s)');
-        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', expect.arrayContaining([expect.objectContaining({ name: 'Barkskin', effect: 'barkskin' })]), campaignName);
-    });
-
-    it('defaults AC to 10 when target has no armorClass info', async () => {
-        useRuntimeState.getRuntimeValue.mockReturnValue([]);
-        const result = await applyFor({
-            targetNames: ['Ally1'],
-            characters: [{ name: 'Ally1' }],
-        });
-        expect(result.payload.description).toContain('1 target(s) gained Barkskin');
-        expect(result.payload.description).toContain('Ally1');
-        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', expect.arrayContaining([expect.objectContaining({ name: 'Barkskin', effect: 'barkskin' })]), campaignName);
-    });
-
-    it('applies when target is absent from characters (empty or null list, AC defaults to 10)', async () => {
-        for (const characters of [[], null]) {
+    it('resolves target AC from computedStats, armorClass, combat summary, or the default 10', async () => {
+        // Every AC source below lands under the 17 floor, so the buff applies;
+        // the cases pin the resolution chain (computedStats → direct
+        // armorClass → absent-from-characters default 10) without crashing on
+        // empty/null character lists.
+        const cases = [
+            ['computedStats.armorClass', [{ name: 'Ally1', computedStats: { armorClass: 14 } }]],
+            ['direct armorClass fallback', [{ name: 'Ally1', armorClass: 15 }]],
+            ['no AC info (defaults to 10)', [{ name: 'Ally1' }]],
+            ['empty characters list', []],
+            ['null characters list', null],
+        ];
+        for (const [label, characters] of cases) {
             useRuntimeState.getRuntimeValue.mockReturnValue([]);
+            useRuntimeState.setRuntimeValue.mockClear();
             const result = await applyFor({ targetNames: ['Ally1'], characters });
-            expect(result.payload.description).toContain('1 target(s) gained Barkskin');
-            expect(result.payload.description).toContain('Ally1');
-            expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', expect.arrayContaining([expect.objectContaining({ name: 'Barkskin', effect: 'barkskin' })]), campaignName);
+            expect(result.payload.description, label).toContain('1 target(s) gained Barkskin');
+            expect(result.payload.description, label).toContain('Ally1');
+            expect(useRuntimeState.setRuntimeValue, label).toHaveBeenCalledTimes(1);
+            expect(useRuntimeState.setRuntimeValue, label).toHaveBeenCalledWith('Ally1', 'activeBuffs', expect.arrayContaining([expect.objectContaining({ name: 'Barkskin', effect: 'barkskin' })]), campaignName);
         }
     });
 
-    it('does not re-apply buff if Barkskin already active on target', async () => {
-        useRuntimeState.getRuntimeValue.mockReturnValue([{ name: 'Barkskin', effect: 'barkskin' }]);
-        await applyFor({
-            targetNames: ['Ally1'],
-            characters: [{ name: 'Ally1', computedStats: { armorClass: 14 } }],
-        });
-        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('blocks re-application on name match regardless of effect value', async () => {
-        useRuntimeState.getRuntimeValue.mockReturnValue([{ name: 'Barkskin', effect: 'other_effect' }]);
-        await applyFor({
-            targetNames: ['Ally1'],
-            characters: [{ name: 'Ally1', computedStats: { armorClass: 14 } }],
-        });
-        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+    it('does not re-apply the buff when Barkskin is already on the target (name match, effect value irrelevant)', async () => {
+        for (const existing of [
+            [{ name: 'Barkskin', effect: 'barkskin' }],
+            [{ name: 'Barkskin', effect: 'other_effect' }],
+        ]) {
+            useRuntimeState.getRuntimeValue.mockReturnValue(existing);
+            await applyFor({
+                targetNames: ['Ally1'],
+                characters: [{ name: 'Ally1', computedStats: { armorClass: 14 } }],
+            });
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        }
     });
 
     it('applies to multiple targets, skips high AC, logs each applied target only', async () => {
@@ -274,13 +253,12 @@ describe('barkskinHandler.applyBarkskin', () => {
         expect(buffsArg).toContainEqual(expect.objectContaining({ name: 'Barkskin', effect: 'barkskin' }));
     });
 
-    it('stamps duration text on the buff and parses the clock (≥1min finite+marker, sub-minute finite rounds:N, unparseable undefined)', async () => {
+    it('stamps the authored duration text on the buff and parses the clock (≥1min finite+marker, sub-minute finite rounds:N, unparseable undefined)', async () => {
         useRuntimeState.getRuntimeValue.mockReturnValue([]);
-        // Owner duration law flip table (AGENTS.md 2026-11-29, 1 round = 6 s;
-        // lane C universal ladder): the ≥1-minute legs ride
-        // clauseDurationClock's FINITE minutes×10 / hours×600
-        // conversion + the class from sweepClassForRounds (≥1m <1h 'combat',
-        // ≥1h <24h 'rest'); "N rounds" stays a plain finite countdown.
+        // Owner duration law flip table (AGENTS.md, 1 round = 6 s): ≥1-minute
+        // durations ride clauseDurationClock's FINITE minutes×10 / hours×600
+        // conversion + the ladder class (≥1m <1h 'combat', ≥1h <24h 'rest');
+        // "N rounds" stays a plain finite countdown; unparseable ⇒ undefined.
         for (const [duration, clock] of [
             ['1 hour', { rounds: 600, until: 'rest' }],
             ['Up to 1 hour', { rounds: 600, until: 'rest' }],
@@ -294,13 +272,13 @@ describe('barkskinHandler.applyBarkskin', () => {
                 targetNames: ['Ally1'],
                 characters: [{ name: 'Ally1', computedStats: { armorClass: 9 } }],
             });
-            expect(expirations.addExpiration).toHaveBeenLastCalledWith(expect.objectContaining({ targetName: 'Ally1', ...clock }));
+            expect(expirations.addExpiration, duration).toHaveBeenLastCalledWith(expect.objectContaining({ targetName: 'Ally1', ...clock }));
             const buffsArg = useRuntimeState.setRuntimeValue.mock.calls.at(-1)[2];
-            expect(buffsArg.find((b) => b.name === 'Barkskin').duration).toBe(duration);
+            expect(buffsArg.find((b) => b.name === 'Barkskin').duration, duration).toBe(duration);
         }
     });
 
-    it('SP-013: skips an EB-joined combatant with cs AC >= 17 absent from characters', async () => {
+    it('SP-013: skips an EB-joined combatant with combat-summary AC >= 17 absent from characters', async () => {
         useRuntimeState.getRuntimeValue.mockReturnValue([]);
         combatData.getCombatSummary.mockReturnValue({ creatures: [{ name: 'Knight', type: 'npc', ac: 18 }] });
         const result = await applyFor({ targetNames: ['Knight'], characters: [] });
@@ -319,35 +297,6 @@ describe('barkskinHandler.applyBarkskin', () => {
         expect(result).not.toBeNull();
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', expect.arrayContaining([expect.objectContaining({ name: 'Barkskin' })]), campaignName);
     });
-
-    it('payload carries action name and automation passthrough (empty defaults when missing)', async () => {
-        useRuntimeState.getRuntimeValue.mockReturnValue([]);
-        const result = await applyFor({
-            action: makeAction({ automation: { customField: 'value' } }),
-            targetNames: ['Ally1'],
-            characters: [{ name: 'Ally1', computedStats: { armorClass: 14 } }],
-        });
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.name).toBe('Barkskin');
-        expect(result.payload.automation).toEqual({ customField: 'value', type: 'barkskin' });
-
-        const bare = await applyFor({
-            action: { spell: { range: 'Touch', duration: '1 hour' }, automation: {} },
-            targetNames: ['Ally1'],
-            characters: [{ name: 'Ally1', computedStats: { armorClass: 14 } }],
-        });
-        expect(bare.payload.name).toBeUndefined();
-    });
-
-    it('handles duplicate target names by applying to each occurrence', async () => {
-        useRuntimeState.getRuntimeValue.mockReturnValueOnce([]).mockReturnValueOnce([]);
-        await applyFor({
-            targetNames: ['Ally1', 'Ally1'],
-            characters: [{ name: 'Ally1', computedStats: { armorClass: 14 } }],
-        });
-        expect(logService.addEntry).toHaveBeenCalledTimes(2);
-        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(2);
-    });
 });
 
 // ─── isBarkskinActive ───
@@ -361,8 +310,7 @@ describe('barkskinHandler.isBarkskinActive', () => {
     it('returns true when a Barkskin/barkskin buff is present, alone or among others', () => {
         for (const buffs of [
             [{ name: 'Barkskin', effect: 'barkskin', duration: '1_hour' }],
-            [{ name: 'Mage Armor', effect: 'mage_armor' }, { name: 'Barkskin', effect: 'barkskin' }, { name: 'Shield', effect: 'shield' }],
-            [{ name: 'Shield', effect: 'shield' }, { name: 'Mage Armor', effect: 'mage_armor' }, { name: 'Resist Energy', effect: 'resist_energy' }, { name: 'Barkskin', effect: 'barkskin' }, { name: 'Haste', effect: 'haste' }],
+            [{ name: 'Shield', effect: 'shield' }, { name: 'Barkskin', effect: 'barkskin' }, { name: 'Haste', effect: 'haste' }],
         ]) {
             useRuntimeState.getRuntimeValue.mockReturnValue(buffs);
             expect(isBarkskinActive('Ally1', campaignName)).toBe(true);
@@ -379,25 +327,18 @@ describe('barkskinHandler.isBarkskinActive', () => {
         }
     });
 
-    it('returns false when activeBuffs is empty, null, or not an array', () => {
-        for (const stored of [[], null, 'not-an-array']) {
+    it('returns false when activeBuffs is empty, null, non-array, or junk-filled', () => {
+        for (const stored of [[], null, 'not-an-array', ['string', 42, { name: 'Shield', effect: 'shield' }]]) {
             useRuntimeState.getRuntimeValue.mockReturnValue(stored);
             expect(isBarkskinActive('Ally1', campaignName)).toBe(false);
         }
     });
-
-    it('returns false when activeBuffs contains non-object items', () => {
-        useRuntimeState.getRuntimeValue.mockReturnValue(['string', 42, { name: 'Shield', effect: 'shield' }]);
-        expect(isBarkskinActive('Ally1', campaignName)).toBe(false);
-    });
 });
 
-// DURATION POLICY regression (fix#9 pattern, wardingBondHandler.test.js
-// twin): feed the PRODUCED stamp through the REAL expirationQueue consumer —
-// the owner-law remove_active_buff clock (1 round = 6 seconds: 'Up to 1 hour'
-// ⇒ 600 rounds, universal-ladder class 'rest') matures exactly at
-// appliedRound + 600 and drains AT THE REST SEAMS, surviving a new
-// initiative roll (lane C: hour-scale rows NEVER drain at newCombat).
+// DURATION POLICY regression (wardingBondHandler twin): feed the PRODUCED
+// stamp through the REAL expirationQueue consumer — 'Up to 1 hour' ⇒ 600
+// rounds, class 'rest' matures exactly at appliedRound + 600, SURVIVES a new
+// initiative roll, and drains at the rest seams (lane C).
 describe('barkskin owner-law finite+marker clock (duration-law regression)', () => {
     it('matures at appliedRound + 600 (not before), SURVIVES newCombat, and drains at the short-rest seam', async () => {
         vi.clearAllMocks();

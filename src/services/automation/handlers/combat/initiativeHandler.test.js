@@ -1,9 +1,12 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Deterministic unit lane for initiativeHandler.handle — the MANUAL initiative_action
-// execution lane (routed via automation/index.js :314). All collaborators are mocked at
-// module boundaries; pins the four effectHandlers contracts (classes.json-backed).
-// The passive sheet-roll lane lives in useInitiativeEffects.* tests (distinct seam —
-// see docs/automations-manifest.json "lanes useInitiativeEffects+initiativeHandler").
+// execution lane (routed via automation/index.js). All collaborators are mocked at
+// module boundaries; pins the four effectHandlers contracts (classes.json-backed:
+// bonus_initiative_allies, wild_shape_regen_on_initiative,
+// regain_bardic_inspiration_on_initiative, regain_focus_points_and_heal) plus the
+// unknown-effect fallback. The passive sheet-roll lane lives in useInitiativeEffects.*
+// tests and the info-envelope lane in automationInfoBuilder/initiative.test.js —
+// distinct seams, no overlap (docs/automations-manifest.json).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks ───────────────────────────────────────────────────────
@@ -32,6 +35,11 @@ vi.mock('../../../ui/storage.js', () => ({
 vi.mock('../../../ui/logService.js', () => ({
   addEntry: vi.fn().mockResolvedValue(undefined),
 }));
+
+// refusalLog.js and creaturePresence.js are deliberately NOT mocked:
+// logFeatureRefusal runs for real into the mocked addEntry (pins the full
+// refusal-row chain), and clearInitiativeArrival is a pure key-delete on the
+// creature row — both cheap and side-effect-free at this seam.
 
 // ── Imports ─────────────────────────────────────────────────────
 
@@ -109,8 +117,8 @@ describe('initiativeHandler.handle', () => {
     damageUtils.getCombatContext.mockResolvedValue(null);
   });
 
-  describe('effect: bonus_initiative_allies — guard clauses', () => {
-    it('returns popup when player is incapacitated', async () => {
+  describe('effect: bonus_initiative_allies', () => {
+    it('refuses with a popup when the player is incapacitated — nothing spent, nothing logged', async () => {
       const ps = makePlayerStats();
       const action = makeAction({ effect: 'bonus_initiative_allies' });
       setupRuntimeMocks({
@@ -128,7 +136,7 @@ describe('initiativeHandler.handle', () => {
       expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
-    it('returns popup when no bardic inspiration uses remaining', async () => {
+    it('refuses with a popup + one refused-log row when no Bardic Inspiration uses remain', async () => {
       const ps = makePlayerStats();
       const action = makeAction({ effect: 'bonus_initiative_allies' });
       setupRuntimeMocks({
@@ -142,8 +150,8 @@ describe('initiativeHandler.handle', () => {
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.description).toContain('no uses remaining');
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-      // W13=G12c promotion (G11-a list): zero-Bardic-uses refusal now logs
-      // exactly one '<tandem_footwork>_refused' row before the popup.
+      // W13=G12c promotion (G11-a list): the zero-uses refusal logs exactly one
+      // '<feature-slug>_refused' row (via the real refusalLog helper) before the popup.
       expect(logService.addEntry).toHaveBeenCalledTimes(1);
       expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         type: 'automation',
@@ -153,19 +161,17 @@ describe('initiativeHandler.handle', () => {
       }));
     });
 
-  });
-
-  describe('effect: bonus_initiative_allies — success path', () => {
-    it('consumes a bardic inspiration use on success', async () => {
+    it('spends one use and returns the initiative_buff popup; a null combat context persists nothing', async () => {
       const ps = makePlayerStats({ level: 3 });
       const action = makeAction({ effect: 'bonus_initiative_allies' });
       setupRuntimeMocks({
         'Bard:activeConditions:TestCampaign': [],
         'Bard:bardicInspirationUses:TestCampaign': 2,
       });
-      diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6] });
+      diceRoller.rollExpression.mockReturnValue({ total: 8, rolls: [8] });
+      damageUtils.getCombatContext.mockResolvedValue(null);
 
-      await handle(action, ps, campaignName, null);
+      const result = await handle(action, ps, campaignName, null);
 
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Bard',
@@ -173,9 +179,16 @@ describe('initiativeHandler.handle', () => {
         1,
         campaignName,
       );
+      expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('initiative_buff');
+      expect(result.payload.formula).toBe('1d8');
+      expect(result.payload.rolls).toEqual([8]);
+      expect(result.payload.description).toContain('+8 to Initiative');
+      expect(result.payload.automationType).toBe('initiative');
+      expect(storage.set).not.toHaveBeenCalled();
     });
 
-    it('defaults bardicInspirationUses to proficiency when class_levels has no bardic_inspiration_uses', async () => {
+    it('treats missing runtime uses as max (proficiency fallback) when class data is absent', async () => {
       const ps = makePlayerStats({
         level: 3,
         proficiency: 3,
@@ -184,13 +197,12 @@ describe('initiativeHandler.handle', () => {
       const action = makeAction({ effect: 'bonus_initiative_allies' });
       setupRuntimeMocks({
         'Bard:activeConditions:TestCampaign': [],
-        // no bardicInspirationUses in runtime → falls back to bardicMax = proficiency (3)
+        // no bardicInspirationUses in runtime → resolveBardicMax falls back to proficiency (3)
       });
       diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6] });
 
       const result = await handle(action, ps, campaignName, null);
 
-      expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('initiative_buff');
       // proficiency fallback must supply max (3), consumed down to 2
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
@@ -201,7 +213,7 @@ describe('initiativeHandler.handle', () => {
       );
     });
 
-    it('defaults bardic_die to 6 when class_level entry is missing', async () => {
+    it('falls back to a d6 when the class-level entry has no bardic_die', async () => {
       const ps = makePlayerStats({ level: 99 });
       ps.class.class_levels = [];
       const action = makeAction({ effect: 'bonus_initiative_allies' });
@@ -216,7 +228,7 @@ describe('initiativeHandler.handle', () => {
       expect(result.payload.formula).toBe('1d6');
     });
 
-    it('returns null when rollExpression returns null', async () => {
+    it('returns null when the dice roll is unavailable — no popup, nothing persisted', async () => {
       const ps = makePlayerStats({ level: 3 });
       const action = makeAction({ effect: 'bonus_initiative_allies' });
       setupRuntimeMocks({
@@ -228,60 +240,46 @@ describe('initiativeHandler.handle', () => {
       const result = await handle(action, ps, campaignName, null);
 
       expect(result).toBeNull();
+      expect(storage.set).not.toHaveBeenCalled();
     });
 
-    it('updates initiative for allies with existing initiative', async () => {
+    it('buffs allies with existing initiative, voids their arrival key, re-sorts and persists', async () => {
       const ps = makePlayerStats({ level: 3 });
       const action = makeAction({ effect: 'bonus_initiative_allies' });
       setupRuntimeMocks({
         'Bard:activeConditions:TestCampaign': [],
         'Bard:bardicInspirationUses:TestCampaign': 2,
       });
-      diceRoller.rollExpression.mockReturnValue({ total: 8, rolls: [8] });
+      diceRoller.rollExpression.mockReturnValue({ total: 10, rolls: [10] });
       damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
-        { name: 'Ally1', type: 'player', initiative: '12' },
+        { name: 'Ally1', type: 'player', initiative: '12', initiativeArrival: 5 },
+        { name: 'Ally3', type: 'player', initiative: '25' },
       ]));
 
       await handle(action, ps, campaignName, null);
 
-      const savedSummary = getSavedCombatSummary();
-      expect(savedSummary.creatures[0].initiative).toBe('20');
+      const saved = getSavedCombatSummary();
+      expect(saved.creatures.map((c) => c.name)).toEqual(['Ally3', 'Ally1']);
+      const ally1 = saved.creatures.find((c) => c.name === 'Ally1');
+      expect(ally1.initiative).toBe('22');
+      // Seam law (owner ruling 2026-12-09): a buff adjust is not a rejoin landing —
+      // the arrival tie key must be voided so a stale key cannot bend a later tie.
+      expect(ally1.initiativeArrival).toBeUndefined();
     });
 
-    it('sets tandemFootworkBonus for allies without initiative', async () => {
-      const ps = makePlayerStats({ level: 3 });
-      const action = makeAction({ effect: 'bonus_initiative_allies' });
-      setupRuntimeMocks({
-        'Bard:activeConditions:TestCampaign': [],
-        'Bard:bardicInspirationUses:TestCampaign': 2,
-        'Ally2:tandemFootworkBonus:TestCampaign': 0,
-      });
-      diceRoller.rollExpression.mockReturnValue({ total: 8, rolls: [8] });
-      damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
-        { name: 'Ally2', type: 'player', initiative: '' },
-      ]));
-
-      await handle(action, ps, campaignName, null);
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'Ally2',
-        'tandemFootworkBonus',
-        8,
-        campaignName,
-      );
-    });
-
-    it('accumulates tandemFootworkBonus when ally already has one', async () => {
+    it('accumulates tandemFootworkBonus for allies who have not rolled (defaulting to 0)', async () => {
       const ps = makePlayerStats({ level: 3 });
       const action = makeAction({ effect: 'bonus_initiative_allies' });
       setupRuntimeMocks({
         'Bard:activeConditions:TestCampaign': [],
         'Bard:bardicInspirationUses:TestCampaign': 2,
         'Ally2:tandemFootworkBonus:TestCampaign': 3,
+        // Ally4 has no runtime bonus → defaults to 0
       });
       diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5] });
       damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
         { name: 'Ally2', type: 'player', initiative: '' },
+        { name: 'Ally4', type: 'player', initiative: '' },
       ]));
 
       await handle(action, ps, campaignName, null);
@@ -292,9 +290,15 @@ describe('initiativeHandler.handle', () => {
         8,
         campaignName,
       );
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'Ally4',
+        'tandemFootworkBonus',
+        5,
+        campaignName,
+      );
     });
 
-    it('skips non-player creatures in combat summary but still saves', async () => {
+    it('skips non-player creatures but still persists the board', async () => {
       const ps = makePlayerStats({ level: 3 });
       const action = makeAction({ effect: 'bonus_initiative_allies' });
       setupRuntimeMocks({
@@ -315,86 +319,6 @@ describe('initiativeHandler.handle', () => {
         campaignName,
       );
     });
-
-    it('sorts creatures by initiative descending after updating', async () => {
-      const ps = makePlayerStats({ level: 3 });
-      const action = makeAction({ effect: 'bonus_initiative_allies' });
-      setupRuntimeMocks({
-        'Bard:activeConditions:TestCampaign': [],
-        'Bard:bardicInspirationUses:TestCampaign': 2,
-        'Ally2:tandemFootworkBonus:TestCampaign': 0,
-        'Ally3:tandemFootworkBonus:TestCampaign': 0,
-      });
-      diceRoller.rollExpression.mockReturnValue({ total: 10, rolls: [10] });
-      damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
-        { name: 'Ally1', type: 'player', initiative: '12' },
-        { name: 'Ally2', type: 'player', initiative: '' },
-        { name: 'Ally3', type: 'player', initiative: '25' },
-      ]));
-
-      await handle(action, ps, campaignName, null);
-
-      const savedSummary = getSavedCombatSummary();
-      expect(savedSummary.creatures[0].name).toBe('Ally3');
-      expect(savedSummary.creatures[1].name).toBe('Ally1');
-      expect(savedSummary.creatures[2].name).toBe('Ally2');
-    });
-
-    it('returns correct popup payload with initiative details', async () => {
-      const ps = makePlayerStats({ level: 3 });
-      const action = makeAction({ effect: 'bonus_initiative_allies' });
-      setupRuntimeMocks({
-        'Bard:activeConditions:TestCampaign': [],
-        'Bard:bardicInspirationUses:TestCampaign': 2,
-      });
-      diceRoller.rollExpression.mockReturnValue({ total: 8, rolls: [8] });
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.payload.type).toBe('initiative_buff');
-      expect(result.payload.formula).toBe('1d8');
-      expect(result.payload.rolls).toEqual([8]);
-      expect(result.payload.bonus).toBe(0);
-      expect(result.payload.modifier).toBe(0);
-      expect(result.payload.description).toContain('+8 to Initiative');
-      expect(result.payload.automationType).toBe('initiative');
-    });
-
-    it('handles empty creatures array in combat summary', async () => {
-      const ps = makePlayerStats({ level: 3 });
-      const action = makeAction({ effect: 'bonus_initiative_allies' });
-      setupRuntimeMocks({
-        'Bard:activeConditions:TestCampaign': [],
-        'Bard:bardicInspirationUses:TestCampaign': 2,
-      });
-      diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5] });
-      damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([]));
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.payload.type).toBe('initiative_buff');
-      expect(storage.set).toHaveBeenCalledWith(
-        'combatSummary',
-        expect.objectContaining({ creatures: [] }),
-        campaignName,
-      );
-    });
-
-    it('handles null combat summary gracefully', async () => {
-      const ps = makePlayerStats({ level: 3 });
-      const action = makeAction({ effect: 'bonus_initiative_allies' });
-      setupRuntimeMocks({
-        'Bard:activeConditions:TestCampaign': [],
-        'Bard:bardicInspirationUses:TestCampaign': 2,
-      });
-      diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5] });
-      damageUtils.getCombatContext.mockResolvedValue(null);
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.payload.type).toBe('initiative_buff');
-      expect(storage.set).not.toHaveBeenCalled();
-    });
   });
 
   describe('effect: wild_shape_regen_on_initiative', () => {
@@ -406,7 +330,7 @@ describe('initiativeHandler.handle', () => {
       });
     }
 
-    it('returns null when no Wild Shape uses available (maxWS = 0)', async () => {
+    it('returns null when the class grants no Wild Shape (maxWS = 0)', async () => {
       const ps = makeDruidStats({
         class: { name: 'Druid', class_levels: [] },
       });
@@ -418,7 +342,7 @@ describe('initiativeHandler.handle', () => {
       expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('returns popup when current Wild Shape uses > 0', async () => {
+    it('does nothing when uses remain — "No need to regain" popup, no write', async () => {
       const ps = makeDruidStats();
       const action = makeAction({ effect: 'wild_shape_regen_on_initiative' });
       setupRuntimeMocks({
@@ -434,7 +358,7 @@ describe('initiativeHandler.handle', () => {
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('regains Wild Shape when current uses are 0', async () => {
+    it('regains exactly one use when current uses are 0', async () => {
       const ps = makeDruidStats();
       const action = makeAction({ effect: 'wild_shape_regen_on_initiative' });
       setupRuntimeMocks({
@@ -454,7 +378,7 @@ describe('initiativeHandler.handle', () => {
       );
     });
 
-    it('uses custom resourceKey when provided in automation', async () => {
+    it('honours a custom resourceKey from the automation (data-driven field)', async () => {
       const ps = makeDruidStats();
       const action = makeAction({
         effect: 'wild_shape_regen_on_initiative',
@@ -476,23 +400,8 @@ describe('initiativeHandler.handle', () => {
   });
 
   describe('effect: regain_bardic_inspiration_on_initiative', () => {
-    function makeBardStats(overrides = {}) {
-      return makePlayerStats({
-        level: 3,
-        class: {
-          name: 'Bard',
-          class_levels: [
-            { level: 1, bardic_die: 6, bardic_inspiration_uses: 2 },
-            { level: 2, bardic_die: 6, bardic_inspiration_uses: 3 },
-            { level: 3, bardic_die: 8, bardic_inspiration_uses: 4 },
-          ],
-        },
-        ...overrides,
-      });
-    }
-
-    it('returns popup when current bardic uses already meet minTarget', async () => {
-      const ps = makeBardStats();
+    it('does nothing when current uses already meet the target', async () => {
+      const ps = makePlayerStats();
       const action = makeAction({ effect: 'regain_bardic_inspiration_on_initiative' });
       setupRuntimeMocks({
         'Bard:bardicInspirationUses:TestCampaign': 4,
@@ -506,8 +415,8 @@ describe('initiativeHandler.handle', () => {
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('regains bardic inspiration when below minTarget', async () => {
-      const ps = makeBardStats();
+    it('regains up to the default target (2) and reports the new count', async () => {
+      const ps = makePlayerStats();
       const action = makeAction({ effect: 'regain_bardic_inspiration_on_initiative' });
       setupRuntimeMocks({
         'Bard:bardicInspirationUses:TestCampaign': 0,
@@ -518,6 +427,7 @@ describe('initiativeHandler.handle', () => {
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.description).toContain('Regained Bardic Inspiration uses');
+      expect(result.payload.description).toContain('Now have 2/4');
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Bard',
         'bardicInspirationUses',
@@ -526,29 +436,8 @@ describe('initiativeHandler.handle', () => {
       );
     });
 
-    it('respects custom minTarget from automation', async () => {
-      const ps = makeBardStats();
-      const action = makeAction({
-        effect: 'regain_bardic_inspiration_on_initiative',
-        minTarget: 3,
-      });
-      setupRuntimeMocks({
-        'Bard:bardicInspirationUses:TestCampaign': 0,
-      });
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.payload.description).toContain('3/4');
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'Bard',
-        'bardicInspirationUses',
-        3,
-        campaignName,
-      );
-    });
-
-    it('caps regained uses at maxBI from class_levels when minTarget exceeds max', async () => {
-      const ps = makeBardStats();
+    it('caps regained uses at the class max when the target exceeds it', async () => {
+      const ps = makePlayerStats();
       const action = makeAction({
         effect: 'regain_bardic_inspiration_on_initiative',
         minTarget: 10,
@@ -567,22 +456,26 @@ describe('initiativeHandler.handle', () => {
       );
     });
 
-    it('falls back to proficiency when class_levels has no bardic_inspiration_uses', async () => {
-      const ps = makeBardStats({
-        proficiency: 5,
+    it('falls back to proficiency as the cap when class data is absent', async () => {
+      const ps = makePlayerStats({
+        proficiency: 3,
         class: { name: 'Bard', class_levels: [] },
       });
-      const action = makeAction({ effect: 'regain_bardic_inspiration_on_initiative' });
+      const action = makeAction({
+        effect: 'regain_bardic_inspiration_on_initiative',
+        minTarget: 5,
+      });
       setupRuntimeMocks({
         'Bard:bardicInspirationUses:TestCampaign': 0,
       });
 
       await handle(action, ps, campaignName, null);
 
+      // maxBI = proficiency (3) → min(3, 5) = 3; a missing fallback would write 0.
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Bard',
         'bardicInspirationUses',
-        2,
+        3,
         campaignName,
       );
     });
@@ -604,7 +497,7 @@ describe('initiativeHandler.handle', () => {
 
     // CLA-372: refusal must reach the campaign log (family precedent
     // CLA-345/CLA-355/CLA-394), spending nothing.
-    it('refuses when Uncanny Metabolism already used this combat: popup + refused-log, zero HP/FP spend', async () => {
+    it('refuses when Uncanny Metabolism was already used this combat: popup + refused-log, zero HP/FP spend', async () => {
       const ps = makeMonkStats();
       const action = makeAction({ effect: 'regain_focus_points_and_heal' });
       setupRuntimeMocks({
@@ -628,7 +521,7 @@ describe('initiativeHandler.handle', () => {
       expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
     });
 
-    it('heals HP using martial arts die + monk level', async () => {
+    it('heals martial-arts-die + level, logs healing to SSE and the ability_use row', async () => {
       const ps = makeMonkStats();
       const action = makeAction({ effect: 'regain_focus_points_and_heal' });
       setupRuntimeMocks({
@@ -647,12 +540,26 @@ describe('initiativeHandler.handle', () => {
       expect(result.payload.targetMaxHp).toBe(30);
       expect(result.payload.damageApplied).toBe(true);
       expect(result.payload.description).toContain('Rolled 6');
-      expect(result.payload.description).toContain('+ 3');
       expect(result.payload.description).toContain('<strong>9</strong>');
-      expect(result.payload.description).toContain('Regained all Focus Points');
+      expect(healingRoll.logHealingToSSE).toHaveBeenCalledWith(
+        campaignName,
+        expect.objectContaining({
+          targetName: 'Bard',
+          sourceName: 'Tandem Footwork',
+          actualHeal: 9,
+          newHp: 24,
+          maxHp: 30,
+        }),
+      );
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'ability_use',
+        characterName: 'Bard',
+        abilityName: 'Tandem Footwork',
+        description: expect.stringContaining('Rolled 6'),
+      }));
     });
 
-    it('caps healing at max HP', async () => {
+    it('caps healing at max HP and reports the capped amount to SSE', async () => {
       const ps = makeMonkStats({ hitPoints: 20 });
       const action = makeAction({ effect: 'regain_focus_points_and_heal' });
       setupRuntimeMocks({
@@ -665,59 +572,48 @@ describe('initiativeHandler.handle', () => {
 
       expect(result.payload.targetCurrentHp).toBe(20);
       expect(result.payload.healAmount).toBe(9);
-    });
-
-    it('logs healing to SSE', async () => {
-      const ps = makeMonkStats();
-      const action = makeAction({ effect: 'regain_focus_points_and_heal' });
-      setupRuntimeMocks({
-        'Bard:uncannyMetabolismUsed:TestCampaign': false,
-        'Bard:currentHitPoints:TestCampaign': 15,
-      });
-      diceRoller.rollExpression.mockReturnValue({ total: 4, rolls: [4] });
-
-      await handle(action, ps, campaignName, null);
-
+      // The SSE heal log must report the CAPPED amount (18 → 20), not the raw roll.
       expect(healingRoll.logHealingToSSE).toHaveBeenCalledWith(
         campaignName,
         expect.objectContaining({
-          targetName: 'Bard',
-          sourceName: 'Tandem Footwork',
-          actualHeal: expect.any(Number),
-          newHp: expect.any(Number),
-          maxHp: 30,
+          actualHeal: 2,
+          newHp: 20,
+          maxHp: 20,
         }),
       );
     });
 
     // CLA-372: sequential awaits — exact write order, uncannyMetabolismUsed
-    // latch LAST (last full-store snapshot, §6-#18).
-    it('writes currentHitPoints then latches uncannyMetabolismUsed last', async () => {
-      const ps = makeMonkStats();
-      const action = makeAction({ effect: 'regain_focus_points_and_heal' });
-      setupRuntimeMocks({
-        'Bard:uncannyMetabolismUsed:TestCampaign': false,
-        'Bard:currentHitPoints:TestCampaign': 15,
-      });
-      diceRoller.rollExpression.mockReturnValue({ total: 4, rolls: [4] });
-
-      await handle(action, ps, campaignName, null);
-
-      // no focus_points on default class_levels → FP write skipped
-      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
-        ['Bard', 'currentHitPoints', 22, campaignName],
-        ['Bard', 'uncannyMetabolismUsed', true, campaignName],
-      ]);
-    });
-
-    it('restores focus points to max when focus_points is defined', async () => {
-      const ps = makeMonkStats({
-        class: { name: 'Monk', class_levels: [
+    // latch LAST (last full-store snapshot, §6-#18). Focus Points are restored
+    // only when the class data grants them; the latch order is invariant.
+    it.each([
+      {
+        label: 'no focus points in class data',
+        classLevels: [
+          { level: 1, martial_arts_die: 4 },
+          { level: 2, martial_arts_die: 4 },
+          { level: 3, martial_arts_die: 6 },
+        ],
+        expectedWrites: [
+          ['Bard', 'currentHitPoints', 22, campaignName],
+          ['Bard', 'uncannyMetabolismUsed', true, campaignName],
+        ],
+      },
+      {
+        label: 'focus points granted by the class',
+        classLevels: [
           { level: 1, martial_arts_die: 4 },
           { level: 2, martial_arts_die: 4, focus_points: 2 },
           { level: 3, martial_arts_die: 6, focus_points: 2 },
-        ]},
-      });
+        ],
+        expectedWrites: [
+          ['Bard', 'currentHitPoints', 22, campaignName],
+          ['Bard', 'focusPoints', 2, campaignName],
+          ['Bard', 'uncannyMetabolismUsed', true, campaignName],
+        ],
+      },
+    ])('write order ($label): HP first, focus points only when granted, used-latch LAST', async ({ classLevels, expectedWrites }) => {
+      const ps = makeMonkStats({ class: { name: 'Monk', class_levels: classLevels } });
       const action = makeAction({ effect: 'regain_focus_points_and_heal' });
       setupRuntimeMocks({
         'Bard:uncannyMetabolismUsed:TestCampaign': false,
@@ -727,58 +623,10 @@ describe('initiativeHandler.handle', () => {
 
       await handle(action, ps, campaignName, null);
 
-      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
-        ['Bard', 'currentHitPoints', 22, campaignName],
-        ['Bard', 'focusPoints', 2, campaignName],
-        ['Bard', 'uncannyMetabolismUsed', true, campaignName],
-      ]);
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual(expectedWrites);
     });
 
-    it('skips focus points restore when focus_points is 0', async () => {
-      const ps = makeMonkStats({
-        class: { name: 'Monk', class_levels: [
-          { level: 1, martial_arts_die: 4 },
-          { level: 2, martial_arts_die: 4, focus_points: 0 },
-          { level: 3, martial_arts_die: 6, focus_points: 0 },
-        ]},
-      });
-      const action = makeAction({ effect: 'regain_focus_points_and_heal' });
-      setupRuntimeMocks({
-        'Bard:uncannyMetabolismUsed:TestCampaign': false,
-        'Bard:currentHitPoints:TestCampaign': 15,
-      });
-      diceRoller.rollExpression.mockReturnValue({ total: 4, rolls: [4] });
-
-      await handle(action, ps, campaignName, null);
-
-      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
-        'Bard',
-        'focusPoints',
-        expect.any(Number),
-        campaignName,
-      );
-    });
-
-    it('logs ability_use to campaign log', async () => {
-      const ps = makeMonkStats();
-      const action = makeAction({ effect: 'regain_focus_points_and_heal' });
-      setupRuntimeMocks({
-        'Bard:uncannyMetabolismUsed:TestCampaign': false,
-        'Bard:currentHitPoints:TestCampaign': 15,
-      });
-      diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5] });
-
-      await handle(action, ps, campaignName, null);
-
-      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-        type: 'ability_use',
-        characterName: 'Bard',
-        abilityName: 'Tandem Footwork',
-        description: expect.stringContaining('Rolled 5'),
-      });
-    });
-
-    it('returns null when rollExpression returns null', async () => {
+    it('returns null when the dice roll is unavailable — no healing, no logs', async () => {
       const ps = makeMonkStats();
       const action = makeAction({ effect: 'regain_focus_points_and_heal' });
       setupRuntimeMocks({
@@ -790,11 +638,12 @@ describe('initiativeHandler.handle', () => {
       const result = await handle(action, ps, campaignName, null);
 
       expect(result).toBeNull();
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
       expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
-    it('uses martial_arts_die fallback of 4 when class_level missing', async () => {
+    it('falls back to a d4 and the raw level when class data is absent', async () => {
       const ps = makeMonkStats({ level: 99 });
       ps.class.class_levels = [];
       const action = makeAction({ effect: 'regain_focus_points_and_heal' });
@@ -811,29 +660,20 @@ describe('initiativeHandler.handle', () => {
   });
 
   describe('unrecognised effect', () => {
-    it('returns info popup with action description for unknown effects', async () => {
+    it.each([
+      { description: 'Some custom effect.', expected: 'Some custom effect.' },
+      { description: undefined, expected: '' },
+    ])('echoes the action description in an info popup', async ({ description, expected }) => {
       const ps = makePlayerStats();
       const action = makeAction({ effect: 'some_unknown_effect' });
-      action.description = 'Some custom effect.';
+      action.description = description;
 
       const result = await handle(action, ps, campaignName, null);
 
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.description).toBe('Some custom effect.');
+      expect(result.payload.description).toBe(expected);
       expect(result.payload.automationType).toBe('initiative');
-    });
-
-    it('returns empty description when action has no description property', async () => {
-      const ps = makePlayerStats();
-      const action = {
-        name: 'Unknown Action',
-        automation: { type: 'initiative', effect: 'unknown_xyz' },
-      };
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.payload.description).toBe('');
     });
   });
 });

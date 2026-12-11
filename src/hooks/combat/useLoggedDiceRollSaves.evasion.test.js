@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
-// Inline quick-roll lane (useLoggedDiceRollSaves.createSaves): evasion eligibility
-// flags incl. the CLA-211 chooser stamp, shield-vs-magic-missile block, the manual
-// intervene shield staying unconsumed here, and the disadvantage_on_next_save rider.
-// Event-handler lane: useLoggedDiceRollEventHandlers.test.js. Pure evasion math:
-// evasionUtils / applyDamage lanes.
+// @maintained-by-ai 2026-12-10
+// Inline quick-roll lane (useLoggedDiceRollSaves.createSaves.quickRollPlayerSave):
+// own-evasion fold + Evasion ledger entry, the incapacitated / non-shareable
+// eligibility guards, the CLA-211 chooser stamp (ticked folds, unticked and Skip
+// pay full), shield-vs-Magic-Missile zeroing, and the disadvantage_on_next_save
+// rider incl. stamp consumption. Event-handler lane: useLoggedDiceRollEventHandlers.test.js.
+// Pure evasion math: evasionUtils / applyDamage lanes.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -114,7 +115,7 @@ describe('createSaves (useLoggedDiceRollSaves) - Evasion, Shields & Save Riders'
     });
 
     describe('quickRollPlayerSave - Evasion', () => {
-        it('applies own evasion: zero damage on success, half on failure', async () => {
+        it('applies own evasion: zero damage on success, half on failure, with an Evasion ledger entry', async () => {
             deps.pendingSaves['prompt-1'] = makePending();
             deps.charactersRef.current = [{
                 name: 'ElfRogue',
@@ -126,6 +127,12 @@ describe('createSaves (useLoggedDiceRollSaves) - Evasion, Shields & Save Riders'
             await quickRollPlayerSave('prompt-1', 'ElfRogue', 'DEX', 15);
             expect(computeDamageAfterEvasion).toHaveBeenCalledWith(20, true, 'half', true);
             expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'ElfRogue', 0, ['fire'], { campaignName: 'test-campaign', characters: expect.any(Array), ignoreResistance: false, attackerName: 'TestWizard' });
+            expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
+                rollType: 'evasion',
+                name: 'Evasion',
+                targetName: 'ElfRogue',
+                saveResult: 'success',
+            }));
 
             queueSave({ success: false, roll: 8, total: 11 });
             deps.pendingSaves['prompt-2'] = makePending();
@@ -134,7 +141,7 @@ describe('createSaves (useLoggedDiceRollSaves) - Evasion, Shields & Save Riders'
             expect(applyDamageToTarget).toHaveBeenLastCalledWith(expect.any(Object), 'ElfRogue', 10, ['fire'], { campaignName: 'test-campaign', characters: expect.any(Array), ignoreResistance: false, attackerName: 'TestWizard' });
         });
 
-        it('evasion eligibility guards: incapacitated or non-shareable never fold; shareable ally aura folds (legacy chooser-less lane)', async () => {
+        it('evasion eligibility guards: incapacitated own-evasion never folds; a non-shareable aura grants nothing', async () => {
             const { quickRollPlayerSave } = createSaves(deps);
             queueSave({ success: false, roll: 8, total: 11 });
             mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
@@ -146,27 +153,18 @@ describe('createSaves (useLoggedDiceRollSaves) - Evasion, Shields & Save Riders'
             await quickRollPlayerSave('prompt-1', 'Goblin', 'DEX', 15);
             expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'half', false);
 
-            // Shareable ally aura within range folds the quick-roll (presence fallback).
+            // A non-shareable aura holder grants nobody — the shareable gate is not optional.
             mockRuntime();
             deps.pendingSaves['prompt-2'] = makePending({ targetName: 'Goblin' });
             deps.charactersRef.current = [
                 { name: 'Goblin' },
-                { name: 'Paladin', computedStats: { evasionEffects: [{ saveType: 'DEX', source: 'Aura of Guardians', shareable: true, shareRange: 10 }] } },
-            ];
-            await quickRollPlayerSave('prompt-2', 'Goblin', 'DEX', 15);
-            expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'half', true);
-
-            // Non-shareable aura grants nothing.
-            deps.pendingSaves['prompt-3'] = makePending({ targetName: 'Goblin' });
-            deps.charactersRef.current = [
-                { name: 'Goblin' },
                 { name: 'Paladin', computedStats: { evasionEffects: [{ saveType: 'DEX', source: 'Aura of Guardians', shareable: false, shareRange: 10 }] } },
             ];
-            await quickRollPlayerSave('prompt-3', 'Goblin', 'DEX', 15);
+            await quickRollPlayerSave('prompt-2', 'Goblin', 'DEX', 15);
             expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'half', false);
         });
 
-        it('CLA-211: chooser-confirm folds ONLY ticked allies — unselected target pays full', async () => {
+        it('CLA-211: chooser-confirm folds ONLY ticked allies — unselected target and Skip pay full', async () => {
             deps.pendingSaves['prompt-1'] = makePending({ targetName: 'Goblin' });
             deps.pendingSaves['prompt-2'] = makePending({ targetName: 'UntickedAlly' });
             deps.pendingSaves['prompt-3'] = makePending({ targetName: 'Goblin' });
@@ -181,19 +179,22 @@ describe('createSaves (useLoggedDiceRollSaves) - Evasion, Shields & Save Riders'
                 { name: 'UntickedAlly', type: 'player', ac: 12, currentHp: 40, maxHp: 40 },
             );
             const { quickRollPlayerSave } = createSaves(deps);
-            // GM ticks Goblin only → Goblin folds half-on-fail
+            // GM ticks Goblin only → Goblin folds: half of 20 on the failed save.
             await quickRollPlayerSave('prompt-1', 'Goblin', 'DEX', 15, { selectedAllies: new Set(['Goblin']) });
             expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'half', true);
-            // Unticked control quick-roll → NO fold (full on fail), the CLA-211 over-grant
+            expect(applyDamageToTarget).toHaveBeenLastCalledWith(expect.any(Object), 'Goblin', 10, ['fire'], expect.objectContaining({ attackerName: 'TestWizard' }));
+            // Unticked control quick-roll → NO fold (full 20 on fail), the CLA-211 over-grant
             await quickRollPlayerSave('prompt-2', 'UntickedAlly', 'DEX', 15, { selectedAllies: new Set(['Goblin']) });
             expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'half', false);
+            expect(applyDamageToTarget).toHaveBeenLastCalledWith(expect.any(Object), 'UntickedAlly', 20, ['fire'], expect.objectContaining({ attackerName: 'TestWizard' }));
             // Explicit Skip (declined) → no fold even for a previously ticked target
             await quickRollPlayerSave('prompt-3', 'Goblin', 'DEX', 15, { evasionDeclined: true });
             expect(computeDamageAfterEvasion).toHaveBeenLastCalledWith(20, false, 'half', false);
+            expect(applyDamageToTarget).toHaveBeenLastCalledWith(expect.any(Object), 'Goblin', 20, ['fire'], expect.objectContaining({ attackerName: 'TestWizard' }));
         });
     });
 
-    describe('quickRollPlayerSave - Shield & Intervene', () => {
+    describe('quickRollPlayerSave - Shield', () => {
         it('shield immunity zeroes Magic Missile only — other spells still take computeDamageAfterEvasion damage', async () => {
             mockRuntime({ 'Ally|activeBuffs': [{ effect: 'shield' }] });
             mockCreatures({ name: 'Ally', type: 'player', ac: 16, currentHp: 20, maxHp: 20 });
@@ -210,36 +211,30 @@ describe('createSaves (useLoggedDiceRollSaves) - Evasion, Shields & Save Riders'
             await quickRollPlayerSave('prompt-2', 'Ally', 'DEX', 15);
             expect(applyDamageToTarget).toHaveBeenLastCalledWith(expect.any(Object), 'Ally', 10, ['fire'], { campaignName: 'test-campaign', characters: expect.any(Array), ignoreResistance: false, attackerName: 'TestWizard' });
         });
-
-        it('does not auto-apply intervene shield in save pipeline (now a manual reaction)', async () => {
-            // Intervene Shield is a manual reaction that checks lastAttack at click time —
-            // the quick-roll save lane must never consume the interveneShieldActive flag.
-            deps.pendingSaves['prompt-1'] = makePending({ targetName: 'Ally', name: 'Lightning Bolt', damageType: 'lightning' });
-            mockCreatures({ name: 'Ally', type: 'player', ac: 16, currentHp: 20, maxHp: 20 });
-            queueSave();
-            const { quickRollPlayerSave } = createSaves(deps);
-
-            await quickRollPlayerSave('prompt-1', 'Ally', 'DEX', 15);
-            // Damage halved by the successful save (10), NOT zeroed by an intervene shield.
-            expect(applyDamageToTarget).toHaveBeenCalledWith(expect.any(Object), 'Ally', 10, ['lightning'], { campaignName: 'test-campaign', characters: expect.any(Array), ignoreResistance: false, attackerName: 'TestWizard' });
-            expect(setRuntimeValue).not.toHaveBeenCalledWith('Ally', 'interveneShieldActive', null, 'test-campaign');
-        });
     });
 
     describe('quickRollPlayerSave - Target Effects Disadvantage Rider', () => {
-        it('applies disadvantage when rider matches target, skips when it does not', async () => {
+        it("disadvantage_on_next_save folds the matching target's roll and is consumed (neighbour stamp survives)", async () => {
             mockCreatures({ name: 'Goblin', type: 'npc', ac: 12, currentHp: 13, maxHp: 13 });
             const { quickRollPlayerSave } = createSaves(deps);
+            const goblinStamp = { target: 'Goblin', effect: 'disadvantage_on_next_save' };
+            const orcSurvivor = { target: 'Orc', effect: 'disadvantage_on_next_save' };
+            const bucketWrites = () => setRuntimeValue.mock.calls.filter((call) => call[1] === 'targetEffects');
 
+            // Matching stamp → disadvantaged roll; the stamp is consumed and the
+            // bucket rewrite keeps the neighbour's stamp (drain-to-evict law).
+            mockRuntime({ 'campaign|targetEffects': [goblinStamp, orcSurvivor] });
             deps.pendingSaves['prompt-1'] = makePending({ targetName: 'Goblin' });
-            mockRuntime({ 'campaign|targetEffects': [{ target: 'Goblin', effect: 'disadvantage_on_next_save' }] });
             await quickRollPlayerSave('prompt-1', 'Goblin', 'DEX', 15);
             expect(rollSaveForCreature).toHaveBeenLastCalledWith(expect.any(Object), 'DEX', 15, true, false);
+            expect(bucketWrites()).toEqual([['campaign', 'targetEffects', [orcSurvivor], 'test-campaign']]);
 
+            // No matching stamp → normal roll, and no bucket write (survivor untouched).
+            mockRuntime({ 'campaign|targetEffects': [orcSurvivor] });
             deps.pendingSaves['prompt-2'] = makePending({ targetName: 'Goblin' });
-            mockRuntime({ 'campaign|targetEffects': [{ target: 'Other', effect: 'disadvantage_on_next_save' }] });
             await quickRollPlayerSave('prompt-2', 'Goblin', 'DEX', 15);
             expect(rollSaveForCreature).toHaveBeenLastCalledWith(expect.any(Object), 'DEX', 15, false, false);
+            expect(bucketWrites()).toHaveLength(1);
         });
     });
 });

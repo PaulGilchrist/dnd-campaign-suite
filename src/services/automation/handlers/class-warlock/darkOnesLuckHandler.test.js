@@ -1,13 +1,13 @@
-// @maintained-by-ai 2026-10-15
-// Main lane for darkOnesLuckHandler: owns popup/description formatting (full-string
-// own-composition pins), rollType branches (check/skill/save, null-saveType label),
-// guard logic (uses-zero, attacker filtering, rollType matching, no-side-effect on
-// rejection), and Cha-clamp/mock-call-arg pins (exact getRuntimeValue keys, exact
-// setRuntimeValue args, log "Uses remaining: X/maxUses" denominator). The real-store
-// seams (absent-key ?? maxUses default, store write-back, 0-roundtrip no-fallback,
-// absent lastAttack) are owned by darkOnesLuckHandler.integration.test.js — do not
-// duplicate them here. Deterministic: runtime, log, and dice are all mocked;
-// turn-based only, no timers.
+// @maintained-by-ai 2026-12-11
+// Main lane for darkOnesLuckHandler: owns popup/log description formatting
+// (full-string own-composition pins), the max(1, chaMod) clamp (pinned through
+// the log denominator), rollType branches (check/skill alias, save with
+// uppercased saveType, null-saveType fallback), and the guard refusals
+// (uses-zero, foreign attacker, non-check/save rollType) with their
+// no-side-effect pins. The real-store seams (absent-key ?? maxUses default,
+// store write-back, 0-roundtrip no-fallback, absent lastAttack) are owned by
+// darkOnesLuckHandler.integration.test.js — do not duplicate them here.
+// Deterministic: runtime, log, and dice are all mocked; turn-based only, no timers.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { handle } from './darkOnesLuckHandler.js';
@@ -94,180 +94,103 @@ describe('darkOnesLuckHandler.handle', () => {
         vi.restoreAllMocks();
     });
 
-    describe('guard: no uses remaining', () => {
-        it('should return popup when uses are zero', async () => {
-            mockRuntime(0, makeCheck());
+    it('refuses with a popup and one refusal log row when no uses remain, spending nothing', async () => {
+        mockRuntime(0, makeCheck());
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName);
+        const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.name).toBe("Dark One's Own Luck");
-            expect(result.payload.description).toBe(
-                "Dark One's Own Luck has no uses remaining. Recharges on a Long Rest."
-            );
-            expect(result.payload.automation).toEqual(makeAction().automation);
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            // W13=G12c promotion (G11-a list): exactly one refusal row, zero
-            // game-state writes.
-            expect(addEntry).toHaveBeenCalledTimes(1);
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'automation',
-                automationType: 'dark_ones_own_luck_refused',
-                reason: 'no_uses_remaining',
-                description: "Dark One's Own Luck refused: no uses remaining (recharges on a Long Rest). Nothing spent.",
-            }));
-        });
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.name).toBe("Dark One's Own Luck");
+        expect(result.payload.description).toBe(
+            "Dark One's Own Luck has no uses remaining. Recharges on a Long Rest."
+        );
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // Exactly one refusal row, zero game-state writes.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'dark_ones_own_luck_refused',
+            reason: 'no_uses_remaining',
+            description: "Dark One's Own Luck refused: no uses remaining (recharges on a Long Rest). Nothing spent.",
+        }));
     });
 
-    describe('guard: CHA modifier affects maxUses', () => {
-        it('should clamp maxUses to minimum of 1 when CHA modifier is negative', async () => {
-            mockRuntime(1, makeCheck(), -4);
-            mockDieRoll(5);
+    it('clamps maxUses to 1 when the CHA modifier is negative', async () => {
+        mockRuntime(1, makeCheck(), -4);
+        mockDieRoll(5);
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName);
+        await handle(makeAction(), makePlayerStats(), campaignName);
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('Modified: d20(8) + 5 + 1d10(5) = <b>18</b>');
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                playerName, 'darkOnesLuckUses', 0, campaignName
-            );
-            // Pin the max(1, chaMod) clamp via the log denominator (would be /-4 unclamped)
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                description: expect.stringContaining('Uses remaining: 0/1.'),
-            }));
-        });
-
-        it('should use CHA modifier as maxUses when positive', async () => {
-            mockRuntime(5, makeCheck(), 3);
-            mockDieRoll(5);
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName);
-
-            expect(result.type).toBe('popup');
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                playerName, 'darkOnesLuckUses', 4, campaignName
-            );
-            // maxUses denominator in the log equals the CHA modifier
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                description: expect.stringContaining('Uses remaining: 4/3.'),
-            }));
-        });
+        expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'darkOnesLuckUses', 0, campaignName);
+        // The log denominator IS the clamp: unclamped it would read "Uses remaining: 0/-4."
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            description: expect.stringContaining('Uses remaining: 0/1.'),
+        }));
     });
 
-    describe('guard: no recent check or save', () => {
-        it('should reject when lastAttack is by a different character', async () => {
-            mockRuntime(1, makeCheck({ attackerName: 'Goblin', checkName: 'Stealth' }), 3);
+    const staleRollCases = [
+        { label: 'was made by another character', overrides: { attackerName: 'Goblin', checkName: 'Stealth' } },
+        { label: 'was not a check, skill, or save', overrides: { rollType: 'attack' } },
+    ];
+    it.each(staleRollCases)('refuses with no side effects when the last roll $label', async ({ overrides }) => {
+        mockRuntime(1, makeCheck(overrides), 3);
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName);
+        const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe(
-                `No recent ability check or saving throw found for ${playerName}. ` +
-                'This feature can only be used shortly after an ability check or saving throw.'
-            );
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-        });
-
-        it('should reject when lastAttack has no matching rollType', async () => {
-            mockRuntime(1, makeCheck({ rollType: 'attack' }), 3);
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('No recent ability check');
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-        });
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe(
+            `No recent ability check or saving throw found for ${playerName}. ` +
+            'This feature can only be used shortly after an ability check or saving throw.'
+        );
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
     });
 
-    describe('ability check handling', () => {
-        it('should enhance check result with d10 roll', async () => {
-            mockRuntime(1, makeCheck({ d20: 8, bonus: 5, checkName: 'Stealth check' }), 3);
-            mockDieRoll(10);
+    it.each(['check', 'skill'])('enhances a recent %s: spends one use, shows the +1d10, logs the use', async (rollType) => {
+        mockRuntime(1, makeCheck({ rollType, checkName: 'Stealth check' }), 3);
+        mockDieRoll(10);
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName);
+        const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.name).toBe("Dark One's Own Luck");
-            // Full-string pin of the popup description template (own composition)
-            expect(result.payload.description).toBe(
-                "<b>Dark One's Own Luck</b><br/>Stealth check: d20(8) + 5 = 13" +
-                ' → Modified: d20(8) + 5 + 1d10(10) = <b>23</b>'
-            );
-            expect(result.payload.automation).toEqual(makeAction().automation);
-            // Exact-key pins for the two runtime reads
-            expect(getRuntimeValue).toHaveBeenCalledWith(playerName, 'darkOnesLuckUses', campaignName);
-            expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', campaignName);
-        });
-
-        it('should handle rollType skill the same as check', async () => {
-            mockRuntime(1, makeCheck({ rollType: 'skill', checkName: 'Athletics check' }), 3);
-            mockDieRoll(7);
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('Athletics check');
-            expect(result.payload.description).toContain('d20(8) + 5 = 13');
-            expect(result.payload.description).toContain('1d10(7) = <b>20</b>');
-        });
-
-        it('should log the ability use', async () => {
-            mockRuntime(1, makeCheck(), 3);
-            mockDieRoll(7);
-
-            await handle(makeAction(), makePlayerStats(), campaignName);
-
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'ability_use',
-                characterName: playerName,
-                abilityName: "Dark One's Own Luck",
-                // Full-string pin of the log description (own composition)
-                description: 'TestWarlock used Dark One\'s Own Luck: +1d10(7) to ability check/saving throw. Uses remaining: 0/3.',
-                timestamp: expect.any(Number),
-            }));
-        });
+        expect(result.type).toBe('popup');
+        // Full-string pin of the popup description template (own composition)
+        expect(result.payload.description).toBe(
+            "<b>Dark One's Own Luck</b><br/>Stealth check: d20(8) + 5 = 13" +
+            ' → Modified: d20(8) + 5 + 1d10(10) = <b>23</b>'
+        );
+        expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'darkOnesLuckUses', 0, campaignName);
+        // Full-string pin of the log description; the "/3" denominator pins maxUses = CHA modifier
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'ability_use',
+            characterName: playerName,
+            abilityName: "Dark One's Own Luck",
+            description: "TestWarlock used Dark One's Own Luck: +1d10(10) to ability check/saving throw. Uses remaining: 0/3.",
+            timestamp: expect.any(Number),
+        }));
     });
 
-    describe('saving throw handling', () => {
-        it('should enhance save result with d10 roll', async () => {
-            mockRuntime(1, makeSave({ d20: 12, bonus: 3, saveType: 'wisdom' }), 3);
-            mockDieRoll(3);
+    it('enhances a save and labels it with the uppercased save type', async () => {
+        mockRuntime(1, makeSave({ d20: 12, bonus: 3, saveType: 'wisdom' }), 3);
+        mockDieRoll(3);
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName);
+        const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
-            expect(result.type).toBe('popup');
-            // Label is the full uppercased saveType
-            expect(result.payload.description).toContain('WISDOM: d20(12) + 3 = 15');
-            expect(result.payload.description).toContain('1d10(3) = <b>18</b>');
-        });
-
-        it('should use Save label when saveType is null', async () => {
-            mockRuntime(1, makeSave({ saveType: null }), 3);
-            mockDieRoll(5);
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('Save: d20(12) + 3 = 15');
-            expect(result.payload.description).toContain('1d10(5) = <b>20</b>');
-        });
+        expect(result.payload.description).toBe(
+            "<b>Dark One's Own Luck</b><br/>WISDOM: d20(12) + 3 = 15" +
+            ' → Modified: d20(12) + 3 + 1d10(3) = <b>18</b>'
+        );
     });
 
-    describe('priority: check over save', () => {
-        it('should prefer ability check over saving throw', async () => {
-            mockRuntime(1, makeCheck({ d20: 5, bonus: 2, checkName: 'Arcana check' }), 3);
-            mockDieRoll(1);
+    it('falls back to the "Save" label when saveType is null', async () => {
+        mockRuntime(1, makeSave({ saveType: null }), 3);
+        mockDieRoll(5);
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName);
+        const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
-            expect(result.payload.description).toContain('Arcana check');
-            expect(result.payload.description).toContain('1d10(1) = <b>8</b>');
-            expect(result.payload.description).not.toContain('WIS');
-            expect(result.payload.description).not.toContain('save');
-        });
+        expect(result.payload.description).toBe(
+            "<b>Dark One's Own Luck</b><br/>Save: d20(12) + 3 = 15" +
+            ' → Modified: d20(12) + 3 + 1d10(5) = <b>20</b>'
+        );
     });
 });

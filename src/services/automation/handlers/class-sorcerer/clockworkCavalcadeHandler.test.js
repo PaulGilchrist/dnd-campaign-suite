@@ -1,7 +1,10 @@
-// @maintained-by-ai 2026-10-15 — deterministic uses-ledger / heal-pool / popup-composition contract of
+// @maintained-by-ai 2026-12-11 — deterministic uses-ledger / heal-pool / popup-composition contract of
 // clockworkCavalcadeHandler with every collaborator mocked; popup strings are full-string
 // own-composition pins. Dispelling internals are owned by clockworkCavalcadeDispel.test.js
 // (this file pins delegation only). Consumer modal-wiring lives in useCharActionsModalHandlers.*.
+// The no-uses-and-insufficient-SP refusal is pinned once across all three confirm lanes
+// (heal/dispel/repair share consumeUse's not-ok path); consumeUse's own refusal return is
+// observed through those popups — no separate direct test.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
     handle,
@@ -121,28 +124,25 @@ describe('clockworkCavalcadeHandler', () => {
     });
 
     describe('handle', () => {
-        it('returns a clockworkCavalcade modal with default maxHeal and restoreCost', async () => {
-            const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN);
+        it.each([
+            ['defaults', 100, 7, { type: 'clockwork_cavalcade' }],
+            ['automation overrides', 50, 5, { type: 'clockwork_cavalcade', maxHeal: 50, restoreCost: 5 }],
+        ])('returns a clockworkCavalcade modal with %s maxHeal %i and restoreCost %i',
+            async (_kind, maxHeal, restoreCost, automation) => {
+                const action = makeAction({ automation });
+                const result = await handle(action, makePlayerStats(), CAMPAIGN);
 
-            expect(result.type).toBe('modal');
-            expect(result.modalName).toBe('clockworkCavalcade');
-            expect(result.payload).toEqual(expect.objectContaining({
-                featureName: 'Clockwork Cavalcade',
-                playerName: 'TestSorcerer',
-                campaignName: CAMPAIGN,
-                maxHeal: 100,
-                restoreCost: 7,
-                auto: { type: 'clockwork_cavalcade' },
-            }));
-        });
-
-        it('uses automation-provided maxHeal and restoreCost', async () => {
-            const action = makeAction({ automation: { type: 'clockwork_cavalcade', maxHeal: 50, restoreCost: 5 } });
-            const result = await handle(action, makePlayerStats(), CAMPAIGN);
-
-            expect(result.payload.maxHeal).toBe(50);
-            expect(result.payload.restoreCost).toBe(5);
-        });
+                expect(result.type).toBe('modal');
+                expect(result.modalName).toBe('clockworkCavalcade');
+                expect(result.payload).toEqual(expect.objectContaining({
+                    featureName: 'Clockwork Cavalcade',
+                    playerName: 'TestSorcerer',
+                    campaignName: CAMPAIGN,
+                    maxHeal,
+                    restoreCost,
+                    auto: automation,
+                }));
+            });
 
         it('gathers only creatures within range as targets', async () => {
             isWithinRange.mockImplementation(async (_from, targetName) => targetName === 'Ally');
@@ -218,20 +218,6 @@ describe('clockworkCavalcadeHandler', () => {
                 description: 'TestSorcerer restored Clockwork Cavalcade by spending 7 Sorcery Points.',
             }));
         });
-
-        it('returns not ok when no uses remain and SP are insufficient', async () => {
-            useRuntimeState.getRuntimeValue.mockReturnValue('0');
-            getCurrentSorceryPoints.mockReturnValue(3);
-
-            const result = await consumeUse(makeAction(), makePlayerStats(), CAMPAIGN);
-
-            expect(result).toEqual({
-                ok: false,
-                reason: 'Clockwork Cavalcade has no uses remaining. You need 7 Sorcery Points to restore it, but you only have 3.',
-            });
-            expect(spendSorceryPoints).not.toHaveBeenCalled();
-            expect(getUsesCalls()).toHaveLength(0);
-        });
     });
 
     describe('confirmClockworkCavalcadeHeal', () => {
@@ -298,15 +284,18 @@ describe('clockworkCavalcadeHandler', () => {
             expect(total).toBe(100);
         });
 
-        it('spends pool by actual healed amount, not allocated amount', async () => {
+        it('clamps each heal to the target missing HP (player runtime HP, NPC summary HP) and caps the log at max', async () => {
             getCombatContext.mockResolvedValue(makeCombatSummary([
                 { name: 'Ally', type: 'player', currentHp: 1, maxHp: 1 },
                 { name: 'Enemy', type: 'npc', currentHp: 30, maxHp: 40 },
+                { name: 'Wounded', type: 'player', currentHp: 1, maxHp: 1 },
             ]));
-            useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
+            useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
                 if (key === USES_KEY) return '1';
-                if (key === 'currentHitPoints') return 133;
-                if (key === 'hitPoints') return 143;
+                if (name === 'Ally' && key === 'currentHitPoints') return 133;
+                if (name === 'Ally' && key === 'hitPoints') return 143;
+                if (name === 'Wounded' && key === 'currentHitPoints') return 140;
+                if (name === 'Wounded' && key === 'hitPoints') return 143;
                 return null;
             });
 
@@ -314,36 +303,19 @@ describe('clockworkCavalcadeHandler', () => {
                 makeAction(),
                 makePlayerStats(),
                 CAMPAIGN,
-                { Ally: 50, Enemy: 50 },
+                { Ally: 50, Enemy: 50, Wounded: 63 },
                 100
             );
 
+            // Ally: 143-133 = 10 missing; Enemy: 40-30 = 10 missing; Wounded: 143-140 = 3 missing.
             expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Ally', 10, CAMPAIGN);
             expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Enemy', 10, CAMPAIGN);
+            expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Wounded', 3, CAMPAIGN);
+            const woundedLog = hpChangeLogs().find(l => l.targetName === 'Wounded');
+            expect(woundedLog).toEqual(expect.objectContaining({ delta: 3, currentHp: 143, maxHp: 143, isHealing: true }));
             expect(result.payload.description).toBe(
-                'Clockwork Cavalcade (Heal) restored 20 HP across 2 creature(s) in the Cube: Ally (+10 HP), Enemy (+10 HP).'
+                'Clockwork Cavalcade (Heal) restored 23 HP across 3 creature(s) in the Cube: Ally (+10 HP), Enemy (+10 HP), Wounded (+3 HP).'
             );
-        });
-
-        it('returns a not-consumed popup without healing anyone when no uses and insufficient SP', async () => {
-            useRuntimeState.getRuntimeValue.mockReturnValue('0');
-            getCurrentSorceryPoints.mockReturnValue(3);
-
-            const result = await confirmClockworkCavalcadeHeal(
-                makeAction(),
-                makePlayerStats(),
-                CAMPAIGN,
-                { Ally: 10 },
-                100
-            );
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe(
-                'Clockwork Cavalcade has no uses remaining. You need 7 Sorcery Points to restore it, but you only have 3.'
-            );
-            expect(applyHealingToTarget).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-            expect(getUsesCalls()).toHaveLength(0);
         });
 
         it('heals player targets from runtime HP despite combatSummary stub maxHp:1 (CLA-055)', async () => {
@@ -383,34 +355,10 @@ describe('clockworkCavalcadeHandler', () => {
             );
             expect(getUsesCalls()).toEqual([['TestSorcerer', USES_KEY, 0, CAMPAIGN]]);
         });
-
-        it('clamps player healing at runtime max HP', async () => {
-            getCombatContext.mockResolvedValue(makeCombatSummary([
-                { name: 'AasimarTest', type: 'player', currentHp: 1, maxHp: 1 },
-            ]));
-            useRuntimeState.getRuntimeValue.mockImplementation((_name, key) => {
-                if (key === USES_KEY) return '1';
-                if (key === 'currentHitPoints') return 140;
-                if (key === 'hitPoints') return 143;
-                return null;
-            });
-
-            await confirmClockworkCavalcadeHeal(
-                makeAction(),
-                makePlayerStats(),
-                CAMPAIGN,
-                { AasimarTest: 63 },
-                100
-            );
-
-            expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'AasimarTest', 3, CAMPAIGN);
-            const hpLog = hpChangeLogs().find(l => l.targetName === 'AasimarTest');
-            expect(hpLog).toEqual(expect.objectContaining({ delta: 3, currentHp: 143, maxHp: 143 }));
-        });
     });
 
     describe('confirmClockworkCavalcadeDispel', () => {
-        it('dispels spells on each selected target and consumes a use', async () => {
+        it('dispels spells on each selected target, consumes a use, and reports the no-spells-found popup', async () => {
             useRuntimeState.getRuntimeValue.mockReturnValue('1');
 
             const result = await confirmClockworkCavalcadeDispel(
@@ -424,6 +372,9 @@ describe('clockworkCavalcadeHandler', () => {
             expect(dispelSpellsOnTarget).toHaveBeenCalledWith('Enemy', CAMPAIGN);
             expect(getUsesCalls()).toEqual([['TestSorcerer', USES_KEY, 0, CAMPAIGN]]);
             expect(result.type).toBe('popup');
+            expect(result.payload.description).toBe(
+                'Clockwork Cavalcade (Dispel): No spells of level 6 or lower were found on the selected creature(s).'
+            );
         });
 
         it('counts every removed effect and logs each condition entry (string and object)', async () => {
@@ -461,25 +412,6 @@ describe('clockworkCavalcadeHandler', () => {
                 }));
             }
         });
-
-        it('returns a not-consumed popup without dispelling when no uses and insufficient SP', async () => {
-            useRuntimeState.getRuntimeValue.mockReturnValue('0');
-            getCurrentSorceryPoints.mockReturnValue(2);
-
-            const result = await confirmClockworkCavalcadeDispel(
-                makeAction(),
-                makePlayerStats(),
-                CAMPAIGN,
-                ['Ally']
-            );
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe(
-                'Clockwork Cavalcade has no uses remaining. You need 7 Sorcery Points to restore it, but you only have 2.'
-            );
-            expect(dispelSpellsOnTarget).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-        });
     });
 
     describe('confirmClockworkCavalcadeRepair', () => {
@@ -500,20 +432,30 @@ describe('clockworkCavalcadeHandler', () => {
                 'Clockwork Cavalcade (Repair) — damaged objects in the 30-foot Cube are repaired instantly.'
             );
         });
+    });
 
-        it('returns a not-consumed popup without logging or spending when no uses and insufficient SP', async () => {
-            useRuntimeState.getRuntimeValue.mockReturnValue('0');
-            getCurrentSorceryPoints.mockReturnValue(0);
+    describe('no uses and insufficient SP across all confirm lanes', () => {
+        it.each([
+            ['heal', () => confirmClockworkCavalcadeHeal(makeAction(), makePlayerStats(), CAMPAIGN, { Ally: 10 }, 100)],
+            ['dispel', () => confirmClockworkCavalcadeDispel(makeAction(), makePlayerStats(), CAMPAIGN, ['Ally'])],
+            ['repair', () => confirmClockworkCavalcadeRepair(makeAction(), makePlayerStats(), CAMPAIGN)],
+        ])('%s returns a not-consumed popup — nothing spent, healed, dispelled or logged',
+            async (_lane, run) => {
+                useRuntimeState.getRuntimeValue.mockReturnValue('0');
+                getCurrentSorceryPoints.mockReturnValue(3);
 
-            const result = await confirmClockworkCavalcadeRepair(makeAction(), makePlayerStats(), CAMPAIGN);
+                const result = await run();
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe(
-                'Clockwork Cavalcade has no uses remaining. You need 7 Sorcery Points to restore it, but you only have 0.'
-            );
-            expect(addEntry).not.toHaveBeenCalled();
-            expect(spendSorceryPoints).not.toHaveBeenCalled();
-            expect(getUsesCalls()).toHaveLength(0);
-        });
+                expect(result.type).toBe('popup');
+                expect(result.payload.type).toBe('automation_info');
+                expect(result.payload.description).toBe(
+                    'Clockwork Cavalcade has no uses remaining. You need 7 Sorcery Points to restore it, but you only have 3.'
+                );
+                expect(spendSorceryPoints).not.toHaveBeenCalled();
+                expect(applyHealingToTarget).not.toHaveBeenCalled();
+                expect(dispelSpellsOnTarget).not.toHaveBeenCalled();
+                expect(addEntry).not.toHaveBeenCalled();
+                expect(getUsesCalls()).toHaveLength(0);
+            });
     });
 });

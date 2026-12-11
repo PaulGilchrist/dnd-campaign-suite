@@ -1,15 +1,17 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // twinklingConstellationHandler: CLA-368 chooser lane (distinct from
 // starryFormHandler's assume-form modal and starryFormArrowHandler's attack_roll seam).
 // Deterministic seam: handle() → level gate → Starry Form prerequisite gate (buff stamp OR
 // campaign target-effect) → turn-owner gate → once-per-turn press latch → chooser modal;
 // applyConstellationOption() → validation, buff replacement (exact array pin), te mirror
 // (skipSync), one merged combat-scoped sentinel expiration clock, exactly one ability_use log.
+// SF3: this lane pins ONLY its own revert-then-arm WIRING (cancel before arm); the
+// cancelStarryFormClock helper's internal law (foreign entries survive, missing/corrupt
+// queue fabricates no write) and the disk BY-name anchor are owned by
+// starryFormHandler.test.js — not re-proven here.
 // targetEffectDefinitions.test.js owns registry internals; automationService.interactive.
 // twinkling.test.js owns isInteractive dispatch; component suites mock this handler.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-
-import classes2024 from '../../../../../public/data/2024/classes.json' with { type: 'json' };
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
@@ -143,6 +145,7 @@ describe('twinklingConstellationHandler', () => {
       const result = await handle(makeAction(), makePlayerStats({ level: 20 }), campaignName);
 
       expect(result.type).toBe('modal');
+      expect(result.modalName).toBe('twinklingConstellation');
     });
 
     it('opens the chooser outside initiative with an advisory note and no writes', async () => {
@@ -189,24 +192,14 @@ describe('twinklingConstellationHandler', () => {
       expectRefusalLogged('You have already changed constellation this turn.');
     });
 
-    it('stamps the press latch at the current round when allowed', async () => {
-      runtimeWith({ buffs: [starryBuff()], activeCreature: playerName, latch: null });
-      getCombatSummary.mockReturnValue({ round: 4, activeCreatureName: playerName });
-      getCurrentCombatRound.mockReturnValue(4);
-
-      const result = await handle(makeAction(), makePlayerStats({ level: 20 }), campaignName);
-
-      expect(result.type).toBe('modal');
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        playerName,
-        '_Twinkling_Constellations_usedRound',
-        4,
-        campaignName,
-      );
-    });
-
-    it('re-arms on a later round (latch < round) and re-stamps the latch', async () => {
-      runtimeWith({ buffs: [starryBuff()], activeCreature: playerName, latch: 3 });
+    // Both latch states that must allow the press: never-pressed (null → first
+    // press opens the chooser) and a stale latch from an earlier round
+    // (re-arm law — the latch is a round comparison, not a presence check).
+    it.each([
+      { label: 'never pressed (latch null)', latch: null },
+      { label: 're-arms on a later round (stale latch < round)', latch: 3 },
+    ])('stamps the press latch at the current round: $label', async ({ latch }) => {
+      runtimeWith({ buffs: [starryBuff()], activeCreature: playerName, latch });
       getCombatSummary.mockReturnValue({ round: 4, activeCreatureName: playerName });
       getCurrentCombatRound.mockReturnValue(4);
 
@@ -246,20 +239,17 @@ describe('twinklingConstellationHandler', () => {
       }
     });
 
-    it('describes Archer damage 1d8 below level 10 and 2d8 at level 10+ (full-string)', async () => {
-      const low = await applyConstellationOption(makeAction(), makePlayerStats({ level: 9 }), campaignName, 'Archer');
-      expect(low.payload.description).toBe('Archer constellation chosen (Twinkling Constellations). Ranged Spell Attack: 1d8 + Wisdom Modifier Radiant damage.');
+    // Dice-tier law at the level-10 boundary, both projectile/spill options
+    // (each option has its own isTwinkled branch in the description builder).
+    it.each([
+      ['Archer', 9, 'Archer constellation chosen (Twinkling Constellations). Ranged Spell Attack: 1d8 + Wisdom Modifier Radiant damage.'],
+      ['Archer', 10, 'Archer constellation chosen (Twinkling Constellations). Ranged Spell Attack: 2d8 + Wisdom Modifier Radiant damage.'],
+      ['Chalice', 9, 'Chalice constellation chosen (Twinkling Constellations). Healing Spell Ally Buff: 1d8 + Wisdom Modifier HP to ally within 30 feet.'],
+      ['Chalice', 10, 'Chalice constellation chosen (Twinkling Constellations). Healing Spell Ally Buff: 2d8 + Wisdom Modifier HP to ally within 30 feet.'],
+    ])('describes %s at level %d (full string)', async (option, level, expected) => {
+      const result = await applyConstellationOption(makeAction(), makePlayerStats({ level }), campaignName, option);
 
-      const high = await applyConstellationOption(makeAction(), makePlayerStats({ level: 10 }), campaignName, 'Archer');
-      expect(high.payload.description).toBe('Archer constellation chosen (Twinkling Constellations). Ranged Spell Attack: 2d8 + Wisdom Modifier Radiant damage.');
-    });
-
-    it('describes Chalice healing 1d8 below level 10 and 2d8 at level 10+ (full-string)', async () => {
-      const low = await applyConstellationOption(makeAction(), makePlayerStats({ level: 9 }), campaignName, 'Chalice');
-      expect(low.payload.description).toBe('Chalice constellation chosen (Twinkling Constellations). Healing Spell Ally Buff: 1d8 + Wisdom Modifier HP to ally within 30 feet.');
-
-      const high = await applyConstellationOption(makeAction(), makePlayerStats({ level: 10 }), campaignName, 'Chalice');
-      expect(high.payload.description).toBe('Chalice constellation chosen (Twinkling Constellations). Healing Spell Ally Buff: 2d8 + Wisdom Modifier HP to ally within 30 feet.');
+      expect(result.payload.description).toBe(expected);
     });
 
     it('gives Dragon the concentration benefit only below level 10, plus fly speed at level 10+ (full-string + buff stamp)', async () => {
@@ -379,27 +369,6 @@ describe('twinklingConstellationHandler', () => {
       });
     });
 
-    // Q8 (owner ruling 2026-11-29, L5-3 CLOSED): the switch's emitted display
-    // stamps are BYTE-IDENTICAL to the migrated Starry Form disk row — the
-    // pre-Q8 queue flag ("display '1_minute' vs disk 10 minutes") cannot
-    // reopen: any future disk flip must fail this anchor.
-    it('DISK BY-name anchor: emitted buff + te stamps equal the Starry Form row duration byte', async () => {
-      const starryAuto = classes2024
-        .find((c) => c.name === 'Druid')
-        .majors.find((m) => m.name === 'Circle of the Stars')
-        .features.find((f) => f.name === 'Starry Form')
-        .automation.find((a) => a.type === 'starry_form');
-      expect(starryAuto.duration).toBe('10_minutes');
-
-      runtimeWith({ buffs: [starryBuff('Archer')] });
-      await applyConstellationOption(makeAction(), makePlayerStats({ level: 10 }), campaignName, 'Chalice');
-
-      const buffWrite = setRuntimeValue.mock.calls.find(c => c[0] === playerName && c[1] === 'activeBuffs')[2];
-      const teWrite = setRuntimeValue.mock.calls.find(c => c[0] === 'campaign' && c[1] === 'targetEffects')[2];
-      expect(buffWrite.find(b => b.name === 'Starry Form').duration).toBe(starryAuto.duration);
-      expect(teWrite.find(te => te.effect === 'starry_form' && te.source === playerName).duration).toBe(starryAuto.duration);
-    });
-
     it('handles null, undefined, or non-array runtime storage gracefully', async () => {
       for (const val of [null, undefined, 'not-an-array']) {
         getRuntimeValue.mockReturnValue(val);
@@ -415,21 +384,17 @@ describe('twinklingConstellationHandler', () => {
       }
     });
 
-    // ══ SF3 RE-CHOOSE CLOCK DEDUPE (lane G10, owner ruling 2026-11-30) ══
+    // ══ SF3 RE-CHOOSE CLOCK WIRING (lane G10, owner ruling 2026-11-30) ══
     // The Twinkling switch re-arms the shared Starry Form ceiling clock, so
     // it must REVERT-THEN-ARM via the base handler's exported
-    // cancelStarryFormClock: the prior-mode entry is cancelled BEFORE the
-    // fresh addExpiration, leaving exactly ONE starry clock + ONE te with
-    // the switched mode. Foreign-caster clock entries survive untouched.
-    it('SF3: switch cancels the prior-mode clock BEFORE arming — exactly one starry clock + one te with the new mode', async () => {
-      const foreign = {
-        target: playerName,
-        effects: [{ type: 'remove_target_effect', effectKey: 'starry_form', source: 'OtherDruid', target: 'OtherDruid' }],
-        appliedRound: 40,
-        expiryRounds: 100,
-        expireOnCreatureName: null,
-      };
-      const own = {
+    // cancelStarryFormClock. This lane pins ONLY its own wiring: the cancel
+    // write lands BEFORE the fresh addExpiration. The helper's internal law
+    // (foreign-caster entries survive byte-identical, missing/corrupt queue
+    // fabricates no queue write) and the disk BY-name anchor are owned by
+    // starryFormHandler.test.js's SF3 suite — not re-proven here; the te
+    // mode swap is pinned end-to-end by the exact te-mirror test above.
+    it('SF3: switch cancels the prior-mode clock BEFORE arming (revert-then-arm wiring)', async () => {
+      const ownClock = {
         target: playerName,
         effects: [
           { type: 'remove_active_buff', buffName: 'Starry Form' },
@@ -440,7 +405,7 @@ describe('twinklingConstellationHandler', () => {
         expireOnCreatureName: null,
         until: 'combat',
       };
-      let queue = [foreign, own];
+      let queue = [ownClock];
       const seq = [];
       getRuntimeValue.mockImplementation((store, key) => {
         if (key === 'activeBuffs') return [starryBuff('Archer')];
@@ -457,29 +422,7 @@ describe('twinklingConstellationHandler', () => {
       await applyConstellationOption(makeAction(), makePlayerStats({ level: 10 }), campaignName, 'Chalice');
 
       expect(seq).toEqual(['cancel', 'arm']);
-      expect(queue).toEqual([foreign]);
-      expect(queue[0]).toBe(foreign); // foreign-caster clock byte-identical
-      expect(addExpiration).toHaveBeenCalledTimes(1);
-
-      // Mode switched, te NOT stacked: exactly one starry te for this caster.
-      const teWrite = setRuntimeValue.mock.calls.find(c => c[0] === 'campaign' && c[1] === 'targetEffects');
-      const starryTes = teWrite[2].filter(te => te.effect === 'starry_form');
-      expect(starryTes).toHaveLength(1);
-      expect(starryTes[0].constellation).toBe('Chalice');
-    });
-
-    it('SF3: a missing/corrupt stored queue fabricates no queue write and never blocks the arm', async () => {
-      getRuntimeValue.mockImplementation((store, key) => {
-        if (key === 'activeBuffs') return [starryBuff('Archer')];
-        if (key === 'targetEffects') return [];
-        return null; // pendingExpirations null
-      });
-
-      await applyConstellationOption(makeAction(), makePlayerStats({ level: 10 }), campaignName, 'Dragon');
-
-      expect(setRuntimeValue).not.toHaveBeenCalledWith(
-        playerName, 'pendingExpirations', expect.anything(), campaignName,
-      );
+      expect(queue).toEqual([]); // the prior-mode entry was cancelled
       expect(addExpiration).toHaveBeenCalledTimes(1);
     });
   });

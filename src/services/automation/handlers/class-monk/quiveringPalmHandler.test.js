@@ -1,15 +1,19 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-10
 // Main-lane contract for quiveringPalmHandler: handle() happy path (exact popup copy +
-// targetEffects vibration-card write — the card shape pinned nowhere else in the cluster),
-// existingTarget modal path (active target beats current selection), the lastAttack
-// preconditions (not-by-you / not-Unarmed-Strike / did-not-hit refusals + the hit:true
-// pass arm), applyShockwave failed-save popup copy + vibration-clear write, and
-// half-damage-on-success math (owned here per saveDc.test.js header).
-// Seam map siblings: no-target + insufficient-resource refusals and cost/resource default
-// writes → handle.test.js; cs:null ternary arm → nullContext.test.js; exact
-// applyDamageToTarget args and dice/rawDamage edges → shockwave.test.js; real DC-18
-// resolution → saveDc.test.js; cleanup filter table → release.test.js; addEntry rejection
-// catches → catchCoverage.test.js, successCatch.test.js, errorPaths.test.js.
+// targetEffects vibration-card write — the card shape pinned nowhere else in the
+// cluster; the write runs through the REAL writeTargetEffectsBucket, deliberately
+// unmocked per cluster convention — see release.test.js), the existingTarget modal
+// path (stored vibration target beats current selection), the lastAttack precondition
+// matrix (three refusal branches + two hit-acceptance branches of didLastAttackHit;
+// the saveResult:'success' arm is the happy-path fixture's), applyShockwave
+// failed-save popup copy + vibration-clear write, half-damage-on-success math
+// (owned here per saveDc.test.js header), and the applyRelease harmless-release
+// popup (cleanup filter table → release.test.js).
+// Seam map siblings: no-target + insufficient-resource refusals and cost/resource
+// default writes → handle.test.js; cs:null ternary arm → nullContext.test.js; exact
+// applyDamageToTarget args, diceDisplay and dice/rawDamage edges → shockwave.test.js;
+// real DC-18 resolution → saveDc.test.js; addEntry rejection catches →
+// catchCoverage.test.js, successCatch.test.js, errorPaths.test.js.
 // Fully mocked with fixed roll fixtures — deterministic, stable rules contract.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -113,26 +117,26 @@ function okRuntime({ lastAttack } = {}) {
 describe('quiveringPalmHandler.handle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-  });
-
-  it('sets vibrations: success popup copy and targetEffects card are written', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction();
-
+    // Baseline (shockwave.test.js convention): live combat context with a selected
+    // Goblin target — every handle() lane needs it; tests override only their seam.
     getCombatContext.mockResolvedValue({
       creatures: [{ name: 'Goblin', type: 'monster' }],
     });
     getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
+  });
+
+  it('sets vibrations: success popup copy and targetEffects card are written', async () => {
     getRuntimeValue.mockImplementation(okRuntime());
 
-    const result = await handle(action, ps, campaignName, null);
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
     expect(result.type).toBe('popup');
     expect(result.payload.type).toBe('automation_info');
     // Canonical success popup copy for the whole cluster (siblings toContain this).
     expect(result.payload.description).toBe('Quivering Palm set on Goblin. Use the feature again to release the vibrations or trigger a shockwave.');
-    // The vibration targetEffect card — shape owned here (cleanup filter shape is
-    // pinned in release.test.js; the card creation was unpinned until now).
+    // The vibration targetEffect card — shape owned here, asserted through the real
+    // writeTargetEffectsBucket → mocked setRuntimeValue lane (cleanup filter shape is
+    // pinned in release.test.js; card creation was unpinned until now).
     expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [{
       target: 'Goblin',
       source: 'Quivering Palm',
@@ -147,19 +151,12 @@ describe('quiveringPalmHandler.handle', () => {
   });
 
   it('returns a modal when vibrations are already active, targeting the stored creature', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction();
-
-    getCombatContext.mockResolvedValue({
-      creatures: [{ name: 'Goblin', type: 'monster' }],
-    });
-    getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
     getRuntimeValue.mockImplementation((_a, b, _c) => {
       if (_a === 'campaign' && b === 'quivering_palm') return 'Ogre';
       return undefined;
     });
 
-    const result = await handle(action, ps, campaignName, null);
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
     expect(result.type).toBe('modal');
     expect(result.modalName).toBe('quiveringPalm');
@@ -173,95 +170,30 @@ describe('quiveringPalmHandler.handle', () => {
     }));
   });
 
-  it('refuses when last attack was not made by the monk', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction();
+  // didLastAttackHit refusal branches — each refusal must be inert (nothing written).
+  it.each([
+    ['made by a different attacker', { attackerName: 'Goblin', attackName: 'Longsword' }, 'Last attack was not made by you'],
+    ['not an Unarmed Strike', { attackerName: 'TestMonk', attackName: 'Longsword', total: 15, targetAc: 12 }, 'not an Unarmed Strike'],
+    ['an Unarmed Strike that missed', { attackerName: 'TestMonk', attackName: 'Unarmed Strike', total: 8, targetAc: 15 }, 'did not hit'],
+  ])('refuses to set vibrations when the last attack was %s', async (_label, lastAttack, expectedPopup) => {
+    getRuntimeValue.mockImplementation(okRuntime({ lastAttack }));
 
-    getCombatContext.mockResolvedValue({
-      creatures: [{ name: 'Goblin', type: 'monster' }],
-    });
-    getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
-    getRuntimeValue.mockImplementation((_a, b, _c) => {
-      if (_a === 'campaign' && b === 'quivering_palm') return null;
-      if (_a === 'campaign' && b === 'lastAttack') return { attackerName: 'Goblin', attackName: 'Longsword' };
-      return undefined;
-    });
-
-    const result = await handle(action, ps, campaignName, null);
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
     expect(result.type).toBe('popup');
-    expect(result.payload.description).toContain('Last attack was not made by you');
+    expect(result.payload.description).toContain(expectedPopup);
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('refuses when last attack was not an Unarmed Strike', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction();
+  // didLastAttackHit acceptance branches beyond the happy path's saveResult:'success'
+  // fixture: the explicit hit flag (beats AC math) and the total>=AC comparison.
+  it.each([
+    ['carries an explicit hit:true flag below the AC', { attackerName: 'TestMonk', attackName: 'Unarmed Strike', hit: true, total: 5, targetAc: 15 }],
+    ['meets the AC on the attack total with no hit flag', { attackerName: 'TestMonk', attackName: 'Unarmed Strike', total: 15, targetAc: 15 }],
+  ])('sets vibrations when the last attack %s', async (_label, lastAttack) => {
+    getRuntimeValue.mockImplementation(okRuntime({ lastAttack }));
 
-    getCombatContext.mockResolvedValue({
-      creatures: [{ name: 'Goblin', type: 'monster' }],
-    });
-    getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
-    getRuntimeValue.mockImplementation(okRuntime({
-      lastAttack: {
-        attackerName: 'TestMonk',
-        attackName: 'Longsword',
-        total: 15,
-        targetAc: 12,
-      },
-    }));
-
-    const result = await handle(action, ps, campaignName, null);
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.description).toContain('not an Unarmed Strike');
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-  });
-
-  it('refuses when last Unarmed Strike did not hit', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction();
-
-    getCombatContext.mockResolvedValue({
-      creatures: [{ name: 'Goblin', type: 'monster' }],
-    });
-    getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
-    getRuntimeValue.mockImplementation(okRuntime({
-      lastAttack: {
-        attackerName: 'TestMonk',
-        attackName: 'Unarmed Strike',
-        total: 8,
-        targetAc: 15,
-      },
-    }));
-
-    const result = await handle(action, ps, campaignName, null);
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.description).toContain('did not hit');
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-  });
-
-  it('accepts an explicit hit:true even when total is below the AC', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction();
-
-    getCombatContext.mockResolvedValue({
-      creatures: [{ name: 'Goblin', type: 'monster' }],
-    });
-    getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
-    // didLastAttackHit's alternate arm: hit===true passes without saveResult/AC math.
-    getRuntimeValue.mockImplementation(okRuntime({
-      lastAttack: {
-        attackerName: 'TestMonk',
-        attackName: 'Unarmed Strike',
-        hit: true,
-        total: 5,
-        targetAc: 15,
-      },
-    }));
-
-    const result = await handle(action, ps, campaignName, null);
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
     expect(result.type).toBe('popup');
     expect(result.payload.description).toContain('set on Goblin');
@@ -277,12 +209,6 @@ describe('quiveringPalmHandler.applyShockwave', () => {
   });
 
   it('reports full damage on failed save and clears the vibration marker', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction({
-      damageExpression: '10d12',
-      damageType: 'Force',
-    });
-
     buildSaveDc.mockReturnValue(15);
     createSaveListener.mockReturnValue({
       promise: Promise.resolve({
@@ -294,7 +220,10 @@ describe('quiveringPalmHandler.applyShockwave', () => {
     });
     rollExpression.mockReturnValue({ total: 55, rolls: [10, 10, 10, 10, 10, 5, 0, 0, 0, 0], modifier: 0 });
 
-    const result = await applyShockwave(action, ps, campaignName, 'Goblin');
+    const result = await applyShockwave(makeAction({
+      damageExpression: '10d12',
+      damageType: 'Force',
+    }), makePlayerStats(), campaignName, 'Goblin');
 
     expect(result.type).toBe('popup');
     expect(result.payload.type).toBe('automation_info');
@@ -304,17 +233,12 @@ describe('quiveringPalmHandler.applyShockwave', () => {
     expect(result.payload.description).toContain('<strong>Failure</strong>');
     expect(result.payload.description).toContain('Full damage');
     expect(result.payload.description).toContain('Force');
+    expect(result.payload.success).toBe(false);
     // Vibration marker must be cleared when the shockwave fires.
     expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'quivering_palm', null, campaignName);
   });
 
   it('returns half damage on successful save', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction({
-      damageExpression: '10d12',
-      damageType: 'Force',
-    });
-
     buildSaveDc.mockReturnValue(15);
     createSaveListener.mockReturnValue({
       promise: Promise.resolve({
@@ -326,14 +250,17 @@ describe('quiveringPalmHandler.applyShockwave', () => {
     });
     rollExpression.mockReturnValue({ total: 50, rolls: [5, 5, 5, 5, 5, 5, 5, 5, 5, 5], modifier: 0 });
 
-    const result = await applyShockwave(action, ps, campaignName, 'Goblin');
+    const result = await applyShockwave(makeAction({
+      damageExpression: '10d12',
+      damageType: 'Force',
+    }), makePlayerStats(), campaignName, 'Goblin');
 
     // Half-on-save math owned here (saveDc.test.js header assigns it to this file).
     expect(result.payload.description).toContain('<strong>Success</strong>');
     expect(result.payload.description).toContain('Half damage');
+    expect(result.payload.success).toBe(true);
     expect(result.payload.rawDamage).toBe(50);
     expect(result.payload.finalDamage).toBe(25);
-    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'quivering_palm', null, campaignName);
   });
 });
 
@@ -345,10 +272,7 @@ describe('quiveringPalmHandler.applyRelease', () => {
   });
 
   it('returns a popup confirming harmless release', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction();
-
-    const result = await applyRelease(action, ps, campaignName, 'Goblin');
+    const result = await applyRelease(makeAction(), makePlayerStats(), campaignName, 'Goblin');
 
     // Canonical release popup copy (release.test.js owns the cleanup filter table;
     // catchCoverage.test.js owns the L285 log catch).

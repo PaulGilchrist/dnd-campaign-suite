@@ -1,11 +1,14 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-10
 // Catch-branch coverage for quiveringPalmHandler: pins that each addEntry(...).catch()
 // call site swallows log rejections AND logs '[quiveringPalmHandler:log-error]'.
-// Seam map for the cluster: handle() success-path catch → successCatch.test.js;
-// applyShockwave() catches → errorPaths.test.js; refusal/validation branch messages
-// (without rejection injection) → handle.test.js and quiveringPalmHandler.test.js.
-// All refusal branches share one .catch in refusal(), so one representative covers it.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// This file owns 3 of the 4 sites: the existingTarget modal log (L68), the
+// refusal() helper log (L148 — all refusal branches share this one .catch, so one
+// representative covers them all), and the applyRelease log (L285). Seam map for
+// the cluster: handle() success-path set log (L127) → successCatch.test.js;
+// applyShockwave() '[quiveringPalm] Error:' catches → errorPaths.test.js; refusal
+// branch MESSAGES without rejection injection → handle.test.js and
+// quiveringPalmHandler.test.js.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks ──────────────────────────────────────────────────────
 
@@ -85,9 +88,10 @@ function makeAction(automation = {}) {
   };
 }
 
-// ── Tests: handle() — addEntry rejection (silent .catch) ───────
+// ── Tests: every owned catch site swallows the rejection, reports it,
+//    and still returns the automation's real result ─────────────
 
-describe('quiveringPalmHandler.handle — addEntry rejection', () => {
+describe('quiveringPalmHandler — addEntry rejection is swallowed and reported', () => {
   let consoleSpy;
 
   beforeEach(() => {
@@ -96,7 +100,11 @@ describe('quiveringPalmHandler.handle — addEntry rejection', () => {
     consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
-  it('does not throw when addEntry rejects (modal path - vibrations already active)', async () => {
+  afterEach(() => {
+    consoleSpy.mockRestore();
+  });
+
+  it('handle(): modal path (vibrations already active) still returns the modal', async () => {
     const ps = makePlayerStats();
     const action = makeAction();
 
@@ -111,18 +119,20 @@ describe('quiveringPalmHandler.handle — addEntry rejection', () => {
       return undefined;
     });
 
-    // Should not throw - the .catch() swallows the error
+    // The .catch() swallows the rejection — handle() must not throw.
     const result = await handle(action, ps, campaignName, null);
 
     expect(result.type).toBe('modal');
     expect(result.modalName).toBe('quiveringPalm');
     expect(result.payload.targetName).toBe('Ogre');
+    // (If the modal log were never attempted, the rejection never fires and
+    // this waitFor fails — the pin is not vacuous.)
     await vi.waitFor(() => {
       expect(consoleSpy).toHaveBeenCalledWith('[quiveringPalmHandler:log-error]', expect.any(Error));
     }, { timeout: 5000 });
   });
 
-  it('does not throw when addEntry rejects (refusal path via refusal() helper)', async () => {
+  it('handle(): refusal path still returns the popup — log keeps the player name, popup says "you"', async () => {
     const ps = makePlayerStats();
     const action = makeAction();
 
@@ -140,29 +150,22 @@ describe('quiveringPalmHandler.handle — addEntry rejection', () => {
 
     const result = await handle(action, ps, campaignName, null);
 
-    // Refusal popup still returned despite failed log; pins popup-vs-log
-    // description divergence owned by refusal(). Branch messages for the other
-    // refusal reasons are pinned in handle.test.js / quiveringPalmHandler.test.js.
+    // Refusal popup still returned despite the failed log.
     expect(result.type).toBe('popup');
     expect(result.payload.description).toBe('Quivering Palm — Last attack was not made by you.');
+    // Completes the popup-vs-log divergence pin owned by refusal(): the LOG
+    // side names the player, the POPUP side says "you" — both exact. Branch
+    // messages for the other refusal reasons live in handle.test.js /
+    // quiveringPalmHandler.test.js.
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      description: 'Quivering Palm — Last attack was not made by TestMonk.',
+    }));
     await vi.waitFor(() => {
       expect(consoleSpy).toHaveBeenCalledWith('[quiveringPalmHandler:log-error]', expect.any(Error));
     }, { timeout: 5000 });
   });
-});
 
-// ── Tests: applyRelease() — addEntry rejection ─────────────────
-
-describe('quiveringPalmHandler.applyRelease — addEntry rejection', () => {
-  let consoleSpy;
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    addEntry.mockResolvedValue(undefined);
-    consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-  });
-
-  it('does not throw when addEntry rejects', async () => {
+  it('applyRelease(): still returns the release popup when the log rejects', async () => {
     const ps = makePlayerStats();
     const action = makeAction();
 
@@ -175,7 +178,7 @@ describe('quiveringPalmHandler.applyRelease — addEntry rejection', () => {
 
     addEntry.mockRejectedValueOnce(new Error('log error'));
 
-    // Should not throw - the .catch() swallows the error
+    // The .catch() swallows the rejection — applyRelease() must not throw.
     const result = await applyRelease(action, ps, campaignName, 'Goblin');
 
     expect(result.type).toBe('popup');

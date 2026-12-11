@@ -1,20 +1,16 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect } from 'vitest'
 
 import { coreHandlers } from './core-handlers.js'
 import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 
-// Lane split with core-handlers.test.js (#2102): that file owns tranche 1
-// (cantrip_spellcasting_ability, auto_effect, auto_reroll,
-// restore_balance, countercharm, misty_wanderer, misty_escape, steps_of_the_fey,
-// post_cast_rider, post_cast_smite_cover, post_cast_inspiring_smite, resistance,
-// land_resistance, set_condition, relentless_avenger, soul_of_vengeance,
-// hunter_prey, superior_hunter_defense, bonus_action_choice, steady_aim,
-// mage_hand_control, stroke_of_luck) plus moonlight_step_rider,
-// shadow_step_rider, defensive_tactics, superior_hunter_prey if it honors the
-// reciprocal split. This file owns the remaining coreHandlers tranche 2:
-// modify_d20_roll … protection_from_poison. No double-pinned handlers between
-// the two files.
+// Lane split with core-handlers.test.js (#2101/#2102): that file owns tranche 1
+// plus the gap handlers it enumerates in its own header (bewitching_magic,
+// memorize_spell, shadow_arts, illusory_reality, remove_curse, spare_the_dying,
+// protection_from_poison, the step riders, …). This file owns tranche 2:
+// modify_d20_roll … lesser_restoration in source order. expert_divination's
+// envelope home is automationCollector.expertDivination.test.js (disk-verbatim
+// collector lane). No double-pinned handlers between the two files.
 //
 // Unit home for envelope VALUES only. Facade dispatch and registry liveness are
 // pinned by automationInfoBuilder.test.js (misc.js re-aggregates core-handlers.js).
@@ -27,15 +23,10 @@ import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 // explicitly labelled synthetic discriminating feeds — real features never carry
 // those exact shapes; they exist to separate read-vs-hardcoded arms.
 //
-// Per-export liveness audit (#1916, resolved 2026-11-29): multi_target_spread,
-// spell_breaker and sentinel were DEAD builder dispatch keys — no feature on
-// disk or in test-campaign ever carried automation.type with these values
-// (disk routes them via passive_rule instead: 2024/classes.json Words of
-// Creation nests multi_target_spread inside a passive_rule; Spell Breaker disk
-// effect is passive_rule/'spell_breaker' served by SPECIAL_AUTOMATIONS and
-// turnStartEffects' rule: lane; feats.json Sentinel is passive_rule). Per the
-// fix#14a survive_and_heal precedent and the no-dead-machinery policy, the
-// builders and their pins were deleted, not kept as insurance.
+// Liveness audit #1916 (resolved 2026-11-29): multi_target_spread, spell_breaker
+// and sentinel were DEAD builder dispatch keys — disk routes all three via
+// passive_rule — so per the no-dead-machinery policy their builders and pins were
+// deleted, not kept as insurance; their absence here is not a coverage gap.
 // Envelope effect tokens (feats_of_chaos_active, speed_0_on_oa_hit, …) are
 // builder-envelope fields, not targetEffects — absent from
 // targetEffectDefinitions.js by design.

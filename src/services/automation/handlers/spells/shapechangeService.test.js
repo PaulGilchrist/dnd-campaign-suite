@@ -1,82 +1,56 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /**
- * shapechangeService.test.js — lane #1954, SECOND of the shapechange PAIR
- * (sibling #1953 shapechangeHandler.test.js closes first; header recorded there).
- * Closes the family.
+ * shapechangeService.test.js — application lane for shapechange (pair:
+ * shapechangeHandler.test.js — the handler is a pure gate/payload-builder with
+ * ZERO writes; THIS lane owns all application semantics).
  *
- * Split (per #1953 header shed): handler is pure gate/payload-builder with ZERO
- * writes; THIS lane owns all application semantics: confirmShapechangeTransform
- * (cs stat swap, first-form THP anchor, concentration DC stamp, pendingExpirations,
- * targetEffects push incl polymorph-family cleanup), revertShapechange and the
- * private revertShapechangeTempHp (tested through revertShapechange).
+ * confirmShapechangeTransform: stat swap (merge, not replace), first-form THP
+ * anchor, concentration stamp, pendingExpirations arm, targetEffects push
+ * (incl polymorph-family cleanup). revertShapechange (+ private
+ * revertShapechangeTempHp, tested through it): restore originals, drain
+ * te/expiry, settle the THP buffer.
  *
- * Production-caller liveness (verified 2026-10-16, grep incl. dynamic dispatch):
- * - confirmShapechangeTransform ← CharSheet.jsx:23, CreatureTargetPopups.jsx:5
- *   (shapechange_select + form-change popup confirms). LIVE.
- * - revertShapechange ← CreatureCard.jsx:25 (badge removal), useInitiativeEffects.js:9
- *   (new-initiative seam), clearExpirationEffects.js:9 → :451 (expiry router). LIVE.
+ * Production callers (grep-verified): confirmShapechangeTransform ←
+ * CharSheet.jsx, CreatureTargetPopups.jsx; revertShapechange ← CreatureCard.jsx
+ * (badge removal), useInitiativeEffects.js (new-initiative seam),
+ * clearExpirationEffects.js (expiry router).
  *
- * DEAD-API (#1916 pattern) — test lanes removed, export deletion flagged for owner:
- * - applyShapechange: ZERO production callers. No `apply${...}` bracket-string
- *   dispatch exists repo-wide; the live cast lane invokes shapechangeHandler.handle
- *   DIRECTLY via modalSpells.js (#1953 lane 1). Collateral: service.js:7
- *   `import { handle as runShapechangeHandler }` is consumed ONLY by applyShapechange,
- *   so deleting the export retires the import too — the service stops importing the
- *   handler (the INVERSE-delegation edge #1953 flagged).
- * - getActiveShapechanges / getShapechangeCaster: ZERO callers outside this file.
- *   The revert lane's caster recovery re-implements the lookup inline; consumers
- *   read targetEffects directly.
- * The ./shapechangeHandler.js mock stays as a load-guard until those exports die.
+ * DEAD-API (#1916 pattern — flagged for owner, no test lanes here):
+ * - applyShapechange: ZERO production callers (the live cast lane invokes
+ *   shapechangeHandler.handle DIRECTLY via modalSpells.js). service.js:7's
+ *   static handler import exists ONLY for it — the ./shapechangeHandler.js mock
+ *   below is a load-guard until those exports die.
+ * - getActiveShapechanges / getShapechangeCaster: ZERO callers outside this
+ *   module; the revert lane re-implements the caster lookup inline.
  *
- * DURATION POLICY (AGENTS.md Duration policy, 2026-11-29 owner-law reversion) —
- * service.js arms "Concentration, up to 1 hour" (5e spells.json "Up to 1 hour";
- * 2024 "Concentration, up to 1 hour") as a FINITE clock at 1 round = 6 seconds:
- * expiryRounds: 600 + until: 'rest' sweep marker (lane D ladder flip) —
- * whichever seam hits first
- * wins. The 2026-10/16 Infinity sentinel AND the pre-policy hours×600 laundering
- * are both gone: the count matures at round seams via processExpirationList, and
- * clearExpirationEffects (still routed → revertShapechange) also runs when
- * sweepCombatScopedExpirations drains the 'rest' marker at the SHORT/LONG
- * REST seams EARLIER (an initiative roll never claims an hour-scale clock).
- * The POLICY pins below assert the fixed
- * behavior in exact bytes.
+ * DURATION POLICY (owner law 2026-11-29, AGENTS.md): "Concentration, up to
+ * 1 hour" arms a FINITE clock at 1 round = 6 seconds — expiryRounds: 600 +
+ * until: 'rest' (canonical sweepClassForRounds derivation). The count matures
+ * at round seams; the 'rest' marker drains EARLY at short/long-rest seams (an
+ * initiative roll never claims an hour-scale clock). The seam matrix
+ * (entryDrainsAtSweepSeam / sweepCombatScopedExpirations) is pinned in
+ * expirationQueue.test.js + the drain-matrix lanes; here we pin ONLY the
+ * contract that the SERVICE-ARMED entry is consumed correctly by the real
+ * queue, plus the armed shape itself in exact bytes.
  *
- * Clobber comparison vs polymorphService #1937 (recast-snapshot-clobber PROD BUG):
- * shapechangeService does NOT clobber — isFormChange guards on creature.shapechangeOriginal
- * presence (animalShapesService isFirstTransform canonical twin, service.js:71).
- * Originals, first-form THP, concentration and the expiry anchor survive every later
- * confirm, and a flagless recast on an already-transformed creature FOLDS INTO the
- * form-change path. Pinned below; a regression to clobber fails loudly.
+ * ANTI-CLOBBER (polymorph #1937 recast-snapshot-clobber PROD BUG class):
+ * isFormChange guards on creature.shapechangeOriginal presence — originals,
+ * first-form THP, concentration and the expiry anchor survive every later
+ * confirm, and a flagless recast on an already-transformed creature FOLDS
+ * INTO the form-change path (the guard is state-derived, not flag-derived).
+ * Pinned below; a regression to clobber fails loudly.
  *
- * abilities-ARRAY inspection (polymorph #prod-bug class): the service NEVER reads
- * playerStats.abilities — the DC chain is spellAbilities?.saveDc || 8 + proficiency
- * (service.js:50), so the `.CON?.bonus` object-access bug class is ABSENT here.
- * makePlayerStats keeps the prod-fidelity ARRAY shape (public/campaigns/test-campaign/*.json)
- * so the absence claim stays honest against real data.
+ * abilities-ARRAY inspection (polymorph #prod-bug class): the service NEVER
+ * reads playerStats.abilities — the DC chain is spellAbilities?.saveDc ||
+ * 8 + proficiency, so the `.CON?.bonus` object-access bug class is ABSENT.
+ * makePlayerStats keeps the prod-fidelity ARRAY shape (public/campaigns/
+ * test-campaign/*.json) so the absence claim stays honest against real data.
  *
- * FIXED vacuous lanes at this pass:
- * (a) 'finds caster from targetEffects when creature has no shapechangeSource' mocked
- *     shapechangeSource INTACT → ran the ordinary changed=true path, never the
- *     recovery branch. Rewritten: source-less creature, honest pins (returns FALSE,
- *     te still removed, expiry cleared via the recovered caster).
- * (b) 'includes challenge rating in log description' — subsumed by the full-string
- *     save_result pin → folded.
- * (c) 'uses spell name from spell param for concentration' — byte-identical to the
- *     SP-103 fallback-DC pin → removed.
- * (d) revert persist pair ('persists only when changed' / 'sets cache when changed')
- *     → folded into the full-revert and idempotent lanes.
- * (e) array-target te lane only asserted the write call was truthy → strengthened to
- *     exact kept-array pins.
- * (f) non-number HP and AC default lanes (same typeof-guard branch) → collapsed to
- *     one incomplete-form lane pinning both defaults + the honest THP:0 anchor.
- * (g) all combat-summary writes now pinned by object identity (was expect.any(Object));
- *     defaultMocks exposes the shared cs.
- *
- * SMELL FLAG (pinned honestly, not sanitized): revertShapechange logs "reverts to
- * their normal form" and runs revertShapechangeTempHp UNCONDITIONALLY, even when the
- * creature was never shapechanged (service.js:225/237). Pinned in the idempotent lane.
+ * SMELL FLAG (pinned honestly, not sanitized): revertShapechange logs "reverts
+ * to their normal form" and runs revertShapechangeTempHp UNCONDITIONALLY, even
+ * when the creature was never shapechanged. Pinned in the idempotent lane.
  *
  * Turn-based only: no timers in this lane's source or tests.
  */
@@ -127,7 +101,7 @@ import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
-import { processExpirationList, sweepCombatScopedExpirations, entryDrainsAtSweepSeam } from '../../../rules/effects/expirationQueue.js';
+import { processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 // ── Helpers ────────────────────────────────────────────────────────
 
@@ -204,7 +178,7 @@ describe('shapechangeService.confirmShapechangeTransform — first transform', (
     expect(addConcentration).not.toHaveBeenCalled();
   });
 
-  it('swaps the stat block IN PLACE (merge, not replace), snapshots originals, persists by identity, returns ok', async () => {
+  it('swaps the stat block IN PLACE (merge, not replace), snapshots originals, anchors first-form THP, persists by identity, returns ok', async () => {
     cs.creatures[0].conditions = ['prone'];
     expect(await confirmShapechangeTransform(confirmArgs())).toEqual({ ok: true });
 
@@ -221,6 +195,9 @@ describe('shapechangeService.confirmShapechangeTransform — first transform', (
       armorClass: 12, speed: '40 ft.', challengeRating: '4', type: 'beast',
     });
     expect(creature.formName).toBe('Elephant');
+    // SP-103: the first-form THP buffer is anchored once, in one batched write
+    // (RAW: THP equal to the Hit Points of the FIRST form — never re-granted).
+    expect(setRuntimeObject).toHaveBeenCalledWith(targetName, { tempHp: 59, shapechangeTempHp: 59 }, campaignName);
     expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
     expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);
   });
@@ -234,11 +211,6 @@ describe('shapechangeService.confirmShapechangeTransform — first transform', (
     expect(setRuntimeObject).toHaveBeenCalledWith(targetName, { tempHp: 0, shapechangeTempHp: 0 }, campaignName);
   });
 
-  it('SP-103: first transform anchors the first-form THP buffer in one batched write (RAW: never re-granted)', async () => {
-    await confirmShapechangeTransform(confirmArgs());
-    expect(setRuntimeObject).toHaveBeenCalledWith(targetName, { tempHp: 59, shapechangeTempHp: 59 }, campaignName);
-  });
-
   it('pushes the shapechange targetEffect (exact shape, skipSync=true)', async () => {
     await confirmShapechangeTransform(confirmArgs());
     expect(setRuntimeValue).toHaveBeenCalledWith(
@@ -248,11 +220,12 @@ describe('shapechangeService.confirmShapechangeTransform — first transform', (
     );
   });
 
-  it('cleans the polymorph family for the target (polymorph + true_polymorph) and keeps unrelated effects', async () => {
+  it('cleans the polymorph family + the target\'s own shapechange te, keeps unrelated effects, pushes the new entry (replace, not stack)', async () => {
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === 'campaign' && subKey === 'targetEffects') return [
         { target: targetName, effect: 'polymorph', source: 'OldCaster' },
         { target: targetName, effect: 'true_polymorph', source: 'OldCaster' },
+        { target: targetName, effect: 'shapechange', source: 'OldCaster' },
         { target: 'Orc', effect: 'shapechange', source: 'Other' },
       ];
       if (key === casterName && subKey === 'pendingExpirations') return [];
@@ -269,30 +242,14 @@ describe('shapechangeService.confirmShapechangeTransform — first transform', (
     );
   });
 
-  it('replaces the target\'s existing shapechange te (new source wins, one entry only)', async () => {
-    getRuntimeValue.mockImplementation((key, subKey) => {
-      if (key === 'campaign' && subKey === 'targetEffects') return [{ target: targetName, effect: 'shapechange', source: 'OldCaster' }];
-      return undefined;
-    });
-    await confirmShapechangeTransform(confirmArgs());
-    const effectsCall = vi.mocked(setRuntimeValue).mock.calls.find(call => call[0] === 'campaign' && call[1] === 'targetEffects');
-    expect(effectsCall[2]).toHaveLength(1);
-    expect(effectsCall[2][0].source).toBe(casterName);
-  });
-
-  it('SP-103: stamps concentration on the caster with the canonical saveDc-first DC fallback (8 + proficiency)', async () => {
-    await confirmShapechangeTransform(confirmArgs());
+  it('SP-103: stamps concentration with the canonical saveDc-first DC fallback (8 + proficiency) and the literal spell name when spell has no name', async () => {
+    await confirmShapechangeTransform(confirmArgs({ spell: {} }));
     expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Shapechange', 13);
   });
 
   it('SP-103: prefers playerStats.spellAbilities.saveDc (caster WIS DC, not CON math)', async () => {
     await confirmShapechangeTransform(confirmArgs({ playerStats: makePlayerStats({ spellAbilities: { saveDc: 17 } }) }));
     expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Shapechange', 17);
-  });
-
-  it('falls back to the literal "Shapechange" spell name when spell has no name', async () => {
-    await confirmShapechangeTransform(confirmArgs({ spell: {} }));
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Shapechange', 13);
   });
 
   it('skips concentration entirely when the caster is not in combat', async () => {
@@ -322,43 +279,27 @@ describe('shapechangeService.confirmShapechangeTransform — first transform', (
     }], campaignName);
   });
 
-  it('DURATION POLICY legs: the armed clock is SILENT through appliedRound+599, matures exactly at appliedRound+600, and the until:rest marker sweeps EARLY', async () => {
+  it('DURATION POLICY legs: the SERVICE-ARMED clock is SILENT through appliedRound+599 and matures exactly at appliedRound+600', async () => {
     // appliedRound 5 ⇒ maturity at round 605. Through 604 the queue MUST
     // retain the entry untouched and silent (no loud corrupt-entry warning).
+    // The seam matrix (entryDrainsAtSweepSeam / sweepCombatScopedExpirations)
+    // is pinned in expirationQueue.test.js + the drain-matrix lanes; this lane
+    // pins ONLY the contract that the row the service arms is consumed
+    // correctly by the real queue.
     await confirmShapechangeTransform(confirmArgs());
     const armed = vi.mocked(setRuntimeValue).mock.calls
       .filter(c => c[1] === 'pendingExpirations').pop()[2];
     expect(armed).toHaveLength(1);
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(processExpirationList(armed, 604, casterName, campaignName, 'Nobody'))
-      .toEqual({ processed: armed, expiredCount: 0, changed: false });
+    const held = processExpirationList(armed, 604, casterName, campaignName, 'Nobody');
     expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+    expect(held).toEqual({ processed: armed, expiredCount: 0, changed: false });
 
     // Maturity seam: the round clock drains the entry (anchor left unmatched
     // — expireOnCreatureName is null, so only the COUNT can expire it).
-    getRuntimeValue.mockImplementation((key, subKey) =>
-      (key === casterName && subKey === 'pendingExpirations' ? armed : undefined));
     expect(processExpirationList(armed, 605, casterName, campaignName, 'Nobody'))
       .toEqual({ processed: [], expiredCount: 1, changed: true });
-    spy.mockRestore();
-
-    // Sweep-early leg (universal-ladder drain matrix, lane D flip): the
-    // re-armed 'rest'-class clock SURVIVES the initiative seam (zero writes)
-    // and drains at the shortRest (and longRest) seam long before 600 rounds
-    // elapse.
-    await confirmShapechangeTransform(confirmArgs());
-    const armed2 = vi.mocked(setRuntimeValue).mock.calls
-      .filter(c => c[1] === 'pendingExpirations').pop()[2];
-    getRuntimeValue.mockImplementation((key, subKey) =>
-      (key === casterName && subKey === 'pendingExpirations' ? armed2 : undefined));
-    expect(entryDrainsAtSweepSeam(armed2[0], 'newCombat')).toBe(false);
-    expect(entryDrainsAtSweepSeam(armed2[0], 'shortRest')).toBe(true);
-    expect(entryDrainsAtSweepSeam(armed2[0], 'longRest')).toBe(true);
-    setRuntimeValue.mockClear();
-    expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'newCombat' })).toBe(0);
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'shortRest' })).toBe(1);
-    expect(setRuntimeValue).toHaveBeenLastCalledWith(casterName, 'pendingExpirations', [], campaignName);
   });
 
   it('replaces only the target\'s own shapechange expiration; other targets/types untouched', async () => {
@@ -428,7 +369,7 @@ describe('shapechangeService.confirmShapechangeTransform — SP-103 form change'
 
   beforeEach(transformedMocks);
 
-  it('ANTI-CLOBBER vs polymorph #1937: swaps the stat block to the new form, originals UNTOUCHED (isFormChange guard)', async () => {
+  it('ANTI-CLOBBER vs polymorph #1937: form change swaps stats ONLY — originals untouched, no THP/concentration/expiry re-grant', async () => {
     const result = await confirmShapechangeTransform(confirmArgs({ form: secondForm, formChange: true }));
     expect(result).toEqual({ ok: true });
     const creature = tcs.creatures[0];
@@ -440,17 +381,9 @@ describe('shapechangeService.confirmShapechangeTransform — SP-103 form change'
     // recast; shapechange guards on shapechangeOriginal (animalShapes isFirstTransform
     // twin). If prod regresses to clobber, this pin fails.
     expect(creature.shapechangeOriginal).toEqual({ maxHp: 7, ac: 15, speed: 30 });
-  });
-
-  it('does NOT re-grant the first-form THP anchor on a form change', async () => {
-    await confirmShapechangeTransform(confirmArgs({ form: secondForm, formChange: true }));
+    // Nothing is re-granted on a form change: first-form THP, concentration and
+    // the expiry clock all stay anchored to the original cast (RAW: THP never re-granted).
     expect(setRuntimeObject).not.toHaveBeenCalled();
-    const tHpCalls = vi.mocked(setRuntimeValue).mock.calls.filter(call => call[0] === targetName && (call[1] === 'tempHp' || call[1] === 'shapechangeTempHp'));
-    expect(tHpCalls.length).toBe(0);
-  });
-
-  it('does NOT re-stamp concentration or re-anchor the expiry clock', async () => {
-    await confirmShapechangeTransform(confirmArgs({ form: secondForm, formChange: true }));
     expect(addConcentration).not.toHaveBeenCalled();
     expect(vi.mocked(setRuntimeValue).mock.calls.filter(call => call[1] === 'pendingExpirations')).toHaveLength(0);
   });
@@ -484,16 +417,14 @@ describe('shapechangeService.confirmShapechangeTransform — SP-103 form change'
 
   it('a flagless recast on an already-transformed creature FOLDS INTO the form-change path (guard, not flag)', async () => {
     // isFormChange derives from state (shapechangeOriginal presence), not the formChange
-    // flag: a second unpaid confirm can never re-grant THP or re-anchor expiry. Pin the
-    // full fold: swap yes, writes-to-THP/concentration/expiry no, ability_use log.
+    // flag: a flagless second confirm must never re-run first-transform side effects.
+    // (The full form-change pin set lives in the flagged lanes above.)
     const result = await confirmShapechangeTransform(confirmArgs({ form: secondForm }));
     expect(result).toEqual({ ok: true });
     expect(tcs.creatures[0].maxHp).toBe(41);
     expect(tcs.creatures[0].shapechangeOriginal).toEqual({ maxHp: 7, ac: 15, speed: 30 });
     expect(setRuntimeObject).not.toHaveBeenCalled();
     expect(addConcentration).not.toHaveBeenCalled();
-    expect(vi.mocked(setRuntimeValue).mock.calls.filter(call => call[1] === 'pendingExpirations')).toHaveLength(0);
-    expect(vi.mocked(addEntry).mock.calls.map(c => c[1].type)).toEqual(['ability_use']);
   });
 });
 
@@ -595,7 +526,7 @@ describe('shapechangeService.revertShapechange', () => {
     expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 0, campaignName);
   });
 
-  it('revertShapechangeTempHp: buffer of 0 falls back to the player\'s current HP', () => {
+  it('revertShapechangeTempHp: non-positive buffer (0) falls back to the player\'s current HP', () => {
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === targetName && subKey === 'shapechangeTempHp') return 0;
       if (key === targetName && subKey === 'tempHp') return 10;
@@ -605,17 +536,6 @@ describe('shapechangeService.revertShapechange', () => {
     revertShapechange(targetName, campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 3, campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'shapechangeTempHp', 0, campaignName);
-  });
-
-  it('revertShapechangeTempHp: negative buffer treated as non-positive → same current-HP fallback', () => {
-    getRuntimeValue.mockImplementation((key, subKey) => {
-      if (key === targetName && subKey === 'shapechangeTempHp') return -5;
-      if (key === targetName && subKey === 'tempHp') return 10;
-      if (key === targetName && subKey === 'currentHitPoints') return 3;
-      return undefined;
-    });
-    revertShapechange(targetName, campaignName);
-    expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 3, campaignName);
   });
 
   it('revertShapechangeTempHp: skips the tempHp write when currentHitPoints is not a number', () => {

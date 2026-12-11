@@ -1,8 +1,8 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Unit tests for illusorySelfHandler (Wizard Illusory Self reaction: an illusory duplicate
 // makes a hit attack automatically miss and rolls back its damage). Deterministic: runtime
-// store, damage rollback utility, and log IO are all mocked; tests pin guard branches,
-// spell-slot restore wiring, exact runtime-key writes, and full-string popup composition.
+// store, damage-rollback utility, and log IO are mocked (both have their own suites); tests
+// pin the guard popups, use/spell-slot bookkeeping writes, refusal rows, and popup copy.
 // No timers — turn-based only.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -68,6 +68,8 @@ function makeAttackEvent(overrides = {}) {
     };
 }
 
+// Runtime store reports only the use counter; spell-slot reads come back null
+// (exercises the playerStats-spellAbilities maxima fallback in the handler).
 function mockCurrentUses(current) {
     runtimeState.getRuntimeValue.mockImplementation((_name, key) => {
         if (key === 'illusorySelfUses') return current;
@@ -75,6 +77,8 @@ function mockCurrentUses(current) {
     });
 }
 
+// Runtime store reports the use counter plus concrete slot values (unlisted
+// slot keys read back 0, i.e. spent — runtime values outrank playerStats maxima).
 function mockCurrentUsesAndSlots(current, slotOverrides = {}) {
     runtimeState.getRuntimeValue.mockImplementation((_name, key) => {
         if (key === 'illusorySelfUses') return current;
@@ -139,7 +143,7 @@ describe('illusorySelfHandler', () => {
         });
     });
 
-    describe('trigger and uses tracking', () => {
+    describe('use tracking', () => {
         it('auto-misses the attack, consumes a use, rolls back damage, and logs the ability use', async () => {
             damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
                 attackEvent: makeAttackEvent(),
@@ -183,36 +187,13 @@ describe('illusorySelfHandler', () => {
             );
         });
 
-        it('uses default maxUses of 1 when automation.uses is undefined', async () => {
+        it('defaults maxUses to 1 when automation.uses is absent, and refuses with a logged row when spent', async () => {
             damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
                 attackEvent: makeAttackEvent(),
                 attackerName: 'Goblin',
             });
             mockCurrentUses(1);
-
-            const result = await handle(
-                makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit' } }),
-                makePlayerStats(),
-                campaignName,
-                'test-map',
-            );
-
-            expect(result.payload.description).toBe(
-                'Illusory Self has no uses remaining. Recharges on a Short or Long Rest.',
-            );
-            // W13=G12c promotion (G11-a list): one refusal row on this arm too.
-            expect(addEntry).toHaveBeenCalledTimes(1);
-        });
-    });
-
-    describe('uses remaining', () => {
-        it('returns info popup with no side effects when no uses remaining and no spell slot restore configured', async () => {
-            damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
-                attackEvent: makeAttackEvent(),
-                attackerName: 'Goblin',
-            });
-            mockCurrentUses(1);
-            const action = makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit', uses: 1, recharge: 'short_or_long_rest' } });
+            const action = makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit' } });
 
             const result = await handle(action, makePlayerStats(), campaignName, 'test-map');
 
@@ -237,6 +218,25 @@ describe('illusorySelfHandler', () => {
                 description: 'Illusory Self refused: no uses remaining (recharges on a Short or Long Rest). Nothing spent.',
             }));
         });
+
+        it('shows correct remaining uses with maxUses greater than 1', async () => {
+            damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
+                attackEvent: makeAttackEvent(),
+                attackerName: 'Goblin',
+            });
+            mockCurrentUses(1);
+
+            const result = await handle(
+                makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit', uses: 3, recharge: 'short_or_long_rest' } }),
+                makePlayerStats(),
+                campaignName,
+                'test-map',
+            );
+
+            expect(result.payload.description).toContain(
+                '<em>The illusion dissipates. Uses remaining: 1 / 3 (Short or Long Rest).</em>',
+            );
+        });
     });
 
     describe('spell slot restore', () => {
@@ -249,6 +249,8 @@ describe('illusorySelfHandler', () => {
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName, 'test-map');
 
+            // Write order matters: the slot spend and use reset must land before
+            // the re-consume write, or the final stored use count is wrong.
             expect(runtimeState.setRuntimeValue).toHaveBeenNthCalledWith(
                 1,
                 playerName,
@@ -329,12 +331,13 @@ describe('illusorySelfHandler', () => {
             );
         });
 
-        it('respects custom spellSlotRestore.minLevel', async () => {
+        it('honors a custom spellSlotRestore.minLevel by skipping lower slots that are still available', async () => {
             damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
                 attackEvent: makeAttackEvent(),
                 attackerName: 'Goblin',
             });
-            mockCurrentUsesAndSlots(1, { spell_slots_level_3: 2, spell_slots_level_4: 1 });
+            // Level 2 is FULL here, so only an honored minLevel of 3 lands on level 3.
+            mockCurrentUsesAndSlots(1, { spell_slots_level_2: 4, spell_slots_level_3: 2 });
 
             await handle(
                 makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit', uses: 1, recharge: 'short_or_long_rest', spellSlotRestore: { minLevel: 3 } } }),
@@ -349,52 +352,48 @@ describe('illusorySelfHandler', () => {
                 1,
                 campaignName,
             );
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith(
+                playerName,
+                'spell_slots_level_2',
+                expect.anything(),
+                campaignName,
+            );
+            expect(addEntry).toHaveBeenCalledWith(
+                campaignName,
+                expect.objectContaining({
+                    description: 'TestWizard expended a level 3 spell slot to restore a use of Illusory Self.',
+                }),
+            );
         });
 
-        it('returns info popup when no uses and no spell slots available', async () => {
+        it.each([2, 4])('refuses with a level %i+ message and logged refusal row when uses are spent and no slots are available', async (minLevel) => {
             damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
                 attackEvent: makeAttackEvent(),
                 attackerName: 'Goblin',
             });
-            mockCurrentUsesAndSlots(1);
-            const action = makeAction();
+            mockCurrentUsesAndSlots(1); // every runtime spell-slot value is 0
+            const action = makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit', uses: 1, recharge: 'short_or_long_rest', spellSlotRestore: { minLevel } } });
 
             const result = await handle(action, makePlayerStats(), campaignName, 'test-map');
 
+            // The message interpolates the configured minLevel.
             expect(result).toEqual({
                 type: 'popup',
                 payload: {
                     type: 'automation_info',
                     name: 'Illusory Self',
-                    description: 'Illusory Self has no uses remaining. Recharges on a Short or Long Rest, or expend a level 2+ spell slot to restore a use. No spell slots available.',
+                    description: `Illusory Self has no uses remaining. Recharges on a Short or Long Rest, or expend a level ${minLevel}+ spell slot to restore a use. No spell slots available.`,
                     automation: action.automation,
                 },
             });
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-        });
-
-        it('returns no spell slots available when minLevel exceeds highest available slot', async () => {
-            damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
-                attackEvent: makeAttackEvent(),
-                attackerName: 'Goblin',
-            });
-            mockCurrentUsesAndSlots(1, { spell_slots_level_2: 4 });
-            const action = makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit', uses: 1, recharge: 'short_or_long_rest', spellSlotRestore: { minLevel: 4 } } });
-
-            // spellAbilities undefined exercises the optional-chain guard; runtime zeros decide anyway
-            const result = await handle(action, makePlayerStats({ spellAbilities: undefined }), campaignName, 'test-map');
-
-            // message interpolates the configured minLevel, and runtime zeros outrank playerStats maxima
-            expect(result).toEqual({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: 'Illusory Self',
-                    description: 'Illusory Self has no uses remaining. Recharges on a Short or Long Rest, or expend a level 4+ spell slot to restore a use. No spell slots available.',
-                    automation: action.automation,
-                },
-            });
-            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'illusory_self_refused',
+                reason: 'no_uses_remaining_no_slots',
+                description: `Illusory Self refused: no uses remaining and no level ${minLevel}+ spell slot available to restore one (recharges on a Short or Long Rest). Nothing spent.`,
+            }));
         });
     });
 
@@ -432,40 +431,25 @@ describe('illusorySelfHandler', () => {
             );
             expect(result.payload.description).toContain('Attacker: <b>Unknown creature</b>');
         });
-
-        it('shows correct remaining uses with maxUses greater than 1', async () => {
-            damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
-                attackEvent: makeAttackEvent(),
-                attackerName: 'Goblin',
-            });
-            mockCurrentUses(1);
-
-            const result = await handle(
-                makeAction({ automation: { type: 'illusory_self', trigger: 'attack_hit', uses: 3, recharge: 'short_or_long_rest', spellSlotRestore: { minLevel: 2 } } }),
-                makePlayerStats(),
-                campaignName,
-                'test-map',
-            );
-
-            expect(result.payload.description).toContain(
-                '<em>The illusion dissipates. Uses remaining: 1 / 3 (Short or Long Rest).</em>',
-            );
-        });
     });
 
     describe('error handling', () => {
-        it('handles addEntry rejection in spell slot restore path', async () => {
+        it('completes the ability when log writes fail (slot-restore and ability-use rows both reject)', async () => {
             damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
                 attackEvent: makeAttackEvent(),
                 attackerName: 'Goblin',
             });
             mockCurrentUsesAndSlots(1, { spell_slots_level_2: 4 });
+            // This path writes two log rows (slot-restore, then ability-use);
+            // both fail and must be swallowed without breaking the popup.
+            addEntry.mockRejectedValueOnce(new Error('DB error'));
             addEntry.mockRejectedValueOnce(new Error('DB error'));
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName, 'test-map');
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('automatically misses');
+            expect(addEntry).toHaveBeenCalledTimes(2);
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
                 playerName,
                 'spell_slots_level_2',
@@ -478,21 +462,6 @@ describe('illusorySelfHandler', () => {
                 0,
                 campaignName,
             );
-        });
-
-        it('handles addEntry rejection in normal path (no damage)', async () => {
-            damageRollback.findAttackRollAgainstTarget.mockResolvedValue({
-                attackEvent: makeAttackEvent(),
-                attackerName: 'Goblin',
-            });
-            damageRollback.rollbackDamage.mockResolvedValue(0);
-            mockCurrentUses(0);
-            addEntry.mockRejectedValueOnce(new Error('DB error'));
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, 'test-map');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('automatically misses');
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
                 playerName,
                 'illusorySelfUses',

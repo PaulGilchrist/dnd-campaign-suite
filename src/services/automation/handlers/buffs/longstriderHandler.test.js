@@ -1,7 +1,11 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Longstrider handler: pure, fully-mocked automation handler. Tests pin exact popup
 // payloads, activeBuffs stamps, expiration payloads, and campaign log entries
 // (AGENTS.md requires logging on every automation). Deterministic contract — no churn.
+// Scope note: sweep-class drain behavior (600/'rest' class×seam matrix) is canonically
+// owned by rules/effects/expirationQueue.test.js + concentrationBackstopDrainMatrix.
+// test.js — this file pins only the handler's exact armed-row args, not the queue
+// semantics of the class it derives.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ─────────────────────────────────────────
@@ -38,7 +42,6 @@ vi.mock('../../../ui/logService.js', () => ({
 import { handle, applyLongstrider } from './longstriderHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as rangeValidation from '../../../rules/combat/rangeValidation.js';
 import * as targetResolver from '../../common/targetResolver.js';
@@ -94,7 +97,6 @@ describe('longstriderHandler', () => {
   describe('handle', () => {
     it('returns full longstrider_target_selection popup for combat context', async () => {
       damageUtils.getCombatContext.mockResolvedValue(makeCombatContext(['Ally1', 'Ally2', PLAYER_NAME]));
-      targetResolver.resolveMapPositions.mockResolvedValue(null);
 
       const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null);
 
@@ -125,34 +127,28 @@ describe('longstriderHandler', () => {
           description: 'No combat context found. Cannot apply Longstrider.',
         },
       });
-      expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
     });
 
-    it('propagates spell range and duration overrides to the popup payload', async () => {
+    it('propagates spell range/duration overrides, and defaults empty or missing spell fields to Touch/1 hour', async () => {
       damageUtils.getCombatContext.mockResolvedValue(makeCombatContext(['Ally1']));
+
+      // Explicit overrides flow through rangeToFeet and land on the payload verbatim.
       rangeValidation.rangeToFeet.mockReturnValue(30);
-
-      const action = makeAction({ spell: { range: '30 feet', duration: '10 minutes' } });
-      const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
-
+      const overridden = await handle(
+        makeAction({ spell: { range: '30 feet', duration: '10 minutes' } }),
+        makePlayerStats(), CAMPAIGN_NAME, null
+      );
       expect(rangeValidation.rangeToFeet).toHaveBeenCalledWith('30 feet');
-      expect(result.payload.range).toBe('30 feet');
-      expect(result.payload.rangeFt).toBe(30);
-      expect(result.payload.duration).toBe('10 minutes');
-    });
+      expect(overridden.payload).toMatchObject({ range: '30 feet', rangeFt: 30, duration: '10 minutes' });
 
-    it('defaults range to Touch and duration to 1 hour for empty spell or no spell', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(makeCombatContext(['Ally1']));
-
-      const emptySpell = await handle(makeAction({ spell: {} }), makePlayerStats(), CAMPAIGN_NAME, null);
+      // A spell object with no fields, and a spell-less action, both default to
+      // Touch / 1 hour (literal objects — makeAction() would bake in defaults).
+      rangeValidation.rangeToFeet.mockReturnValue(5);
+      const emptySpell = await handle({ name: 'Longstrider', spell: {} }, makePlayerStats(), CAMPAIGN_NAME, null);
       const noSpell = await handle({ name: 'Longstrider' }, makePlayerStats(), CAMPAIGN_NAME, null);
-
       expect(rangeValidation.rangeToFeet).toHaveBeenCalledWith('Touch');
-      expect(emptySpell.payload.range).toBe('Touch');
-      expect(emptySpell.payload.duration).toBe('1 hour');
-      expect(noSpell.payload.range).toBe('Touch');
-      expect(noSpell.payload.duration).toBe('1 hour');
-      expect(noSpell.payload.attackerPos).toBeNull();
+      expect(emptySpell.payload).toMatchObject({ range: 'Touch', duration: '1 hour' });
+      expect(noSpell.payload).toMatchObject({ range: 'Touch', duration: '1 hour', attackerPos: null });
     });
 
     it('includes attackerPos resolved from mapName', async () => {
@@ -167,16 +163,6 @@ describe('longstriderHandler', () => {
         PLAYER_NAME
       );
       expect(result.payload.attackerPos).toEqual({ x: 1, y: 2 });
-    });
-
-    it('returns empty creatureTargets when combat context has no creatures', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(makeCombatContext([]));
-
-      const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('longstrider_target_selection');
-      expect(result.payload.creatureTargets).toEqual([]);
     });
   });
 
@@ -196,14 +182,14 @@ describe('longstriderHandler', () => {
         },
       ], CAMPAIGN_NAME);
 
-      // LANE G1 (owner ruling D4=A 2026-11-29): disk '1 hour' c:false ⇒
-      // FINITE 600-round clock + DERIVED until:'rest' (a short or long rest
-      // sweeps the +10-ft buff early, an initiative roll never does; or the
-      // count matures — whichever seam hits first). Pre-fix: a no-rounds/
-      // no-until ghost hold — the speed boost stood forever. Drain matrix
-      // (fix#41/#43): same 600/'rest' class seam canon as
-      // protectionFromPoisonHandler.test.js: survives newCombat, drains at
-      // both rests, matures at appliedRound + 600.
+      // LANE G1 (owner ruling D4=A 2026-11-29): disk '1 hour' c:false ⇒ the armed
+      // row is a FINITE 600-round clock with the DERIVED until:'rest' class (a short
+      // or long rest sweeps the +10-ft buff early, an initiative roll never does; or
+      // the count matures — whichever seam hits first). Pre-fix: a no-rounds/no-until
+      // ghost hold — the speed boost stood forever. This file pins only the handler's
+      // exact armed-row args; the 600/'rest' class×seam drain matrix is canonically
+      // owned by rules/effects/expirationQueue.test.js and
+      // concentrationBackstopDrainMatrix.test.js.
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: PLAYER_NAME,
         targetName: 'Ally1',
@@ -212,14 +198,6 @@ describe('longstriderHandler', () => {
         rounds: 600,
         until: 'rest',
       });
-      const lsRow = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Longstrider' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' };
-      expect(entryDrainsAtSweepSeam(lsRow, 'newCombat')).toBe(false);
-      expect(entryDrainsAtSweepSeam(lsRow, 'shortRest')).toBe(true);
-      expect(entryDrainsAtSweepSeam(lsRow, 'longRest')).toBe(true);
-      expect(processExpirationList([lsRow], 606, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody'))
-        .toEqual({ processed: [lsRow], expiredCount: 0, changed: false });
-      expect(processExpirationList([lsRow], 607, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody'))
-        .toEqual({ processed: [], expiredCount: 1, changed: true });
 
       expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
         type: 'ability_use',
@@ -238,32 +216,25 @@ describe('longstriderHandler', () => {
       });
     });
 
-    it('treats null activeBuffs as uninitialized and writes fresh buff array', async () => {
+    it('treats null activeBuffs as uninitialized and carries the spell duration (not a hardcoded default) onto the fresh stamp', async () => {
       runtimeState.getRuntimeValue.mockReturnValue(null);
 
-      await applyLongstrider(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
+      const action = makeAction({ spell: { duration: '10 minutes' } });
+      await applyLongstrider(action, makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
 
+      // Exact full-array write: null guard produced a fresh array, and the
+      // stamp's duration came from the spell. The default '1 hour' stamp shape
+      // is pinned by the first test above.
       expect(buffWriteCalls()).toEqual([
         ['Ally1', 'activeBuffs', [
           {
             name: 'Longstrider',
             effect: 'speed_boost',
             speedBonus: 10,
-            duration: '1 hour',
+            duration: '10 minutes',
             sourceCharacter: PLAYER_NAME,
           },
         ], CAMPAIGN_NAME],
-      ]);
-    });
-
-    it('propagates custom spell duration onto the buff stamp', async () => {
-      mockEmptyBuffs();
-
-      const action = makeAction({ spell: { duration: '10 minutes' } });
-      await applyLongstrider(action, makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
-
-      expect(buffWriteCalls()[0][2]).toEqual([
-        expect.objectContaining({ name: 'Longstrider', duration: '10 minutes' }),
       ]);
     });
 

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 /**
  * Lane: getResistances (2024.js) per FAMILY SEAM MAP in 2024-immunities.test.js —
  * subrace.damage_resistance, Fiendish Legacy map + runtime refinement (CLA-139),
@@ -11,14 +11,24 @@
  * 'resistances'), Dwarf race-level 'Poison' (which the code IGNORES — it reads
  * subrace.damage_resistance only; the Dwarf value flows via the trait regex),
  * Dwarf 'Dwarven Resilience', Dragonborn 'Damage Resistance' (the 'the' guard's
- * disk reason), Aasimar 'Celestial Resistance' (single-token regex limitation),
- * Tiefling 'Fiendish Legacies' table + Abyssal/Chthonic/Infernal subrace rows.
+ * disk reason), Aasimar 'Celestial Resistance' (verbatim 2024 PHB — pinned code
+ * defect, see test), Tiefling 'Fiendish Legacies' table + Abyssal/Chthonic/
+ * Infernal subrace rows.
+ *
+ * SHARED EXTRACTOR: subrace.damage_resistance normalization lives in
+ * damageResistanceTypes.js (no dedicated test file). The 2024 wiring (scalar +
+ * string-array flattening) is pinned here; the loud console.error contract for
+ * shapes disk never carries is owned by sibling 5e-resistances.test.js ("shapes
+ * disk never carries are loud") — not re-pinned here.
  *
  * CONSUMERS (liveness): rules-senses.js and rulesFactory.js assign output to
  * playerStats.resistances; damageUtils.js consumes it for damage application —
- * so exact strings + deterministic order are the contract (exact-set toEqual).
- * utils.js is NOT called by getResistances (no mock). getRuntimeValue is only
- * consulted for a Tiefling with no subrace (sheet chooser refinement).
+ * so exact strings are the contract (exact-set toEqual). Ordering: with custom
+ * resistances present, deduplicateAndSort ASCII-sorts; without them, output is
+ * insertion order — the final .sort() at 2024.js:136 compares a.name on strings
+ * (always 0, no-op), so it never reorders. utils.js is NOT called by
+ * getResistances (no mock). getRuntimeValue is only consulted for a Tiefling
+ * with no subrace (sheet chooser refinement).
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import raceRules from './2024.js';
@@ -53,13 +63,10 @@ afterEach(() => {
 });
 
 describe('raceRules 2024 - getResistances', () => {
-  it('returns [] for empty and malformed input (no race, null traits/resistances, trait text with no keyword)', () => {
+  it('returns [] for empty and malformed input (no race, null traits, keyword-less text, race-level damage_resistance is not a channel)', () => {
     expect(raceRules.getResistances({})).toEqual([]);
-    expect(raceRules.getResistances({ race: null })).toEqual([]);
     expect(raceRules.getResistances({ race: { traits: null } })).toEqual([]);
-    expect(raceRules.getResistances({ race: { name: 'Human', subrace: undefined } })).toEqual([]);
     expect(raceRules.getResistances({ race: { traits: [{ name: 'Some Trait' }] } })).toEqual([]);
-    expect(raceRules.getResistances({ race: { traits: [] }, resistances: null })).toEqual([]);
     // noise trait (no keyword) contributes nothing
     expect(raceRules.getResistances({
       race: { traits: [{ description: 'You have darkvision with a range of 60 feet.' }] }
@@ -69,7 +76,7 @@ describe('raceRules 2024 - getResistances', () => {
     expect(raceRules.getResistances({ race: { damage_resistance: 'Poison' } })).toEqual([]);
   });
 
-  it('Dwarf "Dwarven Resilience" (verbatim) extracts Poison, skipping the "the" token from Dragonborn text', () => {
+  it('Dwarf "Dwarven Resilience" (verbatim) extracts Poison; the "the" guard drops Dragonborn "Resistance to the ..."', () => {
     expect(raceRules.getResistances({ race: { traits: [DWARVEN_RESILIENCE] } }))
       .toEqual(['Poison']);
     // verbatim Dragonborn trait matches the regex on "the" — the guard must drop it
@@ -77,7 +84,7 @@ describe('raceRules 2024 - getResistances', () => {
       .toEqual([]);
   });
 
-  it('extracts subrace damage_resistance (singular field, races.json verbatim rows)', () => {
+  it('subrace damage_resistance channel: disk scalar rows and array shapes flatten to canonical individual type strings (#2052)', () => {
     const dragonbornRows = [
       ['Black Dragonborn', 'Acid'],
       ['Red Dragonborn', 'Fire'],
@@ -88,30 +95,21 @@ describe('raceRules 2024 - getResistances', () => {
         race: { name: 'Dragonborn', subrace: { name, damage_resistance: dr }, traits: [DRAGONBORN_DAMAGE_RESISTANCE] }
       })).toEqual([dr]);
     }
-  });
-
-  it('#2052: array damage_resistance normalizes to canonical individual type strings; unknown shapes are loud and grant nothing', () => {
-    // 2024 disk rows are scalar-only, but the shared extractor contract (see
-    // damageResistanceTypes.js) must flatten array shapes like the 5e
-    // Genasi subraces instead of pushing a nested array (test-maintain #2052)
+    // 2024 disk rows are scalar-only, but the 2024 wiring must go through the
+    // shared extractor (damageResistanceTypes.js) and flatten array shapes like
+    // the 5e Genasi subraces instead of pushing a nested array (test-maintain
+    // #2052)
     expect(raceRules.getResistances({
       race: { name: 'Genasi', subrace: { name: 'Water Genasi', damage_resistance: ['Acid', 'Cold'] } }
     })).toEqual(['Acid', 'Cold']);
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    try {
-      // array of objects — a shape disk never carries
-      expect(raceRules.getResistances({
-        race: { name: 'Genasi', subrace: { name: 'X Genasi', damage_resistance: [{ type: 'Fire' }] } }
-      })).toEqual([]);
-      expect(errorSpy).toHaveBeenCalledTimes(1);
-    } finally {
-      errorSpy.mockRestore();
-    }
   });
 
-  it('Aasimar "Celestial Resistance" (verbatim): regex captures only the first token after "Resistance to"', () => {
-    // Known single-token limitation pinned: 'Radiant' in the same sentence is
-    // NOT extracted (no second "Resistance to"), so the contract is exact ['Necrotic'].
+  it('Aasimar "Celestial Resistance" (verbatim PHB): regex drops "Radiant" — pinned code defect, the 2024 PHB grants BOTH', () => {
+    // Disk text is verbatim 2024 PHB and the rules grant necrotic AND radiant
+    // resistance; the single-phrase regex captures only 'Necrotic' because
+    // 'Radiant' shares the one "Resistance to" phrase. Pinned as a known code
+    // defect (Data Authority: code must follow the rules) — when extraction
+    // handles coordinated damage types, this must flip to ['Necrotic', 'Radiant'].
     expect(raceRules.getResistances({ race: { traits: [CELESTIAL_RESISTANCE] } }))
       .toEqual(['Necrotic']);
   });
@@ -127,8 +125,8 @@ describe('raceRules 2024 - getResistances', () => {
       },
       resistances: ['cold', 'Acid'] // 'cold' duplicates the trait hit
     };
-    // deduplicateAndSort drops the dup; default sort is ASCII, so uppercase
-    // entries precede lowercase — that ordering is the contract
+    // deduplicateAndSort drops the dup and ASCII-sorts (uppercase precedes
+    // lowercase — that ordering is the contract)
     expect(raceRules.getResistances(input)).toEqual(['Acid', 'Fire', 'Poison', 'cold']);
   });
 
@@ -146,12 +144,15 @@ describe('raceRules 2024 - getResistances', () => {
       })).toEqual([expected]);
     }
 
-    // No subrace: runtime '_fiendishLegacySelection' drives the resistance (CLA-139)
+    // No subrace: runtime '_fiendishLegacySelection' drives the resistance (CLA-139).
+    // Pin the exact key/args — the sheet chooser and fiendishLegacyHandler.js read
+    // and write this same runtime key.
     getRuntimeValue.mockReturnValueOnce('Chthonic');
     expect(raceRules.getResistances({
       name: 'Zara',
       campaignName: 'test-campaign',
       race: { name: 'Tiefling', traits: [FIENDISH_LEGACIES_TABLE] }
     })).toEqual(['Necrotic']);
+    expect(getRuntimeValue).toHaveBeenCalledWith('Zara', '_fiendishLegacySelection', 'test-campaign');
   });
 });

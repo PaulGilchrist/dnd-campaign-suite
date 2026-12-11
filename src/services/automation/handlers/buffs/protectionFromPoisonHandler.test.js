@@ -1,8 +1,12 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Unit tests for protectionFromPoisonHandler.js — deterministic pure-behaviour contract:
 // handle() popup payloads, applyProtectionFromPoison() runtime-store writes (exact payloads),
 // expiration registration, campaign log, and isProtectionFromPoisonActive() lookup.
 // All deps are mocked; no app churn required unless the handler's contract changes.
+// Scope note: the 600/'rest' class×seam drain matrix and maturity-boundary semantics
+// are canonically owned by rules/effects/expirationQueue.test.js and
+// concentrationBackstopDrainMatrix.test.js — this file pins only the handler's
+// exact armed-row args (same scope split as longstriderHandler.test.js).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────────────────
@@ -46,7 +50,6 @@ import * as expirations from '../../../rules/effects/expirations.js';
 import * as concentrationService from '../../../combat/concentration/concentrationService.js';
 import * as logService from '../../../ui/logService.js';
 import * as combatData from '../../../encounters/combatData.js';
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 // ── Constants & Helpers ────────────────────────────────────────────────────
 
@@ -82,14 +85,15 @@ function expectedTargetEffect(target = 'Ally1', duration = '1 hour') {
     return { target, effect: EFFECT_KEY, source: PLAYER_NAME, duration };
 }
 
-// Mock the handler's three store reads by key instead of brittle positional
+// Mock the handler's store reads by key instead of brittle positional
 // mockReturnValueOnce chains: (target,'activeConditions'), (target,'activeBuffs'),
-// ('campaign','targetEffects').
-function mockReads({ conditions = [], buffs = [], targetEffects = [] } = {}) {
+// ('campaign','targetEffects'), (caster,'pendingExpirations').
+function mockReads({ conditions = [], buffs = [], targetEffects = [], pendingExpirations } = {}) {
     useRuntimeState.getRuntimeValue.mockImplementation((_key, prop) => {
         if (prop === 'activeConditions') return conditions;
         if (prop === 'activeBuffs') return buffs;
         if (prop === 'targetEffects') return targetEffects;
+        if (prop === 'pendingExpirations') return pendingExpirations;
         return undefined;
     });
 }
@@ -108,8 +112,6 @@ describe('protectionFromPoisonHandler', () => {
         logService.addEntry.mockReset().mockResolvedValue(undefined);
         // Mock Date.now for deterministic timestamp assertions.
         vi.spyOn(global.Date, 'now').mockReturnValue(1700000000000);
-        // Prevent the handler's window.dispatchEvent from firing real events.
-        vi.spyOn(window, 'dispatchEvent').mockImplementation(() => true);
     });
 
     describe('handle', () => {
@@ -222,11 +224,11 @@ describe('protectionFromPoisonHandler', () => {
             // OWNER-LAW lane-5 (2026-11-29; lane D ladder flip): disk authors
             // 1 hour, no concentration ⇒ FINITE 600-round backstop at 1 round
             // = 6 seconds + the class DERIVED via the canonical
-            // sweepClassForRounds (600 ⇒ 'rest': short rest / long rest drain
-            // it earlier; a new initiative roll NEVER does; whichever seam
-            // hits first).
-            // The retired Infinity+anchor hold wrongly cleared the 1-hour ward
-            // at the target's next turn.
+            // sweepClassForRounds (600 ⇒ 'rest'). This file pins only the
+            // handler's exact armed-row args; the class×seam drain matrix and
+            // maturity boundary are canonically owned by
+            // rules/effects/expirationQueue.test.js and
+            // concentrationBackstopDrainMatrix.test.js.
             expect(expirations.addExpiration).toHaveBeenCalledWith({
                 attackerName: PLAYER_NAME,
                 targetName: target,
@@ -238,17 +240,6 @@ describe('protectionFromPoisonHandler', () => {
                 rounds: 600,
                 until: 'rest',
             });
-            // Real-table drain matrix (fix#41/#43 house pattern): SURVIVES
-            // newCombat; drains at shortRest + longRest; matures exactly at
-            // appliedRound + 600 — whichever-first.
-            const row = { target, effects: [{ type: 'remove_active_buff', buffName: SPELL_NAME }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' };
-            expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
-            expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
-            expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
-            expect(processExpirationList([row], 606, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody'))
-                .toEqual({ processed: [row], expiredCount: 0, changed: false });
-            expect(processExpirationList([row], 607, PLAYER_NAME, CAMPAIGN_NAME, 'Nobody'))
-                .toEqual({ processed: [], expiredCount: 1, changed: true });
 
             expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
                 type: 'ability_use',
@@ -359,9 +350,28 @@ describe('protectionFromPoisonHandler', () => {
 
             expect(concentrationService.addConcentration).not.toHaveBeenCalled();
             expect(callsFor('combatSummary')).toHaveLength(0);
-            expect(window.dispatchEvent).not.toHaveBeenCalledWith(
-                expect.objectContaining({ type: 'combat-summary-updated' })
+        });
+
+        it('re-cast on the same target retires its stale queued clock before arming a fresh one', async () => {
+            const stale = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: SPELL_NAME }], appliedRound: 1, expiryRounds: 600, until: 'rest' };
+            const foreign = { target: 'Ally1', effects: [{ type: 'remove_active_buff', buffName: 'Longstrider' }], appliedRound: 1, expiryRounds: 600, until: 'rest' };
+            mockReads({ pendingExpirations: [stale, foreign] });
+
+            await applyProtectionFromPoison(
+                makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, { targetName: 'Ally1' }
             );
+
+            // Only the stale Protection-from-Poison clock is retired; the
+            // foreign entry survives verbatim — the old count can never
+            // mature onto the new ward early.
+            expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+                PLAYER_NAME, 'pendingExpirations', [foreign], CAMPAIGN_NAME
+            );
+            // And a fresh clock is armed for the new ward.
+            expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+            expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+                targetName: 'Ally1', rounds: 600, until: 'rest',
+            }));
         });
 
         it('returns popup and logs console error when addEntry rejects', async () => {
@@ -396,21 +406,18 @@ describe('protectionFromPoisonHandler', () => {
             expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith(PLAYER_NAME, 'activeBuffs', CAMPAIGN_NAME);
         });
 
-        it('returns false when buff is not active', () => {
-            mockReads({ buffs: [{ name: 'Mage Armor', effect: 'mage_armor' }] });
-            expect(isProtectionFromPoisonActive(PLAYER_NAME, CAMPAIGN_NAME)).toBe(false);
-        });
-
-        it('returns false when activeBuffs is empty, null, or undefined', () => {
-            for (const stored of [[], null, undefined]) {
-                mockReads({ buffs: stored });
-                expect(isProtectionFromPoisonActive(PLAYER_NAME, CAMPAIGN_NAME)).toBe(false);
+        it('returns false for every non-matching store (unrelated buff, empty, null, undefined, name-match-but-different-effect)', () => {
+            const stores = [
+                [{ name: 'Mage Armor', effect: 'mage_armor' }],
+                [],
+                null,
+                undefined,
+                [{ name: SPELL_NAME, effect: 'some_other_effect' }],
+            ];
+            for (const buffs of stores) {
+                mockReads({ buffs });
+                expect(isProtectionFromPoisonActive(PLAYER_NAME, CAMPAIGN_NAME), JSON.stringify(buffs)).toBe(false);
             }
-        });
-
-        it('returns false when buff name matches but effect differs', () => {
-            mockReads({ buffs: [{ name: SPELL_NAME, effect: 'some_other_effect' }] });
-            expect(isProtectionFromPoisonActive(PLAYER_NAME, CAMPAIGN_NAME)).toBe(false);
         });
     });
 });

@@ -1,6 +1,7 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-10
 // Deterministic contract pins for the Wild Shape activate/cleanup orchestrator.
-// Every service dependency is mocked; no timers, dice, DOM, or wall-clock logic.
+// External services are mocked; the pure targetEffectsBucket and archdruid
+// helpers run for real. No timers, dice, DOM, or wall-clock logic.
 // Update only when the wildShapeCreatureBuilder.js contract genuinely changes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -73,6 +74,13 @@ const level14MoonDruidStats = {
     abilities: [{ name: 'Wisdom', bonus: 4 }],
 };
 
+const LUNAR_FORM_ACTION = {
+    name: 'Lunar Form',
+    damage_dice_primary: '2d10',
+    damage_type_primary: 'Radiant',
+    description: 'Once per turn on a hit with a Wild Shape form attack, you can deal an extra 2d10 Radiant damage to the target.',
+};
+
 function mockRuntimeForActivate() {
     getRuntimeValue.mockImplementation((name, key) => {
         if (name === 'campaign' && key === 'targetEffects') return [];
@@ -91,8 +99,13 @@ describe('wildShapeCreatureBuilder', () => {
     });
 
     describe('activateWildShape', () => {
-        it('marks the druid player creature and does not add a beast creature', async () => {
-            const cs = { creatures: [{ name: 'Maribelle', type: 'player', initiative: '20', saveBonuses: { str: 1, dex: 2, con: 0, int: 3, wis: 4, cha: 1 } }] };
+        it('marks the druid player creature, drops stale beast cards, and persists the activation', async () => {
+            const cs = {
+                creatures: [
+                    { name: 'Giant Spider', type: 'npc', wildShapeSource: 'Maribelle' },
+                    { name: 'Maribelle', type: 'player', initiative: '20', saveBonuses: { str: 1, dex: 2, con: 0, int: 3, wis: 4, cha: 1 } },
+                ],
+            };
             getCombatContext.mockResolvedValue(cs);
 
             const result = await activateWildShape('Maribelle', giantSpider, druidStats, campaignName);
@@ -117,27 +130,21 @@ describe('wildShapeCreatureBuilder', () => {
             expect(result).toEqual({ name: 'Giant Spider', index: 'giant-spider' });
         });
 
-        it('sets circleFormsAC for Circle of the Moon Druid', async () => {
+        it.each([
+            { beastAC: 11, expectedAC: 16 }, // 13 + wis 3 beats the beast's AC
+            { beastAC: 18, expectedAC: 18 }, // the beast's AC beats 13 + wis 3
+        ])('sets Circle of the Moon circleFormsAC to max(beast AC, 13 + wis mod) and 3x-level temp HP', async ({ beastAC, expectedAC }) => {
+            const beast = { index: 'giant-spider', name: 'Giant Spider', challenge_rating: 1, armor_class: beastAC };
             const cs = { creatures: [{ name: 'Maribelle', type: 'player', initiative: '20' }] };
             getCombatContext.mockResolvedValue(cs);
 
-            await activateWildShape('Maribelle', giantSpider, moonDruidStats, campaignName);
+            await activateWildShape('Maribelle', beast, moonDruidStats, campaignName);
 
             expect(setTempHp).toHaveBeenCalledWith('Maribelle', 12, campaignName);
-            expect(setRuntimeValue).toHaveBeenCalledWith('Maribelle', 'circleFormsAC', 16, campaignName);
+            expect(setRuntimeValue).toHaveBeenCalledWith('Maribelle', 'circleFormsAC', expectedAC, campaignName);
         });
 
-        it('uses beast AC when higher than 13 + wis mod for Circle of the Moon', async () => {
-            const wolf = { index: 'wolf', name: 'Wolf', challenge_rating: 1 / 8, armor_class: 18 };
-            const cs = { creatures: [{ name: 'Maribelle', type: 'player', initiative: '20' }] };
-            getCombatContext.mockResolvedValue(cs);
-
-            await activateWildShape('Maribelle', wolf, moonDruidStats, campaignName);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('Maribelle', 'circleFormsAC', 18, campaignName);
-        });
-
-        it('sets wildShapeConSaveBonus and saving_throws for Circle of the Moon Druid', async () => {
+        it('replaces the druid saving throws with the beast retrofits for Circle of the Moon', async () => {
             const wolf = { index: 'wolf', name: 'Wolf', challenge_rating: 1 / 8, armor_class: 13 };
             const cs = { creatures: [{ name: 'Maribelle', type: 'player', initiative: '20', saveBonuses: { str: 1, dex: 2, con: 0, int: 3, wis: 4, cha: 1 }, saving_throws: { str: { modifier: 2 }, dex: { modifier: 1 }, con: { modifier: 0 }, int: { modifier: 3 }, wis: { modifier: 4 }, cha: { modifier: 1 } } }] };
             getCombatContext.mockResolvedValue(cs);
@@ -157,78 +164,34 @@ describe('wildShapeCreatureBuilder', () => {
             });
         });
 
-        it('removes leftover beast creatures from previous versions', async () => {
-            const cs = {
-                creatures: [
-                    { name: 'Giant Spider', type: 'npc', wildShapeSource: 'Maribelle' },
-                    { name: 'Maribelle', type: 'player' },
-                ],
-            };
-            getCombatContext.mockResolvedValue(cs);
-
-            await activateWildShape('Maribelle', giantSpider, druidStats, campaignName);
-
-            expect(cs.creatures).toHaveLength(1);
-            expect(cs.creatures[0].name).toBe('Maribelle');
-            expect(cs.creatures[0].wildShapeSource).toBe('Maribelle');
-        });
-
-        it('keeps working when there is no combat summary yet', async () => {
+        it('falls back to an empty combat summary when combat context is missing', async () => {
             getCombatContext.mockResolvedValue(null);
 
-            await expect(activateWildShape('Maribelle', giantSpider, druidStats, campaignName)).resolves.toBeDefined();
+            const result = await activateWildShape('Maribelle', giantSpider, druidStats, campaignName);
+
+            expect(result).toEqual({ name: 'Giant Spider', index: 'giant-spider' });
+            expect(storage.set).toHaveBeenCalledWith('combatSummary', { creatures: [] }, campaignName);
+            expect(setTempHp).toHaveBeenCalledWith('Maribelle', 2, campaignName);
         });
 
-        it('does not add lunarFormAction for Moon Druid below level 14', async () => {
-            const wolf = { index: 'wolf', name: 'Wolf', challenge_rating: 1 / 8, armor_class: 13, actions: [{ name: 'Bite', attack_bonus: 3 }] };
+        it.each([
+            { stats: moonDruidStats, expectedAction: undefined },
+            { stats: level14MoonDruidStats, expectedAction: LUNAR_FORM_ACTION },
+        ])('gates lunarFormAction on Moon Druid level 14', async ({ stats, expectedAction }) => {
+            const wolf = { index: 'wolf', name: 'Wolf', challenge_rating: 1 / 8, armor_class: 13 };
             const cs = { creatures: [{ name: 'Maribelle', type: 'player', initiative: '20' }] };
             getCombatContext.mockResolvedValue(cs);
             loadMonsters.mockResolvedValue([wolf]);
 
-            await activateWildShape('Maribelle', wolf, moonDruidStats, campaignName);
+            await activateWildShape('Maribelle', wolf, stats, campaignName);
 
-            expect(cs.creatures[0].lunarFormAction).toBeUndefined();
+            expect(cs.creatures[0].lunarFormAction).toEqual(expectedAction);
         });
 
-        it('adds lunarFormAction for Moon Druid at level 14', async () => {
-            const wolf = { index: 'wolf', name: 'Wolf', challenge_rating: 1 / 8, armor_class: 13, actions: [{ name: 'Bite', attack_bonus: 5 }] };
-            const cs = { creatures: [{ name: 'Maribelle', type: 'player', initiative: '20' }] };
-            getCombatContext.mockResolvedValue(cs);
-            loadMonsters.mockResolvedValue([wolf]);
-
-            await activateWildShape('Maribelle', wolf, level14MoonDruidStats, campaignName);
-
-            expect(cs.creatures[0].lunarFormAction).toEqual({
-                name: 'Lunar Form',
-                damage_dice_primary: '2d10',
-                damage_type_primary: 'Radiant',
-                description: 'Once per turn on a hit with a Wild Shape form attack, you can deal an extra 2d10 Radiant damage to the target.',
-            });
-        });
-
-        it('writes a NEW targetEffects array on every activation so the POST is not skipped (CLA-391)', async () => {
-            // Simulate a hydrated runtime store: the store hands back the SAME
-            // array reference each read. An in-place push would make the
-            // valuesEqual a===b dirty-check skip the POST (playbook 44d).
-            const storedEffects = [];
-            getCombatContext.mockResolvedValue({ creatures: [{ name: 'Maribelle', type: 'player' }] });
-            getRuntimeValue.mockImplementation((name, key) => {
-                if (name === 'campaign' && key === 'targetEffects') return storedEffects;
-                return undefined;
-            });
-
-            await activateWildShape('Maribelle', giantSpider, druidStats, campaignName);
-
-            const teWrite = setRuntimeValue.mock.calls.find(c => c[0] === 'campaign' && c[1] === 'targetEffects');
-            expect(teWrite).toBeDefined();
-            const written = teWrite[2];
-            expect(written).not.toBe(storedEffects);
-            expect(written).toEqual([
-                { target: 'Maribelle', source: 'Maribelle', effect: 'wild_shape', beastName: 'Giant Spider' },
-            ]);
-        });
-
-        it('replaces the prior wild_shape te instead of stacking on re-activation', async () => {
+        it('replaces this druid\'s stale wild_shape row, keeps other rows, and writes a fresh array reference (CLA-391)', async () => {
+            // A hydrated runtime store hands back the SAME array reference each
+            // read. An in-place push would make the valuesEqual a===b dirty-check
+            // skip the POST (playbook 44d), so the write must be a new array.
             const storedEffects = [
                 { target: 'Other', source: 'Other', effect: 'other_effect' },
                 { target: 'Maribelle', source: 'Maribelle', effect: 'wild_shape', beastName: 'Rat' },
@@ -242,7 +205,10 @@ describe('wildShapeCreatureBuilder', () => {
             await activateWildShape('Maribelle', giantSpider, druidStats, campaignName);
 
             const teWrite = setRuntimeValue.mock.calls.find(c => c[0] === 'campaign' && c[1] === 'targetEffects');
-            expect(teWrite[2]).toEqual([
+            expect(teWrite).toBeDefined();
+            const written = teWrite[2];
+            expect(written).not.toBe(storedEffects);
+            expect(written).toEqual([
                 { target: 'Other', source: 'Other', effect: 'other_effect' },
                 { target: 'Maribelle', source: 'Maribelle', effect: 'wild_shape', beastName: 'Giant Spider' },
             ]);
@@ -299,25 +265,36 @@ describe('wildShapeCreatureBuilder', () => {
         it('skips the save retrofit and lunarFormAction when no monsters loaded', async () => {
             const cs = { creatures: [{ name: 'Maribelle', type: 'player', initiative: '20' }] };
             getCombatContext.mockResolvedValue(cs);
-            loadMonsters.mockResolvedValue([]);
+            // beforeEach default: loadMonsters resolves [] — bestiary lookup misses early.
 
             await activateWildShape('Maribelle', giantSpider, level14MoonDruidStats, campaignName);
 
-            // bestiary lookup misses early: no con-save retrofit, no lunar form...
+            // no con-save retrofit, no lunar form...
             expect(cs.creatures[0].lunarFormAction).toBeUndefined();
             expect(cs.creatures[0].wildShapeConSaveBonus).toBeUndefined();
             expect(cs.creatures[0].saving_throws).toBeUndefined();
             // ...but circleFormsAC is written before the lookup (max(beast AC 11, 13 + 4))
             expect(setRuntimeValue).toHaveBeenCalledWith('Maribelle', 'circleFormsAC', 17, campaignName);
         });
+
+        it('does not crash when the druid is not on the initiative board', async () => {
+            getCombatContext.mockResolvedValue({ creatures: [] });
+            loadMonsters.mockResolvedValue([{ index: 'wolf', name: 'Wolf', challenge_rating: 1 / 8, armor_class: 13 }]);
+
+            const result = await activateWildShape('Maribelle', { index: 'wolf', name: 'Wolf', challenge_rating: 1 / 8, armor_class: 13 }, moonDruidStats, campaignName);
+
+            expect(result).toEqual({ name: 'Wolf', index: 'wolf' });
+            // circleFormsAC still lands (written before the board lookup), no retrofit exists to write
+            expect(setRuntimeValue).toHaveBeenCalledWith('Maribelle', 'circleFormsAC', 16, campaignName);
+        });
     });
 
     describe('cleanupWildShape', () => {
-        it('clears markers from the druid player creature and removes leftover beast cards', () => {
+        it('clears every wild shape marker, moon retrofit key, and leftover beast card, and evicts the te row', () => {
             const cs = {
                 creatures: [
                     { name: 'Giant Spider', type: 'npc', wildShapeSource: 'Maribelle' },
-                    { name: 'Maribelle', type: 'player', wildShapeSource: 'Maribelle', beastIndex: 'giant-spider', beastName: 'Giant Spider' },
+                    { name: 'Maribelle', type: 'player', wildShapeSource: 'Maribelle', beastIndex: 'giant-spider', beastName: 'Giant Spider', wildShapeConSaveBonus: 7, saving_throws: { con: { modifier: 7 } }, lunarFormAction: LUNAR_FORM_ACTION },
                 ],
             };
             getCombatSummary.mockReturnValue(cs);
@@ -338,39 +315,19 @@ describe('wildShapeCreatureBuilder', () => {
             expect(cs.creatures[0].wildShapeSource).toBeUndefined();
             expect(cs.creatures[0].beastIndex).toBeUndefined();
             expect(cs.creatures[0].beastName).toBeUndefined();
+            expect(cs.creatures[0].wildShapeConSaveBonus).toBeUndefined();
+            expect(cs.creatures[0].saving_throws).toBeUndefined();
+            expect(cs.creatures[0].lunarFormAction).toBeUndefined();
             expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
             expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);
+            // drained bucket is evicted via deleteRuntimeKey, never an [] ghost POST
             expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
             expect(setRuntimeValue).toHaveBeenCalledWith('Maribelle', 'activeBuffs', [], campaignName);
             expect(setRuntimeValue).toHaveBeenCalledWith('Maribelle', 'tempHp', 0, campaignName);
             expect(setRuntimeValue).toHaveBeenCalledWith('Maribelle', 'circleFormsAC', null, campaignName);
         });
 
-        it('clears Moon Druid keys (con-save retrofit and lunar form) when cleaning up', () => {
-            const cs = {
-                creatures: [
-                    { name: 'Maribelle', type: 'player', wildShapeSource: 'Maribelle', beastIndex: 'wolf', beastName: 'Wolf', wildShapeConSaveBonus: 7, saveBonuses: { str: 1, dex: 2, con: 0, int: 3, wis: 4, cha: 1 }, saving_throws: { str: { modifier: 2 }, dex: { modifier: 1 }, con: { modifier: 7 }, int: { modifier: 3 }, wis: { modifier: 4 }, cha: { modifier: 1 } }, lunarFormAction: { name: 'Lunar Form', damage_dice_primary: '2d10', damage_type_primary: 'Radiant', description: 'Once per turn on a hit with a Wild Shape form attack, you can deal an extra 2d10 Radiant damage to the target.' } },
-                ],
-            };
-            getCombatSummary.mockReturnValue(cs);
-            getRuntimeValue.mockImplementation((name, key) => {
-                if (name === 'campaign' && key === 'targetEffects') {
-                    return [{ target: 'Maribelle', source: 'Maribelle', effect: 'wild_shape', beastName: 'Wolf' }];
-                }
-                if (name === 'Maribelle' && key === 'activeBuffs') {
-                    return [{ name: 'Wild Shape', effect: 'shape_shift' }];
-                }
-                return undefined;
-            });
-
-            cleanupWildShape('Maribelle', campaignName);
-
-            expect(cs.creatures[0].wildShapeConSaveBonus).toBeUndefined();
-            expect(cs.creatures[0].saving_throws).toBeUndefined();
-            expect(cs.creatures[0].lunarFormAction).toBeUndefined();
-        });
-
-        it('does not write targetEffects when there is no wild_shape effect from this druid to remove', () => {
+        it('does not rewrite the targetEffects bucket when this druid has no wild_shape row', () => {
             getCombatSummary.mockReturnValue({ creatures: [{ name: 'Maribelle', type: 'player' }] });
             getRuntimeValue.mockImplementation((name, key) => {
                 if (name === 'campaign' && key === 'targetEffects') {
@@ -381,7 +338,8 @@ describe('wildShapeCreatureBuilder', () => {
 
             cleanupWildShape('Maribelle', campaignName);
 
-            expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.any(Array), campaignName, true);
+            const teWrites = setRuntimeValue.mock.calls.filter(c => c[0] === 'campaign' && c[1] === 'targetEffects');
+            expect(teWrites).toHaveLength(0);
         });
 
         it('still resets runtime keys when there is no combat summary', () => {

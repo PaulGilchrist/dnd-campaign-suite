@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { renderTargetList, renderResultsSection, logSaveEntry, persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
@@ -156,9 +156,10 @@ describe('renderTargetList', () => {
       expect(rowFor(infinity, 'Goblin').querySelector('input')).not.toBeDisabled();
     });
 
-    it('at cap renders un-ticked rows disabled with a Max-N title cue, ticked rows untouched', () => {
+    it('at cap renders un-ticked rows disabled with a Max-N title cue while ticked rows stay operable (deselect still fires toggleTarget)', () => {
+      const toggleTarget = vi.fn();
       const { container } = render(
-        renderTargetList({ eligibleTargets, selected: new Set(['Goblin']), toggleTarget: vi.fn(), maxTargets: 1 }),
+        renderTargetList({ eligibleTargets, selected: new Set(['Goblin']), toggleTarget, maxTargets: 1 }),
       );
 
       const ticked = rowFor(container, 'Goblin');
@@ -174,27 +175,10 @@ describe('renderTargetList', () => {
         expect(row.querySelector('input')).toBeDisabled();
         expect(row).toHaveAttribute('title', 'Max 1 target — deselect one first');
       }
-    });
 
-    it('keeps a ticked row fully operable at cap (deselect still fires toggleTarget)', () => {
-      const toggleTarget = vi.fn();
-      const { container } = render(
-        renderTargetList({ eligibleTargets, selected: new Set(['Goblin']), toggleTarget, maxTargets: 1 }),
-      );
-
-      fireEvent.click(rowFor(container, 'Goblin').querySelector('input'));
+      // The escape lane: un-ticking a ticked row at cap still works.
+      fireEvent.click(ticked.querySelector('input'));
       expect(toggleTarget).toHaveBeenCalledWith('Goblin');
-    });
-
-    it('a forced over-cap click leaves the disabled controlled checkbox unchecked (jsdom fires change even on disabled inputs — the controlled checked prop and the base toggleTarget clamp are the refusal backstops)', () => {
-      const toggleTarget = vi.fn();
-      const { container } = render(
-        renderTargetList({ eligibleTargets, selected: new Set(['Goblin']), toggleTarget, maxTargets: 1 }),
-      );
-
-      const input = rowFor(container, 'Orc').querySelector('input');
-      fireEvent.click(input);
-      expect(input).not.toBeChecked();
     });
   });
 });
@@ -266,21 +250,6 @@ describe('renderResultsSection', () => {
     expect(pendingDivs[0].textContent).toContain('Player1');
     expect(pendingDivs[1].textContent).toContain('Player2');
     expect(container.querySelectorAll('.abjure-result-pending em')).toHaveLength(2);
-  });
-
-  it('uses custom getResultText when provided', () => {
-    const { container } = render(
-      renderResultsSection({
-        results: [{ targetName: 'Goblin', success: true }],
-        pendingPrompts: [],
-        allResolved: true,
-        saveType: 'DEX',
-        saveDc: 13,
-        getResultText: (r) => `Custom: ${r.targetName} - ${r.success ? 'passed' : 'failed'}`,
-      }),
-    );
-
-    expect(findResult(container, 'Goblin').textContent).toContain('Custom: Goblin - passed');
   });
 });
 

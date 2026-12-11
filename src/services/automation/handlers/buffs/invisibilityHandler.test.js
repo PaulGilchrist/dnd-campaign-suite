@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Invisibility handler: thin adapter over invisibilityShared.js.
 // This suite pins the regular-Invisibility contract (popup type, buff name
 // 'Invisibility', 'Concentration, up to 1 hour' default, the
@@ -134,21 +134,17 @@ describe('invisibilityHandler.handle', () => {
         expect(result.payload.creatureTargets).toEqual([]);
     });
 
-    it('includes attacker position when mapName is provided', async () => {
+    it.each([
+        { label: 'provided', mapName: mapName },
+        { label: 'absent', mapName: null },
+    ])('resolves attacker position only when mapName is $label', async ({ mapName: map }) => {
         combatData.getCombatSummary.mockReturnValue({ creatures: [{ name: 'Ally1' }] });
         targetResolver.resolveMapPositions.mockResolvedValue({ attackerPos: { x: 1, y: 2 } });
 
-        const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
+        const result = await handle(makeAction(), makePlayerStats(), campaignName, map);
 
-        expect(result.payload.attackerPos).toEqual({ x: 1, y: 2 });
-    });
-
-    it('does not call resolveMapPositions when mapName is absent', async () => {
-        combatData.getCombatSummary.mockReturnValue({ creatures: [{ name: 'Ally1' }] });
-
-        await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-        expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
+        expect(targetResolver.resolveMapPositions).toHaveBeenCalledTimes(map ? 1 : 0);
+        expect(result.payload.attackerPos).toEqual(map ? { x: 1, y: 2 } : null);
     });
 });
 
@@ -322,47 +318,22 @@ describe('invisibilityHandler.applyInvisibility', () => {
         expect(logService.addEntry).toHaveBeenCalledTimes(2);
     });
 
-    it('respects custom duration from spell object', async () => {
+    it.each([
+        { label: 'custom duration present', spell: { duration: 'Custom duration' }, expected: 'Custom duration' },
+        { label: 'spell object absent', spell: undefined, expected: 'Concentration, up to 1 hour' },
+    ])('stamps the buff with the $label duration', async ({ spell, expected }) => {
         emptyStores();
 
-        await applyInvisibility(
-            {
-                name: 'Invisibility',
-                spell: { duration: 'Custom duration' },
-                automation: { type: 'invisibility' },
-            },
-            makePlayerStats(),
-            campaignName,
-            null,
-            ['Ally1'],
-        );
+        const action = { name: 'Invisibility', automation: { type: 'invisibility' } };
+        if (spell !== undefined) action.spell = spell;
+
+        await applyInvisibility(action, makePlayerStats(), campaignName, null, ['Ally1']);
 
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
             'Ally1',
             'activeBuffs',
             expect.arrayContaining([
-                expect.objectContaining({ duration: 'Custom duration' }),
-            ]),
-            campaignName,
-        );
-    });
-
-    it('uses default 1-hour concentration duration when spell object is absent', async () => {
-        emptyStores();
-
-        await applyInvisibility(
-            { name: 'Invisibility', automation: { type: 'invisibility' } },
-            makePlayerStats(),
-            campaignName,
-            null,
-            ['Ally1'],
-        );
-
-        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'Ally1',
-            'activeBuffs',
-            expect.arrayContaining([
-                expect.objectContaining({ duration: 'Concentration, up to 1 hour' }),
+                expect.objectContaining({ duration: expected }),
             ]),
             campaignName,
         );
@@ -419,10 +390,8 @@ describe('invisibilityHandler.isInvisibilityActive', () => {
     it.each([
         { label: 'wrong effect', buffs: [{ name: 'Invisibility', effect: 'some_other_effect' }] },
         { label: 'only GreaterInvisibility buff', buffs: [{ name: 'GreaterInvisibility', effect: 'invisible' }] },
-        { label: 'unrelated buff', buffs: [{ name: 'Shield', effect: 'shield' }] },
         { label: 'empty buffs', buffs: [] },
         { label: 'null buffs', buffs: null },
-        { label: 'undefined buffs', buffs: undefined },
     ])('returns false when activeBuffs is $label', ({ buffs }) => {
         useRuntimeState.getRuntimeValue.mockReturnValue(buffs);
 

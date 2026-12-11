@@ -1,7 +1,12 @@
-// @maintained-by-ai 2026-10-15 — deterministic modal-delegation contract pins for buffHandler:
-// modal names/payload shapes consumed by the char-sheet router, self-exclusion semantics
-// per lane, and confirmTelepathicSpeech (CHA miles, level minutes, awakenedMindTarget key,
-// expiration, log). All IO mocked; only breaks when a lane's contract intentionally changes.
+// @maintained-by-ai 2026-12-10 — deterministic modal-delegation contract pins for buffHandler.
+// One picker-lane table drives the three delegation lanes (Blessing of the
+// Trickster, Corona of Light, Telepathic Speech): modal name + creature-target
+// payload shape, the already-active popup (name-match lanes — including the
+// default feature-name fallback — vs Corona's effect match), and
+// null-combatSummary tolerance. confirmTelepathicSpeech adds: CHA miles
+// (min 1) + level-minutes → rounds/sweep-class expiration, the Awakened-Mind-
+// only awakenedMindTarget key, the toggle-off leg, and the ability_use log.
+// All IO mocked; breaks only when a lane's contract intentionally changes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../common/buffToggle.js', () => ({
@@ -70,179 +75,97 @@ function makePlayerStats(overrides = {}) {
   };
 }
 
-function makeAction(automation = {}) {
-  return {
-    name: 'Test Buff',
-    automation: {
-      type: 'buff',
-      ...automation,
-    },
-  };
-}
+// Each picker lane is a separate handler in buffHandler.js. The table pins the
+// three contract surfaces every lane shares: what its modal payload contains,
+// what marks the feature already-active, and how a null combatSummary degrades.
+const PICKER_LANES = [
+  {
+    label: 'tricksterBlessing',
+    action: { name: 'Blessing of the Trickster', automation: { type: 'buff', effect: 'advantage_on_stealth' } },
+    // NAMELESS action pins the `action.name || 'Blessing of the Trickster'`
+    // default-feature fallback; this lane matches stored buffs by NAME.
+    activeAction: { automation: { type: 'buff', effect: 'advantage_on_stealth' } },
+    activeBuff: { name: 'Blessing of the Trickster' },
+    popupFeatureName: 'Blessing of the Trickster',
+    creatures: [
+      { name: 'Ally1', type: 'player', currentHp: 10, maxHp: 10, size: 'Medium' },
+      { name: 'Ally2', type: 'npc', currentHp: 5, maxHp: 8, size: 'Small' },
+      { name: 'Enemy1', type: 'monster', currentHp: 20, maxHp: 25, size: 'Large' },
+    ],
+    expectedTargets: [
+      { name: 'Ally1', currentHp: 10, maxHp: 10, size: 'Medium', type: 'player' },
+      { name: 'Ally2', currentHp: 5, maxHp: 8, size: 'Small', type: 'npc' },
+      { name: 'Enemy1', currentHp: 20, maxHp: 25, size: 'Large', type: 'monster' },
+    ],
+  },
+  {
+    label: 'coronaEnemySelection',
+    action: { name: 'Corona of Light', automation: { type: 'buff', effect: 'sunlight_aura' } },
+    // This lane has NO default-name fallback (popup uses action.name directly)
+    // and matches stored buffs by EFFECT. Targets pass through unmapped and
+    // the caster is excluded.
+    activeAction: { name: 'Corona of Light', automation: { type: 'buff', effect: 'sunlight_aura' } },
+    activeBuff: { effect: 'sunlight_aura' },
+    popupFeatureName: 'Corona of Light',
+    creatures: [
+      { name: 'TestHero', type: 'player', currentHp: 10, maxHp: 10 },
+      { name: 'Enemy1', type: 'monster', currentHp: 20, maxHp: 25 },
+    ],
+    expectedTargets: [
+      { name: 'Enemy1', type: 'monster', currentHp: 20, maxHp: 25 },
+    ],
+  },
+  {
+    label: 'telepathicSpeech',
+    action: { name: 'Telepathic Speech', automation: { type: 'buff', effect: 'telepathic_speech' } },
+    activeAction: { name: 'Telepathic Speech', automation: { type: 'buff', effect: 'telepathic_speech' } },
+    activeBuff: { name: 'Telepathic Speech' },
+    popupFeatureName: 'Telepathic Speech',
+    creatures: [
+      { name: 'Ally1', type: 'player', currentHp: 10, maxHp: 10, size: 'Medium' },
+      { name: 'TestHero', type: 'player', currentHp: 15, maxHp: 15, size: 'Medium' },
+    ],
+    expectedTargets: [
+      { name: 'Ally1', currentHp: 10, maxHp: 10, size: 'Medium', type: 'player' },
+    ],
+  },
+];
 
-describe('buffHandler.handle - modal delegation', () => {
+describe('buffHandler.handle - picker-lane delegation', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    runtimeState.getRuntimeValue.mockReturnValue([]);
   });
 
-  describe('advantage_on_stealth (Blessing of the Trickster)', () => {
-    it('returns modal when feature is not active and combatSummary has creatures', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ effect: 'advantage_on_stealth' });
-      runtimeState.getRuntimeValue.mockReturnValue([]);
-      combatData.loadCombatSummary.mockResolvedValue({
-        creatures: [
-          { name: 'Ally1', type: 'player', currentHp: 10, maxHp: 10, size: 'Medium' },
-          { name: 'Ally2', type: 'npc', currentHp: 5, maxHp: 8, size: 'Small' },
-          { name: 'Enemy1', type: 'monster', currentHp: 20, maxHp: 25, size: 'Large' },
-        ],
-      });
+  it.each(PICKER_LANES)('$label opens with mapped creature targets', async (lane) => {
+    combatData.loadCombatSummary.mockResolvedValue({ creatures: lane.creatures });
 
-      const result = await handle(action, ps, campaignName, null);
+    const result = await handle(lane.action, makePlayerStats(), campaignName, null);
 
-      expect(result.type).toBe('modal');
-      expect(result.modalName).toBe('tricksterBlessing');
-      expect(result.payload.creatureTargets).toEqual([
-        { name: 'Ally1', currentHp: 10, maxHp: 10, size: 'Medium', type: 'player' },
-        { name: 'Ally2', currentHp: 5, maxHp: 8, size: 'Small', type: 'npc' },
-        { name: 'Enemy1', currentHp: 20, maxHp: 25, size: 'Large', type: 'monster' },
-      ]);
-    });
-
-    it('returns popup when feature is already active', async () => {
-      const ps = makePlayerStats();
-      const action = { name: 'Blessing of the Trickster', automation: { type: 'buff', effect: 'advantage_on_stealth' } };
-      runtimeState.getRuntimeValue.mockReturnValue([{ name: 'Blessing of the Trickster' }]);
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.description).toContain('already active');
-    });
-
-    it('handles null combatSummary gracefully', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ effect: 'advantage_on_stealth' });
-      runtimeState.getRuntimeValue.mockReturnValue([]);
-      combatData.loadCombatSummary.mockResolvedValue(null);
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.type).toBe('modal');
-      expect(result.payload.creatureTargets).toEqual([]);
-    });
-
-    it('matches default feature name against stored buffs when action.name is missing', async () => {
-      // Pins the `action.name || 'Blessing of the Trickster'` default: with no
-      // action name, the stored-buff name match (and popup text) must still land.
-      const ps = makePlayerStats();
-      const action = { automation: { type: 'buff', effect: 'advantage_on_stealth' } };
-      runtimeState.getRuntimeValue.mockReturnValue([{ name: 'Blessing of the Trickster' }]);
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('Blessing of the Trickster');
-      expect(result.payload.description).toContain('already active');
-    });
+    expect(result.type).toBe('modal');
+    expect(result.modalName).toBe(lane.label);
+    expect(result.payload.creatureTargets).toEqual(lane.expectedTargets);
   });
 
-  describe('sunlight_aura (Corona of Light)', () => {
-    it('returns modal when feature is not active', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ effect: 'sunlight_aura' });
-      runtimeState.getRuntimeValue.mockReturnValue([]);
-      combatData.loadCombatSummary.mockResolvedValue({
-        creatures: [
-          { name: 'Ally1', type: 'player', currentHp: 10, maxHp: 10 },
-          { name: 'Enemy1', type: 'monster', currentHp: 20, maxHp: 25 },
-        ],
-      });
+  it.each(PICKER_LANES)('already-active popup for $popupFeatureName', async (lane) => {
+    runtimeState.getRuntimeValue.mockReturnValue([lane.activeBuff]);
 
-      const result = await handle(action, ps, campaignName, null);
+    const result = await handle(lane.activeAction, makePlayerStats(), campaignName, null);
 
-      expect(result.type).toBe('modal');
-      expect(result.modalName).toBe('coronaEnemySelection');
-      expect(result.payload.creatureTargets).toEqual([
-        { name: 'Ally1', type: 'player', currentHp: 10, maxHp: 10 },
-        { name: 'Enemy1', type: 'monster', currentHp: 20, maxHp: 25 },
-      ]);
-    });
-
-    it('excludes self from creature targets', async () => {
-      const ps = makePlayerStats({ name: 'TestHero' });
-      const action = makeAction({ effect: 'sunlight_aura' });
-      runtimeState.getRuntimeValue.mockReturnValue([]);
-      combatData.loadCombatSummary.mockResolvedValue({
-        creatures: [
-          { name: 'TestHero', type: 'player', currentHp: 10, maxHp: 10 },
-          { name: 'Enemy1', type: 'monster', currentHp: 20, maxHp: 25 },
-        ],
-      });
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.payload.creatureTargets).toEqual([
-        { name: 'Enemy1', type: 'monster', currentHp: 20, maxHp: 25 },
-      ]);
-    });
-
-    it('handles null combatSummary gracefully', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ effect: 'sunlight_aura' });
-      runtimeState.getRuntimeValue.mockReturnValue([]);
-      combatData.loadCombatSummary.mockResolvedValue(null);
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.type).toBe('modal');
-      expect(result.payload.creatureTargets).toEqual([]);
-    });
-
-    it('returns popup when feature is already active', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ effect: 'sunlight_aura' });
-      runtimeState.getRuntimeValue.mockReturnValue([{ effect: 'sunlight_aura' }]);
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('already active');
-    });
+    expect(result.type).toBe('popup');
+    expect(result.payload.type).toBe('automation_info');
+    expect(result.payload.description).toContain(lane.popupFeatureName);
+    expect(result.payload.description).toContain('already active');
   });
 
-  describe('telepathic_speech', () => {
-    it('returns modal when feature is not active', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ effect: 'telepathic_speech' });
-      runtimeState.getRuntimeValue.mockReturnValue([]);
-      combatData.loadCombatSummary.mockResolvedValue({
-        creatures: [
-          { name: 'Ally1', type: 'player', currentHp: 10, maxHp: 10, size: 'Medium' },
-          { name: 'TestHero', type: 'player', currentHp: 15, maxHp: 15, size: 'Medium' },
-        ],
-      });
+  it.each(PICKER_LANES)('$label tolerates a null combatSummary', async (lane) => {
+    combatData.loadCombatSummary.mockResolvedValue(null);
 
-      const result = await handle(action, ps, campaignName, null);
+    const result = await handle(lane.action, makePlayerStats(), campaignName, null);
 
-      expect(result.type).toBe('modal');
-      expect(result.modalName).toBe('telepathicSpeech');
-      expect(result.payload.creatureTargets).toEqual([
-        { name: 'Ally1', currentHp: 10, maxHp: 10, size: 'Medium', type: 'player' },
-      ]);
-    });
-
-    it('returns popup when feature is already active', async () => {
-      const ps = makePlayerStats();
-      const action = { name: 'Telepathic Speech', automation: { type: 'buff', effect: 'telepathic_speech' } };
-      runtimeState.getRuntimeValue.mockReturnValue([{ name: 'Telepathic Speech' }]);
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('already active');
-    });
+    expect(result.type).toBe('modal');
+    expect(result.modalName).toBe(lane.label);
+    expect(result.payload.creatureTargets).toEqual([]);
   });
 });
 
@@ -253,114 +176,92 @@ describe('buffHandler.confirmTelepathicSpeech', () => {
     runtimeState.setRuntimeValue.mockResolvedValue(undefined);
   });
 
-  it('activates with correct CHA-based miles and level-based duration', async () => {
+  // Owner ruling D5 (2026-11-29): minutes-equal-level converts to rounds at
+  // 1 round = 6 s; every reachable level (1–20 ⇒ 10–200 rounds) lands on the
+  // 'combat' sweep rung (matrix in parkedSitesG3DrainMatrix.test.js).
+  it.each([
+    {
+      label: 'Awakened Mind writes the target key with CHA-mile range and level-minutes duration',
+      action: { name: 'Awakened Mind', automation: { type: 'buff', effect: 'telepathic_speech' } },
+      featureName: 'Awakened Mind',
+      level: 7,
+      chaMod: 3,
+      miles: '3 miles',
+      minutes: '7 minutes',
+      rounds: 70,
+      writesTargetKey: true,
+    },
+    {
+      label: 'nameless action falls back to Telepathic Speech; CHA 0 clamps to 1 mile (singular)',
+      action: { automation: { type: 'buff', effect: 'telepathic_speech' } },
+      featureName: 'Telepathic Speech',
+      level: 1,
+      chaMod: 0,
+      miles: '1 mile',
+      minutes: '1 minute',
+      rounds: 10,
+      writesTargetKey: false,
+    },
+  ])('$label', async ({ action, featureName, level, chaMod, miles, minutes, rounds, writesTargetKey }) => {
     const ps = makePlayerStats({
       name: 'Channeler',
-      level: 7,
-      abilities: [{ name: 'Charisma', bonus: 3, save: 6 }],
+      level,
+      abilities: [{ name: 'Charisma', bonus: chaMod, save: chaMod }],
     });
-    const action = { automation: { effect: 'telepathic_speech' }, name: 'Awakened Mind' };
-    abilityLookup.getAbilityModifier.mockReturnValue(3);
+    abilityLookup.getAbilityModifier.mockReturnValue(chaMod);
     buffToggle.toggleBuff.mockReturnValue({ wasActive: false });
 
     const result = await confirmTelepathicSpeech(action, ps, campaignName, 'Listener');
 
     expect(result.type).toBe('popup');
-    expect(result.payload.description).toContain('3 miles');
-    expect(result.payload.description).toContain('7 minutes');
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'Channeler',
-      'awakenedMindTarget',
-      'Listener',
-      campaignName
-    );
-    // Lane G3 owner ruling D5 (2026-11-29): minutes-equal-level converts to
-    // rounds (level 7 ⇒ 70) and carries the class DERIVED via
-    // sweepClassForRounds(70) ⇒ 'combat' (all reachable 10–200 rounds land
-    // on this rung — matrix in parkedSitesG3DrainMatrix.test.js).
-    expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'Channeler', targetName: 'Channeler', effects: expect.arrayContaining([expect.objectContaining({ type: 'remove_active_buff' })]), campaignName, rounds: 70, until: 'combat' });
-    expect(logService.addEntry).toHaveBeenCalledWith(
+    expect(result.payload.name).toBe(featureName);
+    // The full parenthetical pins miles + minutes AND their singular/plural
+    // forms — '1 mile' alone would also match a buggy '1 miles'.
+    expect(result.payload.description).toContain(`(${miles}, ${minutes} duration)`);
+
+    expect(expirations.addExpiration).toHaveBeenCalledWith({
+      attackerName: 'Channeler',
+      targetName: 'Channeler',
+      effects: [expect.objectContaining({ type: 'remove_active_buff' })],
       campaignName,
-      expect.objectContaining({
-        type: 'ability_use',
-        characterName: 'Channeler',
-        abilityName: 'Awakened Mind',
-        description: expect.stringContaining('activated Awakened Mind with Listener'),
-      })
-    );
+      rounds,
+      until: 'combat',
+    });
+
+    // Only the Awakened Mind feature name persists the telepathic link.
+    if (writesTargetKey) {
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Channeler', 'awakenedMindTarget', 'Listener', campaignName);
+    } else {
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith('Channeler', 'awakenedMindTarget', expect.anything(), campaignName);
+    }
+
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'ability_use',
+      characterName: 'Channeler',
+      abilityName: featureName,
+      description: expect.stringContaining(`activated ${featureName} with Listener`),
+    }));
   });
 
-  it('deactivates when already active', async () => {
+  it('deactivates when already active: clears the target key, adds no expiration', async () => {
     const ps = makePlayerStats({
       name: 'Channeler',
       level: 5,
       abilities: [{ name: 'Charisma', bonus: 2, save: 5 }],
     });
-    const action = { name: 'Awakened Mind', automation: { effect: 'telepathic_speech' } };
     abilityLookup.getAbilityModifier.mockReturnValue(2);
     buffToggle.toggleBuff.mockReturnValue({ wasActive: true });
 
-    const result = await confirmTelepathicSpeech(action, ps, campaignName, 'Listener');
+    const result = await confirmTelepathicSpeech(
+      { name: 'Awakened Mind', automation: { effect: 'telepathic_speech' } },
+      ps,
+      campaignName,
+      'Listener'
+    );
 
+    expect(result.type).toBe('popup');
     expect(result.payload.description).toContain('deactivated');
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'Channeler',
-      'awakenedMindTarget',
-      null,
-      campaignName
-    );
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Channeler', 'awakenedMindTarget', null, campaignName);
     expect(expirations.addExpiration).not.toHaveBeenCalled();
-  });
-
-  it('uses feature name default when action.name is missing', async () => {
-    const ps = makePlayerStats({
-      name: 'Channeler',
-      level: 3,
-      abilities: [{ name: 'Charisma', bonus: 1, save: 3 }],
-    });
-    const action = { automation: { effect: 'telepathic_speech' } };
-    abilityLookup.getAbilityModifier.mockReturnValue(1);
-    buffToggle.toggleBuff.mockReturnValue({ wasActive: false });
-
-    const result = await confirmTelepathicSpeech(action, ps, campaignName, 'Listener');
-
-    expect(result.payload.name).toBe('Telepathic Speech');
-    expect(result.payload.description).toContain('Telepathic Speech');
-  });
-
-  it('handles CHA modifier of 0 (minimum 1 mile)', async () => {
-    const ps = makePlayerStats({
-      name: 'Channeler',
-      level: 1,
-      abilities: [{ name: 'Charisma', bonus: 0, save: 0 }],
-    });
-    const action = makeAction({ effect: 'telepathic_speech' });
-    abilityLookup.getAbilityModifier.mockReturnValue(0);
-    buffToggle.toggleBuff.mockReturnValue({ wasActive: false });
-
-    const result = await confirmTelepathicSpeech(action, ps, campaignName, 'Listener');
-
-    expect(result.payload.description).toContain('1 mile');
-    expect(result.payload.description).toContain('1 minute');
-  });
-
-  it('uses non-Awakened Mind feature name for logging', async () => {
-    const ps = makePlayerStats({
-      name: 'Channeler',
-      level: 10,
-      abilities: [{ name: 'Charisma', bonus: 4, save: 7 }],
-    });
-    const action = { name: 'Telepathic Bond', automation: { type: 'buff', effect: 'telepathic_speech' } };
-    abilityLookup.getAbilityModifier.mockReturnValue(4);
-    buffToggle.toggleBuff.mockReturnValue({ wasActive: false });
-
-    await confirmTelepathicSpeech(action, ps, campaignName, 'Listener');
-
-    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith(
-      'Channeler',
-      'awakenedMindTarget',
-      expect.anything(),
-      campaignName
-    );
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-10
 // CLA-277: shockwave CON save must use the Monk's Focus save DC (8 + WIS + PB),
 // built data-driven via saveDc:'ability' + saveAbility:'WIS' in classes.json.
 // Real-buildSaveDc lane: siblings mock buildSaveDc (DC 15); only this file runs
@@ -30,6 +30,8 @@ vi.mock('../../../encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(() => null),
 }));
 
+// Partial mock: createSaveListener is stubbed (interactive lane), buildSaveDc
+// stays REAL so the DC under test comes from the actual resolver + classes.json.
 vi.mock('../../../automation/common/savePrompt.js', async (importOriginal) => ({
   ...(await importOriginal()),
   createSaveListener: vi.fn(),
@@ -60,6 +62,7 @@ const quiveringPalmAutomation = JSON.parse(
   .majors.find(m => m.name === 'Warrior of the Open Hand')
   .features.find(f => f.name === 'Quivering Palm').automation;
 
+// Level-17 monk: WIS +4, proficiency bonus +6 → Focus save DC 8 + 4 + 6 = 18.
 function makeMonkStats() {
   return {
     name: 'Disciplined_Monk',
@@ -89,16 +92,13 @@ describe('CLA-277 quiveringPalm shockwave save DC', () => {
     });
   });
 
-  it('classes.json Quivering Palm automation declares data-driven ability save DC', () => {
+  it('classes.json declares a WIS ability save DC that the real buildSaveDc resolves to 18 (8 + WIS 4 + PB 6)', () => {
     expect(quiveringPalmAutomation.saveDc).toBe('ability');
     expect(quiveringPalmAutomation.saveAbility).toBe('WIS');
-  });
-
-  it('buildSaveDc resolves the Focus save DC 18 (8 + WIS 4 + PB 6) from the data', () => {
     expect(buildSaveDc(quiveringPalmAutomation, makeMonkStats())).toBe(18);
   });
 
-  it('applyShockwave threads DC 18 into the save prompt listener and result popup', async () => {
+  it('applyShockwave threads the real DC 18 into the save listener, result popup, and both save-damage log entries', async () => {
     const result = await applyShockwave(action, makeMonkStats(), campaignName, 'Yuan-Ti Pureblood 1');
 
     expect(createSaveListener).toHaveBeenCalledWith(
@@ -110,16 +110,12 @@ describe('CLA-277 quiveringPalm shockwave save DC', () => {
       })
     );
     expect(result.payload.saveDc).toBe(18);
-  });
-
-  it('applyShockwave logs DC 18 on both save-damage log entries', async () => {
-    await applyShockwave(action, makeMonkStats(), campaignName, 'Yuan-Ti Pureblood 1');
 
     const logged = addEntry.mock.calls
       .map(c => c[1])
       .filter(e => e.rollType === 'save-damage');
     expect(logged.length).toBe(2);
-    expect(logged.every(e => e.saveDc === 18)).toBe(true);
+    expect(logged.map(e => e.saveDc)).toEqual([18, 18]);
     expect(logged[0].description).toContain('DC 18');
   });
 });

@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Nature's Sanctuary handler unit tests (activation handle, move handleMove,
 // activateNaturesSanctuary, moveNaturesSanctuary). Fully deterministic: every
 // external dependency (runtime store, expiration queue, log, combat context,
 // range parsing) is mocked; assertions are exact-key / full-args pins on the
 // handler's stable contract.
-// Lanes owned elsewhere: resistance notices + cover application
+// Lanes owned elsewhere: refusal-row byte shape (common/refusalLog.test.js),
+// resistance notices + cover application
 // (buildAttackContext-*/contextBuilder-map.test.js), remove_natures_sanctuary
 // expiry effects (clearExpirationEffects.test.js), Sanctuary badge rendering
 // (CharSummary-Badges.test.jsx), modal confirm wiring
@@ -95,6 +96,13 @@ const mockCreatures = [
   { name: 'Ally', type: 'npc', currentHp: 30, maxHp: 30 },
 ];
 
+function mockWildShapeAvailable() {
+  useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
+    if (key === 'wildShapeUses') return 3;
+    return null;
+  });
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
   rangeValidation.rangeToFeet.mockReturnValue(120);
@@ -104,10 +112,7 @@ beforeEach(() => {
 describe("Nature's Sanctuary Handler", () => {
   describe('handle (activation)', () => {
     it('returns creature-selection modal with all combatants and isMove=false', async () => {
-      useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
-        if (key === 'wildShapeUses') return 3;
-        return null;
-      });
+      mockWildShapeAvailable();
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
@@ -119,7 +124,7 @@ describe("Nature's Sanctuary Handler", () => {
       expect(result.payload.defaultSelected).toBeUndefined();
     });
 
-    it('returns error when no wild shape uses remain', async () => {
+    it('returns refusal popup with zero spend when no wild shape uses remain', async () => {
       useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
         if (key === 'wildShapeUses') return 0;
         return null;
@@ -132,16 +137,16 @@ describe("Nature's Sanctuary Handler", () => {
       expect(result.payload.description).toContain(
         "No Wild Shape uses remaining",
       );
+      // W13=A (owner ruling 2026-11-30): table-visible refusal row, zero spend.
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      // W13=A (owner ruling 2026-11-30): table-visible refusal row, zero spend.
       expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      // The refusal-row byte shape is pinned generically in
+      // common/refusalLog.test.js; pin only THIS path's wiring here.
       expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         type: 'automation',
         automationType: 'natures_sanctuary_refused',
         reason: 'no_wild_shape_uses',
-        abilityName: "Nature's Sanctuary",
-        description: "Nature's Sanctuary refused: no Wild Shape uses remaining. Nothing spent.",
       }));
     });
 
@@ -160,25 +165,25 @@ describe("Nature's Sanctuary Handler", () => {
       expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 
-    it.each([
-      ['Temperate', 'Lightning'],
-      ['Arid', 'Fire'],
-      ['Polar', 'Cold'],
-      ['Tropical', 'Poison'],
-    ])(
-      'resolves %s land resistance to %s and arms the finite owner-law expiry (CLA-235 converted)',
-      async (landType, expectedResistance) => {
-        useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
-          if (key === 'wildShapeUses') return 3;
-          return null;
-        });
+    it('resolves each Circle of the Land type to its Nature\'s Ward resistance; unmapped land writes none', async () => {
+      mockWildShapeAvailable();
 
-        const playerStats = makePlayerStats({
-          class: { major: { type: landType } },
-        });
-
-        await handle(makeAction(), playerStats, campaignName, null);
-
+      // Disk RAW: 2024 classes.json landMappings {arid: Fire, polar: Cold,
+      // temperate: Lightning, tropical: Poison} — every disk land type must
+      // resolve to its damage resistance on the runtime key.
+      const mappings = [
+        ['Temperate', 'Lightning'],
+        ['Arid', 'Fire'],
+        ['Polar', 'Cold'],
+        ['Tropical', 'Poison'],
+      ];
+      for (const [landType, expectedResistance] of mappings) {
+        await handle(
+          makeAction(),
+          makePlayerStats({ class: { major: { type: landType } } }),
+          campaignName,
+          null,
+        );
         expect(
           useRuntimeState.setRuntimeValue,
         ).toHaveBeenCalledWith(
@@ -187,29 +192,23 @@ describe("Nature's Sanctuary Handler", () => {
           expectedResistance,
           campaignName,
         );
-        // Disk RAW (2024 classes.json Circle of the Land 14): "Lasts 1
-        // minute" / duration '1_minute' — ≥1 minute ⇒ FINITE minutes×10 =
-        // 10 rounds at 1 round = 6 seconds + until:'combat' (owner duration
-        // law 2026-11-29; a new initiative roll / short rest / long rest
-        // sweeps it earlier). CLA-235's finite-10 returns as the
-        // parser-riding count; a no-rounds entry WITHOUT the until marker
-        // would be designed-immortal — the marker is pinned.
-        expect(expirations.addExpiration).toHaveBeenCalledWith({
-          attackerName: 'Druid',
-          targetName: 'Druid',
-          effects: [{ type: 'remove_natures_sanctuary' }],
-          campaignName,
-          rounds: 10,
-          until: 'combat',
-        });
-      },
-    );
+      }
+
+      // A land type outside the table must NOT write a (null) resistance key.
+      useRuntimeState.setRuntimeValue.mockClear();
+      await handle(
+        makeAction(),
+        makePlayerStats({ class: { major: { type: 'Savanna' } } }),
+        campaignName,
+        null,
+      );
+      const resistanceWrites = useRuntimeState.setRuntimeValue.mock.calls
+        .filter(call => call[1] === 'naturesSanctuaryResistance');
+      expect(resistanceWrites).toHaveLength(0);
+    });
 
     it('throws LOUD on a missing/unparseable duration before any state write (no-fallbacks law)', async () => {
-      useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
-        if (key === 'wildShapeUses') return 3;
-        return null;
-      });
+      mockWildShapeAvailable();
 
       for (const duration of [undefined, '', 'whenever', '2 fortnights']) {
         await expect(
@@ -222,14 +221,34 @@ describe("Nature's Sanctuary Handler", () => {
       expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 
-    it('passes a genuinely finite sub-minute N_rounds duration through as a finite clock', async () => {
-      useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
-        if (key === 'wildShapeUses') return 3;
-        return null;
+    it('arms the disk "1_minute" duration as a finite 10-round combat-scoped clock (CLA-235 / owner duration law)', async () => {
+      mockWildShapeAvailable();
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      // Disk RAW (2024 classes.json Circle of the Land 14): "Lasts 1
+      // minute" / duration '1_minute' — ≥1 minute ⇒ FINITE minutes×10 =
+      // 10 rounds at 1 round = 6 seconds + until:'combat' (owner duration
+      // law 2026-11-29; a new initiative roll / short rest / long rest
+      // sweeps it earlier). A no-rounds entry WITHOUT the until marker
+      // would be designed-immortal — both are pinned.
+      expect(expirations.addExpiration).toHaveBeenCalledWith({
+        attackerName: 'Druid',
+        targetName: 'Druid',
+        effects: [{ type: 'remove_natures_sanctuary' }],
+        campaignName,
+        rounds: 10,
+        until: 'combat',
       });
+    });
+
+    it('passes a genuinely finite sub-minute N_rounds duration through as a finite clock', async () => {
+      mockWildShapeAvailable();
 
       await handle(makeAction({ automation: { duration: '3_rounds' } }), makePlayerStats(), campaignName, null);
 
+      // Plain finite clocks never carry the sweep marker — the exact
+      // full-object match pins rounds AND the absent marker (until: null).
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: 'Druid',
         targetName: 'Druid',
@@ -238,8 +257,6 @@ describe("Nature's Sanctuary Handler", () => {
         rounds: 3,
         until: null,
       });
-      // Plain finite clocks never carry the sweep marker.
-      expect(expirations.addExpiration.mock.calls[0][0]).not.toHaveProperty('until', 'combat');
     });
   });
 
@@ -300,10 +317,7 @@ describe("Nature's Sanctuary Handler", () => {
 
   describe('activateNaturesSanctuary', () => {
     it('activates sanctuary and stores creature list', async () => {
-      useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
-        if (key === 'wildShapeUses') return 3;
-        return null;
-      });
+      mockWildShapeAvailable();
 
       const result = await activateNaturesSanctuary(makeAction(), makePlayerStats(), campaignName, null, ['Goblin', 'Wolf', 'Ally']);
 
@@ -340,6 +354,7 @@ describe("Nature's Sanctuary Handler", () => {
         0,
         campaignName,
       );
+      // The clock is armed by handle() only — activation never re-arms it.
       expect(expirations.addExpiration).not.toHaveBeenCalled();
       expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
         type: 'ability_use',
@@ -351,10 +366,7 @@ describe("Nature's Sanctuary Handler", () => {
     });
 
     it('stores an empty creature list and logs "none" when no targets', async () => {
-      useRuntimeState.getRuntimeValue.mockImplementation((player, key) => {
-        if (key === 'wildShapeUses') return 3;
-        return null;
-      });
+      mockWildShapeAvailable();
 
       const result = await activateNaturesSanctuary(makeAction(), makePlayerStats(), campaignName, null, []);
 

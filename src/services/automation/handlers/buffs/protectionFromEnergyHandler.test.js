@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Owner of the protection_from_energy automation handler contract: popup payload
 // shapes, activeBuffs/protectionFromEnergyDamageType runtime writes, expiry,
 // concentration registration (SP-093), and logging. Two-stage UI flow gating lives in
@@ -106,13 +106,11 @@ describe('protectionFromEnergyHandler', () => {
 
   describe('handle', () => {
     it('returns target selection popup listing every creature (caster included) with damage types', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction();
       damageUtils.getCombatContext.mockResolvedValue(
         makeCombatContext([PLAYER_NAME, TARGET_NAME])
       );
 
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
+      const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null);
 
       expect(result).toEqual({
         type: 'popup',
@@ -121,17 +119,15 @@ describe('protectionFromEnergyHandler', () => {
           name: 'Protection from Energy',
           creatureTargets: [PLAYER_NAME, TARGET_NAME],
           damageTypes: DEFAULT_DAMAGE_TYPES,
-          automation: action.automation,
+          automation: makeAction().automation,
         },
       });
     });
 
     it('returns error popup with descriptive message when no combat context', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction();
       damageUtils.getCombatContext.mockResolvedValue(null);
 
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
+      const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null);
 
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
@@ -140,51 +136,38 @@ describe('protectionFromEnergyHandler', () => {
       expect(result.payload.description).toContain('Protection from Energy');
     });
 
-    it('defaults damageTypes and automation when automation is missing', async () => {
-      const ps = makePlayerStats();
-      damageUtils.getCombatContext.mockResolvedValue(
-        makeCombatContext([TARGET_NAME])
-      );
-
-      const result = await handle({ name: 'Protection from Energy' }, ps, CAMPAIGN_NAME, null);
-
-      expect(result.payload.damageTypes).toEqual(DEFAULT_DAMAGE_TYPES);
-      expect(result.payload.automation).toEqual({});
-    });
-
-    it('passes custom damageTypes from automation through to payload', async () => {
-      const ps = makePlayerStats();
-      damageUtils.getCombatContext.mockResolvedValue(
-        makeCombatContext([TARGET_NAME])
-      );
+    it('uses automation damageTypes when present, falling back to the five default types', async () => {
+      damageUtils.getCombatContext.mockResolvedValue(makeCombatContext([TARGET_NAME]));
 
       const customTypes = ['Fire', 'Cold'];
-      const result = await handle(
+      const withCustom = await handle(
         { name: 'Protection from Energy', automation: { damageTypes: customTypes } },
-        ps,
+        makePlayerStats(),
         CAMPAIGN_NAME,
         null
       );
+      expect(withCustom.payload.damageTypes).toEqual(customTypes);
 
-      expect(result.payload.damageTypes).toEqual(customTypes);
+      const bare = await handle({ name: 'Protection from Energy' }, makePlayerStats(), CAMPAIGN_NAME, null);
+      expect(bare.payload.damageTypes).toEqual(DEFAULT_DAMAGE_TYPES);
+      expect(bare.payload.automation).toEqual({});
     });
   });
 
   describe('applyProtectionFromEnergy', () => {
-    it('writes resistance buff, damage-type key, expiry, and confirmation popup for a fresh target', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction();
+    it('normalizes the damage type, writes resistance buff + damage-type key + expiry, and returns a confirmation popup for a fresh target', async () => {
       useRuntimeState.getRuntimeValue.mockReturnValue(null);
       combatData.getCombatSummary.mockReturnValue(
         makeCombatContext([PLAYER_NAME, TARGET_NAME])
       );
 
+      // 'fiRe' exercises both normalization directions: first-letter upper, rest lower.
       const result = await applyProtectionFromEnergy(
-        action,
-        ps,
+        makeAction(),
+        makePlayerStats(),
         CAMPAIGN_NAME,
         TARGET_NAME,
-        'fire'
+        'fiRe'
       );
 
       expect(result).toEqual({
@@ -194,7 +177,7 @@ describe('protectionFromEnergyHandler', () => {
           name: 'Protection from Energy',
           automationType: 'protection_from_energy',
           description: 'Protection from Energy applied to Goblin. They now have Resistance to Fire damage.',
-          automation: action.automation,
+          automation: makeAction().automation,
         },
       });
 
@@ -229,32 +212,7 @@ describe('protectionFromEnergyHandler', () => {
       });
     });
 
-    it('normalizes damage type first-letter upper rest lower', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction();
-      useRuntimeState.getRuntimeValue.mockReturnValue(null);
-      combatData.getCombatSummary.mockReturnValue(
-        makeCombatContext([TARGET_NAME])
-      );
-
-      await applyProtectionFromEnergy(
-        action,
-        ps,
-        CAMPAIGN_NAME,
-        TARGET_NAME,
-        'NaOtRiC'
-      );
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        TARGET_NAME,
-        'protectionFromEnergyDamageType',
-        'Naotric',
-        CAMPAIGN_NAME
-      );
-    });
-
     it('returns null with no side effects when targetName or chosenDamageType is missing', async () => {
-      const ps = makePlayerStats();
       const action = makeAction();
 
       const cases = [
@@ -265,7 +223,7 @@ describe('protectionFromEnergyHandler', () => {
         [null, null],
       ];
       for (const [target, type] of cases) {
-        expect(await applyProtectionFromEnergy(action, ps, CAMPAIGN_NAME, target, type)).toBeNull();
+        expect(await applyProtectionFromEnergy(action, makePlayerStats(), CAMPAIGN_NAME, target, type)).toBeNull();
       }
 
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
@@ -274,72 +232,59 @@ describe('protectionFromEnergyHandler', () => {
       expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
-    it('replaces an existing protection buff with the new damage type, preserving unrelated buffs', async () => {
-      useRuntimeState.getRuntimeValue.mockReturnValue([
-        { name: 'Shield of Faith', effect: 'ac_bonus', acBonus: 2 },
-        { name: 'Protection from Energy', effect: 'damage_resistance', resistanceTypes: ['Acid'] },
-      ]);
-      combatData.getCombatSummary.mockReturnValue(
-        makeCombatContext([TARGET_NAME])
-      );
-
-      await applyProtectionFromEnergy(
-        makeAction(),
-        makePlayerStats(),
-        CAMPAIGN_NAME,
-        TARGET_NAME,
-        'cold'
-      );
-
-      const buffs = activeBuffsWritten();
-      expect(buffs).toEqual([
-        { name: 'Shield of Faith', effect: 'ac_bonus', acBonus: 2 },
+    it('merges the buff into activeBuffs without clobbering others — replacing an existing Protection buff, appending when none exists', async () => {
+      const protectionBuff = {
+        name: 'Protection from Energy',
+        effect: 'damage_resistance',
+        duration: 'Concentration, up to 1 hour',
+        resistanceTypes: ['Cold'],
+        sourceCharacter: PLAYER_NAME,
+      };
+      const cases = [
         {
-          name: 'Protection from Energy',
-          effect: 'damage_resistance',
-          duration: 'Concentration, up to 1 hour',
-          resistanceTypes: ['Cold'],
-          sourceCharacter: PLAYER_NAME,
+          // Existing protection buff is replaced in place; unrelated buffs untouched.
+          stored: [
+            { name: 'Shield of Faith', effect: 'ac_bonus', acBonus: 2 },
+            { name: 'Protection from Energy', effect: 'damage_resistance', resistanceTypes: ['Acid'] },
+          ],
+          expected: [
+            { name: 'Shield of Faith', effect: 'ac_bonus', acBonus: 2 },
+            protectionBuff,
+          ],
         },
-      ]);
-    });
-
-    it('appends the buff, preserving other buffs, when no protection buff exists', async () => {
-      useRuntimeState.getRuntimeValue.mockReturnValue([
-        { name: 'Shield of Faith', effect: 'ac_bonus', acBonus: 2 },
-        { name: 'Bless', effect: 'ability_check_bless' },
-      ]);
-      combatData.getCombatSummary.mockReturnValue(
-        makeCombatContext([TARGET_NAME])
-      );
-
-      await applyProtectionFromEnergy(
-        makeAction(),
-        makePlayerStats(),
-        CAMPAIGN_NAME,
-        TARGET_NAME,
-        'cold'
-      );
-
-      const buffs = activeBuffsWritten();
-      expect(buffs).toEqual([
-        { name: 'Shield of Faith', effect: 'ac_bonus', acBonus: 2 },
-        { name: 'Bless', effect: 'ability_check_bless' },
         {
-          name: 'Protection from Energy',
-          effect: 'damage_resistance',
-          duration: 'Concentration, up to 1 hour',
-          resistanceTypes: ['Cold'],
-          sourceCharacter: PLAYER_NAME,
+          // No existing protection buff: appended after the untouched existing buffs.
+          stored: [
+            { name: 'Shield of Faith', effect: 'ac_bonus', acBonus: 2 },
+            { name: 'Bless', effect: 'ability_check_bless' },
+          ],
+          expected: [
+            { name: 'Shield of Faith', effect: 'ac_bonus', acBonus: 2 },
+            { name: 'Bless', effect: 'ability_check_bless' },
+            protectionBuff,
+          ],
         },
-      ]);
+      ];
+      for (const { stored, expected } of cases) {
+        vi.clearAllMocks();
+        useRuntimeState.getRuntimeValue.mockReturnValue(stored);
+        combatData.getCombatSummary.mockReturnValue(makeCombatContext([TARGET_NAME]));
+
+        await applyProtectionFromEnergy(
+          makeAction(),
+          makePlayerStats(),
+          CAMPAIGN_NAME,
+          TARGET_NAME,
+          'cold'
+        );
+
+        expect(activeBuffsWritten()).toEqual(expected);
+      }
     });
 
     it('uses custom duration from automation when provided', async () => {
       useRuntimeState.getRuntimeValue.mockReturnValue(null);
-      combatData.getCombatSummary.mockReturnValue(
-        makeCombatContext([TARGET_NAME])
-      );
+      combatData.getCombatSummary.mockReturnValue(makeCombatContext([TARGET_NAME]));
 
       await applyProtectionFromEnergy(
         makeAction({ duration: 'Concentration, up to 10 minutes' }),
@@ -355,9 +300,7 @@ describe('protectionFromEnergyHandler', () => {
 
     it('logs the cast to the campaign log', async () => {
       useRuntimeState.getRuntimeValue.mockReturnValue(null);
-      combatData.getCombatSummary.mockReturnValue(
-        makeCombatContext([TARGET_NAME])
-      );
+      combatData.getCombatSummary.mockReturnValue(makeCombatContext([TARGET_NAME]));
 
       await applyProtectionFromEnergy(
         makeAction(),
@@ -377,56 +320,31 @@ describe('protectionFromEnergyHandler', () => {
       });
     });
 
-    it('registers concentration using spellAbilities save DC', async () => {
-      const ps = makePlayerStats({ spellAbilities: { saveDc: 13 }, proficiency: 3 });
+    it('derives the concentration save DC from spellAbilities.saveDc, falling back to 8 + proficiency', async () => {
       const cs = makeCombatContext([PLAYER_NAME, TARGET_NAME]);
-      useRuntimeState.getRuntimeValue.mockReturnValue(null);
-      combatData.getCombatSummary.mockReturnValue(cs);
+      const cases = [
+        [makePlayerStats({ spellAbilities: { saveDc: 13 }, proficiency: 3 }), 13],
+        [makePlayerStats({ proficiency: 3 }), 11], // 8 + proficiency(3)
+      ];
+      for (const [ps, expectedDc] of cases) {
+        vi.clearAllMocks();
+        useRuntimeState.getRuntimeValue.mockReturnValue(null);
+        combatData.getCombatSummary.mockReturnValue(cs);
 
-      await applyProtectionFromEnergy(
-        makeAction(),
-        ps,
-        CAMPAIGN_NAME,
-        TARGET_NAME,
-        'fire'
-      );
+        await applyProtectionFromEnergy(makeAction(), ps, CAMPAIGN_NAME, TARGET_NAME, 'fire');
 
-      expect(concentrationService.addConcentration).toHaveBeenCalledWith(
-        cs,
-        PLAYER_NAME,
-        'Protection from Energy',
-        13,
-        TARGET_NAME
-      );
-    });
-
-    it('computes save DC as 8 + proficiency when spellAbilities is missing', async () => {
-      const ps = makePlayerStats({ proficiency: 3 });
-      const cs = makeCombatContext([PLAYER_NAME, TARGET_NAME]);
-      useRuntimeState.getRuntimeValue.mockReturnValue(null);
-      combatData.getCombatSummary.mockReturnValue(cs);
-
-      await applyProtectionFromEnergy(
-        makeAction(),
-        ps,
-        CAMPAIGN_NAME,
-        TARGET_NAME,
-        'fire'
-      );
-
-      // 8 + proficiency(3) = 11
-      expect(concentrationService.addConcentration).toHaveBeenCalledWith(
-        cs,
-        PLAYER_NAME,
-        'Protection from Energy',
-        11,
-        TARGET_NAME
-      );
+        expect(concentrationService.addConcentration).toHaveBeenCalledWith(
+          cs,
+          PLAYER_NAME,
+          'Protection from Energy',
+          expectedDc,
+          TARGET_NAME
+        );
+      }
     });
 
     it('persists combatSummary after addConcentration (SP-093)', async () => {
       const ps = makePlayerStats({ spellAbilities: { saveDc: 18 }, proficiency: 3 });
-      const action = makeAction();
       useRuntimeState.getRuntimeValue.mockReturnValue(null);
       const cs = makeCombatContext([PLAYER_NAME, TARGET_NAME]);
       combatData.getCombatSummary.mockReturnValue(cs);
@@ -435,7 +353,7 @@ describe('protectionFromEnergyHandler', () => {
         if (creature) creature.concentration = { spell: spellName, dc, target };
       });
 
-      await applyProtectionFromEnergy(action, ps, CAMPAIGN_NAME, TARGET_NAME, 'lightning');
+      await applyProtectionFromEnergy(makeAction(), ps, CAMPAIGN_NAME, TARGET_NAME, 'lightning');
 
       // concentration written on the summary then persisted (fearHandler pattern)
       expect(storageService.default.set).toHaveBeenCalledWith('combatSummary', cs, CAMPAIGN_NAME);
@@ -448,15 +366,7 @@ describe('protectionFromEnergyHandler', () => {
   });
 
   describe('isProtectionFromEnergyActive', () => {
-    it('returns true when buff with correct name and effect exists', () => {
-      useRuntimeState.getRuntimeValue.mockReturnValue([
-        { name: 'Protection from Energy', effect: 'damage_resistance' },
-      ]);
-
-      expect(isProtectionFromEnergyActive(TARGET_NAME, CAMPAIGN_NAME)).toBe(true);
-    });
-
-    it('returns true when the matching buff sits alongside other buffs', () => {
+    it('returns true when the matching buff exists alongside other buffs', () => {
       useRuntimeState.getRuntimeValue.mockReturnValue([
         { name: 'Shield of Faith', effect: 'ac_bonus' },
         { name: 'Protection from Energy', effect: 'damage_resistance' },
@@ -473,20 +383,15 @@ describe('protectionFromEnergyHandler', () => {
       }
     });
 
-    it('returns false when buff has wrong name', () => {
-      useRuntimeState.getRuntimeValue.mockReturnValue([
-        { name: 'Protection from Evil and Good', effect: 'damage_resistance' },
-      ]);
-
-      expect(isProtectionFromEnergyActive(TARGET_NAME, CAMPAIGN_NAME)).toBe(false);
-    });
-
-    it('returns false when buff has wrong effect', () => {
-      useRuntimeState.getRuntimeValue.mockReturnValue([
-        { name: 'Protection from Energy', effect: 'something_else' },
-      ]);
-
-      expect(isProtectionFromEnergyActive(TARGET_NAME, CAMPAIGN_NAME)).toBe(false);
+    it('returns false when no buff matches both name and effect', () => {
+      const cases = [
+        [{ name: 'Protection from Evil and Good', effect: 'damage_resistance' }], // wrong name
+        [{ name: 'Protection from Energy', effect: 'something_else' }], // wrong effect
+      ];
+      for (const stored of cases) {
+        useRuntimeState.getRuntimeValue.mockReturnValue(stored);
+        expect(isProtectionFromEnergyActive(TARGET_NAME, CAMPAIGN_NAME)).toBe(false);
+      }
     });
   });
 

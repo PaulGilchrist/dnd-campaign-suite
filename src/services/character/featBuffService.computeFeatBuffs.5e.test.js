@@ -1,59 +1,55 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 // featBuffService.computeFeatBuffs.5e.test.js — LANE #8/9 of the featBuffService
 // nine-lane cluster (queue #2016-2024). Subject seam: computeFeatBuffs (featBuffService.js:531-577),
-// 5e TEXT path. Canonical seam map lives in the lane #1 header
-// (featBuffService.applyFeatBuffsToFormData.test.js, #2016 law); twin #2022 header handoff
-// and aggregate #2019 — READ FIRST.
+// 5e TEXT path: the single-feat parser for benefits that are bare STRINGS (5e disk rows).
+// Canonical seam map lives in the lane #1 header
+// (featBuffService.applyFeatBuffsToFormData.test.js, #2016 law) — READ FIRST.
 //
-// THIS LANE CONTRACT (#2023): the single-feat parser for benefits that are bare STRINGS
-// (5e disk rows). Pinned here, rule-table canon:
-//   - BENEFIT_TEXT_RULES_5E FIRST-MATCH-WINS ORDER (L95-109) is OURS: rules are scanned
-//     top-to-bottom and the FIRST matching leg claims the whole text (L119-125 returns
-//     immediately), so table order is behavior. Disk enumeration (verified 2026-10-16,
-//     42 feats / 87 string benefits) found ZERO multi-leg collisions on disk — every
-//     order-boundary pair below is a SYNTHETIC dual-match probe, labeled as such, run
-//     against the real parser for its exact observed output.
+// THIS LANE CONTRACT (#2023):
+//   - BENEFIT_TEXT_RULES_5E FIRST-MATCH-WINS ORDER is OURS: rules scan top-to-bottom and
+//     the FIRST matching leg claims the whole text (parse5eBenefitText returns at once),
+//     so table order is behavior. Disk enumeration (2026-10-16: 42 feats / 87 string
+//     benefits) found ZERO multi-leg collisions, so every order-boundary probe below is a
+//     labeled SYNTHETIC dual-match run against the real parser's observed output.
 //     Order canon pinned: OR-pattern (L96) before single-score (L97) before
-//     choose/chosen (L98-99); proficiency-with (L100) before proficiency-choice (L101);
-//     HP-per-level (L105) before HP-flat (L106); RESISTANCE_PATTERN LAST (L108).
-//   - PASSIVE BENEFIT FALLBACK (L127-131) is OURS: 66 of 87 disk benefit strings fall
-//     through the whole table to {name:'Passive Benefit', description:text, type:'passive'}.
-//   - RESISTANCE REGEX SEMANTICS are OURS (coordinate with #2019, which owns the
-//     envelope level through the aggregate): have|gain alternation, single (\w+) capture,
-//     and the 'the' word-capture quirk (disk Dungeon Delver → resistances ['the'],
-//     quoted in #2019) — the regex internals making it ['the'] pin HERE.
-//   - 5e FEAT-LEVEL AUTOMATION ATTACH (L563-573) is OURS, ARRAY-TOLERANT: single object
-//     (disk Actor) OR array (disk Alert, 3 passive_buffs) appends features
-//     {name: feat.name, description: feat.description (verbatim ARRAY on disk 5e rows),
-//     type: auto.type || 'passive', automation: auto} AFTER the text-derived features.
-//     Its negation (2024 path NEVER attaches) is already pinned by twin #2022 via the
-//     same disk Alert row — this is the complement, not a duplicate.
-//   - L539 entry guard (no feat / no benefits) returns the empty envelope BEFORE the
-//     attach, so an orphan automation on a benefits-less feat is unreachable there.
+//     choose/chosen (L98-99); proficiency-with (L100) before proficiency-choice (L101) and
+//     before save-proficiency (L102); HP-per-level (L105) before HP-flat (L106);
+//     RESISTANCE_PATTERN LAST (L108).
+//   - PASSIVE BENEFIT FALLBACK is OURS: 66 of 87 disk benefit strings fall through the
+//     whole table to {name:'Passive Benefit', description:text, type:'passive'} — pinned
+//     inside the disk-row envelopes (Athlete, Linguist), no dedicated probe needed.
+//   - RESISTANCE REGEX SEMANTICS are OURS: have|gain alternation + single (\w+) capture,
+//     probed synthetically below. The disk Dungeon Delver ['the'] word-capture envelope
+//     is pinned through the aggregate by twin #2019 (computeAllFeatBuffs.5e) with
+//     disk-referenced fixtures — not re-pinned here.
+//   - 5e FEAT-LEVEL AUTOMATION ATTACH (L563-573) is OURS for the SINGLE-OBJECT branch
+//     (disk Athlete): {name: feat.name, description: feat.description (verbatim ARRAY on
+//     disk 5e rows), type: auto.type || 'passive', automation: auto} appends AFTER the
+//     text-derived features. The ARRAY branch (disk Alert, 3 rows) is pinned by twin
+//     #2019's aggregate test and its 2024-path negation by twin #2022 — not re-pinned here.
+//   - The shared L539 entry guard (null/undefined/benefit-less feats → empty envelope) is
+//     pinned by twin #2022 for both rulesets; the 5e-specific interaction pinned HERE is
+//     that an orphan automation on a benefits-less feat NEVER reaches the attach.
 //
 // FIXTURES: verbatim rows from public/data/feats.json (mandatory disk check done
-// 2026-10-16), cloneDeep per pick (#2021 idiom) so no pin mutates the imported module.
-// Former hand-typed fixtures corrected against disk: disk ASIs are amount 1 with
-// ', to a maximum of 20.' suffix (no 'by 2' single-score row exists); the disk
-// 'two skills of your choice' proficiency-choice text does not exist (L101 leg is
-// disk-unreachable, SYNTHETIC); disk has NO HP-increase text and NO digit-language row
-// (Linguist's 'You learn three languages of your choice.' WORD-numeral MISSES the
-// \d+ LANGUAGE leg → Passive Benefit fallback — disk-proven quirk pinned below).
-// Synthetic probes are labeled SYNTHETIC in-test; all their envelopes are actual
-// observed outputs of the real parser.
+// 2026-10-16), cloneDeep per pick so no pin mutates the imported module. Disk quirks
+// pinned honestly: disk ASIs are amount 1 with ', to a maximum of 20.' suffix; Heavily
+// Armored carries a stray-space-before-comma quirk; disk has NO HP-increase text and NO
+// digit-language row (Linguist's 'three languages' WORD-numeral MISSES the \d+ LANGUAGE
+// leg → Passive Benefit fallback). The L98 choose-leg and L106 HP-flat leg never fire on
+// disk and are probed SYNTHETICALLY only; L101 never fires in any lane (no disk text).
 //
-// SHED: aggregate envelope + featName/featDescription stamping + attach threading through
-// the aggregate → #2019; formData writer → #2016; reset → #2017; 2024 structured parser +
-// L543 skip guard + default-ruleset pin + row-purity → #2022; edge-case tolerance → #2020;
-// saveType resolver / SPA-cache mutation → #2021; ritual_spells threading + rules.js
-// ritualSpells bucket → #2024 (disk 2024/feats.json DOES contain Ritual Master — flag for
-// that lane to re-anchor its fabricated fixture).
+// SHED HERE (2026-12-11 trim — duplicate pins; coverage kept in the stronger sibling):
+//   entry-guard null/undefined/{} → #2022 (shared L539 guard, superset of shapes incl.
+//   non-array/empty benefits); Actor / Dungeon Delver / Alert-array / standalone-
+//   initiative disk envelopes → #2019 (identical parse paths, disk-referenced fixtures
+//   plus featName stamps); dedicated passive-fallback probe → the Athlete/Linguist
+//   envelopes already pin its exact shape; structural probe (benefits:[] + type-less
+//   automation) → dead synthetic branches no disk row reaches.
 //
 // LIVENESS (verified by grep 2026-10-16): LIVE — FeatItemDetails.jsx:18 calls
 // computeFeatBuffs(feat, ruleset) directly for the wizard feat detail pane, and every
-// computeAllFeatBuffs call (rules.js:255 PlayerStats build, useWizardFeatBuffs.js:83,
-// useWizardFeatAbilityChoices.js:117/182, WizardStepAbilities.jsx:300) routes through it
-// per feat (featBuffService.js:597).
+// computeAllFeatBuffs call routes through it per feat (featBuffService.js:597).
 // No timers, no spies (parser is pure — nothing to restore), exact envelopes only.
 
 import { describe, it, expect } from 'vitest';
@@ -77,15 +73,25 @@ const pickFeat = name => {
 };
 
 describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-wins)', () => {
-  describe('entry guards (L539)', () => {
-    it('returns the empty four-category envelope for null, undefined, and benefit-less feats', () => {
-      expect(computeFeatBuffs(null, '5e')).toEqual(EMPTY);
-      expect(computeFeatBuffs(undefined, '5e')).toEqual(EMPTY);
-      expect(computeFeatBuffs({}, '5e')).toEqual(EMPTY);
-    });
-
+  describe('entry guard + input tolerance (L539, L553)', () => {
     it('never reaches the L563-573 attach for an orphan automation on a benefits-less feat', () => {
       expect(computeFeatBuffs({ name: 'Orphan', automation: { type: 'orphan' } }, '5e')).toEqual(EMPTY);
+    });
+
+    it('skips non-string benefit entries (L553 guard) — only the string entry parses', () => {
+      const result = computeFeatBuffs(
+        { benefits: ['Increase your Charisma score by 1, to a maximum of 20.', null, 42, {}] },
+        '5e'
+      );
+
+      expect(result).toEqual({
+        abilityScoreIncreases: [
+          { name: 'Charisma', amount: 1, isChoice: false, max_value: 20 },
+        ],
+        proficiencies: [],
+        resistances: [],
+        features: [],
+      });
     });
   });
 
@@ -113,35 +119,6 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
               target: 'self',
               effect: 'climbing_speed',
               bonusExpression: 'speed',
-              casting_time: '1 action',
-            },
-          },
-        ],
-      });
-    });
-
-    it('parses disk Actor through ABILITY leg (L97): single non-choice ASI, fallback passives, single-object automation attached last (L563-573)', () => {
-      const feat = pickFeat('Actor');
-
-      expect(computeFeatBuffs(feat, '5e')).toEqual({
-        abilityScoreIncreases: [
-          { name: 'Charisma', amount: 1, isChoice: false, max_value: 20 },
-        ],
-        proficiencies: [],
-        resistances: [],
-        features: [
-          { name: 'Passive Benefit', description: 'You have advantage on Charisma (Deception) and Charisma (Performance) checks when trying to pass yourself off as a different person.', type: 'passive' },
-          { name: 'Passive Benefit', description: 'You can mimic the speech of another person or the sounds made by other creatures. You must have heard the person speaking, or heard the creature make the sound, for at least 1 minute. A successful Wisdom (Insight) check contested by your Charisma (Deception) check allows a listener to determine that the effect is faked.', type: 'passive' },
-          {
-            name: 'Actor',
-            description: ['Skilled at mimicry and dramatics, you gain the following benefits:'],
-            type: 'conditional_advantage',
-            automation: {
-              type: 'conditional_advantage',
-              target: 'skill_check',
-              condition: 'disguised',
-              effect: 'advantage',
-              abilities: ['Charisma'],
               casting_time: '1 action',
             },
           },
@@ -261,35 +238,12 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
       // fallbackTypes stay INTACT at this seam — the resolver that consumes them is #2021.
     });
 
-    it('SYNTHETIC order probe: CHOSEN leg (L99) wins over RESISTANCE (L108) in a dual-match text — resistances stays empty', () => {
-      const result = computeFeatBuffs(
-        { benefits: ['Increase the chosen ability score by 2 and you have resistance to fire'] },
-        '5e'
-      );
-
-      expect(result).toEqual({
-        abilityScoreIncreases: [
-          {
-            name: 'any',
-            amount: 2,
-            isChoice: true,
-            description: 'Increase the chosen ability score by 2 and you have resistance to fire',
-            max_value: 20,
-          },
-        ],
-        proficiencies: [],
-        resistances: [],
-        features: [],
-      });
-    });
-
-    it('SYNTHETIC boundary probe: "proficiency WITH saving throws" reroutes to the PROFICIENCY leg (L100) — the save leg (L102) requires the disk "in" wording', () => {
-      const result = computeFeatBuffs(
+    it('SYNTHETIC ordering probe: PROFICIENCY leg (L100) claims with-phrases ahead of SAVE_PROFICIENCY (L102, needs the disk "in" wording) and PROFICIENCY_CHOICE (L101, disk-unreachable) — a with-phrase is non-choice even when it contains choice wording', () => {
+      const withSave = computeFeatBuffs(
         { benefits: ['You gain proficiency with saving throws using the chosen ability.'] },
         '5e'
       );
-
-      expect(result).toEqual({
+      expect(withSave).toEqual({
         abilityScoreIncreases: [],
         proficiencies: [
           { name: 'Saving Throws Using The Chosen Ability', type: 'proficiency' },
@@ -297,15 +251,12 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
         resistances: [],
         features: [],
       });
-    });
 
-    it('SYNTHETIC order probe: PROFICIENCY leg (L100) wins over PROFICIENCY_CHOICE (L101) — a with-phrase is non-choice even when it contains choice wording (L101 is disk-unreachable)', () => {
-      const result = computeFeatBuffs(
+      const withChoice = computeFeatBuffs(
         { benefits: ['You gain proficiency with any combination of two tools of your choice.'] },
         '5e'
       );
-
-      expect(result).toEqual({
+      expect(withChoice).toEqual({
         abilityScoreIncreases: [],
         proficiencies: [
           { name: 'Any Combination Of Two Tools Of Your Choice', type: 'proficiency' },
@@ -316,9 +267,10 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
     });
   });
 
-  describe('value legs (speed/initiative disk text; HP+language legs disk-unreachable)', () => {
+  describe('value legs (speed; HP+language legs disk-unreachable)', () => {
     it('parses disk Mobile verbatim speed text through SPEED_PATTERN (L103)', () => {
-      const result = computeFeatBuffs({ benefits: ['Your speed increases by 10 feet.'] }, '5e');
+      const mobile = pickFeat('Mobile');
+      const result = computeFeatBuffs({ benefits: [mobile.benefits[0]] }, '5e');
 
       expect(result).toEqual({
         abilityScoreIncreases: [],
@@ -326,19 +278,6 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
         resistances: [],
         features: [
           { name: 'Speed Bonus', description: 'Your speed increases by 10 feet.', type: 'speed', value: 10 },
-        ],
-      });
-    });
-
-    it('parses disk Alert verbatim initiative text through INITIATIVE_PATTERN (L105)', () => {
-      const result = computeFeatBuffs({ benefits: ['You gain a +5 bonus to initiative.'] }, '5e');
-
-      expect(result).toEqual({
-        abilityScoreIncreases: [],
-        proficiencies: [],
-        resistances: [],
-        features: [
-          { name: 'Initiative Bonus', description: 'You gain a +5 bonus to initiative.', type: 'initiative', value: 5 },
         ],
       });
     });
@@ -391,52 +330,43 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
   });
 
   describe('resistance regex internals (RESISTANCE_PATTERN last, L108)', () => {
-    it('disk Dungeon Delver: the (\\w+) word-capture quirk makes resistances ["the"] (envelope level through the aggregate is #2019; the regex semantics are ours)', () => {
-      const feat = pickFeat('Dungeon Delver');
-      expect(feat.benefits[2]).toBe('You have resistance to the damage dealt by traps.');
-
-      expect(computeFeatBuffs(feat, '5e')).toEqual({
-        abilityScoreIncreases: [],
-        proficiencies: [],
-        resistances: ['the'],
-        features: [
-          { name: 'Passive Benefit', description: 'You have advantage on Wisdom (Perception) and Intelligence (Investigation) checks made to detect the presence of secret doors.', type: 'passive' },
-          { name: 'Passive Benefit', description: 'You have advantage on saving throws made to avoid or resist traps.', type: 'passive' },
-          { name: 'Passive Benefit', description: "Traveling at a fast pace doesn't impose the normal -5 penalty on your passive Wisdom (Perception) score.", type: 'passive' },
+    it('SYNTHETIC ordering probe: RESISTANCE is LAST — dual-match texts with chosen-ASI, plain-ASI, or speed wording never reach the resistance leg', () => {
+      const chosen = computeFeatBuffs(
+        { benefits: ['Increase the chosen ability score by 2 and you have resistance to fire'] },
+        '5e'
+      );
+      expect(chosen).toEqual({
+        abilityScoreIncreases: [
           {
-            name: 'Dungeon Delver',
-            description: ['Alert to the hidden traps and secret doors found in many dungeons, you gain the following benefits:'],
-            type: 'conditional_advantage',
-            automation: {
-              type: 'conditional_advantage',
-              target: 'saving_throw',
-              condition: 'traps',
-              effect: 'advantage',
-              casting_time: '1 action',
-            },
+            name: 'any',
+            amount: 2,
+            isChoice: true,
+            description: 'Increase the chosen ability score by 2 and you have resistance to fire',
+            max_value: 20,
           },
         ],
+        proficiencies: [],
+        resistances: [],
+        features: [],
       });
-    });
 
-    it('SYNTHETIC order probe: RESISTANCE is LAST (L108) — any earlier-leg text containing resistance wording never reaches it', () => {
-      const asiFirst = computeFeatBuffs(
+      const asi = computeFeatBuffs(
         { benefits: ['Increase your Strength score by 1 and you have resistance to fire'] },
         '5e'
       );
-      expect(asiFirst.abilityScoreIncreases).toEqual([
+      expect(asi.abilityScoreIncreases).toEqual([
         { name: 'Strength', amount: 1, isChoice: false, max_value: 20 },
       ]);
-      expect(asiFirst.resistances).toEqual([]);
+      expect(asi.resistances).toEqual([]);
 
-      const speedFirst = computeFeatBuffs(
+      const speed = computeFeatBuffs(
         { benefits: ['Your speed increases by 10 feet and you have resistance to fire'] },
         '5e'
       );
-      expect(speedFirst.features).toEqual([
+      expect(speed.features).toEqual([
         { name: 'Speed Bonus', description: 'Your speed increases by 10 feet and you have resistance to fire', type: 'speed', value: 10 },
       ]);
-      expect(speedFirst.resistances).toEqual([]);
+      expect(speed.resistances).toEqual([]);
     });
 
     it('SYNTHETIC regex alternation + single capture (disk carries only the Dungeon Delver have-row): gain-form parses, capture stops at the first word', () => {
@@ -445,90 +375,6 @@ describe('computeFeatBuffs — 5e text path (single-feat parser, first-match-win
 
       const firstWord = computeFeatBuffs({ benefits: ['You have resistance to fire and poison'] }, '5e');
       expect(firstWord.resistances).toEqual(['fire']);
-    });
-  });
-
-  describe('Passive Benefit fallback and input tolerance', () => {
-    it('disk verbatim fallback text (66 of 87 disk strings hit L127-131): unrecognized text becomes exactly one Passive Benefit', () => {
-      const result = computeFeatBuffs({ benefits: ["You can't be surprised while you are conscious."] }, '5e');
-
-      expect(result).toEqual({
-        abilityScoreIncreases: [],
-        proficiencies: [],
-        resistances: [],
-        features: [
-          { name: 'Passive Benefit', description: "You can't be surprised while you are conscious.", type: 'passive' },
-        ],
-      });
-    });
-
-    it('skips non-string benefit entries (L553 guard) — only the disk Actor ASI string parses', () => {
-      const result = computeFeatBuffs(
-        { benefits: ['Increase your Charisma score by 1, to a maximum of 20.', null, 42, {}] },
-        '5e'
-      );
-
-      expect(result).toEqual({
-        abilityScoreIncreases: [
-          { name: 'Charisma', amount: 1, isChoice: false, max_value: 20 },
-        ],
-        proficiencies: [],
-        resistances: [],
-        features: [],
-      });
-    });
-  });
-
-  describe('feat-level automation attach (L563-573) — array-tolerant', () => {
-    it('attaches the disk Alert automation ARRAY as three threaded features after the text-derived ones (complement of the #2022 negation pinned via this same row)', () => {
-      const feat = pickFeat('Alert');
-      // Disk sanity: Alert really carries an automation ARRAY on the 5e side.
-      expect(Array.isArray(feat.automation)).toBe(true);
-
-      expect(computeFeatBuffs(feat, '5e')).toEqual({
-        abilityScoreIncreases: [],
-        proficiencies: [],
-        resistances: [],
-        features: [
-          { name: 'Initiative Bonus', description: 'You gain a +5 bonus to initiative.', type: 'initiative', value: 5 },
-          { name: 'Passive Benefit', description: "You can't be surprised while you are conscious.", type: 'passive' },
-          { name: 'Passive Benefit', description: 'Other creatures don\'t gain advantage on attack rolls against you as a result of being unseen by you.', type: 'passive' },
-          {
-            name: 'Alert',
-            description: ['Always on the lookout for danger, you gain the following benefits:'],
-            type: 'passive_buff',
-            automation: { type: 'passive_buff', target: 'self', effect: 'initiative_bonus', bonusExpression: '5', casting_time: '1 action' },
-          },
-          {
-            name: 'Alert',
-            description: ['Always on the lookout for danger, you gain the following benefits:'],
-            type: 'passive_buff',
-            automation: { type: 'passive_buff', target: 'self', effect: 'no_surprise', casting_time: 'passive' },
-          },
-          {
-            name: 'Alert',
-            description: ['Always on the lookout for danger, you gain the following benefits:'],
-            type: 'passive_buff',
-            automation: { type: 'passive_buff', target: 'self', effect: 'unseen_attacker_advantage_negate', casting_time: 'passive' },
-          },
-        ],
-      });
-    });
-
-    it('SYNTHETIC structural probe: benefits:[] passes the L539 guard, so attachment still runs with an empty text loop; type falls back to "passive" when the automation object has none (every disk automation carries a type)', () => {
-      const result = computeFeatBuffs(
-        { name: 'Synth', description: 'Synthetic shell', benefits: [], automation: {} },
-        '5e'
-      );
-
-      expect(result).toEqual({
-        abilityScoreIncreases: [],
-        proficiencies: [],
-        resistances: [],
-        features: [
-          { name: 'Synth', description: 'Synthetic shell', type: 'passive', automation: {} },
-        ],
-      });
     });
   });
 });

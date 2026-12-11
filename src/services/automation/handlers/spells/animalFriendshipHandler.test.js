@@ -1,25 +1,22 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 // animalFriendshipHandler lane (#1858). DISTINCT spell from animalShapes (#1859-#1861) —
-// charm/friend here, polymorph family there; no shared coverage.
-// Pins this handler's delegation contract only: savePrompt, damageRollback, expirations,
-// logService and runtime-store internals are owned by their own suites.
-// Lanes:
+// charm/friend here, polymorph family there; no shared coverage. The picker/gate side
+// (resolveBeasts, beast-only listing) lives in hooks/combat/spellGates.animalFriendship.test.js
+// and the trigger service in rules/features/animalFriendshipService.test.js — this file
+// pins the HANDLER's delegation contract and lanes only:
 //   handle — config guards (no targets / no automation), storeSpellLastAttack aoe pin,
 //     NPC auto-roll (positional args → sendSaveResult + save_result log), player listener
-//     lane (never auto-rolled), failed-save writes (charmed state, addTargetResult,
-//     SP-002 expiration (24h disk duration ⇒ combat-scoped sentinel per the
-//     owner-approved 2026-11-16 policy T3, AGENTS.md: "Anything ≥1 minute is
-//     combat-scoped — lasts the whole combat, cleared by a new initiative
-//     roll, a short rest, or a long rest" — the retired SP-002 §5 hours×600
-//     14,400-round pin is flipped; the took-damage early-end leg is the
-//     generic removeCombatConditionsOnDamage lane in applyDamage.js — the
-//     handler's own Animal-Friendship tracking trio was a zero-reader dead
-//     write, deleted 2026-12-04 (sibling precedent 14dcc21cf)), condition +
-//     save_result logs),
-//     slot-level target cap (lv2 caps at 2 and never touches Snake; lv3 scales to 3),
-//     SP-002 multi-Beast adjudication, all-saved no-side-effect guard.
-//   resilience — targeted addEntry rejections (once-queue at real call sites) never block
-//     state writes, later logs, or the popup.
+//     lane (never auto-rolled), failed-save writes (charmed state incl. the dedupe filter,
+//     addTargetResult, SP-002 expiration producer — 24h disk duration ⇒ finite 14,400
+//     rounds + until:'longRest' per the owner duration law 2026-11-29 — condition +
+//     save_result logs), campaign-key dead-write resurrection guard, slot-level target
+//     cap, all-saved no-side-effect path, death-gate belt (dead_target refusal).
+//   resilience — addEntry rejections (once-queue at real call sites) never block state
+//     writes, later logs, or the popup.
+//   policy regression — the produced charm stamp drains through the REAL expirationQueue
+//     at a LONG rest ONLY (queue seams/ladder are covered verbatim in
+//     rules/effects/expirationQueue.test.js; this chain is the one test tying the
+//     handler's real output to the real consumer).
 // Deterministic: all deps mocked, saves resolve via prebuilt promises, no timers.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -41,8 +38,8 @@ vi.mock('../../../ui/logService.js', () => ({
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
-  // Reached by the real-queue seam regression below (clearExpirationEffects
-  // strips the charmed leg through the merged-write API, :62).
+  // Reached by the policy-regression chain below (clearExpirationEffects
+  // strips the charmed leg through the merged-write API).
   setRuntimeObject: vi.fn(),
 }));
 
@@ -58,15 +55,11 @@ vi.mock('../../../combat/conditions/savePromptService.js', () => ({
   sendSaveResult: vi.fn(),
 }));
 
-vi.mock('../../../dice/diceRoller.js', () => ({
-  rollD20: vi.fn(() => 10),
-}));
-
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
   getCombatContext: vi.fn(),
 }));
 
-// Read by the real-queue seam regression below (the real addExpiration
+// Read by the policy-regression chain below (the real addExpiration
 // anchors appliedRound; unmocked, combatData would fetch disk in jsdom).
 vi.mock('../../../encounters/combatData.js', () => ({
   getCurrentCombatRound: vi.fn(() => 1),
@@ -142,24 +135,19 @@ describe('animalFriendshipHandler', () => {
   });
 
   describe('handle', () => {
-    it('returns popup when no targetNames provided', async () => {
+    it.each([
+      { label: 'empty targetNames', action: makeAction({ targetNames: [] }) },
+      { label: 'a missing automation property', action: { name: 'Animal Friendship' } },
+    ])('returns an informational popup with no save lane armed when $label', async ({ action }) => {
       setupBaseMocks({ success: true });
 
-      const result = await handle(makeAction({ targetNames: [] }), makePlayerStats(), campaignName, null);
+      const result = await handle(action, makePlayerStats(), campaignName, null);
 
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.description).toBe('No creatures affected by Animal Friendship. 0 creature(s) saved.');
       expect(createSaveListener).not.toHaveBeenCalled();
-    });
-
-    it('handles action without automation property (no crash, popup returned)', async () => {
-      setupBaseMocks({ success: true });
-
-      const result = await handle({ name: 'Animal Friendship', automation: undefined }, makePlayerStats(), campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(buildSaveDc).toHaveBeenCalledWith({}, expect.objectContaining({ name: 'TestCaster' }));
+      expect(rollSaveForCreature).not.toHaveBeenCalled();
     });
 
     it('stores spell last attack with aoe scope', async () => {
@@ -227,29 +215,17 @@ describe('animalFriendshipHandler', () => {
       expect(result.type).toBe('popup');
     });
 
-    it('failed save: writes charmed condition to target store', async () => {
-      await castFailedSave();
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Wolf',
-        'activeConditions',
-        expect.arrayContaining(['charmed']),
-        campaignName,
-      );
-    });
-
-    it('failed save: handles null activeConditions (|| [] guard)', async () => {
+    it.each([
+      { label: 'an empty condition list', stored: [], expected: ['charmed'] },
+      { label: 'a null (missing) stored key', stored: null, expected: ['charmed'] },
+      { label: 'a stale charmed entry already present', stored: ['prone', 'charmed'], expected: ['prone', 'charmed'] },
+    ])('failed save: writes exactly one charmed condition over $label', async ({ stored, expected }) => {
       setupBaseMocks({ success: false });
-      getRuntimeValue.mockReturnValue(null);
+      getRuntimeValue.mockReturnValue(stored);
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Wolf',
-        'activeConditions',
-        ['charmed'],
-        campaignName,
-      );
+      expect(setRuntimeValue).toHaveBeenCalledWith('Wolf', 'activeConditions', expected, campaignName);
     });
 
     it('failed save: records addTargetResult delegation with zero damage', async () => {
@@ -265,19 +241,16 @@ describe('animalFriendshipHandler', () => {
       });
     });
 
-    it('failed save: adds SP-002 expiration on the finite 14,400-round DAY-SCALE clock (24h at 1 round = 6 sec + until:longRest)', async () => {
+    it('failed save: adds the SP-002 expiration on the finite 14,400-round DAY-SCALE clock (24h at 1 round = 6 sec + until:longRest)', async () => {
       await castFailedSave();
 
-      // OWNER-LAW reversion + fix#40 producer flip (AGENTS.md 2026-11-29):
-      // disk '24 hours' both rulesets ⇒ FINITE 14,400 rounds (24h × 60 min ×
-      // 10 rounds/hr) + the DAY-SCALE sweep marker until:'longRest'
-      // (AGENTS.md names Animal Friendship in the ≥24-hour class;
-      // expirationQueue.js:222-234 SWEEP_CLASS_SEAMS — cleared ONLY by a long
-      // rest, count maturity, or a manual GM action; NEVER by a new
-      // initiative roll or a short rest — the until:'combat' blanket wiped a
-      // RAW 24-hour charm at the next initiative roll). The fix#24-era
-      // rounds:Infinity sentinel is RETIRED. The count matures only at round
-      // seams; never wall-clock.
+      // Owner duration law (AGENTS.md, 2026-11-29): disk '24 hours' ⇒ FINITE
+      // 14,400 rounds (24h × 60 min × 10 rounds/hr) + the DAY-SCALE sweep
+      // marker until:'longRest' (expirationQueue.js SWEEP_CLASS_SEAMS) —
+      // cleared ONLY by a long rest, count maturity, or a manual GM action;
+      // NEVER by a new initiative roll or a short rest. The fix#24-era
+      // rounds:Infinity sentinel is RETIRED; counts mature only at round
+      // seams, never wall-clock.
       expect(addExpiration).toHaveBeenCalledWith({
         attackerName: 'TestCaster',
         targetName: 'Wolf',
@@ -288,7 +261,7 @@ describe('animalFriendshipHandler', () => {
       });
     });
 
-    it('failed save: logs condition entry', async () => {
+    it('failed save: logs the condition application and the failed save_result', async () => {
       await castFailedSave();
 
       expect(addEntry).toHaveBeenCalledWith(
@@ -301,11 +274,6 @@ describe('animalFriendshipHandler', () => {
           reason: 'Animal Friendship spell',
         }),
       );
-    });
-
-    it('failed save: logs save_result entry', async () => {
-      await castFailedSave();
-
       expect(addEntry).toHaveBeenCalledWith(
         campaignName,
         expect.objectContaining({
@@ -329,94 +297,43 @@ describe('animalFriendshipHandler', () => {
       expect(setRuntimeValue.mock.calls.some(c => c[0] === 'campaign')).toBe(false);
     });
 
-    it('lv2 slot caps targets at 2 and never processes Snake', async () => {
-      setupBaseMocks({ success: false });
-      getRuntimeValue.mockReturnValue([]);
-      getCombatContext.mockResolvedValue({
-        creatures: [
-          { name: 'Wolf', type: 'npc', saveBonuses: { WIS: 2 } },
-          { name: 'Hawk', type: 'npc', saveBonuses: { WIS: 1 } },
-          { name: 'Snake', type: 'npc', saveBonuses: { WIS: 0 } },
-        ],
-      });
-      rollSaveForCreature
-        .mockReturnValueOnce({ roll: 5, total: 7, bonus: 2, success: false, rawRolls: [5] })
-        .mockReturnValueOnce({ roll: 8, total: 9, bonus: 1, success: false, rawRolls: [8] });
-
-      const action = makeAction(
-        { targetNames: ['Wolf', 'Hawk', 'Snake'], saveDc: 15 },
-        { spellSlotLevel: 2 },
-      );
-
-      await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(createAutoResolvedSave).toHaveBeenCalledTimes(2);
-      expect(createSaveListener).not.toHaveBeenCalled();
-      expect(rollSaveForCreature).toHaveBeenCalledTimes(2);
-      expect(addEntry.mock.calls.some(c => c[1]?.targetName === 'Snake')).toBe(false);
-    });
-
-    it('lv3 slot lifts the cap and charms all three targets', async () => {
-      setupBaseMocks({ success: false });
-      getRuntimeValue.mockReturnValue([]);
-      getCombatContext.mockResolvedValue({
-        creatures: [
-          { name: 'Wolf', type: 'npc', saveBonuses: { WIS: 2 } },
-          { name: 'Hawk', type: 'npc', saveBonuses: { WIS: 1 } },
-          { name: 'Snake', type: 'npc', saveBonuses: { WIS: 0 } },
-        ],
-      });
-      rollSaveForCreature
-        .mockReturnValueOnce({ roll: 5, total: 7, bonus: 2, success: false, rawRolls: [5] })
-        .mockReturnValueOnce({ roll: 8, total: 9, bonus: 1, success: false, rawRolls: [8] })
-        .mockReturnValueOnce({ roll: 3, total: 3, bonus: 0, success: false, rawRolls: [3] });
-
-      const action = makeAction(
-        { targetNames: ['Wolf', 'Hawk', 'Snake'], saveDc: 15 },
-        { spellSlotLevel: 3 },
-      );
-
-      const result = await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(createAutoResolvedSave).toHaveBeenCalledTimes(3);
-      expect(createSaveListener).not.toHaveBeenCalled();
-      expect(rollSaveForCreature).toHaveBeenCalledTimes(3);
-      expect(result.payload.description).toContain('affects 3 creature');
-    });
-
-    it('SP-002: lv2 slot adjudicates two Beasts with own saves and charms on fails', async () => {
+    it.each([
+      { slot: 2, count: 2, affected: ['Wolf', 'Hawk'] },
+      { slot: 3, count: 3, affected: ['Wolf', 'Hawk', 'Snake'] },
+    ])('lv$slot slot: processes at most $count of 3 targets, one save + one log row each', async ({ slot, count, affected }) => {
       setupBaseMocks({ success: false });
       buildSaveDc.mockReturnValue(17);
       getRuntimeValue.mockReturnValue([]);
       getCombatContext.mockResolvedValue({
         creatures: [
-          { name: 'Wolf 1', type: 'npc', saveBonuses: { WIS: 2 } },
-          { name: 'Wolf 2', type: 'npc', saveBonuses: { WIS: 1 } },
+          { name: 'Wolf', type: 'npc', saveBonuses: { WIS: 2 } },
+          { name: 'Hawk', type: 'npc', saveBonuses: { WIS: 1 } },
+          { name: 'Snake', type: 'npc', saveBonuses: { WIS: 0 } },
         ],
       });
-      rollSaveForCreature
-        .mockReturnValueOnce({ roll: 5, total: 7, bonus: 2, success: false, rawRolls: [5] })
-        .mockReturnValueOnce({ roll: 8, total: 9, bonus: 1, success: false, rawRolls: [8] });
+      rollSaveForCreature.mockReturnValue({ roll: 5, total: 7, bonus: 2, success: false, rawRolls: [5] });
 
-      const action = makeAction(
-        { targetNames: ['Wolf 1', 'Wolf 2'], saveDc: 17 },
-        { spellSlotLevel: 2 },
+      const result = await handle(
+        makeAction({ targetNames: ['Wolf', 'Hawk', 'Snake'], saveDc: 17 }, { spellSlotLevel: slot }),
+        makePlayerStats(),
+        campaignName,
+        null,
       );
 
-      const result = await handle(action, makePlayerStats(), campaignName, null);
-
-      // One auto-resolved save + one NPC auto-roll + one ability_use per
-      // Beast — the prompt-free NPC lane never arms a listener.
-      expect(createAutoResolvedSave).toHaveBeenCalledTimes(2);
+      // Prompt-free NPC lane: one auto-resolved save + one auto-roll per
+      // processed Beast, never a listener.
+      expect(rollSaveForCreature).toHaveBeenCalledTimes(count);
+      expect(createAutoResolvedSave).toHaveBeenCalledTimes(count);
       expect(createSaveListener).not.toHaveBeenCalled();
-      expect(rollSaveForCreature).toHaveBeenCalledTimes(2);
-      const abilityUses = addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use');
-      expect(abilityUses.length).toBe(2);
-      const saveResults = addEntry.mock.calls.filter(c => c[1]?.type === 'save_result');
-      expect(saveResults.length).toBe(2);
-      expect(saveResults.map(c => c[1].targetName).sort()).toEqual(['Wolf 1', 'Wolf 2']);
-      expect(saveResults.every(c => c[1].saveDc === 17 && c[1].success === false)).toBe(true);
-      expect(result.payload.description).toContain('affects 2 creature');
+
+      const saveRows = addEntry.mock.calls.filter(c => c[1]?.type === 'save_result');
+      expect(saveRows.map(c => c[1].targetName).sort()).toEqual([...affected].sort());
+      expect(saveRows.every(c => c[1].saveDc === 17 && c[1].success === false)).toBe(true);
+      expect(addEntry.mock.calls.filter(c => c[1]?.type === 'ability_use')).toHaveLength(count);
+      // Capped-out targets (lv2: Snake) appear on NO log row.
+      const excluded = ['Wolf', 'Hawk', 'Snake'].filter(n => !affected.includes(n));
+      expect(addEntry.mock.calls.some(c => excluded.includes(c[1]?.targetName) || excluded.includes(c[1]?.characterName))).toBe(false);
+      expect(result.payload.description).toContain(`affects ${count} creature`);
     });
 
     it('all saves succeed: no charmed state, records success addResult', async () => {
@@ -503,28 +420,15 @@ describe('animalFriendshipHandler', () => {
   });
 
   describe('log rejection resilience', () => {
-    it('ability_use rejection mid-success-path still returns popup and logs save_result', async () => {
-      autoRollWolfSucceeds();
-      addEntry.mockRejectedValueOnce(new Error('log error'));
+    // Every addEntry call site (ability_use, condition, save_result) carries an
+    // inline .catch; rejecting ALL of them proves no site can block the lane.
+    // (A site that lost its .catch surfaces as an unhandled rejection, which
+    // fails the vitest run.)
+    it('every addEntry rejection is survivable: the charm still lands, save_result is attempted, popup returns', async () => {
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      addEntry.mockRejectedValue(new Error('log error'));
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({ type: 'save_result', success: true }),
-      );
-    });
-
-    it('condition-log rejection mid-failure-path still writes state and logs save_result', async () => {
-      setupBaseMocks({ success: false });
-      getRuntimeValue.mockReturnValue([]);
-      // Call order: ability_use (resolve), condition (reject), save_result (resolve).
-      addEntry
-        .mockResolvedValueOnce({})
-        .mockRejectedValueOnce(new Error('log error'));
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+      const result = await castFailedSave();
 
       expect(result.type).toBe('popup');
       expect(setRuntimeValue).toHaveBeenCalledWith('Wolf', 'activeConditions', ['charmed'], campaignName);
@@ -532,20 +436,19 @@ describe('animalFriendshipHandler', () => {
         campaignName,
         expect.objectContaining({ type: 'save_result', success: false }),
       );
+      spy.mockRestore();
     });
   });
 });
 
-// DURATION POLICY regression (fix#9 pattern, wardingBondHandler.test.js
+// DURATION POLICY producer→consumer regression (wardingBondHandler.test.js
 // twin; 2026-11-29 OWNER-LAW reversion + fix#40 producer flip): feed the
-// PRODUCED charm stamp through the REAL expirationQueue consumer — the
-// finite 14,400-round clock (disk '24 hours' at 1 round = 6 seconds) does
-// not mature before its horizon, and the DAY-SCALE class ('longRest',
-// expirationQueue.js:222-234) drains it at a LONG rest ONLY — a new
-// initiative roll or a short rest must never wipe a RAW 24-hour charm
-// (the fix#24-era rounds:Infinity sentinel is RETIRED).
+// PRODUCED charm stamp through the REAL expirationQueue — the DAY-SCALE
+// class ('longRest', expirationQueue.js SWEEP_CLASS_SEAMS) drains it at a
+// LONG rest ONLY; a new initiative roll or a short rest must never wipe a
+// RAW 24-hour charm (the fix#24-era rounds:Infinity sentinel is RETIRED).
 describe('animalFriendship day-scale finite clock (policy regression)', () => {
-  it('never ticks at round 9999 (pre-14,400 horizon), survives newCombat + shortRest sweeps, drains at the longRest seam', async () => {
+  it('a cast charm survives newCombat + shortRest sweeps and drains at the longRest seam', async () => {
     vi.clearAllMocks();
     const queue = await vi.importActual('../../../rules/effects/expirationQueue.js');
     addEntry.mockResolvedValue({});
@@ -553,37 +456,20 @@ describe('animalFriendship day-scale finite clock (policy regression)', () => {
 
     await castFailedSave();
 
-    const args = addExpiration.mock.calls[0][0];
-    expect(args.rounds).toBe(14400);
-    expect(args.until).toBe('longRest');
-
     // Producer args feed the real queue (runtime store mocked).
-    queue.addExpiration(args);
+    queue.addExpiration(addExpiration.mock.calls[0][0]);
     const armed = setRuntimeValue.mock.calls
       .filter(c => c[1] === 'pendingExpirations')
       .at(-1)[2];
     expect(armed).toHaveLength(1);
-    expect(armed[0]).toMatchObject({
-      target: 'Wolf', expiryRounds: 14400, until: 'longRest', expireOnCreatureName: null,
-    });
-
-    // Round seam below the finite horizon: 9999 < appliedRound + 14,400 —
-    // retained SILENT, zero writes (counts advance only at maturity or sweep).
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(queue.processExpirationList(armed, 9999, 'TestCaster', campaignName, 'Wolf'))
-      .toEqual({ processed: armed, expiredCount: 0, changed: false });
-    expect(spy).not.toHaveBeenCalled();
-    spy.mockRestore();
+    expect(armed[0]).toMatchObject({ target: 'Wolf', expiryRounds: 14400, until: 'longRest' });
 
     getRuntimeValue.mockImplementation((name, key) =>
       (name === 'TestCaster' && key === 'pendingExpirations' ? armed : undefined));
-    // Lower seams are CLASS-EXCLUDED (AGENTS.md: day-scale ≥24h clears ONLY
-    // at a long rest): zero swept, zero rewrites — the entry byte-survives.
+    // Lower seams are CLASS-EXCLUDED (day-scale ≥24h clears ONLY at a long
+    // rest): zero swept.
     expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'TestCaster', seam: 'newCombat' })).toBe(0);
     expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'TestCaster', seam: 'shortRest' })).toBe(0);
-    expect(setRuntimeValue.mock.calls
-      .filter(c => c[1] === 'pendingExpirations')
-      .at(-1)[2]).toBe(armed);
     // Long-rest seam: the charmed leg runs, the queue empties.
     expect(queue.sweepCombatScopedExpirations({ campaignName, ownerName: 'TestCaster', seam: 'longRest' })).toBe(1);
     expect(setRuntimeValue.mock.calls

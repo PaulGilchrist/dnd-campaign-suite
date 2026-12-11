@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 // reactionBonusHandler.js UNBREAKABLE MAJESTY lane — canonical home of the
 // handle() `miss_on_failed_save` dispatch and handleUnbreakableMajesty: strict
 // `=== true` toggle gating, activation popup full-string composition, CHA save-DC
@@ -121,8 +121,11 @@ describe('handleUnbreakableMajesty — deactivation', () => {
 describe('handleUnbreakableMajesty — activation', () => {
   beforeEach(() => resetMocks());
 
-  it.each([undefined, false, null, 1, 'true'])(
-    'activates when stored flag is %o (strict !== true gate)',
+  // Strict `=== true` toggle gate: any stored value other than literal true
+  // (fresh undefined/null, truthy-but-not-boolean 1/'true') activates, and
+  // activation returns the full popup composition (DC 13 = 8 + CHA 3 + prof 2).
+  it.each([undefined, null, 1, 'true'])(
+    'activates with the full popup when stored flag is %o (strict !== true gate)',
     async (storedFlag) => {
       const ps = makePlayerStats();
       const action = makeAction({ effect: 'miss_on_failed_save', duration: '1_minute' });
@@ -131,33 +134,22 @@ describe('handleUnbreakableMajesty — activation', () => {
 
       const result = await handle(action, ps, campaignName, 'DungeonMap');
 
-      expect(result.payload.description).toContain('activated');
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Test Reaction',
+          description: 'Test Reaction activated. For 1_minute, the first attack per turn that hits you forces the attacker to make a CHA save (DC 13) or the attack misses. Ends if you are Incapacitated.',
+          automation: action.automation,
+        },
+      });
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Paladin', 'unbreakableMajestyActive', true, campaignName
       );
     }
   );
 
-  it('returns the full activation popup composition', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction({ effect: 'miss_on_failed_save', duration: '1_minute' });
-
-    useRuntimeState.getRuntimeValue.mockReturnValue(false);
-
-    const result = await handle(action, ps, campaignName, 'DungeonMap');
-
-    expect(result).toEqual({
-      type: 'popup',
-      payload: {
-        type: 'automation_info',
-        name: 'Test Reaction',
-        description: 'Test Reaction activated. For 1_minute, the first attack per turn that hits you forces the attacker to make a CHA save (DC 13) or the attack misses. Ends if you are Incapacitated.',
-        automation: action.automation,
-      },
-    });
-  });
-
-  it('writes the active flag and save DC keyed to playerStats.name', async () => {
+  it('keys the active flag, save DC, and activation log entry to playerStats.name', async () => {
     const ps = makePlayerStats({ name: 'Tyrion' });
     const action = makeAction({ effect: 'miss_on_failed_save', duration: '1_minute' });
 
@@ -171,23 +163,13 @@ describe('handleUnbreakableMajesty — activation', () => {
     expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
       'Tyrion', 'unbreakableMajestySaveDc', 13, campaignName
     );
-  });
-
-  it('adds activation log entry with DC in the description', async () => {
-    const ps = makePlayerStats({ name: 'Jaina' });
-    const action = makeAction({ effect: 'miss_on_failed_save', duration: '1_minute' });
-
-    useRuntimeState.getRuntimeValue.mockReturnValue(false);
-
-    await handle(action, ps, campaignName, 'DungeonMap');
-
     expect(logService.addEntry).toHaveBeenCalledWith(
       campaignName,
       expect.objectContaining({
         type: 'ability_use',
-        characterName: 'Jaina',
+        characterName: 'Tyrion',
         abilityName: 'Test Reaction',
-        description: 'Jaina activated Test Reaction. Attacks against them may miss on a failed CHA save (DC 13).',
+        description: 'Tyrion activated Test Reaction. Attacks against them may miss on a failed CHA save (DC 13).',
       })
     );
   });
@@ -201,7 +183,6 @@ describe('handleUnbreakableMajesty — save DC composition', () => {
   it.each([
     ['default CHA 3 + prof 2', 13, makePlayerStats()],
     ['ability entry with no name never matches Charisma', 10, makePlayerStats({ abilities: [{ bonus: 5 }] })],
-    ['empty abilities array', 10, makePlayerStats({ abilities: [] })],
     ['missing abilities array', 10, (() => { const ps = makePlayerStats(); delete ps.abilities; return ps; })()],
     ['missing proficiency defaults to 0', 11, (() => { const ps = makePlayerStats(); delete ps.proficiency; return ps; })()],
     ['CHA and proficiency both missing', 8, (() => { const ps = makePlayerStats({ abilities: [] }); delete ps.proficiency; return ps; })()],

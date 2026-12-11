@@ -1,9 +1,16 @@
-// @maintained-by-ai 2026-10-15
-// CLA-044 regression: Brutal Strike effect clauses must grant registered
-// targetEffects (speed_reduction / push) on the live sheet-attack lane,
-// replace stale hamstring te, anchor one expiration clock, log grants,
-// consume the sticky, and no-op when the sticky is absent.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// @maintained-by-ai 2026-12-10
+// CLA-044 regression — SHEET-ATTACK lane (automation/contextBuilder-sync.js
+// applyBrutalStrikeEffects via buildAttackContextSync): chosen Brutal Strike
+// options grant registered targetEffects with NUMERIC feet (2024 classes.json:
+// Forceful Blow = push_15ft; Hamstring Blow = speed_reduction, "only one at a
+// time — the most recent"), anchor ONE expiration clock per hit, log the
+// granted distance, consume the _brutalStrike sticky, and no-op when the
+// sticky is absent. The pipeline lane's twin (combat/steps/
+// attackRollBonuses-brutalStrike.test.js) owns dice-rolling + te-shape pins;
+// this file owns the LANE wiring: replace filter, clock anchoring, formula
+// join, sticky consume, inactive guard. Option names follow the disk-data
+// mapping (Forceful Blow = push, Hamstring Blow = speed reduction).
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { buildAttackContextSync } from './contextBuilder.js';
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 
@@ -29,7 +36,7 @@ vi.mock('../rules/combat/rangeCheck.js', () => ({
 vi.mock('../rules/combat/coverService.js', () => ({ computeCover: vi.fn() }));
 vi.mock('../npcs/npcsService.js', () => ({ loadNPCs: vi.fn() }));
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
-    deleteRuntimeKey: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
   getStore: vi.fn(() => new Map()),
   useSyncedState: vi.fn(() => [null, vi.fn()]),
   listeners: new Map(),
@@ -69,12 +76,14 @@ const { getLionDisadvantageAgainst } = await import('../combat/auras/lionAuraUti
 const { getCoronaSaveDisadvantage } = await import('../combat/auras/coronaAuraUtils.js');
 const { getInnateSorceryBonus } = await import('../combat/buffs/buffService.js');
 
+// 2024 classes.json mapping: Forceful Blow pushes 15 ft; Hamstring Blow
+// reduces Speed by 15 ft until the start of the next turn.
 const LV9_RIDER = {
   name: 'Brutal Strike',
   damageExpression: '1d10',
   options: [
-    { name: 'Forceful Blow', effect: 'speed_reduction', value: '15_ft_until_start_of_next_turn' },
-    { name: 'Hamstring Blow', effect: 'push_15ft' },
+    { name: 'Forceful Blow', effect: 'push_15ft' },
+    { name: 'Hamstring Blow', effect: 'speed_reduction', value: '15_ft_until_start_of_next_turn' },
   ],
 };
 
@@ -109,9 +118,12 @@ function storedWrites() {
   return setRuntimeValue.mock.calls.filter(c => c[0] === 'campaign' && c[1] === 'targetEffects').map(c => c[2]);
 }
 
-describe('CLA-044: Brutal Strike effect clause grants (live lane)', () => {
+describe('CLA-044: Brutal Strike effect grants (sheet-attack lane)', () => {
+  let consoleError;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     buildBaseAttackContext.mockResolvedValue({ target: { name: 'Bandit 1' }, targetName: 'Bandit 1', resistanceNotice: null });
     selectBrutalStrikeRiders.mockReturnValue([LV9_RIDER]);
     getWolfAdvantageAgainst.mockReturnValue({ advantage: false });
@@ -121,74 +133,64 @@ describe('CLA-044: Brutal Strike effect clause grants (live lane)', () => {
     getInnateSorceryBonus.mockReturnValue({ spellAdvantage: false, saveDcBonus: 0 });
   });
 
-  it('grants speed_reduction te with numeric value 15 and anchors one clock', async () => {
+  afterEach(() => {
+    consoleError.mockRestore();
+  });
+
+  it('Hamstring Blow replaces the stale speed_reduction te (most recent wins), keeps another attacker\'s row, anchors one clock, logs the distance, and consumes the sticky', async () => {
+    const stale = { target: 'Bandit 1', source: 'Korgath', option: 'Hamstring Blow', effect: 'speed_reduction', value: 15, duration: 'until_start_of_next_turn' };
+    const otherAttacker = { target: 'Ogre', source: 'Brone', option: 'Hamstring Blow', effect: 'speed_reduction', value: 15, duration: 'until_start_of_next_turn' };
+    runtime({ stored: [stale, otherAttacker], choices: ['Hamstring Blow'] });
+
+    await buildAttackContextSync(attack, stats, 'test-campaign', 'normal');
+
+    // One whole-bucket write: the stale Korgath/Bandit row is replaced, Brone's
+    // Ogre row survives, and the fresh grant carries NUMERIC feet (15, parsed
+    // from the '15_ft_until_start_of_next_turn' token — never the raw string).
+    const writes = storedWrites();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toEqual([
+      otherAttacker,
+      { target: 'Bandit 1', source: 'Korgath', option: 'Hamstring Blow', effect: 'speed_reduction', value: 15, duration: 'until_start_of_next_turn' },
+    ]);
+    // ONE anchored clock, fired at the attacker's next turn-start.
+    expect(addExpiration).toHaveBeenCalledTimes(1);
+    expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+      attackerName: 'Korgath',
+      targetName: 'Bandit 1',
+      campaignName: 'test-campaign',
+      expireOnCreatureName: 'Korgath',
+      effects: [{ type: 'remove_target_effect', effectKey: 'speed_reduction', source: 'Korgath', option: 'Hamstring Blow', target: 'Bandit 1' }],
+    }));
+    // The log reports the granted distance from te.value.
+    const grant = logService.addEntry.mock.calls.map(c => c[1]).find(e => e?.abilityName === 'Hamstring Blow');
+    expect(grant).toBeDefined();
+    expect(grant.description).toContain('speed reduced 15 ft');
+    // The sticky is consumed: the next attack is not retroactively buffed.
+    expect(setRuntimeValue).toHaveBeenCalledWith('Korgath', '_brutalStrikeActive', null, 'test-campaign');
+    expect(setRuntimeValue).toHaveBeenCalledWith('Korgath', '_brutalStrikeEffects', null, 'test-campaign');
+  });
+
+  it('Forceful Blow grants the registered push te (15 ft, instant) and schedules no expiration clock', async () => {
     runtime({ choices: ['Forceful Blow'] });
 
     await buildAttackContextSync(attack, stats, 'test-campaign', 'normal');
 
-    const write = storedWrites().find(list => Array.isArray(list) && list.some(te => te.effect === 'speed_reduction'));
-    expect(write).toBeDefined();
-    expect(write).toEqual([expect.objectContaining({
-      target: 'Bandit 1',
-      source: 'Korgath',
-      option: 'Forceful Blow',
-      effect: 'speed_reduction',
-      value: 15,
-      duration: 'until_start_of_next_turn',
-    })]);
-    expect(addExpiration).toHaveBeenCalledTimes(1);
-    const clock = addExpiration.mock.calls[0][0];
-    expect(clock.expireOnCreatureName).toBe('Korgath');
-    expect(clock.effects).toEqual([expect.objectContaining({
-      type: 'remove_target_effect',
-      effectKey: 'speed_reduction',
-      source: 'Korgath',
-      option: 'Forceful Blow',
-      target: 'Bandit 1',
-    })]);
-    const grant = logService.addEntry.mock.calls.map(c => c[1]).find(e => e?.abilityName === 'Forceful Blow');
-    expect(grant).toBeDefined();
-    expect(grant.description).toContain('speed reduced 15 ft');
-  });
-
-  it('grants registered push te (value 15, instant) for push_15ft with no clock', async () => {
-    runtime({ choices: ['Hamstring Blow'] });
-
-    await buildAttackContextSync(attack, stats, 'test-campaign', 'normal');
-
-    const write = storedWrites().find(list => Array.isArray(list) && list.some(te => te.effect === 'push'));
-    expect(write).toBeDefined();
-    expect(write).toEqual([expect.objectContaining({
-      target: 'Bandit 1',
-      source: 'Korgath',
-      option: 'Hamstring Blow',
-      effect: 'push',
-      value: 15,
-      duration: 'instant',
-    })]);
+    const writes = storedWrites();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toEqual([
+      { target: 'Bandit 1', source: 'Korgath', option: 'Forceful Blow', effect: 'push', value: 15, duration: 'instant' },
+    ]);
     expect(addExpiration).not.toHaveBeenCalled();
   });
 
-  it('replaces a stale hamstring te (most recent wins)', async () => {
-    const stale = { target: 'Bandit 1', source: 'Korgath', option: 'Hamstring Blow', effect: 'push', value: 15, duration: 'instant' };
-    const unrelated = { target: 'Ogre', source: 'Korgath', option: 'X', effect: 'speed_reduction', value: 10, duration: 'until_start_of_next_turn' };
-    runtime({ stored: [stale, unrelated], choices: ['Hamstring Blow'] });
-
-    await buildAttackContextSync(attack, stats, 'test-campaign', 'normal');
-
-    const finalWrite = storedWrites().at(-1);
-    const pushes = finalWrite.filter(te => te.effect === 'push');
-    expect(pushes).toHaveLength(1);
-    expect(finalWrite.some(te => te === unrelated)).toBe(true);
-  });
-
-  it('grants lv17 four-option rider clauses and keeps dice formula', async () => {
+  it('lv17 rider grants multiple chosen options and keeps the 2d10 dice clause in the damage formula', async () => {
     selectBrutalStrikeRiders.mockReturnValue([{
-      name: 'Brutal Strike',
+      name: 'Brutal Strike (Level 17)',
       damageExpression: '2d10',
       options: [
-        { name: 'Forceful Blow', effect: 'speed_reduction', value: '15_ft_until_start_of_next_turn' },
-        { name: 'Hamstring Blow', effect: 'push_15ft' },
+        { name: 'Forceful Blow', effect: 'push_15ft' },
+        { name: 'Hamstring Blow', effect: 'speed_reduction', value: '15_ft_until_start_of_next_turn' },
         { name: 'Tiring Blow', effect: 'disadvantage_on_next_save' },
         { name: 'Sundering Blow', effect: 'next_attack_bonus', value: 5 },
       ],
@@ -197,14 +199,18 @@ describe('CLA-044: Brutal Strike effect clause grants (live lane)', () => {
 
     const result = await buildAttackContextSync(attack, stats, 'test-campaign', 'normal');
 
-    expect(result.autoDamageFormula).toContain('2d10 [Brutal Strike]');
-    const finalWrite = storedWrites().at(-1);
-    expect(finalWrite.some(te => te.effect === 'speed_reduction' && te.option === 'Forceful Blow')).toBe(true);
-    expect(finalWrite.some(te => te.effect === 'disadvantage_on_next_save' && te.option === 'Tiring Blow' && te.target === 'Bandit 1')).toBe(true);
+    expect(result.autoDamageFormula).toBe('1d12+5 plus 2d10 [Brutal Strike]');
+    const writes = storedWrites();
+    expect(writes).toHaveLength(1);
+    expect(writes[0]).toEqual([
+      { target: 'Bandit 1', source: 'Korgath', option: 'Forceful Blow', effect: 'push', value: 15, duration: 'instant' },
+      { target: 'Bandit 1', source: 'Korgath', option: 'Tiring Blow', effect: 'disadvantage_on_next_save', value: null, noOpportunityAttacks: false, duration: 'until_start_of_next_turn' },
+    ]);
+    // Neither chosen option is a clocked effect — no expiration scheduled.
+    expect(addExpiration).not.toHaveBeenCalled();
   });
 
-  it('unknown option effect logs error and grants nothing', async () => {
-    const errSpy = vi.spyOn(console, 'error').mockReturnValue();
+  it('unknown option effect logs an error and grants nothing', async () => {
     selectBrutalStrikeRiders.mockReturnValue([{
       name: 'Brutal Strike',
       damageExpression: '1d10',
@@ -214,20 +220,9 @@ describe('CLA-044: Brutal Strike effect clause grants (live lane)', () => {
 
     await buildAttackContextSync(attack, stats, 'test-campaign', 'normal');
 
-    expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('not_registered'));
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('not_registered'));
     expect(addExpiration).not.toHaveBeenCalled();
-    const pushWrites = storedWrites().filter(list => Array.isArray(list) && list.some(te => te.option === 'Mystery Blow'));
-    expect(pushWrites).toHaveLength(0);
-    errSpy.mockRestore();
-  });
-
-  it('consumes the sticky so the next attack is not retroactively buffed', async () => {
-    runtime({ choices: ['Forceful Blow'] });
-
-    await buildAttackContextSync(attack, stats, 'test-campaign', 'normal');
-
-    expect(setRuntimeValue).toHaveBeenCalledWith('Korgath', '_brutalStrikeActive', null, 'test-campaign');
-    expect(setRuntimeValue).toHaveBeenCalledWith('Korgath', '_brutalStrikeEffects', null, 'test-campaign');
+    expect(storedWrites()).toHaveLength(0);
   });
 
   it('does nothing when the sticky is not active (no dice, no grants, no consume)', async () => {

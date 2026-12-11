@@ -372,3 +372,58 @@ run2#2341: hooks/ui/useSheetDeepLink -> maintained (8->7) auto-select + one-shot
 - Suite: lint clean; 3906 files, 39386 tests passed, ZERO failures EXIT:0. Evidence /tmp/batch276.log.
 - Queue 1109 -> 1094 = exact -15, strict drop holds. All 15 lanes disk-gated (grep 2026-12-10).
 - Headline: first LIVE-PROVED 🔴 of the run (SpellDetailPopup.jsx:174 stray literal "0", renderToStaticMarkup proof); 2 dead-export 🗑 (bastionOfLaw handleClearWard, useComplexSpellHandlers shadow family); 2 owner-awareness ⚠ (saveProcessing legacy repeat_save fork w/ Arcanaloth live instance; targetless heal-confirm slot payment); handlePlainDamage drain family swept (ma1451/ma1645/ma1728, 3 new never-fabricated/refused-lane tests); one lane RETRY after a truncated zero-edit delivery (marker gate caught it).
+
+## Batch #277 GREEN — RUN4 run2#2387-#2401 (2026-12-10)
+## Batch #277 — PROGRESS: completed 2607 / remaining 1079 (total 3686)
+- Suite: lint clean; 3906 files, 39290 tests passed, ZERO failures EXIT:0. Evidence /tmp/batch277.log.
+- Queue 1094 -> 1079 = exact -15, strict drop holds. All 15 lanes disk-gated (grep 2026-12-10).
+- Headline: metamagic family swept (gate 63->12 via aggregated offenders test; confirm-payloads fixed FOUR production-transport fixture defects); claimOncePerRoundLatch got its first direct tests (TOCTOU law + fail-toward-paid); 3 new ⚠ (async-gate refusals silently drop casts — owner ruling; choiceStorage dead campaign-scoped read override; quiveringPalm un-awaited async applyDamageToTarget w/ ~9-site audit family); psionic handoff rec CLOSED as already-pinned-stronger.
+
+## Batch #278 GREEN — RUN4 run2#2402-#2416 (2026-12-10)
+## Batch #278 — PROGRESS: completed 2622 / remaining 1064 (total 3686)
+- Suite: lint clean; 3906 files, 39253 tests passed, ZERO failures EXIT:0. Evidence /tmp/batch278.log.
+- Queue 1079 -> 1064 = exact -15, strict drop holds. All 15 lanes disk-gated (grep 2026-12-10).
+- Headline: automation/contextBuilder + class-monk clusters swept; 2 NEW empirically-verified 🔴 (death-strike failure paths read .bonus while every producer emits .saveBonus — failed saves log/popup undefined); 2 🗑 dead-code (legacy evasion branch, sundering dead write); 1 inverted fixture mapping caught (Forceful/Hamstring swapped vs disk); 3 fabricated/incorrect fixtures made disk-honest; second truncated-delivery RETRY caught by the marker gate.
+
+## Batch #279 GREEN — RUN4 run2#2417-#2431 (2026-12-10/11, check completed across the date rollover)
+## Batch #279 — PROGRESS: completed 2636 / remaining 1049 (total 3685)
+- Suite: lint clean; 3905 files, 39091 tests passed, ZERO failures EXIT:0. Evidence /tmp/batch279.log.
+- Queue 1064 -> 1049 = exact -15, strict drop holds. 14 lanes disk-gated (2026-12-10) + 1 disk-verified DELETION (no marker needed).
+- DATE ROLLOVER: local date is now 2026-12-11 — marker canon shifts from the next lane; batch #279's 2026-12-10 stamps stay legitimately done (dirty mtime = 12-10 = marker date, no re-queue).
+- Headline: FIRST DISK-VERIFIED vacuous-placeholder deletion of the run (returnValue.test.js); 1 new 🔴 (veer-decline converts landed hit to auto-miss — contradicts own log line + 2024 disk text); 3 🗑 (cfClearPending, restoreAdrenalineRushUses unblocked, healingRoll earlier); 8 ⚠ (re-application false-"gained" family x2, un-awaited combatSummary, Trickster ally filter, saveDc-0 demotion, Greater-Invisibility log clause, dead lastAttack fallback, Starry Form resourceKey owner-ruling); handler-guards 125->6 via sweepMisfire with the missing TrueSeeing/WindWalk rows closed.
+
+## Batch #280 GREEN — RUN4 run2#2432-#2446 (2026-12-11)
+## Batch #280 — PROGRESS: completed 2651 / remaining 1034 (total 3685)
+- Suite: lint clean; 3905 files, 39050 tests passed, ZERO failures EXIT:0. Evidence /tmp/batch280.log.
+- Queue 1049 -> 1034 = exact -15, strict drop holds. All 15 lanes disk-gated (grep 2026-12-11 — first all-new-canon batch).
+- Headline: buffs + class-cleric-paladin clusters swept; NEW 🔴 peerlessAthleteHandler.js:61-63 — 1-hour buff scheduled at rounds:6 (36s) with no 'rest' marker, violating the owner duration law (expires ~36s early); drain-matrix trim family applied to 6 more handlers via handoffs (3 confirmed + applied, owners re-verified); fixture-honesty wins (Mantle-lane second_wind_refused artifact, index-incoherent max-charge fixture, false charge-sourcing pin); 2 dead-code 🗑 + 4 ⚠ (aura-target write race, CHA≤0 unlimited uses, caster misattribution, displayed-AC vs verdict-AC).
+
+## Batch #281 GREEN — RUN4 run2#2447-#2461 (2026-12-11)
+## Batch #281 — PROGRESS: completed 2666 / remaining 1019 (total 3685)
+- Suite: lint clean; 3905 files, 39011 tests passed, ZERO failures EXIT:0. Evidence /tmp/batch281.log.
+- Queue 1034 -> 1019 = exact -15, strict drop holds. All 15 lanes disk-gated (grep 2026-12-11).
+- Headline: class-cleric-paladin/warlock/wizard/druid/sorcerer + combat handler sweep; 5 new ⚠ (vowOfEnmity charge-default-as-2 — live disk instance; oceanicGift confirm ??0 vs ??maxWS → -1 writes x2; wrathOfTheSea divergent refusal shapes; darkOnesLuck missing refusal row); dead restoreUses family documented (4 handlers + tests); 2 vacuous tests fixed with empirical proof (CustomEvent equality, illusorySelf minLevel); 2 handoff recs applied+verified (twinkling SF3 twins); fixture-spread + index-incoherent fixture artifacts fixed.
+
+## Batch #282 GREEN — RUN4 run2#2462-#2476 (2026-12-11)
+## Batch #282 — PROGRESS: completed 2681 / remaining 1004 (total 3685)
+- Suite: lint clean; 3905 files, 38961 tests passed, ZERO failures EXIT:0. Evidence /tmp/batch282.log.
+- Queue 1019 -> 1004 = exact -15, strict drop holds. All 15 lanes disk-gated (grep 2026-12-11).
+- Headline: combat/spells handler sweep; NEW ⚠ confusion DOUBLE-log (every confused turn-start writes two identical entries) + BI-consumed-before-roll; 6 dead-code 🗑 (zero-caller confusion exports w/ owner-delete rec, dead d20 fallbacks x2, dead reads/exports x3); demogorgon-gaze 16->7 heaviest trim of the batch; keyed-router mock pattern propagated (dragonCompanion); 2 handoffs applied+verified; under 1010 remaining for the first time.
+
+## Batch #283 GREEN — RUN4 run2#2477-#2491 (2026-12-11)
+## Batch #283 — PROGRESS: completed 2695 / remaining 989 (total 3684)
+- Suite: lint clean; 3904 files, 38909 tests passed, ZERO failures EXIT:0. Evidence /tmp/batch283.log.
+- Queue 1004 -> 989 = exact -15, strict drop holds. 14 lanes disk-gated (2026-12-11) + 1 disk-verified DELETION (truePolymorphService.queries).
+- Headline: spells/reactions/character/infoBuilder sweep; SECOND disk-verified deletion of the run; 6 dead query predicates documented for one-commit owner deletion; ⚠ fa-statue missing-glyph avatar in PROD (modal fixed, service table never followed) + aidHandler likely-lost max-HP cap + inspiringMovement self/ally no-OA split + dieType NaN passthrough (latent); a dishonest noise-filter test made mutation-falsifiable; core-handlers-more verified 43/43 load-bearing with zero cuts.
+
+## Batch #284 GREEN — RUN4 run2#2492-#2506 (2026-12-11)
+## Batch #284 — PROGRESS: completed 2710 / remaining 974 (total 3684)
+- Suite: lint clean; 3904 files, 38842 tests passed, ZERO failures EXIT:0. Evidence /tmp/batch284.log.
+- Queue 989 -> 974 = exact -15, strict drop holds. All 15 lanes disk-gated (grep 2026-12-11).
+- Headline: 🔴 Aasimar loses Radiant resistance (regex captures first coordinated type only; PHB grants both — web-confirmed; test pinned with flip instruction); core-handlers halved 66->33 with IDENTICAL coverage (one row = one handler's complete contract); Stout Halfling never gets its rules-correct poison resistance ('Scout Halfling' name exists nowhere on disk); deathFailures fixture caught passing with preservation broken; getPreSelectedSpells ordering now fully proven; character + race-rules + automationInfoBuilder clusters swept.
+
+## Batch #285 GREEN — RUN4 run2#2507-#2521 (2026-12-11)
+## Batch #285 — PROGRESS: completed 2725 / remaining 959 (total 3684)
+- Suite: lint clean; 3904 files, 38777 tests passed, ZERO failures EXIT:0. Evidence /tmp/batch285.log.
+- Queue 974 -> 959 = exact -15, strict drop holds. All 15 lanes disk-gated (grep 2026-12-11).
+- Headline: dominate TRIO fully disk-anchored (hand-copied ladders deleted, 5e+2024 drift guards, all 3 handoffs applied + a 4th redundancy found); BDM modal FIVE-lane sweep (edge-cases/handlers/saveResult/base/shared-utils) incl. a PRODUCTION PHANTOM removed (backdrop-close onClick the real base never had) and 7 dead service mocks de-fabricated; randomEventService 10->2; computeFeatBuffs 24->15; 4 dead-code 🗑 (dead ternary x2 confirmed across independent lanes, dead prop pair, unreachable getResultText branch); handoff chains exercised 3x.

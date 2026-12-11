@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-10
 // Canonical primary suite for conditionHandler.handle (set_condition / channel_divinity seam).
-// Fully mocked and deterministic: buildSaveDc defaulting (CLA-238 CHA vs WIS), Channel Divinity
-// charge gate (CLA-303), maxTargets cap, duration parsing, map/attacker position, payload shape,
-// and the activation log. Data ground-truth lives in conditionHandler.abjureFoesCD.test.js;
-// the CLA-239 Necrotic Shroud unit contract lives in conditionHandler-necroticShroud.test.js —
-// neither behaviour is repeated here.
+// Fully mocked and deterministic. Scope boundaries — do NOT duplicate here:
+//   • buildSaveDc arithmetic is owned by savePrompt.test.js; this file asserts only the
+//     handler's saveDc default-injection / pass-through seam into it;
+//   • the sweep-class ladder itself is owned by expirationQueue.test.js; this file asserts
+//     only the handler's duration parsing + `?? null` payload normalization;
+//   • Abjure Foes data ground-truth lives in conditionHandler.abjureFoesCD.test.js;
+//   • the CLA-239 Necrotic Shroud contract lives in conditionHandler-necroticShroud.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -41,7 +43,7 @@ vi.mock('../../../ui/dataLoader.js', () => ({
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle } from './conditionHandler.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import * as mapsService from '../../../maps/mapsService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
@@ -93,7 +95,6 @@ describe('conditionHandler.handle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getRuntimeValue.mockReset();
-    setRuntimeValue.mockReset().mockResolvedValue(undefined);
     getAbilityModifier.mockReset();
     getCombatContext.mockReset().mockResolvedValue({});
     rangeToFeet.mockReset();
@@ -102,134 +103,60 @@ describe('conditionHandler.handle', () => {
     dataLoader.loadMonsters.mockReset().mockResolvedValue([]);
   });
 
-  describe('buildSaveDc integration', () => {
-    it('returns ability-based DC when saveDc === "ability"', async () => {
+  describe('saveDc defaults and pass-through', () => {
+    it('defaults a missing saveDc to an ability-based DC on WIS (non-CD feature)', async () => {
       const ps = makePlayerStats();
-      const action = makeAction({ saveDc: 'ability', saveAbility: 'STR' });
-
-      getAbilityModifier.mockReturnValue(4);
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
-
-      expect(result.type).toBe('modal');
-      expect(result.payload.saveDc).toBe(15);
-      expect(getAbilityModifier).toHaveBeenCalledWith(ps.abilities, 'STR');
-    });
-
-    it('uses first element when saveAbility is an array', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ saveDc: 'ability', saveAbility: ['DEX', 'CON'] });
-
-      getAbilityModifier.mockReturnValue(1);
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
-
-      expect(result.payload.saveDc).toBe(12);
-      expect(getAbilityModifier).toHaveBeenCalledWith(ps.abilities, 'DEX');
-    });
-
-    it('returns numeric saveDc directly without calling getAbilityModifier for saveDc', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ saveDc: 16 });
-
-      getAbilityModifier.mockReturnValue(0);
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
-
-      expect(result.payload.saveDc).toBe(16);
-      expect(getAbilityModifier).toHaveBeenCalledWith(ps.abilities, 'CHA');
-      expect(getAbilityModifier).not.toHaveBeenCalledWith(ps.abilities, 'WIS');
-    });
-
-    it('returns fallback DC when saveDc is falsy', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({});
-
       getAbilityModifier.mockReturnValue(2);
 
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
+      const result = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
 
-      expect(result.payload.saveDc).toBe(13);
+      expect(result.payload.saveDc).toBe(13); // 8 + WIS 2 + prof 3
       expect(getAbilityModifier).toHaveBeenCalledWith(ps.abilities, 'WIS');
     });
 
-    it('uses spell_save_dc from playerStats when saveDc === "spell_save_dc"', async () => {
-      const ps = makePlayerStats({ spellAbilities: { saveDc: 15 } });
-      const action = makeAction({ saveDc: 'spell_save_dc' });
-
-      getAbilityModifier.mockReturnValue(0);
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
-
-      expect(result.payload.saveDc).toBe(15);
-      expect(getAbilityModifier).toHaveBeenCalledWith(ps.abilities, 'CHA');
-      expect(getAbilityModifier).not.toHaveBeenCalledWith(ps.abilities, 'WIS');
-    });
-
-    it('CLA-238: Channel Divinity cost feature defaults DC ability to CHA', async () => {
+    it('CLA-238: Channel Divinity cost shapes (cost string or resourceCost) default the DC ability to CHA', async () => {
       const ps = makePlayerStats({ proficiency: 6 });
-      const action = makeAction({ saveType: 'STR', cost: '1 Channel Divinity' });
-
       getAbilityModifier.mockImplementation((abilities, ability) => (ability === 'CHA' ? 5 : -1));
 
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
+      for (const automation of [
+        { saveType: 'STR', cost: '1 Channel Divinity' },
+        { saveType: 'STR', resourceCost: 'channel_divinity' },
+      ]) {
+        const result = await handle(makeAction(automation), ps, CAMPAIGN_NAME, null);
 
-      expect(result.payload.saveDc).toBe(19);
+        expect(result.payload.saveDc).toBe(19); // 8 + CHA 5 + prof 6
+      }
       expect(getAbilityModifier).toHaveBeenCalledWith(ps.abilities, 'CHA');
       expect(getAbilityModifier).not.toHaveBeenCalledWith(ps.abilities, 'WIS');
     });
 
-    it('CLA-238: resourceCost channel_divinity feature defaults DC ability to CHA', async () => {
+    it('CLA-238: explicit saveAbility overrides the Channel Divinity CHA default', async () => {
       const ps = makePlayerStats({ proficiency: 6 });
-      const action = makeAction({ saveType: 'STR', resourceCost: 'channel_divinity' });
-
-      getAbilityModifier.mockImplementation((abilities, ability) => (ability === 'CHA' ? 5 : -1));
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
-
-      expect(result.payload.saveDc).toBe(19);
-      expect(getAbilityModifier).toHaveBeenCalledWith(ps.abilities, 'CHA');
-      expect(getAbilityModifier).not.toHaveBeenCalledWith(ps.abilities, 'WIS');
-    });
-
-    it('CLA-238: explicit saveAbility overrides CHA default for Channel Divinity features', async () => {
-      const ps = makePlayerStats({ proficiency: 6 });
-      const action = makeAction({ saveType: 'STR', cost: '1 Channel Divinity', saveAbility: 'CON' });
-
       getAbilityModifier.mockImplementation((abilities, ability) => (ability === 'CHA' ? 5 : 2));
 
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
+      const result = await handle(
+        makeAction({ saveType: 'STR', cost: '1 Channel Divinity', saveAbility: 'CON' }),
+        ps,
+        CAMPAIGN_NAME,
+        null,
+      );
+
+      expect(result.payload.saveDc).toBe(16); // 8 + CON 2 + prof 6
+      expect(getAbilityModifier).toHaveBeenCalledWith(ps.abilities, 'CON');
+    });
+
+    it('passes an explicit numeric saveDc through untouched', async () => {
+      const ps = makePlayerStats(); // prof 3 — an ability recompute would yield 8 + CHA 4 + 3 = 15
+      getAbilityModifier.mockReturnValue(4);
+
+      const result = await handle(makeAction({ saveDc: 16 }), ps, CAMPAIGN_NAME, null);
 
       expect(result.payload.saveDc).toBe(16);
-    });
-
-    it('CLA-238: non-Channel-Divinity feature without cost still defaults DC ability to WIS', async () => {
-      const ps = makePlayerStats({ proficiency: 3 });
-      const action = makeAction({ saveDc: 'ability', saveType: 'STR' });
-
-      getAbilityModifier.mockImplementation((abilities, ability) => (ability === 'CHA' ? 5 : 2));
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
-
-      expect(result.payload.saveDc).toBe(13);
-      expect(getAbilityModifier).toHaveBeenCalledWith(ps.abilities, 'WIS');
-    });
-
-    it('derives spell_save_dc from CHA when spellAbilities.saveDc is missing', async () => {
-      const ps = makePlayerStats({ spellAbilities: {} });
-      const action = makeAction({ saveDc: 'spell_save_dc' });
-
-      getAbilityModifier.mockReturnValue(3);
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
-
-      expect(result.payload.saveDc).toBe(14);
-      expect(getAbilityModifier).toHaveBeenCalledWith(ps.abilities, 'CHA');
     });
   });
 
-  describe('charge handling', () => {
-    it('returns popup when stored charges deny use (0, negative, string "0")', async () => {
+  describe('Channel Divinity charge gate', () => {
+    it('refuses with a popup at 0, negative, or string "0" stored charges and opens the modal above zero', async () => {
       const ps = makePlayerStats();
       const action = makeAction({});
 
@@ -244,14 +171,8 @@ describe('conditionHandler.handle', () => {
         expect(result.payload.name).toBe('Divine Smite');
         expect(result.payload.automationType).toBe('channel_divinity');
       }
-    });
-
-    it('returns modal with charges > 0', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({});
 
       getRuntimeValue.mockReturnValue(3);
-      getCombatContext.mockResolvedValue({ combatLog: [] });
 
       const result = await handle(action, ps, CAMPAIGN_NAME, null);
 
@@ -259,146 +180,89 @@ describe('conditionHandler.handle', () => {
       expect(result.modalName).toBe('setCondition');
     });
 
-    it('falls back to class data when stored charges are undefined', async () => {
-      const ps = makePlayerStats({ level: 4 });
-      const action = makeAction({});
+    it('falls back to class charge data when no stored count exists', async () => {
+      const cases = [
+        ['class_levels[].channel_divinity', { class_levels: [{}, {}, {}, { channel_divinity: 3 }] }, 3],
+        ['class_specific.channel_divinity_charges', { class_levels: [{}, {}, {}, { class_specific: { channel_divinity_charges: 5 } }] }, 5],
+        ['missing class data', null, 2],
+      ];
 
-      getRuntimeValue.mockReturnValue(undefined);
+      for (const [label, klass, expected] of cases) {
+        const ps = makePlayerStats({ level: 4, class: klass });
+        getRuntimeValue.mockReturnValue(undefined);
 
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
+        const result = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
 
-      expect(result.type).toBe('modal');
-      expect(result.payload.channelDivinityCharges).toBe(3);
-    });
-
-    it('uses channel_divinity_charges from class data when present', async () => {
-      const ps = makePlayerStats({ level: 4 });
-      const action = makeAction({});
-
-      ps.class.class_levels[3] = { class_specific: { channel_divinity_charges: 5 } };
-
-      getRuntimeValue.mockReturnValue(undefined);
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
-
-      expect(result.payload.channelDivinityCharges).toBe(5);
-    });
-
-    it('uses default charge count when class data is missing', async () => {
-      const ps = makePlayerStats({ class: null });
-      const action = makeAction({});
-
-      getRuntimeValue.mockReturnValue(undefined);
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
-
-      expect(result.payload.channelDivinityCharges).toBe(2);
+        expect(result.payload.channelDivinityCharges, label).toBe(expected);
+      }
     });
   });
 
   describe('configuration defaults', () => {
-    it('uses defaults when auto fields are missing', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({});
-
+    it('defaults conditionName to frightened and saveType to WIS, honoring auto overrides', async () => {
       getRuntimeValue.mockReturnValue(2);
 
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
+      const def = await handle(makeAction({}), makePlayerStats(), CAMPAIGN_NAME, null);
+      expect(def.payload.conditionName).toBe('frightened');
+      expect(def.payload.saveType).toBe('WIS');
 
-      expect(result.payload.conditionName).toBe('frightened');
-      expect(result.payload.saveType).toBe('WIS');
-    });
-
-    it('uses custom condition and saveType from auto', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ condition: 'paralyzed', saveType: 'CON' });
-
-      getRuntimeValue.mockReturnValue(2);
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
-
-      expect(result.payload.conditionName).toBe('paralyzed');
-      expect(result.payload.saveType).toBe('CON');
+      const custom = await handle(makeAction({ condition: 'paralyzed', saveType: 'CON' }), makePlayerStats(), CAMPAIGN_NAME, null);
+      expect(custom.payload.conditionName).toBe('paralyzed');
+      expect(custom.payload.saveType).toBe('CON');
     });
   });
 
   describe('range handling', () => {
-    it('uses default range 60 when rangeToFeet returns falsy (null or 0)', async () => {
+    it('uses rangeToFeet output and falls back to 60 ft for falsy (null or 0)', async () => {
       const ps = makePlayerStats();
-
       getRuntimeValue.mockReturnValue(2);
 
-      for (const mapped of [null, 0]) {
-        const action = makeAction(mapped === 0 ? { range: '0ft' } : {});
-        rangeToFeet.mockReturnValue(mapped);
+      rangeToFeet.mockReturnValue(null);
+      const noRange = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
+      expect(noRange.payload.rangeFeet).toBe(60);
 
-        const result = await handle(action, ps, CAMPAIGN_NAME, null);
+      rangeToFeet.mockReturnValue(0);
+      const zeroRange = await handle(makeAction({ range: '0ft' }), ps, CAMPAIGN_NAME, null);
+      expect(zeroRange.payload.rangeFeet).toBe(60);
 
-        expect(result.payload.rangeFeet).toBe(60);
-      }
-    });
-
-    it('uses custom range from rangeToFeet', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ range: '30ft' });
-
-      getRuntimeValue.mockReturnValue(2);
       rangeToFeet.mockReturnValue(30);
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
-
-      expect(result.payload.rangeFeet).toBe(30);
+      const custom = await handle(makeAction({ range: '30ft' }), ps, CAMPAIGN_NAME, null);
+      expect(custom.payload.rangeFeet).toBe(30);
     });
   });
 
   describe('map and attacker position', () => {
-    it('includes attackerPos and mapData when mapName provided and attacker found', async () => {
+    it('includes attackerPos and mapData when mapName is provided and the attacker is on the map', async () => {
       const ps = makePlayerStats();
-      const action = makeAction({});
-
       getRuntimeValue.mockReturnValue(2);
       const mapData = { players: [{ name: 'TestHero', gridX: 5, gridY: 10 }] };
       mapsService.loadMapData.mockResolvedValue(mapData);
 
-      const result = await handle(action, ps, CAMPAIGN_NAME, MAP_NAME);
+      const result = await handle(makeAction({}), ps, CAMPAIGN_NAME, MAP_NAME);
 
       expect(result.payload.attackerPos).toEqual({ gridX: 5, gridY: 10 });
+      expect(result.payload.mapData).toEqual(mapData);
     });
 
-    it('returns null attackerPos when attacker not in mapData', async () => {
+    it('yields null attackerPos when the attacker is absent from map data or the map fails to load', async () => {
       const ps = makePlayerStats();
-      const action = makeAction({});
-
       getRuntimeValue.mockReturnValue(2);
-      mapsService.loadMapData.mockResolvedValue({
-        players: [{ name: 'OtherHero', gridX: 1, gridY: 2 }],
-      });
 
-      const result = await handle(action, ps, CAMPAIGN_NAME, MAP_NAME);
+      mapsService.loadMapData.mockResolvedValue({ players: [{ name: 'OtherHero', gridX: 1, gridY: 2 }] });
+      const absent = await handle(makeAction({}), ps, CAMPAIGN_NAME, MAP_NAME);
+      expect(absent.payload.attackerPos).toBeNull();
 
-      expect(result.payload.attackerPos).toBeNull();
-    });
-
-    it('handles map load failure gracefully', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({});
-
-      getRuntimeValue.mockReturnValue(2);
       mapsService.loadMapData.mockRejectedValue(new Error('Map not found'));
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, MAP_NAME);
-
-      expect(result.payload.attackerPos).toBeNull();
-      expect(result.payload.mapData).toBeNull();
+      const failed = await handle(makeAction({}), ps, CAMPAIGN_NAME, MAP_NAME);
+      expect(failed.payload.attackerPos).toBeNull();
+      expect(failed.payload.mapData).toBeNull();
     });
 
-    it('skips map lookup when mapName is null', async () => {
+    it('skips the map lookup entirely when mapName is null', async () => {
       const ps = makePlayerStats();
-      const action = makeAction({});
-
       getRuntimeValue.mockReturnValue(2);
 
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
+      const result = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
 
       expect(mapsService.loadMapData).not.toHaveBeenCalled();
       expect(result.payload.attackerPos).toBeNull();
@@ -406,7 +270,7 @@ describe('conditionHandler.handle', () => {
   });
 
   describe('logging', () => {
-    it('calls addEntry with correct description format including saveType, DC, range, and maxTargets', async () => {
+    it('writes the activation row with saveType, DC, target cap, and range', async () => {
       const ps = makePlayerStats();
       const action = makeAction({ saveType: 'DEX', range: '30ft' });
 
@@ -424,13 +288,12 @@ describe('conditionHandler.handle', () => {
       });
     });
 
-    it('writes one divine_smite_refused refusal row when no charges remain (W13=A)', async () => {
+    it('writes exactly one refusal row when no charges remain (W13=A)', async () => {
       const ps = makePlayerStats();
-      const action = makeAction({});
 
       getRuntimeValue.mockReturnValue(0);
 
-      await handle(action, ps, CAMPAIGN_NAME, null);
+      await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
 
       expect(addEntry).toHaveBeenCalledTimes(1);
       expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
@@ -445,132 +308,86 @@ describe('conditionHandler.handle', () => {
   });
 
   describe('modal payload', () => {
-    it('includes combatSummary in modal payload', async () => {
+    it('threads the combat summary from getCombatContext', async () => {
       const ps = makePlayerStats();
-      const action = makeAction({});
-
       getRuntimeValue.mockReturnValue(2);
       getCombatContext.mockResolvedValue({ round: 3, initiative: [] });
 
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
+      const result = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
 
       expect(result.payload.combatSummary).toEqual({ round: 3, initiative: [] });
     });
 
-    it('includes attackerName, featureName, and campaignName in payload', async () => {
-      const ps = makePlayerStats({ name: 'CustomHero' });
-      const action = makeAction({});
-
+    it('carries attacker identity, campaign, and additionalCondition in the payload', async () => {
       getRuntimeValue.mockReturnValue(2);
 
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
+      const result = await handle(
+        makeAction({ additionalCondition: 'prone' }),
+        makePlayerStats({ name: 'CustomHero' }),
+        CAMPAIGN_NAME,
+        null,
+      );
 
       expect(result.payload.attackerName).toBe('CustomHero');
       expect(result.payload.featureName).toBe('Divine Smite');
       expect(result.payload.campaignName).toBe(CAMPAIGN_NAME);
-    });
-
-    it('parses duration strings to rounds and threads the owner-law sweep marker alongside ≥1-minute counts', async () => {
-      // LANE 6 FACET 2 (2026-11-29): the VALUES stay law-correct ('1_minute'
-      // → 10 at 1 round = 6 seconds); the SetConditionModal entry the payload
-      // feeds must ALSO carry until:'combat' when the authored duration is
-      // ≥1 minute (combat duration — AGENTS.md duration policy), stay plain
-      // finite for sub-minute counts, and never marker a row with no parsed
-      // count (Nature's Wrath restrained: no duration byte — no boundary
-      // fabricated, MA-1215).
-      const ps = makePlayerStats();
-      const action = makeAction({});
-
-      getRuntimeValue.mockReturnValue(2);
-
-      const result1 = await handle({ ...action, automation: { ...action.automation, duration: '1_minute' } }, ps, CAMPAIGN_NAME, null);
-      expect(result1.payload.durationRounds).toBe(10);
-      expect(result1.payload.expirationUntil).toBe('combat');
-
-      const result2 = await handle({ ...action, automation: { ...action.automation, duration: '1_minute_30s' } }, ps, CAMPAIGN_NAME, null);
-      expect(result2.payload.durationRounds).toBe(10);
-      expect(result2.payload.expirationUntil).toBe('combat');
-
-      const result3 = await handle({ ...action, automation: { ...action.automation, duration: '3_rounds' } }, ps, CAMPAIGN_NAME, null);
-      expect(result3.payload.durationRounds).toBe(3);
-      expect(result3.payload.expirationUntil).toBeNull();
-
-      const result4 = await handle({ ...action, automation: { ...action.automation, duration: '0_rounds' } }, ps, CAMPAIGN_NAME, null);
-      expect(result4.payload.durationRounds).toBe(0);
-      expect(result4.payload.expirationUntil).toBeNull();
-
-      const result5 = await handle({ ...action, automation: { ...action.automation, duration: 'until_end_of_next_turn' } }, ps, CAMPAIGN_NAME, null);
-      expect(result5.payload.durationRounds).toBe(2);
-      expect(result5.payload.expirationUntil).toBeNull();
-    });
-
-    it('returns undefined durationRounds when no matching pattern', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ duration: 'until_end_of_combat' });
-
-      getRuntimeValue.mockReturnValue(2);
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
-
-      expect(result.payload.durationRounds).toBeUndefined();
-      expect(result.payload.expirationUntil).toBeNull();
-    });
-
-    it('includes additionalCondition in payload when provided', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ additionalCondition: 'prone' });
-
-      getRuntimeValue.mockReturnValue(2);
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
-
       expect(result.payload.additionalCondition).toBe('prone');
     });
 
-    it('includes monsters array from loadMonsters', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({});
-
+    // LANE 6 FACET 2 (2026-11-29): the VALUES stay law-correct ('1_minute'
+    // → 10 at 1 round = 6 seconds); the SetConditionModal entry the payload
+    // feeds must ALSO carry until:'combat' when the authored duration is
+    // ≥1 minute (combat duration — AGENTS.md duration policy), stay plain
+    // finite for sub-minute counts, and never marker a row with no parsed
+    // count (Nature's Wrath restrained: no duration byte — no boundary
+    // fabricated, MA-1215).
+    it.each([
+      ['1_minute', 10, 'combat'],
+      ['1_minute_30s', 10, 'combat'],
+      ['3_rounds', 3, null],
+      ['0_rounds', 0, null],
+      ['until_end_of_next_turn', 2, null],
+      ['until_end_of_combat', undefined, null],
+    ])('parses duration %s to %s rounds with sweep marker %s', async (duration, rounds, marker) => {
       getRuntimeValue.mockReturnValue(2);
-      const mockMonsters = [{ name: 'Goblin' }, { name: 'Skeleton' }];
-      dataLoader.loadMonsters.mockResolvedValue(mockMonsters);
 
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
+      const result = await handle(makeAction({ duration }), makePlayerStats(), CAMPAIGN_NAME, null);
 
-      expect(result.payload.monsters).toEqual(mockMonsters);
+      expect(result.payload.durationRounds).toBe(rounds);
+      expect(result.payload.expirationUntil).toBe(marker);
     });
 
-    it('includes empty monsters array when loadMonsters fails', async () => {
+    it('threads the monsters list from loadMonsters and degrades to [] on failure', async () => {
       const ps = makePlayerStats();
-      const action = makeAction({});
-
       getRuntimeValue.mockReturnValue(2);
+
+      const mockMonsters = [{ name: 'Goblin' }, { name: 'Skeleton' }];
+      dataLoader.loadMonsters.mockResolvedValue(mockMonsters);
+      const loaded = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
+      expect(loaded.payload.monsters).toEqual(mockMonsters);
+
       dataLoader.loadMonsters.mockRejectedValue(new Error('Data unavailable'));
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
-
-      expect(result.payload.monsters).toEqual([]);
+      const failed = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
+      expect(failed.payload.monsters).toEqual([]);
     });
   });
 
   describe('maxTargets handling', () => {
-    it('caps maxTargets at CHA modifier with a floor of 1', async () => {
+    it('caps maxTargets at the CHA modifier with a floor of 1', async () => {
       const ps = makePlayerStats();
-      const action = makeAction({});
-
       getRuntimeValue.mockReturnValue(2);
 
       for (const [chaMod, expected] of [[3, 3], [0, 1], [-1, 1]]) {
         getAbilityModifier.mockReturnValue(chaMod);
 
-        const result = await handle(action, ps, CAMPAIGN_NAME, null);
+        const result = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
 
         expect(result.payload.maxTargets).toBe(expected);
       }
       expect(getAbilityModifier).toHaveBeenCalledWith(ps.abilities, 'CHA');
     });
 
-    it('CLA-303: maxTargets "all" (Turn Undead RAW) opens the cap to Infinity', async () => {
+    it('CLA-303: maxTargets "all" (Turn Undead RAW) opens the cap to Infinity and logs it', async () => {
       const ps = makePlayerStats();
       const action = {
         name: 'Turn Undead',
@@ -612,29 +429,6 @@ describe('conditionHandler.handle', () => {
 
       expect(result.type).toBe('popup');
       expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
-    });
-
-    it('CLA-303: CD-gated feature with explicit saveAbility WIS builds WIS-based DC (not CHA)', async () => {
-      const ps = makePlayerStats({ proficiency: 4 });
-      const action = {
-        name: 'Turn Undead',
-        automation: {
-          type: 'set_condition',
-          saveType: 'WIS',
-          saveAbility: 'WIS',
-          resourceCost: 'channel_divinity',
-          maxTargets: 'all',
-        },
-      };
-
-      getRuntimeValue.mockImplementation((name, key) => (key === 'channelDivinityCharges' ? 2 : null));
-      getAbilityModifier.mockImplementation((abilities, ability) => (ability === 'WIS' ? 5 : 0));
-
-      const result = await handle(action, ps, CAMPAIGN_NAME, null);
-
-      expect(result.type).toBe('modal');
-      expect(result.payload.saveDc).toBe(17);
-      expect(result.payload.channelDivinityCharges).toBe(2);
     });
   });
 });

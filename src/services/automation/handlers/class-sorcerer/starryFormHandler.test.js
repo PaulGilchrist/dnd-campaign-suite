@@ -1,16 +1,25 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-10
 // starryFormHandler: modal gate + constellation application lane.
-// Deterministic seam: handle() → wildShapeUses consumption gate (level 10+ with a
-// constellation already active skips consume) → constellation modal;
-// applyConstellationOption() → duration-clock gate (Q8, 2026-11-29: unparseable
-// authored duration = loud console.error + refusal popup, zero writes) → buff
-// replacement + campaign targetEffect registration (skipSync) + ONE merged
-// ceiling-clock addExpiration derived off the disk byte ('10_minutes' ⇒
-// {rounds:100, until:'combat'}) + ability_use log. The bottom describes drive
-// the REAL queue sweeps (drain matrix) and the REAL clearExpirationEffects
-// dispatcher (revert-arm reuse proof). Owns modal/apply/clock only;
-// starryFormArrowHandler.test.js owns the Archer attack_roll seam,
-// starryFormDamage.test.js owns attack construction,
+// Deterministic seam: handle() → wildShapeUses consumption gate (level 10+
+// with a constellation already active skips consume; otherwise the disk
+// economy runs — the 2024 row carries no `uses` byte and declares
+// resourceKey 'starryFormUses', which the handler leaves UNREAD: the
+// textbook says "expend a use of your Wild Shape feature", so the one
+// canonical spend key is 'wildShapeUses' in both branches) → constellation
+// modal; applyConstellationOption() → duration-clock gate (Q8, 2026-11-29:
+// unparseable authored duration = loud console.error + refusal popup, zero
+// writes) → buff replacement (exact pin) + campaign targetEffect registration
+// (skipSync) + ONE merged ceiling-clock addExpiration derived off the disk
+// byte ('10_minutes' ⇒ {rounds:100, until:'combat'}) + ONE ability_use log
+// + SF3 revert-then-arm dedupe (fix#48).
+// Engine-internal behavior is NOT re-driven here (the old drain-matrix and
+// revert-arm legs were engine re-proofs, now covered by their own suites):
+// queue sweep/maturity classes → rules/effects/expirationQueue.test.js; the
+// dispatcher's remove_active_buff / FT-082 remove_target_effect arms →
+// clearExpirationEffects.test.js + clearAllExpirationEffects_additional.
+// test.js. This file pins only the handler's contract BYTES. Owns
+// modal/apply/clock only; starryFormArrowHandler.test.js owns the Archer
+// attack_roll seam, starryFormDamage.test.js owns attack construction,
 // twinklingConstellationHandler.test.js owns the switch lane,
 // targetEffectDefinitions.test.js owns registry internals.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -20,8 +29,7 @@ import classes2024 from '../../../../../public/data/2024/classes.json' with { ty
 import { handle, applyConstellationOption } from './starryFormHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
-import { addExpiration, processExpirationList, sweepCombatScopedExpirations, entryDrainsAtSweepSeam } from '../../../rules/effects/expirationQueue.js';
-import { clearExpirationEffects } from '../../../rules/effects/clearExpirationEffects.js';
+import { addExpiration } from '../../../rules/effects/expirationQueue.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     deleteRuntimeKey: vi.fn(),
@@ -36,10 +44,10 @@ vi.mock('../../../ui/logService.js', () => ({
 }));
 
 // Partial mock (animalShapesService.test.js recipe): addExpiration is CAPTURED
-// for the raw-arg pins; everything else stays REAL so the drain-matrix legs
-// drive the genuine queue + clearExpirationEffects dispatcher. The module
-// graph this pulls in (clearExpirationEffects → concentration/services) is
-// stubbed below so only the starry revert arms can fire.
+// for the raw-arg pins; the rest stays REAL only so the handler's genuine
+// module graph (zoneDurationClock → expirationQueue → turnStartEffects/...)
+// loads under jsdom — this file drives no queue engine itself (owned by
+// expirationQueue.test.js). The stubs below cut the graph's leaves.
 vi.mock('../../../rules/effects/expirationQueue.js', async (importOriginal) => ({
   ...(await importOriginal()),
   addExpiration: vi.fn(),
@@ -135,32 +143,22 @@ describe('starryFormHandler', () => {
       expect(addEntry).not.toHaveBeenCalled();
     });
 
-    it('consumes a Wild Shape use when starry form is already active but player is below level 10', async () => {
-      mockRuntime({ buffs: [archerBuff] });
+    // The consume gate is `!active || !twinkled`: each disjunct must be
+    // sufficient on its own (active-but-below-10, below-10-but-inactive).
+    it.each([
+      { label: 'starry form active but player below level 10', buffs: [archerBuff], level: 5 },
+      { label: 'starry form not active even at level 10+', buffs: [], level: 10 },
+    ])('consumes a Wild Shape use and opens the modal: $label', async ({ buffs, level }) => {
+      mockRuntime({ buffs, uses: 3 });
 
-      const result = await handle(makeAction(), makePlayerStats({ level: 5 }), campaignName);
-
-      expect(result.type).toBe('modal');
-      expect(result.modalName).toBe('starryFormConstellation');
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        playerName,
-        'wildShapeUses',
-        1,
-        campaignName,
-      );
-    });
-
-    it('consumes a Wild Shape use and opens the modal when starry form is not active even at level 10+', async () => {
-      mockRuntime();
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName);
+      const result = await handle(makeAction(), makePlayerStats({ level }), campaignName);
 
       expect(result.type).toBe('modal');
       expect(result.modalName).toBe('starryFormConstellation');
       expect(setRuntimeValue).toHaveBeenCalledWith(
         playerName,
         'wildShapeUses',
-        1,
+        2,
         campaignName,
       );
     });
@@ -182,7 +180,7 @@ describe('starryFormHandler', () => {
         },
       });
       expect(setRuntimeValue).not.toHaveBeenCalled();
-      // W13=G12c promotion (G11-a): uses-counter arm logs exactly one row.
+      // W13=G12c promotion (G11-a): press-path zero-uses refusal logs exactly one row.
       expect(addEntry).toHaveBeenCalledTimes(1);
       expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         type: 'automation',
@@ -191,12 +189,21 @@ describe('starryFormHandler', () => {
         description: 'Starry Form refused: no uses remaining. Nothing spent.',
       }));
     });
+  });
 
-    it('always decrements wildShapeUses even when a custom resourceKey is present', async () => {
+  describe('handle - the disk economy lane (no `uses` byte: reads wildShapeUses directly)', () => {
+    // The 2024 disk row carries no `uses` and declares resourceKey
+    // 'starryFormUses'; the builder default envelope mirrors both (uses: 0).
+    // Textbook law: "expend a use of your Wild Shape feature" — so the
+    // handler leaves resourceKey UNREAD and spends 'wildShapeUses'. Pinned
+    // here on the production envelope shape (this replaces the old synthetic
+    // "custom resourceKey" test, whose law is branch-independent: handle()
+    // never reads auto.resourceKey in either branch).
+    it('decrements wildShapeUses on the production envelope (uses: 0 + resourceKey starryFormUses left unread)', async () => {
       mockRuntime({ uses: 3 });
 
       const result = await handle(
-        makeAction({ resourceKey: 'starryFormUses', uses: 5 }),
+        makeAction({ uses: 0, resourceKey: 'starryFormUses' }),
         makePlayerStats(),
         campaignName,
       );
@@ -206,22 +213,6 @@ describe('starryFormHandler', () => {
         playerName,
         'wildShapeUses',
         2,
-        campaignName,
-      );
-    });
-  });
-
-  describe('handle - uses: 0 reads the wild shape resource directly', () => {
-    it('decrements the resource when uses is 0 and the resource is available', async () => {
-      mockRuntime({ uses: 1 });
-
-      const result = await handle(makeAction({ uses: 0 }), makePlayerStats(), campaignName);
-
-      expect(result.type).toBe('modal');
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        playerName,
-        'wildShapeUses',
-        0,
         campaignName,
       );
     });
@@ -276,28 +267,29 @@ describe('starryFormHandler', () => {
       expect(addExpiration).not.toHaveBeenCalled();
     });
 
-    it('replaces an existing Starry Form buff and preserves unrelated buffs', async () => {
+    it('replaces the existing Starry Form buff exactly: unrelated kept, full new entry shape', async () => {
       const mageArmor = { name: 'Mage Armor', effect: 'mage_armor' };
       mockRuntime({ buffs: [{ ...archerBuff }, mageArmor] });
 
-      const result = await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Chalice');
+      await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Chalice');
 
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('Chalice');
+      // Exact-array pin: stale Archer buff spliced out, unrelated buff kept,
+      // new entry carries the full shape (duration rides the disk byte,
+      // Q8 fix#32 "disk wins"; resistanceTypes on every base-form option).
       expect(setRuntimeValue).toHaveBeenCalledWith(
         playerName,
         'activeBuffs',
-        expect.arrayContaining([
-          expect.objectContaining({ effect: 'starry_form', constellation: 'Chalice' }),
-        ]),
-        campaignName,
-      );
-      expect(setRuntimeValue).not.toHaveBeenCalledWith(
-        playerName,
-        'activeBuffs',
-        expect.arrayContaining([
-          expect.objectContaining({ constellation: 'Archer' }),
-        ]),
+        [
+          mageArmor,
+          {
+            name: 'Starry Form',
+            effect: 'starry_form',
+            constellation: 'Chalice',
+            duration: '10_minutes',
+            hasAutomation: true,
+            resistanceTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
+          },
+        ],
         campaignName,
       );
     });
@@ -332,26 +324,13 @@ describe('starryFormHandler', () => {
       );
     });
 
-    it('applies Archer buff at level 10+ (2d8) and logs the ability use', async () => {
+    it('writes exactly one ability_use log with the full description on apply', async () => {
       mockRuntime();
 
-      const result = await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Archer');
+      await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Archer');
 
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('Archer');
-      expect(result.payload.description).toContain('2d8');
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        playerName,
-        'activeBuffs',
-        expect.arrayContaining([
-          expect.objectContaining({
-            effect: 'starry_form',
-            constellation: 'Archer',
-            resistanceTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
-          }),
-        ]),
-        campaignName,
-      );
+      // One Choose = exactly one ability_use row (CLA-368 double-apply law).
+      expect(addEntry).toHaveBeenCalledTimes(1);
       expect(addEntry).toHaveBeenCalledWith(
         campaignName,
         expect.objectContaining({
@@ -364,77 +343,38 @@ describe('starryFormHandler', () => {
       );
     });
 
-    it('describes Archer damage as 1d8 below level 10', async () => {
+    it.each([
+      ['Archer', 5, 'Archer constellation chosen. Ranged Spell Attack: 1d8 + Wisdom Modifier Radiant damage.'],
+      ['Archer', 10, 'Archer constellation chosen. Ranged Spell Attack: 2d8 + Wisdom Modifier Radiant damage.'],
+      ['Chalice', 10, 'Chalice constellation chosen. Healing Spell Ally Buff: 2d8 + Wisdom Modifier HP to ally within 30 feet.'],
+    ])('describes the %s option at level %d (full string)', async (option, level, expected) => {
       mockRuntime();
 
-      const result = await applyConstellationOption(makeAction(), makePlayerStats({ level: 5 }), campaignName, 'Archer');
+      const result = await applyConstellationOption(makeAction(), makePlayerStats({ level }), campaignName, option);
 
       expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('Archer');
-      expect(result.payload.description).toContain('1d8');
-      expect(result.payload.description).not.toContain('2d8');
+      expect(result.payload.description).toBe(expected);
     });
 
-    it('applies Chalice buff (2d8 healing scaling)', async () => {
+    it('gives Dragon the concentration benefit at every level, fly speed + fly buff stamp only at level 10+', async () => {
       mockRuntime();
 
-      const result = await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Chalice');
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('Chalice');
-      expect(result.payload.description).toContain('2d8');
+      const low = await applyConstellationOption(makeAction(), makePlayerStats({ level: 5 }), campaignName, 'Dragon');
+      expect(low.payload.description).toBe('Dragon constellation chosen. Concentration Benefit: Treat d20 rolls of 9 or lower on Concentration checks/saves as 10.');
+      // Below 10 the buff keeps the base starry_form effect — no fly stamp.
       expect(setRuntimeValue).toHaveBeenCalledWith(
         playerName,
         'activeBuffs',
-        expect.arrayContaining([
-          expect.objectContaining({
-            effect: 'starry_form',
-            constellation: 'Chalice',
-            resistanceTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
-          }),
-        ]),
+        [expect.objectContaining({ effect: 'starry_form', constellation: 'Dragon' })],
         campaignName,
       );
-    });
 
-    it('applies Dragon buff with concentration benefit but no fly speed below level 10', async () => {
-      mockRuntime();
-
-      const result = await applyConstellationOption(makeAction(), makePlayerStats({ level: 5 }), campaignName, 'Dragon');
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('Dragon');
-      expect(result.payload.description).toContain('Concentration Benefit');
-      expect(result.payload.description).not.toContain('Fly Speed');
+      const high = await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Dragon');
+      expect(high.payload.description).toBe('Dragon constellation chosen. Concentration Benefit: Treat d20 rolls of 9 or lower on Concentration checks/saves as 10. Fly Speed 20 feet (hover).');
       expect(setRuntimeValue).toHaveBeenCalledWith(
         playerName,
         'activeBuffs',
-        expect.arrayContaining([
-          expect.objectContaining({ constellation: 'Dragon', resistanceTypes: ['Bludgeoning', 'Piercing', 'Slashing'] }),
-        ]),
-        campaignName,
-      );
-    });
-
-    it('applies Dragon buff with fly speed at level 10+', async () => {
-      mockRuntime();
-
-      const result = await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Dragon');
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('Concentration Benefit');
-      expect(result.payload.description).toContain('Fly Speed 20 feet (hover)');
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        playerName,
-        'activeBuffs',
-        expect.arrayContaining([
-          expect.objectContaining({
-            effect: 'fly_speed_20_hover',
-            constellation: 'Dragon',
-            flySpeed: 20,
-            resistanceTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
-          }),
-        ]),
+        [expect.objectContaining({ effect: 'fly_speed_20_hover', constellation: 'Dragon', flySpeed: 20 })],
         campaignName,
       );
     });
@@ -445,20 +385,6 @@ describe('starryFormHandler', () => {
   // AGENTS.md Duration policy universal ladder) ════════════════════════
   describe('Q8 ceiling clock (disk-derived, base form)', () => {
     const REFUSAL_COPY = 'Starry Form has no parseable authored duration — the form was not assumed (data defect: check the 2024 classes.json Starry Form automation row).';
-
-    // Entry as the REAL addExpiration would store it (expirationQueue.js:33;
-    // appliedRound from the mocked getCurrentCombatRound() ⇒ 1).
-    function armedEntryFromCapture() {
-      const args = addExpiration.mock.calls[0][0];
-      return {
-        target: playerName,
-        effects: args.effects,
-        appliedRound: 1,
-        expiryRounds: args.rounds,
-        expireOnCreatureName: null,
-        until: args.until,
-      };
-    }
 
     it('DISK BY-name anchor: the row is self-consistent at 10 minutes, carries NO concentration, and the emitted stamps + clock ride those bytes', async () => {
       // Prose ∧ byte agree post-migration; the standing-textbook check: 2024
@@ -531,78 +457,6 @@ describe('starryFormHandler', () => {
         vi.clearAllMocks();
       }
       spy.mockRestore();
-    });
-
-    it('drain matrix (universal ladder, class combat): drains at newCombat, shortRest, AND longRest seams; matures exactly at appliedRound+100; whichever-first wins', async () => {
-      mockRuntime();
-      await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Archer');
-      const entry = armedEntryFromCapture();
-      expect(entry).toEqual({
-        target: playerName,
-        effects: [
-          { type: 'remove_active_buff', buffName: 'Starry Form' },
-          { type: 'remove_target_effect', effectKey: 'starry_form', source: playerName, target: playerName },
-        ],
-        appliedRound: 1,
-        expiryRounds: 100,
-        expireOnCreatureName: null,
-        until: 'combat',
-      });
-
-      // Class predicate (expirationQueue SWEEP_CLASS_SEAMS.combat).
-      expect(entryDrainsAtSweepSeam(entry, 'newCombat')).toBe(true);
-      expect(entryDrainsAtSweepSeam(entry, 'shortRest')).toBe(true);
-      expect(entryDrainsAtSweepSeam(entry, 'longRest')).toBe(true);
-
-      // Round seam: SILENT + retained through appliedRound+99, matures at
-      // +100 (count maturity is the "whichever-first" partner of the sweeps).
-      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      expect(processExpirationList([entry], 100, playerName, campaignName, 'Nobody'))
-        .toEqual({ processed: [entry], expiredCount: 0, changed: false });
-      expect(spy).not.toHaveBeenCalled();
-      expect(processExpirationList([entry], 101, playerName, campaignName, 'Nobody'))
-        .toEqual({ processed: [], expiredCount: 1, changed: true });
-      spy.mockRestore();
-
-      // Sweep seam EARLIER than maturity: newCombat drains it exactly once
-      // and rewrites the store (NB-1 reload-merge → empty).
-      const armed = [entry];
-      getRuntimeValue.mockImplementation((name, key) =>
-        (name === playerName && key === 'pendingExpirations' ? armed : []));
-      setRuntimeValue.mockClear();
-      expect(sweepCombatScopedExpirations({ campaignName, ownerName: playerName, seam: 'newCombat' })).toBe(1);
-      expect(setRuntimeValue).toHaveBeenLastCalledWith(playerName, 'pendingExpirations', [], campaignName);
-    });
-
-    it('revert-arm proof through the REAL clearExpirationEffects dispatcher: buff stripped (unrelated kept), starry_form te stripped by source+target (other sources kept) — no duplicated revert logic', async () => {
-      const otherBuff = { name: 'Bless', effect: 'bless' };
-      const starryFormBuff = { name: 'Starry Form', effect: 'starry_form', constellation: 'Dragon', duration: '10_minutes' };
-      const starryTe = { effect: 'starry_form', source: playerName, target: playerName, constellation: 'Dragon', duration: '10_minutes' };
-      const otherTe = { effect: 'starry_form', source: 'OtherSorcerer', target: 'OtherSorcerer', constellation: 'Archer' };
-      const unrelatedTe = { effect: 'bless', source: 'OtherSorcerer', target: playerName };
-
-      // The base lane's clock effects are BYTE-IDENTICAL to the Twinkling
-      // switch's expiry arm (twinklingConstellationHandler.js:182-192) — the
-      // shared dispatcher arm, reused verbatim.
-      mockRuntime();
-      await applyConstellationOption(makeAction(), makePlayerStats(), campaignName, 'Dragon');
-      const entry = armedEntryFromCapture();
-      expect(entry.effects).toEqual([
-        { type: 'remove_active_buff', buffName: 'Starry Form' },
-        { type: 'remove_target_effect', effectKey: 'starry_form', source: playerName, target: playerName },
-      ]);
-
-      getRuntimeValue.mockImplementation((name, key) => {
-        if (name === playerName && key === 'activeBuffs') return [starryFormBuff, otherBuff];
-        if (key === 'targetEffects') return [starryTe, otherTe, unrelatedTe];
-        return [];
-      });
-      setRuntimeValue.mockClear();
-
-      clearExpirationEffects(entry.effects, entry.target, playerName, campaignName, entry);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'activeBuffs', [otherBuff], campaignName);
-      expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [otherTe, unrelatedTe], campaignName);
     });
   });
 

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-10
 // Target-axis targetEffects → forcedMode contract for buildAttackContextSync:
 // one-shot consumption (distracting strike), unconsumed adv/dis forced modes,
 // sundering-blow inertness (applied downstream), and Death Ward disadvantage.
@@ -153,17 +153,20 @@ function defaultAuraMocks() {
   getInnateSorceryBonus.mockReturnValue({ spellAdvantage: false, saveDcBonus: 0 });
 }
 
-describe('contextBuilder-sync: target effects that grant advantage (consumed)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    defaultBaseAttackContext();
-    getRuntimeValue.mockReturnValue(undefined);
-    defaultAuraMocks();
-  });
+// One file-level beforeEach for every describe: clearAllMocks keeps mock
+// implementations, so each test re-establishes the neutral defaults here.
+beforeEach(() => {
+  vi.clearAllMocks();
+  defaultBaseAttackContext();
+  getRuntimeValue.mockReturnValue(undefined);
+  defaultAuraMocks();
+});
 
+describe('contextBuilder-sync: one-shot distracting_strike_advantage consumption', () => {
   // WM-008 vex (next_attack_advantage, attacker-held te with vexTarget) consumption
   // lives in contextBuilder-sync.wm008-vex-consume.test.js — target-axis only here.
-  it('sets advantage and consumes distracting_strike_advantage effect', async () => {
+
+  it('sets advantage and consumes the effect; emptied bucket evicts via DELETE', async () => {
     getRuntimeValue.mockImplementation((name, key) => {
       if (name === 'campaign' && key === 'targetEffects') return [
         { effect: 'distracting_strike_advantage', target: 'Orc', source: 'Ally' },
@@ -175,6 +178,7 @@ describe('contextBuilder-sync: target effects that grant advantage (consumed)', 
     const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
 
     expect(result.forcedMode).toBe('advantage');
+    // Producer law: a drained bucket is DELETEd outright, never POSTed as an [] ghost.
     expect(deleteRuntimeKey).toHaveBeenCalledWith(
       'campaign',
       'targetEffects',
@@ -182,7 +186,7 @@ describe('contextBuilder-sync: target effects that grant advantage (consumed)', 
     );
   });
 
-  it('preserves other effects when consuming a targeting advantage effect', async () => {
+  it('preserves other effects when consuming; surviving rows go back via POST', async () => {
     getRuntimeValue.mockImplementation((name, key) => {
       if (name === 'campaign' && key === 'targetEffects') return [
         { effect: 'distracting_strike_advantage', target: 'Orc', source: 'Ally' },
@@ -200,17 +204,28 @@ describe('contextBuilder-sync: target effects that grant advantage (consumed)', 
       [{ effect: 'graze', target: 'Orc' }],
       'camp',
     );
+    // Non-empty bucket keeps the POST lane — no DELETE.
+    expect(deleteRuntimeKey).not.toHaveBeenCalledWith('campaign', 'targetEffects', 'camp');
+  });
+
+  it('does not consume a distracting_strike te stamped by the attacker themselves', async () => {
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (name === 'campaign' && key === 'targetEffects') return [
+        { effect: 'distracting_strike_advantage', target: 'Orc', source: 'Fighter1' },
+      ];
+      if (key === 'activeBuffs') return [];
+      return undefined;
+    });
+
+    const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
+
+    expect(result.forcedMode).toBeUndefined();
+    expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'camp');
+    expect(deleteRuntimeKey).not.toHaveBeenCalledWith('campaign', 'targetEffects', 'camp');
   });
 });
 
 describe('contextBuilder-sync: target effects that force attack mode (not consumed)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    defaultBaseAttackContext();
-    getRuntimeValue.mockReturnValue(undefined);
-    defaultAuraMocks();
-  });
-
   it.each([
     { effect: 'reckless_attack', te: { effect: 'reckless_attack', target: 'Orc' }, expected: 'advantage' },
     { effect: 'crusher_enhanced_critical', te: { effect: 'crusher_enhanced_critical', target: 'Orc' }, expected: 'advantage' },
@@ -226,8 +241,9 @@ describe('contextBuilder-sync: target effects that force attack mode (not consum
     const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
 
     expect(result.forcedMode).toBe(expected);
-    // Not consumed — the te survives the attack for later turns/twins.
+    // Not consumed — the te survives the attack for later turns/twins (neither write lane fires).
     expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'camp');
+    expect(deleteRuntimeKey).not.toHaveBeenCalledWith('campaign', 'targetEffects', 'camp');
   });
 
   it('does not set advantage/disadvantage when effect targets a different creature', async () => {
@@ -246,13 +262,6 @@ describe('contextBuilder-sync: target effects that force attack mode (not consum
 });
 
 describe('contextBuilder-sync: next_attack_bonus (Sundering Blow)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    defaultBaseAttackContext();
-    getRuntimeValue.mockReturnValue(undefined);
-    defaultAuraMocks();
-  });
-
   // Contract (formula quirk, pinned deliberately): buildAttackContextSync computes
   // effectiveHitBonus BEFORE computeSunderingBonus runs, so the +5 never lands on
   // hitBonus here — the bonus is applied downstream in d20RollComputation.js, which
@@ -272,30 +281,18 @@ describe('contextBuilder-sync: next_attack_bonus (Sundering Blow)', () => {
     expect(result.hitBonus).toBe(7);
     expect(result.hitBonusFormula).not.toContain('Sundering Blow');
     expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'camp');
+    expect(deleteRuntimeKey).not.toHaveBeenCalledWith('campaign', 'targetEffects', 'camp');
   });
 });
 
 describe('contextBuilder-sync: Death Ward grants disadvantage on attacks', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    defaultBaseAttackContext();
-    getRuntimeValue.mockReturnValue(undefined);
-    defaultAuraMocks();
-  });
-
-  it('sets disadvantage when target has Death Ward buff', async () => {
-    isDeathWardActive.mockReturnValue(true);
-
-    const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
-
-    expect(result.forcedMode).toBe('disadvantage');
-  });
-
-  it('does not set disadvantage when target has no Death Ward buff', async () => {
+  it('sets disadvantage only while the target carries Death Ward', async () => {
     isDeathWardActive.mockReturnValue(false);
+    const withoutWard = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
+    expect(withoutWard.forcedMode).toBeUndefined();
 
-    const result = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
-
-    expect(result.forcedMode).toBeUndefined();
+    isDeathWardActive.mockReturnValue(true);
+    const withWard = await buildAttackContextSync(mockAttack, mockStats, 'camp', 'normal');
+    expect(withWard.forcedMode).toBe('disadvantage');
   });
 });

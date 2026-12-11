@@ -1,16 +1,22 @@
-// @maintained-by-ai 2026-10-15
-// Deterministic contract tests for holyNimbusHandler.handle: toggle on/off runtime
-// writes (exact order), Channel Divinity charge spend and max-charge fallback, buff
-// dedup, popup payload copy, campaign log, and log-failure resilience.
+// @maintained-by-ai 2026-12-11
+// Deterministic contract tests for holyNimbusHandler.handle: toggle on/off
+// runtime writes (exact order), Channel Divinity charge spend + max-charge
+// fallback, buff dedup, popup copy, campaign log + log-failure resilience,
+// and the law-clock leg (disk byte → clauseDurationClock → addExpiration,
+// with the SF3 cancel-before-arm ordering). The authored disk duration byte
+// is exercised PARAMETERIZED (5e '1_minute' / 2024 '10_minutes'): the
+// handler must carry the byte it is given into the copy, the buff stamp and
+// the clock — never hardcode one twin over the other (BATCH-D history).
 // Downstream consumers of holyNimbusActive (auraDamageService, expirations,
-// SavePromptModal, savePromptUtils) own their own suites — this file pins the handler only.
+// SavePromptModal, savePromptUtils) own their own suites, and the
+// until:'combat' drain matrix lives in expirationQueue.test.js — this file
+// pins the handler only.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle } from './holyNimbusHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import * as expirations from '../../../rules/effects/expirations.js';
-import { entryDrainsAtSweepSeam } from '../../../rules/effects/expirationQueue.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
@@ -29,12 +35,13 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
 
 const campaignName = 'TestCampaign';
 
+// Sibling idiom: a single-entry class_levels matched by level — the handler
+// reads class_levels[(playerStats.level || 1) - 1].
 function makePlayerStats(overrides = {}) {
   return {
     name: 'TestCleric',
-    level: 5,
-    proficiency: 3,
-    class: { class_levels: [{ level: 5, channel_divinity: 2 }] },
+    level: 1,
+    class: { class_levels: [{ level: 1, channel_divinity: 2 }] },
     ...overrides,
   };
 }
@@ -98,68 +105,6 @@ describe('holyNimbusHandler.handle', () => {
       );
     });
 
-    it('activates when inactive: spends one charge, sets holyNimbusActive true, adds buff, returns info popup', async () => {
-      mockActive(2);
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.name).toBe('Holy Nimbus');
-      expect(result.payload.automationType).toBe('holy_nimbus');
-      expect(result.payload.description).toBe(
-        'Holy Nimbus activated! Aura of Protection is imbued with holy power for 1 minute.',
-      );
-      expect(result.payload.automation).toEqual(makeAction().automation);
-      expect(setRuntimeValue).toHaveBeenNthCalledWith(
-        1,
-        'TestCleric',
-        'channelDivinityCharges',
-        1,
-        campaignName,
-      );
-      expect(setRuntimeValue).toHaveBeenNthCalledWith(
-        2,
-        'TestCleric',
-        'holyNimbusActive',
-        true,
-        campaignName,
-      );
-      // BATCH-D (G12c-1=A): the stamp is the DISK byte, not a hardcoded
-      // '10_minutes' — the 5e row now authors '1_minute'.
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'TestCleric',
-        'activeBuffs',
-        expect.arrayContaining([
-          expect.objectContaining({
-            name: 'Holy Nimbus',
-            effect: 'sunlight_aura',
-            duration: '1_minute',
-            distance: '10_ft',
-          }),
-        ]),
-        campaignName,
-      );
-    });
-
-    it('BATCH-D byte-flip leg: a 2024-twin fixture byte (10_minutes) stamps and voices 10 minutes', async () => {
-      mockActive(2);
-
-      const result = await handle(makeAction({ duration: '10_minutes' }), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.description).toBe(
-        'Holy Nimbus activated! Aura of Protection is imbued with holy power for 10 minutes.',
-      );
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'TestCleric',
-        'activeBuffs',
-        expect.arrayContaining([
-          expect.objectContaining({ duration: '10_minutes' }),
-        ]),
-        campaignName,
-      );
-    });
-
     it('absent duration byte is LOUD — buff stamped with NO duration, copy carries no invented time-words', async () => {
       mockActive(2);
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -202,6 +147,68 @@ describe('holyNimbusHandler.handle', () => {
     });
   });
 
+  // BATCH-D (lane G12d, G12c-1=A) + WW2 P3: the authored disk byte must flow
+  // UNHARDCODED through every surface — popup copy, buff stamp, log copy and
+  // the derived law clock. One parameterized contract for both twins.
+  describe.each([
+    { byte: '1_minute', phrase: '1 minute', rounds: 10 },     // 5e classes.json row
+    { byte: '10_minutes', phrase: '10 minutes', rounds: 100 }, // 2024 twin row
+  ])('activation carries the disk duration byte "$byte" through every surface', ({ byte, phrase, rounds }) => {
+    it('spends a charge, sets the flag, stamps the buff, logs the use, arms the law clock, returns the info popup', async () => {
+      mockActive(2);
+
+      const result = await handle(makeAction({ duration: byte }), makePlayerStats(), campaignName, null);
+
+      // Popup copy voices the byte's own time-words (never invented, never stale).
+      expect(result.type).toBe('popup');
+      expect(result.payload.type).toBe('automation_info');
+      expect(result.payload.name).toBe('Holy Nimbus');
+      expect(result.payload.automationType).toBe('holy_nimbus');
+      expect(result.payload.description).toBe(
+        `Holy Nimbus activated! Aura of Protection is imbued with holy power for ${phrase}.`,
+      );
+      expect(result.payload.automation).toEqual(makeAction({ duration: byte }).automation);
+
+      // Charge spend precedes the flag set.
+      expect(setRuntimeValue).toHaveBeenNthCalledWith(1, 'TestCleric', 'channelDivinityCharges', 1, campaignName);
+      expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'TestCleric', 'holyNimbusActive', true, campaignName);
+
+      // Buff stamp carries the disk byte verbatim (the retired defect hardcoded
+      // '10_minutes' regardless of the row).
+      expect(setRuntimeValue).toHaveBeenCalledWith(
+        'TestCleric',
+        'activeBuffs',
+        expect.arrayContaining([
+          expect.objectContaining({ name: 'Holy Nimbus', effect: 'sunlight_aura', duration: byte, distance: '10_ft' }),
+        ]),
+        campaignName,
+      );
+
+      // Campaign log row (AGENTS.md: every automation logs its trigger).
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'ability_use',
+        characterName: 'TestCleric',
+        abilityName: 'Holy Nimbus',
+        description: `TestCleric activated Holy Nimbus. Aura of Protection gains holy power for ${phrase}.`,
+      }));
+
+      // Law clock DERIVED off the byte via clauseDurationClock; the effects
+      // legs are the EXACT inverse of the two runtime stamps above.
+      expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+      expect(expirations.addExpiration).toHaveBeenCalledWith({
+        attackerName: 'TestCleric',
+        targetName: 'TestCleric',
+        effects: [
+          { type: 'remove_active_buff', buffName: 'Holy Nimbus' },
+          { type: 'clear_runtime_value', creatureName: 'TestCleric', key: 'holyNimbusActive' },
+        ],
+        campaignName,
+        rounds,
+        until: 'combat',
+      });
+    });
+  });
+
   describe('charge validation', () => {
     it('returns error popup when charges are zero', async () => {
       mockActive(0);
@@ -224,36 +231,20 @@ describe('holyNimbusHandler.handle', () => {
       }));
     });
 
-    it('falls back to class max charges when nothing is stored yet', async () => {
+    it('falls back to the class max charges when nothing is stored yet', async () => {
       mockActive(null);
+      // Distinctive max (3, not the hardcoded || 2 default): a broken
+      // class_levels[level-1] lookup would fall to 2 and write 1 instead.
+      const stats = makePlayerStats({ class: { class_levels: [{ level: 1, channel_divinity: 3 }] } });
 
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      await handle(makeAction(), stats, campaignName, null);
 
-      expect(setRuntimeValue).toHaveBeenNthCalledWith(
-        1,
-        'TestCleric',
-        'channelDivinityCharges',
-        1,
-        campaignName,
-      );
+      expect(setRuntimeValue).toHaveBeenNthCalledWith(1, 'TestCleric', 'channelDivinityCharges', 2, campaignName);
     });
   });
 
   describe('campaign log', () => {
-    it('logs an ability_use entry on activation', async () => {
-      mockActive(2);
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        type: 'ability_use',
-        characterName: 'TestCleric',
-        abilityName: 'Holy Nimbus',
-        description: 'TestCleric activated Holy Nimbus. Aura of Protection gains holy power for 1 minute.',
-      }));
-    });
-
-    it('still returns the popup and activates when the log service fails', async () => {
+    it('still returns the popup and completes activation when the log service fails', async () => {
       mockActive(2);
       const consoleErrorSpy = vi.spyOn(console, 'error').mockReturnValue();
 
@@ -265,6 +256,7 @@ describe('holyNimbusHandler.handle', () => {
       expect(result.payload.description).toBe(
         'Holy Nimbus activated! Aura of Protection is imbued with holy power for 1 minute.',
       );
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'holyNimbusActive', true, campaignName);
       expect(consoleErrorSpy).toHaveBeenCalled();
 
       consoleErrorSpy.mockRestore();
@@ -272,43 +264,9 @@ describe('holyNimbusHandler.handle', () => {
   });
 
   // LANE WW2 PRE-ITEM P3 (owner dispatch 2026-11-30): law clock DERIVED off
-  // the disk byte, drain matrix, and the SF3 cancel legs.
+  // the disk byte, and the SF3 cancel legs. (The until:'combat' drain matrix
+  // is pinned in expirationQueue.test.js — not re-tested here.)
   describe('elapsed-time clock (WW2 P3)', () => {
-    it('arms the 5e clock from the disk byte: raw args {rounds:10, until:combat} + exact-inverse legs', async () => {
-      mockActive(2);
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-      expect(expirations.addExpiration.mock.calls[0]).toStrictEqual([{
-        attackerName: 'TestCleric',
-        targetName: 'TestCleric',
-        effects: [
-          { type: 'remove_active_buff', buffName: 'Holy Nimbus' },
-          { type: 'clear_runtime_value', creatureName: 'TestCleric', key: 'holyNimbusActive' },
-        ],
-        campaignName,
-        rounds: 10,
-        until: 'combat',
-      }]);
-    });
-
-    it("2024 twin byte '10_minutes' derives the SAME route: {rounds:100, until:'combat'}", async () => {
-      mockActive(2);
-
-      await handle(makeAction({ duration: '10_minutes' }), makePlayerStats(), campaignName, null);
-
-      expect(expirations.addExpiration.mock.calls[0][0].rounds).toBe(100);
-      expect(expirations.addExpiration.mock.calls[0][0].until).toBe('combat');
-    });
-
-    it("drain matrix: the armed 'combat' class drains at short rest, long rest AND a new initiative roll", () => {
-      const entry = { until: 'combat', expiryRounds: 10 };
-      expect(entryDrainsAtSweepSeam(entry, 'shortRest')).toBe(true);
-      expect(entryDrainsAtSweepSeam(entry, 'longRest')).toBe(true);
-      expect(entryDrainsAtSweepSeam(entry, 'newCombat')).toBe(true);
-    });
-
     it('toggle-off still cancels the clock (SF3 filter on the character store)', async () => {
       const armed = [
         { target: 'TestCleric', effects: [{ type: 'remove_active_buff', buffName: 'Holy Nimbus' }, { type: 'clear_runtime_value', creatureName: 'TestCleric', key: 'holyNimbusActive' }], expiryRounds: 10, until: 'combat' },
@@ -329,7 +287,7 @@ describe('holyNimbusHandler.handle', () => {
       expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 
-    it('re-activation cancels the stale clock BEFORE arming the fresh one', async () => {
+    it('re-activation replaces the stale clock with exactly one fresh arm, cancel ordered BEFORE arm', async () => {
       const stale = [{ target: 'TestCleric', effects: [{ type: 'remove_active_buff', buffName: 'Holy Nimbus' }], expiryRounds: 3 }];
       getRuntimeValue.mockImplementation((name, key) => {
         if (key === 'holyNimbusActive') return false;
@@ -345,6 +303,13 @@ describe('holyNimbusHandler.handle', () => {
       expect(clockWrites).toHaveLength(1);
       expect(clockWrites[0][2]).toStrictEqual([]);
       expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+      expect(expirations.addExpiration.mock.calls[0][0].rounds).toBe(10);
+      // SF3 ordering law: reversed, the identity filter would strip the FRESH
+      // clock (same legs as the stale one) and the buff would stand clockless.
+      const cancelOrder = setRuntimeValue.mock.invocationCallOrder[
+        setRuntimeValue.mock.calls.findIndex(c => c[1] === 'pendingExpirations')
+      ];
+      expect(cancelOrder).toBeLessThan(expirations.addExpiration.mock.invocationCallOrder[0]);
     });
 
     it('MA-1215: a duration byte yielding no law clock is LOUD and arms NO clock', async () => {

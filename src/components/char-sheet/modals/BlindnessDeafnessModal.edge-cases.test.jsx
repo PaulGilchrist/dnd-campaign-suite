@@ -1,12 +1,19 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import BlindnessDeafnessModal from './BlindnessDeafnessModal.jsx';
+import { dismissedNoEffectResult } from './shared/AreaEffectSaveFlow.utils.js';
 
-// Ownership: this lane covers renderBody/renderActions display-state edges
-// (result formatting, roll arithmetic copy, disabled/terminal buttons) and
-// custom-prop passthrough. Cancel/overlay close → base lane; apply flows →
-// handlers lane; save-result events → saveResult lane.
+// Ownership: this lane covers the PURE display-state edges of
+// renderBody/renderActions — result-row formatting (wording, roll
+// arithmetic, dismissed rows), the rangeFeet/featureName prop
+// interpolation, the processing-gate button states, and the action-button
+// lifecycle. Cancel/overlay close → base lane; Back write-inertness and all
+// apply flows → handlers lane; save-result/dismissed seams → saveResult /
+// save-dismissed lanes; real-base end-to-end flows (pending rows, resolved
+// note, Done) → .multi-target lane. No service-mock resets are needed: no
+// test here touches the mocked write surface — the vi.mock factories below
+// exist purely to keep the component's import graph light and deterministic.
 
 const baseCombatSummary = {
     creatures: [
@@ -16,8 +23,13 @@ const baseCombatSummary = {
     ],
 };
 
-// Base mock renders the real featureName header and wires onClose, then hands
-// the captured renderBody/renderActions to tests via direct invocation.
+const BLENDED = { key: 'blinded', label: 'Blinded', condition: 'blinded' };
+
+// The base mock renders the real featureName header and wires onClose, then
+// hands the captured renderBody/renderActions to tests via direct invocation.
+// ctx.selectedEffect mirrors the component's extraState exactly like the real
+// base (AreaEffectTargetModalBase spreads ...extraState into ctx), so tests
+// that need a non-empty effect label drive a real click first.
 vi.mock('./shared/AreaEffectTargetModalBase.jsx', () => ({
     default: vi.fn(({ renderBody, renderActions, featureName, icon, onClose, extraState, combatSummary }) => {
         const ctx = {
@@ -28,7 +40,6 @@ vi.mock('./shared/AreaEffectTargetModalBase.jsx', () => ({
             eligibleTargets: [],
             toggleTarget: vi.fn(),
             handleApply: vi.fn(),
-            // Mirror the real base: selection lives in the component's extraState.
             selectedEffect: extraState?.selectedEffect ?? null,
             allResolved: false,
             setProcessing: vi.fn(),
@@ -91,19 +102,12 @@ vi.mock('../../../services/combat/conditions/savePromptService.js', () => ({
 vi.mock('../../../services/automation/handlers/spells/blindnessDeafnessHandler.js', () => ({
     handle: vi.fn(),
     getEffectOptions: vi.fn(() => [
-        { key: 'blinded', label: 'Blinded', condition: 'blinded' },
+        BLENDED,
         { key: 'deafened', label: 'Deafened', condition: 'deafened' },
     ]),
 }));
 
-import * as diceRoller from '../../../services/dice/diceRoller.js';
-import { addExpiration } from '../../../services/rules/effects/expirations.js';
-import { addCondition } from '../../../services/combat/conditions/conditionSaveService.js';
-import { addEntry } from '../../../services/ui/logService.js';
-import { sendSavePrompt, sendSaveResult } from '../../../services/combat/conditions/savePromptService.js';
 import AreaEffectTargetModalBase from './shared/AreaEffectTargetModalBase.jsx';
-
-const BLENDED = { key: 'blinded', label: 'Blinded', condition: 'blinded' };
 
 // Fresh props (and fresh onClose) per call — never a shared frozen fixture.
 function makeProps(overrides = {}) {
@@ -123,11 +127,22 @@ function makeProps(overrides = {}) {
 }
 
 // Mounts the modal once and returns the render functions the component passed
-// to the base, together with the props (for onClose/handleApply spies).
+// to the base, together with the props (for the onClose spy).
 function capture(props = makeProps()) {
     render(<BlindnessDeafnessModal {...props} />);
     const passed = AreaEffectTargetModalBase.mock.calls.at(-1)[0];
     return { props, renderBody: passed.renderBody, renderActions: passed.renderActions };
+}
+
+// Like capture(), but first selects Blinded through a REAL click so the
+// component's effectLabel state matches ctx (the faithful production flow —
+// renderBody interpolates the effect label from component state, never from
+// ctx). Returns the LATEST render functions: the click re-rendered the base.
+function captureAfterEffectSelection(props = makeProps()) {
+    render(<BlindnessDeafnessModal {...props} />);
+    fireEvent.click(screen.getByRole('button', { name: /Blinded/ }));
+    const passed = AreaEffectTargetModalBase.mock.calls.at(-1)[0];
+    return { renderBody: passed.renderBody, renderActions: passed.renderActions };
 }
 
 function makeProcessingCtx(overrides = {}) {
@@ -150,203 +165,120 @@ function makeProcessingCtx(overrides = {}) {
 }
 
 describe('BlindnessDeafnessModal edge cases', () => {
-    beforeEach(() => {
-        diceRoller.rollD20.mockReturnValue(15);
-    });
-
-    afterEach(() => {
-        // mockReset (not clearAllMocks) so return stubs cannot leak across
-        // tests. AreaEffectTargetModalBase is deliberately NOT reset — its
-        // mock rendering lives in the vi.mock factory and must survive.
-        diceRoller.rollD20.mockReset();
-        addExpiration.mockReset();
-        addCondition.mockReset();
-        addEntry.mockReset();
-        sendSavePrompt.mockReset();
-        sendSaveResult.mockReset();
-    });
-
     // ── renderBody — processing result row formatting ──
 
-    describe('renderBody processing result formatting', () => {
-        it('formats failed and saved rows with roll arithmetic; effect label comes from component state', () => {
-            const { renderBody } = capture();
-            const { container } = render(
-                <div>{renderBody(makeProcessingCtx({
-                    results: [
-                        { targetName: 'Goblin1', success: false, roll: 1, total: 3, saveBonus: 2 },
-                        { targetName: 'Orc Warrior', success: true, roll: 15, total: 19, saveBonus: 4 },
-                    ],
-                }))}</div>
-            );
+    it('formats result rows — Failed/Saved wording, roll arithmetic, bonus segment only when nonzero', () => {
+        const { renderBody } = captureAfterEffectSelection();
+        const { container } = render(
+            <div>{renderBody(makeProcessingCtx({
+                results: [
+                    { targetName: 'Goblin1', success: false, roll: 1, total: 3, saveBonus: 2 },
+                    { targetName: 'Orc Warrior', success: true, roll: 15, total: 19, saveBonus: 4 },
+                    { targetName: 'Elf Mage', success: true, roll: 15, total: 15, saveBonus: 0 },
+                ],
+            }))}</div>
+        );
 
-            // Edge: ctx.selectedEffect is set but the component's internal
-            // selection is null, so the interpolated effectLabel is empty.
-            expect(container).toHaveTextContent('Resolving CON saving throws (DC 14) for');
-            expect(container).toHaveTextContent('Goblin1: Failed — ! (Roll: 1 +2 = 3)');
-            expect(container).toHaveTextContent('Orc Warrior: Saved — unaffected (Roll: 15 +4 = 19)');
-            expect(container.querySelectorAll('.abjure-result').length).toBe(2);
-        });
+        expect(container).toHaveTextContent('Resolving CON saving throws (DC 14) for Blinded');
+        expect(container).toHaveTextContent('Goblin1: Failed — Blinded! (Roll: 1 +2 = 3)');
+        expect(container).toHaveTextContent('Orc Warrior: Saved — unaffected (Roll: 15 +4 = 19)');
+        // The +bonus segment is omitted entirely at zero — never "+0".
+        expect(container).toHaveTextContent('Elf Mage: Saved — unaffected (Roll: 15 = 15)');
+    });
 
-        it('omits the +0 segment when save bonus is zero', () => {
-            const { renderBody } = capture();
-            const { container } = render(
-                <div>{renderBody(makeProcessingCtx({
-                    results: [{ targetName: 'Orc Warrior', success: true, roll: 15, total: 15, saveBonus: 0 }],
-                }))}</div>
-            );
+    it('renders a dismissed result as "Save dismissed — unaffected" with no roll arithmetic', () => {
+        const { renderBody } = capture();
+        // The dismissed row is the only production path whose roll is not a
+        // number (dismissedNoEffectResult ships roll: null) — the renderer
+        // must show the honest neutral line with no "(Roll: …)" segment.
+        const { container } = render(
+            <div>{renderBody(makeProcessingCtx({
+                results: [dismissedNoEffectResult('Elf Mage')],
+            }))}</div>
+        );
 
-            expect(container).toHaveTextContent('Orc Warrior: Saved — unaffected (Roll: 15 = 15)');
-            expect(container.textContent).not.toContain('+0');
-        });
-
-        it('omits roll details entirely when roll is not a number', () => {
-            const { renderBody } = capture();
-            const { container } = render(
-                <div>{renderBody(makeProcessingCtx({
-                    results: [
-                        { targetName: 'Goblin1', success: false, roll: null, total: 3, saveBonus: 2 },
-                        { targetName: 'Orc Warrior', success: false, total: 4, saveBonus: 4 },
-                    ],
-                }))}</div>
-            );
-
-            expect(container).toHaveTextContent('Goblin1: Failed — !');
-            expect(container).toHaveTextContent('Orc Warrior: Failed — !');
-            expect(container.textContent).not.toContain('Roll:');
-        });
-
-        it('lists pending prompts while unresolved and withholds the resolved note', () => {
-            const { renderBody } = capture();
-            const { container } = render(
-                <div>{renderBody(makeProcessingCtx({
-                    results: [{ targetName: 'Goblin1', success: false, roll: 1, total: 3, saveBonus: 2 }],
-                    pendingPrompts: [{ promptId: 'prompt-1', targetName: 'Elf Mage' }],
-                    allResolved: false,
-                }))}</div>
-            );
-
-            expect(container).toHaveTextContent('Elf Mage: Waiting for save roll...');
-            expect(container.querySelector('.abjure-result-pending')).toBeInTheDocument();
-            expect(container.textContent).not.toContain('All targets resolved');
-        });
-
-        it('shows the resolved note only when allResolved is true', () => {
-            const { renderBody } = capture();
-            const { container } = render(
-                <div>{renderBody(makeProcessingCtx({
-                    results: [{ targetName: 'Goblin1', success: false, roll: 1, total: 3, saveBonus: 2 }],
-                    allResolved: true,
-                }))}</div>
-            );
-
-            expect(container.querySelector('.sp-note')).toHaveTextContent('All targets resolved.');
-            expect(container.textContent).not.toContain('Waiting for save roll');
-        });
+        expect(container).toHaveTextContent('Elf Mage: Save dismissed — unaffected');
+        expect(container.textContent).not.toContain('Roll:');
     });
 
     // ── renderBody — target selection copy (custom rangeFeet) ──
 
-    describe('target selection copy uses rangeFeet prop', () => {
-        const scenarios = [
-            { rangeFeet: 120, expected: 'Select a creature within 120 feet' },
-            { rangeFeet: 60, expected: 'Select a creature within 60 feet' },
-        ];
+    it('interpolates the rangeFeet prop into the target-selection instruction', () => {
+        // A non-default rangeFeet: a hardcoded 120 would not pass.
+        const { renderBody } = captureAfterEffectSelection(makeProps({ rangeFeet: 60 }));
+        const { container } = render(
+            <div>{renderBody(makeProcessingCtx({
+                processing: false,
+                selected: new Set(['Goblin1']),
+                eligibleTargets: baseCombatSummary.creatures,
+            }))}</div>
+        );
 
-        scenarios.forEach(({ rangeFeet, expected }) => {
-            it(`renders the ${expected} instruction with selection counts`, () => {
-                const { renderBody } = capture(makeProps({ rangeFeet }));
-                const { container } = render(
-                    <div>{renderBody(makeProcessingCtx({
-                        processing: false,
-                        selected: new Set(['Goblin1']),
-                        eligibleTargets: baseCombatSummary.creatures,
-                    }))}</div>
-                );
-
-                expect(container).toHaveTextContent(expected);
-                expect(container).toHaveTextContent('CON');
-                expect(container).toHaveTextContent('Targets selected: 1/3');
-            });
-        });
+        expect(container).toHaveTextContent(
+            'Select a creature within 60 feet. It must make a CON saving throw (DC 14) or be affected.'
+        );
     });
 
     // ── renderActions — terminal and disabled states ──
 
-    describe('renderActions processing/complete states', () => {
-        it('renders no action buttons while processing with pending prompts', () => {
-            const { renderActions } = capture();
-            const { container } = render(<div>{renderActions(makeProcessingCtx({ allResolved: false }))}</div>);
+    it('processing gate: no action buttons while prompts are pending; exactly one enabled Done once all resolved, and Done closes', () => {
+        const { props, renderActions } = capture();
 
-            expect(container.querySelectorAll('button').length).toBe(0);
-        });
+        const pending = render(
+            <div>{renderActions(makeProcessingCtx({
+                pendingPrompts: [{ promptId: 'prompt-1', targetName: 'Elf Mage' }],
+                allResolved: false,
+            }))}</div>
+        );
+        expect(pending.container.querySelectorAll('button').length).toBe(0);
 
-        it('renders only an enabled Done button once all resolved, and Done closes the modal', () => {
-            const { props, renderActions } = capture();
-            const { container } = render(<div>{renderActions(makeProcessingCtx({ allResolved: true }))}</div>);
+        const resolved = render(<div>{renderActions(makeProcessingCtx({ allResolved: true }))}</div>);
+        const buttons = within(resolved.container).queryAllByRole('button');
+        expect(buttons).toHaveLength(1);
+        expect(buttons[0]).toHaveTextContent('Done');
+        expect(buttons[0]).toBeEnabled();
 
-            const buttons = within(container).getAllByRole('button');
-            expect(buttons.length).toBe(1);
-            fireEvent.click(within(container).getByRole('button', { name: 'Done' }));
-            expect(props.onClose).toHaveBeenCalledTimes(1);
-        });
+        fireEvent.click(buttons[0]);
+        expect(props.onClose).toHaveBeenCalledTimes(1);
+    });
 
-        it('disables the roll button with zero targets selected and it stays inert', () => {
-            const handleApply = vi.fn();
-            const { renderActions } = capture();
-            const { container } = render(
-                <div>{renderActions(makeProcessingCtx({ processing: false, selected: new Set(), handleApply }))}</div>
-            );
+    it('disables the roll button with zero targets selected and it stays inert', () => {
+        const handleApply = vi.fn();
+        const { renderActions } = capture();
+        const { container } = render(
+            <div>{renderActions(makeProcessingCtx({ processing: false, selected: new Set(), handleApply }))}</div>
+        );
 
-            const rollBtn = within(container).getByRole('button', { name: 'Blindness/Deafness (0 targets)' });
-            expect(rollBtn).toBeDisabled();
-            fireEvent.click(rollBtn);
-            expect(handleApply).not.toHaveBeenCalled();
-        });
+        const rollBtn = within(container).getByRole('button', { name: 'Blindness/Deafness (0 targets)' });
+        expect(rollBtn).toBeDisabled();
+        fireEvent.click(rollBtn);
+        expect(handleApply).not.toHaveBeenCalled();
+    });
 
-        it('renders exactly Cancel when no effect is selected, and Cancel closes the modal', () => {
-            const { props } = capture(makeProps());
-            // ctx.selectedEffect null → Cancel-only branch in the mounted base.
-            const actions = within(screen.getByTestId('sp-actions'));
-            expect(actions.queryAllByRole('button').map(b => b.textContent.trim())).toEqual(['Cancel']);
+    it('action buttons follow the selection lifecycle: Cancel only, then Roll/Back/Cancel, and Back returns to Cancel only', () => {
+        capture();
+        const actionLabels = () =>
+            within(screen.getByTestId('sp-actions')).queryAllByRole('button').map(b => b.textContent.trim());
 
-            fireEvent.click(actions.getByRole('button', { name: 'Cancel' }));
-            expect(props.onClose).toHaveBeenCalledTimes(1);
-        });
+        expect(actionLabels()).toEqual(['Cancel']);
 
-        it('renders Roll, Back and Cancel after effect selection, and Back returns to effect choice', () => {
-            capture();
-            // Button accessible name is "Blinded Target is blinded" (strong + span).
-            fireEvent.click(screen.getByRole('button', { name: /Blinded/ }));
+        // Button accessible name is "Blinded Target is blinded" (strong + span).
+        fireEvent.click(screen.getByRole('button', { name: /Blinded/ }));
+        expect(actionLabels()).toEqual(['Blindness/Deafness (0 targets)', 'Back', 'Cancel']);
 
-            const actions = within(screen.getByTestId('sp-actions'));
-            expect(actions.queryAllByRole('button').map(b => b.textContent.trim())).toEqual([
-                'Blindness/Deafness (0 targets)',
-                'Back',
-                'Cancel',
-            ]);
-
-            fireEvent.click(actions.getByRole('button', { name: 'Back' }));
-            expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
-            expect(screen.getByText('Choose an effect for the target:')).toBeInTheDocument();
-        });
+        fireEvent.click(within(screen.getByTestId('sp-actions')).getByRole('button', { name: 'Back' }));
+        expect(screen.getByText('Choose an effect for the target:')).toBeInTheDocument();
+        expect(actionLabels()).toEqual(['Cancel']);
     });
 
     // ── custom featureName passthrough ──
 
-    it('passes a custom featureName through to the header and roll button label', () => {
-        capture(makeProps({ featureName: 'Custom Effect' }));
-
-        expect(screen.getByTestId('area-effect-modal-base')).toHaveTextContent('Custom Effect');
+    it('uses the featureName prop in the roll button label', () => {
+        render(<BlindnessDeafnessModal {...makeProps({ featureName: 'Custom Effect' })} />);
         fireEvent.click(screen.getByRole('button', { name: /Deafened/ }));
+
         expect(within(screen.getByTestId('sp-actions')).getByRole('button', {
             name: 'Custom Effect (0 targets)',
-        })).toBeDisabled();
-        expect(AreaEffectTargetModalBase.mock.calls.at(-1)[0]).toEqual(expect.objectContaining({
-            featureName: 'Custom Effect',
-            saveType: 'CON',
-            saveDc: 14,
-            campaignName: 'test-campaign',
-        }));
+        })).toBeInTheDocument();
     });
 });

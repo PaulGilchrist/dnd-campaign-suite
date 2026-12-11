@@ -1,9 +1,15 @@
-// @maintained-by-ai 2026-10-15 — deterministic contract tests for the Mantle of Inspiration lane
-// (handle() route detection, handleMantleOfInspiration modal + guard, confirmMantleOfInspiration
-// side effects). Fully mocked, no wall-clock or network. Generic-lane copy
-// (`Could not calculate temp HP`, `No temp HP expression defined`) is owned solely by
-// tempHpBuffHandler.handle.test.js — the negative route guards here pin dispatch shape only.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// @maintained-by-ai 2026-12-11
+// Deterministic contract tests for the Mantle of Inspiration lane: handle() route
+// detection, handleMantleOfInspiration (exhausted-uses refusal, modal payload),
+// confirmMantleOfInspiration (per-target side effects, clamp, logging). Fully mocked —
+// no wall clock, no network; Math.random is pinned wherever a Bardic Inspiration die
+// is rolled. Fixtures mirror the real data row (public/data/2024/classes.json:
+// "Mantle of Inspiration", tempHpExpression '2 * bardic_inspiration_die', targets up
+// to CHA modifier minimum 1, temp HP = 2× the die, Reaction movement without OA).
+// Generic-lane copy (`Could not calculate temp HP`, `No temp HP expression defined`)
+// is owned solely by tempHpBuffHandler.handle.test.js — the negative route guards
+// here pin dispatch shape only.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
@@ -28,6 +34,7 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
 
 import { handle, confirmMantleOfInspiration } from './tempHpBuffHandler.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
+import * as automationService from '../../../combat/automation/automationService.js';
 import * as logService from '../../../ui/logService.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as expirations from '../../../rules/effects/expirations.js';
@@ -36,9 +43,38 @@ import { campaignName, makePlayerStats, makeAction } from './tempHpBuff.test-uti
 function resetMocks() {
   useRuntimeState.getRuntimeValue.mockClear().mockReset();
   useRuntimeState.setRuntimeValue.mockClear().mockResolvedValue(undefined);
+  automationService.evaluateAutoExpression.mockClear().mockReset();
   logService.addEntry.mockClear().mockResolvedValue({});
   damageUtils.getCombatContext.mockClear().mockReset();
   expirations.addExpiration.mockClear().mockReset();
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+// The real 2024 data row's automation shape (see header comment).
+function makeMantleAction() {
+  return makeAction(
+    { bonusMovement: true, tempHpExpression: '2 * bardic_inspiration_die' },
+    { name: 'Mantle of Inspiration' }
+  );
+}
+
+// Dense class_levels mirroring the real data shape — no bardic_inspiration_uses key,
+// so production usesMax resolves through the Charisma-modifier fallback.
+function makeBardStats({ level = 3, die = 6, cha = 16 } = {}) {
+  const classLevels = [];
+  for (let l = 1; l <= level; l++) {
+    classLevels.push({
+      level: l,
+      ...(l === level ? { bardic_die: die } : {}),
+    });
+  }
+  return makePlayerStats({
+    level,
+    name: 'Bard',
+    class: { name: 'Bard', class_levels: classLevels },
+    abilities: [{ name: 'Charisma', score: cha }],
+  });
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -48,15 +84,10 @@ function resetMocks() {
 describe('handle — MantleOfInspiration route detection', () => {
   beforeEach(() => resetMocks());
 
-  it('routes to mantleOfInspirationTarget modal when bonusMovement is true and expression contains bardic_inspiration_die', async () => {
-    const action = makeAction({
-      bonusMovement: true,
-      tempHpExpression: '2 * bardic_inspiration_die',
-    });
-    const ps = makePlayerStats();
+  it('routes to the mantleOfInspirationTarget modal for the Mantle automation shape', async () => {
     damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
 
-    const result = await handle(action, ps, campaignName);
+    const result = await handle(makeMantleAction(), makeBardStats(), campaignName);
 
     expect(result.type).toBe('modal');
     expect(result.modalName).toBe('mantleOfInspirationTarget');
@@ -64,29 +95,13 @@ describe('handle — MantleOfInspiration route detection', () => {
 
   // Negative guards pin DISPATCH shape only — they fall through to the generic
   // lane whose copy is owned by tempHpBuffHandler.handle.test.js.
-  it('does NOT route to Mantle when bonusMovement is false', async () => {
-    const action = makeAction({
-      bonusMovement: false,
-      tempHpExpression: 'bardic_inspiration_die',
-    });
-    const ps = makePlayerStats();
+  it.each([
+    ['bonusMovement is false', { bonusMovement: false, tempHpExpression: '2 * bardic_inspiration_die' }],
+    ['the expression has no bardic_inspiration_die', { bonusMovement: true, tempHpExpression: '1d6 + 2' }],
+  ])('does NOT route to Mantle when %s', async (_label, automation) => {
     damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
 
-    const result = await handle(action, ps, campaignName);
-
-    expect(result.type).toBe('popup');
-    expect(result.modalName).toBeUndefined();
-  });
-
-  it('does NOT route to Mantle when expression does not contain bardic_inspiration_die', async () => {
-    const action = makeAction({
-      bonusMovement: true,
-      tempHpExpression: '1d6 + 2',
-    });
-    const ps = makePlayerStats();
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
-
-    const result = await handle(action, ps, campaignName);
+    const result = await handle(makeAction(automation), makeBardStats(), campaignName);
 
     expect(result.type).toBe('popup');
     expect(result.modalName).toBeUndefined();
@@ -100,46 +115,23 @@ describe('handle — MantleOfInspiration route detection', () => {
 describe('handleMantleOfInspiration — exhausted uses', () => {
   beforeEach(() => resetMocks());
 
-  function makeBardStats(uses) {
-    return makePlayerStats({
-      level: 5,
-      name: 'Bard',
-      class: {
-        name: 'Bard',
-        class_levels: [
-          { level: 1, bardic_inspiration_uses: 2 },
-          { level: 2, bardic_inspiration_uses: 2 },
-          { level: 3, bardic_inspiration_uses: 2 },
-          { level: 4, bardic_inspiration_uses: 2 },
-          { level: 5, bardic_inspiration_uses: uses },
-        ],
-      },
-    });
-  }
-
-  it('returns popup with no-uses message and zero writes when current uses is 0', async () => {
-    const action = makeAction({
-      bonusMovement: true,
-      tempHpExpression: '2 * bardic_inspiration_die',
-    });
-    // usesMax = 2 (from class_levels[4].bardic_inspiration_uses), currentUses = 0
-    const ps = makeBardStats(2);
+  it('refuses with a no-uses popup, one refusal log row, and zero writes when current uses is 0', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(0);
 
-    const result = await handle(action, ps, campaignName);
+    const result = await handle(makeMantleAction(), makeBardStats({ cha: 16 }), campaignName);
 
     expect(result.type).toBe('popup');
     expect(result.modalName).toBeUndefined();
     expect(result.payload.description).toContain('no uses remaining');
     expect(result.payload.description).toContain('Long Rest');
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    // W13=G12c promotion (G11-a list): exactly one refusal row.
+    // W13=G12c promotion (G11-a list): exactly one refusal row, logged before the popup.
     expect(logService.addEntry).toHaveBeenCalledTimes(1);
     expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
       type: 'automation',
-      automationType: 'second_wind_refused',
+      automationType: 'mantle_of_inspiration_refused',
       reason: 'no_uses_remaining',
-      description: 'Second Wind refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+      description: 'Mantle of Inspiration refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
     }));
   });
 });
@@ -151,36 +143,12 @@ describe('handleMantleOfInspiration — exhausted uses', () => {
 describe('handleMantleOfInspiration — modal payload', () => {
   beforeEach(() => resetMocks());
 
-  function makeBardStats(level, bardicDie, uses) {
-    const classLevels = [];
-    for (let l = 1; l <= level; l++) {
-      classLevels.push({
-        level: l,
-        bardic_inspiration_uses: uses ?? 2,
-        ...(l === level && bardicDie !== undefined ? { bardic_die: bardicDie } : {}),
-      });
-    }
-    return makePlayerStats({
-      level,
-      name: 'Bard',
-      class: { name: 'Bard', class_levels: classLevels },
-      abilities: bardicDie ? [{ name: 'Charisma', score: 16 }] : [],
-    });
-  }
-
-  it('returns modal with creature targets mapped from combat context', async () => {
-    const action = makeAction({
-      bonusMovement: true,
-      tempHpExpression: '2 * bardic_inspiration_die',
-    });
-    const ps = makeBardStats(3, 6, 3);
+  it('returns the modal with action/playerStats passthrough and creatureTargets mapped from combat context', async () => {
+    const action = makeMantleAction();
+    const ps = makeBardStats();
     useRuntimeState.getRuntimeValue.mockReturnValue(3);
     damageUtils.getCombatContext.mockResolvedValue({
-      creatures: [
-        { name: 'Bard' },
-        { name: 'Ally1' },
-        { name: 'Ally2' },
-      ],
+      creatures: [{ name: 'Bard' }, { name: 'Ally1' }, { name: 'Ally2' }],
     });
 
     const result = await handle(action, ps, campaignName);
@@ -197,126 +165,67 @@ describe('handleMantleOfInspiration — modal payload', () => {
     ]);
   });
 
-  it('returns empty creatureTargets when combat context has no creatures', async () => {
-    const action = makeAction({
-      bonusMovement: true,
-      tempHpExpression: 'bardic_inspiration_die',
-    });
-    const ps = makeBardStats(1, 6, 2);
+  it.each([
+    ['CHA 20 (+5)', 20, 5],
+    ['CHA 10 (+0) floors at 1', 10, 1],
+  ])('computes maxTargets from the CHA modifier — %s', async (_label, cha, expected) => {
     useRuntimeState.getRuntimeValue.mockReturnValue(2);
     damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
 
-    const result = await handle(action, ps, campaignName);
+    const result = await handle(makeMantleAction(), makeBardStats({ cha }), campaignName);
 
-    expect(result.payload.creatureTargets).toEqual([]);
+    expect(result.payload.maxTargets).toBe(expected);
   });
 
-  it('computes maxTargets from CHA modifier with floor of 1', async () => {
-    const action = makeAction({
-      bonusMovement: true,
-      tempHpExpression: 'bardic_inspiration_die',
-    });
-
+  it('falls back to a d6 when no class-level entry carries a bardic_die', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(2);
     damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
 
-    const highChaPs = makeBardStats(1, 6, 2);
-    highChaPs.abilities = [{ name: 'Charisma', score: 20 }];
-
-    let result = await handle(action, highChaPs, campaignName);
-    expect(result.payload.maxTargets).toBe(5);
-
-    resetMocks();
-    useRuntimeState.getRuntimeValue.mockReturnValue(2);
-
-    // +0 modifier exercises the Math.max(1, chaMod) floor
-    const lowChaPs = makeBardStats(1, 6, 2);
-    lowChaPs.abilities = [{ name: 'Charisma', score: 10 }];
-
-    result = await handle(action, lowChaPs, campaignName);
-    expect(result.payload.maxTargets).toBe(1);
-  });
-
-  it('resolves bardicDieSize from classLevels at current level with default fallback', async () => {
-    const action = makeAction({
-      bonusMovement: true,
-      tempHpExpression: 'bardic_inspiration_die',
+    const noDiePs = makePlayerStats({
+      level: 3,
+      name: 'Bard',
+      class: { name: 'Bard', class_levels: [{ level: 1 }, { level: 2 }, { level: 3 }] },
+      abilities: [{ name: 'Charisma', score: 16 }],
     });
 
-    const level5Ps = makePlayerStats({
+    const result = await handle(makeMantleAction(), noDiePs, campaignName);
+
+    expect(result.payload.bardicDieSize).toBe(6);
+  });
+
+  it('spends one Bardic Inspiration use when the modal opens', async () => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(2);
+    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
+
+    await handle(makeMantleAction(), makeBardStats(), campaignName);
+
+    const usesCall = useRuntimeState.setRuntimeValue.mock.calls.find(c => c[1] === 'bardicInspirationUses');
+    expect(usesCall).toBeDefined();
+    expect(usesCall[0]).toBe('Bard');
+    expect(usesCall[2]).toBe(1); // 2 current → 1 remaining
+  });
+
+  it('computes temp HP as 2× the rolled Bardic Inspiration die, resolved at the current level', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.5); // rollDie(8) → floor(0.5 × 8) + 1 = 5
+    useRuntimeState.getRuntimeValue.mockReturnValue(2);
+    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
+
+    // Real data progression: d6 through level 4, d8 from level 5.
+    const level5Bard = makePlayerStats({
       level: 5,
       name: 'Bard',
       class: {
         name: 'Bard',
-        class_levels: [
-          { level: 1, bardic_die: 6, bardic_inspiration_uses: 2 },
-          { level: 5, bardic_die: 8, bardic_inspiration_uses: 4 },
-          { level: 10, bardic_die: 10, bardic_inspiration_uses: 4 },
-        ],
-      },
-    });
-
-    useRuntimeState.getRuntimeValue.mockReturnValue(0);
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
-
-    let result = await handle(action, level5Ps, campaignName);
-    expect(result.payload.bardicDieSize).toBe(8);
-
-    resetMocks();
-    useRuntimeState.getRuntimeValue.mockReturnValue(2);
-
-    const noEntryPs = makePlayerStats({
-      level: 3,
-      name: 'Bard',
-      class: {
-        name: 'Bard',
-        class_levels: [
-          { level: 1, bardic_inspiration_uses: 2 },
-          { level: 5, bardic_inspiration_uses: 3 },
-        ],
+        class_levels: [1, 2, 3, 4, 5].map(l => ({ level: l, bardic_die: l <= 4 ? 6 : 8 })),
       },
       abilities: [{ name: 'Charisma', score: 16 }],
     });
 
-    result = await handle(action, noEntryPs, campaignName);
-    expect(result.payload.bardicDieSize).toBe(6);
-  });
+    const result = await handle(makeMantleAction(), level5Bard, campaignName);
 
-  it('decrements bardicInspirationUses on modal display', async () => {
-    const action = makeAction({
-      bonusMovement: true,
-      tempHpExpression: 'bardic_inspiration_die',
-    });
-    const ps = makeBardStats(1, 6, 2);
-
-    useRuntimeState.getRuntimeValue.mockReturnValue(2);
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
-
-    await handle(action, ps, campaignName);
-
-    const setCalls = useRuntimeState.setRuntimeValue.mock.calls;
-    const usesCall = setCalls.find(c => c[1] === 'bardicInspirationUses');
-    expect(usesCall).toBeDefined();
-    expect(usesCall[2]).toBe(1);
-  });
-
-  it('computes tempHp as 2 * dieRoll from the bardic die', async () => {
-    const action = makeAction({
-      bonusMovement: true,
-      tempHpExpression: 'bardic_inspiration_die',
-    });
-    const ps = makeBardStats(3, 8, 3);
-
-    useRuntimeState.getRuntimeValue.mockReturnValue(3);
-    damageUtils.getCombatContext.mockResolvedValue({ creatures: [] });
-
-    const result = await handle(action, ps, campaignName);
-
-    expect(result.payload.tempHp).toBe(result.payload.dieRoll * 2);
     expect(result.payload.bardicDieSize).toBe(8);
-    expect(typeof result.payload.dieRoll).toBe('number');
-    expect(result.payload.dieRoll).toBeGreaterThanOrEqual(1);
-    expect(result.payload.dieRoll).toBeLessThanOrEqual(8);
+    expect(result.payload.dieRoll).toBe(5);
+    expect(result.payload.tempHp).toBe(10);
   });
 });
 
@@ -325,189 +234,119 @@ describe('handleMantleOfInspiration — modal payload', () => {
 // ────────────────────────────────────────────────────────────────
 
 describe('confirmMantleOfInspiration', () => {
-  beforeEach(() => {
-    resetMocks();
-  });
+  beforeEach(() => resetMocks());
 
-  function makeMantleAction() {
-    return makeAction({
-      bonusMovement: true,
-      tempHpExpression: 'bardic_inspiration_die',
-    });
-  }
-
-  function makeBardStats(name, chaScore) {
-    return makePlayerStats({
-      name,
-      abilities: chaScore !== undefined ? [{ name: 'Charisma', score: chaScore }] : [],
-    });
-  }
-
-  it('applies temp HP to targets and returns automation_info popup with Reaction/OA copy', async () => {
+  it('grants temp HP and the inspiring-movement flag to each target and returns the Reaction/OA popup', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(0);
 
-    const action = makeMantleAction();
-    const ps = makeBardStats('Bard1', 16);
-
     const result = await confirmMantleOfInspiration({
-      action, playerStats: ps, campaignName,
-      selectedTargets: ['Ally1', 'Ally2'],
-      dieRoll: 4, bardicDieSize: 6, tempHp: 8
+      action: makeMantleAction(),
+      playerStats: makeBardStats({ cha: 16 }), // +3 → all three targets fit under the cap
+      campaignName,
+      selectedTargets: ['Ally1', 'Ally2', 'Ally3'],
+      dieRoll: 4, bardicDieSize: 6, tempHp: 8,
     });
 
     expect(result.type).toBe('popup');
     expect(result.payload.type).toBe('automation_info');
-    expect(result.payload.name).toBe('Second Wind');
+    expect(result.payload.name).toBe('Mantle of Inspiration');
     expect(result.payload.automationType).toBe('temp_hp_buff');
-    expect(result.payload.description).toContain('Ally1, Ally2');
+    expect(result.payload.description).toContain('Ally1, Ally2, Ally3');
     expect(result.payload.description).toContain('8 temporary hit points');
     expect(result.payload.description).toContain('Reaction');
     expect(result.payload.description).toContain('Opportunity Attacks');
 
-    const tempCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(
-      c => c[1] === 'tempHp'
-    );
-    expect(tempCalls.length).toBe(2);
-    expect(tempCalls[0][2]).toBe(8);
-    expect(tempCalls[1][2]).toBe(8);
+    const tempCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'tempHp');
+    expect(tempCalls.map(c => [c[0], c[2]])).toEqual([['Ally1', 8], ['Ally2', 8], ['Ally3', 8]]);
+    const flagCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'inspiringMovementNoOA');
+    expect(flagCalls.map(c => [c[0], c[2]])).toEqual([['Ally1', true], ['Ally2', true], ['Ally3', true]]);
   });
 
-  it('sets inspiringMovementNoOA for each target', async () => {
+  it('adds an inspiring_movement_no_oa expiration per target, attributed to the Bard', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(0);
 
-    const action = makeMantleAction();
-    const ps = makeBardStats('Bard1', 16);
-
     await confirmMantleOfInspiration({
-      action, playerStats: ps, campaignName,
-      selectedTargets: ['Ally1', 'Ally2', 'Ally3'],
-      dieRoll: 4, bardicDieSize: 6, tempHp: 8
-    });
-
-    const movementCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(
-      c => c[1] === 'inspiringMovementNoOA'
-    );
-    expect(movementCalls.length).toBe(3);
-    const targets = movementCalls.map(c => c[0]);
-    expect(targets).toContain('Ally1');
-    expect(targets).toContain('Ally2');
-    expect(targets).toContain('Ally3');
-    movementCalls.forEach(c => expect(c[2]).toBe(true));
-  });
-
-  it('adds expiration for inspiring_movement_no_oa on each target', async () => {
-    useRuntimeState.getRuntimeValue.mockReturnValue(0);
-
-    const action = makeMantleAction();
-    const ps = makeBardStats('Bard1', 16);
-
-    await confirmMantleOfInspiration({
-      action, playerStats: ps, campaignName,
+      action: makeMantleAction(),
+      playerStats: makeBardStats(),
+      campaignName,
       selectedTargets: ['Ally1', 'Ally2'],
-      dieRoll: 4, bardicDieSize: 6, tempHp: 8
+      dieRoll: 4, bardicDieSize: 6, tempHp: 8,
     });
 
-    expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'Bard1', targetName: 'Ally1', effects: [{ type: 'inspiring_movement_no_oa' }], campaignName, rounds: undefined, expireOnCreatureName: 'Bard1' });
-    expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'Bard1', targetName: 'Ally2', effects: [{ type: 'inspiring_movement_no_oa' }], campaignName, rounds: undefined, expireOnCreatureName: 'Bard1' });
+    expect(expirations.addExpiration).toHaveBeenCalledTimes(2);
+    expect(expirations.addExpiration).toHaveBeenCalledWith({
+      attackerName: 'Bard', targetName: 'Ally1',
+      effects: [{ type: 'inspiring_movement_no_oa' }],
+      campaignName, rounds: undefined, expireOnCreatureName: 'Bard',
+    });
+    expect(expirations.addExpiration).toHaveBeenCalledWith({
+      attackerName: 'Bard', targetName: 'Ally2',
+      effects: [{ type: 'inspiring_movement_no_oa' }],
+      campaignName, rounds: undefined, expireOnCreatureName: 'Bard',
+    });
   });
 
-  it('logs an ability_use entry with roll, die size, temp HP, and targets', async () => {
+  it('logs an ability_use row with the roll, die size, temp HP, and targets', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(0);
 
-    const action = makeAction({}, { name: 'Mantle of Inspiration' });
-    const ps = makeBardStats('Bard1');
-
     await confirmMantleOfInspiration({
-      action, playerStats: ps, campaignName,
+      action: makeMantleAction(),
+      playerStats: makeBardStats(),
+      campaignName,
       selectedTargets: ['Ally1'],
-      dieRoll: 5, bardicDieSize: 8, tempHp: 10
+      dieRoll: 5, bardicDieSize: 8, tempHp: 10,
     });
 
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
     expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
       type: 'ability_use',
-      characterName: 'Bard1',
+      characterName: 'Bard',
       abilityName: 'Mantle of Inspiration',
       description: expect.stringContaining('Ally1'),
     });
-
-    const logCall = logService.addEntry.mock.calls[0][1];
-    expect(logCall.description).toContain('rolled 5');
-    expect(logCall.description).toContain('1d8');
-    expect(logCall.description).toContain('10 temp HP');
+    const description = logService.addEntry.mock.calls[0][1].description;
+    expect(description).toContain('rolled 5');
+    expect(description).toContain('1d8');
+    expect(description).toContain('10 temp HP');
   });
 
-  it('clamps targets to max allowed by CHA modifier', async () => {
+  it.each([
+    ['CHA 12 (+1)', 12],
+    ['CHA 1 (-5) floors at 1', 1],
+  ])('clamps selected targets to the CHA modifier — %s', async (_label, cha) => {
     useRuntimeState.getRuntimeValue.mockReturnValue(0);
-
-    const action = makeMantleAction();
-    const ps = makeBardStats('Bard1', 12); // +1 modifier
 
     await confirmMantleOfInspiration({
-      action, playerStats: ps, campaignName,
+      action: makeMantleAction(),
+      playerStats: makeBardStats({ cha }),
+      campaignName,
       selectedTargets: ['Ally1', 'Ally2', 'Ally3'],
-      dieRoll: 4, bardicDieSize: 6, tempHp: 8
+      dieRoll: 4, bardicDieSize: 6, tempHp: 8,
     });
 
-    const tempCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(
-      c => c[1] === 'tempHp'
-    );
-    expect(tempCalls.length).toBe(1);
+    const tempCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'tempHp');
+    expect(tempCalls).toHaveLength(1);
     expect(tempCalls[0][0]).toBe('Ally1');
   });
 
-  it('applies temp HP to at least 1 target even with negative CHA modifier', async () => {
+  it.each([
+    ['empty', []],
+    ['null', null],
+  ])('returns a no-targets popup with zero writes for %s selectedTargets', async (_label, selectedTargets) => {
     useRuntimeState.getRuntimeValue.mockReturnValue(0);
 
-    const action = makeMantleAction();
-    const ps = makeBardStats('Bard1', 1); // CHA score 1 -> modifier -5 -> Math.max(1, -5) = 1
-
     const result = await confirmMantleOfInspiration({
-      action, playerStats: ps, campaignName,
-      selectedTargets: ['Ally1', 'Ally2'],
-      dieRoll: 4, bardicDieSize: 6, tempHp: 8
-    });
-
-    // Even with CHA 1 (modifier -5), Math.max(1, -5) = 1 so at least 1 target is selected
-    expect(result.payload.description).toContain('Ally1');
-    expect(result.payload.description).not.toContain('no targets selected');
-    const tempCalls = useRuntimeState.setRuntimeValue.mock.calls.filter(
-      c => c[1] === 'tempHp'
-    );
-    expect(tempCalls.length).toBe(1);
-    expect(tempCalls[0][0]).toBe('Ally1');
-  });
-
-  it('returns no-targets popup with zero writes when selectedTargets is empty', async () => {
-    useRuntimeState.getRuntimeValue.mockReturnValue(0);
-
-    const action = makeMantleAction();
-    const ps = makeBardStats('Bard1');
-
-    const result = await confirmMantleOfInspiration({
-      action, playerStats: ps, campaignName,
-      selectedTargets: [],
-      dieRoll: 4, bardicDieSize: 6, tempHp: 8
+      action: makeMantleAction(),
+      playerStats: makeBardStats(),
+      campaignName,
+      selectedTargets,
+      dieRoll: 4, bardicDieSize: 6, tempHp: 8,
     });
 
     expect(result.type).toBe('popup');
     expect(result.payload.description).toContain('no targets selected');
     expect(result.payload.description).not.toContain('Reaction');
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-  });
-
-  it('handles null selected targets via the (selectedTargets || []) fallback', async () => {
-    useRuntimeState.getRuntimeValue.mockReturnValue(0);
-
-    const action = makeMantleAction();
-    const ps = makeBardStats('Bard1');
-
-    const result = await confirmMantleOfInspiration({
-      action, playerStats: ps, campaignName,
-      selectedTargets: null,
-      dieRoll: 4, bardicDieSize: 6, tempHp: 8
-    });
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.description).toContain('no targets selected');
+    expect(expirations.addExpiration).not.toHaveBeenCalled();
   });
 });

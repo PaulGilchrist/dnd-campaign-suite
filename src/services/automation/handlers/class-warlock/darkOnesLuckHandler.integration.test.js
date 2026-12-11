@@ -1,12 +1,13 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Integration sub-lane for darkOnesLuckHandler: exercises the REAL runtime store
 // (getStore / getRuntimeValue / setRuntimeValue) end-to-end — cross-store reads
 // ('campaign' lastAttack vs player uses), the null-default ?? maxUses fallback,
 // and the store write-back after consuming a use. Popup description formatting,
 // rollType branches, and attackerName filtering are owned by the mock-based main
 // suite darkOnesLuckHandler.test.js (mockRuntime router) — do not duplicate here.
-// Deterministic: die roll is never pinned (asserts cover store state + original
-// totals only), fetch is inert via src/test/setup.js, turn-based — no game timers.
+// Deterministic: die roll is never pinned (asserts cover store state, original
+// totals, and the real-value log denominator only), fetch is inert via
+// src/test/setup.js, turn-based — no game timers.
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { getStore } from '../../../../hooks/runtime/useRuntimeState.js';
 import { handle } from './darkOnesLuckHandler.js';
@@ -61,7 +62,6 @@ describe('darkOnesLuckHandler integration with runtime store', () => {
 
         const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
-        expect(result).toBeDefined();
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.name).toBe("Dark One's Own Luck");
@@ -72,11 +72,14 @@ describe('darkOnesLuckHandler integration with runtime store', () => {
         expect(store.get('darkOnesLuckUses')).toBe(1);
         // Campaign store untouched
         expect(campaignStore.get('lastAttack')).toEqual(lastAttack);
-        // Every automation logs its use
+        // Every automation logs its use — denominator proves BOTH real sources
+        // reached the log: currentUses 2 from the player store, maxUses 2 from
+        // the real CHA-modifier evaluation (die roll stays unpinned)
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'ability_use',
             characterName: playerName,
             abilityName: "Dark One's Own Luck",
+            description: expect.stringContaining('Uses remaining: 1/2.'),
         }));
     });
 
@@ -137,7 +140,6 @@ describe('darkOnesLuckHandler integration with runtime store', () => {
 
         const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
-        expect(result).toBeDefined();
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.description).toContain('No recent ability check');

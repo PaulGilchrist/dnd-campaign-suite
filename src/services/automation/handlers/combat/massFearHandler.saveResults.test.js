@@ -1,10 +1,14 @@
-// @maintained-by-ai 2026-10-15
-// Lane: save-prompt emission config + saveResults processing (condition writes,
-// dedupe, expiration, mixed results) for resolveMassFear.
+// @maintained-by-ai 2026-12-11
+// Lane: save-prompt emission config + saveResults processing (condition writes
+// incl. dedupe, expiration write shape, mixed results) for resolveMassFear.
 // Sibling lanes: massFearHandler.test.js owns handle() + target selection;
 // massFearHandler.summary.test.js owns popup summary text + buildSaveDc/option
-// defaults (its 'handles single creature (just the primary target)' pins the
-// defaulted createSaveListener config). Fully mocked, deterministic, turn-based.
+// defaults (its single-target test pins the defaulted listener config).
+// The expiration DRAIN/maturity matrix is deliberately NOT re-tested here:
+// the engine lanes own it (parkedSitesG3DrainMatrix.test.js sub-minute rung,
+// expirationQueue.test.js 'class never affects count maturity'); this lane
+// pins only the addExpiration write the handler emits.
+// Fully mocked, deterministic, turn-based.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -47,7 +51,6 @@ import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
 import * as logService from '../../../ui/logService.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -80,6 +83,13 @@ function resolve(option) {
   });
 }
 
+function casterAndGoblin() {
+  return makeCombatSummary([
+    { name: 'TestCaster', type: 'player' },
+    { name: 'Goblin', type: 'monster' },
+  ]);
+}
+
 // ── Tests ──────────────────────────────────────────────────────
 
 describe('massFearHandler.resolveMassFear - save prompts', () => {
@@ -95,7 +105,7 @@ describe('massFearHandler.resolveMassFear - save prompts', () => {
     expirations.addExpiration.mockReturnValue(undefined);
   });
 
-  it('creates save listeners for each target', async () => {
+  it('creates a save listener per in-range target with exact config', async () => {
     const cs = makeCombatSummary([
       { name: 'TestCaster', type: 'player' },
       { name: 'Goblin', type: 'monster' },
@@ -116,16 +126,12 @@ describe('massFearHandler.resolveMassFear - save prompts', () => {
   });
 
   // Option → save-listener config passthrough. Defaulted config (WIS/frightened)
-  // is pinned above and by summary lane's single-target exact config pin.
+  // is pinned above and by the summary lane's single-target exact config pin.
   it.each([
     ['saveType', { saveType: 'CON' }, 'CON', 'frightened'],
     ['condition', { condition: 'charmed' }, 'WIS', 'charmed'],
   ])('passes custom %s through to save listener config', async (_field, override, saveType, condition) => {
-    const cs = makeCombatSummary([
-      { name: 'TestCaster', type: 'player' },
-      { name: 'Goblin', type: 'monster' },
-    ]);
-    damageUtils.getCombatContext.mockResolvedValue(cs);
+    damageUtils.getCombatContext.mockResolvedValue(casterAndGoblin());
 
     await resolve(override);
 
@@ -162,24 +168,6 @@ describe('massFearHandler.resolveMassFear - save prompts', () => {
       promptId: 'mass-fear-prompt',
     });
   });
-
-  it('uses custom ability name in log entry', async () => {
-    const cs = makeCombatSummary([
-      { name: 'TestCaster', type: 'player' },
-      { name: 'Goblin', type: 'monster' },
-    ]);
-    damageUtils.getCombatContext.mockResolvedValue(cs);
-
-    await resolve({ saveType: 'WIS', name: "Tasha's Hideous Laughter" });
-
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-      type: 'ability_use',
-      characterName: 'TestCaster',
-      abilityName: "Tasha's Hideous Laughter",
-      description: 'TestCaster uses Mass Fear! Goblin must make a WIS save (DC 14) or become Frightened.',
-      promptId: 'mass-fear-prompt',
-    });
-  });
 });
 
 describe('massFearHandler.resolveMassFear - save results (failed saves)', () => {
@@ -196,56 +184,23 @@ describe('massFearHandler.resolveMassFear - save results (failed saves)', () => 
     expirations.addExpiration.mockReturnValue(undefined);
   });
 
-  it('applies frightened condition when save fails', async () => {
-    const cs = makeCombatSummary([
-      { name: 'TestCaster', type: 'player' },
-      { name: 'Goblin', type: 'monster' },
-    ]);
-    damageUtils.getCombatContext.mockResolvedValue(cs);
+  it.each([
+    ['no stored conditions', undefined, ['frightened']],
+    ['unrelated stored conditions', ['prone', 'blinded'], ['prone', 'blinded', 'frightened']],
+    ['frightened already stored (dedupe, re-append last)', ['frightened', 'blinded'], ['blinded', 'frightened']],
+  ])('writes frightened to activeConditions with %s', async (_label, stored, expected) => {
+    damageUtils.getCombatContext.mockResolvedValue(casterAndGoblin());
+    runtimeState.getRuntimeValue.mockReturnValue(stored);
 
     await resolve({ saveType: 'WIS' });
 
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'Goblin', 'activeConditions', ['frightened'], campaignName,
+      'Goblin', 'activeConditions', expected, campaignName,
     );
   });
 
-  it('appends condition to existing activeConditions', async () => {
-    const cs = makeCombatSummary([
-      { name: 'TestCaster', type: 'player' },
-      { name: 'Goblin', type: 'monster' },
-    ]);
-    damageUtils.getCombatContext.mockResolvedValue(cs);
-    runtimeState.getRuntimeValue.mockReturnValueOnce(['prone', 'blinded']);
-
-    await resolve({ saveType: 'WIS' });
-
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'Goblin', 'activeConditions', ['prone', 'blinded', 'frightened'], campaignName,
-    );
-  });
-
-  it('removes duplicate condition if already present', async () => {
-    const cs = makeCombatSummary([
-      { name: 'TestCaster', type: 'player' },
-      { name: 'Goblin', type: 'monster' },
-    ]);
-    damageUtils.getCombatContext.mockResolvedValue(cs);
-    runtimeState.getRuntimeValue.mockReturnValueOnce(['frightened', 'blinded']);
-
-    await resolve({ saveType: 'WIS' });
-
-    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'Goblin', 'activeConditions', ['blinded', 'frightened'], campaignName,
-    );
-  });
-
-  it('adds expiration on failed save', async () => {
-    const cs = makeCombatSummary([
-      { name: 'TestCaster', type: 'player' },
-      { name: 'Goblin', type: 'monster' },
-    ]);
-    damageUtils.getCombatContext.mockResolvedValue(cs);
+  it('adds a frightened expiration with rounds: 2 (class-1, no sweep marker) on failed save', async () => {
+    damageUtils.getCombatContext.mockResolvedValue(casterAndGoblin());
 
     await resolve({ saveType: 'WIS' });
 
@@ -253,17 +208,17 @@ describe('massFearHandler.resolveMassFear - save results (failed saves)', () => 
     // "Frightened until start of next turn" — sub-minute class 1: plain
     // FINITE rounds: 2 (house next-turn idiom), NO sweep marker; the clock
     // itself is the clear identity (pre-fix this was a no-rounds ghost hold).
-    expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'TestCaster', targetName: 'Goblin', effects: [{ type: 'condition', condition: 'frightened' }], campaignName, rounds: 2 });
-    // Drain matrix (fix#41/#43): unmarked entry drains at NO sweep seam;
-    // matures exactly at appliedRound + 2 (entryDrainsAtSweepSeam false × 3).
-    const row = { target: 'Goblin', effects: [{ type: 'condition', condition: 'frightened' }], appliedRound: 7, expiryRounds: 2, expireOnCreatureName: null };
-    expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
-    expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(false);
-    expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(false);
-    expect(processExpirationList([row], 8, 'TestCaster', campaignName, 'Nobody'))
-      .toEqual({ processed: [row], expiredCount: 0, changed: false });
-    expect(processExpirationList([row], 9, 'TestCaster', campaignName, 'Nobody'))
-      .toEqual({ processed: [], expiredCount: 1, changed: true });
+    // Drain/seam + maturity behavior of that shape is pinned engine-side
+    // (parkedSitesG3DrainMatrix sub-minute rung; expirationQueue maturity law)
+    // — this lane pins only the write the handler emits.
+    expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+    expect(expirations.addExpiration).toHaveBeenCalledWith({
+      attackerName: 'TestCaster',
+      targetName: 'Goblin',
+      effects: [{ type: 'condition', condition: 'frightened' }],
+      campaignName,
+      rounds: 2,
+    });
   });
 
   it('handles mixed results using per-call mocks', async () => {

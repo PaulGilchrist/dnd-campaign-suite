@@ -1,41 +1,38 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Lane map: antimagicFieldHandler.js (#1868) ─────────────────────────
 // Liveness: index.js registers `antimagic_field: handleAntimagicField`
-// (executeHandler table, ~L555); live cast lane is spellGates →
+// (executeHandler table); live cast lane is spellGates →
 // useAreaEffectHandlers.handleAntimagicFieldConfirm, which builds
 // automation `{ type:'antimagic_field', range }` + metaCtx.creatures and
 // calls executeHandler with mapName=null. No map/area-effect seam here —
 // `_mapName` is ignored (pin below); area suppression is read elsewhere:
 // contextBuilder-sync.js reads campaign targetEffects directly, and
-// spellCastService/execution checkAntimagicField blocks spells. The te
-// registry internals are owned by targetEffectDefinitions.test.js — this
-// file pins handler-side delegation only.
+// spellCastService/execution checkAntimagicField blocks spells.
 //
 // Seams pinned (all mocked): buffToggle.toggleBuff (returns wasActive),
-// expirations.addExpiration, useRuntimeState get/set, logService.addEntry,
-// concentrationService.addConcentration, combatData.getCombatSummary,
-// ui/storage.default.set. window.dispatchEvent('combat-summary-updated')
-// is real-DOM (benign UI broadcast, no game-state timer) — spied, not mocked.
+// expirations.addExpiration, useRuntimeState get/set/delete, logService.
+// addEntry, concentrationService.addConcentration, combatData.getCombat-
+// Summary, ui/storage.default.set. writeTargetEffectsBucket and
+// clauseDurationClock run REAL — canonical modules pinned in their own
+// test files (targetEffectsBucket.test.js, zoneDurationClock.test.js);
+// the bucket's drain-to-evict DELETE lands on the mocked deleteRuntimeKey.
+// window.dispatchEvent('combat-summary-updated') is real-DOM (benign UI
+// broadcast, no game-state timer) — spied, not mocked.
 //
 // Quirks pinned as-is (flagged, not cemented as intended):
 //  Q1 addConcentration + all log entries hardcode the literal 'Antimagic
 //     Field', while toggleBuff/addExpiration/popup use action.name. A
 //     renamed cast splits its identity across stores.
-//  Q2 toggleBuff stores activeBuffs under action.name, so isAntimagicField-
-//     Active (matches name === 'Antimagic Field' literally) misses renamed
-//     buffs → false. Suppression lanes read targetEffects instead, so this
-//     predicate has no production caller today (only index.js imports the
-//     module, for `handle`); pinned as API-surface seam. Exported
-//     applyAntimagicField/removeAntimagicField likewise caller-less outside.
-//  Q3 isCreatureAffectedByAntimagicField ignores its campaignName param —
-//     calls getRuntimeValue('campaign','targetEffects') two-arg.
 //  Q4 concentration DC fallback `saveDc || 8 + (proficiency || 2)` is
-//     handler-local, unlike the canonical pattern flagged in
-//     shapechangeService.js L49 comment.
+//     handler-local, unlike the canonical pattern.
 //  Q5 unpin-clean: getCombatSummary/addExpiration run on activation only;
 //     deactivation touches exactly targetEffects (+ conditional log).
+//
+// NOT pinned here: isAntimagicFieldActive, isCreatureAffectedByAntimagicField,
+// applyAntimagicField, removeAntimagicField are exported but have zero
+// callers outside this module — dead exports, reported for source removal.
 
 // ── Mocks ──────────────────────────────────────────────────────
 
@@ -73,7 +70,7 @@ vi.mock('../../../ui/storage.js', () => ({
 
 // ── Imports ────────────────────────────────────────────────────
 
-import { handle, isAntimagicFieldActive, isCreatureAffectedByAntimagicField } from './antimagicFieldHandler.js';
+import { handle } from './antimagicFieldHandler.js';
 import * as buffToggle from '../../common/buffToggle.js';
 import * as expirations from '../../../rules/effects/expirations.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
@@ -188,6 +185,8 @@ describe('antimagicFieldHandler.handle — activation', () => {
         const result = await handle(action, makePlayerStats(), campaignName, null);
 
         expect(buffToggle.toggleBuff.mock.calls[0][1]).toBe('My Custom AMF');
+        // Backstop expiration parses the authored 'Up to 1 hour' via
+        // clauseDurationClock → the ≥1h/<24h rung: 600 rounds, until 'rest'.
         expect(expirations.addExpiration).toHaveBeenCalledWith({
             attackerName: 'TestWizard',
             targetName: 'TestWizard',
@@ -214,13 +213,15 @@ describe('antimagicFieldHandler.handle — activation', () => {
         expect(dispatchSpy).toHaveBeenCalledWith(new CustomEvent('combat-summary-updated'));
     });
 
-    it('derives the fallback concentration DC locally 8 + proficiency, or 8 + 2 with neither (Q4)', async () => {
+    it('derives the fallback concentration DC locally: 8 + proficiency, or 8 + 2 with neither (Q4)', async () => {
         const summary = { creatures: [] };
         stubActivate({ summary });
 
-        await handle(makeAction(), makePlayerStats({ spellAbilities: undefined, proficiency: 2 }), campaignName, null);
-        expect(concentrationService.addConcentration).toHaveBeenCalledWith(summary, 'TestWizard', 'Antimagic Field', 10);
+        // No saveDc, proficiency 4 → 8 + 4 = 12 (proves proficiency feeds the ladder).
+        await handle(makeAction(), makePlayerStats({ spellAbilities: undefined, proficiency: 4 }), campaignName, null);
+        expect(concentrationService.addConcentration).toHaveBeenCalledWith(summary, 'TestWizard', 'Antimagic Field', 12);
 
+        // Neither saveDc nor proficiency → 8 + 2 = 10 default.
         await handle(makeAction(), makePlayerStats({ spellAbilities: undefined, proficiency: undefined }), campaignName, null);
         expect(concentrationService.addConcentration).toHaveBeenLastCalledWith(summary, 'TestWizard', 'Antimagic Field', 10);
     });
@@ -260,7 +261,9 @@ describe('antimagicFieldHandler.handle — activation', () => {
             ],
             campaignName,
         );
-        expect(useRuntimeState.setRuntimeValue.mock.calls.every(([key]) => key !== 'activeBuffs')).toBe(true);
+        // One and only one store write — the handler never writes activeBuffs
+        // (that is buffToggle's lane).
+        expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
     });
 
     it('replaces same-source AMF entries in place — no duplicates — while pushing new targets and keeping foreign entries', async () => {
@@ -352,9 +355,11 @@ describe('antimagicFieldHandler.handle — deactivation', () => {
         dispatchSpy.mockRestore();
     });
 
-    it('returns the exact ended popup (no automationType, no automation key) and touches exactly one store', async () => {
+    it('ends cleanly: exact ended popup (no automationType/automation key), absent-store safe, and zero activation-lane side effects', async () => {
         buffToggle.toggleBuff.mockReturnValue({ wasActive: true });
-        useRuntimeState.getRuntimeValue.mockReturnValue([]);
+        // Key-absent store — GET-absent is normal truth after a drain-to-evict,
+        // so the deactivation read's `|| []` guard must hold.
+        useRuntimeState.getRuntimeValue.mockReturnValue(undefined);
 
         const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
@@ -373,15 +378,10 @@ describe('antimagicFieldHandler.handle — deactivation', () => {
         expect(expirations.addExpiration).not.toHaveBeenCalled();
         expect(storage.default.set).not.toHaveBeenCalled();
         expect(dispatchSpy).not.toHaveBeenCalled();
-    });
 
-    it('uses the custom action name in the ended description', async () => {
-        buffToggle.toggleBuff.mockReturnValue({ wasActive: true });
-        useRuntimeState.getRuntimeValue.mockReturnValue([]);
-
-        const result = await handle(makeAction({ name: 'My Custom AMF' }), makePlayerStats(), campaignName, null);
-
-        expect(result.payload.description).toBe('My Custom AMF ended');
+        // Custom action name flows into the ended description.
+        const custom = await handle(makeAction({ name: 'My Custom AMF' }), makePlayerStats(), campaignName, null);
+        expect(custom.payload.description).toBe('My Custom AMF ended');
     });
 
     it('removes only same-source AMF entries with an exact filtered array and one exact removal log naming the affected creatures', async () => {
@@ -426,68 +426,5 @@ describe('antimagicFieldHandler.handle — deactivation', () => {
             campaignName,
         );
         expect(logService.addEntry).not.toHaveBeenCalled();
-    });
-});
-
-describe('antimagicFieldHandler.isAntimagicFieldActive', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('matches activeBuffs on literal name AND effect — renamed buffs miss (Q2)', () => {
-        isAntimagicFieldActive('TestWizard', campaignName);
-        expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith('TestWizard', 'activeBuffs', campaignName);
-
-        useRuntimeState.getRuntimeValue.mockReturnValue([
-            { name: 'Shield', effect: 'shield' },
-            { name: 'Antimagic Field', effect: 'antimagic_field' },
-        ]);
-        expect(isAntimagicFieldActive('TestWizard', campaignName)).toBe(true);
-
-        // name mismatch (renamed cast, as toggleBuff would store it) → misses
-        useRuntimeState.getRuntimeValue.mockReturnValue([
-            { name: 'My Custom AMF', effect: 'antimagic_field' },
-        ]);
-        expect(isAntimagicFieldActive('TestWizard', campaignName)).toBe(false);
-
-        // effect mismatch → misses
-        useRuntimeState.getRuntimeValue.mockReturnValue([
-            { name: 'Antimagic Field', effect: 'something_else' },
-        ]);
-        expect(isAntimagicFieldActive('TestWizard', campaignName)).toBe(false);
-
-        // null/empty store → false
-        useRuntimeState.getRuntimeValue.mockReturnValue(null);
-        expect(isAntimagicFieldActive('TestWizard', campaignName)).toBe(false);
-
-        useRuntimeState.getRuntimeValue.mockReturnValue([]);
-        expect(isAntimagicFieldActive('TestWizard', campaignName)).toBe(false);
-    });
-});
-
-describe('antimagicFieldHandler.isCreatureAffectedByAntimagicField', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('reads campaign targetEffects ignoring campaignName (Q3) and matches on target only', () => {
-        useRuntimeState.getRuntimeValue.mockReturnValue([
-            { target: 'Goblin', effect: 'antimagic_field', source: 'TestWizard' },
-            { target: 'Orc', effect: 'silenced', source: 'Enemy' },
-            { target: 'Orc2', effect: 'antimagic_field', source: 'Enemy' },
-        ]);
-
-        expect(isCreatureAffectedByAntimagicField('Goblin', campaignName)).toBe(true);
-        expect(isCreatureAffectedByAntimagicField('Orc', campaignName)).toBe(false); // other effect
-        expect(isCreatureAffectedByAntimagicField('Orc2', campaignName)).toBe(true); // any source counts
-        expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects');
-    });
-
-    it('returns false on null or empty targetEffects', () => {
-        useRuntimeState.getRuntimeValue.mockReturnValue(null);
-        expect(isCreatureAffectedByAntimagicField('Goblin', campaignName)).toBe(false);
-
-        useRuntimeState.getRuntimeValue.mockReturnValue([]);
-        expect(isCreatureAffectedByAntimagicField('Goblin', campaignName)).toBe(false);
     });
 });

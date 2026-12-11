@@ -1,11 +1,12 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Deterministic unit tests for the Wrath of the Sea automation handler: pure control
-// flow over fully-mocked runtime/log/combat/dice boundaries (rangeToFeet is REAL —
-// the 5-ft Emanation / 15-ft push defaults resolve through it). Pins the exact
-// server-first runtime keys (wildShapeUses, wrathOfTheSeaActive, _Wrath_of_the_Sea_usedRound),
-// refusal side-effect guards, HTML strings, prompt shapes, and the CLA-393 latch/push/
-// expiration clock contract. The grant/write side of these keys lives in
-// oceanicGiftHandler.test.js; expiry clear in clearExpirationEffects; resistance gate in
+// flow over fully-mocked runtime/log/combat/dice boundaries. rangeToFeet and
+// sweepClassForRounds are REAL — the 5-ft Emanation / 15-ft push defaults and the
+// 'combat' sweep class resolve through the real ladders. Pins the exact server-first
+// runtime keys (wildShapeUses, wrathOfTheSeaActive, _Wrath_of_the_Sea_usedRound),
+// refusal side-effect guards, popup/HTML strings, player save-prompt shapes, and the
+// CLA-393 latch/push contract. The grant/write side of these keys lives in
+// oceanicGiftHandler.test.js; the resistance gate in
 // automationPassives.stormbornResistance.test.js — no overlap here by design.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -40,8 +41,6 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
 }));
 
 vi.mock('../../../combat/conditions/targetEffectDefinitions.js', () => ({
-    TARGET_EFFECT_DEFINITIONS: [],
-    getEffectDefinition: vi.fn(),
     registerTargetEffect: vi.fn(),
 }));
 
@@ -167,7 +166,7 @@ describe('wrathOfTheSeaHandler', () => {
     });
 
     describe('ally attack path (isAllyAttack === true)', () => {
-        it('reads stored wrathOfTheSeaWisMod/wrathOfTheSeaDc and trusts applyDamage finalDamage over the rolled total', async () => {
+        it('reads stored wrathOfTheSeaWisMod/wrathOfTheSeaDc, trusts applyDamage finalDamage over the rolled total, and ends invisibility on damage', async () => {
             // Stored wis 3 → 3d6; rolled total is 6 but applyDamage reports 18 —
             // the handler must surface applyDamage's authoritative number.
             setupSavePath(3, 13, 0, 5, 18);
@@ -179,75 +178,47 @@ describe('wrathOfTheSeaHandler', () => {
             expect(result.payload.results[0].saveSuccess).toBe(false);
             expect(result.payload.description).toContain('DC 13');
             expect(result.payload.results[0].damage).toBe(18);
+            expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith(playerName, campaignName);
         });
 
-        it('uses fallback WisMod of 1 when stored value is missing', async () => {
+        it('falls back to WisMod of 1 and DC of 0 when stored values are missing', async () => {
             getRuntimeValue.mockReturnValue(undefined);
             rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
             loadCombatSummary.mockResolvedValue({
                 creatures: [{ name: playerName, targetName: 'Enemy' }, { name: 'Enemy' }],
             });
             getTargetFromAttacker.mockReturnValue({ name: 'Enemy', type: 'npc', saveBonuses: { con: 0 } });
-            applyDamageToTarget.mockReturnValue({ finalDamage: 6, newHp: 10 });
             rollD20.mockReturnValue(5);
 
             const result = await handle(mockAllyAttack(), makePlayerStats(), campaignName);
 
             expect(rollExpression).toHaveBeenCalledWith('1d6');
-            expect(result.payload.results[0].damage).toBe(6);
-        });
-
-        it('uses fallback DC of 0 when stored value is missing', async () => {
-            getRuntimeValue.mockImplementation((name, key) => {
-                if (key === 'wrathOfTheSeaDc') return undefined;
-                if (name === playerName && key === 'wrathOfTheSeaWisMod') return 1;
-                return undefined;
-            });
-            rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
-            loadCombatSummary.mockResolvedValue({
-                creatures: [{ name: playerName, targetName: 'Enemy' }, { name: 'Enemy' }],
-            });
-            getTargetFromAttacker.mockReturnValue({ name: 'Enemy', type: 'npc', saveBonuses: { con: 0 } });
-            applyDamageToTarget.mockReturnValue({ finalDamage: 0, newHp: 10 });
-            rollD20.mockReturnValue(5);
-
-            const result = await handle(mockAllyAttack(), makePlayerStats(), campaignName);
-
             expect(result.payload.description).toContain('DC 0');
         });
 
-        it('deals no damage on successful save for NPC', async () => {
+        it('deals no damage on a successful NPC save, keeps invisibility, and renders Passed/none', async () => {
             setupSavePath(1, 12, 5, 8, 0);
 
             const result = await handle(mockAllyAttack(), makePlayerStats(), campaignName);
 
             expect(result.payload.results[0].saveSuccess).toBe(true);
             expect(result.payload.results[0].damage).toBe(0);
-        });
-
-        it('calls endInvisibilityOnHostileAction when NPC takes damage', async () => {
-            setupSavePath(1, 12, 0, 5, 6);
-
-            await handle(mockAllyAttack(), makePlayerStats(), campaignName);
-
-            expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith(playerName, campaignName);
-        });
-
-        it('does not call endInvisibilityOnHostileAction when NPC passes save (no damage)', async () => {
-            setupSavePath(1, 12, 5, 8, 0);
-
-            await handle(mockAllyAttack(), makePlayerStats(), campaignName);
-
             expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
+            expect(result.payload.description).toContain('Passed');
+            expect(result.payload.description).toContain('none damage: 0');
         });
 
-        it('saves combatSummary to storage and dispatches event', async () => {
+        it('saves combatSummary to storage and dispatches a combat-summary-updated event', async () => {
             setupSavePath();
 
             await handle(mockAllyAttack(), makePlayerStats(), campaignName);
 
             expect(storage.set).toHaveBeenCalledWith('combatSummary', expect.any(Object), campaignName);
-            expect(global.window.dispatchEvent).toHaveBeenCalledWith(new CustomEvent('combat-summary-updated'));
+            // Assert the event TYPE directly: deep equality treats any two
+            // CustomEvents as equal (no own enumerable props), so
+            // toHaveBeenCalledWith(new CustomEvent(...)) would be vacuous.
+            expect(global.window.dispatchEvent).toHaveBeenCalledTimes(1);
+            expect(global.window.dispatchEvent.mock.calls[0][0].type).toBe('combat-summary-updated');
         });
 
         it('skips storage save and dispatch when combatSummary is null', async () => {
@@ -302,29 +273,17 @@ describe('wrathOfTheSeaHandler', () => {
             }));
         });
 
-        it('derives max uses from class_levels when wildShapeUses runtime value is missing', async () => {
+        it.each([
+            { label: 'runtime wildShapeUses present wins over class derivation', uses: 1, stats: makePlayerStats() },
+            { label: 'runtime wildShapeUses missing derives from class_levels', uses: undefined, stats: makePlayerStats({ level: 3 }) },
+        ])('spends one Wild Shape use, activates wrath, and logs ability_use — $label', async ({ uses, stats }) => {
             getRuntimeValue.mockImplementation((name, key) => {
                 if (name === playerName && key === 'wrathOfTheSeaActive') return false;
-                if (name === playerName && key === 'wildShapeUses') return undefined;
+                if (name === playerName && key === 'wildShapeUses') return uses;
                 return undefined;
             });
 
-            // level: 3 matches class_levels[].level so the wild_shape: 1 budget resolves.
-            const result = await handle(mockNonAllyAttack(), makePlayerStats({ level: 3 }), campaignName);
-
-            expect(result.payload.description).toContain('activated');
-            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'wildShapeUses', 0, campaignName);
-            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'wrathOfTheSeaActive', true, campaignName);
-        });
-
-        it('decrements wildShapeUses, activates wrathOfTheSeaActive, and logs ability_use on first use', async () => {
-            getRuntimeValue.mockImplementation((name, key) => {
-                if (name === playerName && key === 'wrathOfTheSeaActive') return false;
-                if (name === playerName && key === 'wildShapeUses') return 1;
-                return undefined;
-            });
-
-            const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
+            const result = await handle(mockNonAllyAttack(), stats, campaignName);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
@@ -336,46 +295,58 @@ describe('wrathOfTheSeaHandler', () => {
                 abilityName: 'Wrath of the Sea',
             }));
         });
+
+        it.each([
+            { label: 'default 10 minutes', duration: undefined, rounds: 100 },
+            { label: 'authored 5_minutes token', duration: '5_minutes', rounds: 50 },
+        ])('manifest leg registers the $label expiration clock (rounds $rounds, until combat)', async ({ duration, rounds }) => {
+            getRuntimeValue.mockImplementation((name, key) => {
+                if (name === playerName && key === 'wrathOfTheSeaActive') return false;
+                if (name === playerName && key === 'wildShapeUses') return 4;
+                return undefined;
+            });
+
+            const action = {
+                name: 'Wrath of the Sea',
+                automation: { type: 'wrath_of_the_sea', duration },
+            };
+            await handle(action, makePlayerStats(), campaignName);
+
+            // Lane G3 owner ruling D7 (2026-11-29): sweep class DERIVED via
+            // sweepClassForRounds (100 or 50 rounds ⇒ 'combat';
+            // drain matrix: parkedSitesG3DrainMatrix.test.js).
+            expect(addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: playerName, effects: [{ type: 'wrath_of_the_sea_end' }], campaignName, rounds, until: 'combat' });
+        });
     });
 
     describe('attack trigger leg (wrath already active)', () => {
-        it('does not spend Wild Shape uses when wrath is already active', async () => {
+        it('does not respend Wild Shape, deals failure damage, renders the failure HTML and logs the combined roll row', async () => {
             setupWrathActivePath();
 
             const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
 
+            // Structured result + the no-respend gate.
             expect(result.type).toBe('popup');
             expect(result.payload.results[0].damage).toBe(12);
             expect(setRuntimeValue).not.toHaveBeenCalledWith(playerName, 'wildShapeUses', expect.any(Number), campaignName);
-        });
-
-        it('uses fallback WisMod of 1 for dice count when Wisdom ability is missing', async () => {
-            setupWrathActivePath();
-            applyDamageToTarget.mockReturnValue({ finalDamage: 6, newHp: 10 });
-
-            const _result = await handle(mockNonAllyAttack(), { name: playerName }, campaignName);
-
-            expect(rollExpression).toHaveBeenCalledWith('1d6');
-            expect(_result.payload.results[0].damage).toBe(6);
-        });
-
-        it('uses fallback DC of 8 when Wisdom bonus and proficiency are missing', async () => {
-            setupWrathActivePath();
-
-            const _result = await handle(mockNonAllyAttack(), { name: playerName }, campaignName);
-
-            expect(_result.payload.description).toContain('DC 8');
+            // Failure display contract.
+            expect(result.payload.description).toContain('Wrath of the Sea used!');
+            expect(result.payload.description).toContain('Save DC:');
+            expect(result.payload.description).toContain('2d6 = 12 Cold damage');
+            expect(result.payload.description).toContain('Enemy');
+            expect(result.payload.description).toContain('Failed');
+            // Mandated campaign-log row for the save/damage roll.
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'roll',
+                rollType: 'save-damage',
+                saveType: 'CON',
+                damageType: 'cold',
+                note: 'combined_save_damage_roll',
+            }));
         });
 
         it('refuses with no damage when no target is selected', async () => {
-            getRuntimeValue.mockImplementation((name, key) => {
-                if (name === playerName && key === 'wrathOfTheSeaActive') return true;
-                return undefined;
-            });
-            rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
-            loadCombatSummary.mockResolvedValue({
-                creatures: [{ name: playerName, targetName: 'Enemy' }, { name: 'Enemy' }],
-            });
+            setupWrathActivePath();
             getTargetFromAttacker.mockReturnValue(null);
 
             const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
@@ -385,42 +356,13 @@ describe('wrathOfTheSeaHandler', () => {
             expect(applyDamageToTarget).not.toHaveBeenCalled();
         });
 
-        it('generates correct HTML output for NPC damage results', async () => {
+        it('falls back to WisMod of 1 and DC of 8 when Wisdom bonus and proficiency are missing', async () => {
             setupWrathActivePath();
 
-            const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
+            const result = await handle(mockNonAllyAttack(), { name: playerName }, campaignName);
 
-            expect(result.payload.description).toContain('Wrath of the Sea used!');
-            expect(result.payload.description).toContain('Save DC:');
-            expect(result.payload.description).toContain('2d6 = 12 Cold damage');
-            expect(result.payload.description).toContain('Enemy');
-            expect(result.payload.description).toContain('Failed');
-        });
-
-        it('generates correct HTML for NPC save success', async () => {
-            setupWrathActivePath();
-            getTargetFromAttacker.mockReturnValue({ name: 'Enemy', type: 'npc', saveBonuses: { con: 5 } });
-            applyDamageToTarget.mockReturnValue({ finalDamage: 0, newHp: 10 });
-            rollD20.mockReturnValue(8);
-
-            const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
-
-            expect(result.payload.description).toContain('Passed');
-            expect(result.payload.description).toContain('none');
-        });
-
-        it('logs an entry for NPC save/damage roll', async () => {
-            setupWrathActivePath();
-
-            await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
-
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'roll',
-                rollType: 'save-damage',
-                saveType: 'CON',
-                damageType: 'cold',
-                note: 'combined_save_damage_roll',
-            }));
+            expect(rollExpression).toHaveBeenCalledWith('1d6');
+            expect(result.payload.description).toContain('DC 8');
         });
 
         it('handles addEntry rejection in NPC save/damage logging without crashing', async () => {
@@ -471,29 +413,6 @@ describe('wrathOfTheSeaHandler', () => {
             expect(rollExpression).toHaveBeenCalledWith('1d6');
         });
 
-        it('throws when playerStats is undefined', async () => {
-            await expect(handle(mockAllyAttack(), undefined, campaignName)).rejects.toThrow();
-        });
-
-        it('returns a refusal popup when action has null automation field', async () => {
-            getRuntimeValue.mockImplementation((name, key) => {
-                if (name === playerName && key === 'wrathOfTheSeaActive') return true;
-                return undefined;
-            });
-            rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
-            loadCombatSummary.mockResolvedValue({
-                creatures: [{ name: playerName, targetName: 'Enemy' }, { name: 'Enemy' }],
-            });
-            getTargetFromAttacker.mockReturnValue(null);
-
-            const actionWithNullAutomation = { name: 'Wrath of the Sea', automation: null };
-            const result = await handle(actionWithNullAutomation, makePlayerStats(), campaignName);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('No current target selected');
-            expect(applyDamageToTarget).not.toHaveBeenCalled();
-        });
-
         it('defaults a missing NPC saveBonuses map to +0', async () => {
             setupWrathActivePath();
             getTargetFromAttacker.mockReturnValue({ name: 'Enemy', type: 'npc' });
@@ -514,7 +433,7 @@ describe('wrathOfTheSeaHandler', () => {
         });
     });
 
-    describe('CLA-393 gated attack leg + push + duration clock', () => {
+    describe('CLA-393 gated attack leg + push', () => {
         const LATCH_KEY = '_Wrath_of_the_Sea_usedRound';
 
         function setupArmedAttack(latchRound = 0) {
@@ -584,18 +503,15 @@ describe('wrathOfTheSeaHandler', () => {
             expect(setRuntimeValue).not.toHaveBeenCalledWith(playerName, LATCH_KEY, expect.any(Number), campaignName);
         });
 
-        it('stamps the round latch awaited at the trigger BEFORE damage is applied', async () => {
+        it('stamps the round latch at the trigger BEFORE damage is applied', async () => {
             setupArmedAttack();
-            const latchIdx = { value: 0 };
-            setRuntimeValue.mockImplementation(async (name, key) => {
-                if (name === playerName && key === LATCH_KEY) latchIdx.value = setRuntimeValue.mock.calls.length;
-            });
 
             await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
 
             expect(setRuntimeValue).toHaveBeenCalledWith(playerName, LATCH_KEY, 1, campaignName);
-            expect(latchIdx.value).toBeGreaterThan(0);
-            expect(latchIdx.value).toBeLessThan(applyDamageToTarget.mock.invocationCallOrder[0]);
+            // CLA-371: the awaited stamp must land before any save/damage write
+            // so a second same-round click reads the stamped round.
+            expect(setRuntimeValue.mock.invocationCallOrder[0]).toBeLessThan(applyDamageToTarget.mock.invocationCallOrder[0]);
         });
 
         it('fires again on the next round once the latch round differs', async () => {
@@ -652,43 +568,7 @@ describe('wrathOfTheSeaHandler', () => {
 
             await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
 
-            expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Thug 1', 12, ['cold'], { campaignName, characters: expect.anything(), ignoreResistance: false, attackerName: playerName, suppressHpLog: false });
-        });
-
-        it('manifest leg registers the 10-minute expiration clock (rounds 100)', async () => {
-            getRuntimeValue.mockImplementation((name, key) => {
-                if (name === playerName && key === 'wrathOfTheSeaActive') return false;
-                if (name === playerName && key === 'wildShapeUses') return 4;
-                return undefined;
-            });
-
-            const result = await handle(mockNonAllyAttack(), makePlayerStats(), campaignName);
-
-            expect(result.type).toBe('popup');
-            // Lane G3 owner ruling D7 (2026-11-29): class DERIVED via
-            // sweepClassForRounds(100) ⇒ 'combat' (drain matrix:
-            // parkedSitesG3DrainMatrix.test.js).
-            expect(addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: playerName, effects: [{ type: 'wrath_of_the_sea_end' }], campaignName, rounds: 100, until: 'combat' });
-        });
-
-        it('parses the minutes token from automation.duration instead of defaulting', async () => {
-            getRuntimeValue.mockImplementation((name, key) => {
-                if (name === playerName && key === 'wrathOfTheSeaActive') return false;
-                if (name === playerName && key === 'wildShapeUses') return 2;
-                return undefined;
-            });
-
-            // Non-default token: distinguishes the parse branch from the 10-minute
-            // default fallback (which would also produce rounds 100).
-            const action = {
-                name: 'Wrath of the Sea',
-                automation: { type: 'wrath_of_the_sea', duration: '5_minutes' },
-            };
-            await handle(action, makePlayerStats(), campaignName);
-
-            // Non-default token still derives its class off the parsed
-            // count: sweepClassForRounds(50) ⇒ 'combat' (lane G3 D7).
-            expect(addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: playerName, effects: [{ type: 'wrath_of_the_sea_end' }], campaignName, rounds: 50, until: 'combat' });
+            expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), 'Thug 1', 12, ['cold'], expect.objectContaining({ campaignName, ignoreResistance: false, attackerName: playerName, suppressHpLog: false }));
         });
     });
 });

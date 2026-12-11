@@ -1,10 +1,16 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-10
 // Guard ownership for the useSpellMetamagicFlow exposed surface: every
 // confirm/skip/two-stage handler must be a side-effect-free no-op when
-// invoked WITHOUT pending state (misfire protection). A misfired confirm
-// must not spend a slot (prepareSpellCast), log (addEntry), dispatch
-// (onExecute/executeHandler), or apply an effect; a misfired skip must not
-// refund slots (setRuntimeValue / incrementFreeCastResource) or log.
+// invoked WITHOUT pending state (misfire protection). A misfired handler must
+// not dispatch (onExecute/executeHandler), pay (prepareSpellCast), log
+// (addEntry), refund (setRuntimeValue / incrementFreeCastResource), or apply
+// an effect — and its pending/stage key must stay closed.
+// Each lane sweeps EVERY guarded handler in ONE test: the guards are shared
+// factory code (useConfirmableFlow's createConfirmHandler/createSkipHandler
+// and the per-family getPending checks), so one no-pending regression fails
+// every row identically and per-key tests only repeated the same assertion
+// 100+ times. The sweep also type-checks each handler's exposure by name —
+// the WW1 bug class (a spec built a runner that index.js never re-exported).
 // Adding a spell to SIMPLE_SPELL_SPECS / useCustomHandlers / area / complex
 // lanes? Add one row here — the guard sweep owns no-pending coverage.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -225,6 +231,7 @@ function renderFlow() {
 const GUARDED_KEYS = [
   'Aid', 'Bane', 'Bless', 'FaerieFire', 'HolyAura', 'Slow', 'Haste',
   'Invisibility', 'GreaterInvisibility', 'FeignDeath', 'Heal', 'Longstrider',
+  'TrueSeeing', 'WindWalk',
   'SpareTheDying', 'BeaconOfHope', 'HeroesFeast', 'AuraOfLife', 'AuraOfPurity',
   'CircleOfPower', 'Compulsion', 'AuraOfVitality', 'DeathWard', 'Heroism',
   'GreaterRestoration', 'LesserRestoration', 'RemoveCurse', 'MageArmor',
@@ -242,169 +249,109 @@ const GUARDED_KEYS = [
 // touching `result`, so one shape covers the whole table.
 const CONFIRM_ARG = ['Goblin A'];
 
-describe('useSpellMetamagicFlow — confirm guards (no pending ⇒ no-op)', () => {
+// Complex lane: hand-written guards (getPending) + createConfirmHandler shapes.
+const COMPLEX_CONFIRM_ROWS = [
+  { handler: 'handleMagicMissileConfirm', arg: { distribution: {} } },
+  { handler: 'handleAnimalShapesTargetConfirm', arg: CONFIRM_ARG },
+  { handler: 'handleTruePolymorphTargetConfirm', arg: CONFIRM_ARG },
+  { handler: 'handleTruePolymorphPathSelect', arg: 'creature_to_creature' },
+];
+// These skips carry no pending check of their own — they delegate to
+// cfClearPending, whose identity check makes a no-pending clear a no-op.
+const COMPLEX_SKIP_ROWS = [
+  { handler: 'handleMagicMissileSkip' },
+  { handler: 'handleAnimalShapesSkip' },
+  { handler: 'handleTruePolymorphSkip' },
+];
+
+// Two-stage lane: stage-2 confirms (getPending-guarded) + stage-2 skips.
+// None of these touch stage state on the no-pending path, so they sweep
+// together against one fresh render.
+const TWO_STAGE_ROWS = [
+  { handler: 'handleResistanceTypeSelect', arg: 'fire', applyFn: applyResistanceEffect },
+  { handler: 'handleEnhanceAbilityConfirm', arg: CONFIRM_ARG, applyFn: applyEnhanceAbilityEffect },
+  { handler: 'handleProtectionFromEnergyTypeSelect', arg: 'fire', applyFn: applyProtectionFromEnergyHandler },
+  { handler: 'handleResistanceSkip' },
+  { handler: 'handleEnhanceAbilitySkip' },
+  { handler: 'handleProtectionFromEnergySkip' },
+];
+const TWO_STAGE_NULL_KEYS = [
+  'pendingResistance', 'resistanceStage',
+  'pendingEnhanceAbility', 'enhanceAbilityStage',
+  'pendingProtectionFromEnergy', 'protectionFromEnergyStage',
+];
+
+// Stage-1 selects intentionally advance the UI stage without pending; the
+// misfire contract here is only that they never execute/log/refund — so they
+// get no null-key assertions.
+const STAGE1_ROWS = [
+  { handler: 'handleResistanceTargetSelect', arg: CONFIRM_ARG },
+  { handler: 'handleProtectionFromEnergyTargetSelect', arg: CONFIRM_ARG },
+  { handler: 'handleEnhanceAbilityAbilitySelect', arg: 'strength' },
+];
+
+// One fresh hook render, every row invoked with nothing armed, then the
+// unified zero-side-effect contract: no dispatch, no payment, no log, no
+// refund, no declared applyFn call, and every nullKey (pending/stage) stays
+// null. Fail-fast keeps diagnosis simple — a shared-guard regression fails
+// every row identically; a missing handler fails the exposure check by name.
+async function sweepMisfire(rows, nullKeys = []) {
+  const { result, onExecute } = renderFlow();
+
+  await act(async () => {
+    for (const row of rows) {
+      const handler = result.current[row.handler];
+      expect(typeof handler, `${row.handler} must be exposed by useSpellMetamagicFlow`).toBe('function');
+      await handler(row.arg);
+    }
+  });
+
+  expect(onExecute).not.toHaveBeenCalled();
+  expect(executeHandler).not.toHaveBeenCalled();
+  expect(prepareSpellCast).not.toHaveBeenCalled();
+  expect(addEntry).not.toHaveBeenCalled();
+  expect(setRuntimeValue).not.toHaveBeenCalled();
+  expect(incrementFreeCastResource).not.toHaveBeenCalled();
+  for (const row of rows) {
+    if (row.applyFn) expect(row.applyFn, `${row.handler} must not apply its effect`).not.toHaveBeenCalled();
+  }
+  for (const key of nullKeys) {
+    expect(result.current[key], `${key} must stay null after a misfire`).toBeNull();
+  }
+}
+
+describe('useSpellMetamagicFlow — misfire guards (no pending ⇒ no-op)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  for (const key of GUARDED_KEYS) {
-    it(`handle${key}Confirm without pending spends nothing, logs nothing, executes nothing`, async () => {
-      const { result, onExecute } = renderFlow();
-
-      await act(async () => {
-        await result.current[`handle${key}Confirm`](CONFIRM_ARG);
-      });
-
-      expect(onExecute).not.toHaveBeenCalled();
-      expect(executeHandler).not.toHaveBeenCalled();
-      expect(prepareSpellCast).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-      expect(result.current[`pending${key}`]).toBeNull();
-    });
-  }
-
-  // Complex lane: hand-written guards (getPending) + createConfirmHandler shapes.
-  const COMPLEX_ROWS = [
-    { handler: 'handleMagicMissileConfirm', arg: { distribution: {} }, pending: 'pendingMagicMissile' },
-    { handler: 'handleAnimalShapesTargetConfirm', arg: CONFIRM_ARG, pending: 'pendingAnimalShapes' },
-    { handler: 'handleTruePolymorphTargetConfirm', arg: CONFIRM_ARG, pending: 'pendingTruePolymorph' },
-    { handler: 'handleTruePolymorphPathSelect', arg: 'creature_to_creature', pending: 'pendingTruePolymorph' },
-  ];
-  for (const row of COMPLEX_ROWS) {
-    it(`${row.handler} without pending is a no-op`, async () => {
-      const { result, onExecute } = renderFlow();
-
-      await act(async () => {
-        await result.current[row.handler](row.arg);
-      });
-
-      expect(onExecute).not.toHaveBeenCalled();
-      expect(prepareSpellCast).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-      expect(result.current[row.pending]).toBeNull();
-    });
-  }
-
-  it('handleGreaterRestorationNoEffects without pending refunds nothing and logs nothing', () => {
-    const { result } = renderFlow();
-
-    act(() => {
-      result.current.handleGreaterRestorationNoEffects();
-    });
-
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(result.current.pendingGreaterRestoration).toBeNull();
-  });
-});
-
-describe('useSpellMetamagicFlow — skip guards (no pending ⇒ no refund, no log)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+  it('every simple/custom/area confirm handler spends, logs, and executes nothing', async () => {
+    await sweepMisfire(
+      GUARDED_KEYS.map(key => ({ handler: `handle${key}Confirm`, arg: CONFIRM_ARG })),
+      GUARDED_KEYS.map(key => `pending${key}`)
+    );
   });
 
-  for (const key of GUARDED_KEYS) {
-    it(`handle${key}Skip without pending refunds nothing and logs nothing`, () => {
-      const { result, onExecute } = renderFlow();
-
-      act(() => {
-        result.current[`handle${key}Skip`]();
-      });
-
-      expect(onExecute).not.toHaveBeenCalled();
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(incrementFreeCastResource).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-      expect(result.current[`pending${key}`]).toBeNull();
-    });
-  }
-
-  for (const row of [
-    { handler: 'handleMagicMissileSkip', pending: 'pendingMagicMissile' },
-    { handler: 'handleAnimalShapesSkip', pending: 'pendingAnimalShapes' },
-    { handler: 'handleTruePolymorphSkip', pending: 'pendingTruePolymorph' },
-  ]) {
-    it(`${row.handler} without pending refunds nothing and logs nothing`, () => {
-      const { result } = renderFlow();
-
-      act(() => {
-        result.current[row.handler]();
-      });
-
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-      expect(result.current[row.pending]).toBeNull();
-    });
-  }
-});
-
-describe('useSpellMetamagicFlow — two-stage guards', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+  it('every skip handler — incl. Greater Restoration no-effects — refunds nothing and logs nothing', async () => {
+    await sweepMisfire(
+      [...GUARDED_KEYS.map(key => ({ handler: `handle${key}Skip` })), { handler: 'handleGreaterRestorationNoEffects' }],
+      GUARDED_KEYS.map(key => `pending${key}`)
+    );
   });
 
-  // Stage-2 confirm: truly guarded (getPending) — must not apply or log.
-  const TWO_STAGE_GUARDS = [
-    { handler: 'handleResistanceTypeSelect', arg: 'fire', stageKey: 'resistanceStage', pending: 'pendingResistance', applyFn: applyResistanceEffect },
-    { handler: 'handleEnhanceAbilityConfirm', arg: CONFIRM_ARG, stageKey: 'enhanceAbilityStage', pending: 'pendingEnhanceAbility', applyFn: applyEnhanceAbilityEffect },
-    { handler: 'handleProtectionFromEnergyTypeSelect', arg: 'fire', stageKey: 'protectionFromEnergyStage', pending: 'pendingProtectionFromEnergy', applyFn: applyProtectionFromEnergyHandler },
-  ];
-  for (const row of TWO_STAGE_GUARDS) {
-    it(`${row.handler} without pending applies nothing and leaves ${row.stageKey} closed`, async () => {
-      const { result } = renderFlow();
+  it('complex-lane confirm handlers do nothing', async () => {
+    await sweepMisfire(COMPLEX_CONFIRM_ROWS, ['pendingMagicMissile', 'pendingAnimalShapes', 'pendingTruePolymorph']);
+  });
 
-      await act(async () => {
-        await result.current[row.handler](row.arg);
-      });
+  it('complex-lane skip handlers refund nothing and log nothing', async () => {
+    await sweepMisfire(COMPLEX_SKIP_ROWS, ['pendingMagicMissile', 'pendingAnimalShapes', 'pendingTruePolymorph']);
+  });
 
-      expect(row.applyFn).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-      expect(prepareSpellCast).not.toHaveBeenCalled();
-      expect(result.current[row.stageKey]).toBeNull();
-      expect(result.current[row.pending]).toBeNull();
-    });
-  }
+  it('two-stage stage-2 confirm/skip misfires apply nothing and leave stages closed', async () => {
+    await sweepMisfire(TWO_STAGE_ROWS, TWO_STAGE_NULL_KEYS);
+  });
 
-  // Stage-2 skip: guarded — stage must stay closed, no refund, no log.
-  const TWO_STAGE_SKIPS = [
-    { handler: 'handleResistanceSkip', stageKey: 'resistanceStage', pending: 'pendingResistance' },
-    { handler: 'handleEnhanceAbilitySkip', stageKey: 'enhanceAbilityStage', pending: 'pendingEnhanceAbility' },
-    { handler: 'handleProtectionFromEnergySkip', stageKey: 'protectionFromEnergyStage', pending: 'pendingProtectionFromEnergy' },
-  ];
-  for (const row of TWO_STAGE_SKIPS) {
-    it(`${row.handler} without pending leaves ${row.stageKey} closed and refunds nothing`, () => {
-      const { result } = renderFlow();
-
-      act(() => {
-        result.current[row.handler]();
-      });
-
-      expect(result.current[row.stageKey]).toBeNull();
-      expect(result.current[row.pending]).toBeNull();
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-    });
-  }
-
-  // Stage-1 selects intentionally advance the UI stage without pending;
-  // the misfire guard here is that they never execute/log/refund.
-  const STAGE1_MISFIRES = [
-    { handler: 'handleResistanceTargetSelect', arg: CONFIRM_ARG },
-    { handler: 'handleProtectionFromEnergyTargetSelect', arg: CONFIRM_ARG },
-    { handler: 'handleEnhanceAbilityAbilitySelect', arg: 'strength' },
-  ];
-  for (const row of STAGE1_MISFIRES) {
-    it(`${row.handler} misfire without pending never executes, logs, or refunds`, async () => {
-      const { result, onExecute } = renderFlow();
-
-      await act(async () => {
-        await result.current[row.handler](row.arg);
-      });
-
-      expect(onExecute).not.toHaveBeenCalled();
-      expect(executeHandler).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled();
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-  }
+  it('stage-1 selects never execute, log, or refund without pending', async () => {
+    await sweepMisfire(STAGE1_ROWS);
+  });
 });

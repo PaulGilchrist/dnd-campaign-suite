@@ -1,19 +1,17 @@
-// @maintained-by-ai 2026-10-16: 2026-10-16
+// @maintained-by-ai 2026-12-11
 //
 // SP-110 spareTheDyingHandler EXECUTION lane — automation/index.js registry
-// `spare_the_dying` (handle → automation_info picker). The dead
-// `spare_the_dying_apply` key was purged 2026-11-29 — applySpareTheDyingEffect
-// is live via the useSimpleSpellHandlers direct import (the spellCastService
-// triggerSpells.js and useSpellMetamagicFlow pending-confirm flows never
-// dispatched the *_apply type). Rules checked against spells.json
-// (5e + 2024): "You touch a living creature that has 0 hit points... has no
-// effect on undead or constructs." Stabilization model: target STAYS at 0 HP
-// and gains 3 successful death saves — it is never healed to 1 HP.
-// Canonical HP truth: PCs via the runtime store, monsters via combatSummary
-// currentHp only (pitfall 29); canonical-dead monsters need deathSaves to be
-// dying-modelled. The isSpareTheDyingTarget edge MATRIX is canonically pinned
-// in spellGates.spareTheDying.test.js (gate lane) — this lane keeps one row
-// per predicate input path as wiring evidence and OWNS the write semantics,
+// `spare_the_dying` (handle → automation_info picker; applySpareTheDying is
+// re-exported as applySpareTheDyingEffect for the useSimpleSpellHandlers
+// confirm flow — the old dead `spare_the_dying_apply` key was purged
+// 2026-11-29). Rules checked against spells.json (5e + 2024): "You touch a
+// living creature that has 0 hit points... has no effect on undead or
+// constructs." Stabilization model: target STAYS at 0 HP and gains 3
+// successful death saves — it is never healed to 1 HP. Canonical HP truth:
+// PCs via the runtime store, monsters via combatSummary currentHp only
+// (pitfall 29). The isSpareTheDyingTarget predicate matrix is canonically
+// pinned in spellGates.spareTheDying.test.js (gate lane); this lane runs the
+// REAL predicate through the handler and OWNS the write semantics,
 // campaign-log entries, and popup-envelope/target-shape composition.
 
 import { handle, applySpareTheDying } from './spareTheDyingHandler.js'
@@ -31,6 +29,7 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn(),
 }))
 
+// rangeValidation pulls the map/runtime chain via rangeCheck — isolate it.
 vi.mock('../../../rules/combat/rangeValidation.js', () => ({
     rangeToFeet: vi.fn(() => 15),
 }))
@@ -56,14 +55,18 @@ describe('spareTheDyingHandler', () => {
     })
 
     describe('handle — automation_info picker popup', () => {
-        it('offers dying PCs with the full popup envelope and target shape', async () => {
+        it('offers dying non-caster PCs with the full popup envelope and target shape, excluding the dying caster', async () => {
             getCombatContext.mockResolvedValue({
                 creatures: [
+                    { name: 'Cleric', type: 'player' },
                     { name: 'Ally1', type: 'player' },
                     { name: 'Ally2', type: 'player' },
                 ],
             })
+            // All three PCs are dying at 0 HP — the caster must still be
+            // filtered out of targets even while himself at death's door.
             getRuntimeValue.mockImplementation(runtimeHp({
+                Cleric: { currentHitPoints: 0, isDead: null },
                 Ally1: { currentHitPoints: 0, isDead: null },
                 Ally2: { currentHitPoints: 0, isDead: null },
             }))
@@ -85,33 +88,11 @@ describe('spareTheDyingHandler', () => {
                     range: '15 feet',
                     rangeFt: 15,
                     targets: [
-                        { name: 'Ally1', isValidTarget: true, hp: 0, isDead: false, type: undefined },
-                        { name: 'Ally2', isValidTarget: true, hp: 0, isDead: false, type: undefined },
+                        { name: 'Ally1', isValidTarget: true, hp: 0, isDead: false },
+                        { name: 'Ally2', isValidTarget: true, hp: 0, isDead: false },
                     ],
                 },
             })
-        })
-
-        it('excludes the caster even when dying', async () => {
-            getCombatContext.mockResolvedValue({
-                creatures: [
-                    { name: 'Cleric', type: 'player' },
-                    { name: 'Ally1', type: 'player' },
-                ],
-            })
-            getRuntimeValue.mockImplementation(runtimeHp({
-                Ally1: { currentHitPoints: 0 },
-                Cleric: { currentHitPoints: 0 },
-            }))
-
-            const result = await handle(
-                { name: 'Spare the Dying', spell: {}, playerStats },
-                { name: 'Cleric' },
-                campaignName,
-                null
-            )
-
-            expect(result.payload.targets.map(t => t.name)).toEqual(['Ally1'])
         })
 
         it('offers dying-modelled monsters from cs.currentHp with cs type shaping', async () => {
@@ -135,25 +116,18 @@ describe('spareTheDyingHandler', () => {
             ])
         })
 
-        it('reports no valid targets for a roster rejected on every predicate path', async () => {
-            // One creature per isSpareTheDyingTarget rejection path (matrix owner:
-            // spellGates.spareTheDying.test.js): healthy PC, dead PC, Stable PC,
-            // healthy monster, canonical-dead monster, undead, construct.
+        it('reports the no-valid-targets popup when both HP source paths reject', async () => {
+            // One creature per HP-source path (predicate matrix owner:
+            // spellGates.spareTheDying.test.js) — the handler must reach the
+            // empty-targets branch from either runtime HP or cs.currentHp.
             getCombatContext.mockResolvedValue({
                 creatures: [
                     { name: 'HealthyAlly', type: 'player' },
-                    { name: 'DeadAlly', type: 'player' },
-                    { name: 'StableAlly', type: 'player' },
                     { name: 'Thug 1', type: 'npc', monsterType: 'humanoid', currentHp: 32 },
-                    { name: 'Thug 2', type: 'npc', monsterType: 'humanoid', currentHp: 0 },
-                    { name: 'Zombie', type: 'npc', monsterType: 'Undead', currentHp: 0, deathSaves: [false, false, false] },
-                    { name: 'IronGolem', type: 'npc', monsterType: 'Construct', currentHp: 0, deathSaves: [false, false, false] },
                 ],
             })
             getRuntimeValue.mockImplementation(runtimeHp({
                 HealthyAlly: { currentHitPoints: 10 },
-                DeadAlly: { currentHitPoints: 0, isDead: 1 },
-                StableAlly: { currentHitPoints: 0, deathSaves: [true, true, true] },
             }))
 
             const result = await handle(
@@ -165,6 +139,7 @@ describe('spareTheDyingHandler', () => {
 
             expect(result.type).toBe('popup')
             expect(result.payload.description).toBe('No valid targets found. Target must have 0 HP, not be dead, and not be undead or a construct.')
+            expect(result.payload.targets).toBeUndefined()
         })
 
         it('returns error when no combat context', async () => {
@@ -190,10 +165,12 @@ describe('spareTheDyingHandler', () => {
             ],
         }
 
-        it('stabilizes WITHOUT healing: deathSaves + deathFailures stamped, currentHitPoints never written', async () => {
+        it('stabilizes a dying PC WITHOUT healing: stamps death saves, preserves existing deathFailures, never writes currentHitPoints, logs both entries, returns the Stable popup', async () => {
             getCombatContext.mockResolvedValue(dyingCs)
+            // deathFailures is deliberately NOT the [false,false,false]
+            // fallback so the preserve-and-rewrite path is discriminated.
             getRuntimeValue.mockImplementation(runtimeHp({
-                Ally1: { currentHitPoints: 0, deathFailures: [false, false, false] },
+                Ally1: { currentHitPoints: 0, deathFailures: [false, false, true] },
             }))
 
             const result = await applySpareTheDying(
@@ -204,9 +181,12 @@ describe('spareTheDyingHandler', () => {
                 { targetName: 'Ally1' }
             )
 
+            // Exactly two writes, both accounted for — no currentHitPoints
+            // write exists (SP-110: stabilization never heals).
             expect(setRuntimeValue).toHaveBeenCalledTimes(2)
             expect(setRuntimeValue).toHaveBeenCalledWith('Ally1', 'deathSaves', [true, true, true], campaignName)
-            expect(setRuntimeValue).toHaveBeenCalledWith('Ally1', 'deathFailures', [false, false, false], campaignName)
+            expect(setRuntimeValue).toHaveBeenCalledWith('Ally1', 'deathFailures', [false, false, true], campaignName)
+
             expect(result).toEqual({
                 type: 'popup',
                 payload: {
@@ -216,22 +196,8 @@ describe('spareTheDyingHandler', () => {
                     description: 'Ally1 becomes Stable and remains at 0 Hit Points.',
                 },
             })
-        })
 
-        it('logs ability_use and spell_effect entries naming Spare the Dying + Stable', async () => {
-            getCombatContext.mockResolvedValue(dyingCs)
-            getRuntimeValue.mockImplementation(runtimeHp({
-                Ally1: { currentHitPoints: 0, deathFailures: [false, false, false] },
-            }))
-
-            await applySpareTheDying(
-                { name: 'Spare the Dying' },
-                playerStats,
-                campaignName,
-                null,
-                { targetName: 'Ally1' }
-            )
-
+            expect(addEntry).toHaveBeenCalledTimes(2)
             expect(addEntry).toHaveBeenCalledWith(campaignName, {
                 type: 'ability_use',
                 characterName: 'Cleric',
@@ -250,16 +216,13 @@ describe('spareTheDyingHandler', () => {
             })
         })
 
-        it.each([
-            { desc: 'healthy PC is rejected by the runtime HP path', cs: dyingCs, runtime: { Ally1: { currentHitPoints: 45 } }, target: 'Ally1' },
-            { desc: 'canonical-dead monster is rejected by the cs path', cs: { creatures: [{ name: 'Thug 2', type: 'npc', monsterType: 'humanoid', currentHp: 0 }] }, runtime: {}, target: 'Thug 2' },
-            { desc: 'undead and constructs are rejected even when dying-modelled', cs: { creatures: [
-                { name: 'Zombie', type: 'npc', monsterType: 'Undead', currentHp: 0, deathSaves: [false, false, false] },
-                { name: 'IronGolem', type: 'npc', monsterType: 'Construct', currentHp: 0, deathSaves: [false, false, false] },
-            ] }, runtime: {}, target: 'Zombie' },
-        ])('refuses with no writes and console.error when $desc', async ({ cs, runtime, target }) => {
-            getCombatContext.mockResolvedValue(cs)
-            getRuntimeValue.mockImplementation(runtimeHp(runtime))
+        it('refuses a re-validation rejection with no writes, no log entries, and console.error', async () => {
+            // Healthy PC at 45 HP fails the re-validation gate (predicate
+            // matrix owner: spellGates.spareTheDying.test.js).
+            getCombatContext.mockResolvedValue(dyingCs)
+            getRuntimeValue.mockImplementation(runtimeHp({
+                Ally1: { currentHitPoints: 45 },
+            }))
             const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
             const result = await applySpareTheDying(
@@ -267,21 +230,23 @@ describe('spareTheDyingHandler', () => {
                 playerStats,
                 campaignName,
                 null,
-                { targetName: target }
+                { targetName: 'Ally1' }
             )
 
             expect(result.payload.type).toBe('automation_info')
-            expect(result.payload.description).toBe(`${target} is no longer a valid target for Spare the Dying. Target must be a living creature at 0 Hit Points.`)
+            expect(result.payload.description).toBe('Ally1 is no longer a valid target for Spare the Dying. Target must be a living creature at 0 Hit Points.')
             expect(setRuntimeValue).not.toHaveBeenCalled()
             expect(addEntry).not.toHaveBeenCalled()
-            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining(target))
+            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('Ally1'))
             errSpy.mockRestore()
         })
 
-        it('stabilizes a dying-modelled monster via cs, healing nothing', async () => {
+        it('stabilizes a dying-modelled monster via cs, healing nothing and defaulting missing deathFailures', async () => {
             getCombatContext.mockResolvedValue({
                 creatures: [{ name: 'Thug 3', type: 'npc', monsterType: 'humanoid', currentHp: 0, deathSaves: [false, false, false] }],
             })
+            // No runtime entry for the monster — deathFailures falls back to
+            // the [false,false,false] default.
             getRuntimeValue.mockImplementation(() => undefined)
 
             const result = await applySpareTheDying(

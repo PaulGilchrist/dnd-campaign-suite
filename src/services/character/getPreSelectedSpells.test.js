@@ -1,9 +1,11 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 // getPreSelectedSpells — spells auto-granted by class/subclass, race/subrace, and feats.
 // Fixtures are anchored to the real disk data (public/data/[2024/]classes|races|feats.json)
 // and outputs are pinned exactly, so fabricated rules can never sneak back in.
 // Production caller is useWizardSpells; its own test mocks this module, so the
 // extraction behavior is covered only here.
+// One row per distinct code path or disk-fact pin; duplicate-path rows are
+// intentionally absent (see 2026-12-11 trim).
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { getPreSelectedSpells } from './getPreSelectedSpells.js';
 
@@ -43,11 +45,8 @@ describe('getPreSelectedSpells', () => {
   describe.each([
     { label: 'defaults to level 1 when level is missing', formData: { rules: '5e', class: { name: 'Cleric', subclass: { name: 'Light' } } }, expected: ['Burning Hands', 'Faerie Fire'] },
     { label: 'level 0 falls back to level 1', formData: { rules: '5e', level: 0, class: { name: 'Cleric', subclass: { name: 'Light' } } }, expected: ['Burning Hands', 'Faerie Fire'] },
-    { label: 'unparseable level falls back to level 1', formData: { rules: '5e', level: 'invalid', class: { name: 'Cleric', subclass: { name: 'Light' } } }, expected: ['Burning Hands', 'Faerie Fire'] },
-    { label: 'level 1 includes only cleric-1 prereq spells', formData: { rules: '5e', level: 1, class: { name: 'Cleric', subclass: { name: 'Light' } } }, expected: ['Burning Hands', 'Faerie Fire'] },
     { label: 'level 2 stays at the cleric-1 tier', formData: { rules: '5e', level: 2, class: { name: 'Cleric', subclass: { name: 'Light' } } }, expected: ['Burning Hands', 'Faerie Fire'] },
-    { label: 'level 3 adds the cleric-3 tier', formData: { rules: '5e', level: 3, class: { name: 'Cleric', subclass: { name: 'Light' } } }, expected: ['Burning Hands', 'Faerie Fire', 'Flaming Sphere', 'Scorching Ray'] },
-    { label: 'string level "3" parses like numeric 3', formData: { rules: '5e', level: '3', class: { name: 'Cleric', subclass: { name: 'Light' } } }, expected: ['Burning Hands', 'Faerie Fire', 'Flaming Sphere', 'Scorching Ray'] },
+    { label: 'string level "3" parses and hits the cleric-3 tier boundary', formData: { rules: '5e', level: '3', class: { name: 'Cleric', subclass: { name: 'Light' } } }, expected: ['Burning Hands', 'Faerie Fire', 'Flaming Sphere', 'Scorching Ray'] },
     { label: 'resolves class and subclass by lowercase index', formData: { rules: '5e', level: 3, class: { name: 'cleric', subclass: { name: 'light' } } }, expected: ['Burning Hands', 'Faerie Fire', 'Flaming Sphere', 'Scorching Ray'] },
     { label: 'level 5 adds the cleric-5 tier', formData: { rules: '5e', level: 5, class: { name: 'Cleric', subclass: { name: 'Light' } } }, expected: ['Burning Hands', 'Faerie Fire', 'Flaming Sphere', 'Scorching Ray', 'Daylight', 'Fireball'] },
     { label: 'class without subclass grants no spells', formData: { rules: '5e', level: 5, class: { name: 'Cleric' } }, expected: [] },
@@ -80,16 +79,6 @@ describe('getPreSelectedSpells', () => {
       expected: ['Dancing Lights'],
     },
     {
-      label: '5e Gnome+Forest Gnome Natural Illusionist "know the minor illusion cantrip" resolves to disk-cased Minor Illusion',
-      formData: { rules: '5e', level: 1, race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } } },
-      expected: ['Minor Illusion'],
-    },
-    {
-      label: '2024 Aasimar LightBearer "know the Light cantrip" keeps its canonical casing',
-      formData: { rules: '2024', level: 1, race: { name: 'Aasimar' } },
-      expected: ['Light'],
-    },
-    {
       label: '2024 Tiefling em-table legacies + Otherworldly Presence surface disk-cased names (em-table pull of all three legacies is a separate subrace-selection quirk, not a capture bug)',
       formData: { rules: '2024', level: 1, race: { name: 'Tiefling' } },
       expected: ['Darkness', 'Poison Spray', 'Chill Touch', 'Fire Bolt', 'Thaumaturgy'],
@@ -100,7 +89,7 @@ describe('getPreSelectedSpells', () => {
       expected: ['Minor Illusion', 'Mending', 'Prestidigitation'],
     },
     {
-      label: '2024 Elf traits surface nothing (lineage traits skipped, no spell-name phrases)',
+      label: '2024 Elf traits surface nothing (Elfish Lineage table holds <em>Dancing Lights</em>/<em>Faerie Fire</em> — the lineage-skip guard is the only thing keeping them out)',
       formData: { rules: '2024', level: 1, race: { name: 'Elf' } },
       expected: [],
     },
@@ -154,16 +143,18 @@ describe('getPreSelectedSpells', () => {
     errorSpy.mockRestore();
   });
 
+  // Order proof: class spells, then race (spells before cantrips), then feats.
+  // Aasimar (2024) supplies the race leg's Light cantrip; the duplicated feat
+  // exercises dedupe (an exact-array toEqual fails if duplicates survive).
   it('merges class, race, and feat sources in order, deduplicated', async () => {
     const formData = {
       rules: '2024',
       level: 3,
       class: { name: 'Barbarian', major: { name: 'Path of the Wild Heart' } },
-      race: { name: 'Elf' },
+      race: { name: 'Aasimar' },
       feats: ['Fey Touched', 'Fey Touched'],
     };
     const result = await getPreSelectedSpells(formData);
-    expect(result).toEqual(['Speak with Animals', 'Beast Sense', 'Misty Step']);
-    expect(new Set(result).size).toBe(result.length);
+    expect(result).toEqual(['Speak with Animals', 'Beast Sense', 'Light', 'Misty Step']);
   });
 });

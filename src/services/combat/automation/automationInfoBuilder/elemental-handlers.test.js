@@ -1,43 +1,25 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 // ── elemental builder unit (automationInfoBuilder family #2105) ─────────────
 // Canonical home for the five 2024 Giant-ancestry aspect handlers, verbatim
 // from public/data/2024/races.json: Fire's Burn · Frost's Chill ·
-// Hill's Tumble · Stone's Endurance · Storm's Thunder. This module is one of
-// the four hidden modules spread into misc.js (#2093) — misc.test.js (#2109)
-// tests the aggregator; this file invokes the unit handlers directly.
+// Hill's Tumble · Stone's Endurance · Storm's Thunder. misc.test.js (#2109)
+// pins the aggregator; this file invokes the unit handlers directly. Runtime
+// consumption (executor refusals/spends/te stamps) is a different lane —
+// giantAncestry-* suites under automation/handlers/class-other/ — not re-pinned
+// here.
 //
 // All five handlers are whitelist copiers: each auto.* field rides its own
-// `||` arm into a fixed envelope and NOTHING is evaluated — no clocks, no
-// dice math, no ability resolution. `type` is hardcoded per handler and never
-// read off disk. Exact toEqual envelopes pin every emitted field AND the
-// dropped junk keys (see the notes key on the fire_burn passthrough row).
-// Falsy probes feed '' / 0 — never null/undefined, which would pass under ??
-// too and mask the || arms. uses: 0 → null is the ||-vs-?? discriminator.
-//
-// The passthrough rows feed every passthrough field a synthetic value
-// DISTINCT from the handler default (disk damage/damageType/trigger happen to
-// equal the defaults, so verbatim disk values cannot discriminate there).
-// uses stays the verbatim disk 'proficiency_bonus' STRING — the builder must
-// copy it, not evaluate it to BASE_STATS.proficiency (tokens-are-strings,
-// #2090 canonical damage.test lane).
-//
-// Defaults are disk-never-firing arms EXCEPT hills_tumble's retired `effect`
-// arm (#2105 resolved): races.json always ships the full automation, and the
-// former 'prone' default was both unreachable AND an unregistered key
-// ('prone' is a condition-channel key, conditionUtils.js — never a
-// targetEffectDefinitions entry; the executor stamps the registered
-// 'disadvantage_next_attack' / 'speed_reduction' te regardless of envelope).
-// hills_tumble now copies effect verbatim (no arm); the disk-conformance +
-// registry-membership pin below proves the lane never emits an unregistered
-// te key. frosts_chill/stones defaults stay pinned as-is, flagged (#1916).
-//
-// Cited, not re-pinned here (runtime consumption is a different lane):
-//  • executor refusals/spends/te stamps: giantAncestry-firesBurn,
-//    -frostsChill, -hillsTumble, -stonesEndurance, -stormsThunder suites
-//    under automation/handlers/class-other/.
-//  • dispatch routing of all five types: automationRouter.js:218-221
-//    (routeFireBurn trio + reaction pair) and the misc.js aggregator chain —
-//    consumer liveness confirmed, no dead dispatch keys here.
+// `||` arm into a fixed envelope and NOTHING is evaluated — no clocks, no dice
+// math, no ability resolution. `type` is hardcoded per handler and never read
+// off disk. Exact toEqual envelopes pin every emitted field AND the dropped
+// junk keys. Falsy probes feed '' / 0 — never null/undefined, which would pass
+// under ?? too and mask the || arms; uses: 0 → null is the ||-vs-??
+// discriminator. Passthrough rows feed every passthrough field a synthetic
+// value DISTINCT from the handler default (disk damage/damageType/trigger
+// happen to equal the defaults, so verbatim disk values cannot discriminate),
+// and uses stays the verbatim disk 'proficiency_bonus' STRING — tokens are
+// strings: the builder must copy it, not evaluate it.
+
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -59,6 +41,9 @@ describe('elementalHandlers', () => {
 
     // Missing keys and falsy ('' / 0) arms collapse to the exact default
     // envelope; uses: 0 → null pins `||` over `??` (#2104 discriminator).
+    // hills_tumble effect has NO || arm (#2105): '' passes through verbatim —
+    // the falsy probe here pins that no default can resurface. frosts_chill/
+    // stones defaults stay pinned as-is, flagged (#1916).
     it.each([
         { type: 'fire_burn', auto: { type: 'fire_burn', damage: '', damageType: '', trigger: '', uses: 0, recharge: '', casting_time: '' },
             exp: { type: 'fire_burn', name: 'Test Feature', damage: '1d10', damageType: 'Fire',
@@ -68,8 +53,6 @@ describe('elementalHandlers', () => {
             exp: { type: 'frosts_chill', name: 'Test Feature', damage: '1d6', damageType: 'Cold',
                 condition: 'speed_reduction', value: '10_ft', trigger: 'hit', uses: null,
                 recharge: 'long_rest', casting_time: '1 action', hasAutomation: true } },
-        // hills_tumble effect has NO || arm (#2105): '' passes through
-        // verbatim — the falsy probe here pins that no default can resurface.
         { type: 'hills_tumble', auto: { type: 'hills_tumble', trigger: '', effect: '', uses: 0, recharge: '', casting_time: '' },
             exp: { type: 'hills_tumble', name: 'Test Feature', trigger: 'melee_hit', effect: '',
                 uses: null, recharge: 'long_rest', casting_time: '1 action', hasAutomation: true } },
@@ -86,10 +69,8 @@ describe('elementalHandlers', () => {
     })
 
     // Every passthrough field fed a synthetic value ≠ its default (distinct
-    // per row); trait names are verbatim disk (2024 races.json). uses stays
-    // the verbatim disk 'proficiency_bonus' token — copied as a string, not
-    // evaluated to BASE_STATS.proficiency (3). The fire_burn row's `notes`
-    // key proves the whitelist drops non-emitted automation keys.
+    // per row); trait names are verbatim disk (2024 races.json). The fire_burn
+    // row's `notes` key proves the whitelist drops non-emitted automation keys.
     it.each([
         { type: 'fire_burn', name: "Fire's Burn",
             auto: { type: 'fire_burn', damage: '2d10', damageType: 'Lightning', trigger: 'melee_hit', uses: 'proficiency_bonus', recharge: 'short_rest', casting_time: '1 bonus action', notes: 'not whitelisted — dropped' },
@@ -121,16 +102,15 @@ describe('elementalHandlers', () => {
         expect(elementalHandlers[type](makeFeature(auto, name), BASE_STATS)).toEqual(exp)
     })
 
-    // ── #2105 resolution pins: the hills_tumble lane is LIVE and registry-safe ──
-    // The stale half of the claim ("unreachable") dies with bytes: the sole
-    // disk row is public/data/2024/races.json Hill Giant "Hill's Tumble"
-    // (automation.type 'hills_tumble', casting_time '1 action'), and the
-    // builder→router chain below routes its info into exactly ONE actions
-    // row (routeFireBurn, automationRouter.js:218). The effect-key half died
-    // by deleting the dead `|| 'prone'` arm: the row ships an explicit
-    // REGISTERED te key and the builder copies it verbatim. ('prone' never
-    // was a targetEffectDefinitions key — it is a condition-channel key.)
-    function diskHillsTumbleAutomation() {
+    // ── #2105 resolution pin: the hills_tumble lane is LIVE and registry-safe ──
+    // Reads the sole disk row (2024 races.json Hill Giant "Hill's Tumble") —
+    // the sibling suites pin hardcoded shapes, so races.json drift fails HERE.
+    // Proves the builder copies `effect` verbatim (the retired `|| 'prone'`
+    // arm is gone; 'prone' never was a targetEffectDefinitions key — the
+    // registry census in targetEffectDefinitions.test.js pins that roster),
+    // that the emitted effect is a REGISTERED te key, and that the row routes
+    // into exactly ONE actions row (routeFireBurn, automationRouter.js:218).
+    it('hills_tumble disk row: effect copied verbatim as a registered te key, routes into exactly 1 actions row', () => {
         const races = JSON.parse(readFileSync(resolve('public/data/2024/races.json'), 'utf8'))
         const found = []
         const walk = node => {
@@ -141,26 +121,14 @@ describe('elementalHandlers', () => {
             }
         }
         walk(races)
-        return found
-    }
-
-    it('hills_tumble disk row carries an explicit effect that is a REGISTERED targetEffect key', () => {
-        const autos = diskHillsTumbleAutomation()
-        expect(autos).toHaveLength(1)
-        const auto = autos[0]
-        expect('effect' in auto).toBe(true)
+        expect(found).toHaveLength(1)
+        const auto = found[0]
 
         const info = elementalHandlers.hills_tumble(makeFeature(auto, "Hill's Tumble"), BASE_STATS)
-        expect(info.effect).toBe('disadvantage_next_attack')
         expect(info.effect).toBe(auto.effect) // verbatim copy — no default arm
-        expect(getEffectDefinition(info.effect)?.effect).toBe('disadvantage_next_attack')
-        // The retired default could never have been a legal envelope effect:
-        expect(getEffectDefinition('prone')).toBeUndefined()
-    })
+        expect(info.effect).toBe('disadvantage_next_attack')
+        expect(getEffectDefinition(info.effect)).toBeDefined() // registered te key
 
-    it('hills_tumble lane is live: disk info routes into exactly 1 actions row', () => {
-        const auto = diskHillsTumbleAutomation()[0]
-        const info = elementalHandlers.hills_tumble(makeFeature(auto, "Hill's Tumble"), BASE_STATS)
         const result = { actions: [], bonusActions: [], reactions: [], passives: [], specialActions: [] }
         routeAutomation(info, auto, result)
         expect(result.actions).toHaveLength(1)

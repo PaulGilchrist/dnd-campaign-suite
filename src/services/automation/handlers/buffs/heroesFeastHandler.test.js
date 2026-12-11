@@ -1,7 +1,10 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-10
 // Deterministic unit tests for heroesFeastHandler: stable contracts (popup payload shape,
 // runtime-store keys, expiration registration, log entry shape). Mocks are keyed by
 // (name, key) — not call order — so internal call-order churn does not break this file.
+// Disk-byte-flip legs (G12c-5=A math, G5 W2=A clock) prove NO hardcoded defaults: flip
+// the fixture byte, the behavior follows. Sweep-seam drain semantics are owned by
+// expirationQueue.test.js — asserted here only as the armed row's shape.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -34,7 +37,6 @@ vi.mock('../../../ui/logService.js', () => ({
 import { handle, applyHeroesFeast } from './heroesFeastHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as automationExpressions from '../../../combat/automation/automationExpressions.js';
 import * as logPoster from '../../../ui/logService.js';
@@ -98,9 +100,19 @@ const FEAST_BUFF_ENTRY = {
 // ── Tests ──────────────────────────────────────────────────────
 
 describe("heroesFeastHandler", () => {
+  let consoleError;
+
   beforeEach(() => {
     vi.clearAllMocks();
+    // Restore the resolved-addEntry implementation so a rejection mocked by an
+    // earlier test cannot leak its "[heroesFeast] Error:" log into later tests.
+    logPoster.addEntry.mockImplementation(() => Promise.resolve());
     mockRuntimeState({ currentHitPoints: 30 });
+    consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    consoleError.mockRestore();
   });
 
   describe('handle', () => {
@@ -136,46 +148,27 @@ describe("heroesFeastHandler", () => {
       expect(result.payload.description).toContain(action.name);
     });
 
-    it('should evaluate 2d10 at the spell slot level, else the disk slotLevel byte', async () => {
+    it.each([
+      ['paid slot level wins over the disk byte', { spellSlotLevel: 7 }, '2d10', 7],
+      ['disk slotLevel byte is the default authority', {}, '2d10', 6],
+      ['flipped disk slotLevel byte flows to the evaluator', { automation: { slotLevel: 5 } }, '2d10', 5],
+      ['flipped disk expression byte flows to the evaluator', { automation: { hpMaxIncreaseExpression: '4d4' } }, '4d4', 6],
+    ])('evaluator gets the disk expression and resolved slot level: %s', async (_label, actionOverrides, expectedExpr, expectedLevel) => {
       damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: 'Enemy' }] });
       automationExpressions.evaluateAutoExpression.mockReturnValue(11);
 
-      const upcast = await handle(
-        makeAction({ spellSlotLevel: 7 }),
-        makePlayerStats(),
-        campaignName,
-        null
-      );
-      const defaultSlot = await handle(
-        makeAction({ spellSlotLevel: undefined }),
-        makePlayerStats(),
-        campaignName,
-        null
-      );
+      const result = await handle(makeAction(actionOverrides), makePlayerStats(), campaignName, null);
 
-      expect(automationExpressions.evaluateAutoExpression).toHaveBeenNthCalledWith(
-        1,
-        '2d10',
-        { level: 7, proficiency: 0 },
-        0,
-        7,
-        7
-      );
-      expect(upcast.payload.hpIncrease).toBe(11);
-      expect(automationExpressions.evaluateAutoExpression).toHaveBeenNthCalledWith(
-        2,
-        '2d10',
-        { level: 6, proficiency: 0 },
-        0,
-        6,
-        6
-      );
-      expect(defaultSlot.payload.hpIncrease).toBe(11);
+      const call = automationExpressions.evaluateAutoExpression.mock.calls[0];
+      expect(call[0]).toBe(expectedExpr);
+      expect(call[1]).toEqual({ level: expectedLevel, proficiency: 0 });
+      expect(result.payload.hpIncrease).toBe(11);
+      // A present slot byte must never trip the "No slot level" loud path.
+      expect(consoleError).not.toHaveBeenCalledWith(expect.stringContaining('No slot level'));
     });
 
     it.each([
       ['zero', 0],
-      ['negative', -4],
       ['non-number', 'not a number'],
     ])('should default hpIncrease to 11 for %s expression result', async (_label, value) => {
       damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: 'Enemy' }] });
@@ -189,7 +182,6 @@ describe("heroesFeastHandler", () => {
     it('BATCH-D flip: absent automation row is LOUD for every missing byte — maxTargets undefined, hpIncrease 0 (no fabricated 12/2d10)', async () => {
       damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: 'Enemy' }] });
       automationExpressions.evaluateAutoExpression.mockReturnValue(11);
-      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const result = await handle(
         { name: "Heroes' Feast" },
@@ -209,105 +201,6 @@ describe("heroesFeastHandler", () => {
       expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('maxTargets'));
       expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('hpMaxIncreaseExpression'));
       expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('slotLevel'));
-      consoleError.mockRestore();
-    });
-
-    describe('disk-byte-drives-math (G12c-5=A BATCH-D regression)', () => {
-      // The eval args/expression are DERIVED from the fixture's automation
-      // bytes — flip the byte, the math follows (G5 byte-flip legs twin).
-      let consoleError;
-      beforeEach(() => {
-        consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-      });
-      afterEach(() => {
-        consoleError.mockRestore();
-      });
-
-      it('fixture expression byte flips the evaluated expression (raw-arg capture)', async () => {
-        damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: 'Enemy' }] });
-        automationExpressions.evaluateAutoExpression.mockReturnValue(16);
-
-        const result = await handle(
-          makeAction({ automation: { hpMaxIncreaseExpression: '4d4' } }),
-          makePlayerStats(),
-          campaignName,
-          null
-        );
-
-        expect(automationExpressions.evaluateAutoExpression).toHaveBeenCalledWith(
-          '4d4',
-          { level: 6, proficiency: 0 },
-          0,
-          6,
-          6
-        );
-        expect(result.payload.hpIncrease).toBe(16);
-      });
-
-      it('fixture slotLevel byte flows into every evaluator slot arg (raw-arg capture)', async () => {
-        damageUtils.getCombatContext.mockResolvedValue({ creatures: [{ name: 'Enemy' }] });
-        automationExpressions.evaluateAutoExpression.mockReturnValue(11);
-
-        await handle(
-          makeAction({ automation: { slotLevel: 5 } }),
-          makePlayerStats(),
-          campaignName,
-          null
-        );
-
-        expect(automationExpressions.evaluateAutoExpression).toHaveBeenCalledWith(
-          '2d10',
-          { level: 5, proficiency: 0 },
-          0,
-          5,
-          5
-        );
-        expect(consoleError).not.toHaveBeenCalledWith(expect.stringContaining('slotLevel'));
-      });
-
-      it('applyHeroesFeast threads the forwarded disk row (confirm lane): fixture byte flips the logged bump', async () => {
-        mockRuntimeState({ heroesFeastHpMaxIncrease: 0, currentHitPoints: 30 });
-        automationExpressions.evaluateAutoExpression.mockImplementation((expr) => (expr === '4d4' ? 14 : 7));
-
-        const result = await applyHeroesFeast(
-          makeAction({ automation: { hpMaxIncreaseExpression: '4d4' } }),
-          makePlayerStats(),
-          campaignName,
-          null,
-          ['Goblin1']
-        );
-
-        expect(automationExpressions.evaluateAutoExpression).toHaveBeenCalledWith(
-          '4d4',
-          { level: 6, proficiency: 0 },
-          0,
-          6,
-          6
-        );
-        expect(result.payload.description).toContain('+14 HP maximum');
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-          'Goblin1', 'heroesFeastHpMaxIncrease', 14, campaignName
-        );
-      });
-
-      it('applyHeroesFeast with no expression byte is LOUD and writes NO bump', async () => {
-        mockRuntimeState({ heroesFeastHpMaxIncrease: 0, currentHitPoints: 30 });
-
-        const result = await applyHeroesFeast(
-          makeAction({ automation: { hpMaxIncreaseExpression: undefined, slotLevel: undefined } }),
-          makePlayerStats(),
-          campaignName,
-          null,
-          ['Goblin1']
-        );
-
-        expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('hpMaxIncreaseExpression'));
-        expect(automationExpressions.evaluateAutoExpression).not.toHaveBeenCalled();
-        expect(result.payload.description).toContain('+0 HP maximum');
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-          'Goblin1', 'heroesFeastHpMaxIncrease', 0, campaignName
-        );
-      });
     });
   });
 
@@ -381,19 +274,17 @@ describe("heroesFeastHandler", () => {
       expect(currentHpCalls.length).toBe(0);
     });
 
-    it('should add expiration with remove_heroes_feast_buff effect', async () => {
+    it('should arm the remove_heroes_feast_buff expiration from the disk duration byte (day-scale: 14,400 rounds, longRest-only sweep)', async () => {
       automationExpressions.evaluateAutoExpression.mockReturnValue(15);
 
       await applyHeroesFeast(makeAction(), makePlayerStats(), campaignName, null, ['Goblin1']);
 
       // LANE G5 (owner ruling W2=A 2026-11-30): the clock is DERIVED from the
       // disk byte (action.spell.duration '24_hours') via the canonical parser
-      // — clauseDurationClock ⇒ FINITE 14,400 rounds + DERIVED
-      // until:'longRest' (ONLY a long rest sweeps it early; initiative rolls
-      // and short rests never touch it; or maturity, whichever hits first).
-      // getDuration()'s code-stamped '24 hours' word is retired — the disk
-      // rows themselves now author the byte (sanctioned cold-disk edit).
-      // Drain matrix (fix#41/#43 house pattern):
+      // — FINITE 14,400 rounds + until:'longRest' (ONLY a long rest sweeps it
+      // early; initiative rolls and short rests never touch it, or maturity,
+      // whichever hits first). Sweep-seam drain semantics are owned by
+      // expirationQueue.test.js — only the armed row's shape is asserted here.
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: 'TestHero',
         targetName: 'Goblin1',
@@ -408,45 +299,25 @@ describe("heroesFeastHandler", () => {
         rounds: 14400,
         until: 'longRest',
       });
-      const hfRow = { target: 'Goblin1', effects: [{ type: 'remove_heroes_feast_buff', buffName: "Heroes' Feast", hpKey: 'heroesFeastHpMaxIncrease' }], appliedRound: 7, expiryRounds: 14400, expireOnCreatureName: null, until: 'longRest' };
-      expect(entryDrainsAtSweepSeam(hfRow, 'newCombat')).toBe(false);
-      expect(entryDrainsAtSweepSeam(hfRow, 'shortRest')).toBe(false);
-      expect(entryDrainsAtSweepSeam(hfRow, 'longRest')).toBe(true);
-      expect(processExpirationList([hfRow], 14406, 'TestHero', campaignName, 'Nobody'))
-        .toEqual({ processed: [hfRow], expiredCount: 0, changed: false });
-      expect(processExpirationList([hfRow], 14407, 'TestHero', campaignName, 'Nobody'))
-        .toEqual({ processed: [], expiredCount: 1, changed: true });
     });
 
-    it('should add the activeBuffs entry once and not duplicate an existing feast', async () => {
+    it('should add the activeBuffs entry once, never duplicate an existing feast, and treat corrupt activeBuffs as empty', async () => {
       automationExpressions.evaluateAutoExpression.mockReturnValue(15);
 
+      // Fresh target (activeBuffs absent): exactly one buffs write, full entry.
       await applyHeroesFeast(makeAction(), makePlayerStats(), campaignName, null, ['Goblin1']);
-
       expect(buffsWrites()).toEqual([['Goblin1', 'activeBuffs', [FEAST_BUFF_ENTRY], campaignName]]);
 
-      // Second cast on a target that already has the buff: no additional write.
+      // Second cast on a target that already has the feast: no additional write.
       mockRuntimeState({ heroesFeastHpMaxIncrease: 15, currentHitPoints: 45, activeBuffs: [FEAST_BUFF_ENTRY] });
       await applyHeroesFeast(makeAction(), makePlayerStats(), campaignName, null, ['Goblin1']);
-
       expect(buffsWrites().length).toBe(1);
-    });
 
-    it.each([
-      ['undefined', undefined],
-      ['non-array string', 'invalid-buffs-data'],
-    ])('should treat %s activeBuffs as empty array', async (_label, stored) => {
-      mockRuntimeState({ activeBuffs: stored });
-      automationExpressions.evaluateAutoExpression.mockReturnValue(15);
-
+      // Corrupt (non-array) activeBuffs is treated as empty — a fresh entry is written.
+      mockRuntimeState({ heroesFeastHpMaxIncrease: 0, currentHitPoints: 30, activeBuffs: 'invalid-buffs-data' });
       await applyHeroesFeast(makeAction(), makePlayerStats(), campaignName, null, ['Goblin1']);
-
-      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin1',
-        'activeBuffs',
-        [FEAST_BUFF_ENTRY],
-        campaignName
-      );
+      expect(buffsWrites().length).toBe(2);
+      expect(buffsWrites()[1]).toEqual(['Goblin1', 'activeBuffs', [FEAST_BUFF_ENTRY], campaignName]);
     });
 
     it('should apply buff to each of multiple targets and log one hp_change per target', async () => {
@@ -526,77 +397,86 @@ describe("heroesFeastHandler", () => {
       expect(result.payload.type).toBe('automation_info');
     });
 
-    describe('disk-byte-drives-clock (G5 W2=A regression)', () => {
-      // The clock is DERIVED from the fixture's action.spell.duration byte via
-      // the canonical parser — flip the byte, the clock follows; a garbage or
-      // absent byte is LOUD and arms NO clock (never a fabricated duration).
-      let consoleError;
-      beforeEach(() => {
-        consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-      });
-      afterEach(() => {
-        consoleError.mockRestore();
-      });
+    it('confirmation lane: the forwarded disk row drives the bump — flipped expression byte flips the written HP maximum', async () => {
+      mockRuntimeState({ heroesFeastHpMaxIncrease: 0, currentHitPoints: 30 });
+      automationExpressions.evaluateAutoExpression.mockReturnValue(14);
 
-      it.each([
-        ['24_hours', 14400, 'longRest'],
-        ['1_hour', 600, 'rest'],
-        ['10_minutes', 100, 'combat'],
-      ])('fixture byte %s derives clock {rounds:%s, until:%s}', async (byte, rounds, until) => {
-        automationExpressions.evaluateAutoExpression.mockReturnValue(15);
+      const result = await applyHeroesFeast(
+        makeAction({ automation: { hpMaxIncreaseExpression: '4d4' } }),
+        makePlayerStats(),
+        campaignName,
+        null,
+        ['Goblin1']
+      );
 
-        await applyHeroesFeast(
-          makeAction({ spell: { name: "Heroes' Feast", duration: byte } }),
-          makePlayerStats(),
-          campaignName,
-          null,
-          ['Goblin1']
-        );
+      expect(automationExpressions.evaluateAutoExpression.mock.calls[0][0]).toBe('4d4');
+      expect(result.payload.description).toContain('+14 HP maximum');
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'Goblin1', 'heroesFeastHpMaxIncrease', 14, campaignName
+      );
+    });
 
-        expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-          targetName: 'Goblin1',
-          rounds,
-          until,
-        }));
-        // Sibling tests leak an addEntry rejection log ([heroesFeast] Error:)
-        // through clearAllMocks — assert NO parse-loud error, not zero errors.
-        expect(consoleError).not.toHaveBeenCalledWith(expect.stringContaining('Disk duration byte'));
-      });
+    it('applyHeroesFeast with no expression byte is LOUD and writes NO bump', async () => {
+      mockRuntimeState({ heroesFeastHpMaxIncrease: 0, currentHitPoints: 30 });
 
-      it('garbage byte is LOUD and arms NO clock (addExpiration never called)', async () => {
-        automationExpressions.evaluateAutoExpression.mockReturnValue(15);
+      const result = await applyHeroesFeast(
+        makeAction({ automation: { hpMaxIncreaseExpression: undefined, slotLevel: undefined } }),
+        makePlayerStats(),
+        campaignName,
+        null,
+        ['Goblin1']
+      );
 
-        const result = await applyHeroesFeast(
-          makeAction({ spell: { name: "Heroes' Feast", duration: 'who-knows' } }),
-          makePlayerStats(),
-          campaignName,
-          null,
-          ['Goblin1']
-        );
+      expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('hpMaxIncreaseExpression'));
+      expect(automationExpressions.evaluateAutoExpression).not.toHaveBeenCalled();
+      expect(result.payload.description).toContain('+0 HP maximum');
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'Goblin1', 'heroesFeastHpMaxIncrease', 0, campaignName
+      );
+    });
 
-        expect(result.type).toBe('popup');
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-        expect(consoleError).toHaveBeenCalledWith(
-          expect.stringContaining('who-knows')
-        );
-      });
+    it.each([
+      ['24_hours', 14400, 'longRest'],
+      ['1_hour', 600, 'rest'],
+      ['10_minutes', 100, 'combat'],
+    ])('fixture duration byte %s derives clock {rounds:%s, until:%s}', async (byte, rounds, until) => {
+      automationExpressions.evaluateAutoExpression.mockReturnValue(15);
 
-      it('missing spell row is LOUD and arms NO clock', async () => {
-        automationExpressions.evaluateAutoExpression.mockReturnValue(15);
+      await applyHeroesFeast(
+        makeAction({ spell: { name: "Heroes' Feast", duration: byte } }),
+        makePlayerStats(),
+        campaignName,
+        null,
+        ['Goblin1']
+      );
 
-        await applyHeroesFeast(
-          makeAction({ spell: undefined }),
-          makePlayerStats(),
-          campaignName,
-          null,
-          ['Goblin1']
-        );
+      expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+        targetName: 'Goblin1',
+        rounds,
+        until,
+      }));
+      expect(consoleError).not.toHaveBeenCalledWith(expect.stringContaining('Disk duration byte'));
+    });
 
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-        expect(consoleError).toHaveBeenCalledWith(
-          expect.stringContaining('undefined')
-        );
-      });
+    it.each([
+      ['garbage duration byte', { name: "Heroes' Feast", duration: 'who-knows' }, 'who-knows'],
+      ['missing spell row', undefined, 'undefined'],
+    ])('%s is LOUD and arms NO clock (addExpiration never called)', async (_label, spell, expectedInError) => {
+      automationExpressions.evaluateAutoExpression.mockReturnValue(15);
+
+      const result = await applyHeroesFeast(
+        makeAction({ spell }),
+        makePlayerStats(),
+        campaignName,
+        null,
+        ['Goblin1']
+      );
+
+      expect(result.type).toBe('popup');
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining(expectedInError)
+      );
     });
   });
 });

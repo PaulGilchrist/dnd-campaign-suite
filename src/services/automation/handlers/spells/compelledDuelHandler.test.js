@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle, isCompelledDuelActive, endCompelledDuel, checkCompelledDuelAttackExpiry } from './compelledDuelHandler.js';
 
@@ -39,6 +39,11 @@ vi.mock('../../../encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(() => ({ creatures: [] })),
 }));
 
+// targetEffectsBucket.js and zoneDurationClock.js are deliberately NOT mocked:
+// the bucket writes through the mocked useRuntimeState, so the setRuntimeValue /
+// deleteRuntimeKey assertions below observe the real evict-vs-write law, and the
+// backstop assertion pins the real 'Up to 1 minute' ⇒ {10 rounds, 'combat'} clock.
+
 // ── Imported mocks ─────────────────────────────────────────────
 
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
@@ -51,15 +56,6 @@ import { getCombatSummary } from '../../../encounters/combatData.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
-function makePlayerStats(overrides = {}) {
-    return {
-        name: 'Paladin',
-        proficiency: 2,
-        abilities: [{ name: 'Wisdom', bonus: 4 }],
-        ...overrides,
-    };
-}
-
 function makeAction(overrides = {}) {
     return {
         name: 'Compelled Duel',
@@ -68,6 +64,8 @@ function makeAction(overrides = {}) {
     };
 }
 
+const PALADIN = { name: 'Paladin' };
+
 const duelEffect = { target: 'Goblin', effect: 'compelled_duel', source: 'Paladin', duration: 'concentration' };
 
 // ── Tests ──────────────────────────────────────────────────────
@@ -75,14 +73,20 @@ const duelEffect = { target: 'Goblin', effect: 'compelled_duel', source: 'Paladi
 describe('compelledDuelHandler', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        // Re-establish defaults after clearAllMocks (which does NOT clear
+        // mockReturnValue) so a per-test override never leaks forward.
+        buildSaveDc.mockReturnValue(10);
+        createSaveListener.mockReturnValue({
+            promptId: 'test-prompt-id',
+            promise: Promise.resolve({ success: false }),
+        });
+        getRuntimeValue.mockReturnValue([]);
         getCombatSummary.mockReturnValue({ creatures: [] });
     });
 
     describe('handle — failed save applies the duel', () => {
         it('returns popup with correct structure and content', async () => {
-            buildSaveDc.mockReturnValue(10);
-
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+            const result = await handle(makeAction(), PALADIN, 'test-campaign', null);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
@@ -92,28 +96,18 @@ describe('compelledDuelHandler', () => {
             expect(result.payload.automation).toEqual({ targetName: 'Goblin' });
         });
 
-        it('handles missing automation targetName gracefully', async () => {
-            buildSaveDc.mockReturnValue(10);
-
-            const action = makeAction({ automation: {} });
-
-            const result = await handle(action, makePlayerStats(), 'test-campaign', null);
+        it('falls back to "Unknown" when the automation has no targetName', async () => {
+            const result = await handle(makeAction({ automation: {} }), PALADIN, 'test-campaign', null);
 
             expect(result.payload.targetName).toBe('Unknown');
-            expect(createSaveListener).toHaveBeenCalledWith('test-campaign', {
-                targetName: 'Unknown',
-                attackerName: 'Paladin',
-                saveType: 'WIS',
-                saveDc: 10,
-                dcSuccess: 'none',
-                disadvantage: false,
-            });
+            expect(createSaveListener).toHaveBeenCalledWith(
+                'test-campaign',
+                expect.objectContaining({ targetName: 'Unknown' })
+            );
         });
 
-        it('logs the ability use with correct details', async () => {
-            buildSaveDc.mockReturnValue(12);
-
-            await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+        it('logs the ability use', async () => {
+            await handle(makeAction(), PALADIN, 'test-campaign', null);
 
             expect(addEntry).toHaveBeenCalledWith('test-campaign', {
                 type: 'ability_use',
@@ -124,48 +118,39 @@ describe('compelledDuelHandler', () => {
             });
         });
 
-        it('triggers a WIS save prompt via createSaveListener', async () => {
-            buildSaveDc.mockReturnValue(10);
+        it('flows the built save DC into the last-attack record and the save prompt', async () => {
+            buildSaveDc.mockReturnValue(12);
 
-            await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+            await handle(makeAction(), PALADIN, 'test-campaign', null);
 
             expect(storeSpellLastAttack).toHaveBeenCalledWith('test-campaign', {
                 casterName: 'Paladin',
                 spellName: 'Compelled Duel',
                 saveType: 'WIS',
-                saveDc: 10,
+                saveDc: 12,
                 attackScope: 'single',
             });
             expect(createSaveListener).toHaveBeenCalledWith('test-campaign', {
                 targetName: 'Goblin',
                 attackerName: 'Paladin',
                 saveType: 'WIS',
-                saveDc: 10,
+                saveDc: 12,
                 dcSuccess: 'none',
                 disadvantage: false,
             });
         });
 
         it('flags disadvantage on the prompt when heightened', async () => {
-            buildSaveDc.mockReturnValue(10);
+            await handle(makeAction({ metaCtx: { metamagicHeighten: true } }), PALADIN, 'test-campaign', null);
 
-            await handle(makeAction({ metaCtx: { metamagicHeighten: true } }), makePlayerStats(), 'test-campaign', null);
-
-            expect(createSaveListener).toHaveBeenCalledWith('test-campaign', {
-                targetName: 'Goblin',
-                attackerName: 'Paladin',
-                saveType: 'WIS',
-                saveDc: 10,
-                dcSuccess: 'none',
-                disadvantage: true,
-            });
+            expect(createSaveListener).toHaveBeenCalledWith(
+                'test-campaign',
+                expect.objectContaining({ disadvantage: true })
+            );
         });
 
         it('applies the compelled_duel effect to targetEffects', async () => {
-            buildSaveDc.mockReturnValue(10);
-            getRuntimeValue.mockReturnValue([]);
-
-            await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+            await handle(makeAction(), PALADIN, 'test-campaign', null);
 
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 'campaign',
@@ -175,59 +160,47 @@ describe('compelledDuelHandler', () => {
             );
         });
 
-        it('deduplicates an existing compelled_duel effect from the same caster', async () => {
-            buildSaveDc.mockReturnValue(10);
-
-            const otherEffect = {
-                target: 'Goblin',
-                effect: 'compelled_duel',
-                source: 'Other Paladin',
-                duration: 'concentration',
-            };
+        it('replaces the caster\'s existing duel row instead of duplicating it', async () => {
+            const otherEffect = { target: 'Goblin', effect: 'compelled_duel', source: 'Other Paladin', duration: 'concentration' };
             getRuntimeValue.mockReturnValue([duelEffect, otherEffect]);
 
-            await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+            await handle(makeAction(), PALADIN, 'test-campaign', null);
 
-            const call = setRuntimeValue.mock.calls[0];
-            const newEffects = call[2];
-            expect(newEffects).toHaveLength(2);
-            expect(newEffects[0]).toEqual(duelEffect);
-            expect(newEffects[1]).toBe(otherEffect);
-        });
-
-        it('sets concentration tracking on the caster', async () => {
-            buildSaveDc.mockReturnValue(10);
-
-            await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
-
-            expect(addConcentration).toHaveBeenCalledWith(
-                { creatures: [] },
-                'Paladin',
-                'Compelled Duel',
-                10
+            // Same-caster row replaced in place (no third row pushed); the
+            // other caster's duel survives untouched.
+            expect(setRuntimeValue).toHaveBeenCalledWith(
+                'campaign',
+                'targetEffects',
+                [duelEffect, otherEffect],
+                'test-campaign'
             );
         });
 
-        it('adds expiration for the duel effect', async () => {
-            buildSaveDc.mockReturnValue(10);
+        it('sets concentration tracking on the caster', async () => {
+            await handle(makeAction(), PALADIN, 'test-campaign', null);
 
-            await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+            expect(addConcentration).toHaveBeenCalledWith({ creatures: [] }, 'Paladin', 'Compelled Duel', 10);
+        });
 
-            expect(addExpiration).toHaveBeenCalledWith({ attackerName: 'Paladin', targetName: 'Goblin', effects: [
-                    {
-                        type: 'remove_target_effect',
-                        effectKey: 'compelled_duel',
-                        source: 'Paladin',
-                    },
-                ], campaignName: 'test-campaign', // G2 D1=B: authored 1 min ⇒ {10,'combat'} backstop
+        it('arms the concentration backstop expiration (authored 1 min ⇒ 10 rounds, combat)', async () => {
+            await handle(makeAction(), PALADIN, 'test-campaign', null);
+
+            expect(addExpiration).toHaveBeenCalledWith({
+                attackerName: 'Paladin',
+                targetName: 'Goblin',
+                effects: [
+                    { type: 'remove_target_effect', effectKey: 'compelled_duel', source: 'Paladin' },
+                ],
+                campaignName: 'test-campaign',
+                // G2 D1=B: real clauseDurationClock('Up to 1 minute') — concentration
+                // stays the primary ender, this {10, 'combat'} clock is the backstop.
                 rounds: 10,
-                until: 'combat' });
+                until: 'combat',
+            });
         });
 
         it('posts a condition log entry for the effect', async () => {
-            buildSaveDc.mockReturnValue(10);
-
-            await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+            await handle(makeAction(), PALADIN, 'test-campaign', null);
 
             expect(addEntry).toHaveBeenCalledWith('test-campaign', {
                 type: 'condition',
@@ -241,9 +214,7 @@ describe('compelledDuelHandler', () => {
         });
 
         it('records a failed save result for rollback', async () => {
-            buildSaveDc.mockReturnValue(10);
-
-            await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+            await handle(makeAction(), PALADIN, 'test-campaign', null);
 
             expect(addTargetResult).toHaveBeenCalledWith('test-campaign', {
                 targetName: 'Goblin',
@@ -264,10 +235,8 @@ describe('compelledDuelHandler', () => {
             });
         });
 
-        it('returns popup describing the successful save', async () => {
-            buildSaveDc.mockReturnValue(10);
-
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+        it('returns a popup, records the success, and applies nothing', async () => {
+            const result = await handle(makeAction(), PALADIN, 'test-campaign', null);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
@@ -280,14 +249,15 @@ describe('compelledDuelHandler', () => {
                 conditions: [],
                 appliedDamage: 0,
             });
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addConcentration).not.toHaveBeenCalled();
+            expect(addExpiration).not.toHaveBeenCalled();
         });
 
-        it('logs the save result on successful save', async () => {
-            buildSaveDc.mockReturnValue(10);
+        it('logs the save result', async () => {
+            await handle(makeAction(), PALADIN, 'test-campaign', null);
 
-            await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
-
-            // addEntry is called twice: first for ability_use, second for save_result
+            // addEntry call #1 is the ability_use row (pre-save); #2 is save_result.
             expect(addEntry).toHaveBeenNthCalledWith(2, 'test-campaign', {
                 type: 'save_result',
                 characterName: 'Paladin',
@@ -299,39 +269,26 @@ describe('compelledDuelHandler', () => {
                 description: expect.stringContaining('succeeded on WIS save against Compelled Duel'),
             });
         });
-
-        it('does not apply the compelled_duel effect on success', async () => {
-            buildSaveDc.mockReturnValue(10);
-
-            await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
-
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addConcentration).not.toHaveBeenCalled();
-        });
     });
 
     describe('isCompelledDuelActive', () => {
-        it('returns true when the target has an active duel from the caster', () => {
-            getRuntimeValue.mockReturnValue([duelEffect, { target: 'Other', effect: 'compelled_duel', source: 'Paladin' }]);
+        it('matches only the exact target+caster pair of an active duel', () => {
+            getRuntimeValue.mockReturnValue([
+                duelEffect,
+                { target: 'Orc', effect: 'compelled_duel', source: 'Paladin' },
+            ]);
 
             expect(isCompelledDuelActive('Goblin', 'Paladin', 'test-campaign')).toBe(true);
-        });
-
-        it('returns false when the duel is from a different caster', () => {
-            getRuntimeValue.mockReturnValue([duelEffect]);
-
             expect(isCompelledDuelActive('Goblin', 'Other Paladin', 'test-campaign')).toBe(false);
-        });
+            expect(isCompelledDuelActive('Orc', 'Other Paladin', 'test-campaign')).toBe(false);
 
-        it('returns false when there are no effects', () => {
             getRuntimeValue.mockReturnValue([]);
-
             expect(isCompelledDuelActive('Goblin', 'Paladin', 'test-campaign')).toBe(false);
         });
     });
 
     describe('endCompelledDuel', () => {
-        it('removes the effect and returns a popup', () => {
+        it('removes only the matching duel row, logs the removal, and returns a popup', () => {
             getRuntimeValue.mockReturnValue([duelEffect, { target: 'Goblin', effect: 'other' }]);
 
             const result = endCompelledDuel('Paladin', 'Goblin', 'test-campaign', 'reason');
@@ -343,16 +300,6 @@ describe('compelledDuelHandler', () => {
                 'test-campaign',
                 true
             );
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('no longer compelled');
-            expect(result.payload.description).toContain('reason');
-        });
-
-        it('logs a condition removal entry', () => {
-            getRuntimeValue.mockReturnValue([duelEffect]);
-
-            endCompelledDuel('Paladin', 'Goblin', 'test-campaign', 'reason');
-
             expect(addEntry).toHaveBeenCalledWith('test-campaign', {
                 type: 'condition',
                 action: 'removed',
@@ -362,6 +309,9 @@ describe('compelledDuelHandler', () => {
                 note: 'reason',
                 timestamp: expect.any(Number),
             });
+            expect(result.type).toBe('popup');
+            expect(result.payload.description).toContain('no longer compelled');
+            expect(result.payload.description).toContain('reason');
         });
 
         it('returns null when no matching effect exists', () => {
@@ -373,21 +323,12 @@ describe('compelledDuelHandler', () => {
     });
 
     describe('checkCompelledDuelAttackExpiry', () => {
-        it('returns null when there is no active duel from the caster', () => {
+        it('returns null when there is no duel to end', () => {
             getRuntimeValue.mockReturnValue([]);
-
             expect(checkCompelledDuelAttackExpiry('Paladin', 'Orc', 'test-campaign')).toBeNull();
-        });
 
-        it('returns null when attacking the duel target', () => {
             getRuntimeValue.mockReturnValue([duelEffect]);
-
             expect(checkCompelledDuelAttackExpiry('Paladin', 'Goblin', 'test-campaign')).toBeNull();
-        });
-
-        it('returns null when no attacked target is provided', () => {
-            getRuntimeValue.mockReturnValue([duelEffect]);
-
             expect(checkCompelledDuelAttackExpiry('Paladin', null, 'test-campaign')).toBeNull();
         });
 
@@ -396,6 +337,7 @@ describe('compelledDuelHandler', () => {
 
             const result = checkCompelledDuelAttackExpiry('Paladin', 'Orc', 'test-campaign');
 
+            // Bucket held only the duel row ⇒ emptied ⇒ evicted via DELETE, not written as [].
             expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('Orc');

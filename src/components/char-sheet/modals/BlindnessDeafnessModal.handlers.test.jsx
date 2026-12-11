@@ -1,18 +1,27 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import BlindnessDeafnessModal from './BlindnessDeafnessModal.jsx';
 
-// Ownership: this lane owns the handler seam — handleApplyOverride (NPC
-// auto-resolve + player save prompt), the initiative-rolled clear flow, and
-// write-inertness of Cancel/Back. Base render/click → base .test.jsx lane;
+// Ownership: this lane owns the handleApplyOverride seam — NPC auto-resolution
+// (exact save-result payload per scenario + condition gating + the full
+// failed-save write contract), the player save-prompt arming (durable
+// consequence contract, arm-quiet), the initiative-rolled clear flow, and
+// Cancel/Back write-inertness. Base render/click → base .test.jsx lane;
 // renderBody/renderActions display edges + Cancel-exclusivity + Back
 // transition → .edge-cases.test.jsx lane; handleSaveResultOverride →
-// .saveResult.test.jsx lane.
-// (This lane formerly carried the mockState backfill pattern and a dead
-// `export { mockState }` — removed: apply flows receive the effect via
-// ctx.selectedEffect and Back drives the component's own setSelectedEffect,
-// so no cross-mock state sharing is needed here.)
+// .saveResult.test.jsx lane; the multi-select drop-bug end-to-end through the
+// REAL base → .multi-target.test.jsx lane; dismissed saves →
+// .save-dismissed.test.jsx lane.
+// (2026-12-11 trim — do not re-add here: the hand-built expirationQueue drain
+// rows (expirationQueue.test.js owns the seam semantics, and the old rows were
+// never derived from the modal's own addExpiration payload); the DEAFENED twin
+// of the write contract (identical execution path — no effect-dependent branch
+// exists in applyConditionConsequence/logSaveEntry, and the field-level
+// assertions pin the effect's ride-through); the standalone NPC-save-success
+// test (folded into the scenario table); the seam-level multi-target test
+// (.multi-target.test.jsx pins the same regression end-to-end with the real
+// base).)
 
 const baseCombatSummary = {
     creatures: [
@@ -105,7 +114,6 @@ vi.mock('../../../services/automation/handlers/spells/blindnessDeafnessHandler.j
 
 import * as runtimeState from '../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../services/rules/effects/expirations.js';
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../services/rules/effects/expirationQueue.js';
 import * as conditionSaveService from '../../../services/combat/conditions/conditionSaveService.js';
 import * as diceRoller from '../../../services/dice/diceRoller.js';
 import * as logService from '../../../services/ui/logService.js';
@@ -209,131 +217,117 @@ describe('BlindnessDeafnessModal handlers', () => {
     // ── handleApplyOverride — NPC auto-resolution ──
 
     describe('handleApplyOverride - NPC auto-resolution', () => {
-        const saveScenarios = [
-            { title: 'NPC fails the CON save', target: 'Goblin1', roll: 1, success: false, total: 3, saveBonus: 2 },
-            { title: 'NPC rolls high enough and saves', target: 'Orc Warrior', roll: 11, success: true, total: 15, saveBonus: 4 },
-            { title: 'creature missing from combatSummary is treated as NPC with +0 save', target: 'Unknown Creature', roll: 5, success: false, total: 5, saveBonus: 0 },
-        ];
+        // The save math per target (bonus lookup, DC comparison, exact
+        // payload/ctx bookkeeping) PLUS the condition gating: a saved target
+        // writes no condition state and chronicles the save row only; a failed
+        // save commits the condition (full shape pinned in the write-contract
+        // test below) and chronicles two rows (applied + save).
+        it.each([
+            { title: 'an NPC fails the CON save', target: 'Goblin1', roll: 1, success: false, total: 3, saveBonus: 2 },
+            { title: 'an NPC rolls high enough and saves', target: 'Orc Warrior', roll: 11, success: true, total: 15, saveBonus: 4 },
+            { title: 'a creature missing from combatSummary is treated as an NPC with +0 save', target: 'Unknown Creature', roll: 5, success: false, total: 5, saveBonus: 0 },
+        ])('auto-resolves $target with the exact save result and condition gating — $title', ({ target, roll, success, total, saveBonus }) => {
+            const applyFn = getApplyFn();
+            diceRoller.rollD20.mockReturnValue(roll);
+            const ctx = makeCtx({ selected: new Set([target]) });
 
-        saveScenarios.forEach(({ title, target, roll, success, total, saveBonus }) => {
-            it(`sends the exact save result and resolves ctx when ${title}`, () => {
-                const applyFn = getApplyFn();
-                diceRoller.rollD20.mockReturnValue(roll);
-                const ctx = makeCtx({ selected: new Set([target]) });
-
-                act(() => {
-                    applyFn(ctx);
-                });
-
-                expect(ctx.setProcessing).toHaveBeenCalledWith(true);
-                expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
-                expect(savePromptService.sendSaveResult).toHaveBeenCalledWith('test-campaign', target, {
-                    promptId: 'test-guid-123',
-                    success,
-                    roll,
-                    total,
-                    saveBonus,
-                    rawRolls: [roll, roll],
-                });
-                expect(ctx.setResults).toHaveBeenCalledWith([{ targetName: target, success, roll, total, saveBonus }]);
-                expect(ctx.setPendingPrompts).toHaveBeenCalledWith([]);
+            act(() => {
+                applyFn(ctx);
             });
-        });
 
-        [BLENDED, DEAFENED].forEach((effect) => {
-            it(`applies the full write contract to the NPC when ${effect.key} save fails`, () => {
-                const applyFn = getApplyFn();
-                diceRoller.rollD20.mockReturnValue(1);
-                const ctx = makeCtx({ selectedEffect: effect });
+            expect(ctx.setProcessing).toHaveBeenCalledWith(true);
+            expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
+            expect(savePromptService.sendSaveResult).toHaveBeenCalledWith('test-campaign', target, {
+                promptId: 'test-guid-123',
+                success,
+                roll,
+                total,
+                saveBonus,
+                rawRolls: [roll, roll],
+            });
+            expect(ctx.setResults).toHaveBeenCalledWith([{ targetName: target, success, roll, total, saveBonus }]);
+            expect(ctx.setPendingPrompts).toHaveBeenCalledWith([]);
 
-                let persisted = 0;
-                const onPersist = () => { persisted += 1; };
-                window.addEventListener('combat-summary-updated', onPersist);
-
-                act(() => {
-                    applyFn(ctx);
-                });
-
-                window.removeEventListener('combat-summary-updated', onPersist);
-
-                expect(conditionSaveService.addCondition).toHaveBeenCalledWith({
-                    combatSummary: baseCombatSummary,
-                    creatureName: 'Goblin1',
-                    conditionDef: effect,
-                    dc: 14,
-                    ability: 'CON',
-                    getRuntimeValue: runtimeState.getRuntimeValue,
-                    setRuntimeValue: runtimeState.setRuntimeValue,
-                    campaignName: 'test-campaign',
-                    playerStats: undefined,
-                });
+            if (success) {
+                expect(conditionSaveService.addCondition).not.toHaveBeenCalled();
+                expect(expirations.addExpiration).not.toHaveBeenCalled();
                 expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-                expectNoDeadFlagWrites();
-                // LANE G1 (owner ruling D4=A 2026-11-29): disk authors
-                // '1 minute', concentration FALSE ⇒ FINITE 10 rounds + the
-                // DERIVED class (10 ⇒ 'combat'); this clock is THE ender
-                // here (no concentration machinery), pre-fix a no-rounds
-                // ghost hold.
-                expect(expirations.addExpiration).toHaveBeenCalledWith({
-                    attackerName: 'Witch1',
-                    targetName: 'Goblin1',
-                    effects: [{ type: 'condition', condition: effect.condition }],
-                    campaignName: 'test-campaign',
-                    rounds: 10,
-                    until: 'combat',
-                });
-                // Drain matrix (fix#41/#43): 'combat' class drains at all
-                // three seams; maturity at +10 — whichever seam hits first.
-                const row = { target: 'Goblin1', effects: [{ type: 'condition', condition: effect.condition }], appliedRound: 7, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
-                expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(true);
-                expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
-                expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
-                expect(processExpirationList([row], 16, 'Witch1', 'test-campaign', 'Nobody'))
-                    .toEqual({ processed: [row], expiredCount: 0, changed: false });
-                expect(processExpirationList([row], 17, 'Witch1', 'test-campaign', 'Nobody'))
-                    .toEqual({ processed: [], expiredCount: 1, changed: true });
-                expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
-                    type: 'condition',
-                    action: 'applied',
-                    characterName: 'Goblin1',
-                    condition: effect.label,
-                    dc: 14,
-                    ability: 'CON',
-                    sourceName: 'Witch1',
-                    timestamp: expect.any(Number),
-                });
+                expect(logService.addEntry).toHaveBeenCalledTimes(1);
                 expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
                     type: 'roll',
                     name: 'Blindness/Deafness',
-                    characterName: 'Goblin1',
+                    characterName: target,
                     rollType: 'save',
                     attackerName: 'Witch1',
-                    targetName: 'Goblin1',
+                    targetName: target,
                     saveDc: 14,
                     saveType: 'CON',
-                    saveResult: 'failure',
-                    total: 3,
-                    rolls: [1],
-                    bonus: 2,
+                    saveResult: 'success',
+                    total,
+                    rolls: [roll],
+                    bonus: saveBonus,
                     timestamp: expect.any(Number),
                 });
-                // persistAndNotify fired exactly once during apply.
-                expect(persisted).toBe(1);
-            });
+            } else {
+                expect(conditionSaveService.addCondition).toHaveBeenCalledTimes(1);
+                expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+                expect(logService.addEntry).toHaveBeenCalledTimes(2);
+            }
         });
 
-        it('writes no condition state when the NPC saves, logging only the roll', () => {
+        it('applies the full write contract to the NPC when the blinded save fails', () => {
             const applyFn = getApplyFn();
-            diceRoller.rollD20.mockReturnValue(15);
+            diceRoller.rollD20.mockReturnValue(1);
+            const ctx = makeCtx();
+
+            let persisted = 0;
+            const onPersist = () => { persisted += 1; };
+            window.addEventListener('combat-summary-updated', onPersist);
 
             act(() => {
-                applyFn(makeCtx());
+                applyFn(ctx);
             });
 
-            expect(conditionSaveService.addCondition).not.toHaveBeenCalled();
-            expect(expirations.addExpiration).not.toHaveBeenCalled();
+            window.removeEventListener('combat-summary-updated', onPersist);
+
+            expect(conditionSaveService.addCondition).toHaveBeenCalledWith({
+                combatSummary: baseCombatSummary,
+                creatureName: 'Goblin1',
+                conditionDef: BLENDED,
+                dc: 14,
+                ability: 'CON',
+                getRuntimeValue: runtimeState.getRuntimeValue,
+                setRuntimeValue: runtimeState.setRuntimeValue,
+                campaignName: 'test-campaign',
+                playerStats: undefined,
+            });
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expectNoDeadFlagWrites();
+            // LANE G1 (owner ruling D4=A 2026-11-29): disk authors
+            // '1 minute', concentration FALSE ⇒ FINITE 10 rounds + the
+            // DERIVED class (10 ⇒ 'combat'); this clock is THE ender
+            // here (no concentration machinery), pre-fix a no-rounds
+            // ghost hold. The drain/maturity semantics of the 'combat'
+            // class are owned by expirationQueue.test.js — this lane only
+            // pins the payload the modal authors.
+            expect(expirations.addExpiration).toHaveBeenCalledWith({
+                attackerName: 'Witch1',
+                targetName: 'Goblin1',
+                effects: [{ type: 'condition', condition: 'blinded' }],
+                campaignName: 'test-campaign',
+                rounds: 10,
+                until: 'combat',
+            });
+            expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'condition',
+                action: 'applied',
+                characterName: 'Goblin1',
+                condition: 'Blinded',
+                dc: 14,
+                ability: 'CON',
+                sourceName: 'Witch1',
+                timestamp: expect.any(Number),
+            });
             expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
                 type: 'roll',
                 name: 'Blindness/Deafness',
@@ -343,41 +337,14 @@ describe('BlindnessDeafnessModal handlers', () => {
                 targetName: 'Goblin1',
                 saveDc: 14,
                 saveType: 'CON',
-                saveResult: 'success',
-                total: 17,
-                rolls: [15],
+                saveResult: 'failure',
+                total: 3,
+                rolls: [1],
                 bonus: 2,
                 timestamp: expect.any(Number),
             });
-        });
-
-        // bug-blindnessdeafness-multi-select-drops-targets-and-freezes-
-        // stacker: the old first-selection-only read silently discarded every
-        // later target and never satisfied the base's allResolved gate (a
-        // buttonless overlay freeze). EVERY selected target now enters
-        // resolution, mirroring SetConditionModal's apply loop.
-        it('resolves EVERY selected target — never a silent drop', () => {
-            const applyFn = getApplyFn();
-            diceRoller.rollD20.mockReturnValue(1);
-            const ctx = makeCtx({ selected: new Set(['Goblin1', 'Orc Warrior']) });
-
-            act(() => {
-                applyFn(ctx);
-            });
-
-            expect(diceRoller.rollD20).toHaveBeenCalledTimes(2);
-            expect(savePromptService.sendSaveResult).toHaveBeenCalledTimes(2);
-            expect(savePromptService.sendSaveResult).toHaveBeenCalledWith('test-campaign', 'Goblin1', expect.objectContaining({ success: false, total: 3, saveBonus: 2 }));
-            expect(savePromptService.sendSaveResult).toHaveBeenCalledWith('test-campaign', 'Orc Warrior', expect.objectContaining({ success: false, total: 5, saveBonus: 4 }));
-            expect(ctx.setResults).toHaveBeenCalledWith([
-                { targetName: 'Goblin1', success: false, roll: 1, total: 3, saveBonus: 2 },
-                { targetName: 'Orc Warrior', success: false, roll: 1, total: 5, saveBonus: 4 },
-            ]);
-            expect(ctx.setPendingPrompts).toHaveBeenCalledWith([]);
-            // Both failing saves get the full condition write contract.
-            expect(conditionSaveService.addCondition).toHaveBeenCalledTimes(2);
-            expect(expirations.addExpiration).toHaveBeenCalledTimes(2);
-            expectNoDeadFlagWrites();
+            // persistAndNotify fired exactly once during apply.
+            expect(persisted).toBe(1);
         });
 
         const inertCases = [
@@ -385,20 +352,18 @@ describe('BlindnessDeafnessModal handlers', () => {
             { title: 'no targets are selected', ctxOverride: { selected: new Set() } },
         ];
 
-        inertCases.forEach(({ title, ctxOverride }) => {
-            it(`is completely inert when ${title}`, () => {
-                const applyFn = getApplyFn();
-                const ctx = makeCtx(ctxOverride);
+        it.each(inertCases)('is completely inert when $title', ({ ctxOverride }) => {
+            const applyFn = getApplyFn();
+            const ctx = makeCtx(ctxOverride);
 
-                act(() => {
-                    applyFn(ctx);
-                });
-
-                expect(ctx.setProcessing).not.toHaveBeenCalled();
-                expect(ctx.setResults).not.toHaveBeenCalled();
-                expect(ctx.setPendingPrompts).not.toHaveBeenCalled();
-                expectNoWrites();
+            act(() => {
+                applyFn(ctx);
             });
+
+            expect(ctx.setProcessing).not.toHaveBeenCalled();
+            expect(ctx.setResults).not.toHaveBeenCalled();
+            expect(ctx.setPendingPrompts).not.toHaveBeenCalled();
+            expectNoWrites();
         });
     });
 
@@ -455,23 +420,21 @@ describe('BlindnessDeafnessModal handlers', () => {
     // ── initiative-rolled event ──
 
     describe('initiative-rolled event', () => {
-        const noOpDetails = [
-            { title: 'detail is missing', detail: null },
-            { title: 'detail lacks characterName', detail: {} },
-            { title: 'the rolling character is not the caster', detail: { characterName: 'OtherCharacter' } },
-        ];
+        // Malformed events must not crash the window listener (a null detail
+        // would throw on property access without the guard) and must write
+        // nothing. The non-caster roll is pinned in the clear-flow test below
+        // against a POPULATED affectedTargets — the only state where a guard
+        // lapse could actually write.
+        it('is inert when the initiative event is malformed', () => {
+            mount();
 
-        noOpDetails.forEach(({ title, detail }) => {
-            it(`is inert when ${title}`, () => {
-                mount();
-
-                act(() => {
-                    window.dispatchEvent(new CustomEvent('initiative-rolled', { detail }));
-                });
-
-                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-                expect(logService.addEntry).not.toHaveBeenCalled();
+            act(() => {
+                window.dispatchEvent(new CustomEvent('initiative-rolled', { detail: null }));
+                window.dispatchEvent(new CustomEvent('initiative-rolled', { detail: {} }));
             });
+
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(logService.addEntry).not.toHaveBeenCalled();
         });
 
         it('clears the applied condition with exact runtime writes when the caster rolls initiative', () => {
@@ -527,36 +490,22 @@ describe('BlindnessDeafnessModal handlers', () => {
 
     // ── Cancel / Back are write-inert ──
     // Button presence/exclusivity and the Back render transition are owned
-    // by the base and edge-cases lanes; here we only pin that closing or
+    // by the base and edge-cases lanes (the plain no-selection Cancel →
+    // onClose is pinned in the base lane); here we only pin that closing or
     // backing out never touches the runtime, the log, or the prompt channel.
 
     describe('cancel / back inertness', () => {
-        it('Cancel with no effect selected closes and writes nothing', () => {
+        it('Cancel and Back are write-inert — Cancel closes once, Back clears the selection', () => {
             const { props } = mount();
 
-            fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
-            expect(props.onClose).toHaveBeenCalledTimes(1);
-            expectNoWrites();
-        });
-
-        it('Cancel after effect selection closes and writes nothing', () => {
-            const { props } = mount();
+            // Selection in place: the full Roll/Back/Cancel action row.
             fireEvent.click(screen.getByRole('button', { name: /Blinded/ }));
 
             fireEvent.click(within(screen.getByTestId('sp-actions')).getByRole('button', { name: 'Cancel' }));
-
             expect(props.onClose).toHaveBeenCalledTimes(1);
             expectNoWrites();
-        });
-
-        it('Back clears the effect selection via extraState and writes nothing', () => {
-            mount();
-            fireEvent.click(screen.getByRole('button', { name: /Blinded/ }));
-            expect(AreaEffectTargetModalBase.mock.calls.at(-1)[0].extraState.selectedEffect).toEqual(BLENDED);
 
             fireEvent.click(within(screen.getByTestId('sp-actions')).getByRole('button', { name: 'Back' }));
-
             expect(AreaEffectTargetModalBase.mock.calls.at(-1)[0].extraState.selectedEffect).toBeNull();
             expectNoWrites();
         });

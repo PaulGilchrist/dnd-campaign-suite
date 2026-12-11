@@ -1,5 +1,4 @@
-// @maintained-by-ai 2026-10-17
-// @improved-by-ai
+// @maintained-by-ai 2026-12-11
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import PreviewToggle from './PreviewToggle.jsx';
@@ -27,152 +26,102 @@ function toggleButton() {
 }
 
 describe('PreviewToggle', () => {
-    describe('default (edit) mode', () => {
-        it('starts in edit mode with the current value in a textarea, defaulting to 4 rows', () => {
-            render(<PreviewToggle value="Hello world" onChange={() => {}} />);
-            expect(screen.getByRole('textbox')).toHaveValue('Hello world');
-            expect(screen.getByRole('textbox')).toHaveAttribute('rows', '4');
-            expectEditMode();
-        });
-
-        it('never submits an enclosing form when the toggle is clicked', () => {
-            const handleSubmit = vi.fn();
-            render(
-                <form onSubmit={handleSubmit}>
-                    <PreviewToggle value="" onChange={() => {}} />
-                </form>
-            );
-            fireEvent.click(toggleButton());
-            expect(handleSubmit).not.toHaveBeenCalled();
-        });
-
-        it('renders no label element when label is omitted', () => {
-            const { container } = render(<PreviewToggle value="" onChange={() => {}} />);
-            expect(container.querySelector('label')).toBeNull();
-        });
-
-        it('associates the label with the textarea when provided', () => {
-            render(<PreviewToggle value="" onChange={() => {}} id="my-id" label="Description" />);
-            // getByLabelText verifies the label<->textarea pairing without
-            // depending on the label's class name or the for attribute directly.
-            expect(screen.getByLabelText('Description')).toBe(screen.getByRole('textbox'));
-        });
-
-        it('shows the placeholder in the textarea', () => {
-            render(<PreviewToggle value="" onChange={() => {}} placeholder="Enter text..." />);
-            expect(screen.getByRole('textbox')).toHaveAttribute('placeholder', 'Enter text...');
-        });
+    it('starts in edit mode with the current value in a textarea, defaulting to 4 rows', () => {
+        render(<PreviewToggle value="Hello world" onChange={() => {}} />);
+        expect(screen.getByRole('textbox')).toHaveValue('Hello world');
+        expect(screen.getByRole('textbox')).toHaveAttribute('rows', '4');
+        expectEditMode();
     });
 
-    describe('toggling between modes', () => {
-        it('switches to preview mode and back, updating button text and aria-label each time', () => {
-            render(<PreviewToggle value="**bold text**" onChange={() => {}} />);
-
-            expectEditMode();
-
-            fireEvent.click(toggleButton());
-            expectPreviewMode();
-
-            fireEvent.click(toggleButton());
-            expectEditMode();
-        });
-
-        it('does not call onChange when the mode is toggled', () => {
-            const handleChange = vi.fn();
-            render(<PreviewToggle value="untouched" onChange={handleChange} />);
-            fireEvent.click(toggleButton());
-            fireEvent.click(toggleButton());
-            expect(handleChange).not.toHaveBeenCalled();
-        });
+    it('forwards rows, className and placeholder to the textarea', () => {
+        render(
+            <PreviewToggle value="" onChange={() => {}} rows={8} className="custom-class" placeholder="Enter text..." />
+        );
+        const textarea = screen.getByRole('textbox');
+        expect(textarea).toHaveAttribute('rows', '8');
+        expect(textarea).toHaveClass('preview-toggle-textarea', 'custom-class');
+        expect(textarea).toHaveAttribute('placeholder', 'Enter text...');
     });
 
-    describe('preview content', () => {
-        // Markdown-to-HTML conversion and sanitization are covered in
-        // MarkdownPreview.test.jsx and sanitize.test.js — these tests verify
-        // only that the toggle wires the *current* value into the preview.
-        it('shows the markdown value rendered as HTML in preview mode', () => {
-            render(<PreviewToggle value="**bold text**" onChange={() => {}} />);
-            fireEvent.click(toggleButton());
-
-            const preview = document.querySelector('.preview-toggle-preview');
-            expect(preview).toHaveTextContent('bold text');
-            // Rendered, not literal: emphasis becomes a semantic element and
-            // the markdown syntax characters are gone.
-            expect(preview.querySelector('strong')).toHaveTextContent('bold text');
-            expect(preview.textContent).not.toContain('**');
-        });
-
-        it('previews the latest value after the user edits in edit mode', () => {
-            // Controlled-component flow: onChange -> parent state -> rerender.
-            const handleChange = vi.fn();
-            const view = render(<PreviewToggle value="first" onChange={handleChange} />);
-            fireEvent.change(screen.getByRole('textbox'), { target: { value: 'second' } });
-            view.rerender(<PreviewToggle value="second" onChange={handleChange} />);
-
-            fireEvent.click(toggleButton());
-            const preview = document.querySelector('.markdown-preview');
-            expect(preview).toHaveTextContent('second');
-            expect(preview).not.toHaveTextContent('first');
-        });
-
-        it('renders an empty preview when the value is empty', () => {
-            render(<PreviewToggle value="" onChange={() => {}} />);
-            fireEvent.click(toggleButton());
-
-            const preview = document.querySelector('.preview-toggle-preview');
-            expect(preview).not.toHaveClass('preview-toggle-preview--hidden');
-            expect(preview).toBeEmptyDOMElement();
-        });
+    it('associates the label with the textarea when provided', () => {
+        render(<PreviewToggle value="" onChange={() => {}} id="my-id" label="Description" />);
+        // getByLabelText verifies the label<->textarea pairing without
+        // depending on the label's class name or the for attribute directly.
+        expect(screen.getByLabelText('Description')).toBe(screen.getByRole('textbox'));
     });
 
-    describe('change handling', () => {
-        it('calls onChange with the new value when the textarea is edited', () => {
-            const handleChange = vi.fn();
-            render(<PreviewToggle value="initial" onChange={handleChange} />);
-            fireEvent.change(screen.getByRole('textbox'), { target: { value: 'updated' } });
-            expect(handleChange).toHaveBeenCalledWith('updated');
-        });
+    it('never submits an enclosing form when the toggle is clicked', () => {
+        const handleSubmit = vi.fn();
+        render(
+            <form onSubmit={handleSubmit}>
+                <PreviewToggle value="" onChange={() => {}} />
+            </form>
+        );
+        fireEvent.click(toggleButton());
+        expect(handleSubmit).not.toHaveBeenCalled();
     });
 
-    describe('attribute passthrough', () => {
-        it('applies custom rows to the textarea', () => {
-            render(<PreviewToggle value="" onChange={() => {}} rows={8} />);
-            expect(screen.getByRole('textbox')).toHaveAttribute('rows', '8');
-        });
+    it('switches between edit and preview modes without firing onChange', () => {
+        const handleChange = vi.fn();
+        render(<PreviewToggle value="**bold text**" onChange={handleChange} />);
 
-        it('keeps the base textarea class and appends a custom className', () => {
-            render(<PreviewToggle value="" onChange={() => {}} className="custom-class" />);
-            const textarea = screen.getByRole('textbox');
-            expect(textarea).toHaveClass('preview-toggle-textarea', 'custom-class');
-        });
+        expectEditMode();
 
-        it('applies minHeight to the textarea only when provided', () => {
-            const { rerender } = render(<PreviewToggle value="" onChange={() => {}} />);
-            expect(screen.getByRole('textbox')).not.toHaveAttribute('style');
+        fireEvent.click(toggleButton());
+        expectPreviewMode();
 
-            rerender(<PreviewToggle value="" onChange={() => {}} minHeight="200px" />);
-            expect(screen.getByRole('textbox')).toHaveStyle({ minHeight: '200px' });
-        });
+        fireEvent.click(toggleButton());
+        expectEditMode();
 
-        it('applies minHeight to the preview so both panes stay the same height', () => {
-            render(<PreviewToggle value="text" onChange={() => {}} minHeight="200px" />);
-            fireEvent.click(toggleButton());
-            expect(document.querySelector('.preview-toggle-preview')).toHaveStyle({ minHeight: '200px' });
-        });
+        // Toggling is view-only: it must never mutate the value (no spurious
+        // autosaves in the Notes/Settlements editors that host it).
+        expect(handleChange).not.toHaveBeenCalled();
+    });
 
-        // autofocus passthrough (2026-12-05 planner-dismiss backlog): the
-        // Notes editor's first field takes focus on open so the
-        // useModalDismiss Escape lanes have an in-panel target (the live leg
-        // caught Escape dead when focus stayed on the toolbar button).
-        it('focuses the textarea on mount when autoFocus is passed', () => {
-            render(<PreviewToggle value="" onChange={() => {}} autoFocus />);
-            expect(document.activeElement).toBe(screen.getByRole('textbox'));
-        });
+    it('calls onChange with the new value when the textarea is edited', () => {
+        const handleChange = vi.fn();
+        render(<PreviewToggle value="initial" onChange={handleChange} />);
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: 'updated' } });
+        expect(handleChange).toHaveBeenCalledWith('updated');
+    });
 
-        it('does not steal focus by default', () => {
-            const before = document.activeElement;
-            render(<PreviewToggle value="" onChange={() => {}} />);
-            expect(document.activeElement).toBe(before);
-        });
+    it('previews the latest value rendered as HTML after an edit', () => {
+        // Controlled-component flow: onChange -> parent state -> rerender, so
+        // the preview must reflect the CURRENT value, not the one at mount.
+        // Markdown conversion/sanitization themselves live in
+        // MarkdownPreview.test.jsx and sanitize.test.js; this verifies only
+        // that the toggle wires the latest value into the preview.
+        const handleChange = vi.fn();
+        const view = render(<PreviewToggle value="first" onChange={handleChange} />);
+        fireEvent.change(screen.getByRole('textbox'), { target: { value: '**bold**' } });
+        view.rerender(<PreviewToggle value="**bold**" onChange={handleChange} />);
+
+        fireEvent.click(toggleButton());
+
+        const preview = document.querySelector('.preview-toggle-preview');
+        // Rendered, not literal: emphasis becomes a semantic element and the
+        // markdown syntax characters are gone; the stale mount value is gone.
+        expect(preview.querySelector('strong')).toHaveTextContent('bold');
+        expect(preview.textContent).not.toContain('**');
+        expect(preview).not.toHaveTextContent('first');
+    });
+
+    it('applies minHeight to both panes only when provided', () => {
+        const { rerender } = render(<PreviewToggle value="" onChange={() => {}} />);
+        expect(screen.getByRole('textbox')).not.toHaveAttribute('style');
+
+        rerender(<PreviewToggle value="text" onChange={() => {}} minHeight="200px" />);
+        // Both panes share the height so switching modes does not jump.
+        expect(screen.getByRole('textbox')).toHaveStyle({ minHeight: '200px' });
+        expect(document.querySelector('.preview-toggle-preview')).toHaveStyle({ minHeight: '200px' });
+    });
+
+    // autofocus passthrough (2026-12-05 planner-dismiss backlog): the
+    // Notes editor's first field takes focus on open so the
+    // useModalDismiss Escape lanes have an in-panel target (the live leg
+    // caught Escape dead when focus stayed on the toolbar button).
+    it('focuses the textarea on mount when autoFocus is passed', () => {
+        render(<PreviewToggle value="" onChange={() => {}} autoFocus />);
+        expect(document.activeElement).toBe(screen.getByRole('textbox'));
     });
 });

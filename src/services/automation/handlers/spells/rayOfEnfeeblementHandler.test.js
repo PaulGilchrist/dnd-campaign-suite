@@ -1,46 +1,52 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 /**
  * ray of enfeeblement — SINGLE spells lane on rayOfEnfeeblementHandler.js
- * (197 lines, read fully 2026-10-16). Baseline 41 → trimmed here.
+ * (211 lines, read fully 2026-12-11; 25 → 21 by consolidation).
  *
  * LIVE DISPATCH (verified): rules/spells/spellCastService/execution/
- * triggerSpells.js L319 → rayOfEnfeeblementService.js triggerRayOfEnfeeblement
- * (distinct module, own test file) → executeHandler → automation/index.js L601
- * `ray_of_enfeeblem: handleRayOfEnfeeblement` → handle() below.
+ * triggerSpells.js L327 → rayOfEnfeeblementService.js triggerRayOfEnfeeblement
+ * (distinct module, own test file) → executeHandler → automation/index.js L575
+ * `ray_of_enfeeblement: handleRayOfEnfeeblement` → handle() below.
  *
  * RULES SHAPE — pin what IS (repo's authored interpretation, matches registry):
  *  - Failed CON save → te `ray_of_enfeeble_debuff` with strCheckDisadvantage +
- *    rayOfEnfeebleDamageReduction (-1d8), duration 'concentration', dc stored for
- *    badge-click repeat saves. Registry text targetEffectDefinitions.js L975-982
- *    mirrors this verbatim ("Disadvantage on Strength-based d20 tests and -1d8").
- *    LIVE consumers pinned elsewhere: d20RollComputation.js L65 (reads
- *    te.strCheckDisadvantage), handlePlainDamage.js L78 (reads the te key),
- *    ConditionEffectBadges.jsx L138+L356-357 (badge + dc reroll click),
- *    conditionEffects.js L567-569 (flag projection).
+ *    rayOfEnfeebleDamageReduction (-1d8), duration 'concentration', dc stored
+ *    for badge-click repeat saves. Registry text targetEffectDefinitions.js
+ *    mirrors this ("Disadvantage on Strength-based d20 tests and -1d8").
+ *    LIVE consumers pinned elsewhere: d20RollComputation.js (reads
+ *    te.strCheckDisadvantage), handlePlainDamage.js (reads the te key),
+ *    ConditionEffectBadges.jsx (badge + dc reroll click), conditionEffects.js
+ *    (flag projection).
  *  - Successful save → one-shot te `disadvantage_next_attack` (shared multi-
- *    producer channel: registry L31; ray, viciousMockeryHandler,
- *    reactionDebuffHandler, executeActionManeuvers, giantAncestryUtils,
- *    weaponMastery all write it — distinct producers, not dupes; this lane
- *    pins ray's own writes only). Consumed/cleared by attackPostProcessing.js
- *    L346-348; this lane's expiration seam carries expireOnCreatureName=caster
- *    ("until the start of caster's next turn").
+ *    producer channel: ray, viciousMockeryHandler, reactionDebuffHandler,
+ *    executeActionManeuvers, giantAncestryUtils, weaponMastery all write it —
+ *    distinct producers, not dupes; this lane pins ray's own writes only).
+ *    Consumed/cleared by attackPostProcessing.js; this lane's expiration seam
+ *    carries expireOnCreatureName=caster ("until the start of caster's next
+ *    turn") — an anchored seam, never a fabricated clock.
  *
- * DEAD-API FLAG — isRayOfEnfeeblementActive L192-197: automation/index.js
- * imports it L265 and re-exports it L633, but grep finds ZERO consumers of
- * that import repo-wide (incl. bracket-string dispatch and barrels). The te
- * lane is consumed directly via the key/flags above, never via this predicate.
- * Same pattern as #1916 isCreatureTrappedInForcecage / isCompelledDuelActive —
- * test block removed; export deletion flagged for owner sign-off.
+ * DURATION LAW (owner ruling 2026-11-29, G2 D1=B backstop): the failed lane
+ * queues the authored 'Up to 1 minute' (disk spells.json, concentration:true)
+ * through clauseDurationClock AT CAST TIME → finite {rounds: 10, until:
+ * 'combat'} backstop — NEVER a rounds:Infinity hold. Concentration remains the
+ * primary ender (concentrationService clearPendingExpirations) and the
+ * end-of-turn repeat-CON-save lane ends it earlier by RAW; first seam wins.
  *
- * NO-TIMERS audit: failed-save addExpiration passes NO rounds →
- * expirationQueue.js L23 `expiryRounds: rounds ?? Infinity` — concentration
- * latch, never a clock. Old test title "(10 rounds)" was false and is
- * retired. NOTE (comment-only smell, flag for owner): handler L92 still says
- * "1 minute = 10 rounds default" — stale retired-recipe text; behavior is
- * Infinity, like eyebite #1906.
+ * REAL (unmocked) seams — intentional: writeTargetEffectsBucket (canonical
+ * te-bucket writer; its setRuntimeValue call is intercepted by the
+ * runtime-store mock below) and clauseDurationClock/sweepClassForRounds (pure
+ * parser) run for real, pinning the authored-duration → law-shape integration.
+ *
+ * DEAD-API FLAG — isRayOfEnfeeblementActive (handler L206-211): automation/
+ * index.js imports it L261 and re-exports it L610, but grep finds ZERO
+ * consumers of that import repo-wide (incl. bracket-string dispatch and
+ * barrels). The te lane is consumed directly via the key/flags above, never
+ * via this predicate. Same pattern as #1916 isCreatureTrappedInForcecage /
+ * isCompelledDuelActive — test block removed; export deletion flagged for
+ * owner sign-off.
  *
  * abilities-ARRAY inspection (polymorph #prod-bug class): handler never reads
- * playerStats.abilities; savePrompt.js buildSaveDc L15 consumes the ARRAY via
+ * playerStats.abilities; savePrompt.js buildSaveDc consumes the ARRAY via
  * getAbilityModifier(playerStats.abilities, ability) and is mocked here —
  * makePlayerStats' [{name:'Intelligence',bonus:4}] array shape matches.
  * No `.CON?.bonus` object-access bug in this module.
@@ -63,9 +69,13 @@ vi.mock('../../common/damageRollback.js', () => ({
     addTargetResult: vi.fn(() => Promise.resolve()),
 }));
 
+// deleteRuntimeKey is exported to keep the mock module-complete for
+// writeTargetEffectsBucket (its evict branch never fires here — the bucket
+// always receives ≥1 row).
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(() => []),
     setRuntimeValue: vi.fn(),
+    deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../../ui/logService.js', () => ({
@@ -179,21 +189,31 @@ describe('rayOfEnfeeblementHandler', () => {
             });
         });
 
-        it('logs the ability use with full cast description', async () => {
+        it('logs the cast (ability_use) and the applied-condition entry — exact fields', async () => {
             buildSaveDc.mockReturnValue(12);
 
             await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
 
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+            expect(addEntry).toHaveBeenCalledTimes(2);
+            expect(addEntry).toHaveBeenNthCalledWith(1, 'test-campaign', {
                 type: 'ability_use',
                 characterName: 'Test Wizard',
                 abilityName: 'Ray of Enfeeblement',
                 description: 'Test Wizard casts Ray of Enfeeblement on Goblin. Goblin must make a CON save (DC 12).',
                 promptId: 'test-prompt-id',
             });
+            expect(addEntry).toHaveBeenNthCalledWith(2, 'test-campaign', {
+                type: 'condition',
+                action: 'applied',
+                characterName: 'Goblin',
+                condition: 'Ray of Enfeeblement debuff',
+                reason: 'Ray of Enfeeblement (failed save)',
+                note: 'Goblin has Disadvantage on Strength-based d20 tests and subtracts 1d8 from all damage rolls (Concentration, up to 1 minute). Target repeats CON save at end of each turn.',
+                timestamp: expect.any(Number),
+            });
         });
 
-        it('writes the exact ray_of_enfeeble_debuff te on a fresh store (dc + slotLevel default 2)', async () => {
+        it('writes the exact ray_of_enfeeble_debuff te — slotLevel defaults to 2, honours the upcast override', async () => {
             getRuntimeValue.mockReturnValue([]);
 
             await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
@@ -204,6 +224,24 @@ describe('rayOfEnfeeblementHandler', () => {
                     effect: 'ray_of_enfeeble_debuff',
                     source: 'Test Wizard',
                     slotLevel: 2,
+                    duration: 'concentration',
+                    dc: 10,
+                    strCheckDisadvantage: true,
+                    rayOfEnfeebleDamageReduction: true,
+                },
+            ], 'test-campaign');
+
+            vi.resetAllMocks();
+            getRuntimeValue.mockReturnValue([]);
+
+            await handle(makeAction({ automation: { slotLevel: 4 } }), makePlayerStats(), 'test-campaign', null);
+
+            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
+                {
+                    target: 'Goblin',
+                    effect: 'ray_of_enfeeble_debuff',
+                    source: 'Test Wizard',
+                    slotLevel: 4,
                     duration: 'concentration',
                     dc: 10,
                     strCheckDisadvantage: true,
@@ -251,7 +289,7 @@ describe('rayOfEnfeeblementHandler', () => {
             expect(newEffects[2]).toEqual({ target: 'Goblin', effect: 'other' });
         });
 
-        it('queues the concentration-latched expiration WITH the authored-minute backstop clock (G2 D1=B 2026-11-29: the unmarked Infinity hold is lawfully replaced by the finite {10,combat} fix#32-Hex backstop; concentration stays the primary ender)', async () => {
+        it('queues the authored "Up to 1 minute" backstop as finite {rounds: 10, until: "combat"} — concentration remains the primary ender', async () => {
             await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
 
             expect(addExpiration).toHaveBeenCalledWith({
@@ -303,28 +341,6 @@ describe('rayOfEnfeeblementHandler', () => {
             expect(metaWrites()).toEqual([
                 ['Goblin', 'activeConditionMeta', { ray_of_enfeeble_debuff: { dc: 15, ability: 'con' } }, 'test-campaign'],
             ]);
-        });
-
-        it('logs the condition-applied entry with exact condition/reason/note strings', async () => {
-            await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
-
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
-                type: 'condition',
-                action: 'applied',
-                characterName: 'Goblin',
-                condition: 'Ray of Enfeeblement debuff',
-                reason: 'Ray of Enfeeblement (failed save)',
-                note: 'Goblin has Disadvantage on Strength-based d20 tests and subtracts 1d8 from all damage rolls (Concentration, up to 1 minute). Target repeats CON save at end of each turn.',
-                timestamp: expect.any(Number),
-            });
-        });
-
-        it('honours automation.slotLevel on the te when upcast', async () => {
-            await handle(makeAction({ automation: { slotLevel: 4 } }), makePlayerStats(), 'test-campaign', null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects',
-                expect.arrayContaining([expect.objectContaining({ slotLevel: 4 })]),
-                'test-campaign');
         });
 
         it('tracks caster concentration, persists the combatSummary with the resolved dc, and announces the update', async () => {
@@ -386,11 +402,12 @@ describe('rayOfEnfeeblementHandler', () => {
             });
         });
 
-        it('logs the save_result entry (2nd addEntry) with exact fields', async () => {
+        it('logs the save_result and automation_info entries — exact fields', async () => {
             resolveSave(true);
 
             await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
 
+            expect(addEntry).toHaveBeenCalledTimes(3); // ability_use + save_result + automation_info
             expect(addEntry).toHaveBeenNthCalledWith(2, 'test-campaign', {
                 type: 'save_result',
                 characterName: 'Test Wizard',
@@ -400,6 +417,15 @@ describe('rayOfEnfeeblementHandler', () => {
                 saveType: 'CON',
                 success: true,
                 description: 'Goblin succeeded on CON save against Ray of Enfeeblement.',
+            });
+            expect(addEntry).toHaveBeenNthCalledWith(3, 'test-campaign', {
+                type: 'automation_info',
+                action: 'applied',
+                characterName: 'Goblin',
+                effect: 'Disadvantage on next attack roll',
+                reason: 'Ray of Enfeeblement (successful save)',
+                note: 'Goblin has Disadvantage on the next attack roll until the start of Test Wizard\'s next turn.',
+                timestamp: expect.any(Number),
             });
         });
 
@@ -467,23 +493,7 @@ describe('rayOfEnfeeblementHandler', () => {
             });
         });
 
-        it('logs the automation_info applied entry with exact note string', async () => {
-            resolveSave(true);
-
-            await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
-
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
-                type: 'automation_info',
-                action: 'applied',
-                characterName: 'Goblin',
-                effect: 'Disadvantage on next attack roll',
-                reason: 'Ray of Enfeeblement (successful save)',
-                note: 'Goblin has Disadvantage on the next attack roll until the start of Test Wizard\'s next turn.',
-                timestamp: expect.any(Number),
-            });
-        });
-
-        it('success path touches no debuff lane — no ray te, no activeConditionMeta read/write, no concentration', async () => {
+        it('success path stays out of the debuff lane — te write only, no meta, no concentration, no persistence', async () => {
             resolveSave(true);
 
             await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
@@ -516,10 +526,10 @@ describe('rayOfEnfeeblementHandler', () => {
             });
         });
 
-        it('threads a numeric automation.saveDc through prompt, te and popup', async () => {
-            buildSaveDc.mockImplementation((auto) => (typeof auto.saveDc === 'number' ? auto.saveDc : 10));
+        it('threads the resolved dc and a custom targetName through prompt, te and popup', async () => {
+            buildSaveDc.mockReturnValue(17);
 
-            const result = await handle(makeAction({ automation: { targetName: 'Thug 1', saveDc: 17 } }), makePlayerStats(), 'test-campaign', null);
+            const result = await handle(makeAction({ automation: { targetName: 'Thug 1' } }), makePlayerStats(), 'test-campaign', null);
 
             expect(createSaveListener).toHaveBeenCalledWith('test-campaign', {
                 targetName: 'Thug 1',
@@ -573,37 +583,35 @@ describe('rayOfEnfeeblementHandler', () => {
             });
         });
 
-        it('failed-save lane survives every addEntry rejection — console.error per site, popup still resolves', async () => {
+        it('survives addEntry rejection on both lanes — console.error per site, popup still resolves', async () => {
             const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             addEntry.mockImplementation(() => Promise.reject(new Error('log failure')));
 
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
-
-            expect(addEntry).toHaveBeenCalledTimes(2); // ability_use + condition
+            // failed lane: ability_use + condition
+            const failed = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+            expect(addEntry).toHaveBeenCalledTimes(2);
             expect(consoleErrorSpy).toHaveBeenCalledTimes(2);
             expect(consoleErrorSpy).toHaveBeenCalledWith('[rayOfEnfeeblement] Error:', expect.any(Error));
-            expect(result.type).toBe('popup');
-            consoleErrorSpy.mockRestore();
-        });
+            expect(failed.type).toBe('popup');
 
-        it('success lane survives every addEntry rejection — three log sites', async () => {
+            // success lane: ability_use + save_result + automation_info
+            consoleErrorSpy.mockClear();
+            addEntry.mockClear(); // keeps the rejecting implementation
             resolveSave(true);
-            const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            addEntry.mockImplementation(() => Promise.reject(new Error('log failure')));
 
-            const result = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
-
-            expect(addEntry).toHaveBeenCalledTimes(3); // ability_use + save_result + automation_info
+            const succeeded = await handle(makeAction(), makePlayerStats(), 'test-campaign', null);
+            expect(addEntry).toHaveBeenCalledTimes(3);
             expect(consoleErrorSpy).toHaveBeenCalledTimes(3);
             expect(consoleErrorSpy).toHaveBeenCalledWith('[rayOfEnfeeblement] Error:', expect.any(Error));
-            expect(result.type).toBe('popup');
+            expect(succeeded.type).toBe('popup');
+
             consoleErrorSpy.mockRestore();
         });
     });
 
     // DEAD-API (flag comment, #1916 precedent): isRayOfEnfeeblementActive
-    // (handler L192-197) — its former 6-test block removed. index.js imports
-    // and re-exports it (L265/L633) but nothing consumes it; debuff liveness
+    // (handler L206-211) — its former 6-test block removed. index.js imports
+    // and re-exports it (L261/L610) but nothing consumes it; debuff liveness
     // is read directly from the te key/flags by d20RollComputation,
     // handlePlainDamage, conditionEffects and the badge. Export deletion is
     // flagged for owner sign-off — nothing here depends on it.

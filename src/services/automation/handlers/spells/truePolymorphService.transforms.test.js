@@ -1,106 +1,66 @@
-// @maintained-by-ai 2026-10-16
-// truePolymorph HEPTAD lane #1986 — .transforms (FINAL lane, closes the family).
-// Subject: truePolymorphService.js. Seam map: truePolymorphHandleModes.test.js header
-// (#1980–#1986). Siblings closed: #1980 handleModes 5, #1981 handler 29, #1982
-// resolveMaxCR 33 (canonical), #1983 apply 17, #1984 queries (4 dead predicates retired),
-// #1985 summon-revert 27 (owns summon-spawn + revert, recast-clobber consequence pinned there).
+// @maintained-by-ai 2026-12-11
+// truePolymorph lane #1986 — .transforms (FINAL lane, closes the family).
+// Subject: truePolymorphService.js. Seam map: truePolymorphHandleModes.test.js header.
 //
-// OWNERSHIP (content judged at source, prior split misfiles reassessed):
-//   · applyObjectTransform (:197-272) — FULL canonical authority for the OBJECT-side
-//     transform lives HERE: no_target zero-write guard (:200), object-form stamp with
-//     UNTOUCHED combat stats (objects borrow no form stats — the creature-side swap is
-//     #1983's territory), forward incapacitated append (:232-236), three-key te cleanup
-//     strict table (:241-253, superset of #1983's two-key stampTruePolymorphEffect),
-//     concentration delegation exact DC (:255-258 → :87-92), cs persist by identity
-//     (:238-239), full-string log incl. 'an stone_block' grammar bug (:260-269),
-//     icon table (:205-214), addEntry reject-resilience (:269 catch).
-//   · confirmTruePolymorphTransform (:139-195) — guards + unpinned deltas ONLY.
-//     #1983 canonically owns the application-semantics suite; this file keeps only
-//     what #1983's tables do NOT reach (see SHED LEDGER).
+// OWNERSHIP:
+//   · applyObjectTransform — FULL canonical authority for the OBJECT side:
+//     no_target zero-write guard, object-form stamp with UNTOUCHED combat
+//     stats (objects borrow no form stats — the creature-side swap is #1983's),
+//     forward incapacitated append + its case-sensitivity quirk, three-key te
+//     cleanup (superset of #1983's two-key stampTruePolymorphEffect),
+//     concentration delegation, cs persist by identity, full-string log +
+//     addEntry rejection-resilience, icon table.
+//   · confirmTruePolymorphTransform — guards + unpinned deltas ONLY. #1983
+//     (.apply) canonically owns application semantics (stat merge, tempHp,
+//     te stamp table, conc DC, pendingExpirations, log); #1985 (.summon-revert)
+//     owns summon-spawn + all revert lanes.
 //
-// SHED LEDGER (byte-twin consolidation NOTE executed here — this file sheds; canonical
-// owners, exact test names):
-//   · 'summons creature for object_into_creature mode' + 'summons creature with random
-//     initiative when caster has no initiative' → #1985
-//     'object_into_creature with NO target routes through confirmTruePolymorphTransform
-//     to the summon seam (:140-150)' (pins ok + init '14.9' + random-spy UNREACHED +
-//     slotLevel :146 drop — far stronger than the loadMonsters-was-called smoke here).
-//   · 'overrides creature stats with beast form and stores originals' → #1983
-//     'in-place MERGE, not replace: form overwrites maxHp/ac/speed + polymorph
-//     bookkeeping only; currentHp/name/initiative/size/senses/equipment carry through'.
-//   · 'sets temp HP to the full beast form HP' → #1983
-//     'tempHp policy: THP anchored to FULL form HP regardless of wounded currentHp'.
-//   · 'persists the combat summary' (confirm) → #1983 pins storage.set(cs BY IDENTITY) +
-//     setCombatSummaryCache(cs) in 'caster absent from combat: transform still applies,
-//     concentration silently skipped' and 'concentration DC contrast: array abilities
-//     WITHOUT a Constitution entry fall back to +0 (getAbilityModifier ?? 0)'.
-//   · 'adds a true_polymorph targetEffect' + 'replaces an existing true_polymorph or
-//     polymorph effect instead of duplicating' → #1983
-//     'targetEffects stamp: exact strict table — array-target entries cleaned by
-//     first-element match, unrelated effects kept, new te last, skipSync=true'.
-//   · 'registers concentration on the caster' (any(Number) weak twin) → #1983
-//     'FIXED abilities-ARRAY (:88) — concentration DC counts the CON modifier via
-//     name-based array lookup on prod array-shaped abilities' + no-CON-entry contrast.
-//   · 'writes a true_polymorph pending expiration with infinite rounds' → #1983
-//     'pendingExpirations: owner-law FINITE clock (1 hour ⇒ 600 rounds +
-//     until:rest...), replace-not-duplicate, appliedRound from cs.round with 1
-//     fallback' (2026-11-29 owner-duration-law reversion).
-//   · 'logs the transformation' (includes-filter weak twin) → #1983
-//     'logs the transformation with the exact composed save_result entry (saveDc 0 /
-//     success:false hardcoded — cosmetic, pinned honest)'.
+// SHED LEDGER (canonical owners elsewhere — do NOT re-add here):
+//   · summon routing + random-initiative spawn → #1985 'object_into_creature
+//     with NO target routes through confirmTruePolymorphTransform to the
+//     summon seam'.
+//   · confirm stat merge / tempHp policy / recast snapshot clobber → #1983
+//     'in-place MERGE, not replace...' + 'PIN: recast-overwrites-first-snapshot...'.
+//   · confirm te stamp strict table (passes an EXPLICIT mode) → #1983
+//     'targetEffects stamp: exact strict table...'.
+//   · concentration DC math (14 on array abilities / +0 contrast) → #1983
+//     'FIXED abilities-ARRAY...' + 'concentration DC contrast...'.
+//   · pendingExpirations finite clock → #1983 'pendingExpirations: owner-law
+//     FINITE clock...'.
+//   · confirm log entry → #1983 'logs the transformation with the exact
+//     composed save_result entry...'.
 //
-// RETAINED CONFIRM-SIDE DELTAS (reassigned HERE — verified absent from every sibling):
-//   · no_target zero-write guard (:154-157): #1981 gates the HANDLER's target guards,
-//     #1983 never seeds a missing-target cs; this is the only pin.
-//   · te stamp mode fallback (:134 `mode || 'creature_to_creature'`): #1983's strict
-//     table passes an explicit mode ('creature_to_object'), so the fallback branch was
-//     unpinned family-wide. CharSheet.jsx:276 supplies the same default upstream —
-//     prod-redundant but honest-pinned.
-//   · applyCreatureForm stat defaults (:95-96 hit_points→0 / armor_class→10) + snapshot
-//     ?? fallbacks (:99-101): #1983's fixtures are fully-populated; the default
-//     branches were unpinned family-wide. The old weak 'defaults to 0' test is
-//     strengthened to canonical here.
-//
-// FLAGS (raised here; production NOT touched):
-//   1. BROKEN ICON (raised here): bronze_statue → 'fa-statue' (:212) does NOT exist in
-//      FA Free — verified against node_modules/@fortawesome/fontawesome-free/metadata/
-//      icons.yml (no top-level `statue:` key; all seven sibling icons present). Same
-//      string on the UI chip at ObjectTransformModal.jsx:11 → bronze statue transforms
-//      render glyph-missing in prod. Final-report action: pick a Free icon (fa-chess-
-//      rook class). Pinned as shipped.
-//   2. INPUT DRIFT modal→service (raised here): ObjectTransformModal.jsx:26 rewrites
-//      'other' → customType.trim() || 'Stone Block' BEFORE calling, so the service's
-//      `other: 'fa-circle'` table key (:213) is direct-call-only; arbitrary custom
-//      strings AND 'Stone Block' (capitalised, spaced) are PROD-REACHABLE unknowns
-//      that hit the default icon. Pinned honestly in the icon table.
-//   3. CASE-SENSITIVITY SPLIT (raised here): forward incap check :233 is a case-
-//      SENSITIVE includes('incapacitated'), while #1985's revert filter (:396) strips
-//      case-INSENSITIVELY — a stored 'Incapacitated' therefore suppresses nothing
+// FLAGS (production NOT touched; pinned honest):
+//   1. ICON DRIFT (source bug, report-only): the service table writes
+//      bronze_statue → 'fa-statue' — NOT in FA Free (icons.yml has no
+//      `statue:` key; all sibling icons present). CreatureCard.jsx renders
+//      the STORED icon (creature.polymorphObject.icon) → glyph-missing avatar
+//      in prod. The modal's own selection chip was fixed to 'fa-monument'
+//      (valid), but the SERVICE table never followed. Pinned as shipped.
+//   2. INPUT DRIFT: ObjectTransformModal rewrites 'other' →
+//      customType.trim() || 'Stone Block' BEFORE calling, so the service's
+//      `other: 'fa-circle'` key is direct-call-only; arbitrary custom strings
+//      are PROD-REACHABLE unknowns that hit the `|| 'fa-circle'` fallback.
+//   3. CASE-SENSITIVITY SPLIT: the forward incap check is case-SENSITIVE
+//      includes('incapacitated') while #1985's object revert strips
+//      case-INSENSITIVELY — a stored 'Incapacitated' suppresses nothing
 //      forward and yields a duplicate append. Pinned honest.
-//   4. abilities-ARRAY (:88) FIXED (2026-11-28) cross-ref #1983 flag 1 / #1985 flag 1:
-//      object-side delegation pinned at exact DC 14 (8+prof4+CON 2) on prod array shape.
-//   5. recast-snapshot-clobber cross-ref #1983 flag 2: :221 clobbers polymorphOriginal
-//      unconditionally too; consequence (revert restores last snapshot) pinned in #1985.
-//      Object-side is benign vs stats (apply never overwrites maxHp/ac/speed — guard
-//      pinned below) but the stamp still re-snapshots post-transform values on recast.
 //
-// LIVENESS (verified fresh): applyObjectTransform LIVE via CharSheet.jsx:25/:282
-// (arity 6/6 verified at call site — destructure is exactly {targetName, objectType,
-// casterName, spell, campaignName, playerStats}; NO slotLevel key, spell.level unread —
-// object transforms are slot-immutable; CharSheet :281 defaults target to CASTER =
-// self-transform default). confirmTruePolymorphTransform LIVE via CharSheet.jsx:25/:268.
-// getRuntimeValue is really 2-arg (useRuntimeState.js:63) — the prod 3rd campaignName
-// arg is silently ignored; mocks here depend on (key, subKey) ONLY.
-// Turn-based only: no timers in this lane or the source lanes; duration 'concentration'
-// is combat-scoped (no-timers policy); the addEntry .catch (:269) is a network-rejection
-// guard, not a game clock. No disk-row pins apply object-side: objectType values and the
-// icon table are hardcoded (object side is CR-free — no challenge_rating touch; verified
-// zero public/data hits for stone_block/iron_chain).
+// LIVENESS: applyObjectTransform + confirmTruePolymorphTransform LIVE via the
+// CharSheet.jsx transform confirm handlers (object side defaults target to
+// CASTER = self-transform; confirm passes mode with the same
+// 'creature_to_creature' upstream default). getRuntimeValue is really 2-arg —
+// mocks depend on (key, subKey) ONLY. te writes go through the REAL
+// writeTargetEffectsBucket (drain-to-evict producer law, 2026-12-01) onto the
+// mocked setRuntimeValue/deleteRuntimeKey; the evict branch is unreachable in
+// these lanes (the pushed row always keeps the bucket ≥1). Turn-based: no
+// timers in this lane; the addEntry .catch is a network-rejection guard.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../../encounters/combatData.js', () => ({
@@ -140,7 +100,7 @@ import {
   confirmTruePolymorphTransform,
   applyObjectTransform,
 } from './truePolymorphService.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../../hooks/runtime/useRuntimeState.js';
 import { setCombatSummaryCache } from '../../../encounters/combatData.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
@@ -206,15 +166,15 @@ function callsFor(subKey) {
 }
 
 describe('truePolymorphService.confirmTruePolymorphTransform — guards + unpinned deltas (#1986)', () => {
-  // Stat-swap / tempHp / persist / te-table / conc-DC / pendingExpirations / log are
-  // CANONICAL IN #1983 (.apply) — see SHED LEDGER in the header; not re-run here.
+  // Stat-swap / tempHp / persist / te-table / conc-DC / pendingExpirations / log
+  // are CANONICAL IN #1983 (.apply) — see SHED LEDGER in the header; not re-run here.
 
   beforeEach(() => {
     vi.clearAllMocks();
     defaultRuntimeImpl();
   });
 
-  it('no_target (:154-157): exact refusal + ZERO writes + summon seam untouched — only pin family-wide', async () => {
+  it('no_target: exact refusal + ZERO writes + summon seam untouched — only pin family-wide', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     getCombatContext.mockResolvedValue({ creatures: [{ name: casterName, type: 'player' }] });
 
@@ -238,7 +198,7 @@ describe('truePolymorphService.confirmTruePolymorphTransform — guards + unpinn
     errorSpy.mockRestore();
   });
 
-  it('te stamp delta :134 — mode fallback `mode || "creature_to_creature"` (unreached by #1983, which passes explicit mode; CharSheet :276 supplies same default upstream)', async () => {
+  it('te stamp mode fallback: no mode key → "creature_to_creature" (only family-wide pin; #1983 passes an explicit mode, CharSheet supplies the same default upstream)', async () => {
     const cs = { creatures: [makeTarget(), { name: casterName, type: 'player' }] };
     getCombatContext.mockResolvedValue(cs);
 
@@ -269,10 +229,10 @@ describe('truePolymorphService.confirmTruePolymorphTransform — guards + unpinn
     );
   });
 
-  it('applyCreatureForm stat defaults delta (:95-96, :99-101) — hit_points→0 / armor_class→10, snapshot ?? falls back to FORM stats when combat creature lacks them', async () => {
-    // Combat creature missing maxHp AND ac — snapshot must fall back to the FORM's.
-    const cs = { creatures: [{ name: targetName, type: 'monster', currentHp: 5, speed: '30 ft.' }, { name: casterName, type: 'player' }] };
-    getCombatContext.mockResolvedValue(cs);
+  it('applyCreatureForm defaults: snapshot ?? falls back to FORM stats when the combat creature lacks maxHp/ac; a form missing hit_points/armor_class resolves to 0/10 and THP follows', async () => {
+    // Phase A: combat creature missing maxHp AND ac — snapshot must fall back to the FORM's.
+    const csA = { creatures: [{ name: targetName, type: 'monster', currentHp: 5, speed: '30 ft.' }, { name: casterName, type: 'player' }] };
+    getCombatContext.mockResolvedValue(csA);
 
     await confirmTruePolymorphTransform({
       targetName,
@@ -283,17 +243,15 @@ describe('truePolymorphService.confirmTruePolymorphTransform — guards + unpinn
       campaignName,
     });
 
-    const creature = cs.creatures[0];
-    expect(creature.maxHp).toBe(34);
-    expect(creature.ac).toBe(11);
-    expect(creature.polymorphOriginal).toEqual({ maxHp: 34, ac: 11, speed: '30 ft.' });
-    expect(creature.polymorphBeast).toEqual({
-      name: 'Bear', index: 'bear', size: 'Large',
-      hitPoints: 34, armorClass: 11, speed: '40 ft.', challengeRating: '1',
-    });
+    expect(csA.creatures[0].maxHp).toBe(34);
+    expect(csA.creatures[0].ac).toBe(11);
+    expect(csA.creatures[0].polymorphOriginal).toEqual({ maxHp: 34, ac: 11, speed: '30 ft.' });
 
-    // Form with NO hit_points and NO armor_class → documented defaults 0 / 10.
-    getCombatContext.mockResolvedValue(cs);
+    // Phase B (fresh summary): form with NO hit_points and NO armor_class →
+    // documented defaults 0 / 10; THP policy follows the resolved hp.
+    const csB = { creatures: [{ name: targetName, type: 'monster', currentHp: 5, speed: '30 ft.' }, { name: casterName, type: 'player' }] };
+    getCombatContext.mockResolvedValue(csB);
+
     await confirmTruePolymorphTransform({
       targetName,
       creature: { name: 'Bear', index: 'bear', size: 'Large', speed: '40 ft.', challenge_rating: '1' },
@@ -303,11 +261,10 @@ describe('truePolymorphService.confirmTruePolymorphTransform — guards + unpinn
       campaignName,
     });
 
-    expect(creature.maxHp).toBe(0);
-    expect(creature.ac).toBe(10);
-    expect(creature.polymorphBeast.hitPoints).toBe(0);
-    expect(creature.polymorphBeast.armorClass).toBe(10);
-    // THP policy follows the resolved hp (0 here) — anchored by applyCreatureForm :118-119.
+    expect(csB.creatures[0].maxHp).toBe(0);
+    expect(csB.creatures[0].ac).toBe(10);
+    expect(csB.creatures[0].polymorphBeast.hitPoints).toBe(0);
+    expect(csB.creatures[0].polymorphBeast.armorClass).toBe(10);
     expect(callsFor('tempHp').at(-1)[2]).toBe(0);
     expect(callsFor('polymorphTempHp').at(-1)[2]).toBe(0);
   });
@@ -323,7 +280,7 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
     defaultRuntimeImpl();
   });
 
-  it('no_target (:200-203): exact refusal + ZERO writes (guard fires before icon table and any stamp)', async () => {
+  it('no_target: exact refusal + ZERO writes (guard fires before icon table and any stamp)', async () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     getCombatContext.mockResolvedValue({ creatures: [{ name: casterName, type: 'player' }] });
 
@@ -338,7 +295,7 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
     errorSpy.mockRestore();
   });
 
-  it('object-form stamp: exact polymorphObject/objectType/source/original snapshot; combat stats UNTOUCHED (object side borrows no form stats); cs persisted BY IDENTITY; zero tempHp/beast/expiration keys', async () => {
+  it('happy path: exact object stamp, combat stats UNTOUCHED (object side borrows no form stats), no creature-form keys, incapacitated appended, concentration delegated, cs persisted BY IDENTITY, te written not evicted', async () => {
     const result = await applyObjectTransform(objectArgs());
 
     expect(result).toEqual({ ok: true });
@@ -358,13 +315,7 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
     expect(callsFor('polymorphTempHp')).toHaveLength(0);
     expect(callsFor('pendingExpirations')).toHaveLength(0); // owner-law clock is confirm-side only (#1983)
 
-    expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
-    expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);
-  });
-
-  it('incapacitated appended when absent — exact single write [incapacitated] (no skipSync, 4-arg)', async () => {
-    await applyObjectTransform(objectArgs({ objectType: 'iron_chain' }));
-
+    // Forward incapacitated append: exact single 4-arg write (no skipSync).
     expect(setRuntimeValue).toHaveBeenCalledWith(
       targetName,
       'activeConditions',
@@ -372,24 +323,34 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
       campaignName,
     );
     expect(callsFor('activeConditions')).toHaveLength(1);
+
+    // Concentration delegation: exact DC 14 on prod array abilities (math
+    // canonical in #1983; this pins the object lane's wiring + spell.name).
+    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 14);
+
+    // cs persist by identity + cache; te bucket written via setRuntimeValue
+    // (never the drain-to-evict DELETE lane — the pushed row keeps it ≥1).
+    expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
+    expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);
+    expect(deleteRuntimeKey).not.toHaveBeenCalled();
   });
 
-  it('PIN: CASE-FLAG :233 — suppression is case-SENSITIVE: lowercase present → zero writes; stored "Incapacitated" does NOT suppress, duplicate appended', async () => {
+  it('PIN: incapacitated suppression is CASE-SENSITIVE — lowercase present → zero writes; stored "Incapacitated" does NOT suppress, duplicate appended (case-split flag)', async () => {
     // Phase A: exact lowercase hit → no condition write at all.
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === targetName && subKey === 'activeConditions') return ['incapacitated'];
       return undefined;
     });
-    await applyObjectTransform(objectArgs({ objectType: 'iron_chain' }));
+    await applyObjectTransform(objectArgs());
     expect(callsFor('activeConditions')).toHaveLength(0);
 
-    // Phase B (flag 3): revert strips case-INSENSITIVELY (#1985 :396) but the forward
+    // Phase B: revert strips case-INSENSITIVELY (#1985) but the forward
     // includes() is case-sensitive — mixed-case store yields a duplicate append.
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === targetName && subKey === 'activeConditions') return ['Incapacitated'];
       return undefined;
     });
-    await applyObjectTransform(objectArgs({ objectType: 'iron_chain' }));
+    await applyObjectTransform(objectArgs());
     expect(setRuntimeValue).toHaveBeenCalledWith(
       targetName,
       'activeConditions',
@@ -398,7 +359,7 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
     );
   });
 
-  it('te strict table (:241-253) — array-target cleanup across ALL THREE polymorph keys (superset of #1983 stampTruePolymorphEffect), unrelated kept, new object_transform last, skipSync=true', async () => {
+  it('te strict table: object-side cleanup removes ALL THREE polymorph keys (array-target matched by first element), unrelated kept, new object_transform row last, skipSync=true', async () => {
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === 'campaign' && subKey === 'targetEffects') {
         return [
@@ -431,15 +392,7 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
     );
   });
 
-  it('concentration delegation: exact DC 14 on PROD ARRAY abilities (:88 fixed cross-ref #1983/#1985 — CON counts via getAbilityModifier), spell.name from arg, cs persisted by identity', async () => {
-    await applyObjectTransform(objectArgs());
-
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 14);
-    expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
-    expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);
-  });
-
-  it('caster absent from combat: object transform still lands ok:true, concentration skipped, main cs persist still fires (:238)', async () => {
+  it('caster absent from combat: object transform still lands ok:true, concentration skipped, main cs persist still fires', async () => {
     const csNoCaster = { creatures: [makeTarget()] };
     getCombatContext.mockResolvedValue(csNoCaster);
 
@@ -451,7 +404,7 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
     expect(storage.set).toHaveBeenCalledWith('combatSummary', csNoCaster, campaignName);
   });
 
-  it('logs the transformation — full composed save_result entry, grammar bug "an stone_block" pinned honest; addEntry rejection cannot break the transform (:269 catch)', async () => {
+  it('logs the transformation — full composed save_result entry, grammar bug "an stone_block" pinned honest; addEntry rejection cannot break the transform', async () => {
     const result = await applyObjectTransform(objectArgs());
 
     expect(result).toEqual({ ok: true });
@@ -476,10 +429,11 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
     errorSpy.mockRestore();
   });
 
-  it('icon table strict (:205-214) — all 7 UI enums + direct-call-only "other" + PROD-REACHABLE modal unknowns default to fa-circle', async () => {
-    // Modal parity: ObjectTransformModal.jsx OBJECT_TYPES values map byte-identically to
-    // the seven service enums EXCEPT bronze_statue whose 'fa-statue' is NOT in FA Free
-    // (flag 1 — icons.yml has no `statue:` key; glyph-missing in prod, pinned as shipped).
+  it('icon table strict: all 7 UI enums byte-exact (bronze_statue "fa-statue" glyph-missing pinned as shipped) + direct-call-only "other" + PROD-REACHABLE modal unknown defaults to fa-circle', async () => {
+    // CreatureCard.jsx renders the STORED icon (creature.polymorphObject.icon);
+    // the modal's own selection chip uses 'fa-monument' for bronze_statue, but
+    // the SERVICE table still writes 'fa-statue' — NOT in FA Free (flag 1,
+    // glyph-missing avatar in prod, pinned as shipped).
     const TABLE = [
       ['stone_block', 'fa-cube'],
       ['iron_chain', 'fa-link'],
@@ -488,18 +442,16 @@ describe('truePolymorphService.applyObjectTransform — canonical object side (#
       ['glass_vial', 'fa-flask'],
       ['leather_book', 'fa-book'],
       ['bronze_statue', 'fa-statue'],
-      ['other', 'fa-circle'], // direct-call only: modal :26 rewrites 'other' before the call
+      ['other', 'fa-circle'], // direct-call only: the modal rewrites 'other' before the call
     ];
     for (const [objectType, icon] of TABLE) {
       await applyObjectTransform(objectArgs({ objectType }));
       expect(cs.creatures[0].polymorphObject, objectType).toEqual({ type: objectType, icon });
     }
 
-    // Modal :26 prod outputs — custom text or 'Stone Block' land as table MISSES
-    // (fallback branch :228 `|| 'fa-circle'`), never the 'other' key.
-    for (const objectType of ['Stone Block', 'Rock', 'mystery_type']) {
-      await applyObjectTransform(objectArgs({ objectType }));
-      expect(cs.creatures[0].polymorphObject, objectType).toEqual({ type: objectType, icon: 'fa-circle' });
-    }
+    // Modal prod output — custom text lands as a table MISS (the
+    // `|| 'fa-circle'` fallback branch), never the 'other' key.
+    await applyObjectTransform(objectArgs({ objectType: 'Stone Block' }));
+    expect(cs.creatures[0].polymorphObject).toEqual({ type: 'Stone Block', icon: 'fa-circle' });
   });
 });

@@ -1,6 +1,15 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
+// SP-079 pay-at-confirm lane of MassSuggestionModal: the chooser opens UNPAID and
+// the lv6 slot is spent + the spell cast log produced ONLY at Confirm (exactly one
+// each); a second confirm click never re-spends (re-entry latch); a refused payment
+// (no slot) closes with the refusal row as its only log and no conditions; Skip
+// spends nothing. Sibling lanes (do not re-grow here): base render/NPC-dispatch →
+// MassSuggestionModal.test.jsx; save-result events → MassSuggestionModal.saveResults
+// .test.jsx; dismiss → MassSuggestionModal.save-dismissed.test.jsx; open-lane gate →
+// useSpellMetamagicGates.sp079-*.test.js; payload producer →
+// modalSpells.massSuggestion-pay-at-confirm.test.js.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import MassSuggestionModal from './MassSuggestionModal.jsx';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -86,10 +95,9 @@ function makeProps(overrides = {}) {
 }
 
 async function selectAndConfirm() {
-    const labels = document.querySelectorAll('.secondary-target-row');
-    await act(async () => { fireEvent.click(labels[0]); });
+    fireEvent.click(screen.getByRole('checkbox', { name: /Bandit 1/ }));
     await waitFor(() => {
-        expect(screen.getByRole('button', { name: /Mass Suggestion \(1\)/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: /Mass Suggestion \(1\)/ })).toBeEnabled();
     });
     await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: /Mass Suggestion \(1\)/ }));
@@ -108,85 +116,74 @@ beforeEach(() => {
     isFreeCastAuthorized.mockReturnValue(false);
 });
 
+afterEach(() => {
+    vi.restoreAllMocks();
+});
+
 describe('SP-079 MassSuggestionModal pay-at-confirm', () => {
-    it('OPEN then SKIP: spends nothing, emits no spell log, just closes', async () => {
+    it('OPEN then SKIP: spends nothing, emits no log at all, just closes', async () => {
         const onClose = vi.fn();
         render(<MassSuggestionModal {...makeProps({ onClose })} />);
 
         // Merely opening the chooser must not spend the deferred slot.
         expect(prepareSpellCast).not.toHaveBeenCalled();
-        expect(spellLogs()).toHaveLength(0);
+        expect(addEntry).not.toHaveBeenCalled();
 
         await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Skip' })); });
 
         expect(prepareSpellCast).not.toHaveBeenCalled();
-        expect(spellLogs()).toHaveLength(0);
+        expect(addEntry).not.toHaveBeenCalled();
         expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    it('CONFIRM: pays exactly one lv6 slot, logs one spell entry, and still resolves saves normally', async () => {
+    it('CONFIRM: pays exactly one lv6 slot, logs one spell entry, resolves saves normally — and a second confirm click never re-spends', async () => {
         vi.spyOn(Math, 'random').mockReturnValue(0.26); // save roll 6 + 1 = 7 < DC 19 → fail
-        try {
-            render(<MassSuggestionModal {...makeProps()} />);
-            await selectAndConfirm();
+        render(<MassSuggestionModal {...makeProps()} />);
+        await selectAndConfirm();
 
-            await waitFor(() => {
-                expect(prepareSpellCast).toHaveBeenCalledTimes(1);
-            });
-            expect(prepareSpellCast).toHaveBeenCalledWith(
-                { name: 'Mass Suggestion', level: 6 },
-                {},
-                expect.objectContaining({ playerName: 'DivinationWizard', campaignName }),
-            );
-
-            await waitFor(() => {
-                expect(spellLogs()).toHaveLength(1);
-            });
-            expect(spellLogs()[0][1]).toEqual(expect.objectContaining({
-                type: 'spell',
-                characterName: 'DivinationWizard',
-                spellName: 'Mass Suggestion',
-                spellLevel: 6,
-                saveDC: 19,
-                castingTime: 'Action',
-                concentration: false,
-            }));
-
-            // Paying at confirm must not short-circuit the normal save/charmed lane.
-            await waitFor(() => {
-                expect(addExpiration).toHaveBeenCalledWith({
-                    attackerName: 'DivinationWizard',
-                    targetName: 'Bandit 1',
-                    effects: [{ type: 'charmed', condition: 'charmed' }],
-                    campaignName,
-                    rounds: 14400,
-                    until: 'longRest',
-                });
-            });
-        } finally {
-            vi.restoreAllMocks();
-        }
-    });
-
-    it('CONFIRM re-entry: a second confirm click never re-spends the slot', async () => {
-        vi.spyOn(Math, 'random').mockReturnValue(0.26);
-        try {
-            render(<MassSuggestionModal {...makeProps()} />);
-            await selectAndConfirm();
-            await waitFor(() => { expect(prepareSpellCast).toHaveBeenCalledTimes(1); });
-
-            await act(async () => {
-                fireEvent.click(screen.getByRole('button', { name: /Mass Suggestion \(1\)/ }));
-            });
-
+        await waitFor(() => {
             expect(prepareSpellCast).toHaveBeenCalledTimes(1);
+        });
+        expect(prepareSpellCast).toHaveBeenCalledWith(
+            { name: 'Mass Suggestion', level: 6 },
+            {},
+            expect.objectContaining({ playerName: 'DivinationWizard', campaignName }),
+        );
+
+        await waitFor(() => {
             expect(spellLogs()).toHaveLength(1);
-        } finally {
-            vi.restoreAllMocks();
-        }
+        });
+        expect(spellLogs()[0][1]).toEqual(expect.objectContaining({
+            type: 'spell',
+            characterName: 'DivinationWizard',
+            spellName: 'Mass Suggestion',
+            spellLevel: 6,
+            saveDC: 19,
+            castingTime: 'Action',
+            concentration: false,
+        }));
+
+        // Paying at confirm must not short-circuit the normal save/charmed lane.
+        await waitFor(() => {
+            expect(addExpiration).toHaveBeenCalledWith({
+                attackerName: 'DivinationWizard',
+                targetName: 'Bandit 1',
+                effects: [{ type: 'charmed', condition: 'charmed' }],
+                campaignName,
+                rounds: 14400,
+                until: 'longRest',
+            });
+        });
+
+        // Re-entry latch: a repeated confirm click must never re-spend the slot.
+        await act(async () => {
+            fireEvent.click(screen.getByRole('button', { name: /Mass Suggestion \(1\)/ }));
+        });
+        expect(prepareSpellCast).toHaveBeenCalledTimes(1);
+        expect(spellLogs()).toHaveLength(1);
     });
 
-    it('NO SLOT: refused cast — closes, logs the refusal, spends nothing, applies no conditions', async () => {
+    it('NO SLOT: refused cast — closes with the refusal row as its only log, spends nothing, applies no conditions', async () => {
         prepareSpellCast.mockResolvedValue({ modifiedSpell: { level: 6 }, metaCtx: {}, slotConsumed: false, freeCastUsed: false });
         const onClose = vi.fn();
         render(<MassSuggestionModal {...makeProps({ onClose })} />);
@@ -194,7 +191,9 @@ describe('SP-079 MassSuggestionModal pay-at-confirm', () => {
 
         await waitFor(() => { expect(onClose).toHaveBeenCalledTimes(1); });
         expect(prepareSpellCast).toHaveBeenCalledTimes(1);
-        expect(spellLogs()).toHaveLength(0);
+        // The refusal row is the ONLY log the cast produces — no spell cast,
+        // no ability_use: an exact call count subsumes the spell-log absence.
+        expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             automationType: 'mass_suggestion_refused',
             reason: 'no_slot',

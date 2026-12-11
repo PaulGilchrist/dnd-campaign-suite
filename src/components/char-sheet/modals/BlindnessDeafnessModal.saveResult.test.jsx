@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import BlindnessDeafnessModal from './BlindnessDeafnessModal.jsx';
@@ -20,6 +20,14 @@ import BlindnessDeafnessModal from './BlindnessDeafnessModal.jsx';
 // seam, handleSaveResultOverride closes over the component's selectedEffect
 // STATE (not ctx.selectedEffect), so arming the seam legitimately requires a
 // re-render with the selection in place. Nothing else is shared cross-mock.)
+// 2026-12-11 trim: the [BLENDED, DEAFENED] pair at the resolve seam is ONE
+// run — the seam passes selectedEffect opaquely into the shared, data-driven
+// applyConditionConsequence/logSaveEntry (no effect-dependent branch exists),
+// so the pair exercised identical code (handlers lane verified the same and
+// trimmed its pair). The two success-lane runs merged into one exact-shape
+// run: bonus: 0 pins zero pass-through here, bonus: 1 is pinned by the failed-
+// save contract below. All inert cases arm an effect so a guard-reordering
+// bug that applies a condition before the pending check is caught.
 
 const baseCombatSummary = {
     creatures: [
@@ -232,96 +240,98 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
 
     // ── failed player save — full write contract ──
 
-    [BLENDED, DEAFENED].forEach((effect) => {
-        it(`applies the exact ${effect.key} write contract and resolves only the matching prompt when the player save fails`, () => {
-            const saveResultFn = mountWithEffectSelected(effect);
-            // A distinct summary object proves the seam forwards the ctx's
-            // combatSummary by identity, not a deep-equal copy.
-            const combatSummary = { creatures: [...baseCombatSummary.creatures] };
-            const otherPrompt = { promptId: 'other-prompt', targetName: 'Goblin1' };
-            const { ctx, state } = makeCtx({
-                combatSummary,
-                pendingPrompts: [{ promptId: 'test-guid-123', targetName: 'Elf Mage' }, otherPrompt],
-            });
-
-            act(() => {
-                saveResultFn(saveResultEvent({
-                    promptId: 'test-guid-123',
-                    success: false,
-                    roll: 3,
-                    total: 4,
-                    saveBonus: 1,
-                }), ctx);
-            });
-
-            expect(conditionSaveService.addCondition).toHaveBeenCalledWith({
-                combatSummary,
-                creatureName: 'Elf Mage',
-                conditionDef: effect,
-                dc: 14,
-                ability: 'CON',
-                getRuntimeValue: runtimeState.getRuntimeValue,
-                setRuntimeValue: runtimeState.setRuntimeValue,
-                campaignName: 'test-campaign',
-                playerStats: undefined,
-            });
-            // Same-object identity through the seam, not structural copies.
-            expect(conditionSaveService.addCondition.mock.calls[0][0].combatSummary).toBe(combatSummary);
-            expect(conditionSaveService.addCondition.mock.calls[0][0].conditionDef).toBe(effect);
-            // Dead flag lane deleted (2026-12-03): the resolve seam makes
-            // NO direct runtime write — the commit rides addCondition (mocked
-            // above) + the expiration clock below.
-            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            expectNoDeadFlagWrites();
-            // LANE G1 (owner ruling D4=A 2026-11-29): '1 minute' disk row,
-            // c:false ⇒ rounds:10 + DERIVED until:'combat' (see handlers lane
-            // for the full drain matrix).
-            expect(expirations.addExpiration).toHaveBeenCalledWith({
-                attackerName: 'Witch1',
-                targetName: 'Elf Mage',
-                effects: [{ type: 'condition', condition: effect.condition }],
-                campaignName: 'test-campaign',
-                rounds: 10,
-                until: 'combat',
-            });
-            expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
-                type: 'condition',
-                action: 'applied',
-                characterName: 'Elf Mage',
-                condition: effect.label,
-                dc: 14,
-                ability: 'CON',
-                sourceName: 'Witch1',
-                timestamp: expect.any(Number),
-            });
-            expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
-                type: 'roll',
-                name: 'Blindness/Deafness',
-                characterName: 'Elf Mage',
-                rollType: 'save',
-                attackerName: 'Witch1',
-                targetName: 'Elf Mage',
-                saveDc: 14,
-                saveType: 'CON',
-                saveResult: 'failure',
-                total: 4,
-                rolls: [3],
-                bonus: 1,
-                timestamp: expect.any(Number),
-            });
-            // Exactly the two log entries — condition application + roll.
-            expect(logService.addEntry).toHaveBeenCalledTimes(2);
-            expect(state.results).toEqual([
-                { targetName: 'Elf Mage', success: false, roll: 3, total: 4, saveBonus: 1 },
-            ]);
-            // Only the matching prompt is removed; others survive untouched.
-            expect(state.pendingPrompts).toEqual([otherPrompt]);
+    // One run for both effects: the shared apply/log lane is data-driven —
+    // conditionDef/effect flow through opaquely, so blinded and deafened hit
+    // byte-identical code (verified 2026-12-11; DEAFENED would add nothing).
+    it('applies the exact blinded write contract and resolves only the matching prompt when the player save fails', () => {
+        const effect = BLENDED;
+        const saveResultFn = mountWithEffectSelected(effect);
+        // A distinct summary object proves the seam forwards the ctx's
+        // combatSummary by identity, not a deep-equal copy.
+        const combatSummary = { creatures: [...baseCombatSummary.creatures] };
+        const otherPrompt = { promptId: 'other-prompt', targetName: 'Goblin1' };
+        const { ctx, state } = makeCtx({
+            combatSummary,
+            pendingPrompts: [{ promptId: 'test-guid-123', targetName: 'Elf Mage' }, otherPrompt],
         });
+
+        act(() => {
+            saveResultFn(saveResultEvent({
+                promptId: 'test-guid-123',
+                success: false,
+                roll: 3,
+                total: 4,
+                saveBonus: 1,
+            }), ctx);
+        });
+
+        expect(conditionSaveService.addCondition).toHaveBeenCalledWith({
+            combatSummary,
+            creatureName: 'Elf Mage',
+            conditionDef: effect,
+            dc: 14,
+            ability: 'CON',
+            getRuntimeValue: runtimeState.getRuntimeValue,
+            setRuntimeValue: runtimeState.setRuntimeValue,
+            campaignName: 'test-campaign',
+            playerStats: undefined,
+        });
+        // Same-object identity through the seam, not structural copies.
+        expect(conditionSaveService.addCondition.mock.calls[0][0].combatSummary).toBe(combatSummary);
+        expect(conditionSaveService.addCondition.mock.calls[0][0].conditionDef).toBe(effect);
+        // Dead flag lane deleted (2026-12-03): the resolve seam makes
+        // NO direct runtime write — the commit rides addCondition (mocked
+        // above) + the expiration clock below.
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expectNoDeadFlagWrites();
+        // LANE G1 (owner ruling D4=A 2026-11-29): '1 minute' disk row,
+        // c:false ⇒ rounds:10 + DERIVED until:'combat' (see handlers lane
+        // for the full drain matrix).
+        expect(expirations.addExpiration).toHaveBeenCalledWith({
+            attackerName: 'Witch1',
+            targetName: 'Elf Mage',
+            effects: [{ type: 'condition', condition: effect.condition }],
+            campaignName: 'test-campaign',
+            rounds: 10,
+            until: 'combat',
+        });
+        expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
+            type: 'condition',
+            action: 'applied',
+            characterName: 'Elf Mage',
+            condition: effect.label,
+            dc: 14,
+            ability: 'CON',
+            sourceName: 'Witch1',
+            timestamp: expect.any(Number),
+        });
+        expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
+            type: 'roll',
+            name: 'Blindness/Deafness',
+            characterName: 'Elf Mage',
+            rollType: 'save',
+            attackerName: 'Witch1',
+            targetName: 'Elf Mage',
+            saveDc: 14,
+            saveType: 'CON',
+            saveResult: 'failure',
+            total: 4,
+            rolls: [3],
+            bonus: 1,
+            timestamp: expect.any(Number),
+        });
+        // Exactly the two log entries — condition application + roll.
+        expect(logService.addEntry).toHaveBeenCalledTimes(2);
+        expect(state.results).toEqual([
+            { targetName: 'Elf Mage', success: false, roll: 3, total: 4, saveBonus: 1 },
+        ]);
+        // Only the matching prompt is removed; others survive untouched.
+        expect(state.pendingPrompts).toEqual([otherPrompt]);
     });
 
     // ── successful player save ──
 
-    it('logs the successful roll only — no condition writes, results recorded exactly', () => {
+    it('logs the successful save exactly once on the honest lane — zero bonus passes through, no condition writes', () => {
         const saveResultFn = mountWithEffectSelected(BLENDED);
         const { ctx, state } = makeCtx();
 
@@ -329,9 +339,9 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
             saveResultFn(saveResultEvent({
                 promptId: 'test-guid-123',
                 success: true,
-                roll: 15,
-                total: 16,
-                saveBonus: 1,
+                roll: 14,
+                total: 14,
+                saveBonus: 0,
             }), ctx);
         });
 
@@ -341,6 +351,11 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
         // The player already rolled — the seam never re-rolls or re-sends.
         expect(diceRoller.rollD20).not.toHaveBeenCalled();
         expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
+        // The exact-shape match pins the honest save-lane row (saving target
+        // as actor, rollType 'save', NO formula string — the relabel in
+        // bug-setconditionmodal-saves-logged-as-caster-damage-rolls) AND the
+        // zero-bonus pass-through. (bonus: 1 pass-through is pinned by the
+        // failed-save contract above.)
         expect(logService.addEntry).toHaveBeenCalledTimes(1);
         expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
             type: 'roll',
@@ -352,13 +367,13 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
             saveDc: 14,
             saveType: 'CON',
             saveResult: 'success',
-            total: 16,
-            rolls: [15],
-            bonus: 1,
+            total: 14,
+            rolls: [14],
+            bonus: 0,
             timestamp: expect.any(Number),
         });
         expect(state.results).toEqual([
-            { targetName: 'Elf Mage', success: true, roll: 15, total: 16, saveBonus: 1 },
+            { targetName: 'Elf Mage', success: true, roll: 14, total: 14, saveBonus: 0 },
         ]);
         expect(state.pendingPrompts).toEqual([]);
     });
@@ -373,8 +388,9 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
 
     inertEventCases.forEach(({ title, detail }) => {
         it(`is completely inert when ${title}`, () => {
-            render(<BlindnessDeafnessModal {...makeProps()} />);
-            const saveResultFn = getSaveResultFn();
+            // Armed with an effect selected: proves the guards fire BEFORE any
+            // condition apply — inertness is not an artifact of a null effect.
+            const saveResultFn = mountWithEffectSelected(BLENDED);
             const { ctx, state } = makeCtx();
 
             act(() => {
@@ -386,24 +402,6 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
             expect(state.pendingPrompts).toEqual([{ promptId: 'test-guid-123', targetName: 'Elf Mage' }]);
             expect(state.results).toEqual([]);
         });
-    });
-
-    it('is inert for an unmatched promptId even after an effect is selected', () => {
-        const saveResultFn = mountWithEffectSelected(BLENDED);
-        const { ctx, state } = makeCtx();
-
-        act(() => {
-            saveResultFn(saveResultEvent({
-                promptId: 'stale-prompt',
-                success: false,
-                roll: 3,
-                total: 4,
-                saveBonus: 1,
-            }), ctx);
-        });
-
-        expectNoSeamWrites(ctx);
-        expect(state.pendingPrompts).toEqual([{ promptId: 'test-guid-123', targetName: 'Elf Mage' }]);
     });
 
     // ── fallbacks and honest save-row attribution ──
@@ -444,37 +442,5 @@ describe('BlindnessDeafnessModal handleSaveResultOverride seam', () => {
             bonus: 0,
         }));
         expect(row).not.toHaveProperty('formula');
-    });
-
-    it('logs a bare zero-bonus save on the honest save lane — no formula, target as actor', () => {
-        const saveResultFn = mountWithEffectSelected(BLENDED);
-        const { ctx, state } = makeCtx();
-
-        act(() => {
-            saveResultFn(saveResultEvent({
-                promptId: 'test-guid-123',
-                success: true,
-                roll: 14,
-                total: 14,
-                saveBonus: 0,
-            }), ctx);
-        });
-
-        expect(logService.addEntry).toHaveBeenCalledTimes(1);
-        expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-            type: 'roll',
-            rollType: 'save',
-            characterName: 'Elf Mage',
-            attackerName: 'Witch1',
-            saveResult: 'success',
-            total: 14,
-            rolls: [14],
-            bonus: 0,
-        }));
-        expect(logService.addEntry.mock.calls[0][1]).not.toHaveProperty('formula');
-        expect(state.results).toEqual([
-            { targetName: 'Elf Mage', success: true, roll: 14, total: 14, saveBonus: 0 },
-        ]);
-        expect(conditionSaveService.addCondition).not.toHaveBeenCalled();
     });
 });

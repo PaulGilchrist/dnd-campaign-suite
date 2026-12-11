@@ -1,11 +1,18 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-10
 // Owns the applyRelease() release-flow cleanup contract: the filter predicate
 // and `|| []` guard inside cleanupQuiveringPalmEffect. Popup happy path is
 // pinned in quiveringPalmHandler.test.js; the L285 addEntry log-catch is
 // pinned in quiveringPalmHandler.catchCoverage.test.js — do not re-pin here.
+// writeTargetEffectsBucket is deliberately NOT mocked: the handler → bucket →
+// runtime-key wiring runs against the real writer. The drain-to-evict law
+// itself is unit-owned in services/combat/conditions/targetEffectsBucket.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks ──────────────────────────────────────────────────────
+// useRuntimeState + logService are the lanes applyRelease actually uses. The
+// remaining five stubs (damageUtils, combatData, savePrompt, diceRoller,
+// applyDamage) are module-graph stubs only — applyRelease never calls them,
+// but quiveringPalmHandler.js imports them at load time (cluster convention).
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     deleteRuntimeKey: vi.fn(),
@@ -127,8 +134,10 @@ describe('quiveringPalmHandler.applyRelease — targetEffects cleanup', () => {
 
     await applyRelease(action, ps, campaignName, 'Goblin');
 
-    // Pins the `|| []` guard in cleanupQuiveringPalmEffect — never persist
-    // undefined; the drained bucket EVICTs the key (drain-to-evict), never [].
+    // Handler-level guard pin: a campaign that never stored a targetEffects
+    // bucket must not crash the release (dropping `|| []` makes
+    // storedEffects.filter throw a TypeError here). The drained bucket EVICTs
+    // the key (drain-to-evict, bucket writer's law) — never persist `[]`.
     expect(setRuntimeValue.mock.calls.some(
       call => call[0] === 'campaign' && call[1] === 'targetEffects'
     )).toBe(false);

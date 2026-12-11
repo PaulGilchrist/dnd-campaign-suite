@@ -1,19 +1,38 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 import { render, screen, fireEvent, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import BlindnessDeafnessModal from './BlindnessDeafnessModal.jsx';
 
-// Ownership: this base lane owns ONLY the initial render contract (mount +
-// exact pass-through props), effect-selection UI basics (selected classes and
-// the extraState seam), and generic cancel/close. Render edges +
-// Cancel-exclusivity + Back transition → .edge-cases.test.jsx lane;
+// Ownership: this base lane owns the MOUNT/WIRING contract (the exact props
+// the component hands the base — incl. same-object pass-through identity and
+// the initial extraState seam), the effect-chooser screen (prompt, both
+// options with their descriptions, the plain no-selection Cancel → onClose
+// close that the handlers lane delegates here), and the selection seam
+// (clicking an option mirrors the exact option object and swaps the body).
+// Render edges + Cancel-exclusivity + Back transition → .edge-cases lane;
 // roll/apply deep write contracts + Cancel/Back write-inertness →
-// .handlers.test.jsx lane; handleSaveResultOverride → .saveResult.test.jsx
-// lane.
-// (This lane formerly carried the mockState backfill, a dead
-// `export { mockState }`, and a shared baseProps fixture — stripped per the
-// sibling-lane recommendation: the base mock mirrors extraState?.selectedEffect
-// directly, so no cross-mock state sharing is needed.)
+// .handlers lane; handleSaveResultOverride → .saveResult lane; dismissed
+// saves → .save-dismissed lane; end-to-end multi-target on the REAL base
+// (which also pins the CON sentence and the "Targets selected: N/M (max K)"
+// note with real data) → .multi-target lane.
+//
+// This lane never exercises a write path, so it mocks ONLY the two modules
+// its contract touches: the base (to capture the passed props) and the
+// handler (stable option identities for the toBe seam assertion). The former
+// service mocks (runtime store, dice, log, prompts, expirations, condition
+// service) were dead weight — nothing in this lane calls them; removed
+// 2026-12-11, and the lanes that exercise those paths mock them there.
+//
+// The former backdrop-close test was REMOVED as a mock fabrication: the real
+// AreaEffectTargetModalBase has NO backdrop-click close (its .sp-overlay
+// carries no onClick — "Escape/backdrop no-op" is known real behavior, see
+// the .multi-target lane's bug note), so the old mock's overlay onClick
+// pinned a production phantom. The onClose pass-through itself is pinned by
+// same-object identity in the props test below.
+
+// Stable option identities so the extraState seam can be asserted with toBe.
+const BLENDED = { key: 'blinded', label: 'Blinded', condition: 'blinded' };
+const DEAFENED = { key: 'deafened', label: 'Deafened', condition: 'deafened' };
 
 const baseCombatSummary = {
     creatures: [
@@ -23,14 +42,11 @@ const baseCombatSummary = {
     ],
 };
 
-// Stable option identities so the extraState seam can be asserted with toBe.
-const BLENDED = { key: 'blinded', label: 'Blinded', condition: 'blinded' };
-const DEAFENED = { key: 'deafened', label: 'Deafened', condition: 'deafened' };
-
-// Base mock mirrors the real base: selection lives in the component's
-// extraState, and renderBody/renderActions run with a ctx built from it.
+// Faithful mini-base: header + renderBody/renderActions through a ctx shaped
+// like the real base's (extraState spread in). No overlay onClick — the real
+// base has none.
 vi.mock('./shared/AreaEffectTargetModalBase.jsx', () => ({
-    default: vi.fn(({ renderBody, renderActions, featureName, icon, onClose, extraState, combatSummary }) => {
+    default: vi.fn(({ renderBody, renderActions, featureName, icon, extraState, combatSummary }) => {
         const ctx = {
             selected: new Set(),
             processing: false,
@@ -44,12 +60,12 @@ vi.mock('./shared/AreaEffectTargetModalBase.jsx', () => ({
             setProcessing: vi.fn(),
             setResults: vi.fn(),
             setPendingPrompts: vi.fn(),
-            combatSummary: combatSummary || baseCombatSummary,
+            combatSummary,
         };
 
         return (
-            <div data-testid="area-effect-modal-base" className="sp-overlay" onClick={onClose}>
-                <div className="sp-modal" onClick={(e) => e.stopPropagation()}>
+            <div data-testid="area-effect-modal-base" className="sp-overlay">
+                <div className="sp-modal">
                     <div className="sp-header">
                         <i className={icon}></i> {featureName}
                     </div>
@@ -65,49 +81,14 @@ vi.mock('./shared/AreaEffectTargetModalBase.jsx', () => ({
     }),
 }));
 
-vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
-    getRuntimeValue: vi.fn(() => null),
-    setRuntimeValue: vi.fn(),
-}));
-
-vi.mock('../../../services/rules/effects/expirations.js', () => ({
-    addExpiration: vi.fn(),
-}));
-
-vi.mock('../../../services/dice/diceRoller.js', () => ({
-    rollD20: vi.fn(() => 15),
-}));
-
-vi.mock('../../../services/combat/conditions/conditionSaveService.js', () => ({
-    addCondition: vi.fn(),
-}));
-
-vi.mock('../../../services/ui/utils.js', () => ({
-    default: {
-        getName: (name) => name,
-        guid: vi.fn(() => 'test-guid-123'),
-    },
-}));
-
-vi.mock('../../../services/ui/logService.js', () => ({
-    addEntry: vi.fn(() => Promise.resolve()),
-}));
-
-vi.mock('../../../services/combat/conditions/savePromptService.js', () => ({
-    sendSavePrompt: vi.fn(),
-    sendSaveResult: vi.fn(),
-}));
-
+// `handle` is not consumed by this lane, but the mock replaces the whole
+// module and automation/index.js (pulled in transitively via sleepService)
+// imports it — the export must exist or collection fails.
 vi.mock('../../../services/automation/handlers/spells/blindnessDeafnessHandler.js', () => ({
     handle: vi.fn(),
     getEffectOptions: vi.fn(() => [BLENDED, DEAFENED]),
 }));
 
-import * as diceRoller from '../../../services/dice/diceRoller.js';
-import { addExpiration } from '../../../services/rules/effects/expirations.js';
-import { addCondition } from '../../../services/combat/conditions/conditionSaveService.js';
-import { addEntry } from '../../../services/ui/logService.js';
-import { sendSavePrompt, sendSaveResult } from '../../../services/combat/conditions/savePromptService.js';
 import AreaEffectTargetModalBase from './shared/AreaEffectTargetModalBase.jsx';
 
 // Fresh props (and fresh onClose) per call — never a shared fixture.
@@ -137,113 +118,70 @@ function passedToBase() {
 }
 
 describe('BlindnessDeafnessModal', () => {
-    beforeEach(() => {
-        diceRoller.rollD20.mockReturnValue(15);
-    });
+    // ── Mount / wiring contract ──
 
-    afterEach(() => {
-        // mockReset (not clearAllMocks) so return stubs cannot leak across
-        // tests. AreaEffectTargetModalBase and the getEffectOptions stub are
-        // deliberately NOT reset — their mock rendering/option lists live in
-        // the vi.mock factories and must survive.
-        diceRoller.rollD20.mockReset();
-        addExpiration.mockReset();
-        addCondition.mockReset();
-        addEntry.mockReset();
-        sendSavePrompt.mockReset();
-        sendSaveResult.mockReset();
-    });
+    it('mounts the base with the exact pass-through props and the initial extraState seam', () => {
+        const props = makeProps();
+        render(<BlindnessDeafnessModal {...props} />);
 
-    // ── Initial render contract ──
+        expect(screen.getByTestId('area-effect-modal-base')).toBeInTheDocument();
 
-    describe('initial render', () => {
-        it('mounts the base modal with exact pass-through props and the feature-name header', () => {
-            const props = makeProps();
-            render(<BlindnessDeafnessModal {...props} />);
-
-            expect(screen.getByTestId('area-effect-modal-base')).toBeInTheDocument();
-            expect(screen.getByText('Blindness/Deafness')).toBeInTheDocument();
-
-            const passed = passedToBase();
-            expect(passed).toEqual(expect.objectContaining({
-                featureName: 'Blindness/Deafness',
-                saveType: 'CON',
-                saveDc: 14,
-                rangeFeet: 120,
-                attackerName: 'Witch1',
-                campaignName: 'test-campaign',
-                icon: 'fa-solid fa-eye',
-            }));
-            // Same-object identity for the pass-through references.
-            expect(passed.combatSummary).toBe(props.combatSummary);
-            expect(passed.attackerPos).toBe(props.attackerPos);
-            expect(passed.onClose).toBe(props.onClose);
-            expect(passed.extraState).toEqual({
-                selectedEffect: null,
-                setSelectedEffect: expect.any(Function),
-            });
+        const passed = passedToBase();
+        expect(passed).toEqual(expect.objectContaining({
+            featureName: 'Blindness/Deafness',
+            saveType: 'CON',
+            saveDc: 14,
+            rangeFeet: 120,
+            attackerName: 'Witch1',
+            campaignName: 'test-campaign',
+            icon: 'fa-solid fa-eye',
+        }));
+        // Same-object identity for the pass-through references.
+        expect(passed.combatSummary).toBe(props.combatSummary);
+        expect(passed.attackerPos).toBe(props.attackerPos);
+        expect(passed.onClose).toBe(props.onClose);
+        expect(passed.extraState).toEqual({
+            selectedEffect: null,
+            setSelectedEffect: expect.any(Function),
         });
+    });
 
-        it('shows the selection prompt, both effect option buttons with descriptions, and Cancel', () => {
+    // ── Effect-chooser screen + Cancel close ──
+    // Button-set exclusivity across the selection lifecycle → edge-cases
+    // lane; write-inertness of Cancel/Back → handlers lane.
+
+    it('shows the chooser prompt with both effect options and their descriptions, and Cancel closes exactly once', () => {
+        const props = makeProps();
+        render(<BlindnessDeafnessModal {...props} />);
+
+        expect(screen.getByText('Choose an effect for the target:')).toBeInTheDocument();
+        for (const [label, description] of [['Blinded', 'Target is blinded'], ['Deafened', 'Target is deafened']]) {
+            const btn = screen.getByRole('button', { name: new RegExp(label) });
+            expect(within(btn).getByText(description)).toBeInTheDocument();
+        }
+
+        fireEvent.click(within(screen.getByTestId('sp-actions')).getByRole('button', { name: 'Cancel' }));
+        expect(props.onClose).toHaveBeenCalledTimes(1);
+    });
+
+    // ── Selection seam ──
+    // Clicking an option mirrors the EXACT option object through extraState
+    // and swaps the body to the target-selection copy. (The CON sentence and
+    // the "Targets selected" note are pinned with real data in the
+    // edge-cases/multi-target lanes. NOTE: the legacy
+    // `blindness-deafness-effect-selected` button class is unreachable in a
+    // faithful flow — the chooser unmounts the moment selectedEffect is set.
+    // Flagged, not fixed.)
+
+    [BLENDED, DEAFENED].forEach((effect) => {
+        it(`clicking ${effect.label} mirrors the exact option object through extraState and swaps to the target-selection copy`, () => {
             render(<BlindnessDeafnessModal {...makeProps()} />);
 
-            expect(screen.getByText('Choose an effect for the target:')).toBeInTheDocument();
+            fireEvent.click(screen.getByRole('button', { name: new RegExp(effect.label) }));
 
-            for (const [label, description] of [['Blinded', 'Target is blinded'], ['Deafened', 'Target is deafened']]) {
-                const btn = screen.getByRole('button', { name: new RegExp(label) });
-                expect(within(btn).getByText(description)).toBeInTheDocument();
-            }
-
-            expect(within(screen.getByTestId('sp-actions')).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-        });
-    });
-
-    // ── Effect selection UI basics ──
-    // Full selection behaviour (target list, apply, save resolution) lives in
-    // the handlers/saveResult lanes; display-edge copy in edge-cases. This
-    // lane owns the core selection contract: clicking an option mirrors the
-    // exact option object through the extraState seam and swaps the body to
-    // the target-selection copy. (NOTE: the legacy
-    // `blindness-deafness-effect-selected` button class is unreachable in a
-    // faithful flow — the real base spreads extraState into ctx, so the
-    // moment selectedEffect is set the effect buttons unmount. Flagged, not
-    // fixed.)
-
-    describe('effect selection UI', () => {
-        [BLENDED, DEAFENED].forEach((effect) => {
-            it(`clicking ${effect.label} mirrors the exact option object through extraState and swaps to the target-selection copy`, () => {
-                render(<BlindnessDeafnessModal {...makeProps()} />);
-
-                fireEvent.click(screen.getByRole('button', { name: new RegExp(effect.label) }));
-
-                expect(passedToBase().extraState.selectedEffect).toBe(effect);
-                expect(screen.queryByText('Choose an effect for the target:')).not.toBeInTheDocument();
-                const base = screen.getByTestId('area-effect-modal-base');
-                expect(base).toHaveTextContent(`Effect: ${effect.label}.`);
-                expect(within(base).getByText('CON')).toBeInTheDocument();
-                expect(within(base).getByText('Targets selected: 0/0 (max 1)')).toBeInTheDocument();
-            });
-        });
-    });
-
-    // ── Generic cancel / close ──
-    // Cancel-exclusivity (exact button set) → edge-cases lane; write-inert
-    //ness of Cancel → handlers lane. This lane owns the plain close contract.
-
-    describe('cancel / close', () => {
-        const closePaths = [
-            ['the Cancel button', () => fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
-            ['the overlay backdrop', () => fireEvent.click(screen.getByTestId('area-effect-modal-base'))],
-        ];
-
-        closePaths.forEach(([label, click]) => {
-            it(`calls onClose exactly once when clicking ${label}`, () => {
-                const props = makeProps();
-                render(<BlindnessDeafnessModal {...props} />);
-
-                click();
-                expect(props.onClose).toHaveBeenCalledTimes(1);
-            });
+            expect(passedToBase().extraState.selectedEffect).toBe(effect);
+            expect(screen.queryByText('Choose an effect for the target:')).not.toBeInTheDocument();
+            expect(screen.getByTestId('area-effect-modal-base')).toHaveTextContent(`Effect: ${effect.label}.`);
         });
     });
 });

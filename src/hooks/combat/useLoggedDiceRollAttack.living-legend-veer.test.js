@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-10
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
@@ -236,47 +236,23 @@ describe('createLogAndShow - Living Legend & Veer', () => {
             }));
         });
 
-        function expectNotConverted() {
-            expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
-                hit: false,
-                unerringStrikeApplied: false,
-            }));
-            expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'unerringStrikeUsed', true, 'test-campaign');
-        }
-
-        async function runExpectedMiss() {
-            rollD20.mockReturnValueOnce(5);
+        // One row per applyUnerringStrike guard: the feature toggle, the
+        // once-per-turn consumption, the weapon-attack scope, and the
+        // already-hit short-circuit. All four must leave the verdict
+        // unconverted and the use unspent.
+        it.each([
+            { label: 'livingLegendActive is false', living: false, used: false, isWeaponAttack: true, d20: 5, expectHit: false },
+            { label: 'the use was already consumed', living: true, used: true, isWeaponAttack: true, d20: 5, expectHit: false },
+            { label: 'the attack is not a weapon attack', living: true, used: false, isWeaponAttack: false, d20: 5, expectHit: false },
+            { label: 'the roll already hits', living: true, used: false, isWeaponAttack: true, d20: 20, expectHit: true },
+        ])('does not convert when $label', async ({ living, used, isWeaponAttack, d20, expectHit }) => {
+            mockLivingLegend(living, used);
+            rollD20.mockReturnValueOnce(d20);
             getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 20 });
-            await runWeaponAttack();
-        }
-
-        it('does not convert when livingLegendActive is false', async () => {
-            mockLivingLegend(false, false);
-            await runExpectedMiss();
-            expectNotConverted();
-        });
-
-        it('does not convert when unerringStrikeUsed was already consumed', async () => {
-            mockLivingLegend(true, true);
-            await runExpectedMiss();
-            expectNotConverted();
-        });
-
-        it('does not convert when isWeaponAttack is false', async () => {
-            mockLivingLegend(true, false);
-            rollD20.mockReturnValueOnce(5);
-            getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 20 });
-            await runWeaponAttack({ isWeaponAttack: false });
-            expectNotConverted();
-        });
-
-        it('does not convert when the roll already hits', async () => {
-            mockLivingLegend(true, false);
-            rollD20.mockReturnValueOnce(20);
-            await runWeaponAttack();
+            await runWeaponAttack({ isWeaponAttack });
 
             expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
-                hit: true,
+                hit: expectHit,
                 unerringStrikeApplied: false,
             }));
             expect(setRuntimeValue).not.toHaveBeenCalledWith('TestFighter', 'unerringStrikeUsed', true, 'test-campaign');
@@ -289,21 +265,22 @@ describe('createLogAndShow - Living Legend & Veer', () => {
     // ---------------------------------------------------------------------------
 
     describe('veer (mounted creature redirect)', () => {
-        function mockVeerSetup(mountName, riderName, mountConditions = [], riderConditions = []) {
-            getTargetFromAttacker.mockReturnValue({ name: mountName, ac: 12 });
+        function mockVeerSetup({ riderName = 'Rider', veerActive = true, mountConditions = [], riderConditions = [] } = {}) {
+            getTargetFromAttacker.mockReturnValue({ name: 'Mount', ac: 12 });
             getRuntimeValue.mockImplementation((name, prop) => {
-                if (name === mountName && prop === 'mountedBy') return riderName;
-                if (name === riderName && prop === 'veerActive') return true;
+                if (name === 'Mount' && prop === 'mountedBy') return riderName;
+                if (name === riderName && prop === 'veerActive') return veerActive;
                 if (name === riderName && prop === 'activeConditions') return riderConditions;
                 return null;
             });
             loadCombatSummary.mockResolvedValue({
-                creatures: [{ name: mountName, type: 'npc', ac: 12, conditions: mountConditions }],
+                creatures: [{ name: 'Mount', type: 'npc', ac: 12, conditions: mountConditions }],
             });
         }
 
         // no-timers T2: the veer-confirm prompt waits indefinitely — answer it
-        // as the rider would (dispatch until the roll resolves).
+        // as the rider would (bounded poll; dispatch until the roll resolves,
+        // never a game clock).
         async function runAnsweringVeerPrompt(confirm) {
             const fn = createLogAndShow(deps);
             let settled = false;
@@ -314,7 +291,8 @@ describe('createLogAndShow - Living Legend & Veer', () => {
                     detail: { promptId: 'veer-Mount', confirm },
                 }));
             }
-            await run;
+            if (!settled) throw new Error('veer-confirm prompt never resolved within the bounded poll');
+            return run;
         }
 
         function expectVeerNotTriggered() {
@@ -325,51 +303,48 @@ describe('createLogAndShow - Living Legend & Veer', () => {
         }
 
         it('redirects attack to rider when veer is active and rider confirms', async () => {
-            mockVeerSetup('Mount', 'Rider');
+            mockVeerSetup();
             await runAnsweringVeerPrompt(true);
 
             expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
                 abilityName: 'Veer',
                 characterName: 'Rider',
-            }));
-            expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
-                abilityName: 'Veer',
                 description: expect.stringContaining('redirects the attack'),
             }));
             expect(setRuntimeValue).toHaveBeenCalledWith('Rider', 'veerActive', null, 'test-campaign');
-            expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ hit: true }));
+            expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+                hit: true,
+                isAutoMiss: false,
+            }));
         });
 
-        it('keeps attack on original target when rider declines veer', async () => {
-            mockVeerSetup('Mount', 'Rider');
+        it('logs the decline when rider declines veer', async () => {
+            mockVeerSetup();
             await runAnsweringVeerPrompt(false);
 
             expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
                 abilityName: 'Veer',
                 description: expect.stringContaining('declined to use Veer'),
             }));
+            // HONEST PIN of current behaviour: the decline branch leaves
+            // hit:false/isAutoMiss:true even though its own log line says
+            // "Attack hits Mount" and the 2024 feat text makes the redirect
+            // optional (decline = the attack proceeds against the mount).
+            // Filed as a source bug — flip to hit:true/isAutoMiss:false when
+            // hitResolution.js is fixed.
             expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ hit: false, isAutoMiss: true }));
         });
 
-        it('does not trigger veer when mount is incapacitated', async () => {
-            mockVeerSetup('Mount', 'Rider', [{ key: 'incapacitated' }]);
-
-            await createLogAndShow(deps)('Longsword', 5, 'attack', { targetName: 'Mount' });
-
-            expectVeerNotTriggered();
-        });
-
-        it('does not trigger veer when rider is incapacitated', async () => {
-            mockVeerSetup('Mount', 'Rider', [], [{ key: 'incapacitated' }]);
-
-            await createLogAndShow(deps)('Longsword', 5, 'attack', { targetName: 'Mount' });
-
-            expectVeerNotTriggered();
-        });
-
-        it('does not trigger veer when there is no rider on the mount', async () => {
-            getTargetFromAttacker.mockReturnValue({ name: 'Mount', ac: 12 });
-            getRuntimeValue.mockReturnValue(null);
+        // One row per runVeerRedirect early-return gate: no rider mounted,
+        // veer not active (the consumption gate — veerActive is spent before
+        // the prompt), incapacitated mount, incapacitated rider.
+        it.each([
+            { label: 'the mount has no rider', setup: () => mockVeerSetup({ riderName: null }) },
+            { label: 'veer is not active on the rider', setup: () => mockVeerSetup({ veerActive: false }) },
+            { label: 'the mount is incapacitated', setup: () => mockVeerSetup({ mountConditions: [{ key: 'incapacitated' }] }) },
+            { label: 'the rider is incapacitated', setup: () => mockVeerSetup({ riderConditions: [{ key: 'incapacitated' }] }) },
+        ])('does not trigger veer when $label', async ({ setup }) => {
+            setup();
 
             await createLogAndShow(deps)('Longsword', 5, 'attack', { targetName: 'Mount' });
 

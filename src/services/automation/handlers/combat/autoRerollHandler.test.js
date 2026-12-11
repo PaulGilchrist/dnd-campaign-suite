@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // autoRerollHandler — main lane: handle() router dispatch, Guarded Mind, save-reroll
 // resource-cost decrements (success side), bardic die lane, generic psionic_energy_die
 // lane (incl. zero-pool + _trackedResources-default ordering BEFORE the homing
@@ -28,30 +28,27 @@
 //   - Lucky / Fearless Aim carry no numeric bonus → terminal automationInfoPopup
 //     fallthrough, pinned here.
 //
-// Honest findings (verified against source + data, this pass):
-//   - Guarded Mind legacy caveat (confirmed): the authored feat row (2024/feats.json)
-//     carries effect:'override_fail_to_success' + oncePer but NO target:'saving_throw',
-//     so via this router it falls through to automationInfoPopup — live execution goes
-//     through SavePromptModal.findGuardedMindAction. The handleGuardedMind branch below
-//     pins the routable shape (any custom row with target+effect+oncePer) and, per the
-//     quint map, stays main-lane only.
-//   - Removed 'map positions unavailable (range check skipped)' test: findAllyMissedAttack
-//     has NO position-based skip — it defers to isWithinRange's verdict, and this file
-//     mocks isWithinRange wholesale, so resolveMapPositions' null positions were never
-//     consumed. The test replayed the in-range case under a false label. Removed, not
-//     replaced.
-//   - Removed exact-subset dupes owned elsewhere: own-attack numeric boost substring
-//     (attackRoll lane pins the full popup + own ability_use log), own-check numeric
-//     boost (miscPaths pins the full popup + own check log — byte-identical scenario),
-//     out-of-range ally fallback (miscPaths pins exact isWithinRange delegation args +
-//     exact fallback text — same scenario).
-//   - Confirmed miscPaths header claims: handleAbilityCheck/handleSaveRoll "No recent…"
-//     early returns are unreachable via handle() (every router caller guards freshness
-//     first) — honestly dead.
-//   - makeAction helper fixed this pass: the sibling-quint pattern `{ automation: {...},
-//     ...overrides }` lets a trailing overrides-spread REPLACE automation wholesale,
-//     silently dropping type:'auto_reroll' (exposed by pinning automationInfoPopup's
-//     automationType here). Other files mask it by restating type in every override.
+// Honest findings (this pass, 2026-12-11):
+//   - Trimmed two redundant tests:
+//       • the null-lastAttack router fallthrough — it hit the SAME handleBonusReroll
+//         terminal (line 529) and the SAME isFreshPlayerRoll-both-false branches as the
+//         no-range ally case below, with a weaker substring-only assertion; null
+//         lastAttack is also pinned in miscPaths (ranged variant).
+//       • the bardic "usesMax default when runtime null" decrement — a
+//         makePlayerStatsForLevel(2,…) ARTIFACT: class_levels[(level)-1] is out of
+//         bounds for a single-entry array, so usesMax silently resolved from
+//         proficiency, not bardic_inspiration_uses. The ?? usesMax fallback is pinned by
+//         the own-attack bardic test (runtime null → would refuse without it) and the
+//         decrement arithmetic by the stored-value test.
+//   - Consolidated near-identical Guarded Mind paths into it.each: the success override
+//     (full 'Wisdom' and abbreviated 'INT' save types exercise the two isValidSave
+//     branches) and the not-found guard (another-creature save and a non-save lastAttack
+//     both hit `!isSave || !isPlayerSave` with the identical message).
+//   - Guarded Mind legacy caveat (confirmed, unchanged): the authored feat row
+//     (2024/feats.json) carries effect:'override_fail_to_success' + oncePer but NO
+//     target:'saving_throw', so live execution goes through SavePromptModal.
+//     findGuardedMindAction; the handleGuardedMind branch pinned here is the routable
+//     shape (any custom row with target+effect+oncePer).
 //
 // Deterministic by construction: authored numbers fixed, dice mocked; the Math.random
 // die rolls (bardic/psionic) are value-independent of every assertion — rolls are never
@@ -170,15 +167,6 @@ describe('autoRerollHandler', () => {
     // ── Router terminal exits ─────────────────────────────────────
 
     describe('router terminal exits', () => {
-        it('should return the fallback popup when there is no lastAttack at all', async () => {
-            const result = await handle(makeAction(), makePlayerStats(), 'campaign', 'map');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toContain('No recent failed attack roll or ability check');
-            expect(addEntry).not.toHaveBeenCalled();
-        });
-
         it('should fall through to automationInfoPopup when bonusExpression is unrecognized and no bonus exists', async () => {
             // Live-shaped by Lucky (target 'd20', no bonus) and Fearless Aim rows:
             // rows this router sends to the terminal builder. Fresh failed miss +
@@ -195,19 +183,22 @@ describe('autoRerollHandler', () => {
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.name).toBe('Test Auto Reroll');
             expect(result.payload.automationType).toBe('auto_reroll');
-            expect(result.payload.name).toBe('Test Auto Reroll');
-            expect(result.payload.automationType).toBe('auto_reroll');
             expect(result.payload.description).toBe('Reroll ability.');
             expect(addEntry).not.toHaveBeenCalled();
         });
 
-        it('should not let a saving throw enter the numeric-bonus lane', async () => {
+        it('should treat a saving throw as neither a fresh attack nor check — numeric reroll finds nothing', async () => {
+            // isFreshPlayerRoll rejects rollType:'save' (not attack, not check/skill), so
+            // a numeric-bonus row dispatched with a save lastAttack reaches the
+            // handleBonusReroll "nothing found" terminal instead of boosting or logging.
             mockLastAttack({ rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType: 'Wisdom' });
 
             const result = await handle(makeAction(), makePlayerStats(), 'campaign', 'map');
 
             expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('No recent failed attack roll or ability check');
+            expect(result.payload.description).toBe(
+                'No recent failed attack roll or ability check found for you or any ally within range.'
+            );
             expect(addEntry).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
@@ -245,7 +236,9 @@ describe('autoRerollHandler', () => {
             const result = await handle(makeAction(), makePlayerStats(), 'campaign', 'map');
 
             expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('No recent failed attack roll or ability check');
+            expect(result.payload.description).toBe(
+                'No recent failed attack roll or ability check found for you or any ally within range.'
+            );
             expect(isWithinRange).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
@@ -261,15 +254,20 @@ describe('autoRerollHandler', () => {
             oncePer: 'short_rest',
         };
 
-        it('should override a failed save to SUCCESS, stamp the rest tracker, and log the override', async () => {
-            mockLastAttack({ rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType: 'Wisdom' });
+        it.each([
+            { saveType: 'Wisdom', label: 'WISDOM' },
+            { saveType: 'INT', label: 'INT' },
+        ])('should override a failed $saveType save to SUCCESS, stamp the rest tracker, and log the override', async ({ saveType, label }) => {
+            // 'Wisdom' satisfies isValidSave via validAbilities; the abbreviated 'INT'
+            // satisfies it via the abilityAbbrMap branch — both pin the same success path.
+            mockLastAttack({ rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType });
 
             const action = makeAction({ automation: guardedAutomation });
             const result = await handle(action, makePlayerStats(), 'campaign', 'map');
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toBe(
-                '<b>Test Auto Reroll</b><br/>WISDOM: d20(3) + 2 = 5 → <strong>SUCCESS (Guarded Mind)</strong>'
+                `<b>Test Auto Reroll</b><br/>${label}: d20(3) + 2 = 5 → <strong>SUCCESS (Guarded Mind)</strong>`
             );
             expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', '_guardedMind_usedRest', 'rest', 'campaign');
             expect(addEntry).toHaveBeenCalledWith(
@@ -277,20 +275,8 @@ describe('autoRerollHandler', () => {
                 expect.objectContaining({
                     type: 'ability_use',
                     characterName: 'TestHero',
-                    description: 'TestHero used Test Auto Reroll to override a failed WISDOM save.',
+                    description: `TestHero used Test Auto Reroll to override a failed ${label} save.`,
                 })
-            );
-        });
-
-        it('should accept abbreviated save type (INT) and pin the abbreviated label', async () => {
-            mockLastAttack({ rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType: 'INT' });
-
-            const action = makeAction({ automation: guardedAutomation });
-            const result = await handle(action, makePlayerStats(), 'campaign', 'map');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe(
-                '<b>Test Auto Reroll</b><br/>INT: d20(3) + 2 = 5 → <strong>SUCCESS (Guarded Mind)</strong>'
             );
         });
 
@@ -309,8 +295,14 @@ describe('autoRerollHandler', () => {
             expect(addEntry).not.toHaveBeenCalled();
         });
 
-        it('should reject if save is not for the player', async () => {
-            mockLastAttack({ rollType: 'save', targetName: 'OtherPlayer', d20: 3, bonus: 2, saveType: 'Wisdom' });
+        it.each([
+            { label: 'a save belonging to another creature', lastAttack: { rollType: 'save', targetName: 'OtherPlayer', d20: 3, bonus: 2, saveType: 'Wisdom' } },
+            { label: 'a non-save lastAttack (own attack miss)', lastAttack: { rollType: 'attack', attackerName: 'TestHero', d20: 8, bonus: 5, targetAc: 15, hit: false } },
+        ])('should refuse $label — not-found popup, no writes, no log', async ({ lastAttack }) => {
+            // Both conjuncts of the router-level `!isSave || !isPlayerSave` guard land on
+            // the identical message. (miscPaths pins the same message on the separate
+            // handleSavingThrowReroll function.)
+            mockLastAttack(lastAttack);
 
             const action = makeAction({ automation: guardedAutomation });
             const result = await handle(action, makePlayerStats(), 'campaign', 'map');
@@ -331,20 +323,6 @@ describe('autoRerollHandler', () => {
             expect(result.payload.description).toBe(
                 'Test Auto Reroll only works on Intelligence, Wisdom, or Charisma saving throws.'
             );
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-        });
-
-        it('should reject if lastAttack is not a save', async () => {
-            // Router-level Guarded Mind guard: an attack-shaped lastAttack never reaches
-            // the override even though it is a fresh own miss (miscPaths pins the
-            // identical-message guard on handleSavingThrowReroll — different function).
-            mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 8, bonus: 5, targetAc: 15, hit: false });
-
-            const action = makeAction({ automation: guardedAutomation });
-            const result = await handle(action, makePlayerStats(), 'campaign', 'map');
-
-            expect(result.payload.description).toContain('No recent saving throw found');
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
         });
@@ -475,18 +453,6 @@ describe('autoRerollHandler', () => {
                 reason: 'no_uses_remaining',
                 description: 'Test Auto Reroll refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
             }));
-        });
-
-        it('should use usesMax as default when bardicInspirationUses runtime value is null', async () => {
-            mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false });
-
-            const stats = makePlayerStatsForLevel(2, { bardic_inspiration_uses: 3, bardic_die: 6 });
-            const result = await handle(bardicAction(), stats, 'campaign', 'map');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('d20(5)');
-            // currentUses defaulted from usesMax (3) — the write proves the ?? fallback.
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'bardicInspirationUses', 2, 'campaign');
         });
 
         it('should skip the bardic lane when bardic_die is 0 and route to the terminal popup', async () => {

@@ -1,11 +1,14 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Shield of Faith handler contract: target-selection popup shape, +2 AC buff
-// registration into activeBuffs, per-target expiration + log, and the pure
-// activeBuffs predicates (isShieldOfFaithActive / getShieldOfFaithBonus,
-// including the acBonus||2 falsy fallback). Fully mocked and deterministic.
-// AC application on the attack lane lives in loggedDiceRollUtils
-// (getShieldOfFaithAcBonus); the selection popup is consumed by the spell
-// overlay / CharSheet, which mock this module rather than re-testing it.
+// registration into activeBuffs (fresh / already-shielded skip / null &
+// pre-existing lists / duration default), per-target expiration + log, and
+// the pure activeBuffs predicates (isShieldOfFaithActive /
+// getShieldOfFaithBonus, including the acBonus||2 falsy fallback). The real
+// clauseDurationClock law parser runs unmocked, so the {rounds:100,
+// until:'combat'} backstop clock is verified end-to-end. AC application on
+// the attack lane lives in loggedDiceRollUtils (getShieldOfFaithAcBonus);
+// the selection popup is consumed by the spell overlay / CharSheet, which
+// mock this module rather than re-testing it.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, applyShieldOfFaith, isShieldOfFaithActive, getShieldOfFaithBonus } from '../shieldOfFaithHandler.js';
@@ -43,6 +46,8 @@ vi.mock('../../../encounters/combatData.js', () => ({
 
 const CAMPAIGN_NAME = 'test-campaign';
 const PLAYER_NAME = 'Cleric1';
+const DEFAULT_DURATION = 'Concentration, up to 10 minutes';
+const SOF_BUFF = { name: 'Shield of Faith', effect: 'shield_of_faith', acBonus: 2, duration: DEFAULT_DURATION, sourceCharacter: PLAYER_NAME };
 
 function makePlayerStats(overrides = {}) {
     return { name: PLAYER_NAME, level: 5, ...overrides };
@@ -51,7 +56,7 @@ function makePlayerStats(overrides = {}) {
 function makeAction(overrides = {}) {
     return {
         name: 'Shield of Faith',
-        spell: { range: '60 feet', duration: 'Concentration, up to 10 minutes', ...overrides.spell },
+        spell: { range: '60 feet', duration: DEFAULT_DURATION, ...overrides.spell },
         ...overrides,
     };
 }
@@ -66,7 +71,7 @@ describe('shieldOfFaithHandler.handle', () => {
         targetResolver.resolveMapPositions.mockResolvedValue(null);
     });
 
-    it('returns the full shield_of_faith_target_selection popup', async () => {
+    it('returns the full target-selection popup and skips map resolution when mapName is absent', async () => {
         combatData.getCombatSummary.mockReturnValue({
             creatures: [{ name: 'Ally1' }, { name: PLAYER_NAME }, { name: 'Enemy1' }],
         });
@@ -81,29 +86,28 @@ describe('shieldOfFaithHandler.handle', () => {
                 creatureTargets: ['Ally1', PLAYER_NAME, 'Enemy1'],
                 range: '60 feet',
                 rangeFt: 60,
-                duration: 'Concentration, up to 10 minutes',
+                duration: DEFAULT_DURATION,
                 attackerPos: null,
             },
         });
+        expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
     });
 
-    it('passes spell.range to rangeToFeet and surfaces whatever rangeToFeet produces', async () => {
+    it('threads spell.range through rangeToFeet and defaults range/duration when spell is missing or null', async () => {
         rangeValidation.rangeToFeet.mockReturnValue(45);
 
-        const result = await handle(makeAction({ spell: { range: 'Touched-by-a-glove', duration: '1 minute' } }), makePlayerStats(), CAMPAIGN_NAME, null, []);
-
-        expect(rangeValidation.rangeToFeet).toHaveBeenCalledWith('Touched-by-a-glove');
-        expect(result.payload.range).toBe('Touched-by-a-glove');
-        expect(result.payload.duration).toBe('1 minute');
-        expect(result.payload.rangeFt).toBe(45);
-    });
-
-    it('defaults range to 60 feet and duration to Concentration when spell is missing or null', async () => {
-        for (const action of [{ name: 'Shield of Faith' }, { name: 'Shield of Faith', spell: null }]) {
+        const cases = [
+            [makeAction({ spell: { range: 'Touched-by-a-glove', duration: '1 minute' } }), 'Touched-by-a-glove', 'Touched-by-a-glove', '1 minute'],
+            [{ name: 'Shield of Faith' }, '60 feet', '60 feet', DEFAULT_DURATION],
+            [{ name: 'Shield of Faith', spell: null }, '60 feet', '60 feet', DEFAULT_DURATION],
+        ];
+        for (const [action, expectedRangeInput, expectedRange, expectedDuration] of cases) {
+            rangeValidation.rangeToFeet.mockClear();
             const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null, []);
-            expect(rangeValidation.rangeToFeet).toHaveBeenCalledWith('60 feet');
-            expect(result.payload.range).toBe('60 feet');
-            expect(result.payload.duration).toBe('Concentration, up to 10 minutes');
+            expect(rangeValidation.rangeToFeet).toHaveBeenCalledWith(expectedRangeInput);
+            expect(result.payload.range).toBe(expectedRange);
+            expect(result.payload.duration).toBe(expectedDuration);
+            expect(result.payload.rangeFt).toBe(45); // whatever rangeToFeet produces, never hardcoded
         }
     });
 
@@ -116,12 +120,6 @@ describe('shieldOfFaithHandler.handle', () => {
         targetResolver.resolveMapPositions.mockResolvedValue(null);
         const unresolved = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, 'test-map', []);
         expect(unresolved.payload.attackerPos).toBeNull();
-    });
-
-    it('does not resolve map positions when mapName is absent', async () => {
-        const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, []);
-        expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
-        expect(result.payload.attackerPos).toBeNull();
     });
 
     it('returns empty creatureTargets when combat summary is missing or has no creatures', async () => {
@@ -167,15 +165,14 @@ describe('shieldOfFaithHandler.applyShieldOfFaith', () => {
             },
         });
         expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', CAMPAIGN_NAME);
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', [
-            { name: 'Shield of Faith', effect: 'shield_of_faith', acBonus: 2, duration: 'Concentration, up to 10 minutes', sourceCharacter: PLAYER_NAME },
-        ], CAMPAIGN_NAME);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', [SOF_BUFF], CAMPAIGN_NAME);
         expect(expirations.addExpiration).toHaveBeenCalledWith({
             attackerName: PLAYER_NAME,
             targetName: 'Ally1',
             effects: [{ type: 'remove_active_buff', buffName: 'Shield of Faith' }],
             campaignName: CAMPAIGN_NAME,
-            // G2 D1=B: authored 'Concentration, up to 10 minutes' ⇒ {100,'combat'}.
+            // G2 D1=B: authored 'Concentration, up to 10 minutes' ⇒ {100,'combat'}
+            // (real clauseDurationClock output — the parser is not mocked).
             rounds: 100,
             until: 'combat',
         });
@@ -207,37 +204,17 @@ describe('shieldOfFaithHandler.applyShieldOfFaith', () => {
         ]);
     });
 
-    it('treats null activeBuffs as empty and still registers the buff', async () => {
-        runtimeState.getRuntimeValue.mockReturnValue(null);
-
-        const result = await applyShieldOfFaith(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
-
-        expect(result.type).toBe('popup');
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', [
-            expect.objectContaining({ name: 'Shield of Faith', effect: 'shield_of_faith' }),
-        ], CAMPAIGN_NAME);
-    });
-
-    it('preserves pre-existing buffs when appending Shield of Faith', async () => {
-        runtimeState.getRuntimeValue.mockReturnValue([{ name: 'Bless', effect: 'bless' }]);
-
-        await applyShieldOfFaith(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
-
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', [
-            { name: 'Bless', effect: 'bless' },
-            { name: 'Shield of Faith', effect: 'shield_of_faith', acBonus: 2, duration: 'Concentration, up to 10 minutes', sourceCharacter: PLAYER_NAME },
-        ], CAMPAIGN_NAME);
-    });
-
-    it('defaults the buff duration to Concentration and names the popup from action.name when spell is absent', async () => {
-        runtimeState.getRuntimeValue.mockReturnValue([]);
-
-        const result = await applyShieldOfFaith({ name: 'Shield of Faith' }, makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
-
-        expect(result.payload.description).toBe('Ally1 gained +2 AC from Shield of Faith.');
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', [
-            expect.objectContaining({ duration: 'Concentration, up to 10 minutes' }),
-        ], CAMPAIGN_NAME);
+    it('appends to null or pre-existing activeBuffs and defaults duration when spell is absent', async () => {
+        const cases = [
+            [null, [SOF_BUFF]],
+            [[{ name: 'Bless', effect: 'bless' }], [{ name: 'Bless', effect: 'bless' }, SOF_BUFF]],
+        ];
+        for (const [stored, expected] of cases) {
+            runtimeState.getRuntimeValue.mockReturnValue(stored);
+            // Action carries NO spell: the buff duration must fall back to the default.
+            await applyShieldOfFaith({ name: 'Shield of Faith' }, makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', expected, CAMPAIGN_NAME);
+        }
     });
 });
 
@@ -248,26 +225,20 @@ describe('shieldOfFaithHandler.isShieldOfFaithActive', () => {
         vi.clearAllMocks();
     });
 
-    it('returns true when a Shield of Faith buff is present, alone or among others', () => {
-        for (const buffs of [
-            [{ name: 'Shield of Faith', effect: 'shield_of_faith', acBonus: 2 }],
-            [{ name: 'Mage Armor', effect: 'mage_armor' }, { name: 'Shield of Faith', effect: 'shield_of_faith' }, { name: 'Bless', effect: 'bless' }],
-        ]) {
-            runtimeState.getRuntimeValue.mockReturnValue(buffs);
-            expect(isShieldOfFaithActive('Ally1', CAMPAIGN_NAME)).toBe(true);
-        }
-    });
+    it('is true only when a stored buff matches BOTH name and effect', () => {
+        const cases = [
+            [[{ name: 'Shield of Faith', effect: 'shield_of_faith', acBonus: 2 }], true],
+            [[{ name: 'Mage Armor', effect: 'mage_armor' }, { name: 'Shield of Faith', effect: 'shield_of_faith' }, { name: 'Bless', effect: 'bless' }], true],
+            [null, false],
+            [[], false],
+            ['not-an-array', false],
+            [[{ name: 'Shield of Faith', effect: 'something_else' }], false],
+            [[{ name: 'Some Other Buff', effect: 'shield_of_faith' }], false],
+        ];
 
-    it('returns false when name and effect do not both match, or the store is empty, null, or not an array', () => {
-        for (const stored of [
-            null,
-            [],
-            'not-an-array',
-            [{ name: 'Shield of Faith', effect: 'something_else' }],
-            [{ name: 'Some Other Buff', effect: 'shield_of_faith' }],
-        ]) {
+        for (const [stored, expected] of cases) {
             runtimeState.getRuntimeValue.mockReturnValue(stored);
-            expect(isShieldOfFaithActive('Ally1', CAMPAIGN_NAME)).toBe(false);
+            expect(isShieldOfFaithActive('Ally1', CAMPAIGN_NAME)).toBe(expected);
         }
     });
 });
@@ -279,29 +250,23 @@ describe('shieldOfFaithHandler.getShieldOfFaithBonus', () => {
         vi.clearAllMocks();
     });
 
-    it('returns the buff acBonus, falling back to 2 when the buff matches but acBonus is absent or zero', () => {
-        for (const [buffs, expected] of [
+    it('returns the matching buff acBonus with the ||2 falsy fallback, else 0', () => {
+        const cases = [
             [[{ name: 'Shield of Faith', effect: 'shield_of_faith', acBonus: 2 }], 2],
             [[{ name: 'Shield of Faith', effect: 'shield_of_faith', acBonus: 5 }], 5],
             [[{ name: 'Mage Armor', effect: 'mage_armor' }, { name: 'Shield of Faith', effect: 'shield_of_faith', acBonus: 3 }, { name: 'Bless', effect: 'bless' }], 3],
-            [[{ name: 'Shield of Faith', effect: 'shield_of_faith' }], 2],
-            [[{ name: 'Shield of Faith', effect: 'shield_of_faith', acBonus: 0 }], 2],
-        ]) {
-            runtimeState.getRuntimeValue.mockReturnValue(buffs);
-            expect(getShieldOfFaithBonus('Ally1', CAMPAIGN_NAME)).toBe(expected);
-        }
-    });
+            [[{ name: 'Shield of Faith', effect: 'shield_of_faith' }], 2], // acBonus absent ⇒ fallback
+            [[{ name: 'Shield of Faith', effect: 'shield_of_faith', acBonus: 0 }], 2], // falsy ⇒ fallback
+            [null, 0],
+            [[], 0],
+            ['not-an-array', 0],
+            [[{ name: 'Shield of Faith', effect: 'something_else' }], 0],
+            [[{ name: 'Some Other Buff', effect: 'shield_of_faith' }], 0],
+        ];
 
-    it('returns 0 when no Shield of Faith buff matches (empty, null, non-array, or name/effect mismatch)', () => {
-        for (const stored of [
-            null,
-            [],
-            'not-an-array',
-            [{ name: 'Shield of Faith', effect: 'something_else' }],
-            [{ name: 'Some Other Buff', effect: 'shield_of_faith' }],
-        ]) {
+        for (const [stored, expected] of cases) {
             runtimeState.getRuntimeValue.mockReturnValue(stored);
-            expect(getShieldOfFaithBonus('Ally1', CAMPAIGN_NAME)).toBe(0);
+            expect(getShieldOfFaithBonus('Ally1', CAMPAIGN_NAME)).toBe(expected);
         }
     });
 });

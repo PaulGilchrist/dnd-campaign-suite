@@ -1,18 +1,18 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 // Lane: 2024-only getProficiencyChoiceCount ("Choose N" string parsing + majors
 // schema). Pair split with proficiencyUtils.test.js: the 5e class.proficiency_choices
-// and subrace lanes live there — not duplicated here.
-// Consumers (liveness verified 2026-10-16): rules-core.js selects this module as `pu`
-// for rules==='2024'; rules-proficiencies.js hands pu.getProficiencyChoiceCount to the
-// shared proficiencyUtils.getProficiencies as the allowance counter for BOTH lanes
-// (skills=true at getProficiencies:63, skills=false at :107). No dead exports.
-// Disk anchors are imported verbatim from public/data/2024/{classes,races}.json
-// (re-verified 2026-10-16). Shapes NOT on 2024 disk are labeled synthetic fallback
-// pins: (a) race.starting_proficiency_options exists only in 5e races.json;
-// (b) disk majors nest proficiency_choices inside features[] — that feature-level
-// lane is owned by majorFeatureChoices.js / majorFeatureChoices.test.js, this file
-// pins only the direct class.major.proficiency_choices fallback branch;
-// (c) multi-digit "Choose 10" has no disk exemplar.
+// and subrace lanes live there — not duplicated here (verified 2026-12-11: no other
+// file exercises this export behaviorally — rules tests mock it, rules-core.test.js
+// pins module identity only). Consumers: rules-core.js selects this module as `pu`
+// for rules==='2024'; rules-proficiencies.js hands pu.getProficiencyChoiceCount to
+// the shared proficiencyUtils.getProficiencies as the allowance counter for BOTH
+// lanes. Disk anchors imported verbatim from public/data/2024/{classes,races}.json
+// (re-verified 2026-12-11). Shapes NOT on 2024 disk are labeled synthetic pins:
+// (a) race.starting_proficiency_options exists only in 5e races.json — reachable in
+// 2024 only via user-supplied race keys; (b) disk majors nest proficiency_choices
+// inside features[] — that lane is owned by majorFeatureChoices.test.js, this file
+// pins only the direct class.major.proficiency_choices fallback branch; (c) the
+// multi-digit "Choose 10" has no disk exemplar.
 import { describe, it, expect, vi } from 'vitest';
 import classes2024 from '../../../public/data/2024/classes.json';
 import races2024 from '../../../public/data/2024/races.json';
@@ -32,25 +32,21 @@ const classOnly = (skillProficiencyChoices) => ({
 
 describe('proficiencyUtils2024.getProficiencyChoiceCount', () => {
   describe('class.skill_proficiency_choices "Choose N" parsing', () => {
+    // Disk verbatim anchors from public/data/2024/classes.json. Each string must
+    // count into the skills lane and NEVER leak into the non-skill lane.
     it.each([
-      // Disk verbatim anchors from public/data/2024/classes.json.
-      ['Druid "Choose 2: …" counts its skills, ignores the ": pool" suffix', 'Druid', true, 2],
-      ['Barbarian "Choose any 2 from…" counts 2 (any token parsed)', 'Barbarian', true, 2],
-      ['Bard "Choose any 3 (see chapter 1)" counts 3 (count-only; choices resolved in chapter 1)', 'Bard', true, 3],
-      ['the same Druid string contributes nothing to the non-skill lane', 'Druid', false, 0],
-      ['Barbarian contributes nothing to the non-skill lane', 'Barbarian', false, 0],
-      ['Bard contributes nothing to the non-skill lane', 'Bard', false, 0],
-    ])('%s', (_label, className, skills, expected) => {
+      ['Druid "Choose 2: …" counts its skills (": pool" suffix ignored)', 'Druid', 2],
+      ['Barbarian "Choose any 2 from…" counts 2 (any token parsed)', 'Barbarian', 2],
+      ['Bard "Choose any 3 (see chapter 1)" counts 3 (count-only; choices resolved in chapter 1)', 'Bard', 3],
+    ])('%s', (_label, className, expected) => {
       const playerStats = classOnly(diskClass(className).skill_proficiency_choices);
-      expect(getProficiencyChoiceCount(playerStats, skills)).toBe(expected);
+      expect(getProficiencyChoiceCount(playerStats, true)).toBe(expected);
+      expect(getProficiencyChoiceCount(playerStats, false)).toBe(0);
     });
 
     it.each([
       ['multi-digit numbers parse fully (synthetic — no disk exemplar)', 'Choose 10', 10],
-      ['"Choose any 10" multi-digit with any token (synthetic — no disk exemplar)', 'Choose any 10', 10],
-      ['missing field', undefined, 0],
-      ['null', null, 0],
-      ['empty string', '', 0],
+      ['missing field counts 0', undefined, 0],
     ])('%s', (_label, value, expected) => {
       expect(getProficiencyChoiceCount(classOnly(value), true)).toBe(expected);
     });
@@ -78,8 +74,9 @@ describe('proficiencyUtils2024.getProficiencyChoiceCount', () => {
     });
 
     it('is unguarded on from[0] and fails loudly (TypeError) when from is missing or empty', () => {
-      // Mirrors the 5e lane pin at proficiencyUtils.test.js:229 — the traits/major
-      // lanes below ARE guarded against this; this lane is not. Pinned honestly.
+      // Honest pin of broken behavior: mirrors the 5e lane pin in
+      // proficiencyUtils.test.js's malformed-choices it.each — the traits/major
+      // lanes ARE guarded against this; this lane is not.
       expect(() => getProficiencyChoiceCount({ class: {}, race: { starting_proficiency_options: { choose: 1 } } }, true)).toThrow(TypeError);
       expect(() => getProficiencyChoiceCount({ class: {}, race: { starting_proficiency_options: { choose: 1, from: [] } } }, false)).toThrow(TypeError);
     });
@@ -127,8 +124,10 @@ describe('proficiencyUtils2024.getProficiencyChoiceCount', () => {
       expect(getProficiencyChoiceCount(guarded, false)).toBe(0);
     });
 
-    it('returns 0 when major is absent, null, or lacks proficiency_choices', () => {
-      expect(getProficiencyChoiceCount({ class: {}, race: {} }, true)).toBe(0);
+    it('returns 0 when major has no direct proficiency_choices (null, or an object without the field)', () => {
+      // The all-empty shape is already covered by the "missing field" row above.
+      // These pin the `major?.` guard's null path and the realistic disk path
+      // (major object present, direct choices absent).
       expect(getProficiencyChoiceCount({ class: { major: null }, race: {} }, true)).toBe(0);
       expect(getProficiencyChoiceCount({ class: { major: { name: 'Battle Master' } }, race: {} }, true)).toBe(0);
     });

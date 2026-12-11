@@ -1,9 +1,12 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Deterministic unit tests for the Oceanic Gift automation handler: pure control
 // flow over fully-mocked runtime/log/combat boundaries. Pins the exact server-first
 // runtime keys and full popup/log strings that form the stable contract consumed by
 // the Wrath of the Sea lane and the modal wiring (tested separately at that layer
-// in useCharActionsModalHandlers.oceanicGift.test.js / SecondaryTargetModals).
+// in useCharActionsModalHandlers.oceanicGift.test.js / SecondaryTargetModals —
+// both mock this module, so behavior is owned HERE only). refusalLog.js is
+// deliberately NOT mocked: refusal rows run through the real helper into the
+// mocked logService, pinning the W13=A fleet pattern end to end.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -96,18 +99,25 @@ describe('oceanicGiftHandler', () => {
     });
 
     describe('handle', () => {
-        it('blocks with a popup and touches nothing when no Wild Shape uses remain', async () => {
-            mockRuntime({ [`${playerName}.wildShapeUses`]: 0 });
+        // Both cost/pluralization variants of the activation-seam refusal, each with
+        // the full popup payload + W13=A refusal row + zero-spend assertions.
+        it.each([
+            { doubleEmanation: false, uses: 0, required: 1, unit: 'use' },
+            { doubleEmanation: true, uses: 1, required: 2, unit: 'uses' },
+        ])('blocks activation with popup + refusal row, spending nothing (cost $required, $unit)', async ({ doubleEmanation, uses, required, unit }) => {
+            mockRuntime({ [`${playerName}.wildShapeUses`]: uses });
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName);
+            const action = makeAction({ doubleEmanation });
+            const result = await handle(action, makePlayerStats(), campaignName);
 
             expect(result).toEqual({
                 type: 'popup',
                 payload: {
                     type: 'automation_info',
                     name: 'Oceanic Gift',
-                    description: 'Oceanic Gift: Not enough Wild Shape uses remaining. 1 use required.',
-                    automation: { type: 'oceanic_gift' },
+                    description: `Oceanic Gift: Not enough Wild Shape uses remaining. ${required} ${unit} required.`,
+                    // The refusal popup echoes the action's automation object verbatim.
+                    automation: action.automation,
                 },
             });
             expect(loadCombatSummary).not.toHaveBeenCalled();
@@ -121,19 +131,8 @@ describe('oceanicGiftHandler', () => {
                 reason: 'not_enough_wild_shape_uses',
                 characterName: playerName,
                 abilityName: 'Oceanic Gift',
-                description: 'Oceanic Gift refused: not enough Wild Shape uses remaining (1 use required). Nothing spent.',
+                description: `Oceanic Gift refused: not enough Wild Shape uses remaining (${required} ${unit} required). Nothing spent.`,
             }));
-        });
-
-        it('blocks the double variant with a plural popup when only 1 use remains', async () => {
-            mockRuntime({ [`${playerName}.wildShapeUses`]: 1 });
-
-            const result = await handle(makeAction({ doubleEmanation: true }), makePlayerStats(), campaignName);
-
-            expect(result.payload.description).toBe(
-                'Oceanic Gift: Not enough Wild Shape uses remaining. 2 uses required.'
-            );
-            expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
         it('returns the oceanicGiftTarget modal with the full strict payload, filtering allies only', async () => {
@@ -199,20 +198,10 @@ describe('oceanicGiftHandler', () => {
             expect(nullResult.payload.availableUses).toBe(2);
         });
 
-        it('blocks when class_levels provides no wild_shape and the runtime value is unset', async () => {
-            mockRuntime({});
-            const stats = { name: playerName, level: 3, abilities: [] };
-
-            const result = await handle(makeAction(), stats, campaignName);
-
-            expect(result.type).toBe('popup');
-            expect(loadCombatSummary).not.toHaveBeenCalled();
-        });
-
         it.each([
             { doubleEmanation: false, uses: 1 },
             { doubleEmanation: true, uses: 2 },
-        ])('allows activation when uses exactly equal cost (double=$doubleEmanation)', async ({ doubleEmanation, uses }) => {
+        ])('allows activation when uses exactly equal cost and round-trips the double flag (double=$doubleEmanation)', async ({ doubleEmanation, uses }) => {
             mockRuntime({ [`${playerName}.wildShapeUses`]: uses });
             loadCombatSummary.mockResolvedValue({ creatures: [makeAlly()] });
             buildSaveDc.mockReturnValue(13);
@@ -222,6 +211,7 @@ describe('oceanicGiftHandler', () => {
             expect(result.type).toBe('modal');
             expect(result.payload.cost).toBe(uses);
             expect(result.payload.availableUses).toBe(uses);
+            expect(result.payload.doubleEmanation).toBe(doubleEmanation);
         });
 
         it('uses Wisdom bonus from abilities and falls back to 1 when the ability is missing', async () => {
@@ -270,7 +260,11 @@ describe('oceanicGiftHandler', () => {
             });
         });
 
-        it('treats a null wildShapeUses runtime value as 0 and writes -1', async () => {
+        // Pins CURRENT behavior: the confirm seam reads `?? 0` while the handle seam
+        // (and every sibling wildShapeUses handler) reads `?? maxWS`, so an unset
+        // counter is spent from 0 down to -1. Source defect reported 2026-12-11 —
+        // update this pin in the same change as any fix.
+        it('pins current behavior: null wildShapeUses at the confirm seam is spent from 0 to -1', async () => {
             mockRuntime({ [`${playerName}.wildShapeUses`]: null });
 
             await confirmOceanicGift(confirmArgs());
@@ -299,22 +293,8 @@ describe('oceanicGiftHandler', () => {
             expect(result.payload.description).toContain('Wrath of the Sea granted to AllyOne');
             expect(setRuntimeValue).toHaveBeenCalledWith('AllyOne', 'wrathOfTheSeaActive', true, campaignName);
         });
-    });
 
-    describe('CLA-240 double-emanation variant', () => {
-        it('passes availableUses into the modal payload', async () => {
-            mockRuntime({ [`${playerName}.wildShapeUses`]: 3 });
-            loadCombatSummary.mockResolvedValue({ creatures: [makeAlly()] });
-            buildSaveDc.mockReturnValue(17);
-
-            const result = await handle(makeAction({ doubleEmanation: true }), makePlayerStats(), campaignName);
-
-            expect(result.payload.availableUses).toBe(3);
-            expect(result.payload.doubleEmanation).toBe(true);
-            expect(result.payload.cost).toBe(2);
-        });
-
-        it('blocks the double variant with a popup and spends nothing when only 1 use remains', async () => {
+        it('double variant (CLA-240): blocks with popup + refusal row and spends nothing when only 1 use remains', async () => {
             mockRuntime({ [`${playerName}.wildShapeUses`]: 1 });
 
             const result = await confirmOceanicGift(confirmArgs({ doubleEmanation: true, spellSaveDc: 17, wisMod: 3 }));
@@ -341,7 +321,7 @@ describe('oceanicGiftHandler', () => {
             }));
         });
 
-        it('spends 2 uses, grants druid and ally in full, and logs both entries', async () => {
+        it('double variant (CLA-240): spends 2 uses, grants druid and ally in full, and logs both entries', async () => {
             mockRuntime({ [`${playerName}.wildShapeUses`]: 2 });
 
             const result = await confirmOceanicGift(confirmArgs({

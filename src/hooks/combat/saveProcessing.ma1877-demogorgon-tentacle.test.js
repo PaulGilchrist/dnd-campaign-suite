@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-10
 // MA-1877: Demogorgon Tentacle — the save-FAIL-face max-HP-reduce consumer
 // (§388 code-gap fix, MA-1847 §511 fail-face grant seam precedent). The row
 // (monsters.json demogorgon actions[1]) now authors save_dc 23 +
@@ -171,7 +171,9 @@ describe('MA-1877 Demogorgon Tentacle data/parse lock', () => {
         // §536: dice-less save_effect keeps the rider DC chip clickable (two-chip fork)
         expect(/\d+\s*d\s*\d+/i.test(TENTACLE.save_effect)).toBe(false);
         expect(/long rest/i.test(TENTACLE.save_effect)).toBe(true);
-        expect(parseSaveHpMaxReduce(TENTACLE)).toEqual({ equalTo: 'damage' });
+        // (parse shape owned by MonsterCardHelpers.ma1547 truth table + the
+        // transport file's disk-row→ctx.saveHpMaxReduce lock; the fail-face
+        // test below exercises disk→parse→arm→pay end-to-end.)
         // hit_hp_max_reduce STAYS OFF — save-blind attack lane (§233)
         expect(TENTACLE.hit_hp_max_reduce).toBeUndefined();
     });
@@ -264,28 +266,24 @@ describe('MA-1877 byte-inert + double-pay closure', () => {
         expect(bandit.maxHp).toBe(979);
     });
 
-    it('rows without the rider key stay byte-inert on fail — Cthulhu rider-only sibling AND a clauseless context (no te, no logs, max untouched)', async () => {
-        expect(parseSaveHpMaxReduce(CTHULHU_TENTACLES)).toBeNull();
-        const inertContexts = [
-            // MA-1867 sibling: Cthulhu Tentacles (grapple composite, NO save_hp_max_reduce
-            // key) — dangerous variant: damage snapshot present, rider key absent.
-            tentacleContext({
-                saveDc: CTHULHU_TENTACLES.save_dc,
-                saveType: CTHULHU_TENTACLES.save_type,
-                actionName: CTHULHU_TENTACLES.name,
-                saveHpMaxReduce: parseSaveHpMaxReduce(CTHULHU_TENTACLES),
-                saveRiderAttackDamage: 22,
-            }),
-            // Clauseless: both rider keys stripped.
-            tentacleContext({ saveHpMaxReduce: null, saveRiderAttackDamage: null }),
-        ];
-        for (const context of inertContexts) {
-            // nat 3 + 0 fails BOTH DCs (23 tentacle, 26 cthulhu) → fail face runs
-            await resolveSave(context, { d20: 3, bonus: 0 });
-            expect(registerTargetEffect).not.toHaveBeenCalled();
-            expect(hpMaxReduceLogs()).toHaveLength(0);
-            expect(bandit.maxHp).toBe(999);
-            expect(bandit.currentHp).toBe(999);
-        }
+    it('Cthulhu Tentacles (real disk sibling, NO save_hp_max_reduce key) stays byte-inert on fail even with the damage snapshot armed', async () => {
+        // MA-1867 sibling row, the DANGEROUS variant: snapshot damage present,
+        // rider key absent (the transport stamps null for keyless rows — parse
+        // lock owned by the transport file). The gate must key off the
+        // structured rider, never the snapshot. (The clauseless null/null
+        // shape rides the same `!rider` guard and is owned by the ma1547
+        // sibling's byte-inert legacy-row test.)
+        await resolveSave(tentacleContext({
+            saveDc: CTHULHU_TENTACLES.save_dc,
+            saveType: CTHULHU_TENTACLES.save_type,
+            actionName: CTHULHU_TENTACLES.name,
+            saveHpMaxReduce: parseSaveHpMaxReduce(CTHULHU_TENTACLES),
+            saveRiderAttackDamage: 22,
+        }), { d20: 3, bonus: 0 });
+        // nat 3 + 0 = 3 < 26 → fail face runs; gate refuses on the absent key
+        expect(registerTargetEffect).not.toHaveBeenCalled();
+        expect(hpMaxReduceLogs()).toHaveLength(0);
+        expect(bandit.maxHp).toBe(999);
+        expect(bandit.currentHp).toBe(999);
     });
 });

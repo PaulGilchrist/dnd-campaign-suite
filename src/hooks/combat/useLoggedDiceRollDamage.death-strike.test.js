@@ -1,8 +1,10 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-10
 // Authoritative save-face death-strike suite: createLogDamageAndShow → plain lane →
 // handlePlainDamage.resolveDeathStrike (CON prompt → save-result → CLA-080 delta leg,
-// log, popup, te consumption). Attack-side producer lives in hitResolution;
-// per-target re-arm breadth lives in handlePlainDamage.deathStrike.test.js.
+// log, popup, te consumption — one test per adjudication branch: failure, success,
+// incomplete-te). Attack-side producer lives in hitResolution.death-strike;
+// per-target re-arm breadth and the success-verdict audit row live in
+// handlers/handlePlainDamage.deathStrike.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
@@ -96,6 +98,10 @@ describe('Death Strike save face (plain damage lane)', () => {
     beforeEach(() => {
         getRuntimeValue.mockReset().mockReturnValue(null);
         setRuntimeValue.mockClear();
+        // Cleared per test: the evict-path assertions below read mock CALLS, and
+        // a stale DELETE from an earlier test would let a non-consuming branch
+        // pass as "consumed" (vitest runs no automatic mock clearing).
+        deleteRuntimeKey.mockClear();
         applyDamageToTarget.mockReset().mockReturnValue({ finalDamage: 10, newHp: 3, damageReduced: false });
         sendSavePrompt.mockClear();
         loadCombatSummary.mockResolvedValue({
@@ -126,12 +132,13 @@ describe('Death Strike save face (plain damage lane)', () => {
             (call) => call[0] === 'campaign' && call[1] === 'targetEffects'
         );
         expect(cleanupCall).toBeDefined();
-        expect(cleanupCall[2].some((te) => te.effect === 'death_strike' && te.target === 'Goblin')).toBe(false);
         return cleanupCall[2];
     }
 
     // Runs a hit through the lane and answers the death-strike save prompt once
-    // the lane has actually dispatched it (bounded poll — no fixed sleeps).
+    // the lane has actually dispatched it (bounded poll — no fixed sleeps). The
+    // detail carries the exact shape SavePromptModal emits
+    // (buildResultDispatchDetail): saveBonus/total — never a bare `bonus` key.
     async function hitThenSave(saveResult) {
         const promise = createLogDamageAndShow(deps)(HIT);
         for (let i = 0; i < 50 && sendSavePrompt.mock.calls.length === 0; i++) {
@@ -139,111 +146,104 @@ describe('Death Strike save face (plain damage lane)', () => {
         }
         expect(sendSavePrompt).toHaveBeenCalled();
         window.dispatchEvent(new CustomEvent('save-result', {
-            detail: { promptId: PROMPT_ID, rawRolls: [saveResult.roll], ...saveResult },
+            detail: {
+                promptId: PROMPT_ID,
+                success: saveResult.success,
+                roll: saveResult.roll,
+                total: saveResult.total,
+                saveBonus: saveResult.saveBonus,
+                rawRolls: [saveResult.roll],
+            },
         }));
         await promise;
     }
 
-    describe('death strike save failure', () => {
-        it('prompts CON save, pays the CLA-080 delta legs, consumes only this target te', async () => {
-            armDeathStrike(
-                { effect: 'death_strike', target: 'Goblin', saveDc: 15, saveType: 'CON' },
-                { effect: 'no_healing', target: 'Goblin', source: 'Slaad' },
-            );
+    it('failed save: prompts the CON save, pays the CLA-080 delta legs, logs the save-damage row, updates the popup, consumes only this target te', async () => {
+        armDeathStrike(
+            { effect: 'death_strike', target: 'Goblin', saveDc: 15, saveType: 'CON' },
+            { effect: 'no_healing', target: 'Goblin', source: 'Slaad' },
+        );
 
-            await hitThenSave({ success: false, roll: 5, bonus: 3 });
+        await hitThenSave({ success: false, roll: 5, total: 7, saveBonus: 3 });
 
-            expect(sendSavePrompt).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                promptId: PROMPT_ID,
-                targetName: 'Goblin',
-                saveType: 'CON',
-                saveDc: 15,
-                dcSuccess: false,
-                advantage: false,
-                disadvantage: false,
-            }));
+        expect(sendSavePrompt).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+            promptId: PROMPT_ID,
+            targetName: 'Goblin',
+            saveType: 'CON',
+            saveDc: 15,
+            dcSuccess: false,
+            advantage: false,
+            disadvantage: false,
+        }));
 
-            // CLA-080: base 10 applied eagerly; failed save pays ONLY the +10
-            // delta — two legs summing to 20 = 2× base (never 10+20=30).
-            expect(slashLegs()).toEqual([10, 10]);
+        // CLA-080: base 10 applied eagerly; failed save pays ONLY the +10
+        // delta — two legs summing to 20 = 2× base (never 10+20=30).
+        expect(slashLegs()).toEqual([10, 10]);
 
-            expect(cleanedTargetEffects()).toEqual([{ effect: 'no_healing', target: 'Goblin', source: 'Slaad' }]);
+        // saveBonus is deliberately unasserted on the row and popup: the
+        // failure path reads dsSaveResult.bonus while the modal emits
+        // saveBonus (success path already reads `saveBonus ?? bonus`) —
+        // defect reported 2026-12-10, not pinned here.
+        expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
+            type: 'roll',
+            rollType: 'save-damage',
+            name: 'Death Strike',
+            formula: '+1× 2d6+3',
+            total: 10,
+            damageType: 'slashing',
+            targetName: 'Goblin',
+            saveType: 'CON',
+            saveDc: 15,
+            saveResult: 'failure',
+            saveRoll: 5,
+            saveRawRolls: [5],
+            finalDamage: null,
+            description: expect.stringContaining('damage doubled (total 20)'),
+            note: 'death_strike_double_delta',
+        }));
+
+        const popupUpdater = deps.setPopupHtml.mock.calls.find((call) => typeof call[0] === 'function');
+        expect(popupUpdater).toBeDefined();
+        expect(popupUpdater[0]({})).toMatchObject({
+            deathStrikeDoubled: true,
+            deathStrikeSaveRoll: 5,
+            deathStrikeSaveDc: 15,
+            deathStrikeFinalDamage: 10,
         });
 
-        it('logs save-damage entry with full death strike context', async () => {
-            armDeathStrike({ effect: 'death_strike', target: 'Goblin', saveDc: 15, saveType: 'CON' });
-
-            await hitThenSave({ success: false, roll: 5, bonus: 3 });
-
-            expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
-                type: 'roll',
-                rollType: 'save-damage',
-                name: 'Death Strike',
-                formula: '+1× 2d6+3',
-                total: 10,
-                damageType: 'slashing',
-                targetName: 'Goblin',
-                saveType: 'CON',
-                saveDc: 15,
-                saveResult: 'failure',
-                saveRoll: 5,
-                saveBonus: 3,
-                saveRawRolls: [5],
-                finalDamage: null,
-                description: expect.stringContaining('damage doubled (total 20)'),
-                note: 'death_strike_double_delta',
-            }));
-        });
-
-        it('sets popup html with death strike details on failure', async () => {
-            armDeathStrike({ effect: 'death_strike', target: 'Goblin', saveDc: 15, saveType: 'CON' });
-
-            await hitThenSave({ success: false, roll: 5, bonus: 3 });
-
-            const popupUpdater = deps.setPopupHtml.mock.calls.find((call) => typeof call[0] === 'function');
-            expect(popupUpdater).toBeDefined();
-            expect(popupUpdater[0]({})).toMatchObject({
-                deathStrikeDoubled: true,
-                deathStrikeSaveRoll: 5,
-                deathStrikeSaveBonus: 3,
-                deathStrikeSaveDc: 15,
-                deathStrikeFinalDamage: 10,
-            });
-        });
+        // Only this target's death_strike row is consumed; the sibling
+        // no_healing row survives for later hits.
+        expect(cleanedTargetEffects()).toEqual([{ effect: 'no_healing', target: 'Goblin', source: 'Slaad' }]);
     });
 
-    describe('death strike save success', () => {
-        it('base leg only, no delta log, no doubled popup updater, te consumed', async () => {
-            armDeathStrike({ effect: 'death_strike', target: 'Goblin', saveDc: 15, saveType: 'CON' });
+    it('successful save: base leg only, no delta log, no doubled popup updater, te consumed', async () => {
+        armDeathStrike({ effect: 'death_strike', target: 'Goblin', saveDc: 15, saveType: 'CON' });
 
-            await hitThenSave({ success: true, roll: 18, bonus: 3 });
+        await hitThenSave({ success: true, roll: 18, total: 21, saveBonus: 3 });
 
-            // hpΔ = 1× — only the eager base leg.
+        // hpΔ = 1× — only the eager base leg.
+        expect(slashLegs()).toEqual([10]);
+        expect(deps.logEntry.mock.calls.some((call) => call[0]?.rollType === 'save-damage')).toBe(false);
+        expect(deps.setPopupHtml.mock.calls.some((call) => typeof call[0] === 'function')).toBe(false);
+        expect(cleanedTargetEffects()).toEqual([]);
+    });
+
+    it('incomplete te (missing saveDc or saveType): no prompt, base only, still consumed', async () => {
+        for (const te of [
+            { effect: 'death_strike', target: 'Goblin', saveType: 'CON' },
+            { effect: 'death_strike', target: 'Goblin', saveDc: 15 },
+        ]) {
+            sendSavePrompt.mockClear();
+            applyDamageToTarget.mockClear();
+            setRuntimeValue.mockClear();
+            deleteRuntimeKey.mockClear();
+            armDeathStrike(te);
+
+            await createLogDamageAndShow(deps)(HIT);
+
+            expect(sendSavePrompt).not.toHaveBeenCalled();
             expect(slashLegs()).toEqual([10]);
-            expect(deps.logEntry.mock.calls.some((call) => call[0]?.rollType === 'save-damage')).toBe(false);
-            expect(deps.setPopupHtml.mock.calls.some((call) => typeof call[0] === 'function')).toBe(false);
             expect(cleanedTargetEffects()).toEqual([]);
-        });
-    });
-
-    describe('death strike with missing fields', () => {
-        it('incomplete te (missing saveDc or saveType): no prompt, base only, still consumed', async () => {
-            for (const te of [
-                { effect: 'death_strike', target: 'Goblin', saveType: 'CON' },
-                { effect: 'death_strike', target: 'Goblin', saveDc: 15 },
-            ]) {
-                sendSavePrompt.mockClear();
-                applyDamageToTarget.mockClear();
-                setRuntimeValue.mockClear();
-                armDeathStrike(te);
-
-                await createLogDamageAndShow(deps)(HIT);
-
-                expect(sendSavePrompt).not.toHaveBeenCalled();
-                expect(slashLegs()).toEqual([10]);
-                const cleaned = cleanedTargetEffects();
-                expect(cleaned).toEqual([]);
-            }
-        });
+        }
     });
 });

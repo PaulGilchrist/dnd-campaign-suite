@@ -1,19 +1,25 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 /**
  * confusion TRIO seam map — two modules, three lanes:
  *  - THIS LANE (#1889, saveResults) — confusionHandler.js save-result outcome side:
  *        the two per-target outcome helpers reached from handle()'s target loop —
- *        recordConfusionSaveSuccess (L24-43) and applyConfusionFailure (L45-102).
+ *        recordConfusionSaveSuccess and applyConfusionFailure.
  *        Owns: save_result log + addTargetResult shape on SUCCESS (incl. the ?? 0
  *        roll/total fallback, the success no-write guard, and the addEntry .catch
  *        resilience), and on FAILURE: the charmed+speed_zero condition write
- *        (filter-then-append-at-end order, dedupe, survivor casing), the exact
- *        own-composition 'condition applied' log string, the strict 3-effect
- *        addExpiration tuple, and the campaign targetEffects te write
- *        ('campaign' owner-key, 4-arg arity, replace-in-place semantics).
- *        Production liveness verified 2026-10-16: handle dispatched via
- *        automation/index.js L257 import + L589 `confusion: handleConfusion`
- *        (automation type 'confusion').
+ *        (case-insensitive dedupe, survivor order/casing, append-at-end, exact
+ *        4-arg call), the own-composition 'condition applied' log string, the
+ *        strict 3-effect addExpiration tuple, and the campaign targetEffects te
+ *        write. The te write routes through the REAL writeTargetEffectsBucket
+ *        (unmocked — the canonical drain-to-evict home), so the pins assert the
+ *        normalized 4-arg setRuntimeValue('campaign', 'targetEffects', …) the
+ *        bucket emits, incl. replace-in-place semantics. The expiration tuple's
+ *        rounds/until come from the REAL clauseDurationClock parse of the
+ *        handler's 'Up to 1 minute' backstop constant — the strict
+ *        {rounds: 10, until: 'combat'} pin verifies the owner duration law
+ *        (1 minute → 10 rounds, combat class) end-to-end at this seam.
+ *        Production liveness: handle dispatched via automation/index.js
+ *        `confusion: handleConfusion` (automation type 'confusion').
  *  - #1890 confusionHandler.test.js (main) — SAME module, handle() orchestration:
  *        no-creatures popup, concentration registration + storage/event,
  *        storeSpellLastAttack, target selection (metaCtx / caster-exclusion /
@@ -22,70 +28,49 @@
  *        strings. Both lanes mock the same seams; ownership split by assertion
  *        target, not file — see overlap flags below.
  *  - #1891 confusionTurnStartHandler.test.js — DIFFERENT module
- *        (confusionTurnStartHandler.js): the turn-start 1d10 behavior table
- *        (handleConfusionTurnStart), end-of-turn save prompt assembly, and
- *        effect removal. Reached in production via turnStartEffects.js L181
- *        'confusion_turn_start' dispatcher → applyConfusionTurnStart L619.
- *        THE CAST-INITIATED HANDOFF FROM THIS LANE: the te my failure path writes
+ *        (confusionTurnStartHandler.js): the turn-start 1d10 behavior table,
+ *        end-of-turn save prompt assembly, and effect removal. THE CAST-INITIATED
+ *        HANDOFF FROM THIS LANE: the te my failure path writes
  *        ({target, effect:'confusion', source, dc, conditions, duration:
  *        'concentration'}) is the input handleConfusionTurnStart reads (te.dc)
  *        and the same te createRollConditionSaveHandler.handleConfusionSuccess
- *        (components/initiative/createRollConditionSaveHandler.js L97-122) uses
- *        to remove charmed+speed_zero + te on the initiative-reroll WIS save.
+ *        uses to remove charmed+speed_zero + te on the initiative-reroll WIS save.
  *        #1891, your dc/source pins should agree with the shape pinned here.
  *
  * Overlap flags for later lanes (exact test names):
  *  - #1890 owns ability_use content; THIS lane only COUNTS ability_use beside
- *        save_result (test 'logs exactly one ability_use plus one save_result per
- *        target'). If per-target log entry counts change, re-sync #1890's
- *        'posts an ability_use entry for each target' (toHaveBeenCalledTimes(4)).
- *  - #1890 owns createSaveListener option pins ('applies disadvantage when target
- *        matches heightenTarget' etc.) and popup summary strings ('reports saved
- *        creature count in the summary', 'reports no creatures affected when all
- *        save', 'reports mixed success/failure across multiple targets'). This
- *        lane never re-pins prompt options or summary prose — the old test named
- *        'does not call buildSaveDc with advantage/disadvantage confusion
- *        (disadvantage via metaCtx)' did neither cleanly; renamed and repurposed
- *        to a DC-computed-once-per-cast pin.
+ *        save_result (inside 'on success, logs exactly ability_use + save_result
+ *        and writes no conditions, targetEffects, or expirations'). If per-target
+ *        log entry counts change, re-sync #1890's 'posts an ability_use entry for
+ *        each target' (toHaveBeenCalledTimes(4)).
+ *  - #1890 owns createSaveListener option pins and popup summary strings. This
+ *        lane never re-pins prompt options or summary prose.
  *  - #1891: applyEndOfTurnConfusionSave and removeConfusionEffect appear to have
- *        NO production callers outside their own module (grep of src/ finds only
- *        confusionTurnStartHandler.js + its test). Audit liveness before trimming
- *        — deletion needs evidence.
+ *        NO production callers outside their own module. Audit liveness before
+ *        trimming — deletion needs evidence.
  *
- * Reassignment notes (verified at source 2026-10-16):
- *  - Old 'includes success description in target name' (toContain pairs) folded
- *        into 'posts a save_result log entry with exact own-composition fields'
- *        — full-object toEqual incl. the full description string.
- *  - Old 'deduplicates...' + 'preserves other conditions...' collapsed into one
- *        strict survivor-order pin (dedupe + preservation + append-at-end order in
- *        a single toEqual); old 'removes existing charmed and speed_zero before
- *        reapplying' kept as the empty-survivors exact case.
- *  - Old 'tracks confusion effect in targetEffects...' (find + field-by-field)
- *        upgraded to an exact 4-arg setRuntimeValue('campaign', ...) toEqual —
- *        pins the literal 'campaign' owner key, the full te shape, and the
- *        campaignName tail (registerTargetEffect/skipSync path NOT used here;
- *        registry internals owned by targetEffectDefinitions.test.js).
- *  - Old 'updates existing confusion effect...' strengthened to replace-IN-PLACE:
- *        a second unrelated te is seeded and pinned to survive at its index.
- *  - Old 'registers expirations...' upgraded arrayContaining → strict full tuple,
- *        pinning remove_target_effect's target+source (cleanup matchers) and the
- *        whole {attackerName, targetName, effects, campaignName} wrapper.
- *  - Old 'handles saveResult with missing roll/total fields' asserted only that
- *        nothing threw; now pins the ?? 0 fallback landing in addTargetResult.
- *  - Old 'handles non-array/undefined activeConditions' + 'non-array targetEffects'
- *        all used ONE global getRuntimeValue mock value, so each test hit BOTH
- *        reads — indistinguishable. Replaced with a mockRuntime key-router so each
- *        resilience test targets exactly one read ('|| []' vs Array.isArray are
- *        distinct guard branches, kept separate).
- *  - 'does not apply any conditions or expirations on save success' strengthened to
- *        a blanket no-setRuntimeValue + no-addExpiration guard.
- *  - Added addEntry mockRejectedValueOnce resilience pin for handle()'s ability_use
- *        .catch (cast must still complete and log the save_result).
+ * 2026-12-11 pass (source drifted since 2026-10-16: te writes moved to
+ * writeTargetEffectsBucket; the expiration duration moved to clauseDurationClock):
+ *  - Merged the success-lane exact save_result entry + exact addTargetResult pins
+ *        into one test (two output surfaces of one helper, one cast).
+ *  - Merged the three activeConditions-order tests (empty seed / rich seed /
+ *        all-confusion seed) into ONE exact 4-arg pin with a mixed-case seed:
+ *        'CHARMED' dedupes case-insensitively, 'Blinded' survives with casing,
+ *        both confusion conditions append at the end. The all-confusion seed was
+ *        a strict subset of the same filter logic the rich seed exercises.
+ *  - Merged the two malformed-activeConditions resilience tests into one it.each
+ *        (non-array vs undefined — the `|| []` and Array.isArray guard branches
+ *        are still each exercised once per run).
+ *  - Folded the standalone addEntry-count test into the success no-write guard.
+ *  - Added deleteRuntimeKey to the useRuntimeState mock: targetEffectsBucket.js
+ *        (real, unmocked) imports it; the evict branch is unreachable in this lane
+ *        (the failure path always keeps ≥1 row), but the mock must cover the
+ *        module's real imports.
  *
  * Turn-based: te.duration 'concentration' is a latch string cleared at the
- * concentration-break / expiration / reroll-save seams, never a wall-clock; the
- * 1d10 behavior roll lives at the turn-start seam (#1891). No timers in this
- * file — Date.now() is only a mocked log timestamp.
+ * concentration-break / expiration / reroll-save seams, never wall-clock; the 1d10
+ * behavior roll lives at the turn-start seam (#1891). No timers in this file —
+ * Date.now() only appears as a log timestamp (pinned expect.any(Number)).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -104,9 +89,12 @@ vi.mock('../../../ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
 }));
 
+// deleteRuntimeKey is imported by targetEffectsBucket.js (real, unmocked —
+// the canonical te-write home); see header note.
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -217,7 +205,7 @@ describe('confusionHandler - save results', () => {
   });
 
   describe('on successful save', () => {
-    it('posts a save_result log entry with exact own-composition fields', async () => {
+    it('records the success with the exact save_result log entry and rollback record', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
       const ctx = makeCombatContext([{ name: 'Goblin' }]);
@@ -241,6 +229,14 @@ describe('confusionHandler - save results', () => {
         success: true,
         description: 'Goblin succeeded on WIS save against Confusion.',
       });
+      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
+        targetName: 'Goblin',
+        saveResult: 'success',
+        roll: 18,
+        total: 20,
+        conditions: [],
+        appliedDamage: 0,
+      });
     });
 
     it('posts a save_result entry for each target that saves', async () => {
@@ -263,27 +259,7 @@ describe('confusionHandler - save results', () => {
       expect(saveResultEntries.map(c => c[1].targetName)).toEqual(['Goblin', 'Orc']);
     });
 
-    it('posts a save_result via addTargetResult with correct params', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
-      buildSaveDc.mockReturnValue(20);
-      createSaveListener.mockReturnValue(successSaveListener());
-
-      await handle(action, ps, campaignName, null);
-
-      expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
-        targetName: 'Goblin',
-        saveResult: 'success',
-        roll: 18,
-        total: 20,
-        conditions: [],
-        appliedDamage: 0,
-      });
-    });
-
-    it('falls back to roll/total 0 in addTargetResult when the save result omits them', async () => {
+    it('falls back to roll/total 0 in the rollback record when the save result omits them', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
       const ctx = makeCombatContext([{ name: 'Goblin' }]);
@@ -296,18 +272,16 @@ describe('confusionHandler - save results', () => {
 
       await handle(action, ps, campaignName, null);
 
-      // ?? 0 fallback (confusionHandler.js L28-29) must land in the rollback record
+      // The ?? 0 fallback must land in the rollback record, not as undefined.
       expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         targetName: 'Goblin',
         saveResult: 'success',
         roll: 0,
         total: 0,
       }));
-      const saveEntries = addEntry.mock.calls.filter(c => c[1].type === 'save_result');
-      expect(saveEntries.length).toBe(1);
     });
 
-    it('does not write conditions, targetEffects, or expirations on save success', async () => {
+    it('on success, logs exactly ability_use + save_result and writes no conditions, targetEffects, or expirations', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
       const ctx = makeCombatContext([{ name: 'Goblin' }]);
@@ -317,25 +291,10 @@ describe('confusionHandler - save results', () => {
 
       await handle(action, ps, campaignName, null);
 
+      // 1 ability_use + 1 save_result — nothing else may be logged.
+      expect(addEntry).toHaveBeenCalledTimes(2);
       expect(addExpiration).not.toHaveBeenCalled();
       expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('logs exactly one ability_use plus one save_result per target', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
-      buildSaveDc.mockReturnValue(20);
-      createSaveListener.mockReturnValue(successSaveListener());
-
-      await handle(action, ps, campaignName, null);
-
-      expect(addEntry).toHaveBeenCalledTimes(2);
-      const abilityEntries = addEntry.mock.calls.filter(call => call[1].type === 'ability_use');
-      const saveEntries = addEntry.mock.calls.filter(call => call[1].type === 'save_result');
-      expect(abilityEntries.length).toBe(1);
-      expect(saveEntries.length).toBe(1);
     });
 
     it('completes the cast and still logs the save_result when the ability_use log rejects', async () => {
@@ -360,76 +319,39 @@ describe('confusionHandler - save results', () => {
   });
 
   describe('on failed save', () => {
-    it('writes charmed and speed_zero to activeConditions with the exact 4-arg call', async () => {
+    it('writes charmed + speed_zero after surviving conditions — deduped case-insensitively, order and casing preserved — with the exact 4-arg call', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
       const ctx = makeCombatContext([{ name: 'Goblin' }]);
       getCombatContext.mockResolvedValue(ctx);
       buildSaveDc.mockReturnValue(10);
-      mockRuntime({ activeConditions: [] });
+      mockRuntime({ activeConditions: ['CHARMED', 'frightened', 'speed_zero', 'Blinded'] });
       createSaveListener.mockReturnValue(failSaveListener());
 
       await handle(action, ps, campaignName, null);
 
+      // 'CHARMED' dedupes case-insensitively, 'Blinded' survives with its
+      // casing, and both confusion conditions append at the end.
       expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin', 'activeConditions', ['charmed', 'speed_zero'], campaignName,
+        'Goblin', 'activeConditions',
+        ['frightened', 'Blinded', 'charmed', 'speed_zero'],
+        campaignName,
       );
     });
 
-    it('deduplicates, preserves survivor order and casing, and appends charmed + speed_zero at the end', async () => {
+    it.each([
+      ['a non-array value', 'not-an-array'],
+      ['undefined', undefined],
+    ])('still writes charmed + speed_zero when stored activeConditions is %s', async (_label, stored) => {
       const ps = makePlayerStats();
       const action = makeAction();
       const ctx = makeCombatContext([{ name: 'Goblin' }]);
       getCombatContext.mockResolvedValue(ctx);
       buildSaveDc.mockReturnValue(10);
-      mockRuntime({ activeConditions: ['charmed', 'frightened', 'speed_zero', 'blinded'] });
-      createSaveListener.mockReturnValue(failSaveListener());
-
-      await handle(action, ps, campaignName, null);
-
-      const conditionsArg = setCallsForKey('activeConditions')[0][2];
-      expect(conditionsArg).toEqual(['frightened', 'blinded', 'charmed', 'speed_zero']);
-    });
-
-    it('replaces a same-target activeConditions list that held only confusion conditions', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
-      buildSaveDc.mockReturnValue(10);
-      mockRuntime({ activeConditions: ['charmed', 'speed_zero'] });
-      createSaveListener.mockReturnValue(failSaveListener());
-
-      await handle(action, ps, campaignName, null);
-
-      const conditionsArg = setCallsForKey('activeConditions')[0][2];
-      expect(conditionsArg).toEqual(['charmed', 'speed_zero']);
-    });
-
-    it('tolerates non-array activeConditions via the Array.isArray guard', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
-      buildSaveDc.mockReturnValue(10);
-      mockRuntime({ activeConditions: 'not-an-array' });
-      createSaveListener.mockReturnValue(failSaveListener());
-
-      await handle(action, ps, campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin', 'activeConditions', ['charmed', 'speed_zero'], campaignName,
-      );
-    });
-
-    it('tolerates undefined activeConditions via the || [] guard', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction();
-      const ctx = makeCombatContext([{ name: 'Goblin' }]);
-      getCombatContext.mockResolvedValue(ctx);
-      buildSaveDc.mockReturnValue(10);
+      // 'not-an-array' survives `|| []` (truthy) and hits the Array.isArray
+      // guard; undefined hits the `|| []` guard itself. One read per run.
       getRuntimeValue.mockImplementation((_owner, key) =>
-        key === 'activeConditions' ? undefined : []);
+        key === 'activeConditions' ? stored : []);
       createSaveListener.mockReturnValue(failSaveListener());
 
       await handle(action, ps, campaignName, null);
@@ -450,9 +372,9 @@ describe('confusionHandler - save results', () => {
 
       await handle(action, ps, campaignName, null);
 
-      // 'campaign' owner key + campaignName tail: direct write, NOT the
-      // registerTargetEffect skipSync path (registry owned by
-      // targetEffectDefinitions.test.js).
+      // 'campaign' owner key + campaignName tail, via the real
+      // writeTargetEffectsBucket — NOT the registerTargetEffect skipSync path
+      // (registry internals owned by targetEffectDefinitions.test.js).
       expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [{
         target: 'Goblin',
         effect: 'confusion',
@@ -536,7 +458,7 @@ describe('confusionHandler - save results', () => {
       });
     });
 
-    it('registers the exact four expiration effects including cleanup matchers', async () => {
+    it('registers the exact three expiration effects including cleanup matchers', async () => {
       const ps = makePlayerStats();
       const action = makeAction();
       const ctx = makeCombatContext([{ name: 'Goblin' }]);
@@ -551,7 +473,9 @@ describe('confusionHandler - save results', () => {
       // matchers AND doubles as the behavior-roll stopper — the clock's drain
       // removes the confusion te that confusionTurnStartHandler gates on
       // (#1891), so no separate expiration leg is armed for the turn-start
-      // lane (that type belongs to the turnStartEffects key registry).
+      // lane. rounds/until come from the REAL clauseDurationClock parse of the
+      // 'Up to 1 minute' backstop (owner duration law: 1 minute → 10 rounds,
+      // 'combat' sweep class).
       expect(addExpiration).toHaveBeenCalledWith({
         attackerName: casterName,
         targetName: 'Goblin',
@@ -598,7 +522,7 @@ describe('confusionHandler - save results', () => {
 
       await handle(action, ps, campaignName, null);
 
-      // Two targets processed, DC built once up-front (L112).
+      // Two targets prompted, DC built once up-front.
       expect(createSaveListener).toHaveBeenCalledTimes(2);
       expect(buildSaveDc).toHaveBeenCalledTimes(1);
       expect(buildSaveDc).toHaveBeenCalledWith(action.automation, ps);

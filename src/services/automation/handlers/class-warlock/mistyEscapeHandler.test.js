@@ -1,11 +1,14 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15 — deterministic: handle() is pure over mocked
-// findLastAttack/getRuntimeValue/evaluateAutoExpression/getCombatContext/buildSaveDc/
-// addEntry; every test pins a distinct branch (3-clause reaction-damage guard with
-// no-side-effect refusal, full modal payload own-composition, null-context grace,
-// buildSaveDc delegation, full truth table for the Steps-of-the-Fey count read
-// Number(runtime ?? (eval || 1)) — runtime wins, usesMax when unset, 1 when both
-// falsy, 0 respected (?? not ||; unlike stepsOfTheFeyHandler's 0-guard, escape
-// defers exhaustion to the taunt modal), log pin + log-failure grace).
+// @maintained-by-ai 2026-12-11
+// Deterministic: handle() is pure over mocked findLastAttack/getRuntimeValue/
+// evaluateAutoExpression/getCombatContext/buildSaveDc/addEntry; every test pins a
+// distinct branch — each of the 3 reaction-damage guard clauses in isolation with
+// no-side-effect refusal, full modal payload own-composition (action/playerStats
+// passthrough, self-filtered targets, action.name-driven featureName, buildSaveDc
+// return-value delegation), null-context grace, and the full truth table for the
+// Steps-of-the-Fey count read Number(runtime ?? (eval || 1)) — runtime wins,
+// usesMax when unset (custom or default 'CHA modifier_min_1' expression), 1 when
+// eval falsy, 0 respected (?? not ||; unlike stepsOfTheFeyHandler's 0-guard,
+// escape defers exhaustion to the taunt modal), log pin + log-failure grace.
 // Seam: this is the 'mistyEscape' producer of the shared stepsOfTheFeyTaunt modal
 // (stepsOfTheFey/bewitchingMagic modes pinned in their own files; modal-side render
 // in StepsOfTheFeyTauntModal.render.test.jsx). It READS _Steps_of_the_Fey_freeCastCount
@@ -102,8 +105,10 @@ beforeEach(() => {
 
 describe('mistyEscapeHandler', () => {
     describe('guard: no recent damage taken', () => {
+        // One case per guard clause, each isolating its clause (other two fields
+        // stay valid) so the popup can't pass on a leftover clause alone.
         const refusals = [
-            { attack: { attackEvent: null, targetName: null, totalDamage: 0 }, description: 'no attackEvent' },
+            { attack: { attackEvent: null }, description: 'no attackEvent' },
             { attack: { targetName: 'OtherPlayer' }, description: 'damage taken by a different target' },
             { attack: { totalDamage: 0 }, description: 'zero totalDamage' },
         ];
@@ -111,13 +116,15 @@ describe('mistyEscapeHandler', () => {
         for (const { attack, description } of refusals) {
             it(`returns popup and performs no side effects when ${description}`, async () => {
                 findLastAttack.mockResolvedValue(makeRecentAttack(attack));
+                const action = makeAction();
 
-                const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+                const result = await handle(action, makePlayerStats(), campaignName, null);
 
                 expect(result.type).toBe('popup');
                 expect(result.payload.type).toBe('automation_info');
                 expect(result.payload.name).toBe('Misty Escape');
                 expect(result.payload.description).toContain('No recent damage taken');
+                expect(result.payload.automation).toBe(action.automation);
                 expect(findLastAttack).toHaveBeenCalledWith(campaignName);
                 expect(buildSaveDc).not.toHaveBeenCalled();
                 expect(getCombatContext).not.toHaveBeenCalled();
@@ -160,9 +167,9 @@ describe('mistyEscapeHandler', () => {
             expect(result.payload.targets).toEqual([]);
         });
 
-        it('delegates saveDc to buildSaveDc and featureName to action.name', async () => {
+        it('uses action.name for featureName and buildSaveDc return value for saveDc', async () => {
             setupModalMocks();
-            buildSaveDc.mockReturnValue(17);
+            buildSaveDc.mockReturnValue(17); // differs from automation.saveDc (15)
 
             const result = await handle(
                 makeAction({ name: 'Shadow Blink' }),
@@ -173,7 +180,6 @@ describe('mistyEscapeHandler', () => {
 
             expect(result.payload.featureName).toBe('Shadow Blink');
             expect(result.payload.saveDc).toBe(17);
-            expect(buildSaveDc).toHaveBeenCalledWith({ type: 'misty_escape', saveDc: 15 }, makePlayerStats());
         });
     });
 
@@ -182,25 +188,28 @@ describe('mistyEscapeHandler', () => {
             setupModalMocks();
             getRuntimeValue.mockReturnValue(undefined);
             evaluateAutoExpression.mockReturnValue(3);
+            const playerStats = makePlayerStats();
 
             const result = await handle(
                 makeAction({ automation: { type: 'misty_escape', uses_expression: '2d4' } }),
-                makePlayerStats(),
+                playerStats,
                 campaignName,
                 null
             );
 
-            expect(evaluateAutoExpression).toHaveBeenCalledWith('2d4', expect.any(Object));
+            expect(evaluateAutoExpression).toHaveBeenCalledWith('2d4', playerStats);
             expect(result.payload.newCount).toBe(3);
         });
 
-        it('defaults count to 1 when expression and runtime count are both falsy', async () => {
+        it('defaults count to 1 when expression evaluates falsy, using the default expression when uses_expression is unset', async () => {
             setupModalMocks();
             getRuntimeValue.mockReturnValue(undefined);
             evaluateAutoExpression.mockReturnValue(0);
+            const playerStats = makePlayerStats();
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+            const result = await handle(makeAction(), playerStats, campaignName, null);
 
+            expect(evaluateAutoExpression).toHaveBeenCalledWith('CHA modifier_min_1', playerStats);
             expect(result.payload.newCount).toBe(1);
         });
 

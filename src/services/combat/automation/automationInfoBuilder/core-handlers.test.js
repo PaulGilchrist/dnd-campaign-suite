@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect } from 'vitest'
 
 import { coreHandlers } from './core-handlers.js'
@@ -10,16 +10,23 @@ import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 // defensive_tactics, superior_hunter_prey, bewitching_magic, memorize_spell,
 // shadow_arts, illusory_reality, remove_curse, spare_the_dying,
 // protection_from_poison. Tranche 2 (modify_d20_roll … protection_from_poison)
-// lives in core-handlers-more.test.js. No double-pinned handlers between the two files.
+// lives in core-handlers-more.test.js. No double-pinned handlers between the
+// two files.
 //
 // Unit home for envelope VALUES only. Facade dispatch and registry liveness are
 // pinned by automationInfoBuilder.test.js (misc.js re-aggregates core-handlers.js).
-// Every custom value is deliberately distinct from its default so a silently
-// hardcoded field fails (input-equals-default blindness audit, #2099). Poison
-// inputs (automation.type/name) are folded into each custom row: builders must
-// hardcode type and read name from feature.name (#2098). Rows carrying extra
-// disk keys (casting_time on the step riders, duration/maxTargets on Turn
-// Undead) pin envelope DROPS via toEqual.
+//
+// One row per handler pins BOTH arms of its envelope contract in one test:
+//  • expected — the custom-feed envelope. Every custom value is deliberately
+//    distinct from its default so a silently hardcoded field fails
+//    (input-equals-default blindness audit, #2099). Poison inputs
+//    (automation.type/name) are folded into each custom row: builders must
+//    hardcode type and read name from feature.name (#2098). Rows carrying
+//    extra disk keys (casting_time on the step riders, duration/maxTargets on
+//    Turn Undead) pin envelope DROPS via toEqual.
+//  • expectedDefaults — the exact fallback envelope for empty automation.
+//    Defaults are behavior (downstream buckets features by casting_time etc.),
+//    so the fallback arm is pinned even where the custom arm proves the reads.
 //
 // Inputs are verbatim disk anchors (public/data/2024/*.json, public/data/*.json,
 // cited inline) or explicitly labelled synthetic discriminating feeds — real
@@ -39,9 +46,7 @@ import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
 // (illusory_reality, shadow_arts, feats_of_chaos_active …) are builder-envelope
 // fields, not targetEffects — absent from targetEffectDefinitions.js by design.
 
-// ── exact envelopes: discriminating custom feeds with poison input ───
-
-const CUSTOM_CASES = [
+const CASES = [
     {
         handler: 'cantrip_spellcasting_ability',
         // Verbatim public/data/2024/races.json LightBearer + poison: both
@@ -58,6 +63,13 @@ const CUSTOM_CASES = [
             cantripName: 'Light',
             spellcastingAbility: 'Charisma',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'cantrip_spellcasting_ability',
+            name: 'Test Feature',
+            cantripName: '',
+            spellcastingAbility: '',
+            hasAutomation: true
         }
     },
     {
@@ -65,9 +77,9 @@ const CUSTOM_CASES = [
         // public/data/2024/feats.json Last Stand anchor + poison: minHp and
         // healExpression are DROPPED by this envelope (nothing downstream
         // reads them off the envelope — the heal behavior lives in the
-        // applyDamage interceptor). Uses/value/recharge amended
-        // (absent-or-default on disk) so every read arm discriminates;
-        // duration absent falls to '' in this row.
+        // applyDamage interceptor). Uses/value/recharge/casting_time amended
+        // (absent-or-default on disk) and duration amended (absent on disk →
+        // would hit the '' default) so every read arm discriminates.
         automation: {
             type: 'poison_type',
             name: 'poison_name',
@@ -78,7 +90,8 @@ const CUSTOM_CASES = [
             recharge: 'short_rest',
             casting_time: '1 action',
             uses: 2,
-            value: 5
+            value: 5,
+            duration: '1 hour'
         },
         expected: {
             type: 'auto_effect',
@@ -88,8 +101,20 @@ const CUSTOM_CASES = [
             value: 5,
             uses: 2,
             recharge: 'short_rest',
-            duration: '',
+            duration: '1 hour',
             casting_time: '1 action',
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'auto_effect',
+            name: 'Test Feature',
+            trigger: '',
+            effect: '',
+            value: null,
+            uses: null,
+            recharge: 'long_rest',
+            duration: '',
+            casting_time: '',
             hasAutomation: true
         }
     },
@@ -135,6 +160,24 @@ const CUSTOM_CASES = [
             oncePerTurn: true,
             oncePer: 'long_rest',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'auto_reroll',
+            name: 'Test Feature',
+            description: '',
+            target: 'd20',
+            condition: '',
+            effect: 'reroll',
+            trigger: '',
+            bonus: null,
+            range: '',
+            resourceCost: '',
+            casting_time: '',
+            bonusExpression: '',
+            oncePerRage: false,
+            oncePerTurn: false,
+            oncePer: '',
+            hasAutomation: true
         }
     },
     {
@@ -154,6 +197,13 @@ const CUSTOM_CASES = [
             name: 'Real Name',
             target: 'saving_throw',
             range: '30_ft',
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'restore_balance',
+            name: 'Test Feature',
+            target: 'd20',
+            range: '60_ft',
             hasAutomation: true
         }
     },
@@ -184,6 +234,18 @@ const CUSTOM_CASES = [
             recharge: 'short_rest',
             casting_time: '1 bonus action',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'countercharm',
+            name: 'Test Feature',
+            trigger: '',
+            range: '',
+            conditions: [],
+            effect: '',
+            uses: 1,
+            recharge: 'long_rest',
+            casting_time: '1 reaction',
+            hasAutomation: true
         }
     },
     {
@@ -207,6 +269,14 @@ const CUSTOM_CASES = [
             trigger: 'after_misty_step',
             range: '10_ft',
             casting_time: '1 reaction',
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'misty_wanderer',
+            name: 'Test Feature',
+            trigger: '',
+            range: '5_ft',
+            casting_time: 'passive',
             hasAutomation: true
         }
     },
@@ -240,6 +310,19 @@ const CUSTOM_CASES = [
             condition: 'hidden',
             casting_time: '1 bonus action',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'misty_escape',
+            name: 'Test Feature',
+            spell: 'Misty Step',
+            saveType: 'WIS',
+            saveDc: 'ability',
+            saveAbility: 'CHA',
+            damageExpression: '',
+            damageType: '',
+            condition: 'invisible',
+            casting_time: '1 reaction',
+            hasAutomation: true
         }
     },
     {
@@ -272,6 +355,19 @@ const CUSTOM_CASES = [
             saveAbility: 'CON',
             saveDc: 'flat',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'steps_of_the_fey',
+            name: 'Test Feature',
+            spell: 'Misty Step',
+            uses: 1,
+            uses_expression: '',
+            usesMax: 1,
+            recharge: 'long_rest',
+            casting_time: '1 bonus action',
+            saveAbility: 'CHA',
+            saveDc: 'ability',
+            hasAutomation: true
         }
     },
     {
@@ -288,6 +384,11 @@ const CUSTOM_CASES = [
             type: 'moonlight_step_rider',
             name: 'Real Name',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'moonlight_step_rider',
+            name: 'Test Feature',
+            hasAutomation: true
         }
     },
     {
@@ -302,6 +403,11 @@ const CUSTOM_CASES = [
         expected: {
             type: 'shadow_step_rider',
             name: 'Real Name',
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'shadow_step_rider',
+            name: 'Test Feature',
             hasAutomation: true
         }
     },
@@ -333,6 +439,19 @@ const CUSTOM_CASES = [
             spellSchools: ['Enchantment', 'Illusion'],
             recharge: 'short_rest',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'post_cast_rider',
+            name: 'Test Feature',
+            saveType: 'WIS',
+            saveDc: 'ability',
+            saveAbility: 'CHA',
+            condition: '',
+            duration: '1_minute',
+            range: '60 ft',
+            spellSchools: [],
+            recharge: 'long_rest',
+            hasAutomation: true
         }
     },
     {
@@ -348,6 +467,12 @@ const CUSTOM_CASES = [
             type: 'post_cast_smite_cover',
             name: 'Real Name',
             casting_time: '1 reaction',
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'post_cast_smite_cover',
+            name: 'Test Feature',
+            casting_time: 'passive',
             hasAutomation: true
         }
     },
@@ -367,6 +492,13 @@ const CUSTOM_CASES = [
             range: '60 ft',
             casting_time: '1 bonus action',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'post_cast_inspiring_smite',
+            name: 'Test Feature',
+            range: '30 ft',
+            casting_time: 'passive',
+            hasAutomation: true
         }
     },
     {
@@ -384,6 +516,12 @@ const CUSTOM_CASES = [
             type: 'resistance',
             name: 'Real Name',
             damageTypes: ['Bludgeoning', 'Piercing', 'Slashing'],
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'resistance',
+            name: 'Test Feature',
+            damageTypes: [],
             hasAutomation: true
         }
     },
@@ -404,9 +542,18 @@ const CUSTOM_CASES = [
             conditionImmunity: 'poisoned',
             landMappings: { arid: 'Fire', polar: 'Cold', temperate: 'Lightning', tropical: 'Poison' },
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'land_resistance',
+            name: 'Test Feature',
+            conditionImmunity: '',
+            landMappings: {},
+            hasAutomation: true
         }
     },
     {
+        // target/condition are transparent pass-throughs (auto.target /
+        // auto.condition, no || default) — undefined is the pinned contract.
         handler: 'set_condition',
         // Verbatim public/data/2024/classes.json Turn Undead + poison:
         // saveAbility/duration/maxTargets/resourceCost/casting_time are
@@ -440,6 +587,18 @@ const CUSTOM_CASES = [
             saveType: 'WIS',
             effect: 'add_condition',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'set_condition',
+            name: 'Test Feature',
+            target: undefined,
+            condition: undefined,
+            additionalCondition: null,
+            cost: '',
+            range: '60 ft',
+            saveType: 'STR',
+            effect: '',
+            hasAutomation: true
         }
     },
     {
@@ -460,6 +619,13 @@ const CUSTOM_CASES = [
             trigger: 'after_opportunity_attack_by_marked',
             duration: 'until_end_of_next_turn',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'relentless_avenger',
+            name: 'Test Feature',
+            trigger: 'after_opportunity_attack_hit',
+            duration: 'until_end_of_current_turn',
+            hasAutomation: true
         }
     },
     {
@@ -477,6 +643,12 @@ const CUSTOM_CASES = [
             name: 'Real Name',
             trigger: 'after_vow_target_damages_ally',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'soul_of_vengeance',
+            name: 'Test Feature',
+            trigger: 'after_vow_of_enmity_target_attacks',
+            hasAutomation: true
         }
     },
     {
@@ -492,6 +664,12 @@ const CUSTOM_CASES = [
             type: 'hunter_prey',
             name: 'Real Name',
             casting_time: '1 action',
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'hunter_prey',
+            name: 'Test Feature',
+            casting_time: 'passive',
             hasAutomation: true
         }
     },
@@ -509,6 +687,12 @@ const CUSTOM_CASES = [
             name: 'Real Name',
             casting_time: '1 reaction',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'defensive_tactics',
+            name: 'Test Feature',
+            casting_time: 'passive',
+            hasAutomation: true
         }
     },
     {
@@ -525,6 +709,12 @@ const CUSTOM_CASES = [
             name: 'Real Name',
             casting_time: '1 bonus action',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'superior_hunter_prey',
+            name: 'Test Feature',
+            casting_time: 'passive',
+            hasAutomation: true
         }
     },
     {
@@ -540,6 +730,12 @@ const CUSTOM_CASES = [
             type: 'superior_hunter_defense',
             name: 'Real Name',
             casting_time: '1 bonus action',
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'superior_hunter_defense',
+            name: 'Test Feature',
+            casting_time: '1 reaction',
             hasAutomation: true
         }
     },
@@ -563,6 +759,14 @@ const CUSTOM_CASES = [
             action: 'action',
             casting_time: '1 action',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'bonus_action_choice',
+            name: 'Test Feature',
+            options: [],
+            action: 'bonus_action',
+            casting_time: '1 bonus action',
+            hasAutomation: true
         }
     },
     {
@@ -580,6 +784,13 @@ const CUSTOM_CASES = [
             name: 'Real Name',
             duration: 'until_end_of_next_turn',
             casting_time: '1 action',
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'steady_aim',
+            name: 'Test Feature',
+            duration: 'until_end_of_turn',
+            casting_time: '1 bonus action',
             hasAutomation: true
         }
     },
@@ -601,6 +812,14 @@ const CUSTOM_CASES = [
             action: 'action',
             casting_time: '1 action',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'mage_hand_control',
+            name: 'Test Feature',
+            range: '30_ft',
+            action: 'bonus_action',
+            casting_time: '1 bonus action',
+            hasAutomation: true
         }
     },
     {
@@ -621,6 +840,13 @@ const CUSTOM_CASES = [
             target: 'saving_throw',
             recharge: 'long_rest',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'stroke_of_luck',
+            name: 'Test Feature',
+            target: 'd20',
+            recharge: 'short_or_long_rest',
+            hasAutomation: true
         }
     },
     {
@@ -637,6 +863,12 @@ const CUSTOM_CASES = [
             name: 'Real Name',
             casting_time: '1 action',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'bewitching_magic',
+            name: 'Test Feature',
+            casting_time: 'passive',
+            hasAutomation: true
         }
     },
     {
@@ -652,6 +884,12 @@ const CUSTOM_CASES = [
             type: 'memorize_spell',
             name: 'Real Name',
             casting_time: '1 bonus action',
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'memorize_spell',
+            name: 'Test Feature',
+            casting_time: 'passive',
             hasAutomation: true
         }
     },
@@ -681,6 +919,17 @@ const CUSTOM_CASES = [
             usesMax: 2,
             recharge: 'short_rest',
             saveAbility: 'CHA'
+        },
+        expectedDefaults: {
+            type: 'shadow_arts',
+            name: 'Test Feature',
+            effect: 'shadow_arts',
+            casting_time: 'passive',
+            hasAutomation: true,
+            freeCastSpells: [],
+            usesMax: 1,
+            recharge: 'long_rest',
+            saveAbility: 'WIS'
         }
     },
     {
@@ -702,6 +951,14 @@ const CUSTOM_CASES = [
             casting_time: '1 action',
             objectDuration: '1 hour',
             hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'illusory_reality',
+            name: 'Test Feature',
+            effect: 'illusory_reality',
+            casting_time: '1 bonus action',
+            objectDuration: '1 minute',
+            hasAutomation: true
         }
     },
     {
@@ -719,6 +976,13 @@ const CUSTOM_CASES = [
             name: 'Real Name',
             range: '30 ft',
             casting_time: '1 bonus action',
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'remove_curse',
+            name: 'Test Feature',
+            range: 'Touch',
+            casting_time: '1 action',
             hasAutomation: true
         }
     },
@@ -738,6 +1002,13 @@ const CUSTOM_CASES = [
             name: 'Real Name',
             range: '5 feet',
             casting_time: '1 action',
+            hasAutomation: true
+        },
+        expectedDefaults: {
+            type: 'spare_the_dying',
+            name: 'Test Feature',
+            range: '15 feet',
+            casting_time: 'action',
             hasAutomation: true
         }
     },
@@ -760,377 +1031,8 @@ const CUSTOM_CASES = [
             duration: '1 minute',
             casting_time: '1 bonus action',
             hasAutomation: true
-        }
-    }
-]
-
-// ── exact envelopes: empty-automation defaults arm ────────────────────
-
-const DEFAULTS_CASES = [
-    {
-        handler: 'cantrip_spellcasting_ability',
-        expected: {
-            type: 'cantrip_spellcasting_ability',
-            name: 'Test Feature',
-            cantripName: '',
-            spellcastingAbility: '',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'auto_effect',
-        expected: {
-            type: 'auto_effect',
-            name: 'Test Feature',
-            trigger: '',
-            effect: '',
-            value: null,
-            uses: null,
-            recharge: 'long_rest',
-            duration: '',
-            casting_time: '',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'auto_reroll',
-        expected: {
-            type: 'auto_reroll',
-            name: 'Test Feature',
-            description: '',
-            target: 'd20',
-            condition: '',
-            effect: 'reroll',
-            trigger: '',
-            bonus: null,
-            range: '',
-            resourceCost: '',
-            casting_time: '',
-            bonusExpression: '',
-            oncePerRage: false,
-            oncePerTurn: false,
-            oncePer: '',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'restore_balance',
-        expected: {
-            type: 'restore_balance',
-            name: 'Test Feature',
-            target: 'd20',
-            range: '60_ft',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'countercharm',
-        expected: {
-            type: 'countercharm',
-            name: 'Test Feature',
-            trigger: '',
-            range: '',
-            conditions: [],
-            effect: '',
-            uses: 1,
-            recharge: 'long_rest',
-            casting_time: '1 reaction',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'misty_wanderer',
-        expected: {
-            type: 'misty_wanderer',
-            name: 'Test Feature',
-            trigger: '',
-            range: '5_ft',
-            casting_time: 'passive',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'misty_escape',
-        expected: {
-            type: 'misty_escape',
-            name: 'Test Feature',
-            spell: 'Misty Step',
-            saveType: 'WIS',
-            saveDc: 'ability',
-            saveAbility: 'CHA',
-            damageExpression: '',
-            damageType: '',
-            condition: 'invisible',
-            casting_time: '1 reaction',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'steps_of_the_fey',
-        expected: {
-            type: 'steps_of_the_fey',
-            name: 'Test Feature',
-            spell: 'Misty Step',
-            uses: 1,
-            uses_expression: '',
-            usesMax: 1,
-            recharge: 'long_rest',
-            casting_time: '1 bonus action',
-            saveAbility: 'CHA',
-            saveDc: 'ability',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'moonlight_step_rider',
-        expected: {
-            type: 'moonlight_step_rider',
-            name: 'Test Feature',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'shadow_step_rider',
-        expected: {
-            type: 'shadow_step_rider',
-            name: 'Test Feature',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'post_cast_rider',
-        expected: {
-            type: 'post_cast_rider',
-            name: 'Test Feature',
-            saveType: 'WIS',
-            saveDc: 'ability',
-            saveAbility: 'CHA',
-            condition: '',
-            duration: '1_minute',
-            range: '60 ft',
-            spellSchools: [],
-            recharge: 'long_rest',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'post_cast_smite_cover',
-        expected: {
-            type: 'post_cast_smite_cover',
-            name: 'Test Feature',
-            casting_time: 'passive',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'post_cast_inspiring_smite',
-        expected: {
-            type: 'post_cast_inspiring_smite',
-            name: 'Test Feature',
-            range: '30 ft',
-            casting_time: 'passive',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'resistance',
-        expected: {
-            type: 'resistance',
-            name: 'Test Feature',
-            damageTypes: [],
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'land_resistance',
-        expected: {
-            type: 'land_resistance',
-            name: 'Test Feature',
-            conditionImmunity: '',
-            landMappings: {},
-            hasAutomation: true
-        }
-    },
-    {
-        // target/condition are transparent pass-throughs (auto.target /
-        // auto.condition, no || default) — undefined is the pinned contract.
-        handler: 'set_condition',
-        expected: {
-            type: 'set_condition',
-            name: 'Test Feature',
-            target: undefined,
-            condition: undefined,
-            additionalCondition: null,
-            cost: '',
-            range: '60 ft',
-            saveType: 'STR',
-            effect: '',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'relentless_avenger',
-        expected: {
-            type: 'relentless_avenger',
-            name: 'Test Feature',
-            trigger: 'after_opportunity_attack_hit',
-            duration: 'until_end_of_current_turn',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'soul_of_vengeance',
-        expected: {
-            type: 'soul_of_vengeance',
-            name: 'Test Feature',
-            trigger: 'after_vow_of_enmity_target_attacks',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'hunter_prey',
-        expected: {
-            type: 'hunter_prey',
-            name: 'Test Feature',
-            casting_time: 'passive',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'defensive_tactics',
-        expected: {
-            type: 'defensive_tactics',
-            name: 'Test Feature',
-            casting_time: 'passive',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'superior_hunter_prey',
-        expected: {
-            type: 'superior_hunter_prey',
-            name: 'Test Feature',
-            casting_time: 'passive',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'superior_hunter_defense',
-        expected: {
-            type: 'superior_hunter_defense',
-            name: 'Test Feature',
-            casting_time: '1 reaction',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'bonus_action_choice',
-        expected: {
-            type: 'bonus_action_choice',
-            name: 'Test Feature',
-            options: [],
-            action: 'bonus_action',
-            casting_time: '1 bonus action',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'steady_aim',
-        expected: {
-            type: 'steady_aim',
-            name: 'Test Feature',
-            duration: 'until_end_of_turn',
-            casting_time: '1 bonus action',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'mage_hand_control',
-        expected: {
-            type: 'mage_hand_control',
-            name: 'Test Feature',
-            range: '30_ft',
-            action: 'bonus_action',
-            casting_time: '1 bonus action',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'stroke_of_luck',
-        expected: {
-            type: 'stroke_of_luck',
-            name: 'Test Feature',
-            target: 'd20',
-            recharge: 'short_or_long_rest',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'bewitching_magic',
-        expected: {
-            type: 'bewitching_magic',
-            name: 'Test Feature',
-            casting_time: 'passive',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'memorize_spell',
-        expected: {
-            type: 'memorize_spell',
-            name: 'Test Feature',
-            casting_time: 'passive',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'shadow_arts',
-        expected: {
-            type: 'shadow_arts',
-            name: 'Test Feature',
-            effect: 'shadow_arts',
-            casting_time: 'passive',
-            hasAutomation: true,
-            freeCastSpells: [],
-            usesMax: 1,
-            recharge: 'long_rest',
-            saveAbility: 'WIS'
-        }
-    },
-    {
-        handler: 'illusory_reality',
-        expected: {
-            type: 'illusory_reality',
-            name: 'Test Feature',
-            effect: 'illusory_reality',
-            casting_time: '1 bonus action',
-            objectDuration: '1 minute',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'remove_curse',
-        expected: {
-            type: 'remove_curse',
-            name: 'Test Feature',
-            range: 'Touch',
-            casting_time: '1 action',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'spare_the_dying',
-        expected: {
-            type: 'spare_the_dying',
-            name: 'Test Feature',
-            range: '15 feet',
-            casting_time: 'action',
-            hasAutomation: true
-        }
-    },
-    {
-        handler: 'protection_from_poison',
-        expected: {
+        },
+        expectedDefaults: {
             type: 'protection_from_poison',
             name: 'Test Feature',
             range: 'Touch',
@@ -1141,17 +1043,12 @@ const DEFAULTS_CASES = [
     }
 ]
 
-describe('coreHandlers tranche 1 – custom feeds, exact envelope + poison type/name', () => {
-    it.each(CUSTOM_CASES)('$handler reads every field, hardcodes type/name', ({ handler, automation, expected, stats, description }) => {
+describe('coreHandlers tranche 1 – exact envelopes: custom feed reads + empty-automation defaults', () => {
+    it.each(CASES)('$handler', ({ handler, automation, description, expected, expectedDefaults }) => {
         const feature = description
             ? { ...makeFeature(automation, 'Real Name'), description }
             : makeFeature(automation, 'Real Name')
-        expect(coreHandlers[handler](feature, stats || BASE_STATS)).toEqual(expected)
-    })
-})
-
-describe('coreHandlers tranche 1 – empty automation, exact defaults envelope', () => {
-    it.each(DEFAULTS_CASES)('$handler', ({ handler, expected }) => {
-        expect(coreHandlers[handler](makeFeature({}), BASE_STATS)).toEqual(expected)
+        expect(coreHandlers[handler](feature, BASE_STATS)).toEqual(expected)
+        expect(coreHandlers[handler](makeFeature({}), BASE_STATS)).toEqual(expectedDefaults)
     })
 })

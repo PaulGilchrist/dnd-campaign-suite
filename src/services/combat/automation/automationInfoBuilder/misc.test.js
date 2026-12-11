@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect } from 'vitest'
 import { coreHandlers } from './core-handlers.js'
 import { classFeatureHandlers } from './class-feature-handlers.js'
@@ -37,12 +37,16 @@ describe('miscHandlers – aggregation contract', () => {
         }
     })
 
-    it('has zero key collisions across the four unit maps (68 = 55+6+5+2)', () => {
+    it('has zero key collisions across the four unit maps (a shadowed key = silently lost automation)', () => {
         const allKeys = SOURCE_MAPS.flatMap(([, map]) => Object.keys(map))
-        const uniqueKeys = new Set(allKeys)
-        // Detector: if a future key lands in two unit maps this fails, forcing a deliberate
-        // decision about the merge order above (later-map-wins) instead of a silent shadow.
-        expect(allKeys.length).toBe(68)
-        expect(uniqueKeys.size).toBe(68)
+        // Pure collision detector: if a future key lands in two unit maps this fails,
+        // forcing a deliberate decision about the merge order above (later-map-wins)
+        // instead of a silent shadow. Never breaks on legitimate handler additions.
+        expect(new Set(allKeys).size).toBe(allKeys.length)
+        // Liveness floor (family pattern: automationInfoBuilder.test.js's ≥240):
+        // currently 55 core + 6 class-feature + 5 elemental + 2 utility. Catches
+        // accidental wholesale removal from a unit map (which the merge-equality
+        // test above cannot, since it reads the same shrunken sources).
+        expect(allKeys.length).toBeGreaterThanOrEqual(68)
     })
 })

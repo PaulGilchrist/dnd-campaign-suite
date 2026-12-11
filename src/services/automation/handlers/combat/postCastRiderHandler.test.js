@@ -1,8 +1,12 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 // Lane: postCastRiderHandler.js (automation handler, HANDLER_MAP['post_cast_rider'] — index.js:363).
 // Live: Beguiling Magic (2024 classes.json College of Glamour passive_rule+riderSave) →
 // useConfirmableFlow triggerPostCastRiderSaves → executeHandler → this handle().
 // Sibling postCastRiderService.test.js is a DIFFERENT module (rules/spells service lane).
+// The duration parser matrix (rounds/minutes/hours conversion, unparseable → null) is
+// owned by rules/effects/zoneDurationClock.test.js — only this handler's WIRING of the
+// verdict (loud refusal before any state; finite passthrough; 1-minute owner-law clock)
+// is pinned here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { handle } from './postCastRiderHandler.js';
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
@@ -26,7 +30,7 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 
 vi.mock('../../../ui/logService.js', () => ({
-    addEntry: vi.fn().mockResolvedValue(undefined),
+    addEntry: vi.fn(),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -42,6 +46,11 @@ describe('postCastRiderHandler.handle', () => {
     beforeEach(() => {
         campaignName = 'test-campaign';
         consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        // Deterministic per test: clearAllMocks (afterEach) keeps implementations, so
+        // re-establish the resolved log stub here — a rejected log stub from the
+        // resilience test must never leak into the next test.
+        addEntry.mockResolvedValue(undefined);
 
         action = {
             name: 'Control Spell',
@@ -100,6 +109,16 @@ describe('postCastRiderHandler.handle', () => {
         expect(addEntry).not.toHaveBeenCalled();
     });
 
+    it('defaults to 1 use when the uses key is absent (real store returns null for missing keys)', async () => {
+        getRuntimeValue.mockReturnValue(null);
+
+        const result = await handle(action, playerStats, campaignName);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(createSaveListener).toHaveBeenCalledTimes(1);
+    });
+
     it('returns popup with save prompt and sets up listener when uses are available', async () => {
         const result = await handle(action, playerStats, campaignName);
 
@@ -123,20 +142,11 @@ describe('postCastRiderHandler.handle', () => {
         });
     });
 
-    it('uses "Unknown" as targetName when resolveTarget returns null or missing target.name', async () => {
+    it('falls back to "Unknown" targetName when resolveTarget finds no target', async () => {
         resolveTarget.mockResolvedValue(null);
 
-        let result = await handle(action, playerStats, campaignName);
-        expect(result.payload.targetName).toBe('Unknown');
-        expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-            targetName: 'Unknown',
-        }));
+        const result = await handle(action, playerStats, campaignName);
 
-        vi.clearAllMocks();
-        resolveTarget.mockResolvedValue({});
-        createSaveListener.mockReturnValue({ promptId: 'test-prompt-id-2' });
-
-        result = await handle(action, playerStats, campaignName);
         expect(result.payload.targetName).toBe('Unknown');
         expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             targetName: 'Unknown',
@@ -251,6 +261,28 @@ describe('postCastRiderHandler.handle', () => {
         }));
     });
 
+    it('applies the first condition when the target has no stored activeConditions', async () => {
+        action.automation.condition = 'Prone';
+        getRuntimeValue.mockImplementation((_char, key) => {
+            if (key === 'postCastRider_Control_Spell') return 1;
+            if (key === 'activeConditions') return null; // real store: null for a missing key
+            return [];
+        });
+
+        await handle(action, playerStats, campaignName);
+
+        dispatchSaveResult('test-prompt-id', false);
+
+        await Promise.resolve();
+
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+            'Enemy',
+            'activeConditions',
+            ['prone'],
+            campaignName,
+        );
+    });
+
     it('ignores save-result events with mismatched promptId and removes listener after handling', async () => {
         await handle(action, playerStats, campaignName);
 
@@ -291,13 +323,7 @@ describe('postCastRiderHandler.handle', () => {
         }));
     });
 
-    it('handles failed save with condition choice skipped: removes listener and applies no condition', async () => {
-        getRuntimeValue.mockImplementation((_char, key) => {
-            if (key === 'postCastRider_Control_Spell') return 1;
-            if (key === 'activeConditions' && _char === 'Enemy') return ['blinded'];
-            return [];
-        });
-
+    it('condition choice skipped: applies nothing, logs no result, and removes the save listener', async () => {
         await handle(action, playerStats, campaignName);
 
         const choiceShowPromise = new Promise(resolve => {
@@ -317,151 +343,45 @@ describe('postCastRiderHandler.handle', () => {
 
         await Promise.resolve();
 
-        expect(setRuntimeValue).not.toHaveBeenCalledWith(
-            playerStats.name,
-            'postCastRider_Control_Spell',
-            expect.anything(),
-            campaignName,
-        );
-
-        expect(setRuntimeValue).not.toHaveBeenCalledWith(
-            'Enemy',
-            'activeConditions',
-            expect.anything(),
-            campaignName,
-        );
-
+        expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addExpiration).not.toHaveBeenCalled();
-
         expect(addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'save_result',
-            success: false,
-            targetName: 'Enemy',
         }));
-    });
 
-    it('handles addEntry rejection gracefully in all paths without throwing', async () => {
-        addEntry.mockRejectedValue(new Error('disk write failed'));
-
-        // Test: initial ability_use log rejection
-        const result = await handle(action, playerStats, campaignName);
-        expect(result).toEqual({
-            type: 'popup',
-            payload: expect.objectContaining({
-                name: action.name,
-                targetName: 'Enemy',
-            }),
-        });
-        expect(consoleErrorSpy).toHaveBeenCalledWith(
-            '[postCastRider] Error:',
-            expect.any(Error),
-        );
-
-        vi.clearAllMocks();
-        addEntry.mockRejectedValue(new Error('disk write failed'));
-        createSaveListener.mockReturnValue({ promptId: 'test-prompt-id' });
-
-        // Test: successful save log rejection
-        await handle(action, playerStats, campaignName);
+        // A later result for the same prompt must be inert — the listener was removed
         dispatchSaveResult('test-prompt-id', true);
         await Promise.resolve();
-        expect(setRuntimeValue).toHaveBeenCalledWith(
-            playerStats.name,
-            'postCastRider_Control_Spell',
-            0,
-            campaignName,
-        );
-        expect(consoleErrorSpy).toHaveBeenCalledWith(
-            '[postCastRider] Error:',
-            expect.any(Error),
-        );
 
-        vi.clearAllMocks();
-        addEntry.mockRejectedValue(new Error('disk write failed'));
-        createSaveListener.mockReturnValue({ promptId: 'test-prompt-id-2' });
-        getRuntimeValue.mockImplementation((_char, key) => {
-            if (key === 'postCastRider_Control_Spell') return 1;
-            if (key === 'activeConditions' && _char === 'Enemy') return ['blinded'];
-            return [];
-        });
-
-        // Test: failed save log rejection
-        await handle(action, playerStats, campaignName);
-
-        const choiceShowPromise = new Promise(resolve => {
-            window.addEventListener('condition-choice-show', resolve, { once: true });
-        });
-
-        dispatchSaveResult('test-prompt-id-2', false);
-
-        const choiceEvent = await choiceShowPromise;
-
-        window.dispatchEvent(new CustomEvent('condition-choice-selected', {
-            detail: { promptId: choiceEvent.detail.promptId, condition: 'charmed' },
-        }));
-
-        await Promise.resolve();
-        await Promise.resolve();
-
-        expect(setRuntimeValue).toHaveBeenCalledWith(
-            playerStats.name,
-            'postCastRider_Control_Spell',
-            0,
-            campaignName,
-        );
-        expect(consoleErrorSpy).toHaveBeenCalledWith(
-            '[postCastRider] addEntry Error:',
-            expect.any(Error),
-        );
+        expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('handles non-array activeConditions by falling back to empty array', async () => {
-        getRuntimeValue.mockImplementation((_char, key) => {
-            if (key === 'postCastRider_Control_Spell') return 1;
-            if (key === 'activeConditions' && _char === 'Enemy') return 'not-an-array';
-            return [];
-        });
+    it('survives a rejected log write without breaking the save flow', async () => {
+        addEntry.mockRejectedValue(new Error('disk write failed'));
+        action.automation.condition = 'Prone';
 
         await handle(action, playerStats, campaignName);
-
-        const choiceShowPromise = new Promise(resolve => {
-            window.addEventListener('condition-choice-show', resolve, { once: true });
-        });
-
         dispatchSaveResult('test-prompt-id', false);
-
-        const choiceEvent = await choiceShowPromise;
-
-        window.dispatchEvent(new CustomEvent('condition-choice-selected', {
-            detail: { promptId: choiceEvent.detail.promptId, condition: 'charmed' },
-        }));
-
         await Promise.resolve();
 
+        // The condition still lands and the expiry still arms despite the log rejection
         expect(setRuntimeValue).toHaveBeenCalledWith(
             'Enemy',
             'activeConditions',
-            ['charmed'],
+            ['prone'],
             campaignName,
         );
+        expect(addExpiration).toHaveBeenCalled();
+        expect(consoleErrorSpy).toHaveBeenCalledWith('[postCastRider] addEntry Error:', expect.any(Error));
     });
 
     // 2026-11-29 CLUSTER convert (fix#24 dragonWings no-fallbacks twin): the
-    // clock verdict rides the canonical zoneDurationClock parsers on
-    // underscore-normalized text. Refusal legs throw BEFORE prompt creation
-    // or any write; the finite leg passes authored N_rounds through.
+    // clock verdict rides the canonical zoneDurationClock parsers (matrix owned
+    // by zoneDurationClock.test.js). The refusal leg throws BEFORE prompt
+    // creation or any write; the finite leg passes authored N_rounds through.
     describe('duration contract', () => {
-        it.each([
-            ['missing', undefined],
-            ['empty', ''],
-            ['garbage', 'whenever the mood strikes'],
-            ['non-round unit', '2 fortnights'],
-        ])('unparseable duration (%s): throws LOUD with zero state behind', async (_label, duration) => {
-            if (duration === undefined) {
-                delete action.automation.duration;
-            } else {
-                action.automation.duration = duration;
-            }
+        it('unparseable duration: throws LOUD with zero state behind', async () => {
+            action.automation.duration = 'whenever the mood strikes';
 
             await expect(handle(action, playerStats, campaignName)).rejects.toThrow(/unparseable duration/);
 

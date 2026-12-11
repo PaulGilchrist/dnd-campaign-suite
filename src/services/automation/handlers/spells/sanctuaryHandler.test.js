@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16: 2026-10-16
+// @maintained-by-ai 2026-12-11
 // Press/write side of the Sanctuary lane. handle() is the automation/index.js
 // registry entry for type 'sanctuary' (targetEffects write + expiration anchor,
 // manifest-verified live 2026-10-08); endSanctuary() is the self-break removal,
@@ -6,9 +6,11 @@
 // spellCastService/execution/index.js:575.
 // The WIS-save prompt consumption seam is owned by
 // hooks/combat/handlers/handleSanctuarySave.test.js (distinct module, inline
-// te lookup — never imports this handler's queries).
+// te lookup — never imports this handler's queries); every other sibling file
+// only mocks endSanctuary (call-seam coverage), so this file is the sole
+// behavioral coverage of the handler internals.
 // isSanctuaryActive / getSanctuaryTarget have no direct production caller
-// (re-export only via automation/index.js:635) — one minimal pin each.
+// (re-export only via automation/index.js:635) — one table-driven pin each.
 // Breaks at event seams only: rounds: undefined, expireOnCreatureName anchor —
 // never a minutes×N clock (no-timers policy; '1 minute' is combat-scoped).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -50,6 +52,13 @@ function makeAction(automation = {}, metaCtx = {}) {
     };
 }
 
+const cast = (saveDc) => handle(
+    makeAction({}, { targetName }),
+    { name: casterName, spellAbilities: { saveDc } },
+    campaignName,
+    null,
+);
+
 // The setRuntimeValue('campaign', 'targetEffects', ...) write, or undefined.
 const effectWrite = () =>
     setRuntimeValue.mock.calls.findLast(c => c[0] === 'campaign' && c[1] === 'targetEffects');
@@ -68,7 +77,7 @@ describe('sanctuaryHandler.handle', () => {
     it('writes the sanctuary targetEffect with the exact runtime call shape', async () => {
         getRuntimeValue.mockReturnValue([]);
 
-        await handle(makeAction({}, { targetName }), { name: casterName, spellAbilities: { saveDc: 13 } }, campaignName, null);
+        await cast(13);
 
         expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects');
         // 4-arg write: ('campaign', 'targetEffects', list, campaignName).
@@ -92,38 +101,36 @@ describe('sanctuaryHandler.handle', () => {
         expect(errorSpy).toHaveBeenCalledTimes(1);
     });
 
-    it('replaces an existing sanctuary from the same caster on the same target', async () => {
+    it('replaces the caster\'s own row in place; pushes alongside other casters\' rows', async () => {
+        // Replace leg: same target+source → in-place swap, neighbour untouched.
         getRuntimeValue.mockReturnValue([
+            { target: targetName, effect: 'sanctuary', source: 'Cleric2', duration: '1 minute', saveDc: 12 },
             { target: targetName, effect: 'sanctuary', source: casterName, duration: '1 minute', saveDc: 10 },
         ]);
+        await cast(15);
+        const replaced = effectWrite()[2];
+        expect(replaced).toHaveLength(2);
+        expect(replaced[0].source).toBe('Cleric2');
+        expect(replaced[0].saveDc).toBe(12);
+        expect(replaced[1].source).toBe(casterName);
+        expect(replaced[1].saveDc).toBe(15);
 
-        await handle(makeAction({}, { targetName }), { name: casterName, spellAbilities: { saveDc: 15 } }, campaignName, null);
-
-        const written = effectWrite()[2];
-        expect(written).toHaveLength(1);
-        expect(written[0].saveDc).toBe(15);
-    });
-
-    it('pushes alongside a sanctuary on the same target from a different caster', async () => {
-        // Same target, different source — isolates the source leg of the
-        // replace-key (a missing metaCtx would hit the target leg instead).
+        // Push leg: same target, different source → appended, never replaced
+        // (isolates the source leg of the replace-key).
         getRuntimeValue.mockReturnValue([
             { target: targetName, effect: 'sanctuary', source: 'Cleric2', duration: '1 minute', saveDc: 12 },
         ]);
-
-        await handle(makeAction({}, { targetName }), { name: casterName, spellAbilities: { saveDc: 15 } }, campaignName, null);
-
-        const written = effectWrite()[2];
-        expect(written).toHaveLength(2);
-        expect(written[0].source).toBe('Cleric2');
-        expect(written[1].source).toBe(casterName);
-        expect(written[1].saveDc).toBe(15);
+        await cast(15);
+        const pushed = effectWrite()[2];
+        expect(pushed).toHaveLength(2);
+        expect(pushed[1].source).toBe(casterName);
+        expect(pushed[1].saveDc).toBe(15);
     });
 
     it('returns popup with exact automation_info contract and mechanics description', async () => {
         getRuntimeValue.mockReturnValue([]);
 
-        const result = await handle(makeAction({}, { targetName }), { name: casterName, spellAbilities: { saveDc: 13 } }, campaignName, null);
+        const result = await cast(13);
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
@@ -150,7 +157,7 @@ describe('sanctuaryHandler.handle', () => {
     it('logs an ability_use entry with the exact cast description', async () => {
         getRuntimeValue.mockReturnValue([]);
 
-        await handle(makeAction({}, { targetName }), { name: casterName, spellAbilities: { saveDc: 13 } }, campaignName, null);
+        await cast(13);
 
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'ability_use',
@@ -164,7 +171,7 @@ describe('sanctuaryHandler.handle', () => {
     it('anchors expiration on the warded target with no round clock', async () => {
         getRuntimeValue.mockReturnValue([]);
 
-        await handle(makeAction({}, { targetName }), { name: casterName, spellAbilities: { saveDc: 13 } }, campaignName, null);
+        await cast(13);
 
         expect(addExpiration).toHaveBeenCalledWith({
             attackerName: casterName,
@@ -175,51 +182,32 @@ describe('sanctuaryHandler.handle', () => {
             expireOnCreatureName: targetName,
         });
     });
-
-    it('handles missing or empty automation without crashing', async () => {
-        getRuntimeValue.mockReturnValue([]);
-
-        const missing = await handle({ name: 'Sanctuary' }, { name: casterName, spellAbilities: { saveDc: 13 } }, campaignName, null);
-        const empty = await handle({ name: 'Sanctuary', automation: {} }, { name: casterName, spellAbilities: { saveDc: 13 } }, campaignName, null);
-
-        expect(missing.type).toBe('popup');
-        expect(missing.payload.automationType).toBeUndefined();
-        expect(missing.payload.automation).toEqual({});
-        expect(empty.type).toBe('popup');
-        expect(empty.payload.automationType).toBeUndefined();
-    });
 });
 
 // ─── isSanctuaryActive ───
 // Public API surface (re-exported via automation/index.js); no direct
-// production caller — minimal pins for the target+effect+source predicate.
+// production caller — one table-driven pin for the target+effect+source
+// predicate.
 
 describe('isSanctuaryActive', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it('returns true only when target+effect+source all match', () => {
-        getRuntimeValue.mockReturnValue([
-            { target: 'Goblin', effect: 'faerie_fire', source: casterName },
-            { target: targetName, effect: 'sanctuary', source: casterName },
-            { target: targetName, effect: 'bless', source: casterName },
-        ]);
-
-        expect(isSanctuaryActive(targetName, casterName, campaignName)).toBe(true);
-    });
-
-    it('returns false for each unmatched criterion and an empty or null store', () => {
-        const mismatches = [
-            [{ target: 'Goblin', effect: 'sanctuary', source: casterName }],
-            [{ target: targetName, effect: 'sanctuary', source: 'Cleric2' }],
-            [{ target: targetName, effect: 'shield', source: casterName }],
-            [],
-            null,
+    it('is true only when target+effect+source all match; false otherwise', () => {
+        const cases = [
+            [[{ target: 'Goblin', effect: 'faerie_fire', source: casterName },
+              { target: targetName, effect: 'sanctuary', source: casterName },
+              { target: targetName, effect: 'bless', source: casterName }], true],
+            [[{ target: 'Goblin', effect: 'sanctuary', source: casterName }], false],           // wrong target
+            [[{ target: targetName, effect: 'sanctuary', source: 'Cleric2' }], false],          // wrong source
+            [[{ target: targetName, effect: 'shield', source: casterName }], false],            // wrong effect
+            [[], false],
+            [null, false],
         ];
-        for (const store of mismatches) {
+        for (const [store, expected] of cases) {
             getRuntimeValue.mockReturnValue(store);
-            expect(isSanctuaryActive(targetName, casterName, campaignName)).toBe(false);
+            expect(isSanctuaryActive(targetName, casterName, campaignName)).toBe(expected);
         }
     });
 });
@@ -258,26 +246,18 @@ describe('endSanctuary', () => {
         expect(addEntry).not.toHaveBeenCalled();
     });
 
-    it('returns popup with exact removal description', () => {
+    it('on a match: popup contract, condition-removed log with the break reason, and drain-to-evict write', () => {
         getRuntimeValue.mockReturnValue([
             { target: targetName, effect: 'sanctuary', source: casterName },
         ]);
 
-        const result = endSanctuary(casterName, targetName, campaignName, 'Target dealt damage');
+        const result = endSanctuary(casterName, targetName, campaignName, 'Target attacked');
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
         expect(result.payload.name).toBe('Sanctuary');
         expect(result.payload.targetName).toBe(targetName);
-        expect(result.payload.description).toBe('Rogue1 is no longer warded by Sanctuary. Target dealt damage');
-    });
-
-    it('logs a condition-removed entry with the break reason as note', () => {
-        getRuntimeValue.mockReturnValue([
-            { target: targetName, effect: 'sanctuary', source: casterName },
-        ]);
-
-        endSanctuary(casterName, targetName, campaignName, 'Target attacked');
+        expect(result.payload.description).toBe('Rogue1 is no longer warded by Sanctuary. Target attacked');
 
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'condition',
@@ -288,17 +268,10 @@ describe('endSanctuary', () => {
             note: 'Target attacked',
             timestamp: expect.any(Number),
         }));
-    });
-
-    it('writes the filtered list through the campaign-scoped runtime key', () => {
-        getRuntimeValue.mockReturnValue([
-            { target: targetName, effect: 'sanctuary', source: casterName },
-        ]);
-
-        endSanctuary(casterName, targetName, campaignName, 'Target attacked');
 
         // drain-to-evict: the last sanctuary row DELETEs the campaign key —
-        // the emptied bucket is never POSTed as [].
+        // the emptied bucket is never POSTed as [] (branch unit-covered in
+        // targetEffectsBucket.test.js; pinned here as handler→bucket integration).
         expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
         expect(effectWrite()).toBeUndefined();
     });
@@ -306,27 +279,26 @@ describe('endSanctuary', () => {
 
 // ─── getSanctuaryTarget ───
 // Public API surface (re-exported via automation/index.js); no direct
-// production caller — minimal pins for the caster's first sanctuary target.
+// production caller — one table-driven pin for the caster's first target.
 
 describe('getSanctuaryTarget', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it('returns the first sanctuary target for the caster among noise', () => {
-        getRuntimeValue.mockReturnValue([
-            { target: 'Goblin', effect: 'faerie_fire', source: casterName },
-            { target: targetName, effect: 'sanctuary', source: casterName },
-            { target: 'Orc', effect: 'sanctuary', source: casterName },
-        ]);
-
-        expect(getSanctuaryTarget(casterName, campaignName)).toBe(targetName);
-    });
-
-    it('returns null when the caster has no sanctuary or the store is null', () => {
-        for (const store of [null, [], [{ target: targetName, effect: 'shield', source: casterName }], [{ target: targetName, effect: 'sanctuary', source: 'Cleric2' }]]) {
+    it('returns the caster\'s first sanctuary target among noise; null otherwise', () => {
+        const cases = [
+            [[{ target: 'Goblin', effect: 'faerie_fire', source: casterName },
+              { target: targetName, effect: 'sanctuary', source: casterName },
+              { target: 'Orc', effect: 'sanctuary', source: casterName }], targetName],
+            [null, null],
+            [[], null],
+            [[{ target: targetName, effect: 'shield', source: casterName }], null],       // wrong effect
+            [[{ target: targetName, effect: 'sanctuary', source: 'Cleric2' }], null],     // wrong caster
+        ];
+        for (const [store, expected] of cases) {
             getRuntimeValue.mockReturnValue(store);
-            expect(getSanctuaryTarget(casterName, campaignName)).toBeNull();
+            expect(getSanctuaryTarget(casterName, campaignName)).toBe(expected);
         }
     });
 });

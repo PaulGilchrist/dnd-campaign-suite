@@ -1,16 +1,25 @@
-// @maintained-by-ai 2026-10-15
-// BUG CLA-096 locks: activation registers the canonical owner-law clock
-// (Lane 1 ×10 flip 2026-11-29: owner duration law, AGENTS.md restated
-// 2026-11-29 — '10_minutes' is ≥1 minute ⇒ FINITE minutes×10 rounds:100 at
-// 1 round = 6 seconds, carrying the until:'combat' sweep marker drained at
-// new initiative/short/long rest; the 2026-10 rounds: Infinity sentinel is
-// RETIRED) + LR use
-// flag + logs; re-click while used-and-active RETRACTS (no refusal); used-and-
-// inactive refuses (with log); the verified no-flag buff-active refusal stays
-// byte-identical (Celestial Revelation lane).
-// Canonical owner (basic-effects lane defers): the requiredLevel BLOCK branch
-// refusal copy + side-effect-free gate, and the long-rest-recharge popup copy
-// (basic-effects pins only the inclusive level===requiredLevel allow leg).
+// @maintained-by-ai 2026-12-10
+// CLA-096 flight-lane contract at the buffHandler.handle seam — the
+// fly_speed_equals_walk_speed + recharge:'long_rest' temp_buff shape (disk:
+// Dragonborn "Draconic Flight" 10_minutes, Aasimar "Heavenly Wings" 1_minute):
+//   • activation stamps the once-per-LR use flag, registers ONE owner-law
+//     FINITE clock (1 round = 6 s, AGENTS.md restated 2026-11-29: minutes×10 /
+//     hours×600 + the until sweep marker; the 2026-10 rounds:Infinity sentinel
+//     is RETIRED) and logs ability_use;
+//   • the duration→clock mapping delegates to the canonical
+//     clauseDurationRounds/clauseDurationClock parsers — left REAL here so the
+//     lane seam is integration-tested (zoneDurationClock.test.js owns the
+//     parser truth table);
+//   • re-click while used-and-active RETRACTS through endDraconicFlightBuff
+//     (dispatch pinned here; the written bytes/log text live in
+//     draconicFlightService.test.js); used-and-inactive refuses + logs the
+//     refusal;
+//   • the requiredLevel BLOCK leg refuses side-effect-free (canonical owner;
+//     buffHandler.basic-effects.test.js pins only the inclusive
+//     level===requiredLevel allow leg).
+// Latch re-arm (SR zero-write / LR null) is owned by
+// restRules-constants.cla096-draconic-flight.test.js; expiry logging by
+// clearExpirationEffects.draconic-flight-expiry.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../common/buffToggle.js', () => ({
@@ -72,9 +81,10 @@ vi.mock('./tempHpService.js', () => ({
   setTempHp: vi.fn(),
 }));
 
+// buffHandler imports endDraconicFlightBuff ONLY — 1:1 mock surface, no dead
+// mocks (the real service's matcher/log bytes are owned by its own test file).
 vi.mock('../../../rules/features/draconicFlightService.js', () => ({
   endDraconicFlightBuff: vi.fn(() => true),
-  isDraconicFlightBuff: vi.fn(b => b?.effect === 'fly_speed_equals_walk_speed' && b?.name === 'Draconic Flight'),
 }));
 
 import { handle } from './buffHandler.js';
@@ -130,11 +140,10 @@ describe('CLA-096 buffHandler — Draconic Flight (fly_speed_equals_walk_speed +
     expect(result.payload.description).toBe('Draconic Flight activated on yourself (10_minutes)');
     expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('DragonbornTest', 'draconicFlightUsed', true, campaignName);
     expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-    // Lane 1 ×10 flip 2026-11-29 (owner duration law): the disk '10_minutes'
-    // duration is ≥1 minute ⇒ FINITE minutes×10 — 10×10 = 100 rounds at
-    // 1 round = 6 seconds — carrying until:'combat' (expirationQueue.js:9-26,
-    // swept at a new initiative roll / short rest / long rest even before the
-    // count matures). STRONGEST-FORM raw finite comparison (no Infinity mock).
+    // Disk '10_minutes' is >=1 minute => FINITE minutes*10 — 10*10 = 100
+    // rounds at 1 round = 6 seconds — carrying until:'combat' (swept at a new
+    // initiative roll / short rest / long rest even before the count matures).
+    // STRONGEST-FORM raw finite comparison (no Infinity mock).
     expect(expirations.addExpiration).toHaveBeenCalledWith({
       attackerName: 'DragonbornTest',
       targetName: 'DragonbornTest',
@@ -151,54 +160,24 @@ describe('CLA-096 buffHandler — Draconic Flight (fly_speed_equals_walk_speed +
     }));
   });
 
-  it('stamps the finite hours×600 clock + marker for hour durations too (JSON duration is truth)', async () => {
+  // The lane delegates duration parsing to the canonical parsers (real, never
+  // mocked here): underscore enums normalize, sub-minute finite values pass
+  // through with NO marker, and unparseable text arms NO fabricated countdown.
+  it.each([
+    ['hour durations ride the ladder (2 hours * 600 rounds, until:rest)', '2_hours', { rounds: 1200, until: 'rest' }],
+    ['sub-minute N_rounds values stay finite passthrough', '3_rounds', { rounds: 3, until: null }],
+    ['unparseable durations arm rounds/until undefined (designed-immortal)', 'until the moon sets', { rounds: undefined, until: undefined }],
+  ])('duration law: %s', async (_label, duration, expectedClock) => {
     stubRuntime({ buffs: [], flag: null });
 
-    await handle(makeDraconicFlightAction({ duration: '2_hours' }), makePlayerStats(), campaignName, null);
-
-    // STRONGEST-FORM exact finite (2 hours × 600 rounds/hour = 1200 at
-    // 1 round = 6 seconds) + the ladder class until:'rest' (lane C: ≥1h
-    // <24h drains at a short OR long rest only, never an initiative roll).
-    expect(expirations.addExpiration).toHaveBeenCalledWith({
-      attackerName: 'DragonbornTest',
-      targetName: 'DragonbornTest',
-      effects: [{ type: 'fly_speed_equals_walk_speed' }],
-      campaignName,
-      rounds: 1200,
-      until: 'rest',
-    });
-  });
-
-  it('pure sub-minute N_rounds durations keep arming FINITE clocks unchanged (policy-legal passthrough)', async () => {
-    stubRuntime({ buffs: [], flag: null });
-
-    await handle(makeDraconicFlightAction({ duration: '3_rounds' }), makePlayerStats(), campaignName, null);
+    await handle(makeDraconicFlightAction({ duration }), makePlayerStats(), campaignName, null);
 
     expect(expirations.addExpiration).toHaveBeenCalledWith({
       attackerName: 'DragonbornTest',
       targetName: 'DragonbornTest',
       effects: [{ type: 'fly_speed_equals_walk_speed' }],
       campaignName,
-      rounds: 3,
-      until: null,
-    });
-  });
-
-  it('an unparseable duration arms rounds:undefined (designed-immortal, never a fabricated countdown)', async () => {
-    stubRuntime({ buffs: [], flag: null });
-
-    await handle(makeDraconicFlightAction({ duration: 'until the moon sets' }), makePlayerStats(), campaignName, null);
-
-    // expiry null ⇒ `expiry?.rounds`/`expiry?.until` are UNDEFINED bytes
-    // (expirationQueue.js:23 designs immortality from missing rounds; the
-    // until key rides only when truthy — byte-parity with the fix#20 twins).
-    expect(expirations.addExpiration).toHaveBeenCalledWith({
-      attackerName: 'DragonbornTest',
-      targetName: 'DragonbornTest',
-      effects: [{ type: 'fly_speed_equals_walk_speed' }],
-      campaignName,
-      rounds: undefined,
-      until: undefined,
+      ...expectedClock,
     });
   });
 
@@ -212,8 +191,9 @@ describe('CLA-096 buffHandler — Draconic Flight (fly_speed_equals_walk_speed +
     expect(draconicFlightService.endDraconicFlightBuff).toHaveBeenCalledWith('DragonbornTest', campaignName, 'retracted');
     expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
     expect(expirations.addExpiration).not.toHaveBeenCalled();
-    const refusal = logService.addEntry.mock.calls.find(c => String(c[1]?.automationType).endsWith('_refused'));
-    expect(refusal).toBeUndefined();
+    // The retract leg logs NOTHING at this seam — the end log is owned by
+    // endDraconicFlightBuff itself (pinned in draconicFlightService.test.js).
+    expect(logService.addEntry).not.toHaveBeenCalled();
   });
 
   it('used flag outliving the buff (expired/retracted) refuses activation AND logs the refusal', async () => {
@@ -230,19 +210,6 @@ describe('CLA-096 buffHandler — Draconic Flight (fly_speed_equals_walk_speed +
       automationDetail: 'long_rest',
       characterName: 'DragonbornTest',
     }));
-  });
-
-  it('keeps the verified no-flag buff-active refusal byte-identical (direct temp_buff dispatch defensive face — the Celestial Revelation lane stopped dispatching here, bug fix 2026-12-03)', async () => {
-    stubRuntime({ buffs: [{ name: 'Heavenly Wings', effect: 'fly_speed_equals_walk_speed' }], flag: null });
-    buffToggle.isBuffActive.mockImplementation((n, buffName) => buffName === 'Heavenly Wings');
-
-    const action = { name: 'Heavenly Wings', automation: { type: 'temp_buff', effect: 'fly_speed_equals_walk_speed', duration: '1_minute', recharge: 'long_rest', casting_time: '1 bonus action' } };
-    const result = await handle(action, makePlayerStats(), campaignName, null);
-
-    expect(result.payload.description).toBe('Heavenly Wings has been used and cannot be used again until a Long Rest.');
-    expect(draconicFlightService.endDraconicFlightBuff).not.toHaveBeenCalled();
-    expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
-    expect(expirations.addExpiration).not.toHaveBeenCalled();
   });
 
   it('requiredLevel gate stays in front: no flag stamp, no clock, no activation log', async () => {

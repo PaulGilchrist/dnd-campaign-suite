@@ -1,5 +1,4 @@
-// @maintained-by-ai 2026-10-17
-// @improved-by-ai
+// @maintained-by-ai 2026-12-11
 // Unit tests for the save-prompt selectors in savePromptUtils.js — the
 // rules folded at the GM save-prompt seam.
 //
@@ -15,6 +14,11 @@
 // normalization and ally-scope logic are production behavior here.
 //
 // Covered elsewhere, not repeated here:
+// - abilitySaveDisadvantageActive matcher truth table (MA-1352 key list,
+//   CLA-107 hex_save_disadvantage uppercase chooser key, saveType spelling
+//   equivalence classes, foreign target, missing ability clause, inert
+//   inputs) ... services/combat/conditions/targetEffectDefinitions.test.js
+//   — only the selector-side fold is pinned here, once.
 // - Modal roll/render contracts with these selectors wired in REAL:
 //   SavePromptModal.evasion-effects.test.jsx, SavePromptModal.holy-aura.test.jsx,
 //   ConcentrationPromptModal.holy-aura.test.jsx, ConcentrationPromptModal.test.jsx
@@ -61,22 +65,21 @@ beforeEach(() => {
 });
 
 describe('getSaveDisadvantage — prompt-level flag', () => {
-  it('is false without a current prompt', () => {
+  it('is false without a current prompt, true when the prompt carries its own disadvantage flag', () => {
     expect(getSaveDisadvantage(null, CAMPAIGN)).toBe(false);
-  });
-
-  it('honors the prompt\'s own disadvantage flag with an otherwise empty store', () => {
     expect(getSaveDisadvantage({ targetName: 'Thug 1', saveType: 'WIS', disadvantage: true }, CAMPAIGN)).toBe(true);
   });
 
-  it('treats a missing saveType as non-DEX: condition/te lanes stay silent, prompt flag still wins', () => {
+  it('keeps the condition/te lanes silent without a saveType (flag still wins), and unrelated te never fire', () => {
+    // Missing saveType: the lanes must not guess a save type — but the
+    // prompt's own flag is honored regardless.
     activeConditions['Thug 1'] = ['slow', 'charmed'];
     targetEffects = [{ target: 'Thug 1', effect: 'dex_save_disadvantage', source: 'Wizard' }];
     expect(getSaveDisadvantage({ targetName: 'Thug 1' }, CAMPAIGN)).toBe(false);
     expect(getSaveDisadvantage({ targetName: 'Thug 1', disadvantage: true }, CAMPAIGN)).toBe(true);
-  });
 
-  it('ignores targetEffects that are not save-disadvantage producers', () => {
+    // Non-save-disadvantage te on the same target must not fold onto a DEX save.
+    activeConditions['Thug 1'] = [];
     targetEffects = [
       { target: 'Thug 1', effect: 'holy_aura', source: 'Cleric' },
       { target: 'Thug 1', effect: 'speed_zero', source: 'Wizard' },
@@ -86,37 +89,20 @@ describe('getSaveDisadvantage — prompt-level flag', () => {
 });
 
 describe('getSaveDisadvantage — SP-109 slow / charmed / Otto\'s DEX-save rules', () => {
-  it('applies the dex_save_disadvantage te on a slowed NPC even without the condition', () => {
-    targetEffects = [{ target: 'Thug 1', effect: 'dex_save_disadvantage', source: 'DivinationWizard' }];
-    expect(getSaveDisadvantage({ targetName: 'Thug 1', saveType: 'DEX' }, CAMPAIGN)).toBe(true);
-  });
+  // Each DEX-only lane must fire ON ITS OWN (no co-requisite) and stay
+  // silent on the other five save types. Condition rows use mixed case and
+  // the positive row a lowercase saveType, pinning case-folding on both
+  // sides of the comparison.
+  const lanes = [
+    ['the slow condition', () => { activeConditions['Thug 1'] = ['Slow']; }],
+    ['the charmed condition', () => { activeConditions['Thug 1'] = ['CHARMED']; }],
+    ['the dex_save_disadvantage te', () => { targetEffects = [{ target: 'Thug 1', effect: 'dex_save_disadvantage', source: 'Wizard' }]; }],
+    ['the Otto\'s Irresistible Dance te', () => { targetEffects = [{ target: 'Thug 1', effect: 'ottos_irresistible_dance', source: 'Dancer' }]; }],
+  ];
 
-  it('applies the slow condition to DEX saves even without the te', () => {
-    activeConditions['Thug 1'] = ['slow'];
-    expect(getSaveDisadvantage({ targetName: 'Thug 1', saveType: 'DEX' }, CAMPAIGN)).toBe(true);
-  });
-
-  it('applies the charmed condition to DEX saves', () => {
-    activeConditions['Thug 1'] = ['charmed'];
-    expect(getSaveDisadvantage({ targetName: 'Thug 1', saveType: 'DEX' }, CAMPAIGN)).toBe(true);
-  });
-
-  it('matches conditions case-insensitively', () => {
-    activeConditions['Thug 1'] = ['Slow', 'CHARMED'];
+  it.each(lanes)('%s alone gives disadvantage on DEX saves only', (_lane, setup) => {
+    setup();
     expect(getSaveDisadvantage({ targetName: 'Thug 1', saveType: 'dex' }, CAMPAIGN)).toBe(true);
-  });
-
-  it('applies Otto\'s Irresistible Dance te to the target\'s DEX saves', () => {
-    targetEffects = [{ target: 'Thug 1', effect: 'ottos_irresistible_dance', source: 'Dancer' }];
-    expect(getSaveDisadvantage({ targetName: 'Thug 1', saveType: 'DEX' }, CAMPAIGN)).toBe(true);
-  });
-
-  it('never applies the DEX-only lanes to non-DEX saves', () => {
-    activeConditions['Thug 1'] = ['slow', 'charmed'];
-    targetEffects = [
-      { target: 'Thug 1', effect: 'dex_save_disadvantage', source: 'DivinationWizard' },
-      { target: 'Thug 1', effect: 'ottos_irresistible_dance', source: 'Dancer' },
-    ];
     for (const saveType of ALL_SAVES.filter(s => s !== 'DEX')) {
       expect(getSaveDisadvantage({ targetName: 'Thug 1', saveType }, CAMPAIGN)).toBe(false);
     }
@@ -133,61 +119,22 @@ describe('getSaveDisadvantage — SP-109 slow / charmed / Otto\'s DEX-save rules
   });
 });
 
+// CLA-107's hex_save_disadvantage shares this exact selector call site, and
+// the matcher's key list + uppercase-chooser-key fold is pinned in
+// targetEffectDefinitions.test.js — one wiring proof here covers both rules.
 describe('getSaveDisadvantage — MA-1352 ability-scoped ability_save_disadvantage te', () => {
-  beforeEach(() => {
+  it('folds the te\'s chosen ability (full word or abbreviation) ahead of the DEX gate, never on the other five saves', () => {
     targetEffects = [{ target: 'Thug 1', effect: 'ability_save_disadvantage', ability: 'int', source: 'Psychic Gray Ooze 1', duration: 'until_start_of_next_turn' }];
-  });
-
-  it('applies on INT saves given as full word or abbreviation', () => {
     expect(getSaveDisadvantage({ targetName: 'Thug 1', saveType: 'Intelligence' }, CAMPAIGN)).toBe(true);
     expect(getSaveDisadvantage({ targetName: 'Thug 1', saveType: 'INT' }, CAMPAIGN)).toBe(true);
-  });
-
-  it('never fires on the other five save types', () => {
     for (const saveType of ALL_SAVES.filter(s => s !== 'INT')) {
       expect(getSaveDisadvantage({ targetName: 'Thug 1', saveType }, CAMPAIGN)).toBe(false);
     }
   });
-
-  it('never fires for a different target or without the te', () => {
-    expect(getSaveDisadvantage({ targetName: 'Other 1', saveType: 'INT' }, CAMPAIGN)).toBe(false);
-    targetEffects = [];
-    expect(getSaveDisadvantage({ targetName: 'Thug 1', saveType: 'INT' }, CAMPAIGN)).toBe(false);
-  });
-
-  it('never fires when the te carries no ability clause', () => {
-    targetEffects = [{ target: 'Thug 1', effect: 'ability_save_disadvantage', source: 'Psychic Gray Ooze 1' }];
-    expect(getSaveDisadvantage({ targetName: 'Thug 1', saveType: 'INT' }, CAMPAIGN)).toBe(false);
-  });
-});
-
-// CLA-107: Eldritch Hex — hex_save_disadvantage folds disadvantage on the
-// GM save-prompt seam for the CHOSEN ability only.
-describe('getSaveDisadvantage — CLA-107 hex_save_disadvantage chosen-ability fold', () => {
-  beforeEach(() => {
-    targetEffects = [{ target: 'Bandit 1', effect: 'hex_save_disadvantage', ability: 'DEX', source: 'HexWarlock', duration: 'hex_duration' }];
-  });
-
-  it('applies on DEX saves (uppercase chooser key, full-word saveType)', () => {
-    expect(getSaveDisadvantage({ targetName: 'Bandit 1', saveType: 'DEX' }, CAMPAIGN)).toBe(true);
-    expect(getSaveDisadvantage({ targetName: 'Bandit 1', saveType: 'Dexterity' }, CAMPAIGN)).toBe(true);
-  });
-
-  it('never fires on other save types or other targets', () => {
-    for (const saveType of ALL_SAVES.filter(s => s !== 'DEX')) {
-      expect(getSaveDisadvantage({ targetName: 'Bandit 1', saveType }, CAMPAIGN)).toBe(false);
-    }
-    expect(getSaveDisadvantage({ targetName: 'Thug 1', saveType: 'DEX' }, CAMPAIGN)).toBe(false);
-  });
 });
 
 describe('getHolyAuraSaveAdvantage', () => {
-  it('protects the roller who carries the holy_aura te', () => {
-    targetEffects = [{ target: 'testTarget', effect: 'holy_aura', source: 'Cleric' }];
-    expect(getHolyAuraSaveAdvantage({ targetName: 'testTarget', saveType: 'WIS' }, CAMPAIGN)).toBe(true);
-  });
-
-  it('covers every save ability while warded', () => {
+  it('protects the roller who carries the holy_aura te on every save ability', () => {
     targetEffects = [{ target: 'testTarget', effect: 'holy_aura', source: 'Cleric' }];
     for (const saveType of ALL_SAVES) {
       expect(getHolyAuraSaveAdvantage({ targetName: 'testTarget', saveType }, CAMPAIGN)).toBe(true);
@@ -199,10 +146,10 @@ describe('getHolyAuraSaveAdvantage', () => {
     expect(getHolyAuraSaveAdvantage({ targetName: 'testTarget', saveType: 'WIS' }, CAMPAIGN)).toBe(false);
   });
 
-  it('is false with no targetEffects or without a prompt target', () => {
-    expect(getHolyAuraSaveAdvantage({ targetName: 'testTarget', saveType: 'WIS' }, CAMPAIGN)).toBe(false);
+  it('is false without a prompt target or with an empty store', () => {
     expect(getHolyAuraSaveAdvantage(null, CAMPAIGN)).toBe(false);
     expect(getHolyAuraSaveAdvantage({ saveType: 'WIS' }, CAMPAIGN)).toBe(false);
+    expect(getHolyAuraSaveAdvantage({ targetName: 'testTarget', saveType: 'WIS' }, CAMPAIGN)).toBe(false);
   });
 });
 
@@ -236,18 +183,14 @@ describe('getHolyNimbusSaveAdvantage', () => {
     expect(getHolyNimbusSaveAdvantage({ ...prompt, attackerName: 'Balor 1' }, [cleric], CAMPAIGN)).toBe(false);
   });
 
-  it('grants advantage against a fiend from a player whose active nimbus covers the target', () => {
-    setAttacker('Balor 1', 'fiend');
-    nimbusActive.add('Cleric 1');
-    selectedAllies['Cleric 1'] = ['Cleric 1', TARGET];
-    expect(getHolyNimbusSaveAdvantage({ ...prompt, attackerName: 'Balor 1' }, [cleric], CAMPAIGN)).toBe(true);
-  });
-
-  it('grants advantage against undead too (both restricted types)', () => {
-    setAttacker('Wight 1', 'undead');
+  it.each([
+    ['fiend', 'Balor 1'],
+    ['undead', 'Wight 1'],
+  ])('grants advantage against a %s attacker from a player whose active nimbus covers the target', (_type, attackerName) => {
+    setAttacker(attackerName, _type);
     nimbusActive.add('Cleric 1');
     selectedAllies['Cleric 1'] = [TARGET];
-    expect(getHolyNimbusSaveAdvantage({ ...prompt, attackerName: 'Wight 1' }, [cleric], CAMPAIGN)).toBe(true);
+    expect(getHolyNimbusSaveAdvantage({ ...prompt, attackerName }, [cleric], CAMPAIGN)).toBe(true);
   });
 
   it('does not cover a target excluded from an explicit multi-ally nimbus list', () => {
@@ -294,15 +237,7 @@ describe('campaign scoping', () => {
 describe('promptQueueCounterText — pending-count-only queue copy', () => {
   const p = (id, result) => ({ promptId: id, result });
 
-  it('first-of-3 armed head reads "(2 remaining)" — never an "of 3" denominator', () => {
-    const prompts = [p('a'), p('b'), p('c')];
-    expect(promptQueueCounterText(prompts, prompts[0])).toBe(' (2 remaining)');
-  });
-
-  it('after-head-consumed position (the old re-baselining face) keeps counting pending, never re-indexing', () => {
-    // Old copy: head 'a' armed "(1 of 3)"; after it drains, 'b' armed showed
-    // "(1 of 2)". New copy: the count simply decrements 2 → 1, no total to
-    // shrink.
+  it('pending behind the armed head decrements as heads drain — never re-indexes a shrinking total', () => {
     const prompts = [p('a'), p('b'), p('c')];
     expect(promptQueueCounterText(prompts, prompts[0])).toBe(' (2 remaining)');
     const drained = prompts.slice(1);
@@ -311,20 +246,17 @@ describe('promptQueueCounterText — pending-count-only queue copy', () => {
     expect(promptQueueCounterText(last, last[0])).toBeNull();
   });
 
-  it('2-deep queue: armed head "(1 remaining)", resolved head keeps the same honest tail count', () => {
-    const prompts = [p('a'), p('b')];
+  it('resolved prompts behind the current head leave the tally (QE 2026-11-19 tail rule)', () => {
+    const prompts = [p('a'), { ...p('b'), result: { success: true } }, p('c')];
     expect(promptQueueCounterText(prompts, prompts[0])).toBe(' (1 remaining)');
-    const resolved = [{ ...prompts[0], result: { success: true } }, prompts[1]];
-    // Resolved-face tail honesty (QE 2026-11-19 rule preserved): the answered
-    // head leaves the tally, the one queued twin still counts.
-    expect(promptQueueCounterText(resolved, resolved[0])).toBe(' (1 remaining)');
   });
 
-  it('a single prompt (armed or resolved) renders no counter', () => {
+  it('renders no counter for a single prompt (armed or resolved) or a null current prompt', () => {
     const armed = [p('a')];
     expect(promptQueueCounterText(armed, armed[0])).toBeNull();
     const resolved = [p('a', { success: true })];
     expect(promptQueueCounterText(resolved, resolved[0])).toBeNull();
+    expect(promptQueueCounterText([], null)).toBeNull();
   });
 
   it('appending mid-answer grows the count instead of freezing a mount-time total', () => {
@@ -335,21 +267,10 @@ describe('promptQueueCounterText — pending-count-only queue copy', () => {
     expect(promptQueueCounterText(grown, grown[0])).toBe(' (2 remaining)');
   });
 
-  it('cross-tab cleared (null-echo-dropped) twins drop out of the count visibly', () => {
-    const prompts = [p('a'), p('b'), p('c')];
-    expect(promptQueueCounterText(prompts, prompts[0])).toBe(' (2 remaining)');
-    const evicted = prompts.filter(entry => entry.promptId !== 'b');
-    expect(promptQueueCounterText(evicted, evicted[0])).toBe(' (1 remaining)');
-  });
-
   it('pid-less bare-target twins still count (identity, not promptId, separates entries)', () => {
     // Legacy bare savePrompt-<Target> echoes carry no promptId: an
     // undefined === undefined comparison would drop the queued twin.
     const prompts = [{ targetName: 'Alpha' }, { targetName: 'Beta' }];
     expect(promptQueueCounterText(prompts, prompts[0])).toBe(' (1 remaining)');
-  });
-
-  it('null current prompt renders no counter', () => {
-    expect(promptQueueCounterText([], null)).toBeNull();
   });
 });

@@ -1,28 +1,36 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 /**
- * banishment QUINTET lane #1872 — handle() core loop (banishmentHandler.js L229-319):
- *  - no-creatures popup short-circuit L234-243 (null and empty-creatures combat contexts);
- *  - no-target popup leg of resolveBanishmentTargets L171-183 (resolveTarget null/nameless
+ * banishment QUINTET lane #1872 — handle() core loop (banishmentHandler.js L203-297):
+ *  - no-creatures popup short-circuit L207-217 (null and empty-creatures combat contexts);
+ *  - no-target popup leg of resolveBanishmentTargets L154-168 (resolveTarget null/nameless
  *        result — the resolveTarget SUCCESS leg and the metaCtx/targetName precedence chain
  *        are owned exactly by banishmentHandler.edge-cases.test.js);
- *  - single-target loop legs L294-304: save-success (exact save_result + addTargetResult
+ *  - single-target loop legs L274-282: save-success (exact save_result + addTargetResult
  *        payloads, no banish-branch writes) and save-failure (exact save_result/condition
  *        logs, loop-order of the three runtime writes);
  *  - multi-target loop via metaCtx.banishmentTargets: per-target prompt/log/roll counts,
  *        exact rollSaveForCreature creature-object pins, per-target log full-string pins,
  *        and loop-order of addExpiration/setRuntimeValue targets;
- *  - resilience: a rejected addEntry (ability_use) must not break the loop (caught at L288).
+ *  - resilience: a rejected addEntry (ability_use) must not break the loop (caught at L270).
  *
  * NOT re-pinned here (owned exactly by banishmentHandler.edge-cases.test.js per the seam
- * map in its header): createSaveListener options, storeSpellLastAttack payload, dispatchSaveResult
- * field mapping, NPC/player auto-roll dispatch gate contents, banishFailingTarget condition/meta/
- * targetEffects write contents L83-118, exact-ordered addExpiration effects payload L130-134,
- * PERMANENT_BANISHMENT_TYPES table, summary ternary full strings L307-309, and the proven-dead
+ * map in its header): createSaveListener options, storeSpellLastAttack payload, NPC/player
+ * auto-roll dispatch gate contents, banishFailingTarget condition/meta/targetEffects write
+ * contents L66-103, exact-ordered addExpiration effects payload L115-119,
+ * PERMANENT_BANISHMENT_TYPES table, summary ternary full strings L285-287, and the proven-dead
  * rollD20 fallback (never re-tested). This lane asserts loop SHAPE (counts, target order,
  * branch selection) and its own save_result/addTargetResult compositions only.
  *
- * Mock set mirrors the handler's imports exactly — getTargetFromAttacker dropped: the handler
- * imports only getCombatContext from damageUtils.js (L6).
+ * Mock-set audit (2026-12-11): the stale savePromptService/sendSaveResult mock was REMOVED —
+ * the handler no longer imports it, so its 'not called' pins were vacuous (and the
+ * dispatchSaveResult vocabulary went with it — nothing in the handler graph dispatches a
+ * save-result event). The mock set now covers every handler import EXCEPT two deliberately
+ * real modules: zoneDurationClock.js's clauseDurationClock (pure owner-duration-law parser —
+ * 'Concentration, up to 1 minute' must flow through the real 1 min → 10 rounds math, exactly
+ * as the edge-cases lane pins) and targetEffectsBucket.js's writeTargetEffectsBucket (thin
+ * bucket writer riding the mocked setRuntimeValue below; its empty-bucket evict lane is
+ * unreachable from banishment, which always appends ≥1 row — deleteRuntimeKey is mocked
+ * anyway so the module's import binding exists).
  *
  * Turn-based: 'Concentration, up to 1 minute' is a latch string cleared at concentration/
  * initiative seams, never a clock; no timers in this file.
@@ -47,6 +55,9 @@ vi.mock('../../../ui/logService.js', () => ({
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  // Imported by the real targetEffectsBucket.js (empty-bucket evict lane —
+  // unreachable from banishment, which always appends ≥1 row).
+  deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -59,10 +70,6 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
 
 vi.mock('../../../rules/combat/applyDamage.js', () => ({
   rollSaveForCreature: vi.fn(),
-}));
-
-vi.mock('../../../combat/conditions/savePromptService.js', () => ({
-  sendSaveResult: vi.fn(),
 }));
 
 vi.mock('../../../dice/diceRoller.js', () => ({

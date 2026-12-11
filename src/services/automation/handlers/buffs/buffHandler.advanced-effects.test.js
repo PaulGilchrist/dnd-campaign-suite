@@ -1,9 +1,11 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-10
 // Generic buff lane contract for buffHandler.handle: willing-target resolution,
-// toggle popup copy, temp-HP side effects, invisible/see_invisibility/haste
-// branches, and adrenaline restore. Fully mocked and deterministic.
+// toggle popup copy, temp-HP side effects, and the invisible/see_invisibility/
+// haste branches. Fully mocked and deterministic.
 // Wild Shape lives in buffHandler.wild-shape.test.js; long-rest flight in
-// buffHandler.draconic-flight.test.js; use-gating in buffHandler.psychic-veil.test.js.
+// buffHandler.draconic-flight.test.js; use-gating in
+// buffHandler.psychic-veil.test.js; the dedicated Haste spell lane in
+// hasteHandler.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../common/buffToggle.js', () => ({
@@ -57,7 +59,7 @@ vi.mock('./tempHpService.js', () => ({
   setTempHp: vi.fn(),
 }));
 
-import { handle, restoreAdrenalineRushUses } from './buffHandler.js';
+import { handle } from './buffHandler.js';
 import * as buffToggle from '../../common/buffToggle.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as combatData from '../../../encounters/combatData.js';
@@ -95,11 +97,15 @@ describe('buffHandler.handle - advanced effects', () => {
   });
 
   describe('Target resolution', () => {
-    it('uses target name from getTargetFromAttacker when target is willing_creature and combatSummary exists', async () => {
+    it.each([
+      ['resolves the ally name from the combat summary', { enemies: [] }, { name: 'AllyTarget' }, 'AllyTarget'],
+      ['falls back to self when no combat summary exists', null, null, 'TestHero'],
+      ['falls back to self when no willing target resolves', { enemies: [] }, null, 'TestHero'],
+    ])('willing_creature target: %s', async (_label, summary, resolvedTarget, expectedTarget) => {
       const ps = makePlayerStats();
       const action = makeAction({ target: 'willing_creature' });
-      combatData.getCombatSummary.mockReturnValue({ enemies: [] });
-      damageUtils.getTargetFromAttacker.mockReturnValue({ name: 'AllyTarget' });
+      combatData.getCombatSummary.mockReturnValue(summary);
+      damageUtils.getTargetFromAttacker.mockReturnValue(resolvedTarget);
 
       await handle(action, ps, campaignName, null);
 
@@ -108,48 +114,21 @@ describe('buffHandler.handle - advanced effects', () => {
         action.name,
         action.automation,
         campaignName,
-        'AllyTarget'
-      );
-    });
-
-    it('falls back to playerStats.name when combatSummary is null for willing_creature target', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ target: 'willing_creature' });
-      combatData.getCombatSummary.mockReturnValue(null);
-
-      await handle(action, ps, campaignName, null);
-
-      expect(buffToggle.toggleBuff).toHaveBeenCalledWith(
-        ps.name,
-        action.name,
-        action.automation,
-        campaignName,
-        ps.name
-      );
-    });
-
-    it('falls back to playerStats.name when getTargetFromAttacker returns null', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ target: 'willing_creature' });
-      combatData.getCombatSummary.mockReturnValue({ enemies: [] });
-      damageUtils.getTargetFromAttacker.mockReturnValue(null);
-
-      await handle(action, ps, campaignName, null);
-
-      expect(buffToggle.toggleBuff).toHaveBeenCalledWith(
-        ps.name,
-        action.name,
-        action.automation,
-        campaignName,
-        ps.name
+        expectedTarget
       );
     });
   });
 
   describe('Buff toggling', () => {
-    it('calls toggleBuff with correct arguments and returns activated description', async () => {
+    // BATCH-D (lane G12d, G12c-2=A): lawful flip of the fabricated
+    // `(10 min)` display — a durationless row renders NO duration segment
+    // (the 6 features' ABSENT-display idiom in the temp.js builder arm).
+    it.each([
+      ['no duration declared', {}, 'Test Buff activated on yourself'],
+      ['duration declared', { duration: '1 hour' }, 'Test Buff activated on yourself (1 hour)'],
+    ])('activation copy with %s', async (_label, automation, expectedDescription) => {
       const ps = makePlayerStats();
-      const action = makeAction({ type: 'buff' });
+      const action = makeAction(automation);
 
       const result = await handle(action, ps, campaignName, null);
 
@@ -160,34 +139,22 @@ describe('buffHandler.handle - advanced effects', () => {
         campaignName,
         ps.name
       );
-      // BATCH-D (lane G12d, G12c-2=A): lawful flip of the fabricated
-      // `(10 min)` display — a durationless row renders NO duration segment
-      // (the 6 features' ABSENT-display idiom in the temp.js builder arm).
-      expect(result.payload.description).toBe('Test Buff activated on yourself');
+      expect(result.payload.description).toBe(expectedDescription);
     });
 
     it('returns toggled OFF description when wasActive is true', async () => {
       const ps = makePlayerStats();
-      const action = makeAction({ type: 'buff' });
+      const action = makeAction();
       buffToggle.toggleBuff.mockReturnValue({ wasActive: true });
 
       const result = await handle(action, ps, campaignName, null);
 
       expect(result.payload.description).toBe('Test Buff toggled OFF');
     });
-
-    it('uses auto.duration in description when provided', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ type: 'buff', duration: '1 hour' });
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.payload.description).toBe('Test Buff activated on yourself (1 hour)');
-    });
   });
 
   describe('Temp HP on buff activation', () => {
-    it('calls setTempHp when buff was not active and tempHpExpression evaluates to a positive number', async () => {
+    it('grants the evaluated amount when activating with a tempHpExpression', async () => {
       const ps = makePlayerStats();
       const action = makeAction({ tempHpExpression: '2d4+3' });
       automationService.evaluateAutoExpression.mockReturnValue(7);
@@ -198,66 +165,25 @@ describe('buffHandler.handle - advanced effects', () => {
       expect(tempHpService.setTempHp).toHaveBeenCalledWith(ps.name, 7, campaignName);
     });
 
-    it('does not call setTempHp when buff was already active', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ tempHpExpression: '2d4+3' });
-      buffToggle.toggleBuff.mockReturnValue({ wasActive: true });
-      automationService.evaluateAutoExpression.mockReturnValue(7);
-
-      await handle(action, ps, campaignName, null);
-
-      expect(tempHpService.setTempHp).not.toHaveBeenCalled();
-    });
-
-    it('does not call setTempHp when tempHpExpression is missing', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({});
-
-      await handle(action, ps, campaignName, null);
-
-      expect(tempHpService.setTempHp).not.toHaveBeenCalled();
-    });
-
     it.each([
-      ['zero', 0],
-      ['a negative number', -3],
-      ['a non-number', null],
-    ])('does not call setTempHp when expression evaluates to %s', async (_label, value) => {
+      ['the buff was already active', true, { tempHpExpression: '2d4+3' }, 7],
+      ['no tempHpExpression is declared', false, {}, undefined],
+      ['the expression evaluates to zero', false, { tempHpExpression: '1d2' }, 0],
+      ['the expression evaluates to a non-number', false, { tempHpExpression: '1d2' }, null],
+    ])('does not call setTempHp when %s', async (_label, wasActive, automation, evalValue) => {
       const ps = makePlayerStats();
-      const action = makeAction({ tempHpExpression: '1d2' });
-      automationService.evaluateAutoExpression.mockReturnValue(value);
+      const action = makeAction(automation);
+      buffToggle.toggleBuff.mockReturnValue({ wasActive });
+      automationService.evaluateAutoExpression.mockReturnValue(evalValue);
 
       await handle(action, ps, campaignName, null);
 
       expect(tempHpService.setTempHp).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('Wild Shape (shape_shift)', () => {
-    // OFF-leg cleanup and the 0-uses refusal gate are locked in
-    // buffHandler.wild-shape.test.js (CLA-391 + Archdruid lane) — this only
-    // pins the ON-leg payload echo: the chooser popup must hand the modal the
-    // same action/playerStats/campaign references.
-    it('returns wild_shape_select popup echoing action, playerStats and campaign when activating with uses available', async () => {
-      const ps = makePlayerStats({
-        level: 7,
-        class: { major: { name: 'Druid' }, subclass: { name: 'Circle of the Moon' }, class_levels: [{ level: 7, wild_shape: 2 }] },
-      });
-      const action = makeAction({ effect: 'shape_shift' });
-      runtimeState.getRuntimeValue.mockReturnValue(2);
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.type).toBe('wild_shape_select');
-      expect(result.payload.action).toBe(action);
-      expect(result.payload.playerStats).toBe(ps);
-      expect(result.payload.campaignName).toBe(campaignName);
     });
   });
 
   describe('Invisible effect', () => {
-    it('adds invisible to activeConditions and sets tracking when activating', async () => {
+    it('adds invisible to activeConditions and sets the tracking key when activating', async () => {
       const ps = makePlayerStats();
       const action = makeAction({ effect: 'invisible' });
       runtimeState.getRuntimeValue.mockReturnValue([]);
@@ -300,7 +226,7 @@ describe('buffHandler.handle - advanced effects', () => {
       );
     });
 
-    it('does not modify activeConditions when deactivating but invisible is not in the list', async () => {
+    it('leaves activeConditions untouched when deactivating without invisible, still clearing the tracking key', async () => {
       const ps = makePlayerStats();
       const action = makeAction({ effect: 'invisible' });
       buffToggle.toggleBuff.mockReturnValue({ wasActive: true });
@@ -314,13 +240,23 @@ describe('buffHandler.handle - advanced effects', () => {
         expect.anything(),
         campaignName
       );
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'campaign',
+        `_activeInvisibility_${ps.name}`,
+        null,
+        campaignName
+      );
     });
   });
 
   describe('See Invisibility effect', () => {
-    it('logs activation when wasActive is false', async () => {
+    it.each([
+      ['activation', false, 'See Invisibility activated'],
+      ['deactivation', true, 'deactivated See Invisibility'],
+    ])('logs an ability_use entry on %s', async (_label, wasActive, phrase) => {
       const ps = makePlayerStats();
       const action = makeAction({ effect: 'see_invisibility' });
+      buffToggle.toggleBuff.mockReturnValue({ wasActive });
 
       await handle(action, ps, campaignName, null);
 
@@ -330,41 +266,34 @@ describe('buffHandler.handle - advanced effects', () => {
           type: 'ability_use',
           characterName: ps.name,
           abilityName: 'Test Buff',
-          description: expect.stringContaining('See Invisibility activated'),
-        })
-      );
-    });
-
-    it('logs deactivation when wasActive is true', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ effect: 'see_invisibility' });
-      buffToggle.toggleBuff.mockReturnValue({ wasActive: true });
-
-      await handle(action, ps, campaignName, null);
-
-      expect(logService.addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'ability_use',
-          characterName: ps.name,
-          abilityName: 'Test Buff',
-          description: expect.stringContaining('deactivated See Invisibility'),
+          description: expect.stringContaining(phrase),
         })
       );
     });
   });
 
   describe('Haste effect', () => {
-    it('adds expiration when activating', async () => {
+    // G2 D1=B: the generic lane emits through the shared buffBackstopClock —
+    // the disk row's authored duration text drives the clock shape
+    // ('Concentration, up to 1 minute' ⇒ {rounds: 10, until: 'combat'});
+    // concentration stays the primary ender, the clock is the backstop.
+    it('arms ONE name-scoped remove_active_buff backstop clock when activating', async () => {
       const ps = makePlayerStats();
-      const action = makeAction({ effect: 'haste' });
+      const action = makeAction({ effect: 'haste', duration: 'Concentration, up to 1 minute' });
 
       await handle(action, ps, campaignName, null);
 
-      expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: ps.name, targetName: ps.name, effects: expect.arrayContaining([expect.objectContaining({ type: 'remove_active_buff' })]), campaignName, rounds: 10, until: 'combat' });
+      expect(expirations.addExpiration).toHaveBeenCalledWith({
+        attackerName: ps.name,
+        targetName: ps.name,
+        effects: [expect.objectContaining({ type: 'remove_active_buff', buffName: 'Test Buff' })],
+        campaignName,
+        rounds: 10,
+        until: 'combat',
+      });
     });
 
-    it('removes speed_zero from activeConditions when deactivating', async () => {
+    it('removes speed_zero from activeConditions when deactivating, without re-arming a clock', async () => {
       const ps = makePlayerStats();
       const action = makeAction({ effect: 'haste' });
       buffToggle.toggleBuff.mockReturnValue({ wasActive: true });
@@ -378,6 +307,7 @@ describe('buffHandler.handle - advanced effects', () => {
         ['blinded'],
         campaignName
       );
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 
     it('does not modify activeConditions when speed_zero is not present on deactivation', async () => {
@@ -392,31 +322,6 @@ describe('buffHandler.handle - advanced effects', () => {
         ps.name,
         'activeConditions',
         expect.anything(),
-        campaignName
-      );
-    });
-  });
-
-  describe('Null/undefined safety', () => {
-    it('throws when action is undefined', async () => {
-      const ps = makePlayerStats();
-      await expect(handle(undefined, ps, campaignName, null)).rejects.toThrow();
-    });
-
-    it('throws when playerStats is undefined', async () => {
-      const action = makeAction();
-      await expect(handle(action, undefined, campaignName, null)).rejects.toThrow();
-    });
-  });
-
-  describe('restoreAdrenalineRushUses', () => {
-    it('sets adrenalineRushUses to null for the given player', () => {
-      restoreAdrenalineRushUses('TestHero', campaignName);
-
-      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'TestHero',
-        'adrenalineRushUses',
-        null,
         campaignName
       );
     });

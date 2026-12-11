@@ -1,4 +1,13 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-10
+// Studied Attacks MISS-TRIGGER GRANT lane (attackPostProcessing.js
+// grantMissAdvantageEffects): a resolved (non-auto) miss against a target with
+// a matching auto_effect/miss/next_attack_advantage passive appends vex-channel
+// te rows to campaign.targetEffects — default duration until_start_of_next_turn,
+// explicit duration wins — and logs one ability_use entry per granted effect.
+// Owns the GRANT side only; the CONSUME side (one-shot/vex stripping) is owned
+// by attackPostProcessing.nextAttackAdvantage.test.js, which delegates
+// miss-trigger grants here. The d20 is mocked to a natural 3 vs AC 12 so the
+// miss is intentional; the auto-miss case arms context.isAutoMiss instead.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { setRuntimeValue, getRuntimeValue } from '../runtime/useRuntimeState.js';
@@ -18,7 +27,7 @@ vi.mock('../../services/ui/utils.js', () => ({
 }));
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
-    rollD20: vi.fn(),
+    rollD20: vi.fn(() => 3),
     rollExpression: vi.fn(),
 }));
 
@@ -152,7 +161,7 @@ vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorit
 
 import { addEntry as addEntryMock } from '../../services/ui/logService.js';
 
-describe('createLogAndShow - auto_effect miss trigger (Studied Attacks)', () => {
+describe('createLogAndShow — Studied Attacks miss-trigger grant', () => {
     const deps = {
         characterName: 'TestFighter',
         campaignName: 'test-campaign',
@@ -169,6 +178,16 @@ describe('createLogAndShow - auto_effect miss trigger (Studied Attacks)', () => 
         name: 'Studied Attacks',
         trigger: 'miss',
         effect: 'next_attack_advantage',
+    };
+
+    // The exact te row a single Studied Attacks miss must append (default
+    // duration, vex channel pinned to the missed target).
+    const GRANTED_ROW = {
+        target: 'TestFighter',
+        source: 'Studied Attacks',
+        effect: 'next_attack_advantage',
+        vexTarget: 'Goblin',
+        duration: 'until_start_of_next_turn',
     };
 
     function makePassives(passiveList) {
@@ -189,104 +208,73 @@ describe('createLogAndShow - auto_effect miss trigger (Studied Attacks)', () => 
 
     beforeEach(() => {
         vi.clearAllMocks();
-        setRuntimeValue.mockReturnValue(Promise.resolve());
-        getRuntimeValue.mockReturnValue(null);
+        getRuntimeValue.mockReset().mockReturnValue(null);
+        setRuntimeValue.mockReset().mockResolvedValue(undefined);
     });
 
-    describe('next_attack_advantage on miss', () => {
-        it('grants a vex-channel targetEffect on miss, defaulting duration to until_start_of_next_turn', async () => {
-            await createLogAndShow(deps)('Longsword', 0, 'attack', makePassives([MISS_PASSIVE]));
+    it('on a miss, grants the vex-channel effect with default duration and logs one ability_use entry', async () => {
+        await createLogAndShow(deps)('Longsword', 0, 'attack', makePassives([MISS_PASSIVE]));
 
-            const calls = targetEffectsCalls();
-            expect(calls.length).toBe(1);
-            expect(calls[0][1]).toBe('targetEffects');
-            expect(calls[0][2]).toContainEqual({
-                target: 'TestFighter',
-                source: 'Studied Attacks',
-                effect: 'next_attack_advantage',
-                vexTarget: 'Goblin',
-                duration: 'until_start_of_next_turn',
-            });
+        const calls = targetEffectsCalls();
+        expect(calls).toHaveLength(1);
+        expect(calls[0][2]).toEqual([GRANTED_ROW]);
+        expect(addEntryMock).toHaveBeenCalledTimes(1);
+        expect(addEntryMock).toHaveBeenCalledWith(
+            'test-campaign',
+            expect.objectContaining({
+                type: 'ability_use',
+                characterName: 'TestFighter',
+                abilityName: 'Studied Attacks',
+                description: expect.stringContaining('Studied Attacks'),
+                targetName: 'Goblin',
+            })
+        );
+    });
+
+    it('grants one row per matching passive, preserving an explicit duration', async () => {
+        const passives = [
+            MISS_PASSIVE,
+            { ...MISS_PASSIVE, name: 'Another Miss Effect', duration: '1_round' },
+        ];
+
+        await createLogAndShow(deps)('Longsword', 0, 'attack', makePassives(passives));
+
+        const calls = targetEffectsCalls();
+        expect(calls).toHaveLength(1);
+        expect(calls[0][2]).toEqual([
+            GRANTED_ROW,
+            { ...GRANTED_ROW, source: 'Another Miss Effect', duration: '1_round' },
+        ]);
+    });
+
+    it.each([
+        { label: 'the attack is an auto-miss', context: { ...makePassives([MISS_PASSIVE]), isAutoMiss: true } },
+        { label: 'the passive trigger is not miss', context: makePassives([{ type: 'auto_effect', name: 'Hit Effect', trigger: 'hit', effect: 'next_attack_advantage' }]) },
+        { label: 'the passive effect is not next_attack_advantage', context: makePassives([{ type: 'auto_effect', name: 'Wrong Effect', trigger: 'miss', effect: 'knock_prone' }]) },
+        { label: 'playerStats has no automation block', context: { targetName: 'Goblin', playerStats: { name: 'TestFighter' } } },
+        { label: 'the passives list is empty', context: makePassives([]) },
+    ])('writes no targetEffects and logs nothing when $label', async ({ context }) => {
+        await createLogAndShow(deps)('Longsword', 0, 'attack', context);
+
+        expect(targetEffectsCalls()).toHaveLength(0);
+        expect(addEntryMock).not.toHaveBeenCalled();
+    });
+
+    it('merges the granted row into existing campaign targetEffects', async () => {
+        getRuntimeValue.mockImplementation((scope, key) => {
+            if (scope === 'campaign' && key === 'targetEffects') {
+                return [{ target: 'Other', effect: 'old_effect' }];
+            }
+            return null;
         });
 
-        it('does not add an effect when isAutoMiss is true', async () => {
-            await createLogAndShow(deps)('Longsword', 0, 'attack', {
-                ...makePassives([MISS_PASSIVE]),
-                isAutoMiss: true,
-            });
+        await createLogAndShow(deps)('Longsword', 0, 'attack', makePassives([MISS_PASSIVE]));
 
-            expect(targetEffectsCalls().length).toBe(0);
-        });
-
-        it('does not add an effect for non-matching passive trigger or effect', async () => {
-            const passives = [
-                { type: 'auto_effect', name: 'Hit Effect', trigger: 'hit', effect: 'knock_prone' },
-                { type: 'auto_effect', name: 'Wrong Effect', trigger: 'miss', effect: 'knock_prone' },
-            ];
-
-            await createLogAndShow(deps)('Longsword', 0, 'attack', makePassives(passives));
-
-            expect(targetEffectsCalls().length).toBe(0);
-            expect(addEntryMock).not.toHaveBeenCalled();
-        });
-
-        it('does not add an effect or log when there are no passives (missing automation or empty)', async () => {
-            const fn = createLogAndShow(deps);
-
-            await fn('Longsword', 0, 'attack', { playerStats: { name: 'TestFighter' } });
-            await fn('Longsword', 0, 'attack', makePassives([]));
-
-            expect(targetEffectsCalls().length).toBe(0);
-            expect(addEntryMock).not.toHaveBeenCalled();
-        });
-
-        it('grants one effect per matching passive, preserving explicit durations', async () => {
-            const passives = [
-                MISS_PASSIVE,
-                { ...MISS_PASSIVE, name: 'Another Miss Effect', duration: '1_round' },
-            ];
-
-            await createLogAndShow(deps)('Longsword', 0, 'attack', makePassives(passives));
-
-            const calls = targetEffectsCalls();
-            expect(calls.length).toBe(1);
-            expect(calls[0][2]).toContainEqual(
-                expect.objectContaining({ source: 'Studied Attacks', duration: 'until_start_of_next_turn' })
-            );
-            expect(calls[0][2]).toContainEqual(
-                expect.objectContaining({ source: 'Another Miss Effect', duration: '1_round' })
-            );
-        });
-
-        it('preserves existing targetEffects when merging new ones', async () => {
-            getRuntimeValue.mockImplementation((scope, key) => {
-                if (scope === 'campaign' && key === 'targetEffects') {
-                    return [{ target: 'Other', effect: 'old_effect' }];
-                }
-                return null;
-            });
-
-            await createLogAndShow(deps)('Longsword', 0, 'attack', makePassives([MISS_PASSIVE]));
-
-            const calls = targetEffectsCalls();
-            expect(calls.length).toBe(1);
-            expect(calls[0][2]).toContainEqual(expect.objectContaining({ effect: 'old_effect' }));
-            expect(calls[0][2]).toContainEqual(expect.objectContaining({ effect: 'next_attack_advantage' }));
-        });
-
-        it('logs an ability_use entry per granted effect on miss', async () => {
-            await createLogAndShow(deps)('Longsword', 0, 'attack', makePassives([MISS_PASSIVE]));
-
-            expect(addEntryMock).toHaveBeenCalledWith(
-                'test-campaign',
-                expect.objectContaining({
-                    type: 'ability_use',
-                    characterName: 'TestFighter',
-                    abilityName: 'Studied Attacks',
-                    description: expect.stringContaining('Studied Attacks'),
-                    targetName: 'Goblin',
-                })
-            );
-        });
+        const calls = targetEffectsCalls();
+        expect(calls).toHaveLength(1);
+        expect(calls[0][2]).toEqual([
+            { target: 'Other', effect: 'old_effect' },
+            GRANTED_ROW,
+        ]);
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 // Unit contract for the Boon of Fate handler (registered in automation/index.js
 // as modify_d20_roll; applyBoonFateChoice consumed by BoonFateModal.jsx, which
 // mocks this handler in its own lane). Pins the handle early-exit popup branches
@@ -94,26 +94,19 @@ describe('boonOfFateHandler.handle', () => {
         }));
     });
 
-    it('returns popup and skips range check when no recent D20 test exists', async () => {
-        defaultRuntime({ 'campaign|lastAttack': null });
+    it.each([
+        { label: 'no recent D20 test exists', lastAttack: null, text: 'No recent D20 test found' },
+        { label: 'the recent test has no attacker', lastAttack: { d20: 8, bonus: 5, attackerName: null }, text: 'No attacker found' },
+    ])('returns a popup when $label', async ({ lastAttack, text }) => {
+        defaultRuntime({ 'campaign|lastAttack': lastAttack });
 
         const result = await handle(ACTION, PLAYER_STATS, CAMPAIGN);
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toContain('No recent D20 test found');
+        expect(result.payload.description).toContain(text);
         expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
-    });
-
-    it('returns popup when lastAttack has no attackerName', async () => {
-        defaultRuntime({ 'campaign|lastAttack': { d20: 8, bonus: 5, attackerName: null } });
-
-        const result = await handle(ACTION, PLAYER_STATS, CAMPAIGN);
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toContain('No attacker found');
-        expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
+        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
     });
 
     it('returns popup and skips the roll when attacker is out of range', async () => {
@@ -231,7 +224,7 @@ describe('boonOfFateHandler.applyBoonFateChoice', () => {
         reactionBonus.applyD20Modifier.mockImplementation(() => { callOrder.push('delegate'); return DELEGATED; });
     });
 
-    it('latches boonOfFateUsed before delegating and passes the delegated result through', async () => {
+    it('latches boonOfFateUsed before delegating, delegates with exact args, and passes the result through', async () => {
         const result = await applyBoonFateChoice({
             action: ACTION,
             playerStats: PLAYER_STATS,
@@ -244,34 +237,35 @@ describe('boonOfFateHandler.applyBoonFateChoice', () => {
         expect(callOrder).toEqual(['latch', 'delegate']);
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(PLAYER_NAME, 'boonOfFateUsed', true, CAMPAIGN);
-        expect(result).toBe(DELEGATED);
-    });
-
-    it.each([
-        { label: 'object roll as bonus', action: ACTION, roll2d4: { total: 6 }, mode: 'bonus', diceValue: 6, featureName: 'Improve Fate' },
-        { label: 'plain number as penalty', action: ACTION, roll2d4: 4, mode: 'penalty', diceValue: 4, featureName: 'Improve Fate' },
-        { label: 'unnamed action falls back to Improve Fate', action: { automation: ACTION.automation }, roll2d4: { total: 2 }, mode: 'bonus', diceValue: 2, featureName: 'Improve Fate' },
-    ])('delegates $label to applyD20Modifier with exact args', async ({ action, roll2d4, mode, diceValue, featureName }) => {
-        await applyBoonFateChoice({
-            action,
-            playerStats: PLAYER_STATS,
-            campaignName: CAMPAIGN,
-            roll2d4,
-            lastAttack: LAST_ATTACK,
-            mode,
-        });
-
         expect(reactionBonus.applyD20Modifier).toHaveBeenCalledWith({
-            action,
+            action: ACTION,
             playerName: PLAYER_NAME,
             campaignName: CAMPAIGN,
-            diceValue,
+            diceValue: 6,
             lastAttack: LAST_ATTACK,
-            mode,
+            mode: 'bonus',
             options: {
-                featureName,
+                featureName: 'Improve Fate',
                 onSpent: expect.any(Function),
             },
         });
+        expect(result).toBe(DELEGATED);
+    });
+
+    it('normalizes a plain-number roll and an unnamed action before delegating', async () => {
+        await applyBoonFateChoice({
+            action: { automation: ACTION.automation },
+            playerStats: PLAYER_STATS,
+            campaignName: CAMPAIGN,
+            roll2d4: 4,
+            lastAttack: LAST_ATTACK,
+            mode: 'penalty',
+        });
+
+        expect(reactionBonus.applyD20Modifier).toHaveBeenCalledWith(expect.objectContaining({
+            diceValue: 4,
+            mode: 'penalty',
+            options: expect.objectContaining({ featureName: 'Improve Fate' }),
+        }));
     });
 });

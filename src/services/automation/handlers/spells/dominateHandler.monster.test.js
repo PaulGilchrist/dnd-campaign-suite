@@ -1,28 +1,36 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 // #1902 dominateHandler.monster — NAME-VARIANT lane of the dominate trio
 // (#1901 beast / THIS monster / #1903 person). Internals canon lives in
-// dominateHandler.beast.test.js (read its header first): cast seam, createSaveListener
-// keys, effects latch, dedup, DC provenance, rollNpcSave delegation (pair #1884/#1885)
-// are NOT re-run here.
+// dominateHandler.beast.test.js (read its header first): cast-seam keys, the
+// no-target branch, NPC auto-save delegation, charm mechanics (dedup/latch/
+// ledger defaults) and the console-catch template are NOT re-run here; the
+// resolveTarget-beats-decoy disambiguation belongs to the #1903 person lane.
 //
-// Verified honestly at source (2026-10-16): handleDominate branches on beast vs monster
-// vs person NOWHERE — automation/index.js:551-553 maps all three keys to the one handler
-// and every flavored string derives from action.name / the automation shell:
-// rollType `save-${spellName.toLowerCase().replace(/\s+/g,'-')}` (dominateHandler.js:48
-// /:99 → 'save-dominate-monster'), condition reason `${spellName} spell` (:91),
-// console prefix `[${spellName}] Error:` (:54/:94/:104/:164). This file therefore exists
-// ONLY to pin the monster-name plumbing, which is unique in-suite: 'save-dominate-monster'
-// appears in no other test file, and '[Dominate Monster] Error:' was pinned nowhere.
+// Unique here (2026-12-11 audit):
+// 1. Hour-scale REST-rung backstop clock: Monster's disk row is 'Up to 1 hour'
+//    ⇒ {600,'rest'} — a NEW initiative roll must NEVER drain it (the
+//    person/beast 'combat' rung does drain), rests do, maturity at +600.
+// 2. DISK ANCHOR: every clock leg rides the REAL public/data/spells.json row
+//    (5e duration + upcast ladder {8:'1_hour', 9:'8_hours'}; the 2024 row is
+//    hour-scale with NO ladder) — the hand-copied ladder fixture is gone and a
+//    drift guard pins the row (precedent:
+//    useSimpleSpellHandlers.animalFriendship.test.js data-drift guard).
+// 3. Monster-name plumbing strings: rollType 'save-dominate-monster', reason
+//    'Dominate Monster spell', and the class-true rest-rung early-end copy
+//    'A rest ends it earlier.' (vs the person lane's combat-rung copy).
 //
-// Monster caller-shape variant (vs the beast shell, which carries saveType): the REAL
-// trigger hop — triggerSpells.js:291-293 handleDominateMonster +
-// checkCompelledDuelAttackExpiry → dominateMonsterService.triggerDominateMonster
-// (dominateMonsterService.js:38-48) — builds the automation shell WITHOUT saveType
-// ({type, saveDc, targetName, advantage}). Pinned here once: the handler still hardcodes
-// saveType:'WIS' at prompt/ledger/rollback, and the prompt target comes from resolveTarget,
-// not automation.targetName. Service-side gating is dominateMonsterService.test.js.
+// Trimmed this pass as REDUNDANT vs #1901 beast canon (same handler, same
+// branches, full strings already pinned there): the no-target early-return
+// popup and the '[Dominate Monster] Error:' console prefix — name-variant
+// re-runs of one shared template added zero confidence.
+//
+// Caller-shape note: the REAL trigger hop (triggerSpells.js →
+// dominateMonsterService.triggerDominateMonster) builds the automation shell
+// WITHOUT saveType; that shell shape is pinned by dominateMonsterService.test.js
+// (service lane), so the literal here is fixture-only. The handler hardcodes
+// saveType:'WIS' at prompt/ledger/rollback regardless.
 // Seam notes:
-// - buildSaveDc stubbed to 17 (≠ service shell saveDc 15) so every DC pin proves the
+// - buildSaveDc stubbed to 17 (≠ shell saveDc 15) so every DC pin proves the
 //   source is buildSaveDc, not action.automation.saveDc (DC trap pattern).
 // - Turn-based: all writes are cast-time only; no timers, no wall-clock decay.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -79,10 +87,16 @@ import { storeSpellLastAttack } from '../../common/damageRollback.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 // G2 drain-matrix legs drive the REAL queue predicates (module unmocked here).
 import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
+// Disk anchor: the real spell rows every clock leg below consumes (no hand-copies).
+import spells5e from '../../../../../public/data/spells.json';
+import spells2024 from '../../../../../public/data/2024/spells.json';
 
 const campaignName = 'test-campaign';
 // 17 ≠ service-shell saveDc 15 → pins that DC flows from buildSaveDc.
 const DC = 17;
+
+const MONSTER_ROW = spells5e.find(s => s.name === 'Dominate Monster');
+const MONSTER_ROW_2024 = spells2024.find(s => s.name === 'Dominate Monster');
 
 function makePlayerStats(overrides = {}) {
   return {
@@ -94,16 +108,17 @@ function makePlayerStats(overrides = {}) {
   };
 }
 
-// Exact shell shape built by dominateMonsterService.js:38-48 — note the ABSENT saveType
-// (the beast lane's shell includes it), and automation.targetName the handler ignores.
-function makeServiceShell(automation = {}) {
-  return {
+// dominateMonsterService.js:38-48 shell shape — note the ABSENT saveType (the
+// beast lane's shell carries it) and automation.targetName the handler ignores.
+// spell is the REAL disk row; slotLevel optional (absent = base-duration path).
+function makeServiceShell(slotLevel) {
+  const shell = {
     name: 'Dominate Monster',
-    automation: { type: 'dominate_monster', saveDc: 15, targetName: 'Goblin', advantage: false, ...automation },
-    // G2 D1=B: Monster's disk row authors 'Up to 1 hour' (BOTH rulesets) ⇒
-    // hour-scale backstop {600,'rest'} — the trio's REST-rung slot leg.
-    spell: { name: 'Dominate Monster', duration: 'Up to 1 hour' },
+    automation: { type: 'dominate_monster', saveDc: 15, targetName: 'Goblin', advantage: false },
+    spell: MONSTER_ROW,
   };
+  if (slotLevel !== undefined) shell.spellSlotLevel = slotLevel;
+  return shell;
 }
 
 function setupBaseMocks(saveResult = { success: true }) {
@@ -182,7 +197,7 @@ describe('dominateHandler.handle (Dominate Monster — name-variant lane)', () =
     });
   });
 
-  it('failed-save prose derives the monster name: rollType, reason, popup full strings', async () => {
+  it('failed-save prose derives the monster name: rollType, reason, rest-rung early-end copy', async () => {
     setupBaseMocks({ success: false, roll: 5, total: 7 });
     getRuntimeValue.mockReturnValue([]);
 
@@ -201,6 +216,8 @@ describe('dominateHandler.handle (Dominate Monster — name-variant lane)', () =
       condition: 'Charmed',
       reason: 'Dominate Monster spell',
     }));
+    // Class-true sweep copy: the 'rest' rung never claims an initiative roll
+    // (the person lane's 'combat' rung copy says 'A new combat or a rest...').
     expect(result).toEqual({
       type: 'popup',
       payload: {
@@ -214,87 +231,50 @@ describe('dominateHandler.handle (Dominate Monster — name-variant lane)', () =
     expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
   });
 
-  it('G2 D1=B slot leg (Monster, REST rung): exact raw-arg {600,rest} — survives newCombat, drains at rests, matures at +600', async () => {
-    setupBaseMocks({ success: false, roll: 5, total: 7 });
-    getRuntimeValue.mockReturnValue([]);
-    await handle(makeServiceShell(), makePlayerStats(), campaignName, null);
-    expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-      attackerName: 'TestCaster',
-      targetName: 'Goblin',
-      effects: [{ type: 'dominated', condition: 'charmed' }],
-      campaignName,
-      rounds: 600,
-      until: 'rest',
-    }));
-    const row = { target: 'Goblin', effects: [{ type: 'dominated', condition: 'charmed' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' };
-    // Hour-scale law: a new initiative roll must NEVER drain this clock.
-    expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
-    expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
-    expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
-    expect(processExpirationList([row], 606, 'TestCaster', campaignName, 'Nobody'))
-      .toEqual({ processed: [row], expiredCount: 0, changed: false });
-    expect(processExpirationList([row], 607, 'TestCaster', campaignName, 'Nobody'))
-      .toEqual({ processed: [], expiredCount: 1, changed: true });
-  });
-
-  it('no-target early return still carries the spell name', async () => {
-    resolveTarget.mockResolvedValue(null);
-
-    const result = await handle(makeServiceShell(), makePlayerStats(), campaignName, null);
-
-    expect(result).toEqual({
-      type: 'popup',
-      payload: {
-        type: 'automation_info',
-        name: 'Dominate Monster',
-        description: 'No target selected. Dominate has no effect.',
-      },
+  describe('REST-rung backstop clock (real disk row — hour scale)', () => {
+    it('data-drift guard: 5e row authors the hour base + {8:1_hour, 9:8_hours} ladder; 2024 row is hour-scale with NO ladder', () => {
+      expect(MONSTER_ROW.duration).toBe('Up to 1 hour');
+      expect(MONSTER_ROW.upcast_at_slot_level).toEqual({ 8: '1_hour', 9: '8_hours' });
+      expect(MONSTER_ROW_2024.duration).toBe('Concentration, up to 1 hour');
+      // G5 Data Authority: the 2024 row authors NO upcast prose — silence is not
+      // a license to invent a ladder, so 2024 casts ride the base byte at every slot.
+      expect(MONSTER_ROW_2024.upcast_at_slot_level).toBeUndefined();
     });
-    expect(createSaveListener).not.toHaveBeenCalled();
-  });
 
-  it('log rejection console prefix is [Dominate Monster]: caught, cast proceeds', async () => {
-    setupBaseMocks({ success: false });
-    getRuntimeValue.mockReturnValue([]);
-    addEntry.mockImplementation((campaign, entry) => (
-      entry.type === 'ability_use' ? Promise.reject(new Error('log write failed')) : Promise.resolve()
-    ));
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-    const result = await handle(makeServiceShell(), makePlayerStats(), campaignName, null);
-
-    await vi.waitFor(() => {
-      expect(consoleSpy).toHaveBeenCalledWith('[Dominate Monster] Error:', expect.any(Error));
+    it('base cast: exact raw-arg {600,rest} — survives newCombat, drains at rests, matures at +600', async () => {
+      setupBaseMocks({ success: false, roll: 5, total: 7 });
+      getRuntimeValue.mockReturnValue([]);
+      await handle(makeServiceShell(), makePlayerStats(), campaignName, null);
+      expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+        attackerName: 'TestCaster',
+        targetName: 'Goblin',
+        effects: [{ type: 'dominated', condition: 'charmed' }],
+        campaignName,
+        rounds: 600,
+        until: 'rest',
+      }));
+      const row = { target: 'Goblin', effects: [{ type: 'dominated', condition: 'charmed' }], appliedRound: 7, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' };
+      // Hour-scale law: a new initiative roll must NEVER drain this clock.
+      expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(false);
+      expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
+      expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
+      expect(processExpirationList([row], 606, 'TestCaster', campaignName, 'Nobody'))
+        .toEqual({ processed: [row], expiredCount: 0, changed: false });
+      expect(processExpirationList([row], 607, 'TestCaster', campaignName, 'Nobody'))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
     });
-    expect(result.type).toBe('popup');
-    expect(result.payload.description).toContain('Goblin');
-    consoleSpy.mockRestore();
-  });
 
-  // G5 (owner ruling W3=A 2026-11-30): Monster's disk row BASE is 'Up to 1
-  // hour' (BOTH rulesets — reconciled against the G2 finding; the row's own
-  // prose is the authority), and its 5e higher_level prose authors only the
-  // 9th-slot rung ("9th-level slot → 8 hours"). The disk ladder mirrors that:
-  // {8:'1_hour', 9:'8_hours'} — the base-era {600,'rest'} byte-behaves
-  // exactly as the G2 leg above at slot 8; slot 9 upgrades to 4800 'rest'.
-  describe('G5 upcast-ladder boundary legs (Monster disk ladder)', () => {
-    const MONSTER_LADDER = { 8: '1_hour', 9: '8_hours' };
-
-    function makeLadderedShell(slotLevel) {
-      const shell = makeServiceShell();
-      shell.spell = { ...shell.spell, upcast_at_slot_level: MONSTER_LADDER };
-      shell.spellSlotLevel = slotLevel;
-      return shell;
-    }
-
+    // G5 (owner ruling W3=A 2026-11-30): the ladder legs consume the REAL disk
+    // row — slot 8 re-authors the base byte ('1_hour' ⇒ {600,'rest'}), slot 9
+    // upgrades to '8_hours' ⇒ {4800,'rest'}. Highest authored rung ≤ slot wins.
     it.each([
       [8, 600, 'rest'],
       [9, 4800, 'rest'],
-    ])('slot %i → clock {rounds:%i, until:%s}', async (slotLevel, rounds, until) => {
+    ])('slot %i on the disk ladder → clock {rounds:%i, until:%s}', async (slotLevel, rounds, until) => {
       setupBaseMocks({ success: false, roll: 5, total: 7 });
       getRuntimeValue.mockReturnValue([]);
 
-      await handle(makeLadderedShell(slotLevel), makePlayerStats(), campaignName, null);
+      await handle(makeServiceShell(slotLevel), makePlayerStats(), campaignName, null);
 
       expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
         attackerName: 'TestCaster',

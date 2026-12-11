@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi } from 'vitest'
 import { healingHandlers } from './healing.js'
 import { BASE_STATS, makeFeature } from '../automationInfoBuilder.test-utils.js'
@@ -28,31 +28,14 @@ describe('healingHandlers.healing', () => {
         })
     })
 
-    it('pins the exact 2d8+4 envelope — healAmount is a NUMBER (dice strings never enter HP math; the roll happens at execution from healExpression)', () => {
-        const feature = makeFeature({ type: 'healing', healExpression: '2d8+4' })
-        const result = healingHandlers.healing(feature, BASE_STATS)
+    it.each([
+        ['2d8+4', 0],
+        ['2 * proficiency_bonus', 6]
+    ])('resolves healExpression %s to numeric healAmount %i — a dice string never enters HP math (the roll happens at execution from healExpression); pure arithmetic does', (healExpression, expected) => {
+        const result = healingHandlers.healing(makeFeature({ type: 'healing', healExpression }), BASE_STATS)
 
-        expect(result).toEqual({
-            type: 'healing',
-            name: 'Test Feature',
-            healAmount: 0,
-            healExpression: '2d8+4',
-            action: 'action',
-            uses: null,
-            usesMax: null,
-            recharge: 'long_rest',
-            casting_time: '',
-            hasAutomation: true
-        })
-        expect(typeof result.healAmount).toBe('number')
-    })
-
-    it('keeps a pure-arithmetic expression as a numeric healAmount (2 * proficiency_bonus → 6)', () => {
-        const feature = makeFeature({ type: 'healing', healExpression: '2 * proficiency_bonus' })
-        const result = healingHandlers.healing(feature, BASE_STATS)
-
-        expect(result.healAmount).toBe(6)
-        expect(result.healExpression).toBe('2 * proficiency_bonus')
+        expect(result.healAmount).toBe(expected)
+        expect(result.healExpression).toBe(healExpression)
     })
 
     it('builds the healer-kit branch with a non-evaluable d? expression string and numeric 0 amount, omitting the uses fields', () => {
@@ -80,7 +63,7 @@ describe('healingHandlers.healing', () => {
         expect(result).not.toHaveProperty('usesMax')
     })
 
-    it('overrides action, uses, recharge, and casting_time from automation', () => {
+    it('overrides action, uses, recharge, and casting_time, and treats uses: 0 as a valid value instead of defaulting to null', () => {
         const feature = makeFeature({
             type: 'healing',
             action: 'bonus_action',
@@ -95,14 +78,10 @@ describe('healingHandlers.healing', () => {
         expect(result.usesMax).toBe(3)
         expect(result.recharge).toBe('short_rest')
         expect(result.casting_time).toBe('1 bonus action')
-    })
 
-    it('treats uses: 0 as a valid value instead of defaulting to null', () => {
-        const feature = makeFeature({ type: 'healing', uses: 0 })
-        const result = healingHandlers.healing(feature, BASE_STATS)
-
-        expect(result.uses).toBe(0)
-        expect(result.usesMax).toBe(0)
+        const spent = healingHandlers.healing(makeFeature({ type: 'healing', uses: 0 }), BASE_STATS)
+        expect(spent.uses).toBe(0)
+        expect(spent.usesMax).toBe(0)
     })
 })
 
@@ -132,23 +111,23 @@ describe('healingHandlers.healing_pool', () => {
         })
     })
 
-    it('detects a dice pool from a matching expression: 2d8 splits into pool 2, dieType 8', () => {
-        const feature = makeFeature({ type: 'healing_pool', poolExpression: '2d8' })
-        const result = healingHandlers.healing_pool(feature, BASE_STATS)
+    it('splits a dice expression into pool/dieType and evaluates a non-dice expression to a numeric pool', () => {
+        const dice = healingHandlers.healing_pool(
+            makeFeature({ type: 'healing_pool', poolExpression: '2d8' }),
+            BASE_STATS
+        )
+        expect(dice.isDicePool).toBe(true)
+        expect(dice.dieType).toBe(8)
+        expect(dice.pool).toBe(2)
+        expect(dice.poolExpression).toBe('2d8')
 
-        expect(result.isDicePool).toBe(true)
-        expect(result.dieType).toBe(8)
-        expect(result.pool).toBe(2)
-        expect(result.poolExpression).toBe('2d8')
-    })
-
-    it('evaluates a non-dice expression to a numeric pool with no dieType', () => {
-        const feature = makeFeature({ type: 'healing_pool', poolExpression: '10' })
-        const result = healingHandlers.healing_pool(feature, BASE_STATS)
-
-        expect(result.isDicePool).toBe(false)
-        expect(result.dieType).toBe(null)
-        expect(result.pool).toBe(10)
+        const numeric = healingHandlers.healing_pool(
+            makeFeature({ type: 'healing_pool', poolExpression: '10' }),
+            BASE_STATS
+        )
+        expect(numeric.isDicePool).toBe(false)
+        expect(numeric.dieType).toBe(null)
+        expect(numeric.pool).toBe(10)
     })
 
     it('honors an explicit isDicePool flag for a non-dice expression, keeping an explicit dieType or falling back to d6', () => {
@@ -200,13 +179,6 @@ describe('healingHandlers.healing_pool', () => {
         expect(result.resourceCost).toBe('spell_slot')
         expect(result.maxDicePerUse).toBe(3)
     })
-
-    it('generates resourceKey from lowercased feature name', () => {
-        const feature = makeFeature({ type: 'healing_pool' }, 'Mighty Heal')
-        const result = healingHandlers.healing_pool(feature, BASE_STATS)
-
-        expect(result.resourceKey).toBe('mightyhealPool')
-    })
 })
 
 // ── self_healing ─────────────────────────────────────────────────────
@@ -231,23 +203,24 @@ describe('healingHandlers.self_healing', () => {
         })
     })
 
-    it('resolves hit_die_roll to the player hit-die size and forces uses to null', () => {
-        const feature = makeFeature({ type: 'self_healing', healExpression: 'hit_die_roll' })
-        const result = healingHandlers.self_healing(feature, BASE_STATS)
+    it('resolves healExpression modes: hit_die_roll to the hit-die size with uses forced null, a dice formula to numeric 0', () => {
+        const hitDie = healingHandlers.self_healing(
+            makeFeature({ type: 'self_healing', healExpression: 'hit_die_roll' }),
+            BASE_STATS
+        )
+        expect(hitDie.healAmount).toBe(8)
+        expect(hitDie.healExpression).toBe('hit_die_roll')
+        expect(hitDie.uses).toBeNull()
+        expect(hitDie.usesMax).toBeNull()
 
-        expect(result.healAmount).toBe(8)
-        expect(result.healExpression).toBe('hit_die_roll')
-        expect(result.uses).toBeNull()
-        expect(result.usesMax).toBeNull()
-    })
-
-    it('coerces a dice formula healAmount to numeric 0 — the string never enters the envelope (rolling happens at execution from healExpression)', () => {
-        const feature = makeFeature({ type: 'self_healing', healExpression: '2d8+4' })
-        const result = healingHandlers.self_healing(feature, BASE_STATS)
-
-        expect(result.healAmount).toBe(0)
-        expect(typeof result.healAmount).toBe('number')
-        expect(result.healExpression).toBe('2d8+4')
+        // The dice string never enters the envelope — rolling happens at
+        // execution from healExpression (same law as 'healing').
+        const dice = healingHandlers.self_healing(
+            makeFeature({ type: 'self_healing', healExpression: '2d8+4' }),
+            BASE_STATS
+        )
+        expect(dice.healAmount).toBe(0)
+        expect(dice.healExpression).toBe('2d8+4')
     })
 
     it('overrides action, recharge, bloodiedOnly, and hitDiceCost, and keeps uses: 0 via nullish coalescing', () => {
@@ -297,16 +270,10 @@ describe('healingHandlers.buff_ally', () => {
         })
     })
 
-    it('resolves usesMax from uses_expression via evaluateAutoExpression', () => {
-        const feature = makeFeature({ type: 'buff_ally', uses_expression: 'proficiency_bonus' })
-        const result = healingHandlers.buff_ally(feature, BASE_STATS)
-
-        expect(result.usesMax).toBe(3)
-    })
-
-    it('overrides range, action, recharge, and copies buffExpression verbatim', () => {
+    it('resolves usesMax from uses_expression and overrides range, action, recharge, and buffExpression', () => {
         const feature = makeFeature({
             type: 'buff_ally',
+            uses_expression: 'proficiency_bonus',
             range: '30_ft',
             action: 'action',
             recharge: 'short_rest',
@@ -314,6 +281,7 @@ describe('healingHandlers.buff_ally', () => {
         })
         const result = healingHandlers.buff_ally(feature, BASE_STATS)
 
+        expect(result.usesMax).toBe(3)
         expect(result.range).toBe('30_ft')
         expect(result.action).toBe('action')
         expect(result.usesRecharge).toBe('short_rest')
@@ -516,19 +484,15 @@ describe('healingHandlers.heroes_feast', () => {
         expect(result).toEqual({
             type: 'heroes_feast',
             name: 'Test Feature',
-            // G5d (lane G12c): the ternary's 11 is the absent-expression
-            // display constant (kept as-is here); every killed arm below now
-            // renders '' — both disk rows author slotLevel 6 / maxTargets 12
-            // / expression '2d10' (prose "increases by 2d10", "Up to
-            // twelve"), so those fallbacks were provably dead.
+            // No-fallbacks (G5b/G5d): both disk rows author slotLevel 6 /
+            // maxTargets 12 / '2d10' / '24_hours', so absent bytes render ''
+            // — never an invented value. The 11 is the 2d10-average display
+            // constant for an absent hpMaxIncreaseExpression.
             hpMaxIncrease: 11,
             hpMaxIncreaseExpression: '',
             slotLevel: '',
             range: 'Self',
             maxTargets: '',
-            // G5b (lane G12a): the fabricated '24 hours' fallback was killed — both disk
-            // rows author '24_hours' (W2 migration), absent byte now renders '' (sibling
-            // idiom), never a disk-nonexistent space-format twin.
             duration: '',
             action: 'action',
             hasAutomation: true

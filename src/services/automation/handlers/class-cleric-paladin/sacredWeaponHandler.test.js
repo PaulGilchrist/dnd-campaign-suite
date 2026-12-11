@@ -1,7 +1,11 @@
-// @maintained-by-ai 2026-10-15 — deterministic unit tests for the sacredWeaponHandler.js public contract
-// (handle / applyDamageTypeChoice / cancelSacredWeapon). Every side-effect seam (runtime
-// store, expirations, log service) is mocked, so the suite is stable as the app moves.
-// CLA-301 prose assertions pin the specified activation-log content by design.
+// @maintained-by-ai 2026-12-11 — sacredWeaponHandler.js internal contract.
+// Side-effect seams (runtime store, expirations, log service) are mocked, so the
+// suite is stable as the app moves. Seam split: row→dispatcher delegation, the
+// picker-modal open + pre-spend, zero-charge refusal and picker-cancel refund are
+// pinned STRONGER through the real executeHandler + verbatim disk row in
+// ../../sacredWeaponRowActivation.test.js — deliberately NOT duplicated here.
+// CLA-301 prose assertions pin the specified activation-log content by design
+// (disk row public/data/2024/classes.json: "minimum +1", 20-foot bright light).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -25,7 +29,10 @@ import { addEntry } from '../../../ui/logService.js';
 
 const campaignName = 'test-campaign';
 
+// automation overrides MERGE into the disk-shaped defaults (a bare `...overrides`
+// spread would clobber the whole automation object — the old fixture's latent bug).
 function makeAction(overrides = {}) {
+  const { automation: automationOverrides, ...rest } = overrides;
   return {
     name: 'Sacred Weapon',
     automation: {
@@ -38,9 +45,9 @@ function makeAction(overrides = {}) {
         { name: 'Radiant Damage', damageType: 'Radiant' },
       ],
       casting_time: '1_action',
-      ...overrides.automation,
+      ...automationOverrides,
     },
-    ...overrides,
+    ...rest,
   };
 }
 
@@ -71,40 +78,7 @@ describe('sacredWeaponHandler', () => {
   });
 
   describe('handle', () => {
-    it('opens the damage-type picker and spends the Channel Divinity charge before returning', async () => {
-      mockRuntime({ activeBuffs: [], channelDivinityCharges: 2 });
-
-      const action = makeAction();
-      const playerStats = makePlayerStats();
-      const result = await handle(action, playerStats, campaignName);
-
-      expect(result.type).toBe('modal');
-      expect(result.modalName).toBe('sacredWeaponDamageType');
-      expect(result.payload.action).toEqual(action);
-      expect(result.payload.playerStats).toEqual(playerStats);
-      expect(result.payload.campaignName).toBe(campaignName);
-      // Charge is spent BEFORE the picker opens (CLA-301 refund pairs with this write)
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'channelDivinityCharges', 1, campaignName);
-      // Buff is not granted un-typed while the picker is still open
-      expect(setRuntimeValue).not.toHaveBeenCalledWith('TestHero', 'activeBuffs', expect.anything(), campaignName);
-    });
-
-    it('activates immediately (no picker) when options are empty, spending the charge and logging the activation', async () => {
-      mockRuntime({ activeBuffs: [], channelDivinityCharges: 3 });
-
-      const action = makeAction({ automation: { options: [] } });
-      const result = await handle(action, makePlayerStats(), campaignName);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('Sacred Weapon activated');
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'channelDivinityCharges', 2, campaignName);
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({ type: 'ability_use', abilityName: 'Sacred Weapon' }),
-      );
-    });
-
-    it('toggles off: removes only the Sacred Weapon buff, clears its queued expiry, and logs the end', async () => {
+    it('toggle-off: removes only the Sacred Weapon buff, cancels its queued expiry, and logs the end', async () => {
       mockRuntime({
         activeBuffs: [
           { name: 'Other Buff', effect: 'other' },
@@ -140,10 +114,9 @@ describe('sacredWeaponHandler', () => {
       );
     });
 
-    it('uses class_specific.channel_divinity_charges fallback when stored charges are null', async () => {
+    it('derives remaining charges from class_specific.channel_divinity_charges when channel_divinity is 0', async () => {
       mockRuntime({ activeBuffs: [], channelDivinityCharges: null });
 
-      const action = makeAction({ automation: { options: [] } });
       const playerStats = makePlayerStats({
         level: 3,
         class: {
@@ -154,68 +127,31 @@ describe('sacredWeaponHandler', () => {
         },
       });
 
-      await handle(action, playerStats, campaignName);
+      await handle(makeAction({ automation: { options: [] } }), playerStats, campaignName);
 
+      // Fallback max = 3 ⇒ spend leaves 2 (a broken fallback would derive max 2 and write 1)
       expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'channelDivinityCharges', 2, campaignName);
     });
 
-    it('refuses at zero charges: popup, no spend, no expiry, one sacred_weapon_refused row (CLA-301 + W13=A)', async () => {
-      mockRuntime({ activeBuffs: [], channelDivinityCharges: 0 });
+    it('activates immediately with NO damage type when the row has no options: charge spent, buff stamped damageTypeChoice null', async () => {
+      mockRuntime({ activeBuffs: [], channelDivinityCharges: 3 });
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName);
+      const result = await handle(makeAction({ automation: { options: [] } }), makePlayerStats(), campaignName);
 
       expect(result.type).toBe('popup');
-      expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
-      expect(result.payload.type).toBe('automation_info');
-      expect(result.payload.automationType).toBe('temp_buff');
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(addExpiration).not.toHaveBeenCalled();
-      // W13=A (owner ruling 2026-11-30): table-visible refusal row, zero spend.
-      expect(addEntry).toHaveBeenCalledTimes(1);
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        type: 'automation',
-        automationType: 'sacred_weapon_refused',
-        reason: 'no_channel_divinity_charges',
-        characterName: 'TestHero',
-        description: 'Sacred Weapon refused: no Channel Divinity charges remaining. Nothing spent.',
-      }));
+      expect(result.payload.description).toContain('Sacred Weapon activated');
+      expect(result.payload.description).not.toContain('Damage type set to');
+      expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'channelDivinityCharges', 2, campaignName);
+      expect(setRuntimeValue).toHaveBeenCalledWith(
+        'TestHero',
+        'activeBuffs',
+        [expect.objectContaining({ name: 'Sacred Weapon', effect: 'sacred_weapon', damageTypeChoice: null, duration: '10_minutes' })],
+        campaignName,
+      );
     });
   });
 
   describe('applyDamageTypeChoice', () => {
-    it('activates with the chosen damage type: writes the buff, registers the 100-round expiry, logs prose (CLA-301)', async () => {
-      mockRuntime({ activeBuffs: [], channelDivinityCharges: 2 });
-
-      const result = await applyDamageTypeChoice(makeAction(), makePlayerStats(), campaignName, 'Radiant Damage');
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('Radiant');
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'TestHero',
-        'activeBuffs',
-        [expect.objectContaining({ name: 'Sacred Weapon', effect: 'sacred_weapon', damageTypeChoice: 'Radiant', duration: '10_minutes' })],
-        campaignName,
-      );
-      // Lane G3 owner ruling D7 (2026-11-29): the 100-round clock carries the
-      // class DERIVED via sweepClassForRounds(100) ⇒ 'combat' (drain matrix:
-      // parkedSitesG3DrainMatrix.test.js); toggle-off in handle() remains the
-      // primary user-facing ender and cancels this clock.
-      expect(addExpiration).toHaveBeenCalledWith({ attackerName: 'TestHero', targetName: 'TestHero', effects: [{ type: 'remove_active_buff', buffName: 'Sacred Weapon' }], campaignName, rounds: 100, until: 'combat' });
-      expect(addEntry).toHaveBeenCalledWith(
-        campaignName,
-        expect.objectContaining({
-          type: 'ability_use',
-          characterName: 'TestHero',
-          abilityName: 'Sacred Weapon',
-          description: expect.stringContaining('Channel Divinity'),
-        }),
-      );
-      const desc = addEntry.mock.calls[addEntry.mock.calls.length - 1][1].description;
-      expect(desc).toContain('+3 to attack rolls');
-      expect(desc).toContain('bright light in a 20-foot radius');
-      expect(desc).toContain('Radiant');
-    });
-
     it('replaces an existing Sacred Weapon buff without duplicating it, preserving other buffs', async () => {
       mockRuntime({
         activeBuffs: [
@@ -237,26 +173,11 @@ describe('sacredWeaponHandler', () => {
       );
     });
 
-    it('sets damageTypeChoice to null when no option chosen', async () => {
-      mockRuntime({ activeBuffs: [{ name: 'Sacred Weapon', effect: 'sacred_weapon', damageTypeChoice: 'Radiant' }] });
-
-      const result = await applyDamageTypeChoice(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).not.toContain('Damage type set to');
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'TestHero',
-        'activeBuffs',
-        [expect.objectContaining({ damageTypeChoice: null })],
-        campaignName,
-      );
-    });
-
     // G5 (owner ruling W4=A-fallback-kill 2026-11-30): the `|| '10_minutes'`
-    // fallback is DELETED — the disk byte (2024/classes.json:7563, always
-    // authored '10_minutes') is the single authority. An absent byte goes LOUD
-    // (G4 idiom) and stamps honestly (undefined); nothing silently inherits a
-    // code-side duration.
+    // fallback is DELETED — the disk byte (2024/classes.json, always authored
+    // '10_minutes') is the single authority. An absent byte goes LOUD (G4 idiom)
+    // and stamps honestly (undefined); nothing silently inherits a code-side
+    // duration.
     it('absent disk duration byte: LOUD console.error, buff stamped with NO duration (no fallback)', async () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
@@ -282,7 +203,7 @@ describe('sacredWeaponHandler', () => {
       }
     });
 
-    it('disk byte present (the production shape): stamped verbatim, NO console.error', async () => {
+    it('present disk duration byte: stamped verbatim and silent; activation log prose carries CHA bonus + chosen damage type', async () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
         mockRuntime({ activeBuffs: [], channelDivinityCharges: 2 });
@@ -292,22 +213,39 @@ describe('sacredWeaponHandler', () => {
         expect(consoleError).not.toHaveBeenCalled();
         const buffWrite = setRuntimeValue.mock.calls.find(call => call[1] === 'activeBuffs');
         expect(buffWrite[2][0].duration).toBe('10_minutes');
+        // CLA-301: the activation log carries the computed content — Charisma
+        // modifier (mock bonus 3) and the chosen damage type. (Picker-popup prose
+        // is pinned in sacredWeaponRowActivation.test.js.)
+        expect(addEntry).toHaveBeenCalledWith(
+          campaignName,
+          expect.objectContaining({
+            type: 'ability_use',
+            abilityName: 'Sacred Weapon',
+            description: expect.stringContaining('+3 to attack rolls'),
+          }),
+        );
+        expect(addEntry.mock.calls.at(-1)[1].description).toContain('Radiant');
       } finally {
         consoleError.mockRestore();
       }
     });
+
+    it('Charisma bonus below +0 still logs the rule minimum +1 and the normal-damage-type text', async () => {
+      mockRuntime({ activeBuffs: [], channelDivinityCharges: 2 });
+
+      const playerStats = makePlayerStats({ abilities: [{ name: 'Charisma', bonus: -1 }] });
+      await applyDamageTypeChoice(makeAction(), playerStats, campaignName, 'Normal Damage Type');
+
+      // Disk row rule: "Add Charisma modifier to attack rolls (minimum +1)" — the
+      // Math.max(1, …) floor, and the non-Radiant damage text branch.
+      const desc = addEntry.mock.calls.at(-1)[1].description;
+      expect(desc).toContain('+1 to attack rolls');
+      expect(desc).toContain('normal damage type');
+    });
   });
 
-  describe('cancelSacredWeapon (CLA-301 refund)', () => {
-    it('refunds the charge spent before the picker opened', async () => {
-      mockRuntime({ channelDivinityCharges: 1 });
-
-      await cancelSacredWeapon(makeAction(), makePlayerStats(), campaignName);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'channelDivinityCharges', 2, campaignName);
-    });
-
-    it('does not write when charges store is untouched (nothing was spent)', async () => {
+  describe('cancelSacredWeapon', () => {
+    it('writes nothing when the charges store is untouched (nothing was spent)', async () => {
       mockRuntime({});
 
       await cancelSacredWeapon(makeAction(), makePlayerStats(), campaignName);

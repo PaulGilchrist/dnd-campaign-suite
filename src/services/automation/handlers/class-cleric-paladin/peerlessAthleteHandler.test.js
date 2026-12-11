@@ -1,7 +1,8 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Peerless Athlete self-buff activation contract: already-active guard, Channel Divinity
-// charge spending (with maxCharges fallback), activeBuffs append, expiration, and logging.
-// Deterministic — all dependencies mocked, no timers, no DOM.
+// charge spending (stored charges win; class-level max sourcing with fallbacks), the
+// W13=A refusal row, activeBuffs append, duration passthrough/default, expiration, and
+// logging resilience. Deterministic — all dependencies mocked, no timers, no DOM.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './peerlessAthleteHandler.js';
 
@@ -24,23 +25,19 @@ const { addEntry } = await import('../../../ui/logService.js');
 
 const campaignName = 'test-campaign';
 
-function makePlayerStats(overrides = {}) {
-    return {
-        name: 'TestCleric',
-        level: 6,
-        class: {
-            class_levels: [
-                { level: 1 },
-                { level: 2 },
-                { level: 3 },
-                { level: 4 },
-                { level: 5 },
-                { level: 6, channel_divinity: 2 },
-            ],
-            ...overrides.class,
-        },
-        ...overrides,
-    };
+// The buff object the handler appends for a default '1_hour' automation duration.
+const PEERLESS_BUFF = { name: 'Peerless Athlete', effect: 'peerless_athlete', duration: '1_hour' };
+
+function makePlayerStats({ channelDivinity = 2, classSpecificCharges = null } = {}) {
+    const class_levels = Array.from({ length: 6 }, (_, i) => {
+        const entry = { level: i + 1 };
+        if (i + 1 === 6) {
+            if (channelDivinity != null) entry.channel_divinity = channelDivinity;
+            if (classSpecificCharges != null) entry.class_specific = { channel_divinity_charges: classSpecificCharges };
+        }
+        return entry;
+    });
+    return { name: 'TestCleric', level: 6, class: { class_levels } };
 }
 
 function makeAction(overrides = {}) {
@@ -69,192 +66,120 @@ describe('peerlessAthleteHandler', () => {
         vi.clearAllMocks();
     });
 
-    describe('already active', () => {
-        it('returns info popup without touching runtime state', async () => {
-            mockRuntime({
-                active: true,
-                activeBuffs: [
-                    { name: 'Peerless Athlete', effect: 'peerless_athlete' },
-                    { name: 'Other Buff', effect: 'other' },
-                ],
-            });
+    it('returns an info popup without touching runtime state when already active', async () => {
+        mockRuntime({ active: true });
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toBe('Peerless Athlete is already active.');
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addExpiration).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-        });
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.description).toBe('Peerless Athlete is already active.');
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addExpiration).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
     });
 
-    describe('no charges remaining', () => {
-        it('returns info popup without spending or activating when charges are 0', async () => {
-            mockRuntime({ charges: 0 });
+    it('refuses with an info popup and a W13=A refusal row when charges are 0, spending nothing', async () => {
+        mockRuntime({ charges: 0 });
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            // W13=A (owner ruling 2026-11-30): table-visible refusal row, zero spend.
-            expect(addEntry).toHaveBeenCalledTimes(1);
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'automation',
-                automationType: 'peerless_athlete_refused',
-                reason: 'no_channel_divinity_charges',
-                characterName: 'TestCleric',
-                abilityName: 'Peerless Athlete',
-                description: 'Peerless Athlete refused: no Channel Divinity charges remaining. Nothing spent.',
-            }));
-        });
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // W13=A (owner ruling 2026-11-30): table-visible refusal row, zero spend.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'peerless_athlete_refused',
+            reason: 'no_channel_divinity_charges',
+            characterName: 'TestCleric',
+            abilityName: 'Peerless Athlete',
+            description: 'Peerless Athlete refused: no Channel Divinity charges remaining. Nothing spent.',
+        }));
     });
 
-    describe('activation', () => {
-        it('spends a charge, activates the buff, schedules expiration, and logs', async () => {
-            mockRuntime();
+    it('spends a charge, appends the buff to existing activeBuffs, schedules expiration, and logs', async () => {
+        mockRuntime({ activeBuffs: [{ name: 'Existing Buff', effect: 'existing' }] });
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toBe(
-                'Peerless Athlete activated! You have Advantage on Strength (Athletics) and Dexterity (Acrobatics) checks, and Long/High Jump distance +10 feet for 1 hour.'
-            );
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'channelDivinityCharges', 1, campaignName);
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'peerlessAthleteActive', true, campaignName);
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestCleric',
-                'activeBuffs',
-                [expect.objectContaining({ name: 'Peerless Athlete', effect: 'peerless_athlete', duration: '1_hour' })],
-                campaignName,
-            );
-            expect(addExpiration).toHaveBeenCalledWith({
-                attackerName: 'TestCleric',
-                targetName: 'TestCleric',
-                effects: [{ type: 'peerless_athlete_end' }],
-                campaignName,
-                rounds: 6,
-            });
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'ability_use',
-                characterName: 'TestCleric',
-                abilityName: 'Peerless Athlete',
-                description: expect.stringContaining('activated Peerless Athlete'),
-            }));
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.description).toBe(
+            'Peerless Athlete activated! You have Advantage on Strength (Athletics) and Dexterity (Acrobatics) checks, and Long/High Jump distance +10 feet for 1 hour.'
+        );
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'channelDivinityCharges', 1, campaignName);
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'peerlessAthleteActive', true, campaignName);
+        // Exact array: existing buffs preserved in order, new buff appended with its full shape.
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+            'TestCleric',
+            'activeBuffs',
+            [{ name: 'Existing Buff', effect: 'existing' }, PEERLESS_BUFF],
+            campaignName,
+        );
+        expect(addExpiration).toHaveBeenCalledWith({
+            attackerName: 'TestCleric',
+            targetName: 'TestCleric',
+            effects: [{ type: 'peerless_athlete_end' }],
+            campaignName,
+            rounds: 6,
         });
-
-        it('appends the buff to existing activeBuffs instead of replacing them', async () => {
-            mockRuntime({ activeBuffs: [{ name: 'Existing Buff', effect: 'existing' }] });
-
-            await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestCleric',
-                'activeBuffs',
-                expect.arrayContaining([
-                    expect.objectContaining({ name: 'Existing Buff' }),
-                    expect.objectContaining({ name: 'Peerless Athlete' }),
-                ]),
-                campaignName,
-            );
-        });
-
-        it('uses automation duration on the buff when provided', async () => {
-            mockRuntime();
-
-            await handle(makeAction({ automation: { duration: 'until_end_of_turn' } }), makePlayerStats(), campaignName, null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestCleric',
-                'activeBuffs',
-                expect.arrayContaining([
-                    expect.objectContaining({ duration: 'until_end_of_turn' }),
-                ]),
-                campaignName,
-            );
-        });
-
-        it('defaults buff duration to 1_hour when automation duration is falsy', async () => {
-            mockRuntime();
-
-            await handle(makeAction({ automation: { duration: null } }), makePlayerStats(), campaignName, null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestCleric',
-                'activeBuffs',
-                expect.arrayContaining([
-                    expect.objectContaining({ duration: '1_hour' }),
-                ]),
-                campaignName,
-            );
-        });
-
-        it('treats a non-array activeBuffs runtime value as empty', async () => {
-            mockRuntime({ activeBuffs: 'not-an-array' });
-
-            await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestCleric',
-                'activeBuffs',
-                [expect.objectContaining({ name: 'Peerless Athlete' })],
-                campaignName,
-            );
-        });
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'ability_use',
+            characterName: 'TestCleric',
+            abilityName: 'Peerless Athlete',
+            description: expect.stringContaining('activated Peerless Athlete'),
+        }));
     });
 
-    describe('channel divinity charge sourcing', () => {
-        it('reads charges from channel_divinity on the current class level', async () => {
-            mockRuntime({ charges: 3 });
+    it('treats a non-array activeBuffs runtime value as empty', async () => {
+        mockRuntime({ activeBuffs: 'not-an-array' });
 
-            await handle(makeAction(), makePlayerStats(), campaignName, null);
+        await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'channelDivinityCharges', 2, campaignName);
-        });
-
-        it('falls back to class_specific.channel_divinity_charges when channel_divinity is not set', async () => {
-            const stats = makePlayerStats({
-                class: {
-                    class_levels: [
-                        { level: 1 },
-                        { level: 2 },
-                        { level: 3 },
-                        { level: 4 },
-                        { level: 5 },
-                        { level: 6, class_specific: { channel_divinity_charges: 4 } },
-                    ],
-                },
-            });
-            mockRuntime({ charges: null });
-
-            await handle(makeAction(), stats, campaignName, null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'channelDivinityCharges', 3, campaignName);
-        });
-
-        it('defaults to 2 max charges when the class level provides none and stored charges are null', async () => {
-            const stats = makePlayerStats({ class: { class_levels: [{ level: 1 }] } });
-            mockRuntime({ charges: null });
-
-            await handle(makeAction(), stats, campaignName, null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'channelDivinityCharges', 1, campaignName);
-        });
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'activeBuffs', [PEERLESS_BUFF], campaignName);
     });
 
-    describe('logging error handling', () => {
-        it('still returns the activation popup when addEntry rejects', async () => {
-            mockRuntime();
-            addEntry.mockRejectedValue(new Error('log failed'));
+    it.each([
+        ['uses the automation duration when provided', 'until_end_of_turn', 'until_end_of_turn'],
+        ['defaults to 1_hour when the automation duration is falsy', null, '1_hour'],
+    ])('buff duration: %s', async (_label, autoDuration, expectedDuration) => {
+        mockRuntime();
 
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+        await handle(makeAction({ automation: { duration: autoDuration } }), makePlayerStats(), campaignName, null);
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('activated!');
-        });
+        expect(setRuntimeValue).toHaveBeenCalledWith(
+            'TestCleric',
+            'activeBuffs',
+            [{ name: 'Peerless Athlete', effect: 'peerless_athlete', duration: expectedDuration }],
+            campaignName,
+        );
+    });
+
+    it.each([
+        // Stored charges win over the class max (class max is 2 here; writing 2 proves
+        // the stored 3 was used, not the class value).
+        ['spends stored charges, which win over the class max', makePlayerStats(), 3, 2],
+        ['uses class-level channel_divinity as the max when nothing is stored', makePlayerStats({ channelDivinity: 5 }), null, 4],
+        ['falls back to class_specific.channel_divinity_charges', makePlayerStats({ channelDivinity: null, classSpecificCharges: 4 }), null, 3],
+        ['defaults to 2 max charges when the class level provides none', makePlayerStats({ channelDivinity: null }), null, 1],
+    ])('charge sourcing: %s', async (_label, stats, stored, expectedRemaining) => {
+        mockRuntime({ charges: stored });
+
+        await handle(makeAction(), stats, campaignName, null);
+
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'channelDivinityCharges', expectedRemaining, campaignName);
+    });
+
+    it('still returns the activation popup when the log entry rejects', async () => {
+        mockRuntime();
+        addEntry.mockRejectedValueOnce(new Error('log failed'));
+
+        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toContain('activated!');
     });
 });

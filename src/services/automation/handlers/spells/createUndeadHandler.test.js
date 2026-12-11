@@ -1,53 +1,43 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 /**
  * createUndead TRIO lane #1899 (handle main) — shares createUndeadHandler.js with
  * createUndeadHandler.confirm.test.js (#1898 confirm) and
- * createUndeadHandler.confirm.storage.test.js (confirm.storage). See the storage
- * lane header for the full trio seam map.
+ * createUndeadHandler.confirm.storage.test.js (confirm.storage — its header carries
+ * the full trio seam map).
  *
- * THIS lane owns handle() — pure dispatch surface:
- *  - modal envelope: exact result/payload keys, modalName 'createUndead' (the literal
- *    the modal router consumes; useSpellCastExecutor.modalRouting pins the route),
- *    reference pass-through of action/playerStats/campaignName/maxTargets
- *  - at-max refusal popup: exact envelope + full-string description, recomputed per
- *    upcast slot — stored max must STRICTLY equal the current slot's max, never a
- *    stale, foreign-slot, or stringly-typed value
- *  - getSlotLevel chain: automation.slotLevel > metaCtx.slotLevel > spell.level >
- *    default 6, in precedence order, incl. the truthy-check fallthrough (slotLevel 0
- *    is falsy → next source wins)
- *  - getMaxTargets upcast table 6→3, 7→4, 8→5, 9→6; sub-min/unknown slots → ||3
+ * THIS lane owns handle() — the pure dispatch surface:
+ *  - modal envelope: exact content + identity pass-through of
+ *    action/playerStats/campaignName/maxTargets, modalName 'createUndead' (the
+ *    literal the modal router consumes; useSpellCastExecutor.modalRouting pins
+ *    the route itself)
  *  - purity guard: handle() never loads monsters, reads combat summary, touches
  *    storage/runtime/log/seam helpers, or pre-writes metadata (the metadata
  *    maxTargets write is confirm-side, owned by the storage lane)
- *
- * Guard refusals BEFORE confirm here are just the at-max popup — there is no
- * eligibility guard at this source: rules require a 6th-level slot, but the handler
- * never enforces it (sub-6 slot → modal, maxTargets 3 — actual behavior pinned).
+ *  - at-max refusal popup: exact envelope + full-string description, recomputed
+ *    per upcast slot — stored max must STRICTLY equal the current slot's max,
+ *    never a stale, foreign-slot, or stringly-typed value
+ *  - slot resolution: automation.slotLevel > metaCtx.slotLevel > spell.level >
+ *    default 6 (truthy-check fallthrough: slotLevel 0 is falsy → next source
+ *    wins), mapped through the upcast table 6→3, 7→4, 8→5, 9→6; sub-min slots
+ *    → the ||3 fallback. No 6th-level eligibility guard exists at this source
+ *    (rules require a 6th-level slot; the handler never enforces it — actual
+ *    behavior pinned).
  *
  * Shed to siblings — do NOT re-absorb here:
- *  - confirm guards, count normalization, spawn shape, live te dedupe, initiative →
- *    confirm.test.js (#1898)
- *  - storage.set detached-clone, exact te arrays, initiative event, log full-strings,
- *    metadata write+merge → confirm.storage.test.js
- *  - getNextUniqueMonsterName/getMonsterSaveBonuses inline mock logic deleted:
- *    handle() never calls them (purity guard asserts silence); helper internals
+ *  - confirm guards, count normalization, spawn shape, live te dedupe,
+ *    initiative → confirm.test.js (#1898)
+ *  - storage.set detached-clone, exact te arrays, initiative event, log
+ *    full-strings, metadata write+merge → confirm.storage.test.js
+ *  - getNextUniqueMonsterName/getMonsterSaveBonuses internals: handle() never
+ *    calls them (purity guard asserts silence); they stay plain stubs here and
  *    belong to encounterToInitiative's own tests.
- *  - Old loose contains-pins ('3 ghoul(s) created' substring, per-branch modal its)
- *    consolidated into exact-envelope pins + tables here. Old metadata
- *    missing/undefined/null trio → two table rows (same ||undefined branch).
  *
  * makeAction MERGES automation overrides (fix #13 per trio handoff — old version
  * spread overrides AFTER the automation merge, silently dropping type, which broke
  * the registry-dispatch contract automation.type === 'create_undead').
  *
- * (2026-11-29 dead-token purge: the dead HANDLER_CONFIRM/confirmType alias, the
- * HANDLER_MODAL/modalName alias export (zero importers app-wide; the live router
- * contract is the envelope modalName pinned below), and the create_undead_confirm
- * HANDLER_MAP key were removed — confirmCreateUndead is live
- * via the direct CharActionModals import.)
- *
  * Deterministic: every external seam mocked, no timers (dispatch is turn-based),
- * full-string and exact-key pins intentional per house style.
+ * full-string and exact-content pins intentional per house style.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -98,9 +88,6 @@ const mockPlayerStats = {
 };
 const mockCampaignName = 'test-campaign';
 
-// Canonical upcast table mirrors getMaxTargets in createUndeadHandler.js.
-const UPCAST = { 6: 3, 7: 4, 8: 5, 9: 6 };
-
 // makeAction MERGES overrides (automation included) — never replaces wholesale.
 function makeAction(overrides = {}) {
     const { automation: automationOverrides, ...rest } = overrides;
@@ -116,19 +103,23 @@ beforeEach(() => {
 });
 
 describe('createUndeadHandler.handle - dispatch envelope', () => {
-    it('opens createUndead modal with exact payload envelope and identity pass-through', async () => {
+    it('opens createUndead modal with exact payload content and identity pass-through', async () => {
         const action = makeAction();
 
         const result = await handle(action, mockPlayerStats, mockCampaignName);
 
-        expect(Object.keys(result)).toEqual(['type', 'modalName', 'payload']);
-        expect(result.type).toBe('modal');
-        expect(result.modalName).toBe('createUndead');
-        expect(Object.keys(result.payload)).toEqual(['action', 'playerStats', 'campaignName', 'maxTargets']);
+        // toEqual pins the FULL content (missing/extra keys fail) without
+        // depending on key order; toBe pins that the modal receives the very
+        // same references — a cloned payload.action would silently break the
+        // confirm-side metadata write-back that drives at-max detection.
+        expect(result).toEqual({
+            type: 'modal',
+            modalName: 'createUndead',
+            payload: { action, playerStats: mockPlayerStats, campaignName: mockCampaignName, maxTargets: 3 },
+        });
         expect(result.payload.action).toBe(action);
         expect(result.payload.playerStats).toBe(mockPlayerStats);
         expect(result.payload.campaignName).toBe(mockCampaignName);
-        expect(result.payload.maxTargets).toBe(3);
     });
 
     it('is pure dispatch: neither modal nor refusal path touches load/storage/runtime/log seams', async () => {
@@ -155,16 +146,21 @@ describe('createUndeadHandler.handle - dispatch envelope', () => {
 
 describe('createUndeadHandler.handle - at-max refusal popup', () => {
     it('refuses at max with exact popup envelope and full description string', async () => {
-        const action = makeAction({ metadata: { createUndeadMaxTargets: 3 } });
+        // Distinct action name: the popup name/description must flow from the
+        // action, never be hardcoded to 'Create Undead'.
+        const action = makeAction({ name: 'Rite of the Risen', metadata: { createUndeadMaxTargets: 3 } });
 
         const result = await handle(action, mockPlayerStats, mockCampaignName);
 
-        expect(Object.keys(result)).toEqual(['type', 'payload']);
-        expect(result.type).toBe('popup');
-        expect(Object.keys(result.payload)).toEqual(['type', 'name', 'description', 'automation']);
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.name).toBe('Create Undead');
-        expect(result.payload.description).toBe('Create Undead: 3 ghoul(s) created.');
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Rite of the Risen',
+                description: 'Rite of the Risen: 3 ghoul(s) created.',
+                automation: action.automation,
+            },
+        });
         expect(result.payload.automation).toBe(action.automation);
     });
 
@@ -174,13 +170,11 @@ describe('createUndeadHandler.handle - at-max refusal popup', () => {
             { label: 'stored matches upcast slot', metadata: { createUndeadMaxTargets: 4 }, automation: { slotLevel: 7 }, expectPopup: true, description: 'Create Undead: 4 ghoul(s) created.' },
             // Stale base-slot value while upcast → modal (must not refuse on mere presence).
             { label: 'stale base-slot value while upcast', metadata: { createUndeadMaxTargets: 3 }, automation: { slotLevel: 7 }, expectPopup: false, maxTargets: 4 },
-            // Foreign-slot value at base slot → modal.
+            // Foreign-slot value at base slot → modal (also fails any >= comparison).
             { label: 'foreign-slot value at base slot', metadata: { createUndeadMaxTargets: 5 }, automation: {}, expectPopup: false, maxTargets: 3 },
-            // Unknown stored value (never a valid table max) → modal.
-            { label: 'unknown stored value', metadata: { createUndeadMaxTargets: 2 }, automation: {}, expectPopup: false, maxTargets: 3 },
             // Zero stored (nothing created yet) → modal.
             { label: 'zero stored count', metadata: { createUndeadMaxTargets: 0 }, automation: {}, expectPopup: false, maxTargets: 3 },
-            // Stringly-typed stored value fails strict === → modal.
+            // Stringly-typed stored value fails strict === → modal (also fails ==).
             { label: 'string stored value never refuses', metadata: { createUndeadMaxTargets: '3' }, automation: {}, expectPopup: false, maxTargets: 3 },
             // Metadata key missing entirely → modal.
             { label: 'metadata key missing', metadata: {}, automation: {}, expectPopup: false, maxTargets: 3 },
@@ -204,37 +198,28 @@ describe('createUndeadHandler.handle - at-max refusal popup', () => {
     });
 });
 
-describe('createUndeadHandler.handle - getSlotLevel chain', () => {
-    it('resolves automation.slotLevel > metaCtx.slotLevel > spell.level > default 6, in precedence order', async () => {
-        // Every branch resolves to a distinct slot max (9→6, 8→5, 7→4, default 6→3)
-        // so one table pins both branch reachability AND precedence order.
-        const chain = [
-            { label: 'automation.slotLevel wins over metaCtx and spell', action: makeAction({ automation: { slotLevel: 9 }, metaCtx: { slotLevel: 8 }, spell: { level: 7 } }), expectedMax: 6 },
-            { label: 'metaCtx.slotLevel when automation.slotLevel absent', action: makeAction({ automation: {}, metaCtx: { slotLevel: 8 }, spell: { level: 7 } }), expectedMax: 5 },
-            { label: 'spell.level when automation and metaCtx lack slotLevel', action: makeAction({ automation: {}, metaCtx: {}, spell: { level: 7 } }), expectedMax: 4 },
+describe('createUndeadHandler.handle - slot resolution → maxTargets', () => {
+    it('resolves the slot through automation > metaCtx > spell > default 6 and maps it via the upcast table', async () => {
+        // Each precedence row resolves to a DISTINCT slot max, so the same rows
+        // pin both source precedence AND the upcast table entries 9→6, 8→5,
+        // 7→4 (and the default-6 → 3 path); the sub-min rows pin the ||3
+        // fallback and the ABSENCE of any 6th-level eligibility guard.
+        const cases = [
+            // Precedence chain (truthy checks: slotLevel 0 is falsy → next source wins).
+            { label: 'automation.slotLevel beats metaCtx and spell', action: makeAction({ automation: { slotLevel: 9 }, metaCtx: { slotLevel: 8 }, spell: { level: 7 } }), expectedMax: 6 },
+            { label: 'metaCtx.slotLevel when automation has none', action: makeAction({ automation: {}, metaCtx: { slotLevel: 8 }, spell: { level: 7 } }), expectedMax: 5 },
+            { label: 'spell.level when automation and metaCtx lack it', action: makeAction({ automation: {}, metaCtx: {}, spell: { level: 7 } }), expectedMax: 4 },
             { label: 'falsy slotLevel 0 falls through to next source', action: makeAction({ automation: { slotLevel: 0 }, metaCtx: { slotLevel: 8 } }), expectedMax: 5 },
-            { label: 'defaults to slot level 6 when no level info', action: makeAction({ automation: {} }), expectedMax: 3 },
+            { label: 'no level info defaults to slot 6', action: makeAction({ automation: {} }), expectedMax: 3 },
+            // Sub-min slots honestly fall to the ||3 base count — no guard.
+            { label: 'slot 1 falls to the ||3 fallback', action: makeAction({ automation: { slotLevel: 1 } }), expectedMax: 3 },
+            { label: 'slot 5 (just below the rules minimum) still opens the modal', action: makeAction({ automation: { slotLevel: 5 } }), expectedMax: 3 },
         ];
 
-        for (const { label, action, expectedMax } of chain) {
+        for (const { label, action, expectedMax } of cases) {
             const result = await handle(action, mockPlayerStats, mockCampaignName);
             expect(result.type, label).toBe('modal');
             expect(result.payload.maxTargets, label).toBe(expectedMax);
-        }
-    });
-});
-
-describe('createUndeadHandler.handle - getMaxTargets upcast table', () => {
-    it('maps slot levels 6-9 to exact counts and sub-min slots to the ||3 fallback (no >=6 eligibility guard)', async () => {
-        // Rules require a 6th-level slot, but the handler enforces nothing —
-        // slots 1-5 honestly fall to the ||3 base count.
-        const table = [...Object.entries(UPCAST), ['1', 3], ['3', 3], ['5', 3]];
-
-        for (const [slotLevel, expectedMax] of table) {
-            const action = makeAction({ automation: { slotLevel: Number(slotLevel) } });
-            const result = await handle(action, mockPlayerStats, mockCampaignName);
-            expect(result.type, `slot ${slotLevel}`).toBe('modal');
-            expect(result.payload.maxTargets, `slot ${slotLevel}`).toBe(expectedMax);
         }
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 // HypnoticPatternModal NPC-save lane: local NPC save resolution (conditions,
 // expiry, result logging, persist), stubbing rollNpcSave at its seam so the
 // fail/pass branch is driven deterministically without Math.random games.
@@ -107,13 +107,20 @@ function makeProps(overrides = {}) {
     };
 }
 
-async function selectAndConfirm(indices) {
-    const labels = document.querySelectorAll('.secondary-target-row');
-    for (const i of indices) {
-        await act(async () => { fireEvent.click(labels[i]); });
+function rowFor(name) {
+    return [...document.querySelectorAll('.secondary-target-row')].find(row => row.textContent.includes(name));
+}
+
+// Select targets by NAME (never row index — row order is a rendering detail),
+// then confirm; the confirm label carries the selection count.
+async function selectAndConfirm(names) {
+    for (const name of names) {
+        const row = rowFor(name);
+        expect(row, `target row for ${name}`).toBeDefined();
+        await act(async () => { fireEvent.click(row); });
     }
     await act(async () => {
-        fireEvent.click(screen.getByRole('button', { name: new RegExp(`Hypnotic Pattern \\(${indices.length}\\)`) }));
+        fireEvent.click(screen.getByRole('button', { name: new RegExp(`Hypnotic Pattern \\(${names.length}\\)`) }));
     });
 }
 
@@ -141,7 +148,7 @@ describe('HypnoticPatternModal - NPC Saves', () => {
         npcSaveStub.outcomes = [{ success: false, roll: 1, bonus: 0 }]; // 1 + 0 < DC 14
 
         render(<HypnoticPatternModal {...makeProps()} />);
-        await selectAndConfirm([0]);
+        await selectAndConfirm(['Goblin']);
 
         await waitFor(() => {
             expect(persistAndNotify).toHaveBeenCalledWith(baseCombatSummary, campaignName);
@@ -199,7 +206,7 @@ describe('HypnoticPatternModal - NPC Saves', () => {
         ];
 
         render(<HypnoticPatternModal {...makeProps()} />);
-        await selectAndConfirm([0, 1]);
+        await selectAndConfirm(['Goblin', 'Orc']);
 
         await waitFor(() => {
             expect(persistAndNotify).toHaveBeenCalledWith(baseCombatSummary, campaignName);

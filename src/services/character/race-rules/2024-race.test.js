@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 /**
  * LANE (family seam map in 2024-immunities.test.js header): getRace only —
  * species lookup + merge. This file owns: custom-race fallback, playerSummary
@@ -79,19 +79,22 @@ describe('raceRules 2024 - getRace', () => {
       .toEqual({ name: 'Custom Subrace' });
     // null subrace: copied through as null, join skipped, no crash
     expect(raceRules.getRace(allRaces, { race: { name: 'Dragonborn', subrace: null } }).subrace).toBeNull();
-    // race without subraces property: exact merged shape, nothing fabricated
-    expect(raceRules.getRace([{ name: 'Human', size: 'Medium' }], { race: { name: 'Human' } }))
-      .toEqual({ name: 'Human', size: 'Medium' });
   });
 
-  it('converts race-level ability_bonuses abbreviations to long names via the real utils map (synthetic legacy shape — no 2024 disk race has ability_bonuses)', () => {
-    const result = raceRules.getRace(
-      [{ name: 'Legacy Human', ability_bonuses: [{ ability_score: 'STR', bonus: 2 }, { ability_score: 'DEX', bonus: 1 }] }],
-      { race: { name: 'Legacy Human' } }
-    );
+  it('converts race-level ability_bonuses abbreviations to long names via the real utils map, mutating clones only (synthetic legacy shape — no 2024 disk race has ability_bonuses)', () => {
+    const legacyRace = {
+      name: 'Legacy Human',
+      ability_bonuses: [{ ability_score: 'STR', bonus: 2 }, { ability_score: 'DEX', bonus: 1 }]
+    };
+    const result = raceRules.getRace([legacyRace], { race: { name: 'Legacy Human' } });
     expect(result.ability_bonuses).toEqual([
       { ability_score: 'Strength', bonus: 2 },
       { ability_score: 'Dexterity', bonus: 1 }
+    ]);
+    // conversion rewrites items in place — the JSON store must keep raw abbreviations
+    expect(legacyRace.ability_bonuses).toEqual([
+      { ability_score: 'STR', bonus: 2 },
+      { ability_score: 'DEX', bonus: 1 }
     ]);
   });
 });

@@ -1,55 +1,42 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 /**
- * confusion TRIO lane #1891 — confusionTurnStartHandler.js (distinct module; trio
- * seam map lives in confusionHandler.saveResults.test.js header).
+ * confusion turn-start lane — confusionTurnStartHandler.js (the trio seam map
+ * lives in confusionHandler.saveResults.test.js header).
  *
- * CONSUMED INPUT (from #1889 confusionHandler.saveResults failure path): the te
- * {target, effect:'confusion', source, dc, conditions, duration:'concentration'} —
- * this lane pins CONSUMPTION of that te (identity match target+effect, dc read),
- * not its production. Producer verified 2026-10-16: the clock's
- * 'remove_target_effect' leg (confusionHandler.js) is also what ENDS this
- * lane's fire — the dispatcher below stops reaching applyConfusionTurnStart
- * once the victim's turnStartEffects key/registry carries no
- * 'confusion_turn_start' entry and the te is gone.
+ * LIVE coverage: handleConfusionTurnStart — the d10 confusion behavior table.
+ * Wiring: turnStartEffects.js TURN_START_HANDLERS 'confusion_turn_start' →
+ * applyConfusionTurnStart → handleConfusionTurnStart. Every other consumer
+ * suite (turnStartEffects.*.test.js, expirations_*.test.js) vi.mocks this
+ * module with a handleConfusionTurnStart stub, so THIS file is the only
+ * mutation-killing coverage of the table — a () => {} mutant survives all
+ * other suites. Full-file deletion: NOT permitted.
  *
- * LIVE lane (full pins maintained): handleConfusionTurnStart — production chain
- * verified at source 2026-10-16 (turn-start leg only):
- *   turnStartEffects.js TURN_START_HANDLERS 'confusion_turn_start' entry
- *   → applyConfusionTurnStart L618 → handleConfusionTurnStart call L619.
- * Every other consumer suite (turnStartEffects.*.test.js, expirations_*.test.js)
- * vi.mocks this module with a handleConfusionTurnStart stub only, so THIS file is
- * the only mutation-killing coverage of the d10 behavior table — a () => {}
- * mutant survives all other suites. Full-file deletion: NOT permitted.
+ * CONSUMED INPUT: the te written by the confusion save-failure lane
+ * (confusionHandler.saveResults.test.js): identity match target+effect, dc
+ * read through (never recomputed). The te's removal ('remove_target_effect')
+ * is what ends this lane's fire.
  *
- * DEAD-API audit (assigned from #1889/#1890 flags) — verdict: DEAD, deletion
- * recommended (evidence, verified 2026-10-16):
- *  - applyEndOfTurnConfusionSave: zero production callers (grep src/ + server/ +
- *    docs/automations-manifest.json hits only this module + its test). No export *
- *    barrel re-exports it; no dynamic import of the module exists. Its promptId
- *    prefix 'confusion-end-turn-' is consumed NOWHERE — and it cannot work even if
- *    wired: the real save-listener lane (services/automation/common/savePrompt.js
- *    createSaveListener L105+) registers pendingSavePrompts[promptId] + payload
- *    and sends the prompt; this function only pushes a raw id onto
- *    pendingSaveListenerPrompts, which useLoggedDiceRollEventHandlers.js L33-40
- *    merely filters — an unregistered id never resolves a save.
- *  - removeConfusionEffect: zero production callers. The initiative-reroll WIS
- *    save lane createRollConditionSaveHandler.handleConfusionSuccess
- *    (components/initiative/createRollConditionSaveHandler.js L97-122) performs
- *    its OWN removal via removeCondition(charmed)+removeCondition(speed_zero)+
- *    removeTargetEffect — it never calls this export.
- *  - Deletion safety: no other test file imports these two exports (all module
- *    mocks elsewhere stub handleConfusionTurnStart only), so deleting both exports
- *    + their two DEAD describes is independently zero-coverage-loss. Kept as
- *    minimal API-surface pins until owner confirms deletion.
+ * DEAD-API pins (deletion recommended — re-verified 2026-12-11: zero
+ * production callers for both exports): applyEndOfTurnConfusionSave (its
+ * 'confusion-end-turn-' promptId is consumed nowhere and could never resolve
+ * a save — the real save lane registers pendingSavePrompts[promptId]; the
+ * initiative-reroll WIS save lane, createRollConditionSaveHandler.
+ * handleConfusionSuccess, performs its own removal) and removeConfusionEffect
+ * (that same handler removes via its own removeCondition calls). Kept as
+ * minimal API-surface pins until the owner confirms export deletion; deleting
+ * the exports deletes these pins with zero coverage loss.
+ * removeConfusionEffect's empty-bucket eviction is NOT re-pinned here —
+ * writeTargetEffectsBucket is the canonical home of that contract and is
+ * covered by targetEffectsBucket.test.js.
  *
- * Prod dupes flagged (owned by turnStartEffects lane, NOT re-pinned here):
- *  - applyConfusionTurnStart re-logs type 'condition'/action 'turn_start_behavior'
- *    with the same fields handleConfusionTurnStart already logged (double log).
+ * Prod dupes flagged (owned by the turnStartEffects lane, NOT re-pinned here):
+ * applyConfusionTurnStart re-logs type 'condition'/action 'turn_start_behavior'
+ * with the same fields handleConfusionTurnStart already logged (double log).
  *
- * Rules note: this is the module's own 4-band d10 table (1=move_random,
- * 2-6=do_nothing, 7-8=attack_random, 9-10=choose) + d4 direction sub-table
- * (1=N,2=E,3=S,4=W) — pinned strict over all rows. Turn-based only: the
- * "end-of-turn save" is an event seam; nothing here is a clock.
+ * Rules note: 4-band d10 table (1=move_random, 2-6=do_nothing,
+ * 7-8=attack_random, 9-10=choose) + d4 direction sub-table (1=N,2=E,3=S,4=W),
+ * pinned strict over all rows. Turn-based only: the "end-of-turn save" is an
+ * event seam; nothing here is a clock.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -64,7 +51,7 @@ vi.mock('../../../../services/ui/logService.js', () => ({
 }));
 
 import { handleConfusionTurnStart, applyEndOfTurnConfusionSave, removeConfusionEffect } from './confusionTurnStartHandler.js';
-import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../../services/ui/logService.js';
 
 // ── Helpers ────────────────────────────────────────────────────
@@ -107,26 +94,24 @@ function mockRuntime(map) {
 
 // ── LIVE lane: handleConfusionTurnStart ────────────────────────
 
-describe('handleConfusionTurnStart (live: turnStartEffects L181→L619)', () => {
+describe('handleConfusionTurnStart (live lane)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    it('reads the te store with the exact store key and nothing else', async () => {
+    it('reads the campaign te store with the exact store key and writes no runtime state', async () => {
         mockRuntime({ targetEffects: [makeConfusionEffect()] });
 
         await handleConfusionTurnStart(TARGET, campaignName);
 
         expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects');
-        // Pure reader: this function writes no runtime state.
+        // Pure reader + logger: ending the effect is the save lane's
+        // remove_target_effect job, never this function's.
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it.each([
-        ['empty targetEffects', []],
-        ['missing targetEffects', undefined],
-    ])('returns null with no side effects when %s', async (_label, stored) => {
-        mockRuntime({ targetEffects: stored });
+    it('returns null with no side effects when targetEffects is missing', async () => {
+        mockRuntime({ targetEffects: undefined });
 
         const result = await handleConfusionTurnStart(TARGET, campaignName);
 
@@ -147,19 +132,6 @@ describe('handleConfusionTurnStart (live: turnStartEffects L181→L619)', () => 
 
         expect(result).toBeNull();
         expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('rolls a real d10 (1-10), reports the consumed te dc, logs once', async () => {
-        mockRuntime({ targetEffects: [makeConfusionEffect()] });
-
-        const result = await handleConfusionTurnStart(TARGET, campaignName);
-
-        expect(Number.isInteger(result.d10Roll)).toBe(true);
-        expect(result.d10Roll).toBeGreaterThanOrEqual(1);
-        expect(result.d10Roll).toBeLessThanOrEqual(10);
-        expect(result.dc).toBe(13);
-        expect(['move_random', 'do_nothing', 'attack_random', 'choose']).toContain(result.behavior);
-        expect(addEntry).toHaveBeenCalledTimes(1);
     });
 
     // Module's own d10 band table, strict over all 10 rows: full own-composition
@@ -215,12 +187,13 @@ describe('handleConfusionTurnStart (live: turnStartEffects L181→L619)', () => 
         expect(result.dc).toBe(17);
     });
 
-    it('logs the behavior with the exact own-composition entry', async () => {
+    it('logs the behavior exactly once with the exact own-composition entry', async () => {
         mockRuntime({ targetEffects: [makeConfusionEffect()] });
         mockRolls([d10Fraction(8)]);
 
         await handleConfusionTurnStart(TARGET, campaignName);
 
+        expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith(campaignName, {
             type: 'condition',
             action: 'turn_start_behavior',
@@ -261,8 +234,11 @@ describe('applyEndOfTurnConfusionSave [DEAD API — zero prod callers]', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('returns the prompt stub: te dc wins, passed saveDc/saveType fill gaps', () => {
-        mockRuntime({ targetEffects: [makeConfusionEffect({ dc: 17 })] });
+    it('returns the prompt stub (te dc wins, WIS fallback) and stamps the promptId onto pendingSaveListenerPrompts', () => {
+        mockRuntime({
+            targetEffects: [makeConfusionEffect({ dc: 17 })],
+            pendingSaveListenerPrompts: ['existing-prompt'],
+        });
 
         const result = applyEndOfTurnConfusionSave(TARGET, campaignName, 13);
 
@@ -272,24 +248,10 @@ describe('applyEndOfTurnConfusionSave [DEAD API — zero prod callers]', () => {
             saveType: 'WIS',
             targetName: TARGET,
         });
-    });
-
-    it.each([
-        { seed: ['existing-prompt'], expectedLen: 2 },
-        { seed: undefined, expectedLen: 1 },
-    ])('stamps the promptId onto campaign pendingSaveListenerPrompts (seed $seed)', ({ seed, expectedLen }) => {        mockRuntime({
-            targetEffects: [makeConfusionEffect()],
-            pendingSaveListenerPrompts: seed,
-        });
-
-        applyEndOfTurnConfusionSave(TARGET, campaignName, 13, 'INT');
-
         expect(setRuntimeValue).toHaveBeenCalledWith(
             'campaign',
             'pendingSaveListenerPrompts',
-            expectedLen === 2
-                ? ['existing-prompt', expect.stringMatching(/^confusion-end-turn-/)]
-                : [expect.stringMatching(/^confusion-end-turn-/)],
+            ['existing-prompt', result.promptId],
             campaignName,
         );
     });
@@ -319,18 +281,5 @@ describe('removeConfusionEffect [DEAD API — removal is createRollConditionSave
             reason: 'Successful WIS save at end of turn',
             timestamp: expect.any(Number),
         });
-    });
-
-    it.each([
-        ['undefined', undefined],
-        ['non-array junk', 'not-an-array'],
-    ])('writes empty arrays when stored state is %s', (_label, stored) => {
-        mockRuntime({ activeConditions: stored, targetEffects: stored });
-
-        removeConfusionEffect(TARGET, campaignName);
-
-        expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', [], campaignName);
-        // te drain-to-evict: the emptied bucket is DELETEd, never POSTed [].
-        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
     });
 });

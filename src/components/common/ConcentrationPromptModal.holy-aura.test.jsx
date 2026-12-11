@@ -1,5 +1,4 @@
-// @maintained-by-ai 2026-10-17
-// @improved-by-ai
+// @maintained-by-ai 2026-12-11
 // ConcentrationPromptModal — Holy Aura concentration advantage (SP-067)
 // "Advantage on all saving throws" includes concentration checks for aura targets.
 //
@@ -139,17 +138,12 @@ describe('ConcentrationPromptModal — Holy Aura concentration advantage', () =>
     );
   });
 
-  it.each([
-    {
-      label: 'no targetEffects at all',
-      effects: [],
-    },
-    {
-      label: 'holy_aura targets a different creature',
-      effects: [{ target: 'Ally 1', effect: 'holy_aura', source: 'Cleric 1' }],
-    },
-  ])('rolls a single plain d20 when $label — advantage is te-driven, never spellName-driven', async ({ effects }) => {
-    targetEffects = effects;
+  // The "no targetEffects at all" plain-roll path is pinned by the main suite's
+  // complete-payload test (mode normal, advantageSources []); only the
+  // spellName-guard case lives here — the prompt says 'Holy Aura' but the te
+  // belongs to someone else, so advantage must NOT fire.
+  it('rolls a single plain d20 when holy_aura targets a different creature — advantage is te-driven, never spellName-driven', async () => {
+    targetEffects = [{ target: 'Ally 1', effect: 'holy_aura', source: 'Cleric 1' }];
     rollD20.mockReturnValue(13);
 
     await openPrompt([makeRoller(3)]);
@@ -182,8 +176,9 @@ describe('ConcentrationPromptModal — Holy Aura concentration advantage', () =>
 
     fireEvent.click(screen.getByRole('button', { name: /Roll Con Save/i }));
 
+    // 13 + CON +3 vs DC 10 → maintained; wait on the verdict face.
     await waitFor(() => {
-      expect(screen.getByText(/Total:/i)).toBeInTheDocument();
+      expect(screen.getByText(/CONCENTRATION MAINTAINED/)).toBeInTheDocument();
     });
 
     // RAW: advantage and disadvantage offset — one die, no mode badge.
@@ -205,7 +200,9 @@ describe('ConcentrationPromptModal — Holy Aura concentration advantage', () =>
     targetEffects = [{ target: ROLLER, effect: 'holy_aura', source: 'Cleric 1' }];
     rollD20.mockReturnValueOnce(3).mockReturnValueOnce(8);
 
-    await openPrompt();
+    // CON save +0: kept 8 → total 8 < DC 10 (the +3 roller used elsewhere would
+    // survive on 8, which would mask the failure path this test exists for).
+    await openPrompt([makeRoller(0)]);
 
     fireEvent.click(screen.getByRole('button', { name: /Roll Con Save/i }));
 

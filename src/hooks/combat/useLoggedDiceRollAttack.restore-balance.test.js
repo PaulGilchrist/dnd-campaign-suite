@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
+// @maintained-by-ai 2026-12-10
 // Owns the Restore Balance (CLA-295) attack-lane seam of createLogAndShow:
 // maybeCancelForcedMode consults consumeArmedRestoreBalance only for
 // advantage/disadvantage rolls and folds the mode to normal when an armed
@@ -194,43 +194,42 @@ beforeEach(() => {
 });
 
 describe('Restore Balance seam in logAndShow (CLA-295)', () => {
-    it('cancels advantage to normal when an armed holder consumes the roll', async () => {
+    // Full 2x2 of the seam's decision: forcedMode × armed holder consumes.
+    // Armed holder ⇒ fold to 'normal' (and consult with the roller's identity);
+    // consume miss (no holder / out of range / unseen) ⇒ the forced mode stands.
+    it.each([
+        { mode: 'advantage', armedBy: 'AberrantSorcerer', expected: 'normal' },
+        { mode: 'disadvantage', armedBy: 'AberrantSorcerer', expected: 'normal' },
+        { mode: 'advantage', armedBy: null, expected: 'advantage' },
+        { mode: 'disadvantage', armedBy: null, expected: 'disadvantage' },
+    ])('forcedMode "$mode" ⇒ logged mode "$expected" (armed holder: $armedBy)', async ({ mode, armedBy, expected }) => {
+        consumeArmedRestoreBalance.mockResolvedValue(armedBy);
+
+        await createTestFn()('Longsword', 5, 'attack', { targetName: 'Goblin', forcedMode: mode });
+
+        if (armedBy) {
+            expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(
+                'test-campaign', expect.anything(), 'TestFighter', 'Longsword', 'attack',
+            );
+        }
+        expect(defaultDeps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
+            mode: expected,
+        }));
+        expect(defaultDeps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+            forcedMode: expected,
+        }));
+    });
+
+    it('consults Restore Balance as the delegated attacker when context.attackerName is set', async () => {
         consumeArmedRestoreBalance.mockResolvedValue('AberrantSorcerer');
 
-        await createTestFn()('Longsword', 5, 'attack', { targetName: 'Goblin', forcedMode: 'advantage' });
+        await createTestFn()('Longsword', 5, 'attack', { targetName: 'Goblin', attackerName: 'BossMinion', forcedMode: 'advantage' });
 
         expect(consumeArmedRestoreBalance).toHaveBeenCalledWith(
-            'test-campaign', expect.anything(), 'TestFighter', 'Longsword', 'attack',
+            'test-campaign', expect.anything(), 'BossMinion', 'Longsword', 'attack',
         );
         expect(defaultDeps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
             mode: 'normal',
-        }));
-        expect(defaultDeps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
-            forcedMode: 'normal',
-        }));
-    });
-
-    it('cancels disadvantage to normal when an armed holder consumes the roll', async () => {
-        consumeArmedRestoreBalance.mockResolvedValue('AberrantSorcerer');
-
-        await createTestFn()('Longsword', 5, 'attack', { targetName: 'Goblin', forcedMode: 'disadvantage' });
-
-        expect(defaultDeps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
-            mode: 'normal',
-        }));
-        expect(defaultDeps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
-            forcedMode: 'normal',
-        }));
-    });
-
-    it('leaves the roll advantaged when consume misses (no holder / out of range / unseen)', async () => {
-        await createTestFn()('Longsword', 5, 'attack', { targetName: 'Goblin', forcedMode: 'advantage' });
-
-        expect(defaultDeps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
-            mode: 'advantage',
-        }));
-        expect(defaultDeps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
-            forcedMode: 'advantage',
         }));
     });
 

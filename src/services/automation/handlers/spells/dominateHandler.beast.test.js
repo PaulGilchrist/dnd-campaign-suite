@@ -1,47 +1,58 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 // #1901 dominateHandler.beast — canonical home for dominateHandler.handle internals.
 // FIRST of the dominate TRIO (#1901 beast / #1902 monster / #1903 person, back-to-back),
 // and the trio is ONE spell-name-driven module, NOT charm-shell-style (#1883) config
-// wrappers: automation/index.js:551-553 maps dominate_beast/monster/person all to the
-// same handleDominate — there is no per-spell config table. Every spell-flavored string
+// wrappers: automation/index.js maps dominate_beast/monster/person all to the same
+// handleDominate — there is no per-spell config table. Every spell-flavored string
 // derives from action.name inside the handler: rollType `save-${name.toLowerCase()
 // .replace(/\s+/g,'-')}`, condition reason `${name} spell`, console prefix `[${name}] Error:`.
 //
-// Trio seam map (recorded 2026-10-16, verified at source):
+// Trio seam map (recorded 2026-10-16, re-verified at source 2026-12-11):
 // - THIS file (#1901, Dominate Beast lane) owns dominateHandler.js handle() internals as
-//   own composition: cast seam (buildSaveDc, storeSpellLastAttack BEFORE resolveTarget and
-//   unconditional, exact no-target popup, createSaveListener exact keys incl. the
-//   metaCtx.metamagicHeighten→disadvantage transport at dominateHandler.js:154), success
-//   leg recordDominateSuccess (popup + save_result log + addTargetResult ledger, ?? 0
-//   defaults), failed leg applyDominateCharm (legacy activeConditions charmed write with
-//   case-fold dedup/preserve, ZERO activeConditionMeta writes — differs from
-//   charmSpellUtils.applyCharmFailure by design, pinned via setRuntimeValue call count),
-//   the dominate-distinct expiration effects:[{type:'dominated'}] latch (dominateHandler is
-//   the ONLY writer of 'dominated' expirations — applyDamage.js:1057), full-string
-//   telepathic-link/command-issue note + popup, and the [Dominate Beast] log-rejection catches.
-// - rollNpcSave DELEGATION is pinned here at dominateHandler.js:174 through the REAL
-//   charmSpellUtils (its rollSaveForCreature/rollD20 deps remock under it). rollNpcSave
-//   internals (creature passthrough arg order, 2d20 keep-high/keep-low, no-creature
-//   fallback) are canon in the charm pair #1884/#1885 (see the seam map at
-//   charmSpellUtils.aura-immunity.test.js:24, which assigns dominate consumers their own
-//   delegation-only lane). Siblings therefore never re-run fallback internals here.
+//   own composition: cast seam (buildSaveDc, storeSpellLastAttack unconditional, exact
+//   no-target popup, createSaveListener exact keys incl. the metaCtx.metamagicHeighten→
+//   disadvantage transport), success leg recordDominateSuccess (popup + save_result log +
+//   addTargetResult ledger, ?? 0 defaults), failed leg applyDominateCharm (legacy
+//   activeConditions charmed write with case-fold dedup/preserve + corrupt-state guards,
+//   ZERO activeConditionMeta writes — differs from charmSpellUtils.applyCharmFailure by
+//   design, pinned via setRuntimeValue call count), the dominate-distinct expiration
+//   effects:[{type:'dominated'}] latch with its base G2 backstop clock (dominateHandler
+//   is the ONLY writer of 'dominated' expirations — consumed by
+//   applyDamage.findDomination/handleDominateRepeatSave, own lane), full-string
+//   telepathic-link/command-issue note + popup, and the [Dominate Beast] log-rejection
+//   catches (both addEntry catch sites pinned in one leg).
+// - rollNpcSave DELEGATION is pinned here through the REAL charmSpellUtils (its
+//   rollSaveForCreature/rollD20 deps remock under it). rollNpcSave internals (creature
+//   passthrough arg order, 2d20 keep-high/keep-low, no-creature fallback) are canon in
+//   the charm pair #1884/#1885 (see the seam map at charmSpellUtils.aura-immunity.test.js,
+//   which assigns dominate consumers their own delegation-only lane). Siblings therefore
+//   never re-run fallback internals here.
+// - Trimmed OUT 2026-12-11 (same execution path, stronger owner elsewhere): the G2
+//   drain-matrix legs (queue predicates on the {10,'combat'} row are owned by
+//   dominateHandler.person.test.js's G2 slot leg + expirationQueue.test.js module canon;
+//   the raw-arg half of the old leg is pinned exactly by the latch test below) and the
+//   G5 upcast-ladder legs (resolveAuthoredDuration highest-rung-≤-slot selection + the
+//   malformed/non-numeric loud legs are owned by dominateHandler.person.test.js; the
+//   Monster rest-rung by dominateHandler.monster.test.js). KNOWN GAP (reported, not filed
+//   here): all three handler files hand-copy their ladder fixtures — the disk rows' real
+//   upcast_at_slot_level ladders in public/data/spells.json are pinned nowhere; a
+//   disk-reading data test is the recommended future lane.
 // - Downstream 'dominated' consumers live OUTSIDE this file: damage-triggered repeat saves
-//   + domination end are applyDamage.findDomination/handleDominateRepeatSave
-//   (applyDamage.js:1059/:1091, own lane); turn-bound command enforcement is GM
-//   adjudication carried in the note/popup text — no turn/initiative seam lives in this
-//   handler, and the command spell itself is commandHandler's own lane.
+//   + domination end are applyDamage.findDomination/handleDominateRepeatSave (own lane);
+//   turn-bound command enforcement is GM adjudication carried in the note/popup text — no
+//   turn/initiative seam lives in this handler, and the command spell itself is
+//   commandHandler's own lane.
 // - Sibling lanes (#1902 monster / #1903 person): spell-name variants ONLY — derived
 //   rollType 'save-dominate-monster'/'save-dominate-person', reason strings, own-name
-//   popup/log full-strings. The internals canonized above must NOT be re-run there; trim
-//   toward that when processing the siblings. Service-side beast gating (Beast-type check,
-//   injury-advantage roll, slot refund) is dominateBeastService.test.js; monster/person
-//   trigger hop additionally carries checkCompelledDuelAttackExpiry (triggerSpells.js:292/:305)
-//   — service lanes, not this handler lane.
+//   popup/log full-strings. The internals canonized above must NOT be re-run there.
+//   Service-side beast gating (Beast-type check, injury-advantage roll, slot refund) is
+//   dominateBeastService.test.js; the monster/person trigger hop additionally carries
+//   checkCompelledDuelAttackExpiry (triggerSpells.js) — service lanes, not this handler.
 //
-// Beast caller liveness (grep-verified 2026-10-16): triggerSpells.js:50/:277
-// handleDominateBeast → dominateBeastService.triggerDominateBeast (builds
-// automation.type 'dominate_beast', advantage from target-not-full-health) →
-// executeHandler → automation/index.js:551 `dominate_beast: handleDominate`.
+// Beast caller liveness (grep-verified 2026-10-16): triggerSpells.js handleDominateBeast →
+// dominateBeastService.triggerDominateBeast (builds automation.type 'dominate_beast',
+// advantage from target-not-full-health) → executeHandler → automation/index.js
+// `dominate_beast: handleDominate`.
 // Seam notes:
 // - buildSaveDc stubbed to 16 (≠ automation.saveDc 15) so every DC pin proves the source
 //   is buildSaveDc, not action.automation.saveDc.
@@ -67,7 +78,9 @@ vi.mock('../../../ui/logService.js', () => ({
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
-  // G2 drain-matrix legs drive the REAL clearExpirationEffects merged-write lane.
+  // setRuntimeObject/getAllStoreKeys satisfy the REAL zoneDurationClock →
+  // expirationQueue → clearExpirationEffects chain (linked via dominateHandler's own
+  // imports) against this mocked module.
   setRuntimeObject: vi.fn(),
   getAllStoreKeys: vi.fn(() => []),
 }));
@@ -98,8 +111,6 @@ import { resolveTarget } from '../../common/targetResolver.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
-// G2 drain-matrix legs drive the REAL queue predicates (module unmocked here).
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import { sendSaveResult } from '../../../combat/conditions/savePromptService.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
@@ -165,7 +176,7 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
   });
 
   describe('cast seam (exact keys)', () => {
-    it('no target: unconditional rollback before resolveTarget, exact no-effect popup for null/empty/missing target, no prompt', async () => {
+    it('no target: unconditional rollback snapshot, exact no-effect popup for null/empty/missing target, no prompt, no log', async () => {
       resolveTarget.mockResolvedValue(null);
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
@@ -241,13 +252,19 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
       expect(createSaveListener).toHaveBeenLastCalledWith(campaignName, expect.objectContaining({ advantage: false, disadvantage: true }));
     });
 
-    it('missing automation defaults to {} at the buildSaveDc seam', async () => {
+    it('missing automation defaults to {} at the buildSaveDc seam; the cast still completes', async () => {
       setupBaseMocks({ success: false });
 
       const result = await handle({ name: 'Dominate Beast' }, makePlayerStats(), campaignName, null);
 
       expect(buildSaveDc).toHaveBeenCalledWith({}, expect.any(Object));
-      expect(result.type).toBe('popup');
+      expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        saveType: 'WIS',
+        saveDc: DC,
+        advantage: false,
+        disadvantage: false,
+      }));
+      expect(result.payload.description).toContain('Charmed');
     });
   });
 
@@ -348,31 +365,22 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
   });
 
   describe('failed save (own composition)', () => {
-    it('charms with case-fold dedup and preservation; single activeConditions write, ZERO activeConditionMeta (charm-lane differs)', async () => {
+    // Charm mechanics: the dominate lane writes legacy activeConditions ONLY — an
+    // activeConditionMeta write (charmSpellUtils.applyCharmFailure does one) would be a
+    // SECOND setRuntimeValue call, so the count pin below proves the lane difference.
+    it.each([
+      { label: 'case-fold dedup preserves unrelated conditions', stored: ['frightened', 'Charmed'], expected: ['frightened', 'charmed'] },
+      { label: 'null stored conditions are replaced by a lone charmed', stored: null, expected: ['charmed'] },
+      { label: 'corrupt non-array stored conditions are replaced by a lone charmed', stored: 'not-an-array', expected: ['charmed'] },
+    ])('charm write: $label', async ({ stored, expected }) => {
       setupBaseMocks({ success: false });
-      getRuntimeValue.mockReturnValue(['frightened', 'Charmed']);
+      getRuntimeValue.mockReturnValue(stored);
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(getRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', campaignName);
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['frightened', 'charmed'], campaignName);
-      // Dominate lane never touches activeConditionMeta (charmSpellUtils.applyCharmFailure does).
       expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-    });
-
-    it('null or non-array stored conditions are replaced by a lone charmed', async () => {
-      setupBaseMocks({ success: false });
-      getRuntimeValue.mockReturnValue(null);
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
-
-      getRuntimeValue.mockReturnValue('not-an-array');
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenLastCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', expected, campaignName);
     });
 
     it('registers the dominate-distinct dominated expiration latch exactly (sole writer, consumed by applyDamage.findDomination)', async () => {
@@ -392,24 +400,6 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
         rounds: 10,
         until: 'combat',
       });
-    });
-
-    it('drain matrix (fix#41/#43): combat rung drains at newCombat/shortRest/longRest and matures at appliedRound+10 — BOTH SLOT LEGS (Person/Beast 1 min vs Monster 1 h)', async () => {
-      // Exact raw-arg capture from a real failed-save cast (fixture spell row
-      // 'Up to 1 minute' → canonical parser ×10).
-      setupBaseMocks({ success: false, roll: 5, total: 7 });
-      getRuntimeValue.mockReturnValue([]);
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-      const args = addExpiration.mock.calls[0][0];
-      expect({ rounds: args.rounds, until: args.until }).toEqual({ rounds: 10, until: 'combat' });
-      const beastRow = { target: 'Goblin', effects: args.effects, appliedRound: 7, expiryRounds: args.rounds, expireOnCreatureName: null, until: args.until };
-      expect(entryDrainsAtSweepSeam(beastRow, 'newCombat')).toBe(true);
-      expect(entryDrainsAtSweepSeam(beastRow, 'shortRest')).toBe(true);
-      expect(entryDrainsAtSweepSeam(beastRow, 'longRest')).toBe(true);
-      expect(processExpirationList([beastRow], 16, 'TestCaster', campaignName, 'Nobody'))
-        .toEqual({ processed: [beastRow], expiredCount: 0, changed: false });
-      expect(processExpirationList([beastRow], 17, 'TestCaster', campaignName, 'Nobody'))
-        .toEqual({ processed: [], expiredCount: 1, changed: true });
     });
 
     it('ledger + condition/save_result logs + popup, full strings; roll/total default to 0', async () => {
@@ -458,82 +448,25 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
   });
 
   describe('error handlers (log rejections never break the cast)', () => {
-    it('ability_use cast-log rejection is caught under the [Dominate Beast] prefix; cast proceeds', async () => {
+    it('rejections on BOTH the cast log and the failed-leg save_result log are caught under the [Dominate Beast] prefix; charm write and popup intact', async () => {
       setupBaseMocks({ success: false });
       getRuntimeValue.mockReturnValue([]);
       addEntry.mockImplementation((campaign, entry) => (
-        entry.type === 'ability_use' ? Promise.reject(new Error('log write failed')) : Promise.resolve()
+        entry.type === 'ability_use' || entry.type === 'save_result'
+          ? Promise.reject(new Error('log write failed'))
+          : Promise.resolve()
       ));
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       await vi.waitFor(() => {
-        expect(consoleSpy).toHaveBeenCalledWith('[Dominate Beast] Error:', expect.any(Error));
+        expect(consoleSpy).toHaveBeenCalledTimes(2);
       });
-      expect(consoleSpy).toHaveBeenCalledTimes(1);
-      expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('Goblin');
-      consoleSpy.mockRestore();
-    });
-
-    it('save_result rejection on the failed leg is caught; condition write and popup intact', async () => {
-      setupBaseMocks({ success: false });
-      getRuntimeValue.mockReturnValue([]);
-      addEntry.mockImplementation((campaign, entry) => (
-        entry.type === 'save_result' ? Promise.reject(new Error('log write failed')) : Promise.resolve()
-      ));
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      await vi.waitFor(() => {
-        expect(consoleSpy).toHaveBeenCalledTimes(1);
-      });
+      expect(consoleSpy).toHaveBeenCalledWith('[Dominate Beast] Error:', expect.any(Error));
       expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
       expect(result.payload.description).toContain('Charmed');
       consoleSpy.mockRestore();
-    });
-  });
-
-  // G5 (owner ruling W3=A 2026-11-30): Beast's 5e disk row authors
-  // upcast_at_slot_level byte-true to its higher_level prose ("9th level slot
-  // → 8 hours"; base 'Up to 1 minute' at 4th–8th). Highest authored rung ≤
-  // action.spellSlotLevel, parsed via the canonical clauseDurationClock.
-  describe('G5 upcast-ladder boundary legs (Beast disk ladder)', () => {
-    const BEAST_LADDER = { 4: '1_minute', 5: '1_minute', 6: '1_minute', 7: '1_minute', 8: '1_minute', 9: '8_hours' };
-
-    it.each([
-      [4, 10, 'combat'],
-      [7, 10, 'combat'],
-      [8, 10, 'combat'],
-      [9, 4800, 'rest'],
-    ])('slot %i → clock {rounds:%i, until:%s}', async (slotLevel, rounds, until) => {
-      setupBaseMocks({ success: false });
-      getRuntimeValue.mockReturnValue([]);
-
-      await handle(makeAction({}, {
-        spell: { name: 'Dominate Beast', duration: 'Up to 1 minute', upcast_at_slot_level: BEAST_LADDER },
-        spellSlotLevel: slotLevel,
-      }), makePlayerStats(), campaignName, null);
-
-      expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-        attackerName: 'TestCaster',
-        targetName: 'Goblin',
-        rounds,
-        until,
-      }));
-    });
-
-    it('base cast (no spellSlotLevel) stays byte-identical to the G2 {10,combat} pin', async () => {
-      setupBaseMocks({ success: false });
-      getRuntimeValue.mockReturnValue([]);
-
-      await handle(makeAction({}, {
-        spell: { name: 'Dominate Beast', duration: 'Up to 1 minute', upcast_at_slot_level: BEAST_LADDER },
-      }), makePlayerStats(), campaignName, null);
-
-      expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 10, until: 'combat' }));
     });
   });
 });

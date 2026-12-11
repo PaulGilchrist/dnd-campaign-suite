@@ -1,41 +1,43 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 /**
  * calmEmotions TRIO lane #1881 — handle() (trio seam map lives in the header of
- * calmEmotionsHandler-effects.test.js). Owns handle L266-380 and, via the handle route,
- * registerCalmEmotionsExpiration L147-156: the 10-round calm_emotions_end CLOCK is THIS
+ * calmEmotionsHandler-effects.test.js). Owns handle L273-387 and, via the handle route,
+ * registerCalmEmotionsExpiration L153-163: the 10-round calm_emotions_end CLOCK is THIS
  * lane's (the eligibility lane pins the CALM_EMOTIONS_DURATION_ROUNDS constant only).
- * Owns the private helpers handle alone calls — recordCalmTargetResult L382-391 and
- * logCalmEmotionsSave L393-404 — plus the logCalmEmotionsEligibility L117-139 envelopes:
- * that logger is OUTSIDE the eligibility lane's L31-111 zero-write range and outside the
- * effects lane's applier range, and handle is its only production caller in the trio, so
- * its composed ineligible/advisory envelopes are pinned here (full-string, own-composition).
+ * Owns the private helpers handle alone calls — recordCalmTargetResult L389-398 and
+ * logCalmEmotionsSave L400-411 — plus the logCalmEmotionsEligibility L119-141 envelopes:
+ * that logger is OUTSIDE the eligibility lane's zero-write contract and outside the
+ * effects lane's applier range, and handle is its only un-mocked production caller
+ * (CalmEmotionsModal tests mock it), so its composed ineligible/advisory envelopes are
+ * pinned here (full-string, own-composition).
  *
  * NOT this lane (closed 2026-10-16): te SHAPE and latch CONTENT, buff shapes, and the
  * write-signature asymmetry of the two appliers — owned by calmEmotionsHandler-effects.test.js.
- * Per that lane's removal rec, the old 'should apply immunity effects on failed save' loose
- * te-rewalk (arrayContaining + objectContaining {target, effect, mode, dc}) is TRIMMED to a
- * reaches-applier smoke here: handle reaching applyCalmEmotionsImmunity is proven by the
- * target-store write landing (setRuntimeObject is called ONLY by that applier in handle's path)
- * and the default-immunity-leg L351 dispatch by registerTargetEffect (the indifferent applier's
- * sink) NEVER firing — never by re-pinning te content.
+ * handle reaching applyCalmEmotionsImmunity is proven by a reaches-applier smoke: the
+ * target-store write landing (setRuntimeObject is called ONLY by that applier in handle's
+ * path) and the default-immunity-leg dispatch NEVER delegating to registerTargetEffect
+ * (the indifferent applier's sink) — never by re-pinning te content.
  * Eligibility TRUTH TABLES (humanoid gate, sphere math, advisory splits) belong to
  * calmEmotionsHandler-eligibility.test.js — this lane only consumes the resolver's outcome:
  * eligible targets get prompts, ineligible get none + their log envelope.
  *
- * Caller liveness (verified at source 2026-10-16): dispatched via automation/index.js
- * L244/L578 `calm_emotions: handleCalmEmotions` (non-interactive generic automation route;
+ * Caller liveness (verified at source): dispatched via automation/index.js
+ * `calm_emotions: handleCalmEmotions` (non-interactive generic automation route;
  * the interactive route goes through CalmEmotionsModal.jsx, which owns its own tests).
  *
- * Lane patterns: exact-key pins; full-string own-composition log pins (ability_use L331,
- * save_result L346/L361, popup summary L368-370); no-double-write guards (one expiration
- * clock per cast even with N targets; exactly one target-store write + one campaign te write
- * per affected target); mockRejectedValueOnce for the addEntry-resilience leg; real sphere
- * math only where a measurable map is staged (resilience test), lenient no-map default
- * everywhere else. No setTimeout / vi.waitFor needed — handle awaits its own chain.
+ * Lane patterns: exact-key pins; full-string own-composition log pins (ability_use,
+ * save_result, popup summary); one test per execution path asserting every observable
+ * sink of that path (no per-assertion test sprawl); no-double-write guards (one
+ * expiration clock per cast even with N targets; exactly one target-store write + one
+ * campaign te write per affected target); mockRejectedValueOnce for the
+ * addEntry-resilience leg; real sphere math only where a measurable map is staged
+ * (resilience test), lenient no-map default everywhere else. No setTimeout / vi.waitFor
+ * needed — handle awaits its own chain.
  *
- * Turn-based: the expiration registration is a round-latch enqueue (addExpiration, rounds: 10)
- * cleared at initiative/concentration/rest seams — never a wall-clock; no timers in this file
- * (Date.now() inside the eligibility logger is a benign timestamp on a mocked sink).
+ * Turn-based: the expiration registration is a round-latch enqueue (addExpiration,
+ * rounds: 10) cleared at initiative/concentration/rest seams — never a wall-clock; no
+ * timers in this file (Date.now() inside the eligibility logger is a benign timestamp
+ * on a mocked sink).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -173,7 +175,7 @@ function activeMapRouter(mapName = 'map1') {
   });
 }
 
-describe('calmEmotionsHandler - handle (L266-380)', () => {
+describe('calmEmotionsHandler - handle (L273-387)', () => {
   beforeEach(() => {
     vi.clearAllMocks(); // keeps implementations; only call books are wiped
     buildSaveDc.mockReturnValue(13);
@@ -183,8 +185,11 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
   });
 
   describe('combat-context gate', () => {
-    it('returns the no-creatures popup and touches nothing when combat context is null', async () => {
-      getCombatContext.mockResolvedValue(null);
+    it.each([
+      ['null combat context', null],
+      ['empty creatures array', { creatures: [] }],
+    ])('returns the no-creatures popup and touches nothing for %s', async (_label, context) => {
+      getCombatContext.mockResolvedValue(context);
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
@@ -201,14 +206,6 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
       expect(addExpiration).not.toHaveBeenCalled();
       expect(storeSpellLastAttack).not.toHaveBeenCalled();
       expect(storage.set).not.toHaveBeenCalled();
-    });
-
-    it('returns the same popup for an empty creatures array', async () => {
-      getCombatContext.mockResolvedValue({ creatures: [] });
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.description).toBe('No creatures in combat. Calm Emotions has no effect.');
     });
   });
 
@@ -233,19 +230,20 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
       window.removeEventListener('combat-summary-updated', onUpdated);
     });
 
-    it('computes concentration DC as 8 + proficiency when spellAbilities.saveDc is missing', async () => {
+    it.each([
+      ['uses 8 + proficiency when spellAbilities.saveDc is missing', { spellAbilities: { modifier: 3 }, proficiency: 4 }, 12],
+      ['falls back to proficiency 2 when both are missing', { spellAbilities: {}, proficiency: undefined }, 10],
+    ])('computes the concentration DC: %s', async (_label, statsOverride, expectedDc) => {
       getCombatContext.mockResolvedValue(singleTargetCombat);
       createSaveListener.mockReturnValue(resolvedListener(true));
       const mockCombatSummary = { creatures: [{ name: CASTER }] };
       getCombatSummary.mockReturnValue(mockCombatSummary);
 
-      // 8 + (proficiency 4) = 12; buildSaveDc stays the mocked 13 for the save prompts —
-      // the two DC derivations are independent by design.
-      const statsNoSaveDc = makePlayerStats({ spellAbilities: { modifier: 3 }, proficiency: 4 });
-      await handle(makeAction(), statsNoSaveDc, campaignName, null);
+      // The save-prompt DC (buildSaveDc, mocked 13) and the concentration DC are
+      // independent derivations — only the concentration one is asserted here.
+      await handle(makeAction(), makePlayerStats(statsOverride), campaignName, null);
 
-      expect(addConcentration).toHaveBeenCalledWith(mockCombatSummary, CASTER, SPELL, 12);
-      expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({ saveDc: 13 }));
+      expect(addConcentration).toHaveBeenCalledWith(mockCombatSummary, CASTER, SPELL, expectedDc);
     });
 
     it('skips concentration and storage entirely when the combat summary is null, but still prompts', async () => {
@@ -267,25 +265,8 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
     });
   });
 
-  describe('storeSpellLastAttack', () => {
-    it('stores the aoe CHA save context verbatim', async () => {
-      getCombatContext.mockResolvedValue(singleTargetCombat);
-      createSaveListener.mockReturnValue(resolvedListener(true));
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, {
-        casterName: CASTER,
-        spellName: SPELL,
-        saveType: 'CHA',
-        saveDc: 13,
-        attackScope: 'aoe',
-      });
-    });
-  });
-
   describe('save prompt / DC wiring', () => {
-    it('creates one save listener with the exact CHA config', async () => {
+    it('pins the exact CHA save listener config and the aoe rollback store context', async () => {
       getCombatContext.mockResolvedValue(singleTargetCombat);
       createSaveListener.mockReturnValue(resolvedListener(true));
 
@@ -297,6 +278,13 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
         saveDc: 13,
         dcSuccess: 'none',
         disadvantage: false,
+      });
+      expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, {
+        casterName: CASTER,
+        spellName: SPELL,
+        saveType: 'CHA',
+        saveDc: 13,
+        attackScope: 'aoe',
       });
     });
 
@@ -308,15 +296,11 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      // Caster is eligible per the resolver but handle filters it out of targets (L310).
+      // Caster is eligible per the resolver but handle filters it out of targets.
       expect(createSaveListener).toHaveBeenCalledTimes(1);
-      expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
+      expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         targetName: 'EnemyGoblin',
-        saveType: 'CHA',
-        saveDc: 13,
-        dcSuccess: 'none',
-        disadvantage: false,
-      });
+      }));
     });
 
     it('applies disadvantage when metamagicHeighten matches the target', async () => {
@@ -330,28 +314,29 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
         null,
       );
 
-      expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
+      expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         targetName: 'EnemyGoblin',
-        saveType: 'CHA',
-        saveDc: 13,
-        dcSuccess: 'none',
         disadvantage: true,
-      });
+      }));
     });
   });
 
   describe('eligibility outcome consumption (routing + gates, not truth tables)', () => {
-    it('never prompts an ineligible non-Humanoid and logs its exact ineligible envelope', async () => {
+    it('prompts only eligible targets and logs the exact ineligible + advisory envelopes', async () => {
       getCombatContext.mockResolvedValue({
         creatures: [{ name: 'EnemyGoblin' }, { name: 'Pseudodragon' }],
       });
       createSaveListener.mockReturnValue(resolvedListener(true));
+      // getRuntimeValue default-undefined => no activeMapName => advisory 'no_map_lenient'.
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(createSaveListener).toHaveBeenCalledTimes(1);
-      expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({ targetName: 'EnemyGoblin' }));
-      // Envelope composed by logCalmEmotionsEligibility, executed only via handle — owned here.
+      expect(createSaveListener).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        targetName: 'EnemyGoblin',
+      }));
+      expect(loadMapData).not.toHaveBeenCalled();
+      // Both envelopes composed by logCalmEmotionsEligibility, executed only via handle.
       expect(addEntry).toHaveBeenCalledWith(campaignName, {
         type: 'automation',
         automationType: 'calm_emotions_ineligible',
@@ -361,15 +346,6 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
         description: 'Pseudodragon is not affected by Calm Emotions (not a Humanoid).',
         timestamp: expect.any(Number),
       });
-    });
-
-    it('consumes the lenient no-map advisory with its exact envelope and still processes targets', async () => {
-      getCombatContext.mockResolvedValue(singleTargetCombat);
-      createSaveListener.mockReturnValue(resolvedListener(true));
-      // getRuntimeValue default-undefined => no activeMapName => advisory 'no_map_lenient'.
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
       expect(addEntry).toHaveBeenCalledWith(campaignName, {
         type: 'automation',
         automationType: 'calm_emotions_sphere_advisory',
@@ -378,17 +354,15 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
         description: 'Calm Emotions sphere could not be measured for this casting (no_map_lenient) — selection is advisory; GM enforces the 20-foot-radius sphere.',
         timestamp: expect.any(Number),
       });
-      expect(loadMapData).not.toHaveBeenCalled();
-      expect(result.payload.description).toBe('No creatures affected by Calm Emotions. 1 creature(s) saved.');
     });
   });
 
   describe('save success path', () => {
-    it('logs ability_use and save_result with full own-composition descriptions', async () => {
+    it('logs the success leg end-to-end: ability_use, save_result, and the all-saves popup', async () => {
       getCombatContext.mockResolvedValue(singleTargetCombat);
       createSaveListener.mockReturnValue(resolvedListener(true));
 
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(addEntry).toHaveBeenCalledWith(campaignName, {
         type: 'ability_use',
@@ -407,6 +381,7 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
         success: true,
         description: 'EnemyGoblin succeeded on CHA save against Calm Emotions.',
       });
+      expect(result.payload.description).toBe('No creatures affected by Calm Emotions. 1 creature(s) saved.');
     });
 
     it('records target results: saves roll/total verbatim and defaults absent values to 0', async () => {
@@ -441,18 +416,9 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
         appliedDamage: 0,
       });
     });
-
-    it('summarizes an all-save cast verbatim in the popup', async () => {
-      getCombatContext.mockResolvedValue(singleTargetCombat);
-      createSaveListener.mockReturnValue(resolvedListener(true));
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(result.payload.description).toBe('No creatures affected by Calm Emotions. 1 creature(s) saved.');
-    });
   });
 
-  describe('save failure path (default immunity leg L351)', () => {
+  describe('save failure path (default immunity leg)', () => {
     it('reaches the immunity applier once per target and never delegates to the indifferent applier', async () => {
       getCombatContext.mockResolvedValue(singleTargetCombat);
       createSaveListener.mockReturnValue(resolvedListener(false));
@@ -470,11 +436,11 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
       expect(registerTargetEffect).not.toHaveBeenCalled();
     });
 
-    it('logs the failed-save envelope with full own-composition descriptions', async () => {
+    it('records the failure leg end-to-end: save logs, target result, and popup summary', async () => {
       getCombatContext.mockResolvedValue(singleTargetCombat);
-      createSaveListener.mockReturnValue(resolvedListener(false));
+      createSaveListener.mockReturnValue(resolvedListener(false, { roll: 3, total: 6 }));
 
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
       expect(addEntry).toHaveBeenCalledWith(campaignName, {
         type: 'ability_use',
@@ -493,14 +459,6 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
         success: false,
         description: 'EnemyGoblin failed CHA save against Calm Emotions. Granted immunity to Charmed/Frightened.',
       });
-    });
-
-    it('records the failed target result with verbatim roll/total', async () => {
-      getCombatContext.mockResolvedValue(singleTargetCombat);
-      createSaveListener.mockReturnValue(resolvedListener(false, { roll: 3, total: 6 }));
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
       expect(addTargetResult).toHaveBeenCalledWith(campaignName, {
         targetName: 'EnemyGoblin',
         saveResult: 'failure',
@@ -509,14 +467,6 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
         conditions: [],
         appliedDamage: 0,
       });
-    });
-
-    it('summarizes a failed cast verbatim in the popup', async () => {
-      getCombatContext.mockResolvedValue(singleTargetCombat);
-      createSaveListener.mockReturnValue(resolvedListener(false));
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
       expect(result.payload.description).toBe(
         'Calm Emotions affects 1 creature(s). EnemyGoblin is immune to Charmed and Frightened. 0 creature(s) saved.',
       );
@@ -626,7 +576,7 @@ describe('calmEmotionsHandler - handle (L266-380)', () => {
   describe('log rejection resilience', () => {
     it('survives an ability_use log rejection and completes the cast (measurable-map geometry)', async () => {
       // Map staged so advisory/ineligible logs are EMPTY: the first addEntry is handle's
-      // own ability_use (L327), whose .catch (L333) this leg pins. Real 5-ft sphere math:
+      // own ability_use, whose .catch this leg pins. Real 5-ft sphere math:
       // target two cells (10ft) from caster is inside the 20-ft sphere.
       activeMapRouter();
       loadMapData.mockResolvedValue({

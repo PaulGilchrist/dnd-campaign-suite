@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 // Crown of Madness cast lane — canonical home for crownOfMadnessHandler.handle.
 // Live path (grep-verified 2026-10-16): spellCastService triggerSpells.js:255 'crown of madness'
 // → crownOfMadnessService.triggerCrownOfMadness → executeHandler → automation/index.js:549
@@ -221,13 +221,14 @@ describe('crownOfMadnessHandler.handle', () => {
       expect(createSaveListener).toHaveBeenLastCalledWith(campaignName, expect.objectContaining({ advantage: false, disadvantage: true }));
     });
 
-    it('missing automation defaults to {} at the buildSaveDc seam', async () => {
+    it('action with no automation still casts: {} reaches buildSaveDc and the charm lands', async () => {
       setupBaseMocks({ success: false });
 
       const result = await handle({ name: 'Crown of Madness' }, makePlayerStats(), campaignName, null);
 
       expect(buildSaveDc).toHaveBeenCalledWith({}, expect.any(Object));
-      expect(result.type).toBe('popup');
+      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
+      expect(result.payload.description).toContain('Charmed');
     });
   });
 
@@ -367,29 +368,21 @@ describe('crownOfMadnessHandler.handle', () => {
       expect(addTargetResult).toHaveBeenLastCalledWith(campaignName, expect.objectContaining({ roll: 0, total: 7 }));
     });
 
-    it('charms with case-insensitive dedup, preserving other conditions', async () => {
+    it('charmed dedups case-insensitively preserving other conditions; null/non-array storage replaced by a lone charmed', async () => {
       setupBaseMocks({ success: false });
+
       getRuntimeValue.mockReturnValue(['frightened', 'Charmed']);
-
       await handle(makeAction(), makePlayerStats(), campaignName, null);
-
       expect(getRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', campaignName);
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['frightened', 'charmed'], campaignName);
-    });
+      expect(setRuntimeValue).toHaveBeenNthCalledWith(1, 'Goblin', 'activeConditions', ['frightened', 'charmed'], campaignName);
 
-    it('null or non-array stored conditions are replaced by a lone charmed', async () => {
-      setupBaseMocks({ success: false });
       getRuntimeValue.mockReturnValue(null);
-
       await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
+      expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'Goblin', 'activeConditions', ['charmed'], campaignName);
 
       getRuntimeValue.mockReturnValue('not-an-array');
-
       await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(setRuntimeValue).toHaveBeenLastCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
+      expect(setRuntimeValue).toHaveBeenNthCalledWith(3, 'Goblin', 'activeConditions', ['charmed'], campaignName);
     });
 
     it('persists expiration latch + concentration + combatSummary write-back and event', async () => {
@@ -436,9 +429,11 @@ describe('crownOfMadnessHandler.handle', () => {
   });
 
   describe('error handlers (log rejections never break the cast)', () => {
-    it('ability_use cast-log rejection is caught and logged once; cast proceeds', async () => {
+    it('every addEntry rejection is caught individually; condition write and popup stay intact', async () => {
       setupBaseMocks({ success: false });
-      addEntry.mockRejectedValueOnce(new Error('log failure'));
+      // Reject ALL log calls: covers the cast log plus both failed-leg logs (condition,
+      // save_result) — each site carries its own .catch, so one failure must not skip the rest.
+      addEntry.mockRejectedValue(new Error('log failure'));
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
@@ -446,23 +441,8 @@ describe('crownOfMadnessHandler.handle', () => {
       await vi.waitFor(() => {
         expect(consoleSpy).toHaveBeenCalledWith('[crownOfMadness] Error:', expect.any(Error));
       });
-      expect(consoleSpy).toHaveBeenCalledTimes(1);
-      expect(result.payload.description).toContain('Goblin');
-      consoleSpy.mockRestore();
-    });
-
-    it('save_result rejection on the failed leg is caught; condition write and popup intact', async () => {
-      setupBaseMocks({ success: false });
-      addEntry.mockImplementation((campaign, entry) => (
-        entry.type === 'save_result' ? Promise.reject(new Error('log failure')) : Promise.resolve()
-      ));
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      await vi.waitFor(() => {
-        expect(consoleSpy).toHaveBeenCalledTimes(1);
-      });
+      // Every rejected log produced exactly one caught error — no unhandled rejection, no dropped catch.
+      expect(consoleSpy).toHaveBeenCalledTimes(addEntry.mock.calls.length);
       expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['charmed'], campaignName);
       expect(result.payload.description).toContain('Charmed');
       consoleSpy.mockRestore();

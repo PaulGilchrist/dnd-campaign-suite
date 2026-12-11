@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 // HypnoticPatternModal player-save lane: prompt dispatch for player targets
 // (issuePlayerSavePrompt payload + pending bookkeeping, no local resolution) and
 // window 'save-result' event resolution (fail: conditions/expiry/logs/record/close;
@@ -103,9 +103,9 @@ function saveResultLogs(name, success) {
 }
 
 // Select the player target and confirm — the modal dispatches a save prompt
-// and the 'save-result' listener becomes live.
-async function dispatchPlayerPrompt() {
-    render(<HypnoticPatternModal {...makeProps()} />);
+// and the 'save-result' listener becomes live. Returns the issued promptId.
+async function dispatchPlayerPrompt(overrides = {}) {
+    render(<HypnoticPatternModal {...makeProps(overrides)} />);
     await act(async () => { fireEvent.click(rowFor('PlayerAlly')); });
     await act(async () => {
         fireEvent.click(screen.getByRole('button', { name: /Hypnotic Pattern \(1\)/ }));
@@ -131,11 +131,7 @@ beforeEach(() => {
 
 describe('HypnoticPatternModal - Player Saves', () => {
     it('dispatches a save prompt for a player target and resolves nothing locally', async () => {
-        render(<HypnoticPatternModal {...makeProps()} />);
-        await act(async () => { fireEvent.click(rowFor('PlayerAlly')); });
-        await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: /Hypnotic Pattern \(1\)/ }));
-        });
+        const promptId = await dispatchPlayerPrompt();
 
         expect(sendSavePrompt).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             targetName: 'PlayerAlly',
@@ -143,7 +139,6 @@ describe('HypnoticPatternModal - Player Saves', () => {
             saveDc: 14,
             sourceName: 'Wizard1',
         }));
-        const promptId = sendSavePrompt.mock.calls[0][1].promptId;
         expect(promptId).toEqual(expect.any(String));
         // The prompt is registered as pending so its reply stays routable.
         expect(setRuntimeValue).toHaveBeenCalledWith(
@@ -158,12 +153,7 @@ describe('HypnoticPatternModal - Player Saves', () => {
 
     it('failed save-result resolves the player: conditions, expiry, full audit log, failure record, close', async () => {
         const onClose = vi.fn();
-        render(<HypnoticPatternModal {...makeProps({ onClose })} />);
-        await act(async () => { fireEvent.click(rowFor('PlayerAlly')); });
-        await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: /Hypnotic Pattern \(1\)/ }));
-        });
-        const promptId = sendSavePrompt.mock.calls[0][1].promptId;
+        const promptId = await dispatchPlayerPrompt({ onClose });
         await triggerSaveResult(promptId, { success: false, roll: 7, total: 8, saveBonus: 1 });
 
         await waitFor(() => {
@@ -215,7 +205,8 @@ describe('HypnoticPatternModal - Player Saves', () => {
                 appliedDamage: 0,
             }));
 
-            expect(persistAndNotify).toHaveBeenCalled();
+            // Confirm-time persist PLUS the resolution's own persist.
+            expect(persistAndNotify).toHaveBeenCalledTimes(2);
         });
 
         // Last prompt resolved -> modal closes after its grace delay.
@@ -224,12 +215,7 @@ describe('HypnoticPatternModal - Player Saves', () => {
 
     it('successful save-result logs success, records no conditions, and closes', async () => {
         const onClose = vi.fn();
-        render(<HypnoticPatternModal {...makeProps({ onClose })} />);
-        await act(async () => { fireEvent.click(rowFor('PlayerAlly')); });
-        await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: /Hypnotic Pattern \(1\)/ }));
-        });
-        const promptId = sendSavePrompt.mock.calls[0][1].promptId;
+        const promptId = await dispatchPlayerPrompt({ onClose });
         await triggerSaveResult(promptId, { success: true, roll: 18, total: 19, saveBonus: 1 });
 
         await waitFor(() => {
@@ -253,7 +239,8 @@ describe('HypnoticPatternModal - Player Saves', () => {
                 appliedDamage: 0,
             }));
 
-            expect(persistAndNotify).toHaveBeenCalled();
+            // Confirm-time persist PLUS the resolution's own persist.
+            expect(persistAndNotify).toHaveBeenCalledTimes(2);
         });
 
         expect(conditionWritesFor('PlayerAlly')).toHaveLength(0);
@@ -264,7 +251,8 @@ describe('HypnoticPatternModal - Player Saves', () => {
     });
 
     it('ignores save-result events with missing or foreign promptId — nothing resolves or closes', async () => {
-        const promptId = await dispatchPlayerPrompt();
+        const onClose = vi.fn();
+        const promptId = await dispatchPlayerPrompt({ onClose });
         expect(promptId).toBeTruthy();
 
         await triggerSaveResult(undefined, { success: false });
@@ -274,6 +262,7 @@ describe('HypnoticPatternModal - Player Saves', () => {
         expect(addExpiration).not.toHaveBeenCalled();
         expect(addTargetResult).not.toHaveBeenCalled();
         expect(saveResultLogs()).toHaveLength(0);
+        expect(onClose).not.toHaveBeenCalled();
     });
 
     it('resolves save-result with missing roll fields using zero defaults', async () => {
@@ -299,8 +288,5 @@ describe('HypnoticPatternModal - Player Saves', () => {
                 conditions: ['charmed', 'incapacitated', 'speed_zero'],
             }));
         });
-
-        // Failure path still applies its conditions.
-        expect(conditionWritesFor('PlayerAlly')[0][2]).toEqual(['charmed', 'incapacitated', 'speed_zero']);
     });
 });

@@ -1,9 +1,11 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 // Base render / NPC-resolution / dispatch lane of MassSuggestionModal: chooser rendering,
 // skip-to-close, the confirm dispatch trail (storeSpellLastAttack, ability_use log, local
 // NPC save resolution incl. charmed dedup, persistAndNotify), and player prompt dispatch.
-// The save-result event lane lives in MassSuggestionModal.saveResults.test.jsx; the
-// pay-at-confirm slot lane lives in MassSuggestionModal.pay-at-confirm.test.jsx.
+// Sibling lanes (do not re-grow here): slot payment/re-entry → .pay-at-confirm.test.jsx,
+// save-result answers → .saveResults.test.jsx, dismiss → .save-dismissed.test.jsx. The
+// charm hold's drain semantics are owned by expirationQueue.test.js — only the
+// addExpiration payload (rounds/until) is pinned here; never re-add a drain matrix.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MassSuggestionModal from './MassSuggestionModal.jsx';
@@ -11,8 +13,6 @@ import MassSuggestionModal from './MassSuggestionModal.jsx';
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
-    setRuntimeObject: vi.fn(),
-    getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../../services/combat/conditions/savePromptService.js', () => ({
@@ -47,7 +47,6 @@ import { addEntry } from '../../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';
 import { storeSpellLastAttack, addTargetResult } from '../../../../services/automation/common/damageRollback.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
-import { entryDrainsAtSweepSeam } from '../../../../services/rules/effects/expirationQueue.js';
 import { persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
 
 const campaignName = 'test-campaign';
@@ -130,6 +129,7 @@ describe('MassSuggestionModal', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
 
         expect(onClose).toHaveBeenCalledTimes(1);
+        expect(addEntry).not.toHaveBeenCalled();
         expect(storeSpellLastAttack).not.toHaveBeenCalled();
         expect(sendSavePrompt).not.toHaveBeenCalled();
         expect(addExpiration).not.toHaveBeenCalled();
@@ -205,12 +205,15 @@ describe('MassSuggestionModal', () => {
                         rounds: 14400,
                         until: 'longRest',
                     });
-                    // Drain matrix (fix#41/#43): drains at a LONG rest only;
-                    // initiative rolls and short rests never touch it.
-                    const msRow = { target: 'Goblin', effects: [{ type: 'charmed', condition: 'charmed' }], appliedRound: 7, expiryRounds: 14400, expireOnCreatureName: null, until: 'longRest' };
-                    expect(entryDrainsAtSweepSeam(msRow, 'newCombat')).toBe(false);
-                    expect(entryDrainsAtSweepSeam(msRow, 'shortRest')).toBe(false);
-                    expect(entryDrainsAtSweepSeam(msRow, 'longRest')).toBe(true);
+                    // The rolled save is logged with its numbers (log law: every
+                    // automation logs its event details to the campaign log).
+                    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                        type: 'save_result',
+                        targetName: 'Goblin',
+                        success: false,
+                        roll: expect.any(Number),
+                        total: expect.any(Number),
+                    }));
                     expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                         targetName: 'Goblin',
                         saveResult: 'failure',

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 // skillValidation FLAT-FAMILY CLOSER — this file's lane: validateSkills warning MESSAGES +
 // getSkillInfo public façade. Sibling lanes are cited, never re-pinned:
 //   • -core: getSkillLimits totals / fromX shapes / the 2024 base details clause verbatim.
@@ -89,21 +89,6 @@ describe('validateSkills — warning messages', () => {
         type: 'info',
       },
     ]);
-  });
-
-  it('stays silent when the selection exactly fills the pool', async () => {
-    vi.mocked(dataLoader.fetchClassData).mockResolvedValue({
-      skill_proficiencies: 'Choose 2 from Arcana, History', // synthetic parse-shape
-    });
-
-    const warnings = await validateSkills({
-      rules: '2024',
-      class: { name: 'Wizard' },
-      race: { name: 'Human' },
-      skillProficiencies: ['Arcana', 'History'],
-    }, []);
-
-    expect(warnings).toEqual([]);
   });
 
   it('denies expertise for classes without it, naming the class or falling back to "this class"', async () => {
@@ -214,8 +199,9 @@ describe('validateSkills — warning messages', () => {
     ]);
   });
 
-  it('says nothing for an empty or fully missing selection', async () => {
-    // Safe defaults (all loaders null) — missing fields normalize to empty via `|| []`.
+  it('stays silent for empty/missing selections and for an exactly-filled pool', async () => {
+    // Safe defaults (all loaders null) — missing fields normalize to empty via `|| []`,
+    // and an empty selection never trips the under-count info (guarded by `> 0`).
     expect(await validateSkills({ rules: '2024', class: { name: 'Wizard' } }, [])).toEqual([]);
     expect(await validateSkills({
       rules: '2024',
@@ -223,27 +209,38 @@ describe('validateSkills — warning messages', () => {
       skillProficiencies: [],
       expertSkills: [],
     }, [])).toEqual([]);
+
+    // Exactly filling the pool produces neither an over-count warning nor an info hint.
+    vi.mocked(dataLoader.fetchClassData).mockResolvedValue({
+      skill_proficiencies: 'Choose 2 from Arcana, History', // synthetic parse-shape
+    });
+    expect(await validateSkills({
+      rules: '2024',
+      class: { name: 'Wizard' },
+      race: { name: 'Human' },
+      skillProficiencies: ['Arcana', 'History'],
+    }, [])).toEqual([]);
   });
 });
 
 describe('getSkillInfo — per-skill attribution', () => {
-  it('attributes a choice-pool class skill without pre-selecting it', async () => {
+  it('attributes a choice-pool class skill as not pre-selected and a fixed race grant as pre-selected', async () => {
     vi.mocked(dataLoader.fetchClassData).mockResolvedValue({
       skill_proficiencies: 'Choose 2 from Arcana, History', // synthetic parse-shape
     });
 
+    // Choice pool: allowed and attributed to Class, but NOT pre-selected (a choice is not a grant).
     expect(await getSkillInfo('Arcana', {
       rules: '2024',
       class: { name: 'Wizard' },
       race: { name: 'Human' },
     })).toEqual({ isAllowed: true, source: 'Class', isPreSelected: false });
-  });
 
-  it('attributes a fixed race grant and marks it pre-selected', async () => {
+    // Fixed race grant: attributed to Race and pre-selected. The class mock stays active;
+    // Insight sits outside the class pool, so attribution stays purely 'Race'.
     vi.mocked(dataLoader.fetchRaceData).mockResolvedValue({
       skill_proficiencies: 'Insight', // synthetic fixed-grant shape
     });
-
     expect(await getSkillInfo('Insight', {
       rules: '2024',
       class: { name: 'Wizard' },

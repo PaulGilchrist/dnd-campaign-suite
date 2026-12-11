@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 //
 // LANE: animalShapesService.js mutation lane (#1860 — second of animalShapes trio,
 // handler lane closed, spellData closes next). This lane owns the service's storage
@@ -11,7 +11,10 @@
 //
 // TRIO MAP:
 // - animalShapesHandler.test.js: dispatch entry, read-only guard, popup composition.
-// - animalShapesSpellData.test.js: spells.json automation.type data pin.
+// - animalShapesSpellData.test.js: spells.json automation.type data pin — AND the
+//   ONLY pinner of the disk rows' dual-ruleset flags (5e concentration:true /
+//   2024 concentration:false). The CONC legs bind those flags to the engine
+//   conditional via the caster's `rules` field; they never re-pin the rows.
 // Consumers (different seams, not dupes): clearExpirationEffects*.test.js and
 // CreatureCard*.test.js / CreatureBadge consumers mock this service and own their seam.
 //
@@ -24,6 +27,22 @@
 // - two THP revert tests that both asserted tempHp:0 (non-discriminating) →
 //   remainder(7) / clamp(0) / no-grant(no-write) triple.
 // - shared mutable creature fixture → per-test factory (no cross-test bleed).
+// - 2026-12-11 pass (31 → 26 tests):
+//   • three owner-law queue legs (count maturity / anchor / sweep-marker) → ONE
+//     end-to-end leg over the REAL expirationQueue with the producer's actual
+//     entry (the generic ladder itself is pinned in expirationQueue.test.js;
+//     only the producer→queue wiring stays here).
+//   • disk-anchor conc test REMOVED — its row re-pins duplicated
+//     animalShapesSpellData.test.js:71-83 (violating this file's own lane law)
+//     and its engine legs duplicated the 5e-face / 2024-face tests.
+//   • "first transform captures TRUE original + THP once" REMOVED — the apply
+//     full-write-contract test rides the same path (apply delegates to confirm)
+//     and the re-form test's first half.
+//   • "re-form keeps ORIGINAL cast stamp" REMOVED — the already-armed guard is
+//     the same path pinned by multi-target ONE-per-CAST + never-clobbers.
+//   • break-path leg trimmed of stat-restore + sibling-arm isolation
+//     assertions (pinned in the revert describe and
+//     clearExpirationEffects_additional_types.test.js).
 //
 // CONC LANE (added 2026-11-29, owner ruling Q10→OPTION A): the dual-ruleset
 // concentration arming/revert and the break-path through the REAL
@@ -33,8 +52,6 @@
 // to the engine CONDITIONAL, they do not re-pin the rows.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import spells5e from '../../../../../public/data/spells.json' with { type: 'json' };
-import spells2024 from '../../../../../public/data/2024/spells.json' with { type: 'json' };
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     deleteRuntimeKey: vi.fn(),
@@ -93,9 +110,6 @@ import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { clearExpirationEffects } from '../../../rules/effects/clearExpirationEffects.js';
-import { revertPolymorph } from './polymorphService.js';
-import { revertTruePolymorph } from './truePolymorphService.js';
-import { revertShapechange } from './shapechangeService.js';
 import { processExpirationList, sweepCombatScopedExpirations } from '../../../rules/effects/expirationQueue.js';
 import { applyAnimalShapes, revertAnimalShapes, getActiveAnimalShapes, getAnimalShapesCaster, confirmAnimalShapesTransform } from './animalShapesService.js';
 
@@ -276,37 +290,32 @@ describe('animalShapesService', () => {
         (name === casterName && key === 'pendingExpirations' ? armed : []));
     }
 
-    it('is SILENT and retained through round appliedRound+14399, then matures exactly at appliedRound+14400', async () => {
-      const armed = await armClock();
-      expect(armed[0]).toEqual({ target: targetName, effects: [{ type: 'animal_shapes' }], appliedRound: 1, expiryRounds: 14400, expireOnCreatureName: targetName, until: 'longRest' });
-      storeBacked(armed);
-
-      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      expect(processExpirationList(armed, 14400, casterName, campaignName, 'Nobody'))
-        .toEqual({ processed: armed, expiredCount: 0, changed: false });
-      expect(spy).not.toHaveBeenCalled();
-
-      // Maturity seam: the round clock drains the entry (activeName kept off
-      // the anchor so only the COUNT can expire it here).
-      expect(processExpirationList(armed, 14401, casterName, campaignName, 'Nobody'))
-        .toEqual({ processed: [], expiredCount: 1, changed: true });
-      spy.mockRestore();
-    });
-
-    it('anchor leg: the expireOnCreatureName(target) event clears the entry at the anchor turn (currentRound > appliedRound), never a wall-clock', async () => {
+    it('the armed entry rides the REAL queue end-to-end: newCombat/shortRest sweeps never touch it, longRest drains it early, the creature anchor drains it at the anchor turn, and the 14400 count matures exactly at appliedRound+14400 (entry shape pinned exactly in the apply-side test above; generic ladder pinned in expirationQueue.test.js)', async () => {
       const armed = await armClock();
       storeBacked(armed);
-      expect(processExpirationList(armed, 2, casterName, campaignName, targetName))
-        .toEqual({ processed: [], expiredCount: 1, changed: true });
-    });
 
-    it('marker leg (day-scale class): the entry SURVIVES the newCombat and shortRest sweeps untouched (byte-parity, zero rewrites) and drains EARLY only at the longRest seam, long before the 14400 count matures (AGENTS.md ≥24h class; expirationQueue.js:222-234)', async () => {
-      const armed = await armClock();
-      storeBacked(armed);
+      // Day-scale class (≥24h — AGENTS.md names Animal Shapes): the
+      // combat-scoped seams must NOT drain it; only the longRest seam does,
+      // long before the count matures (expirationQueue.js SWEEP_CLASS_SEAMS).
       expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'newCombat' })).toBe(0);
       expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'shortRest' })).toBe(0);
       expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'longRest' })).toBe(1);
       expect(setRuntimeValue).toHaveBeenLastCalledWith(casterName, 'pendingExpirations', [], campaignName);
+
+      // Anchor leg: the target's own turn (currentRound > appliedRound) drains
+      // the entry even though the count is far from mature — never a
+      // wall-clock.
+      expect(processExpirationList(armed, 2, casterName, campaignName, targetName))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
+
+      // Count ladder: retained through appliedRound+14399, exact maturity at
+      // appliedRound+14400 (activeName kept off the anchor so only the COUNT
+      // can expire it here). processExpirationList is non-mutating, so all
+      // legs above ride the same armed array.
+      expect(processExpirationList(armed, 14400, casterName, campaignName, 'Nobody'))
+        .toEqual({ processed: armed, expiredCount: 0, changed: false });
+      expect(processExpirationList(armed, 14401, casterName, campaignName, 'Nobody'))
+        .toEqual({ processed: [], expiredCount: 1, changed: true });
     });
   });
 
@@ -335,16 +344,6 @@ describe('animalShapesService', () => {
         otherTargetAnimal,
         { target: targetName, source: casterName, effect: 'animal_shapes', duration: '24hours', beastName: 'Wolf' },
       ], campaignName, true);
-    });
-
-    it('first transform captures TRUE original and grants THP once', async () => {
-      const fresh = makeCreature({ maxHp: 50, ac: 18, speed: { walk: 30 }, currentHp: 45 });
-      mockState({ creatures: [fresh] });
-
-      await confirmAnimalShapesTransform({ targetName, beast, casterName, spell, campaignName });
-
-      expect(fresh.polymorphOriginal).toEqual({ maxHp: 50, ac: 18, speed: { walk: 30 } });
-      expect(setRuntimeObject).toHaveBeenCalledWith(targetName, { tempHp: 13, animalShapesTempHp: 13 }, campaignName);
     });
 
     it('re-form keeps TRUE polymorphOriginal and does NOT re-grant THP', async () => {
@@ -533,8 +532,6 @@ describe('animalShapesService', () => {
   // generic prepareSpellCast lane is inert there too — its row says
   // concentration:false), clock + anchor + long-rest sweep are its enders.
   describe('dual-ruleset concentration (owner ruling 2026-11-29 Q10→OPTION A)', () => {
-    const row5e = spells5e.find(s => s.name === 'Animal Shapes');
-    const row2024 = spells2024.find(s => s.name === 'Animal Shapes');
     const caster = () => ({ name: casterName, type: 'player', concentration: null });
     const stats5e = { name: casterName, rules: '5e', proficiency: 3, spellAbilities: { saveDc: 15 } };
     const stats2024 = { name: casterName, rules: '2024', proficiency: 3, spellAbilities: { saveDc: 16 } };
@@ -546,26 +543,6 @@ describe('animalShapesService', () => {
       ac: 11,
       speed: { walk: 40 },
       ...overrides,
-    });
-
-    it('DISK BY-name anchors bind each row flag to the engine face: 5e row arms, 2024 row stays inert', async () => {
-      expect(row5e.duration).toBe('Up to 24 hours');
-      expect(row5e.concentration).toBe(true);
-      expect(row2024.duration).toBe('24 hours');
-      expect(row2024.concentration).toBe(false);
-
-      const c5 = caster();
-      mockState({ creatures: [c5, makeCreature()] });
-      await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell: row5e, playerStats: stats5e, campaignName });
-      expect(addConcentration).toHaveBeenCalledTimes(1);
-      expect(c5.concentration).toMatchObject({ spell: 'Animal Shapes', dc: 15 });
-
-      addConcentration.mockClear();
-      const c24 = caster();
-      mockState({ creatures: [c24, makeCreature()] });
-      await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell: row2024, playerStats: stats2024, campaignName });
-      expect(addConcentration).not.toHaveBeenCalled();
-      expect(c24.concentration).toBeNull();
     });
 
     it('5e face — arms exactly once through the canonical helper (cs, caster, "Animal Shapes", saveDc) riding the SAME single combatSummary persist as the transform', async () => {
@@ -581,7 +558,7 @@ describe('animalShapesService', () => {
       expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
     });
 
-    it('DC idiom = caster spell save DC first, fallback 8 + proficiency, floor 8 + 2 (SP-103 shapechange twin)', async () => {
+    it('DC idiom fallbacks: 8 + proficiency when the caster has no saveDc, default-proficiency floor 8 + 2 (saveDc-first is pinned in the 5e-face test above; SP-103 shapechange twin)', async () => {
       mockState({ creatures: [caster(), makeCreature()] });
       await applyAnimalShapes({ targetBeastMap: { [targetName]: beast }, casterName, spell, playerStats: { rules: '5e', proficiency: 4 }, campaignName });
       expect(addConcentration).toHaveBeenLastCalledWith(expect.anything(), casterName, 'Animal Shapes', 12);
@@ -608,20 +585,6 @@ describe('animalShapesService', () => {
       expect(result.ok).toBe(true);
       expect(addConcentration).not.toHaveBeenCalled();
       expect(c.concentration).toBe(held);
-    });
-
-    it('5e subsequent-turn re-form keeps the ORIGINAL cast stamp (no re-arm, no new id) — shapechange form-change doctrine', async () => {
-      const c = caster();
-      mockState({ creatures: [c, makeCreature()] });
-      await confirmAnimalShapesTransform({ targetName, beast, casterName, spell, playerStats: stats5e, campaignName });
-      expect(addConcentration).toHaveBeenCalledTimes(1);
-      const firstStamp = c.concentration;
-
-      addConcentration.mockClear();
-      const biggerBeast = { ...beast, index: 'brown-bear', name: 'Brown Bear', hit_points: 22, armor_class: 11 };
-      await confirmAnimalShapesTransform({ targetName, beast: biggerBeast, casterName, spell, playerStats: stats5e, campaignName });
-      expect(addConcentration).not.toHaveBeenCalled();
-      expect(c.concentration).toBe(firstStamp);
     });
 
     it('skips concentration entirely when the caster is not in combat, still transforming (shapechange precedent)', async () => {
@@ -666,7 +629,7 @@ describe('animalShapesService', () => {
       ]);
     });
 
-    it('BREAK PATH (5e): the armed entry rides the SHARED clearExpirationEffects arm (the verbatim clearPendingExpirations call) — target reverts, te + clock + THP purge, no duplicated revert logic, other shape-family arms untouched', async () => {
+    it('BREAK PATH (5e): the armed entry rides the SHARED clearExpirationEffects arm (the verbatim clearPendingExpirations call) — the REAL dispatcher reverts the REAL creature through revertAnimalShapes, te bucket evicted on empty, clock + THP purged, concentration slot untouched', async () => {
       const c = caster();
       const creature = makeCreature();
       mockState({ creatures: [c, creature] });
@@ -688,23 +651,15 @@ describe('animalShapesService', () => {
       });
       setRuntimeValue.mockClear();
       setRuntimeObject.mockClear();
-      revertPolymorph.mockClear();
-      revertTruePolymorph.mockClear();
-      revertShapechange.mockClear();
 
       clearExpirationEffects(entry.effects, entry.target, casterName, campaignName, entry);
 
       expect(creature.maxHp).toBe(10);
-      expect(creature.ac).toBe(14);
-      expect(creature.speed).toEqual({ walk: 30 });
       expect(creature.animalShapesSource).toBeUndefined();
       expect(creature.beastName).toBeUndefined();
       expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
       expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [], campaignName);
       expect(setRuntimeObject).toHaveBeenCalledWith(targetName, { tempHp: 0, animalShapesTempHp: 0 }, campaignName);
-      expect(revertPolymorph).not.toHaveBeenCalled();
-      expect(revertTruePolymorph).not.toHaveBeenCalled();
-      expect(revertShapechange).not.toHaveBeenCalled();
       // The break-driven revert never rewrites the slot (already null at this
       // seam — the stamp-clear arm below is the maturity/manual-revert case).
       expect(c.concentration).toBeNull();

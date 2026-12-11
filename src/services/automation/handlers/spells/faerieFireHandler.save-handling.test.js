@@ -1,34 +1,43 @@
-// @maintained-by-ai 2026-10-16
+// @maintained-by-ai 2026-12-11
 /**
  * faerieFire TRIO lane #1908 — save-handling OUTCOMES (faerieFireHandler.js).
  * Canonical TRIO SEAM MAP lives in faerieFireHandler.handle.test.js header (#1907).
- *  - #1908 THIS FILE — outlineTarget internals L28-111 (campaign targetEffects SHAPE
- *        incl. re-cast replace-in-place, activeBuffs shape + replace-not-duplicate,
- *        addExpiration enqueue, Invisible-condition removal + removed-log envelope,
- *        addTargetResult payloads, applied-condition and save_result log envelopes with
- *        full own-composition strings), recordFaerieFireSaveSuccess internals L121-140
- *        (payload + success save_result envelope + no-write/no-condition-log guards),
- *        registerSpellConcentration content (areaSpellUtils.js L25-31 via its
- *        combatData/concentrationService/storage mocks + window event dispatch), and the
- *        per-target ability_use log envelopes L188-193/L207-213 (content pins only —
- *        prompt OPTIONS and immunity-gate COUNTS belong to #1907, never re-absorbed).
- *  - #1907 faerieFireHandler.handle.test.js — handle orchestration (selection, prompt
- *        options, gate counts, mixed-dispatch smoke). Closes there: 'should return early
- *        when all creatures are the caster' — no duplicate here (verified 2026-10-16).
- *  - #1909 faerieFireHandler.summary.test.js — owns faerieFireSummary L142-148 template
- *        (smoke only here: the immunity/advantage wording below is pinned on the
- *        outlineTarget LOG note, not the popup summary) plus runtime-store fallbacks,
- *        addEntry .catch() exercises, and the concentration-DC proficiency fallback.
+ *  - #1908 THIS FILE — owns the save-outcome internals: outlineTarget (campaign
+ *        targetEffects SHAPE written via writeTargetEffectsBucket, target
+ *        activeBuffs shape + conditionImmunity, the remove_faerie_fire backstop
+ *        expiration {rounds:10, until:'combat'} per the owner duration law,
+ *        Invisible-condition removal + removal log, unrelated-conditions no-touch),
+ *        recordFaerieFireSaveSuccess (success payload + save_result envelope +
+ *        zero-write guard), the per-target ability_use log envelopes (content pins
+ *        only — prompt OPTIONS and immunity-gate COUNTS belong to #1907, never
+ *        re-absorbed), and the registerSpellConcentration wiring (areaSpellUtils.js
+ *        runs LIVE over the combatData/concentrationService/storage mocks + the
+ *        window combat-summary-updated dispatch).
+ *  - #1907 faerieFireHandler.handle.test.js — handle orchestration (selection,
+ *        prompt options, gate counts, mixed-dispatch smoke). Closes there:
+ *        'should return early when all creatures are the caster' — no duplicate here.
+ *  - #1909 faerieFireHandler.summary.test.js — owns the faerieFireSummary template,
+ *        runtime-store fallbacks (null/non-array legs incl. the activeConditions
+ *        no-write fallback), per-site addEntry .catch() exercises, and the
+ *        concentration-DC proficiency fallback.
  *
- * Trimmed 2026-10-16 (23→18): summary-notes pin → #1909; duplicate concentration-DC
- * saveDc-value pin dropped (same branch as the 16-pin); applied-condition log pair,
- * ability_use pair, and success no-condition-log merged into their envelope owners;
- * dead addEventListenerSpy removed; own-lane pins tightened to exact objects.
+ * Trimmed 2026-12-11 (18→10), consolidations only where the execution path was
+ * identical: the three failed-save state writes (te + buffs + expiration) → one
+ * outcome test; the two re-cast replace-in-place tests → one (the te leg was weak
+ * — it cast AS the existing source, so retargeting was never proven; both legs now
+ * seed distinct old sources and expect the new caster's source); the applied-note +
+ * save_result-failure + addTargetResult trio → one record test; the three
+ * successful-save tests → one; concentration-DC + window-event → one. STRENGTHENED:
+ * the invisible-absent no-touch test now seeds ['blinded'], so a strip-everything
+ * bug fails here too (the old [] seed could not distinguish that bug).
  *
- * Caller liveness (verified at source 2026-10-16): automation/index.js L274/L586
- * `faerie_fire: handleFaerieFire` (dynamic dispatch map); automationRouter.js L255;
- * meta from rules/features/faerieFireService.js; te consumers conditionEffects.js L510,
- * clearExpirationEffects.js L163/L435 ('remove_faerie_fire'), concentrationService.js L334.
+ * Caller liveness (verified at source 2026-12-11): rules/features/faerieFireService.js
+ * triggerFaerieFire → executeHandler → HANDLER_MAP `faerie_fire: handleFaerieFire`
+ * (automation/index.js L562, import L269). Live consumers of the emitted te/buffs:
+ * clearExpirationEffects.js ('remove_faerie_fire' → handleRemoveFaerieFire L571),
+ * concentrationService.js clearFaerieFire L347. (The 2026-10-16 header cited
+ * automationRouter.js L255 — faerie_fire is not routed there; dispatch is the
+ * index.js HANDLER_MAP.)
  *
  * Captured-listener pattern: makeSaveListener returns a pre-resolved promise — handle
  * awaits its own chain, so no setTimeout / vi.waitFor graces anywhere in this file.
@@ -45,6 +54,7 @@ import * as expirations from '../../../rules/effects/expirations.js';
 import * as combatData from '../../../encounters/combatData.js';
 import * as concentrationService from '../../../combat/concentration/concentrationService.js';
 import * as damageRollback from '../../common/damageRollback.js';
+import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
 
 vi.mock('../../common/savePrompt.js', () => ({
@@ -60,9 +70,13 @@ vi.mock('../../../ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
 }));
 
+// deleteRuntimeKey included because targetEffectsBucket.js (LIVE here) imports it
+// for the drain-to-evict empty-bucket branch — the handler never empties the bucket,
+// but the mock surface must match the module's imports.
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -150,9 +164,65 @@ describe('faerieFireHandler.save-handling', () => {
     vi.resetAllMocks();
   });
 
-  describe('failed save — outlineTarget writes', () => {
-    it('should write exact faerie_fire targetEffect on failed save', async () => {
+  describe('failed save — outlineTarget effect state', () => {
+    it('should apply the full outlined-effect state: targetEffect, activeBuffs, and a 10-round combat backstop expiration', async () => {
       setupFailedSaveMock();
+
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      // te SHAPE via writeTargetEffectsBucket — the only campaign te writer in this lane.
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'campaign',
+        'targetEffects',
+        [{ target: 'Goblin', effect: 'faerie_fire', source: 'TestCaster', duration: 'concentration' }],
+        campaignName,
+      );
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'Goblin',
+        'activeBuffs',
+        [{
+          name: 'Faerie Fire',
+          effect: 'faerie_fire',
+          duration: 'Concentration, up to 1 minute',
+          source: 'TestCaster',
+          conditionImmunity: ['invisible'],
+        }],
+        campaignName,
+      );
+      // Owner duration law: the authored 'Concentration, up to 1 minute' backstop
+      // clock is {rounds:10, until:'combat'} — concentration stays the primary ender.
+      expect(expirations.addExpiration).toHaveBeenCalledWith({
+        attackerName: 'TestCaster',
+        targetName: 'Goblin',
+        effects: [{ type: 'remove_faerie_fire' }],
+        campaignName,
+        rounds: 10,
+        until: 'combat',
+      });
+    });
+
+    it('should replace an existing effect and buff in place on re-cast, retargeting the source to the new caster', async () => {
+      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
+      savePrompt.buildSaveDc.mockReturnValue(15);
+      // Stale rows from DIFFERENT casters: a length-1 write carrying the current
+      // caster's source proves replace-in-place + retarget on both lanes at once.
+      mockGetRuntimeValue((playerName, key) => {
+        if (key === 'targetEffects') {
+          return [{ target: 'Goblin', effect: 'faerie_fire', source: 'OldCaster', duration: 'concentration' }];
+        }
+        if (key === 'activeBuffs') {
+          return [{
+            name: 'Faerie Fire',
+            effect: 'faerie_fire',
+            duration: 'Concentration, up to 1 minute',
+            source: 'AncientFaerie',
+            conditionImmunity: ['invisible'],
+          }];
+        }
+        if (key === 'activeConditions') return [];
+        return null;
+      });
+      savePrompt.createSaveListener.mockReturnValue(makeSaveListener({ success: false }));
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
@@ -162,13 +232,6 @@ describe('faerieFireHandler.save-handling', () => {
         [{ target: 'Goblin', effect: 'faerie_fire', source: 'TestCaster', duration: 'concentration' }],
         campaignName,
       );
-    });
-
-    it('should write exact activeBuffs entry with invisible immunity on failed save', async () => {
-      setupFailedSaveMock();
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Goblin',
         'activeBuffs',
@@ -183,85 +246,7 @@ describe('faerieFireHandler.save-handling', () => {
       );
     });
 
-    it('should register remove_faerie_fire expiration on failed save', async () => {
-      setupFailedSaveMock();
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(expirations.addExpiration).toHaveBeenCalledWith({
-        attackerName: 'TestCaster',
-        targetName: 'Goblin',
-        effects: [{ type: 'remove_faerie_fire' }],
-        campaignName,
-        rounds: 10,
-        until: 'combat',
-      });
-    });
-
-    it('should replace existing faerie_fire targetEffect in place when re-casting on same target', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-      const existingEffect = {
-        target: 'Goblin',
-        effect: 'faerie_fire',
-        source: 'OldCaster',
-        duration: 'concentration',
-      };
-      mockGetRuntimeValue((playerName, key) => {
-        if (key === 'targetEffects') return [existingEffect];
-        if (key === 'activeBuffs') return [];
-        if (key === 'activeConditions') return [];
-        return null;
-      });
-      savePrompt.createSaveListener.mockReturnValue(makeSaveListener({ success: false }));
-
-      await handle(makeAction(), makePlayerStats({ name: 'OldCaster' }), campaignName, null);
-
-      const targetEffectsCall = runtimeState.setRuntimeValue.mock.calls.find(
-        call => call[0] === 'campaign' && call[1] === 'targetEffects'
-      );
-      // Replace-in-place: single entry, source retargeted to the new caster.
-      expect(targetEffectsCall).toBeDefined();
-      expect(targetEffectsCall[2]).toEqual([
-        { target: 'Goblin', effect: 'faerie_fire', source: 'OldCaster', duration: 'concentration' },
-      ]);
-    });
-
-    it('should replace existing faerie_fire buff in activeBuffs instead of duplicating', async () => {
-      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
-      savePrompt.buildSaveDc.mockReturnValue(15);
-      const staleBuff = {
-        name: 'Faerie Fire',
-        effect: 'faerie_fire',
-        duration: 'Concentration, up to 1 minute',
-        source: 'AncientFaerie',
-        conditionImmunity: ['invisible'],
-      };
-      mockGetRuntimeValue((playerName, key) => {
-        if (key === 'targetEffects') return [];
-        if (key === 'activeBuffs') return [staleBuff];
-        if (key === 'activeConditions') return [];
-        return null;
-      });
-      savePrompt.createSaveListener.mockReturnValue(makeSaveListener({ success: false }));
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const buffsCall = runtimeState.setRuntimeValue.mock.calls.find(
-        call => call[0] === 'Goblin' && call[1] === 'activeBuffs'
-      );
-      expect(buffsCall).toBeDefined();
-      // Length 1 AND source switched to the current caster — proves replace, not keep.
-      expect(buffsCall[2]).toEqual([{
-        name: 'Faerie Fire',
-        effect: 'faerie_fire',
-        duration: 'Concentration, up to 1 minute',
-        source: 'TestCaster',
-        conditionImmunity: ['invisible'],
-      }]);
-    });
-
-    it('should remove invisible condition and log the removal envelope', async () => {
+    it('should remove the invisible condition and log the removal envelope', async () => {
       damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
       savePrompt.buildSaveDc.mockReturnValue(15);
       mockGetRuntimeValue((playerName, key) => {
@@ -281,7 +266,6 @@ describe('faerieFireHandler.save-handling', () => {
         campaignName,
       );
 
-      const { addEntry } = await import('../../../ui/logService.js');
       const removedEntry = addEntry.mock.calls.find(
         ([, entry]) => entry.type === 'condition' && entry.action === 'removed'
       );
@@ -293,8 +277,18 @@ describe('faerieFireHandler.save-handling', () => {
       }));
     });
 
-    it('should not touch activeConditions when invisible is absent', async () => {
-      setupFailedSaveMock();
+    it('should leave other conditions untouched when the target is not invisible', async () => {
+      damageUtils.getCombatContext.mockResolvedValue(baseCombatContext);
+      savePrompt.buildSaveDc.mockReturnValue(15);
+      // A non-invisible condition is seeded so a strip-everything bug (rewriting or
+      // emptying the list without an invisible match) fails this no-write assertion.
+      mockGetRuntimeValue((playerName, key) => {
+        if (key === 'targetEffects') return [];
+        if (key === 'activeBuffs') return [];
+        if (key === 'activeConditions') return ['blinded'];
+        return null;
+      });
+      savePrompt.createSaveListener.mockReturnValue(makeSaveListener({ success: false }));
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
@@ -308,12 +302,11 @@ describe('faerieFireHandler.save-handling', () => {
   });
 
   describe('failed save — log and rollback envelopes', () => {
-    it('should log condition applied entry with full outline note', async () => {
+    it('should record the failed save: condition-applied note, save_result envelope, and rollback result', async () => {
       setupFailedSaveMock();
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      const { addEntry } = await import('../../../ui/logService.js');
       const appliedEntry = addEntry.mock.calls.find(
         ([, entry]) => entry.type === 'condition' && entry.action === 'applied'
       );
@@ -324,14 +317,7 @@ describe('faerieFireHandler.save-handling', () => {
         reason: 'Faerie Fire spell',
         note: 'Goblin is outlined by Faerie Fire: sheds Dim Light in 10-foot radius, is immune to the Invisible condition, and attack rolls against it have Advantage.',
       }));
-    });
 
-    it('should log save_result failure envelope with full description', async () => {
-      setupFailedSaveMock();
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const { addEntry } = await import('../../../ui/logService.js');
       const saveResultEntry = addEntry.mock.calls.find(
         ([, entry]) => entry.type === 'save_result' && entry.success === false
       );
@@ -346,20 +332,28 @@ describe('faerieFireHandler.save-handling', () => {
         success: false,
         description: 'Goblin failed DEX save against Faerie Fire. Outlined in light.',
       });
+
+      expect(damageRollback.addTargetResult).toHaveBeenCalledWith(campaignName, {
+        targetName: 'Goblin',
+        saveResult: 'failure',
+        roll: 0,
+        total: 0,
+        conditions: ['faerie_fire'],
+        appliedDamage: 0,
+      });
     });
 
-    it('should log ability_use prompt entry with action.name, DC, and promptId', async () => {
+    it('should log the ability_use prompt entry with the action name, DC, and promptId', async () => {
       setupFailedSaveMock();
 
+      // Custom name proves abilityName follows action.name (not a hardcoded 'Faerie Fire').
       const customAction = { name: 'My Faerie Fire', automation: { type: 'faerie_fire', saveType: 'DEX', saveDc: 15 } };
       await handle(customAction, makePlayerStats(), campaignName, null);
 
-      const { addEntry } = await import('../../../ui/logService.js');
       const abilityEntry = addEntry.mock.calls.find(
         ([, entry]) => entry.type === 'ability_use' && entry.promptId
       );
       expect(abilityEntry).toBeDefined();
-      // abilityName follows action.name (custom here); description is handle's own template.
       expect(abilityEntry[1]).toEqual({
         type: 'ability_use',
         characterName: 'TestCaster',
@@ -369,7 +363,7 @@ describe('faerieFireHandler.save-handling', () => {
       });
     });
 
-    it('should log ability_use entry for immune creature without a promptId', async () => {
+    it('should log an ability_use entry for an immune creature without a promptId', async () => {
       const combatWithImmune = {
         ...baseCombatContext,
         creatures: [
@@ -383,7 +377,6 @@ describe('faerieFireHandler.save-handling', () => {
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-      const { addEntry } = await import('../../../ui/logService.js');
       const immuneEntry = addEntry.mock.calls.find(
         ([, entry]) => entry.type === 'ability_use' && entry.description?.includes('immune')
       );
@@ -395,43 +388,20 @@ describe('faerieFireHandler.save-handling', () => {
         description: 'IronGolem is immune to Faerie Fire (DEX immunity).',
       });
     });
-
-    it('should call addTargetResult with failure details', async () => {
-      setupFailedSaveMock();
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(damageRollback.addTargetResult).toHaveBeenCalledWith(campaignName, {
-        targetName: 'Goblin',
-        saveResult: 'failure',
-        roll: 0,
-        total: 0,
-        conditions: ['faerie_fire'],
-        appliedDamage: 0,
-      });
-    });
   });
 
   describe('successful save — recordFaerieFireSaveSuccess', () => {
-    it('should write no state and log no condition when save succeeds', async () => {
+    it('should write no effect state and record the success outcome', async () => {
       setupSuccessfulSaveMock();
 
       await handle(makeAction(), makePlayerStats(), campaignName, null);
 
+      // Zero-application guard: no state writes, no expiration, no condition log.
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-
-      const { addEntry } = await import('../../../ui/logService.js');
-      const faerieConditionEntry = addEntry.mock.calls.find(
+      expect(addEntry.mock.calls.find(
         ([, entry]) => entry.type === 'condition' && entry.action === 'applied' && entry.condition === 'Faerie Fire'
-      );
-      expect(faerieConditionEntry).toBeUndefined();
-    });
-
-    it('should call addTargetResult with success details', async () => {
-      setupSuccessfulSaveMock();
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      )).toBeUndefined();
 
       expect(damageRollback.addTargetResult).toHaveBeenCalledWith(campaignName, {
         targetName: 'Goblin',
@@ -441,14 +411,7 @@ describe('faerieFireHandler.save-handling', () => {
         conditions: [],
         appliedDamage: 0,
       });
-    });
 
-    it('should log save_result success envelope with full description', async () => {
-      setupSuccessfulSaveMock();
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      const { addEntry } = await import('../../../ui/logService.js');
       const saveResultEntry = addEntry.mock.calls.find(
         ([, entry]) => entry.type === 'save_result' && entry.success === true
       );
@@ -466,13 +429,15 @@ describe('faerieFireHandler.save-handling', () => {
     });
   });
 
-  describe('concentration', () => {
-    it('should register concentration from spellAbilities.saveDc and persist summary', async () => {
+  describe('concentration registration', () => {
+    it('should register concentration from spellAbilities.saveDc, persist the summary, and dispatch combat-summary-updated', async () => {
       const summary = { creatures: [{ name: 'TestCaster' }, { name: 'Goblin' }] };
       combatData.getCombatSummary.mockReturnValue(summary);
       setupSuccessfulSaveMock();
 
       const playerStats = makePlayerStats({ spellAbilities: { saveDc: 16 } });
+      const dispatchEventSpy = vi.spyOn(window, 'dispatchEvent');
+
       await handle(makeAction(), playerStats, campaignName, null);
 
       expect(concentrationService.addConcentration).toHaveBeenCalledWith(
@@ -482,9 +447,11 @@ describe('faerieFireHandler.save-handling', () => {
         16,
       );
       expect(storage.set).toHaveBeenCalledWith('combatSummary', summary, campaignName);
+      expect(dispatchEventSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'combat-summary-updated' }));
+      dispatchEventSpy.mockRestore();
     });
 
-    it('should not register concentration when combat summary is null', async () => {
+    it('should skip concentration registration when there is no combat summary', async () => {
       combatData.getCombatSummary.mockReturnValue(null);
       setupSuccessfulSaveMock();
 
@@ -492,19 +459,6 @@ describe('faerieFireHandler.save-handling', () => {
 
       expect(concentrationService.addConcentration).not.toHaveBeenCalled();
       expect(storage.set).not.toHaveBeenCalled();
-    });
-
-    it('should dispatch window event for combat-summary-updated', async () => {
-      const summary = { creatures: [{ name: 'TestCaster' }, { name: 'Goblin' }] };
-      combatData.getCombatSummary.mockReturnValue(summary);
-      setupSuccessfulSaveMock();
-
-      const dispatchEventSpy = vi.spyOn(window, 'dispatchEvent');
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(dispatchEventSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'combat-summary-updated' }));
-      dispatchEventSpy.mockRestore();
     });
   });
 });

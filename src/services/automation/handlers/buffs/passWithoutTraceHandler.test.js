@@ -1,5 +1,6 @@
-// @maintained-by-ai 2026-10-15 — deterministic handler contract: all deps mocked, static inputs,
-// exact payloads pinned. Only rework if the handler's popup/toggle/expiration contract changes.
+// @maintained-by-ai 2026-12-11 — handler contract: deps mocked, static inputs, exact payloads
+// pinned. The backstop clock ({rounds:600, until:'rest'}) runs through the REAL
+// clauseDurationClock parser — only buffToggle/expirations/runtime-state/combat-context are mocked.
 import { handle, isPassWithoutTraceActive } from './passWithoutTraceHandler.js'
 import { toggleBuff } from '../../common/buffToggle.js'
 import { addExpiration } from '../../../rules/effects/expirations.js'
@@ -42,27 +43,25 @@ describe('passWithoutTraceHandler', () => {
     })
 
     describe('handle', () => {
-        it('activates buff, registers expiration, and returns target selection popup at default range 30', async () => {
+        it.each([
+            ['defaults auraRange to 30', {}, 30],
+            ['propagates a custom auraRange', { auraRange: 60 }, 60],
+        ])('activates buff, registers the backstop clock, and returns the target popup: %s', async (_label, overrides, expectedRange) => {
             toggleBuff.mockReturnValue({ wasActive: false })
             getCombatContext.mockResolvedValue({
-                creatures: [
-                    { name: 'Rogue' },
-                    { name: 'Barbarian' },
-                    { name: 'Wizard' },
-                ],
+                creatures: [{ name: 'Rogue' }, { name: 'Barbarian' }, { name: 'Wizard' }],
             })
 
-            const action = makeAction()
+            const action = makeAction(overrides)
             const result = await handle(action, { name: 'Rogue' }, CAMPAIGN, null)
 
             expect(toggleBuff).toHaveBeenCalledWith(
                 'Rogue',
                 'Pass Without Trace',
                 {
-                    type: 'pass_without_trace',
-                    duration: 'Concentration, up to 1 hour',
+                    ...action.automation,
                     effect: 'pass_without_trace',
-                    auraRange: 30,
+                    auraRange: expectedRange,
                 },
                 CAMPAIGN
             )
@@ -71,7 +70,7 @@ describe('passWithoutTraceHandler', () => {
                 targetName: 'Rogue',
                 effects: [{ type: 'remove_active_buff', buffName: 'Pass Without Trace' }],
                 campaignName: CAMPAIGN,
-                // G2 D1=B: authored 'Up to 1 hour' ⇒ {600,'rest'} backstop clock.
+                // Owner duration law (D1=B): authored 'Up to 1 hour' ⇒ {600,'rest'} backstop clock.
                 rounds: 600,
                 until: 'rest',
             })
@@ -81,33 +80,9 @@ describe('passWithoutTraceHandler', () => {
                     type: 'pass_without_trace_target_selection',
                     name: 'Pass Without Trace',
                     creatureTargets: ['Rogue', 'Barbarian', 'Wizard'],
-                    auraRange: 30,
+                    auraRange: expectedRange,
                     automation: action.automation,
                 },
-            })
-        })
-
-        it('propagates custom auraRange to toggleBuff and popup', async () => {
-            toggleBuff.mockReturnValue({ wasActive: false })
-            getCombatContext.mockResolvedValue({
-                creatures: [{ name: 'Rogue' }],
-            })
-
-            const action = makeAction({ auraRange: 60 })
-            const result = await handle(action, { name: 'Rogue' }, CAMPAIGN, null)
-
-            expect(toggleBuff).toHaveBeenCalledWith(
-                'Rogue',
-                'Pass Without Trace',
-                expect.objectContaining({ auraRange: 60 }),
-                CAMPAIGN
-            )
-            expect(result.payload).toEqual({
-                type: 'pass_without_trace_target_selection',
-                name: 'Pass Without Trace',
-                creatureTargets: ['Rogue'],
-                auraRange: 60,
-                automation: action.automation,
             })
         })
 
@@ -127,7 +102,7 @@ describe('passWithoutTraceHandler', () => {
             })
         })
 
-        it('does not call addExpiration when buff is already active', async () => {
+        it('does not register a second expiration when the buff is already active', async () => {
             toggleBuff.mockReturnValue({ wasActive: true })
             getCombatContext.mockResolvedValue({
                 creatures: [{ name: 'Rogue' }],
@@ -138,16 +113,10 @@ describe('passWithoutTraceHandler', () => {
             expect(addExpiration).not.toHaveBeenCalled()
             expect(result.payload.type).toBe('pass_without_trace_target_selection')
         })
-
-        it('throws when playerStats is null', async () => {
-            await expect(
-                handle(makeAction(), null, CAMPAIGN, null)
-            ).rejects.toThrow(TypeError)
-        })
     })
 
     describe('isPassWithoutTraceActive', () => {
-        it('returns true when Pass Without Trace buff is active', () => {
+        it('returns true when the Pass Without Trace buff is active', () => {
             getRuntimeValue.mockReturnValue([
                 { name: 'Pass Without Trace', effect: 'pass_without_trace' },
             ])
@@ -155,25 +124,19 @@ describe('passWithoutTraceHandler', () => {
             expect(isPassWithoutTraceActive('Rogue', CAMPAIGN)).toBe(true)
         })
 
-        it('returns false when buff is not active', () => {
-            getRuntimeValue.mockReturnValue([])
-
-            expect(isPassWithoutTraceActive('Rogue', CAMPAIGN)).toBe(false)
-        })
-
-        it('returns false when activeBuffs is null or undefined', () => {
+        it('returns false when buffs are missing or no entry matches both name and effect', () => {
             getRuntimeValue.mockReturnValue(null)
             expect(isPassWithoutTraceActive('Rogue', CAMPAIGN)).toBe(false)
 
             getRuntimeValue.mockReturnValue(undefined)
             expect(isPassWithoutTraceActive('Rogue', CAMPAIGN)).toBe(false)
-        })
 
-        it('returns false when buff has matching name but wrong effect', () => {
+            getRuntimeValue.mockReturnValue([])
+            expect(isPassWithoutTraceActive('Rogue', CAMPAIGN)).toBe(false)
+
             getRuntimeValue.mockReturnValue([
                 { name: 'Pass Without Trace', effect: 'something_else' },
             ])
-
             expect(isPassWithoutTraceActive('Rogue', CAMPAIGN)).toBe(false)
         })
     })

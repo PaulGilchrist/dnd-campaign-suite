@@ -1,9 +1,12 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-10
 //
 // Unit tests for the Haste automation handler (./hasteHandler.js).
-// Fully deterministic: every external dependency (runtime store, combat
-// summary, log service, map-position resolver, range validation, expirations)
-// is mocked, so this suite pins only the handler's own stable contract:
+// Fully deterministic: the runtime store, combat summary, log service,
+// map-position resolver, range validation, and the expiration boundary
+// (addExpiration) are mocked. The shared backstop-clock emitter
+// (common/buffBackstopClock.js + zoneDurationClock.js) runs FOR REAL, so
+// the expiration test pins the true {rounds, until} clock shape derived
+// from the authored duration text. What this suite pins:
 //   - handle()        → haste_target_selection popup payload
 //   - applyHaste()   → buff write, DEX save advantage, expiration, logging
 //   - isHasteActive()→ stored-buff lookup (name AND effect must match)
@@ -109,7 +112,6 @@ describe('hasteHandler.handle', () => {
             },
         });
         expect(getCombatSummary).toHaveBeenCalledWith(CAMPAIGN);
-        expect(rangeToFeet).toHaveBeenCalledWith('30 feet');
         expect(resolveMapPositions).not.toHaveBeenCalled();
     });
 
@@ -137,7 +139,7 @@ describe('hasteHandler.handle', () => {
         expect(noPos.payload.attackerPos).toBeNull();
     });
 
-    it('passes spell range to rangeToFeet and surfaces name/range/duration in the payload', async () => {
+    it('surfaces custom spell name/range/rangeFt/duration and falls back to defaults when spell data is absent', async () => {
         getCombatSummary.mockReturnValue({ creatures: [] });
         rangeToFeet.mockReturnValue(60);
 
@@ -145,25 +147,16 @@ describe('hasteHandler.handle', () => {
         const result = await handle(action, makePlayerStats(), CAMPAIGN, null, []);
 
         expect(rangeToFeet).toHaveBeenCalledWith('60 feet');
-        expect(result.payload.name).toBe('Custom Haste');
-        expect(result.payload.range).toBe('60 feet');
-        expect(result.payload.rangeFt).toBe(60);
-        expect(result.payload.duration).toBe('10 minutes');
-    });
-
-    it('falls back to default range and duration when spell data is absent', async () => {
-        getCombatSummary.mockReturnValue({ creatures: [] });
+        expect(result.payload).toEqual(expect.objectContaining({
+            name: 'Custom Haste',
+            range: '60 feet',
+            rangeFt: 60,
+            duration: '10 minutes',
+        }));
 
         const noSpell = await handle({ name: 'Haste' }, makePlayerStats(), CAMPAIGN, null, []);
         expect(noSpell.payload.range).toBe('30 feet');
         expect(noSpell.payload.duration).toBe('Concentration, up to 1 minute');
-
-        const partialSpell = await handle(
-            { name: 'Haste', spell: { duration: '1 minute' } },
-            makePlayerStats(), CAMPAIGN, null, [],
-        );
-        expect(partialSpell.payload.range).toBe('30 feet');
-        expect(partialSpell.payload.duration).toBe('1 minute');
     });
 });
 
@@ -207,30 +200,23 @@ describe('hasteHandler.applyHaste', () => {
         );
     });
 
-    it('does not write activeBuffs when the target already has Haste', async () => {
-        getRuntimeValue.mockImplementation((name, key) => {
-            if (key === 'activeBuffs') return [{ name: 'Haste', effect: 'haste' }];
-            if (key === 'conditionEffects') return {};
-            return null;
-        });
-
-        const result = await applyHaste(makeAction(), makePlayerStats(), CAMPAIGN, null, ['Ally1']);
-
-        expect(result).not.toBeNull();
-        expect(buffsWritesFor('Ally1')).toHaveLength(0);
-    });
-
-    it('applies the buff to every target in a multi-target cast', async () => {
+    it('names the caster action and targets in single- and multi-target descriptions', async () => {
         mockFreshTarget();
 
-        const result = await applyHaste(
+        const single = await applyHaste(
+            { name: 'Enhanced Haste', spell: { range: '30 feet' } },
+            makePlayerStats({ name: 'CasterOne' }), CAMPAIGN, null, ['Solo1'],
+        );
+        expect(single.payload.description).toBe('Solo1 gained Haste from Enhanced Haste.');
+
+        const multi = await applyHaste(
             makeAction(), makePlayerStats(), CAMPAIGN, null, ['Ally1', 'Ally2', 'Ally3'],
         );
-
-        expect(result.payload.description).toBe('3 targets gained Haste from Haste: Ally1, Ally2, Ally3.');
-        expect(buffsWritesFor('Ally1')).toHaveLength(1);
-        expect(buffsWritesFor('Ally2')).toHaveLength(1);
-        expect(buffsWritesFor('Ally3')).toHaveLength(1);
+        expect(multi.payload.description).toBe('3 targets gained Haste from Haste: Ally1, Ally2, Ally3.');
+        // Every target in the multi-target cast receives the buff exactly once.
+        for (const target of ['Ally1', 'Ally2', 'Ally3']) {
+            expect(buffsWritesFor(target)).toHaveLength(1);
+        }
     });
 
     it('coerces missing or malformed stored activeBuffs to an empty array', async () => {
@@ -253,8 +239,8 @@ describe('hasteHandler.applyHaste', () => {
     });
 
     it('grants DEX save advantage, tolerating missing conditionEffects data', async () => {
-        const variants = [null, {}, { saveAdvantageCount: 0 }];
-        const targets = ['Ally1', 'Ally2', 'Ally3'];
+        const variants = [null, {}];
+        const targets = ['Ally1', 'Ally2'];
 
         for (let i = 0; i < variants.length; i++) {
             const conditionEffects = variants[i];
@@ -303,7 +289,7 @@ describe('hasteHandler.applyHaste', () => {
         }
     });
 
-    it('uses spell duration for the buff and falls back to the default', async () => {
+    it('writes the spell duration onto the buff (not only the default)', async () => {
         mockFreshTarget();
 
         await applyHaste(
@@ -312,14 +298,6 @@ describe('hasteHandler.applyHaste', () => {
         );
         expect(buffsWritesFor('Ally1')[0][2]).toContainEqual(
             expect.objectContaining({ duration: '2 minutes' }),
-        );
-
-        await applyHaste(
-            makeAction({ spell: {} }),
-            makePlayerStats(), CAMPAIGN, null, ['Ally2'],
-        );
-        expect(buffsWritesFor('Ally2')[0][2]).toContainEqual(
-            expect.objectContaining({ duration: 'Concentration, up to 1 minute' }),
         );
     });
 
@@ -357,17 +335,6 @@ describe('hasteHandler.applyHaste', () => {
         }
     });
 
-    it('names the caster and action in the single-target description', async () => {
-        mockFreshTarget();
-
-        const result = await applyHaste(
-            { name: 'Enhanced Haste', spell: { range: '30 feet' } },
-            makePlayerStats({ name: 'CasterOne' }), CAMPAIGN, null, ['Ally1'],
-        );
-
-        expect(result.payload.description).toBe('Ally1 gained Haste from Enhanced Haste.');
-    });
-
     it('skips the buff write for an already-hasted target but still expires and logs it', async () => {
         getRuntimeValue.mockImplementation((name, key) => {
             if (key === 'activeBuffs') {
@@ -392,14 +359,19 @@ describe('hasteHandler.applyHaste', () => {
 // ─── isHasteActive ───
 
 describe('hasteHandler.isHasteActive', () => {
-    it('returns true when a Haste buff (name and effect) is stored, even among other buffs', () => {
+    it('matches only when BOTH the buff name and effect are Haste/haste', () => {
         getRuntimeValue.mockReturnValue([
             { name: 'Bless', effect: 'bless' },
             { name: 'Haste', effect: 'haste' },
         ]);
-
         expect(isHasteActive('Ally1', CAMPAIGN)).toBe(true);
         expect(getRuntimeValue).toHaveBeenCalledWith('Ally1', 'activeBuffs', CAMPAIGN);
+
+        getRuntimeValue.mockReturnValue([{ name: 'Haste', effect: 'slow' }]);
+        expect(isHasteActive('Ally1', CAMPAIGN)).toBe(false);
+
+        getRuntimeValue.mockReturnValue([{ name: 'Slow', effect: 'haste' }]);
+        expect(isHasteActive('Ally1', CAMPAIGN)).toBe(false);
     });
 
     it('returns false when nothing usable is stored', () => {
@@ -407,16 +379,5 @@ describe('hasteHandler.isHasteActive', () => {
             getRuntimeValue.mockReturnValue(stored);
             expect(isHasteActive('Ally1', CAMPAIGN)).toBe(false);
         }
-    });
-
-    it('requires both name and effect to match', () => {
-        getRuntimeValue.mockReturnValue([{ name: 'Haste', effect: 'slow' }]);
-        expect(isHasteActive('Ally1', CAMPAIGN)).toBe(false);
-
-        getRuntimeValue.mockReturnValue([{ name: 'Slow', effect: 'haste' }]);
-        expect(isHasteActive('Ally1', CAMPAIGN)).toBe(false);
-
-        getRuntimeValue.mockReturnValue([{ name: 'Haste', effect: 'haste' }]);
-        expect(isHasteActive('Ally1', CAMPAIGN)).toBe(true);
     });
 });

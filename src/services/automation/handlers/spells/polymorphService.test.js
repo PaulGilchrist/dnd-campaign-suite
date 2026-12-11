@@ -1,41 +1,25 @@
-// @maintained-by-ai 2026-10-17
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-
+// @maintained-by-ai 2026-12-11
 /**
- * polymorphService.test.js — lane #1937, SECOND of the polymorph PAIR
- * (sibling #1936 polymorphHandler.test.js closes first). Closes the family.
- *
- * Split (recorded at polymorphHandler.test.js header): handler lane is pure
- * gating + payload building with ZERO writes; THIS lane owns:
+ * polymorphService.test.js — SECOND of the polymorph PAIR (sibling
+ * polymorphHandler.test.js closes first: pure gating + payload building with
+ * ZERO writes). THIS lane owns the real polymorphService — every other test
+ * file in the repo mocks this module, so these are its only behavioral pins:
  * - applyPolymorph invocation shape (exact-key action object, arg identity,
- *   DC/slot resolution order, non-polymorph gate)
+ *   DC/slot resolution order, non-polymorph gate, handler-throw resilience)
  * - confirmPolymorphTransform application semantics (form-stat swap,
  *   polymorphOriginal snapshot, tempHp/polymorphTempHp, targetEffects
- *   rewrite, concentration, pendingExpirations)
+ *   rewrite, concentration, pendingExpirations, log)
  * - revertPolymorph (restore, tempHp subtraction, caster recovery)
  *
  * Production-caller liveness (verified 2026-10-16):
- * - applyPolymorph ← useSimpleSpellHandlers.js:153 and useComplexSpellHandlers.js:81.
+ * - applyPolymorph ← useSimpleSpellHandlers.js / useComplexSpellHandlers.js.
  *   Both pass metaCtx `{ polymorphTarget, characters }` — NEVER spellSaveDc /
  *   slotLevel — so the production DC path is playerStats.spellAbilities.saveDc
  *   and the production slot path is spell.level. Pinned as the primary shape.
- * - confirmPolymorphTransform ← CharSheet.jsx:232 (polymorph_select popup
- *   confirm, after popup registered by handler lane #1936).
- * - revertPolymorph ← applyDamage.js:446 (0hp break), clearExpirationEffects.js:448,
- *   CreatureCard.jsx:323, truePolymorphService.js:444.
- *
- * PROD-BUG-CLASS PINS (flagged for final report — production NOT touched):
- * 1. polymorphService.js:60 `playerStats.abilities?.CON?.bonus` was an
- *    object-property access on the ABILITIES ARRAY (prod shape verified in
- *    public/campaigns/test-campaign/*.json: [{ name: 'Constitution', ... }],
- *    same defect class as holdMonster #1924). It was always undefined, so the
- *    CON modifier NEVER counted toward the concentration DC. FIXED (2026-11-28):
- *    the lane now reads the array via getAbilityModifier(abilities, 'CON');
- *    the pins below assert the FIXED DC math (8 + proficiency + CON bonus).
- * 2. confirmPolymorphTransform clobbers polymorphOriginal UNCONDITIONALLY on
- *    a recast, unlike the canonical transform-MERGE sibling animalShapesService
- *    (isFirstTransform guard, maintained). Pinned honestly: a re-polymorph
- *    snapshots the beast-form values, losing the true original.
+ * - confirmPolymorphTransform ← CharSheet.jsx (polymorph_select popup confirm,
+ *   after popup registered by handler lane).
+ * - revertPolymorph ← applyDamage.js (0hp break), clearExpirationEffects.js,
+ *   CreatureCard.jsx, truePolymorphService.js, useInitiativeEffects.js.
  *
  * Merge semantics (as-shipped): confirm mutates the combat-summary creature IN
  * PLACE — object-level MERGE. Only maxHp/ac/speed/beastName/polymorphSource/
@@ -43,10 +27,20 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * fields (conditions, equipment) carry through untouched, with the beast HP
  * landing as the tempHp/polymorphTempHp buffer.
  *
- * Turn-based only: no timers in this lane's source or tests; expiry is the
- * owner-law FINITE 600-round backstop (authored "Concentration, up to 1
- * hour" at 1 round = 6 seconds) + until:'rest' sweep marker (lane D ladder flip), cleared at
- * maturity or the earlier initiative/rest sweep — whichever seam hits first.
+ * HONEST PIN (reported, production NOT touched): confirmPolymorphTransform
+ * clobbers polymorphOriginal UNCONDITIONALLY on a recast — no isFirstTransform
+ * guard like the canonical animalShapesService sibling — so a re-polymorph
+ * snapshots the beast-form values and loses the true original.
+ *
+ * Expiry is the owner-law FINITE 600-round backstop (authored "Concentration,
+ * up to 1 hour" at 1 round = 6 seconds) + until:'rest' sweep marker. The queue
+ * mechanics themselves (maturity off-by-one, seam drains, sweepClassForRounds
+ * ladder) are comprehensively covered in rules/effects/expirationQueue.test.js;
+ * this file pins only the ENTRY the service writes.
+ *
+ * NOTE: the former getActivePolymorphs/getPolymorphCaster helper tests were
+ * REMOVED — both exports are DEAD (zero consumers repo-wide, verified
+ * 2026-12-11); dead-export source removal recommended to the orchestrator.
  */
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -81,14 +75,13 @@ vi.mock('./polymorphHandler.js', () => ({
   handle: vi.fn(),
 }));
 
-import { applyPolymorph, confirmPolymorphTransform, revertPolymorph, getActivePolymorphs, getPolymorphCaster } from './polymorphService.js';
+import { applyPolymorph, confirmPolymorphTransform, revertPolymorph } from './polymorphService.js';
 import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary, setCombatSummaryCache } from '../../../encounters/combatData.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { addEntry } from '../../../ui/logService.js';
 import storage from '../../../ui/storage.js';
-import { processExpirationList, sweepCombatScopedExpirations, entryDrainsAtSweepSeam } from '../../../rules/effects/expirationQueue.js';
 import { handle as runPolymorphHandler } from './polymorphHandler.js';
 
 const campaignName = 'TestCampaign';
@@ -108,7 +101,7 @@ const beast = {
 // Prod-fidelity stats: `abilities` is an ARRAY of full-name entries with the
 // computed `bonus` field (verified against public/campaigns/test-campaign/*.json
 // + abilityCalc.getAbilities), `spellAbilities` is an object with saveDc. Do not
-// reshape — the array shape is what the FIXED :60 lane reads via
+// reshape — the array shape is what the concentration-DC lane reads via
 // getAbilityModifier, and the CON bonus (2) must count toward the DC.
 function makePlayerStats(overrides = {}) {
   return {
@@ -162,7 +155,7 @@ describe('polymorphService.applyPolymorph', () => {
     runPolymorphHandler.mockResolvedValue(popup);
     const spell = { name: 'Polymorph', level: 4 };
     const stats = makePlayerStats();
-    // Exact metaCtx shape from useSimpleSpellHandlers.js:153 / useComplexSpellHandlers.js:81:
+    // Exact metaCtx shape from useSimpleSpellHandlers / useComplexSpellHandlers:
     // no spellSaveDc, no slotLevel — DC resolves via spellAbilities.saveDc, slot via spell.level.
     const metaCtx = { polymorphTarget: targetName, characters: [] };
 
@@ -262,9 +255,9 @@ describe('polymorphService.confirmPolymorphTransform', () => {
   });
 
   it('PIN: recast clobbers polymorphOriginal (unlike canonical animalShapes isFirstTransform merge)', async () => {
-    // FLAG FOR FINAL REPORT (equipment-merge-gap adjacent): a re-polymorph
-    // overwrites the snapshot with current BEAST-form values; the maintained
-    // sibling animalShapesService.js:66-73 guards with isFirstTransform.
+    // FLAG FOR FINAL REPORT: a re-polymorph overwrites the snapshot with current
+    // BEAST-form values; the maintained sibling animalShapesService guards with
+    // isFirstTransform. Pinned honestly — production NOT touched.
     cs.creatures[0] = makeTargetCreature({
       maxHp: 22, ac: 13, speed: '40 ft.', beastName: 'Wolf', polymorphSource: casterName,
       polymorphOriginal: { maxHp: 7, ac: 15, speed: 30 },
@@ -279,30 +272,13 @@ describe('polymorphService.confirmPolymorphTransform', () => {
     expect(creature.beastName).toBe('Bear');
   });
 
-  it('writes the beast HP as tempHp and polymorphTempHp', async () => {
+  it('buffers the beast HP as tempHp/polymorphTempHp and persists the mutated summary by identity', async () => {
     await confirmPolymorphTransform(baseTransform);
 
     expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 22, campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'polymorphTempHp', 22, campaignName);
-  });
-
-  it('persists the mutated combat summary by identity', async () => {
-    await confirmPolymorphTransform(baseTransform);
-
     expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, campaignName);
     expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);
-  });
-
-  it('pushes a registry-shaped polymorph targetEffect with skipSync', async () => {
-    await confirmPolymorphTransform(baseTransform);
-
-    expect(setRuntimeValue).toHaveBeenCalledWith(
-      'campaign',
-      'targetEffects',
-      [{ target: targetName, source: casterName, effect: 'polymorph', duration: 'concentration', beastName: 'Wolf' }],
-      campaignName,
-      true,
-    );
   });
 
   it('replaces a prior polymorph for this target and preserves all other effects in order', async () => {
@@ -321,19 +297,16 @@ describe('polymorphService.confirmPolymorphTransform', () => {
     expect(effectsCall[4]).toBe(true);
   });
 
-  it('concentration DC counts the CON modifier via name-based array lookup (FIXED prod-bug-class, polymorphService.js:60)', async () => {
-    // The :60 object access (`abilities?.CON?.bonus`) on the ABILITIES ARRAY was
-    // the holdMonster #1924-class defect — CON silently contributed 0. Fixed to
-    // getAbilityModifier(abilities, 'CON'): array find by full name → bonus 2.
-    // Exact DC: 8 + proficiency(4) + CON bonus(2) = 14 (was 12 pre-fix).
+  it('computes the concentration DC as 8 + proficiency + CON modifier from the abilities array; thin stats fall back', async () => {
+    // FIXED prod-bug-class pin (polymorphService.js:63): CON must resolve via
+    // name-based getAbilityModifier on the ABILITIES ARRAY (was an object
+    // property access on the array — holdMonster #1924 class — silently
+    // contributing 0). Full stats: 8 + proficiency(4) + CON bonus(2) = 14.
     await confirmPolymorphTransform(baseTransform);
-
     expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Polymorph', 14);
-  });
 
-  it('uses the proficiency fallback for the concentration DC when stats are thin', async () => {
+    // Thin stats: no proficiency, no abilities → 8 + (proficiency || 2) + CON 0 = 10.
     await confirmPolymorphTransform({ ...baseTransform, playerStats: { name: casterName } });
-
     expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'Polymorph', 10);
   });
 
@@ -348,10 +321,18 @@ describe('polymorphService.confirmPolymorphTransform', () => {
     expect(storage.set).toHaveBeenCalledWith('combatSummary', expect.any(Object), campaignName);
   });
 
-  it('writes the exact owner-law finite-clock pending expiration (1 hour ⇒ 600 + until:rest — lane D ladder flip, never the retired Infinity sentinel) and preserves unrelated ones', async () => {
+  it('writes the owner-law finite expiration (1 hour ⇒ 600 rounds + until:rest), replacing prior polymorph entries and building fresh when the caster has none', async () => {
+    // OWNER DURATION LAW (2026-11-29): the authored "Concentration, up to 1
+    // hour" backstop is a FINITE count at 1 round = 6 seconds — 1 hour → 600
+    // rounds — with the sweep marker DERIVED via the canonical
+    // sweepClassForRounds (600 ⇒ 'rest': drains at short/long rest seams,
+    // NEVER at an initiative roll). The retired Infinity sentinel is never
+    // emitted. Queue mechanics live in expirationQueue.test.js; this pins the
+    // entry the service writes.
     const otherTarget = { target: 'Orc', effects: [{ type: 'hex' }], expiryRounds: Infinity };
     const otherType = { target: targetName, effects: [{ type: 'bless' }], expiryRounds: 5 };
-    makeRuntime({ pendingExpirations: [otherTarget, otherType, { target: targetName, effects: [{ type: 'polymorph' }], expiryRounds: 1 }]});
+    const priorPolymorph = { target: targetName, effects: [{ type: 'polymorph' }], expiryRounds: 1 };
+    makeRuntime({ pendingExpirations: [otherTarget, otherType, priorPolymorph] });
 
     await confirmPolymorphTransform(baseTransform);
 
@@ -360,11 +341,9 @@ describe('polymorphService.confirmPolymorphTransform', () => {
       otherType,
       { target: targetName, effects: [{ type: 'polymorph' }], appliedRound: 3, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' },
     ], campaignName);
-  });
 
-  it('builds a fresh expiration list when the caster has none (non-array runtime)', async () => {
+    // Non-array runtime (caster's first polymorph): fresh list, same entry shape.
     makeRuntime({ pendingExpirations: undefined });
-
     await confirmPolymorphTransform(baseTransform);
 
     expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [
@@ -384,61 +363,6 @@ describe('polymorphService.confirmPolymorphTransform', () => {
       saveType: 'WIS',
       success: false,
       description: "Goblin is transformed into Wolf (CR 1/4) by TestCaster's Polymorph.",
-    });
-  });
-  // OWNER DURATION LAW (2026-11-29; lane D ladder flip): the authored
-  // "Concentration, up to 1 hour" backstop is a FINITE 600-round count
-  // (1 round = 6 seconds) + the class DERIVED via the canonical
-  // sweepClassForRounds (600 ⇒ 'rest': drains at short/long rest seams,
-  // NEVER at an initiative roll) — whichever seam hits first wins. The
-  // concentration break machinery (addConcentration above the clock write) is
-  // the real ender and stays untouched; the clock/sweep only drains THIS
-  // expiration entry. These legs drive the REAL queue.
-  describe('owner-law finite clock (1h ⇒ 600 + until:rest)', () => {
-    async function armClock() {
-      makeRuntime();
-      await confirmPolymorphTransform(baseTransform);
-      return setRuntimeValue.mock.calls.filter(c => c[1] === 'pendingExpirations').at(-1)[2];
-    }
-
-    function storeBacked(armed) {
-      getRuntimeValue.mockImplementation((key, subKey) =>
-        (key === casterName && subKey === 'pendingExpirations' ? armed : undefined));
-      getCombatSummary.mockReturnValue(undefined);
-    }
-
-    it('is SILENT and retained through round appliedRound+599, then matures exactly at appliedRound+600', async () => {
-      const armed = await armClock();
-      expect(armed[0]).toEqual({ target: targetName, effects: [{ type: 'polymorph' }], appliedRound: 3, expiryRounds: 600, expireOnCreatureName: null, until: 'rest' });
-      storeBacked(armed);
-
-      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      expect(processExpirationList(armed, 602, casterName, campaignName, 'Nobody'))
-        .toEqual({ processed: armed, expiredCount: 0, changed: false });
-      expect(spy).not.toHaveBeenCalled();
-
-      expect(processExpirationList(armed, 603, casterName, campaignName, 'Nobody'))
-        .toEqual({ processed: [], expiredCount: 1, changed: true });
-      spy.mockRestore();
-    });
-
-    it('marker leg (universal-ladder drain matrix): SURVIVES the newCombat seam, drains EARLY at the shortRest AND longRest seams — long before the 600 count matures', async () => {
-      const armed = await armClock();
-      const entry = armed[0];
-      // Class predicate (expirationQueue SWEEP_CLASS_SEAMS.rest).
-      expect(entryDrainsAtSweepSeam(entry, 'newCombat')).toBe(false);
-      expect(entryDrainsAtSweepSeam(entry, 'shortRest')).toBe(true);
-      expect(entryDrainsAtSweepSeam(entry, 'longRest')).toBe(true);
-
-      // Initiative seam touches NOTHING (byte-parity: zero rewrite).
-      storeBacked(armed);
-      setRuntimeValue.mockClear();
-      expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'newCombat' })).toBe(0);
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-
-      // Short rest drains it exactly once and rewrites the store.
-      expect(sweepCombatScopedExpirations({ campaignName, ownerName: casterName, seam: 'shortRest' })).toBe(1);
-      expect(setRuntimeValue).toHaveBeenLastCalledWith(casterName, 'pendingExpirations', [], campaignName);
     });
   });
 });
@@ -494,7 +418,7 @@ describe('polymorphService.revertPolymorph', () => {
     expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [orc], campaignName, true);
   });
 
-  it('subtracts the polymorph buffer from stored temp HP, keeping the remainder', () => {
+  it('subtracts the polymorph buffer from stored temp HP, keeping the remainder and flooring at zero', () => {
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === targetName && subKey === 'polymorphTempHp') return 22;
       if (key === targetName && subKey === 'tempHp') return 30;
@@ -505,6 +429,17 @@ describe('polymorphService.revertPolymorph', () => {
 
     expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 8, campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'polymorphTempHp', 0, campaignName);
+
+    // Buffer larger than the stored temp HP floors at 0 — never negative.
+    getRuntimeValue.mockImplementation((key, subKey) => {
+      if (key === targetName && subKey === 'polymorphTempHp') return 22;
+      if (key === targetName && subKey === 'tempHp') return 10;
+      return undefined;
+    });
+
+    revertPolymorph(targetName, campaignName);
+
+    expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 0, campaignName);
   });
 
   it('restores temp HP from currentHitPoints when no polymorph buffer was tracked', () => {
@@ -552,6 +487,8 @@ describe('polymorphService.revertPolymorph', () => {
     const changed = revertPolymorph(targetName, campaignName);
 
     expect(changed).toBe(false);
+    // Emptied bucket is DELETED outright (drain-to-evict producer law), not
+    // persisted as an [] ghost.
     expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
     // Caster recovered from the effect, so its expiration is still cleaned.
     expect(setRuntimeValue).toHaveBeenCalledWith(casterName, 'pendingExpirations', [], campaignName);
@@ -596,43 +533,5 @@ describe('polymorphService.revertPolymorph', () => {
       abilityName: 'Polymorph',
       description: 'Goblin reverts to their normal form.',
     });
-  });
-});
-
-describe('polymorphService helpers', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    getRuntimeValue.mockReturnValue([
-      { target: targetName, source: casterName, effect: 'polymorph' },
-      { target: 'Orc', source: 'SomeoneElse', effect: 'polymorph' },
-      { target: 'Kobold', source: casterName, effect: 'hold_monster' },
-    ]);
-  });
-
-  it('getActivePolymorphs returns only polymorph effects', () => {
-    const effects = getActivePolymorphs(campaignName);
-
-    expect(effects).toHaveLength(2);
-    expect(effects.every(te => te.effect === 'polymorph')).toBe(true);
-  });
-
-  it('getActivePolymorphs guards an unset targetEffects runtime', () => {
-    getRuntimeValue.mockReturnValue(undefined);
-
-    expect(getActivePolymorphs(campaignName)).toEqual([]);
-  });
-
-  it('getPolymorphCaster returns the source for direct and array targets', () => {
-    expect(getPolymorphCaster(targetName, campaignName)).toBe(casterName);
-
-    getRuntimeValue.mockReturnValue([{ target: [targetName, 'Orc'], source: casterName, effect: 'polymorph' }]);
-    expect(getPolymorphCaster(targetName, campaignName)).toBe(casterName);
-  });
-
-  it('getPolymorphCaster returns null for non-polymorph targets and unset runtime', () => {
-    expect(getPolymorphCaster('Kobold', campaignName)).toBeNull();
-
-    getRuntimeValue.mockReturnValue(undefined);
-    expect(getPolymorphCaster(targetName, campaignName)).toBeNull();
   });
 });

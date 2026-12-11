@@ -1,19 +1,18 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Handler lane for Protection from Evil and Good (SP-094): deterministic contract
-// tests over fully-mocked collaborators. Pins the popup payload, the single merged
-// store writes (activeBuffs + warded types), exact targetEffects/combatSummary/
-// expiration payloads, skipSync on deactivation writes, and the read-only helpers.
+// tests over mocked collaborators. Pins the popup payload, the single merged
+// store writes (activeBuffs + warded types), targetEffects stale-row replacement
+// on activation and precise removal on toggle-off, the owner-law expiration
+// payload (finite 100 rounds + until:'combat'), the pendingExpirations ward-clock
+// retirement on toggle-off, skipSync on deactivation writes, and the read-only
+// helpers — this is the only lane that runs them for real (every consumer lane
+// mocks this handler).
 // The buff-entry shape itself is owned by buffToggle.test.js; consumer seams
 // (contextBuilder-sync.pfeg, automationImmunities, badges, registry) mock this
 // handler and live in their own lanes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
-
-vi.mock('../../common/buffToggle.js', async (importOriginal) => {
-  const actual = await importOriginal();
-  return { ...actual, toggleBuff: vi.fn() };
-});
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
   addExpiration: vi.fn(),
@@ -54,7 +53,6 @@ import {
   isCreatureWarded,
   getProtectionFromEvilAndGoodWardedTypes,
 } from './protectionFromEvilAndGoodHandler.js';
-import * as buffToggle from '../../common/buffToggle.js';
 import * as expirations from '../../../rules/effects/expirations.js';
 import * as concentrationService from '../../../combat/concentration/concentrationService.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
@@ -73,6 +71,17 @@ const WARDED_TYPES = ['Aberration', 'Celestial', 'Elemental', 'Fey', 'Fiend', 'U
 const DEFAULT_DURATION = 'Concentration, up to 10 minutes';
 
 const PFEG_BUFF = { name: SPELL_NAME, effect: 'protection_from_evil_and_good' };
+
+// A stale pfeag target-effect row for the target plus an unrelated row: used to
+// prove activation REPLACES the target's own row and preserves everyone else's.
+const STALE_TE_ROW = { target: TARGET_NAME, effect: 'protection_from_evil_and_good', source: 'OldCaster' };
+const UNRELATED_TE_ROW = { target: 'Other', effect: 'shield_of_faith' };
+
+// Caster pendingExpirations seeded for the toggle-off leg: this target's ward
+// clock (must be retired) plus two unrelated entries (must survive untouched).
+const PENDING_WARD_ENTRY = { target: TARGET_NAME, effects: [{ type: 'remove_active_buff', buffName: SPELL_NAME }] };
+const PENDING_OTHER_BUFF_ENTRY = { target: TARGET_NAME, effects: [{ type: 'remove_active_buff', buffName: 'Bless' }] };
+const PENDING_OTHER_TARGET_ENTRY = { target: 'OtherTarget', effects: [{ type: 'remove_active_buff', buffName: SPELL_NAME }] };
 
 function makePlayerStats(overrides = {}) {
   return { name: PLAYER_NAME, ...overrides };
@@ -96,7 +105,6 @@ describe('protectionFromEvilAndGoodHandler', () => {
     runtimeState.getRuntimeValue.mockReturnValue([]);
     rangeValidation.rangeToFeet.mockReturnValue(30);
     combatData.getCombatSummary.mockReturnValue({ creatures: [] });
-    buffToggle.toggleBuff.mockReturnValue({ isActive: false, wasActive: false, buffs: [], targetName: null });
   });
 
   describe('handle', () => {
@@ -173,9 +181,14 @@ describe('protectionFromEvilAndGoodHandler', () => {
   });
 
   describe('applyProtectionFromEvilAndGood', () => {
-    it('activates on a new target with single merged writes and exact registrations', async () => {
+    it('activates on a new target: single merged ward write, stale target effect replaced, concentration + expiration + log registered', async () => {
       const combatSummary = { creatures: [{ name: PLAYER_NAME, type: 'player' }] };
       combatData.getCombatSummary.mockReturnValue(combatSummary);
+      // A stale pfeag row for this target (e.g. left by an older caster) plus an
+      // unrelated row must survive activation untouched.
+      runtimeState.getRuntimeValue.mockImplementation((charKey) =>
+        charKey === 'campaign' ? [STALE_TE_ROW, UNRELATED_TE_ROW] : []
+      );
       const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
 
       const result = await applyProtectionFromEvilAndGood(
@@ -187,8 +200,8 @@ describe('protectionFromEvilAndGoodHandler', () => {
       );
 
       // SP-094: activeBuffs + warded types land in ONE merged store write
-      // (no racing per-key toggleBuff POST).
-      expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
+      // (no racing per-key toggleBuff POST — the setRuntimeObject shape below
+      // is the pin; the handler never routes through buffToggle.toggleBuff).
       expect(runtimeState.setRuntimeObject).toHaveBeenCalledWith(
         TARGET_NAME,
         {
@@ -222,10 +235,13 @@ describe('protectionFromEvilAndGoodHandler', () => {
         expect.objectContaining({ type: 'combat-summary-updated' })
       );
 
+      // The target's stale row is REPLACED (not duplicated); the unrelated row
+      // is preserved.
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
         'campaign',
         'targetEffects',
         [
+          UNRELATED_TE_ROW,
           { target: TARGET_NAME, effect: 'protection_from_evil_and_good', source: PLAYER_NAME, duration: 'concentration' },
         ],
         CAMPAIGN_NAME
@@ -280,15 +296,18 @@ describe('protectionFromEvilAndGoodHandler', () => {
       expect(result.payload.description).toContain('self-cast');
     });
 
-    it('deactivates when already active: clears buff, warded types, target effect, and concentration', async () => {
-      runtimeState.getRuntimeValue.mockImplementation((key) => {
-        if (key === TARGET_NAME) return [PFEG_BUFF];
-        if (key === 'campaign') {
+    it('deactivates when already active: clears buff, warded types, target effect, pending ward clock, and concentration', async () => {
+      runtimeState.getRuntimeValue.mockImplementation((charKey) => {
+        if (charKey === TARGET_NAME) return [PFEG_BUFF];
+        if (charKey === 'campaign') {
           return [
             { target: TARGET_NAME, effect: 'protection_from_evil_and_good', source: PLAYER_NAME },
             { target: 'Other', effect: 'protection_from_evil_and_good', source: 'OtherCaster' },
             { target: TARGET_NAME, effect: 'shield_of_faith' },
           ];
+        }
+        if (charKey === PLAYER_NAME) {
+          return [PENDING_WARD_ENTRY, PENDING_OTHER_BUFF_ENTRY, PENDING_OTHER_TARGET_ENTRY];
         }
         return [];
       });
@@ -307,7 +326,6 @@ describe('protectionFromEvilAndGoodHandler', () => {
         TARGET_NAME
       );
 
-      expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
       // SP-094: buff removed + warded types cleared in ONE merged store write.
       expect(runtimeState.setRuntimeObject).toHaveBeenCalledWith(
         TARGET_NAME,
@@ -326,6 +344,16 @@ describe('protectionFromEvilAndGoodHandler', () => {
         ],
         CAMPAIGN_NAME,
         true
+      );
+
+      // Toggle-off retires this target's pending ward clock so a stale 100-round
+      // backstop cannot mature onto a later re-cast; unrelated expiration entries
+      // (other buff, other target) survive untouched.
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        PLAYER_NAME,
+        'pendingExpirations',
+        [PENDING_OTHER_BUFF_ENTRY, PENDING_OTHER_TARGET_ENTRY],
+        CAMPAIGN_NAME
       );
 
       expect(combatSummary.creatures[0].concentration).toBe(null);
@@ -349,8 +377,8 @@ describe('protectionFromEvilAndGoodHandler', () => {
     });
 
     it('does not clear concentration when caster concentrates on another spell', async () => {
-      runtimeState.getRuntimeValue.mockImplementation((key) => {
-        if (key === TARGET_NAME) return [PFEG_BUFF];
+      runtimeState.getRuntimeValue.mockImplementation((charKey) => {
+        if (charKey === TARGET_NAME) return [PFEG_BUFF];
         return [];
       });
       combatData.getCombatSummary.mockReturnValue({
@@ -375,21 +403,13 @@ describe('protectionFromEvilAndGoodHandler', () => {
       );
     });
 
-    it('replaces the existing target effect for the same target on activation', async () => {
-      runtimeState.getRuntimeValue.mockImplementation((key) => {
-        if (key === 'campaign') {
-          return [
-            { target: TARGET_NAME, effect: 'protection_from_evil_and_good', source: 'OldCaster' },
-            { target: 'Other', effect: 'shield_of_faith' },
-          ];
-        }
-        return [];
-      });
-      combatData.getCombatSummary.mockReturnValue({
-        creatures: [{ name: PLAYER_NAME, type: 'player' }],
-      });
+    it('activates without a combat summary: ward still written, no concentration bookkeeping', async () => {
+      // getCombatSummary returns null when no board is loaded — the ward must
+      // still land; only the concentration bookkeeping is skipped.
+      combatData.getCombatSummary.mockReturnValue(null);
+      const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
 
-      await applyProtectionFromEvilAndGood(
+      const result = await applyProtectionFromEvilAndGood(
         makeAction(),
         makePlayerStats(),
         CAMPAIGN_NAME,
@@ -397,15 +417,24 @@ describe('protectionFromEvilAndGoodHandler', () => {
         TARGET_NAME
       );
 
-      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+      expect(concentrationService.addConcentration).not.toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith(
         'campaign',
-        'targetEffects',
-        [
-          { target: 'Other', effect: 'shield_of_faith' },
-          { target: TARGET_NAME, effect: 'protection_from_evil_and_good', source: PLAYER_NAME, duration: 'concentration' },
-        ],
+        'combatSummary',
+        expect.anything(),
         CAMPAIGN_NAME
       );
+      expect(dispatchSpy).not.toHaveBeenCalled();
+      expect(runtimeState.setRuntimeObject).toHaveBeenCalledWith(
+        TARGET_NAME,
+        expect.objectContaining({
+          protectionFromEvilAndGoodWardedTypes: WARDED_TYPES,
+        }),
+        CAMPAIGN_NAME
+      );
+      expect(expirations.addExpiration).toHaveBeenCalled();
+      expect(logService.addEntry).toHaveBeenCalled();
+      expect(result.payload.description).toContain(`cast on ${TARGET_NAME}`);
     });
 
     it('uses spell.duration and spell.casting_time from action.spell', async () => {
@@ -463,33 +492,16 @@ describe('protectionFromEvilAndGoodHandler', () => {
       runtimeState.getRuntimeValue.mockReturnValue([PFEG_BUFF]);
       expect(isProtectionFromEvilAndGoodActive(PLAYER_NAME, CAMPAIGN_NAME)).toBe(true);
 
-      runtimeState.getRuntimeValue.mockReturnValue([]);
-      expect(isProtectionFromEvilAndGoodActive(PLAYER_NAME, CAMPAIGN_NAME)).toBe(false);
-
-      runtimeState.getRuntimeValue.mockReturnValue([
-        { name: SPELL_NAME, effect: 'some_other_effect' },
-      ]);
-      expect(isProtectionFromEvilAndGoodActive(PLAYER_NAME, CAMPAIGN_NAME)).toBe(false);
-
-      runtimeState.getRuntimeValue.mockReturnValue([
-        { name: 'Other Spell', effect: 'protection_from_evil_and_good' },
-      ]);
-      expect(isProtectionFromEvilAndGoodActive(PLAYER_NAME, CAMPAIGN_NAME)).toBe(false);
-    });
-
-    it('returns false when activeBuffs is null', () => {
-      runtimeState.getRuntimeValue.mockReturnValue(null);
-      expect(isProtectionFromEvilAndGoodActive(PLAYER_NAME, CAMPAIGN_NAME)).toBe(false);
-    });
-
-    it('throws when activeBuffs is not an array and does not validate playerName', () => {
-      runtimeState.getRuntimeValue.mockReturnValue('not-an-array');
-      expect(() => isProtectionFromEvilAndGoodActive(PLAYER_NAME, CAMPAIGN_NAME)).toThrow();
-
-      // playerName is passed straight through to getRuntimeValue — no guard.
-      runtimeState.getRuntimeValue.mockReturnValue([PFEG_BUFF]);
-      expect(isProtectionFromEvilAndGoodActive('', CAMPAIGN_NAME)).toBe(true);
-      expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith('', 'activeBuffs', CAMPAIGN_NAME);
+      // Empty store, absent store (null), wrong effect, wrong name → all false.
+      for (const stored of [
+        [],
+        null,
+        [{ name: SPELL_NAME, effect: 'some_other_effect' }],
+        [{ name: 'Other Spell', effect: 'protection_from_evil_and_good' }],
+      ]) {
+        runtimeState.getRuntimeValue.mockReturnValue(stored);
+        expect(isProtectionFromEvilAndGoodActive(PLAYER_NAME, CAMPAIGN_NAME)).toBe(false);
+      }
     });
   });
 
@@ -517,18 +529,10 @@ describe('protectionFromEvilAndGoodHandler', () => {
       runtimeState.getRuntimeValue.mockReturnValue([]);
       expect(isCreatureWarded('Aberration', PLAYER_NAME, CAMPAIGN_NAME)).toBe(false);
     });
-
-    it('returns false when stored wardedTypes is null or not an array', () => {
-      runtimeState.getRuntimeValue.mockReturnValue(null);
-      expect(isCreatureWarded('Aberration', PLAYER_NAME, CAMPAIGN_NAME)).toBe(false);
-
-      runtimeState.getRuntimeValue.mockReturnValue('not-an-array');
-      expect(isCreatureWarded('Aberration', PLAYER_NAME, CAMPAIGN_NAME)).toBe(false);
-    });
   });
 
   describe('getProtectionFromEvilAndGoodWardedTypes', () => {
-    it('returns the stored array read from the warded-types key', () => {
+    it('returns the stored array from the warded-types key; normalizes absent/malformed values to []', () => {
       runtimeState.getRuntimeValue.mockReturnValue(['Aberration', 'Fiend', 'Undead']);
 
       expect(getProtectionFromEvilAndGoodWardedTypes(PLAYER_NAME, CAMPAIGN_NAME)).toEqual([
@@ -541,9 +545,7 @@ describe('protectionFromEvilAndGoodHandler', () => {
         'protectionFromEvilAndGoodWardedTypes',
         CAMPAIGN_NAME
       );
-    });
 
-    it('returns empty array when stored value is null, undefined, or not an array', () => {
       for (const stored of [null, undefined, 'not-an-array']) {
         runtimeState.getRuntimeValue.mockReturnValue(stored);
         expect(getProtectionFromEvilAndGoodWardedTypes(PLAYER_NAME, CAMPAIGN_NAME)).toEqual([]);

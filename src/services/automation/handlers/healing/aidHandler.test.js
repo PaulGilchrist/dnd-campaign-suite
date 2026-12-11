@@ -1,7 +1,10 @@
-// @maintained-by-ai 2026-10-16
-// Deterministic contract suite for aidHandler (handle popup + applyAid writes).
-// All deps mocked; pins popup payload shape, runtime-store key writes, buff
-// composition, expiration delegation, and log payloads. Stable with the app.
+// @maintained-by-ai 2026-12-11
+// Contract suite for aidHandler (handle popup + applyAid writes). Pins popup
+// payload shape, per-target runtime-store writes, buff composition (append /
+// dedupe / authored duration), expiration DELEGATION (finite rounds + derived
+// sweep class), hp_change log payloads, and the SP-127 upcast-slot lane.
+// Drain/maturity semantics are owned by expirationQueue.test.js; the
+// remove_aid_buff revert leg by clearAllExpirationEffects_additional.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -9,8 +12,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
-  setRuntimeObject: vi.fn(),
-  getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../rules/effects/expirations.js', () => ({
@@ -21,6 +22,8 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
   getCombatContext: vi.fn(),
 }));
 
+// Mocked to keep mapsService out of the module graph (rangeCheck.js imports
+// it); the double mirrors the real parser for the range strings used here.
 vi.mock('../../../rules/combat/rangeValidation.js', () => ({
   rangeToFeet: vi.fn((r) => {
     if (typeof r === 'number') return r;
@@ -46,7 +49,6 @@ vi.mock('../../../ui/logService.js', () => ({
 import { handle, applyAid } from './aidHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationExpressions.js';
@@ -130,6 +132,8 @@ describe('aidHandler', () => {
       expect(result.payload.name).toBe('Aid');
       expect(result.payload.maxTargets).toBe(3);
       expect(result.payload.duration).toBe('8 hours');
+      // No resolver positions ⇒ the field is null, not undefined.
+      expect(result.payload.attackerPos).toBeNull();
     });
 
     it('resolves range from automation, spell, or default 30 feet', async () => {
@@ -165,7 +169,7 @@ describe('aidHandler', () => {
       expect(result.payload.rangeFt).toBe(30);
     });
 
-    it('includes attackerPos when mapName is provided', async () => {
+    it('includes attackerPos resolved for the caster on the given map', async () => {
       getCombatContext.mockResolvedValue(
         makeCombatContext([{ name: 'Ally', type: 'player' }]),
       );
@@ -178,15 +182,16 @@ describe('aidHandler', () => {
         mapName,
       );
 
+      expect(resolveMapPositions).toHaveBeenCalledWith(campaignName, mapName, 'TestCleric');
       expect(result.payload.attackerPos).toEqual({ x: 1, y: 2 });
     });
 
-    it('computes hpIncrease from custom expression, slot level, spell level, or default 5', async () => {
+    it('computes hpIncrease: custom expression first, then paid slot, then spell level; non-positive falls back to 5', async () => {
       getCombatContext.mockResolvedValue(
         makeCombatContext([{ name: 'Ally', type: 'player' }]),
       );
 
-      // custom expression
+      // Custom expression on spell.automation wins, evaluated at the base slot.
       evaluateAutoExpression.mockReturnValue(10);
       let result = await handle(
         {
@@ -207,15 +212,10 @@ describe('aidHandler', () => {
         2,
       );
 
-      // spellSlotLevel priority
+      // No expression ⇒ default '5', evaluated at the PAID slot (SP-127).
       evaluateAutoExpression.mockReturnValue(7);
       result = await handle(
-        {
-          name: 'Aid',
-          automation: { type: 'aid' },
-          spell: { level: 2 },
-          spellSlotLevel: 4,
-        },
+        { name: 'Aid', automation: { type: 'aid' }, spell: { level: 2 }, spellSlotLevel: 4 },
         makePlayerStats(),
         campaignName,
         mapName,
@@ -229,14 +229,10 @@ describe('aidHandler', () => {
         4,
       );
 
-      // spell level fallback
+      // No paid slot ⇒ the spell's own level.
       evaluateAutoExpression.mockReturnValue(5);
       result = await handle(
-        {
-          name: 'Aid',
-          automation: { type: 'aid' },
-          spell: { level: 3 },
-        },
+        { name: 'Aid', automation: { type: 'aid' }, spell: { level: 3 } },
         makePlayerStats(),
         campaignName,
         mapName,
@@ -250,11 +246,7 @@ describe('aidHandler', () => {
         3,
       );
 
-      // invalid/zero falls back to 5
-      evaluateAutoExpression.mockReturnValue(-1);
-      result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
-      expect(result.payload.hpIncrease).toBe(5);
-
+      // Non-positive evaluation ⇒ the safe default of 5.
       evaluateAutoExpression.mockReturnValue(0);
       result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
       expect(result.payload.hpIncrease).toBe(5);
@@ -277,7 +269,7 @@ describe('aidHandler', () => {
       expect(addExpiration).not.toHaveBeenCalled();
     });
 
-    it('updates aidHpMaxIncrease and currentHitPoints for each target', async () => {
+    it('applies Aid to every target: HP-max + current-HP writes, expiration delegation, hp_change log, summary', async () => {
       getRuntimeValue.mockImplementation((target, key) => {
         if (key === 'aidHpMaxIncrease') return 0;
         if (key === 'currentHitPoints') return 10;
@@ -293,29 +285,24 @@ describe('aidHandler', () => {
         ['Ally1', 'Ally2'],
       );
 
-      const aidCalls = setRuntimeValue.mock.calls.filter(
-        (c) => c[1] === 'aidHpMaxIncrease',
-      );
-      expect(aidCalls).toHaveLength(2);
-      expect(aidCalls[0]).toEqual(['Ally1', 'aidHpMaxIncrease', 5, campaignName]);
-      expect(aidCalls[1]).toEqual(['Ally2', 'aidHpMaxIncrease', 5, campaignName]);
+      // Per-target writes, in target order (exact arrays pin count + order).
+      expect(setRuntimeValue.mock.calls.filter((c) => c[1] === 'aidHpMaxIncrease')).toEqual([
+        ['Ally1', 'aidHpMaxIncrease', 5, campaignName],
+        ['Ally2', 'aidHpMaxIncrease', 5, campaignName],
+      ]);
+      expect(setRuntimeValue.mock.calls.filter((c) => c[1] === 'currentHitPoints')).toEqual([
+        ['Ally1', 'currentHitPoints', 15, campaignName],
+        ['Ally2', 'currentHitPoints', 15, campaignName],
+      ]);
 
-      const hpCalls = setRuntimeValue.mock.calls.filter(
-        (c) => c[1] === 'currentHitPoints',
-      );
-      expect(hpCalls).toHaveLength(2);
-      expect(hpCalls[0]).toEqual(['Ally1', 'currentHitPoints', 15, campaignName]);
-      expect(hpCalls[1]).toEqual(['Ally2', 'currentHitPoints', 15, campaignName]);
-
-      // Delegation pin — expirations module owns its internals.
+      // Delegation pin — the expirations module owns its internals; the
+      // handler contract is the finite round count + derived sweep class:
+      // disk '8 hours' ⇒ 4,800 rounds ⇒ 'rest' (a short or long rest sweeps
+      // the bump early, an initiative roll never does; or count maturity —
+      // whichever seam hits first). Drain/maturity semantics:
+      // expirationQueue.test.js; the remove_aid_buff revert leg:
+      // clearAllExpirationEffects_additional.test.js.
       expect(addExpiration).toHaveBeenCalledTimes(2);
-      // LANE G1 (owner ruling D4=A 2026-11-29): disk '8 hours' c:false ⇒
-      // hour-scale class (< 24 h): FINITE 4,800 rounds + DERIVED until:'rest'
-      // (rests sweep the bump, initiative rolls never do; or maturity —
-      // whichever seam hits first). restRules carries NO aid-key cleanup, so
-      // this clock is the rest-class ender; pre-fix a no-rounds ghost hold.
-      // Drain matrix (fix#41/#43): survives newCombat, drains at both rests,
-      // matures at appliedRound + 4800.
       expect(addExpiration).toHaveBeenCalledWith({
         attackerName: 'TestCleric',
         targetName: 'Ally1',
@@ -324,20 +311,30 @@ describe('aidHandler', () => {
         rounds: 4800,
         until: 'rest',
       });
-      const aidRow = { target: 'Ally1', effects: [{ type: 'remove_aid_buff', buffName: 'Aid', hpKey: 'aidHpMaxIncrease' }], appliedRound: 7, expiryRounds: 4800, expireOnCreatureName: null, until: 'rest' };
-      expect(entryDrainsAtSweepSeam(aidRow, 'newCombat')).toBe(false);
-      expect(entryDrainsAtSweepSeam(aidRow, 'shortRest')).toBe(true);
-      expect(entryDrainsAtSweepSeam(aidRow, 'longRest')).toBe(true);
-      expect(processExpirationList([aidRow], 4806, 'TestCleric', campaignName, 'Nobody'))
-        .toEqual({ processed: [aidRow], expiredCount: 0, changed: false });
-      expect(processExpirationList([aidRow], 4807, 'TestCleric', campaignName, 'Nobody'))
-        .toEqual({ processed: [], expiredCount: 1, changed: true });
 
-      // Own-composition full-string pin (count + delta + name seam).
+      expect(addEntry).toHaveBeenCalledTimes(2);
+      expect(addEntry).toHaveBeenNthCalledWith(1, campaignName, {
+        type: 'hp_change',
+        targetName: 'Ally1',
+        delta: 5,
+        isHealing: true,
+        sourceName: 'TestCleric',
+        note: 'Aid (+5 HP max)',
+      });
+      expect(addEntry).toHaveBeenNthCalledWith(2, campaignName, {
+        type: 'hp_change',
+        targetName: 'Ally2',
+        delta: 5,
+        isHealing: true,
+        sourceName: 'TestCleric',
+        note: 'Aid (+5 HP max)',
+      });
+
+      expect(result.payload.type).toBe('automation_info');
       expect(result.payload.description).toBe('2 target(s) gained +5 HP maximum from Aid.');
     });
 
-    it('stacks aidHpMaxIncrease with existing value', async () => {
+    it('stacks aidHpMaxIncrease and currentHitPoints onto an existing bump', async () => {
       getRuntimeValue.mockImplementation((target, key) => {
         if (key === 'aidHpMaxIncrease') return 10;
         if (key === 'currentHitPoints') return 10;
@@ -367,7 +364,7 @@ describe('aidHandler', () => {
       );
     });
 
-    it('skips currentHitPoints update when storedCurrentHp is null', async () => {
+    it('skips the currentHitPoints update when storedCurrentHp is null', async () => {
       getRuntimeValue.mockImplementation((target, key) => {
         if (key === 'aidHpMaxIncrease') return 0;
         if (key === 'currentHitPoints') return null;
@@ -395,110 +392,48 @@ describe('aidHandler', () => {
       );
     });
 
-    it('adds Aid buff with correct properties when not already present', async () => {
+    it.each([
+      {
+        label: 'appends Aid alongside existing buffs with the default 8-hour duration',
+        activeBuffs: [{ name: 'Shield' }],
+        spell: {},
+        expectedWrite: [
+          { name: 'Shield' },
+          { name: 'Aid', effect: 'aid_hp_increase', duration: '8 hours', sourceCharacter: 'TestCleric' },
+        ],
+      },
+      {
+        label: 'uses the spell duration when one is authored',
+        activeBuffs: [],
+        spell: { duration: '1 hour' },
+        expectedWrite: [
+          { name: 'Aid', effect: 'aid_hp_increase', duration: '1 hour', sourceCharacter: 'TestCleric' },
+        ],
+      },
+      {
+        label: 'does not duplicate Aid when it is already present',
+        activeBuffs: [{ name: 'Aid' }],
+        spell: {},
+        expectedWrite: null,
+      },
+    ])('activeBuffs — $label', async ({ activeBuffs, spell, expectedWrite }) => {
       getRuntimeValue.mockImplementation((target, key) => {
         if (key === 'aidHpMaxIncrease') return 0;
         if (key === 'currentHitPoints') return 10;
-        if (key === 'activeBuffs') return [{ name: 'Shield' }];
+        if (key === 'activeBuffs') return activeBuffs;
         return null;
       });
 
-      await applyAid(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        mapName,
-        ['Ally1'],
-      );
+      await applyAid(makeAction({}, spell), makePlayerStats(), campaignName, mapName, ['Ally1']);
 
       const buffsCall = setRuntimeValue.mock.calls.find(
         (c) => c[0] === 'Ally1' && c[1] === 'activeBuffs',
       );
-      expect(buffsCall).toBeDefined();
-      // Full buff composition pin, incl. default 8-hour duration and coexisting buffs.
-      expect(buffsCall[2]).toEqual([
-        { name: 'Shield' },
-        { name: 'Aid', effect: 'aid_hp_increase', duration: '8 hours', sourceCharacter: 'TestCleric' },
-      ]);
-    });
-
-    it('does not add duplicate Aid buff when already present', async () => {
-      getRuntimeValue.mockImplementation((target, key) => {
-        if (key === 'aidHpMaxIncrease') return 0;
-        if (key === 'currentHitPoints') return 10;
-        if (key === 'activeBuffs') return [{ name: 'Aid' }];
-        return null;
-      });
-
-      await applyAid(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        mapName,
-        ['Ally1'],
-      );
-
-      const buffsCall = setRuntimeValue.mock.calls.find(
-        (c) => c[0] === 'Ally1' && c[1] === 'activeBuffs',
-      );
-      expect(buffsCall).toBeUndefined();
-    });
-
-    it('uses custom spell duration for Aid buff', async () => {
-      getRuntimeValue.mockImplementation((target, key) => {
-        if (key === 'aidHpMaxIncrease') return 0;
-        if (key === 'currentHitPoints') return 10;
-        if (key === 'activeBuffs') return [];
-        return null;
-      });
-
-      const action = {
-        name: 'Aid',
-        automation: { type: 'aid' },
-        spell: { level: 2, duration: '1 hour' },
-      };
-
-      await applyAid(action, makePlayerStats(), campaignName, mapName, ['Ally1']);
-
-      const buffsCall = setRuntimeValue.mock.calls.find(
-        (c) => c[0] === 'Ally1' && c[1] === 'activeBuffs',
-      );
-      expect(buffsCall[2][0].duration).toBe('1 hour');
-    });
-
-    it('posts hp_change log entry for each target', async () => {
-      getRuntimeValue.mockImplementation((target, key) => {
-        if (key === 'aidHpMaxIncrease') return 0;
-        if (key === 'currentHitPoints') return 10;
-        if (key === 'activeBuffs') return [];
-        return null;
-      });
-
-      await applyAid(
-        makeAction(),
-        makePlayerStats(),
-        campaignName,
-        mapName,
-        ['Ally1', 'Ally2'],
-      );
-
-      expect(addEntry).toHaveBeenCalledTimes(2);
-      expect(addEntry).toHaveBeenNthCalledWith(1, campaignName, {
-        type: 'hp_change',
-        targetName: 'Ally1',
-        delta: 5,
-        isHealing: true,
-        sourceName: 'TestCleric',
-        note: 'Aid (+5 HP max)',
-      });
-      expect(addEntry).toHaveBeenNthCalledWith(2, campaignName, {
-        type: 'hp_change',
-        targetName: 'Ally2',
-        delta: 5,
-        isHealing: true,
-        sourceName: 'TestCleric',
-        note: 'Aid (+5 HP max)',
-      });
+      if (expectedWrite === null) {
+        expect(buffsCall).toBeUndefined();
+      } else {
+        expect(buffsCall?.[2]).toEqual(expectedWrite);
+      }
     });
 
     it('SP-127: lv3 upcast resolves the paid slot — expression gets slot 3, +10 stacks and heals', async () => {

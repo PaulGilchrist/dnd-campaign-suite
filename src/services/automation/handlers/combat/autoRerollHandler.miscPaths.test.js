@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // autoRerollHandler — misc-paths lane: handleAbilityCheck / handleSaveRoll popup
 // composition, consumeResourceCost gating (refusals + max fallbacks),
 // findAllyMissedAttack internals, getBardicDieSize guard, bardic not-fresh refusal.
@@ -130,15 +130,19 @@ describe('autoRerollHandler - handleSaveRoll composition + reroll-lane guards (I
         mockRuntime();
     });
 
-    it('pins the full handleSaveRoll popup for a named save, free reroll (no runtime writes)', async () => {
-        // Indomitable / Fanatical Focus rows: target saving_throw, no resourceCost →
-        // handleSavingThrowReroll hardcodes bonus 0 into handleSaveRoll.
-        mockRuntime({ lastAttack: { rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType: 'Wisdom' } });
+    // Indomitable / Fanatical Focus rows: target saving_throw, no resourceCost →
+    // handleSavingThrowReroll hardcodes bonus 0 into handleSaveRoll.
+    const freeRerollAction = () => makeAction({
+        automation: { type: 'auto_reroll', target: 'saving_throw', trigger: 'failed_saving_throw' },
+    });
 
-        const action = makeAction({
-            automation: { type: 'auto_reroll', target: 'saving_throw', trigger: 'failed_saving_throw' },
-        });
-        const result = await handle(action, makePlayerStats(), CAMPAIGN, 'map');
+    it.each([
+        { label: 'a named save', lastAttack: { rollType: 'save', targetName: 'TestHero', d20: 3, bonus: 2, saveType: 'Wisdom' }, line: 'WISDOM: d20(3) + 2 = 5 → Modified: d20(3) + 2 = <b>5</b>' },
+        { label: 'a null saveType (generic "Save" label fallback)', lastAttack: { rollType: 'save', targetName: 'TestHero', d20: 8, bonus: 2, saveType: null }, line: 'Save: d20(8) + 2 = 10 → Modified: d20(8) + 2 = <b>10</b>' },
+    ])('pins the full handleSaveRoll popup for $label — free reroll, no runtime writes', async ({ lastAttack, line }) => {
+        mockRuntime({ lastAttack });
+
+        const result = await handle(freeRerollAction(), makePlayerStats(), CAMPAIGN, 'map');
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
@@ -146,7 +150,7 @@ describe('autoRerollHandler - handleSaveRoll composition + reroll-lane guards (I
         expect(result.payload.description).toBe(
             '<b>Test Auto Reroll</b><br/>' +
             'Bonus: +0<br/>' +
-            'WISDOM: d20(3) + 2 = 5 → Modified: d20(3) + 2 = <b>5</b>'
+            line
         );
         // No resource cost on this row: the lane must touch nothing.
         expect(setRuntimeValue).not.toHaveBeenCalled();
@@ -155,47 +159,18 @@ describe('autoRerollHandler - handleSaveRoll composition + reroll-lane guards (I
         expect(applyDamageToTarget).not.toHaveBeenCalled();
     });
 
-    it('falls back to the generic "Save" label when saveType is null', async () => {
-        mockRuntime({ lastAttack: { rollType: 'save', targetName: 'TestHero', d20: 8, bonus: 2, saveType: null } });
-
-        const action = makeAction({
-            automation: { type: 'auto_reroll', target: 'saving_throw', trigger: 'failed_saving_throw' },
-        });
-        const result = await handle(action, makePlayerStats(), CAMPAIGN, 'map');
-
-        expect(result.payload.description).toBe(
-            '<b>Test Auto Reroll</b><br/>' +
-            'Bonus: +0<br/>' +
-            'Save: d20(8) + 2 = 10 → Modified: d20(8) + 2 = <b>10</b>'
-        );
-    });
-
-    it('reroll lane refuses a non-save lastAttack (distinct from the main lane Guarded Mind guard)', async () => {
+    it.each([
+        { label: 'a non-save lastAttack', lastAttack: { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false } },
+        { label: 'a save belonging to another creature', lastAttack: { rollType: 'save', targetName: 'OtherPlayer', d20: 3, bonus: 2, saveType: 'Wisdom' } },
+    ])('reroll lane refuses $label — not-found popup, no writes, no log', async ({ lastAttack }) => {
         // No effect/oncePer on this row, so this dispatches through
-        // handleSavingThrowReroll — not handleGuardedMind (main lane owns that guard).
-        mockRuntime({ lastAttack: { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false } });
+        // handleSavingThrowReroll — not handleGuardedMind (main lane owns that
+        // guard; this pins the identical-message guard on the reroll function).
+        mockRuntime({ lastAttack });
 
-        const action = makeAction({
-            automation: { type: 'auto_reroll', target: 'saving_throw', trigger: 'failed_saving_throw' },
-        });
-        const result = await handle(action, makePlayerStats(), CAMPAIGN, 'map');
+        const result = await handle(freeRerollAction(), makePlayerStats(), CAMPAIGN, 'map');
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe(
-            'No recent saving throw found for TestHero. This feature can only be used shortly after a saving throw.'
-        );
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('reroll lane refuses a save that belongs to another creature', async () => {
-        mockRuntime({ lastAttack: { rollType: 'save', targetName: 'OtherPlayer', d20: 3, bonus: 2, saveType: 'Wisdom' } });
-
-        const action = makeAction({
-            automation: { type: 'auto_reroll', target: 'saving_throw', trigger: 'failed_saving_throw' },
-        });
-        const result = await handle(action, makePlayerStats(), CAMPAIGN, 'map');
-
         expect(result.payload.description).toBe(
             'No recent saving throw found for TestHero. This feature can only be used shortly after a saving throw.'
         );
@@ -293,8 +268,12 @@ describe('autoRerollHandler - handleAbilityCheck composition (numeric-bonus lane
         mockRuntime();
     });
 
-    it('pins the full check popup and the own-failed-check ability_use log', async () => {
-        mockRuntime({ lastAttack: { rollType: 'check', attackerName: 'TestHero', d20: 12, bonus: 3, checkName: 'Stealth' } });
+    it.each([
+        { rollType: 'check', lastAttack: { rollType: 'check', attackerName: 'TestHero', d20: 12, bonus: 3, checkName: 'Stealth' }, line: 'Stealth: d20(12) + 3 = 15 → Modified: d20(14) + 3 = <b>17</b>' },
+        // Live skill-popup producers emit rollType:'skill' events (see CharSheet handlers).
+        { rollType: 'skill', lastAttack: { rollType: 'skill', attackerName: 'TestHero', d20: 4, bonus: 5, checkName: "Thieves' Tools" }, line: "Thieves' Tools: d20(4) + 5 = 9 → Modified: d20(6) + 5 = <b>11</b>" },
+    ])('pins the full $rollType check popup and the own-failed-check ability_use log', async ({ lastAttack, line }) => {
+        mockRuntime({ lastAttack });
 
         const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, 'map');
 
@@ -302,7 +281,7 @@ describe('autoRerollHandler - handleAbilityCheck composition (numeric-bonus lane
         expect(result.payload.description).toBe(
             '<b>Test Auto Reroll</b><br/>' +
             'Bonus: +2<br/>' +
-            'Stealth: d20(12) + 3 = 15 → Modified: d20(14) + 3 = <b>17</b>'
+            line
         );
         // Own failed-check log string is owned by this lane (attackRoll lane owns
         // the own-attack string; main pins only a substring).
@@ -316,19 +295,6 @@ describe('autoRerollHandler - handleAbilityCheck composition (numeric-bonus lane
             })
         );
     });
-
-    it('accepts rollType "skill" check events through the same composition', async () => {
-        // Live skill-popup producers emit rollType:'skill' events (see CharSheet handlers).
-        mockRuntime({ lastAttack: { rollType: 'skill', attackerName: 'TestHero', d20: 4, bonus: 5, checkName: "Thieves' Tools" } });
-
-        const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, 'map');
-
-        expect(result.payload.description).toBe(
-            '<b>Test Auto Reroll</b><br/>' +
-            'Bonus: +2<br/>' +
-            "Thieves' Tools: d20(4) + 5 = 9 → Modified: d20(6) + 5 = <b>11</b>"
-        );
-    });
 });
 
 describe('autoRerollHandler - findAllyMissedAttack guard ordering (ranged row)', () => {
@@ -340,22 +306,15 @@ describe('autoRerollHandler - findAllyMissedAttack guard ordering (ranged row)',
     const rangedAction = () => makeAction({ automation: { type: 'auto_reroll', bonus: 5, range: '30_ft' } });
     const fallbackPopupText = 'No recent failed attack roll or ability check found for you or any ally within range.';
 
-    it('short-circuits on null lastAttack before any range check', async () => {
-        mockRuntime({ lastAttack: null });
+    it.each([
+        { label: 'a null lastAttack', lastAttack: null },
+        { label: 'an ally attack that HIT', lastAttack: { rollType: 'attack', attackerName: 'Ally', d20: 18, bonus: 5, targetAc: 15, hit: true } },
+    ])('short-circuits on $label before any range check — fallback popup, no log', async ({ lastAttack }) => {
+        mockRuntime({ lastAttack });
 
         const result = await handle(rangedAction(), makePlayerStats(), CAMPAIGN, 'map');
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe(fallbackPopupText);
-        expect(isWithinRange).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('rejects a hit ally attack by guard — range is never consulted', async () => {
-        mockRuntime({ lastAttack: { rollType: 'attack', attackerName: 'Ally', d20: 18, bonus: 5, targetAc: 15, hit: true } });
-
-        const result = await handle(rangedAction(), makePlayerStats(), CAMPAIGN, 'map');
-
         expect(result.payload.description).toBe(fallbackPopupText);
         expect(isWithinRange).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
@@ -382,7 +341,9 @@ describe('autoRerollHandler - getBardicDieSize guard + bardic not-fresh refusal 
 
     it('skips the bardic lane entirely when the character has no class_levels', async () => {
         // Distinct from the main lane's bardic_die:0 test: this pins the
-        // !class?.class_levels guard, then the router fallthrough to automationInfoPopup.
+        // !class?.class_levels guard (a class-less character must not crash the
+        // lane), then the router fallthrough to automationInfoPopup. The generic
+        // popup shape (type/name/automationType) is pinned by the main lane.
         mockRuntime({ lastAttack: null });
 
         const action = makeAction({
@@ -391,9 +352,6 @@ describe('autoRerollHandler - getBardicDieSize guard + bardic not-fresh refusal 
         const result = await handle(action, makePlayerStats({ class: null }), CAMPAIGN, 'map');
 
         expect(result.type).toBe('popup');
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.name).toBe('Test Auto Reroll');
-        expect(result.payload.automationType).toBe('auto_reroll');
         expect(result.payload.description).toBe('Reroll ability.');
         // The bardic handler must never have been entered.
         expect(getRuntimeValue).not.toHaveBeenCalledWith('TestHero', 'bardicInspirationUses');

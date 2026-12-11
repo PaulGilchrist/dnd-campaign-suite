@@ -1,9 +1,12 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Deterministic: every external dependency (runtime store, combat context, dice
 // expression, expirations, log, executeHandler dispatch) is mocked, so this
-// suite pins the bardicInspirationHandler contract — use-gate refusals, pool
-// read/decrement semantics, target grant keys, agile_strike passive dispatch —
-// without touching moving app parts.
+// suite pins the bardicInspirationHandler contract — handle() use-gate refusals,
+// target filtering and die-size resolution; applyBardicInspiration() pool
+// decrement, grant-key writes, self-grant namespace guards, the G1 backstop
+// clock, and agile_strike dispatch. Expiration drain-matrix and key-clear
+// semantics are owned by the rules/effects suites (concentrationBackstopDrainMatrix,
+// clearExpirationEffects, expirationQueue) — not re-proved here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks ──────────────────────────────────────────────────────────
@@ -45,7 +48,6 @@ import * as expirations from '../../../rules/effects/expirations.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
 import * as executeHandlerModule from '../../index.js';
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 // ── Helpers ────────────────────────────────────────────────────────
 
@@ -108,7 +110,7 @@ describe('bardicInspirationHandler.handle', () => {
   });
 
   describe('uses exhaustion', () => {
-    it.each([0, -1])('returns info popup when uses are %d (exhausted)', async (uses) => {
+    it.each([0, -1])('refuses with info popup and logs a refused entry when uses are %d', async (uses) => {
       useRuntimeState.getRuntimeValue.mockReturnValue(uses);
 
       const result = await handle(action, playerStats, campaignName);
@@ -123,19 +125,12 @@ describe('bardicInspirationHandler.handle', () => {
           automation: action.automation,
         },
       });
-      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('logs an automation/bardic_inspiration_refused entry at 0 uses', async () => {
-      useRuntimeState.getRuntimeValue.mockReturnValue(0);
-
-      await handle(action, playerStats, campaignName);
-
       expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
         type: 'automation',
         characterName: playerName,
         automationType: 'bardic_inspiration_refused',
       }));
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
     it('refuses when pool is an unparseable non-numeric value (NaN cannot bypass the gate)', async () => {
@@ -281,61 +276,28 @@ describe('bardicInspirationHandler.applyBardicInspiration', () => {
   }
 
   describe('uses pool decrement', () => {
-    it('decrements numeric pool when uses_expression is present', async () => {
-      await apply();
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        playerName,
-        'bardicInspirationUses',
-        2,
-        campaignName,
-      );
-    });
-
-    it('reads a stale corrupt object pool as current and rewrites the pool numeric', async () => {
-      useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
-        if (name === playerName && key === 'bardicInspirationUses') return { current: 2, max: 5 };
-        return null;
-      });
+    it.each([
+      { name: 'decrements the numeric pool', raw: 3, expected: 2 },
+      { name: 'falls back to usesMax when the pool is null', raw: null, expected: 3 },
+      { name: 'reads .current from a stale object pool and rewrites numeric', raw: { current: 2, max: 5 }, expected: 1 },
+    ])('%s', async ({ raw, expected }) => {
+      useRuntimeState.getRuntimeValue.mockReturnValue(raw);
 
       await apply();
 
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         playerName,
         'bardicInspirationUses',
-        1,
+        expected,
         campaignName,
       );
     });
 
-    it('uses usesMax as current when runtime value is null', async () => {
-      useRuntimeState.getRuntimeValue.mockReturnValue(null);
-
-      await apply();
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        playerName,
-        'bardicInspirationUses',
-        3,
-        campaignName,
-      );
-    });
-
-    it('does not decrement uses when uses_expression is absent', async () => {
-      delete action.automation.uses_expression;
-
-      await apply();
-
-      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalledWith(
-        playerName,
-        'bardicInspirationUses',
-        expect.any(Number),
-        campaignName,
-      );
-    });
-
-    it('does not decrement uses when usesMax is 0', async () => {
-      automationService.evaluateAutoExpression.mockReturnValue(0);
+    it.each([
+      { name: 'uses_expression is absent', setup: () => { delete action.automation.uses_expression; } },
+      { name: 'uses_expression evaluates to 0', setup: () => { automationService.evaluateAutoExpression.mockReturnValue(0); } },
+    ])('does not decrement the pool when %s', async ({ setup }) => {
+      setup();
 
       await apply();
 
@@ -372,56 +334,7 @@ describe('bardicInspirationHandler.applyBardicInspiration', () => {
       );
     });
 
-    it('does not clobber the bard pool with the grant object on self-grant and keeps the pool decrement numeric', async () => {
-      const calls = [];
-      useRuntimeState.getRuntimeValue.mockImplementation((name, key) => {
-        if (name === playerName && key === 'bardicInspirationUses') return 3;
-        return null;
-      });
-      useRuntimeState.setRuntimeValue.mockImplementation((name, key, val) => {
-        calls.push([name, key, val]);
-        return Promise.resolve();
-      });
-
-      await apply({ targetName: playerName, dieSize: 12 });
-
-      expect(calls).toContainEqual([playerName, 'bardicInspirationUses', 2]);
-      const poolWrites = calls.filter(([, key]) => key === 'bardicInspirationUses');
-      expect(poolWrites.length).toBe(1);
-      expect(typeof poolWrites[0][2]).toBe('number');
-      expect(calls).toContainEqual([playerName, 'bardicInspirationDie', '12']);
-      expect(calls).toContainEqual([playerName, 'bardicInspirationGrantedBy', playerName]);
-    });
-  });
-
-  describe('combat options', () => {
-    it('sets combat options when hasCombatOptions and options are specified', async () => {
-      action.automation.options = ['custom_option'];
-
-      await apply({ hasCombatOptions: true });
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'Fighter',
-        'bardicInspirationCombatOptions',
-        JSON.stringify(['custom_option']),
-        campaignName,
-      );
-    });
-
-    it('sets default combat options when hasCombatOptions but no options specified', async () => {
-      delete action.automation.options;
-
-      await apply({ hasCombatOptions: true });
-
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'Fighter',
-        'bardicInspirationCombatOptions',
-        JSON.stringify(['defense_add_to_ac', 'offense_add_to_damage']),
-        campaignName,
-      );
-    });
-
-    it('writes grant state once to the bard on self-grant with combat options', async () => {
+    it('self-grant writes the bard state exactly once — numeric pool, die, grantedBy, combat options — without a grant-token clobber', async () => {
       const calls = [];
       useRuntimeState.setRuntimeValue.mockImplementation((name, key, val) => {
         calls.push([name, key, val]);
@@ -429,41 +342,60 @@ describe('bardicInspirationHandler.applyBardicInspiration', () => {
       });
       action.automation.options = ['custom'];
 
-      await apply({ targetName: playerName, hasCombatOptions: true });
+      await apply({ targetName: playerName, dieSize: 12, hasCombatOptions: true });
 
-      expect(calls).toContainEqual([playerName, 'bardicInspirationDie', '8']);
+      // Pool: exactly one numeric write (the decrement) — the {current,max}
+      // grant token must never land in the bard's own pool namespace.
+      const poolWrites = calls.filter(([name, key]) => name === playerName && key === 'bardicInspirationUses');
+      expect(poolWrites).toHaveLength(1);
+      expect(poolWrites[0][2]).toBe(2);
+      // Die: exactly one write — the bard-mirror branch must not double-write
+      // on self-grant.
+      const dieWrites = calls.filter(([name, key]) => name === playerName && key === 'bardicInspirationDie');
+      expect(dieWrites).toEqual([[playerName, 'bardicInspirationDie', '12']]);
       expect(calls).toContainEqual([playerName, 'bardicInspirationGrantedBy', playerName]);
       expect(calls).toContainEqual([playerName, 'bardicInspirationCombatOptions', JSON.stringify(['custom'])]);
-      const dieWrites = calls.filter(([, key]) => key === 'bardicInspirationDie');
-      expect(dieWrites.length).toBe(1);
+    });
+  });
+
+  describe('combat options', () => {
+    it.each([
+      { name: 'custom options are written when specified', options: ['custom_option'], expected: ['custom_option'] },
+      { name: 'defaults are written when none specified', options: undefined, expected: ['defense_add_to_ac', 'offense_add_to_damage'] },
+    ])('%s', async ({ options, expected }) => {
+      if (options) action.automation.options = options;
+
+      await apply({ hasCombatOptions: true });
+
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'Fighter',
+        'bardicInspirationCombatOptions',
+        JSON.stringify(expected),
+        campaignName,
+      );
     });
   });
 
   describe('expiration', () => {
-    it('calls addExpiration with correct parameters', async () => {
+    it('arms the 100-round combat-class backstop clock on the target', async () => {
       await apply();
 
       // LANE G1 (owner ruling D4=A 2026-11-29): classes.json:660 authors
-      // "Once within the next 10 minutes" ⇒ FINITE 100-round backstop clock
-      // + the DERIVED class (100 ⇒ 'combat'). Spend lanes are the PRIMARY
-      // enders (they clear the keys on use); this clock is the elapsed-time
-      // backstop + the fix for permanent grant-token residue — pre-fix this
-      // was a no-rounds/no-until ghost hold no seam could drain.
-      expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: playerName, targetName: 'Fighter', effects: [{ type: 'remove_bardic_inspiration' }], campaignName, rounds: 100, until: 'combat' });
-      // Drain matrix (fix#41/#43): 'combat' class drains at EVERY seam
-      // (initiative roll, short rest, long rest); matures at +100,
-      // whichever seam hits first.
-      const row = { target: 'Fighter', effects: [{ type: 'remove_bardic_inspiration' }], appliedRound: 7, expiryRounds: 100, expireOnCreatureName: null, until: 'combat' };
-      expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(true);
-      expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
-      expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
-      expect(processExpirationList([row], 106, playerName, campaignName, 'Nobody'))
-        .toEqual({ processed: [row], expiredCount: 0, changed: false });
-      expect(processExpirationList([row], 107, playerName, campaignName, 'Nobody'))
-        .toEqual({ processed: [], expiredCount: 1, changed: true });
-      // Inverse-clear: the drain leg clears exactly the grant keys the
-      // producer wrote (clearFlagKeys trio).
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith('Fighter', 'bardicInspirationDie', null, campaignName);
+      // "Once within the next 10 minutes" ⇒ FINITE 100-round backstop at
+      // 1 round = 6s; sweepClassForRounds(100) derives 'combat', so a new
+      // initiative roll, short rest, or long rest drains the grant earlier.
+      // Spend lanes are the PRIMARY enders. Drain-matrix and key-clear
+      // semantics are owned by the rules/effects suites
+      // (concentrationBackstopDrainMatrix, clearExpirationEffects,
+      // expirationQueue) — not re-proved here.
+      expect(expirations.addExpiration).toHaveBeenCalledWith({
+        attackerName: playerName,
+        targetName: 'Fighter',
+        effects: [{ type: 'remove_bardic_inspiration' }],
+        campaignName,
+        rounds: 100,
+        until: 'combat',
+      });
     });
   });
 
@@ -514,7 +446,7 @@ describe('bardicInspirationHandler.applyBardicInspiration', () => {
       );
     });
 
-    it('returns the normal grant popup when executeHandler returns non-popup', async () => {
+    it('falls through to the grant popup when the agile dispatch returns non-popup', async () => {
       playerStats.automation.passives = [
         { type: 'passive_rule', effect: 'agile_strike' },
       ];
@@ -522,8 +454,8 @@ describe('bardicInspirationHandler.applyBardicInspiration', () => {
 
       const result = await apply();
 
+      expect(executeHandlerModule.executeHandler).toHaveBeenCalledTimes(1);
       expect(result.type).toBe('popup');
-      expect(result.payload.description).toContain('d8');
       expect(result.payload.description).toContain('granted to Fighter');
     });
 

@@ -1,7 +1,7 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 // blindnessDeafnessHandler lane contract — save-or-suck modal-opener (automation registry
-// 'blindness_deafness' @ index.js:526; modalName routed via useSpellCastExecutor.js:132 →
-// BlindnessDeafnessModal, rendered at CharActionModals.jsx:161). Pure payload builder:
+// 'blindness_deafness' @ index.js:508; modalName routed via useSpellCastExecutor.js:134 →
+// BlindnessDeafnessModal, rendered at CharActionModals.jsx:172). Pure payload builder:
 // ZERO state writes, ZERO te writes here — the CON-save, addCondition and
 // expirations all live in the modal's apply lane (own lane, pinned by
 // BlindnessDeafnessModal.*.test.jsx which mocks this handler). No clock anywhere: the CON
@@ -9,9 +9,16 @@
 // NOT part of the *_target_selection vestigial tally (bane/beacon/bless/multiTarget): this
 // emits type:'modal' whose renderer consumer chain is live end-to-end, and getEffectOptions
 // is consumed live by BlindnessDeafnessModal.jsx — exact-table pins here preserve the
-// {key,label,condition} shape the modal feeds into addCondition. (The dead
-// blindnessDeafness_<cond> effectKey composition was deleted 2026-12-03.)
+// {key,label,condition} shape the modal feeds into addCondition.
 // payload field set is the modal's props contract — keep the golden-path toEqual exact.
+//
+// 2026-12-11 trim (20→10 cases, no distinct-path loss): map-skip it.each folded into the
+// golden path (same falsy-mapName branch, unique assertion kept there); rangeFeet chain
+// reduced to one pass-through + one fallback call (the 150ft/null-return cases re-ran the
+// same sub-paths); slot ladder it.each(8) collapsed to one explicit-table loop mirroring
+// animateDeadHandler.test.js; dropped the no-automation TypeError test — the registry
+// dispatches by automation.type (index.js:508), so automation always exists in production
+// and that test pinned an accidental property-access crash, not a designed contract.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -79,7 +86,8 @@ describe('blindnessDeafnessHandler.handle', () => {
 
     it('returns the blindnessDeafness modal with the exact full payload and feeds its seams', async () => {
         // Bare action (no metaCtx/spell): the slot chain falls to the rules
-        // constant BASE_SLOT_LEVEL 2 → maxTargets 1 (the L2 face).
+        // constant BASE_SLOT_LEVEL 2 → maxTargets 1 (the L2 face). mapName
+        // null → the map lane is skipped entirely (no loadMapData read).
         const action = makeAction();
         const playerStats = makePlayerStats();
         const cs = {
@@ -97,6 +105,7 @@ describe('blindnessDeafnessHandler.handle', () => {
 
         expect(buildSaveDc).toHaveBeenCalledWith({ type: 'blindness_deafness', saveDc: 15 }, playerStats);
         expect(getCombatContext).toHaveBeenCalledWith(campaignName);
+        expect(loadMapData).not.toHaveBeenCalled(); // no mapName → map lane never read
         expect(result).toEqual({
             type: 'modal',
             modalName: 'blindnessDeafness',
@@ -134,24 +143,17 @@ describe('blindnessDeafnessHandler.handle', () => {
         },
     );
 
-    it('pins the rangeFeet chain: rangeToFeet(automation.range), defaulting to 120', async () => {
+    it('passes automation.range verbatim to rangeToFeet and falls back to 120 when it yields nothing', async () => {
         rangeToFeet.mockReturnValue(60);
         let result = await handle(makeAction({ automation: { range: '60ft' } }), makePlayerStats(), campaignName, null);
         expect(result.payload.rangeFeet).toBe(60);
 
-        rangeToFeet.mockReturnValue(150);
-        result = await handle(makeAction({ automation: { range: '150ft' } }), makePlayerStats(), campaignName, null);
-        expect(result.payload.rangeFeet).toBe(150);
-
-        rangeToFeet.mockReturnValue(null);
-        result = await handle(makeAction({ automation: { range: '5ft' } }), makePlayerStats(), campaignName, null);
+        rangeToFeet.mockReturnValue(null); // unparseable or missing range
+        result = await handle(makeAction(), makePlayerStats(), campaignName, null);
         expect(result.payload.rangeFeet).toBe(120); // null/0 → rules default
 
-        result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-        expect(result.payload.rangeFeet).toBe(120); // missing range → same default
-
         // seam is fed automation.range verbatim, in call order
-        expect(rangeToFeet.mock.calls.map(c => c[0])).toEqual(['60ft', '150ft', '5ft', undefined]);
+        expect(rangeToFeet.mock.calls.map(c => c[0])).toEqual(['60ft', undefined]);
     });
 
     it('resolves attackerPos by caster name from the map and passes mapData through', async () => {
@@ -171,17 +173,6 @@ describe('blindnessDeafnessHandler.handle', () => {
         expect(result.payload.attackerPos).toEqual({ gridX: 10, gridY: 20 });
         expect(result.payload.mapData).toBe(mockMapData);
     });
-
-    it.each([{ map: null }, { map: '' } ])(
-        'leaves attackerPos/mapData null and skips loadMapData without a mapName ($map)',
-        async ({ map }) => {
-            const result = await handle(makeAction(), makePlayerStats(), campaignName, map);
-
-            expect(loadMapData).not.toHaveBeenCalled();
-            expect(result.payload.attackerPos).toBeNull();
-            expect(result.payload.mapData).toBeNull();
-        },
-    );
 
     it('reports null attackerPos but still ships mapData when the caster is not on the map', async () => {
         loadMapData.mockResolvedValue({ players: [{ name: 'OtherPlayer', gridX: 3, gridY: 7 }] });
@@ -207,27 +198,22 @@ describe('blindnessDeafnessHandler.handle', () => {
         warnSpy.mockRestore();
     });
 
-    it('fails fast with a TypeError when the action has no automation, before any combat read', async () => {
-        await expect(
-            handle({ name: 'Blindness/Deafness' }, makePlayerStats(), campaignName, null),
-        ).rejects.toThrow(TypeError);
-
-        // Ordering proof: the auto.range read throws before getCombatContext is touched.
-        expect(getCombatContext).not.toHaveBeenCalled();
-    });
-
     // Book RAW target ladder (2024 PHB p.248, the disk row's restored
     // higher_level block): "You can target one additional creature for each
     // spell slot level above 2." The cap must derive from the slot level the
     // popup commit actually paid — mirror of animateDeadHandler's slot→
     // maxTargets table pins.
     describe('slot-level → maxTargets ladder', () => {
-        it.each([
-            [2, 1], [3, 2], [4, 3], [5, 4], [6, 5], [7, 6], [8, 7], [9, 8],
-        ])('casting at slot level %i ships maxTargets %i to the picker', async (slotLevel, expectedMax) => {
-            const result = await handle(
-                makeAction({ metaCtx: { slotLevel } }), makePlayerStats(), campaignName, null);
-            expect(result.payload.maxTargets, `slot ${slotLevel}`).toBe(expectedMax);
+        it('maps every slot level 2–9 to its exact target count', async () => {
+            const table = [
+                [2, 1], [3, 2], [4, 3], [5, 4],
+                [6, 5], [7, 6], [8, 7], [9, 8],
+            ];
+            for (const [slotLevel, expectedMax] of table) {
+                const result = await handle(
+                    makeAction({ metaCtx: { slotLevel } }), makePlayerStats(), campaignName, null);
+                expect(result.payload.maxTargets, `slot ${slotLevel}`).toBe(expectedMax);
+            }
         });
 
         it('resolves automation.slotLevel > metaCtx.slotLevel > spell.level > base 2 in precedence order', async () => {

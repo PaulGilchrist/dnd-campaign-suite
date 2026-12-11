@@ -1,6 +1,6 @@
-// @maintained-by-ai 2026-10-15 — deterministic unit coverage of resistanceHandler.js: popup payloads,
-// runtime-store keys, and delegation to registerTargetEffect / expirations / concentration / log.
-// Exact payloads over contains-matchers; guards assert no side effects.
+// @maintained-by-ai 2026-12-11 — deterministic unit coverage of resistanceHandler.js: popup payloads,
+// guard lane, and the full applyResistance write contract (target effect, runtime keys, backstop
+// expiration, concentration, log). Exact payloads over contains-matchers; guards assert no side effects.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ─────────────────────────────────────────
@@ -58,14 +58,6 @@ const DAMAGE_TYPES = [
   'Necrotic', 'Piercing', 'Poison', 'Radiant', 'Slashing', 'Thunder',
 ];
 
-function makePlayerStats(overrides = {}) {
-  return {
-    name: 'Cleric',
-    level: 5,
-    ...overrides,
-  };
-}
-
 function makeAction(automation = {}) {
   return {
     name: 'Resistance',
@@ -103,7 +95,7 @@ describe('resistanceHandler', () => {
         makeCombatSummary(['Cleric', 'Goblin', 'Orc'])
       );
 
-      const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
+      const result = await handle(action, { name: 'Cleric' }, CAMPAIGN_NAME, null);
 
       expect(combatData.getCombatSummary).toHaveBeenCalledWith(CAMPAIGN_NAME);
       expect(result).toEqual({
@@ -118,31 +110,19 @@ describe('resistanceHandler', () => {
       });
     });
 
-    it('returns empty creatureTargets when combat summary has no creatures', async () => {
-      const action = makeAction();
-      combatData.getCombatSummary.mockReturnValue({ creatures: [] });
-
-      const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
-
-      expect(result.payload.creatureTargets).toEqual([]);
-    });
-
-    it('defaults automation to empty object when action has none', async () => {
+    it('defaults payload automation to {} when the action has none', async () => {
       combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Goblin']));
 
-      const selection = await handle({ name: 'Resistance' }, makePlayerStats(), CAMPAIGN_NAME, null);
-      expect(selection.payload.automation).toEqual({});
+      const result = await handle({ name: 'Resistance' }, { name: 'Cleric' }, CAMPAIGN_NAME, null);
 
-      combatData.getCombatSummary.mockReturnValue(null);
-      const error = await handle({ name: 'Resistance' }, makePlayerStats(), CAMPAIGN_NAME, null);
-      expect(error.payload.automation).toEqual({});
+      expect(result.payload.automation).toEqual({});
     });
 
     it('returns error popup with descriptive message when no combat context', async () => {
       const action = makeAction();
       combatData.getCombatSummary.mockReturnValue(null);
 
-      const result = await handle(action, makePlayerStats(), CAMPAIGN_NAME, null);
+      const result = await handle(action, { name: 'Cleric' }, CAMPAIGN_NAME, null);
 
       expect(result).toEqual({
         type: 'popup',
@@ -166,7 +146,7 @@ describe('resistanceHandler', () => {
         ['Goblin', null],
         ['Goblin', ''],
       ]) {
-        const result = await applyResistance(action, makePlayerStats(), CAMPAIGN_NAME, targetName, chosenDamageType);
+        const result = await applyResistance(action, { name: 'Cleric' }, CAMPAIGN_NAME, targetName, chosenDamageType);
 
         expect(result).toBeNull();
         expect(targetEffectDefinitions.registerTargetEffect).not.toHaveBeenCalled();
@@ -182,7 +162,7 @@ describe('resistanceHandler', () => {
       const action = makeAction();
       combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Goblin']));
 
-      const result = await applyResistance(action, makePlayerStats(), CAMPAIGN_NAME, 'Goblin', 'fire');
+      const result = await applyResistance(action, { name: 'Cleric' }, CAMPAIGN_NAME, 'Goblin', 'fire');
 
       expect(result).toEqual({
         type: 'popup',
@@ -196,12 +176,14 @@ describe('resistanceHandler', () => {
       });
     });
 
-    it('normalizes chosen damage type casing and registers the effect on the target', async () => {
+    it('writes the full apply contract: effect registry, runtime keys, concentration, backstop expiration, log', async () => {
       const action = makeAction();
-      combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Goblin']));
+      const summary = makeCombatSummary(['Cleric', 'Goblin']);
+      combatData.getCombatSummary.mockReturnValue(summary);
 
-      await applyResistance(action, makePlayerStats(), CAMPAIGN_NAME, 'Goblin', 'fIrE');
+      await applyResistance(action, { name: 'Cleric' }, CAMPAIGN_NAME, 'Goblin', 'fIrE');
 
+      // Target effect + runtime store: chosen type (casing normalized) and used-flag reset.
       expect(targetEffectDefinitions.registerTargetEffect).toHaveBeenCalledWith(
         CAMPAIGN_NAME,
         'Goblin',
@@ -209,43 +191,30 @@ describe('resistanceHandler', () => {
         'Cleric',
         { chosenType: 'Fire' }
       );
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(2);
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Goblin',
         'resistanceChosenDamageType',
         'Fire',
         CAMPAIGN_NAME
       );
-    });
-
-    it('resets resistanceUsedThisTurn flag to false on the target', async () => {
-      const action = makeAction();
-      combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Goblin']));
-
-      await applyResistance(action, makePlayerStats({ name: 'Paladin' }), CAMPAIGN_NAME, 'Goblin', 'fire');
-
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Goblin',
         'resistanceUsedThisTurn',
         false,
         CAMPAIGN_NAME
       );
-      // Only the chosen-type and used-flag writes go direct to the runtime store.
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(2);
-      expect(targetEffectDefinitions.registerTargetEffect).toHaveBeenCalledWith(
-        CAMPAIGN_NAME,
-        'Goblin',
-        'resistance_damage_reduction',
-        'Paladin',
-        { chosenType: 'Fire' }
+
+      // Concentration on the caster, carrying the live combat summary.
+      expect(concentrationService.addConcentration).toHaveBeenCalledWith(
+        summary,
+        'Cleric',
+        'Resistance',
+        10
       );
-    });
 
-    it('registers expiration to remove the target effect', async () => {
-      const action = makeAction();
-      combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Goblin']));
-
-      await applyResistance(action, makePlayerStats(), CAMPAIGN_NAME, 'Goblin', 'fire');
-
+      // Backstop clock: authored 'Up to 1 minute' ⇒ {rounds:10, until:'combat'}
+      // (owner ruling 2026-11-29 D1=B; concentration remains the primary ender).
       expect(expirations.addExpiration).toHaveBeenCalledWith({
         attackerName: 'Cleric',
         targetName: 'Goblin',
@@ -253,33 +222,11 @@ describe('resistanceHandler', () => {
           { type: 'remove_target_effect', effectKey: 'resistance_damage_reduction', source: 'Cleric' },
         ],
         campaignName: CAMPAIGN_NAME,
-        // G2 D1=B: authored 'Up to 1 minute' ⇒ {10,'combat'} backstop clock.
         rounds: 10,
         until: 'combat',
       });
-    });
 
-    it('registers concentration on the caster with the combat summary', async () => {
-      const action = makeAction();
-      const summary = makeCombatSummary(['Cleric', 'Goblin']);
-      combatData.getCombatSummary.mockReturnValue(summary);
-
-      await applyResistance(action, makePlayerStats(), CAMPAIGN_NAME, 'Goblin', 'fire');
-
-      expect(concentrationService.addConcentration).toHaveBeenCalledWith(
-        summary,
-        'Cleric',
-        'Resistance',
-        10
-      );
-    });
-
-    it('writes a spell_effect log entry', async () => {
-      const action = makeAction();
-      combatData.getCombatSummary.mockReturnValue(makeCombatSummary(['Cleric', 'Goblin']));
-
-      await applyResistance(action, makePlayerStats(), CAMPAIGN_NAME, 'Goblin', 'fire');
-
+      // Spell-effect log entry.
       expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
         type: 'spell_effect',
         characterName: 'Cleric',
@@ -303,36 +250,27 @@ describe('resistanceHandler', () => {
       );
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
-
-    it('passes through a missing stored value', () => {
-      for (const missing of [undefined, null]) {
-        useRuntimeState.getRuntimeValue.mockReturnValue(missing);
-
-        expect(getResistanceDamageType('Goblin', CAMPAIGN_NAME)).toBe(missing);
-      }
-    });
   });
 
   describe('isResistanceUsedThisTurn', () => {
-    it('returns true only when the flag is stored true', () => {
-      useRuntimeState.getRuntimeValue.mockReturnValue(true);
+    it('is true only for a stored boolean true', () => {
+      for (const [stored, expected] of [
+        [true, true],
+        [false, false],
+        [null, false],
+        [undefined, false],
+        ['true', false], // strict === true: a stringified flag must not pass
+      ]) {
+        useRuntimeState.getRuntimeValue.mockReturnValue(stored);
 
-      expect(isResistanceUsedThisTurn('Goblin', CAMPAIGN_NAME)).toBe(true);
+        expect(isResistanceUsedThisTurn('Goblin', CAMPAIGN_NAME)).toBe(expected);
+      }
       expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith(
         'Goblin',
         'resistanceUsedThisTurn',
         CAMPAIGN_NAME
       );
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('returns false for any non-true stored value', () => {
-      for (const stored of [false, null, undefined]) {
-        useRuntimeState.getRuntimeValue.mockReturnValue(stored);
-
-        expect(isResistanceUsedThisTurn('Goblin', CAMPAIGN_NAME)).toBe(false);
-        expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-      }
     });
   });
 

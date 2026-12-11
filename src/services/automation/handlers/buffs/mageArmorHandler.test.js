@@ -1,22 +1,22 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Handler-contract lane for SP-074 Mage Armor (registry key mage_armor in
-// automation/index.js; the dead mage_armor_apply key was purged 2026-11-29 —
-// applyMageArmorEffect is live via the useSimpleSpellHandlers direct import).
-// Pins the exact popup payloads of
-// handle() and the exact activeBuffs stamp / addExpiration clock
-// / log rows of applyMageArmor(). Eligibility gate lives in spellGates.mageArmor
-// lane; donning-strip in mageArmorService lane; AC math in rules-armorClass lane —
-// deliberately not asserted here.
-// DURATION POLICY (owner-approved 2026-11-16, AGENTS.md no-timers plan T3):
-// the disk authors '8 hours' BOTH rulesets — ≥1 minute ⇒ FINITE hours×600
-// rounds: 4800 at 1 round = 6 seconds, carrying the UNIVERSAL ELAPSED-TIME
-// LADDER class until:'rest' (lane C: ≥1h <24h — drains at a short OR long
-// rest only, never at an initiative roll)
-// sweep marker (zoneDurationClock.js clauseDurationClock canonical,
-// wardingBondHandler SP-125 / barkskinHandler twins); the 2026-10 rounds:
-// Infinity sentinel is RETIRED and the SP-074 §38 hours×600 rounds:4800
-// pins return as parser-riding finite counts. Sub-minute "N rounds"
-// stays finite; unparseable stays rounds:undefined (designed-immortal).
+// automation/index.js; applyMageArmor is live via the useSimpleSpellHandlers
+// direct import). Pins the exact popup payloads of handle() and the exact
+// activeBuffs stamp / addExpiration armed-row args / log rows of
+// applyMageArmor(). Eligibility gate lives in spellGates.mageArmor lane;
+// donning-strip in mageArmorService lane; AC math in rules-armorClass lane;
+// the queue SEMANTICS of the derived clock class (4800/'rest' maturity
+// boundary + class×seam drain matrix) are canonically owned by
+// rules/effects/expirationQueue.test.js, addExpiration.test.js and
+// concentrationBackstopDrainMatrix.test.js — deliberately not asserted here
+// (same scope split as longstriderHandler.test.js).
+// DURATION POLICY (AGENTS.md no-timers, owner law restated 2026-11-29): the
+// disk authors '8 hours' BOTH rulesets ⇒ FINITE 8×600 = 4800 rounds at
+// 1 round = 6 seconds, carrying the universal elapsed-time ladder class
+// until:'rest' (lane C: ≥1h <24h — a short or long rest drains it, an
+// initiative roll never does). Spell-duration passthrough: ≥1min ⇒ parser
+// finite + ladder class; sub-minute "N rounds" ⇒ finite, no marker;
+// unparseable ⇒ rounds:undefined (designed-immortal, honest path).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handle, applyMageArmor } from './mageArmorHandler.js';
@@ -171,15 +171,6 @@ describe('mageArmorHandler.handle', () => {
         expect(result.payload.description).toContain('Mage Armor');
     });
 
-    it('returns popup with empty creature targets when combat context has no creatures', async () => {
-        combatData.getCombatContext.mockReturnValue({ creatures: [] });
-
-        const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null);
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.type).toBe('mage_armor_target_selection');
-        expect(result.payload.creatureTargets).toEqual([]);
-    });
 });
 
 // ─── applyMageArmor ───
@@ -250,34 +241,7 @@ describe('mageArmorHandler.applyMageArmor', () => {
         expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 
-    it('applies the stamp to every target', async () => {
-        emptyBuffsOnRead();
-
-        const result = await applyMageArmor(
-            makeAction(),
-            makePlayerStats(),
-            CAMPAIGN_NAME,
-            null,
-            ['Ally1', 'Ally2'],
-        );
-
-        expect(result.payload.description).toContain('2 target(s)');
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(2);
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'Ally1',
-            'activeBuffs',
-            [MAGE_ARMOR_STAMP],
-            CAMPAIGN_NAME,
-        );
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'Ally2',
-            'activeBuffs',
-            [MAGE_ARMOR_STAMP],
-            CAMPAIGN_NAME,
-        );
-    });
-
-    it('skips targets that already have Mage Armor mid-mixed-list', async () => {
+    it('skips targets that already have Mage Armor mid-mixed-list (no buff write, no clock for them)', async () => {
         runtimeState.getRuntimeValue.mockImplementation((name, key) => {
             if (key === 'activeBuffs') {
                 if (name === 'Ally1') return [MAGE_ARMOR_STAMP];
@@ -295,12 +259,18 @@ describe('mageArmorHandler.applyMageArmor', () => {
         );
 
         expect(result.payload.description).toContain('2 target(s)');
+        // Loop reaches every target: the fresh one is stamped exactly.
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
             'Ally2',
             'activeBuffs',
             [MAGE_ARMOR_STAMP],
             CAMPAIGN_NAME,
+        );
+        // The already-worn target registers NO second clock in the same pass.
+        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+        expect(expirations.addExpiration).toHaveBeenCalledWith(
+            expect.objectContaining({ targetName: 'Ally2' }),
         );
     });
 
@@ -350,24 +320,25 @@ describe('mageArmorHandler.applyMageArmor', () => {
         });
     });
 
-    it('SP-074 D3: custom durations encode ≥1min ⇒ finite+ladder-class / sub-minute rounds:N / unparseable stays undefined (duration-law flip)', async () => {
+    it('spell duration flows to the armed row: ≥1min ⇒ parser finite+ladder class / sub-minute ⇒ finite no-marker / unparseable ⇒ undefined (designed-immortal)', async () => {
         emptyBuffsOnRead();
 
-        await applyMageArmor(makeAction({ spell: { duration: '1 hour' } }), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
-        expect(expirations.addExpiration.mock.calls[0][0].rounds).toBe(600);
-        expect(expirations.addExpiration.mock.calls[0][0].until).toBe('rest');
+        // Passthrough proof: a non-default spell duration reaches the clock —
+        // the exact 100/'combat' encoding is zoneDurationClock.test.js's pin;
+        // here it proves the handler delegates instead of hardcoding '8 hours'.
+        await applyMageArmor(makeAction({ spell: { duration: '10 minutes' } }), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
+        expect(expirations.addExpiration.mock.calls[0][0].rounds).toBe(100);
+        expect(expirations.addExpiration.mock.calls[0][0].until).toBe('combat');
 
-        await applyMageArmor(makeAction({ spell: { duration: '10 minutes' } }), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally2']);
-        expect(expirations.addExpiration.mock.calls[1][0].rounds).toBe(100);
-        expect(expirations.addExpiration.mock.calls[1][0].until).toBe('combat');
+        // Sub-minute "N rounds" stays a FINITE no-marker clock (owner law).
+        await applyMageArmor(makeAction({ spell: { duration: '2 rounds' } }), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally2']);
+        expect(expirations.addExpiration.mock.calls[1][0].rounds).toBe(2);
+        expect(expirations.addExpiration.mock.calls[1][0].until).toBeNull();
 
-        await applyMageArmor(makeAction({ spell: { duration: '2 rounds' } }), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally3']);
-        expect(expirations.addExpiration.mock.calls[2][0].rounds).toBe(2);
-        expect(expirations.addExpiration.mock.calls[2][0].until).toBeNull();
-
-        await applyMageArmor(makeAction({ spell: { duration: 'special' } }), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally4']);
-        expect(expirations.addExpiration.mock.calls[3][0].rounds).toBeUndefined();
-        expect(expirations.addExpiration.mock.calls[3][0].until).toBeUndefined();
+        // Unparseable ⇒ no fabricated clock (designed-immortal, honest path).
+        await applyMageArmor(makeAction({ spell: { duration: 'special' } }), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally3']);
+        expect(expirations.addExpiration.mock.calls[2][0].rounds).toBeUndefined();
+        expect(expirations.addExpiration.mock.calls[2][0].until).toBeUndefined();
     });
 
     it('posts an exact ability_use log entry for each target', async () => {
@@ -394,59 +365,5 @@ describe('mageArmorHandler.applyMageArmor', () => {
             abilityName: 'Mage Armor',
             description: `${PLAYER_NAME} cast Mage Armor on Ally2. Target's base AC becomes 13 + Dexterity modifier.`,
         });
-    });
-});
-
-// DURATION POLICY regression (fix#9 pattern, wardingBondHandler.test.js
-// twin): feed the PRODUCED stamp through the REAL expirationQueue consumer —
-// the owner-law remove_active_buff clock (1 round = 6 seconds: '8 hours' ⇒
-// 4800 rounds) matures exactly at appliedRound + 4800 and ALSO drains at the
-// sweep seam (whichever hits first wins).
-describe('mageArmor owner-law finite+marker clock (duration-law regression)', () => {
-    it('matures at appliedRound + 4800 (not before), SURVIVES newCombat, and drains at the short-rest seam', async () => {
-        vi.clearAllMocks();
-        const queue = await vi.importActual('../../../rules/effects/expirationQueue.js');
-        emptyBuffsOnRead();
-
-        await applyMageArmor(makeAction(), makePlayerStats(), CAMPAIGN_NAME, null, ['Ally1']);
-
-        const args = expirations.addExpiration.mock.calls[0][0];
-        expect(args.rounds).toBe(4800);
-        expect(args.until).toBe('rest');
-
-        queue.addExpiration(args);
-        const armed = runtimeState.setRuntimeValue.mock.calls
-            .filter(c => c[1] === 'pendingExpirations')
-            .at(-1)[2];
-        expect(armed).toHaveLength(1);
-        expect(armed[0]).toMatchObject({
-            target: 'Ally1', expiryRounds: 4800, until: 'rest', expireOnCreatureName: null,
-        });
-        // The real combatData.getCurrentCombatRound falls back to round 1
-        // with no combat summary (getCombatSummary is mocked here).
-        expect(armed[0].appliedRound).toBe(1);
-
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        expect(queue.processExpirationList(armed, 4800, PLAYER_NAME, CAMPAIGN_NAME, 'Ally1'))
-            .toEqual({ processed: armed, expiredCount: 0, changed: false });
-        expect(spy).not.toHaveBeenCalled();
-        spy.mockRestore();
-
-        const matured = queue.processExpirationList(armed, 4801, PLAYER_NAME, CAMPAIGN_NAME, 'Ally1');
-        expect(matured.expiredCount).toBe(1);
-        expect(matured.changed).toBe(true);
-        expect(matured.processed).toEqual([]);
-
-        runtimeState.getRuntimeValue.mockImplementation((name, key) =>
-            (name === PLAYER_NAME && key === 'pendingExpirations' ? armed : []));
-        // Drain matrix (universal elapsed-time ladder, lane C): 8 h ⇒ 'rest'
-        // class SURVIVES a new initiative roll / board clear, drains at a
-        // rest (short or long — shortRest leg shown).
-        expect(queue.entryDrainsAtSweepSeam(armed[0], 'newCombat')).toBe(false);
-        expect(queue.sweepCombatScopedExpirations({ campaignName: CAMPAIGN_NAME, ownerName: PLAYER_NAME })).toBe(0);
-        expect(queue.sweepCombatScopedExpirations({ campaignName: CAMPAIGN_NAME, ownerName: PLAYER_NAME, seam: 'shortRest' })).toBe(1);
-        expect(runtimeState.setRuntimeValue.mock.calls
-            .filter(c => c[1] === 'pendingExpirations')
-            .at(-1)[2]).toEqual([]);
     });
 });

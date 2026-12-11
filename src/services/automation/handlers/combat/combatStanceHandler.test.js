@@ -1,16 +1,17 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // combatStanceHandler sextet — lane: MAIN (per the seam map in
 // combatStanceHandler.activation.test.js). Owns: handle() deactivation
 // (wasActive) — the full popup envelope + '${action.name} ended' template
-// canon incl. 'Rage ended', the generic non-Rage buff-filter else-branch
-// (no clearExtendedFlag), the create_illusion+enhanced-passive healingIllusion
-// modal handoff; the modal path (options > 0); resource-exhaustion refusals
-// for all three consumeStanceResource gates (tracked uses, channel divinity,
-// rage-point pool) as zero-write refusals; null activeBuffs coalescing; and
-// applyStanceOption invalid-option refusal.
-// Rage-END THP/anchor strip writes are cla378's; option-derived buff shapes
-// and Rage of the Wilds flows are the applyStanceOption lane's; successful
-// resource decrements and buff/description shapes are activation's.
+// canon incl. 'Rage ended' + clearExtendedFlag, the generic non-Rage
+// buff-filter else-branch (keeps unrelated buffs, never clears the warlock
+// extended flag), the create_illusion+enhanced-passive healingIllusion modal
+// handoff; the options > 0 chooser modal; zero-write refusals for the
+// consumeStanceResource gates (tracked uses / rage-point pool, channel
+// divinity incl. its W13=A refusal-log row); null activeBuffs coalescing;
+// and applyStanceOption invalid-option refusal. Rage-END buff/THP/anchor
+// strip writes are cla378's; option-derived buff shapes and Rage of the
+// Wilds flows are the applyStanceOption lane's; successful resource
+// decrements and buff/description shapes are activation's.
 // Deterministic: runtime/logService/combatData/tempHpBuff mocked, pure
 // handler, exact pins — no churn expected.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -84,7 +85,7 @@ describe('combatStanceHandler - deactivation', () => {
         vi.clearAllMocks();
     });
 
-    it('ends an active Rage: canonical popup envelope, buff stripped, extended flag cleared', async () => {
+    it('ends an active Rage: canonical popup envelope, extended flag cleared', async () => {
         setupRuntimeMocks({
             'TestBarbarian:activeBuffs:TestCampaign': [{ name: 'Rage', effect: 'stance' }],
         });
@@ -100,14 +101,8 @@ describe('combatStanceHandler - deactivation', () => {
             description: 'Rage ended',
             automation: action.automation,
         });
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'TestBarbarian',
-            'activeBuffs',
-            [],
-            campaignName,
-        );
         expect(tempTeleport.clearExtendedFlag).toHaveBeenCalledWith('TestBarbarian', campaignName);
-        // THP/anchor strip writes on rage-end are owned by cla378 — not repinned here.
+        // The Rage-end buff/THP/anchor strip writes are cla378's lane — not repinned here.
     });
 
     it('deactivates a generic non-Rage stance instead of reopening its modal, keeping unrelated buffs', async () => {
@@ -198,17 +193,33 @@ describe('combatStanceHandler - resource exhaustion', () => {
         vi.clearAllMocks();
     });
 
-    it('blocks activation when ragePoints resource is exhausted', async () => {
-        setupRuntimeMocks({
-            'TestBarbarian:activeBuffs:TestCampaign': [],
-            'TestBarbarian:ragePoints:TestCampaign': 0,
-        });
+    it.each([
+        {
+            gate: 'tracked uses are exhausted',
+            mocks: {
+                'TestBarbarian:activeBuffs:TestCampaign': [],
+                'TestBarbarian:ragePoints:TestCampaign': 0,
+            },
+            automation: { effect: 'stance', options: [], uses: 1, resourceKey: 'ragePoints' },
+            refusal: 'Rage has been used and cannot be used again until a Long Rest.',
+        },
+        {
+            // No uses → falls through to the rage-point pool gate (custom resourceKey).
+            gate: 'the rage-point pool is exhausted',
+            mocks: {
+                'TestBarbarian:activeBuffs:TestCampaign': [],
+                'TestBarbarian:customResource:TestCampaign': 0,
+            },
+            automation: { effect: 'stance', options: [], resourceKey: 'customResource' },
+            refusal: 'No Rage uses remaining.',
+        },
+    ])('blocks activation when $gate — zero writes', async ({ mocks, automation, refusal }) => {
+        setupRuntimeMocks(mocks);
 
-        const action = makeAction({ effect: 'stance', options: [], uses: 1, resourceKey: 'ragePoints' });
-        const result = await handle(action, makePlayerStats(), campaignName);
+        const result = await handle(makeAction(automation), makePlayerStats(), campaignName);
 
         expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe('Rage has been used and cannot be used again until a Long Rest.');
+        expect(result.payload.description).toBe(refusal);
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
@@ -234,20 +245,6 @@ describe('combatStanceHandler - resource exhaustion', () => {
             abilityName: 'Rage',
             description: 'Rage refused: no Channel Divinity charges remaining. Nothing spent.',
         }));
-    });
-
-    it('blocks activation when custom resource is exhausted', async () => {
-        setupRuntimeMocks({
-            'TestBarbarian:activeBuffs:TestCampaign': [],
-            'TestBarbarian:customResource:TestCampaign': 0,
-        });
-
-        const action = makeAction({ effect: 'stance', options: [], resourceKey: 'customResource' });
-        const result = await handle(action, makePlayerStats(), campaignName);
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe('No Rage uses remaining.');
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 });
 

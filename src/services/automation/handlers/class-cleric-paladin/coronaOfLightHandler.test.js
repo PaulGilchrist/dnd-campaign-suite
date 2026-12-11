@@ -1,6 +1,6 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Deterministic contract tests for coronaOfLightHandler: side-effect arguments,
-// popup payload shape, empty-selection copy, and log-failure resilience.
+// returned popup payload shape, empty-selection copy, and log-failure resilience.
 // Downstream consumption of `coronaOfLightEnemies` is covered by the
 // coronaAuraUtils / aoeService / holyNimbus suites — this file pins the handler only.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -43,10 +43,10 @@ describe('coronaOfLightHandler.activateCoronaOfLight', () => {
         vi.clearAllMocks();
     });
 
-    it('toggles buff, stores enemies, stamps the finite 10-round combat-scoped clock, and logs — propagating the action name', async () => {
+    it('toggles buff, stores enemies, stamps the finite 10-round combat-scoped clock, logs, and returns the automation_info popup — propagating the action name', async () => {
         // Custom name guards against hardcoding 'Corona of Light' in the
-        // buff/expiration/log payloads. 2026-11-29 OWNER-LAW reversion: disk
-        // RAW (2024 classes.json Light Domain 17) authors "lasts for 1
+        // buff/expiration/log/popup payloads. 2026-11-29 OWNER-LAW reversion:
+        // disk RAW (2024 classes.json Light Domain 17) authors "lasts for 1
         // minute" / duration '1_minute' — finite at 1 round = 6 seconds ⇒
         // rounds: 10 + until:'combat' sweep marker (the fix#24-era
         // rounds:Infinity sentinel is RETIRED; CLA-063's bare-Infinity-never-
@@ -54,7 +54,7 @@ describe('coronaOfLightHandler.activateCoronaOfLight', () => {
         const action = makeAction('Radiant Corona');
         const enemies = ['Goblin', 'Orc'];
 
-        await activateCoronaOfLight(action, playerStats, campaignName, enemies);
+        const result = await activateCoronaOfLight(action, playerStats, campaignName, enemies);
 
         expect(toggleBuff).toHaveBeenCalledWith(
             'TestCleric',
@@ -83,22 +83,14 @@ describe('coronaOfLightHandler.activateCoronaOfLight', () => {
             abilityName: 'Radiant Corona',
             description: 'TestCleric activated Corona of Light. Enemies: Goblin, Orc.',
         }));
-    });
-
-    it('returns an automation_info popup with action details and enemy list', async () => {
-        const action = makeAction();
-        const enemies = ['Goblin', 'Orc'];
-
-        const result = await activateCoronaOfLight(action, playerStats, campaignName, enemies);
-
         expect(result).toEqual({
             type: 'popup',
             payload: {
                 type: 'automation_info',
-                name: 'Corona of Light',
+                name: 'Radiant Corona',
                 automationType: 'corona_of_light',
                 automation: action.automation,
-                description: 'Corona of Light activated! Enemies with disadvantage on saves vs Fire/Radiant: Goblin, Orc.',
+                description: 'Radiant Corona activated! Enemies with disadvantage on saves vs Fire/Radiant: Goblin, Orc.',
             },
         });
     });
@@ -132,6 +124,7 @@ describe('coronaOfLightHandler.activateCoronaOfLight', () => {
         const result = await activateCoronaOfLight(action, playerStats, campaignName, []);
 
         expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('automation_info');
         expect(consoleErrorSpy).toHaveBeenCalled();
 
         consoleErrorSpy.mockRestore();

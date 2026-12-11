@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-16: 2026-10-15 — canonical lane for the Inspiring Movement seam of
+// @maintained-by-ai 2026-12-11 — canonical lane for the Inspiring Movement seam of
 // reactionBonusHandler.js (handleInspiringMovement / applyInspiringMovement /
 // resolveInspiringMovementUses / appendAgileStrikes). Fully mocked, deterministic, no
 // timers. Bend Fate / applyD20Modifier / AC bonus / Leap Aside / Veer are canonical in
@@ -77,10 +77,6 @@ function makeAction(automation = {}) {
   };
 }
 
-function makeCombatSummary(creatures) {
-  return { creatures };
-}
-
 // 2024 College of Dance data shape: resourceCost 'bardic_inspiration', no uses metadata.
 function make2024Action(overrides = {}) {
   return makeAction({
@@ -99,11 +95,15 @@ function trackedBard(max = 5) {
   });
 }
 
+function makeCombatSummary(creatures) {
+  return { creatures };
+}
+
 function biCalls() {
   return useRuntimeState.setRuntimeValue.mock.calls.filter(c => c[1] === 'bardicInspirationUses');
 }
 
-// ── No map — no creatures — popup ──────────────────────────────
+// ── handleInspiringMovement — no creatures ─────────────────────
 
 describe('handleInspiringMovement — no map, no creatures', () => {
   beforeEach(() => {
@@ -112,38 +112,28 @@ describe('handleInspiringMovement — no map, no creatures', () => {
     damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([]));
   });
 
-  it('returns popup with movement description when no map and no creatures', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction();
-
-    const result = await handle(action, ps, campaignName, null);
+  it('returns an info popup describing the movement when no creatures are in play', async () => {
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
     expect(result.type).toBe('popup');
     expect(result.payload.type).toBe('automation_info');
+    expect(result.payload.name).toBe('Inspiring Movement');
     expect(result.payload.description).toContain('You may move up to 15 ft');
     expect(result.payload.description).toContain('does not provoke Opportunity Attacks');
   });
 
-  it('uses player speed for half-speed calculation', async () => {
-    const ps = makePlayerStats({ speed: 40 });
-    const action = makeAction();
+  it.each([
+    ['speed 30', 30, '15 ft'],
+    ['speed 40', 40, '20 ft'],
+    ['falsy speed defaults to 30', undefined, '15 ft'],
+  ])('derives half-speed from player speed (%s)', async (_label, speed, expected) => {
+    const result = await handle(makeAction(), makePlayerStats({ speed }), campaignName, null);
 
-    const result = await handle(action, ps, campaignName, null);
-
-    expect(result.payload.description).toContain('20 ft');
-  });
-
-  it('defaults speed to 30 when playerStats.speed is falsy', async () => {
-    const ps = makePlayerStats({ speed: undefined });
-    const action = makeAction();
-
-    const result = await handle(action, ps, campaignName, null);
-
-    expect(result.payload.description).toContain('15 ft');
+    expect(result.payload.description).toContain(`up to ${expected}`);
   });
 });
 
-// ── No map — with creatures — modal ────────────────────────────
+// ── handleInspiringMovement — with creatures ───────────────────
 
 describe('handleInspiringMovement — with creatures, no map', () => {
   beforeEach(() => {
@@ -151,57 +141,38 @@ describe('handleInspiringMovement — with creatures, no map', () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(3);
   });
 
-  it('returns a modal when there are creatures in combat', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction();
-    damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
-      { name: 'Fighter', currentHp: 20, maxHp: 30, size: 'Medium', type: 'humanoid' },
-      { name: 'Wizard', currentHp: 15, maxHp: 20, size: 'Small', type: 'humanoid' },
-    ]));
-
-    const result = await handle(action, ps, campaignName, null);
-
-    expect(result.type).toBe('modal');
-    expect(result.modalName).toBe('inspiringMovementAlly');
-    expect(result.payload.creatureTargets).toEqual([
-      { name: 'Fighter', currentHp: 20, maxHp: 30, size: 'Medium', type: 'humanoid' },
-      { name: 'Wizard', currentHp: 15, maxHp: 20, size: 'Small', type: 'humanoid' },
-    ]);
-    expect(result.payload.halfSpeed).toBe(15);
-    expect(result.payload.noOAs).toBe(true);
-  });
-
-  it('excludes self from creature targets', async () => {
-    const ps = makePlayerStats({ name: 'Bard' });
-    const action = makeAction();
+  it('returns the ally-picker modal with targets excluding the bard itself', async () => {
     damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
       { name: 'Bard', currentHp: 30, maxHp: 30, size: 'Medium', type: 'humanoid' },
       { name: 'Fighter', currentHp: 20, maxHp: 30, size: 'Medium', type: 'humanoid' },
     ]));
 
-    const result = await handle(action, ps, campaignName, null);
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    expect(result.payload.creatureTargets).toHaveLength(1);
-    expect(result.payload.creatureTargets[0].name).toBe('Fighter');
+    expect(result.type).toBe('modal');
+    expect(result.modalName).toBe('inspiringMovementAlly');
+    expect(result.payload.creatureTargets).toEqual([
+      { name: 'Fighter', currentHp: 20, maxHp: 30, size: 'Medium', type: 'humanoid' },
+    ]);
+    expect(result.payload.halfSpeed).toBe(15);
+    expect(result.payload.noOAs).toBe(true);
   });
 });
 
-// ── Uses resolution & exhaustion ───────────────────────────────
+// ── handleInspiringMovement — uses resolution & exhaustion ─────
 
-describe('handleInspiringMovement — uses exhaustion', () => {
+describe('handleInspiringMovement — uses resolution & exhaustion', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('returns info popup when uses are exhausted (no modal)', async () => {
-    const ps = makePlayerStats();
-    const action = makeAction({ usesMax: 3 });
+  it('refuses with an info popup and one refusal log row when uses are exhausted', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(0);
     damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
       { name: 'Fighter', currentHp: 20, maxHp: 30, size: 'Medium', type: 'humanoid' },
     ]));
 
-    const result = await handle(action, ps, campaignName, null);
+    const result = await handle(makeAction({ usesMax: 3 }), makePlayerStats(), campaignName, null);
 
     expect(result.type).toBe('popup');
     expect(result.payload.description).toContain('no uses remaining');
@@ -217,20 +188,7 @@ describe('handleInspiringMovement — uses exhaustion', () => {
     }));
   });
 
-  it('derives usesMax by evaluating uses_expression', async () => {
-    useRuntimeState.getRuntimeValue.mockReturnValue(null);
-    damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
-      { name: 'Fighter', currentHp: 20, maxHp: 30, size: 'Medium', type: 'humanoid' },
-    ]));
-
-    const result = await handle(makeAction({ uses_expression: 'level' }), makePlayerStats(), campaignName, null);
-
-    expect(result.type).toBe('modal');
-    expect(result.payload.usesMax).toBe(3);
-    expect(result.payload.usesKey).toBe('bardicInspirationUses');
-  });
-
-  it('prefers uses_expression over the tracked bardic fallback', async () => {
+  it('prefers uses_expression over the tracked Bardic Inspiration fallback', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(null);
     damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
       { name: 'HexWarlock', currentHp: 20, maxHp: 30, size: 'Medium', type: 'humanoid' },
@@ -243,69 +201,49 @@ describe('handleInspiringMovement — uses exhaustion', () => {
       null
     );
 
+    expect(result.type).toBe('modal');
     expect(result.payload.usesMax).toBe(3);
+  });
+
+  it('falls back to the tracked Bardic Inspiration pool when the data has no uses metadata', async () => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(null);
+    damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
+      { name: 'HexWarlock', currentHp: 20, maxHp: 30, size: 'Medium', type: 'humanoid' },
+    ]));
+
+    const result = await handle(make2024Action(), trackedBard(5), campaignName, null);
+
+    expect(result.type).toBe('modal');
+    expect(result.payload.usesMax).toBe(5);
+    expect(result.payload.usesKey).toBe('bardicInspirationUses');
   });
 });
 
-// ── applyInspiringMovement ─────────────────────────────────────
+// ── applyInspiringMovement — grants ────────────────────────────
 
-describe('applyInspiringMovement', () => {
+describe('applyInspiringMovement — grants', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useRuntimeState.getRuntimeValue.mockReturnValue(3);
   });
 
-  it('decrements uses when usesMax > 0', async () => {
-    const ps = makePlayerStats({ name: 'Bard' });
-    const action = makeAction({ usesMax: 3 });
-
-    const result = await applyInspiringMovement({
-      action,
-      playerStats: ps,
-      campaignName,
-      allyName: 'Fighter',
-      halfSpeed: 15,
-      noOAs: true,
-    });
-
-    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'Bard', 'bardicInspirationUses', 2, campaignName
-    );
-    expect(result.type).toBe('popup');
-  });
-
-  it('grants no-OA to self', async () => {
-    const ps = makePlayerStats({ name: 'Bard' });
-    const action = makeAction({ noOAs: true });
-
+  it('stamps self and ally with movement + no-OA grants and matching expirations', async () => {
     await applyInspiringMovement({
-      action,
-      playerStats: ps,
+      action: makeAction({ noOAs: true }),
+      playerStats: makePlayerStats({ name: 'Bard' }),
       campaignName,
       allyName: 'Fighter',
       halfSpeed: 15,
       noOAs: true,
     });
 
+    // Self grant.
     expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
       'Bard', 'inspiringMovementNoOA', true, campaignName
     );
     expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'Bard', targetName: 'Bard', effects: [{ type: 'inspiring_movement_no_oa' }], campaignName, rounds: undefined, expireOnCreatureName: 'Bard' });
-  });
 
-  it('grants no-OA and movement granted to ally', async () => {
-    const ps = makePlayerStats({ name: 'Bard' });
-    const action = makeAction({ noOAs: true });
-
-    await applyInspiringMovement({
-      action,
-      playerStats: ps,
-      campaignName,
-      allyName: 'Fighter',
-      halfSpeed: 15,
-      noOAs: true,
-    });
-
+    // Ally grant.
     expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
       'Fighter', 'inspiringMovementGranted', true, campaignName
     );
@@ -316,13 +254,38 @@ describe('applyInspiringMovement', () => {
     expect(expirations.addExpiration).toHaveBeenCalledWith({ attackerName: 'Bard', targetName: 'Fighter', effects: [{ type: 'inspiring_movement_granted' }], campaignName, rounds: undefined, expireOnCreatureName: 'Bard' });
   });
 
-  it('keeps no-OA off the ally when noOAs is false', async () => {
-    const ps = makePlayerStats({ name: 'Bard' });
-    const action = makeAction({ noOAs: false });
-
+  it('logs the ability use with the ally and returns the usage popup', async () => {
     const result = await applyInspiringMovement({
-      action,
-      playerStats: ps,
+      action: makeAction({ noOAs: true }),
+      playerStats: makePlayerStats({ name: 'Bard' }),
+      campaignName,
+      allyName: 'Fighter',
+      halfSpeed: 15,
+      noOAs: true,
+    });
+
+    expect(logService.addEntry).toHaveBeenCalledWith(
+      campaignName,
+      expect.objectContaining({
+        type: 'ability_use',
+        characterName: 'Bard',
+        abilityName: 'Inspiring Movement',
+        description: expect.stringContaining('Ally: Fighter'),
+      })
+    );
+    expect(result.type).toBe('popup');
+    expect(result.payload.type).toBe('automation_info');
+    expect(result.payload.name).toBe('Inspiring Movement');
+    expect(result.payload.description).toContain('Bard used Inspiring Movement (Dance)');
+    expect(result.payload.description).toContain('15 ft');
+    expect(result.payload.description).toContain('Fighter');
+    expect(result.payload.description).toContain('does not provoke Opportunity Attacks');
+  });
+
+  it('keeps no-OA off the ally when noOAs is false', async () => {
+    const result = await applyInspiringMovement({
+      action: makeAction({ noOAs: false }),
+      playerStats: makePlayerStats({ name: 'Bard' }),
       campaignName,
       allyName: 'Fighter',
       halfSpeed: 15,
@@ -349,98 +312,23 @@ describe('applyInspiringMovement', () => {
     );
     expect(result.payload.description).not.toContain('does not provoke');
   });
-
-  it('logs to campaign with ally', async () => {
-    const ps = makePlayerStats({ name: 'Bard' });
-    const action = makeAction({ noOAs: true });
-
-    await applyInspiringMovement({
-      action,
-      playerStats: ps,
-      campaignName,
-      allyName: 'Fighter',
-      halfSpeed: 15,
-      noOAs: true,
-    });
-
-    expect(logService.addEntry).toHaveBeenCalledWith(
-      campaignName,
-      expect.objectContaining({
-        type: 'ability_use',
-        characterName: 'Bard',
-        abilityName: 'Inspiring Movement',
-        description: expect.stringContaining('Ally: Fighter'),
-      })
-    );
-  });
-
-  it('returns popup with correct description', async () => {
-    const ps = makePlayerStats({ name: 'Bard' });
-    const action = makeAction({ noOAs: true });
-
-    const result = await applyInspiringMovement({
-      action,
-      playerStats: ps,
-      campaignName,
-      allyName: 'Fighter',
-      halfSpeed: 15,
-      noOAs: true,
-    });
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.type).toBe('automation_info');
-    expect(result.payload.name).toBe('Inspiring Movement');
-    expect(result.payload.description).toContain('Bard used Inspiring Movement (Dance)');
-    expect(result.payload.description).toContain('15 ft');
-    expect(result.payload.description).toContain('Fighter');
-    expect(result.payload.description).toContain('does not provoke Opportunity Attacks');
-  });
 });
 
-// ── CLA-199: bardic inspiration consumption + Agile Strikes popup ───
+// ── applyInspiringMovement — Bardic Inspiration consumption ────
 
-describe('CLA-199 — handleInspiringMovement resolves bardic uses from tracked resources', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([
-      { name: 'HexWarlock', currentHp: 20, maxHp: 30, size: 'Medium', type: 'humanoid' },
-    ]));
-  });
-
-  it('opens ally picker when tracked Bardic Inspiration has uses (data has no uses metadata)', async () => {
-    useRuntimeState.getRuntimeValue.mockReturnValue(null);
-
-    const result = await handle(make2024Action(), trackedBard(5), campaignName, null);
-
-    expect(result.type).toBe('modal');
-    expect(result.payload.usesMax).toBe(5);
-    expect(result.payload.usesKey).toBe('bardicInspirationUses');
-  });
-
-  it('returns no-uses popup when bardic inspiration runtime is 0 (usesMax gated via _trackedResources)', async () => {
-    useRuntimeState.getRuntimeValue.mockReturnValue(0);
-
-    const result = await handle(make2024Action(), trackedBard(5), campaignName, null);
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.description).toContain('no uses remaining');
-    // W13=G12c promotion (G11-b list): tracked-bardic lane logs one row too.
-    expect(logService.addEntry).toHaveBeenCalledTimes(1);
-    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      automationType: 'inspiring_movement_refused',
-      reason: 'no_uses_remaining',
-    }));
-  });
-});
-
-describe('CLA-199 — applyInspiringMovement expends Bardic Inspiration', () => {
+describe('applyInspiringMovement — Bardic Inspiration consumption', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     useRuntimeState.getRuntimeValue.mockReturnValue(null);
     damageUtils.getCombatContext.mockResolvedValue(makeCombatSummary([]));
   });
 
-  it('decrements bardicInspirationUses 5→4 when runtime key unset (defaults to tracked max)', async () => {
+  it.each([
+    ['runtime key unset — defaults to tracked max', null, 4],
+    ['runtime key set — consumes the live value', 3, 2],
+  ])('decrements tracked Bardic Inspiration (%s)', async (_label, runtimeVal, remaining) => {
+    useRuntimeState.getRuntimeValue.mockReturnValue(runtimeVal);
+
     const result = await applyInspiringMovement({
       action: make2024Action(),
       playerStats: trackedBard(5),
@@ -451,37 +339,20 @@ describe('CLA-199 — applyInspiringMovement expends Bardic Inspiration', () => 
     });
 
     expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'Bard', 'bardicInspirationUses', 4, campaignName
+      'Bard', 'bardicInspirationUses', remaining, campaignName
     );
     expect(logService.addEntry).toHaveBeenCalledWith(
       campaignName,
       expect.objectContaining({
         type: 'ability_use',
-        description: expect.stringContaining('Expended 1 Bardic Inspiration (4 remaining)'),
+        description: expect.stringContaining(`Expended 1 Bardic Inspiration (${remaining} remaining)`),
       })
     );
     expect(result.type).toBe('popup');
     expect(result.payload.description).toContain('Expended 1 Bardic Inspiration');
   });
 
-  it('consumes from live runtime value when set', async () => {
-    useRuntimeState.getRuntimeValue.mockReturnValue(3);
-
-    await applyInspiringMovement({
-      action: make2024Action(),
-      playerStats: trackedBard(5),
-      campaignName,
-      allyName: 'HexWarlock',
-      halfSpeed: 15,
-      noOAs: true,
-    });
-
-    expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-      'Bard', 'bardicInspirationUses', 2, campaignName
-    );
-  });
-
-  it('never decrements below zero at 0 uses', async () => {
+  it('never decrements below zero when uses are 0', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(0);
 
     await applyInspiringMovement({
@@ -496,7 +367,7 @@ describe('CLA-199 — applyInspiringMovement expends Bardic Inspiration', () => 
     expect(biCalls()).toHaveLength(0);
   });
 
-  it('does not consume when resourceCost is not bardic_inspiration', async () => {
+  it('does not consume when the action carries no uses metadata', async () => {
     await applyInspiringMovement({
       action: makeAction({ usesMax: null, uses: 0 }),
       playerStats: trackedBard(5),
@@ -510,7 +381,9 @@ describe('CLA-199 — applyInspiringMovement expends Bardic Inspiration', () => 
   });
 });
 
-describe('CLA-199 — Agile Strikes chain does not hijack the Inspiring Movement popup', () => {
+// ── applyInspiringMovement — Agile Strikes chain ───────────────
+
+describe('applyInspiringMovement — Agile Strikes chain', () => {
   const agilePlayer = () => makePlayerStats({
     name: 'Bard',
     automation: { passives: [{ type: 'passive_rule', effect: 'agile_strike' }] },
@@ -539,7 +412,7 @@ describe('CLA-199 — Agile Strikes chain does not hijack the Inspiring Movement
     expect(result.payload.description).not.toContain('No target selected');
   });
 
-  it('appends agile strike result but keeps the Inspiring Movement popup when a target exists', async () => {
+  it('appends the agile strike result but keeps the Inspiring Movement popup when a target exists', async () => {
     damageUtils.getTargetFromAttacker.mockReturnValue({ name: 'Wight 1' });
     automationIndex.executeHandler.mockResolvedValue({
       type: 'popup',

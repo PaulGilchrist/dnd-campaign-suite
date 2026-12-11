@@ -1,16 +1,21 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15 — see lane map below
+// @maintained-by-ai 2026-12-11
 // Multi-stage state-machine lane — unique seams only:
 //  * True Polymorph path-storage: path-select persists the chosen path on the open
-//    pending machine (object-path resolution → confirm-payloads / complex-handlers.spells;
-//    no-pending guards → handler-guards).
-//  * Animal Shapes stage-2→3 handoff: the beast map threads to applyAnimalShapes and the
-//    beast-picker popup closes even when the apply is rejected (ok:false).
-//    (The former concentration-runtime-seam bullets retired 2026-11-29 ASLAN-2:
-//    the animalShapesConcentrationActive/Dc writes they pinned were dead —
-//    no reader repo-wide — and are deleted; see the note in-suite below.)
-// Deliberately NOT here: Resistance / Protection from Energy / Enhance Ability two-stage
-// chains (gate-two-stage), Magic Missile arm/pay/execute (sp075 + spellConfirm),
-// Greater Restoration no-effects refund (special-paths), no-pending guards (handler-guards).
+//    pending machine. The persist is the field the creature picker's guard reads
+//    (CreatureTargetPopups.jsx: flowTruePolymorph?.path) and NO sibling lane can see
+//    it — the target-confirm payload leg defaults to 'creature_to_creature' when the
+//    persist is missing, so complex-handlers.spells passes with or without it.
+//  * Animal Shapes stage-2→3 handoff: the beast map threads to applyAnimalShapes and
+//    the beast-picker popup closes even when the apply is rejected (ok:false) —
+//    a stuck picker blocks the turn.
+// Deliberately NOT here (owned elsewhere): picker popup payload authority + TP slot
+// payment legs (confirm-payloads, complex-handlers.spells), TP skip mid-machine
+// (special-paths.animal-polymorph), no-pending guards (handler-guards), the
+// concentration-replace order (animal-shapes-replace), Resistance / Protection from
+// Energy / Enhance Ability two-stage chains (gate-two-stage), Magic Missile
+// arm/pay/execute (sp075 + spellConfirm). The ASLAN-2 (2026-11-29) concentration
+// stamp legs retired from here pinned dead writes (no reader repo-wide) — deleted
+// from source too; see the note in useComplexSpellHandlers.js.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -263,13 +268,15 @@ describe('useSpellMetamagicFlow — multi-stage path storage (True Polymorph)', 
       await result.current.handleTruePolymorphPathSelect('creature_to_creature');
     });
 
-    // Machine stays open, remembering the path for the terminal target-confirm.
+    // Machine stays open, remembering the path for the terminal target-confirm:
+    // the creature picker's guard keys off this exact field, so a dropped
+    // persist would strand the caster after path-select.
     expect(result.current.pendingTruePolymorph).not.toBeNull();
     expect(result.current.pendingTruePolymorph.path).toBe('creature_to_creature');
   });
 });
 
-// ── Animal Shapes — stage-2→3 handoff + concentration runtime ─────────────────
+// ── Animal Shapes — stage-2→3 handoff ─────────────────────────────────────────
 
 describe('useSpellMetamagicFlow — Animal Shapes beast-picker handoff', () => {
   beforeEach(() => {
@@ -280,6 +287,9 @@ describe('useSpellMetamagicFlow — Animal Shapes beast-picker handoff', () => {
     const { result, setPopupHtml } = renderFlow();
 
     await openAnimalShapesBeastPicker(result);
+    // Stage-arrival proof for the handoff chain (beast-confirm has no pending
+    // guard, so without this the test could pass vacuously). Full popup payload
+    // authority — casterName/spellLevel/maxCR — is pinned by confirm-payloads.
     expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
       type: 'animal_shapes_target_selection',
       targets: ['Goblin A'],
@@ -297,13 +307,4 @@ describe('useSpellMetamagicFlow — Animal Shapes beast-picker handoff', () => {
     // Rejection must still tear the picker down — a stuck popup blocks the turn.
     expect(setPopupHtml).toHaveBeenLastCalledWith(null);
   });
-
-  // ASLAN-2 (2026-11-29): the two concentration-stamp legs that used to live
-  // here (ok:true + on-summary caster stamps animalShapesConcentrationActive/
-  // animalShapesConcentrationDc; off-summary caster stamps nothing) are
-  // DELETED with the writes they pinned — repo-wide grep proved those runtime
-  // keys had NO reader anywhere (components, services, server key validators),
-  // and the 8+prof+CON formula contradicted the SP-103 concentration-stamp
-  // twin animalShapesService owns. Deleting the legs completes the deletion of
-  // dead machinery; every other leg in this file is untouched.
 });

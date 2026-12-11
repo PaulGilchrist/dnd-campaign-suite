@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-11
 // Deterministic contract tests for gloriousDefenseHandler: guard popups, the
 // CHA-adjusted hit/miss verdict, counterattack side effects (rollback, uses
 // decrement, log), and the hasGloriousDefenseActive predicate.
@@ -12,6 +12,9 @@
 // - gloriousDefenseBonus is intentionally ABSENT from combat context (this handler
 //   applies the bonus retroactively); the absence-guard lives in
 //   contextBuilder-sync.passives.test.js — keep that seam honest.
+// - The uses POOL formula max(CHA,1) is pinned for the resource tracker in
+//   trackedResourcesAdditional.test.js; the uses-default test here covers only this
+//   handler's own runtime-key fallback (getRuntimeValue ?? usesMax) — not a duplicate.
 // Full-string pins: copy changes to the popup/log prose must be mirrored here
 // deliberately. Known quirks pinned as-is: target range is not enforced by the
 // handler (upstream decides targeting), the outcome notes hardcode the feature
@@ -148,48 +151,47 @@ describe('gloriousDefenseHandler.handle — guards', () => {
 
 describe('gloriousDefenseHandler.handle — attack still hits (popup, no side effects)', () => {
     // Range is NOT enforced by the handler — an attack on any target in the log is
-    // processed (targeting is decided upstream); full pin covers attacker/roll/AC detail.
-    it('pins the full still-hits popup for an ally target without rolling back or spending a use', async () => {
-        mockLastAttack({ d20: 15, targetName: 'Ally Character' });
-        const action = makeAction();
+    // processed (targeting is decided upstream). Parameterized cases, each pinned as
+    // a full popup string with no rollback and no use spent:
+    // - ally target: threads target/attacker names from the last-attack record.
+    // - negative Charisma: the CHA modifier floors at +1 (new AC 16+1=17, 23 still hits).
+    // - effectiveAc quirk (current behaviour): the original-roll line displays
+    //   effectiveAc, but the new AC is always computed from targetAc (16+3=19).
+    const stillHitsCases = [
+        {
+            label: 'ally target threads names from the record',
+            attack: { d20: 15, targetName: 'Ally Character' },
+            description: '<b>Glorious Defense</b><br/>Target: Ally Character<br/>Attacker: Goblin<br/>Original roll: d20(15) + 7 = 22 vs AC 16 → <b>HIT</b><br/>With CHA modifier (3): d20(15) + 7 = 22 vs AC 19 → <b>HIT</b><br/><br/><i>The attack still hits despite your Glorious Defense.</i>',
+        },
+        {
+            label: 'negative Charisma floors the modifier at +1',
+            attack: { d20: 16 },
+            chaBonus: -2,
+            description: '<b>Glorious Defense</b><br/>Target: Test Paladin<br/>Attacker: Goblin<br/>Original roll: d20(16) + 7 = 23 vs AC 16 → <b>HIT</b><br/>With CHA modifier (1): d20(16) + 7 = 23 vs AC 17 → <b>HIT</b><br/><br/><i>The attack still hits despite your Glorious Defense.</i>',
+        },
+        {
+            label: 'effectiveAc affects display only; new AC comes from targetAc',
+            attack: { d20: 15, effectiveAc: 18 }, // display AC 18; new AC 16+3=19 → still hits
+            description: '<b>Glorious Defense</b><br/>Target: Test Paladin<br/>Attacker: Goblin<br/>Original roll: d20(15) + 7 = 22 vs AC 18 → <b>HIT</b><br/>With CHA modifier (3): d20(15) + 7 = 22 vs AC 19 → <b>HIT</b><br/><br/><i>The attack still hits despite your Glorious Defense.</i>',
+        },
+    ];
 
-        const result = await handle(action, makePlayerStats(), campaignName, null);
+    for (const { label, attack, chaBonus, description } of stillHitsCases) {
+        it(`pins the still-hits popup — ${label}`, async () => {
+            mockLastAttack(attack);
+            const action = makeAction();
+            const stats = chaBonus != null
+                ? makePlayerStats({ abilities: [{ name: 'Charisma', bonus: chaBonus }] })
+                : makePlayerStats();
 
-        expect(result).toEqual(popupFor(
-            'Glorious Defense',
-            '<b>Glorious Defense</b><br/>Target: Ally Character<br/>Attacker: Goblin<br/>Original roll: d20(15) + 7 = 22 vs AC 16 → <b>HIT</b><br/>With CHA modifier (3): d20(15) + 7 = 22 vs AC 19 → <b>HIT</b><br/><br/><i>The attack still hits despite your Glorious Defense.</i>',
-            action.automation,
-        ));
-        expect(findLastAttack).toHaveBeenCalledWith(campaignName);
-        expect(rollbackDamage).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
+            const result = await handle(action, stats, campaignName, null);
 
-    it('floors the CHA modifier at +1 when Charisma is negative', async () => {
-        mockLastAttack({ d20: 16 }); // 23 vs new AC 16+1=17 → still hits
-        const action = makeAction();
-
-        const result = await handle(action, makePlayerStats({ abilities: [{ name: 'Charisma', bonus: -2 }] }), campaignName, null);
-
-        expect(result).toEqual(popupFor(
-            'Glorious Defense',
-            '<b>Glorious Defense</b><br/>Target: Test Paladin<br/>Attacker: Goblin<br/>Original roll: d20(16) + 7 = 23 vs AC 16 → <b>HIT</b><br/>With CHA modifier (1): d20(16) + 7 = 23 vs AC 17 → <b>HIT</b><br/><br/><i>The attack still hits despite your Glorious Defense.</i>',
-            action.automation,
-        ));
-    });
-
-    it('shows effectiveAc in the original-roll line but computes new AC from targetAc (current behaviour)', async () => {
-        mockLastAttack({ d20: 15, effectiveAc: 18 }); // display AC 18; new AC 16+3=19 → still hits
-        const action = makeAction();
-
-        const result = await handle(action, makePlayerStats(), campaignName, null);
-
-        expect(result).toEqual(popupFor(
-            'Glorious Defense',
-            '<b>Glorious Defense</b><br/>Target: Test Paladin<br/>Attacker: Goblin<br/>Original roll: d20(15) + 7 = 22 vs AC 18 → <b>HIT</b><br/>With CHA modifier (3): d20(15) + 7 = 22 vs AC 19 → <b>HIT</b><br/><br/><i>The attack still hits despite your Glorious Defense.</i>',
-            action.automation,
-        ));
-    });
+            expect(result).toEqual(popupFor('Glorious Defense', description, action.automation));
+            expect(findLastAttack).toHaveBeenCalledWith(campaignName);
+            expect(rollbackDamage).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+        });
+    }
 });
 
 describe('gloriousDefenseHandler.handle — attack already missed', () => {
