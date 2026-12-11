@@ -1,20 +1,20 @@
-// @maintained-by-ai 2026-10-20
-// LANE — applyDamageToTarget base lane: entry guards, player + monster HP bookkeeping
-// canon, computedStats/static defenses, damage-triggered condition removal, drop-to-0
-// death-save handling, hp_change log + threshold bytes, concentration DC recalculation
-// canon (applyDamage.js:901-905), and the projectedWardDamage RECORD seam (:513-525).
+// @maintained-by-ai 2026-12-11
+// LANE — applyDamageToTarget base lane: entry guards, rawDamage admission gate,
+// player + monster HP bookkeeping canon, computedStats/static defenses,
+// damage-triggered condition removal (#1207 merged-write canon + domination guard),
+// drop-to-0 death-save handling, hp_change log + threshold bytes, concentration
+// DC recalculation canon, and the projectedWardDamage RECORD seam (sibling lanes
+// applyDamage.buffs/epitome/spellResistance/stormborn delegate it here).
 // Owned elsewhere, never re-driven here:
-//   - generic arithmetic CANON → applyDamage.helpers.test.js :53-86/:88-104/:106-166/:168-182/:184-196 (#1196)
+//   - generic arithmetic CANON → applyDamage.helpers.test.js
 //   - NPC concentration auto-roll (fail + pass golden bytes) → applyDamage.npcConcentrationAdvanced.test.js
-//     (absorbs old :252-262/:264-274 — pending rec #1200: fail leg asserted only the
-//     player-lane prompt handoff and the pass leg was bare-notNull; the monster lane owns both)
 //   - player concentration prompt payload + Relentless Hunter exemption → applyDamage.relentlessHunter.test.js
-//   - buff/aura/chooser/silence/dc-'full'/dominate/hypnotic/zero-HP-feature seams → their lanes
+//   - buff/aura/chooser/silence/dc-'full'/dominate repeat-save/hypnotic/zero-HP-feature seams → their lanes
 //   - Projected Ward reaction CLICK producer (arms arcaneWardActive/arcaneWardHp) → arcaneWardHandler.test.js
-// Honest note (#1185 FIXED): applyDamage.js:451 now passes campaignName like
-// siblings :432/:443/:753 (consistency only — getRuntimeValue is arity-2,
-// useRuntimeState.js:63, the 3rd arg is structurally discarded store-wide;
-// true campaign isolation is deferred infra #1520). Parity-by-code-review;
+// Honest note (#1185 FIXED): applyDamage.js passes campaignName to getRuntimeValue
+// like its siblings for arity CONSISTENCY only — getRuntimeValue is arity-2
+// (useRuntimeState.js:63), the 3rd arg is structurally discarded store-wide;
+// true campaign isolation is deferred infra #1520. Parity-by-code-review;
 // arg-shape pinned in applyDamage.auraWarding.test.js T1b.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -151,63 +151,48 @@ describe('applyDamageToTarget', () => {
     expect(await applyDamage(null, 'Orc', 5, ['Bludgeoning'])).toBeNull();
     expect(await applyDamage(undefined, 'Orc', 5, ['Bludgeoning'])).toBeNull();
     expect(await applyDamage(cs, 'MissingTarget', 5, ['Slashing'])).toBeNull();
-    expect(await applyDamage(cs, 'Orc', NaN, ['Slashing'])).toBeNull();
-    expect(await applyDamage(cs, 'Orc', null, ['Slashing'])).toBeNull();
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
-  // DAMAGE-LANE ADMISSION LAW (#1229 fix#113-upstream, owner lane): applyDamage.js:973+
-  // admits NON-NEGATIVE FINITE NUMBERS ONLY, loud-refuse shape mirrors
-  // wardingBondService.js:36-43. PRE-FIX captures (live probe, pre-fix bytes
-  // !isNaN(x) && x != null): monster -10 RAISED HP 30->40, player -10 RAISED
+  // DAMAGE-LANE ADMISSION LAW (#1229 fix#113-upstream, owner lane): applyDamage.js
+  // isUsableRawDamage admits NON-NEGATIVE FINITE NUMBERS ONLY, loud-refuse shape
+  // mirrors wardingBondService.js:36-43. PRE-FIX captures (live probe, pre-fix
+  // bytes !isNaN(x) && x != null): monster -10 RAISED HP 30->40, player -10 RAISED
   // store 25->35, hp_change log rode delta:+10 isHealing:false; '5' returned
   // finalDamage:'5' (string) and leaked into campaign lastAttack.actualDamage
   // concatenated ('-1057' captured); Infinity admitted, instant-killed (30->0).
+  // The refusal loop below also pins the standing invariant: target HP NEVER
+  // increases through the damage lane — every hostile arm lands at-or-below oldHp.
   describe('rawDamage admission gate (finite non-negative numbers only)', () => {
-    it('-10 REFUSES LOUD: null result, HP never raised, zero writes, zero log (both lanes)', async () => {
+    it('REFUSES LOUD every non-admitted rawDamage — negatives (both lanes), numeric strings, garbage: null, zero writes, HP never raised', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
         const orc = makeMonster('Orc', { currentHp: 30 });
-        expect(await applyDamage(makeCs(orc), 'Orc', -10, ['Slashing'])).toBeNull();
-        expect(orc.currentHp).toBe(30);
-
         const al = makeCreature('Alchemist', { currentHp: 25 });
         const store = stubStore({ 'Alchemist.currentHitPoints': 25, 'Alchemist.hitPoints': 25 });
-        expect(await applyDamage(makeCs(al), 'Alchemist', -10, ['Slashing'])).toBeNull();
-        expect(store.get('Alchemist.currentHitPoints')).toBe(25);
-
-        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('negative damage is not damage'));
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(global.fetch).not.toHaveBeenCalled();
-      } finally {
-        errSpy.mockRestore();
-      }
-    });
-
-    it('numeric string "5" REFUSES LOUD (census: no legit string wire at this seam): null, zero writes', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        const orc = makeMonster('Orc', { currentHp: 30 });
-        expect(await applyDamage(makeCs(orc), 'Orc', '5', ['Bludgeoning'])).toBeNull();
-        expect(orc.currentHp).toBe(30);
-        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('finite numbers only'));
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(global.fetch).not.toHaveBeenCalled();
-      } finally {
-        errSpy.mockRestore();
-      }
-    });
-
-    it('garbage REFUSES LOUD (#1348): NaN/null/undefined/Infinity/-Infinity/object/array — null, zero writes', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        const cs = makeCs(makeMonster('Orc', { currentHp: 30 }));
-        for (const garbage of [NaN, null, undefined, Infinity, -Infinity, {}, [], true]) {
-          expect(await applyDamage(cs, 'Orc', garbage, ['Slashing'])).toBeNull();
+        const refusals = [
+          [-10, 'negative damage is not damage'],
+          ['-10', 'finite numbers only'],
+          ['5', 'finite numbers only'], // census: no legit string wire at this seam — refuse, never coerce-fold
+          [NaN, 'finite numbers only'],
+          [null, 'finite numbers only'],
+          [undefined, 'finite numbers only'],
+          [Infinity, 'finite numbers only'],
+          [-Infinity, 'finite numbers only'],
+          [{}, 'finite numbers only'],
+          [[], 'finite numbers only'],
+          [true, 'finite numbers only'],
+        ];
+        for (const [raw, message] of refusals) {
+          expect(await applyDamage(makeCs(orc), 'Orc', raw, ['Slashing'])).toBeNull();
+          expect(await applyDamage(makeCs(al), 'Alchemist', raw, ['Slashing'])).toBeNull();
+          expect(errSpy).toHaveBeenCalledWith(expect.stringContaining(message));
         }
-        expect(cs.creatures[0].currentHp).toBe(30);
-        expect(errSpy).toHaveBeenCalledTimes(8);
+        // HP never raised in either lane; every refusal is write-free and log-free.
+        expect(orc.currentHp).toBe(30);
+        expect(store.get('Alchemist.currentHitPoints')).toBe(25);
+        expect(errSpy).toHaveBeenCalledTimes(refusals.length * 2);
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(global.fetch).not.toHaveBeenCalled();
       } finally {
@@ -236,30 +221,11 @@ describe('applyDamageToTarget', () => {
         errSpy.mockRestore();
       }
     });
-
-    it('target HP NEVER increases through the damage lane — every hostile arm lands at-or-below oldHp', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        const al = makeCreature('Alchemist', { currentHp: 25 });
-        const store = stubStore({ 'Alchemist.currentHitPoints': 25, 'Alchemist.hitPoints': 25 });
-        for (const raw of [10, '5', -10, '-10', NaN, Infinity, null]) {
-          const before = store.get('Alchemist.currentHitPoints');
-          const r = await applyDamage(makeCs(al), 'Alchemist', raw, ['Slashing']);
-          const after = store.get('Alchemist.currentHitPoints');
-          expect(after).toBeLessThanOrEqual(before);
-          if (typeof raw === 'number' && Number.isFinite(raw) && raw >= 0) expect(r).not.toBeNull();
-          else expect(r).toBeNull();
-        }
-        expect(store.get('Alchemist.currentHitPoints')).toBe(15);
-      } finally {
-        errSpy.mockRestore();
-      }
-    });
   });
 
   it('applies player damage: result shape, runtime HP write, summary event, and full hp_change log bytes', async () => {
     // maxHp 45 on the creature vs 30 in the runtime store: the log must read
-    // hitPoints from the runtime store (:1194-1195), not the creature object.
+    // hitPoints from the runtime store, not the creature object.
     const alchemist = makeCreature('Alchemist', { currentHp: 25 });
     stubStore({ 'Alchemist.currentHitPoints': 25, 'Alchemist.hitPoints': 30 });
     let dispatched = false;
@@ -389,11 +355,12 @@ describe('applyDamageToTarget', () => {
   });
 
   it('#1207 coexist: one hit breaking frightened AND charmed lands ONE merged write — neither condition resurrects', async () => {
-    // fix#27 §39 canon (mirrors useInitiativeEffects.js:178-184 / concentrationService.js:221-227):
-    // both removals accumulate off the SINGLE :558 snapshot into ONE activeConditions write.
-    // Pre-fix bytes: the frightened-write put ['charmed','poisoned'] down, then the charmed-write
-    // re-filtered the SAME stale snapshot and wrote ['Frightened','poisoned'] last — resurrecting
-    // Frightened (last-writer-wins on stale base, found live by falsifier, was commented not pinned).
+    // fix#27 §39 canon (mirrors useInitiativeEffects.js / concentrationService.js):
+    // both removals accumulate off the SINGLE snapshot read into ONE
+    // activeConditions write. Pre-fix bytes: the frightened-write put
+    // ['charmed','poisoned'] down, then the charmed-write re-filtered the SAME
+    // stale snapshot and wrote ['Frightened','poisoned'] last — resurrecting
+    // Frightened (last-writer-wins on stale base, found live by falsifier).
     // #1348 distinguishable fixture: fresh name/bytes vs sibling arms (Ranger/Wolf/Bard/Frosty).
     vi.clearAllMocks();
     const ghast = makeMonster('Ghast', { maxHp: 26, currentHp: 26 });
@@ -423,9 +390,10 @@ describe('applyDamageToTarget', () => {
   });
 
   it('#1207 dominated coexist: frightened strips (charmed arm guarded off) — single write, charmed retained', async () => {
-    // The !domination guard (:560) is UNTOUCHED by the merge: a dominated target takes
-    // the repeat-save lane for its charm (SP-037), but damage still ends Frightened
-    // unconditionally (:547). The merged write must carry the frighten strip ALONE —
+    // The !domination guard is UNTOUCHED by the merge: a dominated target takes
+    // the repeat-save lane for its charm (SP-037 — the repeat-save mechanics live
+    // in applyDamage.dominateRepeat.test.js), but damage still ends Frightened
+    // unconditionally. The merged write must carry the frighten strip ALONE —
     // 'charmed' survives verbatim in the written bytes.
     vi.clearAllMocks();
     const domina = makeCreature('Domina', { concentration: { id: 'c1', spell: 'Dominate Person', dc: null } });
@@ -554,45 +522,40 @@ describe('applyDamageToTarget', () => {
   });
 
   describe('Projected Ward recent-damage writer', () => {
-    it('records projectedWardDamage on a damaged non-warden player', async () => {
-      const store = stubStore({ 'HexWarlock.currentHitPoints': 73, 'HexWarlock.hitPoints': 73 });
-      await applyDamage(makeCs(makeCreature('HexWarlock', { currentHp: 73 })), 'HexWarlock', 13, ['Slashing'], { attackerName: 'Wight 1' });
-      expect(store.get('HexWarlock.projectedWardDamage')).toEqual(expect.objectContaining({
-        rawDamage: 13, damageType: 'Slashing', attackerName: 'Wight 1',
-      }));
-    });
-
-    it('does not record projectedWardDamage when the damaged player is an active warden (self-absorbed)', async () => {
-      const store = stubStore({
-        'DivinationWizard.currentHitPoints': 73,
-        'DivinationWizard.hitPoints': 73,
-        'DivinationWizard.arcaneWardActive': true,
-      });
-      await applyDamage(makeCs(makeCreature('DivinationWizard', { currentHp: 73 })), 'DivinationWizard', 10, ['Necrotic'], { attackerName: 'Wight 1' });
-      expect(store.has('DivinationWizard.projectedWardDamage')).toBe(false);
-      expect(store.get('DivinationWizard.currentHitPoints')).toBe(63); // damage flow continued past the guard
-    });
-
-    it('does not record projectedWardDamage for zero damage', async () => {
-      const store = stubStore({ 'HexWarlock.currentHitPoints': 73, 'HexWarlock.hitPoints': 73 });
-      await applyDamage(makeCs(makeCreature('HexWarlock', { currentHp: 73 })), 'HexWarlock', 0, ['Slashing'], { attackerName: 'Wight 1' });
-      expect(store.has('HexWarlock.projectedWardDamage')).toBe(false);
-    });
-
-    it('accumulates multi-part damage from the same attacker sequence', async () => {
+    it('records projectedWardDamage on a damaged non-warden player and accumulates same-attacker sequence damage', async () => {
       const store = stubStore({ 'HexWarlock.currentHitPoints': 73, 'HexWarlock.hitPoints': 73 });
       const cs = makeCs(makeCreature('HexWarlock', { currentHp: 73 }));
       await applyDamage(cs, 'HexWarlock', 7, ['Slashing'], { attackerName: 'Wight 1' });
+      expect(store.get('HexWarlock.projectedWardDamage')).toEqual(expect.objectContaining({
+        rawDamage: 7, damageType: 'Slashing', attackerName: 'Wight 1',
+      }));
+      // Multi-part sequence: the secondary hit accumulates onto the prior record.
       await applyDamage(cs, 'HexWarlock', 6, ['Necrotic'], { attackerName: 'Wight 1' });
       expect(store.get('HexWarlock.projectedWardDamage').rawDamage).toBe(13);
       expect(store.get('HexWarlock.currentHitPoints')).toBe(60);
     });
 
-    it('does not record projectedWardDamage on monster targets', async () => {
-      const store = stubStore();
+    it('does not record projectedWardDamage for an active warden (self-absorbed), zero damage, or monster targets', async () => {
+      // warden: damage flow continues past the guard, no record
+      const wardenStore = stubStore({
+        'DivinationWizard.currentHitPoints': 73,
+        'DivinationWizard.hitPoints': 73,
+        'DivinationWizard.arcaneWardActive': true,
+      });
+      await applyDamage(makeCs(makeCreature('DivinationWizard', { currentHp: 73 })), 'DivinationWizard', 10, ['Necrotic'], { attackerName: 'Wight 1' });
+      expect(wardenStore.has('DivinationWizard.projectedWardDamage')).toBe(false);
+      expect(wardenStore.get('DivinationWizard.currentHitPoints')).toBe(63);
+
+      // zero damage
+      const zeroStore = stubStore({ 'HexWarlock.currentHitPoints': 73, 'HexWarlock.hitPoints': 73 });
+      await applyDamage(makeCs(makeCreature('HexWarlock', { currentHp: 73 })), 'HexWarlock', 0, ['Slashing'], { attackerName: 'Wight 1' });
+      expect(zeroStore.has('HexWarlock.projectedWardDamage')).toBe(false);
+
+      // monster target
+      const monsterStore = stubStore();
       const wight = makeMonster('Wight 1', { maxHp: 55, currentHp: 55 });
       await applyDamage(makeCs(wight), 'Wight 1', 12, ['Slashing'], { attackerName: 'HexWarlock' });
-      expect(store.has('Wight 1.projectedWardDamage')).toBe(false);
+      expect(monsterStore.has('Wight 1.projectedWardDamage')).toBe(false);
       expect(wight.currentHp).toBe(43);
     });
   });

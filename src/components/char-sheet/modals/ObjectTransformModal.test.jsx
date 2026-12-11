@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import ObjectTransformModal from './ObjectTransformModal.jsx';
@@ -22,27 +22,27 @@ function renderModal() {
   return { ...render(<ObjectTransformModal onConfirm={onConfirm} onCancel={onCancel} />), onConfirm, onCancel };
 }
 
+// Type buttons are found by accessible name (their label); the returned button
+// carries the 'selected' class — the only visible state signal the component has.
 function clickType(label) {
-  fireEvent.click(screen.getByText(label).closest('.object-type-btn'));
+  const btn = screen.getByRole('button', { name: label });
+  fireEvent.click(btn);
+  return btn;
 }
 
 function clickTransform() {
   fireEvent.click(screen.getByRole('button', { name: 'Transform' }));
 }
 
-function getSelectedButton() {
-  return document.querySelector('.object-type-btn.selected');
-}
-
 describe('ObjectTransformModal', () => {
   it('renders all 8 object types with icons, Stone Block selected by default, no custom input', () => {
     renderModal();
     OBJECT_TYPES.forEach(({ label, icon }) => {
-      const btn = screen.getByText(label).closest('.object-type-btn');
+      const btn = screen.getByRole('button', { name: label });
       expect(btn).toBeInTheDocument();
       expect(btn.querySelector(`i.fa-solid.${icon}`)).toBeInTheDocument();
     });
-    expect(getSelectedButton()).toHaveTextContent('Stone Block');
+    expect(screen.getByRole('button', { name: 'Stone Block' })).toHaveClass('selected');
     expect(document.querySelector('.custom-object-input')).not.toBeInTheDocument();
   });
 
@@ -51,10 +51,10 @@ describe('ObjectTransformModal', () => {
     ({ label, value }) => {
       const { onConfirm } = renderModal();
       clickType(label);
-      expect(getSelectedButton()).toHaveTextContent(label);
       expect(onConfirm).not.toHaveBeenCalled();
       clickTransform();
-      // 'other' with an empty custom input falls back to 'Stone Block'.
+      // The confirm value proves the click selected the type. 'other' with an
+      // empty custom input falls back to 'Stone Block'.
       expect(onConfirm).toHaveBeenCalledWith(value === 'other' ? 'Stone Block' : value);
     },
   );
@@ -63,9 +63,8 @@ describe('ObjectTransformModal', () => {
     renderModal();
     clickType('Other Object');
     expect(document.querySelector('.custom-object-input input')).toBeInTheDocument();
-    clickType('Stone Block');
+    expect(clickType('Stone Block')).toHaveClass('selected');
     expect(document.querySelector('.custom-object-input')).not.toBeInTheDocument();
-    expect(getSelectedButton()).toHaveTextContent('Stone Block');
   });
 
   it('confirms trimmed custom text (internal spaces kept) when Other Object has input', () => {
@@ -78,18 +77,14 @@ describe('ObjectTransformModal', () => {
     expect(onConfirm).toHaveBeenCalledWith('Ancient Rune Stone');
   });
 
-  it('cancels when the Cancel button or Escape is pressed', () => {
-    const { onCancel } = renderModal();
+  it('cancels via the Cancel button and Escape; unmount removes the Escape listener', () => {
+    const { onCancel, unmount } = renderModal();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onCancel).toHaveBeenCalledTimes(2);
-  });
-
-  it('removes its Escape listener on unmount', () => {
-    const { onCancel, unmount } = renderModal();
     unmount();
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(onCancel).not.toHaveBeenCalled();
+    expect(onCancel).toHaveBeenCalledTimes(2);
   });
 
   it('stays open when the overlay or modal body is clicked', () => {

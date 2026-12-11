@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 //
 // BASE CANONICAL lane — concentrationService orchestration (family map, all five lanes closed):
 //  - concentrationRules.test.js ....................... pure dice math truth-tables (#991) — rules are MOCKED here,
@@ -19,7 +19,7 @@
 // logging/storage collaborators stubbed; campaign-pinned writes (#934); exact bytes (#829); turn-based, no
 // wall-clock (#app); guards falsified by zero-match controls (#921); honest titles (#910).
 //
-// Old -> new map (22 -> 13):
+// Old -> new map (22 -> 12 it-blocks / 15 cases):
 //  roll combined-bonus / collaborator-args / displayRolls-fallback .... -> R1 (+allCreatures roster forwarding pin)
 //  roll aura-zero detail / negative bonus ................................. -> R2
 //  roll dragon char / dragon store-only / starry result-shape ........... -> R3 (it.each supply-source census;
@@ -30,12 +30,16 @@
 //  break not-found / no-concentration ..................................... -> B2 (+rules-not-called guard falsifier)
 //  add trim+id / replace / property-preservation .......................... -> A1 (+id-uniqueness track pin)
 //  add not-found .............................................................. -> A2
-//  popup exact fields / rolls-wrap / floor-omit ........................... -> P1 (+toHaveProperty absence pin)
-//  popup bonusDetail / failure / zero+neg bonus / raw display ........... -> P2
+//  popup exact fields / rolls-wrap / floor-omit / bonusDetail / floor+display -> P1 (ONE payload test: base exact
+//                                                                                       shape + armed-floor leg; the former
+//                                                                                       P2 'failed' payload pinned no branch
+//                                                                                       the base+floor legs miss)
 //  bane armed / bane no-match guard ....................................... -> F1 (factory leg; SP-014 caster
 //                                                                                       channel + unarmed re-run guard)
-//  bane/bless/ray armed trio + blade-ward delegate ........................ -> F2 (keyed-map it.each census — same
-//                                                                                       factory, per-key dispatch only)
+//  blade-ward/bless/ray armed rows + per-key dispatch .................... -> F2 (keyed-map it.each census, 3 rows —
+//                                                                                       the bane row folded into F1:
+//                                                                                       same execution path, pinned
+//                                                                                       strictly deeper there)
 //  (NEW) dispatch-table wiring ............................................... -> D1 (registered 4-key census +
 //                                                                                       unregistered-spell inertness)
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -59,6 +63,10 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
         if (key === '') h.stores.set(storeKey, { ...value })
         else h.doc(storeKey)[key] = value
     }),
+    // Surface completion: the UNMOCKED targetEffectsBucket collaborator imports this
+    // for empty-bucket eviction — without it a drained-to-empty bucket throws a
+    // TypeError instead of evicting the key.
+    deleteRuntimeKey: vi.fn((storeKey, key) => { delete h.doc(storeKey)[key] }),
     getAllStoreKeys: vi.fn(() => Object.keys(h.doc('campaign'))),
 }))
 
@@ -268,7 +276,9 @@ describe('addConcentration — track/start', () => {
 })
 
 describe('buildConcentrationPopup — popup payload', () => {
-    it('builds the exact d20 condition-save popup shape, wrapping the roll and omitting the Dragon floor key when inactive', () => {
+    it('builds the exact d20 condition-save popup shape — rolls wrap, floor key omitted when inactive, displayRolls/floor/detail layered when armed', () => {
+        // Inactive floor: exact base shape — displayRolls absent wraps [roll]; the
+        // conditional starryDragonFloor key is absent entirely, not set to false.
         const popup = buildConcentrationPopup({ roll: 12, bonus: 5, bonusDetail: undefined, spellName: 'Bless', dc: 10, success: true })
 
         expect(popup).toEqual({
@@ -286,20 +296,13 @@ describe('buildConcentrationPopup — popup payload', () => {
             hit: undefined,
         })
         expect(popup).not.toHaveProperty('starryDragonFloor')
-    })
 
-    it('layers raw display rolls, Dragon floor, bonusDetail, failure and zero/negative bonus onto the payload', () => {
+        // Armed floor: displayRolls win the rolls wrap; floor/detail ride along; zero bonus passes through.
         const floor = buildConcentrationPopup({ roll: 10, bonus: 0, bonusDetail: '+3 aura from Paladin', spellName: 'Bless', dc: 13, success: true, starryDragonFloor: true, displayRolls: [4] })
         expect(floor.rolls).toEqual([4])
         expect(floor.starryDragonFloor).toBe(true)
         expect(floor.bonusDetail).toBe('+3 aura from Paladin')
         expect(floor.bonus).toBe(0)
-
-        const failed = buildConcentrationPopup({ roll: 5, bonus: -2, spellName: 'Armor', dc: 14, success: false })
-        expect(failed.success).toBe(false)
-        expect(failed.bonus).toBe(-2)
-        expect(failed.rolls).toEqual([5])
-        expect(failed).not.toHaveProperty('starryDragonFloor')
     })
 })
 
@@ -323,9 +326,11 @@ describe('removeTargetEffectsByEffect — te factory machinery', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled()
     })
 
+    // clearBaneEffects deliberately absent from the census: F1 above pins it strictly
+    // deeper (both source|caster channels, exact single write bytes, unarmed re-run
+    // guard) — re-running the same execution path here would be a duplicate.
     it.each([
-        ['clearBaneEffects', 'bane_penalty'],
-        ['clearBladeWardEffects', 'bane_penalty'], // Blade Ward alias — same key as bane by design
+        ['clearBladeWardEffects', 'bane_penalty'], // Blade Ward alias — delegates to bane by design
         ['clearBlessEffects', 'bless_bonus'],
         ['clearRayOfEnfeeblementEffects', 'ray_of_enfeeble_debuff'],
     ])('%s drains exactly its own effect key for the caster', (fnName, key) => {
@@ -362,12 +367,12 @@ describe('SPELL_RUNTIME_CLEANERS — dispatch-table wiring', () => {
         Object.assign(h.doc('Bob'), MARKERS)
         await cleanupConcentrationEffects('Alice', 'Fireball', CAMPAIGN)
         expect(h.doc('Bob')).toEqual(MARKERS)
-        expect(callsFor('Bob', 'resistanceChosenDamageType')).toHaveLength(0)
-        expect(callsFor('Bob', 'protectionFromEnergyDamageType')).toHaveLength(0)
-        expect(callsFor('Bob', 'stoneSkinDamageTypes')).toHaveLength(0)
-        expect(callsFor('Bob', 'expeditiousRetreatActive')).toHaveLength(0)
+        // Zero writes to ANY Bob key (not just the four markers) — catches a cleaner
+        // firing for an unregistered spell even if it rewrote a value byte-identically.
+        expect(vi.mocked(setRuntimeValue).mock.calls.filter(c => c[0] === 'Bob')).toHaveLength(0)
 
-        // Registered key-by-key: each spell fires ONLY its own marker (cross-key falsifiers stay byte-intact).
+        // Registered key-by-key: each spell fires ONLY its own cleaner (cross-key
+        // markers stay byte-intact, zero writes to the other keys — no cross-dispatch).
         for (const [spellName, key] of DISPATCH) {
             h.stores.clear()
             h.doc('campaign').targetEffects = []
@@ -376,9 +381,8 @@ describe('SPELL_RUNTIME_CLEANERS — dispatch-table wiring', () => {
 
             await cleanupConcentrationEffects('Alice', spellName, CAMPAIGN)
 
-            expect(h.doc('Bob')[key]).toBe(null) // marker nulled — payload depth owned by #990/#993
+            expect(h.doc('Bob')).toMatchObject({ ...MARKERS, [key]: null }) // own marker nulled — payload depth owned by #990/#993
             const otherKeys = Object.keys(MARKERS).filter(k => k !== key)
-            expect(otherKeys.every(k => h.doc('Bob')[k] === MARKERS[k])).toBe(true)
             const cleanerWrites = otherKeys.reduce((n, k) => n + callsFor('Bob', k).length, 0)
             expect(cleanerWrites).toBe(0) // exactly one cleaner fired — no cross-dispatch
         }

@@ -1,37 +1,32 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // Compute-canon lane: per-te and per-modifier fold math of computeConditionEffects,
-// pinned as EXACT changed-fields diffs vs the engine defaults (folded() — the
-// #998 helper). Any byte a fixture moves beyond DEFAULTS must appear in the row;
-// {} proves inertness. Zero-leak falsifier built into every assertion.
+// pinned as EXACT changed-fields diffs vs the engine defaults (folded()). Any
+// byte a fixture moves beyond DEFAULTS must appear in the row; {} proves
+// inertness. Zero-leak falsifier built into every assertion.
 //
 // Family ownership (verified, nothing re-driven here):
 //   dispatch order + condition-handler census + combine matrix + readers
-//     → conditionEffects.test.js (base :155 crusher early+generic fold,
-//        :176 topple late-over-generic, :191 dodge, :230 combine matrix)
-//   attacksOther consumer gate (:864) → conditionEffectsCombine.test.js
-//     (its header :10 forwards the producer-side te→field folds back HERE)
-//   restoreBalance (incl. CLA-295 never-passive) → restoreBalance.test.js :105
+//     → conditionEffects.test.js (its "applyTargetEffect dispatch" block owns
+//        the early+generic and late-over-generic order faces; its
+//        "combineAttackModes" matrix owns the dodge consumer rows)
+//   attacksOther consumer gate → conditionEffectsCombine.test.js (its header
+//     forwards the producer-side te→field folds back HERE)
+//   restoreBalance (incl. CLA-295 never-passive) → restoreBalance.test.js
+//     ("computeConditionEffects — restoreBalance is never set passively")
 //   roles: marked_as_prey/pesky_swarm → animal-spirit.test.js · bolster
 //     → bolster.test.js · clairvoyant combine roles → clairvoyant.test.js
-//   clairvoyant COMPUTE fold (CLA-053 defender-leg) stays HERE (compute rows
-//     :263-272 are this file's per #997/#998) — the old :263 test is kept,
-//     restated as an exact diff.
-//
-// #998 applied recs (3 deletes, both blocks read + verified dupes):
-//   old :242 topple+CON ⊂ :308 topple (kept — exact diff, adds saveAbility+duration)
-//   old :250 mass_fear+WIS ⊂ :210 mass_fear (kept — now pins massFearRange bytes)
-//   old :257 incapacitated+saveType ⊂ :228 hurlThroughHell (kept — exact diff)
-// Other cuts: old :373 foresight ⊂ :274 (subset assertion); old :205
-// repeatingSave vacuous (asserts undefined on a field the engine never has);
-// old :571 restore_balance → restoreBalance.test.js :106 owns the identical
-// fixture. banishment/forcecage/prismatic/bane/bless/... one-field its → registry
-// census below (golden-once #820: iterate the REAL registry, never hand-type).
-// old→new: all single-field toContain/toBe its → exact folded rows below.
+//   clairvoyant COMPUTE fold (CLA-053 defender-leg) stays HERE — the exact-diff
+//     row in the parameterized table below is stronger than the combine file's
+//     transitive coverage (pins zero-leak on a minimal fixture).
+//   Registry golden shape is targetEffectDefinitions.test.js (#820); the fold
+//     census below iterates the REAL registry, never hand-type — a new te with
+//     no handler pins {} automatically, an unpinned handler fold fails loudly.
 import { describe, it, expect } from 'vitest';
 import { computeConditionEffects } from './conditionEffects.js';
 import { TARGET_EFFECT_DEFINITIONS } from './targetEffectDefinitions.js';
 
-// Engine default byte-shape — the census baseline (same pattern as base :72).
+// Engine default byte-shape — the census baseline (same folded() pattern as
+// conditionEffects.test.js).
 const DEFAULTS = computeConditionEffects();
 const folded = (options) => {
   const result = computeConditionEffects(options);
@@ -62,7 +57,7 @@ describe('computeConditionEffects — saveModifier folds (exact diff vs defaults
     ['magic + abilities tracks per-ability, not count', { saveModifiers: [adv({ condition: 'magic', abilities: ['DEX'] })] }, { saveAdvantageAbilities: ['DEX'] }],
     ['magic + abilities disadvantage', { saveModifiers: [dis({ condition: 'magic', abilities: ['CON', 'WIS'] })] }, { saveDisadvantageAbilities: ['CON', 'WIS'] }],
     // visible_effect suppression (Danger Sense): dropped only while an
-    // action-stealing condition is active; siblings still fold (:71).
+    // action-stealing condition is active; siblings still fold.
     ['visible_effect suppressed when incapacitated, sibling survives', { conditions: ['incapacitated'], saveModifiers: [adv({ condition: 'visible_effect' }), adv()] }, { cannotAct: true, concentrationBroken: true, saveAdvantageCount: 1 }],
     ['visible_effect applies when not incapacitated', { saveModifiers: [adv({ condition: 'visible_effect' })] }, { saveAdvantageCount: 1 }],
     // Plain + attack-target counts
@@ -74,8 +69,8 @@ describe('computeConditionEffects — saveModifier folds (exact diff vs defaults
     // Reroll family
     ['reroll on saving_throw arms saves only, stamps condition + bonus', { saveModifiers: [{ target: 'saving_throw', effect: 'reroll', condition: 'favored_enemy', bonusExpression: '+5' }] }, { autoRerollForSaves: true, autoRerollCondition: 'favored_enemy', autoRerollBonus: '+5' }],
     ['CLA-216: d20 reroll on roll_equals_1 arms attacks + checks + saves', { saveModifiers: [{ target: 'd20', effect: 'reroll', condition: 'roll_equals_1' }] }, { autoRerollForChecks: true, autoRerollForSaves: true, autoRerollForAttack: true, autoRerollCondition: 'roll_equals_1' }],
-    ['CLA-216: d20 reroll with another condition leaves attack unarmed', { saveModifiers: [{ target: 'd20', effect: 'reroll', condition: 'convert_miss_to_hit' }] }, { autoRerollForChecks: true, autoRerollForSaves: true, autoRerollCondition: 'convert_miss_to_hit' }],
-    // STR replacement routes by target (:358 gate on saveType STR)
+    ['CLA-216: d20 reroll without roll_equals_1 leaves autoRerollForAttack un-armed', { saveModifiers: [{ target: 'd20', effect: 'reroll', condition: 'convert_miss_to_hit' }] }, { autoRerollForChecks: true, autoRerollForSaves: true, autoRerollCondition: 'convert_miss_to_hit' }],
+    // STR replacement routes by target (conditionEffectsInternal.js :358 gate)
     ['STR replacement on saving_throw sets strSaveReplace only', { saveModifiers: [{ target: 'saving_throw', effect: 'replacement', saveType: 'STR' }] }, { strSaveReplace: true }],
     ['STR replacement on check sets strCheckReplace only', { saveModifiers: [{ target: 'check', effect: 'replacement', saveType: 'STR' }] }, { strCheckReplace: true }],
     ['wis_replacement stamps flag + abilities', { saveModifiers: [{ target: 'check', effect: 'wis_replacement', abilities: ['CHA'] }] }, { wisCheckReplace: true, wisCheckReplaceAbilities: ['CHA'] }],
@@ -108,8 +103,9 @@ describe('computeConditionEffects — saveModifier folds (exact diff vs defaults
       { target: 'ability_check', condition: 'peerless_athlete', effect: 'advantage', abilities: ['DEX'], skills: ['Acrobatics'] },
     ], isPeerlessAthlete: true }, { peerlessAthleteAdvantageSkills: ['Athletics', 'Acrobatics'] }],
     ['deception_performance_checks stores both skills', { saveModifiers: [{ target: 'deception_performance_checks', condition: 'disguised', effect: 'advantage', ability: 'Charisma' }] }, { abilityCheckAdvantageSkills: ['Deception', 'Performance'] }],
-    // CLA-295 restore_balance row dropped: identical fixture + pin lives in
-    // restoreBalance.test.js :105-130 (never-passive is that file's lane).
+    // CLA-295 restore_balance row dropped: the identical fixture + pin lives in
+    // restoreBalance.test.js (its "never set passively" table — never-passive is
+    // that file's lane).
   ])('%s', (_name, options, expected) => {
     expect(folded(options)).toEqual(expected);
   });
@@ -120,7 +116,7 @@ describe('computeConditionEffects — saveModifier folds (exact diff vs defaults
 // ({ effect }), must fold EXACTLY the documented bytes (OVERRIDE) or nothing
 // (default {}). Golden-once — iterate TARGET_EFFECT_DEFINITIONS, never
 // hand-type. Unregistered keys have no handler at all: inertness pinned
-// below (kept per #998, old :235).
+// below (kept per #998).
 // ---------------------------------------------------------------------------
 
 describe('computeConditionEffects — registry te census (bare te, exact diff)', () => {
@@ -133,7 +129,7 @@ describe('computeConditionEffects — registry te census (bare te, exact diff)',
     distracting_strike_advantage: { targetAdvantageCount: 1, targetAdvantageReasons: ['Next Attack Adv vs Target'] },
     disadvantage_attack_rolls: { attackDisadvantageCount: 1 },
     reckless_attack: { targetAdvantageCount: 1, targetAdvantageReasons: ['Reckless Attack'] },
-    dodge: { targetDisadvantageCount: 1, saveAdvantage: ['dex'] }, // consumer matrix in base :191/:230; fold bytes pinned here
+    dodge: { targetDisadvantageCount: 1, saveAdvantage: ['dex'] }, // consumer rows in conditionEffects.test.js combine matrix; fold bytes pinned here
     escape_the_horde: { targetDisadvantageCount: 1 },
     multiattack_defense: { targetDisadvantageCount: 1 },
     no_opportunity_attacks: { riderCannotOpportunityAttack: true },
@@ -204,12 +200,12 @@ describe('computeConditionEffects — parameterized te folds (exact diff)', () =
     ['compelled_duel stamps attacksOtherDisadvantageSource', { targetEffects: [{ effect: 'compelled_duel', source: 'Paladin' }] }, { attacksOtherDisadvantageSource: 'Paladin' }],
     ['damage_bonus stamps bonus + expression + type', { targetEffects: [{ effect: 'damage_bonus', value: 5, damageExpression: '2d6', damageType: 'fire' }] }, { riderAttackBonus: 5, riderDamageExpression: '2d6', riderDamageType: 'fire' }],
     ['prone_and_push folds push + prone', { targetEffects: [{ effect: 'prone_and_push', value: 5 }] }, { pushEffect: true, pushDistance: 5, proneEffect: true }],
-    ['topple CON save (kept :308 per #998)', { targetEffects: [{ effect: 'topple', saveType: 'CON', saveDc: 14 }] }, { toppleEffect: true, saveType: 'CON', saveDc: 14, saveAbility: 'CON', conditionToApply: 'prone', conditionDuration: 'until_start_of_next_turn' }],
+    ['topple CON save (kept per #998)', { targetEffects: [{ effect: 'topple', saveType: 'CON', saveDc: 14 }] }, { toppleEffect: true, saveType: 'CON', saveDc: 14, saveAbility: 'CON', conditionToApply: 'prone', conditionDuration: 'until_start_of_next_turn' }],
     ['generic saveType+condition stamps the five-slot bundle', { targetEffects: [{ saveType: 'DEX', condition: 'prone', saveDc: 15, saveAbility: 'DEX' }] }, { saveType: 'DEX', saveDc: 15, saveAbility: 'DEX', conditionToApply: 'prone', conditionDuration: 'until_start_of_next_turn' }],
-    ['mass_fear carries range + frightened (kept :210 per #998)', { targetEffects: [{ effect: 'mass_fear', saveType: 'WIS', saveDc: 13, condition: 'frightened', range: '30_ft' }] }, { saveType: 'WIS', saveDc: 13, conditionToApply: 'frightened', conditionDuration: 'until_start_of_next_turn', massFearRange: '30_ft' }],
+    ['mass_fear carries range + frightened (kept per #998)', { targetEffects: [{ effect: 'mass_fear', saveType: 'WIS', saveDc: 13, condition: 'frightened', range: '30_ft' }] }, { saveType: 'WIS', saveDc: 13, conditionToApply: 'frightened', conditionDuration: 'until_start_of_next_turn', massFearRange: '30_ft' }],
     ['mass_fear defaults frightened + 10_ft range', { targetEffects: [{ effect: 'mass_fear', saveType: 'WIS', saveDc: 13, condition: 'frightened' }] }, { saveType: 'WIS', saveDc: 13, conditionToApply: 'frightened', conditionDuration: 'until_start_of_next_turn', massFearRange: '10_ft' }],
     ['death_strike damageDoubled legs (CON default)', { targetEffects: [{ effect: 'death_strike', damageDoubled: true }] }, { saveType: 'CON', damageDoubled: true }],
-    ['incapacitated+saveType = Hurl Through Hell (kept :228 per #998)', { targetEffects: [{ effect: 'incapacitated', saveType: 'WIS', saveDc: 15 }] }, { saveType: 'WIS', saveDc: 15, conditionToApply: 'incapacitated', conditionDuration: 'until_end_of_next_turn', hurlThroughHell: true }],
+    ['incapacitated+saveType = Hurl Through Hell (kept per #998)', { targetEffects: [{ effect: 'incapacitated', saveType: 'WIS', saveDc: 15 }] }, { saveType: 'WIS', saveDc: 15, conditionToApply: 'incapacitated', conditionDuration: 'until_end_of_next_turn', hurlThroughHell: true }],
     ['CLA-053 clairvoyant both legs: attacker adv + attacker-side defender disadv (compute rows are ours per #997)', { targetEffects: [{ effect: 'clairvoyant_combatant', attackerAdvantage: true, defenderDisadvantage: true }] }, { targetAdvantageCount: 1, targetAdvantageReasons: ['Clairvoyant Combatant'], targetAttackDisadvantageCount: 1 }],
     // Senses guards: Blindsight/Truesight suppress the defender-disadv leg.
     ['foresight + blindsight → no target disadvantage leg', { targetEffects: [{ effect: 'foresight' }], attackerSenses: [{ name: 'Blindsight' }] }, { attackAdvantageCount: 1, attackAdvantageReasons: ['Foresight'], saveAdvantageCount: 1, saveAdvantageReasons: ['Foresight'], abilityCheckAdvantage: true, abilityCheckAdvantageReasons: ['Foresight'] }],
@@ -222,8 +218,7 @@ describe('computeConditionEffects — parameterized te folds (exact diff)', () =
     ['hex_ability_check_disadvantage passes the ability through', { targetEffects: [{ effect: 'hex_ability_check_disadvantage', ability: 'CON' }] }, { abilityCheckDisadvantageAbilities: ['CON'] }],
     ['advantage_attacks attributes the source (attribution exemplar)', { targetEffects: [{ effect: 'advantage_attacks', source: 'Bard' }] }, { attackAdvantageCount: 1, attackAdvantageReasons: ['Bard'] }],
     ['faerie_fire attributes the source', { targetEffects: [{ effect: 'faerie_fire', source: 'Cleric' }] }, { targetAdvantageCount: 1, targetAdvantageReasons: ['Cleric'], noAdvantageAgainstInvisible: true }],
-    ['MA-1531 attached stamps attachedBy from source (darkmantle/stirge twin)', { targetEffects: [{ target: 'Bandit 1', effect: 'attached', source: 'Darkmantle 1' }] }, { attachedBy: 'Darkmantle 1' }],
-    ['MA-1531 attached byte-identical consumer for Stirge', { targetEffects: [{ target: 'Bandit 1', effect: 'attached', source: 'Stirge 1' }] }, { attachedBy: 'Stirge 1' }],
+    ['MA-1531 attached stamps attachedBy from source', { targetEffects: [{ target: 'Bandit 1', effect: 'attached', source: 'Darkmantle 1' }] }, { attachedBy: 'Darkmantle 1' }],
   ])('%s', (_name, options, expected) => {
     expect(folded(options)).toEqual(expected);
   });

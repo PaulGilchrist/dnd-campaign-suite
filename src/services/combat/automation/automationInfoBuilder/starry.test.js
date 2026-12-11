@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // ── starry.test.js — automationInfoBuilder starry slice (lane #952 template) ──
 // Unit home for the EXACT emitted info bytes of starryHandlers (starry.js):
 // sorcerer Starry Vision family feature automation rows → handler-input
@@ -29,7 +29,7 @@
 //     envelope assembly / null-automation facade contract → facade lane ·
 //     real starry-vision DATA in /data → golden-once #820.
 //
-// Old → new map (old file: 12 toMatchObject/toBe its → 4 tests):
+// Old → new map (old file: 12 toMatchObject/toBe its → 3 tests):
 //   per-handler 'returns correct structure with defaults' ×3
 //     → census + BARE exact-byte loop (1)
 //   per-handler 'propagates the feature name' ×3 + 'passes through truthy/
@@ -40,8 +40,17 @@
 //     + starry_form 'replaces falsy values' → coercion + REAL-evaluator
 //     golden loop on THIS module's actual operator sites only (guard-skip
 //     '', eval→numeric goldens, dice-string passthrough past || 0, empty
-//     options [] truthy survives) (3)
-//   (none)                            → NEW null-automation throw loop (4)
+//     options [] truthy survives) (3). The 2026-12-11 pass DROPPED 'uses: 0
+//     → default' (indistinguishable — 0||0 ≡ the 0 default) and 'uses: 50 →
+//     BARE' (same guard-skip path as the '' golden; the unread-uses drop is
+//     already pinned exact in test (2)).
+//   null-automation throw loop → REMOVED (2026-12-11): the null/undefined
+//     contract is owned by the facade lane — buildAttackInfo guards
+//     `if (!auto) return null` BEFORE dispatch (automationInfoBuilder.js:48)
+//     and ../automationInfoBuilder.test.js pins it; handler-level toThrow is
+//     unreachable via the only supported call path (temp.test.js /
+//     psionic.test.js precedent) and pins throw-instead-of-guard as an
+//     implementation detail.
 
 import { describe, it, expect } from 'vitest'
 import { starryHandlers } from './starry.js'
@@ -156,18 +165,11 @@ describe('starryHandlers', () => {
         // Empty-string || sites fall back to their defaults (= BARE).
         expect(build('starry_form', { effect: '', duration: '', resourceKey: '' })).toEqual(BARE.starry_form)
         expect(build('cosmic_omen', { recharge: '', action: '', casting_time: '' })).toEqual(BARE.cosmic_omen)
-        // Declared 0 at uses || 0 lands on the default 0 (indistinguishable —
-        // folded here rather than given its own its).
-        expect(build('starry_form', { uses: 0 })).toEqual(BARE.starry_form)
 
         // options || CONSTELLATION_OPTIONS: [] is TRUTHY — a declared empty
         // constellation list survives verbatim instead of re-filling defaults.
         expect(build('starry_form', { options: [] }).options).toEqual([])
         expect(build('twinkling_constellations', { options: [] }).options).toEqual([])
-
-        // uses:50 on cosmic_omen is an UNREAD key — pool stays 0 with no
-        // uses_expression (default guard skip also pinned in BARE).
-        expect(build('cosmic_omen', { uses: 50 })).toEqual(BARE.cosmic_omen)
 
         // REAL evaluateAutoExpression goldens, hand-derived once (#820/#710):
         // guard '' skips evaluation → 0; token+pure-arith goldens below.
@@ -179,12 +181,5 @@ describe('starryHandlers', () => {
         // Dice notation is NOT evaluated: evaluator returns the string, which
         // is truthy and survives the eval-result || 0 untouched.
         expect(build('cosmic_omen', { uses_expression: '2d4' }).usesMax).toBe('2d4')
-    })
-
-    it('throws TypeError for every handler when automation is null or undefined', () => {
-        for (const type of TYPES) {
-            expect(() => starryHandlers[type]({ name: NAME, automation: null }, BASE_STATS), `${type} null`).toThrow(TypeError)
-            expect(() => starryHandlers[type]({ name: NAME }, BASE_STATS), `${type} undefined`).toThrow(TypeError)
-        }
     })
 })

@@ -1,54 +1,34 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 /**
  * Feature-decision lane: steps/features/epitomeEmpoweredStrikes.js (2024 monk
- * Elemental Epitome — Way of the Four Elements analogue; Empowered Strikes die
- * rides the unarmed Strike while the epitome is attuned, once per round).
- * Owns: the condition gate (campaign-byte-carrying elementalEpitomeActive read
- * + attack.weaponType === 'unarmed' exact byte, consumed-bytes census #967),
- * the martial-arts die table read from class_levels with the ||4 default
- * (missing class / empty list / level-mismatch / absent field / 0-byte
- * truthiness legs), the ' + 1dN [Empowered Strikes]' formula/total/rolls
- * append bytes (exact full-result toEqual #829), the sideEffects-deferred
- * campaign-pinned latch write (#1021), the strict-=== once-per-round latch
- * including the 0-byte near-miss, the roll-null guard that must not burn the
- * latch (#1026), and exact log bytes (#app logging mandate).
+ * Elemental Epitome — Empowered Strikes die rides the unarmed Strike while the
+ * epitome is attuned, once per round).
  *
- * ROUND READ (#1050 FIXED, same class as colossusSlayer.js:17):
- * epitomeEmpoweredStrikes.js:14 now passes ctx.campaignName to
- * getCurrentCombatRound(campaignName), mirroring the eldritchStrikes.js:27
- * CORRECT sibling (#1051). Pre-fix the no-arg call resolved
- * getCurrentCombatRound(undefined) → getCombatSummary(undefined) → null
- * (combatData.js:48) → constant 1 fallback (combatData.js:81): the latch
- * stamped round 1 and every later attack compared 1 === 1 — the feature
- * fired once per rest, not once per round, until rest rules cleared
- * epitomeEmpoweredUsedRound (restRules-shortRest.js:71). The live-cache
- * capture test below pins the fix against the REAL combatData cache with a
- * second-campaign decoy; the round-5 re-arm leg is now production-reachable
- * because the campaign-keyed cache round moves with initiative (#910).
+ * Owns: the condition gate (elementalEpitomeActive byte + weaponType ===
+ * 'unarmed', with a consulted-bytes census), the martial-arts die table read
+ * from class_levels with the ||4 default (missing class / empty list /
+ * level mismatch / absent field / 0-byte truthiness legs), the
+ * ' + 1dN [Empowered Strikes]' formula/total/rolls append bytes, the
+ * sideEffects-deferred campaign-pinned latch write, the strict-=== once-per-
+ * round latch (0-byte near-miss, round-advance re-arm, ctx.campaignName
+ * pass-through on read AND write), the roll-null guard that must not burn the
+ * latch, exact log bytes (#app logging mandate), and the write-before-log
+ * sideEffects ordering with its error legs.
  *
- * Family map (steps/features/): eldritchStrikes.test.js (#1051) and
- * colossusSlayer.test.js (#1050) are distinct decision lanes; no sibling
- * executes epitome internals (index.js registers it in the riders chain —
- * #1034 owns dispatch). The elementalEpitomeActive byte this condition reads
- * is STAMPED by elementalEpitomeHandler.test.js (writer lane) and consumed by
- * destructiveStride/stepOfTheWind lanes — no duplication here.
+ * Family map: the elementalEpitomeActive byte is STAMPED by
+ * elementalEpitomeHandler.test.js (writer lane) and consumed by the
+ * destructiveStride/stepOfTheWind lanes — no duplication here. The
+ * campaign-keyed round resolution this handler rides on (cache hit → the
+ * campaign's round, key miss → 1, second-campaign decoy separation) is pinned
+ * by combatData.test.js; this lane mocks the combatData seam and pins the call
+ * shape — getCurrentCombatRound(ctx.campaignName), never the no-arg call
+ * (#1050 defect class: the production read collapsed to constant 1) — plus the
+ * per-campaign pass-through, so no vi.importActual live-cache capture lives
+ * here (slow, contention-flakey, and redundant against those two pins).
  *
- * Store mock is faithful to useRuntimeState.js (reads consume
- * (characterKey, propertyName) only; writes carry the campaign byte): no
- * call-scanning fake (#1051 class — the old mock ignored campaign bytes).
- * MATH derived ONCE (#815): prev total 8 + deterministic stub total 1 = 9.
- *
- * Old→new: condition ×8→1 (false/null/undefined fold into absent-byte;
- * shortsword/dagger/no-attack/no-weaponType fold into one wrong-byte sweep;
- * planted wrong-character falsifier added, adapted from #1050 since the
- * faithful store keys reads by characterKey); used-round ×2 + multiple-attacks
- * ×1 + new-round ×1→one honest latch cycle + one strict-byte test (the old
- * "new round resets" claim was mock-only fiction pre-#1050 — re-arm now pinned live via the real-cache capture above);
- * class-lookup ×3 + level-success ×5→1 die-table test with deferral pins;
- * sideEffects-shape/no-invocation ×3 folded into deferral pins; log ×3→1
- * exact-bytes test (target + default legs); errors ×2→1 order-sensitive test;
- * per-character ×2 removed (single write tuples already byte-pinned). Old
- * call-scanning getRuntimeValue mock purged.
+ * Store mock is faithful to useRuntimeState.js: reads consume
+ * (characterKey, propertyName) only; writes carry the campaign byte. MATH
+ * derived ONCE: prev total 8 + deterministic stub roll 1 = 9.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -145,8 +125,8 @@ describe('epitomeEmpoweredStrikes', () => {
       expect(epitomeEmpoweredStrikes.condition(makeCtx({ attack }))).toBe(false);
     }
 
-    // Planted wrong-character falsifier (#1050 shape): another monk's armed
-    // epitome never leases this character's gate.
+    // Planted wrong-character falsifier: another monk's armed epitome never
+    // leases this character's gate.
     delete runtimeStore['Monk1:elementalEpitomeActive'];
     runtimeStore['OtherMonk:elementalEpitomeActive'] = true;
     expect(epitomeEmpoweredStrikes.condition(makeCtx())).toBe(false);
@@ -189,13 +169,12 @@ describe('epitomeEmpoweredStrikes', () => {
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('latch cycle: fires fresh at round 4, defers the campaign-pinned stamp to sideEffects, refuses the same round, and re-arms at a new round', async () => {
+  it('latch cycle: fires fresh at round 4, defers the campaign-pinned stamp to sideEffects, refuses the same round, re-arms at a new round, and rides ctx.campaignName through read and write', async () => {
     getCurrentCombatRound.mockReturnValue(4);
 
     const first = await epitomeEmpoweredStrikes.handler(makeCtx(), PREV);
-    // #1050 fix pin: the round read carries ctx.campaignName
-    // (eldritchStrikes.js:27 shape); pre-fix it took NO args and the
-    // production read collapsed to constant 1 (header).
+    // The round read carries ctx.campaignName — never the no-arg call
+    // (#1050 defect class: production read collapsed to constant 1).
     expect(getCurrentCombatRound).toHaveBeenCalledWith(CAMPAIGN);
     expect(first.data).toEqual({ formula: '1d4+3 + 1d4 [Empowered Strikes]', total: 9, rolls: [4, 3, 1] });
     expect(runtimeWrites).toEqual([]); // nothing burns before sideEffects
@@ -212,24 +191,32 @@ describe('epitomeEmpoweredStrikes', () => {
     expect(rollExpression).toHaveBeenCalledTimes(1);
     expect(runtimeWrites).toHaveLength(1);
 
-    // Round-5 re-arm: post-#1050-fix production moves with the campaign cache
-    // (the live-capture test proves it); under the mock this still pins that
-    // the strict-=== latch stays round-sensitive.
+    // Round-5 re-arm: the strict-=== latch stays round-sensitive.
     getCurrentCombatRound.mockReturnValue(5);
     const third = await epitomeEmpoweredStrikes.handler(makeCtx(), PREV);
     expect(third.data).toEqual({ formula: '1d4+3 + 1d4 [Empowered Strikes]', total: 9, rolls: [4, 3, 1] });
     await third.sideEffects();
     expect(runtimeWrites[1]).toEqual(['Monk1', LATCH, 5, CAMPAIGN]);
+
+    // Campaign pass-through: ctx.campaignName rides the round read AND the
+    // latch write — a second campaign reads its own round and pins its own
+    // write tuple, never a hardcoded campaign byte.
+    getCurrentCombatRound.mockReturnValue(6);
+    const other = await epitomeEmpoweredStrikes.handler(makeCtx({ campaignName: 'other-campaign' }), PREV);
+    expect(getCurrentCombatRound).toHaveBeenLastCalledWith('other-campaign');
+    await other.sideEffects();
+    expect(runtimeWrites[2]).toEqual(['Monk1', LATCH, 6, 'other-campaign']);
   });
 
-  it('latch compares strictly: a 0-byte at round 0 refuses (not truthiness) while a stale higher byte arms', async () => {
+  it('latch compares strictly: a 0-byte latch refuses its own round but never blocks a later round', async () => {
     getCurrentCombatRound.mockReturnValue(0);
     runtimeStore[`Monk1:${LATCH}`] = 0;
     expect(await epitomeEmpoweredStrikes.handler(makeCtx(), PREV)).toEqual({ data: PREV });
     expect(rollExpression).not.toHaveBeenCalled();
     expect(runtimeWrites).toEqual([]);
 
-    // Stale future byte vs round 1: strict === arms; a truthiness gate would refuse.
+    // Stale 0-byte vs round 1: strict === arms; an "any stamp blocks" or
+    // >= gate would refuse here.
     getCurrentCombatRound.mockReturnValue(1);
     const result = await epitomeEmpoweredStrikes.handler(makeCtx(), PREV);
     expect(result.data).toEqual({ formula: '1d4+3 + 1d4 [Empowered Strikes]', total: 9, rolls: [4, 3, 1] });
@@ -294,48 +281,4 @@ describe('epitomeEmpoweredStrikes', () => {
     await expect(failing.sideEffects()).rejects.toThrow('store failure');
     expect(addEntry).toHaveBeenCalledTimes(1); // only the first call's log ever fired
   });
-
-  // #1050 live capture: the mocked seam delegates to the REAL combatData
-  // cache so the campaign-keyed round read executes production bytes.
-  // Pre-fix (no-arg call at :14) the stamp pinned to 1 (cache-miss fallback,
-  // combatData.js:81) while the live campaign sat at round 7 — captured red.
-  // WATCH fix (fix#212): flakecheck212 RED at 5005ms — this test's
-  // vi.importActual of combatData (real module graph) exceeded the default
-  // 5000ms testTimeout under full-suite transform contention (isolated:
-  // green; same row also fired once in fix#203's oversubscribed window and
-  // was dismissed un-fixed — recurrence here is the honest re-verdict).
-  // Patience widened, zero assertions weakened; 15s = 3x worst sighting.
-  it('live-cache round read: test-campaign round 7 stamps 7, a second-campaign decoy reads its own round', async () => {
-    const real = await vi.importActual('../../../encounters/combatData.js');
-    real.setCombatSummaryCache({ round: 7, creatures: [] }, CAMPAIGN);
-    real.setCombatSummaryCache({ round: 5, creatures: [] }, 'other-campaign');
-    getCurrentCombatRound.mockImplementation(real.getCurrentCombatRound);
-    try {
-      const first = await epitomeEmpoweredStrikes.handler(makeCtx(), PREV);
-      expect(getCurrentCombatRound).toHaveBeenCalledWith(CAMPAIGN); // never ()
-      expect(first.data).toEqual({ formula: '1d4+3 + 1d4 [Empowered Strikes]', total: 9, rolls: [4, 3, 1] });
-      await first.sideEffects();
-      expect(runtimeWrites).toEqual([['Monk1', LATCH, 7, CAMPAIGN]]);
-
-      // Same-round follow-up refused at round 7 (strict === against the real cache).
-      const second = await epitomeEmpoweredStrikes.handler(makeCtx(), PREV);
-      expect(second).toEqual({ data: PREV });
-
-      // Round-wrap re-arm in the real cache: stamp moves 7 → 8 (pre-fix the
-      // production read never left 1, so the feature never re-armed).
-      real.setCombatSummaryCache({ round: 8, creatures: [] }, CAMPAIGN);
-      const third = await epitomeEmpoweredStrikes.handler(makeCtx(), PREV);
-      await third.sideEffects();
-      expect(runtimeWrites[1]).toEqual(['Monk1', LATCH, 8, CAMPAIGN]);
-
-      // Second campaign: its own cache byte (5), never 7, never the 1-fallback.
-      const other = await epitomeEmpoweredStrikes.handler(makeCtx({ campaignName: 'other-campaign' }), PREV);
-      await other.sideEffects();
-      expect(runtimeWrites[2]).toEqual(['Monk1', LATCH, 5, 'other-campaign']);
-    } finally {
-      real.setCombatSummaryCache(null, CAMPAIGN);
-      real.setCombatSummaryCache(null, 'other-campaign');
-      getCurrentCombatRound.mockReset();
-    }
-  }, 15000);
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 /**
  * LANE: turnState.js — the CANON pure per-creature turn-economy STATE MATH
  * (L5-001/002, §18 D1/D2). State only, no wall-clock: every seam is driven by
@@ -11,7 +11,8 @@
  *  - chargeEconomy.test.js (#989): the store bridge (cloneDeep +
  *    setRuntimeValue('campaign','turnState') + enforcement + exact persisted
  *    bytes); THIS file owns the state math the bridge mutates — turnState.js
- *    itself has ZERO store writes (purity is the contract, pinned at 9).
+ *    itself has ZERO store writes (purity is the contract, pinned by the
+ *    deep-freeze test).
  *  - movementBudget.test.js (#1017): grid path-cost/snap math; it cites
  *    remainingMovement/spendMovement bytes back HERE.
  *  - classifyBucket.test.js (#984): bucket classification — strings fed in here.
@@ -31,22 +32,23 @@
  * freshens at seams (#989 turnState:null); per-creature isolation co-located
  * survivor (#948); junk-input zero-mutate; honest titles (#910).
  *
- * OLD → NEW MAP (24 → 12):
- *  'defaults fresh empty' → 1 (+ fresh-copy leg)
- *  'coerces garbage' + D1 'junk caps' + D2 'junk companionOf' → 2 (normalize table)
- *  'charges each bucket' (BUCKET_CAPS pin) + D1 'defaults to 1' + D1 'raised cap'
- *      → 3/4 (caps pin + cap table; budgetCap consumed per row, cap+1 refuses)
- *  'is per-creature' → 5 (canon #948, cited by #988/#989 headers)
- *  'free pass without charging' + 'free always budget' + 'free refund no-op' → 6
- *  'un-charges' + 'floors at zero' → 7 (single refund seam, exact bytes #787,
- *      + null-store freshen + raised-cap refund legs)
- *  D2 'links' + 'self-link refused' → 8 (+ re-link-no-refund leg)
- *  'never mutates input' → 9 (deepFreeze across ALL nine producers)
- *  'resetForTurn' + 'closeTurn' + 'rearm everyone' + D1 'round-wrap preserves'
- *      → 10 (one turn+round lifecycle; + openTurn leg — initiative-rewind
- *      export at navigationHandlers.js:160, previously untested)
- *  movement 'charges + remaining' → 11 (+ exact boundary + honest over-spend)
- *  movement 'clamps neg/NaN' + 'default speed fallback' → 12 (+ zero-speed honest)
+ * CURRENT MAP (13 tests / 23 cases — 2026-12-11 trim from 32):
+ *  1  getTurnState fresh byte-set + fresh-copy + field-less-entry legs
+ *  2  normalize table: junk numerics floor, forged-negative clamp (#1070
+ *     over-grant close), flag truthiness, companionOf junk/real
+ *  3  reactionCap floor loop (junk/out-of-range → 1) + REACTION_CAP_MAX grant
+ *  4  BUCKET_CAPS key-set pin — the ONLY guard against an invented 4th bucket
+ *     (FREE_BUCKETS short-circuits before budgetCap, so the free rows are blind)
+ *  5  cap table: per-bucket charge-to-cap + cap+1 refusal, same-ref (#993)
+ *  6  per-creature isolation (#948)
+ *  7  free/unknown buckets pass uncharged — special/legendary delegated here by
+ *     canTakeAction.test.js's map; nonsense pins the unknown-bucket lane
+ *  8  refund seam: null-store freshen, raised-cap refund, floor-at-0, phantom refusal
+ *  9  registerCompanion: link / re-link-no-refund / self+blank+null refusal
+ * 10  deep-freeze purity: every producer throws-on-write, readers survive frozen input
+ * 11  turn+round lifecycle: close/rewind/rearm/reset exact bytes
+ * 12  movement: charge, exact boundary, honest over-spend (#945)
+ * 13  movement: junk feet zero-charge + unknown-speed 30 ft defaults
  */
 import {
     BUCKET_CAPS,
@@ -73,8 +75,9 @@ describe('turnState canon math (L5-001, §18 D1/D2)', () => {
     it('getTurnState: absent entry yields the exact fresh byte-set, as a fresh copy each read', () => {
         expect(getTurnState(null, 'Goblin')).toEqual(FRESH);
         expect(getTurnState({}, 'Goblin')).toEqual(FRESH);
-        // non-object garbage entries also freshen
+        // non-object garbage entries also freshen; a field-less entry defaults every field
         expect(getTurnState({ Goblin: 'nonsense' }, 'Goblin')).toEqual(FRESH);
+        expect(getTurnState({ Goblin: {} }, 'Goblin')).toEqual(FRESH);
         // callers must never alias the template — mutating one read cannot poison the next
         const a = getTurnState(null, 'Goblin');
         a.actionsUsed = 99;
@@ -82,7 +85,6 @@ describe('turnState canon math (L5-001, §18 D1/D2)', () => {
     });
 
     it.each([
-        ['missing fields default in', { actionsUsed: 'x' }, {}],
         ['junk numerics floor to 0',
             { actionsUsed: 'x', bonusActionsUsed: NaN, reactionsUsed: 'x', movementUsedFeet: {} },
             { actionsUsed: 0, bonusActionsUsed: 0, reactionsUsed: 0, movementUsedFeet: 0 }],
@@ -92,16 +94,20 @@ describe('turnState canon math (L5-001, §18 D1/D2)', () => {
             { actionsUsed: -5, bonusActionsUsed: -2, reactionsUsed: -1, movementUsedFeet: -100 },
             { actionsUsed: 0, bonusActionsUsed: 0, reactionsUsed: 0, movementUsedFeet: 0 }],
         ['truthiness on the two flags only', { hasMoved: 1, turnActive: 0 }, { hasMoved: true, turnActive: false }],
-        ['junk reactionCap floors to 1 — unlimited is impossible', { reactionCap: 'lots' }, { reactionCap: 1 }],
-        ['zero/negative caps floor to 1', { reactionCap: -2 }, { reactionCap: 1 }],
-        ['out-of-range caps floor to 1 (not clamp-to-max)', { reactionCap: 99 }, { reactionCap: 1 }],
-        ['cap exactly at REACTION_CAP_MAX passes', { reactionCap: REACTION_CAP_MAX }, { reactionCap: 3 }],
-        ['fractional caps floor', { reactionCap: 1.9 }, { reactionCap: 1 }],
         ['blank/typed junk companionOf → null', { companionOf: '  ' }, { companionOf: null }],
         ['real companionOf survives', { companionOf: 'FeyRanger' }, { companionOf: 'FeyRanger' }],
     ])('getTurnState normalizes corrupted store: %s', (_name, patch, expected) => {
         expect(getTurnState({ R: { ...FRESH, ...patch } }, 'R'))
             .toEqual({ ...FRESH, ...expected });
+    });
+
+    it('getTurnState reactionCap: fractionals floor, junk/out-of-range floor to 1 — unlimited is impossible; the max grant passes', () => {
+        for (const cap of ['lots', -2, 0, 99, 1.9]) {
+            expect(getTurnState({ R: { ...FRESH, reactionCap: cap } }, 'R').reactionCap,
+                `reactionCap=${String(cap)}`).toBe(1);
+        }
+        expect(getTurnState({ R: { ...FRESH, reactionCap: REACTION_CAP_MAX } }, 'R').reactionCap)
+            .toBe(REACTION_CAP_MAX);
     });
 
     it('BUCKET_CAPS pins the charging buckets to one — no bucket invented at the gate', () => {
@@ -141,7 +147,9 @@ describe('turnState canon math (L5-001, §18 D1/D2)', () => {
         expect(getTurnState(r.turnState, 'Rakan').movementUsedFeet).toBe(0);
     });
 
-    it.each(['free', 'special', 'legendary', 'passive', 'none', 'nonsense'])(
+    // special/legendary stay HERE by canTakeAction.test.js's delegation map;
+    // 'nonsense' pins the unknown-bucket lane (cap undefined → no invented enforcement).
+    it.each(['special', 'legendary', 'nonsense'])(
         'bucket "%s" passes without ever charging (hasBudget/spend/refund)', (bucket) => {
             const ts = spend({}, 'Goblin', 'action').turnState;
             expect(hasBudget(ts, 'Goblin', bucket)).toBe(true);
@@ -218,6 +226,10 @@ describe('turnState canon math (L5-001, §18 D1/D2)', () => {
         expect(rearmReactions(frozen).Rakan.reactionsUsed).toBe(0);
         expect(registerCompanion(frozen, 'Goblin', 'Rakan').Goblin.companionOf).toBe('Rakan');
         expect(spend(frozen, 'Goblin', 'bonusAction').turnState).not.toBe(frozen);
+        // readers must survive frozen input too — in-place normalization would throw here
+        expect(getTurnState(frozen, 'Rakan').reactionCap).toBe(2);
+        expect(hasBudget(frozen, 'Goblin', 'action')).toBe(true);
+        expect(remainingMovement(frozen, 'Goblin', 30)).toBe(30);
     });
 
     it('turn+round lifecycle: close and rewind never refund; rearm re-arms reactions keeping grants; reset clears turn-scoped only', () => {

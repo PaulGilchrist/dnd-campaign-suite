@@ -1,39 +1,37 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // mapsService.test.js — owner lane: maps CRUD transport (exact-fetch canon #1010).
 // Every fetch pinned to method + URL + options/body BYTES (no objectContaining);
 // responses consumed as the real server envelopes from server/routes/maps.js BY NAME
 // (#977/#993 — shapes read from the route file, never transcribed from runtime data).
 //
+// This file is the ONLY place real mapsService transport bytes are pinned: every
+// sibling consumer (App.*, components/map|hex-map|maps-manager/*, automation/*)
+// vi.mocks this module. All 12 fetch lanes ride here — the 9 campaign-map lanes
+// plus the world-atlas trio (loadWorldMaps/carveMap/refreshWorldMap) and the
+// pagehide flush (saveMapDataKeepalive: keepalive:true bytes + fire-and-forget).
+//
 // Domain owners (maps domain map closed): walls → effectiveWalls.test.js (#1169),
 // hex math → hexMapUtils.test.js (#1170), rays → lineOfSight.test.js (#1172),
-// generators → dungeonGenerator/adjacentDungeonGenerator/hexTerrainGenerator tests
-// (#1167/#1168), modal call-tuple transport → Generate*/GenerateTerrainModal tests.
-// All sibling consumers (App.*, automation/*, components/map|hex-map/*) vi.mock this
-// module — this file is the only place real mapsService transport bytes are pinned.
+// generators → dungeon/adjacent/hexTerrain generator tests, modal call tuples →
+// Generate*/CarveWorldMapModal tests, empty-kebab/dotfile segment lanes and the
+// collision resolve-not-throw → mapsService.empty-kebab.test.js.
 //
 // - Cache lane: loadMapData pins cache:'reload' (byte below) so name-keyed map
 //   reads never serve a browser-cached doc; the server mirrors it with
-//   Cache-Control: no-store (noStoreCampaignGets). All 9 HTTP lanes fetch exactly
-//   once each; the two pure helpers cannot touch the network (zero-fetch proofs not
-//   applicable).
-// - SSE: mapsService does not import EventSource/sseClient; the @app one-connection
-//   rule lives with subscribers, N/A in this lane. No timers in this service.
+//   Cache-Control: no-store (noStoreCampaignGets).
+// - SSE: mapsService does not import EventSource/sseClient — N/A in this lane.
+//   No timers in this service.
 //
-// Old → new consolidation map (41 tests → 11 templates):
-//   toKebabCase ×10          → it.each table (each row is one distinct sanitization rule)
-//   formatMapName ×10        → it.each table
-//   7× per-fn success        → one transport-table it.each ×9 (bytes were unpinned before)
-//   createMap default POST   → transport table row (body bytes exact)
-//   createMap options passthrough → kept standalone (body-merge behavior)
-//   createMap 409 conflict   → conflict table on REAL server 400 'A map with that name
-//                              already exists' (maps.js:121 — old 409 fixture was fiction)
-//   per-fn non-ok throw ×7   → server-message + generic-fallback tables ×9 (fallback
-//                              constants were previously unpinned for 7 of 8 lanes)
-//   network reject ×2        → network-reject table ×9 (pins thrown-not-swallowed #945)
-//   (new) encode/slug        → campaign percent-encoding + slug-before-encode pin
+// 2026-12-11 audit trims: subsumed toKebabCase/formatMapName rows dropped (each
+// dropped input rides a regex/branch another row already pins); createMap conflict
+// table collapsed to its multi-word sanitize row (resolve-not-throw + '.json'
+// composition also pinned in mapsService.empty-kebab.test.js); loadMaps slug test
+// lost its object-identity pin (value assertions carry the behavior); the
+// unparseable-body fallback became a 3-lane table (createMap/carveMap/
+// refreshWorldMap each guard json parsing their own way).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { toKebabCase, formatMapName, loadMaps, createMap, deleteMap, renameMap, activateMap, deactivateMap, saveMapData, loadMapData, updateMapDescription } from './mapsService.js';
+import { toKebabCase, formatMapName, loadMaps, createMap, loadWorldMaps, carveMap, refreshWorldMap, deleteMap, renameMap, activateMap, deactivateMap, saveMapData, saveMapDataKeepalive, loadMapData, updateMapDescription } from './mapsService.js';
 
 const API = '/api/campaigns/testCampaign/maps';
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
@@ -55,16 +53,12 @@ describe('mapsService', () => {
 
   describe('toKebabCase', () => {
     it.each([
-      ['My Map', 'my-map'],
-      ['UPPER CASE MAP', 'upper-case-map'],
-      ['My Map.json', 'my-map'],
-      ['map   name', 'map-name'],
-      ['Map #1!', 'map-1'],
-      ['!my-map!', 'my-map'],
-      ['Room 123-A', 'room-123-a'],
-      ['already-kebab', 'already-kebab'],
-      ['', ''],
-      ['!@#$%', ''],
+      ['UPPER CASE MAP', 'upper-case-map'], // lowercase + space→dash
+      ['My Map.json', 'my-map'], // .json strip
+      ['map   name', 'map-name'], // multi-space collapse (\s+)
+      ['Map #1!', 'map-1'], // special-strip, digits/dash kept
+      ['already-kebab', 'already-kebab'], // idempotent no-op
+      ['!@#$%', ''], // all-special → empty (drives the mapSegment fallback)
     ])('%s → %s', (input, output) => {
       expect(toKebabCase(input)).toBe(output);
     });
@@ -72,13 +66,10 @@ describe('mapsService', () => {
 
   describe('formatMapName', () => {
     it.each([
-      ['dungeon-map', 'Dungeon Map'],
-      ['dungeon', 'Dungeon'],
-      ['dungeon-map.json', 'Dungeon Map'],
-      ['My-Dungeon-Map', 'My Dungeon Map'],
-      ['', ''],
-      [null, ''],
-      [undefined, ''],
+      ['dungeon-map', 'Dungeon Map'], // split/capitalize/join
+      ['dungeon-map.json', 'Dungeon Map'], // .json strip + format
+      ['dungeon', 'Dungeon'], // single word, no dash
+      [null, ''], // falsy guard ('' and undefined ride the same branch)
     ])('%s → %s', (input, output) => {
       expect(formatMapName(input)).toBe(output);
     });
@@ -88,12 +79,15 @@ describe('mapsService', () => {
     it.each([
       ['loadMaps GETs maps-list envelope', () => loadMaps('testCampaign'), API, { method: 'GET', headers: JSON_HEADERS }, 200, MAPS_LIST],
       ['createMap POSTs name with default type indoor', () => createMap('testCampaign', 'Dungeon'), API, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ name: 'Dungeon', type: 'indoor' }) }, 201, { message: 'Map created successfully', map: { name: 'Dungeon', fileName: 'dungeon.json' } }],
-      ['loadMapData GETs map-data envelope cache:reload (no stale token reads)', () => loadMapData('testCampaign', 'Dungeon'), `${API}/dungeon`, { method: 'GET', headers: JSON_HEADERS, cache: 'reload' }, 200, MAP_DATA],
-      ['saveMapData PUTs data as exact body bytes', () => saveMapData('testCampaign', 'Dungeon', MAP_DATA), `${API}/dungeon`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(MAP_DATA) }, 200, { message: 'Map saved successfully' }],
+      ['loadWorldMaps GETs the published atlas metadata', () => loadWorldMaps(), '/api/world-maps', { method: 'GET', headers: JSON_HEADERS }, 200, { atlases: [{ atlas: 'faerun-world' }] }],
+      ['carveMap POSTs the carve body verbatim', () => carveMap('testCampaign', { preset: 'icewind-dale', name: 'Icewind Dale' }), `${API}/carve`, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ preset: 'icewind-dale', name: 'Icewind Dale' }) }, 201, { message: 'Map carved successfully', gridSize: 20, clamped: false, map: { name: 'Icewind Dale', fileName: 'icewind-dale.json', slug: 'icewind-dale' } }],
+      ['refreshWorldMap POSTs slug/world-map with no body', () => refreshWorldMap('testCampaign'), `${API}/world-map`, { method: 'POST', headers: JSON_HEADERS }, 200, { message: 'World map refreshed from the atlas', gridSize: 20, clamped: false, map: { name: 'Faerûn', fileName: 'faerun-overview.json', slug: 'faerun-overview' } }],
       ['deleteMap DELETEs slug with no headers', () => deleteMap('testCampaign', 'Dungeon'), `${API}/dungeon`, { method: 'DELETE' }, 200, { message: 'Map deleted successfully' }],
       ['renameMap PUTs slug/rename with newName body', () => renameMap('testCampaign', 'Old Name', 'New Name'), `${API}/old-name/rename`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ newName: 'New Name' }) }, 200, { message: 'Map renamed successfully', map: { name: 'New Name', fileName: 'new-name.json' } }],
       ['activateMap PUTs slug/activate', () => activateMap('testCampaign', 'Dungeon'), `${API}/dungeon/activate`, { method: 'PUT', headers: JSON_HEADERS }, 200, { message: 'Map activated successfully', activeMap: 'dungeon' }],
       ['deactivateMap PUTs slug/deactivate', () => deactivateMap('testCampaign', 'Dungeon'), `${API}/dungeon/deactivate`, { method: 'PUT', headers: JSON_HEADERS }, 200, { message: 'Map deactivated successfully', activeMap: null }],
+      ['saveMapData PUTs data as exact body bytes', () => saveMapData('testCampaign', 'Dungeon', MAP_DATA), `${API}/dungeon`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify(MAP_DATA) }, 200, { message: 'Map saved successfully' }],
+      ['loadMapData GETs map-data envelope cache:reload (no stale token reads)', () => loadMapData('testCampaign', 'Dungeon'), `${API}/dungeon`, { method: 'GET', headers: JSON_HEADERS, cache: 'reload' }, 200, MAP_DATA],
       ['updateMapDescription PUTs slug/description', () => updateMapDescription('testCampaign', 'Dungeon', 'A dark dungeon'), `${API}/dungeon/description`, { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ description: 'A dark dungeon' }) }, 200, { message: 'Map description updated successfully' }],
     ])('%s', async (_title, invoke, url, options, status, body) => {
       global.fetch.mockResolvedValueOnce(http(status, body));
@@ -133,32 +127,40 @@ describe('mapsService', () => {
       global.fetch.mockResolvedValueOnce(http(200, MAPS_LIST));
       const fresh = await loadMaps('testCampaign');
       expect(fresh.maps[0].slug).toBe('dungeon');
-      expect(fresh.maps[0]).toBe(MAPS_LIST.maps[0]); // server rows untouched (identity)
 
       const legacy = { maps: [{ name: 'Old', fileName: 'old-map.json' }] };
       global.fetch.mockResolvedValueOnce(http(200, legacy));
       const back = await loadMaps('testCampaign');
       expect(back.maps[0].slug).toBe('old-map');
     });
+
+    // Pagehide flush (backlog 2026-11-24 QE): the unload twin of saveMapData.
+    // keepalive:true is the whole point of the lane (request survives
+    // navigation); the .catch makes it fire-and-forget — a rejecting fetch on
+    // a leaving page must never become an unhandled rejection.
+    it('saveMapDataKeepalive PUTs with keepalive:true and never rejects', async () => {
+      global.fetch.mockResolvedValueOnce(http(200, { message: 'Map saved successfully' }));
+      await saveMapDataKeepalive('testCampaign', 'Dungeon', MAP_DATA);
+      expect(fetch).toHaveBeenCalledWith(`${API}/dungeon`, {
+        method: 'PUT',
+        headers: JSON_HEADERS,
+        body: JSON.stringify(MAP_DATA),
+        keepalive: true,
+      });
+
+      global.fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await expect(saveMapDataKeepalive('testCampaign', 'Dungeon', MAP_DATA)).resolves.toBeUndefined();
+    });
   });
 
   describe('createMap conflict resolves instead of throwing (#945)', () => {
-    it.each([
-      ['Dungeon', 'dungeon.json'],
-      ['My Map', 'my-map.json'],
-    ])('%s → alreadyExists object with sanitized fileName', async (name, fileName) => {
+    it('sanitizes the collision into fileName and carries the server error', async () => {
       global.fetch.mockResolvedValueOnce(http(400, { error: 'A map with that name already exists' }));
 
       // error rides along so UI lanes surface the collision instead of
       // swallowing it (bug-map-name-empty-kebab); encounter lane ignores it.
-      await expect(createMap('testCampaign', name)).resolves.toEqual({ name, fileName, alreadyExists: true, error: 'A map with that name already exists' });
-      expect(fetch).toHaveBeenCalledTimes(1);
-    });
-
-    it('falls back to generic message when a failed response body cannot be parsed', async () => {
-      global.fetch.mockResolvedValueOnce({ ok: false, status: 500, json: async () => { throw new SyntaxError('Unexpected token < in JSON'); } });
-
-      await expect(createMap('testCampaign', 'Dungeon')).rejects.toThrow('Failed to create map');
+      await expect(createMap('testCampaign', 'My Map')).resolves.toEqual({ name: 'My Map', fileName: 'my-map.json', alreadyExists: true, error: 'A map with that name already exists' });
+      expect(fetch).toHaveBeenCalledTimes(1); // resolve-not-throw never retries the POST
     });
   });
 
@@ -166,23 +168,29 @@ describe('mapsService', () => {
     const LANES = [
       ['loadMaps', () => loadMaps('testCampaign')],
       ['createMap', () => createMap('testCampaign', 'Dungeon')],
-      ['loadMapData', () => loadMapData('testCampaign', 'Dungeon')],
-      ['saveMapData', () => saveMapData('testCampaign', 'Dungeon', MAP_DATA)],
+      ['loadWorldMaps', () => loadWorldMaps()],
+      ['carveMap', () => carveMap('testCampaign', { preset: 'icewind-dale', name: 'Icewind Dale' })],
+      ['refreshWorldMap', () => refreshWorldMap('testCampaign')],
       ['deleteMap', () => deleteMap('testCampaign', 'Dungeon')],
       ['renameMap', () => renameMap('testCampaign', 'Old Name', 'New Name')],
       ['activateMap', () => activateMap('testCampaign', 'Dungeon')],
       ['deactivateMap', () => deactivateMap('testCampaign', 'Dungeon')],
+      ['saveMapData', () => saveMapData('testCampaign', 'Dungeon', MAP_DATA)],
+      ['loadMapData', () => loadMapData('testCampaign', 'Dungeon')],
       ['updateMapDescription', () => updateMapDescription('testCampaign', 'Dungeon', 'desc')],
     ];
     const FALLBACKS = {
       loadMaps: 'Failed to load maps',
       createMap: 'Failed to create map',
-      loadMapData: 'Failed to load map data',
-      saveMapData: 'Failed to save map data',
+      loadWorldMaps: 'Failed to load world maps',
+      carveMap: 'Failed to carve map section',
+      refreshWorldMap: 'Failed to refresh the world map',
       deleteMap: 'Failed to delete map',
       renameMap: 'Failed to rename map',
       activateMap: 'Failed to activate map',
       deactivateMap: 'Failed to deactivate map',
+      saveMapData: 'Failed to save map data',
+      loadMapData: 'Failed to load map data',
       updateMapDescription: 'Failed to update map description',
     };
 
@@ -202,6 +210,20 @@ describe('mapsService', () => {
       global.fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
 
       await expect(invoke()).rejects.toThrow('Failed to fetch');
+    });
+
+    // The three lanes whose server leg can hand back a non-JSON body guard
+    // json parsing their own way (createMap: inner try/catch; carve/refresh:
+    // .catch(() => ({}))) — a garbage body must still surface the generic
+    // message, never a SyntaxError.
+    it.each([
+      ['createMap', () => createMap('testCampaign', 'Dungeon')],
+      ['carveMap', () => carveMap('testCampaign', { preset: 'icewind-dale', name: 'Icewind Dale' })],
+      ['refreshWorldMap', () => refreshWorldMap('testCampaign')],
+    ])('%s falls back to its generic message when a failed body cannot be parsed', async (name, invoke) => {
+      global.fetch.mockResolvedValueOnce({ ok: false, status: 500, json: async () => { throw new SyntaxError('Unexpected token < in JSON'); } });
+
+      await expect(invoke()).rejects.toThrow(FALLBACKS[name]);
     });
 
     // 4xx fail-fast (backlog 2026-12-05 run BA): the loaders tell a

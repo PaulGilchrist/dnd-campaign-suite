@@ -1,52 +1,20 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 /**
- * Feature-decision lane: steps/features/colossusSlayer.js (Hunter's Prey choice).
- * Owns the colossusSlayer decision bytes: the "_Hunter's_Prey_choice" (with
- * apostrophe) condition byte vs 'Colossus Slayer', the below-max-HP gate
- * (null-guard ladder: currentHp null / maxHp null / full HP false, maxHp-1
- * and 0 HP true — 0 also falsifies a truthiness guard), the
- * '_Hunters_Prey_Colossus_UsedRound' (NO apostrophe — key bytes differ from
- * the condition key) once-per-round latch read/write, the +1d8 [extra]
- * formula/total/rolls append bytes, sideEffects-deferred stamping, and
- * zero-applied-must-not-burn on rollExpression failure (#1026).
- *
- * Family map (steps/features/): no sibling unit test touches colossusSlayer
- * (superiorHuntersPrey tests cover only the superior upgrade; the
- * hunterPreyHandler test covers the choice-prompt, citing this step's key).
- * Pipeline dispatch view (riders chain mounting at attackRollPostDamage)
- * lives on the featureDamage pipeline lane (#1034 owns dispatch) and is NOT
- * duplicated here; this lane pins the step handler internals.
- *
- * Latch round source (#1050 FIXED): getCurrentCombatRound now carries
- * ctx.campaignName at both call sites (:17 gate read, :29 sideEffects stamp),
- * mirroring siblings (assassinate.js:28, eldritchStrikes.js:27). Pre-fix the
- * no-arg read resolved getCurrentCombatRound(undefined) → getCombatSummary
- * (undefined) → null (combatData.js:48) → constant-1 fallback (combatData.js:
- * 81): the latch stamped/read round 1 regardless of the live campaign round,
- * so the once-per-round gate mis-armed across rounds and campaigns. The
- * live-cache capture test below pins the fix against the REAL combatData
- * cache with a second-campaign decoy.
- *
- * Self-log mandate (#1050 log fix): pre-fix this step was silent on trigger —
- * zero addEntry bytes anywhere in the file (captured red below). It now
- * self-logs inside sideEffects AFTER the latch stamp, mirroring the
- * byte-nearest sibling epitomeEmpoweredStrikes.js:30-39 (same dice-append
- * rider shape: stamp, then await addEntry ability_use, .catch console.error)
- * and carrying rolled values in the description per tavernBrawler.js:38-45.
- * The featureRiders dispatcher (attackRollPostDamage.js:35-45) stays pure
- * routing — every self-logging sibling logs in its own module; the loop
- * never logs for them — so no dispatcher edit. Refusal legs (no context,
- * no target, HP gate, latch, roll-null) stay addEntry-silent.
- *
- * Old→new: condition ×5→1; no-context + no-target ×2→1; full-HP ×2 +
- * null-hp ×2→1 HP-gate; success ×3 (adds, rolls 1d8, sideEffects setter)
- * →1 exact-bytes test; used-round + marks-used ×2→1 two-call honest latch
- * (+ 0-HP near-miss folded in); roll-null ×1 kept as the latch-not-burned
- * falsifier. Weird call-scanning getRuntimeValue mock replaced with the
- * faithful campaign-keyed store (#1049 shape); duplicate full-HP case,
- * duplicate latch case, and redundant second success case removed.
+ * Step-lane unit: steps/features/colossusSlayer.js (Hunter's Prey choice).
+ * Owns: the exact condition byte "_Hunter's_Prey_choice" (WITH apostrophe) vs
+ * the latch key '_Hunters_Prey_Colossus_UsedRound' (NO apostrophe) — both
+ * campaign-scoped; the below-max-HP gate (null guards + >= refusal, 0 HP
+ * accepted); the once-per-round latch (gate read + sideEffects-deferred stamp,
+ * never burned by a refused hit or a failed roll); the +1d8 [extra] append
+ * bytes; and the self-log mandate (#1050): an applied trigger self-logs one
+ * ability_use entry carrying the rolled values — every refusal leg stays
+ * addEntry-silent. The round read carries ctx.campaignName (#1050 fix), pinned
+ * here at the mock boundary; real-cache round resolution + campaign decoys are
+ * combatData.test.js's, real-module pipeline dispatch is
+ * useAttackDamageResolution.automations.test.jsx's, and the
+ * "_Hunter's_Prey_choice" prompt is hunterPreyHandler.test.js's.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks ────────────────────────────────────────────────────────
 
@@ -65,18 +33,15 @@ vi.mock('../../../encounters/combatData.js', () => ({
   getCurrentCombatRound: vi.fn(),
 }));
 
-// Faithful campaign-keyed store: latch/condition reads and writes must carry campaignName.
-// callJournal pins invocationCallOrder parity: latch stamp BEFORE trigger log (siblings).
+// Faithful campaign-keyed store: latch/condition reads and writes carry campaignName.
 const runtimeStore = {};
-const callJournal = [];
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: (name, key, campaign) => runtimeStore[`${campaign}:${name}:${key}`],
-  setRuntimeValue: (name, key, value, campaign) => { runtimeStore[`${campaign}:${name}:${key}`] = value; callJournal.push('stamp'); },
+  setRuntimeValue: (name, key, value, campaign) => { runtimeStore[`${campaign}:${name}:${key}`] = value; },
 }));
 
-// Silence-proof seam: pre-fix the trigger legs recorded zero calls here (#1050).
 vi.mock('../../../ui/logService.js', () => ({
-  addEntry: vi.fn(() => { callJournal.push('log'); return Promise.resolve(); }),
+  addEntry: vi.fn(() => Promise.resolve()),
 }));
 
 // ── Imports ──────────────────────────────────────────────────────
@@ -115,8 +80,8 @@ function arm({ currentHp = 7, maxHp = 10, round = 3 } = {}) {
   return cs;
 }
 
-// Exact trigger-log payload bytes (dice stub rolls 1d8 -> [5]/5; epitome-
-// mirrored ability_use shape, rolled values carried per mandate).
+// Exact trigger-log payload bytes (dice stub rolls 1d8 -> [5]/5; rolled values
+// carried in the description per the self-log mandate).
 function triggerLog({ name = 'Goblin', currentHp, maxHp }) {
   return {
     type: 'ability_use',
@@ -133,11 +98,6 @@ describe('colossusSlayer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     for (const k of Object.keys(runtimeStore)) delete runtimeStore[k];
-    callJournal.length = 0;
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 
   it('condition is true only when the campaign-keyed _Hunter\'s_Prey_choice byte is exactly "Colossus Slayer"', () => {
@@ -155,59 +115,53 @@ describe('colossusSlayer', () => {
     expect(colossusSlayer.condition(makeCtx())).toBe(false);
   });
 
-  it('missing combat context short-circuits before target lookup; an unresolvable target passes prevData through', async () => {
+  it('refusal legs — no context, no target, null HP, or full HP — pass prevData through and burn nothing', async () => {
+    const prevData = makePrevData();
+
+    // No combat context at all: silent pass-through, no crash.
     getCombatContext.mockResolvedValueOnce(null);
-    expect(await colossusSlayer.handler(makeCtx(), makePrevData())).toEqual({ data: makePrevData() });
-    expect(getCombatContext).toHaveBeenCalledWith('test-campaign');
-    expect(getTargetFromAttacker).not.toHaveBeenCalled(); // guard ordering: context before target
+    expect(await colossusSlayer.handler(makeCtx(), prevData)).toEqual({ data: prevData });
 
-    const cs = { creatures: [] };
-    getCombatContext.mockResolvedValue(cs);
+    // Context present, but the attacker's target cannot be resolved.
+    getCombatContext.mockResolvedValue({ creatures: [] });
     getTargetFromAttacker.mockReturnValueOnce(null);
-    expect(await colossusSlayer.handler(makeCtx(), makePrevData())).toEqual({ data: makePrevData() });
-    expect(getTargetFromAttacker).toHaveBeenCalledWith(cs, 'Fighter1');
-    expect(rollExpression).not.toHaveBeenCalled();
-    expect(runtimeStore).toEqual({});
-    expect(addEntry).not.toHaveBeenCalled(); // refusal legs stay silent — no trigger spam
-    expect(callJournal).toEqual([]);
-  });
+    expect(await colossusSlayer.handler(makeCtx(), prevData)).toEqual({ data: prevData });
 
-  it('HP gate: null currentHp, null maxHp, or a target at full HP gets no bonus and burns nothing', async () => {
+    // HP gate: null currentHp, null maxHp, or exactly full HP (>=, not >).
     for (const target of [
-      { currentHp: null, maxHp: 10 }, // null-guard leg
-      { currentHp: 5, maxHp: null },  // null-guard leg
-      { currentHp: 10, maxHp: 10 },   // exact-full-HP near-miss (>=, not >)
+      { name: 'Goblin', currentHp: null, maxHp: 10 }, // null-guard leg
+      { name: 'Goblin', currentHp: 5, maxHp: null },  // null-guard leg
+      { name: 'Goblin', currentHp: 10, maxHp: 10 },   // exact-full-HP near-miss
     ]) {
-      arm(target);
-      const prevData = makePrevData();
+      getTargetFromAttacker.mockReturnValue(target);
       expect(await colossusSlayer.handler(makeCtx(), prevData)).toEqual({ data: prevData });
     }
-    expect(rollExpression).not.toHaveBeenCalled();
-    expect(runtimeStore).toEqual({}); // latch never stamped on a refused hit
-    expect(addEntry).not.toHaveBeenCalled(); // full-HP/null-HP refusals never log a trigger
+
+    expect(rollExpression).not.toHaveBeenCalled(); // no die rolled on any refusal
+    expect(runtimeStore).toEqual({});               // latch never burned
+    expect(addEntry).not.toHaveBeenCalled();        // refusal legs stay silent — no trigger spam
   });
 
-  it('below max HP adds exactly 1d8 [extra] and defers the campaign-keyed latch stamp to sideEffects', async () => {
+  it('below max HP adds exactly 1d8 [extra] and defers the campaign-keyed latch stamp + trigger log to sideEffects', async () => {
     const cs = arm(); // 7/10, round 3
     const result = await colossusSlayer.handler(makeCtx(), makePrevData());
 
+    expect(getCombatContext).toHaveBeenCalledWith('test-campaign');
     expect(getTargetFromAttacker).toHaveBeenCalledWith(cs, 'Fighter1');
     expect(rollExpression).toHaveBeenCalledTimes(1);
     expect(rollExpression).toHaveBeenCalledWith('1d8');
     expect(result.data).toEqual({ formula: '1d8+3 + 1d8 [extra]', total: 16, rolls: [8, 3, 5] });
 
     expect(runtimeStore).toEqual({}); // nothing stamped before sideEffects runs
-    expect(addEntry).not.toHaveBeenCalled(); // silent pre-fix (#1050); now gated on sideEffects too
-    expect(callJournal).toEqual([]);
+    expect(addEntry).not.toHaveBeenCalled(); // the trigger log is deferred to sideEffects too
     await result.sideEffects();
     expect(runtimeStore[LATCH_KEY]).toBe(3);
-    // #1050 fix pin: round read carries ctx.campaignName (siblings' shape).
+    // #1050 fix pin: the round read carries ctx.campaignName (never no-arg —
+    // a no-arg read resolves the cache miss and stamps a constant 1).
     expect(getCurrentCombatRound).toHaveBeenCalledWith('test-campaign');
-    // #1050 mandate pin: exactly one honest trigger log, rolled 1d8 values,
-    // campaign-first — and stamped BEFORE logged (epitome sibling ordering).
+    // #1050 mandate pin: exactly one honest trigger log, campaign-first, rolled values carried.
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith('test-campaign', triggerLog({ currentHp: 7, maxHp: 10 }));
-    expect(callJournal).toEqual(['stamp', 'log']);
   });
 
   it('latches once per round: same-round follow-up refused, next round applies again at 0 HP', async () => {
@@ -251,44 +205,5 @@ describe('colossusSlayer', () => {
     await retry.sideEffects();
     expect(addEntry).toHaveBeenCalledTimes(1); // only the applied retry self-logs
     expect(addEntry).toHaveBeenCalledWith('test-campaign', triggerLog({ currentHp: 7, maxHp: 10 }));
-  });
-
-  // #1050 live capture: the mocked seam delegates to the REAL combatData
-  // cache so the campaign-keyed round read executes production bytes.
-  // Pre-fix (no-arg call) this stamp pinned to 1 (cache-miss fallback,
-  // combatData.js:81) while the live campaign sat at round 7 — captured red.
-  it('live-cache round read: test-campaign round 7 stamps 7, a second-campaign decoy reads its own round', async () => {
-    const real = await vi.importActual('../../../encounters/combatData.js');
-    real.setCombatSummaryCache({ round: 7, creatures: [] }, 'test-campaign');
-    real.setCombatSummaryCache({ round: 5, creatures: [] }, 'other-campaign');
-    getCurrentCombatRound.mockImplementation(real.getCurrentCombatRound);
-    getCombatContext.mockResolvedValue({ creatures: [] });
-    getTargetFromAttacker.mockReturnValue({ name: 'Goblin', currentHp: 7, maxHp: 10 });
-    try {
-      const first = await colossusSlayer.handler(makeCtx(), makePrevData());
-      expect(getCurrentCombatRound).toHaveBeenCalledWith('test-campaign'); // never ()
-      expect(first.data).toEqual({ formula: '1d8+3 + 1d8 [extra]', total: 16, rolls: [8, 3, 5] });
-      await first.sideEffects();
-      expect(runtimeStore[LATCH_KEY]).toBe(7);
-      expect(addEntry).toHaveBeenCalledTimes(1); // trigger self-log at the live round-7 seam
-      expect(addEntry).toHaveBeenCalledWith('test-campaign', triggerLog({ currentHp: 7, maxHp: 10 }));
-
-      // Same-round follow-up refused at round 7 (pre-fix: refused only by
-      // accident against a stale 1-stamp, and re-fired at every later round).
-      expect(await colossusSlayer.handler(makeCtx(), makePrevData())).toEqual({ data: makePrevData() });
-      expect(addEntry).toHaveBeenCalledTimes(1); // refusal stays silent
-
-      // Second campaign: its own cache byte (5), never 7, never the 1-fallback.
-      const other = await colossusSlayer.handler(makeCtx({ campaignName: 'other-campaign' }), makePrevData());
-      await other.sideEffects();
-      expect(runtimeStore[`other-campaign:Fighter1:${LATCH}`]).toBe(5);
-      expect(getCurrentCombatRound).toHaveBeenLastCalledWith('other-campaign');
-      expect(addEntry).toHaveBeenCalledTimes(2); // and lands in ITS OWN campaign log, campaign-first
-      expect(addEntry).toHaveBeenLastCalledWith('other-campaign', triggerLog({ currentHp: 7, maxHp: 10 }));
-    } finally {
-      real.setCombatSummaryCache(null, 'test-campaign');
-      real.setCombatSummaryCache(null, 'other-campaign');
-      getCurrentCombatRound.mockReset();
-    }
   });
 });

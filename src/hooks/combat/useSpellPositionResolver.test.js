@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // useSpellPositionResolver — RESOLUTION lane: resolvePositions() writes
 // cachedPosRef.current = { attackerPos, targetPos } exactly when attacker +
 // target both resolve on the map WITH FINITE GRID COORDS (hasGridPos canon:
@@ -23,15 +23,20 @@
 // The two pure helpers run UNMOCKED here (#791); only the two network
 // boundaries (loadMapData, getCombatContext fetch) are mocked — zero network.
 //
-// Old → new map of trimmed tests:
-//   "return value" x2            → dropped: shape pinned by every cache toEqual
-//   early-return x2, no-context x3, no-target x2, attacker-missing x2,
-//   target-failure x3, map-edge x4, load-reject x1   → guard it.each table
-//   "attacker has no gridX/gridY" → REINSTATED as coord-guard table arms
-//                         below (#946 half-coord cache fixed source-side)
-//   refresh                      → lifecycle test (refresh + retention)
-//   useCallback identity x4      → rerender-new-map observable test (#796)
-//   fake "timeout" (100ms race)  → real fake-timer test of the 3000ms race
+// Old → new map of trimmed tests (2026-12-11 pass):
+//   player-target + player-priority tests → CONSOLIDATED into one: same
+//                         branch (players.find wins, placedItems never
+//                         consulted); the same-named-item setup makes the
+//                         priority observable and subsumes the plain path
+//   guard arm "every matching placed item has invalid coords" → REMOVED:
+//                         identical write-guard path as "sole matching
+//                         placed item is missing gridX"; multi-item nearest
+//                         selection is rangeValidation.test.js's lane
+//   check-less guard arms → STRENGTHENED with flow-progress pins (a bare
+//                         cache-null arm also passes on a resolver whose
+//                         attacker guard over-fires for everyone)
+//   (earlier passes: guard it.each table, refresh lifecycle, rerender-new-map
+//    #796, real fake-timer 3000ms race — all retained)
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -119,21 +124,11 @@ describe('useSpellPositionResolver', () => {
     });
   });
 
-  it('resolves a player target from the players list', async () => {
-    mockLoadMapData.mockResolvedValue([makeMapData()]);
-    mockGetCombatContext.mockResolvedValue(makeCombatSummary({
-      creatures: [{ name: 'Wizard', targetName: 'Rogue' }, { name: 'Rogue' }],
-    }));
-
-    const result = await resolveWith();
-
-    expect(result.current.cachedPosRef.current).toEqual({
-      attackerPos: { gridX: 5, gridY: 5 },
-      targetPos: { gridX: 10, gridY: 10 },
-    });
-  });
-
-  it('prefers a player entry over a same-named placed item', async () => {
+  it('resolves a player target from the players list, preferring it over a same-named placed item', async () => {
+    // One branch, two guarantees: the player lookup succeeds AND placedItems
+    // is never consulted. The same-named item at (99,99) makes the priority
+    // observable — a players-last ordering or a skipped player lookup would
+    // cache the 99s (or nothing) instead of (3,3).
     mockLoadMapData.mockResolvedValue([makeMapData({
       players: [
         { name: 'Wizard', gridX: 5, gridY: 5 },
@@ -150,6 +145,11 @@ describe('useSpellPositionResolver', () => {
       targetPos: { gridX: 3, gridY: 3 },
     });
   });
+
+  // Flow-progress pin for arms that run PAST the attacker guard: the context
+  // fetch must have happened. A bare cache-null check would also pass on a
+  // resolver whose attacker guard over-fires (early-return for everyone).
+  const reachedContext = () => expect(mockGetCombatContext).toHaveBeenCalledWith('TestCampaign');
 
   const guardCases = [
     {
@@ -172,10 +172,12 @@ describe('useSpellPositionResolver', () => {
     {
       title: 'there is no combat context',
       setup: () => mockGetCombatContext.mockResolvedValue(null),
+      check: reachedContext,
     },
     {
       title: 'the attacker has no target in the combat summary',
       setup: () => mockGetCombatContext.mockResolvedValue({ creatures: [{ name: 'Wizard' }] }),
+      check: reachedContext,
     },
     {
       title: 'the target is nowhere on the map',
@@ -185,14 +187,17 @@ describe('useSpellPositionResolver', () => {
           { name: 'Mystery Creature' },
         ],
       })),
+      check: reachedContext,
     },
     {
       title: 'map loading fails',
       setup: () => mockLoadMapData.mockRejectedValue(new Error('Map not found')),
+      check: () => expect(mockLoadMapData).toHaveBeenCalledWith('TestCampaign', 'TestMap'),
     },
     {
       title: 'fetching the combat context fails',
       setup: () => mockGetCombatContext.mockRejectedValue(new Error('Context error')),
+      check: reachedContext, // reaching the context fetch proves the map load ran
     },
     // ── #946 coord-guard arms: a name-matched entry without VALID grid coords
     // must write NOTHING (half-coord cache poisoned the executor's range math:
@@ -226,24 +231,14 @@ describe('useSpellPositionResolver', () => {
           creatures: [{ name: 'Wizard', targetName: 'Rogue' }, { name: 'Rogue' }],
         }));
       },
+      check: reachedContext,
     },
     {
       title: 'the sole matching placed item is missing gridX',
       setup: () => mockLoadMapData.mockResolvedValue([makeMapData({
         placedItems: [{ name: 'Goblin', gridY: 3 }],
       })]),
-    },
-    {
-      title: 'every matching placed item has invalid coords',
-      setup: () => mockLoadMapData.mockResolvedValue([makeMapData({
-        placedItems: [
-          { name: 'Goblin', gridY: 3 },
-          { name: 'Goblin 2', gridX: 2 },
-        ],
-      })]),
-      // Any VALID match wins the nearest scan (finite dist < Infinity), so
-      // half-coords only survive when every match is coordless — matches[0]
-      // default nearest. The write-side guard must block that.
+      check: reachedContext,
     },
   ];
 

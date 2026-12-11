@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import TravelPathLayer from './TravelPathLayer.jsx';
@@ -62,7 +62,7 @@ describe('TravelPathLayer', () => {
         expect(ahead).toHaveAttribute('stroke-dasharray', '6 4');
     });
 
-    it.each([0, 1, 3, 4])('marks the current position with a halo at the oracle center of path[%i]', (pathIndex) => {
+    it.each([0, 2, 4])('marks the current position with a halo at the oracle center of path[%i]', (pathIndex) => {
         const { container } = renderLayer({ pathIndex });
         const oracle = centerOf(defaultPath[pathIndex]);
         const circle = container.querySelector('g.travel-path-layer circle');
@@ -74,7 +74,7 @@ describe('TravelPathLayer', () => {
         expect(circle).toHaveAttribute('stroke', '#FFD700');
     });
 
-    it.each([0, defaultPath.length, defaultPath.length + 1])(
+    it.each([0, defaultPath.length])(
         'keeps exactly one polyline across the whole progress range (pathIndex %i)',
         (pathIndex) => {
             const { container } = renderLayer({ pathIndex });

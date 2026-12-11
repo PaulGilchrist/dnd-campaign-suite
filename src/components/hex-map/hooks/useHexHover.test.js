@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useHexHover from './useHexHover.js';
@@ -7,7 +7,9 @@ import { HEX_SIZE } from '../../../config/outdoorConfig.js';
 
 // Geometry (axial snapping) is owned by services/maps/hexMapUtils and tested
 // there; this suite mocks it and pins the exact args the hook passes once.
-// Pointer-move ROUTING to these callbacks is owned by HexMap container tests.
+// Pointer-move ROUTING to these callbacks is owned by HexMap container tests
+// (which mock this whole hook), so bounds gating and coordinate conversion
+// are only covered here.
 vi.mock('../../../services/maps/hexMapUtils.js', () => ({
     pixelToHexSnapped: vi.fn(),
 }));
@@ -81,54 +83,41 @@ describe('useHexHover', () => {
         });
     });
 
-    describe('handleHexHover', () => {
-        it('sets hoveredHex for hexes within bounds, including the last column and row', () => {
-            const { result } = setup();
-
-            pixelToHexSnapped.mockReturnValue({ col: 4, row: 6 });
+    it('handleHexHover hovers in-bounds hexes (including the last column and row) and clears on out-of-bounds, a missing snap result, or a detached svg', () => {
+        const svgRef = createSvgRef();
+        const { result } = setup({ svgRef });
+        const hover = (hex) => {
+            pixelToHexSnapped.mockReturnValue(hex);
             act(() => {
                 result.current.handleHexHover({ clientX: 100, clientY: 100 });
             });
-            expect(result.current.hoveredHex).toEqual({ col: 4, row: 6 });
+        };
 
-            pixelToHexSnapped.mockReturnValue({ col: 9, row: 9 });
-            act(() => {
-                result.current.handleHexHover({ clientX: 100, clientY: 100 });
-            });
-            expect(result.current.hoveredHex).toEqual({ col: 9, row: 9 });
-        });
+        hover({ col: 4, row: 6 });
+        expect(result.current.hoveredHex).toEqual({ col: 4, row: 6 });
 
-        it('clears an active hover for any out-of-bounds hex, a missing snap result, or a detached svg', () => {
-            const svgRef = createSvgRef();
-            const { result } = setup({ svgRef });
+        // inclusive upper bound (grid is 10x10)
+        hover({ col: 9, row: 9 });
+        expect(result.current.hoveredHex).toEqual({ col: 9, row: 9 });
 
-            pixelToHexSnapped.mockReturnValue({ col: 4, row: 6 });
-            act(() => {
-                result.current.handleHexHover({ clientX: 100, clientY: 100 });
-            });
-            expect(result.current.hoveredHex).toEqual({ col: 4, row: 6 });
-
-            const outOfBounds = [
-                { col: -1, row: 2 },
-                { col: 2, row: -1 },
-                { col: 10, row: 2 },
-                { col: 2, row: 10 },
-                null,
-            ];
-            for (const hex of outOfBounds) {
-                pixelToHexSnapped.mockReturnValue(hex);
-                act(() => {
-                    result.current.handleHexHover({ clientX: 100, clientY: 100 });
-                });
-                expect(result.current.hoveredHex).toBeNull();
-            }
-
-            svgRef.current = null;
-            act(() => {
-                result.current.handleHexHover({ clientX: 100, clientY: 100 });
-            });
+        for (const hex of [
+            { col: -1, row: 2 },
+            { col: 2, row: -1 },
+            { col: 10, row: 2 },
+            { col: 2, row: 10 },
+            null,
+        ]) {
+            hover(hex);
             expect(result.current.hoveredHex).toBeNull();
-        });
+        }
+
+        // An active hover clears when the svg detaches — the hook must read
+        // the ref at call time, and a valid hex cannot rescue a null svg.
+        hover({ col: 4, row: 6 });
+        expect(result.current.hoveredHex).toEqual({ col: 4, row: 6 });
+        svgRef.current = null;
+        hover({ col: 5, row: 5 });
+        expect(result.current.hoveredHex).toBeNull();
     });
 
     it('tracks grid bounds as hexCols changes', () => {

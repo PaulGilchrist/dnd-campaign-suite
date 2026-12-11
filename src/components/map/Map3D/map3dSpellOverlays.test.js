@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // Lane: overlay SHAPE -> exact 3D scene-graph bytes using REAL THREE (geometry,
 // material, outline, group transform of one createOverlayGroup call).
 // Distinct seams: useSpellHandlers #913 (2D draft + shapeParams bytes),
@@ -90,11 +90,13 @@ const SHAPE_CASES = [
         rim: 'edges',
     },
     {
-        name: 'cone 270deg (base radius capped at distance)',
-        overlay: { shape: OverlayShape.CONE, distanceFt: 60, coneAngle: 270 },
+        name: 'cone 200deg (past 180deg: base radius capped at distance, not the negative tan)',
+        overlay: { shape: OverlayShape.CONE, distanceFt: 60, coneAngle: 200 },
         x: 0, z: 0,
         rotationY: 0,
         meshType: 'ConeGeometry',
+        // Discriminating golden: tan(100deg) = -5.67 -> radius would be -2721
+        // if the >= π/2 cap branch were removed; the cap emits 480.
         params: { height: 480, radius: 480 },
         bboxMin: [0, -480, -480],
         bboxMax: [480, 480, 480],
@@ -182,8 +184,9 @@ describe('createOverlayGroup', () => {
         }
     );
 
-    it('returns null for a missing overlay or unknown shape without throwing', () => {
+    it('returns null for a missing overlay, missing shape, or unknown shape without throwing', () => {
         expect(createOverlayGroup(THREE, null, 0, 0)).toBeNull();
+        expect(createOverlayGroup(THREE, makeOverlay({ shape: undefined }), 0, 0)).toBeNull();
         expect(createOverlayGroup(THREE, makeOverlay({ shape: 'hexagon' }), 0, 0)).toBeNull();
     });
 });
@@ -191,6 +194,7 @@ describe('createOverlayGroup', () => {
 describe('parseOverlayColor', () => {
     it.each([
         { label: 'parses valid rgba to the golden linear color and alpha', input: 'rgba(255,80,60,0.35)', alpha: 0.35, errors: false },
+        { label: 'tolerates whitespace inside rgba()', input: 'rgba( 255 , 80 , 60 , 0.35 )', alpha: 0.35, errors: false },
         { label: 'falls back to default rgba(255,80,60,0.07) and logs for bad input', input: 'not-a-color', alpha: 0.07, errors: true },
     ])('$label', ({ input, alpha, errors }) => {
         const spy = vi.spyOn(console, 'error').mockImplementation(() => {});

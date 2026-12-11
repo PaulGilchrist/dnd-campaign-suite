@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTerrainPainting from './useTerrainPainting.js';
@@ -6,6 +6,10 @@ import { TOOL_PAINT, TOOL_ERASE, TOOL_RIVER } from '../../../config/outdoorConfi
 
 const HEX = { col: 2, row: 3 };
 const HEX_KEY = '2,3';
+const OTHER_HEX = { col: 4, row: 5 };
+const OTHER_KEY = '4,5';
+// Terrain state used by the click/drag tables: the targeted hex is forest, a far hex is desert.
+const START_TERRAIN = { [HEX_KEY]: 'forest', [OTHER_KEY]: 'desert' };
 
 const setup = ({
     hexCols = 10,
@@ -43,32 +47,19 @@ describe('useTerrainPainting', () => {
             expect(setRivers).not.toHaveBeenCalled();
         });
 
-        it('paints the selected terrain on the hex, preserving terrain on other hexes', () => {
+        it.each([
+            [TOOL_PAINT, { [HEX_KEY]: 'mountains', [OTHER_KEY]: 'desert' }],
+            [TOOL_ERASE, { [OTHER_KEY]: 'desert' }],
+        ])('%s click touches only the targeted hex, preserving other terrain', (tool, expected) => {
             const { result, setTerrain, setRivers } = setup({ selectedTerrain: 'mountains' });
 
             act(() => {
-                result.current.handleTerrainPointerDown({}, TOOL_PAINT);
+                result.current.handleTerrainPointerDown({}, tool);
             });
 
             expect(setTerrain).toHaveBeenCalledTimes(1);
             expect(setRivers).not.toHaveBeenCalled();
-            expect(applyUpdater(setTerrain, 0, { '4,5': 'desert' })).toEqual({
-                '4,5': 'desert',
-                [HEX_KEY]: 'mountains',
-            });
-        });
-
-        it('erasing removes only the targeted hex', () => {
-            const { result, setTerrain, setRivers } = setup();
-
-            act(() => {
-                result.current.handleTerrainPointerDown({}, TOOL_ERASE);
-            });
-
-            expect(setRivers).not.toHaveBeenCalled();
-            expect(applyUpdater(setTerrain, 0, { [HEX_KEY]: 'forest', '4,5': 'desert' })).toEqual({
-                '4,5': 'desert',
-            });
+            expect(applyUpdater(setTerrain, 0, START_TERRAIN)).toEqual(expected);
         });
 
         it('toggles a river on the hex without touching terrain', () => {
@@ -86,37 +77,26 @@ describe('useTerrainPainting', () => {
     });
 
     describe('handleTerrainPointerMove', () => {
-        it('writes nothing for paint or river drags before the pointer was pressed', () => {
-            const { result, setTerrain, setRivers } = setup();
-
-            act(() => {
-                result.current.handleTerrainPointerMove({}, TOOL_PAINT);
-            });
-            act(() => {
-                result.current.handleTerrainPointerMove({}, TOOL_RIVER);
-            });
-
-            expect(setTerrain).not.toHaveBeenCalled();
-            expect(setRivers).not.toHaveBeenCalled();
-        });
-
-        it('paints each hex visited while dragging, preserving earlier paints', () => {
-            const getHex = (e) => (e.clientX < 5 ? HEX : { col: 4, row: 5 });
+        it.each([
+            [
+                TOOL_PAINT,
+                { [HEX_KEY]: 'mountains', [OTHER_KEY]: 'desert' },
+                { [HEX_KEY]: 'mountains', [OTHER_KEY]: 'mountains' },
+            ],
+            [TOOL_ERASE, { [OTHER_KEY]: 'desert' }, {}],
+        ])('%s drag updates each visited hex while preserving earlier edits', (tool, afterDown, afterMove) => {
+            const getHex = (e) => (e.clientX < 5 ? HEX : OTHER_HEX);
             const { result, setTerrain } = setup({ getHex, selectedTerrain: 'mountains' });
 
             act(() => {
-                result.current.handleTerrainPointerDown({ clientX: 0 }, TOOL_PAINT);
+                result.current.handleTerrainPointerDown({ clientX: 0 }, tool);
             });
             act(() => {
-                result.current.handleTerrainPointerMove({ clientX: 10 }, TOOL_PAINT);
+                result.current.handleTerrainPointerMove({ clientX: 10 }, tool);
             });
 
-            const afterDown = applyUpdater(setTerrain, 0, {});
-            expect(afterDown).toEqual({ [HEX_KEY]: 'mountains' });
-            expect(applyUpdater(setTerrain, 1, afterDown)).toEqual({
-                [HEX_KEY]: 'mountains',
-                '4,5': 'mountains',
-            });
+            expect(applyUpdater(setTerrain, 0, START_TERRAIN)).toEqual(afterDown);
+            expect(applyUpdater(setTerrain, 1, afterDown)).toEqual(afterMove);
         });
 
         it('ignores hexes outside the grid while dragging', () => {
@@ -136,7 +116,7 @@ describe('useTerrainPainting', () => {
         });
 
         it('river drags append new hexes without duplicating or toggling existing ones', () => {
-            const getHex = (e) => (e.clientX < 5 ? HEX : { col: 4, row: 5 });
+            const getHex = (e) => (e.clientX < 5 ? HEX : OTHER_HEX);
             const { result, setRivers } = setup({ getHex });
 
             act(() => {
@@ -151,15 +131,26 @@ describe('useTerrainPainting', () => {
 
             const afterDown = applyUpdater(setRivers, 0, []);
             const afterNewHex = applyUpdater(setRivers, 1, afterDown);
-            expect(afterNewHex).toEqual([HEX_KEY, '4,5']);
-            expect(applyUpdater(setRivers, 2, afterNewHex)).toEqual([HEX_KEY, '4,5']);
+            expect(afterNewHex).toEqual([HEX_KEY, OTHER_KEY]);
+            expect(applyUpdater(setRivers, 2, afterNewHex)).toEqual([HEX_KEY, OTHER_KEY]);
         });
     });
 
-    describe('handleTerrainPointerUp', () => {
-        it('paints only while the pointer is held down, in both lanes', () => {
+    describe('press gate', () => {
+        it('writes only while the pointer is held down, in both lanes', () => {
             const { result, setTerrain, setRivers } = setup({ selectedTerrain: 'mountains' });
 
+            // Before the first press the gate is closed: no drag writes anything.
+            act(() => {
+                result.current.handleTerrainPointerMove({}, TOOL_PAINT);
+            });
+            act(() => {
+                result.current.handleTerrainPointerMove({}, TOOL_RIVER);
+            });
+            expect(setTerrain).not.toHaveBeenCalled();
+            expect(setRivers).not.toHaveBeenCalled();
+
+            // Press opens the gate; drags write.
             act(() => {
                 result.current.handleTerrainPointerDown({}, TOOL_PAINT);
             });
@@ -168,6 +159,7 @@ describe('useTerrainPainting', () => {
             });
             expect(setTerrain).toHaveBeenCalledTimes(2);
 
+            // Release closes the gate: further drags write nothing.
             act(() => {
                 result.current.handleTerrainPointerUp();
             });
@@ -176,6 +168,7 @@ describe('useTerrainPainting', () => {
             });
             expect(setTerrain).toHaveBeenCalledTimes(2);
 
+            // A new press re-opens the gate.
             act(() => {
                 result.current.handleTerrainPointerDown({}, TOOL_PAINT);
             });

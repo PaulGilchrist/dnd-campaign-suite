@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // CLA-147: Frenzy must roll exactly ONE rage_damage_d6 group on the triggering
 // hit. contextBuilder-sync no longer bakes the rider into autoDamageFormula —
 // attackRollBonuses.applyFrenzyBonuses is the single owner of roll + application
@@ -9,16 +9,20 @@
 //   apply bytes : REAL resolveDiceExpression (unmocked) maps 'rage_damage_d6' → '4d6'
 //                 at lv20 (rage_damage 4), rolled ONCE, exact formula ' + 4d6 [slashing]',
 //                 rolls carried, latch stamped once per turn with round byte.
-//   falsifier   : 2nd strength attack same round with the rider already carried in the
-//                 incoming formula → formula byte-identical, ZERO dice rolls, ZERO writes
-//                 (pre-fix live fingerprint duplicated '... + 4d6 [slashing] + 4d6 [slashing]').
+//   falsifier   : armed latch + rider already carried in the incoming formula →
+//                 formula byte-identical, ZERO dice rolls, ZERO writes (pre-fix live
+//                 fingerprint duplicated '... + 4d6 [slashing] + 4d6 [slashing]').
 // Family split: generic guard arms on this same step (miss / not reckless / not raging /
-//   not STR / latch-already-used with constant '2') → attackRollDamageSteps-automationBonuses.test.js (#936 fold).
+//   not STR / latch-already-used, flat '2' loud decline) → attackRollDamageSteps-automationBonuses.test.js (#936 fold).
 //   No-bake contextBuilder side of the ticket → contextBuilder-sync.frenzy-cla147.test.js.
-// old→new map: 'lane junction' kept+strengthened (exact rolls pin, campaign-pinned round
-//   fetch + latch consult, te/expiration absences); 're-fire same round' → single armed
-//   pass-through falsifier with zero-call proof; 'pipeline standalone ungated base' REMOVED
-//   (same branch bytes as lane junction; ungated-armed arm lives in #936 fold).
+//   Hook-level end-to-end wiring (lv10 2d6, re-arm on round advance) →
+//   useAttackDamageResolution.automationDamage.test.js.
+// 2026-12-11 trim: 'canonical rage_damage_d6 still applies' REMOVED — byte-identical
+//   duplicate of the lane junction (same stats/formula/rolls; only the action name differed).
+//   'unknown future token' REMOVED — same dice-shape gate branch as the 'rage_damage'
+//   token-resolved arm, strictly weaker input flavor. The two multi-action #1026 arms
+//   CONSOLIDATED into one [null, land, land] test falsifying continue-past-null AND
+//   append-past-success AND once-per-turn (not per-action) stamping in a single pass.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../dice/diceRoller.js', () => ({
@@ -214,78 +218,47 @@ describe('CLA-147 Frenzy — single rider owner (attackRollBonuses)', () => {
       expect(store._frenzyUsedRound).toBe(1);
     });
 
-    it('one of two frenzy actions rolls null, the other lands: rider applied, latch stamped exactly once', async () => {
+    it('three frenzy actions [null, land, land]: null arm skipped, both landed groups append, latch stamped exactly once', async () => {
+      // Consolidated #1026 multi-action falsifier: continue-past-null (a failed roll
+      // must not abort the loop), append-past-success (every landed rider appends),
+      // and the stamp is ONCE PER TURN, not once per action.
       const store = statefulRuntime();
       const ctx = laneCtx();
-      ctx.playerStats.automation.actions = [FRENZY_ACTION, FRENZY_ACTION];
-      rollExpression.mockReturnValueOnce(null);
-      rollOnce(4);
-
-      const r = await buildAutomationBonusesStep().handler(ctx);
-      expect(r.data.formula).toBe('1d8+5 plus 4 + 4d6 [slashing]'); // only the landed rider
-      expect(r.data.rolls).toEqual([8, 4, 4, 4, 4]);
-      expect(r.data.total).toBe(29);
-      expect(rollExpression).toHaveBeenCalledTimes(2); // null arm + landed arm
-      // multi-valid vs all-null distinguishable: exactly one stamp here, zero there
-      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(setRuntimeValue).toHaveBeenCalledWith('DraconicDragon', '_frenzyUsedRound', 1, 'test-campaign');
-      expect(store._frenzyUsedRound).toBe(1);
-    });
-
-    it('both frenzy actions land: two rider groups appended, latch still stamped exactly once', async () => {
-      const store = statefulRuntime();
-      const ctx = laneCtx();
-      ctx.playerStats.automation.actions = [FRENZY_ACTION, FRENZY_ACTION];
-      rollOnce(4);
-      rollOnce(3);
+      ctx.playerStats.automation.actions = [FRENZY_ACTION, FRENZY_ACTION, FRENZY_ACTION];
+      rollExpression.mockReturnValueOnce(null); // first action's roll fails
+      rollOnce(4); // second lands: 16
+      rollOnce(3); // third lands: 12
 
       const r = await buildAutomationBonusesStep().handler(ctx);
       expect(r.data.formula).toBe('1d8+5 plus 4 + 4d6 [slashing] + 4d6 [slashing]');
       expect(r.data.rolls).toEqual([8, 4, 4, 4, 4, 3, 3, 3, 3]);
       expect(r.data.total).toBe(41);
-      expect(rollExpression).toHaveBeenCalledTimes(2);
-      expect(setRuntimeValue).toHaveBeenCalledTimes(1); // once per turn, not once per action
+      expect(rollExpression).toHaveBeenCalledTimes(3); // null arm + two landed arms
+      expect(setRuntimeValue).toHaveBeenCalledTimes(1);
       expect(setRuntimeValue).toHaveBeenCalledWith('DraconicDragon', '_frenzyUsedRound', 1, 'test-campaign');
       expect(store._frenzyUsedRound).toBe(1);
     });
   });
 
-  // ── ledger silent-zero hardening arms (owner-approved) ──────────────────────
+  // ── ledger silent-zero hardening arm (owner-approved) ───────────────────────
   // attackRollBonuses.applyFrenzyBonuses used to end its loop at
   // `if (!r) continue;` — the REAL diceRoller (parseExpression :46) rolls dice
   // ONLY, so any flat resolved token fell through with zero contribution and zero
   // noise. Disk census: both Frenzy riders (public/data/classes.json:466 +
-  // 2024/classes.json:888) author the canonical 'rage_damage_d6' — latent class,
-  // not live damage-drop. Post-fix the step shape-gates the RESOLVED bytes BEFORE
-  // rolling (lane mock leniency cannot mask it): flat and unknown tokens decline
-  // LOUD, contribute nothing, and leave the _frenzyUsedRound latch untouched.
+  // 2024/classes.json:888) author the canonical 'rage_damage_d6'. Post-fix the
+  // step shape-gates the RESOLVED bytes BEFORE rolling: flat tokens decline LOUD,
+  // contribute nothing, and leave the _frenzyUsedRound latch untouched. This arm
+  // is the token-table lens: bare 'rage_damage' is a LEGAL flat token of the
+  // automationExpressions table (automationExpressions.js :154, ordered after
+  // rage_damage_d6 :153) but NOT frenzy law (dice-only extra damage, both disk
+  // descriptions) → mid-lv value '4' → loud decline naming the resolved bytes.
   describe('ledger silent-zero: unrecognized frenzy expressions are loud', () => {
     afterEach(() => { vi.restoreAllMocks(); });
 
     const ctxWithExpr = (damageExpression) =>
       laneCtx({ playerStats: { ...frenzyStats(), automation: { actions: [{ ...FRENZY_ACTION, name: 'Frenzy', damageExpression }], passives: [] } } });
-    // self-contained roll stub: the #1026 afterEach mockReset() strips the factory
-    // impl by the time this block runs — implement per-call, deterministic 4d6 dice.
-    const dice4 = () =>
-      rollExpression.mockImplementationOnce(() => ({ total: 16, rolls: [4, 4, 4, 4], modifier: 0 }));
 
-    // Canonical arm: 'rage_damage_d6' → REAL resolveDiceExpression → '4d6'
-    // (lv20 rage_damage 4) → rolled, applied, latched exactly as before.
-    it("canonical 'rage_damage_d6' still applies exact ' + 4d6 [slashing]' and stamps", async () => {
-      dice4();
-      const r = await buildAutomationBonusesStep().handler(ctxWithExpr('rage_damage_d6'));
-      expect(r.data.formula).toBe('1d8+5 plus 4 + 4d6 [slashing]');
-      expect(r.data.total).toBe(29);
-      expect(r.data.rolls).toEqual([8, 4, 4, 4, 4]);
-      expect(rollExpression).toHaveBeenCalledTimes(1);
-      expect(rollExpression).toHaveBeenCalledWith('4d6');
-      expect(setRuntimeValue).toHaveBeenCalledWith('DraconicDragon', '_frenzyUsedRound', 1, 'test-campaign');
-    });
-
-    // Bare 'rage_damage' is a LEGAL flat token of the automationExpressions table
-    // (:154, ordered after rage_damage_d6 :153) but NOT frenzy law (dice-only
-    // extra damage, both disk descriptions) → mid-lv value '4' → loud decline.
-    it("bare 'rage_damage' flat token → console.error, zero contribution, no roll, no stamp", async () => {
+    it("bare 'rage_damage' flat token → console.error with resolved bytes, zero contribution, no roll, no stamp", async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const r = await buildAutomationBonusesStep().handler(ctxWithExpr('rage_damage'));
       // resolves to flat '4' (lv20 rage_damage) — dice-shape guard rejects pre-roll.
@@ -296,21 +269,10 @@ describe('CLA-147 Frenzy — single rider owner (attackRollBonuses)', () => {
       expect(setRuntimeValue).not.toHaveBeenCalled();
       expect(errSpy).toHaveBeenCalledTimes(1);
       expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('unrecognized frenzy expression: "rage_damage"'));
+      // the REAL (unmocked) token table resolved 'rage_damage' → '4' — the decline
+      // must name the RESOLVED bytes, not just echo the authored token.
+      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('(resolves to "4")'));
       expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('zero contribution, latch untouched'));
-    });
-
-    // #1348 loud-not-silent: a future misauthored token neither the dice roller
-    // nor the token table knows must scream at first cast, not leak damage silently.
-    it('unknown future token → loud decline, zero contribution, latch untouched', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const r = await buildAutomationBonusesStep().handler(ctxWithExpr('frenzy_bonus'));
-      expect(r.data.formula).toBe('1d8+5 plus 4');
-      expect(r.data.total).toBe(13);
-      expect(r.data.rolls).toEqual([8]);
-      expect(rollExpression).not.toHaveBeenCalled();
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(errSpy).toHaveBeenCalledTimes(1);
-      expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('unrecognized frenzy expression: "frenzy_bonus"'));
     });
   });
 });

@@ -1,54 +1,44 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // Base-canon lane for the conditionEffects engine (conditionEffects.js).
-// Owned HERE: CONDITIONS_THAT_* data sets, the per-condition handler census
-// (CONDITION_EFFECT_HANDLERS), the EARLY/LATE + generic-channel dispatch of
-// applyTargetEffect over the registry (imported, never hand-typed — #820),
-// the generic combineAttackModes net-mode matrix (#964 net-mode consumer
-// :854-856, incl. the CLA-053 attacker-side channel :856), and the
-// hasSaveModifier / hasSaveAdvantage / hasBeaconOfHope readers.
+// Owned HERE: the CONDITIONS_THAT_* data sets, the per-condition handler census
+// (exact changed-fields diff vs defaults = zero-leak falsifier), the
+// applyTargetEffect dispatch-order faces (early handler + both generic channels
+// in one te; LATE overwriting the generic save branch), the #996
+// foresight/bolster reason-ledger pin, the RB=false baseline net-math of
+// getNetAttackMode / combineAttackModes, and the hasSaveModifier /
+// hasSaveAdvantage / hasBeaconOfHope readers.
 //
-// Family map (who owns what elsewhere — faces verified absent here):
-//   per-te / per-modifier fold canon  → conditionEffectsCompute.test.js
-//   restoreBalance net-mode (getNet + combine) → restoreBalance.test.js
-//   attacksOtherDisadvantageSource gating → conditionEffectsCombine.test.js
-//   foresight/bolster family: #996 LATE fold — the assign-vs-addUnique
-//     reason-clobber asymmetry (foresight :483 vs bolster :501) is FIXED
-//     (foresight now addUniqueReason) and pinned HERE (this lane); per-effect
-//     folds live in compute + bolster file.
-//   clairvoyant_combatant → conditionEffects.clairvoyant.test.js (roles) +
-//     compute :263 (counts) — #997 rec: its leg in the old crusher/clairvoyant
-//     bundle exactly duplicated compute, so the clairvoyant leg is CUT here;
-//     the crusher leg stays.
-//   animal-spirit #995 · bolster #996 · clairvoyant #997 → dedicated files
-//   internal saveModifierApplies gate/predicate matrix → conditionEffectsInternal.test.js
-//   registerTargetEffect write bytes (:1497) → targetEffectDefinitions.test.js
-//   (not present in this module — nothing pinned here).
+// Family map (verified — nothing re-driven here):
+//   per-te / per-modifier fold canon + registry-wide te dispatch census
+//     → conditionEffectsCompute.test.js (#820 golden-once iterates the REAL
+//       registry with EXACT folds; the old base "dispatches without throwing"
+//       each was strictly weaker → cut) · unregistered-te inertness → compute
+//   restoreBalance legs (getNet/combine/hasSaveAdvantage RB seams)
+//     → restoreBalance.test.js — its header delegates the count/against_spell/
+//       null hasSaveAdvantage rows HERE and owns the condition-named +
+//       ability-list seams (RB :131-135)
+//   attacksOtherDisadvantageSource consumer gate → conditionEffectsCombine.test.js
+//   clairvoyant combine roles incl. the attacker-side targetAttackDisadvantageCount
+//     channel → conditionEffects.clairvoyant.test.js + the compute CLA-053 row
+//   internal saveModifierApplies gate matrix (incl. fiend_undead always-true)
+//     → conditionEffectsInternal.test.js
+//   animal-spirit · bolster · clairvoyant te lanes → dedicated files
 //
-// old → new map (old :46-433 compute block):
-//   5 incapacitating + 6 mobility/disadvantage + invisible + slow one-offs
-//     → condition census it.each (exact changed-fields diff vs defaults =
-//        zero-leak falsifier; SP-111 "generic Poisoned never blocks" is the
-//        poisoned row's exact empty-of-cannotAct diff, cited inline)
-//   'combines effects from multiple conditions' → census multi-condition row
-//   'default values when called with no arguments' → census row 1
-//   saveModifiers block (adv/dis counts, ability tracking, attack_roll,
-//     fiend_undead, replacement, specialEffects ×15, reroll, lucky_point,
-//     wis_replacement, modify_d20_roll, pass_without_trace)
-//     → folded to a 3-row census of faces NOT pinned in compute (fix#363 #1000:
-//       plain-count rows + dup fiend_undead fixture + dodge fold cut with cites);
-//       every other row duplicated conditionEffectsCompute.test.js :39-659 or
-//       conditionEffectsInternal.test.js (dropped, not weakened)
-//   targetEffects blocks → registry dispatch census (#820) + 2 dispatch-order
-//     tests (early-before-generic crusher row with both generic channels
-//     :675/:679; late-over-generic topple row) + foresight/bolster ledger
-//     pin (#996); per-effect byte folds live in compute (dropped here)
-//   getNetAttackMode 4 tests → 1 it.each (restoreBalance legs dropped:
-//     owned by restoreBalance.test.js :155)
-//   combineAttackModes 7 tests → 1 it.each (restoreBalance legs dropped:
-//     restoreBalance.test.js; attacksOther legs dropped: combine file)
-//   hasSaveModifier 3 → 1 it.each; hasSaveAdvantage 5 → 2; hasBeaconOfHope
-//     6 → 2 (nullish guard asserts store untouched; faithful-store call
-//     bytes pinned per row — #934).
+// 2026-12-11 audit (213 → 67 tests) — cuts, each mutant-equivalent or owned
+// elsewhere (owning cite inline):
+//   registry dispatch each (139 tests) + unknown-te inert row → compute census
+//   fiend_undead saveModifier row → internal :259 gate + compute plain-adv fold
+//   getNet (0,0)/(1,0)/(0,1) rows → same three return branches as the kept rows
+//   combine dodge row → the cancel row kills every mutant the dodge row kills;
+//   combine CLA-053-channel row → clairvoyant test 2 (end-to-end, producer bytes)
+//   hasSaveAdvantage named/ability-list hits → RB :132/:134; against_spell-dex
+//   dup → saveType is irrelevant at the :896 branch; lone-foresight expect →
+//   compute foresight OVERRIDE row
+// Added: null-range leniency row — the foldFiveFootRangeRiders guard (:862-867)
+// was untested; `null <= 5` is true in JS, so guard removal would wrongly fold
+// advantage at unknown range. Consolidated: the hasSaveAdvantage
+// null/undefined/default its folded into the matrix; fixed the '%s → %s'
+// row-name format (second %s rendered the effects object).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   computeConditionEffects,
@@ -60,7 +50,6 @@ import {
   hasSaveAdvantage,
   hasBeaconOfHope,
 } from './conditionEffects.js';
-import { TARGET_EFFECT_DEFINITIONS } from './targetEffectDefinitions.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -128,37 +117,24 @@ describe('conditionEffects', () => {
   });
 
   describe('computeConditionEffects — saveModifiers channels not pinned in compute', () => {
-    // fix#363 #1000 trims: 'plain save advantage/disadvantage bumps count' rows cut
-    // byte-identical to compute census :69/:70 (same folded() idiom, same expectations);
-    // second byte-identical fiend_undead fixture cut (same input bytes, same expected).
     it.each([
       ['ability-tagged advantage without abilityName tracks abilities, not count', [{ target: 'saving_throw', effect: 'advantage', abilities: ['STR', 'DEX'] }], { saveAdvantageAbilities: ['STR', 'DEX'] }],
+      // 'attack_roll' singular is a production target (automationModifiers.js
+      // :135/:157/:213) routed by ATTACK_TARGETS — compute pins only the
+      // plural 'attack_rolls' sibling.
       ['attack_roll (singular gate target) folds attack advantage', [{ target: 'attack_roll', effect: 'advantage' }], { attackAdvantageCount: 1 }],
-      // 'fiend_undead' is not in SAVE_CONDITION_LABELS — ungated by construction:
-      // the plain advantage fold lands regardless of the condition being active.
-      ['unmapped condition fiend_undead never gates — plain advantage folds', [{ target: 'saving_throw', effect: 'advantage', condition: 'fiend_undead' }], { saveAdvantageCount: 1 }],
     ])('%s', (_name, saveModifiers, expected) => {
       expect(folded({ saveModifiers })).toEqual(expected);
     });
   });
 
   describe('applyTargetEffect dispatch', () => {
-    // #820: iterate the REAL registry — every GM-addable te key must pass
-    // through early → generic → late dispatch and return the engine shape.
-    it.each(TARGET_EFFECT_DEFINITIONS.map(d => d.effect))('registry te %s dispatches without throwing', (effect) => {
-      const result = computeConditionEffects({ targetEffects: [{ effect }] });
-      expect(typeof result.attackAdvantageCount).toBe('number');
-      expect(typeof result.saveAdvantageCount).toBe('number');
-    });
+    // Registry-wide dispatch is the compute census lane (exact folds per key).
+    // Kept HERE: the two dispatch-order faces no bare-te census can reach.
 
-    it('unregistered unknown te keys stay inert (no byte moves)', () => {
-      expect(folded({ targetEffects: [{ effect: 'unknown_effect' }] })).toEqual({});
-      expect(folded({ targetEffects: [{ effect: 'speed_zero' }] })).toEqual({});
-    });
-
-    it('EARLY handler + both generic channels fold in one te (crusher leg stays, :675/:679)', () => {
-      // Crusher kept per #997 rec; its former clairvoyant bundle-mate is
-      // owned by compute :263 + .clairvoyant.test.js (exact duplicate cut).
+    it('EARLY handler + both generic channels fold in one te (crusher leg)', () => {
+      // Early handler folds the advantage; the noOpportunityAttacks (:680) and
+      // saveType+condition (:684) generic channels fold on the same te.
       expect(folded({ targetEffects: [{
         effect: 'crusher_enhanced_critical',
         source: 'Crusher 1',
@@ -178,8 +154,8 @@ describe('conditionEffects', () => {
     });
 
     it('LATE handler overwrites the generic save branch (topple beats its own condition)', () => {
-      // te.saveType+te.condition trips generic :679 first; LATE topple then
-      // rewrites saveAbility and wins the conditionToApply byte.
+      // te.saveType+te.condition trips the generic branch first; LATE topple
+      // then rewrites saveAbility and wins the conditionToApply byte.
       expect(folded({ targetEffects: [{
         effect: 'topple', saveType: 'STR', saveDc: 13, condition: 'restrained',
       }] })).toEqual({
@@ -192,15 +168,11 @@ describe('conditionEffects', () => {
       });
     });
 
-    // fix#363 #1000: dodge fold test cut — exact bytes (targetDisadvantageCount:1 +
-    // saveAdvantage:['dex'], same bare-{effect} input) pinned by the compute registry
-    // census OVERRIDE dodge row :136. Consumer net-mode row stays at :259 below.
-
     it('#996 foresight APPENDS abilityCheckAdvantageReasons via addUniqueReason — co-existing bolster reason survives', () => {
-      // FIXED (was a wholesale assign clobbering the ledger): foresight :483 now
-      // mirrors bolster :501 — addUniqueReason append-if-absent on all three
-      // reason legs. The reasons list is the canonical display/journal of WHY
-      // advantage applies (ConditionEffectBadges.jsx :99-103 joins all entries).
+      // FIXED (was a wholesale assign clobbering the ledger): foresight now
+      // mirrors bolster — addUniqueReason append-if-absent on all three reason
+      // legs. The reasons list is the canonical display/journal of WHY
+      // advantage applies (ConditionEffectBadges.jsx joins all entries).
       const bolster = { effect: 'bolster_advantage', source: 'Empyrean 1' };
       const foresight = { effect: 'foresight' };
       expect(folded({ targetEffects: [bolster, foresight] })).toEqual({
@@ -214,9 +186,7 @@ describe('conditionEffects', () => {
       });
       // Reverse order: foresight appends first, bolster's addUnique appends after.
       expect(folded({ targetEffects: [foresight, bolster] }).abilityCheckAdvantageReasons).toEqual(['Foresight', 'Empyrean 1']);
-      // #1348 arms: empty-base foresight lands its reason exactly once...
-      expect(folded({ targetEffects: [foresight] }).abilityCheckAdvantageReasons).toEqual(['Foresight']);
-      // ...dup foresight te lands no duplicate reason but still bumps counts.
+      // #1348 arms: dup foresight te lands no duplicate reason but still bumps counts.
       expect(folded({ targetEffects: [foresight, foresight] })).toMatchObject({
         attackAdvantageCount: 2,
         attackAdvantageReasons: ['Foresight'],
@@ -228,19 +198,18 @@ describe('conditionEffects', () => {
   });
 
   describe('getNetAttackMode — base net math (restoreBalance owned by restoreBalance.test.js)', () => {
+    // One row per return branch; the zero/single-sided faces are the same
+    // comparisons and are exercised end-to-end by the combine matrix below.
     it.each([
       [3, 1, 'advantage'],
       [1, 3, 'disadvantage'],
       [2, 2, 'normal'],
-      [0, 0, 'normal'],
-      [1, 0, 'advantage'],
-      [0, 1, 'disadvantage'],
     ])('%i adv vs %i dis → %s', (adv, dis, expected) => {
       expect(getNetAttackMode(adv, dis, false)).toBe(expected);
     });
   });
 
-  describe('combineAttackModes — net-mode consumer matrix (#964 :854-856; RB and attacksOther legs owned by their files)', () => {
+  describe('combineAttackModes — net-mode consumer matrix (#964; RB and attacksOther legs owned by their files)', () => {
     const ATT = (o = {}) => ({ attackAdvantageCount: 0, attackDisadvantageCount: 0, ...o });
     const TGT = (o = {}) => ({ targetAdvantageCount: 0, targetDisadvantageCount: 0, ...o });
     it.each([
@@ -254,9 +223,10 @@ describe('conditionEffects', () => {
       ['prone flag idle beyond 5ft → normal', ATT(), TGT({ targetAdvantageIfWithin5ft: true }), 10, null, 'normal'],
       ['prone beyond 5ft → disadvantage', ATT(), TGT({ targetDisadvantageIfBeyond5ft: true }), 10, null, 'disadvantage'],
       ['prone flag idle within 5ft → normal', ATT(), TGT({ targetDisadvantageIfBeyond5ft: true }), 5, null, 'normal'],
+      // Null range stays LENIENT (:862-867): `null <= 5` is true in JS, so a
+      // removed guard would wrongly fold the within-5ft advantage here.
+      ['null range → 5-ft riders stay lenient', ATT(), TGT({ targetAdvantageIfWithin5ft: true, targetDisadvantageIfBeyond5ft: true }), null, null, 'normal'],
       ['noAdvantageAgainst zeroes stacked attacker advantage', ATT({ attackAdvantageCount: 3 }), TGT({ noAdvantageAgainst: true }), 10, null, 'normal'],
-      ['attacker-side targetAttackDisadvantageCount channel (CLA-053/slasher :856)', ATT({ targetAttackDisadvantageCount: 1 }), TGT(), 10, null, 'disadvantage'],
-      ['dodge target disadvantage', ATT(), TGT({ targetDisadvantageCount: 1 }), 10, null, 'disadvantage'],
     ])('%s', (_name, attacker, target, range, targetName, expected) => {
       expect(combineAttackModes(attacker, target, range, targetName)).toBe(expected);
     });
@@ -285,24 +255,21 @@ describe('conditionEffects', () => {
     ] });
     const CIRCLE = computeConditionEffects({ targetEffects: [{ effect: 'circle_of_power' }] });
 
-    it('returns false for null/undefined effects or a default (advantage-free) fold', () => {
-      expect(hasSaveAdvantage(null, 'STR', false)).toBe(false);
-      expect(hasSaveAdvantage(undefined, 'STR', false)).toBe(false);
-      expect(hasSaveAdvantage(computeConditionEffects(), 'STR', false)).toBe(false);
-    });
-
+    // Count / against_spell / null rows are owned HERE per the
+    // restoreBalance.test.js header; the condition-named and ability-list
+    // RB seams live there (stronger: both RB faces per seam).
     it.each([
+      ['null effects', null, 'STR', false, false],
+      ['undefined effects', undefined, 'STR', false, false],
+      ['default (advantage-free) fold', computeConditionEffects(), 'STR', false, false],
       ['plain advantage count', PLAIN_ADV, 'STR', false, true],
-      ['named save in saveAdvantage', { saveAdvantage: ['dex'], saveAdvantageCount: 0 }, 'dex', false, true],
       ['other save not in saveAdvantage', { saveAdvantage: ['dex'], saveAdvantageCount: 0 }, 'str', false, false],
-      ['ability-list hit', { saveAdvantage: [], saveAdvantageCount: 0, saveAdvantageAbilities: ['STR'] }, 'STR', false, true],
       ['ability-list miss', { saveAdvantage: [], saveAdvantageCount: 0, saveAdvantageAbilities: ['STR'] }, 'DEX', false, false],
       ['against_spell (circle_of_power producer) matches con', CIRCLE, 'con', false, true],
-      ['against_spell matches dex too', CIRCLE, 'dex', false, true],
       ['against_spell yields to restoreBalance', CIRCLE, 'con', true, false],
       ['single advantage neutralized by restoreBalance', PLAIN_ADV, 'STR', true, false],
       ['double advantage survives restoreBalance', DOUBLE_ADV, 'STR', true, true],
-    ])('%s → %s', (_name, effects, saveType, restoreBalance, expected) => {
+    ])('%s', (_name, effects, saveType, restoreBalance, expected) => {
       expect(hasSaveAdvantage(effects, saveType, restoreBalance)).toBe(expected);
     });
   });

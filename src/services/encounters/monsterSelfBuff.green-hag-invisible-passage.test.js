@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // MA-0919: Green Hag "Invisible Passage" — formerly a zero-affordance inert
 // row; NOW rides the MA-0655/0658 monster_self_buff seam with the row's
 // own gate economy: automation:{type:"monster_self_buff", effect:"invisible",
@@ -22,16 +22,23 @@
 //   survivor (#948/#1057); zero-write census (#1026); te + clock + log
 //   stamps exact (#993/#app).
 // - duergar twin byte-identity test deleted: the duergar Invisibility row is
-//   pinned verbatim by its owner monsterSelfBuff.test.js:216 and this file
-//   pins the hag row to the same bytes — identity follows (delete-citing
-//   owner, #1136; cross-lane mirrors live at imp:105/quasit:111/sprite:113).
+//   pinned verbatim by its owner monsterSelfBuff.test.js:190-197 and this
+//   file pins the hag row to the same bytes — identity follows (#1136). The
+//   imp/quasit/sprite twins deleted their own mirrors since (their rows are
+//   at-will/4-key, not byte-twins of this economy row).
 // - endSelfBuffOnTrigger attack/cast/inert ender tests deleted: generic
 //   consumer bytes for te `invisible` are owned by
-//   monsterSelfBuff.test.js:327-405 (attack + cast + inert, same key; fix#363 refresh)
-//   ghost #1138 removed the same mirrors with this cite.
+//   monsterSelfBuff.test.js:355-392 (attack + inert, same key; the enlarge
+//   leg lives at :317; fix#363 refresh). Ghost #1138 removed the same
+//   mirrors with this cite.
 // old->new: disk[3]→disk[1]; grant[3 fixture]-→flow[1 honest triple-press];
 // enders[3]→0 (owner-cited above); registry te bytes→golden
-// targetEffectDefinitions.test.js:168 (#1012).
+// targetEffectDefinitions.test.js:113 (#1012).
+// Maintainer pass 2026-12-11: citations above re-verified against current
+// owner line numbers; redundant post-press-3 clock-set assertion removed
+// (the press-1 exact toEqual on `expirations` + the length-1 census after
+// press 3 already pin rounds:600 as the ONLY clock — no wall-clock field
+// can hide in an exact toEqual).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   isMonsterSelfBuffRow,
@@ -149,8 +156,9 @@ describe('MA-0919 honest triple press — spend FIRST, real te latch, exhausted 
     expect(setPopupHtml).toHaveBeenLastCalledWith(expect.stringContaining('Already Invisible'));
 
     // The te drops early via an attack/cast ender (consumer bytes owned by
-    // monsterSelfBuff.test.js:327-405 — #1138 ghost precedent, fix#363 refresh). Simulated here
-    // by clearing the harness store, honest to this lane's next press.
+    // monsterSelfBuff.test.js:355-392 — #1138 ghost precedent, fix#363
+    // refresh). Simulated here by clearing the harness store, honest to this
+    // lane's next press.
     store[TE_KEY] = [{ target: 'PC 1', effect: 'invisible', source: 'Archmage 1' }];
 
     // Press 3 — 1 use already spent, no rest yet: exhausted, zero re-spend,
@@ -165,7 +173,5 @@ describe('MA-0919 honest triple press — spend FIRST, real te latch, exhausted 
     expect(logs.map(l => l.automationType || l.type)).toEqual(['ability_use', 'invisible_granted', 'invisible_passage_refused', 'invisible_passage_refused']);
     expect(logs[3].description).toBe('Green Hag 1 has already used Invisible Passage today (1/Day) — Invisible Passage refused. Uses reset at dawn; GM-enforced for monsters.');
     expect(setPopupHtml).toHaveBeenLastCalledWith(expect.stringContaining('Uses Exhausted'));
-    // Seam clock is round-counter only — never wall-clock (MANDATORY flag).
-    expect(new Set(expirations.map(e => e.rounds))).toEqual(new Set([600]));
   });
 });

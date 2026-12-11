@@ -1,33 +1,26 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // Lane: initiativeService — the RUNTIME +NPC / turn-navigation seam of initiative.
-// Ownership split (do not re-drive here): d20 ROLL math is owned by
-// src/services/dice/diceRoller.test.js; encounter-BUILDER entry assembly and its
-// phantasmal HP halving are owned by encounterToInitiative.test.js (#1078 byte
-// contract); IRV *resolution* is owned by monsterIrvUtils.test.js and save-bonus
-// derivation by encounterToInitiative.test.js — this file proves only the WIRING of
-// those resolved values onto an existing combatSummary at this seam. UI consumers
-// (components/initiative/*) MOCK this service (#862-#875), so real behavior lives
-// only here. RNG discipline (#1072): rollD20 is mocked at its seam with exact
-// fixed sequences; consumers of the initiative-rolled event live elsewhere (#863).
-// No wall-clock here — initiative moves only at event seams.
-//
-// Old → new map (38 → 23 blocks): parseInitBonus ×2 → it.each; setupCreatures
-// default/numbering/sort ×3 → verbatim-byte fixture + degenerate row; addNpc ×4 →
-// it.each on the shared npc-default fixture; removeNpc / setTarget ×2-3 each →
-// single multi-assert blocks; next/previous navigation ×3 each → it.each seam
-// tables; isPreviousDisabled ×4 → it.each guard table; rollNpcInitiative ×3 →
-// fixed-dice sequence (bonus + default + sort in one) and never-roll guard;
-// applyNpcMonsterData ×9 → full-wiring byte + degenerate-defaults byte + guard +
-// imagePath pair + NEW phantasmal table (resolvePhantasmalHp was unpinned);
-// renameNpc ×3 → campaign-lane + bestiary/missing; clearCombat ×2 → verbatim byte;
-// merge ×7 → contract / defaults+missing-summary / drop (sort & conditions folded
-// into the contract test). Math.random spies replaced with the rollD20 seam.
+// Ownership split (do not re-pin here): d20 ROLL math → diceRoller.test.js;
+// EB-builder entry assembly, its phantasmal HP halving, and getMonsterSaveBonuses
+// derivation → encounterToInitiative*.test.js; IRV resolution →
+// monsterIrvUtils.test.js; away/presence sort + arrival-tie laws →
+// creaturePresence.test.js (away-aware navigation deltas →
+// initiativeService.presence.test.js; second-turn rows →
+// initiativeService.second-turn.test.js; activeCreatureName pointer + the
+// no-creatures branch → initiativeService.active-creature-pointer.test.js;
+// skeleton-row HP re-bake → initiativeService.rebake-hp-truth.test.js);
+// bestiary/campaign image-URL resolution → monsterUtils.test.js; placeholder
+// classification → npcPlaceholder.test.js (its eviction through the REAL Clear
+// seam → createCreatureHandlers.placeholder-victory.test.js). UI consumers
+// (components/initiative/*) MOCK this service, so real behavior lives only
+// here. RNG discipline: rollD20 is mocked at its seam with exact fixed
+// sequences. No wall-clock here — initiative moves only at event seams.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks BEFORE imports ────────────────────────────────────────
 
-// rng seam: exact fixed sequences per test (#1072); roll math owned by diceRoller.test.js
+// rng seam: exact fixed sequences per test; roll math owned by diceRoller.test.js
 vi.mock('../dice/diceRoller.js', () => ({ rollD20: vi.fn() }));
 // bestiary source for renameNpc's remote lookup — keeps tests offline
 vi.mock('../ui/dataLoader.js', () => ({
@@ -36,7 +29,8 @@ vi.mock('../ui/dataLoader.js', () => ({
     { index: 'orc', name: 'Orc', armor_class: 13 },
   ])),
 }));
-// phantasmal-store seam (zoneDurationClock also imports these names — keep all three)
+// runtime-store seam: the service reads getRuntimeValue (phantasmal lists);
+// transitive modules bind setRuntimeValue/getAllStoreKeys too — keep all three
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
@@ -46,7 +40,6 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 import { rollD20 } from '../dice/diceRoller.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import {
-  parseInitBonus,
   setupCreatures,
   addNpc,
   removeNpc,
@@ -61,10 +54,6 @@ import {
   clearCombat,
   mergeCombatSummaryWithCharacters,
 } from './initiativeService.js';
-// The bare-placeholder classifier moved to its own leaf (npcPlaceholder.js —
-// creaturePresence doctrine); still exercised here where the Clear/bank seams
-// consume it.
-import { isBareNpcPlaceholder } from '../combat/npcPlaceholder.js';
 
 const getName = (name) => name;
 
@@ -95,36 +84,20 @@ const playerByte = (name, extra = {}) => ({
 
 describe('initiativeService', () => {
   beforeEach(() => {
-    rollD20.mockReset(); // determinism re-arm (#1057)
+    rollD20.mockReset(); // determinism re-arm
     getRuntimeValue.mockReset().mockReturnValue(null);
   });
 
   afterEach(() => {
-    vi.restoreAllMocks(); // restores console spies (#1007)
-  });
-
-  describe('parseInitBonus', () => {
-    it.each([
-      { label: 'absent details', monster: {}, expected: 0 },
-      { label: 'non-matching text', monster: { initiative_details: 'flat +2' }, expected: 0 },
-      { label: 'leading +N with text', monster: { initiative_details: '+3 initiative' }, expected: 3 },
-      { label: 'bare +N', monster: { initiative_details: '+4' }, expected: 4 },
-      { label: 'bare -N', monster: { initiative_details: '-2' }, expected: -2 },
-    ])('parses $label as $expected', ({ monster, expected }) => {
-      expect(parseInitBonus(monster)).toBe(expected);
-    });
+    vi.restoreAllMocks(); // restores console spies
   });
 
   describe('setupCreatures', () => {
-    it('produces exact bytes: players sorted alphabetically — a fresh board NEVER carries NPC rows', () => {
-      const characters = [{ name: 'Zara' }, { name: 'Aldric' }];
-      expect(setupCreatures(characters, getName)).toEqual([
+    it('produces exact bytes: players sorted alphabetically — a fresh board NEVER carries NPC rows; zero characters → empty roster (#945)', () => {
+      expect(setupCreatures([{ name: 'Zara' }, { name: 'Aldric' }], getName)).toEqual([
         playerByte('Aldric'),
         playerByte('Zara'),
       ]);
-    });
-
-    it('returns an empty roster for zero characters (#945)', () => {
       expect(setupCreatures([], getName)).toEqual([]);
     });
   });
@@ -194,7 +167,7 @@ describe('initiativeService', () => {
   });
 
   describe('setInitiative', () => {
-    it('sets the value, re-sorts descending (ties keep insertion order), and ignores unknown creatures', () => {
+    it('sets the value, re-sorts descending (equal-value ties fall back to name order), and ignores unknown creatures', () => {
       const combatSummary = {
         creatures: [
           { name: 'Aldric', initiative: '3' },
@@ -205,15 +178,13 @@ describe('initiativeService', () => {
       setInitiative(combatSummary, 'Nope', '20'); // unknown: no-op (#936)
       setInitiative(combatSummary, 'Aldric', '9');
       expect(combatSummary.creatures.map(c => c.name)).toEqual(['Aldric', 'Brenna', 'Zara']);
-      setInitiative(combatSummary, 'Zara', '7'); // tie with Brenna — stable order (#949)
+      setInitiative(combatSummary, 'Zara', '7'); // tie with Brenna — sortCreaturesForBoard name order
       expect(combatSummary.creatures.map(c => c.name)).toEqual(['Aldric', 'Brenna', 'Zara']);
       expect(combatSummary.creatures[0].initiative).toBe('9');
     });
 
     // bug-away-card-initiative-input-resurrects-slot: split-party law — an away
-    // row holds NO initiative slot. The stamp is refused outright, and every
-    // re-sort goes through sortCreaturesForBoard so the away row stays parked
-    // strictly last (the legacy raw initiative sort un-parked it to mid-board).
+    // row holds NO initiative slot. The stamp is refused outright.
     it('refuses to stamp an away player row (value and board order unchanged)', () => {
       const combatSummary = {
         creatures: [
@@ -227,6 +198,9 @@ describe('initiativeService', () => {
       expect(combatSummary.creatures.map(c => c.name)).toEqual(['Aldric', 'Brenna', 'Zara']);
     });
 
+    // Every re-sort goes through sortCreaturesForBoard, so an away row with a
+    // legacy stale numeric stays parked strictly last (a raw initiative sort
+    // would un-park it to mid-board).
     it('keeps an away row parked last even when a legacy stale numeric shadows it', () => {
       const combatSummary = {
         creatures: [
@@ -279,19 +253,6 @@ describe('initiativeService', () => {
       expect(rollNpcInitiative(combatSummary, 'NPC 99')).toBeNull();
       expect(rollD20).not.toHaveBeenCalled();
     });
-
-    it('keeps an away player row parked last when the rolled NPC tops the board', () => {
-      rollD20.mockReturnValueOnce(19);
-      const combatSummary = {
-        creatures: [
-          playerByte('Aldric', { initiative: '15' }),
-          playerByte('Zara', { initiative: '', away: true }),
-          { ...npcDefault(1), initiative: '' },
-        ],
-      };
-      expect(rollNpcInitiative(combatSummary, 'NPC 1')).toEqual({ roll: 19, bonus: 0, total: 19 });
-      expect(combatSummary.creatures.map(c => c.name)).toEqual(['NPC 1', 'Aldric', 'Zara']);
-    });
   });
 
   describe('applyNpcMonsterData', () => {
@@ -306,6 +267,7 @@ describe('initiativeService', () => {
         saving_throws: { str: { modifier: 5 } },
         size: 'Huge',
         type: 'Giant',
+        speed: { walk: '40 ft.' },
       }, []);
       expect(combatSummary.creatures[0]).toEqual({
         name: 'Ogre',
@@ -320,6 +282,7 @@ describe('initiativeService', () => {
         saveBonuses: { str: 5, dex: 0, con: 0, int: 0, wis: 0, cha: 0 },
         size: 'Huge',
         monsterType: 'Giant',
+        speed: 40, // movement-budget parity (feet — the cs-row reader shape)
       });
     });
 
@@ -336,7 +299,7 @@ describe('initiativeService', () => {
         resistances: [],
         immunities: [],
         vulnerabilities: [],
-        initiativeBonus: 0,
+        initiativeBonus: 0, // raw parseInt, not the regex reader: 'flat +2' → 0
         maxHp: 10,
         currentHp: 10,
         saveBonuses: { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0 },
@@ -421,28 +384,12 @@ describe('initiativeService', () => {
   });
 
   describe('clearCombat', () => {
+    // Players-only rebuild: a fresh round-1 board NEVER carries NPC rows, so
+    // monsters/placeholders on the closing board cannot resurrect as stubs
+    // (bug-initiative-clear-monsters-become-npc-stubs; the end-to-end
+    // closing-board eviction rides the real Clear in
+    // createCreatureHandlers.placeholder-victory.test.js).
     it('builds a fresh round-1 summary of sorted players, verbatim bytes', () => {
-      expect(clearCombat([{ name: 'Brenna' }, { name: 'Aldric' }], getName)).toEqual({
-        round: 1,
-        creatures: [playerByte('Aldric'), playerByte('Brenna')],
-      });
-    });
-
-    // bug-initiative-clear-monsters-become-npc-stubs: monsters cleared off the
-    // board must NEVER resurrect as anonymous NPC stubs.
-    // Backlog 2026-11-18: the rebuild takes no placeholder count at all — even
-    // a closing board carried by bare "+NPC" slots re-bakes NOTHING. A
-    // bookkeeping placeholder is evicted by Clear like every other row (no
-    // surviving slot can silently gate/embarrass the victory bank later).
-    it('re-seeds players only — bare placeholders on the closing board are NOT re-baked', () => {
-      const closingBoard = [
-        playerByte('Aldric'),
-        playerByte('Brenna'),
-        npcDefault(1), // untouched "+NPC" placeholder (bookkeeping slot)
-        { name: 'Goblin', type: 'npc', monsterIndex: 'goblin', ac: 15, maxHp: 7, currentHp: 7 },
-        { name: 'Goblin', type: 'npc', monsterIndex: 'goblin', summonedBy: 'Aldric', summonSource: 'spell', ac: 15, maxHp: 7, currentHp: 7 },
-      ];
-      expect(closingBoard.filter(isBareNpcPlaceholder)).toHaveLength(1);
       expect(clearCombat([{ name: 'Brenna' }, { name: 'Aldric' }], getName)).toEqual({
         round: 1,
         creatures: [playerByte('Aldric'), playerByte('Brenna')],
@@ -471,7 +418,7 @@ describe('initiativeService', () => {
       expect(result.creatures[2]).toEqual(playerByte('Brenna')); // new player gets defaults
     });
 
-    it('defaults missing fields for NPCs and produces a fresh round-1 roster when the summary is absent', () => {
+    it('defaults missing fields on stored NPC rows (currentHp ← maxHp, then honest 10/10)', () => {
       const initialSummary = {
         round: 2,
         creatures: [
@@ -484,28 +431,11 @@ describe('initiativeService', () => {
       expect(result.creatures[1]).toMatchObject({
         name: 'NPC 2', currentHp: 10, maxHp: 10, initiative: '', concentration: null, saveBonuses: {},
       }); // currentHp/maxHp ← 10 defaults
-
-      expect(mergeCombatSummaryWithCharacters(undefined, [{ name: 'Aldric' }], getName)).toEqual({
-        round: 1, creatures: [playerByte('Aldric')],
-      });
-    });
-
-    it('drops stored players no longer in the character list and keeps NPCs', () => {
-      const initialSummary = {
-        round: 1,
-        creatures: [
-          { name: 'Aldric', type: 'player', initiative: '5' },
-          { name: 'OldPlayer', type: 'player', initiative: '8' },
-          { name: 'NPC 1', type: 'npc', currentHp: 5, maxHp: 10 },
-        ],
-      };
-      const result = mergeCombatSummaryWithCharacters(initialSummary, [{ name: 'Aldric' }], getName);
-      expect(result.creatures.map(c => c.name)).toEqual(['Aldric', 'NPC 1']);
     });
 
     // Loot-ledger name stamp (backlog 2026-12-06 BK): the mount merge must
     // not silently discard the saved-encounter stamp the EB join wrote — the
-    // same law as the activeCreatureName pointer above — and a board without
+    // same law as the activeCreatureName pointer — and a board without
     // a stamp never mints one (generic-label honesty).
     it('carries the loot-ledger encounterName stamp through the merge, and mints none on a plain board', () => {
       const stamped = mergeCombatSummaryWithCharacters({

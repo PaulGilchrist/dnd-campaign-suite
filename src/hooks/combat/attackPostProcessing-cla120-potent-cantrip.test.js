@@ -1,23 +1,18 @@
-// @maintained-by-ai 2026-10-19: 2026-10-24
+// @maintained-by-ai 2026-12-11
 // CLA-120 lane (unit seam, processPotentCantrip): the potent-cantrip miss-half
 // formula rides the pre-baked autoDamageFormula — buildPotentMissFormula appends
 // the INT term ONLY when '[Empowered Evocation]' is absent (CLA-279 idempotency
-// shape). This lane owns formula folding, idempotency and the school gate:
-// falsified by a double-fold rolled as '4d10 + 5 [EE] + 5 [EE]' (the CLA-120
-// defect) or by any append through the auto-miss roll path.
+// shape). This lane owns idempotency — falsified by a double-fold rolled as
+// '4d10 + 5 [EE] + 5 [EE]' (the CLA-120 defect) — and the two NON-fold gates:
+// non-evocation school, zero INT modifier (the third/fourth conjuncts of
+// shouldApplyEmpoweredEvoc in attackPostProcessing.js).
 // Family map: generic potent dispatch (flag false / hit / no formula / auto-miss
-// without saveDc gates, stored-vs-fresh half totals, popup reach) runs the REAL
-// processPotentCantrip through the full lane in
-// useLoggedDiceRollAttack.potent-cantrip.test.js — never re-litigated here.
-// Pipeline-side CLA-120 dedupe copies are owned by the services/*cla120* lanes.
-// Old→new: t1 formula-only pre-baked → t1 full log+damage bytes, zero re-roll;
-// t2 unmarked fold → folded into t2 it.each (same seam, auto-miss roll path);
-// t3 school gate → t3, strengthened with roll-path bytes; REC #931 FOLDED IN
-// (fix#364): the zero-INT-modifier non-fold arm migrated here from
-// useLoggedDiceRollAttack.potent-cantrip.test.js's it.each — gate term
-// empEvocIntMod > 0 is buildPotentMissFormula's third conjunct (attackPostPro
-// cessing.js:437) and this lane owns every folding-gate term; the full-lane
-// wiring of the unfolded pass-through stays pinned at :226 of the consumer lane.
+// without saveDc gates, stored-vs-fresh half totals, popup reach) AND the
+// positive fold of an UNMARKED formula all run the REAL processPotentCantrip
+// through the full lane in useLoggedDiceRollAttack.potent-cantrip.test.js
+// (folded formula pinned through roll + log + popup bytes) — never re-litigated
+// here. Pipeline-side CLA-120 dedupe copies are owned by the services/*cla120*
+// lanes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../runtime/useRuntimeState.js', () => ({
@@ -141,13 +136,10 @@ describe('processPotentCantrip — CLA-120 miss-half formula folds INT exactly o
     }));
   });
 
-  it.each([
-    ['pre-baked autoDamageFormula', FOLDED],
-    ['unmarked autoDamageFormula (PASS control — folding must still happen)', '4d10'],
-  ])('auto miss with saveDc — %s rolls exactly ONE [Empowered Evocation] term', async (_label, autoDamageFormula) => {
+  it('auto miss with saveDc on the pre-baked formula rolls exactly ONE [Empowered Evocation] term', async () => {
     const { logEntry } = await runMiss({
       isAutoMiss: true,
-      context: { autoDamageFormula, saveDc: 18 },
+      context: { saveDc: 18 },
     });
 
     // Pre-fix CLA-120, the pre-baked leg rolled '4d10 + 5 [EE] + 5 [EE]'.

@@ -1,7 +1,16 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
+// Behavioral pins for the applyHealingToTarget chokepoint — the wiring AFTER
+// modifyHitPoints resolves: CLA-092 deferred-commit batching (a player revive
+// folds HP + death-state reset into ONE setRuntimeBatch), the single-write
+// control face, combat-summary-updated ordering, combatSummary persistence
+// (NPC non-zero deltas only), Infernal Wound closure, and the death→life
+// `unconscious` strip folded into the one write (never a second victim echo).
+// Mocked boundaries are pinned in their own files: dead-target gate +
+// reviveAuthorized in applyHealing.dead.test.js, the no_healing block in
+// healingBlock.test.js, stripUnconsciousOnRevive's verdict table in
+// reviveTargetHp.test.js, modifyHitPoints itself in hpModifier.test.js, and
+// the Infernal Wound service behavior in infernalWoundService.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-
-import { applyHealingToTarget } from './applyHealing.js';
 
 vi.mock('../../shared/hpModifier.js', () => ({
   modifyHitPoints: vi.fn(),
@@ -15,8 +24,9 @@ vi.mock('../../shared/hpModifier.js', () => ({
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   setRuntimeValue: vi.fn(),
   setRuntimeBatch: vi.fn(),
-  // Default null keeps the MA-0016 no_healing block lane open in these
-  // tests; the blocked lane itself is covered in healingBlock.test.js.
+  // Default null keeps the MA-0016 no_healing block lane open in these tests
+  // (covered in healingBlock.test.js) and presents an absent condition bucket
+  // to the REAL stripUnconsciousOnRevive; the strip tests stub per-test.
   getRuntimeValue: vi.fn(() => null),
 }));
 
@@ -28,6 +38,7 @@ vi.mock('../features/infernalWoundService.js', () => ({
   removeInfernalWoundOnHeal: vi.fn(() => Promise.resolve(false)),
 }));
 
+import { applyHealingToTarget } from './applyHealing.js';
 import { modifyHitPoints } from '../../shared/hpModifier.js';
 import { setRuntimeValue, setRuntimeBatch, getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import storage from '../../ui/storage.js';
@@ -67,11 +78,16 @@ describe('applyHealingToTarget', () => {
     setRuntimeValue.mockReset();
     setRuntimeBatch.mockReset();
     // Keep the factory default (null everywhere: no heal-block te, no crossing
-    // conditions); the strip pins below override per-test.
+    // conditions); the strip tests override per-test.
     getRuntimeValue.mockReset().mockReturnValue(null);
     storage.set.mockReset();
     removeInfernalWoundOnHeal.mockReset().mockResolvedValue(false);
   });
+
+  const stubConditions = (conditions) => {
+    getRuntimeValue.mockImplementation((owner, key) =>
+      key === 'activeConditions' ? conditions : null);
+  };
 
   it('returns null and writes nothing when modifyHitPoints finds no target', () => {
     for (const empty of [null, undefined]) {
@@ -97,8 +113,8 @@ describe('applyHealingToTarget', () => {
   it('player revive (oldHp<=0 -> newHp>0) commits HP + death reset in ONE setRuntimeBatch, zero setRuntimeValue', () => {
     // CLA-092 write-batching: the old HP-POST + 3 sequential reset-POSTs
     // (4 SSE echoes) fold into one merged full-store POST carrying all four
-    // keys verbatim — the handOfUltimateMercy/revivification/CharHitPoints idiom.
-    // boundary: exactly 0 up, and from negative up.
+    // keys verbatim — the handOfUltimateMercy/revivification/CharHitPoints
+    // idiom. Boundary: exactly 0 up, and from negative up.
     const legs = [
       { name: 'Fighter', oldHp: 0, newHp: 5 },
       { name: 'Cleric', oldHp: -3, newHp: 2 },
@@ -122,8 +138,8 @@ describe('applyHealingToTarget', () => {
   });
 
   it('non-revive player heal keeps the exact single setRuntimeValue HP POST (no batch)', () => {
-    // Control face (criterion 3): the deferred commit is branch-local — a
-    // living-ally heal writes ONLY currentHitPoints, never the death keys.
+    // Control face: the deferred commit is branch-local — a living-ally heal
+    // writes ONLY currentHitPoints, never the death keys.
     modifyHitPoints.mockReturnValue(makeDeferredPlayerResult({ name: 'Paladin', oldHp: 10, newHp: 15 }));
     const returned = applyHealingToTarget({}, 'Paladin', 5, CAMPAIGN);
 
@@ -148,31 +164,6 @@ describe('applyHealingToTarget', () => {
     applyHealingToTarget({}, 'Cleric', 0, CAMPAIGN);
     expect(dispatchSpy).not.toHaveBeenCalled();
     dispatchSpy.mockRestore();
-  });
-
-  it('leaves death-save state untouched unless a player crosses up through 0', () => {
-    const silences = [
-      // already above 0 (oldHp > 0 guard)
-      makeDeferredPlayerResult({ name: 'Paladin', oldHp: 10, newHp: 15 }),
-      // remains at 0 (newHp > 0 guard) — deferredHpWrite 0 still commits HP
-      makeDeferredPlayerResult({ name: 'Rogue', oldHp: 0, newHp: 0 }),
-      // remains below 0 (newHp > 0 guard)
-      makeDeferredPlayerResult({ name: 'Barbarian', oldHp: -5, newHp: -2 }),
-      // NPC lifted above 0 (isPlayer guard — no deferred key on the monster leg)
-      makeResult({ isPlayer: false, oldHp: 0, newHp: 5, delta: 5, creature: { name: 'Goblin' } }),
-    ];
-    for (const result of silences) {
-      modifyHitPoints.mockReturnValue(result);
-      applyHealingToTarget({}, result.creature.name, 5, CAMPAIGN);
-    }
-    // Player legs commit ONLY the HP key; the death-state keys are never
-    // written outside the revive branch, and no batch is ever formed.
-    expect(setRuntimeBatch).not.toHaveBeenCalled();
-    expect(setRuntimeValue).toHaveBeenCalledTimes(3);
-    for (const call of setRuntimeValue.mock.calls) {
-      expect(call[1]).toBe('currentHitPoints');
-    }
-    expect(setRuntimeValue).toHaveBeenCalledWith('Rogue', 'currentHitPoints', 0, CAMPAIGN);
   });
 
   it('persists combatSummary only for NPC HP changes', () => {
@@ -215,30 +206,12 @@ describe('applyHealingToTarget', () => {
     applyHealingToTarget({}, 'Cleric', 5, CAMPAIGN);
     expect(removeInfernalWoundOnHeal).toHaveBeenCalledTimes(1);
   });
-});
 
-// ── Revive-crossing `unconscious` strip (improve 2026-11-15, QY backlog) ──
-// A corpse carrying `unconscious` (the interceptor lanes' strip condition —
-// undyingSentinelService/relentlessEnduranceService shed exactly this member)
-// must never be resurrected into positive HP still Unconscious. The strip is
-// folded INTO the ONE merged revive POST (CLA-092 batch) — never a second
-// victim write — and fires ONLY on the oldHp<=0 -> newHp>0 crossing: every
-// heal onto an already-living creature (even one carrying unconscious) keeps
-// byte-identical pre-improve behaviour.
-describe('applyHealingToTarget — death→life crossing strips unconscious', () => {
-  const stubConditions = (conditions) => {
-    getRuntimeValue.mockImplementation((owner, key) =>
-      key === 'activeConditions' ? conditions : null);
-  };
-
-  beforeEach(() => {
-    modifyHitPoints.mockReset();
-    setRuntimeValue.mockReset();
-    setRuntimeBatch.mockReset();
-    getRuntimeValue.mockReset().mockReturnValue(null);
-    storage.set.mockReset();
-    removeInfernalWoundOnHeal.mockReset().mockResolvedValue(false);
-  });
+  // ── Death→life crossing `unconscious` strip (improve 2026-11-15, QY
+  // backlog) ── A corpse carrying `unconscious` must never be resurrected into
+  // positive HP still Unconscious. The strip is folded INTO the ONE merged
+  // revive POST — never a second victim write — and fires ONLY on the
+  // oldHp<=0 -> newHp>0 crossing.
 
   it('player revive folds activeConditions into the ONE merged batch: unconscious shed, prone rides through', () => {
     stubConditions(['unconscious', 'prone']);
@@ -259,27 +232,8 @@ describe('applyHealingToTarget — death→life crossing strips unconscious', ()
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('player revive with an unconscious-free or absent bucket keeps the exact four-key batch bytes', () => {
-    for (const raw of [null, [], ['prone'], ['poisoned']]) {
-      setRuntimeBatch.mockClear();
-      getRuntimeValue.mockImplementation((owner, key) =>
-        key === 'activeConditions' ? raw : null);
-      modifyHitPoints.mockReturnValue(
-        makeDeferredPlayerResult({ name: 'Fighter', oldHp: -3, newHp: 2 })
-      );
-      applyHealingToTarget({}, 'Fighter', 5, CAMPAIGN);
-      expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
-      const writes = setRuntimeBatch.mock.calls[0][1];
-      expect(Object.keys(writes)).toEqual([
-        'currentHitPoints', 'deathSaves', 'deathFailures', 'isDead',
-      ]);
-      expect('activeConditions' in writes).toBe(false);
-    }
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-  });
-
-  it('living heal NEVER strips: oldHp>0 keeps the exact single HP write even on an unconscious-at-positive-HP bucket', () => {
-    // Criterion 2 face: the gate is the CROSSING, not the condition presence.
+  it('living heal NEVER strips: oldHp>0 keeps the exact single HP write, bucket never even read', () => {
+    // The gate is the CROSSING, not the condition presence.
     stubConditions(['unconscious']);
     modifyHitPoints.mockReturnValue(
       makeDeferredPlayerResult({ name: 'Paladin', oldHp: 4, newHp: 9 })
@@ -295,23 +249,24 @@ describe('applyHealingToTarget — death→life crossing strips unconscious', ()
     expect(returned).toEqual({ actualHeal: 5, oldHp: 4, newHp: 9, maxHp: 10 });
   });
 
-  it('zero-to-zero and below-zero stays below zero: no crossing, no condition read, no strip', () => {
+  it('heals that do not cross death→life (0→0, below→below) read no conditions and write ONLY the HP key', () => {
+    // Death-save state stays untouched outside the revive branch: the
+    // deferredHpWrite-0 leg still commits HP, but no batch is ever formed.
     stubConditions(['unconscious']);
-    modifyHitPoints.mockReturnValue(
-      makeDeferredPlayerResult({ name: 'Rogue', oldHp: 0, newHp: 0 })
-    );
-    applyHealingToTarget({}, 'Rogue', 0, CAMPAIGN);
-    modifyHitPoints.mockReturnValue(
-      makeDeferredPlayerResult({ name: 'Barbarian', oldHp: -5, newHp: -2 })
-    );
-    applyHealingToTarget({}, 'Barbarian', 3, CAMPAIGN);
-
+    const legs = [
+      { name: 'Rogue', oldHp: 0, newHp: 0 },      // remains at 0
+      { name: 'Barbarian', oldHp: -5, newHp: -2 }, // remains below 0
+    ];
+    for (const { name, oldHp, newHp } of legs) {
+      modifyHitPoints.mockReturnValue(makeDeferredPlayerResult({ name, oldHp, newHp }));
+      applyHealingToTarget({}, name, 5, CAMPAIGN);
+    }
     const condReads = getRuntimeValue.mock.calls.filter(([, key]) => key === 'activeConditions');
     expect(condReads).toEqual([]);
     expect(setRuntimeBatch).not.toHaveBeenCalled();
-    for (const call of setRuntimeValue.mock.calls) {
-      expect(call[1]).toBe('currentHitPoints');
-    }
+    expect(setRuntimeValue).toHaveBeenCalledTimes(2);
+    expect(setRuntimeValue).toHaveBeenCalledWith('Rogue', 'currentHitPoints', 0, CAMPAIGN);
+    expect(setRuntimeValue).toHaveBeenCalledWith('Barbarian', 'currentHitPoints', -2, CAMPAIGN);
   });
 
   it('monster revive crossing sheds unconscious from its condition bucket (single write, summary persists as before)', () => {
@@ -328,25 +283,26 @@ describe('applyHealingToTarget — death→life crossing strips unconscious', ()
     expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, CAMPAIGN);
   });
 
-  it('monster revive with nothing to shed (and monster living heals) write ZERO condition bytes', () => {
-    for (const raw of [null, [], ['prone']]) {
-      setRuntimeValue.mockClear();
-      storage.set.mockClear();
-      getRuntimeValue.mockImplementation((owner, key) =>
-        key === 'activeConditions' ? raw : null);
-      // crossing leg
-      modifyHitPoints.mockReturnValue(
-        makeResult({ isPlayer: false, oldHp: 0, newHp: 1, delta: 1, creature: { name: 'Goblin' } })
-      );
-      applyHealingToTarget({}, 'Goblin', 1, CAMPAIGN);
-      // living-heal leg
-      modifyHitPoints.mockReturnValue(
-        makeResult({ isPlayer: false, oldHp: 3, newHp: 8, delta: 5, creature: { name: 'Goblin' } })
-      );
-      applyHealingToTarget({}, 'Goblin', 5, CAMPAIGN);
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-    }
-    // the last iteration's two HP commits persisted the summary (both deltas non-zero)
+  it('monster revive/heal with nothing to shed writes ZERO condition bytes', () => {
+    // A non-empty bucket WITHOUT unconscious is the strongest case: the strip
+    // returns null, so neither leg may write condition bytes. (The absent/empty
+    // bucket variants are the strip function's own contract — pinned in
+    // reviveTargetHp.test.js.)
+    stubConditions(['prone']);
+    // crossing leg
+    modifyHitPoints.mockReturnValue(
+      makeResult({ isPlayer: false, oldHp: 0, newHp: 1, delta: 1, creature: { name: 'Goblin' } })
+    );
+    applyHealingToTarget({}, 'Goblin', 1, CAMPAIGN);
+    // living-heal leg
+    modifyHitPoints.mockReturnValue(
+      makeResult({ isPlayer: false, oldHp: 3, newHp: 8, delta: 5, creature: { name: 'Goblin' } })
+    );
+    applyHealingToTarget({}, 'Goblin', 5, CAMPAIGN);
+
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(setRuntimeBatch).not.toHaveBeenCalled();
+    // both legs' non-zero deltas persisted the summary
     expect(storage.set).toHaveBeenCalledTimes(2);
   });
 });

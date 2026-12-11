@@ -1,38 +1,44 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 /**
  * EyebiteEffectModal — NPC SAVE lane (handleTargetSelected → resolveSave isNpc branch,
- * the immunity gate, and the routing decision between them).
+ * the immunity gate's aura arm, and the routing decision between them).
  *
  * Ownership map (siblings — do not duplicate here):
- * - .test.jsx              — effect list render, effect→target navigation, target filtering,
- *                          skip/cancel, custom featureName. No save resolution there.
- * - .player-save.test.jsx  — prompt dispatch, save-result event handling, listener lifecycle,
- *                          Done-after-player-result. No prompt is ever issued on this lane.
+ * - .test.jsx                — effect list render, effect→target navigation, target filtering,
+ *                             skip/cancel, custom featureName, stage-one mount purity.
+ * - .player-save.test.jsx    — prompt dispatch, save-result event handling, listener lifecycle,
+ *                             Done-after-player-result, purity through confirm, and the
+ *                             immunity gate's shared byte-exact rows + immune-player
+ *                             consequence (the gate runs BEFORE the lane split, so it is
+ *                             pinned THERE — this file pins only its aura-logging arm).
+ * - .save-dismissed.test.jsx — the save-dismissed drain lane (pending-prompt only).
  * This lane owns: NPC auto-save math (pinned d20, missing-bonus default, >= DC threshold),
  * LIVE store writes inspected via cells directly (append / never-duplicate / dedupe byte-exact,
  * targetEffects appended), the live damageRollback recorder proving rollback state movement by
  * identity, exact full byte-exact log rows with a frozen Date.now (an extra or missing field
- * flips a pin), exact sendSaveResult payloads with the pinned promptId, the immunity gate and
- * its aura channel, all three effect variants, popup copy, and the inertness contract of any
+ * flips a pin), exact sendSaveResult payloads with the pinned promptId, the immunity gate's
+ * aura channel, all three effect variants, popup copy, and the inertness contract of any
  * save-result dispatch on this seam.
  *
  * FLAG (pins actual behavior, not intent — never invent the catch here):
- * - EyebiteEffectModal.jsx:186-187 — isNpc is `!targetCreature || type === 'npc'`: ONLY the
- *   exact string 'npc' auto-rolls. A 'monster'-typed or type-less creature routes into the
- *   PLAYER prompt branch. The routing it.each pins the actual routing; product fix: treat
- *   unknown types as NPC (or normalise type at intake).
- * - EyebiteEffectModal.jsx:204-220 — the immunity gate copy-pastes resolveSave's
- *   storeSpellLastAttack + ability_use preamble instead of delegating. At runtime each fires
- *   ONCE (the gate returns before resolveSave), but the byte-identical copies can drift.
- * - EyebiteEffectModal.jsx:389-396 — the save-result listener NEVER registers on this lane
+ * - EyebiteEffectModal.jsx:212-213 — isNpc is `!targetCreature || type === 'npc'`: ONLY the
+ *   exact string 'npc' auto-rolls. A 'monster'-typed creature (and, by the same expression,
+ *   a type-less one) routes into the PLAYER prompt branch. The routing pin below captures the
+ *   actual routing; product fix: treat unknown types as NPC (or normalise type at intake).
+ * - EyebiteEffectModal.jsx:230-246 — the immunity gate copy-pastes resolveSave's
+ *   storeSpellLastAttack + ability_use preamble (:62-79) instead of delegating. At runtime
+ *   each fires ONCE (the gate returns before resolveSave), but the byte-identical copies can
+ *   drift. The gate's shared rows are byte-pinned in .player-save.test.jsx; the aura-logging
+ *   arm (:227-229) is pinned here — the only place it is covered.
+ * - EyebiteEffectModal.jsx:452-453 — the save-result listener NEVER registers on this lane
  *   (pendingPrompts stays empty): dispatching even with the matching promptId is a dead branch.
  *   Pinned as a no-op by the inertness test.
  * - The 'save_result' rows carry NO `timestamp` while 'ability_use' and 'condition' rows do
- *   (pinned byte-exact above; product fix: add timestamp to save_result rows).
- * - EyebiteEffectModal.jsx:78-87 — campaign targetEffects APPENDS unconditionally: re-casting
+ *   (pinned byte-exact below; product fix: add timestamp to save_result rows).
+ * - EyebiteEffectModal.jsx:104-113 — campaign targetEffects APPENDS unconditionally: re-casting
  *   stacks duplicate eyebrow entries (pinned by the seeded-append test). Player-fail aura
- *   suppression (:285-311) is unreachable from this lane; the player-save lane should grow an
- *   aura-covered arm. The unguarded `await getAuraConditionImmunities` (:193) is inert here
+ *   suppression (handleSaveResult :311-338) is unreachable from this lane; the player-save
+ *   lane owns that arm. The unguarded `await getAuraConditionImmunities` (:219) is inert here
  *   only because characters=[] — a guard belongs to an error-handling pass.
  *
  * Anti-vacuity: live runtime store (a never-issued commit is a missing cell, not a
@@ -133,7 +139,6 @@ vi.mock('../../../services/combat/conditions/savePromptService.js', () => ({
 vi.mock('../../../services/combat/auras/auraConditionImmunity.js', () => ({
     getAuraConditionImmunities: vi.fn(() => Promise.resolve({ immunities: [], immunitySources: {} })),
     auraCoversCondition: vi.fn(() => false),
-    splitAuraCoveredConditions: vi.fn((saveConditions) => ({ covered: [], applicable: saveConditions || [] })),
     logAuraConditionImmunity: vi.fn(),
 }));
 
@@ -233,7 +238,6 @@ const conditionRow = (condLabel) => ({
 
 const failPopup = (condLabel) => `${NPC} failed on WIS save against Eyebite. ${NPC} gains the ${condLabel} condition.`;
 const successPopup = `${NPC} succeeded on WIS save against Eyebite. Unaffected.`;
-const immunePopup = (condition) => `${NPC} is immune to ${condition} and automatically succeeds on WIS save against Eyebite. Unaffected.`;
 
 // ── Flow helpers ──
 
@@ -278,44 +282,21 @@ afterEach(() => {
     utils.guid.mockReset().mockReturnValue(PROMPT_ID);
     auraService.getAuraConditionImmunities.mockReset().mockResolvedValue(DEFAULT_AURA);
     auraService.auraCoversCondition.mockReset().mockReturnValue(false);
-    auraService.splitAuraCoveredConditions.mockReset().mockImplementation((saveConditions) => ({ covered: [], applicable: saveConditions || [] }));
     auraService.logAuraConditionImmunity.mockReset();
 });
 
 describe('EyebiteEffectModal — NPC save resolution', () => {
 
-    it('mount purity: choosing an effect resolves nothing until a target is confirmed', async () => {
-        const props = makeProps();
-        render(<EyebiteEffectModal {...props} />);
-        fireEvent.click(screen.getByRole('button', { name: /^Asleep/ }));
-        await screen.findByTestId('stm-confirm');
-
-        expect(diceRoller.rollD20).not.toHaveBeenCalled();
-        expect(damageRollback.storeSpellLastAttack.mock.calls).toEqual([]);
-        expect(damageRollback.addTargetResult.mock.calls).toEqual([]);
-        expect(rollback.lastAttack).toBeNull();
-        expect(rollback.results).toEqual([]);
-        expect(logService.addEntry.mock.calls).toEqual([]);
-        expect(runtime.setRuntimeValue.mock.calls).toEqual([]);
-        expect(cells.size).toBe(0);
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-        expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
-        expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
-        expect(auraService.getAuraConditionImmunities).not.toHaveBeenCalled();
-        expect(automationService.playerIsImmuneToCondition).not.toHaveBeenCalled();
-        expect(props.onClose).not.toHaveBeenCalled();
-    });
-
     describe('resolveSave — NPC auto-roll math and payloads', () => {
-        // Asleep -10 total 5 fail; Panicked/Sickened same math; boundary arm 15+-2=13 === DC
-        // pins the >= threshold; the last two pass cleanly.
+        // All three effects fail on -10 (total 5 < 13), pinning each condition mapping and
+        // eyebite_<key> entry; the boundary arm 15 + -2 = 13 === DC pins the >= threshold and
+        // the success path. The success branch is otherwise identical across effects — its
+        // label/condition copy rides the same templates the fail rows already pin.
         it.each([
             { label: 'Asleep', key: 'asleep', condition: 'unconscious', wis: -10, success: false },
             { label: 'Panicked', key: 'panicked', condition: 'frightened', wis: -10, success: false },
             { label: 'Sickened', key: 'sickened', condition: 'poisoned', wis: -10, success: false },
-            { label: 'Asleep', key: 'asleep', condition: 'unconscious', wis: 2, success: true },
             { label: 'Panicked', key: 'panicked', condition: 'frightened', wis: -2, success: true },
-            { label: 'Sickened', key: 'sickened', condition: 'poisoned', wis: 2, success: true },
         ])('$label vs WIS $wis → $success: exact roll, rollback, LIVE store, full log rows, popup', async ({ label, key, condition, wis, success }) => {
             const condLabel = cap(condition);
             const npc = makeTarget({ saveBonuses: { wis } });
@@ -440,153 +421,102 @@ describe('EyebiteEffectModal — NPC save resolution', () => {
         });
     });
 
-    describe('inertness contract — no save-result dispatch resolves on this lane', () => {
-        it('no prompt issued; dispatched save-results (even matching promptId) are dead and never re-resolve', async () => {
-            render(<EyebiteEffectModal {...makeProps()} />);
-            await selectAndConfirm('Asleep');
-            await screen.findByText(failPopup('Unconscious'));
+    it('inertness contract — no prompt issued; dispatched save-results (even matching promptId) are dead and never re-resolve', async () => {
+        render(<EyebiteEffectModal {...makeProps()} />);
+        await selectAndConfirm('Asleep');
+        await screen.findByText(failPopup('Unconscious'));
 
-            expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
-            const logCallsBefore = logService.addEntry.mock.calls.slice();
-            const conditionsBefore = cells.get(`${NPC}|activeConditions`);
-            const resultsBefore = rollback.results.slice();
+        expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
+        const logCallsBefore = logService.addEntry.mock.calls.slice();
+        const conditionsBefore = cells.get(`${NPC}|activeConditions`);
+        const resultsBefore = rollback.results.slice();
 
-            dispatchSaveResult({ promptId: PROMPT_ID, success: false, roll: 1, total: 1 });
-            dispatchSaveResult(null);
-            dispatchSaveResult({ promptId: 'unknown-guid', success: false, roll: 1, total: 1 });
+        dispatchSaveResult({ promptId: PROMPT_ID, success: false, roll: 1, total: 1 });
+        dispatchSaveResult(null);
+        dispatchSaveResult({ promptId: 'unknown-guid', success: false, roll: 1, total: 1 });
 
-            expect(logService.addEntry.mock.calls).toEqual(logCallsBefore);
-            expect(cells.get(`${NPC}|activeConditions`)).toBe(conditionsBefore);
-            expect(rollback.results).toEqual(resultsBefore);
-            expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(2); // the two cast-time writes, nothing more
-            expect(await screen.findByText(failPopup('Unconscious'))).toBeInTheDocument();
+        expect(logService.addEntry.mock.calls).toEqual(logCallsBefore);
+        expect(cells.get(`${NPC}|activeConditions`)).toBe(conditionsBefore);
+        expect(rollback.results).toEqual(resultsBefore);
+        expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(2); // the two cast-time writes, nothing more
+        expect(await screen.findByText(failPopup('Unconscious'))).toBeInTheDocument();
 
-            // Listener-leak guard: after unmount a late dispatch still resolves nothing.
-            cleanup();
-            dispatchSaveResult({ promptId: PROMPT_ID, success: false, roll: 1, total: 1 });
-            expect(logService.addEntry.mock.calls).toEqual(logCallsBefore);
-            expect(rollback.results).toHaveLength(1);
-        });
+        // Listener-leak guard: after unmount a late dispatch still resolves nothing.
+        cleanup();
+        dispatchSaveResult({ promptId: PROMPT_ID, success: false, roll: 1, total: 1 });
+        expect(logService.addEntry.mock.calls).toEqual(logCallsBefore);
+        expect(rollback.results).toHaveLength(1);
     });
 
-    describe('immunity gate (NPC)', () => {
-        it('immune NPC that would have FAILED (wis -10): no roll, no condition, exact immune rows, onClose once', async () => {
-            automationService.playerIsImmuneToCondition.mockReturnValue(true);
-            const props = makeProps();
-            render(<EyebiteEffectModal {...props} />);
-            await selectAndConfirm('Asleep');
-
-            // The gate short-circuits before the roll — immunity beats even a certain failure.
-            expect(diceRoller.rollD20).not.toHaveBeenCalled();
-            expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
-            expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
-
-            // FLAG: the gate copy-pastes resolveSave's store+log preamble (single call each at
-            // runtime — byte-identical today, but the copies can drift independently).
-            expect(damageRollback.storeSpellLastAttack.mock.calls).toEqual([[CAMPAIGN, attackFor()]]);
-            expect(damageRollback.addTargetResult.mock.calls).toEqual([[CAMPAIGN, {
-                targetName: NPC, saveResult: 'immune', roll: 0, total: 0, conditions: [], appliedDamage: 0,
-            }]]);
-
-            expect(expirations.addExpiration).not.toHaveBeenCalled();
-            expect(runtime.setRuntimeValue.mock.calls).toEqual([]);
-            expect(cells.size).toBe(0);
-            expect(auraService.logAuraConditionImmunity).not.toHaveBeenCalled();
-
-            expect(logService.addEntry.mock.calls).toEqual([
-                [CAMPAIGN, abilityUseRow('Asleep', 'Unconscious')],
-                [CAMPAIGN, {
-                    type: 'save_result',
-                    characterName: CASTER,
-                    rollType: 'save-eyebite',
-                    targetName: NPC,
-                    saveDc: SAVE_DC,
-                    saveType: 'WIS',
-                    success: true,
-                    description: `${NPC} is immune to unconscious and automatically succeeds on the save against Eyebite (Asleep).`,
-                }],
-            ]);
-
-            expect(await screen.findByText(immunePopup('unconscious'))).toBeInTheDocument();
-            expect(props.onClose).toHaveBeenCalledTimes(1);
+    it('immune NPC that would have FAILED (wis -10) with an aura-covered condition: no roll, aura immunity logged by identity, store empty, onClose once', async () => {
+        const aura = Object.freeze({
+            immunities: Object.freeze(['unconscious']),
+            immunitySources: Object.freeze({ unconscious: 'Paladin1' }),
         });
-
-        it('immune NPC with aura-covered condition: logAuraConditionImmunity fires once with the resolved aura by identity, store still empty', async () => {
-            const aura = Object.freeze({
-                immunities: Object.freeze(['unconscious']),
-                immunitySources: Object.freeze({ unconscious: 'Paladin1' }),
-            });
-            auraService.getAuraConditionImmunities.mockResolvedValueOnce(aura);
-            auraService.auraCoversCondition.mockImplementation((auraImmunities, conditionKey) =>
-                (auraImmunities?.immunities || []).includes(conditionKey));
-            automationService.playerIsImmuneToCondition.mockReturnValue(true);
-            const props = makeProps();
-            render(<EyebiteEffectModal {...props} />);
-            await selectAndConfirm('Asleep');
-
-            expect(auraService.getAuraConditionImmunities).toHaveBeenCalledWith({ targetName: NPC, characters: [] });
-            expect(auraService.logAuraConditionImmunity).toHaveBeenCalledTimes(1);
-            expect(auraService.logAuraConditionImmunity.mock.calls[0][0]).toEqual({
-                campaignName: CAMPAIGN, targetName: NPC, conditionKey: 'unconscious', auraImmunities: aura, sourceAbility: 'Eyebite',
-            });
-            expect(auraService.logAuraConditionImmunity.mock.calls[0][0].auraImmunities).toBe(aura);
-
-            // The aura channel is recorded on its own mock; the log channel stays at core rows.
-            expect(logService.addEntry.mock.calls).toHaveLength(2);
-            expect(logService.addEntry.mock.calls[1][1].description).toBe(`${NPC} is immune to unconscious and automatically succeeds on the save against Eyebite (Asleep).`);
-            expect(cells.size).toBe(0);
-            expect(props.onClose).toHaveBeenCalledTimes(1);
-        });
-    });
-
-    describe('routing — which types auto-roll (FLAG: only exact type "npc")', () => {
-        it.each([
-            { desc: "'monster'-typed", creature: Object.freeze({ name: NPC, type: 'monster', saveBonuses: Object.freeze({ wis: -10 }) }) },
-            { desc: 'type-less', creature: Object.freeze({ name: NPC, saveBonuses: Object.freeze({ wis: -10 }) }) },
-        ])('$desc creature routes to the PLAYER prompt branch: no auto-roll, exact prompt payload, pending log row', async ({ creature }) => {
-            const props = makeProps({ combatSummary: summaryOf(creature) });
-            render(<EyebiteEffectModal {...props} />);
-            await selectAndConfirm('Asleep');
-
-            expect(diceRoller.rollD20).not.toHaveBeenCalled();
-            expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
-            expect(savePromptService.sendSavePrompt).toHaveBeenCalledWith(CAMPAIGN, {
-                promptId: PROMPT_ID, targetName: NPC, saveType: 'WIS', saveDc: SAVE_DC, sourceName: CASTER,
-            });
-            // resolveSave's preamble runs, then the player branch: one rollback store, but no
-            // target result, no expiration, no store writes, no popup.
-            expect(damageRollback.storeSpellLastAttack.mock.calls).toEqual([[CAMPAIGN, attackFor()]]);
-            expect(rollback.lastAttack).toEqual({ campaign: CAMPAIGN, attack: attackFor() });
-            expect(damageRollback.addTargetResult.mock.calls).toEqual([]);
-            expect(expirations.addExpiration).not.toHaveBeenCalled();
-            expect(runtime.setRuntimeValue.mock.calls).toEqual([]);
-            expect(cells.size).toBe(0);
-            expect(logService.addEntry.mock.calls).toEqual([
-                [CAMPAIGN, abilityUseRow('Asleep', 'Unconscious')],
-                [CAMPAIGN, {
-                    type: 'save_result',
-                    characterName: CASTER,
-                    rollType: 'save-eyebite',
-                    targetName: NPC,
-                    saveDc: SAVE_DC,
-                    saveType: 'WIS',
-                    success: false,
-                    description: `${NPC} must make a WIS save (DC ${SAVE_DC}) against Eyebite (Asleep)...`,
-                }],
-            ]);
-            expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-            expect(props.onClose).not.toHaveBeenCalled();
-        });
-    });
-
-    it('popup stays open and Done closes the modal exactly once', async () => {
-        const props = makeProps();
+        auraService.getAuraConditionImmunities.mockResolvedValueOnce(aura);
+        auraService.auraCoversCondition.mockImplementation((auraImmunities, conditionKey) =>
+            (auraImmunities?.immunities || []).includes(conditionKey));
+        automationService.playerIsImmuneToCondition.mockReturnValue(true);
+        const props = makeProps(); // default fixture wis -10: immunity beats even a certain failure
         render(<EyebiteEffectModal {...props} />);
         await selectAndConfirm('Asleep');
 
-        const done = await screen.findByRole('button', { name: 'Done' });
-        expect(props.onClose).not.toHaveBeenCalled();
-        fireEvent.click(done);
+        // The gate short-circuits before the roll — immunity beats even a certain failure.
+        expect(diceRoller.rollD20).not.toHaveBeenCalled();
+        expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
+
+        // The aura channel fires with the resolved aura BY IDENTITY (this is the gate's
+        // aura-logging arm, :227-229 — covered nowhere else; the gate's shared rows are
+        // byte-pinned in .player-save.test.jsx).
+        expect(auraService.getAuraConditionImmunities).toHaveBeenCalledWith({ targetName: NPC, characters: [] });
+        expect(auraService.logAuraConditionImmunity).toHaveBeenCalledTimes(1);
+        expect(auraService.logAuraConditionImmunity.mock.calls[0][0]).toEqual({
+            campaignName: CAMPAIGN, targetName: NPC, conditionKey: 'unconscious', auraImmunities: aura, sourceAbility: 'Eyebite',
+        });
+        expect(auraService.logAuraConditionImmunity.mock.calls[0][0].auraImmunities).toBe(aura);
+
+        // The aura channel is recorded on its own mock; the log channel stays at core rows.
+        expect(logService.addEntry.mock.calls).toHaveLength(2);
+        expect(logService.addEntry.mock.calls[1][1].description).toBe(`${NPC} is immune to unconscious and automatically succeeds on the save against Eyebite (Asleep).`);
+        expect(cells.size).toBe(0);
         expect(props.onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('routing: a "monster"-typed creature (not the exact string "npc") routes to the PLAYER prompt branch: no auto-roll, exact prompt payload, pending log row (FLAG)', async () => {
+        // FLAG: isNpc is `type === 'npc'` only — a type-less creature fails the same
+        // expression and lands on this same branch.
+        const creature = Object.freeze({ name: NPC, type: 'monster', saveBonuses: Object.freeze({ wis: -10 }) });
+        const props = makeProps({ combatSummary: summaryOf(creature) });
+        render(<EyebiteEffectModal {...props} />);
+        await selectAndConfirm('Asleep');
+
+        expect(diceRoller.rollD20).not.toHaveBeenCalled();
+        expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
+        expect(savePromptService.sendSavePrompt).toHaveBeenCalledWith(CAMPAIGN, {
+            promptId: PROMPT_ID, targetName: NPC, saveType: 'WIS', saveDc: SAVE_DC, sourceName: CASTER,
+        });
+        // resolveSave's preamble runs, then the player branch: one rollback store, but no
+        // target result, no expiration, no store writes, no popup.
+        expect(damageRollback.storeSpellLastAttack.mock.calls).toEqual([[CAMPAIGN, attackFor()]]);
+        expect(rollback.lastAttack).toEqual({ campaign: CAMPAIGN, attack: attackFor() });
+        expect(damageRollback.addTargetResult.mock.calls).toEqual([]);
+        expect(expirations.addExpiration).not.toHaveBeenCalled();
+        expect(runtime.setRuntimeValue.mock.calls).toEqual([]);
+        expect(cells.size).toBe(0);
+        expect(logService.addEntry.mock.calls).toEqual([
+            [CAMPAIGN, abilityUseRow('Asleep', 'Unconscious')],
+            [CAMPAIGN, {
+                type: 'save_result',
+                characterName: CASTER,
+                rollType: 'save-eyebite',
+                targetName: NPC,
+                saveDc: SAVE_DC,
+                saveType: 'WIS',
+                success: false,
+                description: `${NPC} must make a WIS save (DC ${SAVE_DC}) against Eyebite (Asleep)...`,
+            }],
+        ]);
+        expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
+        expect(props.onClose).not.toHaveBeenCalled();
     });
 });

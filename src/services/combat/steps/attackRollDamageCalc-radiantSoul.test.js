@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // CLA-279 lane — attackRollDamageCalc.js buildRollBaseDamageStep (rollBaseDamage).
 // Rule (Radiant Soul, Channel Divinity): once per turn, when the holder deals radiant or
 // fire damage with a feature, add Charisma to the roll. execution/index.js computeRadiantSoul
@@ -8,8 +8,9 @@
 // Per #1027/#1028 (fix#63 shape, 2026-10-22): the only setRuntimeValue stamp in this
 // handler is this radiant-soul guard, gated on passive + damage-type match AND the
 // rolled formula carrying the '[Radiant Soul]' byte (stamp-if-applied — both append
-// sites gate on chaMod > 0, applyRadiantSoulBonus :33 / computeRadiantSoul :94), so a
-// zero-CHA attack no longer burns the once-per-turn latch with zero bonus applied.
+// sites gate on chaMod > 0: applyRadiantSoulBonus here / computeRadiantSoul in
+// execution/damageCalculation.js), so a zero-CHA attack no longer burns the
+// once-per-turn latch with zero bonus applied.
 //
 // Family split (radiant_soul):
 //   attackRollDamageSteps-damageRolling.test.js          same handler: generic EE append/skip + crit dispatch — owned there
@@ -23,7 +24,14 @@
 //   'does not append when flag armed'                  consolidated into append test's second call (live latch, not pre-armed fixture)
 //   'does not append for Cold'                         strengthened: co-located case-variant near-miss falsifier (#948) + zero-stamp negative pin (#934)
 //   'does not append for non-holder'                   consolidated with zero-CHA falsifier leg (non-holder stamps nothing; zero-CHA lands nothing AND burns nothing — #1028 pin flipped, retry-fires pair #1348 shape)
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+//
+// 2026-12-11 audit pass:
+//   setPopupHtml non-crit negative pin                  REMOVED — owned by attackRollDamageSteps-damageRolling.test.js:165 ('popup clear is a crit-only arm', same handler)
+//   test 4 leg 'third attack appends nothing/re-stamps nothing' consolidated into test 1's second call (toHaveBeenCalledTimes(1) — armed latch writes no redundant stamp byte)
+//   test 2 Lane 2 re-stamp assertion                    FIXED misleading: old fixture (empty attack) failed markRadiantSoulUsed's type gate, so the pass rode Lane 1's call; now damageType 'Fire' + mockClear proves Lane 2's own idempotent re-stamp
+//   test 3 case variant 'Radiant' → 'FIRE'              strengthened: kills a skip-both-lowercases bug (sibling spell lane uses the same stronger variant)
+//   afterEach(vi.restoreAllMocks)                       REMOVED — no-op here (no spies; beforeEach already clears call logs + store)
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Deterministic roller seam: exact bytes in, exact totals out (hand-derived once, never a
 // formula-re-parsing oracle). Unknown formulas roll null → step returns null → loud failure.
@@ -100,13 +108,8 @@ describe('rollBaseDamage — CLA-279 Radiant Soul single-source adder', () => {
     step = buildRollBaseDamageStep();
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   it('appends the CHA adder exactly once, burns the once-per-turn latch under the derived key, and skips on the next attack', async () => {
-    const setPopupHtml = vi.fn();
-    const ctx = makeCtx({ attack: { damage: '2d8', damageType: 'Fire' }, setPopupHtml });
+    const ctx = makeCtx({ attack: { damage: '2d8', damageType: 'Fire' } });
 
     const first = await step.handler(ctx);
     // '[fire]' tag byte-order pinned BEFORE the appended adder (#1027 shape).
@@ -117,16 +120,16 @@ describe('rollBaseDamage — CLA-279 Radiant Soul single-source adder', () => {
     expect(rollExpression).toHaveBeenCalledWith('2d8 [fire] + 4 [Radiant Soul]');
     // Consumption stamp: exact key bytes, campaign-pinned (#934/#1021).
     expect(runtime.setRuntimeValue).toHaveBeenCalledWith(HOLDER, LATCH_KEY, true, 'test-campaign');
-    // Non-crit fixture must not touch the popup (#942/#951 negative pin).
-    expect(setPopupHtml).not.toHaveBeenCalled();
 
     // Two-call latch falsifier: same ctx again — flag now armed in the key-mirrored
-    // store, so the adder is GONE (once per turn), not merely deduped.
+    // store, so the adder is GONE (once per turn), not merely deduped, and the armed
+    // path writes no redundant stamp byte (stamp-if-applied holds).
     const second = await step.handler(ctx);
     expect(second.data.formula).toBe('2d8 [fire]');
     expect(second.data.total).toBe(9);
     expect(second.data.rolls).toEqual([5, 4]);
     expect(second.data.formula.match(/\[Radiant Soul\]/g)).toBeNull();
+    expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(1);
   });
 
   it('never re-appends a pre-baked [Radiant Soul] term — execution/index.js owns the direct-path adder', async () => {
@@ -138,15 +141,20 @@ describe('rollBaseDamage — CLA-279 Radiant Soul single-source adder', () => {
     expect(baked.data.formula.match(/\[Radiant Soul\]/g)).toHaveLength(1);
     expect(baked.data.total).toBe(12); // d10 roll of 8 + 4 pre-baked CHA, derived once
     expect(rollExpression).toHaveBeenCalledWith('1d10 + 4 [Radiant Soul] [fire]');
+    // Applied proof byte consumes the latch even though this step did not append.
+    expect(runtime.setRuntimeValue).toHaveBeenCalledWith(HOLDER, LATCH_KEY, true, 'test-campaign');
 
-    // Lane 2 (co-located falsifier): pre-baked term arrives via autoFormulaOverride.
+    // Lane 2 (co-located falsifier #842): same pre-baked shape arrives via
+    // autoFormulaOverride instead. mockClear isolates Lane 2's own stamp from Lane 1's.
+    runtime.setRuntimeValue.mockClear();
     const override = await step.handler(makeCtx({
+      attack: { damageType: 'Fire' },
       autoFormulaOverride: '3d6 + 4 [Radiant Soul]',
     }));
-    expect(override.data.formula).toBe('3d6 + 4 [Radiant Soul]');
+    expect(override.data.formula).toBe('3d6 + 4 [Radiant Soul] [fire]');
     expect(override.data.formula.match(/\[Radiant Soul\]/g)).toHaveLength(1);
     expect(override.data.total).toBe(16); // 4+4+4 dice + 4 pre-baked CHA
-    // Execution consumed it already; step re-stamps the same true bytes (idempotent).
+    // Idempotent re-stamp of the same true bytes (fix#65 stamp-if-applied shape).
     expect(runtime.setRuntimeValue).toHaveBeenCalledWith(HOLDER, LATCH_KEY, true, 'test-campaign');
   });
 
@@ -161,11 +169,12 @@ describe('rollBaseDamage — CLA-279 Radiant Soul single-source adder', () => {
     // Zero-stamp honest leg: gate failed, so no latch burn (#934).
     expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
 
-    // Case-insensitive falsifier: uppercase 'Radiant' vs lowercased passive list.
+    // Case-insensitive falsifier: all-caps 'FIRE' vs the mixed-case disk passive list
+    // (["Radiant", "Fire"], public/data/2024/classes.json) — kills a skip-both-lowercases bug.
     const hot = await step.handler(makeCtx({
-      attack: { damage: '1d6', damageType: 'Radiant' },
+      attack: { damage: '1d6', damageType: 'FIRE' },
     }));
-    expect(hot.data.formula).toBe('1d6 [radiant] + 4 [Radiant Soul]');
+    expect(hot.data.formula).toBe('1d6 [fire] + 4 [Radiant Soul]');
     expect(hot.data.total).toBe(10); // 2+4 dice + 4 CHA
     expect(runtime.setRuntimeValue).toHaveBeenCalledWith(HOLDER, LATCH_KEY, true, 'test-campaign');
   });
@@ -205,11 +214,5 @@ describe('rollBaseDamage — CLA-279 Radiant Soul single-source adder', () => {
     expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(runtime.setRuntimeValue).toHaveBeenCalledWith(HOLDER, LATCH_KEY, true, 'test-campaign');
     expect(runtimeRef.store[LATCH_KEY]).toBe(true);
-
-    // Once-per-turn holds from the APPLIED leg onward: third attack appends nothing
-    // and re-stamps nothing (no redundant latch byte written when armed).
-    const third = await step.handler(zeroCtx);
-    expect(third.data.formula).toBe('4d6 [fire]');
-    expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(1);
   });
 });

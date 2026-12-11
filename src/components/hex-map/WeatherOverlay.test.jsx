@@ -1,14 +1,14 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import WeatherOverlay from './WeatherOverlay.jsx';
 
 // Owns the overlay's render contract only: how a weather prop maps to rendered
 // bytes. Forwarding/reroll lives in HexMap.additional.test.jsx (#792), the
-// extreme_weather travel guard in HexMap.travel.test.jsx (#794), and weather
+// extreme_weather travel guard in HexMap.extreme-weather.test.jsx, and weather
 // math in services/campaign/weatherService.test.js — none re-tested here.
 //
-// Oracle: OVERLAY_CONFIG in WeatherOverlay.jsx plus each effect component's
+// Oracle: OVERLAY_CONFIG in weatherConditions.js plus each effect component's
 // authored literals. Particle counts (rain 300, storm 480, snow 220, wind 100,
 // fog 12, cloud 5, extreme streaks 160) and storm's 5 lightning flashes are
 // copied verbatim as the spec (counts re-specced by the Phase 1 weather pass,
@@ -40,17 +40,13 @@ describe('WeatherOverlay', () => {
       expect(overlay.className).toBe(rootClass);
 
       const particles = overlay.querySelector('.weather-particles');
-      if (particleClass) {
-        expect(particles).toBeInTheDocument();
-        expect(particles.querySelectorAll(`.${particleClass}`)).toHaveLength(particleCount);
-        // No cross-variant particles leaked into this condition.
-        for (const other of PRESENT_CONTRACT) {
-          if (other.particleClass && other.particleClass !== particleClass) {
-            expect(particles.querySelectorAll(`.${other.particleClass}`)).toHaveLength(0);
-          }
+      expect(particles).toBeInTheDocument();
+      expect(particles.querySelectorAll(`.${particleClass}`)).toHaveLength(particleCount);
+      // No cross-variant particles leaked into this condition.
+      for (const other of PRESENT_CONTRACT) {
+        if (other.particleClass !== particleClass) {
+          expect(particles.querySelectorAll(`.${other.particleClass}`)).toHaveLength(0);
         }
-      } else {
-        expect(particles).toBeNull();
       }
 
       const lightning = overlay.querySelector('.lightning-flashes');
@@ -61,9 +57,10 @@ describe('WeatherOverlay', () => {
         expect(lightning).toBeNull();
       }
 
-      // Only decorative layers are hidden from assistive tech.
+      // Only the decorative layers are hidden from assistive tech: the particle
+      // container (always present) plus the lightning container (storm only).
       expect(overlay.querySelectorAll('[aria-hidden="true"]')).toHaveLength(
-        (particles ? 1 : 0) + (lightning ? 1 : 0)
+        1 + (lightning ? 1 : 0)
       );
     }
   );

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // Save-ability badge lane for ConditionEffectBadges: exact label/title bytes
 // for the derived save/advantage counters and the ability-list suffix join
 // ('Adv Save', 'Save Disadv (dex, con)', 'Check Disadv (str, dex)',
@@ -35,34 +35,14 @@ vi.mock('../../services/combat/conditions/conditionEffects.js', () => ({
 const CREATURE_NAME = 'Alice';
 const CAMPAIGN_NAME = 'test-campaign';
 
-// Minimal house shape: only the accumulator fields the BADGE_SPECS guards
-// read from ctx.effects (trimmed-to-factory pattern proven in #828).
+// Falsy-guard house shape (base test REC #830 pattern, trimmed to this
+// lane's need): attackAdvantageReasons is the ONLY accumulator field with no
+// reader-side fallback (applyVowOfEnmity and the buff handlers push into it
+// directly). Every numeric/boolean guard reads undefined-falsy and every
+// other array reader uses `|| []`, so one field is enough.
 // computeConditionEffects is mocked, so conditions keys are inert here.
 function baselineEffects() {
-    return {
-        speedReduction: 0,
-        noAdvantageAgainst: false,
-        attackAdvantageCount: 0,
-        attackAdvantageReasons: [],
-        targetAdvantageCount: 0,
-        targetAdvantageReasons: [],
-        targetDisadvantageCount: 0,
-        targetAttackDisadvantageCount: 0,
-        saveAdvantageCount: 0,
-        saveAdvantageReasons: [],
-        dexSaveAdvantageCount: 0,
-        saveDisadvantageCount: 0,
-        saveDisadvantage: [],
-        riderSaveDisadvantage: false,
-        riderAttackBonus: 0,
-        riderCannotOpportunityAttack: false,
-        abilityCheckDisadvantageAbilities: null,
-        abilityCheckAdvantageAbilities: null,
-        abilityCheckAdvantage: false,
-        abilityCheckAdvantageReasons: [],
-        hasteActive: false,
-        barkskinActive: false,
-    };
+    return { attackAdvantageReasons: [] };
 }
 
 function renderWithEffects(effectsOverrides = {}, props = {}) {
@@ -113,18 +93,14 @@ describe('ConditionEffectBadges - Save & Ability Check Badges', () => {
             title: 'Adv Check (str)',
         },
         {
-            name: 'all-checks Adv Check falls back from missing ability list',
-            effects: { abilityCheckAdvantage: true, abilityCheckAdvantageReasons: ['Foresight'] },
-            label: 'Adv Check',
-            // #829 FIXED: was ' ( (Foresight))' (builder double-wrapped —
-            // jsx:100 embedded parens in reasonText, then the assembler
-            // wrapped again). Builder now emits bare reasons; the assembler
-            // owns the parens, matching buildAttackAdvantageBadge and
-            // buildSaveAdvantageBadge.
-            title: 'Advantage on all ability checks (Foresight)',
-        },
-        {
-            name: 'all-checks Adv Check joins multiple reasons comma-space',
+            // #829 FIXED: was ' ( (Foresight, Guidance))' — the builder
+            // double-wrapped (embedded parens in reasonText, then the
+            // assembler wrapped again). Builder now emits bare reasons; the
+            // assembler owns the parens, matching buildAttackAdvantageBadge
+            // and buildSaveAdvantageBadge. ONE row pins the all-badge guard
+            // (no ability list), the single paren pair, and the comma-space
+            // join — a one-reason row would be strictly subsumed by this.
+            name: 'all-checks Adv Check joins reasons comma-space in one paren pair',
             effects: { abilityCheckAdvantage: true, abilityCheckAdvantageReasons: ['Foresight', 'Guidance'] },
             label: 'Adv Check',
             title: 'Advantage on all ability checks (Foresight, Guidance)',
@@ -149,6 +125,9 @@ describe('ConditionEffectBadges - Save & Ability Check Badges', () => {
         },
     ])('renders $name', ({ effects, label, title }) => {
         renderWithEffects(effects);
+        // Each case lights exactly one badge (base-test #744 pattern) —
+        // catches stray sibling faces leaking through the guards.
+        expect(screen.queryAllByTestId('creature-badge')).toHaveLength(1);
         expect(screen.getByText(label)).toBeInTheDocument();
         expect(screen.getByTitle(title)).toBeInTheDocument();
     });
@@ -164,6 +143,10 @@ describe('ConditionEffectBadges - Save & Ability Check Badges', () => {
             expect(screen.getByText('Adv DEX Save')).toBeInTheDocument();
             expect(screen.getByTitle('Advantage on Dexterity saving throws')).toBeInTheDocument();
         } else {
+            // The buff still ran (dodge sets attack-disadv-against-dodger in
+            // BOTH rulesets) — only the dex-save clause is 2014-gated. Without
+            // this positive leg the negative would also pass on a no-op buff lane.
+            expect(screen.getByText('Disadv vs')).toBeInTheDocument();
             expect(screen.queryByText('Adv DEX Save')).not.toBeInTheDocument();
         }
     });

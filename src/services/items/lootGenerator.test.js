@@ -1,6 +1,8 @@
-// @maintained-by-ai 2026-10-20
-// Pure-helper lane (lootGenerator family map #1161/#1162): owns ONLY the four pure exports —
-// normalizeCurrency, formatCurrencyString, parseCurrencyFromLootText, calculateEncounterXp.
+// @maintained-by-ai 2026-12-11
+// Pure-helper lane (lootGenerator family map #1161/#1162): owns ONLY the pure exports —
+// normalizeCurrency, formatCurrencyString, parseCurrencyFromLootText,
+// parsePureCurrencyLine, calculateEncounterXp, resolveLootEncounterName, plus the
+// NO_LOOT_SENTINEL / GENERIC_LOOT_ENCOUNTER_NAME constants.
 // The combatSummary→suggestions
 // bridge is owned by lootFromCombatSummary.test.js; generation internals (CR tiers, RNG, gems,
 // magic items) by lootSuggestions.test.js; the Clear-Combat gate by autoRewardService.test.js
@@ -13,16 +15,22 @@
 // pin here), no wall-clock (#app MANDATORY), no store/network reads (runtime tuples #932/#1019
 // and store-faithful #1137/#1091 are sibling lanes).
 //
-// old->new map (34 -> 30 cases, 21 its -> 4 blocks):
-//   normalizeCurrency 13 its                -> 13-row it.each rounding table (every input/output
-//                                              pair preserved byte-for-byte)
-//   formatCurrencyString 9 its (25 asserts) -> 9-row it.each faces; removed 99x99 junk row and
-//                                              duplicate zero-skip/plural legs (pinned by the
-//                                              full-join and all-negative rows)
-//   calculateEncounterXp 12 its            -> invalid-input loop + string TypeError + 7-row
-//                                              it.each sum table; removed redundant missing-qty
-//                                              dupes (qty undefined === qty missing at runtime),
-//                                              qty:null (same || branch as qty:0), qty:1000 junk
+// 2026-12-11 trim (fewest tests, same behavioral coverage) — removed legs already pinned
+// by stronger rows elsewhere in this file or by parsePureCurrencyLine (the shared detector
+// that OWNS item-residue rejection):
+//   formatCurrencyString "mixed signs"      — full-join row pins +1 singular, all-negative
+//                                            row pins -1 plural; no interaction between denoms.
+//   calculateEncounterXp "missing qty"      — same `|| 1` branch as the qty:0 row, and the
+//                                            mixed-roster row covers a missing qty/xp end-to-end.
+//   parseCurrencyFromLootText round-trip    — every face re-parsed shapes already in the
+//                                            positive table (full join, platinum-only,
+//                                            zero-omitted) or the thousands-separator row.
+//   parseCurrencyFromLootText zero-credit   — sentinel/item-residue/parens/pouch/magic-item
+//   table + and-joined row                    all pinned by parsePureCurrencyLine's null table
+//                                            (and-join by its positive row) and end-to-end by
+//                                            the mixed-block row; '' + null + undefined
+//                                            consolidated into one falsy it.each.
+//   resolveLootEncounterName 2 its → 1      — stamped + fallback family in one test.
 
 import { describe, it, expect } from 'vitest';
 
@@ -66,8 +74,7 @@ describe('formatCurrencyString — faces', () => {
     ['silver singular noun is "coin"', { pp: 0, gp: 0, sp: 1, cp: 0 }, '1 silver coin'],
     ['copper singular noun is "coin"', { pp: 0, gp: 0, sp: 0, cp: 1 }, '1 copper coin'],
     ['zero denominations omitted', { pp: 0, gp: 5, sp: 0, cp: 3 }, '5 gold pieces, 3 copper coins'],
-    ['mixed signs; -1 takes plural (honest)', { pp: 1, gp: -1 }, '1 platinum piece, -1 gold pieces'],
-    ['negatives included in output', { pp: -1, gp: -2, sp: -3, cp: -4 }, '-1 platinum pieces, -2 gold pieces, -3 silver coins, -4 copper coins'],
+    ['negatives included in output, -1 takes plural (honest)', { pp: -1, gp: -2, sp: -3, cp: -4 }, '-1 platinum pieces, -2 gold pieces, -3 silver coins, -4 copper coins'],
   ])('%s', (_name, currency, expected) => {
     expect(formatCurrencyString(currency)).toBe(expected);
   });
@@ -84,7 +91,6 @@ describe('calculateEncounterXp', () => {
   it.each([
     ['xp x qty', [{ name: 'Goblin', xp: 50, qty: 2 }], 100],
     ['qty 0 coerced to 1 via || (0 monsters still counts 1)', [{ name: 'A', xp: 50, qty: 0 }], 50],
-    ['missing qty defaults to 1', [{ name: 'Goblin', xp: 50 }], 50],
     ['missing xp defaults to 0', [{ name: 'Unknown' }], 0],
     ['mixed rosters with and without xp/qty', [
       { name: 'Goblin', xp: 50, qty: 2 },
@@ -117,29 +123,6 @@ describe('parseCurrencyFromLootText — pure-currency-line parser', () => {
     expect(parseCurrencyFromLootText('70 platinum pieces\n25 gold pieces\n10 silver coins')).toEqual({ pp: 70, gp: 25, sp: 10, cp: 0 });
   });
 
-  it('round-trips every formatCurrencyString face back to its currency object', () => {
-    const faces = [
-      { pp: 1, gp: 3, sp: 2, cp: 5 },
-      { pp: 70, gp: 0, sp: 0, cp: 0 },
-      { pp: 0, gp: 5, sp: 0, cp: 3 },
-      { pp: 123, gp: 4, sp: 5, cp: 6 },
-    ];
-    for (const currency of faces) {
-      expect(parseCurrencyFromLootText(formatCurrencyString(currency))).toEqual(currency);
-    }
-  });
-
-  it.each([
-    ['empty text', ''],
-    ['no-loot sentinel', 'No loot for these monsters'],
-    ['item-value suffix stays an item, not cash', 'Pearl, 100 gp'],
-    ['equipment cost in parens is not cash', 'Scale Mail (15 gp)'],
-    ['magic item line', '"Ring of Feather Falling" (Rare, Ring)'],
-    ['pouch phrasing is an item line', 'a pouch of 25 gp'],
-  ])('%s credits zero', (_name, text) => {
-    expect(parseCurrencyFromLootText(text)).toEqual({ pp: 0, gp: 0, sp: 0, cp: 0 });
-  });
-
   it('credits only the pure currency lines of a mixed loot block', () => {
     const text = [
       '70 platinum pieces, 3 gold pieces',
@@ -151,18 +134,18 @@ describe('parseCurrencyFromLootText — pure-currency-line parser', () => {
     expect(parseCurrencyFromLootText(text)).toEqual({ pp: 70, gp: 3, sp: 50, cp: 0 });
   });
 
-  it('falsy input resolves to the zero ledger', () => {
-    expect(parseCurrencyFromLootText(null)).toEqual({ pp: 0, gp: 0, sp: 0, cp: 0 });
-    expect(parseCurrencyFromLootText(undefined)).toEqual({ pp: 0, gp: 0, sp: 0, cp: 0 });
-  });
-
-  it('"and"-joined currency line is credited', () => {
-    expect(parseCurrencyFromLootText('10 gp and 5 sp')).toEqual({ pp: 0, gp: 10, sp: 5, cp: 0 });
+  it.each([
+    ['empty string', ''],
+    ['null', null],
+    ['undefined', undefined],
+  ])('%s input resolves to the zero ledger', (_name, text) => {
+    expect(parseCurrencyFromLootText(text)).toEqual({ pp: 0, gp: 0, sp: 0, cp: 0 });
   });
 });
 
 // 2026-10-29-AC: shared pure-currency detector behind both the deposit parser
 // and the manual-award loot-row gate (currency-only = no duplicate 'loot' row).
+// This table OWNS the item-residue rejection contract for both consumers.
 describe('parsePureCurrencyLine — single-line cash detector', () => {
   it.each([
     ['generator platinum line', '70 platinum pieces', [['pp', 70]]],
@@ -191,18 +174,13 @@ describe('parsePureCurrencyLine — single-line cash detector', () => {
 // encounter stamp — absent stamp (quick spawn, rebuilt/cleared board) keeps
 // the generic label, never a fabricated name.
 describe('resolveLootEncounterName — board stamp is the single name source', () => {
-  it('a stamped board names the award rows', () => {
+  it('a stamped board names the award rows; an absent or empty stamp falls back to the generic label', () => {
     expect(resolveLootEncounterName({ round: 1, creatures: [], encounterName: 'Crag Mole Lair' }))
       .toBe('Crag Mole Lair');
-  });
 
-  it.each([
-    ['undefined summary', undefined],
-    ['null summary', null],
-    ['plain board (no stamp)', { round: 1, creatures: [] }],
-    ['empty stamp string', { round: 1, creatures: [], encounterName: '' }],
-  ])('%#: %s → generic label', (_name, summary) => {
-    expect(resolveLootEncounterName(summary)).toBe(GENERIC_LOOT_ENCOUNTER_NAME);
+    for (const summary of [undefined, null, { round: 1, creatures: [] }, { round: 1, creatures: [], encounterName: '' }]) {
+      expect(resolveLootEncounterName(summary)).toBe(GENERIC_LOOT_ENCOUNTER_NAME);
+    }
     expect(GENERIC_LOOT_ENCOUNTER_NAME).toBe('Combat');
   });
 });

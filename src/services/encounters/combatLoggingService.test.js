@@ -1,20 +1,23 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // Lane: combatLoggingService.js — service-side log entry PRODUCTION bytes only.
 // UI consumers (initiative handlers, CharConditions, LogEntryRendering #885, LogRoll #887)
 // own call-site args + rendering and mock this service; exact entry bytes live ONLY here.
 // Cites: #829/#1007 exact full-object entries, #934 campaign pinned every write,
 // #951 one-write-exact, #1010 exact transport tuple, #903 it.each tables,
-// #1065 interpolation-defect honesty, #1007 afterEach re-arm, zero-network (addEntry fully mocked).
+// #1065 interpolation-defect honesty, #1075 concentration-label defect pin,
+// zero-network (addEntry fully mocked).
 //
-// Old -> new:
-//   - 7 describes / 20 tests -> 2 it.each tables (13 exact-byte rows + 6 rejection rows)
-//   - campaign arg was never asserted -> every row pins the exact (campaign, entry) tuple, once
-//   - duplicate logConcentrationSave rejection test inside its own describe (leaked a permanent
-//     mockRejectedValue onto the mock) -> removed; covered by the rejection table
-//   - initiative nat20/nat1 chain test -> two full-byte rows (roll 20 / roll 1)
-//   - CLA-209 advantage row pins total=max via [8, 14] -> 14 (kills take-first/last/min impls)
-//   - logHpChange heal row + unconscious row kept (they cover disjoint field semantics);
-//     plain-damage row folded into the unconscious row
+// 2026-12-11 pass:
+//   - rejection guards: 6 per-logger it.each rows -> ONE consolidated test (all loggers
+//     share the one .catch contract; a logger that loses its catch rejects the Promise.all)
+//   - CLA-209 row: [8, 14] -> [8, 14, 10] so total=max kills take-first, take-last AND
+//     take-min (the old 2-dice order left take-last surviving — old comment overclaimed)
+//   - kept: 13 exact-byte rows — every branch covered (scalar vs array roll, spellName
+//     absent, default vs explicit mode, nat20 vs nat1 flags) — each pinning the exact
+//     one-write (campaign, entry) tuple
+//   - NOTE: logInitiativeRoll / logHpChange / logNpcThreshold currently have ZERO
+//     production callers (dead exports, reported to owner); rows kept pinning the
+//     exported contract.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 const mockGuid = 'test-guid-1234';
@@ -41,7 +44,7 @@ import {
 const campaignName = 'Dragonfall';
 
 afterEach(() => {
-    vi.clearAllMocks(); // preserves addEntry's default resolve; clears calls + expired Once queues
+    vi.clearAllMocks(); // clears call history; the rejection test consumes all its queued Once values
 });
 
 // Every write must be exactly ONE addEntry(campaignName, exactEntry) call (#934/#951/#1010).
@@ -216,16 +219,17 @@ describe('entry production', () => {
             },
         },
         {
-            // CLA-209: multi-dice array logs BOTH dice, mode 'advantage', total = max.
-            // [8, 14] -> 14 also kills take-first / take-last / take-min implementations.
-            title: 'logConditionSave (advantage multi-dice array, CLA-209)',
-            invoke: () => logConditionSave({ campaignName, creatureName: 'Gortha', roll: [8, 14], bonus: 3, bonusDetail: '+3 STR', conditionLabel: 'grappled', abilityLabel: 'Strength', dc: 13, success: true }),
+            // CLA-209: multi-dice array logs ALL dice, mode 'advantage', total = max.
+            // Max in the MIDDLE ([8, 14, 10] -> 14) kills take-first, take-last AND
+            // take-min implementations at once; any 2-dice order kills only two of three.
+            title: 'logConditionSave (multi-dice advantage array, CLA-209)',
+            invoke: () => logConditionSave({ campaignName, creatureName: 'Gortha', roll: [8, 14, 10], bonus: 3, bonusDetail: '+3 STR', conditionLabel: 'grappled', abilityLabel: 'Strength', dc: 13, success: true }),
             expected: {
                 type: 'roll',
                 rollType: 'condition-save',
                 characterName: 'Gortha',
                 name: 'Strength',
-                rolls: [8, 14],
+                rolls: [8, 14, 10],
                 mode: 'advantage',
                 total: 14,
                 bonus: 3,
@@ -281,20 +285,24 @@ describe('entry production', () => {
 });
 
 describe('rejection guards', () => {
-    it.each([
-        { name: 'logInitiativeRoll', invoke: () => logInitiativeRoll(campaignName, 'Gortha', 15, 3) },
-        { name: 'logConditionEvent', invoke: () => logConditionEvent({ campaignName, action: 'add', creatureName: 'Orc', conditionLabel: 'charmed', dc: 12, ability: 'CHA' }) },
-        { name: 'logConcentrationSave', invoke: () => logConcentrationSave({ campaignName, creatureName: 'Gortha', roll: 14, bonus: 2, bonusDetail: '+2 CON', spellName: 'Fireball', dc: 15, success: true }) },
-        { name: 'logConditionSave', invoke: () => logConditionSave({ campaignName, creatureName: 'Gortha', roll: 13, bonus: 3, bonusDetail: '+3 WIS', conditionLabel: 'poisoned', abilityLabel: 'Wisdom', dc: 14, success: true }) },
-        { name: 'logHpChange', invoke: () => logHpChange({ campaignName, targetName: 'Orc', delta: -5, currentHp: 20, maxHp: 30, isHealing: false, isUnconscious: false }) },
-        { name: 'logNpcThreshold', invoke: () => logNpcThreshold(campaignName, 'Bandit Leader', -10, 5, 10) },
-    ])('$name resolves (never throws) and logs to console.error when addEntry rejects', async ({ invoke }) => {
+    // All six loggers share ONE contract: a rejected addEntry must never surface to the
+    // caller (resolves undefined) and must be logged loudly. One test exercises all six
+    // .catch clauses; a logger that loses its catch rejects the Promise.all and fails here.
+    it('every logger resolves undefined and console.errors when addEntry rejects', async () => {
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-        mockAddEntry.mockRejectedValueOnce(new Error('network down'));
+        for (let i = 0; i < 6; i += 1) mockAddEntry.mockRejectedValueOnce(new Error('network down'));
         try {
-            await expect(invoke()).resolves.toBeUndefined();
-            expect(mockAddEntry).toHaveBeenCalledTimes(1); // attempt happened, no retry storm
-            expect(consoleError).toHaveBeenCalledTimes(1); // swallowed loudly, not silently
+            const results = await Promise.all([
+                logInitiativeRoll(campaignName, 'Gortha', 15, 3),
+                logConditionEvent({ campaignName, action: 'add', creatureName: 'Orc', conditionLabel: 'charmed', dc: 12, ability: 'CHA' }),
+                logConcentrationSave({ campaignName, creatureName: 'Gortha', roll: 14, bonus: 2, bonusDetail: '+2 CON', spellName: 'Fireball', dc: 15, success: true }),
+                logConditionSave({ campaignName, creatureName: 'Gortha', roll: 13, bonus: 3, bonusDetail: '+3 WIS', conditionLabel: 'poisoned', abilityLabel: 'Wisdom', dc: 14, success: true }),
+                logHpChange({ campaignName, targetName: 'Orc', delta: -5, currentHp: 20, maxHp: 30, isHealing: false, isUnconscious: false }),
+                logNpcThreshold(campaignName, 'Bandit Leader', -10, 5, 10),
+            ]);
+            expect(results).toStrictEqual(Array(6).fill(undefined)); // swallowed, resolves undefined
+            expect(mockAddEntry).toHaveBeenCalledTimes(6); // one attempt per logger — no retry storm
+            expect(consoleError).toHaveBeenCalledTimes(6); // each rejection swallowed loudly, not silently
         } finally {
             consoleError.mockRestore();
         }

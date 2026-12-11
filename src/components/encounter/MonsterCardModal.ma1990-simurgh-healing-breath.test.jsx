@@ -1,36 +1,37 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // MA-1990 regression: Simurgh "Healing Breath (Costs 2 Actions)"
 // (legendary_actions[2]) shipped {name, description} only — the bare MA-0021
 // generic Expend chip SPENT TWO legendary uses (MA-1883 name-cost parse live)
 // and resolved NOTHING: no delegates_to, no numeric fields, and the row's
 // "regains 22 (4d10) Hit Points" prose never matches
-// extractDamageDiceFromDescription's /(?:Hit|Failure|Success):\s*\d+\s*\((\d+d\d+)/ —
-// final else console.error MA-0510 silent-burn (live-confirmed 2026-10-12:
-// spends {max:3, used:2}, ability_use-only log, popup null, Bandit held 5/11,
-// Simurgh 486/486, zero roll/hp_change entries).
+// extractDamageDiceFromDescription — final else console.error MA-0510
+// silent-burn (live-confirmed 2026-10-12: spends {max:3, used:2},
+// ability_use-only log, popup null, zero roll/hp_change entries).
 //
 // FIX shape = MA-1944 option-A precedent (orchestrator-adjudicated): flat
 // `advisory: "healing_breath"` + `advisory_message` carrying the full RAW
 // numerics. On legendary rows advisory PREEMPTS the numeric/delegate legs
-// (resolveLegendaryRowMechanic :755-762, after the gate spend) and routes
-// buildLegendaryAdvisoryPopup/Log — honest record-only spend. delegates_to
-// is NOT co-authored (MA-1975 exclusivity: the delegate lane :895-905 would
-// replace mechanicAction before the advisory branch could inspect the child;
-// a delegating press would force an unconditional Talon attack, MA-1847 axis).
+// (resolveLegendaryRowMechanic's advisory branch, after the gate spend) and
+// routes buildLegendaryAdvisoryPopup/Log — honest record-only spend.
+// delegates_to is NOT co-authored (MA-1975 exclusivity: the delegate lane
+// would replace mechanicAction before the advisory branch could inspect the
+// child; a delegating press would force an unconditional Talon attack,
+// MA-1847 axis).
 //
 // Trim fold (#751 rec): this file pins ONLY the Healing-Breath-unique faces —
 // the fixed row fingerprint (advisory shape + RAW numerics + MA-1883 cost-2)
 // and the honest press (spend 2 from the ROW NAME, advisory popup + record-only
-// ability_use, zero rolls, NO console MA-0510). Shared refusal gates are owned
-// elsewhere and are NOT re-pinned here: turn latch →
-// MonsterCardModal.legendary-uses.test.jsx :309-316 (per #735/#744/#751);
-// exhausted pool → same file :190-212; cost-2 insufficient-shortfall →
-// MonsterCardModal.ma1883-demogorgon-legendary-cast-spell.test.jsx :216-224
-// (+ service twin monsterLegendaryUses.ma1883-demogorgon-cast-a-spell.test.js
-// :238-242); own-turn refusal → MonsterCardModal.pounce-shadow-dragon.test.jsx
-// :300-305. Simurgh header economy (uses:3) + Talon-delegate + Soothing-Cry
-// sibling fingerprints → MonsterCardModal.ma1991-simurgh-soothing-cry.test.jsx
-// :136-147 — not re-pinned here. (cite-drift refresh #336T: was :138-148 pre-retag)
+// ability_use, zero rolls/heals, NO console MA-0510). Shared refusal gates are
+// owned elsewhere and are NOT re-pinned here: turn latch + exhausted pool →
+// MonsterCardModal.legendary-uses.test.jsx ("MA-0021 turn latch", "MA-0070
+// exhausted"); cost-2 insufficient-shortfall →
+// MonsterCardModal.ma1883-demogorgon-legendary-cast-spell.test.jsx ("economy
+// refusals burn nothing") (+ service twin
+// monsterLegendaryUses.ma1883-demogorgon-cast-a-spell.test.js); own-turn
+// refusal → MonsterCardModal.pounce-shadow-dragon.test.jsx ("own-turn click
+// refuses honestly"). Simurgh header economy (uses:3) + Talon-delegate +
+// Soothing-Cry sibling fingerprints →
+// MonsterCardModal.ma1991-simurgh-soothing-cry.test.jsx — not re-pinned here.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -119,7 +120,7 @@ const healingRow = () => simurgh().legendary_actions.find(a => a.name === 'Heali
 
 // ---- disk fingerprint ----
 describe('MA-1990 disk fingerprint: Simurgh Healing Breath flat advisory (MA-1944 option-A shape)', () => {
-  it('row keys exactly [name, advisory, advisory_message, description] — advisory "healing_breath", RAW numerics carried, description byte-unchanged, MA-1883 name-cost 2 (exact keys prove no delegates_to/numeric/economy co-authorship — MA-1975 exclusivity: the delegate lane :895-905 would replace mechanicAction before the advisory branch :755 can inspect the child)', () => {
+  it('row keys exactly [name, advisory, advisory_message, description] — advisory "healing_breath", RAW numerics carried, description byte-unchanged, MA-1883 name-cost 2 (exact keys prove no delegates_to/numeric/economy co-authorship — MA-1975 exclusivity: the delegate lane would replace mechanicAction before resolveLegendaryRowMechanic\'s advisory branch can inspect the child)', () => {
     const row = healingRow();
     expect(Object.keys(row)).toEqual(['name', 'advisory', 'advisory_message', 'description']);
     expect(row.name).toBe('Healing Breath (Costs 2 Actions)');
@@ -160,11 +161,10 @@ describe('MA-1990 MonsterCardModal press: Healing Breath spends 2 then lands the
   }
 
   // Refusal faces deliberately NOT re-pinned (fold rec #751, precedents
-  // #735/#744): same-boundary turn latch → legendary-uses.test.jsx :309-316;
-  // exhausted pool → same file :190-212; cost-2 shortfall →
-  // ma1883-demogorgon modal :216-224 (+ service twin :238-242);
-  // own-turn → pounce-shadow-dragon :300-305.
-  it('gated Expend chip renders, press spends 2 (3->1 left) and lands advisory popup + advisory ability_use record with the RAW numerics — zero rolls, NO console MA-0510', async () => {
+  // #735/#744): turn latch + exhausted pool → legendary-uses.test.jsx;
+  // cost-2 shortfall → ma1883-demogorgon modal (+ service twin);
+  // own-turn → pounce-shadow-dragon.test.jsx.
+  it('gated Expend chip renders, press spends 2 (3->1 left) and lands advisory popup + advisory ability_use record with the RAW numerics — zero rolls, zero heals, NO console MA-0510', async () => {
     renderSimurgh({ max: 3, used: 0 });
     const chip = laRow('Healing Breath').querySelector('.mc-dice-link-legendary');
     expect(chip).not.toBe(null);
@@ -189,6 +189,9 @@ describe('MA-1990 MonsterCardModal press: Healing Breath spends 2 then lands the
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
     expect(ROLLERS.rollDamage).not.toHaveBeenCalled();
     expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
+    // the "regains 22 (4d10) Hit Points" prose never becomes an actual heal
+    // (MA-1990's silent-burn axis: record-only, GM-enforced).
+    expect(entries.some(e => e.type === 'hp_change')).toBe(false);
     // MA-0510 dead-end is DEAD: no console error on the resolved press.
     expect(consoleSpy).not.toHaveBeenCalled();
   });

@@ -8,10 +8,11 @@
 // d20RollComputation.weakening-breath.test.js +
 // handlePlainDamage.weakening-breath.test.js, auto-success clock
 // weakeningBreathService.test.js + clearExpirationEffects.weakening-breath
-// .test.js. Near-miss giggling subtract-die POSITIVE bytes are owned by the
-// MA-0093 subtract-die lane (only its null-negative against this regex's
-// prefix anchor lives here).
-// @maintained-by-ai 2026-10-18
+// .test.js. The MA-0093 giggling subtract-die clause is owned wholesale by
+// MonsterCardHelpers.subtract-die.test.js (different parser, different te);
+// its text can never reach this regex (no prefix anchor, no parenthesized
+// die), so no near-miss pin for it lives here.
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect } from 'vitest';
 import { parseWeakeningBreathClause } from './MonsterCardHelpers.js';
 import monstersData from '../../../public/data/monsters.json';
@@ -57,13 +58,13 @@ describe('MA-0102 parseWeakeningBreathClause', () => {
     });
   });
 
-  it('is byte-inert null for nullish input, plain damage rows, the copper Slowing Breath rider, and near-miss giggling bytes', () => {
+  it('is byte-inert null for undefined/non-string input, plain damage rows, and the copper Slowing Breath rider', () => {
     expect(parseWeakeningBreathClause(null)).toBeNull();
-    expect(parseWeakeningBreathClause(undefined)).toBeNull();
+    expect(parseWeakeningBreathClause(undefined)).toBeNull(); // the action?.save_effect shape MonsterCardModal hands in
+    expect(parseWeakeningBreathClause(42)).toBeNull(); // typeof guard branch
     expect(parseWeakeningBreathClause('66 (12d10) Fire damage. Success: Half damage.')).toBeNull();
     const slowing = monstersData.find(m => m.index === 'adult-copper-dragon').actions
       .find(a => a.name === 'Slowing Breath');
     expect(parseWeakeningBreathClause(slowing.save_effect)).toBeNull();
-    expect(parseWeakeningBreathClause('the target rolls 1d6 whenever it makes an ability check or attack roll and subtracts the number rolled')).toBeNull();
   });
 });

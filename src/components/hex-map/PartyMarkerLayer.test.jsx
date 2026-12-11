@@ -1,8 +1,13 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import PartyMarkerLayer from './PartyMarkerLayer.jsx';
 import { hexToPixel, hexToSVGPath } from '../../services/maps/hexMapUtils.js';
+
+// Unit-contract file for PartyMarkerLayer: render guard, hex-center wiring,
+// prop-driven menu visibility/actions, and the drag lane. The right-click
+// GESTURE (pointer capture seam, menu mounting through the svg root) is owned
+// by PartyMarkerLayer.context-menu-real-mouse.test.jsx — not duplicated here.
 
 const HEX_SIZE = 30;
 
@@ -19,7 +24,6 @@ function makeProps(overrides = {}) {
         travelMode: 'inactive',
         svgRef: { current: null },
         contextMenuOpen: false,
-        onContextMenu: vi.fn(),
         ...overrides,
     };
 }
@@ -98,30 +102,11 @@ describe('PartyMarkerLayer', () => {
                 expect(screen.queryByText(item)).not.toBeInTheDocument();
             }
         });
-    });
 
-    describe('context menu interactions', () => {
-        it('forwards the marker position to onContextMenu on right-click', () => {
-            const { props, container } = renderMarker({ position: { col: 5, row: 3 } });
-            fireEvent.contextMenu(container.querySelector('g.party-marker-layer path'));
-            expect(props.onContextMenu).toHaveBeenCalledWith(5, 3);
-        });
-
-        it.each([
-            { travelMode: 'inactive', items: [['Start Encounter', 'onEncounter', [5, 3]]] },
-            {
-                travelMode: 'active',
-                items: [['Advance One Hex', 'onAdvance', []], ['Cancel Travel', 'onCancelTravel', []]],
-            },
-        ])('invokes each $travelMode menu action from its hit target', ({ travelMode, items }) => {
-            const { props, container } = renderMarker({ contextMenuOpen: true, travelMode, position: { col: 5, row: 3 } });
-            const hits = container.querySelectorAll('.party-menu-hit');
-            expect(hits).toHaveLength(items.length);
-            items.forEach(([label, callbackName, args], i) => {
-                expect(screen.getByText(label)).toBeInTheDocument();
-                fireEvent.click(hits[i]);
-                expect(props[callbackName]).toHaveBeenCalledWith(...args);
-            });
+        it('Start Encounter invokes onEncounter with the marker position', () => {
+            const { props, container } = renderMarker({ contextMenuOpen: true, travelMode: 'inactive', position: { col: 5, row: 3 } });
+            fireEvent.click(container.querySelector('.party-menu-hit'));
+            expect(props.onEncounter).toHaveBeenCalledWith(5, 3);
         });
     });
 
@@ -139,7 +124,7 @@ describe('PartyMarkerLayer', () => {
             { label: 'right-click', opts: { button: 2 } },
             { label: 'travel active', opts: { travelMode: 'active' } },
             { label: 'drop outside map bounds', opts: { svgPoint: { x: 3000, y: 3000 } } },
-       ])('does not move the marker on $label', ({ opts }) => {
+        ])('does not move the marker on $label', ({ opts }) => {
             const { props, move, release } = simulateDrag(opts);
             move();
             release();

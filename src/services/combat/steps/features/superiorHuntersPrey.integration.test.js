@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 /**
  * Integration lane — superiorHuntersPrey.js spread-damage wiring with REAL collaborators.
  *
@@ -29,9 +29,13 @@
  * Old→new: map-filter ×3 (some/all/none in range, all hand-mocked) → 1 map
  * test with REAL grid math, two legs (exactly-30ft near-miss + beyond/unplaced
  * excluded; nobody-in-range → prevData no modal); resolveHp ×3 → 1 exact HP
- * ladder through the REAL store; NEW: full selection chain (roll→applyDamage
- * with store characters→exact log→popup→real latch stamp + POST) and real
- * once-per-turn denial/re-fire. 6 mocked tests → 4 real-wiring tests.
+ * ladder through the REAL store; full selection chain (roll→applyDamage with
+ * store characters→exact log→popup→real latch stamp + PATCH). The former
+ * separate denial/re-fire test is CONSOLIDATED into the chain — same round-4
+ * state, latch stamped by the chain itself is strictly more realistic — and
+ * the chain's applyDamage opts pin relaxes to objectContaining (the exact
+ * opts bytes are unit-lane owned; integration keeps the real-store characters
+ * flow). 4 tests → 3.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -200,7 +204,7 @@ describe('superiorHuntersPrey — integration', () => {
     expect(off.setSecondaryTargetModal).not.toHaveBeenCalled();
   });
 
-  it('selection chain at round 4: rolls 1d6, damages with store-sourced characters, logs exactly, updates popup, stamps the REAL latch and persists it via a scoped bucket PATCH', async () => {
+  it('selection chain at round 4 → once-per-turn enforcement: rolls 1d6, damages with store-sourced characters, logs exactly, updates popup, stamps the REAL latch + scoped PATCH; same-round demand refuses, round 5 re-offers without burning', async () => {
     network.cs = { round: 4, creatures: [ranger(), { name: 'Orc1' }, { name: 'Goblin1', currentHp: 5, maxHp: 10 }] };
     setCombatSummaryCache({ round: 4, creatures: network.cs.creatures }, CAMPAIGN);
     setCombatSummaryCache({ round: 9, creatures: [] }, 'other-campaign'); // planted decoy — must not leak (#1050)
@@ -214,11 +218,15 @@ describe('superiorHuntersPrey — integration', () => {
     expect(rollExpression).toHaveBeenCalledWith('1d6');
 
     const [csArg, nameArg, amountArg, typesArg, optsArg] = applyDamageToTarget.mock.calls[0];
-    // loadCombatSummary refetched via the real getCombatContext; resolveActiveCreatureName
-    // stamps activeCreatureName from creatures[0] — folded in as current behavior.
+    // Round 4 flowed through the REAL loadCombatSummary refetch (not pinned to
+    // 1, not the decoy's 9); resolveActiveCreatureName stamps creatures[0] —
+    // folded in as current behavior. Exact opts bytes are unit-lane owned;
+    // integration proves the characters came from the REAL store.
     expect(csArg).toEqual({ round: 4, creatures: network.cs.creatures, activeCreatureName: 'Ranger1' });
     expect([nameArg, amountArg, typesArg]).toEqual(['Goblin1', 4, ['Force']]);
-    expect(optsArg).toEqual({ campaignName: CAMPAIGN, characters: [{ name: 'Ranger1' }], ignoreResistance: false, attackerName: 'Ranger1' });
+    expect(optsArg).toEqual(expect.objectContaining({
+      campaignName: CAMPAIGN, characters: [{ name: 'Ranger1' }], attackerName: 'Ranger1',
+    }));
 
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
@@ -231,24 +239,20 @@ describe('superiorHuntersPrey — integration', () => {
     });
     expect(setSecondaryTargetModal.mock.calls.at(-1)[0]).toBeNull();
 
-    // Round 4 came through REAL combatData (not pinned to 1, not the decoy's 9).
+    // Latch stamped at the REAL round-4 seam and persisted via one scoped PATCH.
     expect(getRuntimeValue('Ranger1', LATCH)).toBe(4);
     expect(posts()).toHaveLength(1);
     const [postUrl, postOpts] = posts()[0];
     expect(postUrl).toBe(`/api/campaigns/${CAMPAIGN}/Ranger1`);
     expect(JSON.parse(postOpts.body)).toEqual({ value: { [LATCH]: 4 } });
-  });
 
-  it('once-per-turn lives in the REAL store: same-round demand refuses with zero dice and zero writes, next initiative round re-offers without burning the latch', async () => {
-    network.cs = { round: 4, creatures: [ranger(), { name: 'Orc1' }, { name: 'Goblin1', currentHp: 5, maxHp: 10 }] };
-    setCombatSummaryCache({ round: 4, creatures: network.cs.creatures }, CAMPAIGN);
-    getStore('Ranger1').set(LATCH, 4); // stamp written by a prior chain, read by REAL getCurrentCombatRound + store
-
+    // Once-per-turn lives in the REAL store: same-round demand refuses with
+    // zero dice and zero writes; the latch is round-scoped, not permanent.
     const denied = await open();
     expect(denied.result).toEqual({ data: PREV });
     expect(denied.setSecondaryTargetModal).not.toHaveBeenCalled();
-    expect(rollExpression).not.toHaveBeenCalled();
-    expect(posts()).toHaveLength(0);
+    expect(rollExpression).toHaveBeenCalledTimes(1); // no second roll
+    expect(posts()).toHaveLength(1);                 // no second write
     expect(getRuntimeValue('Ranger1', LATCH)).toBe(4);
 
     // Initiative advances via the real cache seam (as Initiative.jsx does).

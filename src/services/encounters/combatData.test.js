@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 /**
  * Lane: canonical combat-data cache seam — src/services/encounters/combatData.js.
  * Pins the in-memory per-campaign combatSummary cache, the transport load via
@@ -13,29 +13,40 @@
  *
  * Cite split (do not duplicate here):
  *   - Shim re-export identity + MA-1966 top-level-wins: src/encounters/combatData.test.js
- *   - URL-encoded change-data tuple (encodeURIComponent): src/services/rules/combat/damageUtils.test.js:175
+ *   - URL-encoded change-data tuple (encodeURIComponent) + the per-mode
+ *     transport-failure taxonomy (not-ok / absent key / reject → all null):
+ *     src/services/rules/combat/damageUtils.test.js
+ *   - Strict-load throw lane: combatData.strict-load.test.js (sibling)
+ *   - Ack-publish version gate (setCombatSummaryCacheIfCurrent):
+ *     combatData.cache-publish-gate.test.js (sibling)
  *   - Consumer-side real-cache decoy run: superiorHuntersPrey.integration.test.js (#1059)
  *
- * Defect-root cites (#1052 evidence chain, falsifiable at this root):
- *   #1052  getCombatSummary(undefined) → null (combatData.js:48) → getCurrentCombatRound
- *          const-1 fallback (combatData.js:81) → epitome/colossusSlayer/crusher
- *          once-per-rest latches stamp round 1. Pinned exactly in the key-miss table.
- *   #1050  Off-campaign cache entries are decoys — a miss on any other key must read
- *          null / round 1, never the primed campaign's live summary.
+ * Defect-root cites (falsifiable at this root):
+ *   #1052  getCombatSummary(undefined) → null → getCurrentCombatRound's round-1
+ *          fallback → epitome/colossusSlayer/crusher once-per-rest latches stamp
+ *          round 1. Pinned exactly in the key-miss table.
+ *   #1050  Off-campaign cache entries are decoys — a miss on any other key must
+ *          read null / round 1, never the primed campaign's live summary.
  *   #940   Round fallback honesty: absent round reads as 1 at every seam, never wall-clock.
+ *   #945   Failed load NEVER writes the cache — the previous summary survives
+ *          untouched until an explicit SSE null-clear (latch semantics).
  *   #967   resolveActiveCreatureName ladder exact winner: API bytes > creatures[0] >
- *          campaign-scoped cache — and loadActiveCreatureName deliberately SKIPS creatures[0].
- *   #1010  Plain transport tuple; encoding covered upstream at damageUtils.test.js:175.
+ *          campaign-scoped cache — and loadActiveCreatureName deliberately SKIPS
+ *          creatures[0].
+ *   #1010  Plain transport tuple; encoding covered upstream at damageUtils.test.js.
  *
- * #1074-fix (2026-10-22): the ladder's third leg was getRuntimeValue('campaign',
- *   'activeCreatureName', campaignName) — campaignName was a 3rd arg to an arity-2
- *   signature (useRuntimeState.js:63; store Map keyed by characterKey ONLY, :4/:21-26),
- *   so the campaign was structurally discarded and the read resolved against the
- *   CURRENT-context store: cross-campaign bleed. Both sites now route through
- *   getActiveCreatureName(campaignName) — the module's own campaign-keyed accessor.
- *   Runtime-store abstinence + REAL-store cross-context capture pinned below.
- *   Systemic arity infra (1317+ call sites, useRuntimeState.js signature untouched here):
- *   deferred ledger #1517/#1520; arity pin-home spellPreparationService.resource-flow.test.js:427-428 (unflipped — pins spellPrep tuples, not combatData).
+ * #1074-fix: the ladders' third leg was getRuntimeValue('campaign',
+ *   'activeCreatureName', campaignName) — campaignName was a 3rd arg to an
+ *   arity-2 signature (the runtime store Map is keyed by characterKey ONLY),
+ *   so the campaign was structurally discarded and the read resolved against
+ *   the CURRENT-context store: cross-campaign bleed. Both sites now route
+ *   through getActiveCreatureName(campaignName) — the module's own
+ *   campaign-keyed accessor. Runtime-store abstinence is pinned two ways: the
+ *   armed spy tripwire in every ladder row, and the REAL-store cross-context
+ *   capture below. Systemic arity infra (1317+ call sites, useRuntimeState
+ *   signature untouched here): deferred ledger #1517/#1520; arity pin-home
+ *   spellPreparationService.resource-flow.test.js (unflipped — pins spellPrep
+ *   tuples, not combatData).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import * as combatData from './combatData.js';
@@ -68,21 +79,15 @@ function stubFetch(payload, ok = true) {
   return fetchMock;
 }
 
-function stubFetchReject() {
-  const fetchMock = vi.fn().mockRejectedValue(new Error('network error'));
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
-}
-
 describe('combatData cache seam', () => {
   let runtimeSpy;
 
   beforeEach(() => {
-    // #1074-fix: combatData must NEVER consult the runtime store — the old :29/:59
-    // fallback's campaignName arg was structurally ignored (arity-2 read), resolving
-    // cross-campaign against the current-context store. Spy stays armed as a tripwire:
-    // any call is a regression (abstinence pins in both ladder describes). Ladder legs
-    // are now explicit cache seeds (#1057 determinism).
+    // #1074-fix: combatData must NEVER consult the runtime store — the old
+    // fallback's campaignName arg was structurally ignored (arity-2 read),
+    // resolving cross-campaign against the current-context store. Spy stays
+    // armed as a tripwire: any call is a regression (abstinence pins in both
+    // ladder describes). Ladder legs are now explicit cache seeds (#1057 determinism).
     runtimeSpy = vi.spyOn(useRuntimeState, 'getRuntimeValue').mockReturnValue(null);
     combatData.setCombatSummaryCache(null, CAMPAIGN);
     combatData.setCombatSummaryCache(null, OFF_CAMPAIGN);
@@ -112,18 +117,23 @@ describe('combatData cache seam', () => {
       expect(combatData.getActiveCreatureName(CAMPAIGN)).toBe(nameExpect);
     });
 
-    // #1052 ROOT (:48 → :81) + #1050 decoy: with a live summary cached for
-    // CAMPAIGN, every other key must read the honest miss — never the decoy.
-    it.each([
-      ['unknown campaign', OFF_CAMPAIGN],
-      ['undefined campaign (#1052: latches see round 1)', undefined],
-      ['null campaign', null],
-      ['empty-string campaign', ''],
-    ])('campaign-key miss → null / round 1 with decoy primed: %s', (_label, key) => {
+    // #1052 ROOT + #1050 decoy: with a live summary cached for CAMPAIGN, every
+    // other key must read the honest miss — never the decoy. The unknown-key row
+    // takes the Map-miss path; the falsy row takes the !campaignName guard path.
+    it('unknown campaign key reads null / round 1 — never the primed decoy (#1050)', () => {
       combatData.setCombatSummaryCache(serveSummary(), CAMPAIGN);
-      expect(combatData.getCombatSummary(key)).toBeNull();
-      expect(combatData.getCurrentCombatRound(key)).toBe(1);
-      expect(combatData.getActiveCreatureName(key)).toBeNull();
+      expect(combatData.getCombatSummary(OFF_CAMPAIGN)).toBeNull();
+      expect(combatData.getCurrentCombatRound(OFF_CAMPAIGN)).toBe(1);
+      expect(combatData.getActiveCreatureName(OFF_CAMPAIGN)).toBeNull();
+    });
+
+    it('falsy campaign keys read null / round 1 — never the decoy (#1052: undefined latches see round 1)', () => {
+      combatData.setCombatSummaryCache(serveSummary(), CAMPAIGN);
+      for (const key of [undefined, null, '']) {
+        expect(combatData.getCombatSummary(key)).toBeNull();
+        expect(combatData.getCurrentCombatRound(key)).toBe(1);
+        expect(combatData.getActiveCreatureName(key)).toBeNull();
+      }
     });
 
     it('null clears only its own campaign; other campaigns survive (combat-scoped clear)', () => {
@@ -148,14 +158,14 @@ describe('combatData cache seam', () => {
       expect(combatData.getCurrentCombatRound(CAMPAIGN)).toBe(4);
     });
 
-    // #967 exact winners, through combatData's own resolveActiveCreatureName
-    // (:23-33). Top-level-vs-baked MA-1966 merge lives upstream in getCombatContext
+    // #967 exact winners, through combatData's own resolveActiveCreatureName.
+    // Top-level-vs-baked MA-1966 merge lives upstream in getCombatContext
     // and is pinned at src/encounters/combatData.test.js — these stubs carry no
     // top-level activeCreatureName key so transport never overwrites these bytes.
     // #1074 decoy flip: the old third leg 'runtime top-level wins' pinned the DEFECT —
     // getRuntimeValue('campaign', 'activeCreatureName', campaignName) ignores campaignName
-    // (arity-2, useRuntimeState.js:63) and reads the current-context store. The leg is now
-    // the campaign-keyed cache; OFF_CAMPAIGN decoy proves it is never crossed.
+    // (arity-2) and reads the current-context store. The leg is now the
+    // campaign-keyed cache; the OFF_CAMPAIGN decoy proves it is never crossed.
     it.each([
       ['API bytes beat contradicting cache',
         { round: 4, activeCreatureName: 'Thorndeer', creatures: SUMMARY.creatures }, 'CachedImp', 'Thorndeer'],
@@ -181,43 +191,40 @@ describe('combatData cache seam', () => {
       expect(runtimeSpy).not.toHaveBeenCalled(); // #1074-fix abstinence: arity-violating read purged
     });
 
-    // #945 degenerate legs: the store is NEVER written on failure — the previous
-    // cache survives untouched until an explicit SSE null-clear (latch semantics).
-    // getCombatContext swallows both stubbed transport failures and returns null,
-    // so all three legs land at loadCombatSummary's empty-result branch (its own
-    // catch at :43 is defense-in-depth, unreachable through stubbed fetch).
-    it.each([
-      ['HTTP 500', () => stubFetch(null, false)],
-      ['fetch rejects', () => stubFetchReject()],
-      ['combatSummary null', () => stubFetch(null)],
-    ])('failed load returns null trio and leaves the cache untouched (%s)', async (_label, stub) => {
+    // #945 latch semantics: the cache is NEVER written on a failed load — the
+    // previous summary survives untouched until an explicit SSE null-clear.
+    // getCombatContext swallows the transport failure (lenient) as null, so the
+    // load lands at loadCombatSummary's empty-result branch without writing.
+    // The per-mode failure taxonomy (not-ok / reject / absent key) is pinned at
+    // damageUtils.test.js — all three modes take this same branch here.
+    it('failed load returns the null trio and leaves the previous cache untouched (#945 latch)', async () => {
       const previous = { round: 2, creatures: [] };
       combatData.setCombatSummaryCache(previous, CAMPAIGN);
-      stub();
+      stubFetch(null, false); // HTTP 500
       expect(await combatData.loadCombatSummary(CAMPAIGN)).toBeNull();
       expect(await combatData.loadActiveCreatureName(CAMPAIGN)).toBeNull();
       expect(await combatData.loadCurrentCombatRound(CAMPAIGN)).toBe(1);
       expect(combatData.getCombatSummary(CAMPAIGN)).toBe(previous);
     });
 
-    it.each([
-      ['undefined', undefined],
-      ['null', null],
-      ['empty string', ''],
-    ])('falsy campaign name is never fetched: %s (#1052 load leg)', async (_label, key) => {
+    it('falsy campaign names never fetch: every load leg short-circuits (#1052 load leg)', async () => {
       const fetchMock = stubFetch(serveSummary());
-      expect(await combatData.loadCombatSummary(key)).toBeNull();
-      expect(await combatData.loadActiveCreatureName(key)).toBeNull();
-      expect(await combatData.loadCurrentCombatRound(key)).toBe(1);
+      for (const key of [undefined, null, '']) {
+        expect(await combatData.loadCombatSummary(key)).toBeNull();
+        expect(await combatData.loadActiveCreatureName(key)).toBeNull();
+        expect(await combatData.loadCurrentCombatRound(key)).toBe(1);
+      }
       expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 
   describe('loadActiveCreatureName ladder divergence (#967)', () => {
     // Deliberately DIFFERENT from loadCombatSummary: this path never adopts
-    // creatures[0] — only explicit API bytes, then the campaign-keyed cache (:52-66).
-    // #1074 decoy flip: second leg was the runtime store (campaignName structurally
-    // ignored at :59 — arity-2 read); now getActiveCreatureName(campaignName).
+    // creatures[0] — only explicit API bytes, then the campaign-keyed cache.
+    // #1074 decoy flip: the second leg was the runtime store (campaignName
+    // structurally ignored — arity-2 read); now getActiveCreatureName(campaignName).
+    // #1348: identical no-name transport with own-cache HIT vs MISS gives
+    // distinct bytes — rows 2-3 below.
     it.each([
       ['explicit API name wins over contradicting cache',
         { round: 1, activeCreatureName: 'Thorndeer', creatures: SUMMARY.creatures }, 'CachedImp', 'Thorndeer'],
@@ -238,16 +245,15 @@ describe('combatData cache seam', () => {
   });
 
   describe('#1074-fix cross-context bleed capture (REAL runtime store, not mock arguments)', () => {
-    // Pre-fix bytes (:29/:59): getRuntimeValue('campaign', 'activeCreatureName', campaignName)
-    // — 3rd arg discarded by the arity-2 signature (useRuntimeState.js:63); store Map is
-    // keyed by characterKey ONLY (useRuntimeState.js:4/:21-26), so the fallback resolved
-    // against whatever campaign the CURRENT context had loaded. Lane primed fix#71-style:
-    // test-campaign round 7, other-campaign round 5. The runtime byte is written through
-    // the REAL setRuntimeValue path so the pre-fix capture is live-store, not spy-fed.
+    // Pre-fix defect: both ladder third-legs read the CURRENT-context store
+    // (arity-2 getRuntimeValue discarded campaignName), so an OFF_CAMPAIGN read
+    // adopted test-campaign's live byte. The capture primes the REAL store and
+    // drives BOTH load legs against OFF_CAMPAIGN: honest null / no-name results,
+    // byte left live and never consulted, own lanes sealed.
     async function primeCurrentContextStore() {
       stubFetch({ round: 5, creatures: [] }); // transport carries no active name (stubFetch wraps into combatSummary)
-      // Delegate the spy byte-for-byte to the REAL store impl (useRuntimeState.js:72-75)
-      // so PRE-fix bytes actually capture the bleed instead of being neutralized by null.
+      // Delegate the spy to the REAL store impl so PRE-fix bytes actually
+      // capture the bleed instead of being neutralized by null.
       runtimeSpy.mockImplementation((characterKey, propertyName) => {
         const store = useRuntimeState.getStore(characterKey);
         return store.has(propertyName) ? store.get(propertyName) : null;
@@ -257,38 +263,21 @@ describe('combatData cache seam', () => {
       expect(useRuntimeState.getStore('campaign').get('activeCreatureName')).toBe('CurrentContextImp');
     }
 
-    it('loadActiveCreatureName(OFF_CAMPAIGN) never adopts the current-context runtime byte', async () => {
+    it('neither load leg adopts the current-context runtime byte — OFF reads stay honest, CAMPAIGN lane sealed', async () => {
       combatData.setCombatSummaryCache({ round: 7, creatures: [], activeCreatureName: 'TestActive7' }, CAMPAIGN);
       combatData.setCombatSummaryCache({ round: 5, creatures: [] }, OFF_CAMPAIGN);
       await primeCurrentContextStore();
-      // OFF cache has no name, OFF transport has no name → honest null.
-      // Pre-fix capture: returned 'CurrentContextImp' (test-campaign's byte, bled cross-campaign).
+      // Pre-fix capture: both legs adopted 'CurrentContextImp' (test-campaign's
+      // byte, bled cross-campaign through the arity-violating read).
       expect(await combatData.loadActiveCreatureName(OFF_CAMPAIGN)).toBeNull();
-      expect(useRuntimeState.getStore('campaign').get('activeCreatureName')).toBe('CurrentContextImp'); // byte still live, simply never consulted
-      expect(combatData.getActiveCreatureName(OFF_CAMPAIGN)).toBeNull();
-    });
-
-    it('loadCombatSummary(OFF_CAMPAIGN) never mutates+caches a cross-context runtime name', async () => {
-      combatData.setCombatSummaryCache({ round: 7, creatures: [], activeCreatureName: 'TestActive7' }, CAMPAIGN);
-      await primeCurrentContextStore();
-      // Pre-fix capture: fromApi.activeCreatureName was mutated to 'CurrentContextImp' and
-      // cached under OFF_CAMPAIGN at :41 — bleed persisted in the campaign cache.
       const result = await combatData.loadCombatSummary(OFF_CAMPAIGN);
       expect(result).toEqual({ round: 5, creatures: [] });
       expect(result.activeCreatureName).toBeUndefined();
+      // The byte is still live in the store — simply never consulted.
+      expect(useRuntimeState.getStore('campaign').get('activeCreatureName')).toBe('CurrentContextImp');
       expect(combatData.getActiveCreatureName(OFF_CAMPAIGN)).toBeNull();
-      expect(combatData.getCurrentCombatRound(OFF_CAMPAIGN)).toBe(5); // OFF keeps its own round-5 decoy
-      expect(combatData.getActiveCreatureName(CAMPAIGN)).toBe('TestActive7'); // CAMPAIGN lane stays sealed
-    });
-
-    it('#1348 distinguishable pair: same no-name transport — own-cache-hit vs own-cache-miss give distinct bytes', async () => {
-      await primeCurrentContextStore();
-      // Arm 1: own cache named → cache byte wins, not the runtime byte.
-      combatData.setCombatSummaryCache({ round: 5, creatures: [], activeCreatureName: 'OwnCacheName' }, OFF_CAMPAIGN);
-      expect(await combatData.loadActiveCreatureName(OFF_CAMPAIGN)).toBe('OwnCacheName');
-      // Arm 2: own cache nameless → null, not 'OwnCacheName' residue, not 'CurrentContextImp'.
-      combatData.setCombatSummaryCache({ round: 5, creatures: [] }, OFF_CAMPAIGN);
-      expect(await combatData.loadActiveCreatureName(OFF_CAMPAIGN)).toBeNull();
+      expect(combatData.getActiveCreatureName(CAMPAIGN)).toBe('TestActive7'); // CAMPAIGN lane sealed
+      expect(runtimeSpy).not.toHaveBeenCalled(); // call-level abstinence — same pin as the ladder rows
     });
   });
 });

@@ -1,33 +1,21 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // Lane: procedural overland map generation (terrain grid + rivers) for fixed seeds.
 // Flagship shape: byte-exact full-map pins for fixed seeds — terrain grids as row
-// strings (legend below, consumed row-major), exact terrain census counts per type,
-// exact river key arrays, and one river-continuity tripwire per output family.
-// Any change to RNG order, thresholds, framing, beaches, lakes, river tracing, or
-// weighting rewrites these bytes.
-// Cited, not re-driven (owner lanes):
-//   hexMapUtils.test.js T1 ...... hexKey key bytes (rivers are checked as terrain-key
-//                                 MEMBERSHIP here; the old /^\d+,\d+$/ regex duplicate is purged #1170)
-//   hexMapUtils.test.js T5b ..... offsetNeighbors exact six (used here only as oracle for
-//                                 the river-chain continuity tripwire, formula not re-derived)
-// Seed sensitivity is pinned as distinct golden bytes across seeds (#1160: same-seed
-// self-compares banned; determinism re-armed via goldens #1057). No wall-clock game
-// state (#app): the only unseeded call proves the Math.random entropy fallback exists.
-// Old->new map: property-shape test -> T1 exact object; keys-for-all-hexes(gs5) +
-// minimum-grids -> T-min; valid-terrain-types + edge-water-frame + beaches-exist +
-// non-water-interior + distribution>=4 -> T1 census (exact counts subsume presence loops
-// #890); rivers-valid-keys regex + rivers-exist + rivers-reference-terrain -> T-rivers
-// (exact set + membership + one adjacency tripwire #1099); deterministic-same-seed ->
-// retired, goldens are the determinism pins (#1160/#1057); different-seeds -> T-seeds
-// distinct bytes; no-seed-differs -> T-entropy; weights-change-distribution ->
-// T-weights golden bytes (both w<1 and w>1 legs visible #1035); weights-ignore-
-// non-object -> T-coerce bytes-equal-to-base; standalone invalid-inputs + plains-only +
-// empty-terrain -> T-rivers-zero table; standalone valid-keys + exists-in-terrain ->
-// T-downhill exact bytes; standalone consistent-self-compare -> retired (#1160).
+// strings (legend below, consumed row-major) and exact river key arrays. Any change
+// to RNG order, thresholds, framing, beaches, lakes, river tracing, or weighting
+// rewrites these bytes.
+// Determinism: the goldens ARE the pins — same-seed self-compares are banned
+// (#1160; determinism re-armed via goldens #1057). Seed sensitivity is pinned as
+// distinct golden bytes across seeds. Checks DERIVED from the pinned goldens
+// (census counts, river-key membership, adjacency tripwires) are functions of the
+// test's own constants and can never fail independently — not here. Key-format
+// bytes owned by hexMapUtils.test.js T1 (#1170). No wall-clock game state (#app):
+// the only unseeded call proves the Math.random entropy fallback exists (T-entropy).
+// Sibling wiring-only coverage (both MOCK this module): regenerateMap.test.js,
+// GenerateTerrainModal.test.jsx.
 import { describe, it, expect, vi } from 'vitest';
 import { generateHexTerrain, generateRiversFromTerrain } from './hexTerrainGenerator.js';
 import { TERRAIN_TYPES } from '../../config/outdoorConfig.js';
-import { offsetNeighbors } from './hexMapUtils.js';
 
 const VALID_TERRAIN_IDS = new Set(TERRAIN_TYPES.map((t) => t.id));
 
@@ -50,17 +38,6 @@ function expandGrid(rows) {
   return terrain;
 }
 
-function censusOf(rows) {
-  const census = {};
-  for (const row of rows) {
-    for (const ch of row) {
-      const id = Object.keys(LEGEND).find((k) => LEGEND[k] === ch);
-      census[id] = (census[id] || 0) + 1;
-    }
-  }
-  return census;
-}
-
 // Flagship: gridSize 10 (9 cols x 10 rows — the square-board law), seed 42.
 const FLAG_ROWS = [
   'WWWWWWWWW',
@@ -79,42 +56,26 @@ const FLAG_RIVERS = ['1,2', '1,3', '2,3'];
 
 describe('hexTerrainGenerator', () => {
   describe('generateHexTerrain', () => {
-    // T1 — flagship full-map bytes: exact terrain map (which pins the water edge
-    // frame, every beach, the noise/threshold grid, and lake flooding), the exact
-    // census per terrain type (#890), and the config-id contract. The last row/col
-    // bytes exercise sampleNoiseGrid's clamps (#1035).
-    it('generateHexTerrain({gridSize:10,seed:42}) pins the full map bytes, census, and config ids', () => {
+    // Flagship full-map bytes: the exact terrain map (water edge frame, every
+    // beach, the noise/threshold grid, lake flooding) and the exact river set
+    // (moisture-sorted sources flowing downhill to water-frame mouths; insertion
+    // order is part of the pin). The config-id loop cross-checks the generator's
+    // emitted ids against the LIVE TERRAIN_TYPES config — something the test-
+    // local LEGEND constant cannot. Last row/col bytes exercise sampleNoiseGrid's
+    // clamps (#1035).
+    it('generateHexTerrain({gridSize:10,seed:42}) pins the full map bytes and river set', () => {
       const result = generateHexTerrain({ gridSize: 10, seed: 42 });
       expect(result.terrain).toEqual(FLAG_TERRAIN);
-      expect(censusOf(FLAG_ROWS)).toEqual({ water: 34, beach: 26, forest: 6, mountains: 8, hills: 16 });
+      expect(result.rivers).toEqual(FLAG_RIVERS);
       for (const type of Object.values(result.terrain)) {
         expect(VALID_TERRAIN_IDS.has(type)).toBe(true);
       }
     });
 
-    // T-rivers — exact river set once (#1099): insertion order from moisture-sorted
-    // sources, each river flowing downhill to a water-frame mouth ("3,9" / water mouth
-    // included). Membership in terrain's own keys is the consumer key contract — key
-    // format bytes are owned by hexMapUtils.test.js T1 (#1170), so no regex here.
-    // One adjacency tripwire proves chains, not scattered dots; neighbor bytes owned
-    // by hexMapUtils.test.js T5.
-    it('generateHexTerrain({gridSize:10,seed:42}) emits the exact river set as connected terrain-key chains', () => {
-      const result = generateHexTerrain({ gridSize: 10, seed: 42 });
-      expect(result.rivers).toEqual(FLAG_RIVERS);
-      for (const riverHex of result.rivers) {
-        expect(FLAG_TERRAIN).toHaveProperty(riverHex);
-      }
-      const riverSet = new Set(result.rivers);
-      const adjacencyFound = result.rivers.some((k) => {
-        const [col, row] = k.split(',').map(Number);
-        return offsetNeighbors(col, row).some((n) => riverSet.has(`${n.col},${n.row}`));
-      });
-      expect(adjacencyFound).toBe(true);
-    });
-
-    // T-seeds — seed sensitivity as distinct golden bytes; each golden re-run is the
-    // determinism pin (#1160 bans self-compares, #1057 re-arm). s7's river chain runs
-    // off the lone ridge to the left water frame; s123 honestly produces zero rivers.
+    // Seed sensitivity as distinct golden bytes; each golden re-run is the
+    // determinism pin (#1160 bans self-compares, #1057 re-arms). Both boards
+    // honestly produce zero rivers — their interiors never clear the source
+    // elevation gate — so the sensitivity lives entirely in the grid bytes.
     it.each([
       [
         7,
@@ -128,8 +89,10 @@ describe('hexTerrainGenerator', () => {
       expect(result.rivers).toEqual(rivers);
     });
 
-    // T-min — degenerate honest grids (#945): every hex is an edge, so the water
-    // frame covers the whole map and no river can form, for any seed.
+    // Degenerate honest grids (#945): every hex is an edge, so the water frame
+    // covers the whole map and no river can form, for any seed. Both rows stay:
+    // gridSize 1 hits sampleNoiseGrid's hexCols===1 divisor guard, gridSize 2
+    // the division branch.
     it.each([
       [1, { '0,0': 'water' }],
       [
@@ -144,28 +107,30 @@ describe('hexTerrainGenerator', () => {
     });
 
     // Returned effective seed (SD backlog 2026-11-12): the twin generate modal
-    // stores result.seed on the created map doc so terrain maps are
-    // reproducible from disk. A typed seed (0 included) echoes back; an
-    // unseeded run reports the seed it actually drew.
+    // stores result.seed on the created map doc so terrain maps are reproducible
+    // from disk. A typed seed echoes back — 0 included, the falsy-echo tripwire —
+    // and an unseeded run reports the integer seed it actually drew. Byte-level
+    // determinism is owned by the goldens above, not a self-compare here (#1160).
     it('exposes the effective seed — typed seed echoes (0 honoured), unseeded draws an integer', () => {
       expect(generateHexTerrain({ gridSize: 5, seed: 0 }).seed).toBe(0);
       expect(generateHexTerrain({ gridSize: 5, seed: 42 }).seed).toBe(42);
       const unseeded = generateHexTerrain({ gridSize: 5 });
       expect(Number.isInteger(unseeded.seed)).toBe(true);
-      // Same effective seed → byte-identical output (reproducibility pin).
-      expect(generateHexTerrain({ gridSize: 5, seed: 0 })).toEqual(generateHexTerrain({ gridSize: 5, seed: 0 }));
     });
 
-    // T-inval — coercion honesty (#959): only positive integers generate; 3.5 and
-    // '5' prove the Number.isInteger guard (not a range clamp) rejects them.
-    it.each([0, -1, -100, 3.5, '5', NaN, Infinity])(
+    // Coercion honesty (#959): only positive integers generate. One row per
+    // guard leg — 0 (integer below 1), 3.5 (fractional: proves the
+    // Number.isInteger guard, not a range clamp), '5' (numeric string: no
+    // coercion).
+    it.each([0, 3.5, '5'])(
       'generateHexTerrain({gridSize:%s}) returns the empty map', (gridSize) => {
         expect(generateHexTerrain({ gridSize })).toEqual({ terrain: {}, rivers: [] });
       }
     );
 
     // T-entropy — unseeded calls fall back to Math.random, so two runs differ.
-    // Proves the fallback exists; not a clock.
+    // Proves the fallback exists; not a clock. No other lane exercises the
+    // unseeded entropy path (regenerateMap/modal tests mock this module).
     // WATCH#5 stabilization (fixcheck40 collision, probabilistic-by-construction):
     // free draws are NOT high-cardinality — small boards quantize through beach +
     // lake reflood to a tiny {water,beach} alphabet, so two free draws CAN collide.
@@ -175,8 +140,7 @@ describe('hexTerrainGenerator', () => {
     // (the fallback consumes exactly one call), making the seeds 11111 and 22222
     // byte-pinned-proven-different (at the square-law 4-col board they differ at
     // 3 hexes: 2,1 / 2,2 beach-vs-water and 1,3 water-vs-beach). Zero variance by
-    // construction; test kept, not deleted, because no other lane exercises the
-    // unseeded entropy path.
+    // construction.
     it('two unseeded generateHexTerrain calls produce different maps', () => {
       const randomSpy = vi.spyOn(Math, 'random');
       try {
@@ -198,10 +162,11 @@ describe('hexTerrainGenerator', () => {
       }
     });
 
-    // T-weights — weights rewrite the map at byte level after the base map is
-    // complete: {hills:0.5} shrinks hills 64->57 via neighbor replacement (w<1
-    // leg), {water:1.5} spreads water onto adjacent hexes 56->77 (w>1 leg) (#1035).
-    // Weights run after river tracing, so the river bytes stay identical to T1.
+    // Weights rewrite the map at byte level after the base map is complete:
+    // {hills:0.5} shrinks hills 16->12 via neighbor replacement (w<1 leg),
+    // {water:1.5} spreads water onto adjacent hexes 34->46 (w>1 leg) (#1035).
+    // Weights run after river tracing, so the river bytes stay identical to the
+    // flagship.
     it('weights {hills:0.5,water:1.5} rewrite the seed-42 map bytes but leave rivers untouched', () => {
       const result = generateHexTerrain({ gridSize: 10, seed: 42, weights: { hills: 0.5, water: 1.5 } });
       const weightedRows = [
@@ -217,18 +182,16 @@ describe('hexTerrainGenerator', () => {
         'WWWWWWWWW',
       ];
       expect(result.terrain).toEqual(expandGrid(weightedRows));
-      expect(censusOf(weightedRows)).toEqual({ water: 46, beach: 16, forest: 6, mountains: 10, hills: 12 });
       expect(result.rivers).toEqual(FLAG_RIVERS);
     });
 
-    // T-coerce — invalid weights shapes are skipped byte-for-byte, not defaulted.
+    // Invalid weights shapes are skipped byte-for-byte, not defaulted (#959
+    // coercion honesty). One row per guard leg — null (falsy, and the
+    // typeof-null trap), 'plains' (truthy non-object), {} (zero-key object).
     it.each([
       ['null', null],
-      ['undefined', undefined],
-      ['empty object', {}],
-      ['array', []],
       ['string', 'plains'],
-      ['number', 0],
+      ['empty object', {}],
     ])('weights %s leaves the seed-42 map bytes identical to the unweighted flagship', (_label, weights) => {
       const result = generateHexTerrain({ gridSize: 10, seed: 42, weights });
       expect(result.terrain).toEqual(FLAG_TERRAIN);
@@ -236,34 +199,35 @@ describe('hexTerrainGenerator', () => {
   });
 
   describe('generateRiversFromTerrain', () => {
-    // T-downhill — exact traced bytes on a handcrafted grid: the mountains source
-    // ('2,1', elev 0.82) flows through plains (0.50) — the unique lowest neighbor,
-    // ringed by forest (0.65: above the 0.6 elevation bar but NOT a source type on
-    // the moisture-null path) — and terminates by pushing the water mouth ('0,1').
-    // 'volcano' shows the unknown-id elevation coercion to 0.5, never a source (#959).
-    // Path length 3 clears the <3 rejection filter exactly at the seam.
+    // Terrain-only river derivation — the migration seam (scripts/migrate-hex-
+    // offset-rectangular.mjs) re-derives rivers from whatever board survives a
+    // crop or re-label. Exact traced bytes on a handcrafted grid: the mountains
+    // source ('2,1', elev 0.82) flows through plains (0.50) — the unique lowest
+    // neighbor, ringed by forest (0.65: above the 0.6 elevation bar but NOT a
+    // source type on the moisture-null path) — and terminates by pushing the
+    // water mouth ('0,1'). 'volcano' shows the unknown-id elevation coercion to
+    // 0.5, never a source (#959). Path length 3 clears the <3 rejection filter
+    // exactly at the seam.
     it('generateRiversFromTerrain traces the exact downhill chain mountains->plains->water', () => {
       const terrain = expandGrid([
-        'ppffpv',
-        'W.Mfpp',
-        'pffppp',
+        '..ff..',
+        'W.Mf..',
+        '.ff...',
       ]);
       terrain['5,0'] = 'volcano'; // unknown id, coerced to elev 0.5
       const rivers = generateRiversFromTerrain(terrain, 6, 3);
       expect(rivers).toEqual(['2,1', '1,1', '0,1']);
     });
 
-    // T-rivers-zero — honest zeros: falsy terrain/gridSize hit the guard, a valid
-    // map with no mountains/hills/tundra sources (all plains = 0.50 <= 0.6) or an
-    // empty map (all ids coerce to 0.50) trace nothing.
+    // Honest zeros: falsy terrain hits the crash-guard (without it, every hex
+    // lookup would TypeError), and a valid map with no mountains/hills/tundra
+    // sources (all plains = 0.50, at/below the 0.6 gate) traces nothing.
+    // Falsy-dimension rows are deliberately absent: getAllHexes already returns
+    // [] for zero/negative dimensions (hexMapUtils.test.js T9), so the guard's
+    // dimension legs are behaviorally identical to the unguarded path.
     it.each([
       ['null terrain', null, 3, 3],
-      ['undefined terrain', undefined, 3, 3],
-      ['falsy hexCols 0', { '0,0': 'mountains' }, 0, 3],
-      ['negative hexCols', { '0,0': 'mountains' }, -1, 3],
-      ['falsy hexRows 0', { '0,0': 'mountains' }, 3, 0],
       ['plains-only map', expandGrid(['.....', '.....', '.....', '.....']), 5, 4],
-      ['empty terrain', {}, 5, 5],
     ])('generateRiversFromTerrain returns [] for %s', (_label, terrain, hexCols, hexRows) => {
       expect(generateRiversFromTerrain(terrain, hexCols, hexRows)).toEqual([]);
     });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // ── temp.test.js — automationInfoBuilder temp slice (lane #952 template) ──
 // Unit home for the EXACT emitted info bytes of tempHandlers (temp.js):
 // temporary-buff / temporary-hit-point feature automation rows → handler-input
@@ -42,7 +42,7 @@
 //     rows → automationModifiers.test.js · envelope assembly / facade
 //     delegation → facade lane ../automationInfoBuilder.test.js.
 //
-// Old → new map (old file: 45 partial toMatchObject/toBe its → 5 tests):
+// Old → new map (old file: 45 partial toMatchObject/toBe its → 4 tests):
 //   per-handler 'returns correct structure with defaults' ×14 (toMatchObject
 //     missed trigger/multiTarget/targets/resourceCost/freeFirstUseAfterLongRest
 //     /featName/description/craftCount/craftTime keys)
@@ -56,9 +56,18 @@
 //     resolver lines (class.levels precedence now distinguished vs old
 //     indistinguishable 5-vs-5) (3)
 //   coercion its (!! ×3, allyCount, extraEffect, dragon ?? / ||, hover)
-//       → null-collapse loop over all 14 handlers + falsy-survivor pins at
-//         REAL operator sites only (#959: ?? vs ||, numeric 0, truthy non-bool) (4)
-//   (none) → NEW null-automation throw loop (5)
+//       → falsy-survivor pins at REAL operator sites only (#959: ?? vs ||,
+//         numeric 0, truthy non-bool) (4). The 2026-12-11 pass DROPPED the
+//         all-null collapse loop: every operator in temp.js (||, ??, !!)
+//         treats null identically to undefined, so test (1) already pins
+//         falsy→default and test (2) already pins the unknownKey/featName/
+//         camel-twin drops — the loop added no distinct code path.
+//   null-automation throw loop → REMOVED (2026-12-11): the null/undefined
+//     contract is owned by the facade lane — buildAttackInfo guards
+//     `if (!auto) return null` BEFORE dispatch (automationInfoBuilder.js:48)
+//     and ../automationInfoBuilder.test.js pins it; handler-level toThrow is
+//     unreachable via the only supported call path (psionic.test.js
+//     precedent) and pins throw-instead-of-guard as an implementation detail.
 
 import { describe, it, expect } from 'vitest'
 import { tempHandlers } from './temp.js'
@@ -412,16 +421,7 @@ describe('tempHandlers', () => {
         expect(buff(3), 'number passthrough').toMatchObject({ uses: 3, usesMax: 3 })
     })
 
-    it('collapses every falsy input to BARE defaults and pins falsy survivors at REAL operator sites', () => {
-        // Every emitted key set to null: each ||/??/!! site lands on its
-        // default, snake-only reads ignore their camel twins, and unread keys
-        // (usesMax input, featName on auto, unknownKey) never leak — so each
-        // row must equal BARE byte-for-byte.
-        for (const type of TYPES) {
-            const auto = Object.fromEntries(Object.keys(BARE[type]).map(k => [k, null]))
-            expect(build(type, { ...auto, unknownKey: 'leak?' }), type).toEqual(BARE[type])
-        }
-
+    it('pins falsy-survivor operator semantics at REAL sites (?? vs || vs !!)', () => {
         // ?? vs || (falsy survivors distinct #842): dragon_wings' `uses ?? 1`
         // preserves declared 0…
         expect(build('dragon_wings', { uses: 0 }).uses, '?? keeps 0').toBe(0)
@@ -438,12 +438,5 @@ describe('tempHandlers', () => {
             .toMatchObject({ oncePerRage: true, bringAllies: true, triggerOnRage: false })
         expect(build('living_legend', { unerring_strike_once_per_turn: 1, charisma_check_advantage: 0 }))
             .toMatchObject({ unerringStrikeOncePerTurn: true, charismaCheckAdvantage: false })
-    })
-
-    it('throws TypeError for every handler when automation is null or undefined', () => {
-        for (const type of TYPES) {
-            expect(() => tempHandlers[type]({ name: NAME, automation: null }, BASE_STATS), `${type} null`).toThrow(TypeError)
-            expect(() => tempHandlers[type]({ name: NAME }, BASE_STATS), `${type} undefined`).toThrow(TypeError)
-        }
     })
 })

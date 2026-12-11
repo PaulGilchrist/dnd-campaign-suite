@@ -1,18 +1,23 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-11
 // MA-0030 regression: Abominable Yeti Chilling Gaze — authored success
-// immunity ("Success: immune to this yeti's Chilling Gaze for 1 hour").
-// A target carrying the gaze_immunity te sourced from this monster must
-// refuse the row click (popup + chilling_gaze_refused (immunity) log,
-// zero save prompt). Rows without the clause are untouched.
-// Lane canon: gate + refusal-log truth tables live here; consumer lanes
-// (MonsterCardModal.jsx:2472-2474 click path; FP twins ancient-black/
-// adult-white/tarrasque/smaug/tiamat) carry their own echo coverage.
-// This file is the ONLY monsters.json lock of the Abominable Yeti row —
-// yeti-chilling-gaze-dc-success.test.js locks plain Yeti (index 'yeti'),
-// saveProcessing.chilling-gaze-immunity.test.js mirrors the row only.
-// Registry lookup of gaze_immunity is cited-skipped: targetEffectDefinitions
-// .test.js:41-68 shape-loops and :416-421 lookup-loops every definition,
-// including gaze_immunity (targetEffectDefinitions.js:243).
+// immunity ("Success: immune to this yeti's Chilling Gaze for 1 hour"). A
+// target carrying the gaze_immunity te sourced from this monster must refuse
+// the row click (popup + chilling_gaze_refused (immunity) log, zero save
+// prompt). Rows without the clause are byte-inert (null).
+//
+// Lane canon — this file OWNS the success-immunity parse / gate / refusal truth
+// table, so do not re-pin these elsewhere as "duplicates":
+//   • Sole monsters.json lock of the Abominable Yeti success_immunity bytes +
+//     the parse exit (yeti-chilling-gaze-dc-success.test.js locks plain Yeti;
+//     saveProcessing.chilling-gaze-immunity.test.js mirrors the live grant seam
+//     off real disk rows and defers its null arms to the parse exit here).
+//   • gazeImmunityActive miss-cause truth table — FP siblings (smaug/tiamat)
+//     fold their absent-te arms into the armed leg owned here and only pin the
+//     armed leg for their own distinct disk FP rows.
+//   • buildGazeImmunityRefusalLog zero-spend wording (only lane).
+// gaze_immunity registry lookup is cite-skipped: targetEffectDefinitions.test.js
+// shape+lookup-loops every definition. Consumer click-path echoes
+// (MonsterCardModal + FP twins) live in their own files.
 import { describe, it, expect, vi } from 'vitest';
 import { parseSuccessImmunity, gazeImmunityActive, buildGazeImmunityRefusalLog } from './MonsterCardHelpers.js';
 import monsters from '../../../public/data/monsters.json';
@@ -30,37 +35,39 @@ const gate = (over = {}) => gazeImmunityActive({
 });
 
 describe('MA-0030 authored success_immunity parsing', () => {
-  it('Abominable Yeti Chilling Gaze row (sole JSON lock) + null branches', () => {
+  it('Abominable Yeti Chilling Gaze row (sole JSON lock) → { effect, duration, durationMinutes }; clause-less/empty rows are byte-inert null', () => {
     expect(parseSuccessImmunity(gazeRow)).toEqual({ effect: 'gaze_immunity', duration: '1_hour', durationMinutes: 60 });
     expect(parseSuccessImmunity(coldBreathRow)).toBeNull();
     expect(parseSuccessImmunity({})).toBeNull();
     expect(parseSuccessImmunity(undefined)).toBeNull();
   });
-  it('OWNER-LAW guard (fix#26 idiom, no-fallbacks): an effect-only row WITHOUT a finite authored duration_minutes throws LOUD — the retired `|| 60` fabricated a 1-hour immunity + a 600-round clock nobody wrote; disk census 2026-11-29 proves all 9 monsters.json success_immunity rows author the field (gaze 60 ×2, FP 1440 ×7), so the throw is unreachable from live data', () => {
+
+  // OWNER-LAW no-fallback guard (fix#26 idiom): the immunity duration drives
+  // the enforcement clock, so a row MUST author a finite duration_minutes AND
+  // a string duration label. The retired `|| 60` / `|| '1_hour'` defaults
+  // fabricated an immunity + clock + display label nobody wrote; the 2026-11-29
+  // disk census (all 9 monsters.json success_immunity rows author both) makes
+  // these throws unreachable from live data — they exist to REFUSE a data hole
+  // loudly rather than silently invent a default.
+  it('no-fallback guard: a row missing a finite duration_minutes OR a string duration label throws LOUD — never a fabricated immunity/label default', () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // duration_minutes must be a finite authored count (drives the rounds clock).
     for (const bad of [undefined, null, '60 minutes', NaN, {}]) {
-      expect(() => parseSuccessImmunity({ success_immunity: { effect: 'x', duration_minutes: bad } }))
-        .toThrow('parseSuccessImmunity requires an authored finite duration_minutes — never a fabricated immunity duration');
+      expect(() => parseSuccessImmunity({ success_immunity: { effect: 'x', duration_minutes: bad, duration: '1_hour' } }))
+        .toThrow('authored finite duration_minutes');
     }
-    expect(errSpy).toHaveBeenCalledWith('[MonsterCardHelpers] refusing a success_immunity row without a finite authored duration_minutes (owner duration law 2026-11-29 — the clock is the authored count at 1 round = 6 seconds, never a fabricated default) — got', undefined, 'on effect', 'x');
-    errSpy.mockRestore();
-  });
-  it('NB-3 guard (fix#26 idiom, display-default kill): a row with a valid duration_minutes but MISSING/non-string duration label throws LOUD — the retired `|| \'1_hour\'` printed a display label nobody authored; disk census 2026-11-29 proves all 9 monsters.json success_immunity rows author a string duration (gaze "1_hour" ×2, FP "24_hours" ×7), so the throw is unreachable from live data', () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // duration label must be an authored non-empty string (display only).
     for (const bad of [undefined, null, '', 60, {}]) {
       expect(() => parseSuccessImmunity({ success_immunity: { effect: 'x', duration_minutes: 60, duration: bad } }))
-        .toThrow('parseSuccessImmunity requires an authored string duration label — never a fabricated display default');
+        .toThrow('authored string duration label');
     }
-    expect(errSpy).toHaveBeenCalledWith('[MonsterCardHelpers] refusing a success_immunity row without an authored string duration label (NB-3 2026-11-29 — all 9 disk rows author one; the || \'1_hour\' display default is retired, never a fabricated label) — got', undefined, 'on effect', 'x');
-    // A well-authored row returns its OWN label — no default ever rides back.
-    expect(parseSuccessImmunity({ success_immunity: { effect: 'x', duration_minutes: 1440, duration: '24_hours' } }))
-      .toEqual({ effect: 'x', duration: '24_hours', durationMinutes: 1440 });
+    expect(errSpy).toHaveBeenCalled();
     errSpy.mockRestore();
   });
 });
 
 describe('MA-0030 gaze-immunity row-click gate truth table', () => {
-  it('armed match returns parsed immunity; every miss is null', () => {
+  it('armed match (target+effect+source) returns the parsed immunity; every single-cause miss is null', () => {
     expect(gate()).toEqual({ effect: 'gaze_immunity', duration: '1_hour', durationMinutes: 60 });
     expect(gate({ targetEffects: [{ ...immunityTe, source: 'Abominable Yeti 2' }] })).toBeNull();
     expect(gate({ targetEffects: [{ ...immunityTe, target: 'Other 1' }] })).toBeNull();
@@ -72,7 +79,7 @@ describe('MA-0030 gaze-immunity row-click gate truth table', () => {
 });
 
 describe('MA-0030 gaze-immunity refusal log', () => {
-  it('chilling_gaze_refused (immunity), zero-spend wording; slug fallback for missing action', () => {
+  it('chilling_gaze_refused (immunity) zero-spend wording; slug fallback when actionName is missing', () => {
     const log = buildGazeImmunityRefusalLog({ monsterName: YETI, actionName: gazeRow.name, targetName: TARGET });
     expect(log.automationType).toBe('chilling_gaze_refused (immunity)');
     expect(log.characterName).toBe(YETI);

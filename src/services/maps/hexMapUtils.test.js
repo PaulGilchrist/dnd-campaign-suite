@@ -1,8 +1,9 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // Lane: pure hex math/layout for pointy-top OFFSET (odd-r) grids — the app's
 // canonical coordinate (plan hex-offset-rectangular-map.md §3): offset storage
 // + rendering, axial game-logic primitives kept behind conversion wrappers.
-// SOLE OWNER — verified by consumer census.
+// SOLE OWNER — verified by consumer census: sibling tests import these
+// functions as helpers or mock them; none re-assert their unit behavior.
 // Production consumers cite here for hex arithmetic and keep their own integration bytes:
 //   hexTerrainGenerator.js ................. getAllHexes/hexKey/offsetNeighbors consumption
 //   travelService.js ....................... hexKey/offsetDistance/offsetNeighbors consumption
@@ -13,23 +14,15 @@
 //   usePoiManagement.test.js ............. findHexPath/isRoadConnectable integration only
 // Pinned: key bytes + inverse, offset<->axial round-trip identity (the safety net for every
 // conversion seam — a wrong conversion breaks travel SILENTLY), pixel<->hex goldens (0-is-data,
-// signed coords), cube-rounding incl. all three correction arms + exact-tie rows (fix#: canonical
-// snap seals the strict-greater fall-through), permanent q+r+s===0 fuzz invariant (T4b), exact
-// ordered neighbor sets (axial primitive + offset wrapper), distance table, golden hexagon
-// corners/path bytes, RECTANGLE grid enumeration + dimensions, offset projection centers,
-// winding-hash goldens (asymmetric, linear, default 5), road-connectable truth table, A* goldens
-// (open run, cheapest lane around water with unknown-id ?? 2 coercion, out-of-bounds null),
-// orderHexPath walk + edge shapes, decomposeHexChain branch/cycle coverage (T22 quintet),
-// descriptor bytes (multi full string / single-hex degenerate / wind0 collinearity).
-// Old->new map: hexKey+parse+roundtrip -> T1; offset<->axial round-trip -> T1c; offset projection
-// trio -> T2; pixelToAxial/pixelToHexSnapped pair -> T3; hexRound pair + tie rows -> T4;
-// cube-invariant fuzz/lattice -> T4b; neighbors pair -> T5; offset neighbors wrapper -> T5b;
-// distance trio (self-compare symmetry purged, folded into byte rows) -> T6; cornerOffset+corners
-// -> T7; svgPath -> T8; getAllHexes pair -> T9; dims pair -> T10; projection-vs-offset-center
-// identity -> T11; windingOffset trio -> T12; isRoadConnectable pair -> T13; findHexPath quad ->
-// T14+T15; orderHexPath quad -> T16+T17; decomposeHexChain quintet -> T22;
-// buildWindingPathDescriptor sextet -> T18-T21.
-import { describe, it, expect } from 'vitest';
+// signed coords), cube-rounding incl. all three correction arms + exact-tie rows, seeded
+// nearest-center fuzz invariant (T4b), exact ordered neighbor sets (axial primitive + offset
+// wrapper), distance tables, golden hexagon corners/path bytes, RECTANGLE grid enumeration +
+// dimensions, winding-hash goldens (asymmetric, linear, default 5), road-connectable truth
+// table, A* goldens (open run, cheapest lane around water with unknown-id ?? 2 coercion,
+// out-of-bounds null), orderHexPath walk + edge shapes + cycle termination, decomposeHexChain
+// branch/cycle corridor coverage (T22), descriptor bytes + windingWaypoints shape law.
+import { describe, it, expect, vi } from 'vitest';
+import { mulberry32 } from './rng.js';
 import {
   hexKey,
   parseHexKey,
@@ -126,6 +119,7 @@ describe('hexMapUtils', () => {
     [0, 1, 30, 25.980762113533157, 45],
     [1, 1, 30, 77.94228634059947, 45],
     [-2, 3, 20, -51.96152422706631, 90],
+    [3, 2, 30, 155.88457268119893, 90],
   ])('hexToPixel(%i,%i,size %i) lands on golden center', (col, row, size, x, y) => {
     const p = hexToPixel(col, row, size);
     expect(p.x).toBeCloseTo(x, 9);
@@ -174,29 +168,22 @@ describe('hexMapUtils', () => {
     expect(hexRound(q, r)).toEqual(expected);
   });
 
-  // T4b — permanent cube-invariant guard (#1348-structural): for EVERY
-  // rounded point the implied cube triple satisfies q + r + s === 0 (the
-  // constraint all hexDistance/hexNeighbors math in this file assumes) and
-  // the snapped hex center is a nearest Euclidean center (Voronoi oracle,
-  // computed independently of the rounding chain). Seeded deterministic
-  // mulberry32 fuzz (200 draws) — no raw Math.random (fix#169 discipline) —
-  // plus exact-boundary tie lattices (.5 and .25 offsets where residuals
-  // tie in binary and the pre-fix strict chain fell through uncorrected).
-  it('hexRound fuzz + boundary lattice: every output is cube-consistent and nearest-center', () => {
-    let seed = 0x9e3779b9;
-    const rand = () => {
-      seed |= 0;
-      seed = (seed + 0x6d2b79f5) | 0;
-      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
+  // T4b — permanent rounding-invariant guard (#1348-structural): for EVERY
+  // rounded point the output is an integer pair and the snapped hex center is
+  // a nearest Euclidean center (Voronoi oracle, computed independently of the
+  // rounding chain). The q+r+s===0 cube constraint needs no assertion here:
+  // s is DEFINED as -q-r, so any pair satisfies it tautologically — the
+  // nearest-center property is the real invariant the rounding chain owes.
+  // Seeded deterministic mulberry32 fuzz (200 draws, shared rng.js) — no raw
+  // Math.random (fix#169 discipline) — plus exact-boundary tie lattices (.5
+  // and .25 offsets where residuals tie in binary and the pre-fix strict
+  // chain fell through uncorrected).
+  it('hexRound fuzz + boundary lattice: every output is an integer nearest-center', () => {
+    const rand = mulberry32(0x9e3779b9);
     const check = (q, r) => {
       const { q: rq, r: rr } = hexRound(q, r);
       expect(Number.isInteger(rq)).toBe(true);
       expect(Number.isInteger(rr)).toBe(true);
-      // cube-consistency of the snapped point (s derived by constraint)
-      expect(rq + rr + (-rq - rr)).toBe(0);
       // Voronoi oracle: no integer hex center in a +/-2 window is nearer.
       // The fractional input is AXIAL (hexRound's space), so the point and
       // the window centers use the axial projection; the output rides the
@@ -249,8 +236,8 @@ describe('hexMapUtils', () => {
   });
 
   // T5b — the offset wrapper rides the SAME lattice adjacency: its six
-  // neighbors are the axial set relabeled, and offsetDistance agrees with the
-  // axial distance of the converted endpoints.
+  // neighbors are the axial set relabeled (even row: diagonals on cols -1/0;
+  // odd row: half-column shift lands them on cols 1/2).
   it.each([
     // Even row (0,0): odd rows above/below sit half a column right, so the
     // four diagonal neighbors relabel to cols -1/0 on rows -1/+1.
@@ -269,7 +256,10 @@ describe('hexMapUtils', () => {
     expect(offsetNeighbors(col, row)).toEqual(expected);
   });
 
-  it('offsetDistance agrees with the axial distance of converted endpoints', () => {
+  // T5c — offsetDistance step-count bytes on offset pairs (the axial bytes
+  // themselves are T6's table; these pin the wrapper's answers, including the
+  // odd-row half-column shifts).
+  it('offsetDistance counts hex steps on offset pairs', () => {
     const pairs = [
       [{ col: 0, row: 0 }, { col: 0, row: 0 }, 0],
       [{ col: 0, row: 0 }, { col: 1, row: 0 }, 1],
@@ -280,7 +270,6 @@ describe('hexMapUtils', () => {
     ];
     for (const [a, b, d] of pairs) {
       expect(offsetDistance(a, b)).toBe(d);
-      expect(offsetDistance(a, b)).toBe(hexDistance(offsetToAxial(a.col, a.row), offsetToAxial(b.col, b.row)));
     }
   });
 
@@ -357,20 +346,6 @@ describe('hexMapUtils', () => {
     }],
   ])('getHexGridPixelDimensions(%i,%i,size %i) matches golden box', (w, h, size, expected) => {
     expect(getHexGridPixelDimensions(w, h, size)).toEqual(expected);
-  });
-
-  // T11 — the rendering projection IS the offset center: hexToPixel lands
-  // where the old getHexCenterFromOffset landed (even row on the grid line,
-  // odd rows shifted half a column right, rows 1.5*size apart) — byte-identical.
-  it.each([
-    [1, 0, 30, 51.96152422706631, 0],
-    [0, 1, 30, 25.980762113533157, 45],
-    [3, 2, 30, 155.88457268119893, 90],
-    [1, 1, 30, 77.94228634059947, 45],
-  ])('hexToPixel(col %i,row %i,size %i) lands on the golden offset center', (col, row, size, x, y) => {
-    const c = hexToPixel(col, row, size);
-    expect(c.x).toBeCloseTo(x, 9);
-    expect(c.y).toBeCloseTo(y, 9);
   });
 
   // T12 — winding hash goldens: deterministic bytes, default maxOffset=5
@@ -606,11 +581,6 @@ describe('hexMapUtils', () => {
       expect(segCount['5,5']).toBeGreaterThanOrEqual(2);
     });
 
-    it('returns a plain chain as ONE segment in input order', () => {
-      const line = [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }];
-      expect(decomposeHexChain(line)).toEqual([line]);
-    });
-
     it('terminates on a cyclic chain and covers every hex and edge', () => {
       // T17b's OOM shape (ring of six + two tail leaves): the edge-consumed
       // guard is the same termination contract the visited-set walk pins.
@@ -623,15 +593,27 @@ describe('hexMapUtils', () => {
       expectFullCoverage(segments, cyclic);
     });
 
-    it('passes a pure loop through as the single input-ordered segment', () => {
-      const loop = [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 0, row: 1 }];
-      expect(decomposeHexChain(loop)).toEqual([loop]);
-    });
-
-    it('handles the empty set and a bare pair', () => {
-      expect(decomposeHexChain([])).toEqual([]);
-      const pair = [{ col: 1, row: 0 }, { col: 0, row: 0 }];
-      expect(decomposeHexChain(pair)).toEqual([pair]);
+    // Every non-branching shape passes through as one input-ordered segment
+    // (a pure loop has no degree-≠2 hex; the empty set yields no segments).
+    it.each([
+      ['empty set', [], []],
+      [
+        'bare pair',
+        [{ col: 1, row: 0 }, { col: 0, row: 0 }],
+        [[{ col: 1, row: 0 }, { col: 0, row: 0 }]],
+      ],
+      [
+        'plain chain',
+        [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }],
+        [[{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]],
+      ],
+      [
+        'pure loop',
+        [{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 0, row: 1 }],
+        [[{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 0, row: 1 }]],
+      ],
+    ])('decomposeHexChain passes the %s through in input order', (_label, input, expected) => {
+      expect(decomposeHexChain(input)).toEqual(expected);
     });
   });
 });

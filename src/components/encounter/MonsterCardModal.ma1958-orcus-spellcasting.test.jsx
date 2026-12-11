@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // MA-1958 data lock: Orcus Spellcasting rode the MA-0421/MA-1879 twin
 // markup-gap template. Pre-fix the WHOLE description was plain text —
 // extractSpellNamesFromSpellcasting returned [] and extractSpellcastingSpellUses
@@ -19,8 +19,10 @@
 // ability", WIS +5 → 8+8+5=21 ≠ 23; CHA +7 → 8+8+7=23 exact) — the MA-1883
 // prose-ability adjudication axis; honest #749-era pin flipped to lawful
 // "Charisma" with the DC-23-from-CHA math pinned below.
-// Cited owners, not absorbed here: generic counter badge :275, spend/refusal
-// bytes :281-302, At-Will advisory/null-store :317/:561, store independence
+// Cited owners, not absorbed here: generic counter badge :276, spend/refusal
+// bytes :282-305, At-Will advisory/null-store :318/:542 (the At-Will cast
+// lane is NOT re-driven on Orcus data here — ungatedness is data-locked by
+// the extractor test and rendered by the chip test), store independence
 // :522-548, Spellcasting-row no-save-shell :192 — all
 // MonsterCardModal.spellcasting.test.jsx; Orcus wand lane (item-cast seam,
 // DC 18, charges advisory) is ma1959-orcus-wand-spellcasting.test.jsx on the
@@ -153,7 +155,7 @@ function renderOrcus() {
 // ── Data lock: Orcus Spellcasting row ─────────────────────────────────────────
 
 describe('MA-1958 monsters.json data lock: Orcus Spellcasting row', () => {
-  it('extractors exact-map: three <em> names in authored order (colon headers skipped); 3/Day: binds Dispel Magic, 1/Day: binds Time Stop, At Will ungated (§58/§251)', () => {
+  it('extractors exact-map + row DC pair: three <em> names in authored order (colon headers skipped); 3/Day binds Dispel Magic, 1/Day binds Time Stop, At Will ungated (§58/§251); save_dc 23 + save_type "Charisma" pinned by the DC math — 8 + PB 8 + CHA 7 = 23 exact, WIS +5 gives 21, stale-typed Wisdom retired (Wand row DC 18 is the ma1959 item seam, untouched)', () => {
     const names = extractSpellNamesFromSpellcasting(orcusRow.description);
     expect(names).toEqual(CHIP_NAMES);
     HEADERS.forEach(h => expect(names).not.toContain(h.replace(/:$/, '')));
@@ -161,9 +163,6 @@ describe('MA-1958 monsters.json data lock: Orcus Spellcasting row', () => {
       'Dispel Magic': 3,
       'Time Stop': 1,
     });
-  });
-
-  it('row-level numeric save_dc 23 + save_type "Charisma" pair (data fix: prose names Charisma; DC math pins the adjudication — 8 + PB 8 + CHA 7 = 23 exact, WIS +5 gives 21 — stale-typed Wisdom retired; Wand row DC 18 is the ma1959 item seam, untouched)', () => {
     expect(orcusRow.save_dc).toBe(23);
     expect(orcusRow.save_type).toBe('Charisma');
     expect(8 + orcus.proficiency_bonus + orcus.ability_score_modifiers.cha).toBe(orcusRow.save_dc);
@@ -206,16 +205,6 @@ describe('MA-1958 MonsterCardModal Orcus Spellcasting chips', () => {
     THREE_DAY.forEach(n => expect(linkByText(n).textContent).toMatch(/\(3\/Day · 3 left\)/));
     ONE_DAY.forEach(n => expect(linkByText(n).textContent).toMatch(/\(1\/Day · 1 left\)/));
     AT_WILL.forEach(n => expect(linkByText(n).textContent).not.toMatch(/\/Day/));
-  });
-
-  it('At-Will Detect Magic casts ungated twice — zero uses stored, log prints row DC 23 (§204)', async () => {
-    renderOrcus();
-    await act(async () => { fireEvent.click(linkByText('Detect Magic')); });
-    await waitFor(() => expect(abilityUseEntries('Detect Magic').length).toBe(1));
-    expect(abilityUseEntries('Detect Magic')[0].description).toMatch(/spell save DC 23/);
-    await act(async () => { fireEvent.click(linkByText('Detect Magic')); });
-    await waitFor(() => expect(abilityUseEntries('Detect Magic').length).toBe(2));
-    expect(runtime.store[`${MONSTER_NAME}.${USES_KEY}`] ?? null).toBeNull();
   });
 
   it('usage gates live (§58): Dispel Magic spends 1→2→3 then fourth refused; Time Stop spends its 1/Day then refire refused — refusals name the spell, zero extra spend', async () => {

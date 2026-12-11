@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 /**
  * Teleport EXECUTION lane (§8.1) — teleportService.js contract.
  *
@@ -18,6 +18,8 @@
  *  - "gridless" + "no target selected"      → consolidated "before any map I/O"
  *  - (new) honest-degrade table: no-map-data / map-unavailable /
  *    mover-unplaced / anchor-unplaced / no-legal-landing-in-range
+ *  - (new) `__map__` active-map fallback — the mapName:null caller lane
+ *    (3 of 4 production callers), previously covered only on its null side
  *  - "respects obstacles when snapping"     → semantic (unblocked + ring pushed out),
  *    exact {x:6,y:0} tie byte dropped (belongs to reachability's BFS order)
  *  - "lands on nearest UNOCCUPIED"          → strengthened landing-key assertion
@@ -142,6 +144,17 @@ describe('applyTeleportTokenMove — execution seam (exact save tuple, honest de
 
         expect(loadMapData).not.toHaveBeenCalled();
         expect(saveMapData).not.toHaveBeenCalled();
+    });
+
+    it('mapName null ⇒ the active map comes from the runtime store (__map__/activeMapName) — the dominant caller lane', async () => {
+        // 3 of 4 production callers (tempTeleport, branches-of-the-tree,
+        // StepsOfTheFeyTauntModal) pass mapName:null and rely on this fallback.
+        getRuntimeValue.mockImplementation((store) => (store === 'campaign' ? ON : 'runtime-map'));
+        loadMapData.mockResolvedValue(mapWith());
+        const r = await applyTeleportTokenMove({ campaignName: 'test-campaign', mapName: null, creatureName: 'Hero', anchorName: 'Goblin', maxFeet: 100 });
+        expect(r.moved).toBe(true);
+        expect(loadMapData).toHaveBeenCalledWith('test-campaign', 'runtime-map');
+        expect(saveMapData.mock.calls[0][1]).toBe('runtime-map');
     });
 
     it('degrades honestly with an exact reason and never a partial write', async () => {

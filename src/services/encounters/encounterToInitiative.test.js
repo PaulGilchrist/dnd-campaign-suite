@@ -1,18 +1,26 @@
-// @maintained-by-ai 2026-10-20
-// Lane: encounter → initiative ENTRY transformation. Initiative ROLL math is owned
-// by the initiative lanes (#862-#875 / initiativeService.test.js); consumers of the
-// initiative-rolled event live elsewhere (#863). IRV *resolution* is owned by
+// @maintained-by-ai 2026-12-11
+// Lane: encounter → initiative ENTRY transformation — this module's ASSEMBLY byte
+// contracts. Initiative ROLL math is owned by the initiative lanes
+// (initiativeService.test.js); IRV *resolution* is owned by
 // src/services/npcs/monsterIrvUtils.test.js — this file proves only the WIRING of
 // resolved IRV onto assembled creatures (the CLA-173 bug was vulnerabilities never
 // copied at this seam). #1014 census baseline = this module's assembly byte contract:
 // carrier bytes type:'npc', real creature type in monsterType (SP-094).
 //
-// Old → new map (44 → 18 blocks): qty-1 defaults+carrier+init-string folded into
-// the exact-bytes test; bonus parse ×3 → it.each; save-bonuses ×3 → direct unit of
-// getMonsterSaveBonuses; dual-schema IRV ×2 (expand) + 1 (add) → wiring proofs here,
-// resolution stays in monsterIrvUtils.test.js; log-entry ×3 → it.each byte table;
-// addMonsters numbering ×4 → it.each; getNextUniqueMonsterName ×7 → it.each;
-// combined/empty-player trivialities folded into roster-shape tables.
+// Sibling lanes own these — do NOT re-prove them here:
+//   • join naming / species-series law → encounterToInitiative.series-renumber.test.js
+//   • roll-row honesty + dangling-row census → encounterToInitiative.join-log-honesty.test.js
+//   • torn-window companion transport (rows ride the board POST) → joined-row-ack-window
+//   • guarded writers / 409 races / strict reads → join-race + join-write-failure
+//   • initiative-rolled dispatch + pending-OA drop → pending-oa-drop.test.js
+//   • speed threading → speed-thread.test.js
+//
+// 2026-12-11 trim: IRV wiring folded into the byte-exact assembly test (same
+// execution path); saveBonuses ×3 → one contract test (the toEqual pins ARE the
+// six-key shape); phantasmal-halving ×2 tables → one both-lanes table (the join
+// lane's second live copy had zero direct coverage); naming-collision it.each,
+// qty log names and the dispatch proof removed as sibling-owned; the join
+// byte-exact test trimmed to pure byte pins.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -77,11 +85,15 @@ beforeEach(() => {
 // ── expandMonstersToCreatures ──────────────────────────────────
 
 describe('expandMonstersToCreatures', () => {
-  it('assembles a lone monster byte-exact onto the initiative entry (#1014 carrier contract)', async () => {
+  it('assembles a lone monster byte-exact onto the initiative entry — carrier contract + resolved-IRV wiring (#1014/SP-094, CLA-173)', async () => {
     rollD20.mockReturnValueOnce(14);
     const monster = {
       name: 'Goblin', type: 'humanoid', size: 'Small', qty: 1,
       hit_points: 10, armor_class: 13, initiative_details: '+2',
+      damage_resistances: ['Acid', 'Cold'],
+      damage_immunities: ['Necrotic', 'Poison'],
+      damage_vulnerabilities: ['Radiant'],
+      condition_immunities: ['Exhaustion'],
     };
 
     const { creatures } = await expandMonstersToCreatures([monster], [], 'TestCampaign');
@@ -95,9 +107,9 @@ describe('expandMonstersToCreatures', () => {
       initiative: '16',          // string(14 + 2)
       targetName: null,
       ac: 13,
-      resistances: [],
-      immunities: [],
-      vulnerabilities: [],
+      resistances: ['Acid', 'Cold'],       // CLA-173: resolved IRV copied at this seam
+      immunities: ['Necrotic', 'Poison'], // condition_immunities never merge in
+      vulnerabilities: ['Radiant'],
       concentration: null,
       maxHp: 10,
       currentHp: 10,
@@ -142,78 +154,60 @@ describe('expandMonstersToCreatures', () => {
     await expect(initiativeFor('-3')).resolves.toBe('7');
   });
 
-  it('wires resolved canonical IRV onto the creature — vulnerabilities included (CLA-173)', async () => {
-    // Canonical split-key schema (the CLA-207 mixed shape retired with the
-    // no-legacy sweep 2026-11-16); resolution reads are monsterIrvUtils.test.js,
-    // wiring is ours.
-    const monster = {
-      name: 'Shadow', qty: 1, hit_points: 45, armor_class: 12,
-      damage_resistances: ['Acid', 'Cold'],
-      damage_immunities: ['Necrotic', 'Poison'],
-      damage_vulnerabilities: ['Radiant'],
-      condition_immunities: ['Exhaustion', 'Frightened'],
-    };
-
-    const { creatures } = await expandMonstersToCreatures([monster], [], 'TestCampaign');
-
-    expect(creatures[0]).toMatchObject({
-      resistances: ['Acid', 'Cold'],
-      immunities: ['Necrotic', 'Poison'],
-      vulnerabilities: ['Radiant'],
-    });
-  });
-
-  it('derives saveBonuses: saving_throws wins, ability_score_modifiers falls back, else 0', () => {
+  // saveBonuses contract (CLA-303): the producer emits EXACTLY six
+  // lowercase-abbreviation keys — the toEqual pins below ARE that shape pin
+  // (an extra or missing key fails them). Readers normalize incoming saveType
+  // ('Dexterity' | 'DEX' | 'dex') into this shape via normalizeSaveType()
+  // from applyDamage.js. If a pin fails, fix the readers — do not retype it.
+  // INPUT saving_throws rows are split-shape on disk (58 rows 'dex', 16 rows
+  // 'dexterity' — e.g. Adult Blue Dracolich): both shapes are harvested so a
+  // real save modifier is never silently replaced by the raw ability modifier.
+  it('derives saveBonuses: six-key shape; saving_throws (abbr or full name) wins, ability_score_modifiers falls back, else 0', () => {
+    // precedence ladder: saving_throws modifier wins, an empty row and absent
+    // rows fall back to ability_score_modifiers, then to 0
     expect(getMonsterSaveBonuses({
       saving_throws: { con: { modifier: 5 }, str: {} },
       ability_score_modifiers: { con: 4, str: 2, dex: 1 },
     })).toEqual({ str: 2, dex: 1, con: 5, int: 0, wis: 0, cha: 0 });
-  });
 
-  // saveBonuses store contract (CLA-303): producer emits EXACTLY six
-  // lowercase-abbreviation keys. Readers normalize incoming saveType
-  // ('Dexterity' | 'DEX' | 'dex') into this shape via normalizeSaveType()
-  // from applyDamage.js. If this pin fails, fix the readers — do not
-  // retype it.
-  it('saveBonuses contract: exactly six lowercase-abbreviation keys, full-name bytes harvested to the canonical shape (#CLA-303 family)', () => {
-    const bonuses = getMonsterSaveBonuses({ saving_throws: { dex: { modifier: 7 } } });
-    expect(bonuses).toEqual({ str: 0, dex: 7, con: 0, int: 0, wis: 0, cha: 0 });
-    expect(Object.keys(bonuses).sort()).toEqual(['cha', 'con', 'dex', 'int', 'str', 'wis']);
-  });
-
-  it('harvests full-name-keyed saving_throws disk bytes (Adult Blue Dracolich shape) — no silent ability-modifier substitution', () => {
+    // full-name-keyed disk bytes (Adult Blue Dracolich shape) — no silent
+    // ability-modifier substitution
     expect(getMonsterSaveBonuses({
       saving_throws: { dexterity: { modifier: 6 }, constitution: { modifier: 12 }, wisdom: { modifier: 8 }, charisma: { modifier: 10 } },
       ability_score_modifiers: { str: 1, dex: 2, con: 3, int: 4, wis: 5, cha: 6 },
     })).toEqual({ str: 1, dex: 6, con: 12, int: 4, wis: 8, cha: 10 });
+
+    // saving_throws with no ability map at all: still exactly six keys
+    expect(getMonsterSaveBonuses({ saving_throws: { dex: { modifier: 7 } } }))
+      .toEqual({ str: 0, dex: 7, con: 0, int: 0, wis: 0, cha: 0 });
   });
 
-  it.each([
-    ['Bestial Spirit', 21, 10],
-    ['Fey Spirit', 20, 10],
-  ])('halves (floor) HP for %s when a character lists it as phantasmal', async (name, hp, expected) => {
-    getRuntimeValue.mockImplementation((charName, prop) =>
-      prop === '_phantasmalCreatures_list' ? [name] : null);
-
-    const { creatures } = await expandMonstersToCreatures(
-      [{ name, qty: 1, hit_points: hp, armor_class: 10 }],
-      [{ name: 'Druid', computedStats: {} }], 'TestCampaign');
-
-    expect(creatures.filter((c) => c.type === 'npc')[0]).toMatchObject({ maxHp: expected, currentHp: expected });
-  });
-
-  it.each([
-    ['list without the summon', ['Other Summon']],
-    ['no phantasmal list at all', null],
-  ])('does not halve HP when %s (#936 guard)', async (_label, list) => {
-    getRuntimeValue.mockImplementation((charName, prop) =>
+  // Phantasmal Creatures HP halving lives in TWO live copies inside this
+  // module (expand lane + join lane); the third copy in initiativeService.js
+  // is pinned by initiativeService.test.js. One table proves both lanes here —
+  // the join-lane copy otherwise had zero direct coverage.
+  const spiritRow = async ({ lane, name, list, hp }) => {
+    getRuntimeValue.mockImplementation((_char, prop) =>
       prop === '_phantasmalCreatures_list' ? list : null);
+    const monster = [{ name, qty: 1, hit_points: hp, armor_class: 10 }];
+    const chars = [{ name: 'Druid', computedStats: {} }];
+    if (lane === 'join') {
+      const summary = await addMonstersToInitiative(monster, chars, 'TestCampaign');
+      return summary.creatures.find((c) => c.type === 'npc');
+    }
+    const { creatures } = await expandMonstersToCreatures(monster, chars, 'TestCampaign');
+    return creatures.find((c) => c.type === 'npc');
+  };
 
-    const { creatures } = await expandMonstersToCreatures(
-      [{ name: 'Bestial Spirit', qty: 1, hit_points: 20, armor_class: 10 }],
-      [{ name: 'Druid', computedStats: {} }], 'TestCampaign');
-
-    expect(creatures.filter((c) => c.type === 'npc')[0].maxHp).toBe(20);
+  it.each([
+    { label: 'halves (floor) Bestial Spirit when a character lists it', lane: 'expand', name: 'Bestial Spirit', list: ['Bestial Spirit'], hp: 21, expected: 10 },
+    { label: 'halves (floor) Fey Spirit when a character lists it', lane: 'expand', name: 'Fey Spirit', list: ['Fey Spirit'], hp: 20, expected: 10 },
+    { label: 'halves on the join lane too (the second live copy)', lane: 'join', name: 'Bestial Spirit', list: ['Bestial Spirit'], hp: 21, expected: 10 },
+    { label: 'does not halve when the list lacks the summon (#936)', lane: 'expand', name: 'Bestial Spirit', list: ['Other Summon'], hp: 20, expected: 20 },
+    { label: 'does not halve when no phantasmal list exists (#936)', lane: 'expand', name: 'Bestial Spirit', list: null, hp: 20, expected: 20 },
+  ])('phantasmal HP: $label', async ({ lane, name, list, hp, expected }) => {
+    const creature = await spiritRow({ lane, name, list, hp });
+    expect(creature).toMatchObject({ maxHp: expected, currentHp: expected });
   });
 
   it('creates minimal player entries sorted alphabetically and never rolls for them (#948)', async () => {
@@ -226,6 +220,8 @@ describe('expandMonstersToCreatures', () => {
       { name: 'Alpha', type: 'player', initiative: '', targetName: null, concentration: null },
       { name: 'Zebra', type: 'player', initiative: '', targetName: null, concentration: null },
     ]);
+    // Exactly one die consumed — the Goblin's. Players never roll.
+    expect(rollD20).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -264,16 +260,6 @@ describe('loadEncounterToInitiative', () => {
     expect(storage.set).toHaveBeenCalledWith('activeCreatureName', 'Goblin', 'TestCampaign');
   });
 
-  it('dispatches initiative-rolled exactly once', async () => {
-    const listener = vi.fn();
-    window.addEventListener('initiative-rolled', listener);
-
-    await loadEncounterToInitiative([createInitMonster('Goblin')], [], 'TestCampaign');
-    expect(listener).toHaveBeenCalledTimes(1);
-
-    window.removeEventListener('initiative-rolled', listener);
-  });
-
   it.each([
     ['empty roster', [], [], []],
     ['players only — no rolls, plain entry first', [], [{ name: 'Hero', computedStats: {} }], ['Hero']],
@@ -283,10 +269,9 @@ describe('loadEncounterToInitiative', () => {
     expect(result.combatSummary.creatures.map((c) => c.name)).toEqual(expectedNames);
     expect(result.firstName).toBe(expectedNames[0]);
     expect(storage.set).toHaveBeenCalledWith('activeCreatureName', expectedNames[0], 'TestCampaign');
-    expect(rollD20).toHaveBeenCalledTimes(monsters.length);
-    // One companion roll row per NPC (rows ride the board POST, never a
-    // separate addEntry call).
-    expect(loadLaneRollEntries()).toHaveLength(monsters.length);
+    expect(rollD20).toHaveBeenCalledTimes(monsters.length); // one die per NPC, none for players
+    // Rows riding the board POST companion (and zero separate per-row POSTs)
+    // are pinned by joined-row-ack-window.test.js for rosters that carry rows.
     expect(addEntry).not.toHaveBeenCalled();
   });
 
@@ -312,17 +297,11 @@ describe('loadEncounterToInitiative', () => {
       characterName: 'Goblin',
       rollType: 'initiative',
       name: 'Initiative',
-      // The second once-value must NOT surface: no phantom die on a normal row.
+      // A second die must NOT surface: exactly one roll per NPC (§82).
       rolls: [die],
       mode: 'normal',
       ...expectedTail,
     }]);
-  });
-
-  it('logs every instance of a qty-expanded monster by its numbered name', async () => {
-    await loadEncounterToInitiative([createInitMonster('Wolf', undefined, 2)], [], 'TestCampaign');
-
-    expect(loadLaneRollEntries().map((e) => e.characterName)).toEqual(['Wolf 1', 'Wolf 2']);
   });
 });
 
@@ -333,8 +312,8 @@ const loadLaneRollEntries = () => {
   return (call?.[3]?.logEntries || []).filter((e) => e.rollType === 'initiative');
 };
 
-function createInitMonster(name, initiativeDetails, qty = 1) {
-  const monster = { name, qty, hit_points: 10, armor_class: 13 };
+function createInitMonster(name, initiativeDetails) {
+  const monster = { name, qty: 1, hit_points: 10, armor_class: 13 };
   if (initiativeDetails !== undefined) monster.initiative_details = initiativeDetails;
   return monster;
 }
@@ -356,30 +335,12 @@ describe('getNextUniqueMonsterName', () => {
 });
 
 // ── addMonstersToInitiative ────────────────────────────────────
+// Naming-collision law (plain keeps / series continuation / next free number /
+// fresh round 1) is owned end-to-end by encounterToInitiative.series-renumber
+// .test.js + .empty-summary.test.js; round survival on a live board by
+// join-write-failure.test.js. Only this module's join BYTE contract stays here.
 
 describe('addMonstersToInitiative', () => {
-  it.each([
-    ['lone monster with a new name keeps it plain', [{ name: 'Player 1', type: 'player', initiative: '18' }], 'Goblin', 1, ['Goblin']],
-    ['no prior summary — fresh round 1, qty 2 numbers both instances', null, 'Bandit', 2, ['Bandit 1', 'Bandit 2']],
-    ['continues an existing numbered series', [{ name: 'Orc 1', type: 'npc', initiative: '15' }], 'Orc', 1, ['Orc 2']],
-    ['takes the next free number over a full series', [{ name: 'Goblin 1', type: 'npc', initiative: '12' }, { name: 'Goblin 2', type: 'npc', initiative: '11' }], 'Goblin', 1, ['Goblin 3']],
-  ])('%s (#949 naming collisions exact)', async (_label, existing, name, qty, expectedNew) => {
-    // Copy: addMonstersToInitiative mutates summary.creatures in place.
-    loadCombatSummary.mockResolvedValue(existing === null ? null : { round: 4, creatures: existing.map((c) => ({ ...c })) });
-
-    const result = await addMonstersToInitiative([{ name, qty, armor_class: 13 }], [], 'TestCampaign');
-
-    const existingNames = (existing || []).map((c) => c.name);
-    expect(result.creatures.filter((c) => c.type === 'npc').map((c) => c.name).filter((n) => !existingNames.includes(n)))
-      .toEqual(expectedNew);
-    expect(result.creatures).toHaveLength(existingNames.length + qty);
-    expect(result.round).toBe(existing === null ? 1 : 4); // existing summary survives, else fresh round 1
-    // The trio companion rides the same write (torn-window law).
-    expect(storage.set).toHaveBeenCalledWith(
-      'combatSummary', expect.anything(), 'TestCampaign',
-      expect.objectContaining({ logEntries: expect.any(Array) }));
-  });
-
   it('joins byte-exact: monsterIndex, carrier type, size, ac fallback, IRV, sorted with existing (#1014/CLA-173)', async () => {
     rollD20.mockReturnValueOnce(12);
     loadCombatSummary.mockResolvedValue({
@@ -423,12 +384,6 @@ describe('addMonstersToInitiative', () => {
       type: 'npc',
       initiative: '5',
     });
-    expect(result.round).toBe(2);
-    expect(storage.set).toHaveBeenCalledWith(
-      'combatSummary',
-      expect.objectContaining({ creatures: expect.arrayContaining([expect.objectContaining({ name: 'Shadow 2', vulnerabilities: ['Radiant'] })]) }),
-      'TestCampaign',
-      expect.objectContaining({ logEntries: expect.any(Array) }));
-    expect(storage.set).toHaveBeenCalledWith('activeCreatureName', 'Shadow 2', 'TestCampaign');
+    expect(result.round).toBe(2); // the existing board's round survives the join
   });
 });

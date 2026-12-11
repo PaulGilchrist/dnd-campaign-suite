@@ -1,33 +1,39 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 /**
- * EyebiteEffectModal — BASE lane (mount contract, UI navigation, effect presentation).
+ * EyebiteEffectModal — BASE lane (mount contract, effect selection → target navigation,
+ * close wiring).
  *
  * Ownership map (siblings — do not duplicate here):
- * - .npc-save.test.jsx    — NPC auto-save math (pinned d20, DC threshold), immunity gate +
- *                           aura channel, LIVE rollback/store movement, byte-exact log rows,
- *                           sendSaveResult payloads, popup copy, save-result inertness on that
- *                           seam, routing of 'monster'/type-less creatures.
- * - .player-save.test.jsx — prompt dispatch, save-result listener lifetime, aura suppression,
- *                           double-fire, resolution rows/store writes, Done-after-result,
- *                           featureName into logs (FLAG).
- * This lane owns: mount purity (zero service calls, zero armed save-result listeners), the
- * effect list render (exact 2024 rules text for all three options), effect→target navigation
- * — SecondaryTargetModal gets the exact title, component-computed filtered targets, the
- * full-line range/DC description (pinned with its deliberate literal <strong> markup) and
- * confirm label/icon — caster exclusion, empty-roster edge, rangeFeet/saveDc propagation,
- * Cancel and Skip each closing exactly once, and featureName into header/title/CTA. This
- * lane NEVER confirms a target: any resolution belongs to the save lanes.
+ * - .npc-save.test.jsx      — NPC auto-save math (pinned d20, DC threshold), immunity gate +
+ *                             aura channel, LIVE rollback/store movement, byte-exact log rows,
+ *                             sendSaveResult payloads, popup copy, save-result inertness on that
+ *                             seam, routing of 'monster'/type-less creatures.
+ * - .player-save.test.jsx   — prompt dispatch, save-result listener lifetime, aura suppression,
+ *                             double-fire, resolution rows/store writes, Done-after-result,
+ *                             featureName into logs (FLAG).
+ * - .save-dismissed.test.jsx — dismissed-prompt drain: target unaffected, save_dismissed row,
+ *                             Done popup, listener detach, promptId mismatch guard.
+ * This lane owns: mount purity (zero service calls, zero armed save-prompt listeners), the
+ * stage-one rules copy for each effect option (exact 2024 text, all three), effect→target
+ * navigation — SecondaryTargetModal gets the exact title/icon/confirm label, the full-line
+ * range/DC description (pinned with its deliberate literal <strong> markup) and the
+ * component-computed target list (caster excluded BY NAME — the default roster includes the
+ * caster — survivors in summary order) — plus the empty-roster edge, rangeFeet/saveDc
+ * propagation, featureName into header/title/CTA, and Cancel/Skip each closing exactly once
+ * (Skip resolving nothing). This lane NEVER confirms a target: resolution belongs to the
+ * save lanes.
  *
  * FLAG (pins actual behavior, not intent):
- * - EyebiteEffectModal.jsx:458 — the stage-two description hard-codes the literal 'Eyebite'
+ * - EyebiteEffectModal.jsx:528 — the stage-two description hard-codes the literal 'Eyebite'
  *   even when featureName differs (full-line pin below rides the copy as shipped; the log
  *   half of this FLAG is pinned in .player-save.test.jsx). Product fix: interpolate featureName.
  *
  * Anti-vacuity: frozen fixtures handed to the seam; targets are component-computed (filter
- * + map), not a props echo; listener arming proven with an event-type-scoped addEventListener
- * spy plus an inert dispatch; fresh vi.fn onClose per makeProps; afterEach mockReset + re-arm
- * (never clearAllMocks); findBy idiom before any stage-two query; exact full-line text;
- * role-scoped queries; no bare setTimeout — no timers of any kind on this seam.
+ * + map over a roster that INCLUDES the caster), not a props echo; listener arming proven
+ * with an event-type-scoped addEventListener spy plus inert dispatches of both save events;
+ * fresh vi.fn onClose per makeProps; afterEach mockReset + re-arm (never clearAllMocks);
+ * findBy idiom before any stage-two query; exact full-line text; role-scoped queries; no
+ * bare setTimeout — no timers of any kind on this seam.
  */
 import { render, screen, fireEvent, act, cleanup, within } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -146,7 +152,9 @@ function summaryOf(...creatures) {
 // Fresh vi.fn per render (house rule: no shared module-level onClose).
 function makeProps(overrides = {}) {
     return {
-        combatSummary: summaryOf(GOBLIN, ORC, ELF),
+        // Roster intentionally includes the caster FIRST — every target-stage flow below
+        // proves name-based caster exclusion and order preservation of the survivors.
+        combatSummary: summaryOf(WITCH, GOBLIN, ORC, ELF),
         attackerName: CASTER,
         saveDc: SAVE_DC,
         campaignName: CAMPAIGN,
@@ -195,7 +203,7 @@ afterEach(() => {
 
 describe('EyebiteEffectModal — mount contract & presentation', () => {
 
-    it('mount purity: stage-one copy renders with zero service calls and no armed save-result listener', () => {
+    it('mount purity: stage-one copy renders with zero service calls and no armed save-prompt listeners', () => {
         const addSpy = vi.spyOn(window, 'addEventListener');
         const props = makeProps();
         render(<EyebiteEffectModal {...props} />);
@@ -206,7 +214,7 @@ describe('EyebiteEffectModal — mount contract & presentation', () => {
         expect(screen.queryByTestId('secondary-target-modal')).not.toBeInTheDocument();
 
         // Nothing touched any service on mount.
-        expect(addSpy.mock.calls.filter(([type]) => type === 'save-result')).toEqual([]);
+        expect(addSpy.mock.calls.filter(([type]) => type === 'save-result' || type === 'save-dismissed')).toEqual([]);
         expect(runtime.getRuntimeValue.mock.calls).toEqual([]);
         expect(runtime.setRuntimeValue.mock.calls).toEqual([]);
         expect(logService.addEntry.mock.calls).toEqual([]);
@@ -220,9 +228,10 @@ describe('EyebiteEffectModal — mount contract & presentation', () => {
         expect(automationService.playerIsImmuneToCondition.mock.calls).toEqual([]);
         expect(utils.guid.mock.calls).toEqual([]);
 
-        // Nothing armed means dispatched save-results are inert.
+        // Nothing armed means dispatched save events (result OR dismissed) are inert.
         act(() => {
             window.dispatchEvent(new CustomEvent('save-result', { detail: { promptId: 'test-guid-123', success: false, roll: 1, total: 1 } }));
+            window.dispatchEvent(new CustomEvent('save-dismissed', { detail: { promptId: 'test-guid-123' } }));
         });
         expect(logService.addEntry.mock.calls).toEqual([]);
         expect(runtime.setRuntimeValue.mock.calls).toEqual([]);
@@ -231,38 +240,23 @@ describe('EyebiteEffectModal — mount contract & presentation', () => {
         expect(props.onClose).not.toHaveBeenCalled();
     });
 
-    describe('effect list', () => {
-        it.each(EFFECTS)('renders $label option with exact 2024 rules text', ({ label, description }) => {
+    describe('effect selection → target navigation', () => {
+        it.each(EFFECTS)('selecting $label shows its exact rules copy and opens the target stage with exact title, targets, description and CTA', async ({ label, description }) => {
             render(<EyebiteEffectModal {...makeProps()} />);
+
+            // Stage one: the option button carries the byte-exact 2024 rules copy.
             const btn = screen.getByRole('button', { name: new RegExp(`^${label}`) });
             expect(within(btn).getByText(description)).toBeInTheDocument();
-        });
-    });
 
-    describe('effect → target navigation', () => {
-        it.each(EFFECTS)('selecting $label opens SecondaryTargetModal with exact title, targets, description and CTA', async ({ label }) => {
-            const props = makeProps();
-            render(<EyebiteEffectModal {...props} />);
-            fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${label}`) }));
+            fireEvent.click(btn);
             await screen.findByTestId('secondary-target-modal');
 
             expect(screen.getByTestId('stm-title').textContent).toBe('Eyebite');
             expect(screen.getByTestId('stm-icon').textContent).toBe('fa-solid fa-eye');
             expect(screen.getByTestId('stm-confirmLabel').textContent).toBe('Cast Eyebite');
-            expect(screen.getByTestId('stm-confirmLabel').textContent).toBe(screen.getByRole('button', { name: 'Cast Eyebite' }).textContent);
             expect(screen.getByTestId('stm-description').textContent).toBe(descriptionFor(label));
 
-            // Component-computed: every non-caster creature, in summary order, type carried through.
-            expect(screen.getByTestId('stm-targetCount').textContent).toBe('3');
-            expect(targetNames()).toEqual(['Goblin1', 'Orc Warrior', 'Elf Mage']);
-        });
-
-        it('excludes the caster from the target list', async () => {
-            const props = makeProps({ combatSummary: summaryOf(WITCH, GOBLIN, ORC, ELF) });
-            render(<EyebiteEffectModal {...props} />);
-            fireEvent.click(screen.getByRole('button', { name: /^Asleep/ }));
-            await screen.findByTestId('secondary-target-modal');
-
+            // Component-computed: caster excluded by name, survivors in summary order.
             expect(screen.getByTestId('stm-targetCount').textContent).toBe('3');
             expect(targetNames()).toEqual(['Goblin1', 'Orc Warrior', 'Elf Mage']);
             expect(screen.queryByText(CASTER)).not.toBeInTheDocument();
@@ -300,21 +294,18 @@ describe('EyebiteEffectModal — mount contract & presentation', () => {
     });
 
     describe('cancel & skip', () => {
-        it('Cancel closes exactly once', () => {
+        it('Cancel and Skip each close exactly once; Skip resolves nothing', async () => {
             const props = makeProps();
             render(<EyebiteEffectModal {...props} />);
+
             fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
             expect(props.onClose).toHaveBeenCalledTimes(1);
-        });
 
-        it('Skip closes exactly once and resolves nothing', async () => {
-            const props = makeProps();
-            render(<EyebiteEffectModal {...props} />);
             fireEvent.click(screen.getByRole('button', { name: /^Asleep/ }));
             await screen.findByTestId('secondary-target-modal');
-
             fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-            expect(props.onClose).toHaveBeenCalledTimes(1);
+            expect(props.onClose).toHaveBeenCalledTimes(2);
+
             expect(logService.addEntry.mock.calls).toEqual([]);
             expect(runtime.setRuntimeValue.mock.calls).toEqual([]);
             expect(savePromptService.sendSavePrompt.mock.calls).toEqual([]);

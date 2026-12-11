@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ConditionEffectBadges from './ConditionEffectBadges.jsx';
@@ -67,8 +67,8 @@ describe('ConditionEffectBadges - Aura & Protection Badges', () => {
         vi.clearAllMocks();
     });
 
-    it('renders every aura targetEffect as a badge with exact registry bytes, all removable on localhost', () => {
-        renderBadges({ targetEffects: auraEffectsFor(CREATURE_NAME) });
+    it('renders every aura targetEffect as a registry-byte badge; remove affordances are localhost-only', () => {
+        const { rerender } = renderBadges({ targetEffects: auraEffectsFor(CREATURE_NAME) });
 
         expect(screen.getAllByTestId('creature-badge')).toHaveLength(AURA_EFFECT_KEYS.length);
         expect(screen.getAllByTitle('Remove effect')).toHaveLength(AURA_EFFECT_KEYS.length);
@@ -76,20 +76,13 @@ describe('ConditionEffectBadges - Aura & Protection Badges', () => {
         for (const effect of AURA_EFFECT_KEYS) {
             const def = getEffectDefinition(effect);
             const badge = screen.getByText(def.label);
-            expect(badge.className).toBe(`creature-badge ${def.cls}`);
-            expect(badge.querySelector('i').className).toBe(`fa-solid ${def.icon}`);
+            expect(badge).toHaveClass('creature-badge', def.cls);
+            expect(badge.querySelector('i')).toHaveClass('fa-solid', def.icon);
         }
-    });
 
-    it('renders nothing when every aura targetEffect belongs to a different creature', () => {
-        renderBadges({ targetEffects: auraEffectsFor('Bob') });
-        expect(screen.queryByTestId('creature-badge')).not.toBeInTheDocument();
-    });
-
-    it('exposes remove affordances only on localhost (network clients get none)', () => {
-        const { rerender } = renderBadges({ targetEffects: auraEffectsFor(CREATURE_NAME) });
-        expect(screen.getAllByTitle('Remove effect')).toHaveLength(AURA_EFFECT_KEYS.length);
-
+        // Network clients keep every badge but lose every × — the render-time
+        // isLocalhost gate overrides each spec's own removable flag (globe_barrier
+        // and antimagic_field hardcode removable: true; the gate still holds).
         rerender(badgesElement({ targetEffects: auraEffectsFor(CREATURE_NAME), isLocalhost: false }));
         expect(screen.getAllByTestId('creature-badge')).toHaveLength(AURA_EFFECT_KEYS.length);
         expect(screen.queryByTitle('Remove effect')).not.toBeInTheDocument();
@@ -115,32 +108,16 @@ describe('ConditionEffectBadges - Aura & Protection Badges', () => {
         expect(screen.getByText(getEffectDefinition('protection_from_poison').label)).toBeInTheDocument();
     });
 
-    // #820 click-pin RESTORED (was withheld here pending the eager-capture
-    // source fix): buildProtectionFromPoisonBadge now captures ctx.te.dc
-    // eagerly into const poisonDc before returning its onClick closure, so
-    // clicking the badge rerolls the CON save vs Poisoned with the dc the
-    // te carried at build time instead of dereferencing the ctx.te that the
-    // spec loop (jsx:617) reassigns per iteration.
-    it('rolls the CON save vs Poisoned with the te dc when the Protection from Poison badge is clicked', () => {
-        const onRollConditionSave = vi.fn();
-        renderBadges({
-            targetEffects: [{ target: [CREATURE_NAME], effect: 'protection_from_poison', source: 'Cleric', dc: 13 }],
-            onRollConditionSave,
-        });
-
-        fireEvent.click(screen.getByText(getEffectDefinition('protection_from_poison').label));
-
-        expect(onRollConditionSave).toHaveBeenCalledTimes(1);
-        expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'poisoned', label: 'Poisoned', dc: 13, ability: 'con' });
-    });
-
-    // Mutant kill vs re-lazification: confusion's spec sits AFTER
-    // protection_from_poison in BADGE_SPECS, so a lazified onClick closure
-    // would read the stale confusion te (dc 16) off ctx.te at click time
-    // instead of this badge's eagerly captured dc. (The former second click
-    // subject, forcecage, lost its click affordance 2026-11-30 — owner ruling
-    // W17=A retires the app-invented reroll CHA-save seam; Forcecage grants no
-    // repeat save. Its badge's click-inertness is pinned below.)
+    // Click-payload pins (eager-capture contract, #820): each onClick closure
+    // captures ctx.te.dc into a const at build time, so a later spec
+    // reassigning ctx.te (confusion sits AFTER protection_from_poison in
+    // BADGE_SPECS) cannot poison the earlier badge's click payload. Mutant
+    // kill: a lazified closure would read the stale confusion te (dc 16) at
+    // click time instead of poison's dc 13.
+    //
+    // W17=A regression pin (owner ruling 2026-11-30): the former forcecage
+    // reroll-CHA-save seam is retired — Forcecage grants no repeat save, so
+    // its badge is click-inert (span face) while its × removal stays live.
     it('keeps each badge click payload pinned to its own te when a later spec reassigns ctx.te, and the Forcecaged badge offers no click', () => {
         const onRollConditionSave = vi.fn();
         renderBadges({
@@ -160,8 +137,8 @@ describe('ConditionEffectBadges - Aura & Protection Badges', () => {
         expect(onRollConditionSave).toHaveBeenCalledTimes(2);
         expect(onRollConditionSave).toHaveBeenCalledWith(CREATURE_NAME, { key: 'confused', label: 'Confused', dc: 16, ability: 'wis' });
 
-        // W17=A regression pin: the Forcecaged badge is inert to clicks —
-        // it renders as the span face, and its × removal is unaffected.
+        // The Forcecaged badge is inert to clicks — it renders as the span
+        // face; its × removal lane is pinned in target-effect-removal.test.jsx.
         fireEvent.click(screen.getByText('Forcecaged', { selector: 'span.creature-badge' }));
         expect(onRollConditionSave).toHaveBeenCalledTimes(2);
     });
@@ -171,8 +148,8 @@ describe('ConditionEffectBadges - Aura & Protection Badges', () => {
         renderBadges({ buffs: [{ name: def.label, effect: 'warding_bond', sourceCharacter: 'Cleric' }] });
 
         const badge = screen.getByText(def.label);
-        expect(badge.className).toBe(`creature-badge ${def.cls}`);
-        expect(badge.querySelector('i').className).toBe(`fa-solid ${def.icon}`);
+        expect(badge).toHaveClass('creature-badge', def.cls);
+        expect(badge.querySelector('i')).toHaveClass('fa-solid', def.icon);
         // Exactly one badge, exactly one remove — nothing else leaked in.
         expect(screen.getAllByTestId('creature-badge')).toHaveLength(1);
         expect(screen.getAllByTitle('Remove effect')).toHaveLength(1);

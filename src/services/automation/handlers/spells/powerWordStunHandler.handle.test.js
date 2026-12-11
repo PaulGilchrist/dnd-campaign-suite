@@ -1,27 +1,31 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 /**
- * SOLE lane for powerWordStunHandler.js (verified: no sibling *.test files).
- * Live: automation/index.js `power_word_stun` → automationRouter → triggerSpells
- * → powerWordStunService.triggerPowerWordStun.
- * Prod-bug audit (abilities-ARRAY class, holdMonster #1924 / polymorphService #1937):
- * CLEAN at this source — handler reads only playerStats.name; DC arrives numeric
- * via buildSaveDc (mocked here), so no abilities-shape coupling; fixture trimmed
- * to consumed shape.
- * 2024 RAW pinned (NOT a house rule — 2024 spells.json Power Word Stun verbatim:
- * "If the target has 150 Hit Points or fewer, it has the Stunned condition.
- * Otherwise, its Speed is 0 until the start of your next turn"): >150 HP →
- * speed_zero (expireOnCreatureName=caster turn seam, rounds: undefined),
- * unified across BOTH rulesets (5e's "no effect" text is not implemented).
- * ≤150 → stunned, no save, with
- * activeConditionMeta { dc, ability:'con' } for recurring CON saves.
- * Trimmed: duplicate save_result-rejection test (identical global-reject setup
- * to the stunned-path rejection test; handler uses the same .catch on both entries).
+ * SOLE lane for powerWordStunHandler.js — LIVE via automation/index.js:249,557
+ * (`power_word_stun` dispatch). powerWordStunService.test.js vi.mock's
+ * executeHandler and cites THIS lane for HP banding/condition writes, so nothing
+ * here duplicates sibling coverage.
+ * 2024 RAW pinned (2024 spells.json Power Word Stun verbatim: "If the target has
+ * 150 Hit Points or fewer, it has the Stunned condition. Otherwise, its Speed is 0
+ * until the start of your next turn"): ≤150 (boundary INCLUDED — pinned at exactly
+ * 150 via the hit_points.current fallback fixture) → stunned, no save, with
+ * activeConditionMeta { dc, ability:'con' } for recurring CON saves; >150 →
+ * speed_zero with addExpiration expireOnCreatureName=caster (turn-seam expiry,
+ * rounds: undefined). Unified across BOTH rulesets (5e's "no effect" text is not
+ * implemented). Unknown HP (no currentHp, no hit_points.current) falls to the
+ * speed_zero branch — pinned behavior, not a rules claim.
+ * Consolidated 2026-12-11 (19 → 10): per-path log/meta/expiration assertions folded
+ * into the two comprehensive path tests; the two non-array coercion tests merged
+ * (same Array.isArray-false branch); the >150 hit_points fallback test dropped
+ * (fallback pinned once, at the RAW boundary); the addEntry-rejection speed_zero
+ * twin dropped (identical .catch pattern); the no-automation edge test dropped
+ * (production dispatch is keyed on automation.type — unreachable branch).
+ * Mock isolation: addEntry's resolve implementation is re-armed in beforeEach so a
+ * rejecting test cannot leak its implementation (vi.clearAllMocks keeps impls).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../common/savePrompt.js', () => ({
   buildSaveDc: vi.fn(),
-  createSaveListener: vi.fn(),
 }));
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
@@ -62,24 +66,15 @@ import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollba
 const campaignName = 'test-campaign';
 const casterName = 'TestCaster';
 
-function makePlayerStats(overrides = {}) {
-  return {
-    name: casterName,
-    level: 10,
-    proficiency: 4,
-    abilities: [{ name: 'Charisma', bonus: 3 }],
-    ...overrides,
-  };
+function makeAction() {
+  return { name: 'Power Word Stun', automation: { type: 'power_word_stun', saveDc: 15 } };
 }
 
-function makeAction(automation = {}) {
-  return {
-    name: 'Power Word Stun',
-    automation: { type: 'power_word_stun', saveDc: 15, ...automation },
-  };
+function makePlayerStats() {
+  return { name: casterName };
 }
 
-const lowHpCombatContext = {
+const lowHpContext = {
   creatures: [
     { name: 'Goblin', type: 'monster', currentHp: 5, maxHp: 7 },
     { name: casterName, gridX: 5, gridY: 10 },
@@ -88,7 +83,7 @@ const lowHpCombatContext = {
   placedItems: [],
 };
 
-const highHpCombatContext = {
+const highHpContext = {
   creatures: [
     { name: 'Dragon', type: 'monster', currentHp: 300, maxHp: 500 },
     { name: casterName, gridX: 5, gridY: 10 },
@@ -97,32 +92,32 @@ const highHpCombatContext = {
   placedItems: [],
 };
 
-// hp selects the context (its creature HP is baked in: Goblin 5 / Dragon 300);
-// targetName must match the creature in the chosen context for the HP band to apply.
-function setupMocks(targetName, hp, existingConditions = []) {
-  const combatContext = hp !== null && hp <= 150 ? lowHpCombatContext : highHpCombatContext;
-  getCombatContext.mockResolvedValue(combatContext);
+function setupMocks({ context, targetName, conditions = [], meta = {} }) {
+  getCombatContext.mockResolvedValue(context);
   buildSaveDc.mockReturnValue(15);
   resolveTarget.mockResolvedValue({ target: { name: targetName } });
-  getRuntimeValue.mockImplementation((_entity, key, _camp) => {
-    if (key === 'activeConditions') return existingConditions;
+  getRuntimeValue.mockImplementation((_entity, key) => {
+    if (key === 'activeConditions') return conditions;
+    if (key === 'activeConditionMeta') return meta;
     return null;
   });
 }
 
-describe('powerWordStunHandler.handle - early returns', () => {
+function conditionsWrittenTo(targetName) {
+  const call = setRuntimeValue.mock.calls.find(
+    c => c[0] === targetName && c[1] === 'activeConditions'
+  );
+  return call?.[2];
+}
+
+describe('powerWordStunHandler.handle - guard paths', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    addEntry.mockImplementation(() => Promise.resolve());
   });
 
-  it('should return popup when combat context is invalid or has no creatures', async () => {
-    const scenarios = [
-      { context: null },
-      { context: {} },
-      { context: { creatures: [] } },
-    ];
-
-    for (const { context } of scenarios) {
+  it('should return an automation_info popup when combat has no creatures', async () => {
+    for (const context of [null, {}, { creatures: [] }]) {
       getCombatContext.mockResolvedValue(context);
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
@@ -132,33 +127,26 @@ describe('powerWordStunHandler.handle - early returns', () => {
     }
   });
 
-  it('should return popup when resolveTarget returns no valid target', async () => {
-    const scenarios = [
-      { result: null },
-      { result: {} },
-      { result: { target: {} } },
-    ];
+  it('should return an automation_info popup when no target is resolved', async () => {
+    getCombatContext.mockResolvedValue(lowHpContext);
+    for (const resolved of [null, {}, { target: {} }]) {
+      resolveTarget.mockResolvedValue(resolved);
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    for (const { result } of scenarios) {
-      getCombatContext.mockResolvedValue(lowHpCombatContext);
-      buildSaveDc.mockReturnValue(15);
-      resolveTarget.mockResolvedValue(result);
-
-      const handlerResult = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-      expect(handlerResult.type).toBe('popup');
-      expect(handlerResult.payload.description).toContain('No target selected');
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('No target selected');
     }
   });
 });
 
-describe('powerWordStunHandler.handle - target with 150 HP or fewer', () => {
+describe('powerWordStunHandler.handle - target with 150 HP or fewer (Stunned)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    addEntry.mockImplementation(() => Promise.resolve());
   });
 
-  it('should apply Stunned condition and update description', async () => {
-    setupMocks('Goblin', 5);
+  it('should apply Stunned + CON-save meta, log save_result, and report the HP band', async () => {
+    setupMocks({ context: lowHpContext, targetName: 'Goblin' });
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
     expect(storeSpellLastAttack).toHaveBeenCalledWith(campaignName, expect.objectContaining({
@@ -174,321 +162,149 @@ describe('powerWordStunHandler.handle - target with 150 HP or fewer', () => {
       conditions: ['stunned'],
       appliedDamage: 0,
     }));
+    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['stunned'], campaignName);
     expect(setRuntimeValue).toHaveBeenCalledWith(
       'Goblin',
-      'activeConditions',
-      expect.arrayContaining(['stunned']),
+      'activeConditionMeta',
+      { stunned: { dc: 15, ability: 'con' } },
       campaignName,
     );
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'save_result',
+      rollType: 'save-power-word-stun',
+      targetName: 'Goblin',
+      saveDc: 15,
+      saveType: 'CON',
+      success: false,
+    }));
     expect(result.payload.description).toContain('Stunned');
     expect(result.payload.description).toContain('5 HP');
     expect(result.payload.description).toContain('150 or fewer');
   });
 
-  it('should call addEntry with save_result', async () => {
-    setupMocks('Goblin', 5);
+  it('should replace an existing stunned condition instead of duplicating it', async () => {
+    setupMocks({ context: lowHpContext, targetName: 'Goblin', conditions: ['stunned', 'Frightened'] });
     await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    expect(addEntry).toHaveBeenCalledWith(
-      campaignName,
-      expect.objectContaining({
-        type: 'save_result',
-        rollType: 'save-power-word-stun',
-        targetName: 'Goblin',
-        saveDc: 15,
-        saveType: 'CON',
-        success: false,
-      }),
-    );
+    expect(conditionsWrittenTo('Goblin')).toEqual(['Frightened', 'stunned']);
   });
 
-  it('should filter existing stunned condition before reapplying to avoid duplicates', async () => {
-    setupMocks('Goblin', 5, ['stunned', 'Frightened']);
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
+  it('should coerce non-array stored conditions (null or string) to a clean list', async () => {
+    for (const stored of [null, 'stunned']) {
+      vi.clearAllMocks();
+      setupMocks({ context: lowHpContext, targetName: 'Goblin', conditions: stored });
+      await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    const condCall = setRuntimeValue.mock.calls.find(
-      call => call[0] === 'Goblin' && call[1] === 'activeConditions'
-    );
-    expect(condCall[2]).toContain('stunned');
-    expect(condCall[2]).toContain('Frightened');
-    expect(condCall[2].length).toBe(2);
+      expect(conditionsWrittenTo('Goblin')).toEqual(['stunned']);
+    }
   });
-
-  it('should handle non-array activeConditions gracefully', async () => {
-    getCombatContext.mockResolvedValue(lowHpCombatContext);
-    buildSaveDc.mockReturnValue(15);
-    resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
-    getRuntimeValue.mockImplementation((_entity, key, _camp) => {
-      if (key === 'activeConditions') return null;      return null;
-    });
-
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    const condCall = setRuntimeValue.mock.calls.find(
-      call => call[0] === 'Goblin' && call[1] === 'activeConditions'
-    );
-    expect(condCall[2]).toEqual(['stunned']);
-  });
-
 });
 
-describe('powerWordStunHandler.handle - target with more than 150 HP', () => {
+describe('powerWordStunHandler.handle - target with more than 150 HP (Speed 0)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    addEntry.mockImplementation(() => Promise.resolve());
   });
 
-  it('should apply speed_zero instead of Stunned and update description', async () => {
-    setupMocks('Dragon', 300);
+  it('should apply speed_zero with caster-turn expiration, log it, and store no stun meta', async () => {
+    setupMocks({ context: highHpContext, targetName: 'Dragon' });
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    expect(setRuntimeValue).toHaveBeenCalledWith(
-      'Dragon',
-      'activeConditions',
-      expect.arrayContaining(['speed_zero']),
+    expect(setRuntimeValue).toHaveBeenCalledWith('Dragon', 'activeConditions', ['speed_zero'], campaignName);
+    expect(setRuntimeValue.mock.calls.some(call => call[1] === 'activeConditionMeta')).toBe(false);
+    expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      targetName: 'Dragon',
+      saveResult: 'failure',
+      conditions: ['speed_zero'],
+      appliedDamage: 0,
+    }));
+    expect(addExpiration).toHaveBeenCalledWith({
+      attackerName: casterName,
+      targetName: 'Dragon',
+      effects: [expect.objectContaining({ type: 'speed_zero', condition: 'speed_zero' })],
       campaignName,
-    );
+      rounds: undefined,
+      expireOnCreatureName: casterName,
+    });
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'condition',
+      action: 'applied',
+      characterName: 'Dragon',
+      condition: 'Speed 0',
+    }));
     expect(result.payload.description).toContain('Speed is 0');
     expect(result.payload.description).toContain('more than 150');
     expect(result.payload.description).toContain('300 HP');
   });
 
-  it('should call addExpiration for speed_zero', async () => {
-    setupMocks('Dragon', 300);
+  it('should append speed_zero to existing conditions without filtering', async () => {
+    setupMocks({ context: highHpContext, targetName: 'Dragon', conditions: ['frightened'] });
     await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-    expect(addTargetResult).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-      targetName: 'Dragon',
-      saveResult: 'failure',
-      conditions: ['speed_zero'],
-    }));
-    expect(addExpiration).toHaveBeenCalledWith({ attackerName: casterName, targetName: 'Dragon', effects: expect.arrayContaining([
-        expect.objectContaining({ type: 'speed_zero', condition: 'speed_zero' }),
-      ]), campaignName, rounds: undefined, expireOnCreatureName: casterName });
-  });
-
-  it('should log the Speed 0 condition application', async () => {
-    setupMocks('Dragon', 300);
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    expect(addEntry).toHaveBeenCalledWith(
-      campaignName,
-      expect.objectContaining({
-        type: 'condition',
-        action: 'applied',
-        characterName: 'Dragon',
-        condition: 'Speed 0',
-      }),
-    );
-  });
-
-  it('should append speed_zero to existing conditions', async () => {
-    getCombatContext.mockResolvedValue(highHpCombatContext);
-    buildSaveDc.mockReturnValue(15);
-    resolveTarget.mockResolvedValue({ target: { name: 'Dragon' } });
-    getRuntimeValue.mockImplementation((_entity, key, _camp) => {
-      if (key === 'activeConditions') return ['frightened'];      return null;
-    });
-
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    const condCall = setRuntimeValue.mock.calls.find(
-      call => call[0] === 'Dragon' && call[1] === 'activeConditions'
-    );
-    expect(condCall[2]).toContain('speed_zero');
-    expect(condCall[2]).toContain('frightened');
+    expect(conditionsWrittenTo('Dragon')).toEqual(['frightened', 'speed_zero']);
   });
 });
 
-describe('powerWordStunHandler.handle - target with unknown HP', () => {
+describe('powerWordStunHandler.handle - HP lookup', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    addEntry.mockImplementation(() => Promise.resolve());
   });
 
-  it('should apply speed_zero when target has no currentHp or hit_points.current', async () => {
-    const unknownHpCombat = {
+  it('should resolve HP via hit_points.current fallback and treat exactly 150 as stunned (RAW "150 or fewer")', async () => {
+    getCombatContext.mockResolvedValue({
+      creatures: [
+        { name: 'Blob', type: 'monster', hit_points: { current: 150 } },
+        { name: casterName, gridX: 5, gridY: 10 },
+      ],
+      players: [{ name: casterName, gridX: 5, gridY: 10 }],
+      placedItems: [],
+    });
+    resolveTarget.mockResolvedValue({ target: { name: 'Blob' } });
+    buildSaveDc.mockReturnValue(15);
+    getRuntimeValue.mockReturnValue(null);
+
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+    expect(result.payload.description).toContain('150 HP');
+    expect(result.payload.description).toContain('Stunned');
+    expect(conditionsWrittenTo('Blob')).toEqual(['stunned']);
+  });
+
+  it('should route unknown HP (no currentHp, no hit_points.current) to the speed_zero branch', async () => {
+    getCombatContext.mockResolvedValue({
       creatures: [
         { name: 'Mystery', type: 'monster' },
         { name: casterName, gridX: 5, gridY: 10 },
       ],
       players: [{ name: casterName, gridX: 5, gridY: 10 }],
       placedItems: [],
-    };
-    getCombatContext.mockResolvedValue(unknownHpCombat);
-    buildSaveDc.mockReturnValue(15);
+    });
     resolveTarget.mockResolvedValue({ target: { name: 'Mystery' } });
+    buildSaveDc.mockReturnValue(15);
     getRuntimeValue.mockReturnValue(null);
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
     expect(result.payload.description).toContain('unknown HP');
     expect(result.payload.description).toContain('Speed is 0');
-    expect(setRuntimeValue).toHaveBeenCalledWith(
-      'Mystery',
-      'activeConditions',
-      expect.arrayContaining(['speed_zero']),
-      campaignName,
-    );
-  });
-
-  it('should use hit_points.current as fallback for HP', async () => {
-    const hitPointsCombat = {
-      creatures: [
-        { name: 'Blob', type: 'monster', hit_points: { current: 100 } },
-        { name: casterName, gridX: 5, gridY: 10 },
-      ],
-      players: [{ name: casterName, gridX: 5, gridY: 10 }],
-      placedItems: [],
-    };
-    getCombatContext.mockResolvedValue(hitPointsCombat);
-    buildSaveDc.mockReturnValue(15);
-    resolveTarget.mockResolvedValue({ target: { name: 'Blob' } });
-    getRuntimeValue.mockReturnValue(null);
-
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    expect(result.payload.description).toContain('100 HP');
-    expect(result.payload.description).toContain('150 or fewer');
-    expect(result.payload.description).toContain('Stunned');
-  });
-
-  it('should use hit_points.current when target has more than 150 HP', async () => {
-    const hitPointsCombat = {
-      creatures: [
-        { name: 'Titan', type: 'monster', hit_points: { current: 400 } },
-        { name: casterName, gridX: 5, gridY: 10 },
-      ],
-      players: [{ name: casterName, gridX: 5, gridY: 10 }],
-      placedItems: [],
-    };
-    getCombatContext.mockResolvedValue(hitPointsCombat);
-    buildSaveDc.mockReturnValue(15);
-    resolveTarget.mockResolvedValue({ target: { name: 'Titan' } });
-    getRuntimeValue.mockReturnValue(null);
-
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    expect(result.payload.description).toContain('400 HP');
-    expect(result.payload.description).toContain('Speed is 0');
+    expect(conditionsWrittenTo('Mystery')).toEqual(['speed_zero']);
   });
 });
 
-describe('powerWordStunHandler.handle - condition metadata storage', () => {
+describe('powerWordStunHandler.handle - log failure resilience', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    addEntry.mockImplementation(() => Promise.resolve());
   });
 
-  it('should store condition metadata for stunned when HP <= 150', async () => {
-    getCombatContext.mockResolvedValue(lowHpCombatContext);
-    buildSaveDc.mockReturnValue(15);
-    resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
-    getRuntimeValue.mockImplementation((_entity, key, _camp) => {
-      if (key === 'activeConditions') return [];
-      if (key === 'activeConditionMeta') return {};
-      return null;
-    });
-
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    const metaCall = setRuntimeValue.mock.calls.find(
-      call => call[0] === 'Goblin' && call[1] === 'activeConditionMeta'
-    );
-    expect(metaCall).toBeDefined();
-    expect(metaCall[2].stunned).toEqual({ dc: 15, ability: 'con' });
-  });
-
-  it('should not store condition metadata when HP > 150', async () => {
-    getCombatContext.mockResolvedValue(highHpCombatContext);
-    buildSaveDc.mockReturnValue(15);
-    resolveTarget.mockResolvedValue({ target: { name: 'Dragon' } });
-    getRuntimeValue.mockImplementation((_entity, key, _camp) => {
-      if (key === 'activeConditions') return [];
-      return null;
-    });
-
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    const metaCall = setRuntimeValue.mock.calls.find(
-      call => call[1] === 'activeConditionMeta'
-    );
-    expect(metaCall).toBeUndefined();
-  });
-});
-
-describe('powerWordStunHandler.handle - addEntry error handling', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('should handle addEntry rejection in stunned path', async () => {
-    getCombatContext.mockResolvedValue(lowHpCombatContext);
-    buildSaveDc.mockReturnValue(15);
-    resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
-    getRuntimeValue.mockImplementation((_entity, key, _camp) => {
-      if (key === 'activeConditions') return [];
-      if (key === 'activeConditionMeta') return {};
-      return null;
-    });
+  it('should still apply Stunned and return the popup when addEntry rejects', async () => {
+    setupMocks({ context: lowHpContext, targetName: 'Goblin' });
     addEntry.mockImplementation(() => Promise.reject(new Error('log error')));
 
     const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
+    expect(conditionsWrittenTo('Goblin')).toEqual(['stunned']);
     expect(result.payload.description).toContain('Stunned');
   });
-
-  it('should handle addEntry rejection in speed_zero path', async () => {
-    getCombatContext.mockResolvedValue(highHpCombatContext);
-    buildSaveDc.mockReturnValue(15);
-    resolveTarget.mockResolvedValue({ target: { name: 'Dragon' } });
-    getRuntimeValue.mockImplementation((_entity, key, _camp) => {
-      if (key === 'activeConditions') return [];
-      return null;
-    });
-    addEntry.mockImplementation(() => Promise.reject(new Error('log error')));
-
-    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    expect(result.payload.description).toContain('Speed is 0');
-  });
 });
-
-describe('powerWordStunHandler.handle - edge cases', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it('should handle action without automation property', async () => {
-    getCombatContext.mockResolvedValue(lowHpCombatContext);
-    buildSaveDc.mockReturnValue(15);
-    resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
-    getRuntimeValue.mockImplementation((_entity, key, _camp) => {
-      if (key === 'activeConditions') return [];
-      if (key === 'activeConditionMeta') return {};
-      return null;
-    });
-
-    const action = { name: 'Power Word Stun' };
-    const result = await handle(action, makePlayerStats(), campaignName, null);
-
-    expect(result.payload.description).toContain('Stunned');
-  });
-
-  it('should handle non-array activeConditions truthy value (Array.isArray false branch)', async () => {
-    getCombatContext.mockResolvedValue(lowHpCombatContext);
-    buildSaveDc.mockReturnValue(15);
-    resolveTarget.mockResolvedValue({ target: { name: 'Goblin' } });
-    getRuntimeValue.mockImplementation((_entity, key, _camp) => {
-      if (key === 'activeConditions') return 'stunned';
-      if (key === 'activeConditionMeta') return {};
-      return null;
-    });
-
-    await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-    const condCall = setRuntimeValue.mock.calls.find(
-      call => call[0] === 'Goblin' && call[1] === 'activeConditions'
-    );
-    expect(condCall[2]).toContain('stunned');
-  });
-});
-
-

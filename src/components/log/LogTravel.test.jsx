@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // TRAVEL ENTRY content lane — owns the rendered bytes of TravelEntry (LogTravelEntry.jsx).
 // Render-vs-service split (cite-owner convention):
 //   routing travel→TravelEntry .log-travel .... owned by #879 container dispatch (LogEntryRendering.test.jsx) — cut here
@@ -9,12 +9,16 @@
 //   encounter entries ................................ owned by #878 (LogEncounter.test.jsx)
 //
 // Owned here: action→label+icon config matrix incl. unknown-action fallback to advance;
-// exact hex coord bytes (q, r) with 0-coord short-circuit watch (#882); terrain/weather/event
-// optional-section presence + omission; weatherIcon default-sun vs custom legs; eventType gates
-// on eventTitle only; timestamp bytes by family /\d{2}:\d{2}:\d{2}/ convention (#876 fixed-ts
-// fixture). Exact bytes over regex (#829); falsy survivors exact (#842).
-// old->new map: 11 per-action its + fallback its + 10 section its → it.each matrix (fallback
-// row folded in) + full-entry byte pin + as-authored variant pin + minimal omission pin.
+// exact hex coord bytes (col, row) with 0-coord short-circuit watch (#882); terrain/weather/
+// event optional-section presence + omission; weatherIcon default-sun vs custom legs;
+// eventType gates on eventTitle only; authored message line verbatim; timestamp bytes by
+// family /\d{2}:\d{2}:\d{2}/ convention (#876 fixed-ts fixture). Exact bytes over regex
+// (#829); falsy survivors exact (#842).
+// old->new map (2026-12-11 pass): matrix extended with the travel-events-expansion rows
+// (challenge_opened/roll/resolved + event_provoke — their rendering was covered nowhere;
+// siblings cover only row minting/narration); knowledge-row message test folded into the
+// verbatim message pin (same `entry.message` render leg — its extra ability/dc/roll/
+// success fields are inert, TravelEntry reads only `message`).
 
 import { beforeEach } from 'vitest';
 import { travel, q, setup, beforeEachSetup } from './log-test-utils.jsx';
@@ -45,6 +49,11 @@ describe('TravelEntry (Log)', () => {
     ['route_committed', 'Route committed', 'fa-route'],
     ['knowledge_check', 'Route knowledge', 'fa-book-open'],
     ['route_refused', 'Route choice refused', 'fa-ban'],
+    // Travel-events-expansion plan: challenge lifecycle + GM Provoke rows.
+    ['challenge_opened', 'Challenge opened at', 'fa-dungeon'],
+    ['challenge_roll', 'Challenge roll', 'fa-dice-d20'],
+    ['challenge_resolved', 'Challenge resolved at', 'fa-flag-checkered'],
+    ['event_provoke', 'Event provoked at', 'fa-bullhorn'],
     ['not_a_real_action', 'Advanced to', 'fa-person-walking'],
   ])('action %s renders exact label "%s" with icon .%s', (action, label, icon) => {
     setup(Log, [travel({ action })]);
@@ -103,7 +112,9 @@ describe('TravelEntry (Log)', () => {
 
   // Journey route choices (travel-route-choices plan): the route/knowledge/
   // refusal rows author their own canonical `message` (route name, rolled
-  // check, refusal reason) — TravelEntry renders it verbatim.
+  // check, refusal reason) — TravelEntry renders it verbatim and reads
+  // NOTHING else off those rows (routeName/ability/dc/roll/success are inert
+  // here), so one verbatim byte pin covers the whole message leg.
   it('renders the authored message line verbatim when the row carries one', () => {
     setup(Log, [travel({
       action: 'route_committed',
@@ -114,18 +125,5 @@ describe('TravelEntry (Log)', () => {
     expect(q('.log-travel-message')).toBeInTheDocument();
     expect(q('.log-travel-message').textContent)
       .toBe('Route committed — "Bleak Expanse" (Environmental Hazard, danger 4/5).');
-  });
-
-  it('the knowledge row carries its rolled group check in the message lane', () => {
-    setup(Log, [travel({
-      action: 'knowledge_check',
-      ability: 'History',
-      dc: 13,
-      roll: 14,
-      success: true,
-      message: 'Route knowledge — History DC 13 on "Bleak Expanse": rolled 14, success.',
-    })]);
-    expect(q('.log-travel-action').textContent).toBe('Route knowledge');
-    expect(q('.log-travel-message')).toHaveTextContent('rolled 14, success.');
   });
 });

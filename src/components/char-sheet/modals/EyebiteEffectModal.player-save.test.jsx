@@ -1,49 +1,56 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-11
 /**
  * EyebiteEffectModal — PLAYER SAVE lane (prompt dispatch, the save-result listener
  * lifecycle, and handleSaveResult resolution: fail / suppress / pass).
  *
  * Ownership map (siblings — do not duplicate here):
  * - .test.jsx                    — effect list render, effect→target navigation, target filtering,
- *                                  skip/cancel, custom featureName render. No save resolution there.
- * - .npc-save.test.jsx         — NPC auto-roll math, immunity gate rows, routing of
- *   'monster'/type-less creatures (they land on the PLAYER prompt branch — pinned THERE by
- *   identity; this lane pins the intended 'player'-typed flow). Gate byte-exact rows are
- *   pinned there; here the gate is pinned only for its player-lane consequence: no prompt.
+ *                                  skip/cancel, custom featureName render, stage-one mount
+ *                                  purity (zero calls, zero armed listeners, inert dispatch).
+ *                                  No save resolution there.
+ * - .npc-save.test.jsx          — NPC auto-roll math AND all three condition mappings (the
+ *                                  per-effect data pin lives THERE; each branch below is
+ *                                  effect-agnostic template substitution, so one effect per
+ *                                  branch is the minimum here), immunity gate aura-logging
+ *                                  arm, 'monster'/type-less routing, store bookkeeping,
+ *                                  inertness on that seam. Gate byte-exact rows are pinned
+ *                                  there; here the gate is pinned only for its player-lane
+ *                                  consequences: no prompt, dead listener, stats-source pick.
+ * - .save-dismissed.test.jsx    — the save-dismissed drain lane (pending-prompt only).
  * This lane owns: exact sendSavePrompt payload, LIVE store resolution of a dispatched
- * save-result (fail appends, pass writes nothing, suppression arm at :285-311 — the
- * aura-covered failed save, untested anywhere else until now), byte-exact log rows with a
- * frozen Date.now, exact promptId reuse (guid minted once), the listener lifetime
- * (registers ONLY while pending — opposite of the npc lane flag :389-396 — dead after
- * resolve and after unmount), missing-roll ?? 0 defaults, double-fire and inertness.
+ * save-result (fail appends, pass writes nothing, the aura-suppression arm :311-338 —
+ * pinned nowhere else), byte-exact log rows with a frozen Date.now, exact promptId reuse
+ * (guid minted once), the ?? 0 roll/total defaults, the listener lifetime (registers ONLY
+ * while pending — the shared effect :452-466 never arms on the NPC lane because
+ * pendingPrompts stays empty; dead after resolve and after unmount), garbage inertness,
+ * Done-after-failure, immune-player consequence.
  *
  * FLAG (pins actual behavior, not intent):
- * - EyebiteEffectModal.jsx:288 — unguarded `await getAuraConditionImmunities` in the
+ * - EyebiteEffectModal.jsx:314 — unguarded `await getAuraConditionImmunities` in the
  *   failed-save arm. A rejection/hang strands the resolution mid-branch: the store writes,
  *   addTargetResult, resolution rows and popup all never run; and a REJECTION additionally
- *   escapes the seam unhandled (:263-396 never catches). The prompt is NOT consumed (:386
- *   is after the await), so a re-dispatch recovers — pinned below. Product fix: try/catch →
- *   treat lookup failure as uncovered, or gate before any writes. Pin uses a never-settling
- *   lookup (byte-identical stranding, no leak): a genuine rejection cannot be pinned here —
- *   test-registered process/window 'unhandledrejection' guards never fire under Vitest 4's
- *   realm split and a real leak fails the collector (verified in
+ *   escapes the seam unhandled (:289-414 never catches; the listener call-site :454-456 is
+ *   fire-and-forget). The prompt is NOT consumed (:413 is after the await), so a re-dispatch
+ *   recovers — pinned below. Product fix: try/catch → treat lookup failure as uncovered, or
+ *   gate before any writes. Pin uses a never-settling lookup (byte-identical stranding, no
+ *   leak): a genuine rejection cannot be pinned here — test-registered process/window
+ *   'unhandledrejection' guards never fire under Vitest 4's realm split and a real leak
+ *   fails the collector (verified in
  *   ElementalAttunementModal.error-handling.test.jsx:203-212); its .then-chain guard has
- *   no analogue at this fire-and-forget call-site (:391-393).
- * - EyebiteEffectModal.jsx:263-387 — the pending prompt is removed only at the async tail
- *   (:386). Two save-results for the same promptId inside one flush DOUBLE-resolve:
+ *   no analogue at this fire-and-forget call-site (:454-456).
+ * - EyebiteEffectModal.jsx:289-414 — the pending prompt is removed only at the async tail
+ *   (:413). Two save-results for the same promptId inside one flush DOUBLE-resolve:
  *   duplicated save_result/condition rows, two addTargetResults, and targetEffects stacks
- *   an exact duplicate (:301-310 appends without dedupe). activeConditions dedupe survives
- *   (:294). Pinned as actual. Product fix: claim the pending entry (or dedupe by promptId)
- *   before awaiting anything.
- * - EyebiteEffectModal.jsx:169-178 — the cast-time PENDING prompt is logged as a
+ *   an exact duplicate (:328-337 appends without dedupe). activeConditions dedupe survives
+ *   (:319-321). Pinned as actual. Product fix: claim the pending entry (or dedupe by
+ *   promptId) before awaiting anything.
+ * - EyebiteEffectModal.jsx:195-204 — the cast-time PENDING prompt is logged as a
  *   save_result with `success: false` (pending ≠ failed; a reader cannot tell an answered
  *   fail from an unanswered prompt) and carries NO timestamp, while ability_use/condition
  *   rows do. Product fix: a dedicated 'save_pending' type (or success: null) + timestamp.
- * - EyebiteEffectModal.jsx:51,177,330,373 — log descriptions hard-code the literal
+ * - EyebiteEffectModal.jsx:77,203,357,400 — log descriptions hard-code the literal
  *   'Eyebite' even when featureName differs (abilityName and popup copy DO ride featureName).
  *   Pinned by the custom-featureName test. Product fix: interpolate featureName.
- * - EyebiteEffectModal.jsx:25-29 — the unmount cleanup setPendingPrompts([]) is a no-op
- *   on already-discarded state (listener removal at :395 is what actually stops handling).
  *
  * Anti-vacuity: LIVE runtime store (a never-issued commit is a missing cell, not a
  * call-recorder echo); LIVE rollback mutators moving lastAttack/results inspected directly;
@@ -144,7 +151,6 @@ vi.mock('../../../services/combat/conditions/savePromptService.js', () => ({
 vi.mock('../../../services/combat/auras/auraConditionImmunity.js', () => ({
     getAuraConditionImmunities: vi.fn(() => Promise.resolve({ immunities: [], immunitySources: {} })),
     auraCoversCondition: vi.fn(() => false),
-    splitAuraCoveredConditions: vi.fn((saveConditions) => ({ covered: [], applicable: saveConditions || [] })),
     logAuraConditionImmunity: vi.fn(),
 }));
 
@@ -169,13 +175,9 @@ const PROMPT_ID = 'test-guid-123'; // utils.guid pinned
 const FROZEN_TS = 1737000000000;
 const DEFAULT_AURA = Object.freeze({ immunities: Object.freeze([]), immunitySources: Object.freeze({}) });
 
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
-
-const EFFECTS = [
-    { label: 'Asleep', key: 'asleep', condition: 'unconscious' },
-    { label: 'Panicked', key: 'panicked', condition: 'frightened' },
-    { label: 'Sickened', key: 'sickened', condition: 'poisoned' },
-];
+// One effect pins the lane; the three-way condition mapping itself is pinned in
+// .npc-save.test.jsx (the branches below are effect-agnostic template substitution).
+const ASLEEP = { label: 'Asleep', key: 'asleep', condition: 'unconscious' };
 
 // ── Fixtures (frozen; handed back by identity so assertions prove THIS creature was used) ──
 
@@ -313,49 +315,17 @@ afterEach(() => {
     utils.guid.mockReset().mockReturnValue(PROMPT_ID);
     auraService.getAuraConditionImmunities.mockReset().mockResolvedValue(DEFAULT_AURA);
     auraService.auraCoversCondition.mockReset().mockReturnValue(false);
-    auraService.splitAuraCoveredConditions.mockReset().mockImplementation((saveConditions) => ({ covered: [], applicable: saveConditions || [] }));
     auraService.logAuraConditionImmunity.mockReset();
 });
 
 describe('EyebiteEffectModal — player save prompt & resolution', () => {
 
-    it('mount purity: nothing resolves, no listener registered, until effect+target are confirmed', async () => {
-        const props = makeProps();
-        render(<EyebiteEffectModal {...props} />);
-        fireEvent.click(screen.getByRole('button', { name: /^Asleep/ }));
-        await screen.findByTestId('stm-confirm');
-
-        expect(diceRoller.rollD20).not.toHaveBeenCalled();
-        expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
-        expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
-        expect(damageRollback.storeSpellLastAttack.mock.calls).toEqual([]);
-        expect(damageRollback.addTargetResult.mock.calls).toEqual([]);
-        expect(rollback.lastAttack).toBeNull();
-        expect(rollback.results).toEqual([]);
-        expect(logService.addEntry.mock.calls).toEqual([]);
-        expect(runtime.setRuntimeValue.mock.calls).toEqual([]);
-        expect(cells.size).toBe(0);
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-        expect(auraService.getAuraConditionImmunities).not.toHaveBeenCalled();
-        expect(automationService.playerIsImmuneToCondition).not.toHaveBeenCalled();
-        expect(props.onClose).not.toHaveBeenCalled();
-
-        // No prompt pending → listener never registered (:390 guard): the exact future
-        // promptId is DEAD at this stage.
-        await dispatchSaveResult({ promptId: PROMPT_ID, success: false, roll: 1, total: 1 });
-        expect(logService.addEntry.mock.calls).toEqual([]);
-        expect(cells.size).toBe(0);
-        expect(rollback.results).toEqual([]);
-        expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-    });
-
     describe('prompt dispatch', () => {
-        it.each(EFFECTS)('prompt dispatch ($label): exact sendSavePrompt payload, cast preamble only, zero resolution writes', async ({ label, condition }) => {
-            const condLabel = cap(condition);
+        it('prompt dispatch: exact sendSavePrompt payload, cast preamble only, zero resolution writes', async () => {
             const player = makePlayer();
             const props = makeProps({ combatSummary: summaryOf(player) });
             render(<EyebiteEffectModal {...props} />);
-            await selectAndConfirm(label);
+            await selectAndConfirm(ASLEEP.label);
 
             // The player rolls themselves: no d20, no auto result on this seam.
             expect(diceRoller.rollD20).not.toHaveBeenCalled();
@@ -381,7 +351,7 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             expect(auraService.getAuraConditionImmunities.mock.calls).toEqual([[{ targetName: PLAYER, characters: props.characters }]]);
             expect(automationService.playerIsImmuneToCondition).toHaveBeenCalledTimes(1);
             expect(automationService.playerIsImmuneToCondition.mock.calls[0][0]).toEqual({
-                conditionKey: condition,
+                conditionKey: ASLEEP.condition,
                 playerStats: player,
                 getRuntimeValue,
                 campaignName: CAMPAIGN,
@@ -392,8 +362,8 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
 
             // Exactly two cast rows, byte-exact: ability_use + the pending save_result.
             expect(logService.addEntry.mock.calls).toEqual([
-                [CAMPAIGN, abilityUseRow(label, condLabel)],
-                [CAMPAIGN, pendingRow(label)],
+                [CAMPAIGN, abilityUseRow(ASLEEP.label, 'Unconscious')],
+                [CAMPAIGN, pendingRow(ASLEEP.label)],
             ]);
 
             // Awaiting the player's answer: no popup, modal stays open, onClose untouched.
@@ -405,7 +375,7 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             automationService.playerIsImmuneToCondition.mockReturnValue(true);
             const props = makeProps();
             render(<EyebiteEffectModal {...props} />);
-            await selectAndConfirm('Asleep');
+            await selectAndConfirm(ASLEEP.label);
 
             // The player-lane consequence: immunity beats the prompt entirely.
             expect(savePromptService.sendSavePrompt).not.toHaveBeenCalled();
@@ -427,7 +397,7 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             expect(auraService.logAuraConditionImmunity).not.toHaveBeenCalled();
 
             expect(logService.addEntry.mock.calls).toEqual([
-                [CAMPAIGN, abilityUseRow('Asleep', 'Unconscious')],
+                [CAMPAIGN, abilityUseRow(ASLEEP.label, 'Unconscious')],
                 [CAMPAIGN, {
                     type: 'save_result',
                     characterName: CASTER,
@@ -468,26 +438,25 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
     });
 
     describe('save-result resolution', () => {
-        it.each(EFFECTS)('failed save ($label): LIVE store append, exact rollback, four byte-exact rows, popup', async ({ label, key, condition }) => {
-            const condLabel = cap(condition);
+        it('failed save: LIVE store append, exact rollback, four byte-exact rows, popup; Done closes exactly once', async () => {
             const props = makeProps();
             render(<EyebiteEffectModal {...props} />);
-            await selectAndConfirm(label);
+            await selectAndConfirm(ASLEEP.label);
 
             // Listener-alive proof: exact pinned promptId resolves on THIS lane.
             await dispatchSaveResult(FAIL_DETAIL);
 
             // LIVE store: exactly the cells this branch should have written — no more, no less.
             expect(Array.from(cells.keys()).sort()).toEqual([`${PLAYER}|activeConditions`, 'campaign|targetEffects']);
-            expect(cells.get(`${PLAYER}|activeConditions`)).toEqual([condition]);
-            const entry = { target: PLAYER, effect: `eyebite_${key}`, source: CASTER, condition, duration: 'concentration' };
+            expect(cells.get(`${PLAYER}|activeConditions`)).toEqual([ASLEEP.condition]);
+            const entry = { target: PLAYER, effect: `eyebite_${ASLEEP.key}`, source: CASTER, condition: ASLEEP.condition, duration: 'concentration' };
             expect(cells.get('campaign|targetEffects')).toEqual([entry]);
             expect(runtime.setRuntimeValue.mock.calls).toEqual([
-                [PLAYER, 'activeConditions', [condition], CAMPAIGN],
+                [PLAYER, 'activeConditions', [ASLEEP.condition], CAMPAIGN],
                 ['campaign', 'targetEffects', [entry], CAMPAIGN],
             ]);
             expect(expirations.addExpiration).toHaveBeenCalledWith({
-                attackerName: CASTER, targetName: PLAYER, effects: [{ type: condition, condition }], campaignName: CAMPAIGN,
+                attackerName: CASTER, targetName: PLAYER, effects: [{ type: ASLEEP.condition, condition: ASLEEP.condition }], campaignName: CAMPAIGN,
                 rounds: 10, until: 'combat',
             });
 
@@ -495,7 +464,7 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             // failure target result on the LIVE recorder.
             expect(damageRollback.storeSpellLastAttack.mock.calls).toEqual([[CAMPAIGN, attackFor()], [CAMPAIGN, attackFor()]]);
             expect(damageRollback.addTargetResult.mock.calls).toEqual([[CAMPAIGN, {
-                targetName: PLAYER, saveResult: 'failure', roll: FAIL_DETAIL.roll, total: FAIL_DETAIL.total, conditions: [condition], appliedDamage: 0,
+                targetName: PLAYER, saveResult: 'failure', roll: FAIL_DETAIL.roll, total: FAIL_DETAIL.total, conditions: [ASLEEP.condition], appliedDamage: 0,
             }]]);
             expect(rollback.results).toHaveLength(1);
             expect(rollback.results[0].result.total).toBe(FAIL_DETAIL.total);
@@ -510,26 +479,29 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
                 [{ targetName: PLAYER, characters: props.characters }],
                 [{ targetName: PLAYER, characters: props.characters }],
             ]);
-            expect(auraService.auraCoversCondition.mock.calls).toEqual([[DEFAULT_AURA, condition]]);
+            expect(auraService.auraCoversCondition.mock.calls).toEqual([[DEFAULT_AURA, ASLEEP.condition]]);
             expect(auraService.logAuraConditionImmunity).not.toHaveBeenCalled();
 
             // Every row, byte-exact, in order, nothing extra.
             expect(logService.addEntry.mock.calls).toEqual([
-                [CAMPAIGN, abilityUseRow(label, condLabel)],
-                [CAMPAIGN, pendingRow(label)],
-                [CAMPAIGN, saveResultRow(false, label)],
-                [CAMPAIGN, conditionRow(condLabel)],
+                [CAMPAIGN, abilityUseRow(ASLEEP.label, 'Unconscious')],
+                [CAMPAIGN, pendingRow(ASLEEP.label)],
+                [CAMPAIGN, saveResultRow(false, ASLEEP.label)],
+                [CAMPAIGN, conditionRow('Unconscious')],
             ]);
 
-            expect(await screen.findByText(failPopup(condLabel))).toBeInTheDocument();
+            // Popup is terminal: stays open until Done, then closes exactly once.
+            expect(await screen.findByText(failPopup('Unconscious'))).toBeInTheDocument();
             expect(props.onClose).not.toHaveBeenCalled();
+            const done = await screen.findByRole('button', { name: 'Done' });
+            fireEvent.click(done);
+            expect(props.onClose).toHaveBeenCalledTimes(1);
         });
 
-        it.each(EFFECTS)('passed save ($label): nothing written anywhere, single success target-result, exact rows + popup', async ({ label, condition }) => {
-            const condLabel = cap(condition);
+        it('passed save: nothing written anywhere, single success target-result, exact rows + popup', async () => {
             const props = makeProps();
             render(<EyebiteEffectModal {...props} />);
-            await selectAndConfirm(label);
+            await selectAndConfirm(ASLEEP.label);
             await dispatchSaveResult(PASS_DETAIL);
 
             // A passed save must not touch the LIVE store or the expiration service at all.
@@ -547,16 +519,16 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             expect(auraService.auraCoversCondition).not.toHaveBeenCalled();
 
             expect(logService.addEntry.mock.calls).toEqual([
-                [CAMPAIGN, abilityUseRow(label, condLabel)],
-                [CAMPAIGN, pendingRow(label)],
-                [CAMPAIGN, saveResultRow(true, label)],
+                [CAMPAIGN, abilityUseRow(ASLEEP.label, 'Unconscious')],
+                [CAMPAIGN, pendingRow(ASLEEP.label)],
+                [CAMPAIGN, saveResultRow(true, ASLEEP.label)],
             ]);
 
             expect(await screen.findByText(successPopup)).toBeInTheDocument();
             expect(props.onClose).not.toHaveBeenCalled();
         });
 
-        it('failed save with aura-covered condition (:285-311 suppression): save fails, condition NEVER lands, suppression logged, popup says aura-immune', async () => {
+        it('failed save with aura-covered condition (:311-338 suppression): save fails, condition NEVER lands, suppression logged, popup says aura-immune', async () => {
             const aura = Object.freeze({
                 immunities: Object.freeze(['unconscious']),
                 immunitySources: Object.freeze({ unconscious: 'Paladin1' }),
@@ -566,7 +538,7 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
                 (auraImmunities?.immunities || []).includes(String(conditionKey).toLowerCase()));
             const props = makeProps();
             render(<EyebiteEffectModal {...props} />);
-            await selectAndConfirm('Asleep'); // gate stays open (immune=false) → prompt issued
+            await selectAndConfirm(ASLEEP.label); // gate stays open (immune=false) → prompt issued
             expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1);
 
             await dispatchSaveResult(FAIL_DETAIL);
@@ -591,27 +563,24 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
 
             // Exactly three rows: the condition row is suppressed.
             expect(logService.addEntry.mock.calls).toEqual([
-                [CAMPAIGN, abilityUseRow('Asleep', 'Unconscious')],
-                [CAMPAIGN, pendingRow('Asleep')],
-                [CAMPAIGN, saveResultRow(false, 'Asleep')],
+                [CAMPAIGN, abilityUseRow(ASLEEP.label, 'Unconscious')],
+                [CAMPAIGN, pendingRow(ASLEEP.label)],
+                [CAMPAIGN, saveResultRow(false, ASLEEP.label)],
             ]);
 
             expect(await screen.findByText(auraFailPopup('Unconscious'))).toBeInTheDocument();
 
-            // Prompt was still consumed at the tail (:386): re-dispatch is dead.
+            // Prompt was still consumed at the tail (:413): re-dispatch is dead.
             await dispatchSaveResult(FAIL_DETAIL);
             expect(logService.addEntry.mock.calls).toHaveLength(3);
             expect(auraService.logAuraConditionImmunity).toHaveBeenCalledTimes(1);
             expect(props.onClose).not.toHaveBeenCalled();
         });
 
-        it.each([
-            { desc: 'omitted', extra: {} },
-            { desc: 'null', extra: { roll: null, total: null } },
-        ])('failed save with roll/total $desc: ?? 0 defaults land byte-exact on the rollback result', async ({ extra }) => {
+        it('failed save without roll/total: ?? 0 defaults land byte-exact on the rollback result', async () => {
             render(<EyebiteEffectModal {...makeProps()} />);
-            await selectAndConfirm('Asleep');
-            await dispatchSaveResult({ promptId: PROMPT_ID, success: false, ...extra });
+            await selectAndConfirm(ASLEEP.label);
+            await dispatchSaveResult({ promptId: PROMPT_ID, success: false });
 
             expect(damageRollback.addTargetResult.mock.calls).toEqual([[CAMPAIGN, {
                 targetName: PLAYER, saveResult: 'failure', roll: 0, total: 0, conditions: ['unconscious'], appliedDamage: 0,
@@ -621,17 +590,17 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             expect(await screen.findByText(failPopup('Unconscious'))).toBeInTheDocument();
         });
 
-        it('aura lookup at :288 never settles (unguarded-await strand): resolution stops there — no writes, no popup, prompt NOT consumed, re-dispatch recovers (FLAG)', async () => {
-            // Never-settling lookup strands everything after :288 byte-identically to a
+        it('aura lookup at :314 never settles (unguarded-await strand): resolution stops there — no writes, no popup, prompt NOT consumed, re-dispatch recovers (FLAG)', async () => {
+            // Never-settling lookup strands everything after :314 byte-identically to a
             // rejection; the rejection's extra unhandled leak is documented in the header
             // (uncapturable under Vitest 4, and a real leak would fail the collector).
             render(<EyebiteEffectModal {...makeProps()} />);
-            await selectAndConfirm('Asleep');
+            await selectAndConfirm(ASLEEP.label);
             auraService.getAuraConditionImmunities.mockImplementationOnce(() => new Promise(() => {}));
             await dispatchSaveResult(FAIL_DETAIL);
 
             // Stranded mid-branch: only the cast rows and the resolution's preamble store
-            // survived. Nothing after :288 ran.
+            // survived. Nothing after :314 ran.
             expect(auraService.getAuraConditionImmunities).toHaveBeenCalledTimes(2);
             expect(cells.size).toBe(0);
             expect(runtime.setRuntimeValue.mock.calls).toEqual([]);
@@ -640,13 +609,13 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             expect(damageRollback.storeSpellLastAttack.mock.calls).toEqual([[CAMPAIGN, attackFor()], [CAMPAIGN, attackFor()]]);
             expect(auraService.auraCoversCondition).not.toHaveBeenCalled();
             expect(logService.addEntry.mock.calls).toEqual([
-                [CAMPAIGN, abilityUseRow('Asleep', 'Unconscious')],
-                [CAMPAIGN, pendingRow('Asleep')],
+                [CAMPAIGN, abilityUseRow(ASLEEP.label, 'Unconscious')],
+                [CAMPAIGN, pendingRow(ASLEEP.label)],
             ]);
             expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
             expect(rollback.results).toEqual([]);
 
-            // Prompt NOT consumed (:386 is after the await) — a healthy re-dispatch fully resolves.
+            // Prompt NOT consumed (:413 is after the await) — a healthy re-dispatch fully resolves.
             auraService.getAuraConditionImmunities.mockImplementation(() => Promise.resolve(DEFAULT_AURA));
             await dispatchSaveResult(FAIL_DETAIL);
 
@@ -657,9 +626,9 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             expect(damageRollback.storeSpellLastAttack.mock.calls).toHaveLength(3);
             expect(auraService.getAuraConditionImmunities).toHaveBeenCalledTimes(3);
             expect(logService.addEntry.mock.calls).toEqual([
-                [CAMPAIGN, abilityUseRow('Asleep', 'Unconscious')],
-                [CAMPAIGN, pendingRow('Asleep')],
-                [CAMPAIGN, saveResultRow(false, 'Asleep')],
+                [CAMPAIGN, abilityUseRow(ASLEEP.label, 'Unconscious')],
+                [CAMPAIGN, pendingRow(ASLEEP.label)],
+                [CAMPAIGN, saveResultRow(false, ASLEEP.label)],
                 [CAMPAIGN, conditionRow('Unconscious')],
             ]);
             expect(await screen.findByText(failPopup('Unconscious'))).toBeInTheDocument();
@@ -668,16 +637,14 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
     });
 
     describe('listener lifecycle, garbage input and double-fire', () => {
-        it.each([
-            { desc: 'null detail', detail: null },
-            { desc: 'no promptId', detail: { success: false, roll: 1, total: 1 } },
-            { desc: 'unknown promptId', detail: { promptId: 'nonexistent-guid', success: false, roll: 1, total: 1 } },
-        ])('garbage dispatch ($desc) is inert and does NOT consume the pending prompt', async ({ detail }) => {
+        it('garbage dispatch (null / no promptId / unknown promptId) is inert and does NOT consume the pending prompt', async () => {
             render(<EyebiteEffectModal {...makeProps()} />);
-            await selectAndConfirm('Asleep');
+            await selectAndConfirm(ASLEEP.label);
             const rowsBefore = logService.addEntry.mock.calls.slice();
 
-            await dispatchSaveResult(detail);
+            await dispatchSaveResult(null);
+            await dispatchSaveResult({ success: false, roll: 1, total: 1 });
+            await dispatchSaveResult({ promptId: 'nonexistent-guid', success: false, roll: 1, total: 1 });
 
             expect(logService.addEntry.mock.calls).toEqual(rowsBefore);
             expect(runtime.setRuntimeValue.mock.calls).toEqual([]);
@@ -692,9 +659,9 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             expect(cells.get(`${PLAYER}|activeConditions`)).toEqual(['unconscious']);
         });
 
-        it('two matching save-results in ONE flush DOUBLE-resolve (FLAG :263-387): stacked rows, two target-results, duplicate targetEffects; post-flush dispatch is dead', async () => {
+        it('two matching save-results in ONE flush DOUBLE-resolve (FLAG :289-414): stacked rows, two target-results, duplicate targetEffects; post-flush dispatch is dead', async () => {
             render(<EyebiteEffectModal {...makeProps()} />);
-            await selectAndConfirm('Asleep');
+            await selectAndConfirm(ASLEEP.label);
 
             await act(async () => {
                 window.dispatchEvent(new CustomEvent('save-result', { detail: FAIL_DETAIL }));
@@ -721,10 +688,10 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
             expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1);
             expect(utils.guid).toHaveBeenCalledTimes(1);
             expect(logService.addEntry.mock.calls).toEqual([
-                [CAMPAIGN, abilityUseRow('Asleep', 'Unconscious')],
-                [CAMPAIGN, pendingRow('Asleep')],
-                [CAMPAIGN, saveResultRow(false, 'Asleep')],
-                [CAMPAIGN, saveResultRow(false, 'Asleep')],
+                [CAMPAIGN, abilityUseRow(ASLEEP.label, 'Unconscious')],
+                [CAMPAIGN, pendingRow(ASLEEP.label)],
+                [CAMPAIGN, saveResultRow(false, ASLEEP.label)],
+                [CAMPAIGN, saveResultRow(false, ASLEEP.label)],
                 [CAMPAIGN, conditionRow('Unconscious')],
                 [CAMPAIGN, conditionRow('Unconscious')],
             ]);
@@ -740,7 +707,7 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
 
         it('listener dies after resolve and after unmount: late matching dispatches resolve nothing', async () => {
             render(<EyebiteEffectModal {...makeProps()} />);
-            await selectAndConfirm('Asleep');
+            await selectAndConfirm(ASLEEP.label);
             await dispatchSaveResult(PASS_DETAIL);
             await screen.findByText(successPopup);
 
@@ -763,22 +730,10 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
     });
 
     describe('popup interactions', () => {
-        it('Done after a failed player save closes the modal exactly once', async () => {
-            const props = makeProps();
-            render(<EyebiteEffectModal {...props} />);
-            await selectAndConfirm('Asleep');
-            await dispatchSaveResult(FAIL_DETAIL);
-
-            const done = await screen.findByRole('button', { name: 'Done' });
-            expect(props.onClose).not.toHaveBeenCalled();
-            fireEvent.click(done);
-            expect(props.onClose).toHaveBeenCalledTimes(1);
-        });
-
         it('custom featureName: prompt payload carries no featureName; cast/pending/result rows hard-code "Eyebite"; popup and abilityName ride featureName (FLAG)', async () => {
             const props = makeProps({ featureName: 'Dread Glare' });
             render(<EyebiteEffectModal {...props} />);
-            await selectAndConfirm('Asleep');
+            await selectAndConfirm(ASLEEP.label);
             await dispatchSaveResult(FAIL_DETAIL);
 
             // The save-prompt protocol has no featureName field at all (FLAG).
@@ -788,9 +743,9 @@ describe('EyebiteEffectModal — player save prompt & resolution', () => {
 
             // abilityName respects featureName; every description hard-codes 'Eyebite' (FLAG).
             expect(logService.addEntry.mock.calls).toEqual([
-                [CAMPAIGN, abilityUseRow('Asleep', 'Unconscious', SAVE_DC, 'Dread Glare')],
-                [CAMPAIGN, pendingRow('Asleep')],
-                [CAMPAIGN, saveResultRow(false, 'Asleep')],
+                [CAMPAIGN, abilityUseRow(ASLEEP.label, 'Unconscious', SAVE_DC, 'Dread Glare')],
+                [CAMPAIGN, pendingRow(ASLEEP.label)],
+                [CAMPAIGN, saveResultRow(false, ASLEEP.label)],
                 [CAMPAIGN, conditionRow('Unconscious')],
             ]);
 

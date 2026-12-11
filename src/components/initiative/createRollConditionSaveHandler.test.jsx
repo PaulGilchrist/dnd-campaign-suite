@@ -1,62 +1,58 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 /**
  * createRollConditionSaveHandler lane — initiative seam for CONDITION saves.
- * (Concentration saves are owned by the createConcentrationHandlers.* trio — #833-#835 — distinct lane.)
+ * (Concentration saves are owned by the createConcentrationHandlers.* trio —
+ * #833-#835 — distinct lane; the (Second Turn) holder-remap law is owned by
+ * createRollConditionSaveHandler.second-turn.test.js.)
  *
  * Owned contract (verified here):
- *  - resolver seam rollConditionSave called ONCE with exact args; dice come from that
- *    seam, never a clock (turn-based mandate — adjudication prompts wait indefinitely).
- *  - success: removeCondition with the original condition + per-spell cleanup exact payloads
- *    (the last-row drain evicts the campaign targetEffects key, exact log rollType/saveDc/saveType).
- *  - failure: nothing removed; ray-of-enfeeblement logs "kept"; caster Maze concentration held.
- *  - popup + combat-log exact bytes, incl. multi-roll advantage passthrough (CLA-209).
- *  - persistence identity (#825): storage.set writes the LIVE combatSummary reference;
- *    setCombatSummary receives a cloneDeep CLONE (not the same object).
+ *  - resolver seam rollConditionSave called ONCE with exact args; dice come
+ *    from that seam, never a clock (turn-based mandate — adjudication prompts
+ *    wait indefinitely).
+ *  - success: removeCondition with the original condition + the inline spell
+ *    cleanups' exact payloads (Otto's / Tasha's / Confusion / Maze / Ray /
+ *    Slow). The last-row targetEffects drain evicts the campaign key; logs
+ *    carry exact rollType/saveDc/saveType (SP-080 maze-escape strings incl.).
+ *  - failure: nothing removed; ray-of-enfeeblement logs "kept"; caster Maze
+ *    concentration held.
+ *  - dispatch: a cleanup fires ONLY for a routed key WITH its matching
+ *    targetEffect; keys dispatch case-insensitively; the retired forcecaged
+ *    reroll seam (owner ruling W17=A — the book grants no repeat save) stays
+ *    retired.
+ *  - popup + combat-log exact bytes, incl. multi-roll advantage passthrough
+ *    (CLA-209).
+ *  - persistence identity (#825): storage.set writes the LIVE combatSummary
+ *    reference; setCombatSummary receives a cloneDeep CLONE (not the same).
+ *  - resilience: a logService.addEntry rejection never gates cleanup/popup.
  *
  * Cited elsewhere — not duplicated here:
- *  - rollConditionSave resolution internals: conditionSaveService.test.js (resolver producer).
- *  - SP-080 study-action escape release canon used to live in the dead
- *    mazeHandler.sp080-escape-concentration.test.js lane; the handleEscape twins were
- *    retired 2026-11-29 (owner ruling Q6) and its escape laws are pinned by THIS lane's
- *    "Q6 escape-law migration legs" block — this file is now the sole escape-semantics
- *    canon. (The Forcecage legs of that block were RETIRED 2026-11-30 with the
- *    app-invented reroll seam itself — owner ruling W17=A: Forcecage grants no
- *    repeat save; see the block header below.)
- *  - ray_of_enfeeble_debuff cast/te-apply producer: rayOfEnfeeblementHandler.test.js.
+ *  - rollConditionSave resolution internals: conditionSaveService.test.js.
+ *  - cast-side save lanes for Otto's/Tasha's/Confusion/Ray: their handler
+ *    test files (different seam, different log descriptions).
  *  - slow target-effect strip internals: slowEffects.test.js / slowHandler.test.js.
- *  - Otto's/Tasha's/Confusion spell-lane internals: ottosDanceHandler / tashasLaughterHandler /
- *    confusionHandler save-result lanes.
- *  - popup render internals: condition popup component lane (we pin only the payload bytes).
+ *  - mazeHandler internals (handle + removeMazeEffect): mazeHandler.test.js.
+ *  - popup render internals: condition popup component lane (we pin only the
+ *    payload bytes).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createRollConditionSaveHandler } from './createRollConditionSaveHandler.js';
 
 vi.mock('../../services/ui/storage.js', () => ({
-    default: {
-        get: vi.fn(),
-        set: vi.fn(),
-        getProperty: vi.fn(),
-        setProperty: vi.fn(),
-    },
+    default: { set: vi.fn() },
 }));
 
 vi.mock('../../services/combat/conditions/conditionSaveService.js', () => ({
     rollConditionSave: vi.fn(),
     removeCondition: vi.fn(),
-    addCondition: vi.fn(),
     buildConditionPopup: vi.fn(),
 }));
 
-// forcecageHandler mock retired 2026-11-30 (W17=A): the handleForcecageSuccess
-// reroll seam (sole consumer of removeForcecageEffect) is deleted — the
-// handler module is no longer imported here at all.
 vi.mock('../../services/automation/handlers/spells/mazeHandler.js', () => ({
     removeMazeEffect: vi.fn(),
 }));
 
 vi.mock('../../services/combat/conditions/slowEffects.js', () => ({
     removeSlowEffectsForTarget: vi.fn(() => true),
-    SLOW_TE_EFFECTS: ['no_reactions', 'dex_save_disadvantage', 'ac_penalty', 'action_limit', 'single_attack_limit', 'somatic_failure_chance'],
 }));
 
 vi.mock('../../services/encounters/combatLoggingService.js', () => ({
@@ -64,7 +60,6 @@ vi.mock('../../services/encounters/combatLoggingService.js', () => ({
 }));
 
 vi.mock('../../services/ui/logService.js', () => ({
-    getLog: vi.fn(async () => []),
     addEntry: vi.fn(async () => ({})),
 }));
 
@@ -96,14 +91,15 @@ function makeFailureRoll(overrides = {}) {
     };
 }
 
-function defaultTargetEffects(target, effect, source, dc) {
+// Single-target-effect fixture: removeTargetEffect's filter drains the bucket
+// to zero → writeTargetEffectsBucket evicts the key (deleteRuntimeKey).
+function teFor(effect, target = 'Alice', source = 'Goblin', dc = 15) {
     return [{ target, effect, source, dc }];
 }
 
-// Single-target-effect fixture: removeTargetEffect's filter drains the bucket
-// to zero → the shared writer evicts the key (deleteRuntimeKey).
-function teFor(effect, target = 'Alice', source = 'Goblin', dc = 15) {
-    return defaultTargetEffects(target, effect, source, dc);
+// getRuntimeValue stub serving one targetEffects bucket and nothing else.
+function teStub(effects) {
+    return (key, prop) => (key === 'campaign' && prop === 'targetEffects' ? effects : null);
 }
 
 describe('createRollConditionSaveHandler', () => {
@@ -115,14 +111,10 @@ describe('createRollConditionSaveHandler', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
-        getRuntimeValue.mockReturnValue(null);
-        setRuntimeValue.mockReturnValue(undefined);
-        storage.set.mockReturnValue(undefined);
-
-        removeCondition.mockReturnValue(undefined);
+        // Re-asserted every test so a previous test's te-serving implementation
+        // can never leak into the next.
+        getRuntimeValue.mockImplementation(() => null);
         buildConditionPopup.mockReturnValue({ success: true });
-        removeMazeEffect.mockReturnValue({});
-        removeSlowEffectsForTarget.mockReturnValue(true);
 
         mockCombatSummary = {
             round: 1,
@@ -241,111 +233,82 @@ describe('createRollConditionSaveHandler', () => {
     });
 
     // ------------------------------------------------------------------
-    // Spell cleanups on successful saves (this lane's inline handlers)
+    // Inline spell cleanups on successful saves. One shared shape: find the
+    // matching targetEffect → remove the spell's conditions → drain the
+    // bucket → log save_result + condition-removed. Tasha's routes TWO input
+    // keys ('prone' AND 'incapacitated') to the one cleanup, so it gets a row.
     // ------------------------------------------------------------------
-    it("Otto's Irresistible Dance success: removes speed_zero, evicts the emptied targetEffects key, logs both entries", async () => {
-        rollConditionSave.mockResolvedValue(makeSuccessRoll());
-        getRuntimeValue.mockImplementation((key, prop) =>
-            key === 'campaign' && prop === 'targetEffects' ? teFor('ottos_irresistible_dance') : null);
+    describe("spell cleanups (Otto's / Tasha's / Confusion)", () => {
+        it.each([
+            {
+                name: "Otto's Irresistible Dance (saving Charmed): removes speed_zero, evicts the emptied targetEffects key, logs both entries",
+                save: { key: 'charmed', label: 'Charmed', dc: 15, ability: 'wis' },
+                effect: 'ottos_irresistible_dance',
+                rollType: 'save-ottos-dance',
+                removed: [{ key: 'speed_zero' }],
+                removedLog: 'Charmed, Speed 0',
+            },
+            {
+                name: "Tasha's Hideous Laughter (saving Prone): removes prone + incapacitated, evicts the emptied targetEffects key, logs both",
+                save: { key: 'prone', label: 'Prone', dc: 10, ability: 'wis' },
+                effect: 'tashas_hideous_laughter',
+                rollType: 'save-tashas-laughter',
+                removed: [{ key: 'prone' }, { key: 'incapacitated' }],
+                removedLog: 'Prone, Incapacitated',
+            },
+            {
+                name: "Tasha's cleanup also routes when incapacitated (not prone) is the condition saved",
+                save: { key: 'incapacitated', label: 'Incapacitated', dc: 10, ability: 'wis' },
+                effect: 'tashas_hideous_laughter',
+                rollType: 'save-tashas-laughter',
+                removed: [{ key: 'prone' }, { key: 'incapacitated' }],
+                removedLog: 'Prone, Incapacitated',
+            },
+            {
+                name: 'Confusion (saving Confused): removes charmed + speed_zero, evicts the emptied targetEffects key, logs both',
+                save: { key: 'confused', label: 'Confused', dc: 15, ability: 'wis' },
+                effect: 'confusion',
+                rollType: 'save-confusion',
+                removed: [{ key: 'charmed' }, { key: 'speed_zero' }],
+                removedLog: 'Charmed, Speed 0',
+            },
+        ])('$name', async ({ save, effect, rollType, removed, removedLog }) => {
+            rollConditionSave.mockResolvedValue(makeSuccessRoll());
+            getRuntimeValue.mockImplementation(teStub(teFor(effect)));
 
-        await createHandler()('Alice', { key: 'charmed', label: 'Charmed', dc: 15, ability: 'wis' });
+            await createHandler()('Alice', save);
 
-        expect(removeCondition).toHaveBeenCalledWith({
-            combatSummary: mockCombatSummary, creatureName: 'Alice', condition: { key: 'speed_zero' },
-            getRuntimeValue: expect.any(Function), setRuntimeValue: expect.any(Function), campaignName: 'test-campaign',
+            for (const condition of removed) {
+                expect(removeCondition).toHaveBeenCalledWith({
+                    combatSummary: mockCombatSummary, creatureName: 'Alice', condition,
+                    getRuntimeValue: expect.any(Function), setRuntimeValue: expect.any(Function), campaignName: 'test-campaign',
+                });
+            }
+            // Fixture holds the matching te alone → the drain evicts the key.
+            expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
+            expect(addEntry).toHaveBeenCalledWith(
+                'test-campaign', expect.objectContaining({
+                    type: 'save_result', characterName: 'Goblin', rollType,
+                    targetName: 'Alice', saveDc: save.dc, saveType: 'WIS', success: true,
+                })
+            );
+            expect(addEntry).toHaveBeenCalledWith(
+                'test-campaign', expect.objectContaining({ type: 'condition', action: 'removed', condition: removedLog })
+            );
         });
-        // Fixture holds the matching te alone → cleared write is the literal empty array.
-        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
-        expect(addEntry).toHaveBeenCalledWith(
-            'test-campaign', expect.objectContaining({
-                type: 'save_result', characterName: 'Goblin', rollType: 'save-ottos-dance',
-                targetName: 'Alice', saveDc: 15, saveType: 'WIS', success: true,
-            })
-        );
-        expect(addEntry).toHaveBeenCalledWith(
-            'test-campaign', expect.objectContaining({ type: 'condition', action: 'removed', condition: 'Charmed, Speed 0' })
-        );
     });
 
-    it("Tasha's Hideous Laughter success (saving prone): removes prone + incapacitated, evicts the emptied targetEffects key, logs both", async () => {
-        rollConditionSave.mockResolvedValue(makeSuccessRoll());
-        getRuntimeValue.mockImplementation((key, prop) =>
-            key === 'campaign' && prop === 'targetEffects' ? teFor('tashas_hideous_laughter', 'Alice', 'Goblin', 10) : null);
-
-        await createHandler()('Alice', { key: 'prone', label: 'Prone', dc: 10, ability: 'wis' });
-
-        expect(removeCondition).toHaveBeenCalledWith({
-            combatSummary: mockCombatSummary, creatureName: 'Alice', condition: { key: 'prone' },
-            getRuntimeValue: expect.any(Function), setRuntimeValue: expect.any(Function), campaignName: 'test-campaign',
-        });
-        expect(removeCondition).toHaveBeenCalledWith({
-            combatSummary: mockCombatSummary, creatureName: 'Alice', condition: { key: 'incapacitated' },
-            getRuntimeValue: expect.any(Function), setRuntimeValue: expect.any(Function), campaignName: 'test-campaign',
-        });
-        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
-        expect(addEntry).toHaveBeenCalledWith(
-            'test-campaign', expect.objectContaining({
-                type: 'save_result', characterName: 'Goblin', rollType: 'save-tashas-laughter',
-                targetName: 'Alice', saveDc: 10, saveType: 'WIS', success: true,
-            })
-        );
-        expect(addEntry).toHaveBeenCalledWith(
-            'test-campaign', expect.objectContaining({ type: 'condition', action: 'removed', condition: 'Prone, Incapacitated' })
-        );
-    });
-
-    it("Tasha's cleanup also routes when incapacitated (not prone) is the condition saved", async () => {
-        rollConditionSave.mockResolvedValue(makeSuccessRoll());
-        getRuntimeValue.mockImplementation((key, prop) =>
-            key === 'campaign' && prop === 'targetEffects' ? teFor('tashas_hideous_laughter', 'Alice', 'Goblin', 10) : null);
-
-        await createHandler()('Alice', { key: 'incapacitated', label: 'Incapacitated', dc: 10, ability: 'wis' });
-
-        expect(removeCondition).toHaveBeenCalledWith({
-            combatSummary: mockCombatSummary, creatureName: 'Alice', condition: { key: 'prone' },
-            getRuntimeValue: expect.any(Function), setRuntimeValue: expect.any(Function), campaignName: 'test-campaign',
-        });
-        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
-    });
-
-    it('Confusion success: removes charmed + speed_zero, evicts the emptied targetEffects key, logs both', async () => {
-        rollConditionSave.mockResolvedValue(makeSuccessRoll());
-        getRuntimeValue.mockImplementation((key, prop) =>
-            key === 'campaign' && prop === 'targetEffects' ? teFor('confusion') : null);
-
-        await createHandler()('Alice', { key: 'confused', label: 'Confused', dc: 15, ability: 'wis' });
-
-        expect(removeCondition).toHaveBeenCalledWith({
-            combatSummary: mockCombatSummary, creatureName: 'Alice', condition: { key: 'charmed' },
-            getRuntimeValue: expect.any(Function), setRuntimeValue: expect.any(Function), campaignName: 'test-campaign',
-        });
-        expect(removeCondition).toHaveBeenCalledWith({
-            combatSummary: mockCombatSummary, creatureName: 'Alice', condition: { key: 'speed_zero' },
-            getRuntimeValue: expect.any(Function), setRuntimeValue: expect.any(Function), campaignName: 'test-campaign',
-        });
-        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
-        expect(addEntry).toHaveBeenCalledWith(
-            'test-campaign', expect.objectContaining({
-                type: 'save_result', characterName: 'Goblin', rollType: 'save-confusion',
-                targetName: 'Alice', saveDc: 15, saveType: 'WIS', success: true,
-            })
-        );
-        expect(addEntry).toHaveBeenCalledWith(
-            'test-campaign', expect.objectContaining({ type: 'condition', action: 'removed', condition: 'Charmed, Speed 0' })
-        );
-    });
-
-    // 'Forcecage success: delegates removal to removeForcecageEffect...' leg
-    // RETIRED 2026-11-30 (owner ruling W17=A): it pinned the app-invented
-    // reroll-CHA-save escape seam (handleForcecageSuccess), which the deletion
-    // removes — Forcecage grants no repeat save. The live te/duration/concentration
-    // enders are pinned in forcecageHandler.test.js + concentrationBackstopDrainMatrix.test.js.
-
-    it('Maze escape success: clears mazeData + activeConditions, breaks caster Maze concentration (SP-080), holds unrelated concentration on rerun', async () => {
+    // ------------------------------------------------------------------
+    // Maze escape (SP-080 canon — this lane is the sole live escape-CHECK
+    // seam; the dead handleEscape twins were retired 2026-11-29, owner
+    // ruling Q6). Escape ENDS the spell: the caster's Maze concentration
+    // breaks with the exact release log, and an unrelated caster
+    // concentration is never touched.
+    // ------------------------------------------------------------------
+    it('Maze escape success: clears mazeData + activeConditions, breaks caster Maze concentration with exact SP-080 strings, holds unrelated concentration on rerun', async () => {
         rollConditionSave.mockResolvedValue(makeSuccessRoll({ roll: 18, bonus: 5 }));
         getRuntimeValue.mockImplementation((key, prop) => {
             if (key === 'campaign' && prop === 'targetEffects') return teFor('maze', 'Alice', 'Goblin', 20);
-            if (key === 'Alice' && prop === 'mazeData') return { casterName: 'Goblin', dc: 20 };
             if (key === 'Alice' && prop === 'activeConditions') return ['incapacitated', 'blinded'];
             return null;
         });
@@ -361,32 +324,31 @@ describe('createRollConditionSaveHandler', () => {
             'test-campaign', expect.objectContaining({
                 type: 'save_result', characterName: 'Goblin', rollType: 'save-maze-escape',
                 targetName: 'Alice', saveDc: 20, saveType: 'INT', success: true,
+                description: 'Alice used its Study action and succeeded on the INT (Investigation) check (18 + 5 = 23 vs DC 20) and escaped the Maze.',
             })
         );
         expect(addEntry).toHaveBeenCalledWith(
             'test-campaign', expect.objectContaining({ type: 'condition', action: 'removed', condition: 'Incapacitated' })
         );
-        // SP-080: escape ends the spell — caster's Maze concentration breaks with a release log.
+        // SP-080: escape ends the spell — the caster's Maze concentration breaks
+        // with exactly one release log carrying the exact W10-flip description.
         expect(goblin.concentration).toBeNull();
-        expect(addEntry).toHaveBeenCalledWith(
-            'test-campaign', expect.objectContaining({
-                type: 'automation', automationType: 'maze_concentration_released',
-                characterName: 'Goblin', abilityName: 'Maze',
-            })
-        );
+        const releaseLogs = () => addEntry.mock.calls.map(([, e]) => e).filter(e => e?.automationType === 'maze_concentration_released');
+        expect(releaseLogs()).toHaveLength(1);
+        expect(releaseLogs()[0]).toMatchObject({ type: 'automation', characterName: 'Goblin', abilityName: 'Maze' });
+        expect(releaseLogs()[0].description).toBe("Goblin's concentration on Maze ends — Alice escaped the Maze with its Study action.");
 
-        // Identity gate: an unrelated caster concentration survives an escape cleanup.
+        // Identity gate: an unrelated caster concentration survives an escape
+        // cleanup, and the rerun emits no second release log.
         goblin.concentration = { spell: 'Hex', dc: 13 };
         await createHandler()('Alice', { key: 'incapacitated', label: 'Incapacitated', dc: 20, ability: 'int' });
         expect(goblin.concentration.spell).toBe('Hex');
-        const releaseLogs = addEntry.mock.calls.filter(([, e]) => e.automationType === 'maze_concentration_released');
-        expect(releaseLogs.length).toBe(1);
+        expect(releaseLogs()).toHaveLength(1);
     });
 
     it('Ray of Enfeeblement success: evicts the emptied targetEffects key, breaks caster concentration, logs save-ends; unrelated caster concentration survives rerun', async () => {
         rollConditionSave.mockResolvedValue(makeSuccessRoll());
-        getRuntimeValue.mockImplementation((key, prop) =>
-            key === 'campaign' && prop === 'targetEffects' ? teFor('ray_of_enfeeble_debuff', 'Alice', 'Merlin', 17) : null);
+        getRuntimeValue.mockImplementation(teStub(teFor('ray_of_enfeeble_debuff', 'Alice', 'Merlin', 17)));
         mockCombatSummary.creatures.push({ name: 'Merlin', type: 'player', concentration: { spell: 'Ray of Enfeeblement', dc: 17 } });
 
         await createHandler()('Alice', { key: 'ray_of_enfeeble_debuff', label: 'Enfeeblement', dc: 17, ability: 'con' });
@@ -427,15 +389,18 @@ describe('createRollConditionSaveHandler', () => {
     });
 
     // ------------------------------------------------------------------
-    // Routing guards + failed-save retention
+    // Dispatch matrix: which keys route to which cleanup, and when.
+    // Negative legs run first (they assert global not-called invariants);
+    // the positive case-insensitive anchor runs last.
     // ------------------------------------------------------------------
-    it('cleanup only fires for a routed key WITH its matching targetEffect — never otherwise', async () => {
+    it('cleanup fires only for a routed key WITH its matching targetEffect; keys dispatch case-insensitively; the retired forcecaged seam stays retired', async () => {
         rollConditionSave.mockResolvedValue(makeSuccessRoll());
         const handler = createHandler();
 
-        // Matching keys, no targetEffects in store → every guard returns early.
-        // ('forcecaged' left this list 2026-11-30 — its SUCCESS_CLEANUPS branch
-        // was retired with the seam, owner ruling W17=A.)
+        // Leg 1: routed keys, NO targetEffects in store → every cleanup guard
+        // exits early; only the main-flow removal runs, once per save.
+        // ('slow' is deliberately absent — handleSlowSuccess has no te guard;
+        // the SP-109 test owns it.)
         for (const key of ['charmed', 'prone', 'incapacitated', 'confused', 'ray_of_enfeeble_debuff']) {
             await handler('Alice', { key, label: 'Anything', dc: 10, ability: 'wis' });
         }
@@ -446,22 +411,27 @@ describe('createRollConditionSaveHandler', () => {
         // Only the main-flow removal, once per save — no cleanup-side removals.
         expect(removeCondition).toHaveBeenCalledTimes(5);
 
-        // Matching targetEffect, unrelated condition key → no cleanup routing.
-        getRuntimeValue.mockImplementation((k, p) =>
-            k === 'campaign' && p === 'targetEffects' ? teFor('maze') : null);
+        // Leg 2: matching targetEffect, unrelated condition key → no cleanup.
+        getRuntimeValue.mockImplementation(teStub(teFor('maze')));
         await handler('Alice', { key: 'poisoned', label: 'Poisoned', dc: 15, ability: 'con' });
         expect(removeMazeEffect).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
-    });
 
-    it('routes condition keys case-insensitively (key lowercased before dispatch)', async () => {
-        rollConditionSave.mockResolvedValue(makeSuccessRoll());
-        getRuntimeValue.mockImplementation((k, p) =>
-            k === 'campaign' && p === 'targetEffects' ? teFor('ottos_irresistible_dance') : null);
+        // Leg 3: W17=A regression pin — the forcecaged reroll seam was retired
+        // with the app-invented handleForcecageSuccess (the book grants no
+        // repeat save). Even with its targetEffect present, a forcecaged-key
+        // save fires no cleanup and emits no escape telemetry.
+        getRuntimeValue.mockImplementation(teStub(teFor('forcecage')));
+        await handler('Alice', { key: 'forcecaged', label: 'Forcecaged', dc: 15, ability: 'cha' });
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(deleteRuntimeKey).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
 
-        await createHandler()('Alice', { key: 'CHARMED', label: 'Charmed', dc: 15, ability: 'wis' });
-
+        // Leg 4: case-insensitive dispatch — 'CHARMED' still routes to Otto's
+        // cleanup (positive anchor for the matrix).
+        getRuntimeValue.mockImplementation(teStub(teFor('ottos_irresistible_dance')));
+        await handler('Alice', { key: 'CHARMED', label: 'Charmed', dc: 15, ability: 'wis' });
         expect(removeCondition).toHaveBeenCalledWith({
             combatSummary: mockCombatSummary, creatureName: 'Alice', condition: { key: 'speed_zero' },
             getRuntimeValue: expect.any(Function), setRuntimeValue: expect.any(Function), campaignName: 'test-campaign',
@@ -508,120 +478,19 @@ describe('createRollConditionSaveHandler', () => {
     });
 
     // ------------------------------------------------------------------
-    // Q6 escape-law migration legs (owner ruling 2026-11-29) — imported from
-    // the retired dead handleEscape twins (mazeHandler.js L269 /
-    // forcecageHandler.js L223, dispatch keys maze_escape/forcecage_escape
-    // already purged by fix#38). This lane is the sole live escape-CHECK seam —
-    // per owner ruling W10 (2026-11-30) the reroll is the engine's opportunistic
-    // modeling of the creature's on-turn Study action; the maze ALSO ends when
-    // the caster's concentration ends or the 10-minute duration expires, so the
-    // seam is not the only ender. These
-    // legs pin the RULES the dead suites carried that were NOT yet pinned here.
-    // W17=A (owner ruling 2026-11-30): the two FORCECAGE legs of this block
-    // ("escape concentration safety" + "failed reroll keeps the prison") were
-    // RETIRED WITH THE SEAM they tested — the recurring badge CHA-save escape
-    // was app-invented (the book grants no repeat save), so the deletion
-    // retires their pins. The maze legs below stand (live W10 seam).
-    // ------------------------------------------------------------------
-    it('forcecaged: the retired W17=A seam stays retired — a forcecaged-key save success triggers no cleanup, no escape logs', async () => {
-        // Regression pin for the deletion: SUCCESS_CLEANUPS has no forcecaged
-        // branch anymore, so even a synthetic forcecaged-key roll removes ONLY
-        // the condition via the main flow — no te eviction, no save_result/
-        // condition escape telemetry.
-        rollConditionSave.mockResolvedValue(makeSuccessRoll());
-        getRuntimeValue.mockImplementation((key, prop) =>
-            key === 'campaign' && prop === 'targetEffects' ? teFor('forcecage') : null);
-
-        await createHandler()('Alice', { key: 'forcecaged', label: 'Forcecaged', dc: 15, ability: 'cha' });
-
-        expect(removeCondition).toHaveBeenCalledTimes(1);
-        expect(removeCondition).toHaveBeenCalledWith({
-            combatSummary: mockCombatSummary, creatureName: 'Alice', condition: { key: 'forcecaged', label: 'Forcecaged', dc: 15, ability: 'cha' },
-            getRuntimeValue: expect.any(Function), setRuntimeValue: expect.any(Function), campaignName: 'test-campaign',
-        });
-        expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects', expect.anything(), 'test-campaign');
-        expect(deleteRuntimeKey).not.toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
-        expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('maze: escape success releases caster Maze concentration with exact SP-080 log + exact-dice save_result strings (SP-080: escape ENDS the spell)', async () => {
-        // Migrated from mazeHandler.sp080-escape-concentration.test.js (dead
-        // lane): the SP-080 manifest — "If it succeeds, it escapes, and the
-        // spell ends" — pins release, NOT retention, of the caster's Maze
-        // concentration. Its exact-string release telemetry moves here.
-        rollConditionSave.mockResolvedValue(makeSuccessRoll({ roll: 18, bonus: 5 }));
-        getRuntimeValue.mockImplementation((key, prop) => {
-            if (key === 'campaign' && prop === 'targetEffects') return teFor('maze', 'Alice', 'Goblin', 20);
-            if (key === 'Alice' && prop === 'activeConditions') return ['incapacitated'];
-            return null;
-        });
-        const goblin = mockCombatSummary.creatures.find(c => c.name === 'Goblin');
-        goblin.concentration = { spell: 'Maze', dc: 19 };
-
-        await createHandler()('Alice', { key: 'incapacitated', label: 'Incapacitated', dc: 20, ability: 'int' });
-
-        expect(goblin.concentration).toBeNull();
-        const releaseLogs = addEntry.mock.calls.map(([, e]) => e).filter(e => e?.automationType === 'maze_concentration_released');
-        expect(releaseLogs).toHaveLength(1);
-        expect(releaseLogs[0]).toMatchObject({
-            type: 'automation',
-            characterName: 'Goblin',
-            abilityName: 'Maze',
-        });
-        expect(releaseLogs[0].description).toBe("Goblin's concentration on Maze ends — Alice escaped the Maze with its Study action."); // W10 flip 2026-11-30
-        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-            type: 'save_result',
-            characterName: 'Goblin',
-            rollType: 'save-maze-escape',
-            targetName: 'Alice',
-            saveDc: 20,
-            saveType: 'INT',
-            success: true,
-            description: 'Alice used its Study action and succeeded on the INT (Investigation) check (18 + 5 = 23 vs DC 20) and escaped the Maze.',
-        }));
-    });
-
-    it('maze: escape-success cleanup completes when addEntry rejects — te/mazeData/conditions/concentration all cleared', async () => {
-        // Migrated from mazeHandler.edgeCases.test.js "addEntry rejection on
-        // successful escape": log-service failure never gates the escape law.
-        rollConditionSave.mockResolvedValue(makeSuccessRoll({ roll: 18, bonus: 5 }));
-        getRuntimeValue.mockImplementation((key, prop) => {
-            if (key === 'campaign' && prop === 'targetEffects') return teFor('maze', 'Alice', 'Goblin', 20);
-            if (key === 'Alice' && prop === 'activeConditions') return ['incapacitated', 'poisoned'];
-            return null;
-        });
-        addEntry.mockRejectedValue(new Error('Log service error'));
-        const goblin = mockCombatSummary.creatures.find(c => c.name === 'Goblin');
-        goblin.concentration = { spell: 'Maze', dc: 19 };
-
-        await expect(createHandler()('Alice', { key: 'incapacitated', label: 'Incapacitated', dc: 20, ability: 'int' }))
-            .resolves.toBeUndefined();
-
-        expect(removeMazeEffect).toHaveBeenCalledWith('Alice', 'Goblin', 'test-campaign');
-        expect(setRuntimeValue).toHaveBeenCalledWith('Alice', 'mazeData', null, 'test-campaign');
-        expect(setRuntimeValue).toHaveBeenCalledWith('Alice', 'activeConditions', ['poisoned'], 'test-campaign');
-        expect(goblin.concentration).toBeNull();
-        // The mutated summary still persists and the popup still fires.
-        expect(storage.set).toHaveBeenCalledWith('combatSummary', mockCombatSummary, 'test-campaign');
-        expect(mockSetConditionPopup).toHaveBeenCalledWith({ success: true });
-    });
-
-    // ------------------------------------------------------------------
-    // Error handling
+    // Error handling: the single logEntry catch makes log failure
+    // seam-independent — cleanup, persistence and popup all still complete.
     // ------------------------------------------------------------------
     it('does not throw when logService.addEntry rejects — cleanup and popup still complete', async () => {
-        // Re-targeted 2026-11-30 (W17=A) from the retired forcecage escape leg
-        // onto the LIVE Otto's Irresistible Dance cleanup: the resilience law
-        // (log failure never gates cleanup/popup) is seam-independent.
         rollConditionSave.mockResolvedValue(makeSuccessRoll());
-        getRuntimeValue.mockImplementation((k, p) =>
-            k === 'campaign' && p === 'targetEffects' ? teFor('ottos_irresistible_dance') : null);
+        getRuntimeValue.mockImplementation(teStub(teFor('ottos_irresistible_dance')));
         addEntry.mockRejectedValue(new Error('log failure'));
 
         await expect(createHandler()('Alice', { key: 'charmed', label: 'Charmed', dc: 15, ability: 'wis' }))
             .resolves.toBeUndefined();
 
         expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
+        expect(storage.set).toHaveBeenCalledWith('combatSummary', mockCombatSummary, 'test-campaign');
         expect(mockSetConditionPopup).toHaveBeenCalledWith({ success: true });
     });
 });

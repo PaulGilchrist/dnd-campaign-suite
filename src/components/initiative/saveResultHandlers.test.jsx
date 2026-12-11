@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 /**
  * Lane #864 — saveResultHandlers.js: the per-effect save-result handlers that
  * Initiative.jsx registers as listeners. This lane owns what a handler WRITES,
@@ -16,14 +16,18 @@
  *   'save-result' event detail production / listener registration        → Initiative.jsx
  *   handler bodies: counter advance, terminal condition+te writes,
  *   prompt clear, exact log payloads                                     → THIS file
+ *   queue-side class-5 drain predicate for residual petrified            → expirationQueue.test.js
+ *     ("class-(5) indeterminate entries survive EVERY seam and every round
+ *     tick" — stronger home; the duplicate leg here was removed 2026-12-11)
  *
- * old→new map (18 → 11 tests):
- *   11 early-return scenarios across 3 handlers → 3 zero-write guard batteries (5 scenarios each)
- *   flesh 3rd-success / 3rd-failure + indigo 3rd-success / 3rd-failure → shared CON-tracker terminal tests ×2 handlers
- *   flesh name-sanitization → folded into mid-save counter test (sanitized keys everywhere)
- *   indigo/violet non-matching-targetEffects tests → folded into exact-array assertions on every targetEffects write
- *   (new) mid-save counter bytes (failures branch, indigo), setCombatSummary clone on every processed path,
- *   flesh prompt NOT cleared mid-progress, full save_result descriptions — none existed before.
+ * 2026-12-11 pass (15 → 13 instances / 11 test bodies):
+ *   • zero-write guard batteries consolidated into ONE describe.each over all
+ *     three handlers (no guard scenario reaches tracker setup);
+ *   • NBb-3 "3rd failure writes bare bytes ONLY" leg folded into the shared
+ *     petrify test — both trackers now pin exactly three writes, no
+ *     pendingExpirations lane, and zero clock keys in any payload;
+ *   • the two #871 dedupe tests merged into ONE identity-exact battery (single
+ *     exact-array assertion covering every near-miss dimension).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import spells5e from '../../../public/data/spells.json';
@@ -44,10 +48,12 @@ vi.mock('../../services/combat/conditions/savePromptService.js', () => ({
     clearFleshToStonePrompt: vi.fn(),
 }));
 
+// Exactly the useRuntimeState surface the module graph under test imports:
+// saveResultHandlers.js (get/set) + targetEffectsBucket.js (set/delete).
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
-    getAllStoreKeys: vi.fn(() => []),
+    deleteRuntimeKey: vi.fn(),
 }));
 
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
@@ -89,8 +95,36 @@ function setupTracker(tracker, saveDataOverride) {
         ];
         return null;
     });
-    return saveData;
 }
+
+// All three handler factories share the guard battery's signature; every guard
+// scenario short-circuits before any tracker read, so one battery covers all.
+const ALL_HANDLERS = [
+    { label: 'flesh-to-stone', create: createFleshToStoneHandler },
+    { label: 'prismatic-spray-indigo', create: createPrismaticSprayIndigoHandler },
+    { label: 'prismatic-spray-violet', create: createPrismaticSprayVioletHandler },
+];
+
+describe.each(ALL_HANDLERS)('$label handler guard battery', ({ create }) => {
+    const combatSummary = { round: 1, creatures: [{ name: NAME, type: 'player' }] };
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        setCombatSummary = vi.fn();
+        // No tracking data under any key: even a well-formed event must not write.
+        getRuntimeValue.mockImplementation(() => null);
+    });
+
+    it('writes nothing for invalid events (wrong campaign, no summary, no result, unknown creature, no tracking data)', async () => {
+        const handler = create(CAMPAIGN, combatSummary, setCombatSummary);
+        await handler(event(NAME, { success: true }, 'other-campaign'));
+        await create(CAMPAIGN, null, setCombatSummary)(event(NAME, { success: true }));
+        await handler(event(NAME, undefined));
+        await handler(event('Bob', { success: true }));
+        await handler(event(NAME, { success: true })); // valid shape, no tracking data
+        expectNothingHappened();
+    });
+});
 
 // Two structurally identical 3-save CON trackers; only keys, roll types, log bytes,
 // and flesh's prompt clearing differ.
@@ -106,6 +140,7 @@ const CON_TRACKERS = [
         midSuccessDesc: (n) => `${NAME} succeeded on CON save against Flesh to Stone (${n}/3 successes needed).`,
         doneSuccessDesc: `${NAME} collected 3 successful saves against Flesh to Stone. The spell ends.`,
         doneFailDesc: `${NAME} failed 3 CON saves against Flesh to Stone and is turned to stone (Petrified).`,
+        petrifiedNote: `${NAME} is Petrified by Flesh to Stone after failing 3 saves.`,
     },
     {
         label: 'prismatic-spray-indigo',
@@ -118,6 +153,7 @@ const CON_TRACKERS = [
         midSuccessDesc: (n) => `${NAME} succeeded on CON save against Prismatic Spray Indigo ray (${n}/3 successes needed).`,
         doneSuccessDesc: `${NAME} collected 3 successful CON saves against Prismatic Spray (Indigo ray). Restrained ends.`,
         doneFailDesc: `${NAME} failed 3 CON saves against Prismatic Spray (Indigo ray) and is turned to stone (Petrified).`,
+        petrifiedNote: `${NAME} is Petrified by Prismatic Spray after failing 3 saves.`,
     },
 ];
 
@@ -127,17 +163,6 @@ describe.each(CON_TRACKERS)('$label save-result handler', (tracker) => {
     beforeEach(() => {
         vi.clearAllMocks();
         setupTracker(tracker);
-    });
-
-    it('writes nothing for invalid events (wrong campaign, no summary, no result, unknown creature, no tracking data)', async () => {
-        const handler = tracker.create(CAMPAIGN, combatSummary, setCombatSummary);
-        await handler(event(NAME, { success: true }, 'other-campaign'));
-        await tracker.create(CAMPAIGN, null, setCombatSummary)(event(NAME, { success: true }));
-        await handler(event(NAME, undefined));
-        await handler(event('Bob', { success: true }));
-        getRuntimeValue.mockImplementation(() => null);
-        await handler(event(NAME, { success: true }));
-        expectNothingHappened();
     });
 
     it('advances the counter only on non-terminal saves, under the sanitized key', async () => {
@@ -208,7 +233,7 @@ describe.each(CON_TRACKERS)('$label save-result handler', (tracker) => {
         expect(setCombatSummary).toHaveBeenCalledWith(combatSummary);
     });
 
-    it('petrifies on the 3rd failure: restrained removed, petrified applied, tracking nulled', async () => {
+    it('petrifies on the 3rd failure: restrained removed, petrified applied, tracking nulled, no clock armed', async () => {
         setupTracker(tracker, { failures: 2 });
         const handler = tracker.create(CAMPAIGN, combatSummary, setCombatSummary);
 
@@ -218,6 +243,13 @@ describe.each(CON_TRACKERS)('$label save-result handler', (tracker) => {
         expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'campaign', 'targetEffects',
             [{ target: 'Bob', effect: tracker.teEffect, source: CASTER }], CAMPAIGN);
         expect(setRuntimeValue).toHaveBeenNthCalledWith(3, 'campaign', tracker.trackingKey, null, CAMPAIGN);
+        // Class-5 petrification ruling (2026-11-29): the residual statue arms NO
+        // clock — exactly the three documented writes, no pendingExpirations lane,
+        // and no until/expiryRounds/rounds key in ANY payload (manual GM action is
+        // the only drain).
+        expect(setRuntimeValue).toHaveBeenCalledTimes(3);
+        expect(setRuntimeValue.mock.calls.some(call => call[1] === 'pendingExpirations')).toBe(false);
+        expect(JSON.stringify(setRuntimeValue.mock.calls)).not.toMatch(/until|expiryRounds|"rounds"/);
         expect(logService.addEntry).toHaveBeenCalledTimes(3);
         expect(logService.addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
             type: 'save_result',
@@ -238,6 +270,7 @@ describe.each(CON_TRACKERS)('$label save-result handler', (tracker) => {
             action: 'applied',
             characterName: NAME,
             condition: 'Petrified',
+            note: tracker.petrifiedNote,
         }));
         expect(setCombatSummary).toHaveBeenCalledWith(combatSummary);
     });
@@ -266,17 +299,6 @@ describe('prismatic-spray-violet save-result handler', () => {
             ];
             return null;
         });
-    });
-
-    it('writes nothing for invalid events (wrong campaign, no summary, no result, unknown creature, no tracking data)', async () => {
-        const handler = createPrismaticSprayVioletHandler(CAMPAIGN, combatSummary, setCombatSummary);
-        await handler(event(NAME, { success: true }, 'other-campaign'));
-        await createPrismaticSprayVioletHandler(CAMPAIGN, null, setCombatSummary)(event(NAME, { success: true }));
-        await handler(event(NAME, undefined));
-        await handler(event('Bob', { success: true }));
-        getRuntimeValue.mockImplementation(() => null);
-        await handler(event(NAME, { success: true }));
-        expectNothingHappened();
     });
 
     it('ends blindness on a WIS save success: blinded removed, other targets preserved, no banishment', async () => {
@@ -348,25 +370,29 @@ describe('prismatic-spray-violet save-result handler', () => {
     });
 
     // #871 pin: on save FAILURE the handler swaps this target's ray te for a fresh
-    // banishment te. The dedupe must be banishment-identity-exact (effect+target+source):
-    // same-caster effects of OTHER classes on this target (hunter's-mark-shaped te) and
-    // banishments from OTHER casters / on OTHER targets must survive byte-intact.
-    it('#871: failed save removes ONLY the same-caster banishment te — hunter\'s-mark-shaped and other-caster te survive byte-intact', async () => {
+    // banishment te. The dedupe must be banishment-identity-exact (effect+target+
+    // source), so ONE pass with every near-miss row present proves the whole
+    // matrix: same-caster effects of OTHER classes (hunter's-mark-shaped), other
+    // casters' banishments, same-caster banishments on OTHER targets, and other
+    // targets' rays all survive byte-intact in seed order; only the stale
+    // (NAME, CASTER, 'banishment') triple is replaced by the fresh te.
+    it('#871: failed-save dedupe is identity-exact — every near-miss te survives byte-intact, stale duplicate replaced', async () => {
+        const rayOnBob = { target: 'Bob', effect: 'prismatic_spray_violet', source: CASTER };
         const huntersMark = { target: NAME, effect: 'hunters_mark', source: CASTER, duration: 'concentration' };
-        const banishmentOtherCaster = { effect: 'banishment', target: NAME, source: 'OtherCaster', duration: 'Concentration, up to 1 minute', permanent: false };
-        const banishmentOtherTarget = { effect: 'banishment', target: 'Bob', source: 'OtherCaster', duration: 'Concentration, up to 1 minute', permanent: false };
-        const staleBanishment = { ...BANISHMENT, duration: 'stale duplicate, must be replaced' };
+        const otherCasterBanishmentOnName = { effect: 'banishment', target: NAME, source: 'OtherCaster', duration: 'Concentration, up to 1 minute', permanent: false };
+        const myBanishmentOnBob = { effect: 'banishment', target: 'Bob', source: CASTER, duration: 'Concentration, up to 1 minute', permanent: false };
+        const staleBanishmentOnName = { ...BANISHMENT, duration: 'stale duplicate, must be replaced' };
 
         getRuntimeValue.mockImplementation((key, prop) => {
             if (key === 'campaign' && prop === trackingKey) return { casterName: CASTER, dc: 15 };
             if (key === NAME && prop === 'activeConditions') return ['blinded'];
             if (key === 'campaign' && prop === 'targetEffects') return [
-                { target: NAME, effect: 'prismatic_spray_violet', source: CASTER },
-                { target: 'Bob', effect: 'prismatic_spray_violet', source: CASTER },
-                huntersMark,
-                banishmentOtherCaster,
-                banishmentOtherTarget,
-                staleBanishment,
+                { target: NAME, effect: 'prismatic_spray_violet', source: CASTER }, // this save's ray: removed
+                rayOnBob,                    // wrong target: survives
+                huntersMark,                 // wrong effect: survives
+                otherCasterBanishmentOnName, // wrong source: survives
+                myBanishmentOnBob,           // same source, wrong target: survives
+                staleBanishmentOnName,       // exact triple: replaced by the fresh te
             ];
             return null;
         });
@@ -374,83 +400,34 @@ describe('prismatic-spray-violet save-result handler', () => {
         const handler = createPrismaticSprayVioletHandler(CAMPAIGN, combatSummary, setCombatSummary);
         await handler(event(NAME, { success: false }));
 
-        // Exact-array: filter preserves seed order; only the (NAME, CASTER, 'banishment')
-        // triple is removed and the fresh BANISHMENT appended. Hunters-mark survives.
         expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'campaign', 'targetEffects', [
-            { target: 'Bob', effect: 'prismatic_spray_violet', source: CASTER },
+            rayOnBob,
             huntersMark,
-            banishmentOtherCaster,
-            banishmentOtherTarget,
+            otherCasterBanishmentOnName,
+            myBanishmentOnBob,
             BANISHMENT,
-        ], CAMPAIGN);
-    });
-
-    // #871 cross-guard: multi-caster on the SAME target — save-result for NAME must not
-    // strip CASTER's banishment from OTHER targets, nor another caster's te on NAME.
-    it('#871 cross-guard: two casters banishing two targets — each save-result touches only its own pair', async () => {
-        const secondTarget = 'Bob';
-        const otherTrackingKey = `_prismaticSprayViolet_${NAME.replace(/\s+/g, '_')}`;
-        const markOnOther = { target: secondTarget, effect: 'hunters_mark', source: CASTER, duration: 'concentration' };
-        const banishmentMineOnOther = { effect: 'banishment', target: secondTarget, source: CASTER, duration: 'Concentration, up to 1 minute', permanent: false };
-        const banishmentOtherOnName = { effect: 'banishment', target: NAME, source: 'OtherCaster', duration: 'Concentration, up to 1 minute', permanent: false };
-
-        getRuntimeValue.mockImplementation((key, prop) => {
-            if (key === 'campaign' && prop === otherTrackingKey) return { casterName: CASTER, dc: 15 };
-            if (key === NAME && prop === 'activeConditions') return ['blinded'];
-            if (key === 'campaign' && prop === 'targetEffects') return [
-                { target: NAME, effect: 'prismatic_spray_violet', source: CASTER },
-                { target: secondTarget, effect: 'prismatic_spray_violet', source: 'OtherCaster' },
-                markOnOther,
-                banishmentMineOnOther,
-                banishmentOtherOnName,
-            ];
-            return null;
-        });
-
-        const handler = createPrismaticSprayVioletHandler(CAMPAIGN, combatSummary, setCombatSummary);
-        await handler(event(NAME, { success: false }));
-
-        expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'campaign', 'targetEffects', [
-            { target: secondTarget, effect: 'prismatic_spray_violet', source: 'OtherCaster' },
-            markOnOther,
-            banishmentMineOnOther,   // my banishment on Bob: untouched (wrong target)
-            banishmentOtherOnName,   // OtherCaster's banishment on NAME: untouched (wrong source)
-            BANISHMENT,              // fresh te for (NAME, CASTER)
         ], CAMPAIGN);
     });
 });
 
 /**
- * NBb-3 (lane D 2026-11-29) — PETRIFICATION-RULING CONFIRMATION LEG: the
- * residual Petrified produced by the flesh-to-stone repeat-save ladder must
- * be CLASS 5 (indeterminate "until cured" — no clock, NO sweep marker, manual
- * GM action only; AGENTS.md Duration policy + the 2026-11-29 petrification
- * ruling). BY-name disk law quoted first:
+ * NBb-3 (lane D 2026-11-29) — PETRIFICATION-RULING DATA-AUTHORITY LEG: the
+ * residual Petrified produced by the flesh-to-stone repeat-save ladder must be
+ * CLASS 5 (indeterminate "until cured" — no clock, NO sweep marker, manual GM
+ * action only; AGENTS.md Duration policy + the 2026-11-29 petrification
+ * ruling). BY-name disk law pinned here is the premise both behavior legs rely
+ * on (the handler leg — 3rd failure arms no clock — lives in the shared
+ * petrify test above; the queue-drain leg is owned by expirationQueue.test.js):
  *   • 5e  public/data/spells.json   Flesh to Stone: duration 'Up to 1 minute',
  *     concentration: true  → the ceiling is 1 minute (generic concentration
- *     lane, class 'combat' at 10 rounds — lane C derived);
+ *     lane, class 'combat' at 10 rounds);
  *   • 2024 public/data/2024/spells.json: duration 'Concentration, up to 1
  *     minute', concentration: true — same ceiling.
  * The ceiling bounds the CONCENTRATION only; after three failed saves the
- * statue is permanent until a GM (or dispel/cure) ends it. This leg pins
- * that the 3-failure terminal arms NOTHING: exactly the three documented
- * store writes (conditions / targetEffects / tracker-null), zero
- * pendingExpirations writes, and no until/expiryRounds key in ANY payload;
- * plus the REAL queue predicate on a hypothetical unmarked residual row —
- * it drains at NO sweep seam and matures at NO round seam.
+ * statue is permanent until a GM (or dispel/cure) ends it.
  */
-describe('NBb-3 — flesh-to-stone residual petrification is class 5 (no clock, no marker)', () => {
-    const combatSummary = { round: 1, creatures: [{ name: NAME, type: 'player' }] };
-    const FLESH_TRACKER = {
-        trackingKey: `_fleshToStone_${NAME.replace(/\s+/g, '_')}`,
-        teEffect: 'flesh_to_stone',
-    };
-
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('both disk rows by name: the ceiling is 1 minute, concentration true — and neither row authors any petrification duration', () => {
+describe('NBb-3 — petrification data authority: Flesh to Stone disk rows', () => {
+    it('both rulesets cap at 1 minute of concentration; neither row authors any petrification duration', () => {
         const row5e = spells5e.find(s => s.name === 'Flesh to Stone');
         const row24 = spells2024.find(s => s.name === 'Flesh to Stone');
         expect(row5e.duration).toBe('Up to 1 minute');
@@ -460,41 +437,5 @@ describe('NBb-3 — flesh-to-stone residual petrification is class 5 (no clock, 
         for (const row of [row5e, row24]) {
             expect(JSON.stringify(row)).not.toMatch(/petrified_(hours|rounds|minutes)/);
         }
-    });
-
-    it('3rd failure writes bare condition bytes ONLY — zero pendingExpirations writes, zero until/expiryRounds keys anywhere', async () => {
-        setCombatSummary = vi.fn();
-        setupTracker({ ...FLESH_TRACKER }, { failures: 2 });
-
-        await createFleshToStoneHandler(CAMPAIGN, combatSummary, setCombatSummary)(event(NAME, { success: false }));
-
-        // Exactly the three documented writes: conditions, targetEffects, tracker null.
-        const writes = setRuntimeValue.mock.calls;
-        expect(writes).toHaveLength(3);
-        expect(writes[0]).toEqual([NAME, 'activeConditions', ['petrified'], CAMPAIGN]);
-        // Nothing anywhere carries a clock or a sweep marker: the statue is
-        // class 5 — no maturity, no seam drain, manual GM only.
-        expect(writes.some(c => c[1] === 'pendingExpirations')).toBe(false);
-        expect(JSON.stringify(writes)).not.toMatch(/until|expiryRounds|"rounds"/);
-        // The applied log stays duration-free on the petrified leg (no sweep claim).
-        const petrifiedLog = logService.addEntry.mock.calls
-            .map(([, entry]) => entry)
-            .find(e => e.action === 'applied' && e.condition === 'Petrified');
-        expect(petrifiedLog.note).toBe(`${NAME} is Petrified by Flesh to Stone after failing 3 saves.`);
-        expect(petrifiedLog.note).not.toMatch(/ends it earlier|new combat|rest/);
-    });
-
-    it('real-queue predicate: an unmarked residual row drains at NO sweep seam and matures at NO round seam', async () => {
-        const { entryDrainsAtSweepSeam, processExpirationList } =
-            await import('../../services/rules/effects/expirationQueue.js');
-        const statueRow = { target: NAME, effects: [{ type: 'condition', condition: 'petrified' }], appliedRound: 1, expiryRounds: Infinity, expireOnCreatureName: null };
-        expect(entryDrainsAtSweepSeam(statueRow, 'newCombat')).toBe(false);
-        expect(entryDrainsAtSweepSeam(statueRow, 'shortRest')).toBe(false);
-        expect(entryDrainsAtSweepSeam(statueRow, 'longRest')).toBe(false);
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        expect(processExpirationList([statueRow], 10_000_000, NAME, CAMPAIGN, 'Nobody'))
-            .toEqual({ processed: [statueRow], expiredCount: 0, changed: false });
-        expect(spy).not.toHaveBeenCalled();
-        spy.mockRestore();
     });
 });

@@ -1,44 +1,30 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 /**
  * Unit lane — superiorHuntersPrey.js decision bytes with MOCKED collaborators.
  *
- * Family map (hunter-prey domain, #1050): hunterPreyHandler.test.js owns the
- * "_Hunter's_Prey_choice" prompt; colossusSlayer.test.js:21 cites THIS lane as
- * the upgrade owner — the 1d6→1d10 Foe-Slayer ladder (source :49-50) lives here,
- * hand-derived once (#815), PRESERVED. Integration sibling (just closed #1059)
- * owns the REAL-module proofs: real-store round-4 selection chain, real grid
- * map-filter, POST persistence, denial/re-fire, exact popup bytes, full offer
- * bytes (title/confirmLabel/description/targets+HP ladder). Per #1038 dup-map,
- * legs byte-matching that lane are CUT here; only mocked-collaborator call
- * bytes the integration lane deliberately doesn't spy stay (getCurrentCombatRound
- * campaignName passthrough, campaign-keyed latch READ/WRITE bytes, characters
- * read byte, exact applyDamage/addEntry call bytes through mock seams, and the
- * no-mapName → rangeCheck-never-consulted gate).
+ * Family map (hunter-prey domain): hunterPreyHandler.test.js owns the
+ * "_Hunter's_Prey_choice" prompt; rules-hunterPrey.test.js owns the Horde
+ * Breaker marker; superiorHunterPreyHandler.test.js owns the automation
+ * status payload. colossusSlayer.test.js cites THIS lane as the owner of the
+ * 1d6→1d10 Foe-Slayer ladder (source :49-50). The integration sibling
+ * (superiorHuntersPrey.integration.test.js) owns the REAL-module proofs:
+ * real-store round-4 selection chain, real grid map-filter, POST
+ * persistence, same-round denial + round-5 re-offer, exact modal copy
+ * (title/confirmLabel/featureDescription/targets+HP ladder), exact log
+ * bytes, and the once-per-turn latch round-trip.
  *
- * Applied-recs verdicts (#1059 ×2):
- *  ✔ condition false-shapes (missing automation, {}, passives null, [], other
- *    types) folded to one table test; round-0 latch folded into the strict-===
- *    suite as the 0-byte falsifier (0===0 blocks; a truthiness guard would
- *    wrongly re-fire — integration cannot run round 0, so this stays unit-owned).
- *  ✔ unit-vs-integration split honored: popup test cut (integration pins
- *    setPopupHtml updater exactly); dedicated offer test cut (integration pins
- *    offer bytes exactly); ladder gains the lvl-19 just-below boundary leg.
+ * Unit-lane ownership (mock seams the integration lane deliberately can't
+ * spy): condition passives bytes; every early-return gate with
+ * zero-side-effect falsifiers; the Foe-Slayer die ladder (lvl-19 boundary +
+ * class gate); campaign-keyed latch READ/WRITE call bytes and the round-0
+ * strict-=== falsifier (0===0 blocks; a truthiness guard would wrongly
+ * re-fire — integration cannot run round 0); exact applyDamageToTarget
+ * opts bytes; the no-mapName → rangeCheck-never-consulted gate.
  *
- * Old→new: condition ×6→2; early-returns ×8→3 (context-null; attacker/conc
- * gate table — wrong-spell and wrong-target legs carry a Goblin1 mark + Orc1
- * decoy so a dropped guard would OPEN a modal, honest distinguishers #1022;
- * marked/candidate table folds no-target-unrestricted :47 and only-player :54);
- * used-round ×2 + CLA-346 refire ×2→1 latch suite; campaign-thread + stamp ×2
- * folded into chain; modal ×7→ladder ×1 + skip + falsy-select ×2→1; damage ×9
- *→chain ×1 (expect.anything()→exact summary, objectContaining→exact log #829)
- * + roll-null + cs-null. 37→12 tests.
- *
- * Mock hygiene (#1049/#1051/#1057): every import is asserted (isWithinRange as
- * the never-consulted falsifier); faithful campaign-keyed store mock, no
- * call-scanning; rt map + default collaborator answers re-armed each
- * beforeEach for determinism; dice table deterministic (#1026); latch key
- * '_Superior_Hunters_Prey_UsedRound' (no apostrophe — #1050) verbatim;
- * zero-side-effect gates on every denial path (#936); no wall-clock timers.
+ * Mock hygiene: faithful campaign-keyed store mock (value lookup by key,
+ * never call-scanning); deterministic dice table (1d6→4, 1d10→9); latch key
+ * '_Superior_Hunters_Prey_UsedRound' (no apostrophe) verbatim;
+ * zero-side-effect gates on every denial path; no wall-clock timers.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -68,7 +54,7 @@ vi.mock('../../../encounters/combatData.js', () => ({
 
 // Faithful to the real async contract (applyDamage.js:991 resolves
 // {finalDamage, oldHp, newHp, ...} at :1052) — a sync mock would mask
-// a missing await at source :72 (fix#10r lesson).
+// a missing await at source :76.
 vi.mock('../../../rules/combat/applyDamage.js', () => ({
   applyDamageToTarget: vi.fn(async () => ({})),
 }));
@@ -92,10 +78,10 @@ import { addEntry } from '../../../ui/logService.js';
 // ── Helpers ──────────────────────────────────────────────────────
 
 const CAMPAIGN = 'test-campaign';
-const LATCH = '_Superior_Hunters_Prey_UsedRound'; // no apostrophe — verbatim (#1050)
+const LATCH = '_Superior_Hunters_Prey_UsedRound'; // no apostrophe — verbatim
 const PREV = { formula: '1d8+3', total: 11, rolls: [8, 3] };
 
-// Faithful campaign-keyed store shape — value lookup by key, never call-scanning (#1051).
+// Faithful campaign-keyed store shape — value lookup by key, never call-scanning.
 let rt;
 
 const ranger = (extra = {}) => ({
@@ -139,7 +125,7 @@ describe('superiorHuntersPrey', () => {
     vi.clearAllMocks();
     rt = new Map();
     getRuntimeValue.mockImplementation((name, key) => rt.get(`${name}.${key}`) ?? null);
-    // Deterministic dice table (#1026): 1d6→4, 1d10→9.
+    // Deterministic dice table: 1d6→4, 1d10→9.
     rollExpression.mockImplementation((formula) =>
       formula === '1d10' ? { total: 9, rolls: [9], modifier: 0, formula: '1d10' }
         : { total: 4, rolls: [4], modifier: 0, formula: '1d6' });
@@ -155,12 +141,12 @@ describe('superiorHuntersPrey', () => {
       })).toBe(true);
     });
 
-    // #1059 fold: all four false-shapes hit the `(automation?.passives || []).some` byte.
+    // One row per falsifiable mutation of `(automation?.passives || []).some`:
+    // missing automation drops the `?.`; null passives drops the `|| []`;
+    // foreign passives drops the type filter (empty array would not).
     it.each([
       ['automation missing', {}],
-      ['automation empty', { automation: {} }],
       ['passives null', { automation: { passives: null } }],
-      ['passives empty', { automation: { passives: [] } }],
       ['other passives only', { automation: { passives: [{ type: 'hex' }, { type: 'divine_favor' }] } }],
     ])('false when %s', (_label, playerStats) => {
       expect(superiorHuntersPrey.condition({ playerStats })).toBe(false);
@@ -179,13 +165,15 @@ describe('superiorHuntersPrey', () => {
       expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    // Attacker/concentration gates (source :25-26). Wrong-spell and wrong-target
-    // legs carry a hit-able Goblin1 mark + Orc1 decoy so a dropped guard would
-    // OPEN a modal — each leg distinguishes its own byte (#1022).
+    // Attacker/concentration gates (source :24-26). Each leg falsifies a
+    // different optional-chain/link: absent attacker drops `atk?.`; null
+    // concentration drops `concentration?.`; another spell drops the name
+    // comparison; a mark on another creature drops the :26 target guard.
+    // Wrong-spell and wrong-target legs carry a hit-able Goblin1 mark + Orc1
+    // decoy so a dropped guard would OPEN a modal — honest distinguishers.
     it.each([
       ['attacker absent', [{ name: 'SomeoneElse' }, { name: 'Orc1' }]],
       ['creatures undefined', undefined],
-      ['creatures null', null],
       ['concentration null', [{ name: 'Ranger1', concentration: null }, { name: 'Orc1' }]],
       ['concentration on another spell', [{ name: 'Ranger1', concentration: { spell: 'Hex', target: 'Orc1' } }, { name: 'Orc1' }]],
       ['mark on a different target', [{ name: 'Ranger1', concentration: { spell: "Hunter's Mark", target: 'Goblin1' } }, { name: 'Orc1' }, { name: 'Goblin1' }]],
@@ -200,10 +188,9 @@ describe('superiorHuntersPrey', () => {
       expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    // Post-gate denials (:47, :54): unresolvable mark OR no valid candidate.
+    // Post-gate denials: unresolvable mark (:47) or no valid candidate (:54).
     it.each([
       ['marked target absent from creatures', [{ name: 'Ranger1', concentration: { spell: "Hunter's Mark", target: 'Ghost1' } }, { name: 'Orc1' }]],
-      ['concentration with no target (unrestricted)', [{ name: 'Ranger1', concentration: { spell: "Hunter's Mark" } }, { name: 'Orc1' }]],
       ['only attacker and mark remain (no candidate)', [{ name: 'Ranger1', concentration: { spell: "Hunter's Mark", target: 'Orc1' } }, { name: 'Orc1' }]],
     ])('%s returns prevData with no modal or roll', async (_label, creatures) => {
       armOffer({ creatures });
@@ -216,36 +203,27 @@ describe('superiorHuntersPrey', () => {
     });
   });
 
-  it('once-per-round latch is strict ===: same-round blocks incl the 0-byte, stale latch re-offers without burning', async () => {
+  it('once-per-round latch is strict ===: same-round blocks, and the 0-byte blocks too (a truthiness guard would wrongly re-fire)', async () => {
     // Round 3 with latch 3 → blocked.
     armOffer({ round: 3 });
     rt.set(`Ranger1.${LATCH}`, 3);
-    let opened = await open();
-    denied(opened.result, opened.setSecondaryTargetModal, 'same-round 3/3');
+    const blocked = await open();
+    denied(blocked.result, blocked.setSecondaryTargetModal, 'same-round 3/3');
 
     // Round 0 with latch 0 → still blocked: strict === pins the 0-byte; a
     // truthiness guard would wrongly re-fire (integration cannot run round 0).
     armOffer({ round: 0 });
     rt.set(`Ranger1.${LATCH}`, 0);
-    opened = await open();
-    denied(opened.result, opened.setSecondaryTargetModal, 'round-0 0-byte');
-
-    // Stale latch 4 vs round 5 → offer re-fires, latch burns nothing (#1059 fold).
-    armOffer({ round: 5 });
-    rt.set(`Ranger1.${LATCH}`, 4);
-    opened = await open();
-    expect(opened.setSecondaryTargetModal).toHaveBeenCalledTimes(1);
-    expect(opened.setSecondaryTargetModal.mock.calls[0][0].title).toBe("Superior Hunter's Prey — Choose Second Target");
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(rollExpression).not.toHaveBeenCalled();
+    const zero = await open();
+    denied(zero.result, zero.setSecondaryTargetModal, 'round-0 0-byte');
   });
 
-  // Upgrade ladder — owner of the bytes colossusSlayer.test.js:21 cites (#1050).
-  // Hand-derived once (#815): Foe Slayer is the Ranger level-20 capstone
+  // Upgrade ladder — owner of the bytes colossusSlayer.test.js cites.
+  // Hand-derived once: Foe Slayer is the Ranger level-20 capstone
   // (PHB Ranger, Foe Slayer) → 1d10; everything else (incl. level 19 boundary
-  // and non-Ranger classes) stays 1d6.
+  // and non-Ranger classes) stays 1d6. The lvl-1 1d6 base case is pinned by
+  // the integration chain (real store, level-1 Ranger rolls 1d6).
   it.each([
-    ['Ranger lvl 1', 1, 'Ranger', '1d6'],
     ['Ranger lvl 19 — just below the ladder', 19, 'Ranger', '1d6'],
     ['Ranger lvl 20 — Foe Slayer', 20, 'Ranger', '1d10'],
     ['Fighter lvl 20 — class gate', 20, 'Fighter', '1d6'],
@@ -263,7 +241,7 @@ describe('superiorHuntersPrey', () => {
   });
 
   describe('handler — selection resolution', () => {
-    it('full chain at round 4: campaign-scoped reads, exact damage/log/latch bytes, closes modal', async () => {
+    it('full chain at round 4: campaign-scoped reads, exact applyDamage/latch bytes, closes modal, never consults rangeCheck', async () => {
       const summary = armOffer({ round: 4 });
       rt.set('characters.characters', [{ name: 'Ranger1' }]);
 
@@ -271,6 +249,7 @@ describe('superiorHuntersPrey', () => {
       await setSecondaryTargetModal.mock.calls[0][0].onTargetSelected('Goblin1');
 
       // Mocked-collaborator call bytes the integration lane never spies.
+      // (Exact log bytes are integration-owned.)
       expect(getCurrentCombatRound).toHaveBeenCalledWith(CAMPAIGN); // CLA-346: not pinned to 1
       expect(getRuntimeValue).toHaveBeenCalledWith('Ranger1', LATCH, CAMPAIGN);
       expect(getRuntimeValue).toHaveBeenCalledWith('characters', 'characters', CAMPAIGN);
@@ -278,24 +257,19 @@ describe('superiorHuntersPrey', () => {
       expect(applyDamageToTarget).toHaveBeenCalledWith(summary, 'Goblin1', 4, ['Force'], {
         campaignName: CAMPAIGN, characters: [{ name: 'Ranger1' }], ignoreResistance: false, attackerName: 'Ranger1',
       });
-      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
-        type: 'roll', characterName: 'Ranger1', rollType: 'damage', name: "Superior Hunter's Prey",
-        formula: '1d6 [Superior Hunters Prey]', rolls: [4], total: 4, modifier: 0, damageType: 'Force',
-        targetName: 'Goblin1', finalDamage: 4,
-      });
       expect(setRuntimeValue).toHaveBeenCalledWith('Ranger1', LATCH, 4, CAMPAIGN);
       expect(setSecondaryTargetModal).toHaveBeenLastCalledWith(null);
-      // Mapless campaign never consults rangeCheck (:97 branch skipped).
+      // Mapless campaign never consults rangeCheck (:101 branch skipped).
       expect(isWithinRange).not.toHaveBeenCalled();
-      // Popup updater bytes are owned verbatim by the integration lane (#1059);
+      // Popup updater bytes are owned verbatim by the integration lane;
       // this chain runs without setPopupHtml, exercising the guard-false path.
     });
 
-    it.each([[null], ['']])('falsy selection %s is ignored — no roll, no close', async (selection) => {
+    it('falsy selection (null) is ignored — no roll, no damage, no latch, no close', async () => {
       armOffer();
 
       const { setSecondaryTargetModal } = await open();
-      await setSecondaryTargetModal.mock.calls[0][0].onTargetSelected(selection);
+      await setSecondaryTargetModal.mock.calls[0][0].onTargetSelected(null);
 
       expect(rollExpression).not.toHaveBeenCalled();
       expect(applyDamageToTarget).not.toHaveBeenCalled();

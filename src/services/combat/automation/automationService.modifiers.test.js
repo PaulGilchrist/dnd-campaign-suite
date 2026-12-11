@@ -1,33 +1,23 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // ── MODIFIERS LANE: automationService-local evasion + save-proficiency rows ──
-// Family split (automationService.*, #971-#978):
+// Family split (automationService.*):
 //   • THIS FILE — the ONLY owner of the transform bytes of the two local entry
 //     points defined in automationService.js (not re-exports):
-//       1. getEvasionEffects (automationService.js:126-144) — evasion-row stamp:
-//          DEX default, saveType uppercase, shareable/shareRange coerced, and
-//          automation-array flattening (hand-derived exact bytes, #815/#829).
-//       2. getAllSaveProficiencies (automationService.js:183-202) — save-row
-//          collection: null→all-six quirk, auto_reroll all-saves grant,
-//          save_proficiency primary→fallback chain with class-save guard,
-//          save-name normalization, and Set dedup/order.
-//   • automationService.core.test.js (#973) — facade-surface pin includes
-//     collectSaveModifiers/evasion/proficiency keys BY IDENTITY; modifier-row
-//     internals (registry dispatch, normalization roster legs) owned by
-//     automationModifiers.test.js (#964) — cited here, never re-run.
-//   • rules.cla396-saveProficiencies.test.js mocks these two functions
-//     (vi.fn(() => [])) — no transform coverage overlaps there.
-// APPLIED REC #973: owned faces trimmed to minimum strong form — 16→9 tests.
-// Old → new map:
-//   getEvasionEffects 8→4: null/empty + skip-filter 2→1; default-bytes +
-//     shareable-default 2→1 (defaults already inside the exact-shape pin);
-//     uppercase + shareable-range 2→1 exact stamp; multi-feature + multi-automation
-//     2→1 exact-array with interleaved skips.
-//   getAllSaveProficiencies 8→5: null + empty 2→1; auto_reroll all + d20-guard +
-//     reroll-all-dominates-combo 3→1 folded runs; primary + casing + fallbacks-
-//     unused-when-primary-free 3→1 folded runs; fallback-chain + none-left 2→1;
-//     multi-combine + dedup 2→1.
-// Mock hygiene: real service code, test-utils mocks consumer-exact;
-// zero timers, zero network, fully deterministic.
+//       1. getEvasionEffects — evasion-row stamp: DEX default, saveType
+//          uppercase, shareable/shareRange coerced, automation-array
+//          flattening (exact-byte pins), plus #979 null-entry tolerance.
+//       2. getAllSaveProficiencies — save-row collection: null→all-six quirk,
+//          auto_reroll all-saves grant, save_proficiency primary→fallback
+//          chain with class-save guard, save-name normalization, Set
+//          dedup/order.
+//   • automationService.core.test.js — facade-surface pin exports the two
+//     keys BY IDENTITY (wiring only; no transform coverage overlaps).
+//   • rules.cla396-saveProficiencies.test.js — rules-root WIRING lane runs the
+//     real getAllSaveProficiencies for one Iron Mind grant and explicitly
+//     delegates transform bytes here (cite, never re-run).
+//   • All other rules.* lanes mock both functions (vi.fn(() => [])) — no
+//     transform coverage overlaps there.
+// NO-CLOCK: pure static aggregation, zero timers, zero network, deterministic.
 import { describe, it, expect } from 'vitest'
 
 import {
@@ -38,7 +28,7 @@ import { makeFeature, makePlayerStats } from './automationService.test-utils.js'
 
 const ALL_SAVES = ['Strength', 'Dexterity', 'Constitution', 'Intelligence', 'Wisdom', 'Charisma']
 
-// ── getEvasionEffects (automationService.js:126-144) ─────────────────
+// ── getEvasionEffects (automationService.js:126-145) ─────────────────
 describe('getEvasionEffects', () => {
   it('returns [] for null/undefined/empty input and for features without evasion automation', () => {
     expect(getEvasionEffects(null)).toEqual([])
@@ -50,37 +40,19 @@ describe('getEvasionEffects', () => {
     ])).toEqual([])
   })
 
-  it('stamps the exact evasion-row shape with defaults saveType DEX, shareable false, shareRange 0', () => {
-    expect(getEvasionEffects([makeFeature({ type: 'evasion' }, 'Uncanny')])).toEqual([{
-      source: 'Uncanny',
-      saveType: 'DEX',
-      shareable: false,
-      shareRange: 0,
-    }])
-  })
-
-  it('uppercases custom saveType and passes shareable/shareRange through', () => {
+  it('stamps every evasion row exactly — defaults, uppercase saveType, shareable/shareRange pass-through, array flattening, non-evasion skipped', () => {
     expect(getEvasionEffects([
-      makeFeature({ type: 'evasion', saveType: 'CON' }, 'Evasion'),
-      makeFeature({ type: 'evasion', saveType: 'wisdom', shareable: true, shareRange: 30 }, 'Group Evasion'),
-    ])).toEqual([
-      { source: 'Evasion', saveType: 'CON', shareable: false, shareRange: 0 },
-      { source: 'Group Evasion', saveType: 'WISDOM', shareable: true, shareRange: 30 },
-    ])
-  })
-
-  it('collects every evasion half across features and automation arrays, skipping everything else', () => {
-    const result = getEvasionEffects([
       makeFeature({ type: 'evasion' }, 'Uncanny Dodge'),
       makeFeature({ type: 'passive_rule' }, 'Not Evasion'),
+      makeFeature({ type: 'evasion', saveType: 'wisdom', shareable: true, shareRange: 30 }, 'Group Evasion'),
       makeFeature([
         { type: 'evasion', saveType: 'CON' },
         { type: 'damage_bonus' },
         { type: 'evasion', shareable: true, shareRange: 30 },
       ], 'Double Evasion'),
-    ])
-    expect(result).toEqual([
+    ])).toEqual([
       { source: 'Uncanny Dodge', saveType: 'DEX', shareable: false, shareRange: 0 },
+      { source: 'Group Evasion', saveType: 'WISDOM', shareable: true, shareRange: 30 },
       { source: 'Double Evasion', saveType: 'CON', shareable: false, shareRange: 0 },
       { source: 'Double Evasion', saveType: 'DEX', shareable: true, shareRange: 30 },
     ])
@@ -112,7 +84,7 @@ describe('getEvasionEffects', () => {
   })
 })
 
-// ── getAllSaveProficiencies (automationService.js:183-202) ───────────
+// ── getAllSaveProficiencies (automationService.js:184-203) ───────────
 describe('getAllSaveProficiencies', () => {
   it('grants all six saves when features is null/undefined, none when the list is empty', () => {
     expect(getAllSaveProficiencies(null)).toEqual(ALL_SAVES)
@@ -134,28 +106,24 @@ describe('getAllSaveProficiencies', () => {
     ], makePlayerStats({ class: { name: 'Ranger', saving_throw_proficiencies: ['Dexterity'] } }))).toEqual(ALL_SAVES)
   })
 
-  it('save_proficiency grants its case-normalized primary save and skips fallbacks while primary is free', () => {
+  it('save_proficiency rows: case-normalized primary, fallback chain when class saves block, nothing when exhausted, combined+deduped across features', () => {
+    // primary free → normalized grant, fallbacks unused
     expect(getAllSaveProficiencies([
       makeFeature({ type: 'save_proficiency', saveType: 'wisdom', fallbackTypes: ['Intelligence', 'Charisma'] }, 'Iron Mind'),
     ])).toEqual(['Wisdom'])
-    expect(getAllSaveProficiencies([
-      makeFeature({ type: 'save_proficiency', saveType: 'cHaRiSmA' }, 'B'),
-    ])).toEqual(['Charisma'])
+    // no primary saveType → nothing granted
     expect(getAllSaveProficiencies([
       makeFeature({ type: 'save_proficiency', fallbackTypes: ['Wisdom'] }, 'No Primary'),
     ])).toEqual([])
-  })
-
-  it('save_proficiency falls through fallbackTypes in order when class saves block, and adds nothing when every option is proficient', () => {
+    // primary blocked by a class save → first unproficient fallback in order
     expect(getAllSaveProficiencies([
       makeFeature({ type: 'save_proficiency', saveType: 'Wisdom', fallbackTypes: ['Intelligence', 'Charisma'] }, 'Iron Mind'),
     ], makePlayerStats({ class: { name: 'Ranger', saving_throw_proficiencies: ['Dexterity', 'Wisdom'] } }))).toEqual(['Intelligence'])
+    // every option already proficient → nothing added
     expect(getAllSaveProficiencies([
       makeFeature({ type: 'save_proficiency', saveType: 'Wisdom', fallbackTypes: ['Charisma'] }, 'No Fallback Left'),
     ], makePlayerStats({ class: { name: 'Paladin', saving_throw_proficiencies: ['Wisdom', 'Charisma'] } }))).toEqual([])
-  })
-
-  it('combines multiple save_proficiency features in order, deduped case-insensitively', () => {
+    // multiple features combine in order, deduped case-insensitively
     expect(getAllSaveProficiencies([
       makeFeature({ type: 'save_proficiency', saveType: 'Wisdom' }, 'Iron Mind'),
       makeFeature({ type: 'save_proficiency', saveType: 'Charisma' }, 'Charm Mind'),

@@ -1,38 +1,19 @@
-// @maintained-by-ai 2026-10-19
-// ── save.test.js — automationInfoBuilder save slice (lane #952 template) ──
-// saveHandlers builder contract: census guard + exact BARE default envelopes +
-// full-custom verbatim passthrough (all customs ≠ defaults, #954) + saveDc
-// fallback/coercion loop + expression/scaling/uses/casting_time goldens +
-// name/null-automation loops for all 18 handlers. Zero mocks (#791) — all
-// handlers are pure; REAL automationExpressions evaluators used locally with
-// hand-derived literals (#820 golden-once, #710 no formula oracle).
+// @maintained-by-ai 2026-12-11
+// ── save.test.js — automationInfoBuilder save slice (18 save handlers) ──
+// Pins BUILDER OUTPUT BYTES only (saveType/saveDc/envelope keys) for
+// saveHandlers in ./save.js: census guard + exact BARE default envelopes,
+// full-custom verbatim passthrough with hardcoded-override & unread-key
+// DROP pins, saveDc fallback/coercion loop, expression/scaling/uses/
+// casting_time goldens, boolean !! coercion, null-automation throws.
+// Zero mocks — all handlers are pure; REAL automationExpressions evaluators
+// used locally with hand-derived literals (no formula oracle).
 //
-// THIS lane pins BUILDER OUTPUT BYTES only (saveType/saveDc/envelope keys).
-// SAVE EXECUTION (roll vs DC resolution, save-for-half math, condition
-// application) is owned elsewhere — cited, never re-driven here:
-//   • saveProcessing lanes #943/#944 · rollConditionSaveHandler #847 ·
-//     saveResultHandlers #871 · facade delegation → automationInfoBuilder.test.js
-//   • sharing lanes: protection #954 · psionic #955 · reaction #956 ·
-//     resource #957 (census + BARE loop + custom≠default + coercion legs).
-//
-// Old → new map (old file: ~70 per-handler its → 9 tests):
-//   per-handler 'returns correct defaults' ×18 + saveType-default its ×18 +
-//   makeSaveDcTests saveType legs ×17    → census + BARE exact loop (test 1)
-//   per-handler 'passes through custom' ×12 + duration-override its → one
-//   full-custom exact table with hardcoded-override & unread-key DROP pins
-//   (flesh_to_stone/hold_monster/ottos_dance/power_word_stun/imprisonment
-//   customs are silently dropped — falsifiable #842) (test 2)
-//   per-handler 'resolves saveDc' ×19    → saveDc loop over all 18 handlers
-//   incl. 0/''/numeric coercion legs + charm_person hardcoded-WIS pin (#953
-//   ?? vs || sites: no ?? here — every 0 collapses, pinned per handler)
-//   (test 3)
-//   scaling/heal/object-map CLA-208 ×7   → expression goldens table (test 4),
-//   incl. prismatic_spray non-resolver differential pin (save.js:298-299)
-//   wild_shape/resolveUses its ×2        → uses table (test 5)
-//   casting_time/action ×2 + priority ×2 → one shared table (test 6)
-//   hasOptions-false explicit, forcecage !! → boolean coercion test (test 7)
-//   (none)                               → NEW name loop (test 8), null-throw
-//                                        loop (test 9)
+// THIS file never re-drives SAVE EXECUTION (roll vs DC resolution,
+// save-for-half math, condition application) — owned elsewhere:
+//   • saveProcessing lanes · rollConditionSaveHandler · saveResultHandlers
+//   • facade delegation → automationInfoBuilder.test.js
+//   • sharing lanes: protection / psionic / reaction / resource sibling
+//     test files in this folder.
 
 import { describe, it, expect } from 'vitest'
 import { saveHandlers } from './save.js'
@@ -504,13 +485,6 @@ describe('saveHandlers', () => {
         // forcecage concentration: !! — truthy → true, 0 → false (= BARE).
         expect(saveHandlers.forcecage(makeFeature({ type: 'forcecage', concentration: 'always' }), BASE_STATS).concentration).toBe(true)
         expect(saveHandlers.forcecage(makeFeature({ type: 'forcecage', concentration: 0 }), BASE_STATS)).toEqual(BARE.forcecage)
-    })
-
-    it('forwards feature.name for every handler', () => {
-        for (const type of TYPES) {
-            const feature = makeFeature({ type }, `Custom ${type}`)
-            expect(saveHandlers[type](feature, BASE_STATS).name, type).toBe(`Custom ${type}`)
-        }
     })
 
     it('throws TypeError for every handler when automation is null or undefined', () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // CLA-120 lane — attackRollDamageCalc.js buildRollBaseDamageStep (rollBaseDamage).
 // Rule (5e Evocation 10th level, Empowered Evocation): when you cast an evocation
 // spell that deals damage, you add your Intelligence modifier to that damage roll.
@@ -6,23 +6,18 @@
 // evocation spell and may pre-bake " + N [Empowered Evocation]" into attack.damage /
 // autoFormulaOverride (CLA-279 Radiant Soul dedupe shape). This lane owns ONLY the
 // step's idempotency: fold the INT term exactly once — never re-append a pre-baked
-// term; append once (with [damageType] tag before it) when the formula is unmarked.
+// term (either input channel); append once (with [damageType] tag before it) when the
+// formula is unmarked.
 //
-// Family split (CLA-120 INT fold):
+// Family split (CLA-120 INT fold) — do not duplicate these elsewhere:
 //   attackRollDamageSteps-damageRolling.test.js        same handler, generic append (mod>0) / skip (mod 0 & negative) — owned there
-//   directSpellDamageSteps-cla120-empowered-evocation.test.js  spellContext fold-exactly-once seam
-//   attackPostProcessing-cla120-potent-cantrip.test.js         potent-cantrip miss-half fold seam
+//   directSpellDamageSteps-cla120-empowered-evocation.test.js  spellContext fold-exactly-once seam (different module)
+//   attackPostProcessing-cla120-potent-cantrip.test.js         potent-cantrip miss-half fold seam (hooks/combat/)
 //
-// old -> new map:
-//   'does NOT re-append when attack.damage already carries [EE]'  ┐ co-located falsifiable
-//   'does NOT re-append via autoFormulaOverride'                   ┘ legs, folded (two-call shape, exact bytes)
-//   'appends the INT term exactly once (PASS control)'               strengthened: exact total + rolled-bytes pin
-//   'mod 0 -> zero [EE] terms'                                       removed — owner: damageRolling skip tests (same handler)
-//
-// fix#350(b) owner-pin STATUS (QUEUED-OWNER, re-verified at current bytes 2026-10-24):
-// the `empEvocMod > 0` re-floor at attackRollDamageCalc.js:77 is PINNED-BY-OWNER (#1027)
-// — owner arbitration owed, NOT a silent flip. Negative-INT floor truth is honestly
-// pinned in the owner lane attackRollDamageSteps-damageRolling.test.js:169-185
+// fix#350(b) owner-pin STATUS (QUEUED-OWNER, re-verified at current bytes 2026-12-11):
+// the `empEvocMod > 0` re-floor in the rollBaseDamage append guard is PINNED-BY-OWNER
+// (#1027) — owner arbitration owed, NOT a silent flip. Negative-INT floor truth is
+// honestly pinned in the owner lane attackRollDamageSteps-damageRolling.test.js
 // ('skips the [Empowered Evocation] append when modifier is 0 or negative'). No edit
 // made here or in production; this header is the queue pointer only.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -101,7 +96,9 @@ describe('rollBaseDamage — CLA-120 Empowered Evocation folds INT exactly once'
     expect(override.data.total).toBe(15); // 5+5 dice + 5 INT, derived once
   });
 
-  it('appends the INT term exactly once to an unmarked formula (PASS falsifier)', async () => {
+  it('appends the INT term exactly once, after the [damageType] tag (unmarked formula)', async () => {
+    // Tag-before-term order is pinned here only: the damageRolling generic-append test
+    // carries no damageType, so an order swap (term before tag) fails nothing but this lane.
     const result = await step.handler(makeCtx({
       attack: { damage: '4d10', damageType: 'Fire' },
       empoweredEvocationModifier: 5,

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // P4-c (§10.3) auto-rewards lane — owns ONLY the Clear-Combat contract:
 // enforcement gate, kills-only refusals, floor(total/party) XP split through
 // the runtime 'xp' lane, exact audit logs. Loot GENERATION is owned by the
@@ -23,6 +23,14 @@
 //                  alive npc + no-hp npc; `currentHp ?? maxHp ?? 1` reaches branch #1035)
 //   no campaign no-op          -> refusals table row "missing campaign/combat"
 //   NEW: party-less degenerate #945, "No loot" sentinel branch, log transport failure.
+//
+// 2026-12-11 trim pass (7 tests kept — every branch unique, siblings cite this
+// file as the sole owner of the gate/refusals/award lane): refusals table lost
+// its lootCalls line (subsumed by not.toHaveBeenCalled); the no-loot test lost
+// its redundant some()/stringify sentinel checks (exact row pins + row count
+// subsume them) and now uses mockResolvedValueOnce instead of re-stubbing;
+// afterEach removed (beforeEach already resets store/logs/mocks); the console
+// spy in the log-transport test now restores itself.
 // No timers: rewards are gesture-fired, never clock-driven (#app MANDATORY).
 const store = {};
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
@@ -72,12 +80,6 @@ beforeEach(() => {
     vi.mocked(addEntry).mockClear().mockImplementation(async (_c, e) => { logs.push(e); });
     vi.mocked(setRuntimeValue).mockClear();
 });
-afterEach(() => {
-    Object.keys(store).forEach((k) => delete store[k]);
-    logs.length = 0;
-    lootCalls.length = 0;
-    vi.clearAllMocks(); // keep factory impls; scrub calls only (#1007 intent)
-});
 
 describe('refusals — zero loot-gen, zero writes, zero logs (#1026/#1095 census)', () => {
     it.each([
@@ -96,7 +98,6 @@ describe('refusals — zero loot-gen, zero writes, zero logs (#1026/#1095 census
         expect(generateLootFromCombatSummary).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
-        expect(lootCalls).toHaveLength(0);
     });
 
     it('active playtest stamp pays nothing even with autoRewards ON (plan 2026-11-25)', async () => {
@@ -167,21 +168,17 @@ describe('autoRewards ON — award lane', () => {
     });
 
     it('lootless kill: "No loot" sentinel is never logged as a drop, XP still pays', async () => {
-        vi.mocked(generateLootFromCombatSummary).mockImplementation(async (s) => {
-            lootCalls.push(s);
-            return { lootEntries: ['No loot for these monsters'], totalEncounterXp: 55 };
-        });
+        vi.mocked(generateLootFromCombatSummary).mockResolvedValueOnce({ lootEntries: ['No loot for these monsters'], totalEncounterXp: 55 });
 
         const r = await autoAwardCombatRewards({ campaignName: CN, combatSummary: SUMMARY([npc('Goblin 1', 0)]), characters: PARTY });
 
         expect(r).toEqual({ awarded: true, xpPerChar: 27 });
-        expect(logs.some((l) => l.type === 'loot')).toBe(false); // sentinel filtered pre-log
+        // Exactly two rows: award + audit. A loot row would fail both the count
+        // and the logs[0] shape, and the "0 loot items" audit description pins
+        // that filterNoLootSentinel ran — the sentinel is never persisted
+        // (2026-10-29-AC criteria 2 + 3).
         expect(logs).toHaveLength(2);
-        // No loot row was written, so the award row alone is the rewards
-        // record (xp fields kept, 2026-10-29-AC criterion 2) and the sentinel
-        // is never persisted (criterion 3).
         expect(logs[0]).toEqual({ type: 'encounter', action: 'loot_awarded', encounterName: 'Combat', xpPerChar: 27, totalEncounterXp: 55, auto: true });
-        expect(JSON.stringify(logs)).not.toContain('No loot for these monsters');
         expect(logs[1].description).toBe('Auto-rewards at combat close: 27 XP each to 2 characters (encounter 55 XP, 0 loot items).');
     });
 
@@ -194,5 +191,6 @@ describe('autoRewards ON — award lane', () => {
         expect(r).toEqual({ awarded: true, xpPerChar: 27 });
         expect(setRuntimeValue.mock.calls).toEqual([['FeyRanger', 'xp', 27, CN], ['HexWarlock', 'xp', 27, CN]]);
         expect(errSpy).toHaveBeenCalledTimes(3); // loot, encounter, audit all loud
+        errSpy.mockRestore();
     });
 });

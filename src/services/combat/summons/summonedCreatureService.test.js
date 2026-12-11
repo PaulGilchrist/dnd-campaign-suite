@@ -1,10 +1,14 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // Lane: summonedCreatureService — summoned-creature roster/effects store utilities (SP-114).
 // Family map: sole owner lane — concentrationService, createCreatureHandlers,
 // createConcentrationHandlers, useLoggedDiceRollEventHandlers, applyDamage and the
 // expirations lanes all vi.mock() this module. stripSummonedFromCombatSummary's spell
 // happy-path payload is exercised in createConcentrationHandlers-2.test.jsx; only the
 // true_polymorph / guard / orphan-te branches live here (no duplication).
+// te writes route through the REAL writeTargetEffectsBucket (canonical home, owner
+// ruling 2026-12-01): the mocked setRuntimeValue/deleteRuntimeKey observe its
+// forwarding, and the lane-side drain-to-evict branch is pinned here (the bucket
+// module's own contract lives in conditions/targetEffectsBucket.test.js).
 // Concentration lifecycle bytes belong to concentrationService (#994) — not verified here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
@@ -29,7 +33,7 @@ vi.mock('../../ui/logService.js', () => ({
     addEntry: vi.fn().mockResolvedValue({}),
 }))
 
-import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js'
 import { getCombatSummary, setCombatSummaryCache } from '../../encounters/combatData.js'
 import storage from '../../ui/storage.js'
 import { addEntry } from '../../ui/logService.js'
@@ -54,6 +58,7 @@ const expectNoWrites = (label = '') => {
     expect(storage.set, `${label}: storage`).not.toHaveBeenCalled()
     expect(setCombatSummaryCache, `${label}: cache`).not.toHaveBeenCalled()
     expect(setRuntimeValue, `${label}: runtime`).not.toHaveBeenCalled()
+    expect(deleteRuntimeKey, `${label}: evict`).not.toHaveBeenCalled()
     expect(window.dispatchEvent, `${label}: dispatch`).not.toHaveBeenCalled()
 }
 
@@ -73,7 +78,7 @@ describe('removeSummonedCreatures', () => {
             ['missing campaignName', 'Summoner', null],
             ['both missing', null, null],
         ]) {
-            removeSummonedCreatures(sourceName, campaignName)
+            expect(removeSummonedCreatures(sourceName, campaignName), label).toBe(false)
             expect(getCombatSummary, `${label}: no store read`).not.toHaveBeenCalled()
             expect(getRuntimeValue, `${label}: no store read`).not.toHaveBeenCalled()
             expectNoWrites(label)
@@ -83,13 +88,12 @@ describe('removeSummonedCreatures', () => {
         for (const [cs, te] of [
             [null, []],
             [{ round: 1 }, []],
-            [{ round: 1, creatures: [] }, null],
-            [{ round: 1, creatures: [] }, undefined],
+            [{ round: 1, creatures: [] }, null], // null te coerces via `|| []`, same as undefined
         ]) {
             vi.clearAllMocks()
             getCombatSummary.mockReturnValue(cs)
             getRuntimeValue.mockReturnValue(te)
-            removeSummonedCreatures('Summoner', 'test-campaign')
+            expect(removeSummonedCreatures('Summoner', 'test-campaign')).toBe(false) // nothing removed
             expectNoWrites(JSON.stringify(cs ?? 'null-cs'))
         }
     })
@@ -111,7 +115,7 @@ describe('removeSummonedCreatures', () => {
         getCombatSummary.mockReturnValue(cs)
         getRuntimeValue.mockReturnValue([])
 
-        removeSummonedCreatures('Summoner', 'test-campaign')
+        expect(removeSummonedCreatures('Summoner', 'test-campaign')).toBe(true) // board removal reports true
 
         expect(getCombatSummary).toHaveBeenCalledWith('test-campaign') // campaign-pinned read (#1019)
         expect(storage.set).toHaveBeenCalledTimes(1)
@@ -141,7 +145,7 @@ describe('removeSummonedCreatures', () => {
             rogueSource,
         ])
 
-        removeSummonedCreatures('Summoner', 'test-campaign')
+        expect(removeSummonedCreatures('Summoner', 'test-campaign')).toBe(true) // te-only removal reports true
 
         expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects')
         expect(setRuntimeValue).toHaveBeenCalledTimes(1)
@@ -169,9 +173,25 @@ describe('removeSummonedCreatures', () => {
             { effect: 'buff', source: 'Summoner' },
         ])
 
-        removeSummonedCreatures('Summoner', 'test-campaign')
-
+        expect(removeSummonedCreatures('Summoner', 'test-campaign')).toBe(false) // nothing removed
         expectNoWrites('no-match')
+    })
+
+    it('evicts the te bucket via deleteRuntimeKey when the filter drains it — never an [] POST', () => {
+        // Drain-to-evict owner ruling 2026-12-01: the lane must route through the
+        // canonical writeTargetEffectsBucket home — an emptied bucket DELETEs the key
+        // instead of persisting an `[]` ghost row in change-data.
+        getCombatSummary.mockReturnValue({ round: 1, creatures: [] }) // empty roster: no cs writes
+        getRuntimeValue.mockReturnValue([
+            { effect: 'summoned', source: 'Summoner', summonSource: 'spell' },
+        ])
+
+        expect(removeSummonedCreatures('Summoner', 'test-campaign')).toBe(true) // te removal reports true
+        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign')
+        expect(setRuntimeValue).not.toHaveBeenCalled() // drain evicts — never an [] POST
+        expect(storage.set).not.toHaveBeenCalled()
+        expect(setCombatSummaryCache).not.toHaveBeenCalled()
+        expect(window.dispatchEvent).not.toHaveBeenCalled()
     })
 })
 

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // MA-0068/MA-0179 Brass Dragon Sleep Breath click lane — the staged-sleep
 // CONE producer seam of MonsterCardModal. This file owns the disk-row byte
 // locks (adult: recharge '5-6' + authored dc_success 'none' + staged_sleep
@@ -12,15 +12,19 @@
 // dc_success 'none' overriding the app-wide 'half' default
 // (resolveBlockSaveDcSuccess, MonsterCardModal.jsx:283-287) and zero
 // inline rollSavingThrow (the picker IS target selection).
-// Adult press folds the ONE lifecycle test (#762/#764 precedent, CLA-384
-// picker-open spend, MonsterCardModal.jsx:465): fresh-spend → spent-refuse
-// (.mc-recharge-refusal popup + sleep_breath_refused refusal byte,
-// monsterRecharge.js:70-83) → recharged-refire, exact totals. The ancient
-// row is ungated on disk — its press pins the same staged contract with
-// ZERO recharge writes.
+// Adult press pins the picker-open SPEND leg only (#762/#764 precedent,
+// CLA-384, MonsterCardModal.jsx:465): fresh press stamps threshold 5 from
+// '5-6' and arms the staged contract. The generic recharge click lifecycle
+// (spent chip → refusal popup/log → recharged refire) is owned elsewhere
+// and NOT re-anchored here — see cite-skips below. The ancient row is
+// ungated on disk — its press pins the same staged contract with ZERO
+// recharge writes.
 // Cite-skips (covered elsewhere, never re-anchored here):
+// • recharge click lifecycle (picker-open spend chip, spent-refusal
+//   popup+log, recharged refire): MonsterCardModal.recharge-cone.test.jsx
+//   (live, same modal lane) + monsterRecharge.test.js:122-181 (vocabulary)
 // • recharge gate parse / d6 turn-start recovery / tri-state:
-//   monsterRecharge.test.js:41-57 — here only live arm/spend/refusal bytes
+//   monsterRecharge.test.js:41-57 — here only live arm/spend bytes
 // • picker failed-save grant leg (stageSleepTargets sentinel transport, Incapacitated
 //   staged NOT Unconscious, never half-damage copy):
 //   SaveAttackAoeModal.staged-sleep.test.jsx:151-183 (:178 no-Unconscious)
@@ -98,7 +102,6 @@ import * as useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js';
 import { MONSTER_RECHARGE_KEY } from '../../services/encounters/monsterRecharge.js';
 
 const rollSavingThrow = useLoggedDiceRoll._rollSavingThrow;
-const setPopupHtml = useLoggedDiceRoll._setPopupHtml;
 
 const ADULT = monsters.find(m => m.index === 'adult-brass-dragon');
 const ANCIENT = monsters.find(m => m.index === 'ancient-brass-dragon');
@@ -226,10 +229,10 @@ describe('MA-0068/MA-0179 Brass Dragon Sleep Breath cone lane', () => {
     });
   });
 
-  it('press lifecycle: fresh press spends at picker-open and arms the exact staged-sleep contract sleepStaging {until:combat, unconsciousMinutes:10} (zero inline roll); spent press refuses popup+log with zero spend; recharged row re-arms and refires', async () => {
-    const ui = render(<MonsterCardModal {...dragonProps(ADULT, 'Adult Brass Dragon 1', ADULT_CREATURES)} />);
+  it('fresh press spends at picker-open (threshold 5 from "5-6") and arms the exact staged-sleep contract sleepStaging {until:combat, unconsciousMinutes:10} (zero inline roll)', async () => {
+    render(<MonsterCardModal {...dragonProps(ADULT, 'Adult Brass Dragon 1', ADULT_CREATURES)} />);
 
-    // press 1 — fresh: cone routes to the picker, spend stamped, spend logged.
+    // press — fresh: cone routes to the picker, spend stamped, spend logged.
     fireEvent.click(chipInRow('Sleep Breath'));
     await waitFor(() => expect(document.querySelector('.cone-picker-stub')).toBeTruthy());
     // the picker IS target selection — no single-target block save on a cone row
@@ -238,42 +241,7 @@ describe('MA-0068/MA-0179 Brass Dragon Sleep Breath cone lane', () => {
     expect(pickerArm(aoeProps.current)).toEqual(ADULT_ARMED);
     const spends = logEntries(e => e.type === 'ability_use');
     expect(spends).toHaveLength(1);
-    expect(spends[0].description).toMatch(/Sleep Breath.*Recharge 5-6; unavailable until a d6 5\+/);
-    // row re-rendered SPENT behind the open picker
-    expect(chipInRow('Sleep Breath').className).toContain('mc-dice-link-spell-spent');
-
-    // close keeps it spent (picker-open spend convention, CLA-384)
-    fireEvent.click(document.querySelector('.cone-picker-close'));
-    expect(document.querySelector('.cone-picker-stub')).toBeNull();
-    expect(runtime.store[`Adult Brass Dragon 1.${MONSTER_RECHARGE_KEY}`]['Sleep Breath'].recharged).toBe(false);
-
-    // press 2 — spent: refusal popup byte + refused log, picker stays closed,
-    // zero rolls, zero extra spend, store bytes unchanged.
-    aoeProps.current = null;
-    fireEvent.click(chipInRow('Sleep Breath'));
-    await waitFor(() => expect(logEntries(e => e.automationType === 'sleep_breath_refused')).toHaveLength(1));
-    const refusal = logEntries(e => e.automationType === 'sleep_breath_refused')[0];
-    expect(refusal.description).toMatch(/refused \(not recharged\)/);
-    expect(refusal.characterName).toBe('Adult Brass Dragon 1');
-    expect(setPopupHtml.mock.calls.map(c => String(c[0])).some(h => h.includes('mc-recharge-refusal'))).toBe(true);
-    expect(document.querySelector('.cone-picker-stub')).toBeNull();
-    expect(aoeProps.current).toBeNull();
-    expect(runtime.store[`Adult Brass Dragon 1.${MONSTER_RECHARGE_KEY}`]).toEqual({ 'Sleep Breath': { recharged: false, threshold: 5 } });
-
-    // press 3 — recharged (turn-start d6 recovery is monsterRecharge.test.js-owned):
-    // row re-arms, picker RE-ARMS with the same staged-sleep contract and RE-SPENDS.
-    runtime.store[`Adult Brass Dragon 1.${MONSTER_RECHARGE_KEY}`] = { 'Sleep Breath': { recharged: true, threshold: 5 } };
-    ui.rerender(<MonsterCardModal {...dragonProps(ADULT, 'Adult Brass Dragon 1', ADULT_CREATURES)} />);
-    expect(chipInRow('Sleep Breath').className).not.toContain('mc-dice-link-spell-spent');
-    fireEvent.click(chipInRow('Sleep Breath'));
-    await waitFor(() => expect(document.querySelector('.cone-picker-stub')).toBeTruthy());
-    await waitFor(() => expect(runtime.store[`Adult Brass Dragon 1.${MONSTER_RECHARGE_KEY}`]['Sleep Breath']).toEqual({ recharged: false, threshold: 5 }));
-    expect(pickerArm(aoeProps.current)).toEqual(ADULT_ARMED);
-
-    // lifecycle totals: two spends, one refusal, never a single-target roll
-    expect(logEntries(e => e.type === 'ability_use')).toHaveLength(2);
-    expect(logEntries(e => e.automationType === 'sleep_breath_refused')).toHaveLength(1);
-    expect(rollSavingThrow).not.toHaveBeenCalled();
+    expect(spends[0].abilityName).toBe('Sleep Breath');
   });
 
   it('MA-0179 ancient press: ungated disk row arms the DC 21 90-ft staged-sleep contract twice with ZERO recharge writes', async () => {

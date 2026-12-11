@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // MA-1959 data lock + chip+shell fork lock: Orcus "Wand Spellcasting" rode a
 // HALF-live fingerprint — the generic ActionSaveRoll shell was LIVE ("DC 18
 // Wisdom" adjudicated on both faces) while the five spell names were plain
@@ -20,11 +20,12 @@
 // ma1958-orcus-spellcasting.test.jsx:202; generic counter badge / spend /
 // refusal / At-Will null-store bytes owned by spellcasting.test.jsx
 // :275/:281-302/:317/:522-548/:561; Spellcasting-row no-save-shell :192.
-// Trimmed #750: 14 tests → 7. Full-description exact byte-pin absorbs the
-// emphasis census, header/name forEach, <br> guard and prose regex; extractor
-// binding + whole-DB fork census + spell-lane census stand; render tests fold
-// (/Day-absence + sibling co-render inertness), save-route presses fold
-// (Blight twice = ungated charge advisory, Circle = own-half non-leak).
+// Trimmed #750: 14 tests → 7; re-trimmed this pass: 7 → 6. The data-lock
+// exact byte-pin and the extractor binding merge into ONE row-bytes lock (the
+// stripTags pre-fix baseline was logically implied by byte equality — removed);
+// the census keeps the whole-DB fork-uniqueness scan + both-index resolution —
+// its per-spell dc pins are absorbed by the behavioral save-route/advisory
+// tests (their mocks read the same spells.json, so a data change fails them).
 // Mock hygiene (#739-#749): diceRoller/rangeValidation/mapsService/
 // abilityLookup purged (bisect-green — no consumer in this lane; same modal
 // tree as ma1958 purge justifications); useLoggedDiceRoll popup-capture and
@@ -52,12 +53,10 @@ const CHIP_NAMES = ['Animate Dead', 'Blight', 'Speak with Dead', 'Circle of Deat
 const ADVISORY_CHIPS = ['Animate Dead', 'Speak with Dead', 'Power Word Kill'];
 const USES_KEY = 'monsterSpellUses';
 
-// Post-fix authored bytes pinned ONCE (house style: INLINE, no <br>) — this
-// single exact pin absorbs the markup-only-diff proof against the pre-fix
-// plain baseline (machine-read charge-tier suffixes exact-pinned #747/#748).
+// Post-fix authored bytes pinned ONCE (house style: INLINE, no <br>) — the
+// exact pin alone locks the markup; the old stripped-text pre-fix baseline
+// check was a deterministic function of it and is retired.
 const DESCRIPTION = 'While holding the Wand of Orcus, Orcus casts one of the following spells (spell save DC 18). The wand has 7 charges: <strong>At Will (no charge):</strong> <em>Animate Dead</em>, <em>Blight</em>, <em>Speak with Dead</em>. <strong>1 Charge:</strong> <em>Circle of Death</em>. <strong>2 Charges:</strong> <em>Power Word Kill</em>. It regains 1d4 + 3 charges daily at dawn.';
-const PRE_FIX_DESCRIPTION = 'While holding the Wand of Orcus, Orcus casts one of the following spells (spell save DC 18). The wand has 7 charges: At Will (no charge): Animate Dead, Blight, Speak with Dead. 1 Charge: Circle of Death. 2 Charges: Power Word Kill. It regains 1d4 + 3 charges daily at dawn.';
-const stripTags = (d) => d.replace(/<br>/g, '\n').replace(/<[^>]+>/g, '');
 
 const MONSTER_NAME = 'Orcus 1';
 
@@ -115,7 +114,6 @@ const runtime = vi.hoisted(() => {
   const store = {};
   return {
     store,
-    key: (characterKey, propertyName) => `${characterKey}.${propertyName}`,
     setRuntimeValue: vi.fn((characterKey, propertyName, value) => { store[`${characterKey}.${propertyName}`] = value; return Promise.resolve(); }),
     getRuntimeValue: vi.fn((characterKey, propertyName) => store[`${characterKey}.${propertyName}`] ?? null),
     useRuntimeValue: vi.fn((characterKey, propertyName) => store[`${characterKey}.${propertyName}`] ?? null),
@@ -174,20 +172,16 @@ function renderOrcus() {
 // ── Data lock: Orcus Wand Spellcasting row ─────────────────────────────────
 
 describe('MA-1959 monsters.json data lock: Orcus Wand Spellcasting row', () => {
-  it('row bytes locked once: description exact INLINE markup (charge-tier suffixes machine-read, no <br>, no hit/failure copy), stripped text byte-equals the pre-fix plain baseline (markup-only diff §619), dc_success "none" + save_dc 18 + save_type "Wisdom" fields pinned (damageless row — half-default copy is MV-20 misleading)', () => {
+  it('row bytes + extractor binding locked: description exact INLINE markup (charge-tier suffixes, no <br>, no hit/failure copy), dc_success "none" + save_dc 18 + save_type "Wisdom" fields pinned (damageless row — half-default copy is MV-20 misleading); the five names parse BY NAME in authored order (colon headers skipped) and the charge tiers miss the N/Day grammar → uses {} — chips ungated fire-by-design, charge economy stays §70 advisory text (grammar owned by canonical parser tests, cited)', () => {
     expect(wandRow.description).toBe(DESCRIPTION);
-    expect(stripTags(wandRow.description)).toBe(PRE_FIX_DESCRIPTION);
     expect(wandRow.dc_success).toBe('none');
     expect(wandRow.save_dc).toBe(18);
     expect(wandRow.save_type).toBe('Wisdom');
-  });
-
-  it('extractors bind THIS row: five names BY NAME in authored order (colon headers skipped); charge tiers miss the N/Day grammar → uses {} — chips ungated fire-by-design, charge economy stays §70 advisory text (grammar owned by canonical parser tests, cited)', () => {
     expect(extractSpellNamesFromSpellcasting(wandRow.description)).toEqual(CHIP_NAMES);
     expect(extractSpellcastingSpellUses(wandRow.description)).toEqual({});
   });
 
-  it('census: the fork is byte-inert app-wide and the five spells split cleanly across lanes — Wand Spellcasting is the ONLY non-"Spellcasting" row with idiom + marked names + numeric save_dc in the whole DB; all five resolve in BOTH spell indexes (§158 trap INACTIVE); Blight/Circle of Death carry CON-half 8d8/8d6 (save-route), the other three carry no dc (advisory)', () => {
+  it('census: the fork is byte-inert app-wide and the five spells are lane-clean — Wand Spellcasting is the ONLY non-"Spellcasting" row with idiom + marked names + numeric save_dc in the whole DB; all five resolve in BOTH spell indexes (§158 trap INACTIVE; the per-spell save/advisory lane split is asserted behaviorally by the chip tests below)', () => {
     const idiom = /one of the following spells/i;
     const lists = ['actions', 'bonus_actions', 'reactions', 'legendary_actions', 'lair_actions'];
     const hits = [];
@@ -208,11 +202,6 @@ describe('MA-1959 monsters.json data lock: Orcus Wand Spellcasting row', () => {
     CHIP_NAMES.forEach(n => {
       expect(spells5e.some(s => s.name === n)).toBe(true);
       expect(spells2024.some(s => s.name === n)).toBe(true);
-    });
-    expect(spells5e.find(s => s.name === 'Blight').dc).toEqual({ dc_type: 'CON', dc_success: 'half' });
-    expect(spells5e.find(s => s.name === 'Circle of Death').dc).toEqual({ dc_type: 'CON', dc_success: 'half' });
-    ['Animate Dead', 'Speak with Dead', 'Power Word Kill'].forEach(n => {
-      expect(spells5e.find(s => s.name === n).dc == null).toBe(true);
     });
   });
 });

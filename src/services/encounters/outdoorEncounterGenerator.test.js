@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect } from 'vitest';
 import { generateOutdoorEncounter } from './outdoorEncounterGenerator.js';
 
@@ -70,7 +70,7 @@ describe('generateOutdoorEncounter', () => {
   });
 
   it('byte-exact forest roster: 24 items at 6% density on g20, hex (1, 2)', () => {
-    // round(400 * 0.06) = 24 attempts, all placed: tree-weighted (18/24) with
+    // round(400 * 0.06) = 24 attempts, all placed: tree-weighted (14/24) with
     // boulders/bushes from the 60/15/25 weights, clear zone [6..14]^2 avoided.
     expect(roster(generateOutdoorEncounter('forest', 20, [], 1, 2).placedItems)).toEqual([
       'tree@14,18', 'boulder@1,6', 'tree@3,8', 'bush@9,16', 'boulder@4,6', 'tree@5,1',
@@ -106,8 +106,16 @@ describe('generateOutdoorEncounter', () => {
   ])('biome %s → bgFill %s and only item types %j', (terrainType, bgFill, allowedTypes) => {
     const result = generateOutdoorEncounter(terrainType, 20, [], 0, 0);
     expect(result.bgFill).toBe(bgFill);
-    for (const item of result.placedItems) {
-      expect(allowedTypes).toContain(item.type);
+    // Non-vacuity: water (no features, density 0) must place NOTHING; every other
+    // biome must place at least one item, so the membership loop can never pass
+    // on an empty roster (a density regression zeroing items would fail here).
+    if (allowedTypes.length === 0) {
+      expect(result.placedItems).toHaveLength(0);
+    } else {
+      expect(result.placedItems.length).toBeGreaterThan(0);
+      for (const item of result.placedItems) {
+        expect(allowedTypes).toContain(item.type);
+      }
     }
   });
 

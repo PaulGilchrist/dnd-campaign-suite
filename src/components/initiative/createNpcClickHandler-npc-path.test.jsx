@@ -1,6 +1,7 @@
-// @maintained-by-ai 2026-10-19
-// LANE: createNpcClickHandler.js :22-28 campaign-NPC hit + :22 lookup-miss skips —
-// the plain-NPC popup path (no monster twin, no form) and its fall-INTO-fallback seam.
+// @maintained-by-ai 2026-12-11
+// LANE: createNpcClickHandler.js :30-43 campaign-NPC lookup + hit (case-folded roster
+// find, verbatim popup, early return), the :36-43 format-null fall-INTO-fallback seam,
+// and the #843 presence law on both lookup seams (:32-35 roster, :47-50 runtime).
 // The chain under test is NOT mocked (#791/#841 discipline): NPC_FORM_HANDLERS runs its
 // real matchers against an absent runtimeCreature; dataLoader/monsterUtils are stubbed
 // only as a zero-network guard.
@@ -10,26 +11,21 @@
 //   runtime monsterIndex merge bytes + retention      → createNpcClickHandler-monster-path.test.jsx
 //   wildshape / polymorph / shapechange form handlers → createNpcClickHandler-{wildshape,polymorph,shapechange}.test.jsx
 //   npcToMonsterFormat output bytes                   → src/services/encounters/npcStatBlockUtils.test.js
-// Old -> new map:
-//   'should format NPC via npcToMonsterFormat and set viewing monster when NPC is found'
-//     + 'should perform case-insensitive NPC name matching'
-//     → test 1 (consolidated; strengthened: verbatim popup-object identity, exact-once
-//        counts, and early-return-before-chain attribution — getCombatSummary/getMonsterData
-//       /loadMonsters all untouched on a hit)
-//   'should fall through to getMonsterData when npcToMonsterFormat returns null for a found NPC'
-//     → test 2 (strengthened: click-name differs in case from the matched npc's name, so
-//        the fallback lookup is pinned to the CLICKED bytes, not npc.name; exact-once;
-//        real-chain-ran / bestiary-merge-not-taken attribution)
-//   'should skip npcToMonsterFormat and fall to getMonsterData when NPC lookup fails
-//    (empty list, null name, missing name)' + 'should skip npcToMonsterFormat when
-//    creature name is null'
-//     → test 3 (consolidated: all four miss shapes assert one fallback-lookup byte
-//        sequence; no mid-test clearAllMocks — determinism, #827)
-//   #843 (post-map): presence-law hardening at :22/:33 — nameless roster entry must
-//     never bind a null/undefined/'' click (pre-fix undefined === undefined HIT).
-//     → test 4 (armed: truthy npcToMonsterFormat mock detonates the wrong-NPC popup;
-//        RED pre-fix captured 3 calls/null-click+lightweight-row+empty-string corners)
-//     → test 5 (positive control: case-folded named match byte-intact beside the guard)
+// Old -> new map (2026-12-11 pass, 5 tests -> 3):
+//   'should format NPC via npcToMonsterFormat ...' + 'case-insensitive name matching'
+//     → test 1 (kept; absorbed the old positive control's nameless sibling into the
+//        roster so the named-match-beside-a-nameless-entry intersection stays pinned
+//        at zero test cost)
+//   'should fall through to getMonsterData when npcToMonsterFormat returns null ...'
+//     → test 2 (kept verbatim: the family's only pin of the hit-but-formats-null branch)
+//   'should skip npcToMonsterFormat ... when NPC lookup fails' + '#843 presence law'
+//     → test 3 (consolidated into ONE armed sweep: 7 miss shapes under a truthy
+//        npcToMonsterFormat mock — any wrong bind detonates a WRONG-NPC popup; both
+//        predecessors ran under a null stub that could not detonate)
+//   'named-match lane stays byte-intact beside the presence guard'
+//     → REMOVED (redundant with test 1: same case-folded hit, verbatim popup,
+//        clicked-bytes label; its only unique byte — the nameless sibling — folded
+//        into test 1's roster)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createNpcClickHandler } from './createNpcClickHandler.js';
 import { loadMonsters } from '../../services/ui/dataLoader.js';
@@ -88,20 +84,21 @@ describe('createNpcClickHandler - NPC stat block path', () => {
         const formatted = { name: 'Goblin Warrior', armor_class: 15 };
         vi.mocked(npcToMonsterFormat).mockReturnValue(formatted);
 
-        // Click differs in case from the roster entry: pins the case-insensitive find (:22).
-        const result = await makeHandler([goblinNpc])({ name: 'GOBLIN WARRIOR' });
+        // Click differs in case from the roster entry: pins the case-insensitive find
+        // (:32-35). The nameless sibling must never be bound or derail the named match.
+        const result = await makeHandler([goblinNpc, { armorClass: 12 }])({ name: 'GOBLIN WARRIOR' });
 
         expect(result).toBeUndefined();
         expect(npcToMonsterFormat).toHaveBeenCalledTimes(1);
-        expect(npcToMonsterFormat).toHaveBeenCalledWith(goblinNpc);
+        expect(npcToMonsterFormat).toHaveBeenCalledWith(goblinNpc); // nameless sibling skipped, not bound
         expect(setViewingMonster).toHaveBeenCalledTimes(1);
         // Verbatim object identity — no merge, no clone, no re-format (#829).
         expect(setViewingMonster.mock.calls[0][0]).toBe(formatted);
         expect(setViewingMonsterCreatureName).toHaveBeenCalledTimes(1);
         // The popup label is the CLICKED bytes, not the roster's casing.
         expect(setViewingMonsterCreatureName).toHaveBeenCalledWith('GOBLIN WARRIOR');
-        // Early-return attribution (:28): a hit never falls through to the chain or the
-        // bestiary fallback — bisect: delete lines 26-28 → red.
+        // Early-return attribution (:36-43): a hit never falls through to the chain or the
+        // bestiary fallback — bisect: delete the return at :41 → red.
         expect(getCombatSummary).not.toHaveBeenCalled();
         expect(loadMonsters).not.toHaveBeenCalled();
         expect(getMonsterData).not.toHaveBeenCalled();
@@ -113,13 +110,14 @@ describe('createNpcClickHandler - NPC stat block path', () => {
         vi.mocked(getMonsterData).mockResolvedValue(fallbackMonster);
 
         // Click bytes differ in case from the roster: the fallback must be keyed on
-        // creature.name (:41/:44), not the matched npc's casing.
+        // creature.name (:58), not the matched npc's casing.
         await makeHandler([goblinNpc])({ name: 'goblin warrior' });
 
         expect(npcToMonsterFormat).toHaveBeenCalledTimes(1);
         expect(npcToMonsterFormat).toHaveBeenCalledWith(goblinNpc);
-        // Reached attribution: format-null did NOT early-return (bisect: return at :29
-        // unconditionally → red); the click fell through the unmocked matcher loop.
+        // Reached attribution: format-null did NOT early-return (bisect: return
+        // unconditionally inside `if (npc)` → red); the click fell through the
+        // unmocked matcher loop.
         expect(getCombatSummary).toHaveBeenCalledTimes(1);
         expect(loadMonsters).not.toHaveBeenCalled(); // real matchers: none matched, none ran
         expect(getMonsterData).toHaveBeenCalledTimes(1);
@@ -130,60 +128,35 @@ describe('createNpcClickHandler - NPC stat block path', () => {
         expect(setViewingMonsterCreatureName).toHaveBeenCalledWith('goblin warrior');
     });
 
-    it('skips npcToMonsterFormat for every lookup miss (empty, nameless, null-named, null-clicked) and reaches the fallback with the clicked bytes', async () => {
-        // Every miss shape must: skip the format call, skip form-handler runs, and reach
-        // getMonsterData exactly once with the raw click bytes (stub resolves null → silence).
+    it('never binds an absent name on either side: every lookup miss skips the formatter, runs no form handler, and reaches the fallback with the raw clicked bytes (#843 presence law)', async () => {
+        // Armed mock: any miss shape that wrongly binds detonates a WRONG-NPC popup
+        // (pre-#843 `n.name?.toLowerCase() === creature.name?.toLowerCase()` let
+        // undefined === undefined bind a nameless roster entry to a nameless click).
+        // RED pre-fix, GREEN post-fix. Skip-at-seam, not short-circuit: the chain still
+        // runs and the raw clicked bytes still reach the fallback (:58).
+        vi.mocked(npcToMonsterFormat).mockReturnValue({ name: 'WRONG-NPC POPUP' });
+
+        // [campaignNpcs, clicked creature, expected getMonsterData argument]
         const misses = [
-            [[], 'Goblin'],
-            [[{ armorClass: 15, hitPoints: 7 }], 'Goblin'], // NPC with no name property
-            [[{ name: null, armorClass: 15 }], 'Goblin'],    // NPC with null name
-            [[{ name: 'Goblin', armorClass: 15 }], null],     // null clicked name
+            [[], { name: 'Goblin' }, 'Goblin'],                               // empty roster
+            [[{ armorClass: 15, hitPoints: 7 }], { name: 'Goblin' }, 'Goblin'], // nameless roster entry
+            [[{ name: null, armorClass: 15 }], { name: 'Goblin' }, 'Goblin'],  // null-named roster entry
+            [[{ name: 'Goblin', armorClass: 15 }], { name: null }, null],      // null clicked name vs named entry
+            [[{ armorClass: 15, hitPoints: 7 }], { name: null }, null],        // undefined === undefined corner
+            [[{ armorClass: 15, hitPoints: 7 }], {}, undefined],               // lightweight row, no name key
+            [[{ name: '', armorClass: 15 }], { name: '' }, ''],                // empty string is not identity
         ];
-        for (const [campaignNpcs, clickName] of misses) {
-            await makeHandler(campaignNpcs)({ name: clickName });
+        for (const [campaignNpcs, creature] of misses) {
+            await makeHandler(campaignNpcs)(creature);
         }
 
         expect(npcToMonsterFormat).not.toHaveBeenCalled();
-        expect(loadMonsters).not.toHaveBeenCalled();
+        expect(setViewingMonster).not.toHaveBeenCalled();
+        expect(setViewingMonsterCreatureName).not.toHaveBeenCalled();
+        expect(loadMonsters).not.toHaveBeenCalled(); // real matchers: no runtimeCreature, none ran
+        // Reached attribution: every miss fell through the chain (no early return) …
         expect(getCombatSummary).toHaveBeenCalledTimes(misses.length);
-        expect(setViewingMonster).not.toHaveBeenCalled();
-        expect(setViewingMonsterCreatureName).not.toHaveBeenCalled();
-        // One fallback lookup per miss, in order, with the exact clicked bytes (:41).
-        expect(getMonsterData.mock.calls.map(call => call[0])).toEqual(['Goblin', 'Goblin', 'Goblin', null]);
-    });
-
-    it('refuses undefined===undefined identity: nameless clicks never bind nameless roster entries (#843 presence law)', async () => {
-        // fix#39 strict-presence / fix#124 guard-first mirror: identity match requires
-        // BOTH sides present. Pre-fix :22 (`n.name?.toLowerCase() === creature.name?.
-        // toLowerCase()`) made a nameless roster entry match null/undefined/'' clicks
-        // (undefined === undefined hit) — the truthy-format mock below detonates that
-        // wrong-NPC popup: RED pre-fix, GREEN post-fix. Skip-at-seam, not short-circuit:
-        // the chain still runs and the raw clicked bytes still reach the fallback.
-        const namelessNpc = { armorClass: 15, hitPoints: 7 };
-        const blankNameNpc = { name: '', armorClass: 15 };
-        vi.mocked(npcToMonsterFormat).mockReturnValue({ name: 'WRONG-NPC POPUP' });
-
-        await makeHandler([namelessNpc])({ name: null });
-        await makeHandler([namelessNpc])({});          // lightweight row, no name key
-        await makeHandler([blankNameNpc])({ name: '' }); // empty-string is not identity
-
-        expect(npcToMonsterFormat).not.toHaveBeenCalled();
-        expect(setViewingMonster).not.toHaveBeenCalled();
-        expect(setViewingMonsterCreatureName).not.toHaveBeenCalled();
-        expect(getMonsterData.mock.calls.map(call => call[0])).toEqual([null, undefined, '']);
-    });
-
-    it('named-match lane stays byte-intact beside the presence guard (case-folded exact, both sides present)', async () => {
-        // Positive control: the guard must not break the real hit path.
-        const namedNpc = { name: 'Marta Copperkettle', armorClass: 15 };
-        const formatted = { name: 'Marta Copperkettle' };
-        vi.mocked(npcToMonsterFormat).mockReturnValue(formatted);
-
-        await makeHandler([namedNpc, { armorClass: 12 }])({ name: 'marta copperkettle' });
-
-        expect(npcToMonsterFormat).toHaveBeenCalledTimes(1);
-        expect(npcToMonsterFormat).toHaveBeenCalledWith(namedNpc); // nameless sibling skipped, not bound
-        expect(setViewingMonster.mock.calls[0][0]).toBe(formatted);
-        expect(setViewingMonsterCreatureName).toHaveBeenCalledWith('marta copperkettle');
+        // … with exactly one fallback lookup each, in order, keyed on the raw clicked bytes.
+        expect(getMonsterData.mock.calls.map(call => call[0])).toEqual(misses.map(m => m[2]));
     });
 });
