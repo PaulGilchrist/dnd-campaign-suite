@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // MA-1931: King Kong "Grab" compound attack+save row — DATA fix pinned on the
 // REAL on-disk monsters.json row (programmatic disk-bytes, never transcribed
 // prose, #1086-#1088 class; ground-truth verbatim #993). The shipped row was
@@ -27,7 +27,8 @@
 //    lives here — no hand-built gate rig on an ungated row;
 //  - riderOnly chip truth table → MonsterCardModal.ma1000;
 //  - Thunder Roar save core + recharge:"5-6" → monsterRecharge.ma1932
-//    (its incidental grab.save_dc sibling pin stays there).
+//    (its gate-null-on-Grab decoy is recharge-axis only — rec#1 trimmed the
+//    incidental grab numerics out of ma1932; Grab save numerics stay here).
 //
 // old→new: old 7 tests → 2. Old "row identity + attack half" + "save fields
 // armed (key order)" + "save_effect byte + extractor" + "rider-only regex" +
@@ -35,7 +36,14 @@
 // (key-index adjacency pins and rider-only regex DROPPED: derivable from the
 // verbatim save_effect byte; gate rig DELETED citing ma1981/ma1275).
 // Old "siblings byte-inert" → test 2 decoy narrowed to the closest-confusion
-// rows (Slam/Multiattack, #948); roar asserts DELETED citing ma1932.
+// rows (Slam/Multiattack, #948); roar byte asserts DELETED citing ma1932 —
+// only the grapple-free leg survives here (roar save core is ma1932's).
+// 2026-12-11 pass: positional actions[2] → name-lookup + toBeDefined guard
+// (#1094/#1035 family — same convention as ma1936/ma1932); decoy slam's
+// buildHitConditionClause pin DELETED (null-on-missing-hit_conditions shape
+// already pinned once in test 1 against Grab); stale ma1932 line-ref →
+// test-name anchor. Disk bytes re-verified vs public/data/monsters.json —
+// no drift from the authoring-metadata/engine-vocabulary strips.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 
@@ -47,12 +55,13 @@ import {
 
 const monsters = JSON.parse(readFileSync('public/data/monsters.json', 'utf8'));
 const KONG = monsters.find((m) => m.index === 'king-kong');
-const GRAB = KONG.actions[2];
+// Name-lookup, not brittle index (#1094 — same convention as ma1936/ma1932).
+const GRAB = KONG.actions.find((a) => a.name === 'Grab');
 
 describe('MA-1931 disk fingerprint: King Kong Grab save half armed (DATA fix)', () => {
   it('real-row lock: attack half byte-unchanged + save half armed — DC 25 Strength, dc_success none, escape_dc 25, save-fail axis only', () => {
     expect(KONG.name).toBe('King Kong');
-    expect(GRAB.name).toBe('Grab');
+    expect(GRAB).toBeDefined(); // guard the name-lookup branch (#1035)
     expect(GRAB.attack_bonus).toBe(17);
     expect(GRAB.reach).toBe('10 ft.');
     expect(GRAB.damage_dice_primary).toBe('3d10 + 10');
@@ -84,18 +93,19 @@ describe('MA-1931 disk fingerprint: King Kong Grab save half armed (DATA fix)', 
   it('decoy: Kong\'s closest-confusion rows stay byte-inert — only Grab arms grapple adjudication', () => {
     // Slam/Multiattack: the attack rows most confused with Grab carry no save
     // core and no hit grants — they can never adjudicate or grant Grappled.
+    // (buildHitConditionClause null-on-missing is pinned once in test 1 —
+    // same shape, not re-driven here.)
     const slam = KONG.actions.find((a) => a.name === 'Slam');
     const multi = KONG.actions.find((a) => a.name === 'Multiattack');
     expect(slam.save_dc).toBeUndefined();
     expect(slam.hit_conditions).toBeUndefined();
-    expect(buildHitConditionClause(slam)).toBeNull();
     expect(multi.save_dc).toBeUndefined();
     expect(multi.hit_conditions).toBeUndefined();
-    // Thunder Roar DC 23/Wisdom core OWNED verbatim by ma1932 :71 (rec #1119
-    // trim): this lane keeps only the grapple-free leg — the grab lane's
+    // Thunder Roar DC 23/Wisdom core OWNED verbatim by ma1932 it1 (real-row
+    // lock): this lane keeps only the grapple-free leg — the grab lane's
     // distinctive fingerprint is that NO grappled byte leaks onto roar.
     const roar = KONG.actions.find((a) => a.name.startsWith('Thunder Roar'));
-    expect(roar.name).toBeDefined();
+    expect(roar).toBeDefined();
     expect(extractConditionsFromSaveEffect(roar.save_effect)).not.toContain('grappled');
   });
 });

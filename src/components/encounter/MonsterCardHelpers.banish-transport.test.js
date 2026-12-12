@@ -1,20 +1,31 @@
-// @maintained-by-ai 2026-10-18
-// MA-0104 helper lane: parseBanishTransportClause truth-table owner (MonsterCardHelpers.js:241-244
-// — guard / case-insensitive match / non-match). Disk fixtures BY NAME verbatim (#387): Adult +
-// Ancient Gold Dragon Banish rows. Adult numerics stay locked here too — save_dc/dc_success are
-// e2e-locked by MonsterCardModal.banish-demiplane.test.jsx:103-104 but 3d6/Force have no other
-// disk lock. Dropped legs (owners cited): Soul Tome discrimination →
-// MonsterCardHelpers.soul-tome-trap.test.js:32-33 + :60 (real Arcanaloth disk row; the previous
-// local leg looked up non-existent monster "Death kiss" so its disk leg vacuously passed through
-// the non-string guard). Consumer arm → MonsterCardModal.jsx:1849 (modal lane owns wiring).
+// @maintained-by-ai 2026-12-11
+// MA-0104 helper lane: parseBanishTransportClause truth-table owner (MonsterCardHelpers.js:254-257
+// — guard / case-insensitive match / non-match) + BY-name disk fixture arming (#387) for the
+// Adult + Ancient Gold Dragon Banish rows. 2026-12-11 drift fix-up + trim: owner prose-hygiene
+// commits 904314a00/c8e8ee73c stripped TE tokens and engine vocabulary from rendered monster
+// prose, retiring the stale /banished_demiplane te granted/ description pin — the te grant is
+// derived by the parser from the save_effect clause independently of any prose token
+// (MonsterCardHelpers.js:256), pinned below on both real disk rows; no code ever read the token.
+// Trimmed as owned elsewhere: Adult numerics + Adult description clauses (legendary-uses.test.jsx
+// :224-225 parameterized save-row sweep — its current red is the Adult Red row, Gold passes);
+// Ancient numerics (banish-success-damage.test.jsx:123-127); click->save-context wiring
+// (banish-demiplane.test.jsx:121 / banish-success-damage.test.jsx:145, consumer
+// MonsterCardModal.jsx:2206); Soul Tome "trapped" discrimination (soul-tome-trap.test.js:29);
+// dream-plane lair discrimination (monsterLairActions.test.js:318); failed-save te consumer
+// behavior (saveProcessing.demiplane-transport.test.js — its /GM-enforced/ pin is the
+// hardcoded grant-log copy, saveProcessing.js:1355, not disk prose). Unique here: the unit
+// truth table, the disk clause wording the parser's short regex does not cover (duration
+// semantics + GM-enforced reappearance register), and disk->parser arming on both gold rows.
 import { describe, it, expect } from 'vitest';
 import { parseBanishTransportClause } from './MonsterCardHelpers.js';
 import monstersData from '../../../public/data/monsters.json';
 
-const gold = () => monstersData.find(m => m.name === 'Adult Gold Dragon');
+const banishRow = (monsterName) => monstersData
+  .find(m => m.name === monsterName)
+  .legendary_actions.find(a => a.name === 'Banish');
 
 describe('MA-0104 parseBanishTransportClause', () => {
-  it('truth table: match (case-insensitive) arms te; non-match and non-string guard return null', () => {
+  it('truth table: the transport clause (case-insensitive) arms the te; non-match and non-string guard return null', () => {
     expect(parseBanishTransportClause('Transported to a Harmless Demiplane until the start of the dragon’s next turn')).toEqual({ effect: 'banished_demiplane' });
     expect(parseBanishTransportClause('Target is Poisoned.')).toBeNull();
     expect(parseBanishTransportClause(null)).toBeNull();
@@ -22,21 +33,13 @@ describe('MA-0104 parseBanishTransportClause', () => {
     expect(parseBanishTransportClause(42)).toBeNull();
   });
 
-  it('disk fixtures by name: Adult Gold Dragon Banish (numerics + transport clause armed) and Ancient Gold Dragon Banish (transport clause armed)', () => {
-    const row = gold().legendary_actions.find(a => a.name === 'Banish');
-    expect(row.save_dc).toBe(21);
-    expect(row.save_type).toBe('Charisma');
-    expect(row.dc_success).toBe('none');
-    expect(row.damage_dice_primary).toBe('3d6');
-    expect(row.damage_type_primary).toBe('Force');
-    expect(row.save_effect).toMatch(/transported to a harmless demiplane until the start of the dragon's next turn/i);
-    expect(row.save_effect).toMatch(/reappearance placement GM-enforced/i);
-    expect(row.description).toMatch(/banished_demiplane te granted on a failed save/i);
-    expect(row.description).toMatch(/can'?t take this action again until the start of its next turn/i);
-    expect(parseBanishTransportClause(row.save_effect)).toEqual({ effect: 'banished_demiplane' });
+  it('disk fixtures BY NAME: Adult Gold Dragon Banish save_effect carries the full clause (duration + GM-enforced reappearance register) and arms the te; Ancient Gold Dragon Banish arms the te', () => {
+    const adult = banishRow('Adult Gold Dragon');
+    expect(adult.save_effect).toMatch(/transported to a harmless demiplane until the start of the dragon's next turn/i);
+    expect(adult.save_effect).toMatch(/reappearance placement GM-enforced/i);
+    expect(parseBanishTransportClause(adult.save_effect)).toEqual({ effect: 'banished_demiplane' });
 
-    const ancient = monstersData.find(m => m.name === 'Ancient Gold Dragon')
-      .legendary_actions.find(a => a.name === 'Banish');
+    const ancient = banishRow('Ancient Gold Dragon');
     expect(parseBanishTransportClause(ancient.save_effect)).toEqual({ effect: 'banished_demiplane' });
   });
 });

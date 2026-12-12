@@ -1,10 +1,14 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // Base unit lane for damageUtils.js: damage-type extraction/formatting, resistance
-// notices, change-data envelope handling (falsy campaign / URL encoding / not-ok /
-// missing summary), creature+target lookup, and AC math.
-// The LIVE-vs-baked activeCreatureName precedence is owned by
-// damageUtils.live-active-boundary.test.js — deliberately not re-driven here.
-// Legendary-uses economy truth-table lives in monsterLegendaryUses.test.js.
+// notices, change-data envelope handling (falsy campaign / not-ok / missing
+// summary / fetch error), creature+target lookup, and AC math.
+// NOT owned here (sibling lanes — do not re-drive):
+//   - URL construction: changeDataSnapshot.test.js (getCombatContext delegates
+//     the fetch to changeDataSnapshot.fetchCampaignChangeData);
+//   - LIVE-vs-baked activeCreatureName precedence:
+//     damageUtils.live-active-boundary.test.js;
+//   - console-level stall-escape / fault logging: damageUtils.stall-escape.test.js;
+//   - legendary-uses economy truth-table: monsterLegendaryUses.test.js.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks ──────────────────────────────────────────────────────
@@ -67,8 +71,17 @@ describe('extractDamageTypes', () => {
     }
   });
 
-  it('finds one or more damage types in a description, case-insensitively', () => {
+  it('finds every published damage type, case-insensitively, in fixed rules-table order', () => {
+    // Full census: every 5e damage type is individually recognisable, so a
+    // DAMAGE_TYPES-table regression (a dropped type) fails here.
+    for (const dt of [
+      'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Force', 'Lightning',
+      'Necrotic', 'Piercing', 'Poison', 'Psychic', 'Radiant', 'Slashing', 'Thunder',
+    ]) {
+      expect(extractDamageTypes(`${dt} damage`)).toEqual([dt]);
+    }
     expect(extractDamageTypes('The blade deals 1d8 slashing damage')).toEqual(['Slashing']);
+    // No "damage" keyword required — the type word alone is enough.
     expect(extractDamageTypes('necrotic blast')).toEqual(['Necrotic']);
     expect(extractDamageTypes('COLD DAMAGE')).toEqual(['Cold']);
     expect(extractDamageTypes('Deals 2d6 fire and lightning damage')).toEqual(['Fire', 'Lightning']);
@@ -80,16 +93,6 @@ describe('extractDamageTypes', () => {
     expect(extractDamageTypes('Thundering noise')).toEqual([]);
     expect(extractDamageTypes('Acidic')).toEqual([]);
     expect(extractDamageTypes('Fireball')).toEqual([]);
-  });
-
-  it('recognises every published damage type', () => {
-    const allDamageTypes = [
-      'Acid', 'Bludgeoning', 'Cold', 'Fire', 'Force', 'Lightning',
-      'Necrotic', 'Piercing', 'Poison', 'Psychic', 'Radiant', 'Slashing', 'Thunder',
-    ];
-    for (const dt of allDamageTypes) {
-      expect(extractDamageTypes(`${dt} damage`)).toEqual([dt]);
-    }
   });
 });
 
@@ -141,6 +144,7 @@ describe('getResistanceNotice', () => {
 describe('getCombatContext', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('returns null without fetching when campaignName is falsy', async () => {
@@ -151,13 +155,12 @@ describe('getCombatContext', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('fetches change-data from the URL-encoded campaign path', async () => {
-    stubFetch({ combatSummary: { creatures: [] } });
-    await getCombatContext('My Campaign 2024');
-    expect(fetch).toHaveBeenCalledWith('/api/campaigns/My%20Campaign%202024/change-data');
-  });
-
   it('returns the combatSummary verbatim on ok, null on not-ok / missing summary / fetch error', async () => {
+    // The not-ok and network-fault paths log at console.error BY DESIGN —
+    // the log-level law is pinned in damageUtils.stall-escape.test.js; here
+    // the spy only silences the expected noise and counts the disclosures.
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
     const summary = { creatures: [{ name: 'Goblin' }] };
     stubFetch({ combatSummary: summary });
     expect(await getCombatContext('test')).toBe(summary);
@@ -170,6 +173,9 @@ describe('getCombatContext', () => {
 
     fetch.mockRejectedValueOnce(new Error('network error'));
     expect(await getCombatContext('test')).toBeNull();
+
+    // Exactly the two genuine fault paths disclose; ok and missing-summary stay silent.
+    expect(errorSpy).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -184,7 +190,7 @@ describe('findCreatureByName', () => {
     expect(findCreatureByName(summary, '')).toBeNull();
   });
 
-  it('prefers an exact match (even listed after a prefix candidate), then the first prefix match', () => {
+  it('prefers an exact match, then the first WORD-BOUNDARY prefix match; anything else is falsy', () => {
     // Prefix candidate is listed FIRST; exact must still win.
     const summary = cs({ name: 'Goblin Grunt' }, { name: 'Goblin' });
     expect(findCreatureByName(summary, 'Goblin').name).toBe('Goblin');
@@ -196,31 +202,28 @@ describe('findCreatureByName', () => {
 
     // No match at all: raw Array#find miss → falsy (undefined, not guarded to null).
     expect(findCreatureByName(summary, 'Orc')).toBeFalsy();
-  });
 
-  it('requires a word boundary after the prefix', () => {
-    const summary = cs({ name: 'Dungeon Master' });
-    expect(findCreatureByName(summary, 'Dune')).toBeFalsy();
-    expect(findCreatureByName(summary, 'Master')).toBeFalsy();
-    expect(findCreatureByName(summary, 'Dun')).toBeFalsy();
+    // A prefix must be leading AND end on a word boundary.
+    const dungeon = cs({ name: 'Dungeon Master' });
+    expect(findCreatureByName(dungeon, 'Dune')).toBeFalsy();
+    expect(findCreatureByName(dungeon, 'Dun')).toBeFalsy();
+    expect(findCreatureByName(dungeon, 'Master')).toBeFalsy();
   });
 });
 
 // ── getTargetFromAttacker / getAttackerTargetName ─────────────
 
 describe('getTargetFromAttacker', () => {
-  it('returns null when the attacker is unresolvable or has no resolvable target', () => {
-    expect(getTargetFromAttacker(null, 'Goblin')).toBeNull();
-    const summary = cs({ name: 'Orc' }, { name: 'Goblin', targetName: 'MissingTarget' });
-    expect(getTargetFromAttacker(summary, 'Ghost')).toBeNull();  // attacker absent
-    expect(getTargetFromAttacker(summary, 'Orc')).toBeNull();    // no targetName
-    expect(getTargetFromAttacker(summary, 'Goblin')).toBeNull(); // target not in initiative
-  });
-
-  it('resolves the attacker targetName to the target creature object', () => {
+  it('resolves the attacker targetName to the target creature object; null when any link is unresolvable', () => {
     const fighter = { name: 'Fighter' };
-    const summary = cs({ name: 'Goblin', targetName: 'Fighter' }, fighter);
-    expect(getTargetFromAttacker(summary, 'Goblin')).toBe(fighter);
+    expect(getTargetFromAttacker(cs({ name: 'Goblin', targetName: 'Fighter' }, fighter), 'Goblin')).toBe(fighter);
+
+    // Null combatSummary / attacker absent / no targetName / target not in initiative.
+    const summary = cs({ name: 'Orc' }, { name: 'Goblin', targetName: 'MissingTarget' });
+    expect(getTargetFromAttacker(null, 'Goblin')).toBeNull();
+    expect(getTargetFromAttacker(summary, 'Ghost')).toBeNull();
+    expect(getTargetFromAttacker(summary, 'Orc')).toBeNull();
+    expect(getTargetFromAttacker(summary, 'Goblin')).toBeNull();
   });
 });
 
@@ -246,17 +249,25 @@ describe('computePlayerAc', () => {
     }));
   });
 
-  it('returns 10 for a null character WITHOUT loading equipment; 10 + Dex when equipment list is empty', async () => {
+  it('returns 10 for a null character WITHOUT loading equipment; 10 + Dex on every unarmored path (empty equipment table, missing inventory)', async () => {
     expect(await computePlayerAc(null)).toBe(10);
     expect(loadEquipment).not.toHaveBeenCalled();
 
+    // Empty equipment table → early unarmored fallback (one queued [] per call).
     loadEquipment.mockResolvedValueOnce([]);
     expect(await computePlayerAc({})).toBe(10);
 
     loadEquipment.mockResolvedValueOnce([]);
     expect(await computePlayerAc(dexChar({ name: 'Dexterity', baseScore: 16 }))).toBe(13);
+    loadEquipment.mockResolvedValueOnce([]);
     expect(await computePlayerAc(dexChar({ name: 'Dexterity', bonus: 4 }))).toBe(14);
+    loadEquipment.mockResolvedValueOnce([]);
     expect(await computePlayerAc(dexChar({ name: 'Dexterity', bonus: -2 }))).toBe(8);
+
+    // Non-empty table but no inventory.equipped → the equipped loop skips to
+    // the 10 + Dex fallback (distinct branch from the early return above).
+    loadEquipment.mockResolvedValueOnce([armor('Chain Mail', 16)]);
+    expect(await computePlayerAc({ abilities: [{ name: 'Dexterity', bonus: 2 }] })).toBe(12);
   });
 
   it('applies armor_class: base only, +dex, max_bonus cap, negative dex, missing fields', async () => {
@@ -346,27 +357,24 @@ describe('computePlayerAc', () => {
     loadEquipment.mockResolvedValueOnce([armor('Chain Shirt', 13, { dex_bonus: true, max_bonus: 2 }), { name: 'Potion', equipment_category: 'Other' }]);
     expect(await computePlayerAc(dexChar({ name: 'Dexterity', bonus: 5 }, ['Chain Shirt', 'Potion']))).toBe(15);
 
-    // Mis-tagged Armor item with no armor_class: base falls to 0 and hasArmor suppresses the 10+dex fallback (current, honest pin).
+    // Mis-tagged Armor item with no armor_class: base falls to 0, and the
+    // null sentinel (armorAc !== null) keeps that lawful 0 instead of the
+    // 10+dex fallback (current, honest pin).
     loadEquipment.mockResolvedValueOnce([{ name: 'Magic Sword', equipment_category: 'Armor' }]);
     expect(await computePlayerAc(dexChar({ name: 'Dexterity', bonus: 3 }, ['Magic Sword']))).toBe(0);
-  });
-
-  it('falls back to 10 + Dex when inventory.equipped is missing', async () => {
-    loadEquipment.mockResolvedValueOnce([armor('Chain Mail', 16)]);
-    expect(await computePlayerAc({ abilities: [{ name: 'Dexterity', bonus: 2 }] })).toBe(12);
   });
 });
 
 // ── computeAcEstimate (sync, no IO) ────────────────────────────
 
 describe('computeAcEstimate', () => {
-  it('returns 10 with no character, no abilities, or no Dexterity entry', () => {
+  it('estimates 10 without character/abilities/Dexterity, else 10 + the Dex modifier', () => {
+    // Guard paths.
     expect(computeAcEstimate(null)).toBe(10);
     expect(computeAcEstimate({})).toBe(10);
     expect(computeAcEstimate({ abilities: [{ name: 'Strength', bonus: 5 }] })).toBe(10);
-  });
 
-  it('returns 10 + Dex: explicit bonus preferred, else derived from baseScore, negatives included', () => {
+    // Explicit bonus preferred over baseScore; otherwise derived; negatives included.
     expect(computeAcEstimate({ abilities: [{ name: 'Dexterity', bonus: 3 }] })).toBe(13);
     expect(computeAcEstimate({ abilities: [{ name: 'Dexterity', bonus: 3, baseScore: 20 }] })).toBe(13);
     expect(computeAcEstimate({ abilities: [{ name: 'Dexterity', baseScore: 18 }] })).toBe(14);

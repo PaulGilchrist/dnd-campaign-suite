@@ -1,70 +1,42 @@
-// @maintained-by-ai 2026-10-20
-// LANE — Dark One's Blessing damage-trigger CONSUMER seam: applyDamage.js:1082 reaches
-// checkDarkOnesBlessing (darkOnesBlessingService.js:79-84 grant) after HP lands. This lane owns
-// the kill-trigger gating, the THP grant tuples, and the log bytes. The rider NEVER touches
-// finalDamage — it consumes it only as a guard operand (:104). Not a reroll, not a reducer.
-// Producer bytes consulted (#967):
-//   darkOnesBlessingService.js:33-34    Fiend patron guard — fix#221 dual-ruleset
-//                                         names: 'Fiend Patron' (2024 disk :12409) OR
-//                                         'Fiend' (5e disk :12272), subclass OR major
-//   darkOnesBlessingService.js:44-46    feature lookup: specialActions PRIMARY +
-//                                         bonusActions fallback carrier (#221 5e shape),
-//                                         + automation truthiness
-//                                         (#1188: error label now names the field actually read)
-//   darkOnesBlessingService.js:14-17    bonusActions carrier-shape gate: absent OK
-//                                         (legacy), present-non-array loud throw (#221)
-//   darkOnesBlessingService.js:56-71    warlock level = computed.level (#1188 dead
-//                                         class_levels find/ternary deleted — see level-table arms)
-//   darkOnesBlessingService.js:79-80    ally-list block on the dying creature's name
-//   darkOnesBlessingService.js:82       amount = Math.max(1, CHA mod + warlock level)
-//   darkOnesBlessingService.js:83-84    retain write: Math.max(existingTempHp, amount)
-//   darkOnesBlessingService.js:86-92    ability_use log — description pinned byte-exact
-//   darkOnesBlessingService.js:95-104   :104 guard — finalDamage>0 operand KEEP-WITH-PROOF (#1188)
-//   applyDamage.js:1035-1040            guard operands wasAlive/isNowUnconscious/finalDamage>0
-//   applyDamage.js:870                  target-side THP absorb runs BEFORE the guard, so the
-//                                        store stub is keyed by `${name}.${key}` (#1137/#1057) —
-//                                        a warlock's existing THP must never leak onto the
-//                                        Goblin's absorb (the old positional stub did exactly that)
+// @maintained-by-ai 2026-12-11
+// LANE — Dark One's Blessing damage-trigger CONSUMER seam: applyDamage.js reaches
+// checkDarkOnesBlessing (darkOnesBlessingService.js) after HP lands. This lane owns
+// the kill-trigger gating, the THP grant tuples, and the log bytes. The rider NEVER
+// touches finalDamage — it consumes it only as a guard operand. Not a reroll, not a reducer.
+// Producer anchors (darkOnesBlessingService.js):
+//   resolveFiendBlessingFeature   dual-ruleset patron names — 'Fiend Patron' (2024 disk)
+//                                 OR 'Fiend' (5e disk), subclass OR major (fix#221);
+//                                 specialActions PRIMARY read; automation truthiness
+//   findBlessingInBonusActions    5e-shape fallback carrier (disk casting_time routes
+//                                 the row there); absent bonusActions tolerated
+//                                 (legacy), present-non-array loud throw
+//   resolveWarlockLevel           computed.level ONLY — #1188 deleted the dead
+//                                 class_levels find/ternary (both arms were
+//                                 numerically identical, so the slot was unobservable)
+//   grantDarkOnesBlessing         amount = Math.max(1, CHA mod + warlock level);
+//                                 retain write Math.max(existingTempHp, amount);
+//                                 ability_use log, description pinned byte-exact
+//   checkDarkOnesBlessing         guard wasAlive && isNowUnconscious && finalDamage > 0
 // Guard-reach census (#1035): each T2 leg kills exactly ONE guard clause/operand —
-// :33 subclass names, :45/:17 missing feature on both carriers, :46 automation:null,
-// :80 allies, :104 wasAlive,
-// :104 isNowUnconscious (survives leg — absent from the old file). The :104
-// finalDamage>0 operand is DEFENSIVELY REDUNDANT (wasAlive+isNowUnconscious imply
-// damageAfterTempHp>0 imply finalDamage>0 — KEEP-WITH-PROOF comment at :96-103) —
-// no observable leg can kill it alone; the immune leg is kept as its zero-damage
-// byte pin, not an operand falsifier (#1188 verdict: KEEP, not delete).
-// #1348 level-resolution table (resolveWarlockLevel post-#1188 has ONE live arm,
-// computed.level): T1 hit leg (class_levels [{level:5}] == level), T1 miss leg
-// (sparse [{level:3}] — slot value never counted), and T1 absent-shape leg
-// (no class_levels key: old chain THREW mid-kill, new shape grants 8).
+// patron names, feature-not-found on either carrier, the bonusActions name filter,
+// automation:null, the ally block, wasAlive, isNowUnconscious. The finalDamage>0
+// operand is DEFENSIVELY REDUNDANT (wasAlive+isNowUnconscious imply damage landed) —
+// no observable leg can kill it alone; the immune leg is kept as its zero-damage byte
+// pin, not an operand falsifier (#1188 verdict: KEEP, not delete).
 // Rider-active-vs-inactive legs are byte-distinct (#1022): active legs census exact
-// writes + exact log bytes (#app log exact); inactive legs census ZERO tempHp writes
-// AND ZERO blessing logs while damage bytes still land on the target (#1160 newHp pin).
+// writes + exact log bytes (campaign argument included); inactive legs census ZERO
+// tempHp writes AND ZERO blessing logs while damage bytes still land on the target.
 // Consume-vs-retain (#1183): the feature has no resource per the rules (unlimited
 // kills) — T3 pins repeat grants; no consumed stamp exists to decoy.
-// Dup map (#1038) — cited owners, never re-driven here:
-//   resistance/immunity halving CANON → applyDamage.helpers.test.js :52-84 (#1182)
-//   generic activeBuffs merge + Arcane Ward consume → applyDamage.buffs.test.js (#1186)
-//   aura-granted resistances → applyDamage.auraWarding.test.js (#1185)
-//   attacker-condition riders → applyDamage.attackerConditions.test.js (#1184)
-//   compelled duel guard-leg shape → applyDamage.compelledDuel.test.js (#1187)
+// Dup map — cited owners, never re-driven here:
+//   resistance/immunity halving CANON → applyDamage.helpers.test.js
+//   generic activeBuffs merge + Arcane Ward consume → applyDamage.buffs.test.js
+//   aura-granted resistances → applyDamage.auraWarding.test.js
+//   attacker-condition riders → applyDamage.attackerConditions.test.js
+//   compelled duel guard-leg shape → applyDamage.compelledDuel.test.js
 //   Dark One's OWN LUCK (different feature) → darkOnesLuckHandler(.integration).test.js
 //   darkOnesLuckUses tracking → trackedResources(.Additional).test.js
-//   automation INFO row producer → automationInfoBuilder/temp.test.js :132-133/:336-340
-//
-// old -> new map (11 tests -> 3 it.each groups / 15 legs + 1 label-pin it):
-// - "grants temp HP equal to CHA modifier + warlock level..."   -> T1 full-fiend leg
-// - "grants minimum 1 temp HP..."                               -> T1 clamp leg (zero-is-data #945: writes 1, never skips)
-// - "uses Math.max instead of stacking..."                    -> T1 retain-high + upgrade legs (keyed-stub fix above; single warlock suffices)
-// - "falls back to character level..."                        -> T1 fallback leg (#1348 miss arm: pins computed.level 5, NOT the class_levels slot 3 — the old ternary arms were numerically identical, #1188 deleted the dead find)
-// - (new #1348)                                                 -> T1 absent-class_levels legacy-save arm (pre-fix THREW mid-kill; post-fix grants 8)
-// - "grants temp HP to each Fiend Patron warlock..."          -> T3 (distinct amounts 8/4, + unlimited-retain census)
-// - "does not grant ... non-Fiend Patron..."                  -> T2 non-fiend leg
-// - "does not grant ... missing or lacks automation..."       -> T2 missing-feature + automation-null legs
-// - "does not grant ... 0 damage (immune)..."                 -> T2 immune leg (+skeleton HP pin #1160)
-// - "does not grant ... already at 0 HP..."                   -> T2 already-dead leg (+survives leg reaching :50 isNowUnconscious)
-// - "does not grant ... ally list..."                         -> T2 ally leg (+T1 unrelated-ally leg kills a block-everything mutant)
-// - "logs to campaign when temp HP is granted"                -> folded into T1 (exact bytes replace stringContaining)
+//   automation INFO row producer → automationInfoBuilder/temp.test.js
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { applyDamageToTarget } from './applyDamage.js';
@@ -98,14 +70,16 @@ vi.mock('../../combat/concentration/concentrationRules.js', () => ({
 
 vi.mock('../../ui/utils.js', () => ({ default: { guid: vi.fn(() => 'test-guid-001') } }));
 
+// tashasLaughterHandler: live via sleepService -> automation/index.js in this lane's
+// graph (verified transitively) — kept, same as the buffs/warding-bond lanes.
 vi.mock('../../automation/handlers/spells/tashasLaughterHandler.js', () => ({
   processTashasLaughterRepeatSave: vi.fn(),
   handle: vi.fn(),
 }));
 
-vi.mock('./rangeValidation.js', () => ({
-  getDistanceFeet: vi.fn(() => 30),
-}));
+// No rangeValidation mock in this lane: getDistanceFeet is reachable only via the
+// silence-buff path (activeBuffs stubbed empty here); it IS load-bearing in
+// applyDamage.tempHpAbsorb.test.js.
 
 vi.mock('../../ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
@@ -121,14 +95,11 @@ function makeCreature(name, hp, extra = {}) {
   return { name, type: 'monster', maxHp: hp, currentHp: hp, resistances: [], immunities: [], ...extra };
 }
 
-// Fixture shape matches the producer row (automationInfoBuilder/temp.js :212-215):
-// the service reads subclass name, specialActions[].automation truthiness, the
-// Charisma bonus, and level — NOT class_levels anymore (#1188 deleted the dead
-// find; omitClassLevels pins the legacy-save shape, #1348) — nothing else
-// (darkOnesBlessingService.js:20-71). fix#221 adds the OPTIONAL bonusActions
-// passthrough for the 5e-shape carrier (disk casting_time routes the row there —
-// featureCategorizationUtils.js :20); default stays undefined = legacy shape,
-// every pre-fix arm byte-intact.
+// Fixture shape matches the producer census (automationInfoBuilder/temp.js): the
+// service reads subclass name, specialActions[].automation truthiness, the Charisma
+// bonus, and computed.level — NOT class_levels (#1188 deleted the dead find;
+// omitClassLevels pins the legacy-save shape). bonusActions is the OPTIONAL 5e-shape
+// carrier (fix#221); default stays undefined = legacy shape.
 function makeFiendWarlock(name, chaBonus, level, { patron = 'Fiend Patron', classLevels, specialActions, bonusActions, omitClassLevels = false } = {}) {
   return {
     name,
@@ -142,8 +113,9 @@ function makeFiendWarlock(name, chaBonus, level, { patron = 'Fiend Patron', clas
   };
 }
 
-// Keyed stub (#1137/#1057): answers `${name}.${key}` so warlock THP NEVER leaks
-// onto the target's absorbWithTempHp read (applyDamage.js:870).
+// Keyed stub (#1137/#1057): answers `${name}.${key}` so warlock THP NEVER leaks onto
+// the target's absorbWithTempHp read in applyDamage.js — a warlock's existing THP
+// must never land on the Goblin's absorb (the old positional stub did exactly that).
 function stubStore(overrides = {}) {
   getRuntimeValue.mockImplementation((name, key) => {
     const keyed = overrides[`${name}.${key}`];
@@ -159,10 +131,11 @@ function tempHpWrites() {
     .map((c) => [c[0], c[2], c[3]]);
 }
 
+// Census carries the campaign argument (c[0]) so a wrong-campaign log route fails too.
 function blessingLogs() {
   return addEntry.mock.calls
     .filter((c) => c[1]?.abilityName === BLESSING)
-    .map((c) => c[1]);
+    .map((c) => [c[0], c[1]]);
 }
 
 function logEntry(charName, amount, victimName) {
@@ -198,31 +171,31 @@ describe('Dark One\'s Blessing — rider ACTIVE (grant + log census)', () => {
       expectedWrite: ['FiendWarlock', 8, CAMPAIGN], logAmount: 8,
     },
     {
-      title: 'clamp: CHA mod -5 + level 1 = -4 -> writes minimum 1 (zero-is-data, never skips)',
+      title: 'clamp: CHA mod -5 + level 1 -> Math.max(1, -4) writes minimum 1 (never skips)',
       warlock: () => makeFiendWarlock('LowStatWarlock', -5, 1),
       overrides: {}, allyList: [],
       expectedWrite: ['LowStatWarlock', 1, CAMPAIGN], logAmount: 1,
     },
     {
-      title: '#1348 miss arm: class_levels slot 3 vs computed.level 5 -> 3+5=8, NOT 3+3=6 (level counts computed.level; the deleted #1188 ternary arms were numerically identical, so the slot value was never observable)',
+      title: 'level counts computed.level, not the class_levels slot: slot 3 vs level 5 -> grants 3+5=8 (the #1188 ternary arms were numerically identical — the slot value was never observable)',
       warlock: () => makeFiendWarlock('FiendWarlock', 3, 5, { classLevels: [{ level: 3 }] }),
       overrides: {}, allyList: [],
       expectedWrite: ['FiendWarlock', 8, CAMPAIGN], logAmount: 8,
     },
     {
-      title: '#1348 absent arm: legacy save without class_levels -> grants 8 (old dead chain THREW mid-kill after HP landed; behavior delta pinned)',
+      title: 'legacy save without class_levels -> grants 8 (the pre-#1188 chain THREW mid-kill after HP landed; behavior delta pinned)',
       warlock: () => makeFiendWarlock('LegacyWarlock', 3, 5, { omitClassLevels: true }),
       overrides: {}, allyList: [],
       expectedWrite: ['LegacyWarlock', 8, CAMPAIGN], logAmount: 8,
     },
     {
-      title: 'unrelated name on ally list -> still grants (guard matches the victim only)',
+      title: 'unrelated name on ally list -> still grants (ally guard matches the victim only)',
       warlock: () => makeFiendWarlock('FiendWarlock', 3, 5),
       overrides: {}, allyList: ['FriendlyGiant'],
       expectedWrite: ['FiendWarlock', 8, CAMPAIGN], logAmount: 8,
     },
     {
-      title: 'retain-high: existing 9 vs amount 8 -> writes 9 (Math.max, never downgrades) but logs the offered 8 (:38 vs :44 — distinct fields)',
+      title: 'retain-high: existing 9 vs amount 8 -> writes 9 (Math.max, never downgrades) but logs the offered 8',
       warlock: () => makeFiendWarlock('FiendWarlock', 3, 5),
       overrides: { 'FiendWarlock.tempHp': 9 }, allyList: [],
       expectedWrite: ['FiendWarlock', 9, CAMPAIGN], logAmount: 8,
@@ -234,7 +207,7 @@ describe('Dark One\'s Blessing — rider ACTIVE (grant + log census)', () => {
       expectedWrite: ['FiendWarlock', 8, CAMPAIGN], logAmount: 8,
     },
     {
-      title: 'fix#221 5e-shape ACTIVE: subclass "Fiend" (5e disk :12272) + blessing carried in bonusActions via casting_time "1 bonus action" (5e disk :12416-12421 verbatim) -> grants 3+5=8 (pre-fix silently declined at BOTH :6 name guard and the specialActions-only read)',
+      title: '5e shape: subclass "Fiend" + blessing in bonusActions (casting_time carrier) -> grants 3+5=8 (dual patron names + carrier #2; pre-fix#221 silently declined at BOTH the name guard and the specialActions-only read)',
       warlock: () => makeFiendWarlock('Fi5eWarlock', 3, 5, {
         patron: 'Fiend',
         specialActions: [],
@@ -251,9 +224,9 @@ describe('Dark One\'s Blessing — rider ACTIVE (grant + log census)', () => {
 
     await applyTo(goblin, 10, ['Slashing'], [warlockChar, { name: 'Goblin', computedStats: { resistances: [], immunities: [] } }]);
 
-    expect(goblin.currentHp).toBe(0); // damage itself is unaffected by the rider (#1160)
-    expect(tempHpWrites()).toEqual([expectedWrite]); // full write census, campaign-keyed (#932/#1019)
-    expect(blessingLogs()).toEqual([logEntry(expectedWrite[0], logAmount, 'Goblin')]); // exact bytes (#app)
+    expect(goblin.currentHp).toBe(0); // damage itself is unaffected by the rider
+    expect(tempHpWrites()).toEqual([expectedWrite]); // full write census, campaign-keyed
+    expect(blessingLogs()).toEqual([[CAMPAIGN, logEntry(expectedWrite[0], logAmount, 'Goblin')]]); // exact bytes incl. campaign route
   });
 });
 
@@ -261,23 +234,25 @@ describe('Dark One\'s Blessing — guard falsifiers (rider INACTIVE, byte-distin
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.restoreAllMocks());
 
-  // Each leg kills exactly ONE guard clause/operand (#1035): removing that clause makes
-  // the zero-census below fail. Damage bytes still land — only the rider is absent (#1022).
+  // Each leg kills exactly ONE guard clause/operand: removing that clause makes the
+  // zero-census below fail. Damage bytes still land — only the rider is absent.
   it.each([
     {
-      title: 'non-Fiend patron with the full feature row -> no grant (subclass guard :33)',
+      title: 'non-Fiend patron with the full feature row -> no grant (patron guard)',
       target: () => makeCreature('Goblin', 5),
       warlock: () => makeFiendWarlock('OtherWarlock', 3, 5, { patron: 'Great Old One Patron' }),
       raw: 10, types: ['Slashing'], allyList: [], expectedHp: 0,
     },
     {
-      title: 'specialActions empty -> no grant (missing feature, :45)',
+      title: 'non-blessing decoy row on specialActions, no bonusActions -> no grant (primary-carrier name-path miss + feature-not-found)',
       target: () => makeCreature('Goblin', 5),
-      warlock: () => makeFiendWarlock('NoFeatureWarlock', 3, 5, { specialActions: [] }),
+      warlock: () => makeFiendWarlock('NoBlessingWarlock', 3, 5, {
+        specialActions: [{ name: "Dark One's Own Luck", automation: { type: 'dark_ones_luck', diceExpression: '1d10' } }],
+      }),
       raw: 10, types: ['Slashing'], allyList: [], expectedHp: 0,
     },
     {
-      title: 'fix#221 falsifier: subclass "Fiend" but blessing on NEITHER carrier -> no grant (name-path miss on specialActions AND bonusActions)',
+      title: '5e-shape falsifier: subclass "Fiend" but blessing on NEITHER carrier -> no grant (bonusActions name-path miss)',
       target: () => makeCreature('Goblin', 5),
       warlock: () => makeFiendWarlock('Fi5eNoRow', 3, 5, {
         patron: 'Fiend',
@@ -287,31 +262,31 @@ describe('Dark One\'s Blessing — guard falsifiers (rider INACTIVE, byte-distin
       raw: 10, types: ['Slashing'], allyList: [], expectedHp: 0,
     },
     {
-      title: 'feature row with automation null -> no grant (:46)',
+      title: 'feature row with automation null -> no grant (automation truthiness)',
       target: () => makeCreature('Goblin', 5),
       warlock: () => makeFiendWarlock('NoAutomationWarlock', 3, 5, { specialActions: [{ name: BLESSING, automation: null }] }),
       raw: 10, types: ['Slashing'], allyList: [], expectedHp: 0,
     },
     {
-      title: 'target survives the hit -> no grant (kills :104 isNowUnconscious operand)',
+      title: 'target survives the hit -> no grant (isNowUnconscious operand)',
       target: () => makeCreature('Goblin', 5),
       warlock: () => makeFiendWarlock('FiendWarlock', 3, 5),
       raw: 2, types: ['Slashing'], allyList: [], expectedHp: 3,
     },
     {
-      title: 'victim already at 0 HP -> no grant (kills :104 wasAlive operand)',
+      title: 'victim already at 0 HP -> no grant (wasAlive operand)',
       target: () => { const g = makeCreature('Goblin', 5); g.currentHp = 0; return g; },
       warlock: () => makeFiendWarlock('FiendWarlock', 3, 5),
       raw: 10, types: ['Slashing'], allyList: [], expectedHp: 0,
     },
     {
-      title: 'immune victim -> finalDamage 0, victim untouched -> no grant (zero-damage byte pin; the :50 finalDamage>0 operand is defensive — implied by wasAlive+isNowUnconscious; halving math CANON helpers #1182)',
+      title: 'immune victim -> finalDamage 0, victim untouched -> no grant (zero-damage byte pin for the defensively-redundant finalDamage>0 operand; halving math CANON lives in applyDamage.helpers.test.js)',
       target: () => makeCreature('Skeleton', 10, { immunities: ['necrotic'] }),
       warlock: () => makeFiendWarlock('FiendWarlock', 3, 5),
       raw: 15, types: ['Necrotic'], allyList: [], expectedHp: 10,
     },
     {
-      title: 'victim named on the warlock\'s ally list -> no grant (:80)',
+      title: 'victim named on the warlock\'s ally list -> no grant (ally guard)',
       target: () => makeCreature('Goblin', 5),
       warlock: () => makeFiendWarlock('FiendWarlock', 3, 5),
       raw: 10, types: ['Slashing'], allyList: ['Goblin'], expectedHp: 0,
@@ -325,11 +300,11 @@ describe('Dark One\'s Blessing — guard falsifiers (rider INACTIVE, byte-distin
 
     expect(tempHpWrites()).toEqual([]);
     expect(blessingLogs()).toEqual([]);
-    expect(victim.currentHp).toBe(expectedHp); // damage bytes intact, rider absent (#1160)
+    expect(victim.currentHp).toBe(expectedHp); // damage bytes intact, rider absent
     expect(result.newHp).toBe(expectedHp);
   });
 
-  it('#1188 label pin: non-array specialActions rejects with the specialActions-bytes message (the old characterAdvancement lie must never return)', async () => {
+  it('#1188 label pin: non-array specialActions rejects with the specialActions-bytes message (the old characterAdvancement lie must never return), write-free', async () => {
     getAllyList.mockReturnValue([]);
     stubStore();
     const warlock = makeFiendWarlock('FiendWarlock', 3, 5, { specialActions: 'not-an-array' });
@@ -337,12 +312,12 @@ describe('Dark One\'s Blessing — guard falsifiers (rider INACTIVE, byte-distin
     expect(tempHpWrites()).toEqual([]); // refusal is loud AND write-free
   });
 
-  it('fix#221 carrier-shape pin: blessing absent from specialActions and bonusActions non-array rejects with the bonusActions-bytes message (symmetric loud gate; specialActions PRIMARY untouched)', async () => {
+  it('fix#221 carrier-shape pin: blessing absent from specialActions and bonusActions non-array rejects with the bonusActions-bytes message (symmetric loud gate), write-free', async () => {
     getAllyList.mockReturnValue([]);
     stubStore();
     const warlock = makeFiendWarlock('Fi5eWarlock', 3, 5, { patron: 'Fiend', specialActions: [], bonusActions: 'not-an-array' });
     await expect(applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock])).rejects.toThrow('bonusActions must be an array');
-    expect(tempHpWrites()).toEqual([]); // refusal is loud AND write-free (#1188 twin)
+    expect(tempHpWrites()).toEqual([]); // refusal is loud AND write-free
   });
 });
 
@@ -362,8 +337,8 @@ describe('Dark One\'s Blessing — loop + unlimited retain', () => {
       ['FiendWarlock2', 4, CAMPAIGN],
     ]); // per-character math, loop census
     expect(blessingLogs()).toEqual([
-      logEntry('FiendWarlock1', 8, 'Goblin'),
-      logEntry('FiendWarlock2', 4, 'Goblin'),
+      [CAMPAIGN, logEntry('FiendWarlock1', 8, 'Goblin')],
+      [CAMPAIGN, logEntry('FiendWarlock2', 4, 'Goblin')],
     ]);
 
     // Retain census (#1183, inverse): the blessing is unlimited — a second kill
@@ -376,11 +351,11 @@ describe('Dark One\'s Blessing — loop + unlimited retain', () => {
       ['FiendWarlock1', 8, CAMPAIGN],
       ['FiendWarlock2', 4, CAMPAIGN],
     ]);
-    expect(blessingLogs().map((e) => e.description)).toEqual([
-      'FiendWarlock1 gained 8 temporary hit points from Dark One\'s Blessing when Goblin was reduced to 0 HP.',
-      'FiendWarlock2 gained 4 temporary hit points from Dark One\'s Blessing when Goblin was reduced to 0 HP.',
-      'FiendWarlock1 gained 8 temporary hit points from Dark One\'s Blessing when Skeleton was reduced to 0 HP.',
-      'FiendWarlock2 gained 4 temporary hit points from Dark One\'s Blessing when Skeleton was reduced to 0 HP.',
-    ]); // exact bytes per kill (#app log exact)
+    expect(blessingLogs()).toEqual([
+      [CAMPAIGN, logEntry('FiendWarlock1', 8, 'Goblin')],
+      [CAMPAIGN, logEntry('FiendWarlock2', 4, 'Goblin')],
+      [CAMPAIGN, logEntry('FiendWarlock1', 8, 'Skeleton')],
+      [CAMPAIGN, logEntry('FiendWarlock2', 4, 'Skeleton')],
+    ]); // exact bytes per kill, campaign-routed
   });
 });

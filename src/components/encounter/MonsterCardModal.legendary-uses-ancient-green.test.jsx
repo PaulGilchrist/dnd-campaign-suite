@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-11
 // MA-0227 regression: Ancient Green Dragon legendary header was display-only
 // prose ("Legendary Action Uses: 3 (4 in Lair)" with NO `uses` field) —
 // legendaryHeaderAction() returned null, the card rendered the UNGATED branch,
@@ -16,6 +16,13 @@
 // MonsterCardModal.legendary-uses.test.jsx / pounce-ancient-gold.test.jsx /
 // applyDamage.save-full.test.js — this file locks only the ANCIENT GREEN
 // distinct row bytes (#387) and the distinct gated clicks through them.
+// 2026-12-11 data-hygiene re-pin (owner commits b6fbb95eb/904314a00/
+// c8e8ee73c stripped internal authoring labels from rendered prose): the
+// header description's "(advisory…)" label and Pounce's "(movement advisory
+// — … no movement-distance consumer)" label are gone; the RULES meaning
+// survives verbatim ("In its lair the dragon has 4 uses", "(GM moves the
+// token)", "GM-enforced"). Pins re-set byte-exact to the surviving disk
+// strings so any future meaning-losing strip fails here.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -118,10 +125,11 @@ const row = (name) => legendary().find(a => a.name === name);
 
 // MA-0227 data locks — ancient-green distinct row bytes only.
 describe('MA-0227 monsters.json data: ancient green dragon legendary rows', () => {
-  it('header row has uses:3 and the lair advisory stays advisory text', () => {
-    expect(legendary()[0].name).toBe('Legendary Action Uses: 3 (4 in Lair)');
-    expect(legendary()[0].uses).toBe(3);
-    expect(row('Legendary Action Uses: 3 (4 in Lair)').description).toMatch(/4 uses \(advisory/);
+  it('header row has uses:3 and the lair rule stays in the description', () => {
+    const header = legendary()[0];
+    expect(header.name).toBe('Legendary Action Uses: 3 (4 in Lair)');
+    expect(header.uses).toBe(3);
+    expect(header.description).toBe("Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses.");
   });
 
   // Mind Invasion authors the numeric save seam (the delegate seam cannot
@@ -135,9 +143,10 @@ describe('MA-0227 monsters.json data: ancient green dragon legendary rows', () =
     expect(mi.damage_dice_primary).toBe('6d8');
     expect(mi.damage_type_primary).toBe('Psychic');
     expect(mi.delegates_to).toBeUndefined();
-    expect(mi.description).toMatch(/uses Spellcasting to cast <em>Mind Spike<\/em> \(level 5 version\)/);
-    expect(mi.description).toMatch(/DC 21 Wisdom saving throw/);
-    expect(mi.description).toMatch(/27 \(6d8\) Psychic damage/);
+    // Byte-exact row prose: pins the surviving GM-enforced register and the
+    // turn-latch clause ("can't take this action again…") that the cooldown
+    // seam depends on — a meaning-losing strip fails here.
+    expect(mi.description).toBe("The dragon uses Spellcasting to cast <em>Mind Spike</em> (level 5 version) at one creature it can see within 120 feet. The target makes a DC 21 Wisdom saving throw, taking 27 (6d8) Psychic damage on a failed save or half as much on a successful one. The dragon always knows the target's location until the spell ends (no Invisible benefit against the dragon) — location tracking GM-enforced for monsters. The dragon can't take this action again until the start of its next turn.");
     const spike = spells2024.find(s => s.index === 'mind-spike');
     expect(spike.damage.damage_at_slot_level['5']).toBe('6d8');
     expect(spike.damage.damage_type).toBe('Psychic');
@@ -148,7 +157,7 @@ describe('MA-0227 monsters.json data: ancient green dragon legendary rows', () =
   it('Pounce delegates_to Rend with the sibling-prose byte, no own numeric mechanic', () => {
     const pounce = row('Pounce');
     expect(pounce.delegates_to).toBe('Rend');
-    expect(pounce.description).toBe('The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack.');
+    expect(pounce.description).toBe('The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack.');
     expect(pounce.attack_bonus).toBeUndefined();
     expect(pounce.save_dc).toBeUndefined();
   });

@@ -1,33 +1,30 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // Lane: npcCombatService.addNPCToInitiative — sole owner of NPC-initiative assembly
-// (source read in full: hard gate → dup check → unarmed refusal (needs-weapon,
-// zero-write — the host arms NpcUnarmedConfirmModal, backlog 2026-11-17 EG) →
-// roll → push → sort → storage.set → event → log fetch → callback).
+// (hard gate → dup check → unarmed refusal (needs-weapon, zero-write — the host
+// arms NpcUnarmedConfirmModal, backlog 2026-11-17 EG) → roll → push → sort →
+// storage.set → event → log fetch → callback).
 //
 // Cited, never re-driven here:
-//   npcStatBlockUtils gates are inputs — predicate internals owned by
-//     npcStatBlockUtils.test.js (its header disclaims initiative assembly).
-//   initiativeService CANON #1079 owns the PC-side rollD20 seam; this file mocks
-//     rollD20 only to pin NPC-side bonus arithmetic determinism.
+//   npcStatBlockUtils.test.js owns the gate predicates AND resolveNPCHitPoints
+//     parsing; this file stubs the gates and pins the WIRING only (real resolver
+//     rides importActual so the join lane pins true dice-parsing bytes).
+//   npcCombatService.pending-oa-drop.test.js owns the clearAllPendingOas drop law.
+//   initiativeService CANON #1079 owns the PC-side rollD20 seam; rollD20 is mocked
+//     here only to pin NPC-side bonus arithmetic determinism.
 //   combatData #1074 owns loadCombatSummary; here it is a canned transport stub.
-//   Store-faithful campaign-keyed tuple #932/#1019 — storage.set('combatSummary', …, campaign)
-//     pinned once below; refusals zero-write census #1026/#1095 inline per branch.
-//   RNG consumed-in-order #1076: rollD20 consumed exactly once, after all refusal gates.
-//   Log exact payload #app mandate; coercion/zero-is-data #945/#950; it.each #903;
-//     seams never wall-clock (setTimeout below is a microtask flush only).
+//   Store-faithful campaign-keyed tuple #932/#1019 pinned once below; refusal
+//     zero-write censuses #1026/#1095 inline per branch.
+//   Log exact payload #app mandate (the row rides a direct fetch bypassing
+//     logService, so it carries its own gate-passing audit `message`);
+//     coercion/zero-is-data #945/#950; it.each #903; seams never wall-clock.
 //
 // Consumers (components/npcs/NPCs.test.jsx, sessions/Sessions.test.jsx) mock this
 // service — they cover wiring only, no behavior duplicated there.
 //
-// Old → new map:
-//   hard-gate ×2 → 1 refuse census; "asks" + "adds anyway" → unarmed refusal
-//     census + addUnarmed join (in-app confirm moved the prompt to the host);
-//   summary-init default → folded into default-bytes; "preserves" + "sorts" → preserve-sort-append;
-//   dup "different names" → removed (baseline covered by every happy path);
-//   initiative pos/neg/invalid loop → it.each table (loop read stale calls[0]);
-//   creature-fields ×6 → exact-bytes ×2 + image-fallback;
-//   transport + event → 1; log ×3 → it.each exact-payload ×3 (adds nat20/nat1);
-//   resilience → real rejection + console.flush (old mock pre-swallowed its own error).
+// 2026-12-11 trim: dropped the attack-capable-join case (gates are mocked — same
+// execution path as every default happy path); bonus table 6→4 rows (one per
+// distinct parseInt outcome); folded dice-HP + image fallback into one join case;
+// sort case now feeds an UNSORTED board so the ordering assertion has teeth.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { npcHasStatBlock, npcHasAttacks } from '../encounters/npcStatBlockUtils.js';
@@ -36,9 +33,6 @@ import { loadCombatSummary } from '../encounters/combatData.js';
 import storage from '../ui/storage.js';
 import { addNPCToInitiative } from './npcCombatService.js';
 
-// resolveNPCHitPoints rides the REAL module (importActual) so the join lane
-// pins true dice-parsing bytes; only the gate predicates are stubbed here —
-// their internals are owned by npcStatBlockUtils.test.js.
 vi.mock('../encounters/npcStatBlockUtils.js', async (importActual) => ({
   ...(await importActual()),
   npcHasStatBlock: vi.fn(),
@@ -65,10 +59,6 @@ const CAMPAIGN = 'testCampaign';
 const LOG_URL = `/api/campaigns/${encodeURIComponent(CAMPAIGN)}/log`;
 
 const defaultNPC = () => ({ name: 'Goblin', armorClass: 12, hitPoints: 7 });
-const withAttack = (npc) => ({
-  ...npc,
-  actions: [{ name: 'Scimitar', attack_bonus: '+4', damage_dice_primary: '1d6', damage_type_primary: 'slashing' }],
-});
 
 describe('npcCombatService - addNPCToInitiative', () => {
   beforeEach(() => {
@@ -80,8 +70,8 @@ describe('npcCombatService - addNPCToInitiative', () => {
     storage.set.mockImplementation(() => Promise.resolve());
     global.fetch = vi.fn(() => Promise.resolve({ ok: true }));
     // The service must never open a native dialog (backlog 2026-11-17 EG —
-    // the unarmed prompt is now the host's in-app NpcUnarmedConfirmModal):
-    // the spy stays armed so any window.confirm call trips the censuses.
+    // the unarmed prompt is the host's in-app NpcUnarmedConfirmModal): the spy
+    // stays armed so any window.confirm call trips the censuses.
     vi.spyOn(window, 'confirm').mockReturnValue(false);
   });
 
@@ -132,17 +122,11 @@ describe('npcCombatService - addNPCToInitiative', () => {
       );
       expect(callback).toHaveBeenCalledTimes(1);
     });
-
-    it('joins an attack-capable NPC without needing the flag', async () => {
-      const result = await addNPCToInitiative(CAMPAIGN, withAttack(defaultNPC()));
-
-      expect(result).toBe('added');
-      expect(window.confirm).not.toHaveBeenCalled();
-    });
   });
 
   describe('duplicate NPC check', () => {
     it('returns already with a zero-write census and no roll or prompt when an npc of that name is in initiative', async () => {
+      // Unarmed gate disarmed too: the dup check must WIN over needs-weapon.
       npcHasAttacks.mockReturnValue(false);
       loadCombatSummary.mockResolvedValue({ round: 1, creatures: [{ type: 'npc', name: 'Goblin' }] });
       const callback = vi.fn();
@@ -169,15 +153,15 @@ describe('npcCombatService - addNPCToInitiative', () => {
     });
   });
 
-  // initiativeBonus coercion truth table (rollD20 stubbed at 15). undefined-absent
-  // is exercised by every other test; zero is data #945/#950.
+  // initiativeBonus coercion outcome table (rollD20 stubbed at 15) — one row per
+  // distinct parseInt outcome feeding `parseInt(bonus) || 0`: positive string,
+  // negative string (sign preserved), zero is data #945/#950, junk → 0.
+  // undefined-absent is exercised by every other test.
   it.each([
     ['+3', '18', 3],
     ['-2', '13', -2],
-    [2, '17', 2],
     [0, '15', 0],
     ['invalid', '15', 0],
-    [null, '15', 0],
   ])('initiativeBonus %s joins as initiative %s (parsed %s)', async (bonus, initiative, parsed) => {
     await addNPCToInitiative(CAMPAIGN, { ...defaultNPC(), initiativeBonus: bonus });
 
@@ -244,40 +228,36 @@ describe('npcCombatService - addNPCToInitiative', () => {
       });
     });
 
-    it('joins dice-formatted HP "9 (2d8)" at its resolved total — never NaN maxHp/currentHp', async () => {
-      await addNPCToInitiative(CAMPAIGN, { ...defaultNPC(), hitPoints: '9 (2d8)' });
+    it('joins dice-formatted HP at its resolved total — never NaN — and falls back to image', async () => {
+      await addNPCToInitiative(CAMPAIGN, { ...defaultNPC(), hitPoints: '9 (2d8)', image: '/images/goblin.png' });
 
       const creature = storage.set.mock.calls[0][1].creatures[0];
       expect(creature.maxHp).toBe(9);
       expect(creature.currentHp).toBe(9);
-      expect(Number.isFinite(creature.maxHp)).toBe(true);
-    });
-
-    it('falls back to image when imagePath is absent', async () => {
-      await addNPCToInitiative(CAMPAIGN, { ...defaultNPC(), image: '/images/goblin.png' });
-
-      expect(storage.set.mock.calls[0][1].creatures[0].imagePath).toBe('/images/goblin.png');
+      expect(creature.imagePath).toBe('/images/goblin.png');
     });
   });
 
   it('preserves round and existing creatures, then sorts the whole field descending', async () => {
+    // Deliberately UNSORTED board with the join landing mid-pack: a dropped sort
+    // would leave Hero ahead of Orc and the order assertion fails.
     loadCombatSummary.mockResolvedValue({
       round: 5,
       creatures: [
-        { type: 'npc', name: 'Orc', initiative: '20' },
         { type: 'pc', name: 'Hero', initiative: '15' },
+        { type: 'npc', name: 'Orc', initiative: '20' },
       ],
     });
-    rollD20.mockReturnValue(8);
+    rollD20.mockReturnValue(17);
 
     const result = await addNPCToInitiative(CAMPAIGN, defaultNPC());
 
     expect(result).toBe('added');
     const saved = storage.set.mock.calls[0][1];
     expect(saved.round).toBe(5);
-    expect(saved.creatures.map((c) => c.name)).toEqual(['Orc', 'Hero', 'Goblin']);
-    expect(saved.creatures[1]).toEqual({ type: 'pc', name: 'Hero', initiative: '15' });
-    expect(saved.creatures[2].initiative).toBe('8');
+    expect(saved.creatures.map((c) => c.name)).toEqual(['Orc', 'Goblin', 'Hero']);
+    expect(saved.creatures[2]).toEqual({ type: 'pc', name: 'Hero', initiative: '15' });
+    expect(saved.creatures[1].initiative).toBe('17');
   });
 
   it('persists under the campaign-keyed combatSummary tuple and dispatches initiative-rolled', async () => {
@@ -285,11 +265,10 @@ describe('npcCombatService - addNPCToInitiative', () => {
 
     await addNPCToInitiative(CAMPAIGN, defaultNPC());
 
-    expect(storage.set).toHaveBeenCalledWith(
-      'combatSummary',
-      expect.objectContaining({ round: expect.any(Number), creatures: expect.any(Array) }),
-      CAMPAIGN
-    );
+    const [key, summary, campaign] = storage.set.mock.calls[0];
+    expect(key).toBe('combatSummary');
+    expect(campaign).toBe(CAMPAIGN);
+    expect(summary.round).toBe(1);
     expect(dispatchSpy).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'initiative-rolled' })
     );

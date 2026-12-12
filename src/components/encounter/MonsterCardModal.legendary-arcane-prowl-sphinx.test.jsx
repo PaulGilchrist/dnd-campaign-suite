@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-11
 // MA-1494 regression (by-name disk + live-seam owner: sphinx-of-lore Arcane Prowl):
 // Sphinx of Lore legendary_actions[0] was the Arcane Prowl CHILD with uses:1 —
 // legendaryHeaderAction() (monsterLegendaryUses.js rows[0].uses != null) swallowed it
@@ -98,7 +98,7 @@ const sphinx = () => monstersData.find(m => m.index === 'sphinx-of-lore');
 
 // MA-1494 by-name disk lock: the exact fixed byte-shape of lore's legendary block.
 describe('MA-1494 monsters.json data lock: sphinx-of-lore legendary block', () => {
-  it('canonical header rows[0]; Arcane Prowl delegates_to Claw (teleport folded into description, no numeric/advisory fields, no cooldown clause); Weight of Years numeric DC 16 CON dc_success:none with once-per-turn clause; Claw +8 / 3d6 + 4 Slashing; children carry no uses/recharge (§165/§168)', () => {
+  it('canonical header rows[0]; Arcane Prowl delegates_to Claw (teleport folded into description, no numeric/advisory fields, no cooldown clause); Weight of Years numeric DC 16 CON dc_success:none + verbatim save_effect with once-per-turn clause; Claw +8 / 3d6 + 4 Slashing; children carry no uses/recharge (§165/§168)', () => {
     const h = sphinx().legendary_actions[0];
     expect(h.name).toBe('Legendary Action Uses: 2');
     expect(h.uses).toBe(2);
@@ -107,7 +107,10 @@ describe('MA-1494 monsters.json data lock: sphinx-of-lore legendary block', () =
 
     const prowl = sphinx().legendary_actions.find(a => a.name === 'Arcane Prowl');
     expect(prowl.delegates_to).toBe('Claw');
-    expect(prowl.description).toBe('The sphinx can teleport up to 30 feet to an unoccupied space it can see (teleport advisory — GM moves the token; no position consumer), and it makes one Claw attack.');
+    // 2026-12-11 re-pin: owner hygiene commits 904314a00/c8e8ee73c stripped the
+    // internal labels ("teleport advisory —", "; no position consumer"); the surviving
+    // "(GM moves the token)" keeps the rules meaning (relocation stays GM-enforced).
+    expect(prowl.description).toBe('The sphinx can teleport up to 30 feet to an unoccupied space it can see (GM moves the token), and it makes one Claw attack.');
     expect(prowl.attack_bonus).toBeUndefined();
     expect(prowl.save_dc).toBeUndefined();
     expect(prowl.damage_dice_primary).toBeUndefined();
@@ -120,6 +123,10 @@ describe('MA-1494 monsters.json data lock: sphinx-of-lore legendary block', () =
     expect(woy.save_dc).toBe(16);
     expect(woy.save_type).toBe('Constitution');
     expect(woy.dc_success).toBe('none');
+    // save_effect is the CONSUMED field: parseExhaustionLevelClause(saveEffect)
+    // (MonsterCardModal.jsx) derives the exhaustionLevel the save lane threads —
+    // pin it verbatim so a meaning-losing strip fails here, not only downstream.
+    expect(woy.save_effect).toBe('The target gains 1 Exhaustion level and appears 3d10 years older while it has any Exhaustion levels. The sphinx can\'t take this action again until the start of its next turn.');
     expect(woy.attack_bonus).toBeUndefined();
     expect(woy.delegates_to).toBeUndefined();
     // Once-per-turn owner-latch clause arms the MA-0073 cooldown lane.

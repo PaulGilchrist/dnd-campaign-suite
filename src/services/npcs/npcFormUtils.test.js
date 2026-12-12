@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // Lane: custom-NPC form utilities — authoring defaults, save-time AC/HP
 // coercion, and attitude style lookup.
 // @app invariant: npcs.json is custom-NPC-only; these form defaults belong to
@@ -8,23 +8,14 @@
 // defaults and coercion honesty only. AC-null-until-filled blocks initiative
 // (read side: npcCombatService #1178).
 //
-// Full export census: ABILITY_ABBR, ABILITY_LABELS, ATTITUDE_OPTIONS,
-// ATTITUDE_COLORS, getDefaultFormData, cleanNPCData, getAttitudeStyle — all
-// covered here; consumers: NPCs.jsx (defaults+clean), NPCListItem.jsx
-// (getAttitudeStyle → React style prop, so camelCase suffixes are pinned),
-// NPCRoleplayForm.jsx (ATTITUDE_OPTIONS), NPCStatBlockForm (ability lists).
-//
-// Old → new map (16 it-blocks → 10):
-//   ABILITY_ABBR + ABILITY_LABELS goldens        → 1 combined golden
-//   ATTITUDE_OPTIONS keys + ATTITUDE_COLORS shape → 1 options golden + key-parity
-//   (colors content re-pinned via getAttitudeStyle goldens; loop dropped)
-//   full default golden / overrides / fresh-nested → kept (overrides strengthened)
-//   clone / no-mutate / null-AC silent / parse-log / zero-AC / undef-name
-//                                                  → 1 immutability test + AC rule table
-//   hitPoints blanking                             → HP rule table
-//   style props / per-attitude goldens / fallback→ 5-row it.each golden + fallback
-//   (props-exist test vacuous vs golden; new-object-per-call dropped —
-//    style objects are read-only React props, not mutated like form state)
+// Export census (8): ABILITY_ABBR, ABILITY_LABELS, ATTITUDE_OPTIONS,
+// ATTITUDE_COLORS, getDefaultFormData, cleanNPCData, getAttitudeStyle are
+// pinned here; projectNPCForRefine (refine-lane projection, consumed by
+// NPCFormModal.jsx) is pinned consumer-side in NPCFormModal.ai-refine.test.jsx
+// — do NOT duplicate it here. Consumers: NPCs.jsx (defaults+clean),
+// NPCListItem.jsx (getAttitudeStyle → React style prop, so camelCase suffixes
+// are pinned), NPCRoleplayForm.jsx (ATTITUDE_OPTIONS), NPCStatBlockForm
+// (ability lists).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   ABILITY_ABBR,
@@ -41,9 +32,9 @@ describe('npcFormUtils', () => {
     it('pins the six ability abbreviations and their uppercase labels', () => {
       expect(ABILITY_ABBR).toEqual(['str', 'dex', 'con', 'int', 'wis', 'cha']);
       // #1006 fix#363: hand-typed uppercase-label golden trimmed as low-value —
-      // key-set stays exact here; the LABEL bytes are pinned consumer-side where
-      // they render verbatim: NPCStatBlockForm.jsx:134 prints ABILITY_LABELS[ab]
-      // and NPCStatBlockForm.test.jsx:86 pins the rendered list against the map.
+      // labels are the trivial uppercasing of the abbrevs pinned above. The
+      // key-set stays exact here; NPCStatBlockForm.test.jsx:86 pins rendered
+      // rows against this map (render==map consistency).
       expect(Object.keys(ABILITY_LABELS)).toEqual(ABILITY_ABBR);
     });
 

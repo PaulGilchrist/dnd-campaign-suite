@@ -1,22 +1,33 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── aoeService lane: area-target orchestration only ─────────────────
 // Cite table (owners consulted, not re-driven here):
 //   shape geometry / exact-cell hits .... SpellOverlay.test.js (hitTestOverlay mocked)
 //   save prompt internals ............... conditionSaveService CANON #1005
-//   corona util scoping (dmg-type/elist)  coronaAuraUtils.test.js sync-lane describe
+//   corona util scoping (dmg-type/elist/
+//   range gate/gridless leniency) ....... coronaAuraUtils.test.js sync-lane describe
 //   post-save damage arithmetic ......... applyDamage.helpers.test.js #1182
 //   evasion save-type matching .......... evasionUtils.test.js (hasEvasionForSave mocked)
 //   ability-scoped te predicate ......... targetEffectDefinitions (real code runs here)
+//   circle_of_power te predicate ........ circleOfPowerHandler.test.js
 // This file's faces: merged players+placedItems selection output, per-NPC
 // roll→compute→apply wiring with full-output goldens (#1160), te rider apply
-// vs consume byte-distinct legs (#903), soulstitch zero-damage, prompt payload
-// + guid allocation, degenerate honest refusals (#945), heightenTarget legs.
+// (NPC lane) vs never-consume (player lane) byte-distinct legs (#903),
+// soulstitch zero-damage, prompt payload + guid allocation, degenerate honest
+// refusals (#945), heightenTarget legs, circle_of_power advantage leg, corona
+// mapData-threading + damage-type threading into the sync lane (both faces).
 // Old->new map: getAffectedCreatures 8→2; processAoeNpcs 15→9 (happy golden +
 // fail/precedence/null folded; dcSuccess+evasion folded; multi+mixed folded;
-// soulstitch 2→1; rider apply+consume 2→1; corona negs dropped→util owner);
+// soulstitch 2→1; rider apply+consume 2→1; corona negs dropped→util owner).
 // sendAoePlayerSaves 8→5 (param dupes folded into full-output golden).
+// 2026-12-11 pass: processAoeNpcs 9→10 (dropped the CLA-063 sync-wiring dup —
+// the range-regression test proves the OR + mapData threading and the util
+// owner covers the fallback/type gates; added the circle_of_power advantage
+// leg, the only uncovered modifier position); sendAoePlayerSaves 5→4 (rider +
+// heighten + ability-scoped folds consolidated into one sequential test);
+// corona damage-type-threading leg added to both faces; dead getStore mock
+// dropped, deleteRuntimeKey (real import of targetEffectsBucket) added.
 
 // ── Mocks BEFORE imports ────────────────────────────────────────────
 
@@ -38,14 +49,16 @@ vi.mock('../../ui/utils.js', () => ({
   default: { guid: vi.fn() }
 }));
 
+// deleteRuntimeKey: real import of targetEffectsBucket (the drain-to-evict
+// lane) — kept defined so an emptied-bucket path can never TypeError the mock.
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
-  getStore: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
 }));
 
 // Corona sync lane runs REAL (getCoronaSaveDisadvantageSync); its participant
-// fallback hits this combat-summary cache — kept cold by default for legacy pins.
+// fallback hits this combat-summary cache — kept cold by default.
 vi.mock('../../encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(),
   getCombatContext: vi.fn(),
@@ -69,7 +82,7 @@ import {
 } from './applyDamage.js';
 import { sendSavePrompt } from '../../combat/conditions/savePromptService.js';
 import utils from '../../ui/utils.js';
-import { getRuntimeValue, setRuntimeValue, getStore } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -123,7 +136,6 @@ beforeEach(() => {
   normalizeSaveType.mockImplementation((t) => t);
   getRuntimeValue.mockReturnValue(null);
   getCombatSummary.mockReturnValue(null);
-  getStore.mockReturnValue({ keys: () => [] });
   hasEvasionForSave.mockReturnValue(false);
 });
 
@@ -209,6 +221,24 @@ describe('processAoeNpcs', () => {
       ignoreResistance: false,
       attackerName: 'TestHero',
     });
+  });
+
+  // The advantage position of the roll wiring: circle_of_power te on the
+  // target flips it true (predicate owner: circleOfPowerHandler.test.js; the
+  // false leg is pinned cold by the happy-path golden above).
+  it('circle_of_power te on the target grants save advantage', () => {
+    const goblin = createNpcCreature('Goblin');
+    getRuntimeValue.mockImplementation((key, prop) =>
+      (key === 'campaign' && prop === 'targetEffects')
+        ? [{ target: 'Goblin', effect: 'circle_of_power' }]
+        : null);
+    rollSaveForCreature.mockReturnValue({ success: false, roll: 5, bonus: 0 });
+    computeDamageAfterEvasion.mockReturnValue(6);
+    applyDamageToTarget.mockReturnValue({ finalDamage: 6, newHp: 14 });
+
+    processAoeNpcs(npcArgs(goblin));
+
+    expect(rollSaveForCreature).toHaveBeenCalledWith(goblin, 'dexterity', 15, false, true);
   });
 
   it('failed save takes full damage; applyDamageToTarget result wins over compute, null apply falls back', () => {
@@ -368,29 +398,14 @@ describe('processAoeNpcs', () => {
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('CLA-063: corona sunlight_aura disadvantages a listed enemy on Fire saves (sync lane)', () => {
-    getCombatSummary.mockReturnValue(makeCombatSummary([createPlayerCreature('TestHero')]));
-    getRuntimeValue.mockImplementation((key, prop) => {
-      if (key === 'TestHero' && prop === 'activeBuffs') {
-        return [{ effect: 'sunlight_aura', enemiesDisadvantageSaves: ['Fire', 'Radiant'] }];
-      }
-      if (key === 'TestHero' && prop === 'coronaOfLightEnemies') return ['Goblin'];
-      return null;
-    });
-    rollSaveForCreature.mockReturnValue({ success: false, roll: 5, bonus: 0 });
-    computeDamageAfterEvasion.mockReturnValue(6);
-    applyDamageToTarget.mockReturnValue({ finalDamage: 6, newHp: 14 });
-
-    processAoeNpcs(npcArgs(createNpcCreature('Goblin')));
-
-    expect(rollSaveForCreature).toHaveBeenCalledWith(expect.objectContaining({ name: 'Goblin' }), 'dexterity', 15, true, false);
-  });
-
   // Regression lock (bug-corona-save-disadvantage-ignores-60ft-range.md): the
   // threaded mapData lets the sync corona lane MEASURE bearer↔victim distance —
   // a victim 65 ft from the bearer on the active map must NOT pay disadvantage,
-  // while the in-range twin still does.
-  it('corona range is measured from mapData tokens: 65 ft victim NOT disadvantaged, 60 ft twin is', () => {
+  // while the in-range twin still does. Same positioned near pair on a
+  // non-Fire/Radiant save pays NOTHING — the lane must thread damageType into
+  // the util's CLA-063 type gate (util internals owned by
+  // coronaAuraUtils.test.js; this pins aoeService's threading + the OR).
+  it('corona sync lane: 65 ft victim NOT disadvantaged, 60 ft twin is, Cold saves never are', () => {
     getCombatSummary.mockReturnValue(makeCombatSummary([createPlayerCreature('TestHero')]));
     getRuntimeValue.mockImplementation((key, prop) => {
       if (key === 'TestHero' && prop === 'activeBuffs') {
@@ -416,6 +431,9 @@ describe('processAoeNpcs', () => {
     };
     processAoeNpcs(npcArgs(createNpcCreature('Goblin'), { mapData: nearMapData }));
     expect(rollSaveForCreature).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Goblin' }), 'dexterity', 15, true, false);
+
+    processAoeNpcs(npcArgs(createNpcCreature('Goblin'), { mapData: nearMapData, damageType: 'Cold' }));
+    expect(rollSaveForCreature).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Goblin' }), 'dexterity', 15, false, false);
   });
 
   it('heightenTarget disadvantages the named target only', () => {
@@ -470,7 +488,7 @@ describe('sendAoePlayerSaves', () => {
     ]);
   });
 
-  it('CLA-063: prompt carries corona sunlight_aura disadvantage for a listed enemy vs Fire', () => {
+  it('CLA-063: prompt carries corona sunlight_aura disadvantage for a listed enemy vs Fire, never vs Cold', () => {
     const hero = createPlayerCreature('Hero');
     utils.guid.mockReturnValue('guid-coro');
     getCombatSummary.mockReturnValue(makeCombatSummary([createPlayerCreature('Wizard')]));
@@ -484,56 +502,49 @@ describe('sendAoePlayerSaves', () => {
 
     sendAoePlayerSaves({ affected: [{ creature: hero }], ...PLAYER_SAVE_ARGS });
 
-    expect(sendSavePrompt).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
+    expect(sendSavePrompt).toHaveBeenNthCalledWith(1, 'TestCampaign', expect.objectContaining({
       targetName: 'Hero',
       damageType: 'Fire',
       disadvantage: true,
     }));
+
+    // damageType threading: the same listed enemy vs a non-aura type pays nothing.
+    sendAoePlayerSaves({ affected: [{ creature: hero }], ...PLAYER_SAVE_ARGS, damageType: 'Cold' });
+
+    expect(sendSavePrompt).toHaveBeenLastCalledWith('TestCampaign', expect.objectContaining({
+      targetName: 'Hero',
+      damageType: 'Cold',
+      disadvantage: false,
+    }));
   });
 
-  it('prompt disadvantage from rider te (never consumed on this lane) and from heightenTarget only', () => {
+  // Every disadvantage source on the player lane folds into the prompt
+  // payload — and unlike the NPC lane (where the rider is consumed), NONE of
+  // them are ever written back: the store stays read-only for the roller.
+  it('prompt disadvantage folds rider te, heightenTarget and ability-scoped te (MA-1352) — never consumed', () => {
     const hero = createPlayerCreature('Hero');
-    utils.guid.mockReturnValue('guid-rider');
-    getRuntimeValue.mockImplementation((key, prop) =>
-      (key === 'campaign' && prop === 'targetEffects')
-        ? [{ target: 'Hero', effect: 'disadvantage_on_next_save' }]
-        : null);
+    utils.guid.mockReturnValue('guid-fold');
+    const seedTe = (rows) => getRuntimeValue.mockImplementation((key, prop) =>
+      (key === 'campaign' && prop === 'targetEffects') ? rows : null);
+    const promptDisadvantage = (overrides) => {
+      sendAoePlayerSaves({ affected: [{ creature: hero }], ...PLAYER_SAVE_ARGS, ...overrides });
+      return sendSavePrompt.mock.lastCall[1].disadvantage;
+    };
 
-    sendAoePlayerSaves({ affected: [{ creature: hero }], ...PLAYER_SAVE_ARGS });
-    expect(sendSavePrompt).toHaveBeenLastCalledWith('TestCampaign', expect.objectContaining({
-      targetName: 'Hero', disadvantage: true,
-    }));
-    // Player lane is read-only on the store — the rider survives for the roller.
+    seedTe([{ target: 'Hero', effect: 'disadvantage_on_next_save' }]);
+    expect(promptDisadvantage()).toBe(true);
+    // The rider survives for the roller — player lane never writes the bucket.
     expect(setRuntimeValue).not.toHaveBeenCalled();
 
-    getRuntimeValue.mockReturnValue(null);
-    sendAoePlayerSaves({ affected: [{ creature: hero }], ...PLAYER_SAVE_ARGS, heightenTarget: 'Hero' });
-    expect(sendSavePrompt).toHaveBeenLastCalledWith('TestCampaign', expect.objectContaining({
-      targetName: 'Hero', disadvantage: true,
-    }));
+    seedTe(null);
+    expect(promptDisadvantage({ heightenTarget: 'Hero' })).toBe(true);
+    expect(promptDisadvantage({ heightenTarget: 'Someone Else' })).toBe(false);
 
-    sendAoePlayerSaves({ affected: [{ creature: hero }], ...PLAYER_SAVE_ARGS, heightenTarget: 'Someone Else' });
-    expect(sendSavePrompt).toHaveBeenLastCalledWith('TestCampaign', expect.objectContaining({
-      targetName: 'Hero', disadvantage: false,
-    }));
-  });
+    // Ability-scoped te (Psychic Gray Ooze 1): pays on the scoped ability only.
+    seedTe([{ target: 'Hero', effect: 'ability_save_disadvantage', ability: 'int', source: 'Psychic Gray Ooze 1' }]);
+    expect(promptDisadvantage({ saveType: 'INT' })).toBe(true);
+    expect(promptDisadvantage({ saveType: 'DEX' })).toBe(false);
 
-  it('MA-1352: ability-scoped te disadvantages only the matching save type', () => {
-    const hero = createPlayerCreature('Hero');
-    utils.guid.mockReturnValue('guid-ability');
-    getRuntimeValue.mockImplementation((key, prop) =>
-      (key === 'campaign' && prop === 'targetEffects')
-        ? [{ target: 'Hero', effect: 'ability_save_disadvantage', ability: 'int', source: 'Psychic Gray Ooze 1' }]
-        : null);
-
-    sendAoePlayerSaves({ affected: [{ creature: hero }], ...PLAYER_SAVE_ARGS, saveType: 'INT' });
-    expect(sendSavePrompt).toHaveBeenLastCalledWith('TestCampaign', expect.objectContaining({
-      targetName: 'Hero', disadvantage: true,
-    }));
-
-    sendAoePlayerSaves({ affected: [{ creature: hero }], ...PLAYER_SAVE_ARGS, saveType: 'DEX' });
-    expect(sendSavePrompt).toHaveBeenLastCalledWith('TestCampaign', expect.objectContaining({
-      targetName: 'Hero', disadvantage: false,
-    }));
+    expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 });

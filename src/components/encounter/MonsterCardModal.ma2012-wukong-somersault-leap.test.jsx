@@ -1,39 +1,39 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // MA-2012 regression: Sun Wukong "Somersault Leap" (legendary_actions[2])
 // shipped {name, description} only — the generic MA-0021 "Expend Legendary"
-// chip (MonsterAction.jsx:220) SPENT one use unconditionally (resolveLegendaryRow
-// expendLegendaryUse :920) and resolved NOTHING: no advisory, no ability_check,
-// no delegates_to, no numeric fields — resolveLegendaryRowMechanic fell through
-// every branch into the MA-0510 console.error dead-end (:776, live-confirmed
-// 2026-10-13: legal-boundary press burned {max:3, used:0→1}, ability_use
-// spend-line-only log, popup null, console ERROR 'no resolvable mechanic').
+// chip SPENT one use unconditionally and resolved NOTHING: no advisory, no
+// ability_check, no delegates_to, no numeric fields — resolveLegendaryRowMechanic
+// fell through every branch into the MA-0510 console.error dead-end (legal-boundary
+// press burned {max:3, used:0→1}, spend-line-only log, popup null, console ERROR).
 //
-// FIX shape = MA-1944 option-A / MA-1990-1991 flat-advisory precedent, byte-
-// twin of the MA-1936 King Kong Climbing Dash row: flat `advisory:
-// "somersault_leap"` + `advisory_message` carrying the RAW clause ("flies up to
-// his full fly Speed (300 ft.) without provoking Opportunity Attacks"). Movement
-// distance + no-OA suppression are structurally unexpressible (§398/§70 — no
-// moveToken/setTokenPos consumers; opportunity consumers are PC-side only) —
-// advisory pins the honest GM-enforced advisory seam, never a fabricated
-// movement consumer. Advisory PREEMPTS the numeric/delegate legs
-// (resolveLegendaryRowMechanic :755-761, after the gate spend) → honest
-// record-only spend. delegates_to is NOT co-authored (MA-1975 exclusivity —
-// the delegate lane :895-905 replaces mechanicAction before the advisory branch
-// could inspect the child).
+// FIX shape = MA-1944 option-A / MA-1990-1991 flat-advisory precedent, byte-twin
+// of the MA-1936 King Kong Climbing Dash row: flat `advisory: "somersault_leap"` +
+// `advisory_message` carrying the RAW clause ("flies up to his full fly Speed
+// (300 ft.) without provoking Opportunity Attacks"). Movement distance + no-OA
+// suppression are structurally unexpressible — advisory pins the honest GM-enforced
+// advisory seam, never a fabricated movement consumer. Advisory PREEMPTS the
+// numeric/delegate legs → honest record-only spend. delegates_to is NOT co-authored
+// (MA-1975 exclusivity).
 //
-// Trim fold (#751 carried rec): this file pins ONLY the Somersault-Leap-unique
-// faces — the flat-advisory row fingerprint (exact keys BY NAME + RAW clause +
-// MA-1883 name-cost parse folded = 1, plain press) plus the Wukong-only header/
-// sibling economy (no sibling Wukong file owns it) and the honest press (chip
-// render folded into press: spend 1, advisory popup + record-only ability_use,
-// zero rolls, NO console MA-0510). Shared refusal gates are owned elsewhere and
-// are NOT re-pinned here: same-boundary turn latch →
-// MonsterCardModal.legendary-uses.test.jsx :309-316 (per #735/#744/#751/#753);
-// exhausted pool → same file :195-212; cost-shortfall →
-// MonsterCardModal.ma1883-demogorgon-legendary-cast-spell.test.jsx :216-224
-// (+ service twin monsterLegendaryUses.ma1883-demogorgon-cast-a-spell.test.js
-// :238-242); own-turn refusal → MonsterCardModal.pounce-shadow-dragon.test.jsx
-// :300-305.
+// 2026-12-11 drift re-pin (owner data-hygiene commits b6fbb95eb/904314a00/c8e8ee73c
+// on public/data/monsters.json): the "(advisory record: …)" authoring label was
+// stripped from the row copy — advisory_message now ends in the surviving
+// GM-directive "— GM-enforced movement." (sensible rendering: rules meaning intact,
+// internal vocabulary gone). The "advisory record" fragment survives ONLY in the
+// service-owned MA-0058 invisibility fallback branch; this row's popup/log pins
+// prove the row-copy branch wins (byte-exact + /invisibility/ negative).
+//
+// Coverage ownership: this file pins ONLY the Somersault-Leap-unique faces —
+// flat-advisory row fingerprint (exact keys BY NAME + byte-exact row copy +
+// MA-1883 name-cost parse = 1, plain press), the Wukong-only Club delegate sibling
+// and header identity, and the honest press (spend 1 with byte-exact arithmetic,
+// advisory popup + record-only ability_use, zero rolls, NO console MA-0510).
+// Shared refusal gates live elsewhere (NOT re-pinned here): same-boundary turn
+// latch + exhausted pool → MonsterCardModal.legendary-uses.test.jsx; cost-shortfall
+// → MonsterCardModal.ma1883-demogorgon-legendary-cast-spell.test.jsx; own-turn →
+// MonsterCardModal.pounce-shadow-dragon.test.jsx. Locking Word economy + header
+// name/uses → saveProcessing.ma2013-sun-wukong-locking-word.test.js (verified
+// green 2026-12-11; its :43-44/:69 pins made this file's duplicate copies redundant).
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -121,32 +121,26 @@ const wukong = () => monsters.find(m => m.index === 'sun-wukong');
 const legendaryRows = () => wukong().legendary_actions;
 const leapRow = () => legendaryRows().find(a => a.name === 'Somersault Leap');
 
-// ---- disk fingerprint (folded: row + economy + cost parse, one lock) ----
+// ---- disk fingerprint (folded: row + header identity + cost parse, one lock) ----
 describe('MA-2012 disk fingerprint: Sun Wukong Somersault Leap flat advisory (MA-1944 option-A / MA-1936 King Kong byte-twin shape)', () => {
-  it('leap row keys exactly [name, advisory, advisory_message, description] — advisory "somersault_leap", RAW clause carried, description byte-unchanged, MA-1883 name-cost 1 (exact keys prove no delegates_to/numeric/economy co-authorship — MA-1975 exclusivity: the delegate lane :895-905 replaces mechanicAction before the advisory branch :755 can inspect the child) — header economy and siblings byte-intact (uses:3 gate behind the press below, Club delegate child, Locking Word cost-2 save child)', () => {
+  it('leap row keys exactly [name, advisory, advisory_message, description] — advisory "somersault_leap", row copy byte-exact (RAW clause + surviving "— GM-enforced movement." directive; the stripped "(advisory record: …)" label must NEVER come back), description byte-unchanged, MA-1883 name-cost 1 (exact keys prove no delegates_to/numeric/economy co-authorship — MA-1975 exclusivity) — header identity + Club delegate sibling + 4-row economy intact (uses:3 gate + Locking Word save child owned by ma2013 sibling)', () => {
     const row = leapRow();
     expect(Object.keys(row)).toEqual(['name', 'advisory', 'advisory_message', 'description']);
     expect(row.name).toBe('Somersault Leap');
     expect(row.advisory).toBe('somersault_leap');
-    expect(row.advisory_message).toContain('flies up to his full fly Speed');
-    expect(row.advisory_message).toContain('300 ft.');
-    expect(row.advisory_message).toContain('without provoking Opportunity Attacks');
-    expect(row.advisory_message).toMatch(/advisory record/);
-    expect(row.advisory_message).toMatch(/GM-enforced/);
+    // Byte-exact row copy — supersedes the old fragment regexes; any meaning-losing
+    // strip (or label re-injection) fails here.
+    expect(row.advisory_message).toBe('flies up to his full fly Speed (300 ft.) without provoking Opportunity Attacks — GM-enforced movement.');
     expect(row.description).toBe('Sun Wukong flies up to his full fly Speed without provoking Opportunity Attacks.');
     // Plain press — the spend the fix makes honest (behaviorally re-pinned below).
     expect(legendaryActionCost(row)).toBe(1);
-    // Wukong-only economy: no sibling Wukong test file owns this, and the
-    // press describe's {max: 3} is otherwise a bare mock with no disk anchor.
-    const h = legendaryRows()[0];
-    expect(h.name).toBe('Legendary Action Uses: 3');
-    expect(h.uses).toBe(3);
-    expect(legendaryHeaderAction(wukong())).toBe(h);
+    // Wukong-only economy anchors the press's {max: 3}/{used: 0→1} below; the
+    // header row name/uses literals + Locking Word save_dc/save_type are owned by
+    // saveProcessing.ma2013-sun-wukong-locking-word.test.js :69/:43-44 (green) —
+    // not re-pinned here. Club delegate child has NO sibling owner; keep it.
+    expect(legendaryHeaderAction(wukong())).toBe(legendaryRows()[0]);
     expect(legendaryRows()[1].name).toBe('Club');
     expect(legendaryRows()[1].delegates_to).toBe('Ruyi Jingu Bang');
-    expect(legendaryRows()[3].name).toBe('Locking Word (Costs 2 Actions)');
-    expect(legendaryRows()[3].save_dc).toBe(24);
-    expect(legendaryRows()[3].save_type).toBe('Wisdom');
     expect(legendaryRows().length).toBe(4);
   });
 });
@@ -177,11 +171,8 @@ describe('MA-2012 MonsterCardModal press: Somersault Leap spends 1 then lands th
     return Array.from(document.querySelectorAll('.mc-action')).find(r => (r.querySelector('strong')?.textContent || '').startsWith(name));
   }
 
-  // Refusal faces deliberately NOT re-pinned (fold rec #751, precedents
-  // #735/#744/#753): same-boundary turn latch → legendary-uses.test.jsx
-  // :309-316; exhausted pool → same file :195-212; cost-shortfall →
-  // ma1883-demogorgon modal :216-224 (+ service twin :238-242);
-  // own-turn → pounce-shadow-dragon :300-305.
+  // Refusal faces deliberately NOT re-pinned (see header comment): shared gates
+  // are owned by legendary-uses / ma1883-demogorgon / pounce-shadow-dragon files.
   it('gated Expend chip renders, press spends 1 and lands advisory popup + advisory ability_use record with the RAW clause — zero rolls, NO console MA-0510', async () => {
     renderWukong({ max: 3, used: 0 });
     const chip = laRow('Somersault Leap').querySelector('.mc-dice-link-legendary');
@@ -192,17 +183,29 @@ describe('MA-2012 MonsterCardModal press: Somersault Leap spends 1 then lands th
     fireEvent.click(chip);
     await waitFor(() => expect(runtime.store['Sun Wukong 1.monsterLegendaryUses']).toEqual({ max: 3, used: 1 }));
     await waitFor(() => expect(addEntry).toHaveBeenCalled());
+
+    // Popup: byte-exact interpolation of the row copy (row-copy branch wins —
+    // the MA-0058 invisibility fallback would contain "invisibility"/"casts").
     const popups = setPopupHtml.mock.calls.map(c => String(c[0]));
-    expect(popups.some(h => /Legendary Action — Somersault Leap/.test(h) && h.includes('flies up to his full fly Speed') && h.includes('300 ft.') && /GM-enforced/.test(h))).toBe(true);
+    const advisoryPopups = popups.filter(h => h.includes('Legendary Action — Somersault Leap'));
+    expect(advisoryPopups).toHaveLength(1);
+    expect(advisoryPopups[0]).toBe('<div class="mc-prerequisite-refusal"><h3>Legendary Action — Somersault Leap</h3><p>Sun Wukong 1 flies up to his full fly Speed (300 ft.) without provoking Opportunity Attacks — GM-enforced movement.</p></div>');
+    expect(advisoryPopups[0]).not.toMatch(/invisibility/i);
+
+    // Spend log: exactly-once, byte-exact with spend arithmetic ("2 of 3 left").
     const entries = addEntry.mock.calls.map(c => c[1]);
-    const spend = entries.find(e => e.type === 'ability_use' && /expends a legendary use for Somersault Leap/.test(e.description));
-    expect(spend).toBeTruthy();
-    expect(spend.characterName).toBe('Sun Wukong 1');
-    const advisory = entries.find(e => e.type === 'ability_use' && e.abilityName === 'Somersault Leap' && /advisory record/.test(e.description));
-    expect(advisory).toBeTruthy();
-    expect(advisory.description).toContain('flies up to his full fly Speed');
-    expect(advisory.description).toContain('300 ft.');
-    expect(advisory.description).toMatch(/GM-enforced/);
+    const spends = entries.filter(e => e.type === 'ability_use' && /expends a legendary use for Somersault Leap/.test(e.description));
+    expect(spends).toHaveLength(1);
+    expect(spends[0].characterName).toBe('Sun Wukong 1');
+    expect(spends[0].description).toBe("Sun Wukong 1 expends a legendary use for Somersault Leap after Bandit 1's turn — 2 of 3 left (regain at the start of Sun Wukong 1's turn; 4 in lair advisory).");
+
+    // Advisory record log: exactly-once, byte-exact — the "/advisory record/"
+    // fragment is gone from row copy (2026-12-11 strip); the surviving shape is
+    // "<monster> legendary action <row>: <monster> <advisory_message>".
+    const advisories = entries.filter(e => e.type === 'ability_use' && e.abilityName === 'Somersault Leap' && /legendary action Somersault Leap:/.test(e.description));
+    expect(advisories).toHaveLength(1);
+    expect(advisories[0].description).toBe('Sun Wukong 1 legendary action Somersault Leap: Sun Wukong 1 flies up to his full fly Speed (300 ft.) without provoking Opportunity Attacks — GM-enforced movement.');
+
     // advisory is record-only: no roll, no damage, no save, no movement transport.
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
     expect(ROLLERS.rollDamage).not.toHaveBeenCalled();

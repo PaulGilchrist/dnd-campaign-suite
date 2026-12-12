@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // MA-1991 regression: Simurgh "Soothing Cry (Costs 2 Actions)"
 // (legendary_actions[3]) shipped {name, delegates_to:null, description} only —
 // the MA-1936/MA-1990 twin: the generic MA-0021 Expend chip SPENT TWO
@@ -23,12 +23,24 @@
 // pin here) and the honest press (spend 2 from the ROW NAME, advisory popup +
 // record-only ability_use, zero rolls, ZERO condition grants, NO console
 // MA-0510). Shared refusal gates are owned elsewhere and are NOT re-pinned
-// here: same-boundary turn latch → MonsterCardModal.legendary-uses.test.jsx
-// :309-316; exhausted pool → same file :195-212; cost-2 shortfall →
-// MonsterCardModal.ma1883-demogorgon-legendary-cast-spell.test.jsx :216-224
-// (+ service twin monsterLegendaryUses.ma1883-demogorgon-cast-a-spell.test.js
-// :238-242); own-turn → MonsterCardModal.pounce-shadow-dragon.test.jsx
-// :300-305. Chip-render folded into the press per #752's ma1990 exemplar.
+// here: same-boundary turn latch + exhausted pool →
+// MonsterCardModal.legendary-uses.test.jsx ("MA-0021 turn latch", "MA-0070
+// exhausted"); cost-2 shortfall →
+// MonsterCardModal.ma1883-demogorgon-legendary-cast-spell.test.jsx
+// ("economy refusals burn nothing") (+ service twin
+// monsterLegendaryUses.ma1883-demogorgon-cast-a-spell.test.js); own-turn →
+// MonsterCardModal.pounce-shadow-dragon.test.jsx ("own-turn click refuses
+// honestly"). Chip-render folded into the press per #752's ma1990 exemplar.
+//
+// Drift re-pin 2026-12-11 (merge 09b68d2e2: 904314a00/c8e8ee73c prose hygiene):
+// the row's advisory_message lost its internal "advisory record: condition-end
+// transport …" engine clause and the "the engine spends 2 per press" tail;
+// every RULES directive survives (RAW text, GM-enforced, canonical cost).
+// Pins re-set byte-exact to the surviving disk string — a future meaning-losing
+// strip fails HERE. The dead /advisory record/ log lookup is replaced by a
+// byte-exact record pin (buildLegendaryAdvisoryLog interpolates the row copy).
+// The ma1990 twin (live, green) owns the Healing-Breath row fingerprint
+// byte-exact, so the header test no longer re-checks heal.advisory.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -124,24 +136,23 @@ describe('MA-1991 disk fingerprint: Simurgh Soothing Cry flat advisory (MA-1944/
     expect(row.name).toBe('Soothing Cry (Costs 2 Actions)');
     expect(row.delegates_to).toBe(null);
     expect(row.advisory).toBe('soothing_cry');
-    expect(row.advisory_message).toContain('Each ally within 60 ft. is calmed');
-    expect(row.advisory_message).toContain('Charmed, Frightened, or Confused');
-    expect(row.advisory_message).toMatch(/GM-enforced/);
-    expect(row.advisory_message).toMatch(/spends 2 per press/);
+    // Drift re-pin 2026-12-11: byte-exact surviving copy (the strips removed the
+    // "advisory record: condition-end transport …" engine clause and the
+    // "the engine spends 2 per press" tail only — the RAW text, GM-enforced and
+    // canonical-cost directives all survive).
+    expect(row.advisory_message).toBe('Each ally within 60 ft. is calmed, ending one effect causing them to be Charmed, Frightened, or Confused — ending the Charmed, Frightened, or Confused effects is GM-enforced. Canonical cost is 2 legendary uses.');
     expect(row.description).toBe('Each ally within 60 ft. is calmed, ending one effect causing them to be Charmed, Frightened, or Confused.');
     // The spend the fix makes honest (behaviorally re-pinned by the press below).
     expect(legendaryActionCost(row)).toBe(2);
   });
 
-  it('header economy and siblings byte-intact (header uses:3, Talon delegate child, Healing Breath keeps healing_breath advisory) — SIMURGH HEADER SOLE-HOME per ma1990 fold', () => {
+  it('header economy and siblings byte-intact (header uses:3, Talon delegate child) and the card carries exactly 4 legendary rows — SIMURGH HEADER SOLE-HOME per ma1990 fold', () => {
     const h = legendaryRows()[0];
     expect(h.name).toBe('Legendary Action Uses: 3');
     expect(h.uses).toBe(3);
     expect(legendaryHeaderAction(simurgh())).toBe(h);
     expect(legendaryRows()[1].name).toBe('Talon');
     expect(legendaryRows()[1].delegates_to).toBe('Talon');
-    const heal = legendaryRows().find(a => a.name === 'Healing Breath (Costs 2 Actions)');
-    expect(heal.advisory).toBe('healing_breath');
     expect(legendaryRows().length).toBe(4);
   });
 });
@@ -173,11 +184,10 @@ describe('MA-1991 MonsterCardModal press: Soothing Cry spends 2 then lands the a
   }
 
   // Refusal faces deliberately NOT re-pinned (fold rec #752, precedents
-  // #735/#744/#751): same-boundary turn latch → legendary-uses.test.jsx
-  // :309-316; exhausted pool → same file :195-212; cost-2 shortfall →
-  // ma1883-demogorgon modal :216-224 (+ service twin :238-242);
-  // own-turn → pounce-shadow-dragon :300-305.
-  it('gated Expend chip renders, press spends 2 (3->1 left) and lands advisory popup + advisory ability_use record with the RAW text — zero rolls, ZERO condition grants, NO console MA-0510', async () => {
+  // #735/#744/#751): same-boundary turn latch + exhausted pool →
+  // legendary-uses.test.jsx; cost-2 shortfall → ma1883-demogorgon modal
+  // (+ service twin); own-turn → pounce-shadow-dragon.test.jsx.
+  it('gated Expend chip renders, press spends 2 (3->1 left) and lands the advisory popup + byte-exact advisory ability_use record — zero rolls, ZERO condition grants, NO console MA-0510', async () => {
     renderSimurgh({ max: 3, used: 0 });
     const chip = laRow('Soothing Cry').querySelector('.mc-dice-link-legendary');
     expect(chip).not.toBe(null);
@@ -186,18 +196,26 @@ describe('MA-1991 MonsterCardModal press: Soothing Cry spends 2 then lands the a
 
     fireEvent.click(chip);
     await waitFor(() => expect(runtime.store['Simurgh 1.monsterLegendaryUses']).toEqual({ max: 3, used: 2 }));
-    await waitFor(() => expect(addEntry).toHaveBeenCalled());
-    const popups = setPopupHtml.mock.calls.map(c => String(c[0]));
-    expect(popups.some(h => /Legendary Action — Soothing Cry \(Costs 2 Actions\)/.test(h) && h.includes('Each ally within 60 ft. is calmed') && h.includes('Charmed, Frightened, or Confused') && /GM-enforced/.test(h))).toBe(true);
+    await waitFor(() => expect(setPopupHtml).toHaveBeenCalledTimes(1));
+    // the advisory popup is the row's own surviving copy — byte-exact, and the
+    // MA-0058 invisibility fallback copy never appears.
+    const popup = String(setPopupHtml.mock.calls[0][0]);
+    expect(popup).toBe('<div class="mc-prerequisite-refusal"><h3>Legendary Action — Soothing Cry (Costs 2 Actions)</h3><p>Simurgh 1 Each ally within 60 ft. is calmed, ending one effect causing them to be Charmed, Frightened, or Confused — ending the Charmed, Frightened, or Confused effects is GM-enforced. Canonical cost is 2 legendary uses.</p></div>');
+    expect(popup).not.toMatch(/invisibility/i);
+
     const entries = addEntry.mock.calls.map(c => c[1]);
-    const spend = entries.find(e => e.type === 'ability_use' && /spends 2 legendary uses for Soothing Cry \(Costs 2 Actions\)/.test(e.description));
-    expect(spend).toBeTruthy();
-    expect(spend.characterName).toBe('Simurgh 1');
-    const advisory = entries.find(e => e.type === 'ability_use' && e.abilityName === 'Soothing Cry (Costs 2 Actions)' && /advisory record/.test(e.description));
-    expect(advisory).toBeTruthy();
-    expect(advisory.description).toContain('Each ally within 60 ft. is calmed');
-    expect(advisory.description).toContain('Charmed, Frightened, or Confused');
-    expect(advisory.description).toMatch(/GM-enforced/);
+    // spend lands exactly once with the honest MA-1883 multi-spend arithmetic.
+    const spends = entries.filter(e => e.type === 'ability_use' && e.abilityName === 'Soothing Cry (Costs 2 Actions)' && /spends 2 legendary uses/.test(e.description));
+    expect(spends).toHaveLength(1);
+    expect(spends[0].characterName).toBe('Simurgh 1');
+    expect(spends[0].description).toBe('Simurgh 1 spends 2 legendary uses for Soothing Cry (Costs 2 Actions) after Bandit 1\'s turn — 1 of 3 left (regain at the start of Simurgh 1\'s turn; 4 in lair advisory).');
+    // Drift re-pin 2026-12-11: the old /advisory record/ lookup keyed on the
+    // stripped engine vocabulary; the record is now pinned byte-exact off the
+    // surviving GM-enforced copy (exactly once, record-only).
+    const records = entries.filter(e => e.type === 'ability_use' && e.abilityName === 'Soothing Cry (Costs 2 Actions)' && /legendary action Soothing Cry/.test(e.description));
+    expect(records).toHaveLength(1);
+    expect(records[0].characterName).toBe('Simurgh 1');
+    expect(records[0].description).toBe('Simurgh 1 legendary action Soothing Cry (Costs 2 Actions): Simurgh 1 Each ally within 60 ft. is calmed, ending one effect causing them to be Charmed, Frightened, or Confused — ending the Charmed, Frightened, or Confused effects is GM-enforced. Canonical cost is 2 legendary uses.');
     // advisory is record-only: no roll, no damage, no save, and the
     // condition-END it describes never fabricates a grant (GM-enforced).
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // MA-1510: Sphinx of Wonder "Burst of Ingenuity" (reactions[0]) — formerly a
 // zero-affordance plain-text row: no automation (§60 gated lane unarmed),
 // uses:"2/Day" STRING unparseable by every usage parser (MA-1502 NaN gate →
@@ -26,8 +26,8 @@
 //
 // Family map (encounters/ monster-feature lanes):
 // - Generic gated-reaction chip arm/dispatch: MonsterCardHelpers.gated-reaction.test.js
-//   registry generics — this file pins ONLY the burst registry row (MonsterCardHelpers.js:1513,
-//   dispatcher :2282 cited, not re-driven).
+//   registry generics — this file pins ONLY the burst registry row (registry literal +
+//   getGatedMonsterReaction / resolveMonsterGatedReaction dispatcher cited, not re-driven).
 // - uses/latch/store machinery generics: monsterAbilityUses.test.js CANON (#1082, family CLOSED
 //   #1080-#1083) — cited, generics not re-driven here; this lane pins burst-scoped tuples only.
 // - Byte-twin defender lane: monsterGuardianProtection.test.js (MA-1463) owns guardian's
@@ -35,18 +35,16 @@
 // - advisory family CLOSED (#1084-#1090): 30-ft gridless advisory rides the grant log as
 //   honest copy only — pinned in the grant description bytes, no separate consumer.
 //
-// Old→new map (this file, trim pass):
-// - disk-row pin / registry arm / roller gate: kept verbatim (contract pins).
-// - economy gate: kept, tabled (+0-byte usedRound leg).
-// - grant press: strengthened — stamped buff now verbatim producer bytes, press writes now
-//   exact ordered campaign-pinned tuples, spend log exact bytes, bystander decoy survivor.
-// - no-roller + latch/uses press refusals + already-armed press: CONSOLIDATED → one it.each
-//   over all four refusal tokens (§235d zero-spend shape is identical; +no-clock +decoy legs).
-// - counter 2→1→0: trimmed to the middle press only — fresh press remaining:1 is owned by the
-//   grant test, press-at-0 refusal by the refusal table; only the storedUses-ride leg is new.
-// - consume fold + consumes-once: CONSOLIDATED into one store-faithful test (the old once-test
-//   hand-reset the store, proving nothing; now the strip write IS the store update).
-// - initiative/unarmed/null guards: strengthened — inert guards must not even READ the store.
+// Old→new map (this file, trim passes):
+// - 2026-12-11 trim: roller-gate unit test cut to the SELF-legality leg (no_target and
+//   already_armed legs are the resolver refusal table's jobs; happy-path roller return is
+//   the grant test's). Economy gate it.each cut to the single 0-byte usedRound leg
+//   (round/uses refusal bytes are the resolver refusal table's; the spend-tuple pass legs
+//   are the grant + second-press tests'). Bonus table drops the bonus:2 pass-through row
+//   (disk-row + grant tests pin it end to end). bonus:0 end-to-end + missing-saveBonus
+//   stamp CONSOLIDATED into one honest-zero it.each (identical consume/log legs).
+// - disk-row pin / registry arm / grant press / refusal table / second-press spread /
+//   consume fold / inert guards: kept verbatim (contract pins).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   isMonsterBurstOfIngenuityRow,
@@ -163,23 +161,14 @@ describe('MA-1510 disk row + registry arm', () => {
 });
 
 describe('MA-1510 roller + economy gates', () => {
-  it('roller gate: no_target refuses unarmed; SELF is RAW-legal ("the sphinx or another creature" — unlike the guardian twin there is NO self_target refusal); already-armed refuses a double arm', () => {
+  it('roller gate: SELF is RAW-legal ("the sphinx or another creature") — no self_target refusal, unlike the guardian twin (no_target/already_armed press refusals are owned by the refusal table below)', () => {
     const d = makeDeps();
-    expect(burstRollerGate({ cs: makeCs({ rollerArmed: false }), monsterName: SPHINX, getRV: d.getRV }).reason).toBe('no_target');
     const selfArmed = { creatures: [{ name: SPHINX, targetName: SPHINX }] };
     expect(burstRollerGate({ cs: selfArmed, monsterName: SPHINX, getRV: d.getRV }).roller.name).toBe(SPHINX);
-    const armed = makeDeps({ rollerBuffs: [{ effect: 'burst_of_ingenuity', oneShot: true }] });
-    expect(burstRollerGate({ cs: makeCs(), monsterName: SPHINX, getRV: armed.getRV }).reason).toBe('already_armed');
-    expect(burstRollerGate({ cs: makeCs(), monsterName: SPHINX, getRV: d.getRV }).roller.name).toBe(ROLLER);
   });
 
-  it.each([
-    { name: 'round latch refuses FIRST (fresh uses never reach the uses gate)', args: { currentRound: 3, usedRound: 3, storedUses: {} }, expected: { ok: false, reason: 'round' } },
-    { name: 'uses gate refuses at the numeric 2/Day limit', args: { currentRound: 3, usedRound: 2, storedUses: { burst_of_ingenuity: 2 } }, expected: { ok: false, reason: 'uses' } },
-    { name: 'fresh round, 1/2 spent: passes carrying the spend tuple', args: { currentRound: 3, usedRound: 2, storedUses: { burst_of_ingenuity: 1 } }, expected: { ok: true, used: 1, limit: 2 } },
-    { name: '0-byte usedRound is honest (never a phantom same-round latch)', args: { currentRound: 3, usedRound: 0, storedUses: {} }, expected: { ok: true, used: 0, limit: 2 } },
-  ])('$name', ({ args, expected }) => {
-    expect(burstOfIngenuityGate({ ...args, action: BURST_ROW })).toMatchObject(expected);
+  it('economy gate: 0-byte usedRound is honest — never a phantom same-round latch', () => {
+    expect(burstOfIngenuityGate({ currentRound: 3, usedRound: 0, storedUses: {}, action: BURST_ROW })).toEqual({ ok: true, used: 0, limit: 2 });
   });
 });
 
@@ -350,7 +339,6 @@ describe('#1091 bonus fallback honesty (zero-is-data, Number.isFinite gate)', ()
   });
 
   it.each([
-    { name: 'authored bonus:2 passes through', bonus: 2, expected: 2 },
     { name: 'authored bonus:0 stays 0 — never silently upgraded to 2', bonus: 0, expected: 0 },
     { name: 'missing bonus falls back to the documented RAW +2 default', bonus: undefined, expected: 2 },
     { name: 'null bonus is missing-not-zero: documented RAW +2 default', bonus: null, expected: 2 },
@@ -359,19 +347,11 @@ describe('#1091 bonus fallback honesty (zero-is-data, Number.isFinite gate)', ()
     expect(burstOfIngenuityBonus({ automation: { bonus } })).toBe(expected);
   });
 
-  it('bonus:0 is honest end to end: stamp carries saveBonus:0, the applied log reads "+0", consume returns bonus 0', () => {
-    const zeroRow = { ...BURST_ROW, automation: { ...BURST_ROW.automation, bonus: 0 } };
-    const buff = buildBurstOfIngenuityBuff(zeroRow, SPHINX, 3);
-    expect(buff.saveBonus).toBe(0);
-    let buffs = [buff];
-    getRuntimeValue.mockReturnValue(buffs);
-    setRuntimeValue.mockImplementation((key, prop, value) => { buffs = value; return Promise.resolve(); });
-    expect(consumeBurstOfIngenuityBuff(ROLLER, CAMPAIGN, { rollType: 'save', rollName: 'DEX' })).toEqual({ bonus: 0, applied: true });
-    expect(addEntry.mock.calls[0][1].description).toBe(`Burst of Ingenuity: +0 folded into ${ROLLER}'s save (DEX) — buff consumed.`);
-  });
-
-  it('producer-inconsistent legacy stamp missing saveBonus: fold and log both honestly 0 (+2 bytes unchanged)', () => {
-    let buffs = [{ effect: 'burst_of_ingenuity', grantedBy: SPHINX }];
+  it.each([
+    { name: 'producer-stamped bonus:0 (zero-is-data)', buff: () => buildBurstOfIngenuityBuff({ ...BURST_ROW, automation: { ...BURST_ROW.automation, bonus: 0 } }, SPHINX, 3) },
+    { name: 'producer-inconsistent stamp missing saveBonus', buff: () => ({ effect: 'burst_of_ingenuity', grantedBy: SPHINX }) },
+  ])('consume of a $name folds and logs honest 0', ({ buff }) => {
+    let buffs = [buff()];
     getRuntimeValue.mockReturnValue(buffs);
     setRuntimeValue.mockImplementation((key, prop, value) => { buffs = value; return Promise.resolve(); });
     expect(consumeBurstOfIngenuityBuff(ROLLER, CAMPAIGN, { rollType: 'check' })).toEqual({ bonus: 0, applied: true });

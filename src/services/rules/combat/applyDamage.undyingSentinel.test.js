@@ -1,28 +1,40 @@
-// @maintained-by-ai 2026-10-20
-// Lane: Undying Sentinel (Paladin feature) zero-HP interception through applyDamageToTarget.
-// Owns the Sentinel-unique contract: the drop-to-0 intercept return bytes (incl. interceptedFeature
-// identity from the ZERO_HP_INTERCEPTORS dispatch order, applyDamage.js :595-614), the heal formula
-// min(1 + 3 x paladin level, runtime-store max HP) (undyingSentinelService.js :26-35), the full
-// stamped write-set (currentHitPoints, once-per-long-rest latch, death-save stabilise, isDead,
-// unconscious-filter) — folded into ONE merged setRuntimeBatch POST (backlog 2026-11-15 PW,
-// CLA-092 write-batching / CharHitPoints db0ad4cf8 precedent), and the verbatim 'healing' log
-// entry (undyingSentinelService.js :54-64), and the loud throw when stored max HP is missing.
-// Not re-driven here:
-// - Generic resistance/save/HP arithmetic: applyDamage.helpers.test.js :53-196; entry guards and
-//   player HP bookkeeping: applyDamage.test.js :146-155 / :157-177; DC recalc: :334-366.
-// - Arcane Ward absorption through applyDamageToTarget: applyDamage.buffs.test.js :209 — a
-//   ward-absorbed hit never reaches 0, so the Sentinel silently passes on the same above-zero
-//   guard covered in the falsifier lane below.
-// - Manual-activation handler lane: DEAD-DELETED 2026-11-29 (undyingSentinelHandler.js + suite —
-//   no disk row or programmatic producer ever declared type 'undying_sentinel'); this lane and
-//   features/undyingSentinelService.merged-intercept-write.test.js are the sole behavior homes.
+// @maintained-by-ai 2026-12-11
+// Lane: Undying Sentinel (Paladin feature) zero-HP interception through applyDamageToTarget —
+// the DISPATCH-REGISTRATION seam. This file's unique contract: checkUndyingSentinel is
+// registered in ZERO_HP_INTERCEPTORS (applyDamage.js :720-726), receives the playerComputed
+// built from options.characters (level 15 → heal 1 + 3x15 = 46 proves the threading), and
+// its return bytes ride out of applyDamageToTarget verbatim under the registration's
+// feature name (:741). Removing or renaming the registration entry breaks no other test
+// in the suite — only this lane catches it. The intercept early-returns the damage flow
+// (:1202-1204), so on this path the rescue's merged batch write runs under the caller's
+// campaignName, the death-save prompt is short-circuited, NO duplicate damage hp_change
+// row is logged (persistAndLogDamageOutcome is skipped), and the service's
+// combat-summary-updated dispatch is the UI notification.
+// The dispatch gate itself (wasAlive && isNowUnconscious, :966) is pinned by the second
+// test: a Sentinel-holder's NON-lethal hit must not fire the interceptors or burn the latch.
+//
+// Owners cited, NOT re-driven here:
+// - functional bytes (1+3xlevel heal capped at the store max HP, exact six-key merged batch
+//   shape + zero per-key legs + network census, verbatim hp_change rescue row, case-insensitive
+//   unconscious strip, latch persistence, feature-absent / malformed-allFeatures silence,
+//   missing-maxHp loud throw) → features/undyingSentinelService.merged-intercept-write.test.js
+//   (stronger: real store + network census)
+// - dispatcher death-path takeover when the chain declines (featureless player → death prompt)
+//   → applyDamage.test.js :441; non-lethal damage shape → :226
+// - dispatcher throw propagation through applyDamageToTarget + null-allFeatures tolerance
+//   → applyDamage.relentlessEndurance.test.js (shared ZERO_HP_INTERCEPTORS loop — Sentinel is
+//   checked FIRST, so those rows transitively drive Sentinel's own guards)
+// - long-rest recharge of the latch → restRules-longRest.boonOfRecoveryFT015.test.js
+// - Manual-activation handler lane: DEAD-DELETED 2026-11-29 (undyingSentinelHandler.js +
+//   suite — no disk row or programmatic producer ever declared type 'undying_sentinel');
+//   the two files above are the sole behavior homes.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { applyDamageToTarget } from './applyDamage.js';
 import { addEntry } from '../../ui/logService.js';
 import { sendDeathSavePrompt } from '../../combat/conditions/savePromptService.js';
-import { getRuntimeValue, setRuntimeValue, setRuntimeBatch } from '../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeBatch } from '../../../hooks/runtime/useRuntimeState.js';
 
 const campaignName = 'TestCampaign';
 
@@ -50,15 +62,6 @@ vi.mock('../../ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock('../../automation/handlers/spells/tashasLaughterHandler.js', () => ({
-  processTashasLaughterRepeatSave: vi.fn(),
-  handle: vi.fn(),
-}));
-
-vi.mock('./rangeValidation.js', () => ({
-  getDistanceFeet: vi.fn(() => 30),
-}));
-
 vi.mock('../../dice/diceRoller.js', () => ({
   rollD20: vi.fn(),
   rollExpression: vi.fn(),
@@ -69,38 +72,7 @@ globalThis.fetch = vi.fn(() => new Promise(() => {}));
 
 const SENTINEL = [{ name: 'Undying Sentinel' }, { name: 'Divine Sense' }];
 
-function makeCreature(name, extra = {}) {
-  return {
-    name,
-    type: 'player',
-    maxHp: 30,
-    currentHp: 30,
-    resistances: [],
-    immunities: [],
-    conditions: [],
-    concentration: null,
-    saveBonuses: {},
-    ...extra,
-  };
-}
-
-// Player entry in the characters list — the interceptor's playerComputed comes from
-// here (options.characters), NOT from the combat-summary creature's own fields.
-function makeCharacter(name, { level = 15, features = SENTINEL } = {}) {
-  return {
-    name,
-    computedStats: {
-      name,
-      level,
-      hitPoints: { max: 150 },
-      class: { name: 'Paladin', class_levels: [{ level }] },
-      allFeatures: features,
-      equipment: [],
-    },
-  };
-}
-
-// Runtime-store stub keyed by `${name}.${key}` factories — never positional-once-chains.
+// Runtime-store stub keyed by `${name}.${key}` — never positional-once-chains.
 function store(overrides = {}) {
   const values = { ...overrides };
   const defaults = {
@@ -109,153 +81,112 @@ function store(overrides = {}) {
     targetEffects: () => [],
     tempHp: () => 0,
   };
-  const impl = (name, key) => {
+  return (name, key) => {
     const k = `${name}.${key}`;
     if (k in values) return values[k];
     const def = defaults[key];
     return def ? def() : undefined;
   };
-  return impl;
 }
 
-function makeSummary(name) {
-  return { round: 1, creatures: [makeCreature(name)] };
+// Player entry in the characters list — the interceptor's playerComputed comes from
+// here (options.characters), NOT from the combat-summary creature's own fields.
+function makeCharacter(name) {
+  return {
+    name,
+    computedStats: {
+      name,
+      level: 15,
+      hitPoints: { max: 150 },
+      class: { name: 'Paladin', class_levels: [{ level: 15 }] },
+      allFeatures: SENTINEL,
+      equipment: [],
+    },
+  };
 }
 
-function applyLethal(cs, name, { level = 15, features = SENTINEL, damage = 10 } = {}) {
+function makeCreature(name, currentHp) {
+  return {
+    name,
+    type: 'player',
+    maxHp: 150,
+    currentHp,
+    resistances: [],
+    immunities: [],
+    conditions: [],
+    concentration: null,
+    saveBonuses: {},
+  };
+}
+
+function apply(cs, name, damage) {
   return applyDamageToTarget(cs, name, damage, ['Slashing'], {
     campaignName,
-    characters: [makeCharacter(name, { level, features })],
+    characters: [makeCharacter(name)],
   });
 }
 
-describe('applyDamageToTarget — Undying Sentinel', () => {
+describe('applyDamageToTarget — Undying Sentinel dispatch registration', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('intercepts drop-to-0: heals to 1 + 3x level, stamps latch and stabilise bytes, strips unconscious, logs healing verbatim', async () => {
+  it('lethal drop-to-0 is intercepted through the damage flow under the registered feature name', async () => {
     getRuntimeValue.mockImplementation(store({
       'GloryPaladin.currentHitPoints': 10,
       'GloryPaladin.hitPoints': 150,
-      'GloryPaladin.activeConditions': ['unconscious', 'blinded'],
     }));
     const dispatchSpy = vi.spyOn(window, 'dispatchEvent');
 
-    const cs = makeSummary('GloryPaladin');
-    const result = await applyLethal(cs, 'GloryPaladin', { level: 15 });
+    const cs = { round: 1, creatures: [makeCreature('GloryPaladin', 10)] };
+    const result = await apply(cs, 'GloryPaladin', 10);
 
-    // Return contract: intercepted at the zero-HP seam, attributed to this feature,
-    // damage fully annulled (oldHp retained, 10 damage rolled off).
+    // Registration seam: the dispatcher finds Undying Sentinel in ZERO_HP_INTERCEPTORS,
+    // feeds it the playerComputed from options.characters (level 15 → heal 1 + 3x15 = 46
+    // proves the threading), and returns its bytes verbatim under the registration's
+    // name — damage fully annulled (oldHp retained, 10 rolled off).
     expect(result).toMatchObject({
       intercepted: true,
       interceptedFeature: 'Undying Sentinel',
       finalDamage: 0,
       damageDealt: 10,
       oldHp: 10,
-      newHp: 46, // 1 + (3 * 15)
+      newHp: 46,
     });
 
-    // Stamped bytes: HP lifted to 46 (over the flow's interim 0 write), once-per-long-rest
-    // latch, death-save stabilise, isDead cleared, unconscious stripped while other
-    // conditions are preserved — all SIX keys in ONE merged setRuntimeBatch POST
-    // (backlog 2026-11-15 PW, CLA-092 write-batching; CharHitPoints db0ad4cf8 precedent).
-    expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
-    expect(setRuntimeBatch).toHaveBeenCalledWith('GloryPaladin', {
+    // The rescue's merged write ran inside the damage flow under the caller's
+    // campaignName. Exact six-key shape + verbatim hp_change row are owned by
+    // undyingSentinelService.merged-intercept-write.test.js — not re-driven here.
+    expect(setRuntimeBatch).toHaveBeenCalledWith('GloryPaladin', expect.objectContaining({
       currentHitPoints: 46,
       undyingSentinelUsed: true,
-      deathSaves: [false, false, false],
-      deathFailures: [false, false, false],
-      isDead: 0,
-      activeConditions: ['blinded'],
-    }, campaignName);
-    // No residual per-key interceptor legs: only the damage flow's own
-    // interim currentHitPoints commit may use setRuntimeValue.
-    const INTERCEPTOR_KEYS = ['undyingSentinelUsed', 'deathSaves', 'deathFailures', 'isDead', 'activeConditions'];
-    const interceptorWrites = setRuntimeValue.mock.calls.filter(
-      ([name, key]) => name === 'GloryPaladin' && INTERCEPTOR_KEYS.includes(key)
-    );
-    expect(interceptorWrites).toHaveLength(0);
+    }), campaignName);
 
-    // Combat-summary creature mirror updated so the card renders the revival.
-    expect(cs.creatures[0].currentHp).toBe(46);
-
-    // No death-save prompt — the target never died.
+    // The intercept early-return short-circuits death handling and the flow's own
+    // damage log: exactly ONE row (the service's rescue line — no duplicate damage
+    // row from the dispatcher), and the revival notifies the UI.
     expect(sendDeathSavePrompt).not.toHaveBeenCalled();
-
-    // Healing log entry verbatim (log-family parity 2026-11-14: the 0-HP
-    // rescue row rides the hp_change heal family, amount byte retired).
-    expect(addEntry).toHaveBeenCalledWith(campaignName, {
-      type: 'hp_change',
-      targetName: 'GloryPaladin',
-      delta: 46,
-      currentHp: 46,
-      maxHp: 150,
-      isHealing: true,
-      isUnconscious: false,
-      sourceName: 'Undying Sentinel',
-    });
+    expect(addEntry).toHaveBeenCalledTimes(1);
     expect(dispatchSpy).toHaveBeenCalledWith(expect.objectContaining({ type: 'combat-summary-updated' }));
     dispatchSpy.mockRestore();
   });
 
-  it.each([
-    ['level 1 heals 1 + 3', 1, 150, 4],
-    ['level 20 heals 1 + 60', 20, 200, 61],
-    ['healing caps at max HP (not 61)', 20, 50, 50],
-  ])('heal formula min(1 + 3xlevel, maxHp): %s', async (_label, level, maxHp, expectedHp) => {
+  it('stays silent above 0 — a non-lethal hit on a Sentinel-holder does not fire the interceptors or burn the latch', async () => {
     getRuntimeValue.mockImplementation(store({
-      'GloryPaladin.currentHitPoints': 10,
-      'GloryPaladin.hitPoints': maxHp,
-    }));
-
-    const result = await applyLethal(makeSummary('GloryPaladin'), 'GloryPaladin', { level });
-
-    expect(result).toMatchObject({ intercepted: true, interceptedFeature: 'Undying Sentinel', finalDamage: 0, newHp: expectedHp });
-    expect(setRuntimeBatch).toHaveBeenCalledWith('GloryPaladin', expect.objectContaining({
-      currentHitPoints: expectedHp,
-    }), campaignName);
-  });
-
-  it.each([
-    ['the once-per-long-rest latch is already set', SENTINEL, { 'GloryPaladin.undyingSentinelUsed': true }, 10],
-    ['the Undying Sentinel feature is not present', [{ name: 'Extra Attack' }], {}, 10],
-    ['allFeatures is null', null, {}, 10],
-    ['damage leaves HP above 0', SENTINEL, { 'GloryPaladin.currentHitPoints': 5 }, 3],
-  ])('stays silent when %s — no latch stamp, no heal, normal damage handling takes over', async (_label, features, overrides, damage) => {
-    getRuntimeValue.mockImplementation(store({
-      'GloryPaladin.currentHitPoints': 10,
+      'GloryPaladin.currentHitPoints': 5,
       'GloryPaladin.hitPoints': 150,
-      ...overrides,
     }));
 
-    const expectedHp = Math.max(0, (overrides['GloryPaladin.currentHitPoints'] ?? 10) - damage);
-    const result = await applyLethal(makeSummary('GloryPaladin'), 'GloryPaladin', { features, damage });
+    const cs = { round: 1, creatures: [makeCreature('GloryPaladin', 5)] };
+    const result = await apply(cs, 'GloryPaladin', 3);
 
-    expect(result).toMatchObject({ finalDamage: damage, newHp: expectedHp });
+    // The wasAlive && isNowUnconscious gate holds: normal damage shape, no interception.
+    expect(result).toMatchObject({ oldHp: 5, newHp: 2, finalDamage: 3 });
     expect(result.intercepted).toBeUndefined();
     expect(result.interceptedFeature).toBeUndefined();
 
-    // Guard stays silent: no latch stamp, no Sentinel healing log.
-    expect(setRuntimeValue).not.toHaveBeenCalledWith('GloryPaladin', 'undyingSentinelUsed', true, campaignName);
-    expect(setRuntimeBatch).not.toHaveBeenCalledWith('GloryPaladin', expect.objectContaining({ undyingSentinelUsed: true }), campaignName);
-    expect(addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({ sourceName: 'Undying Sentinel' }));
-
-    if (expectedHp === 0) {
-      expect(sendDeathSavePrompt).toHaveBeenCalledWith(campaignName, expect.objectContaining({ targetName: 'GloryPaladin' }));
-    } else {
-      expect(sendDeathSavePrompt).not.toHaveBeenCalled();
-    }
-  });
-
-  it('throws loudly (no silent fallback) when stored max HP is missing', async () => {
-    getRuntimeValue.mockImplementation(store({
-      'GloryPaladin.currentHitPoints': 10,
-      'GloryPaladin.hitPoints': null,
-    }));
-
-    await expect(applyLethal(makeSummary('GloryPaladin'), 'GloryPaladin')).rejects.toThrow('Undying Sentinel: hitPoints not found for GloryPaladin');
-    expect(setRuntimeValue).not.toHaveBeenCalledWith('GloryPaladin', 'undyingSentinelUsed', true, campaignName);
+    // No rescue write, no latch burn, no rescue log row.
+    expect(setRuntimeBatch).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalledWith(campaignName, expect.objectContaining({ sourceName: 'Undying Sentinel' }));
   });
 });

@@ -1,17 +1,27 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // Lane: Relentless Endurance (Orc race trait) zero-HP interception through applyDamageToTarget.
-// Owns the relentless-endurance-unique contract: the drop-to-0 intercept return bytes (incl.
-// interceptedFeature identity from the ZERO_HP_INTERCEPTORS dispatch order), the full stamped
-// write-set (HP-floor at 1, once-per-rest latch, death-save stabilise, unconscious-filter),
-// the 'hp_change' log entry, the RE-only damage-sequence latch (_reTriggeredSequenceIds —
-// follow-up hits in the same sequence stay pinned at 1; a new sequence dies), and the loud
-// throw when stored max HP is missing.
-// Generic resistance/save/evasion arithmetic lives in applyDamage.helpers.test.js
-// (computeDamageAfterResistances :53-86, computeDamageAfterSave :88-104,
-// rollSaveForCreature :106-166, hasEvasionForSave :168-182,
-// computeDamageAfterEvasion :184-196) — not re-driven here.
-// Handler-lane coverage retired 2026-11-29 (dead manual-activation handler + its suite deleted):
-// this lane is the sole home of the drop-to-1 behavior proof (ZERO_HP_INTERCEPTORS chain).
+// Owns the RE-unique contract — checkRelentlessEndurance has NO service-file test of its own
+// (the sibling interceptors' functional bytes live in THEIR service tests: boonOfRecovery /
+// undyingSentinel / relentlessRage), so these paths are driven only here:
+// - the full stamped write-set (HP-floor at 1, once-per-rest latch stamp, death-save
+//   stabilise bytes, unconscious-filter preserving other conditions), the verbatim hp_change
+//   row, the combat-summary mirror + combat-summary-updated dispatch, and the return bytes
+//   under the registration's feature name. Delegations INTO this lane (owner headers):
+//   applyDamage.relentlessRage.test.js ("RE write-set / sequence latch" → here) and
+//   applyDamage.lastStand.test.js ("silent-interceptor dispatcher mechanics" → here).
+// - the RE-only damage-sequence latch (_reTriggeredSequenceIds): same-sequence follow-up
+//   hits stay pinned at 1, a new sequence dies, the latch stamps exactly once.
+// - the loud throw when stored max HP is missing (fail-loud, no silent fallback).
+// Coverage cited elsewhere, NOT re-driven here:
+// - RE registration in ZERO_HP_INTERCEPTORS + interceptedFeature identity → also pinned by
+//   applyDamage.relentlessRage.test.js ("threaded default never shadows a synchronous
+//   interceptor"), which breaks on registration removal/rename.
+// - trait-absent silence (the guard's no-RE branch) → applyDamage.test.js "drops a player
+//   to 0" (featureless Fighter, allFeatures: [] — same branch; an always-intercepting RE
+//   fails its death-path bytes).
+// - latch-already-set silence (the guard's already-used branch) → the sequence-latch test
+//   below, act 3 (latch stamped by act 1; a new sequence with the latch set must die).
+// - generic resistance/save/evasion arithmetic → applyDamage.helpers.test.js.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -43,15 +53,6 @@ vi.mock('../../ui/utils.js', () => ({ default: { guid: vi.fn(() => 'test-guid-00
 
 vi.mock('../../ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
-}));
-
-vi.mock('../../automation/handlers/spells/tashasLaughterHandler.js', () => ({
-  processTashasLaughterRepeatSave: vi.fn(),
-  handle: vi.fn(),
-}));
-
-vi.mock('./rangeValidation.js', () => ({
-  getDistanceFeet: vi.fn(() => 30),
 }));
 
 vi.mock('../../dice/diceRoller.js', () => ({
@@ -169,7 +170,8 @@ describe('applyDamageToTarget — Relentless Endurance (Orc race trait)', () => 
     // No death-save prompt — the target never died.
     expect(sendDeathSavePrompt).not.toHaveBeenCalled();
 
-    // hp_change log entry verbatim.
+    // hp_change log entry verbatim (maxHp read from the runtime bucket, not the
+    // combat-summary row's 30 — the bucket is the authority).
     expect(addEntry).toHaveBeenCalledWith(campaignName, {
       type: 'hp_change',
       targetName: 'Grushnak',
@@ -183,18 +185,15 @@ describe('applyDamageToTarget — Relentless Endurance (Orc race trait)', () => 
     dispatchSpy.mockRestore();
   });
 
-  it.each([
-    ['the once-per-rest latch is already set', RE_TRAIT, { 'Grushnak.relentlessEnduranceUsed': true }],
-    ['the Relentless Endurance trait is not present', [{ name: 'Darkvision' }], {}],
-    ['allFeatures is null', null, {}],
-  ])('stays silent when %s — damage drops target to 0 and normal death handling takes over', async (_label, features, overrides) => {
+  it('stays silent when allFeatures is missing — damage drops target to 0 and normal death handling takes over', async () => {
     getRuntimeValue.mockImplementation(store({
       'Grushnak.currentHitPoints': 10,
       'Grushnak.hitPoints': 78,
-      ...overrides,
     }));
 
-    const result = await applyLethal(makeSummary('Grushnak'), 'Grushnak', { features });
+    // playerComputed?.allFeatures is null/undefined (missing or unresolvable
+    // character entry) — the guard must stay silent, never crash.
+    const result = await applyLethal(makeSummary('Grushnak'), 'Grushnak', { features: null });
 
     // Guard fires: no interception, damage lands, target falls to 0 with a death-save prompt.
     expect(result.finalDamage).toBe(10);
@@ -230,8 +229,9 @@ describe('applyDamageToTarget — Relentless Endurance (Orc race trait)', () => 
     expect(second).toMatchObject({ oldHp: 1, newHp: 1, finalDamage: 50 });
     expect(second.intercepted).toBeUndefined();
     expect(sendDeathSavePrompt).not.toHaveBeenCalled();
-    // HP stays pinned: the latest persisted HP write lifts the lethal 0 back to 1
-    // (production lands 0 in the store before the sequence guard runs, so scope by last write).
+    // HP stays pinned at 1 in the store: the sequence guard lifts the lethal hit before
+    // the HP write. Act 1's history is [0, 1] (damage leg, then the intercept floor), so
+    // scope the assertion by the last write rather than the full write history.
     const hpWrites = setRuntimeValue.mock.calls
       .filter(c => c[0] === 'Grushnak' && c[1] === 'currentHitPoints')
       .map(c => c[2]);

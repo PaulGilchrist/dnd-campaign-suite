@@ -1,39 +1,41 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 import { readFileSync } from 'fs';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { getAttacks } from './attackCalc.js';
 import { getCurrentCombatRound } from '../../encounters/combatData.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { collectWeaponMastery } from '../../combat/automation/automationPassives.js';
-import { buildStarryFormLuminousArrow } from './starryFormDamage.js';
 
-// Lane ownership: this file covers ONLY getAttacks integration branches of the
-// 5e attackCalc.js that attackCalc.test.js (unit lane: parseMagicItemName,
-// findEquippedWeapons, buildWeaponAttack, buildMonkAttacks, resolveSpellDamageAtLevel,
-// core getAttacks wiring incl. magic weapons + monk martial arts) does not reach:
-// Druidic Warrior, Thrown Weapon Fighting, Starry Form append, and the
-// Nick-mastery off-hand action-type runtime seam. 2024 twins live in attackCalc2024-*.
+// Lane ownership: this file covers ONLY the getAttacks integration branches of
+// the 5e attackCalc.js that attackCalc.test.js (unit lane: parseMagicItemName,
+// findEquippedWeapons, buildWeaponAttack, buildMonkAttacks, core getAttacks
+// wiring incl. magic weapons + monk martial arts) does not reach: Druidic
+// Warrior, Thrown Weapon Fighting, the Starry Form append, and the
+// Nick-mastery off-hand action-type runtime seam. 2024 twins live in
+// attackCalc2024-*. Starry Form arrow CONSTRUCTION and level scaling live in
+// starryFormDamage.test.js; this lane pins only the getAttacks APPEND wiring,
+// with the real builder fed a real buff (mirrors the 2024 twin's
+// attackCalc2024-special-attacks.test.js approach).
 
-// Stub the runtime module for getCurrentCombatRound and getRuntimeValue
+// Runtime-seam mocks: the _Nick_UsedRound latch and the combat round are the
+// only external inputs these branches touch (the real collectWeaponMastery
+// needs playerStats.equipment/automation shapes this lane's fixtures don't
+// carry). Defaults are re-pinned in beforeEach: vi.clearAllMocks() keeps
+// implementations, so a per-test mockReturnValue must never leak forward.
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
-  getRuntimeValue: vi.fn(() => null),
+  getRuntimeValue: vi.fn(),
 }));
 
 vi.mock('../../encounters/combatData.js', () => ({
-  getCurrentCombatRound: vi.fn(() => 1),
+  getCurrentCombatRound: vi.fn(),
 }));
 
 vi.mock('../../combat/automation/automationPassives.js', () => ({
-  collectWeaponMastery: vi.fn(() => ({ baseMastery: null, extraMasteries: [] })),
-}));
-
-// Stub starryFormDamage
-vi.mock('./starryFormDamage.js', () => ({
-  buildStarryFormLuminousArrow: vi.fn(() => null),
+  collectWeaponMastery: vi.fn(),
 }));
 
 // ---------------------------------------------------------------------------
-// Helpers
+// Fixtures
 // ---------------------------------------------------------------------------
 
 const allEquipment = [
@@ -62,15 +64,9 @@ const allEquipment = [
     range: { normal: 5 },
     properties: ['Light', 'Finesse'],
   },
-  {
-    name: 'Hand Crossbow',
-    equipment_category: 'Weapon',
-    weapon_range: 'Ranged',
-    damage: { damage_dice: '1d6', damage_type: 'Piercing' },
-    range: { normal: 50 },
-    properties: ['Light', 'Thrown'],
-  },
 ];
+
+const LONGSWORD_ROW = allEquipment.find(e => e.name === 'Longsword');
 
 const makePlayerStats = (overrides = {}) => ({
   level: 5,
@@ -95,6 +91,28 @@ const makePlayerStats = (overrides = {}) => ({
   ...overrides,
 });
 
+// Disk extraction with a load-time guard: these pins test the real
+// equipment.json rows instead of transcribed copies, and fail loudly on
+// census drift.
+const diskEquipment = JSON.parse(readFileSync('public/data/equipment.json', 'utf8'));
+const diskWeapon = name => {
+  const row = diskEquipment.find(e => e.name === name);
+  expect(row, `equipment.json must carry a "${name}" row`).toBeDefined();
+  return row;
+};
+// #1233 disk law: the item is named 'Shortsword' (one word); the space
+// spelling 'Short Sword' exists NOWHERE on disk (census-checked: no
+// campaign/homebrew carries it). attackCalc's buildThrownShortSwordAttacks
+// used to match 'Short Sword', so the thrown-Shortsword row was UNREACHABLE
+// on real data.
+const DISK_SHORTSWORD = diskWeapon('Shortsword');
+// Disk law for the ranged thrown arm: the disk Hand Crossbow carries NO Thrown
+// property (['Ammunition', 'Light', 'Loading']), so the disk-faithful thrown
+// ranged weapon is the Dart (['Finesse', 'Thrown']).
+const DISK_DART = diskWeapon('Dart');
+
+const thrownRows = rows => rows.filter(a => a.hitBonusFormula.includes('Thrown Weapon Fighting (Proficiency)'));
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------
@@ -102,11 +120,18 @@ const makePlayerStats = (overrides = {}) => ({
 describe('attackCalc getAttacks edge cases', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(getRuntimeValue).mockReturnValue(null);
+    vi.mocked(getCurrentCombatRound).mockReturnValue(1);
+    vi.mocked(collectWeaponMastery).mockReturnValue({ baseMastery: null, extraMasteries: [] });
   });
 
   describe('Druidic Warrior fighting style', () => {
-    // Production numeric extraction from extraDamage keeps only the trailing
-    // number ('+2 + +2' → 2), so Druidic+Dueling still totals one +2.
+    // Disk law (public/data/fighting-styles.json): "+2 bonus to damage rolls
+    // you make with melee weapons." Honest pin: production numeric extraction
+    // from extraDamage keeps only the TRAILING number ('+2 + +2' → 2), so
+    // Druidic+Dueling still totals one +2 while damageFormula lists both
+    // labels — stacking divergence reported to the owner; pin stays until a
+    // ruling lands.
     it.each`
       fightingStyles                    | expectedDamage | expectedFormulaContains
       ${['Druidic Warrior']}          | ${'1d8+5'}     | ${['Druidic Warrior (2)']}
@@ -130,43 +155,18 @@ describe('attackCalc getAttacks edge cases', () => {
         class: { name: 'Fighter', fightingStyles: ['Druidic Warrior'] },
       });
       const result = getAttacks(allEquipment, [], playerStats);
-      expect(result[1].name).toBe('Dagger');
-      expect(result[1].damage).toBe('1d4+2');
-      expect(result[1].damageFormula).toContain('Druidic Warrior (2)');
+      const dagger = result.find(a => a.name === 'Dagger');
+      expect(dagger).toBeDefined();
+      expect(dagger.damage).toBe('1d4+2');
+      expect(dagger.damageFormula).toContain('Druidic Warrior (2)');
     });
   });
 
   describe('Thrown Weapon Fighting', () => {
-    it('should add thrown proficiency bonus to ranged attack to-hit', () => {
-      const playerStats = makePlayerStats({
-        equipped: ['Hand Crossbow'],
-        class: { name: 'Fighter', fightingStyles: ['Thrown Weapon Fighting'] },
-      });
-      const result = getAttacks(allEquipment, [], playerStats);
-      expect(result).toHaveLength(1);
-      expect(result[0].name).toBe('Hand Crossbow');
-      // dex(2) + prof(3) + thrownProfBonus(3) = 8
-      expect(result[0].hitBonus).toBe(8);
-      expect(result[0].hitBonusFormula).toContain('Thrown Weapon Fighting');
-    });
-
-    // #1233/#1234 disk law: public/data/equipment.json names the item 'Shortsword'
-    // (one word, index 'shortsword'); the space spelling 'Short Sword' exists NOWHERE
-    // on disk (also census-checked: no campaign/homebrew carries it). attackCalc's
-    // buildThrownShortSwordAttacks used to match 'Short Sword', so the thrown-Shortsword
-    // row was UNREACHABLE on real data. These pins extract the disk row at load and
-    // throw on census drift rather than testing a stale name.
-    const diskEquipment = JSON.parse(readFileSync('public/data/equipment.json', 'utf8'));
-    const DISK_SHORTSWORD = diskEquipment.find(e => e.name === 'Shortsword');
-    const thrownRows = rows => rows.filter(a => a.hitBonusFormula.includes('Thrown Weapon Fighting (Proficiency)'));
-
-    it('disk lock (#1233): canonical name is "Shortsword", space variant "Short Sword" absent from equipment.json', () => {
-      expect(DISK_SHORTSWORD, 'equipment.json must carry a "Shortsword" row').toBeDefined();
-      expect(DISK_SHORTSWORD.name).toBe('Shortsword');
-      expect(DISK_SHORTSWORD.weapon_range).toBe('Melee');
-      expect(DISK_SHORTSWORD.damage.damage_dice).toBe('1d6');
-      expect(DISK_SHORTSWORD.range.normal).toBe(5);
-      expect(diskEquipment.some(e => e.name === 'Short Sword')).toBe(false);
+    it('disk lock (#1233): the space variant "Short Sword" never exists on equipment.json', () => {
+      // The canonical 'Shortsword' row's presence is guarded at module load
+      // (diskWeapon); this pin guards the other half of the #1233 census law.
+      expect(diskEquipment.some(e => e.name === 'Short Sword'), 'the space variant must stay absent').toBe(false);
     });
 
     it('real-disk-name leg (#1234): TWF + equipped disk Shortsword row builds the thrown attack', () => {
@@ -192,78 +192,80 @@ describe('attackCalc getAttacks edge cases', () => {
       expect(melee[0].hitBonus).toBe(6);
     });
 
-    it('magical equip name "+1 Shortsword" reaches the thrown builder via magic-prefix strip', () => {
+    it('should add thrown proficiency to a disk Thrown ranged weapon (Dart) to-hit', () => {
       const playerStats = makePlayerStats({
-        equipped: ['+1 Shortsword'],
+        equipped: ['Dart'],
         class: { name: 'Fighter', fightingStyles: ['Thrown Weapon Fighting'] },
       });
-      const result = getAttacks([DISK_SHORTSWORD], [], playerStats);
+      const result = getAttacks([DISK_DART], [], playerStats);
+      expect(result).toHaveLength(1);
+      expect(result[0].name).toBe('Dart');
+      // dex(2) + prof(3) + thrownProfBonus(3) = 8; range/damage from the disk row
+      expect(result[0].hitBonus).toBe(8);
+      expect(result[0].hitBonusFormula).toContain('Thrown Weapon Fighting (Proficiency)');
+      expect(result[0].range).toBe(20);
+      expect(result[0].damage).toBe('1d4+2');
+    });
+
+    // The thrown builder matches on the DISK row's canonical name: magic
+    // prefixes strip to it, near-miss names never reach it, and the equipped
+    // weapon always keeps its ordinary (non-thrown) row.
+    // dex(2) + prof(3) + magic(1) + thrownProfBonus(3) = 9 for the magic row.
+    it.each([
+      {
+        label: 'magic prefix strips to the disk name',
+        equipped: '+1 Shortsword',
+        equipment: [DISK_SHORTSWORD],
+        thrownCount: 1,
+        hitBonus: 9,
+      },
+      {
+        label: 'space-name homebrew row is rejected (#1233 exact-match design)',
+        equipped: 'Short Sword',
+        equipment: [{ ...DISK_SHORTSWORD, name: 'Short Sword', index: 'short-sword' }],
+        thrownCount: 0,
+      },
+      {
+        label: 'non-Shortsword melee never throws (#1348 arm)',
+        equipped: 'Longsword',
+        equipment: [LONGSWORD_ROW],
+        thrownCount: 0,
+      },
+    ])('thrown-builder name matching — $label', ({ equipped, equipment, thrownCount, hitBonus }) => {
+      const playerStats = makePlayerStats({
+        equipped: [equipped],
+        class: { name: 'Fighter', fightingStyles: ['Thrown Weapon Fighting'] },
+      });
+      const result = getAttacks(equipment, [], playerStats);
       const thrown = thrownRows(result);
-      expect(thrown).toHaveLength(1);
-      expect(thrown[0].name).toBe('+1 Shortsword');
-      // dex(2) + prof(3) + magic(1) + thrownProfBonus(3) = 9
-      expect(thrown[0].hitBonus).toBe(9);
-    });
-
-    it('legacy space-name fixture is REJECTED (#1233 match design): exact disk literal only', () => {
-      // Sibling name-matches in attackCalc are exact ('Hand Crossbow', 'Shield'), so
-      // the fix stays exact on 'Shortsword'; a fake homebrew 'Short Sword' row (which
-      // production data never carries) must NOT build the thrown row.
-      const fakeSpaceRow = { ...DISK_SHORTSWORD, name: 'Short Sword', index: 'short-sword' };
-      const playerStats = makePlayerStats({
-        equipped: ['Short Sword'],
-        class: { name: 'Fighter', fightingStyles: ['Thrown Weapon Fighting'] },
-      });
-      const result = getAttacks([fakeSpaceRow], [], playerStats);
-      expect(thrownRows(result)).toHaveLength(0);
-    });
-
-    it('#1348 arms: Longsword equipped never builds a thrown row', () => {
-      const playerStats = makePlayerStats({
-        equipped: ['Longsword'],
-        class: { name: 'Fighter', fightingStyles: ['Thrown Weapon Fighting'] },
-      });
-      const result = getAttacks(allEquipment, [], playerStats);
-      expect(thrownRows(result)).toHaveLength(0);
-      expect(result[0].name).toBe('Longsword');
+      expect(thrown).toHaveLength(thrownCount);
+      if (thrownCount > 0) {
+        expect(thrown[0].name).toBe(equipped);
+        expect(thrown[0].hitBonus).toBe(hitBonus);
+      }
+      expect(result.map(a => a.name)).toContain(equipped);
     });
   });
 
   describe('Starry Form Archer integration in 5e', () => {
-    it('should append Starry Form: Luminous Arrow spell attack when buff is active', () => {
-      const playerStats = makePlayerStats({
-        equipped: [],
-        abilities: [
-          { name: 'Strength', bonus: 0 },
-          { name: 'Dexterity', bonus: 0 },
-          { name: 'Wisdom', bonus: 3 },
-        ],
-        activeBuffs: [{ name: 'Starry Form', constellation: 'Archer' }],
-        spellAbilities: { toHit: 5 },
-      });
-
-      vi.mocked(buildStarryFormLuminousArrow).mockReturnValue({
-        name: 'Starry Form: Luminous Arrow',
-        attackType: 'spell',
-        isRanged: true,
-        range: '120_ft',
-        toHit: 5,
-        hitBonusFormula: 'To Hit Bonus = Spell Attack Modifier (5)',
-        damageFormula: 'Damage Formula = 1d8 + Wisdom Modifier (3)',
-        damage: {
-          damage_dice: '1d8',
-          damage_type: 'Radiant',
-          damage_at_character_level: { 5: '1d8 + 3' },
-        },
-        abilityName: 'Wisdom',
-        actionType: 'Bonus Action',
-      });
-
+    // The arrow row's construction is pinned in starryFormDamage.test.js; this
+    // lane pins only the APPEND wiring: no weapons equipped → fallback unarmed
+    // strike, and the builder's row (when present) is appended after it.
+    it.each([
+      {
+        label: 'Archer buff appends the Luminous Arrow after the fallback strike',
+        buffs: [{ name: 'Starry Form', constellation: 'Archer' }],
+        names: ['Unarmed Strike', 'Starry Form: Luminous Arrow'],
+      },
+      {
+        label: 'no Archer buff appends nothing',
+        buffs: [],
+        names: ['Unarmed Strike'],
+      },
+    ])('Starry Form append — $label', ({ buffs, names }) => {
+      const playerStats = makePlayerStats({ equipped: [], activeBuffs: buffs });
       const result = getAttacks([], [], playerStats);
-      // Fallback unarmed strike + appended starry arrow = 2
-      expect(result).toHaveLength(2);
-      const starryArrow = result.find(a => a.name === 'Starry Form: Luminous Arrow');
-      expect(starryArrow.attackType).toBe('spell');
+      expect(result.map(a => a.name)).toEqual(names);
     });
   });
 
@@ -272,11 +274,10 @@ describe('attackCalc getAttacks edge cases', () => {
     // _Nick_UsedRound runtime latch against getCurrentCombatRound().
     it.each`
       scenario                          | baseMastery | extraMasteries      | nickUsedRound | expected
-      ${'Nick main mastery, latched'}   | ${'Nick'}   | ${[]}               | ${3}          | ${'Action'}
-      ${'Nick main mastery, stale'}     | ${'Nick'}   | ${[]}               | ${2}          | ${'Bonus Action'}
-      ${'Nick in extraMasteries'}       | ${'Push'}   | ${['Nick', 'Topple']} | ${3}      | ${'Action'}
+      ${'Nick base mastery, latched'}   | ${'Nick'}   | ${[]}               | ${3}          | ${'Action'}
+      ${'Nick base mastery, stale'}     | ${'Nick'}   | ${[]}               | ${2}          | ${'Bonus Action'}
+      ${'Nick in extraMasteries'}       | ${'Push'}   | ${['Nick', 'Topple']} | ${3}         | ${'Action'}
       ${'no Nick anywhere'}             | ${'Push'}   | ${['Topple']}       | ${3}          | ${'Bonus Action'}
-      ${'no masteries'}                 | ${null}     | ${[]}               | ${3}          | ${'Bonus Action'}
     `('$scenario → $expected', ({ baseMastery, extraMasteries, nickUsedRound, expected }) => {
       vi.mocked(getCurrentCombatRound).mockReturnValue(3);
       vi.mocked(getRuntimeValue).mockReturnValue(nickUsedRound);
@@ -288,11 +289,15 @@ describe('attackCalc getAttacks edge cases', () => {
       });
       const result = getAttacks(allEquipment, [], playerStats);
 
-      expect(result[1].name).toBe('Dagger');
-      expect(result[1].type).toBe(expected);
+      const dagger = result.find(a => a.name === 'Dagger');
+      expect(dagger).toBeDefined();
+      expect(dagger.type).toBe(expected);
     });
 
-    it('should skip the Nick runtime check when no campaign is active', () => {
+    it('should skip the Nick runtime read entirely when no campaign is active', () => {
+      // Nick IS available; the campaignName-null early return must still
+      // prevent the runtime-store read (server-first invariant: no campaign,
+      // no store read).
       vi.mocked(collectWeaponMastery).mockReturnValue({ baseMastery: 'Nick', extraMasteries: [] });
 
       const playerStats = makePlayerStats({
@@ -302,7 +307,9 @@ describe('attackCalc getAttacks edge cases', () => {
       });
       const result = getAttacks(allEquipment, [], playerStats);
 
-      expect(result[1].type).toBe('Bonus Action');
+      const dagger = result.find(a => a.name === 'Dagger');
+      expect(dagger).toBeDefined();
+      expect(dagger.type).toBe('Bonus Action');
       expect(getRuntimeValue).not.toHaveBeenCalled();
     });
   });

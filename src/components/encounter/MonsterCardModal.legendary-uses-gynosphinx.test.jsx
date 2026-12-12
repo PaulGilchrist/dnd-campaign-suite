@@ -1,42 +1,28 @@
-// @maintained-by-ai 2026-10-18
-// Trimmed (#623/#624): 21→11 tests. Generic legs owned elsewhere — turn-latch/
-// own-turn/exhausted gates + regain: services/encounters/monsterLegendaryUses.test.js
-// (:86/:93-97/:99-103/:145-156); modal latch/exhausted template:
-// MonsterCardModal.legendary-uses.test.jsx (:310/:418/:190); advisory popup/log
-// shape: monsterLegendaryUses.test.js (:607) + ma1581. Kept gynosphinx-distinct:
-// uses:2 header/delegate data, exact-exhaust cost-2 Teleport, MA-1883
-// insufficient-cost refuse (3 > 2-pool, impossible on Androsphinx 3-pool).
-// MA-0956 regression: Gynosphinx "Claw Attack" (legendary) was prose-only —
-// rows[0] WAS the Claw Attack {name, description} row, so
-// legendaryHeaderAction() (monsterLegendaryUses.js:153, rows[0].uses != null)
-// returned null, the card rendered the UNGATED branch (MonsterCardBody.jsx),
-// LegendarySpendLink early-returned null (MonsterAction.jsx:164), and every
-// child was inert bare prose (live: 0 affordances, click zero-delta, cs zero
-// legendary keys). Fix is DATA-only per §99/§168: prepend the Death-Knight
-// byte-template header {name:"Legendary Action Uses: 2", uses:2} (RAW gynosphinx
-// = 2/day, "The sphinx takes 2 legendary actions...") and give Claw Attack
-// delegates_to:"Claw" (MA-0022 seam; the sphinx's OWN weapon is Claw:
-// +9 / 13 (2d8 + 4) slashing, MA-0955 twin numbers). MA-0957 (same pass):
-// Teleport (Costs 2 Actions) rode the live header gate as a silent-burn child
-// (MA-0696 shape: Expend chip armed by MA-0956, click spent 1 with console.error
-// "no resolvable mechanic" — live-caught) until it gained the MA-0270 advisory
-// seam (advisory:"sphinx_teleport" + honest advisory_message, Androsphinx byte-
-// twin). MA-0958 (this pass): Cast a Spell (Costs 3 Actions) rode the same
-// live gate as a silent-burn child until it gained the same advisory seam
-// (advisory:"spellcast_adjudication", Androsphinx sibling key) with honest
-// copy: GM adjudicates spell choice + spell-slot spend (no monster spell-slot
-// machinery app-wide; spell list is prose Spellcasting trait only) and RAW
-// costs-3 vs the disk-canonical 2-use pool (RAW-unusable as printed).
-//
-// Generic legs live elsewhere and are NOT re-run here: turn-latch / own-turn /
-// exhausted gates + turn-start regain — services/encounters/monsterLegendaryUses.test.js
-// (MA-0021 expend gate :86/:93-97/:99-103, regain :145-156) and modal template
-// MonsterCardModal.legendary-uses.test.jsx (latch :310/:418, exhausted :190);
-// advisory popup/log SHAPE — monsterLegendaryUses.test.js (MA-0058 :607) +
-// monsterLegendaryUses.ma1581-tarrasque-move-advisory.test.js. This file keeps
-// the gynosphinx-distinct legs: uses:2 header/delegate data, exact-exhausting
-// cost-2 Teleport on a 2-pool, and the MA-1883 insufficient-cost refusal
-// (costs-3 vs 2-pool — impossible on the Androsphinx 3-pool sibling).
+// @maintained-by-ai 2026-12-11
+// Gynosphinx legendary-economy lane (uses:2 pool): header/delegate data locks,
+// the exact-exhausting cost-2 Teleport, and the MA-1883 insufficient-cost
+// refusal (costs-3 vs 2-pool — impossible on the Androsphinx 3-pool sibling;
+// the sibling's cost-3 FULL-pay live test lives in
+// legendary-uses-androsphinx.test.jsx and is the cross-reference for this
+// refusal). Generic legs owned elsewhere, NOT re-run here: turn-latch /
+// own-turn / exhausted gates + turn-start regain —
+// services/encounters/monsterLegendaryUses.test.js (regain lifecycle
+// :184-193; this file's gynosphinx regain clone was REMOVED as redundant,
+// owner verified green at this pass); modal latch/exhausted template:
+// MonsterCardModal.legendary-uses.test.jsx; advisory popup/log SHAPE:
+// monsterLegendaryUses.test.js + ma1581.
+// 2026-12-11 drift pass (monsters.json hygiene 904314a00/c8e8ee73c): both
+// sphinx advisory_message strings lost their internal authoring labels —
+// "advisory record:" prefix, MA-1883/CLA vocabulary, "disk-canonical",
+// "no monster spell-slot machinery app-wide" and "spell list lives only in
+// the prose Spellcasting trait" are GONE from disk; the GM-enforced
+// directives and the honest RAW-vs-pool meaning survive. Data pins are
+// byte-exact to disk; interpolated popup/log pins use the surviving-
+// directive fragments (androsphinx-lane pattern) plus an /invisibility/
+// negative proving the row-copy branch beats the MA-0058 fallback. The spend
+// log's hardcoded "4 in lair advisory" tail is deliberately NOT pinned — it
+// is wrong for this lair-less uses:2 monster (source bug reported, not
+// papered over).
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -44,7 +30,7 @@ import { makeMonster, makeProps } from './MonsterCardModal.test-utils.js';
 import monstersData from '../../../public/data/monsters.json';
 import {
   legendaryHeaderAction, legendaryMaxUses, legendaryUsesRemaining,
-  legendaryDelegateAction, legendaryDelegateAttackName, regainLegendaryUses,
+  legendaryDelegateAction, legendaryDelegateAttackName,
 } from '../../services/encounters/monsterLegendaryUses.js';
 
 vi.mock('../../services/dice/diceRoller.js', async (importActual) => ({
@@ -119,7 +105,6 @@ const CREATURES = [
 ];
 
 const KEY = 'Gynosphinx 1.monsterLegendaryUses';
-const LATCH_KEY = 'Gynosphinx 1._legendaryUses_usedRound';
 
 const sphinx = () => monstersData.find(m => m.index === 'gynosphinx');
 const legendary = () => sphinx().legendary_actions;
@@ -127,8 +112,9 @@ const row = (name) => legendary().find(a => a.name === name);
 const clawRow = () => sphinx().actions.find(a => a.name === 'Claw');
 
 // MA-0956 data lock: economy header PREPENDED with numeric uses:2 (was: no
-// header — rows[0] was the Claw Attack prose row). Description byte-mirrors
-// the VERIFIED death-knight header (playbook §168) with death knight→sphinx.
+// header — rows[0] was the Claw Attack prose row). The header description is
+// byte-pinned to disk: the RAW sphinx boilerplate with NO lair clause (the
+// gynosphinx has no "In its lair" rule — pin what disk actually says).
 describe('MA-0956 monsters.json data: gynosphinx legendary header authors uses:2', () => {
   it('rows[0] is the economy header with uses:2 (was: Claw Attack)', () => {
     expect(legendary()[0].name).toBe('Legendary Action Uses: 2');
@@ -140,53 +126,46 @@ describe('MA-0956 monsters.json data: gynosphinx legendary header authors uses:2
     expect(legendary()[0].description).toBe("The sphinx takes 2 legendary actions, choosing from the options below. Only one legendary action option can be used at a time and only immediately after another creature's turn. The sphinx regains expended legendary uses at the start of its turn.");
   });
 
-  it('header boilerplate mirrors the VERIFIED death-knight sibling byte-for-byte', () => {
-    const dk = monstersData.find(m => m.index === 'death-knight').legendary_actions[0];
-    const mirror = dk.description.replace(/\bdeath knight\b/g, 'sphinx');
-    expect(legendary()[0].description).toBe(mirror);
-  });
-
-  it('Claw Attack delegates_to Claw, no own numeric mechanic, no per-child uses (§165)', () => {
+  it('Claw Attack delegates to the sphinx own Claw (+9 / 2d8 + 4 slashing, MA-0955 twin), no own numeric mechanic, no per-child uses (§165)', () => {
     const claw = row('Claw Attack');
     expect(claw.delegates_to).toBe('Claw');
     expect(claw.description).toBe('The sphinx makes one claw attack.');
     expect(claw.attack_bonus).toBeUndefined();
     expect(claw.save_dc).toBeUndefined();
     expect(claw.uses).toBeUndefined();
+    const own = clawRow();
+    expect(own.attack_bonus).toBe(9);
+    expect(own.damage_dice_primary).toBe('2d8 + 4');
+    expect(own.damage_type_primary).toBe('slashing');
+    const delegate = legendaryDelegateAction(sphinx(), claw);
+    expect(delegate).toBe(own);
+    expect(legendaryDelegateAttackName(claw, own)).toBe('Claw Attack (Claw attack)');
   });
 
-  it('delegate resolves the sphinx own Claw row: +9 / 2d8 + 4 slashing (MA-0955 twin)', () => {
-    const claw = clawRow();
-    expect(claw.attack_bonus).toBe(9);
-    expect(claw.damage_dice_primary).toBe('2d8 + 4');
-    expect(claw.damage_type_primary).toBe('slashing');
-    const delegate = legendaryDelegateAction(sphinx(), row('Claw Attack'));
-    expect(delegate).toBe(claw);
-    expect(legendaryDelegateAttackName(row('Claw Attack'), claw)).toBe('Claw Attack (Claw attack)');
-  });
-
-  // MA-0957: advisory fields are the Androsphinx row byte-twins (were prose-
-  // only silent-burn children); regex-free because byte equality + the sibling
-  // suite's own copy lock subsume every fragment check.
-  it('MA-0957 Teleport is an advisory row and the Androsphinx row byte-twin', () => {
+  // MA-0957: advisory fields — 2026-12-11 hygiene strips removed the internal
+  // authoring labels from advisory_message; the GM-moves-token directive and
+  // the canonical-cost sentence survive, so the copy is byte-pinned to disk
+  // AND kept as an Androsphinx byte-twin (sibling lane owns the andro literal).
+  it('MA-0957 Teleport is an advisory row: byte-pinned copy + Androsphinx byte-twin', () => {
     const t = row('Teleport (Costs 2 Actions)');
     expect(t.delegates_to).toBeUndefined();
     expect(t.advisory).toBe('sphinx_teleport');
     expect(t.attack_bonus).toBeUndefined();
     expect(t.save_dc).toBeUndefined();
     expect(t.description).toBe('The sphinx magically teleports, along with any equipment it is wearing or carrying, up to 120 feet to an unoccupied space it can see.');
+    expect(t.advisory_message).toBe('magically teleports up to 120 feet to an unoccupied space it can see — GM moves the token. Canonical cost is 2 legendary uses; relocation stays GM-enforced.');
     const andro = monstersData.find(m => m.index === 'androsphinx').legendary_actions.find(a => a.name === 'Teleport (Costs 2 Actions)');
     expect(t.advisory).toBe(andro.advisory);
     expect(t.advisory_message).toBe(andro.advisory_message);
-    expect(t.description).toBe(andro.description);
   });
 
   // MA-0958: the cast child rides the MA-0270 advisory seam with the
-  // Androsphinx sibling KEY ("spellcast_adjudication") — message shape mirrors
-  // the sibling grammar; copy deviates where honesty demands: gynosphinx DOES
-  // author its spell list (prose Spellcasting trait, no structured container),
-  // and RAW costs-3 EXCEEDS this card's disk-canonical uses:2 pool.
-  it('MA-0958 Cast a Spell is an advisory row: sibling key + honest slot/cost/RAW-vs-pool copy', () => {
+  // Androsphinx sibling KEY ("spellcast_adjudication") — copy deviates where
+  // honesty demands: RAW costs-3 EXCEEDS this card's disk-canonical uses:2
+  // pool. 2026-12-11 hygiene strips removed the "advisory record:" label,
+  // the machinery/Spellcasting-trait notes and the MA-1883 vocabulary; the
+  // GM-enforced directives + honest RAW-vs-pool meaning survive — byte-pinned.
+  it('MA-0958 Cast a Spell is an advisory row: sibling key + byte-pinned honest slot/cost/RAW-vs-pool copy', () => {
     const c = row('Cast a Spell (Costs 3 Actions)');
     expect(c.delegates_to).toBeUndefined();
     expect(c.attack_bonus).toBeUndefined();
@@ -194,27 +173,20 @@ describe('MA-0956 monsters.json data: gynosphinx legendary header authors uses:2
     expect(c.uses).toBeUndefined();
     expect(c.description).toBe('The sphinx casts a spell from its list of prepared spells, using a spell slot as normal.');
     expect(c.advisory).toBe('spellcast_adjudication');
+    expect(c.advisory_message).toBe("casts a spell from its list of prepared spells, using a spell slot as normal — GM adjudicates spell choice and spell-slot spend. RAW costs 3 legendary uses — exceeds this card's 2-use pool, RAW-unusable as printed; spell-slot adjudication stays GM-enforced.");
     const andro = monstersData.find(m => m.index === 'androsphinx').legendary_actions.find(a => a.name === 'Cast a Spell (Costs 3 Actions)');
-    expect(andro.advisory).toBe('spellcast_adjudication');
     expect(c.advisory).toBe(andro.advisory);
-    expect(c.advisory_message).toMatch(/^casts a spell from its list of prepared spells, using a spell slot as normal — advisory record: /);
-    expect(c.advisory_message).toMatch(/GM adjudicates spell choice and spell-slot spend/);
-    expect(c.advisory_message).toMatch(/no monster spell-slot machinery app-wide/);
-    expect(c.advisory_message).toMatch(/spell list lives only in the prose Spellcasting trait/);
-    expect(c.advisory_message).toMatch(/RAW costs 3 legendary uses — exceeds this card's disk-canonical 2-use pool, RAW-unusable as printed/);
-    expect(c.advisory_message).toMatch(/MA-1883 per-row cost parsing now refuses the press insufficient-cost with zero spend — spell-slot adjudication stays GM-enforced\.$/);
   });
 });
 
 // MA-0956 live seam: counter mounts on the gated branch, gated spend delegates
-// the +9/2d8+4 Claw attack, refusals hold, turn-start regain clears
-// (was: no counter, inert rows, click zero-delta, cs zero legendary keys).
-// Generic modal legs (turn-latch re-click, exhausted, own-turn) belong to the
-// template suite MonsterCardModal.legendary-uses.test.jsx (:310/:418/:190) and
-// the service gates monsterLegendaryUses.test.js (:86/:93-97/:99-103); only
-// the gynosphinx-distinct effect legs are here — one click per distinct row
-// effect (delegate roll / exact-exhaust cost-2 advisory / insufficient-cost
-// refusal) plus the uses:2 turn-start regain.
+// the +9/2d8+4 Claw attack, refusals hold. Generic modal legs (turn-latch
+// re-click, exhausted, own-turn) and the turn-start regain belong to the
+// template suite MonsterCardModal.legendary-uses.test.jsx (:310/:418/:190),
+// the service gates monsterLegendaryUses.test.js (:86/:93-97/:99-103) and the
+// service regain lifecycle (:184-193); only the gynosphinx-distinct effect
+// legs are here — one click per distinct row effect (delegate roll /
+// exact-exhaust cost-2 advisory / insufficient-cost refusal).
 describe('MA-0956 MonsterCardModal gynosphinx gated legendary economy', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -243,7 +215,7 @@ describe('MA-0956 MonsterCardModal gynosphinx gated legendary economy', () => {
     expect(chip.textContent).toContain('Expend Legendary');
   });
 
-  it('Claw Attack gated click spends 1 and rolls the delegated +9 / 2d8 + 4 attack, zero console dead-end', async () => {
+  it('Claw Attack gated click spends 1 and rolls the delegated +9 / 2d8 + 4 attack, exact-once spend log, zero console dead-end', async () => {
     renderASphinx({ max: 2, used: 0 });
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     fireEvent.click(sphinxRow('Claw Attack').querySelector('.mc-dice-link-legendary'));
@@ -254,8 +226,11 @@ describe('MA-0956 MonsterCardModal gynosphinx gated legendary economy', () => {
     const options = ROLLERS.rollAttack.mock.calls[0][2];
     expect(options.autoDamageFormula).toBe('2d8 + 4');
     expect(options.targetName).toBe('TestPC');
-    const spend = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'ability_use' && /Claw Attack/.test(e.description));
-    expect(spend.description).toMatch(/expends a legendary use for Claw Attack/);
+    // Spend-log arithmetic: exactly-once (filter + length, catches
+    // double-spend) + the honest remainder.
+    const spends = addEntry.mock.calls.map(c => c[1]).filter(e => e.type === 'ability_use' && /expends a legendary use for Claw Attack/.test(String(e.description)));
+    expect(spends.length).toBe(1);
+    expect(spends[0].description).toMatch(/1 of 2 left/);
     expect(errSpy.mock.calls.flat().some(a => /no resolvable mechanic/.test(String(a)))).toBe(false);
     errSpy.mockRestore();
   });
@@ -264,8 +239,10 @@ describe('MA-0956 MonsterCardModal gynosphinx gated legendary economy', () => {
   // §98 shape: spend 1 + console.error "no resolvable mechanic", no popup).
   // With the advisory fields it routes the MA-0058 advisory seam: spend +
   // advisory popup + ability_use record, zero rolls, zero console dead-end.
-  // MA-1883: canonical RAW cost 2 is now PAID per press (pre-fix spends-1
-  // residual closed) — on the gynosphinx 2-pool this EXACTLY exhausts it.
+  // The /invisibility/ negatives prove the row-copy branch wins over the
+  // MA-0058 invisibility fallback copy (the only surviving "advisory record"
+  // phrase owner, service-side). MA-1883: canonical RAW cost 2 is PAID per
+  // press — on the gynosphinx 2-pool this EXACTLY exhausts it.
   it('MA-0957 Teleport gated click spends its RAW cost 2 and lands the advisory record (popup + ability_use log), zero rolls, zero console dead-end', async () => {
     renderASphinx({ max: 2, used: 0 });
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -274,12 +251,19 @@ describe('MA-0956 MonsterCardModal gynosphinx gated legendary economy', () => {
     await waitFor(() => expect(setPopupHtml).toHaveBeenCalled());
     const html = String(setPopupHtml.mock.calls.map(c => String(c[0])).find(h => /Teleport/.test(h)));
     expect(html).toMatch(/Legendary Action — Teleport \(Costs 2 Actions\)/);
-    expect(html).toMatch(/Canonical cost is 2 legendary uses — MA-1883 per-row cost parsing spends 2 per press/);
-    await waitFor(() => expect(addEntry.mock.calls.map(c => c[1]).some(e =>
-      e.type === 'ability_use' && e.abilityName === 'Teleport (Costs 2 Actions)' && /advisory record/.test(e.description))).toBe(true));
-    const spends = addEntry.mock.calls.map(c => c[1]).filter(e => /spends 2 legendary uses for Teleport/.test(String(e.description)));
-    expect(spends.length).toBe(1);
-    expect(spends[0].description).toMatch(/0 of 2 left/);
+    expect(html).toMatch(/GM moves the token\. Canonical cost is 2 legendary uses; relocation stays GM-enforced\./);
+    expect(html).not.toMatch(/invisibility/);
+    await waitFor(() => {
+      const records = addEntry.mock.calls.map(c => c[1]).filter(e =>
+        e.type === 'ability_use' && e.abilityName === 'Teleport (Costs 2 Actions)' && /GM moves the token/.test(String(e.description)));
+      expect(records.length).toBe(1);
+      expect(records[0].description).not.toMatch(/invisibility/);
+    });
+    await waitFor(() => {
+      const spends = addEntry.mock.calls.map(c => c[1]).filter(e => /spends 2 legendary uses for Teleport/.test(String(e.description)));
+      expect(spends.length).toBe(1);
+      expect(spends[0].description).toMatch(/0 of 2 left/);
+    });
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
     expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
     expect(ROLLERS.rollDamage).not.toHaveBeenCalled();
@@ -291,7 +275,8 @@ describe('MA-0956 MonsterCardModal gynosphinx gated legendary economy', () => {
   // is RAW-enforced — the press refuses insufficient-cost with zero spend,
   // zero advisory record: RAW-unusable as printed, exactly as the row's honest
   // copy promised. This leg is gynosphinx-DISTINCT: the Androsphinx sibling's
-  // 3-use pool pays cost 3 fine (see legendary-uses-androsphinx.test.jsx).
+  // 3-use pool pays cost 3 fine (legendary-uses-androsphinx.test.jsx, its
+  // cost-3 FULL-pay live test).
   it('MA-0958+MA-1883 Cast a Spell gated click refuses insufficient-cost (3 > 2-use pool): zero spend, zero advisory record, zero console dead-end', async () => {
     renderASphinx({ max: 2, used: 0 });
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -304,30 +289,13 @@ describe('MA-0956 MonsterCardModal gynosphinx gated legendary economy', () => {
     expect(popup).toMatch(/Nothing spent, no roll\./);
     expect(runtime.store[KEY]).toEqual({ max: 2, used: 0 });
     expect(addEntry.mock.calls.map(c => c[1]).some(e => e.automationType === 'legendary_use_refused' && /insufficient-cost: costs 3, 2 left/.test(String(e.description)))).toBe(true);
-    expect(addEntry.mock.calls.map(c => c[1]).some(e => /advisory record/.test(String(e.description)))).toBe(false);
+    // Zero ability_use entries — proves BOTH zero spend log and zero advisory
+    // record (the gate fires before any row-copy/advisory branch).
+    expect(addEntry.mock.calls.map(c => c[1]).filter(e => e.type === 'ability_use').length).toBe(0);
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
     expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
     expect(ROLLERS.rollDamage).not.toHaveBeenCalled();
     expect(errSpy.mock.calls.flat().some(a => /no resolvable mechanic/.test(String(a)))).toBe(false);
     errSpy.mockRestore();
-  });
-
-  it('turn-start regain clears uses and latch with an ability_use log', async () => {
-    runtime.store[KEY] = { max: 2, used: 2 };
-    runtime.store[LATCH_KEY] = { round: 1, activeCreature: 'Thug 1' };
-    const res = await regainLegendaryUses({
-      monsterName: 'Gynosphinx 1',
-      campaignName: 'test-campaign',
-      deps: {
-        getRuntimeValue: runtime.getRuntimeValue,
-        setRuntimeValue: runtime.setRuntimeValue,
-        addEntry,
-      },
-    });
-    expect(res).toEqual({ regained: true, max: 2 });
-    expect(runtime.store[KEY]).toEqual({ max: 2, used: 0 });
-    expect(runtime.store[LATCH_KEY]).toBe(null);
-    const regain = addEntry.mock.calls.map(c => c[1]).find(e => /regains all expended legendary action uses/.test(String(e.description)));
-    expect(regain.description).toMatch(/Gynosphinx 1 regains all expended legendary action uses at the start of its turn — 2 available\./);
   });
 });

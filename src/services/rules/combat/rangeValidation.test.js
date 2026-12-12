@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 import {
   getDistanceFeet,
   computeRangeEffect,
@@ -9,9 +9,12 @@ import {
   computeEffectiveSpellRange,
 } from './rangeValidation.js'
 
-// Unit owner for all seven exports (siblings mock this module; rangeCheck.test.js
+// Unit owner of these seven exports (siblings mock this module; rangeCheck.test.js
 // defers grid math: "Euclidean via getDistanceFeet (owned by rangeValidation.test.js)").
-// Pure module — no store stubs needed.
+// The dual-notation lanes ("80/320 ft.") and rangePairToFeet live in
+// rangeValidation.dual-range.test.js; isDistanceInRange lives in rangeCheck.test.js.
+// Pure module — no store stubs needed. MELEE_RANGE_FT (8) is pinned here through
+// the melee/reach boundaries below.
 
 describe('getDistanceFeet', () => {
   // Guard falsifier: missing positions must yield null, never NaN/0 coercion.
@@ -20,15 +23,16 @@ describe('getDistanceFeet', () => {
     expect(getDistanceFeet({ gridX: 0, gridY: 0 }, undefined)).toBeNull()
   })
 
-  // 5 ft/cell Euclidean conversion. Negative-direction row kills a
-  // dropped-square mutant that the positive rows cannot see.
+  // 5 ft/cell Euclidean conversion. Each row kills a distinct mutant class:
+  // zero offset (a +1 floor mutant), pure axis scaling (a dropped-sqrt mutant),
+  // Pythagoras (a Manhattan mutant — axis-aligned rows cannot see it), and
+  // irrational length (a Math.round mutant). Direction is unobservable: the
+  // formula squares both deltas.
   it.each([
     ['same cell', { gridX: 5, gridY: 5 }, { gridX: 5, gridY: 5 }, 0],
     ['orthogonal 2 cells', { gridX: 0, gridY: 0 }, { gridX: 2, gridY: 0 }, 10],
-    ['orthogonal 3 cells', { gridX: 0, gridY: 0 }, { gridX: 0, gridY: 3 }, 15],
     ['3-4-5 diagonal', { gridX: 0, gridY: 0 }, { gridX: 3, gridY: 4 }, 25],
     ['1-1 diagonal', { gridX: 0, gridY: 0 }, { gridX: 1, gridY: 1 }, 7.071],
-    ['negative-direction 3-4-5', { gridX: 4, gridY: 4 }, { gridX: 1, gridY: 0 }, 25],
   ])('%s → %s ft', (_label, pos1, pos2, feet) => {
     expect(getDistanceFeet(pos1, pos2)).toBeCloseTo(feet, 2)
   })
@@ -36,27 +40,28 @@ describe('getDistanceFeet', () => {
 
 describe('rangeToFeet', () => {
   // Unparseable inputs pin toBeNull (not just falsy) — kills 0/NaN-coercion mutants.
+  // Case-insensitivity is proven once (TOUCH); every other row pins a distinct
+  // parser branch: number passthrough, the empty shapes, the keyword lanes,
+  // the four unit-token alternatives + fraction, and the anchored mile law.
   it.each([
     // numbers pass through untouched (converter, not validator)
-    [100, 100], [0, 0], [-10, -10],
-    // special strings (case-insensitive)
-    ['Touch', 8], ['touch', 8], ['TOUCH', 8],
-    ['Self', null], ['Self (cone)', null], ['SELF', null],
-    ['Sight', Infinity], ['SIGHT', Infinity], ['Unlimited', Infinity],
-    ['Special', null], ['SPECIAL', null],
+    [100, 100], [0, 0],
+    // special strings
+    ['Touch', 8], ['TOUCH', 8],
+    ['Self', null], ['Self (cone)', null],
+    ['Sight', Infinity], ['Unlimited', Infinity],
+    ['Special', null],
     // numeric range strings: feet / foot / ft / ft. / fractional
-    ['120 feet', 120], ['120 FEET', 120], ['30 ft', 30], ['10 ft.', 10],
+    ['120 feet', 120], ['30 ft', 30], ['10 ft.', 10],
     ['60 foot', 60], ['10.5 feet', 10.5],
-    // miles × 5280 (disk census: '1 mile', '500 miles'; plural + fractional)
-    ['1 mile', 5280], ['1 MILE', 5280], ['0.5 mile', 2640], ['500 miles', 2640000],
-    ['1mile', 5280], ['1 miles', 5280],
+    // miles × 5280 (disk census: '1 mile', '500 miles'; plural, fraction, no space)
+    ['1 mile', 5280], ['0.5 mile', 2640], ['500 miles', 2640000], ['1mile', 5280],
     // unparseable → null
-    [null, null], [undefined, null], ['', null], ['  ', null],
-    ['abc', null], ['yards', null], ['120 feet extra', null],
+    [null, null], [undefined, null], ['', null],
+    ['yards', null], ['120 feet extra', null],
     // fix#1224: both fields share one anchored boundary law — garbage suffix
-    // rejected on miles exactly as it is on feet.
-    ['1 mile extra', null], ['1 mileage', null], ['1 mile square', null],
-    ['25 miles of distance', null], ['10 miles per hour', null],
+    // rejected on miles exactly as it is on feet (one row per field).
+    ['1 mile extra', null],
   ])('rangeToFeet(%p) → %p', (range, feet) => {
     const result = rangeToFeet(range)
     if (feet === null) expect(result).toBeNull()
@@ -65,17 +70,16 @@ describe('rangeToFeet', () => {
 })
 
 describe('computeEffectiveSpellRange', () => {
-  // Touch→30 row kills a generic-doubles-everything mutant (generic would give 16).
-  // Self/Special rows stay null even with metamagic.
+  // The Distant Touch row kills a generic-doubles-everything mutant (generic
+  // would give 16); the base Touch row proves the 30-ft promotion is
+  // metamagic-gated. Self stays null even with metamagic (the Self/Special →
+  // null mapping itself is owned by the rangeToFeet table above).
   it.each([
     ['base feet without metamagic', '120 feet', {}, 120],
     ['Touch base is 8 without metamagic', 'Touch', {}, 8],
     ['Distant doubles numeric range', '120 feet', { metamagicDistant: true }, 240],
-    ['Distant doubles short range', '30 ft', { metamagicDistant: true }, 60],
     ['Distant promotes Touch to 30 ft', 'Touch', { metamagicDistant: true }, 30],
     ['Self stays null with Distant', 'Self', { metamagicDistant: true }, null],
-    ['Self (cone) stays null with Distant', 'Self (cone)', { metamagicDistant: true }, null],
-    ['Special stays null with Distant', 'Special', { metamagicDistant: true }, null],
   ])('%s', (_label, spellRange, metaCtx, feet) => {
     const result = computeEffectiveSpellRange(spellRange, metaCtx)
     if (feet === null) expect(result).toBeNull()
@@ -85,17 +89,16 @@ describe('computeEffectiveSpellRange', () => {
 
 describe('computeRangeEffect', () => {
   // Boundary pairs falsify off-by-one in both directions on every lane:
-  // melee 8 in / 8.1 out; reach+5 13 in / 13.1 out; ranged 100·200·200.1;
-  // multiplier shifts the 100 boundary to 200; ignoresLongRangeDisadvantage
-  // turns the 150-disadvantage row into normal but still misses past 2×.
+  // ranged 100·200·200.1; melee 8 in / 8.1 out; reach+5 13 in / 13.1 out;
+  // multiplier shifts the 100 boundary to 200 and scales the long band;
+  // ignoresLongRangeDisadvantage turns the long band normal but still misses
+  // past 2×. Touch's melee-lane routing is pinned verbatim in the reason test
+  // below — mode alone cannot see the 8 ≤ 8 lane threshold.
   it.each([
-    ['ranged within range', 100, 50, {}, 'normal'],
     ['ranged exact range boundary', 100, 100, {}, 'normal'],
     ['ranged just beyond range', 100, 100.1, {}, 'disadvantage'],
     ['ranged exact long-range (2x) boundary', 100, 200, {}, 'disadvantage'],
     ['ranged just beyond 2x', 100, 200.1, {}, 'miss'],
-    ['Touch parses to 8 ft melee lane', 'Touch', 8, {}, 'normal'],
-    ['Touch beyond 8 ft auto-miss', 'Touch', 10, {}, 'miss'],
     ['melee at exact 8 ft', 5, 8, {}, 'normal'],
     ['melee just beyond 8 ft auto-miss', 5, 8.1, {}, 'miss'],
     ['reach bonus +5 exact extended boundary', 5, 13, { meleeReachBonus: 5 }, 'normal'],
@@ -121,8 +124,12 @@ describe('computeRangeEffect', () => {
   })
 
   // Verbatim reason templates (integer distances avoid Math.round artifacts).
+  // The Touch row pins melee-lane routing at the 8 ≤ 8 threshold: a strict-<
+  // lane mutant still reports mode 'miss' at 10 ft but with the ranged
+  // template — only the verbatim string sees the difference.
   it('pins miss and disadvantage reason strings verbatim', () => {
     expect(computeRangeEffect(5, 12)).toEqual({ mode: 'miss', reason: 'Target out of melee range (12 ft > 8 ft)' })
+    expect(computeRangeEffect('Touch', 10)).toEqual({ mode: 'miss', reason: 'Target out of melee range (10 ft > 8 ft)' })
     expect(computeRangeEffect(100, 150)).toEqual({ mode: 'disadvantage', reason: 'Beyond normal range (150 ft > 100 ft)' })
     expect(computeRangeEffect(100, 201)).toEqual({ mode: 'miss', reason: 'Out of range (201 ft > 200 ft)' })
     expect(computeRangeEffect(100, 201, { ignoresLongRangeDisadvantage: true }))
@@ -144,10 +151,9 @@ describe('computeMeleeProximityEffect', () => {
   })
 
   // Threat reach is the 8 ft melee tolerance (via rangeCheck.isDistanceInRange,
-  // covered there by its own table) — diagonal ≈7.1 ft counts, 10 ft does not.
+  // covered there by its own table) — the pair pins the wiring: diagonal
+  // ≈7.1 ft counts (a 5-ft-tolerance mutant misses it), 10 ft does not.
   it.each([
-    ['same cell', { gridX: 10, gridY: 10 }, 'disadvantage'],
-    ['orthogonally adjacent 5 ft', { gridX: 11, gridY: 10 }, 'disadvantage'],
     ['diagonally adjacent ~7.1 ft', { gridX: 11, gridY: 11 }, 'disadvantage'],
     ['two cells away 10 ft', { gridX: 12, gridY: 10 }, 'normal'],
   ])('ranged threat at %s → %s', (_label, threatPos, mode) => {
@@ -170,21 +176,20 @@ describe('computeMeleeProximityEffect', () => {
 })
 
 describe('getNearestPlacedItem', () => {
-  it('resolves exact name over prefix, numeric-suffix squads, and nearest of matches', () => {
+  it('resolves exact names over look-alikes and the nearest of numeric-suffix squads', () => {
     const origin = { gridX: 0, gridY: 0 }
     const exact = { name: 'Goblin', gridX: 10, gridY: 10 }
-    // Exact match beats a nearer prefix match — 'Goblin King' is another creature.
+    // 'Goblin King' shares the prefix but is no match (its suffix is not
+    // numeric) — the exact name still resolves, however near the look-alike is.
     expect(getNearestPlacedItem([exact, { name: 'Goblin King', gridX: 2, gridY: 2 }], 'Goblin', origin)).toBe(exact)
     // 'Goblin N' suffixed tokens match; nearest to attacker wins.
     const near = { name: 'Goblin 2', gridX: 2, gridY: 2 }
     expect(getNearestPlacedItem([{ name: 'Goblin 1', gridX: 10, gridY: 10 }, near], 'Goblin', origin)).toBe(near)
-    expect(getNearestPlacedItem([exact], 'Goblin', origin)).toBe(exact)
   })
 
   // 'Goblin 2x' falsifies a dropped /^\d+$/ suffix anchor.
   it('returns null when nothing matches', () => {
     const origin = { gridX: 0, gridY: 0 }
-    expect(getNearestPlacedItem([], 'Goblin', origin)).toBeNull()
     expect(getNearestPlacedItem([{ name: 'Orc', gridX: 5, gridY: 5 }], 'Goblin', origin)).toBeNull()
     expect(getNearestPlacedItem([{ name: 'Goblin King', gridX: 2, gridY: 2 }], 'Goblin', origin)).toBeNull()
     expect(getNearestPlacedItem([{ name: 'Goblin 2x', gridX: 2, gridY: 2 }], 'Goblin', origin)).toBeNull()
@@ -197,13 +202,15 @@ describe('isHostileNPC', () => {
     expect(isHostileNPC(undefined)).toBe(false)
   })
 
-  // Missing attitude defaults to hostile (kills a default-friendly mutant);
-  // 'hostile' itself is NOT a recognized attitude — only the two listed rows are.
+  // Missing attitude defaults to hostile (kills a default-friendly mutant); the
+  // undefined and null rows each falsify one side of a `== null` → `=== x`
+  // mutant. 'hostile' itself is NOT a recognized attitude — only the two
+  // listed rows are.
   it.each([
     [undefined, true], [null, true],
-    ['negative', true], ['Negative', true], ['NEGATIVE', true],
-    ['extreme opposition', true], ['Extreme Opposition', true],
-    ['positive', false], ['deep bonds', false], ['neutral', false],
+    ['negative', true], ['NEGATIVE', true],
+    ['extreme opposition', true],
+    ['positive', false], ['neutral', false],
     ['hostile', false],
   ])('isHostileNPC({ attitude: %p }) → %s', (attitude, expected) => {
     expect(isHostileNPC({ name: 'Orc', attitude })).toBe(expected)

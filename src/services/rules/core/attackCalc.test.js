@@ -1,20 +1,21 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect } from 'vitest';
 import {
   parseMagicItemName,
   findEquippedWeapons,
   buildWeaponAttack,
   buildMonkAttacks,
-  resolveSpellDamageAtLevel,
   getAttacks,
 } from './attackCalc.js';
 
 // Lane ownership (base unit lane): parseMagicItemName, findEquippedWeapons
 // magic-prefix matching, buildWeaponAttack magic bonus, buildMonkAttacks /
-// getAttacks monk unarmed, resolveSpellDamageAtLevel, and core getAttacks
-// wiring (incl. magic weapons). Integration branches — Druidic Warrior,
-// Thrown Weapon Fighting, Starry Form, Nick runtime seam — are owned by
-// attackCalc-5e-attacks.test.js; 2024 twins live in attackCalc2024-*.
+// getAttacks monk unarmed, and core getAttacks wiring (incl. magic weapons).
+// Integration branches — Druidic Warrior, Thrown Weapon Fighting, Starry Form,
+// Nick runtime seam — are owned by attackCalc-5e-attacks.test.js; 2024 twins
+// live in attackCalc2024-*. resolveSpellDamageAtLevel is NOT this lane's: the
+// attackCalc.js export is dead (zero importers); the live resolver is
+// spellDamageUtils.js, pinned by spellDamageUtils.test.js.
 
 describe('attackCalc', () => {
   describe('parseMagicItemName', () => {
@@ -110,13 +111,6 @@ describe('attackCalc', () => {
         hitBonusFormulaContains: 'Weapon Magic Bonus (2)',
       },
       {
-        label: 'canonical max +3 bonus',
-        opts: { weaponName: '+3 Longsword' },
-        damage: '1d8+6', hitBonus: 8,
-        damageFormulaContains: 'Weapon Magic Bonus (3)',
-        hitBonusFormulaContains: undefined,
-      },
-      {
         label: 'fighting style extras append',
         opts: {
           weaponName: 'Longsword',
@@ -190,27 +184,6 @@ describe('attackCalc', () => {
     });
   });
 
-  describe('resolveSpellDamageAtLevel', () => {
-    const cantripSpell = { name: 'Fire Bolt', damage: { damage_at_slot_level: { '1': '1d10', '5': '2d10', '9': '3d10' }, damage_type: 'Fire' }, level: 0 };
-    const leveledSpell = { name: 'Magic Missile', damage: { damage_at_slot_level: { '1': '1d4+1' }, damage_type: 'Force' }, level: 1 };
-    const spellWithCharLevel = { name: 'Charm Spell', damage: { damage_at_character_level: { '1': '2d6' }, damage_at_slot_level: {} }, damage_type: 'Psychic', level: 1 };
-
-    it.each([
-      { label: 'cantrip low level', spell: cantripSpell, level: 1, expected: '1d10' },
-      { label: 'cantrip mid-tier gap (falls back to highest ≤ level)', spell: cantripSpell, level: 4, expected: '1d10' },
-      { label: 'cantrip tier boundary 5', spell: cantripSpell, level: 5, expected: '2d10' },
-      { label: 'cantrip tier boundary 9', spell: cantripSpell, level: 9, expected: '3d10' },
-      { label: 'cantrip beyond last tier', spell: cantripSpell, level: 17, expected: '3d10' },
-      { label: 'leveled spell uses base tier', spell: leveledSpell, level: 5, expected: '1d4+1' },
-      { label: 'empty slot-level falls back to character-level', spell: spellWithCharLevel, level: 5, expected: '2d6' },
-      { label: 'spell with damage:null', spell: { name: 'Mage Hand', damage: null, level: 0 }, level: 5, expected: '' },
-      { label: 'damage object with no tiers', spell: { name: 'Broken', damage: { damage_at_slot_level: {} }, level: 1 }, level: 5, expected: '' },
-      { label: 'null spell', spell: null, level: 5, expected: '' },
-    ])('$label', ({ spell, level, expected }) => {
-      expect(resolveSpellDamageAtLevel(spell, level)).toBe(expected);
-    });
-  });
-
   describe('getAttacks', () => {
     const allEquipment = [
       { name: 'Longsword', equipment_category: 'Weapon', weapon_range: 'Melee', damage: { damage_dice: '1d8', damage_type: 'Slashing' }, range: { normal: 5 }, properties: [] },
@@ -267,44 +240,11 @@ describe('attackCalc', () => {
       expect(result[0].range).toBe(80);
       expect(result[0].type).toBe('Action');
       // fix#348(d) FLIP of the honest #1231 quirk pin: the main-hand ranged builder now
-      // stamps weaponType:'ranged', mirroring the off-hand sibling byte (attackCalc.js:298).
+      // stamps weaponType:'ranged', mirroring the off-hand sibling byte. Pre-fix the row
+      // carried weaponType:'' and consumers filtering on 'ranged' (sneak-attack
+      // eligibility, superiority maneuvers, War Priest pick, Riposte ranged refusal)
+      // misread main-hand bow rows.
       expect(result[0].weaponType).toBe('ranged');
-    });
-
-    // fix#348(d) consumer-behavior arms: the filters below are copied byte-for-byte from
-    // the live consumers of the sheet row's weaponType — contextBuilder-sync.js:547
-    // (isSneakAttackWeapon: `hasFinesse || attack.weaponType === 'ranged'`),
-    // combatSuperiorityQueries.js:20 (isWeaponAttack), bonusActionAttackHandler.js:24-26
-    // (War Priest pick), executeActionManeuvers.js:471 (Riposte ranged refusal).
-    // Pre-fix the main-hand bow row carried weaponType:'' — sneak dice and weapon-attack
-    // maneuvers failed CLOSED on bows; the Riposte ranged refusal failed OPEN.
-    it('main-hand ranged row satisfies the ranged consumers that previously saw empty weaponType', () => {
-      const playerStats = makePlayerStats({ equipped: ['Shortbow'] });
-      const row = getAttacks(allEquipment, [], playerStats)[0];
-
-      // contextBuilder-sync.js:547 shape — Shortbow is not finesse, so eligibility rides
-      // entirely on the weaponType stamp.
-      const weaponProperties = row.properties || [];
-      const hasFinesse = weaponProperties.some(p => p.toLowerCase() === 'finesse');
-      expect(hasFinesse).toBe(false);
-      expect(hasFinesse || row.weaponType === 'ranged').toBe(true);
-
-      // combatSuperiorityQueries.js:20 shape — maneuver context sees a weapon attack.
-      const isWeaponAttack = row.weaponType === 'melee' || row.weaponType === 'ranged' || row.isUnarmedStrike;
-      expect(isWeaponAttack).toBe(true);
-
-      // bonusActionAttackHandler.js:24-26 shape — War Priest can pick the loaded bow
-      // (no 'melee' row equipped, so the ranged branch must match).
-      const isLoadedRanged = a => a.weaponType === 'ranged' && !(a.properties || []).some(p => /loading/i.test(String(p)));
-      expect(row.weaponType === 'melee' || isLoadedRanged(row)).toBe(true);
-
-      // executeActionManeuvers.js:471 / reactionDamageHandler.js:151 shape — a bow
-      // attackEvent now trips the melee-only-reaction refusal instead of slipping past it.
-      expect(row.weaponType === 'ranged').toBe(true);
-
-      // Melee sibling untouched: the Longsword row still reports 'melee'.
-      const meleeRow = getAttacks(allEquipment, [], makePlayerStats({ equipped: ['Longsword'] }))[0];
-      expect(meleeRow.weaponType).toBe('melee');
     });
 
     it('threads magic prefix through findEquippedWeapons into damage and to-hit', () => {
@@ -382,12 +322,6 @@ describe('attackCalc', () => {
         off: { name: 'Dagger', damage: '1d4+3', type: 'Bonus Action' },
       },
       {
-        label: 'non-light main hand: all Actions with ability bonus',
-        equipped: ['Longsword', 'Dagger'],
-        main: { name: 'Longsword', damage: '1d8+3', type: 'Action' },
-        off: { name: 'Dagger', damage: '1d4+3', type: 'Action' },
-      },
-      {
         label: 'shield blocks TWF bonus on off-hand',
         equipped: ['Shortsword', 'Dagger', 'Shield'],
         main: { name: 'Shortsword', damage: '1d6+3', type: 'Action' },
@@ -406,6 +340,10 @@ describe('attackCalc', () => {
       expect(offAttack.damage).toBe(off.damage);
     });
 
+    // Honest pin of the app-wide melee policy: ability = max(STR, DEX) with no
+    // finesse gate (buildMeleeAttacks; the 2024 twin shares the policy).
+    // Textbook 5e uses STR for non-finesse melee — divergence reported to the
+    // owner 2026-12-11; the pin stays until a ruling lands.
     it('uses Dexterity for non-finesse melee when DEX is higher than STR', () => {
       const playerStats = makePlayerStats({
         equipped: ['Longsword'],

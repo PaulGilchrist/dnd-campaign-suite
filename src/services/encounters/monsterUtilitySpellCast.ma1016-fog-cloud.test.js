@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // MA-1016 fog lane: resolveUtilitySpellCastRow — the uses/innate axis the
 // recharge origin lacks. Ice Mephit "Fog Cloud" is the BY-NAME disk row
 // (monsters.json verbatim: Charisma, NO spell_save_dc, NO recharge, MA-0633
@@ -25,7 +25,8 @@
 //   not-utility-row guard (zero-store-read #1035) → ma1014 (stronger copy; the
 //     hand-seeded duplicate here was deleted per #1157 carried rec)
 //   imp/Invisibility migrated OFF this lane
-//     (disk row carries MA-0658 automation)     → MonsterAction.ma1016-chip :120 + monsterSelfBuff
+//     (disk row carries MA-0658 automation)     → MonsterAction.ma1016-fog-cloud-chip
+//     'imp/Invisibility migrated OFF the utility lane…' + monsterSelfBuff
 //   chip fingerprint, spent-class, transport
 //     exact-if-fetch #1010, restored uses       → MonsterAction/MonsterCardModal.ma1016 siblings
 //   fog uses-spend + advisory + exhausted latch   → THIS lane (own fog bytes #1154)
@@ -33,17 +34,26 @@
 // old→new map:
 //   old 'fresh row spends the MA-0020 use...'   → test 1 (strengthened: exact
 //     merged write tuple, decoy-recharge survivor, store-key census, exact logs)
-//   old 'imp twin (no uses)...'                  → test 3, re-driven honest with the
-//     REAL disk row — the old hand-authored no-automation imp row does not exist
-//     on disk and can never reach this seam (transport fingerprint rejects it)
+//   old 'imp twin (no uses)...'                  → test 4, re-driven honest with
+//     the REAL Faerie Dragon disk row — the imp row migrated OFF this lane
+//     (MA-0658 self-buff) and the old hand-authored no-automation imp row does
+//     not exist on disk (transport fingerprint rejects it)
 //   old 'second press refuses...' (hand seed)    → test 2 (latch seeded by the
 //     REAL first spend bytes, #949)
 //   old ':103-111 not-utility-row MA-1014 pin'  → DELETED per #1157 carried rec;
 //     stronger zero-store-read version lives in origin ma1014
-import { describe, it, expect, vi } from 'vitest';
+//   test 3 (mid-flight double-spend guard)       → fix#79/#1136 census lane,
+//     added after the map was written — one test per resolver branch
+// 2026-12-11 trim pass: 4 tests KEPT (accept arm / exhausted-gate arm /
+//   mid-flight refusal arm / gate-null leg — each a distinct source branch);
+//   test 1 gained the cast-log type pin; console-spy leak fixed with
+//   afterEach restoreAllMocks (canon #1082 convention); stale map line fixed.
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { resolveUtilitySpellCastRow } from './monsterUtilitySpellCast.js';
 
 const CAMPAIGN = 'test-campaign';
+
+afterEach(() => vi.restoreAllMocks());
 
 // monsters.json verbatim BY NAME (#1086/#1094): Ice Mephit "Fog Cloud".
 const MONSTER = 'Ice Mephit 1';
@@ -107,6 +117,7 @@ describe('MA-1016 Fog Cloud fresh press — 1/Day spend at resolve, decoys inert
     expect(logs[0].description).toBe('Ice Mephit 1 uses Fog Cloud — 1 use spent, 0 left today (resets at dawn, GM-enforced for monsters).');
     // Advisory verbatim: ability-no-DC parenthetical (#218 anti-"DC Unknown"),
     // disk duration, honest §70 fog note — no save DC, no round countdown.
+    expect(logs[1]).toMatchObject({ type: 'ability_use', characterName: MONSTER, abilityName: 'Fog Cloud' });
     expect(logs[1].description).toBe(
       'Ice Mephit 1 casts Fog Cloud via Spellcasting (Charisma). No spell components required. '
       + 'Concentration (Up to 1 hour). Fog zones have no engine consumer (§70) — GM places the '

@@ -1,9 +1,15 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi } from 'vitest';
 import { getAbilities, getHitPoints, getCarryingCapacity } from './abilityCalc2024.js';
 import { getCarryingCapacity as baseGetCarryingCapacity } from './carryingCapacity.js';
 
-// Mock loadSkills from dataLoader — provides deterministic skill lists
+// Mock loadSkills from dataLoader — deterministic skill lists. Required
+// because the shared test setup's inert fetch would make the real loader log
+// + return []. Only loadSkills is on this file's transitive import path
+// (abilityCalc2024.js); the loadWildMagicSurgeTable key siblings carry is
+// dead here. evaluateAutoExpression is NOT mocked — carryingCapacity.test.js
+// declares the real evaluator as policy and pure-arithmetic expressions
+// resolve deterministically.
 const mockSkills = [
   { name: 'Athletics', ability: 'Strength' },
   { name: 'Acrobatics', ability: 'Dexterity' },
@@ -27,12 +33,6 @@ const mockSkills = [
 
 vi.mock('../../ui/dataLoader.js', () => ({
   loadSkills: vi.fn(() => Promise.resolve(mockSkills)),
-  loadWildMagicSurgeTable: vi.fn(async () => []),
-}));
-
-// Mock evaluateAutoExpression for automation passives in getHitPoints
-vi.mock('../../combat/automation/automationExpressions.js', () => ({
-  evaluateAutoExpression: vi.fn(() => 5),
 }));
 
 describe('abilityCalc2024', () => {
@@ -63,11 +63,16 @@ describe('abilityCalc2024', () => {
       };
     }
 
-    // NOTE: totals here have NO racial bonus — 2024 getAbilities does not call
-    // raceRules.getRacialBonus (diverges from twin abilityCalc.js:12, whose
-    // score table is canonical at abilityCalc.test.js:87-103).
+    // NOTE: totals here have NO racial bonus — the 2024 getAbilities never
+    // calls raceRules.getRacialBonus (diverges from the 5e twin abilityCalc.js,
+    // whose getAbilities adds it; the twin's score table is pinned at
+    // abilityCalc.test.js).
+    //
+    // The RAW expertise law (doubled proficiency ONLY where proficient) is
+    // pinned for BOTH twins at abilityCalc.expertise-parity.test.js — the
+    // dedicated drift alarm — and is not duplicated here.
 
-    it('returns six abilities in canonical order with skills filtered onto their ability', async () => {
+    it('attaches each ability its skills, filtered by ability', async () => {
       const result = await getAbilities(makeStats());
 
       expect(result.map(a => a.name)).toEqual(
@@ -78,7 +83,7 @@ describe('abilityCalc2024', () => {
     });
 
     it('maps full score range 1-30 to 2024 modifiers floor((score-10)/2), capped at 20', async () => {
-      // Same shared math as 5e twin (abilityCalc.test.js:87-103); no racial bonus here.
+      // Same shared math as the 5e twin; no racial bonus here.
       const table = [
         [1, 1, -5], [2, 2, -4], [3, 3, -4], [4, 4, -3], [5, 5, -3],
         [6, 6, -2], [7, 7, -2], [8, 8, -1], [9, 9, -1], [10, 10, 0],
@@ -104,7 +109,7 @@ describe('abilityCalc2024', () => {
     });
 
     it('computes saves from the union of class.saving_throw_proficiencies and feature saveProficiencies', async () => {
-      // 2024 axis: saves live on class.saving_throw_proficiencies (abilityCalc2024.js:24)
+      // 2024 axis: saves live on class.saving_throw_proficiencies (getAbilities)
       const result = await getAbilities(makeStats({
         level: 7, // proficiency 3
         abilities: fullScores({ Dexterity: 14, Wisdom: 16 }),
@@ -121,7 +126,7 @@ describe('abilityCalc2024', () => {
       expect(byName.Strength.proficient).toBe(false);
       expect(byName.Strength.save).toBe(0); // bonus only
 
-      // undefined class key is treated as no class saves (|| [] at :24)
+      // undefined class key is treated as no class saves (|| [] in getAbilities)
       const r2 = await getAbilities(makeStats({
         level: 7,
         abilities: fullScores({ Dexterity: 14, Wisdom: 16 }),
@@ -143,36 +148,6 @@ describe('abilityCalc2024', () => {
       }
     });
 
-    it('applies the RAW expertise law: doubled proficiency ONLY where proficient (4-quadrant)', async () => {
-      const result = await getAbilities(makeStats({
-        level: 7, // proficiency +3
-        abilities: fullScores({ Dexterity: 14 }), // DEX +2, INT +0
-        skillProficiencies: ['Stealth', 'Sleight of Hand'],
-        expertise: ['Stealth', 'Arcana'], // Arcana: illegal expertise mark (not proficient)
-      }));
-      const dex = result.find(a => a.name === 'Dexterity');
-      const int = result.find(a => a.name === 'Intelligence');
-      const skill = (ability, name) => result.find(a => a.name === ability).skills.find(s => s.name === name);
-
-      // [quadrant, ability, skill, expected bonus] — mirrors the 5e twin lane
-      const table = [
-        ['expert + proficient', 'Dexterity', 'Stealth', 8],       // 2 + 3 prof + 3 expertise — working path intact
-        ['expert, NOT proficient', 'Intelligence', 'Arcana', 0],  // was pinned 3 (defect): expertise requires proficiency first
-        ['proficient only', 'Dexterity', 'Sleight of Hand', 5],   // 2 + 3 prof
-        ['neither', 'Dexterity', 'Acrobatics', 2],                 // bonus only
-      ];
-      for (const [quadrant, ability, name, expected] of table) {
-        expect(skill(ability, name).bonus, `${quadrant}: ${name}`).toBe(expected);
-      }
-
-      // DC-20 comparison pin (phantom-bonus falsifier): d20 showing 17 on the
-      // expert-marked-but-not-proficient Arcana — RAW 17 + 0 = 17 FAILS DC 20;
-      // pre-fix phantom (17 + 3 = 20) would have falsely SUCCEEDED.
-      const d20 = 17;
-      expect(d20 + int.skills.find(s => s.name === 'Arcana').bonus).toBe(17); // fail
-      expect(d20 + dex.skills.find(s => s.name === 'Stealth').bonus).toBe(25); // legit expert succeeds
-    });
-
     it('applies epic boon +4 (cap 25) to Barbarian Str/Con and Monk Dex/Wis at level 20 only', async () => {
       const epic = (level, name, abilityName, baseScore) => getAbilities(makeStats({
         level,
@@ -180,13 +155,14 @@ describe('abilityCalc2024', () => {
         abilities: [{ name: abilityName, baseScore, featIncrease: 0, miscIncrease: 0, backgroundIncrease: 0 }],
       }));
 
-      // [level, class, ability, baseScore, totalScore, bonus] — literals
+      // [level, class, ability, baseScore, totalScore, bonus] — literals;
+      // capstone names per the public/data/2024/classes.json level-20 rows
       const rows = [
         [20, 'Barbarian', 'Strength', 16, 20, 5], // Primal Champion 16 + 4
         [20, 'Barbarian', 'Constitution', 14, 18, 4],
         [20, 'Barbarian', 'Strength', 22, 24, 7], // cap-then-add: min(22,20)+4 = 24 (cap 25)
-        [20, 'Monk', 'Dexterity', 16, 20, 5], // Soul of the Four Winds line
-        [20, 'Monk', 'Wisdom', 14, 18, 4], // Perfect Selfibility line
+        [20, 'Monk', 'Dexterity', 16, 20, 5], // Body and Mind
+        [20, 'Monk', 'Wisdom', 14, 18, 4], // Body and Mind
         [20, 'Monk', 'Strength', 10, 10, 0], // non-targeted ability untouched
         [19, 'Barbarian', 'Strength', 16, 16, 3], // guard: below level 20
         [20, 'Fighter', 'Strength', 16, 16, 3], // guard: non-matching class
@@ -198,80 +174,59 @@ describe('abilityCalc2024', () => {
       }
     });
 
-    it('applies Thaumaturge divine order to Arcana/Religion from the COMPUTED Wisdom mod', async () => {
+    it('applies Cleric divine order and Druid primal order from the COMPUTED Wisdom modifier (CLA-265)', async () => {
       // CLA-265: stored abilities carry no `bonus` field — the order bonus must
-      // come from the computed modifier (abilityCalc2024.js:43-57). All rows
-      // below use the raw stored shape (no `bonus` key).
-      // raw stored shape: +1 improvements arrive via backgroundIncrease, no `bonus` key
+      // come from the computed modifier inside getAbilities. All rows use the
+      // raw stored shape (no `bonus` key); +1 improvements arrive via
+      // backgroundIncrease.
       const orderStats = (wis, int, boost) => fullScores({ Wisdom: wis, Intelligence: int }).map(a =>
         boost && (a.name === 'Intelligence' || a.name === 'Wisdom') ? { ...a, backgroundIncrease: 1 } : a
       );
 
-      // [wisdom, intelligence, boost, arcana, religion, history] with divineBonus = max(1, wisMod)
-      const rows = [
-        [14, 10, false, 2, 2, 0], // WIS +2: 0 + 2 on each; History unaffected control
-        [8, 10, false, 1, 1, 0], // WIS -1: minimum +1 applies
-        [15, 8, true, 2, 2, -1], // CLA-265: INT 8+1=9 (-1) + computed WIS 15+1=16 (+3) = 2
+      // Order bonus = max(1, computed WIS mod); each order buffs a different
+      // second skill (Thaumaturge: Religion; Magician: Nature).
+      const orders = [
+        { key: 'divineOrder', value: 'Thaumaturge', cls: 'Cleric', target: 'Religion', controls: ['History'] },
+        { key: 'primalOrder', value: 'Magician', cls: 'Druid', target: 'Nature', controls: ['Religion', 'History'] },
       ];
-      for (const [wis, int, boost, arcana, religion, history] of rows) {
+
+      // [orderIdx, wisdom, intelligence, boost, expected: arcana, target, ...controls]
+      const rows = [
+        [0, 14, 10, false, 2, 2, 0], // WIS +2: 0 + 2 on Arcana/Religion; History unaffected
+        [0, 8, 10, false, 1, 1, 0], // WIS -1: minimum +1 applies
+        [0, 15, 8, true, 2, 2, -1], // CLA-265: INT 8+1=9 (-1) + computed WIS 15+1=16 (+3) = 2
+        [1, 16, 10, false, 3, 3, 0, 0], // WIS +3: Arcana/Nature +3; Religion NOT buffed
+        [1, 9, 10, false, 1, 1, 0, 0], // WIS 9 (-1): minimum +1
+        [1, 15, 8, true, 2, 2, -1, -1], // CLA-265 raw shape: INT 9 (-1) + computed WIS 16 (+3) = 2
+      ];
+      for (const [orderIdx, wis, int, boost, arcana, target, ...controls] of rows) {
+        const order = orders[orderIdx];
         const result = await getAbilities(makeStats({
           level: 20,
           abilities: orderStats(wis, int, boost),
-          class: { name: 'Cleric', divineOrder: 'Thaumaturge', saving_throw_proficiencies: [] },
+          class: { name: order.cls, [order.key]: order.value, saving_throw_proficiencies: [] },
         }));
         const skills = result.find(a => a.name === 'Intelligence').skills;
-        const got = [
-          skills.find(s => s.name === 'Arcana').bonus,
-          skills.find(s => s.name === 'Religion').bonus,
-          skills.find(s => s.name === 'History').bonus,
-        ];
-        expect(got, `WIS ${wis}`).toEqual([arcana, religion, history]);
+        const bonusOf = name => skills.find(s => s.name === name).bonus;
+        expect(
+          [bonusOf('Arcana'), bonusOf(order.target), ...order.controls.map(bonusOf)],
+          `${order.value} WIS ${wis}${boost ? ' +1' : ''}`
+        ).toEqual([arcana, target, ...controls]);
       }
 
-      // Guard: divineOrder on a non-Cleric grants nothing
-      const guard = await getAbilities(makeStats({
+      // Guards: the order key on the wrong class grants nothing (WIS 16 would
+      // give +3 if the order were active).
+      const thaumaturgeOnDruid = await getAbilities(makeStats({
         abilities: orderStats(16, 10, false),
         class: { name: 'Druid', divineOrder: 'Thaumaturge', saving_throw_proficiencies: [] },
       }));
-      const guardSkills = guard.find(a => a.name === 'Intelligence').skills;
-      expect(guardSkills.find(s => s.name === 'Religion').bonus).toBe(0);
-    });
+      expect(thaumaturgeOnDruid.find(a => a.name === 'Intelligence').skills.find(s => s.name === 'Religion').bonus).toBe(0);
 
-    it('applies Magician primal order to Arcana/Nature from the COMPUTED Wisdom mod', async () => {
-      // CLA-265 + Magician skill set differs from Thaumaturge (Nature, not Religion).
-      const orderStats = (wis, int, boost) => fullScores({ Wisdom: wis, Intelligence: int }).map(a =>
-        boost && (a.name === 'Intelligence' || a.name === 'Wisdom') ? { ...a, backgroundIncrease: 1 } : a
-      );
-
-      // [wisdom, intelligence, boost, arcana, nature, religion, history]
-      const rows = [
-        [16, 10, false, 3, 3, 0, 0], // WIS +3: primalBonus = max(1,3); Religion NOT buffed
-        [9, 10, false, 1, 1, 0, 0], // WIS 9 (-1): minimum +1
-        [15, 8, true, 2, 2, -1, -1], // CLA-265 raw shape: INT 9 (-1) + computed WIS 16 (+3) = 2
-      ];
-      for (const [wis, int, boost, arcana, nature, religion, history] of rows) {
-        const result = await getAbilities(makeStats({
-          level: 20,
-          abilities: orderStats(wis, int, boost),
-          class: { name: 'Druid', primalOrder: 'Magician', saving_throw_proficiencies: [] },
-        }));
-        const skills = result.find(a => a.name === 'Intelligence').skills;
-        const got = [
-          skills.find(s => s.name === 'Arcana').bonus,
-          skills.find(s => s.name === 'Nature').bonus,
-          skills.find(s => s.name === 'Religion').bonus,
-          skills.find(s => s.name === 'History').bonus,
-        ];
-        expect(got, `WIS ${wis}`).toEqual([arcana, nature, religion, history]);
-      }
-
-      // Guard: primalOrder on a non-Druid grants nothing
-      const guard = await getAbilities(makeStats({
+      const magicianOnCleric = await getAbilities(makeStats({
         abilities: orderStats(16, 10, false),
         class: { name: 'Cleric', primalOrder: 'Magician', saving_throw_proficiencies: [] },
       }));
-      const guardSkills = guard.find(a => a.name === 'Intelligence').skills;
-      expect(guardSkills.find(s => s.name === 'Nature').bonus).toBe(0);
+      expect(magicianOnCleric.find(a => a.name === 'Intelligence').skills.find(s => s.name === 'Nature').bonus).toBe(0);
     });
   });
 
@@ -307,7 +262,7 @@ describe('abilityCalc2024', () => {
     it('parses string hit_point_die, falls back to hit_die, defaults invalid to d8', () => {
       expect(getHitPoints(makeStats({ class: { hit_point_die: 'd12' } }))).toBe(12);
 
-      // hit_point_die missing -> hit_die fallback (abilityCalc2024.js:73)
+      // hit_point_die missing -> hit_die fallback (getHitPoints)
       expect(getHitPoints(makeStats({ conBonus: 1, class: { hit_point_die: undefined, hit_die: 'd8' } }))).toBe(9);
 
       // unparseable die defaults to d8; level 2 distinguishes it from d10
@@ -315,8 +270,8 @@ describe('abilityCalc2024', () => {
     });
 
     it('stacks subrace and class.major per-level HP bonuses', () => {
-      // 2024 axis: subclass bonus lives on class.major (abilityCalc2024.js:84),
-      // not class.subclass as in the 5e twin (abilityCalc.js:49-50).
+      // 2024 axis: subclass bonus lives on class.major (getHitPoints),
+      // not class.subclass as in the 5e twin.
       expect(getHitPoints(makeStats({
         level: 5,
         conBonus: 2,
@@ -338,12 +293,13 @@ describe('abilityCalc2024', () => {
       }))).toBe(26); // both stack: 6 + 8 + 3 + 3 + 6
     });
 
-    it('defaults a missing Constitution to 0 AND logs the data defect loudly (fix#352(b) strictness-parity flip)', () => {
-      // Pre-fix quirk flipped (#1348): 2024 read constitution.bonus UNGUARDED
-      // and threw, while the 5e twin defaulted (abilityCalc.js:42-43
-      // 'abilities?.find' + 'constitution?.bonus || 0'). Adjudicated fix: match
-      // the twin's 0 AND name the defect — absent CON is a data defect, not a
-      // game state; silent-0 was the defect, loud-0 honors both rulesets.
+    it('names a missing Constitution as a data defect loudly, but stays silent when one is present at bonus 0', () => {
+      // fix#352(b) strictness-parity: 2024 once read constitution.bonus
+      // UNGUARDED (threw) while the 5e twin (abilityCalc.js getHitPoints)
+      // defaulted to 0. Adjudicated: absent CON is a DATA defect, not a game
+      // state — the twin's 0-default is adopted, but the defect is named LOUD
+      // (no-fallbacks law). A present CON at bonus 0 is real data:
+      // zero-is-data, never loud.
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
       try {
         // level 1, d8, no CON row: 8 + (8/2+1)*(0) + 0*1 = 8
@@ -354,50 +310,40 @@ describe('abilityCalc2024', () => {
           race: {},
         })).toBe(8);
         expect(spy).toHaveBeenCalledWith('getHitPoints: Constitution ability missing from playerStats.abilities — data defect; bonus defaulted to 0 (5e twin parity, abilityCalc.js:43)');
-      } finally {
-        spy.mockRestore();
-      }
-    });
 
-    it('loudens ONLY on absence — a present Constitution stays silent at bonus 0 (zero-is-data)', () => {
-      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      try {
-        expect(getHitPoints(makeStats({
-          level: 2,
-          conBonus: 0,
-          class: { hit_point_die: 'd10' },
-        }))).toBe(16); // 10 + (10/2+1)*1 + 0*2 = 16
+        spy.mockClear();
+        // present CON at bonus 0, level 2 d10: 10 + (10/2+1)*1 + 0*2 = 16 — silent
+        expect(getHitPoints(makeStats({ level: 2, conBonus: 0, class: { hit_point_die: 'd10' } }))).toBe(16);
         expect(spy).not.toHaveBeenCalled();
       } finally {
         spy.mockRestore();
       }
     });
 
-    it('folds static and expression max_hp_increase passives through the shared pipeline', () => {
-      // Internals (missing amount, non-matching effect, fortified_health fold) are
-      // unit-tested at carryingCapacity.test.js:15-59 (cite-refreshed post-#1245 —
-      // the retired :14-63 range drifted when the ladder fold landed); this pins the getHitPoints seam.
+    it('folds static and expression max_hp_increase passives into the computed HP', () => {
+      // applyMaxHpPassives internals (amount fold, fortified_health, wrong
+      // types, unresolvable expressions, apex guard) are unit-tested at
+      // carryingCapacity.test.js; this pins the getHitPoints seam: the
+      // computed base plus every folded passive. The real evaluator runs
+      // (no mock) — pure arithmetic resolves deterministically.
       expect(getHitPoints(makeStats({
         class: { hit_point_die: 'd8' },
         automation: { passives: [{ type: 'passive_rule', effect: 'max_hp_increase', amount: 3 }] },
       }))).toBe(11); // d8 8 + 3
 
-      // evaluateAutoExpression is mocked to return 5 app-wide in this file
       expect(getHitPoints(makeStats({
         class: { hit_point_die: 'd8' },
-        automation: { passives: [{ type: 'passive_rule', effect: 'max_hp_increase', bonusExpression: '1d4+1' }] },
-      }))).toBe(13); // 8 + 5
-
-      expect(getHitPoints(makeStats())).toBe(10); // no automation: d10 base
+        automation: { passives: [{ type: 'passive_rule', effect: 'max_hp_increase', bonusExpression: '2+3' }] },
+      }))).toBe(13); // 8 + evaluator('2+3') = 5
     });
   });
 
   describe('getCarryingCapacity (re-export of carryingCapacity.js)', () => {
-    it('is the identical re-export; behavior lives in carryingCapacity.test.js', () => {
-      // Same module instance as the 5e twin uses (abilityCalc.js:4); full math is
-      // canonical at abilityCalc.test.js:295-304 and carryingCapacity.test.js.
+    it('re-exports the shared capacity function unchanged; the math lives in carryingCapacity.test.js', () => {
+      // Same module instance the 5e twin re-exports. rules.test.js pins the
+      // facade wiring but MOCKS this module, so this identity pin is the only
+      // guard against a divergent local re-implementation.
       expect(getCarryingCapacity).toBe(baseGetCarryingCapacity);
-      expect(getCarryingCapacity({ abilities: [{ name: 'Strength', totalScore: 16 }] })).toBe(240); // 16 * 15
     });
   });
 });

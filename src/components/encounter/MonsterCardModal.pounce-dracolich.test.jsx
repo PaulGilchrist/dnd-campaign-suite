@@ -1,34 +1,32 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-11
 // MA-0620/MA-0621 regression: Dracolich legendary rows carried `uses:1` on
 // "Pounce" with no header row — legendaryHeaderAction() swallowed Pounce as
-// the economy header (MA-0567/MA-0510 header-swallow) and the prose spellcast
-// child "Sickening Ray" had no numeric mechanic, so its gated chip silently
-// BURNED the use with console.error "no resolvable mechanic" (§46). Fix is
-// DATA-only, header+children SAME pass: canonical header rows[0]
-// "Legendary Action Uses: 1" (MA-0040/Death Knight byte-shape, §165);
+// the economy header (header-swallow) and the prose spellcast child "Sickening
+// Ray" had no numeric mechanic, so its gated chip silently BURNED the use with
+// console.error "no resolvable mechanic" (§46). Fix is DATA-only, header +
+// children SAME pass: canonical header rows[0] "Legendary Action Uses: 1";
 // Pounce delegates_to:"Rend" resolving the dracolich's OWN Rend numbers
-// (+13 / 2d10 + 7 Slashing + 1d8 Necrotic) through the MA-0022 delegate
-// attack seam, half-Speed movement advisory (§70 twin); Sickening Ray rides
-// the MA-0219 Guiding Light numeric-spellchild seam (+11 spell attack,
-// 3d8 Poison per 2024 Ray of Sickness level 2) and MA-0621 authors RAW
-// level-2 poison-on-hit transport via hit_conditions (§150, MA-0010/MA-0452
-// byte-shape twins — Assassin Shortsword, Bearded Devil Beard).
-// Restatements shed to their owners (pounce-family precedent check done):
-// the Pounce gated PRESS bytes (spend, delegated roll w/ both damage legs,
-// spend log, no save leg, no console dead-end) are the monster-independent
-// delegate seam — canonical at pounce-shadow-dragon.test.jsx 'Pounce chip
-// spends 2->1 after another creature turn...' (identical shape incl. the
-// secondary-Necrotic thread) and legendary-uses.test.jsx 'MA-0127 disk red
-// Pounce'; the "(N left)" counter / NOT-swallowed header render at
-// pounce-shadow-dragon.test.jsx 'header + chip faces'; refusal legs at
-// legendary-uses.test.jsx 'MA-0070 exhausted (3/3)' and 'MA-0021 turn
-// latch', own-turn popup at pounce-shadow-dragon.test.jsx 'own-turn click
-// refuses honestly' (canonical); generic header/delegate/gate parser
-// behavior at monsterLegendaryUses.test.js ('MA-0021 header / max /
-// remaining', 'MA-0022 delegates_to resolution'). The Terrifying Presence
-// child row is full-row locked by its owner file
-// (terrifying-presence-dracolich.test.jsx 'MA-0622 monsters.json data
-// lock').
+// (+13 / 2d10 + 7 Slashing + 1d8 Necrotic) through the delegate attack seam;
+// Sickening Ray rides the numeric-spellchild seam (+11 spell attack, 3d8
+// Poison per 2024 Ray of Sickness level 2) with RAW level-2 poison-on-hit
+// transport via hit_conditions (MA-0010 byte-shape).
+// 2026-12-11 drift re-pin: the owner's prose-hygiene strips (904314a00/
+// c8e8ee73c) replaced "(movement advisory — GM moves the token; no
+// movement-distance consumer)" with the surviving "(GM moves the token)"
+// directive and stripped the MA-0010/CLA-325 authoring ids from the Sickening
+// Ray prose (the surviving "(the end-of-turn expiry is GM-enforced)" keeps the
+// rule meaning); both re-pinned to disk bytes below.
+// Unique residue: the Dracolich is in NEITHER the POUNCE census
+// (legendary-uses.test.jsx POUNCE_MOVEMENT_BYTES covers the "The dragon
+// moves…" rows) NOR monsterLegendaryUses.test.js (adult-blue-dracolich only),
+// and Sickening Ray is the only legendary row with spell_attack_bonus +
+// hit_conditions, so its spell-child press lane lives here. Restatements shed
+// to owners: gated Pounce press spend/roll/log legs pounce-shadow-dragon.test.
+// jsx ('Pounce chip spends 2->1…'); refusal legs legendary-uses.test.jsx
+// (MA-0070 exhausted / MA-0021 turn latch); own-turn popup pounce-shadow-
+// dragon.test.jsx ('own-turn click refuses honestly'); generic parser behavior
+// monsterLegendaryUses.test.js (header/max/remaining, delegates_to resolution);
+// Terrifying Presence child row terrifying-presence-dracolich.test.jsx.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -100,13 +98,13 @@ const dracolich = () => monstersData.find(m => m.name === 'Dracolich');
 const legendaryRows = () => dracolich().legendary_actions;
 
 // Verbatim full-row toEqual locks re-verified against monsters.json bytes
-// (#2226-era canon; header/children SAME pass, §165: children carry no
-// per-child `uses` — structurally guaranteed by the full-row locks).
-// Seam dispatch pinned by reference-identity: the header row is parsed as
-// THE header (not a swallowed Pounce) and Pounce resolves the dracolich's
-// OWN Rend row labelled "Pounce (Rend attack)".
+// (2026-12-11 drift re-pin; header/children SAME pass: children carry no
+// per-child `uses` — structurally guaranteed by the full-row locks). Seam
+// dispatch pinned by reference-identity: the header row is parsed as THE
+// header (not a swallowed Pounce) and Pounce resolves the dracolich's OWN
+// Rend row labelled "Pounce (Rend attack)".
 describe('MA-0620/MA-0621 monsters.json data: dracolich legendary full-row locks + delegate-seam dispatch', () => {
-  it('header rows[0] uses:1 / Pounce full-row delegates_to Rend (advisory prose, no own numbers) resolving own Rend +13 / 2d10 + 7 Slashing + 1d8 Necrotic / Sickening Ray numeric spellchild +11, 3d8 Poison, hit_conditions ["poisoned"], no save leg', () => {
+  it('header rows[0] is the uses:1 economy header (Pounce NOT swallowed); Pounce delegates_to Rend with the surviving "(GM moves the token)" advisory; Sickening Ray numeric spellchild (+11, 3d8 Poison, hit_conditions poisoned); Rend carries the delegated numbers', () => {
     const header = legendaryRows()[0];
     expect(header).toEqual({
       name: 'Legendary Action Uses: 1',
@@ -119,7 +117,7 @@ describe('MA-0620/MA-0621 monsters.json data: dracolich legendary full-row locks
     expect(pounce).toEqual({
       name: 'Pounce',
       delegates_to: 'Rend',
-      description: 'The dracolich moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack.',
+      description: 'The dracolich moves up to half its Speed (GM moves the token), and it makes one Rend attack.',
     });
 
     const sickeningRay = legendaryRows().find(a => a.name === 'Sickening Ray');
@@ -131,7 +129,7 @@ describe('MA-0620/MA-0621 monsters.json data: dracolich legendary full-row locks
       damage_dice_primary: '3d8',
       damage_type_primary: 'Poison',
       hit_conditions: ['poisoned'],
-      description: "The dracolich uses Spellcasting to cast <em>Ray of Sickness</em> (level 2 version): Ranged Spell Attack: +11 to hit. Hit: 3d8 Poison damage, and the target has the <strong>Poisoned</strong> condition until the end of its next turn (MA-0010 hit_conditions seam; end-of-target-turn expiry anchor is GM-enforced, CLA-325). The dracolich can't take this action again until the start of its next turn.",
+      description: "The dracolich uses Spellcasting to cast <em>Ray of Sickness</em> (level 2 version): Ranged Spell Attack: +11 to hit. Hit: 3d8 Poison damage, and the target has the <strong>Poisoned</strong> condition until the end of its next turn (the end-of-turn expiry is GM-enforced). The dracolich can't take this action again until the start of its next turn.",
     });
 
     const rend = dracolich().actions.find(a => a.name === 'Rend');
@@ -150,13 +148,13 @@ describe('MA-0620/MA-0621 monsters.json data: dracolich legendary full-row locks
   });
 });
 
-// MA-0219/MA-0621 live seam — the lane unique to this monster: a NUMERIC
-// legendary spellchild carrying hit_conditions. The generic .mc-dice-link
-// press (no gated prose chip) spends the use, rolls +11 with 3d8 Poison
-// spell-origin damage and threads the MA-0010 hitClause ["poisoned"]
-// labelled "Sickening Ray" — no save leg, no console silent-burn, spend
-// logged, MA-0073 once-per-turn clause latches. Press-shape restatements
-// live with their owners (see header cites).
+// MA-0621 live seam — the lane unique to this monster: a NUMERIC legendary
+// spellchild carrying hit_conditions (the only spell_attack_bonus +
+// hit_conditions legendary row on disk). The generic .mc-dice-link press
+// (no gated prose chip) spends the use, rolls +11 with 3d8 Poison spell-origin
+// damage and threads the hitClause ["poisoned"] labelled "Sickening Ray" — no
+// save leg, no console silent-burn, spend logged exactly once, once-per-turn
+// clause latches. Press-shape restatements live with their owners (see header).
 describe('MA-0621 MonsterCardModal Sickening Ray spellchild press — spend, +11 roll, poisoned hitClause, zero silent burn', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -164,7 +162,7 @@ describe('MA-0621 MonsterCardModal Sickening Ray spellchild press — spend, +11
     ctx.value = { round: 1, activeCreatureName: 'Bandit 1', creatures: CREATURES };
   });
 
-  it('+11 spell chip press spends 1, rolls 3d8 Poison spell-origin with poisoned hitClause, logs the spend, stamps the cooldown, no save leg, zero console dead-end', async () => {
+  it('+11 spell chip press spends 1, rolls 3d8 Poison spell-origin with poisoned hitClause, logs the spend exactly once, stamps the cooldown, no save leg, zero console dead-end', async () => {
     runtime.store['Dracolich 1.monsterLegendaryUses'] = { max: 1, used: 0 };
     const m = makeMonster({
       name: 'Dracolich',
@@ -186,11 +184,13 @@ describe('MA-0621 MonsterCardModal Sickening Ray spellchild press — spend, +11
     expect(options.autoDamageFormula).toBe('3d8');
     expect(options.damageType).toBe('Poison');
     expect(options.isSpellDamage).toBe(true);
-    expect(options.hitClause).not.toBeNull();
     expect(options.hitClause.conditions).toEqual(['poisoned']);
     expect(options.hitClause.attackName).toBe('Sickening Ray');
-    const spend = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'ability_use' && /Sickening Ray/.test(e.description));
-    expect(spend.description).toMatch(/expends a legendary use for Sickening Ray/);
+    // Exactly-once spend log (filter + length, not .find — a double-spend
+    // regression must fail here, family pattern).
+    const spends = addEntry.mock.calls.map(c => c[1]).filter(e => e.type === 'ability_use' && /Sickening Ray/.test(e.description));
+    expect(spends).toHaveLength(1);
+    expect(spends[0].description).toMatch(/expends a legendary use for Sickening Ray/);
     expect(runtime.store['Dracolich 1.monsterLegendaryActionCooldowns']?.sickening_ray).toBeTruthy();
     expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
     expect(errSpy.mock.calls.flat().some(a => /no resolvable mechanic/.test(String(a)))).toBe(false);

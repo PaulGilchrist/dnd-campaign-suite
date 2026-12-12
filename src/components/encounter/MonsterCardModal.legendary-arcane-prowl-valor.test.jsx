@@ -1,32 +1,33 @@
-// @maintained-by-ai 2026-11-28
-// Run-3 audit/trim: 6→3 tests. Data lanes now DISK-FAITHFUL VERBATIM full-row toEqual
-// (fetched live from monsters.json 2026-11-28): one toEqual per row pins every field,
-// byte prose, and absence of numeric/advisory/uses/recharge decoys in one mutation-
-// distinguishable shot — so the old per-field absent-pins, the prowl≡lore cross-equality
-// (lore file locks the identical bytes stronger), the lore-twin mirror test (owned by
-// MonsterCardModal.legendary-arcane-prowl-sphinx.test.jsx:101), and the parser re-reads
-// over byte-locked prose (parseBothOutcomesClause/hasLegendaryCooldownClause/
-// legendaryActionSlug — owned by MonsterCardHelpers + monsterLegendaryUses MA-0073) all
-// shed. legendaryDelegateAction/AttackName re-reads shed too: the live click proves the
-// delegate seam end-to-end. The two live lanes (static render lock + Prowl click) share
-// one render path — consolidated into a single positive-leg-first test.
+// @maintained-by-ai 2026-12-11
+// Run-3 audit/trim: 6→3 tests, re-audited 2026-12-11 (still 3 — each test owns unique
+// by-name coverage). Data lanes are DISK-FAITHFUL VERBATIM full-row toEqual (fetched
+// live from monsters.json): one toEqual per row pins every field, byte prose, and the
+// absence of numeric/advisory/uses/recharge decoys in one mutation-distinguishable
+// shot. Parser re-reads over byte-locked prose (parseBothOutcomesClause/
+// hasLegendaryCooldownClause) and delegate-label re-reads are cite-skipped — owned by
+// MonsterCardHelpers + monsterLegendaryUses MA-0073; the live click below proves the
+// delegate seam end-to-end anyway.
 // MA-1507 regression pinned: pre-fix, valor legendary_actions[0] was the Arcane Prowl
 // CHILD with uses:1 — legendaryHeaderAction() swallowed it (no affordance), the ONLY
 // legendary chip rode Weight of Years (no numeric save_dc — gate never armed), silently
-// BURNING the shared use via resolveLegendaryRowMechanic's final else (MA-0510). Fix was
-// DATA-only: canonical header rows[0] "Legendary Action Uses: 2"; Prowl delegates_to
-// "Claw" riding the MA-0022 attack seam (+12 / 4d6 + 6 Slashing — valor's OWN Claw
-// numbers, vs lore's +8 / 3d6 + 4); WoY gains numeric save_dc:16 + save_type +
-// dc_success:"none" so its own "DC 16 Constitution" chip rides the shared gate
-// (MA-0676 §204 spend-then-save).
+// BURNING the shared use via resolveLegendaryRowMechanic's final else (MA-0510). Fix
+// was DATA-only: canonical header rows[0] "Legendary Action Uses: 2"; Prowl
+// delegates_to "Claw" riding the MA-0022 attack seam (+12 / 4d6 + 6 Slashing — valor's
+// OWN Claw numbers, vs lore's +8 / 3d6 + 4 — the by-name discriminator, proven live
+// below); WoY gains numeric save_dc:16 + save_type + dc_success:"none" so its own
+// "DC 16 Constitution" chip rides the shared gate (MA-0676 §204 spend-then-save).
+// 2026-12-11 drift re-pin: owner hygiene commits 904314a00/c8e8ee73c stripped the
+// Prowl description's internal labels ("teleport advisory —", "; no position
+// consumer"); the surviving "(GM moves the token)" keeps the rules meaning (relocation
+// stays GM-enforced). The lore twin re-pinned identically.
 // Cite-skipped generic lanes (identical disk bytes / same branch, re-driven elsewhere):
 // - prowl description byte literal + header/counter render + WoY live save ctx
 //   (exhaustionLevel/dc_success/saveConditions/latch stamp, MA-0751 channel):
-//   MonsterCardModal.legendary-arcane-prowl-sphinx.test.jsx :101/:169/:207.
-// - exhausted refusal: MonsterCardModal.legendary-uses.test.jsx :190/:297/:405 +
-//   monsterLegendaryUses.test.js:171; own-turn: monsterLegendaryUses.test.js (gate
-//   reason 'own-turn'); same-boundary latch: monsterLegendaryUses.test.js:471 +
-//   MonsterCardModal.pounce-shadow-dragon.test.jsx:245.
+//   MonsterCardModal.legendary-arcane-prowl-sphinx.test.jsx :101/:176/:214.
+// - exhausted refusal: MonsterCardModal.legendary-uses.test.jsx:398 +
+//   monsterLegendaryUses.test.js:173; own-turn: monsterLegendaryUses.test.js:140;
+//   same-boundary latch: monsterLegendaryUses.test.js:466 +
+//   MonsterCardModal.pounce-shadow-dragon.test.jsx:247.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -120,10 +121,15 @@ describe('MA-1507 monsters.json data: sphinx-of-valor header + Arcane Prowl dele
       description: "The sphinx of valor takes 2 legendary actions, choosing from the options below. Only one legendary action option can be used at a time and only immediately after another creature's turn. The sphinx regains expended legendary uses at the start of its turn.",
     });
     expect(legendaryHeaderAction(sphinx())).toBe(headerRow());
+    // MA-1457: the ONLY fields are name/delegates_to/description — advisory FIELDS
+    // would hijack resolveLegendaryRowMechanic before the delegate numeric leg; the
+    // teleport advisory rides inside the description prose. 2026-12-11 re-pin: the
+    // hygiene commits stripped the internal labels; "(GM moves the token)" survives
+    // with the rules meaning intact (relocation stays GM-enforced).
     expect(prowlRow()).toEqual({
       name: 'Arcane Prowl',
       delegates_to: 'Claw',
-      description: 'The sphinx can teleport up to 30 feet to an unoccupied space it can see (teleport advisory — GM moves the token; no position consumer), and it makes one Claw attack.',
+      description: 'The sphinx can teleport up to 30 feet to an unoccupied space it can see (GM moves the token), and it makes one Claw attack.',
     });
     for (const child of legendaryRows().slice(1)) {
       expect(child.uses).toBeUndefined();
@@ -140,10 +146,12 @@ describe('MA-1507 monsters.json data: sphinx-of-valor header + Arcane Prowl dele
 // (the MA-1058 "Failure or Success:" tail attaches to the REUSE limit only — parser-
 // null discrimination owned by MonsterCardHelpers.both-outcomes.test.js:60, whose
 // guardrail scan sweeps save_effect fields ONLY, so these description bytes are locked
-// ONLY here) + dc_success:"none" (§63 family, riding the LIVE MA-0751 channel proven
-// byte-identically at sphinx-of-lore sibling :207). The full-row toEqual also pins the
-// once-per-turn clause present (cooldown-latch parse owned by MA-0073) and the absence
-// of attack_bonus/delegates_to/damage decoys (no MA-1456 DC0 "(Rend save)" shape).
+// ONLY here — the lore twin pins the identical row's fields + save_effect but NOT its
+// description) + dc_success:"none" (§63 family, riding the LIVE MA-0751 channel proven
+// byte-identically at the lore twin :214 — the two WoY rows are byte-identical on
+// disk). The full-row toEqual also pins the once-per-turn clause present
+// (cooldown-latch parse owned by MA-0073) and the absence of attack_bonus/
+// delegates_to/damage decoys (no MA-1456 DC0 "(Rend save)" shape).
 describe('MA-1507 monsters.json data: sphinx-of-valor Weight of Years row', () => {
   it('WoY verbatim row: numeric save_dc:16 + save_type:"Constitution" + dc_success:"none", description/save_effect prose byte-locked, no attack/delegate fields', () => {
     expect(weightRow()).toEqual({
@@ -214,6 +222,7 @@ describe('MA-1507 MonsterCardModal sphinx-of-valor legendary gated rows', () => 
     expect(options.targetName).toBe('Bandit 1');
     expect(options.saveDc).toBeNull();
     const spend = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'ability_use' && /Arcane Prowl/.test(e.description));
+    expect(spend, 'no ability_use log entry for Arcane Prowl').toBeDefined();
     expect(spend.description).toMatch(/expends a legendary use for Arcane Prowl \(Claw attack\)/);
     expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
     expect(ROLLERS.rollDamage).not.toHaveBeenCalled();

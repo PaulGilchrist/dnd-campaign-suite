@@ -1,10 +1,19 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // MA-0024 lair-action gated-row model — service BEHAVIOR lane + whole-DB
 // lair DATA census. This file once carried ~60 per-ticket data-lock
-// describes (587 its); it now verifies the service contract once and drives
+// describes (587 its); it verifies the service contract once and drives
 // every row in monsters.json PROGRAMMATICALLY (names-by-name census, #1086),
-// so the coverage is WIDER (all 38 lair carriers × all 98 rows) while the
-// count is minimal.
+// so the coverage is WIDER (all 38 non-empty lair carriers × all 97 rows)
+// while the count is minimal.
+//
+// 2026-12-11 maintenance pass: consolidated the 4-lane routing it.each into
+// the whole-DB sweep (save/attack/zone payloads are now asserted per-row
+// there, with exactly-once + cross-handler negatives; the damage lane
+// survives as its own test — it is the ONLY lane with no disk carrier).
+// Folded the refusal-log builder unit into the refusal contract. Generalized
+// the boilerplate extraction lock into a whole-DB no-condition-prose sweep
+// (restores the wall/push/dream/empty legs the old per-row trim dropped).
+// Stale census numbers corrected (97 rows, 16 advisory — verified on disk).
 //
 // Cite-owner split (do not duplicate here):
 //   - initiative-seam insertion / assembly: initiativeService.test.js (#1079),
@@ -16,6 +25,9 @@
 //   - chip render + failed-save condition grants: MonsterCardModal.lair-*.
 //     test.jsx, SaveAttackAoeModal.lair-*.test.jsx, saveProcessing tests
 //     (MA-0017 seam) own those consumers.
+//   - extractor UNIT truth table (canonical word census, word-boundary
+//     negatives): MonsterCardModal.conditions-extraction.test.jsx. Here only
+//     the whole-DB no-condition-prose census on REAL save_effect strings.
 //   - legendary uses/gate economics: monsterLegendaryUses lane (#1082/#1092).
 //     Lair rows carry no uses counter — one click = one adjudicated effect.
 //
@@ -34,7 +46,6 @@ import {
   isLairRowClickable,
   lairRowAffordance,
   resolveLairRow,
-  buildLairRefusalLog,
   buildLairAdvisoryLog,
 } from './monsterLairActions.js';
 import { canRollExpression } from '../dice/diceRoller.js';
@@ -57,6 +68,8 @@ const ALL_ROWS = monstersData
   .filter(m => Array.isArray(m.lair_actions))
   .flatMap(m => m.lair_actions.map((la, i) => ({ m, i, la, key: `${m.index}[${i}]` })));
 
+const HANDLER_LANES = ['handleSaveRoll', 'handleAttack', 'handleDamage', 'handleZone'];
+
 function handlers() {
   return {
     setPopupHtml: vi.fn(),
@@ -65,6 +78,10 @@ function handlers() {
     handleDamage: vi.fn(),
     handleZone: vi.fn(),
   };
+}
+
+function expectHandlersUntouched(h, key, lanes) {
+  for (const lane of lanes) expect(h[lane], key).not.toHaveBeenCalled();
 }
 
 afterEach(() => vi.clearAllMocks());
@@ -98,28 +115,16 @@ describe('MA-0024 classification contract — isLairRowClickable / lairRowAfford
 });
 
 describe('resolveLairRow — one click, one adjudicated effect', () => {
-  const dragon = i => monstersData.find(m => m.index === i).lair_actions;
-
-  it.each([
-    ['save', dragon('adult-black-dragon')[0], 'save'],
-    ['attack', dragon('adult-white-dragon')[1], 'attack'],
-    ['damage', { name: 'Spew', damage_dice_primary: '3d6', description: 'x' }, 'damage'],
-    ['zone', dragon('adult-black-dragon')[2], 'zone'],
-  ])('%s lane routes through its handler with the documented payload and nothing else', async (_label, row, lane) => {
+  it('damage lane (no disk carrier — synthetic row): handleDamage once with the documented payload, no other handler, no popup', async () => {
+    const row = { name: 'Spew', damage_dice_primary: '3d6', description: 'x' };
     const h = handlers();
     const res = await resolveLairRow({
       action: row, monsterName: 'Test 1', campaignName: 'test-campaign', ...h,
-      saveDamageFormula: '4d8-passthru', saveConditions: ['prone'],
     });
-    expect(res).toEqual({ resolved: true, affordance: lane });
-    const handlerByLane = { save: 'handleSaveRoll', attack: 'handleAttack', damage: 'handleDamage', zone: 'handleZone' };
-    const spy = h[handlerByLane[lane]];
-    const call = { save: [row, '4d8-passthru', ['prone']], attack: [row.name, row.attack_bonus, row], damage: [row.name, row.damage_dice_primary, '', row], zone: [row] }[lane];
-    expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy).toHaveBeenCalledWith(...call);
-    for (const other of Object.values(handlerByLane)) {
-      if (other !== handlerByLane[lane]) expect(h[other]).not.toHaveBeenCalled();
-    }
+    expect(res).toEqual({ resolved: true, affordance: 'damage' });
+    expect(h.handleDamage).toHaveBeenCalledTimes(1);
+    expect(h.handleDamage).toHaveBeenCalledWith(row.name, row.damage_dice_primary, '', row);
+    expectHandlersUntouched(h, undefined, HANDLER_LANES.filter(l => l !== 'handleDamage'));
     expect(h.setPopupHtml).not.toHaveBeenCalled();
   });
 
@@ -131,16 +136,16 @@ describe('resolveLairRow — one click, one adjudicated effect', () => {
       deps: { addEntry: (_c, e) => { logs.push(e); return Promise.resolve(); } },
     });
     expect(res).toEqual({ resolved: true, affordance: 'advisory' });
-    expect(h.handleSaveRoll).not.toHaveBeenCalled();
-    expect(h.handleAttack).not.toHaveBeenCalled();
-    expect(h.handleDamage).not.toHaveBeenCalled();
+    expectHandlersUntouched(h, undefined, HANDLER_LANES);
+    // default illusion-engine popup copy (MA-0024 rows without advisory_message):
+    expect(String(h.setPopupHtml.mock.calls[0][0])).toContain('casts phantasmal force (save DC 16 Intelligence), no components required, concentration');
     expect(logs).toHaveLength(1);
     expect(logs[0].type).toBe('ability_use');
     expect(logs[0].characterName).toBe('Aboleth 1');
     expect(logs[0].abilityName).toBe('Phantasmal Force');
     expect(logs[0].description).toContain('phantasmal force');
     expect(logs[0].description).toContain('save DC 16 Intelligence');
-    expect(logs[0].description).toMatch(/initiative 20.*GM-enforced|GM-enforced/);
+    expect(logs[0].description).toMatch(/initiative 20 \(GM-enforced/);
     expect(logs[0].description).toMatch(/24-hour/i);
   });
 
@@ -159,7 +164,9 @@ describe('resolveLairRow — one click, one adjudicated effect', () => {
     expect(logs).toHaveLength(1);
     expect(logs[0].automationType).toBe('lair_action_refused');
     expect(logs[0].abilityName).toBe(expectedAbility);
-    for (const lane of ['handleSaveRoll', 'handleAttack', 'handleDamage', 'handleZone']) expect(h[lane]).not.toHaveBeenCalled();
+    expect(logs[0].characterName).toBe('Test 1');
+    expect(logs[0].description).toContain('Zero effect');
+    expectHandlersUntouched(h, undefined, HANDLER_LANES);
   });
 
   it('MA-0380: rows with advisory_message log/popup their own honest copy; default rows keep the MA-0024 illusion byte-copy', async () => {
@@ -174,24 +181,17 @@ describe('resolveLairRow — one click, one adjudicated effect', () => {
     expect(res).toEqual({ resolved: true, affordance: 'advisory' });
     expect(logs).toHaveLength(1);
     expect(logs[0].description).toContain(msg);
-    expect(logs[logs.length - 1].description).toMatch(/initiative 20 \(GM-enforced/i);
+    expect(logs[0].description).toMatch(/initiative 20 \(GM-enforced/i);
     expect(String(h.setPopupHtml.mock.calls[0][0])).toContain(msg);
     expect(String(h.setPopupHtml.mock.calls[0][0])).not.toMatch(/no components required, concentration/i);
     // default copy preserved byte-identical for rows WITHOUT advisory_message:
     expect(buildLairAdvisoryLog({ monsterName: 'Aboleth 1', action: PHANTASMAL }).description)
       .toContain('casts phantasmal force (save DC 16 Intelligence) — advisory record');
   });
-
-  it('refusal log builder carries monster/action names and the refusal automationType', () => {
-    const log = buildLairRefusalLog({ monsterName: 'Aboleth 1', actionName: 'X' });
-    expect(log.automationType).toBe('lair_action_refused');
-    expect(log.characterName).toBe('Aboleth 1');
-    expect(log.description).toContain('Zero effect');
-  });
 });
 
 describe('monsters.json lair census — whole-DB tripwires (replaces per-ticket data locks)', () => {
-  it('golden affordance census: 63 save / 13 zone / 3 attack / 14 advisory, inert roster by name', () => {
+  it('golden affordance census: 63 save / 13 zone / 3 attack / 16 advisory, inert roster by name', () => {
     const counts = {};
     const inert = [];
     for (const { key, la } of ALL_ROWS) {
@@ -226,19 +226,24 @@ describe('monsters.json lair census — whole-DB tripwires (replaces per-ticket 
         expect(res, key).toEqual({ resolved: false, reason: 'unresolvable' });
         expect(logs, key).toHaveLength(1);
         expect(logs[0].automationType, key).toBe('lair_action_refused');
-        for (const lane of ['handleSaveRoll', 'handleAttack', 'handleDamage', 'handleZone']) expect(h[lane], key).not.toHaveBeenCalled();
+        expectHandlersUntouched(h, key, HANDLER_LANES);
       } else if (aff === 'save') {
         expect(res, key).toEqual({ resolved: true, affordance: 'save' });
+        expect(h.handleSaveRoll, key).toHaveBeenCalledTimes(1);
         expect(h.handleSaveRoll, key).toHaveBeenCalledWith(la, '1d4', ['prone']);
-        expect(h.handleZone, key).not.toHaveBeenCalled();
+        expectHandlersUntouched(h, key, HANDLER_LANES.filter(l => l !== 'handleSaveRoll'));
+        expect(h.setPopupHtml, key).not.toHaveBeenCalled();
       } else if (aff === 'attack') {
         expect(res, key).toEqual({ resolved: true, affordance: 'attack' });
+        expect(h.handleAttack, key).toHaveBeenCalledTimes(1);
         expect(h.handleAttack, key).toHaveBeenCalledWith(la.name, la.attack_bonus, la);
-        expect(h.handleSaveRoll, key).not.toHaveBeenCalled();
+        expectHandlersUntouched(h, key, HANDLER_LANES.filter(l => l !== 'handleAttack'));
+        expect(h.setPopupHtml, key).not.toHaveBeenCalled();
       } else if (aff === 'zone') {
         expect(res, key).toEqual({ resolved: true, affordance: 'zone' });
+        expect(h.handleZone, key).toHaveBeenCalledTimes(1);
         expect(h.handleZone, key).toHaveBeenCalledWith(la);
-        expect(h.handleSaveRoll, key).not.toHaveBeenCalled();
+        expectHandlersUntouched(h, key, HANDLER_LANES.filter(l => l !== 'handleZone'));
         expect(h.setPopupHtml, key).not.toHaveBeenCalled();
       } else {
         expect(res, key).toEqual({ resolved: true, affordance: 'advisory' });
@@ -262,7 +267,7 @@ describe('monsters.json lair census — whole-DB tripwires (replaces per-ticket 
       expect(logs[0].abilityName, key).toBe(la.name);
       expect(logs[0].description, key).toMatch(/initiative 20 \(GM-enforced/i);
       if (la.advisory_message) expect(logs[0].description, key).toContain(la.advisory_message);
-      for (const lane of ['handleSaveRoll', 'handleAttack', 'handleDamage', 'handleZone']) expect(h[lane], key).not.toHaveBeenCalled();
+      expectHandlersUntouched(h, key, HANDLER_LANES);
     }
   });
 
@@ -294,10 +299,17 @@ describe('monsters.json lair census — whole-DB tripwires (replaces per-ticket 
     }
   });
 
-  it('pure-damage save_effect boilerplate extracts ZERO conditions — no condition words smuggled into damage-only rows', () => {
-    const pure = ALL_ROWS.filter(({ la }) => lairRowAffordance(la) === 'save' && /^Failure: \d+ \(\d+d\d+\) \w+ damage\. Success:/i.test(la.save_effect || ''));
+  it('no-condition-prose census: every save-lane row whose save_effect names NO canonical condition word extracts [] (word-list unit owner: conditions-extraction.test.jsx)', () => {
+    // Canonical 14-word list mirrored from MonsterCardHelpers.js CONDITIONS
+    // (module-private; conditions-extraction.test.jsx owns its content).
+    const COND = /prone|restrained|blinded|deafened|charmed|incapacitated|poisoned|frightened|grappled|paralyzed|petrified|unconscious|stunned|cursed/i;
+    const swept = ALL_ROWS.filter(({ la }) => lairRowAffordance(la) === 'save' && !COND.test(la.save_effect || ''));
+    // 26 rows: pure-damage boilerplate + wall/push/dream-plane/empty save_effect prose.
+    expect(swept.length).toBe(26);
+    for (const { key, la } of swept) expect(extractConditionsFromSaveEffect(la.save_effect), key).toEqual([]);
+    // The MA-0041/0128 pure-damage boilerplate family stays pinned by size:
+    const pure = swept.filter(({ la }) => /^Failure: \d+ \(\d+d\d+\) \w+ damage\. Success:/i.test(la.save_effect || ''));
     expect(pure.length).toBe(10);
-    for (const { key, la } of pure) expect(extractConditionsFromSaveEffect(la.save_effect), key).toEqual([]);
   });
 
   it('zone te join: every authored zone.effect_key resolves in the registry; lair_* keys live in the Lair group (registration content: #820 golden census)', () => {

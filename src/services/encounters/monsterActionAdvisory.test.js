@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // MA-1223 family base (#976 owner ruling, reaffirmed #1084): owns ALL generic
 // normal-ACTION advisory machinery — detector admission/truthiness, popup/log
 // builder chrome + honest fallback copy, one-press + refire record-only
@@ -7,38 +7,49 @@
 // PRESERVED-CITED-BY (ranges refreshed to post-trim line numbers — ticket
 // lanes delete-cite against THESE numbers):
 //  - nalfeshnee MA-1224 Pursuit (#1084): detector truthiness (reactions
-//    category leg :64), builder chrome :81-102, one-press :121-134, refire :136-146;
+//    category leg :73), builder chrome :87-108, one-press :127-140, refire
+//    :142-156;
 //  - uncanny-dodge MA-1285 (#1085): detector truthiness incl. nested-junk
-//    decoy :60-79, builder chrome + bare-row fallback :81-117, refire :136-146;
-//    its :152-158 owns the reaction-category refire fold (inherited, not
-//    re-run here);
-//  - seahorse MA-1450 (#1086): detector truthiness :60-79, builder chrome +
-//    fallback :81-117, one-press/refire resolver :120-146;
-//  - archlich MA-1851 (#1087): detector :60-79, builder chrome :81-93, log
-//    record shape :95-101, one-press :121-134, refire :136-146;
-//  - thunderbird MA-2018 (#1088): same ranges — detector :60-79, builders
-//    :81-117, one-press :121-134, refire :136-146;
-//  - ziz MA-2068 (#1089): detector :60-79, builders :81-117, refire :136-146;
-//    reaction-category refire folds to ma1285 :152-158 per that lane.
+//    decoy :70-85, builder chrome + bare-row fallback :87-123, refire
+//    :142-156; its reaction-category refire fold lives in that lane;
+//  - seahorse MA-1450 (#1086): detector truthiness :70-85, builder chrome +
+//    fallback :87-123, one-press/refire resolver :126-156;
+//  - archlich MA-1851 (#1087): detector :70-85, builder chrome :88-91, log
+//    record shape :93-108, one-press :127-140, refire :142-156;
+//  - thunderbird MA-2018 (#1088): same ranges — detector :70-85, builders
+//    :87-123, one-press :127-140, refire :142-156;
+//  - ziz MA-2068 (#1089): detector :70-85, builders :87-123, refire
+//    :142-156; reaction-category refire folds to ma1285 per that lane.
 //
 // Inertness canonical pin (#934/#1026): an advisory press = popup STRING +
 // exactly ONE ability_use log, zero rolls, zero spends, zero refusals, zero
 // store writes beyond the log — hosted HERE once (one-press test), tickets
-// inherit. Carried rec (#1087): the old orc refire leg (:199-206 pre-trim)
-// was the 2nd copy of the base refire mechanism — folded into the generic
-// refire test below (row-agnostic: the resolver never reads uses/usage).
+// inherit. Carried rec (#1087): the old orc refire leg was the 2nd copy of
+// the base refire mechanism — folded into the generic refire test below
+// (row-agnostic: the resolver never reads uses/usage).
 //
 // old→new: 3 per-monster disk-lock describes (nalfeshnee/nightmare/orc) →
 // one disk it.each table (sphinx field-shape lineage rides the detector
-// table's legendary leg); detector legs + sibling
-// byte-inertness → one detector it.each (#903); popup/log tests per row →
-// one builder it.each + exact-chrome pin ONCE (#829) with distinguishable
-// fixture bytes per row (#1022); bare-row fallback + degenerate no-name +
-// byte-source-swap falsifier (#967/#1036) → one it.each; orc popup-copy and
-// orc refire → folded (base tables). Fixtures now selected by advisory key/
-// name, not brittle action indices. No wall-clock asserts (#app): the log's
-// Date.now() timestamp is never checked. No shared mutable state → no
-// afterEach needed (#1007): every vi.fn is test-local.
+// table's legendary leg); detector legs + sibling byte-inertness → one
+// detector it.each (#903); popup/log tests per row → one builder it.each +
+// exact-chrome pin ONCE (#829) with distinguishable fixture bytes per row
+// (#1022); bare-row fallback + degenerate no-name + byte-source-swap
+// falsifier (#967/#1036) → one it.each; orc popup-copy and orc refire →
+// folded (base tables). Fixtures selected by advisory key/name, not brittle
+// action indices. No wall-clock asserts (#app): the log's Date.now()
+// timestamp is never checked. No shared mutable state → no afterEach needed
+// (#1007): every vi.fn is test-local.
+//
+// 2026-12-11 maintenance + drift resolution: monsters.json prose hygiene
+// (b6fbb95eb/904314a00/c8e8ee73c) stripped the CLA-320/§70 consumer-notes
+// from the nalfeshnee Teleport / nightmare Ethereal Stride advisory_message
+// — GM-enforced register kept (sensible rendering, meaning intact) →
+// builder msgFrag pins re-set to current disk strings. Trim: detector rows
+// for Ethereal Stride / Hooves / Greataxe / Spear dropped (same detector
+// path; the byte-inert siblings are strictly pinned — attack_bonus +
+// advisory-undefined + detector-false — by the disk-lock sibling loop
+// :176-184). Refire negative upgraded: per-entry abilityName order +
+// type/automationType pins replace the loose refused|spend string match.
 import { describe, it, expect, vi } from 'vitest';
 import monstersData from '../../../public/data/monsters.json';
 import {
@@ -54,21 +65,16 @@ const REND = byIndex('nalfeshnee').actions.find((a) => a.name === 'Rend');
 const PURSUIT = byIndex('nalfeshnee').reactions.find((a) => a.advisory === 'monster_teleport');
 const SPHINX_TELEPORT = byIndex('androsphinx').legendary_actions.find((a) => a.advisory === 'sphinx_teleport');
 const ETHEREAL_STRIDE = byIndex('nightmare').actions.find((a) => a.advisory === 'monster_teleport');
-const HOOFES = byIndex('nightmare').actions.find((a) => a.name === 'Hooves');
 const BATTLE_CRY = byIndex('orc-war-chief').actions.find((a) => a.advisory === 'monster_battle_cry');
 
 describe('MA-1223 advisory row detection — arms ONLY on truthy top-level advisory', () => {
   it.each([
     ['nalfeshnee Teleport (normal action)', TELEPORT, true],
     ['nalfeshnee Pursuit (reaction rides same detector)', PURSUIT, true],
-    ['nightmare Ethereal Stride (normal action)', ETHEREAL_STRIDE, true],
     ['orc Battle Cry (usage-carrying row still arms)', BATTLE_CRY, true],
     ['androsphinx legendary Teleport (field-shape lineage)', SPHINX_TELEPORT, true],
     ['junk-key row — advisory is the only admission key', { advisory: 'monster_teleport', attack_bonus: 'six', junk: {} }, true],
     ['Rend (real attack row)', REND, false],
-    ['Hooves (real attack row)', HOOFES, false],
-    ['Greataxe sibling byte-inert', byIndex('orc-war-chief').actions.find((a) => a.name === 'Greataxe'), false],
-    ['Spear sibling byte-inert', byIndex('orc-war-chief').actions.find((a) => a.name === 'Spear'), false],
     ['empty object', {}, false],
     ['null row', null, false],
     ['empty advisory string never arms', { advisory: '' }, false],
@@ -85,8 +91,8 @@ describe('MA-1223 advisory builders — honest record chrome, name/message inter
   });
 
   it.each([
-    ['Nalfeshnee 1', TELEPORT, 'Teleport', /GM-enforced.*no grid-position consumer app-wide \(CLA-320\)/],
-    ['Nightmare 1', ETHEREAL_STRIDE, 'Ethereal Stride', /no Ethereal-plane state consumer app-wide \(§70\)/],
+    ['Nalfeshnee 1', TELEPORT, 'Teleport', /relocation is GM-enforced; GM moves the token/],
+    ['Nightmare 1', ETHEREAL_STRIDE, 'Ethereal Stride', /planar travel is GM-enforced/],
     ['Orc War Chief 1', BATTLE_CRY, 'Battle Cry', /advantage is not auto-applied because targets are GM-chosen per RAW/],
   ])('%s %s: popup carries row copy, log is ability_use with no roll fields (#1022)', (monsterName, action, name, msgFrag) => {
     const html = buildMonsterActionAdvisoryPopup({ monsterName, action });
@@ -142,7 +148,11 @@ describe('MA-1223 resolveMonsterActionAdvisoryRow — record-only contract', () 
     await press(BATTLE_CRY, 'Orc War Chief 1'); // folded rec #1087: usage-carrying row refires identically — resolver never reads uses
     expect(addEntry).toHaveBeenCalledTimes(3);
     expect(setPopupHtml).toHaveBeenCalledTimes(3);
-    expect(addEntry).not.toHaveBeenCalledWith('test-campaign', expect.objectContaining({ automationType: expect.stringMatching(/refused|spend/i) }));
+    expect(addEntry.mock.calls.map(([, entry]) => entry.abilityName)).toEqual(['Teleport', 'Teleport', 'Battle Cry']);
+    for (const [, entry] of addEntry.mock.calls) {
+      expect(entry.type).toBe('ability_use');
+      expect(entry.automationType).toBeUndefined();
+    }
   });
 });
 
@@ -164,8 +174,8 @@ describe('MA-1232/#1087 disk locks: advisory rows ride the MA-1223 seam', () => 
   });
 
   it('sibling weapon rows byte-inert — no advisory authored, real attack_bonus kept', () => {
+    const parent = byIndex('nalfeshnee').actions.concat(byIndex('nightmare').actions, byIndex('orc-war-chief').actions);
     for (const [name, bonus] of [['Rend', 10], ['Hooves', 6], ['Greataxe', 6], ['Spear', 6]]) {
-      const parent = byIndex('nalfeshnee').actions.concat(byIndex('nightmare').actions, byIndex('orc-war-chief').actions);
       const row = parent.find((a) => a.name === name);
       expect(row.attack_bonus).toBe(bonus);
       expect(row.advisory).toBeUndefined();

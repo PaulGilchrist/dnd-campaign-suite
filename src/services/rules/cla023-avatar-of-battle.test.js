@@ -1,41 +1,30 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // CLA-023 Avatar of Battle — disk-row-to-halving application lane.
 // Ticket contract: the 'Avatar of Battle' feature's verbatim automation envelope
-// (damageTypes B/P/S) halves matching damage at the compute seam.
-// Consulted-bytes census — computeDamageAfterResistances (applyDamage.js:41-50)
-// reads ONLY: damageTypes non-empty + each entry non-empty string, then per-type
-// lowercased compare against immunities?.some / resistances?.some, floor(raw/2)
-// on first match, raw otherwise. Zero-is-data honored (floor(0/2)=0, #945).
+// (damageTypes B/P/S) halves matching damage at the compute seam
+// (computeDamageAfterResistances, applyDamage.js).
 // Byte-source: public/data/classes.json subclasses/class_levels/features (5e War
-// Domain lv17, description carries 'from nonmagical weapons') and
-// public/data/2024/classes.json majors/features (2024 lv17) — exactly one hit per
-// disk, pinned below (BY NAME #977). The 5e 'nonmagical' qualifier is NOT modeled
-// at this seam — adjudicated, documented ungated-emit in automationPassives.js:327-328.
-// fix#356(b) census re-verified at current bytes — magic-weapon signal at the
-// applyDamage chokepoint: NONE. applyDamageToTarget options carry isSpellDamage
-// only (zero weapon-identity keys across all 72 call sites); the lastAttack stamp
-// (applyDamage.js:192-215) carries weaponType melee/ranged/unarmed + isUnarmed-
-// Strike but no magic flag; equipment.json property tokens are Ammunition..
-// Versatile (no 'magic'); magic-items.json is a catalog never joined to attack
-// payloads. Gating the 5e prose without that plumbing means guessing magic from
-// damage type alone — forbidden. 2024 disk prose is unconditional ("Resistance to
-// Bludgeoning, Piercing, and Slashing damage."), so ungated halving is correct
-// for 2024 rows; the 5e-side gate is QUEUED owner architecture (plumbing options
-// reported: payload magic flag at attack lanes, or source-tagged resistances).
-// Owners cited, not re-driven: producer emit from the envelope
-// (getDamageResistances, no store reads) -> automationPassives.stormbornResistance.test.js:141-145;
-// generic helper arithmetic (throw-guards, immunity-beats-resistance, floor,
-// case-fold, multi-type first-match on hand-authored lists) ->
-// combat/applyDamage.helpers.test.js:52-84; 2024 flattener envelope ->
-// automationInfoBuilder/core-handlers.test.js:435-451. Re-driving the arithmetic
-// here is deliberate: resistances arrive verbatim from disk, so a damageTypes
-// regression (drop/rename/reorder in classes.json) fails CLA-023, not only the
-// generic lane — no other test loads the 5e disk row.
-// Old->new: 10 its -> 2 tests (it.each #903). 'halves Bludgeoning/Piercing/
-// Slashing' + 'odd floor 21->10' + 'mixed halves' + 'case-insensitive' ->
-// applied-table rows; 'does not halve Fire/Force/Radiant' + 'no types match' ->
-// passthrough rows (deduped to owner helpers:61-64, one kept per class as
-// disk-driven); added: verbatim disk envelope rows (5e + 2024) and zero-is-data.
+// Domain lv17) and public/data/2024/classes.json majors/features (2024 lv17) —
+// exactly one hit per disk, pinned verbatim below (BY NAME #977). This is the
+// ONLY test that loads the disk row, so a damageTypes regression (drop/rename/
+// reorder in classes.json) fails CLA-023 here, not only in generic lanes.
+// Re-driving the arithmetic against DISK-fed resistances is deliberate; the
+// generic arithmetic itself (throw-guards, floor, case-fold, immunity-beats-
+// resistance, multi-type scan) is owned by combat/applyDamage.helpers.test.js
+// and is NOT re-driven here. Producer emit (getDamageResistances ungated) ->
+// automationPassives.stormbornResistance.test.js; 2024 flattener envelope ->
+// automationInfoBuilder/core-handlers.test.js ('resistance' handler case).
+// The 5e prose qualifier 'from nonmagical weapons' is NOT modeled at this seam
+// — adjudicated: no magic-weapon signal exists anywhere in the applyDamage
+// payload/lastAttack/equipment chain (fix#356(b) census), so gating would mean
+// guessing magic from damage type alone — forbidden. 2024 disk prose is
+// unconditional, so ungated halving is correct for 2024 rows; the 5e-side gate
+// is QUEUED owner architecture (plumbing options reported).
+// This pass: 2 tests kept, arithmetic table 10 -> 5 rows. Dropped as owned by
+// applyDamage.helpers.test.js: odd-floor, mixed first-match, lowercase incoming,
+// Force/Radiant passthrough (same no-match branch as Fire). Zero-damage row
+// renamed honestly: 0 -> 0 cannot distinguish halved from passthrough — it is a
+// crash-guard (function must not throw on zero), not a halving proof.
 // Pure predicates: zero mocks, no timers, no network, no store (#791).
 import { describe, it, expect } from 'vitest'
 import classes5e from '../../../public/data/classes.json'
@@ -82,13 +71,10 @@ describe('CLA-023 Avatar of Battle — disk row drives halving', () => {
     ['Bludgeoning halved', 20, ['Bludgeoning'], 10],
     ['Piercing halved', 20, ['Piercing'], 10],
     ['Slashing halved', 20, ['Slashing'], 10],
-    ['odd damage floor-halved', 21, ['Bludgeoning'], 10],
-    ['mixed damage halves on first matching type', 20, ['Bludgeoning', 'Fire'], 10],
-    ['lowercase incoming byte still halves (description bytes are lowercase)', 20, ['bludgeoning'], 10],
-    ['Fire untouched', 20, ['Fire'], 20],
-    ['Force untouched', 20, ['Force'], 20],
-    ['Radiant untouched', 20, ['Radiant'], 20],
-    ['zero damage is data — stays zero', 0, ['Bludgeoning'], 0],
+    ['non-matching type passes through untouched', 20, ['Fire'], 20],
+    // 0 -> 0 holds with or without halving; this row guards against a future
+    // throw/guard regression on zero damage, not against halving itself.
+    ['zero damage resolves without error', 0, ['Bludgeoning'], 0],
   ])('%s: %i %j resolves to %i', (_label, rawDamage, damageTypes, expected) => {
     expect(computeDamageAfterResistances(rawDamage, damageTypes, resistances, [])).toBe(expected)
   })

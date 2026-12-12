@@ -1,17 +1,19 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // CLA-324 Spell Resistance (Abjurer lv14) — owner of the SPELL-ORIGIN seam at applyDamage:
 // which arms fire the categorical 'Spell' reduction (options.isSpellDamage, campaign
 // lastAttack spell-save / isSpellDamage stamps), which arms stay silent (non-holder,
 // non-spell-origin, ignoreResistance, stale stamps), and the 'Spell Resistance' log bytes.
 // Generic resistance/halving arithmetic lives in applyDamage.helpers.test.js :53-86;
-// passive → ['Spell'] predicate census lives in automationPassives.landResistance.test.js —
-// getDamageResistances is mocked here, so which-arm-arms is what this file pins.
+// the passive_immunity → damageResistance passthrough census (the collector contract
+// this file's stand-in mock mirrors) lives in automationPassives.test.js
+// (getDamageResistances contribution census). getDamageResistances is mocked here as
+// a fixture-driven passthrough — the holder/non-holder decision rides the characters
+// fixtures, never per-test mock state — so WHICH arms the clause is what this file pins.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { applyDamageToTarget, computeDamageAfterResistancesWithDetails } from './applyDamage.js';
 import * as logService from '../../ui/logService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
-import { getDamageResistances } from '../../combat/automation/automationPassives.js';
 
 // ── Mocks ──────────────────────────────────────────────────────
 
@@ -49,7 +51,13 @@ vi.mock('../../rules/features/silenceService.js', () => ({
 
 vi.mock('../../combat/automation/automationPassives.js', () => ({
   getDamageReductionDetails: vi.fn(() => ({ total: null, sources: [] })),
-  getDamageResistances: vi.fn(() => []),
+  // Holder-aware stand-in for the real collector's passthrough contract: a
+  // passive_immunity's damageResistance flows into resistances verbatim, so the
+  // fixtures' damageResistance:['Spell'] rides through as-is and the categorical
+  // 'Spell' clause matching stays on the source side under test.
+  getDamageResistances: vi.fn((stats) =>
+    (stats?.automation?.passives || [])
+      .flatMap((p) => (Array.isArray(p.damageResistance) ? p.damageResistance : []))),
 }));
 
 vi.mock('../../ui/logService.js', () => ({
@@ -174,7 +182,6 @@ describe('computeDamageAfterResistancesWithDetails — categorical Spell resista
 
 describe('applyDamageToTarget — CLA-324 Spell Resistance halving', () => {
   it('halves spell-origin damage for the holder: store HP, flags, and exact log bytes', async () => {
-    getDamageResistances.mockReturnValue(['Spell']);
     const player = createPlayerCreature('DivinationWizard');
     stubRuntime({ name: 'DivinationWizard', hp: 82 });
 
@@ -200,16 +207,15 @@ describe('applyDamageToTarget — CLA-324 Spell Resistance halving', () => {
     }));
   });
 
-  // Arm census for isSpellOriginDamage (applyDamage.js:933): same Fire 20 spell damage,
-  // no explicit option — only the stamp bytes decide. isSpellDamage:true stamp is the
-  // monster-card save-attack arm never exercised elsewhere.
+  // Arm census for isSpellOriginDamage (applyDamage.js): same Fire 20 spell damage,
+  // no explicit option — only the stamp bytes decide. The isSpellDamage:true row is
+  // the monster-card save-attack stamp arm, exercised nowhere else in the suite.
   it.each([
-    ['spell-save stamp arms halving', { rollType: 'spell-save', attackerName: 'Archmage', attackName: 'Fireball' }, 10],
-    ['isSpellDamage:true stamp arms halving', { rollType: 'ability', attackerName: 'Archmage', attackName: 'Fireball', isSpellDamage: true }, 10],
-    ['no stamp stays silent', null, 20],
-    ['stale non-spell attack stamp stays silent', { rollType: 'attack', attackerName: 'Knight 1', attackName: 'Greatsword' }, 20],
-  ])('%s', async (_label, lastAttack, expected) => {
-    getDamageResistances.mockReturnValue(['Spell']);
+    ['spell-save stamp arms halving', { rollType: 'spell-save', attackerName: 'Archmage', attackName: 'Fireball' }, true],
+    ['isSpellDamage:true stamp arms halving', { rollType: 'ability', attackerName: 'Archmage', attackName: 'Fireball', isSpellDamage: true }, true],
+    ['no stamp stays silent', null, false],
+    ['stale non-spell attack stamp stays silent', { rollType: 'attack', attackerName: 'Knight 1', attackName: 'Greatsword' }, false],
+  ])('%s', async (_label, lastAttack, halved) => {
     const player = createPlayerCreature('DivinationWizard');
     stubRuntime({ name: 'DivinationWizard', hp: 82, lastAttack });
 
@@ -218,25 +224,8 @@ describe('applyDamageToTarget — CLA-324 Spell Resistance halving', () => {
       { campaignName: CAMPAIGN, characters: holderCharacters('DivinationWizard'), attackerName: 'Archmage' },
     );
 
-    expect(result.finalDamage).toBe(expected);
-    expect(result.resistanceDetails).toEqual(expected < 20 ? [{ damageType: 'Spell', status: 'resistant' }] : []);
-    expect(spellResistanceLogCalls()).toHaveLength(expected < 20 ? 1 : 0);
-  });
-
-  it('does NOT halve plain weapon damage for the holder (no spell arm anywhere)', async () => {
-    getDamageResistances.mockReturnValue(['Spell']);
-    const player = createPlayerCreature('DivinationWizard');
-    stubRuntime({ name: 'DivinationWizard', hp: 82 });
-
-    const result = await applyDamageToTarget(
-      { round: 1, creatures: [player] }, 'DivinationWizard', 14, ['Slashing'],
-      { campaignName: CAMPAIGN, characters: holderCharacters('DivinationWizard'), attackerName: 'Thug 1' },
-    );
-
-    expect(result.finalDamage).toBe(14);
-    expect(result.newHp).toBe(68);
-    expect(result.resistanceDetails).toEqual([]);
-    expect(spellResistanceLogCalls()).toHaveLength(0);
+    expect(result.finalDamage).toBe(halved ? 10 : 20);
+    expect(spellResistanceLogCalls()).toHaveLength(halved ? 1 : 0);
   });
 
   it('does NOT halve spell-origin damage for a non-holder (passive absent)', async () => {

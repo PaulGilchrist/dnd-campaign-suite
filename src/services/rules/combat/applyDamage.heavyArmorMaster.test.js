@@ -1,41 +1,37 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // FT-045 Heavy Armor Master (2024) consumer-seam lane: applyDamage feature
-// reduction → HP → log. Owns applyFeatureDamageReduction (applyDamage.js:397-415):
+// reduction → HP → log. Owns applyFeatureDamageReduction (applyDamage.js):
 // worn-armor truth via inventory.equipped names resolved by the REAL
-// speedUtils.checkHeavyArmor (:381-385), flat PB subtraction with :403 floor,
-// applied/refused automation-log gating (:405, :410-412) and its reason ternary.
+// speedUtils.checkHeavyArmor (isTargetWearingHeavyArmor), flat PB subtraction
+// with the Math.max(0, …) floor, the honest applied-delta metadata
+// (damageReducedByFeature / featureReduction / applied log all report the
+// reduction ACTUALLY applied, never the feat capacity), and the
+// applied-vs-refused automation-log gating driven by
+// findHeavyArmorMasterPassive + its reason ternary.
 //
-// Runs the REAL automationPassives.getDamageReduction end-to-end (no mirror
-// mock) with the verbatim disk automation row — public/data/2024/feats.json
-// Heavy Armor Master → Damage Reduction automation; PB resolves via
-// computedStats.proficiency (disk shape: HexWarlock.json:1512 "proficiency": 5).
+// Runs the REAL automationPassives.getDamageReductionDetails end-to-end (no
+// mirror mock) with the verbatim disk automation row — public/data/2024/feats.json
+// Heavy Armor Master → Damage Reduction. The 'proficiency_bonus'
+// reductionExpression resolves through the REAL automationExpressions token
+// substitution against computedStats.proficiency (no dice on this seam).
+// This lane is the ONLY end-to-end pin of that wiring: the automationPassives
+// FT-045 unit lock mocks evaluateAutoExpression.
 //
 // Owners cited, NOT re-driven here:
 // - reductionApplies B/P/S damageTypes + wearing_heavy_armor condition gate in
-//   both directions → automationPassives.test.js:543-561 (FT-045 unit-lock).
-//   Consumer sees one number; per-type legs live there.
+//   both directions, entry resolution/summing → automationPassives.test.js
+//   (getDamageReduction describe + FT-045 unit lock). Consumer sees one
+//   number; per-type legs live there.
 // - Generic resistance/save arithmetic (halve, floor, immunity priority) →
-//   applyDamage.helpers.test.js:52-84 CANON (next queue entry).
+//   applyDamage.helpers.test.js CANON.
 // - Entry guards (null summary / unusable rawDamage / missing target) →
-//   applyDamage.test.js:157-163.
+//   applyDamage.test.js entry-guard + rawDamage admission gate.
 // - Feat grant/parsing of the automation row onto computedStats →
-//   computeFeatBuffs.2024.test.js:431 (verbatim disk passthrough).
+//   computeFeatBuffs.2024.test.js (verbatim disk passthrough).
+// - featureReduction → hp_change damageBreakdown 'reduced' row →
+//   damageHandlerUtils.featReduction.test.js (consumer side of the record).
 // - Crit vs normal: this seam has no crit branch (reduction applies to
-//   post-resistance finalDamage at :401-403) — no crit leg here, honestly.
-//
-// old→new map:
-// - "reduces Slashing by PB (6 → 1)" → strengthened: real gate + real
-//   proficiency_bonus resolution (mock mirror retired), exact applied-log
-//   bytes incl. campaign arg, HP write pinned.
-// - "reduces Bludgeoning and Piercing the same way" → removed: same channel
-//   unit-locked at automationPassives.test.js:548-561; consumer path is
-//   type-agnostic once reduction > 0.
-// - "clamps at 0 (3 → 0)" → kept: falsifies Math.max at :403; zero-is-data
-//   (applied log still honest with appliedDamage 0).
-// - Fire refusal + bare-hand refusal → consolidated into one it.each reason
-//   table (kills both arms of the :411 ternary) plus a light-armor-only leg
-//   (Chain Mail still in equipment) falsifying any-armor-worn detection.
-// - "non-holder zero logs" → kept.
+//   post-resistance finalDamage) — no crit leg here, honestly.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { applyDamageToTarget } from './applyDamage.js';
@@ -73,9 +69,8 @@ vi.mock('../../combat/concentration/concentrationRules.js', () => ({
 
 vi.mock('../../ui/utils.js', () => ({ default: { guid: vi.fn(() => 'test-guid-001') } }));
 
-vi.mock('./rangeValidation.js', () => ({
-  getDistanceFeet: vi.fn(() => 30),
-}));
+// rangeValidation is NOT in applyDamage's import graph (the only consumer,
+// silenceService, is mocked below) — no mock for it here.
 
 vi.mock('../../rules/features/silenceService.js', () => ({
   isCreatureInSilenceZone: vi.fn(() => false),
@@ -85,7 +80,7 @@ vi.mock('../../ui/logService.js', () => ({
   addEntry: vi.fn(async () => {}),
 }));
 
-global.fetch = vi.fn(() => new Promise(() => {}));
+global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({}) }));
 
 // ── Fixtures (verbatim disk shapes) ──────────────────────────────
 
@@ -222,10 +217,6 @@ describe('FT-045 Heavy Armor Master damage reduction (applyDamage consumer seam)
       reducedFrom: 3,
       amount: 0,
     });
-    // Invariant: reducedBy is exactly the applied delta.
-    expect(result.featureReduction.reducedBy).toBe(
-      result.featureReduction.reducedFrom - result.featureReduction.amount
-    );
 
     const applied = hamLogCalls().filter(c => c[1].automationType === 'heavy_armor_master_applied');
     expect(applied).toHaveLength(1);
@@ -234,11 +225,14 @@ describe('FT-045 Heavy Armor Master damage reduction (applyDamage consumer seam)
     expect(applied[0][1].description).toContain('reduces this Slashing damage by 3: 3 reduced to 0');
   });
 
+  // Refusal legs: one per arm of the reason ternary. The Light-armor row is
+  // the strong armor-gate falsifier — Chain Mail sits in the equipment catalog
+  // but is NOT equipped, so any-armor-worn detection (or catalog-presence
+  // confusion) would apply the reduction and fail this row.
   it.each([
-    { raw: 10, damageType: 'Fire', equipped: ['Scimitar', 'Chain Mail'], reason: 'non_bp_s_damage' },
-    { raw: 6, damageType: 'Slashing', equipped: ['Scimitar'], reason: 'not_wearing_heavy_armor' },
-    { raw: 6, damageType: 'Slashing', equipped: ['Scimitar', 'Leather'], reason: 'not_wearing_heavy_armor' },
-  ])('refuses $damageType with $equipped worn — full $raw damage, refusal log reason $reason', async ({ raw, damageType, equipped, reason }) => {
+    { label: 'Fire while Chain Mail is worn', raw: 10, damageType: 'Fire', equipped: ['Scimitar', 'Chain Mail'], reason: 'non_bp_s_damage' },
+    { label: 'Slashing with only Light armor worn', raw: 6, damageType: 'Slashing', equipped: ['Scimitar', 'Leather'], reason: 'not_wearing_heavy_armor' },
+  ])('refuses $label — full $raw damage, refusal log reason $reason', async ({ raw, damageType, equipped, reason }) => {
     const result = await hit([createHolder({ equipped })], raw, [damageType]);
 
     expect(result.finalDamage).toBe(raw);

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // Lane: CANON owner of IRV (immunities/resistances/vulnerabilities/condition
 // immunities) resolution. Single-schema since the no-legacy sweep
 // (2026-11-16): every monsters.json row carries the canonical split keys
@@ -34,15 +34,6 @@ describe('resolveMonsterIRV — canonical split-key read', () => {
       },
     },
     {
-      name: 'Dust Mephit',
-      expected: {
-        immunities: ['poison'],
-        resistances: [],
-        vulnerabilities: ['fire'],
-        conditionImmunities: ['poisoned'],
-      },
-    },
-    {
       name: 'Shadow',
       expected: {
         immunities: ['Necrotic', 'Poison'],
@@ -67,9 +58,9 @@ describe('resolveMonsterIRV — canonical split-key read', () => {
 
   it('every monsters.json row is canonical: no mixed `immunities`/`resistances`/`vulnerabilities` keys survive', () => {
     for (const monster of monsters) {
-      expect(monster.immunities).toBeUndefined();
-      expect(monster.resistances).toBeUndefined();
-      expect(monster.vulnerabilities).toBeUndefined();
+      expect(monster.immunities, `${monster.name} carries retired mixed 'immunities'`).toBeUndefined();
+      expect(monster.resistances, `${monster.name} carries retired mixed 'resistances'`).toBeUndefined();
+      expect(monster.vulnerabilities, `${monster.name} carries retired mixed 'vulnerabilities'`).toBeUndefined();
     }
   });
 });

@@ -1,8 +1,9 @@
-// @maintained-by-ai 2026-10-20
-// Silence guard lane: applySilenceThunderImmunity (applyDamage.js:291-303),
-// logSilenceImmunity (:332-340) and its log gate (:795-797). Generic immunity
-// arithmetic is owned by applyDamage.helpers.test.js:53-86 — full-damage values
-// appear here only as falsifier evidence that the guard did NOT arm (#1187).
+// @maintained-by-ai 2026-12-11
+// Silence guard lane: applySilenceThunderImmunity, logSilenceImmunity and its
+// logResistanceOutcomes gate (applyDamage.js). Generic immunity arithmetic is
+// owned by applyDamage.helpers.test.js (computeDamageAfterResistances block) —
+// full-damage values appear here only as falsifier evidence that the guard did
+// NOT arm (#1187).
 // Zone membership geometry is owned by silenceService.test.js; the zone verdict is
 // an explicit boolean input at this seam.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -80,7 +81,7 @@ function stubRuntime(map = {}) {
   getRuntimeValue.mockImplementation((target, key) => map[`${target}.${key}`]);
 }
 
-// Verbatim production Silence buff shape (SilenceModal.jsx:76-81).
+// Verbatim production Silence buff shape (SilenceModal.jsx).
 function silenceBuff(sourceCharacter = 'Bard') {
   return { name: 'Silence', effect: 'silence', duration: 'concentration', sourceCharacter };
 }
@@ -165,8 +166,9 @@ describe('Silence guard — Thunder immunity at the applyDamage seam', () => {
     expect(logs).toHaveLength(1);
     expect(logs[0][1].description).toContain('immune to Thunder');
     expect(logs[0][1].description).toContain('10 damage negated');
-    // fully negated hit: delta === 0 suppresses the hp_change log (:1200) —
-    // the Silence automation entry is the sole record of the hit.
+    // fully negated hit: delta === 0 suppresses the hp_change log
+    // (logDamageApplication) — the Silence automation entry is the sole
+    // record of the hit.
     expect(addEntry.mock.calls.filter(([, e]) => e?.type === 'hp_change')).toHaveLength(0);
 
     // Thunder-only: Fire in the same armed zone passes through unguarded.
@@ -224,7 +226,7 @@ describe('Silence guard — Thunder immunity at the applyDamage seam', () => {
     addEntry.mockClear();
     stubRuntime({
       // verbatim shape minus sourceCharacter (the modal always stamps it — this
-      // leg proves the guard's :293 sourceCharacter requirement)
+      // leg proves applySilenceThunderImmunity's sourceCharacter requirement)
       'Thug 1.activeBuffs': [{ name: 'Silence', effect: 'silence', duration: 'concentration' }],
     });
     const thug = monsterCreature('Thug 1', 32);

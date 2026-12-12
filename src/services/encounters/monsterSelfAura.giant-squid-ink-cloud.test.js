@@ -1,33 +1,49 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // MA-0830: Giant Squid Ink Cloud (reactions[0], formerly a zero-affordance
 // inert prose row with a cosmetic string uses) — BYTE-TWIN of MA-0813 (Giant
 // Octopus): rides the MA-0554 self-aura byte-shape via the SAME registered te
 // `ink_cloud` (NOT re-registered) through resolveSelfAuraRow, numeric
 // maxUses:1 puts the chip counter on the MA-0020 monsterSpellUses economy,
 // and the exhausted second click refuses with `ink_cloud_refused` + zero
-// spend/zero te. 15-ft Cube modeled honestly at 8-ft centered radius (§62);
-// swim-speed move, 1-minute/dispel clock and the underwater trigger stay
-// advisory (GM-enforced) on the arm log + popup — no wall-clock seam.
+// spend/zero te. The 15-ft Cube is modeled honestly at 8-ft centered radius
+// (zone.radius_ft); swim-speed move, 1-minute/dispel clock and the
+// underwater trigger stay advisory (GM-enforced) on the arm log + popup —
+// no wall-clock seam.
 //
 // selfAura family split (cite-owner convention):
-//   monsterSelfAura.test.js        MA-0554 base CANON — isSelfAuraRow truth
-//     table, resolve machinery (first-click arm, refusal, double-spend guard,
-//     inert non-zone rows, §70 fallback builders). Never re-driven here.
-//   monsterSelfAura.ink-cloud.test.js  MA-0813/MA-1251 — ink_cloud te
+//   monsterSelfAura.test.js              MA-0554 base CANON — isSelfAuraRow
+//     truth table, gated arm/spend/refusal machinery, double-spend guard,
+//     inert non-zone rows, §70 fallback builders, darkmantle bytes. Never
+//     re-driven here (detector legs on disk rows included).
+//   monsterSelfAura.ink-cloud.test.js    MA-0813/MA-1251 — ink_cloud te
 //     REGISTRATION golden (label/group/slot/description), giant-octopus and
-//     octopus disk bytes. uses-gate fresh/spent retargeted per rec #1135 to
-//     the uses-lane CANON #1082 (monsterAbilityUses.test.js MA-0020).
-//   this file                      MA-0830 — giant-squid disk row verbatim
-//     bytes + those bytes resolving: 8-ft centered self-arm, 1/Day chip
-//     economy end-to-end (store-faithful refusal, zero-applied-must-not-burn).
-// old->new: 'te reuse (no re-registration)' -> ink-cloud.test.js te registry;
-// 'uses counter gate fresh/spent' -> uses-lane CANON monsterAbilityUses.test.js (#1082/#1135);
-// 'first click' + 'second click' -> consolidated day-economy lifecycle below.
+//     octopus disk bytes, ungated zero-spend activation leg.
+//   monsterAbilityUses.test.js           CANON #1082 — gate truth table and
+//     uses-lane economy (fresh/spent retargeted there per rec #1135).
+//   this file                            MA-0830 — giant-squid disk row
+//     verbatim bytes + those bytes resolving: 8-ft centered self-arm, 1/Day
+//     chip economy end-to-end (store-faithful refusal, zero-applied-must-not-
+//     burn). The `ink_cloud_refused` refusal-slug pin lives ONLY here — the
+//     ink-cloud lane retired its gated giant-octopus twin as a name/radius
+//     substitution of this lifecycle (2026-12-11 pass).
+//
+// 2026-12-11 drift pass (prose-hygiene commits 904314a00/c8e8ee73c stripped
+// internal authoring vocabulary from rendered monster prose): zone.advisory
+// re-pinned to the current disk bytes. Sensible rendering — the strip removed
+// the §62/§70 modeling notes ("Cube NOT parsed … modeled at centered
+// radius", "No vision model"), while the surviving string keeps the rules
+// (cube size, heavily-obscured duration + strong-current dispel, swim-speed
+// move, trigger precondition, GM-enforced) and the centered-radius modeling
+// lives in zone.radius_ft, which the full-row toEqual pins. Trimmed: the
+// isSelfAuraRow detector leg (base truth table owns the predicate; the
+// lifecycle below proves this row end-to-end — a rejected row fails the
+// resolved:true tuple), the reactions-length + actions-name lines (no
+// ink-cloud coverage; false-positive risk on future unrelated data edits)
+// and the dead store.logs fixture field (tests read addEntry.mock.calls).
+// Strengthened: the te-registration pin takes the FULL meta object (duration
+// included), matching the sibling lane's exact-bytes style.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import {
-  isSelfAuraRow,
-  resolveSelfAuraRow,
-} from './monsterSelfAura.js';
+import { resolveSelfAuraRow } from './monsterSelfAura.js';
 import monstersData from '../../../public/data/monsters.json';
 
 const squid = monstersData.find(m => m.name === 'Giant Squid');
@@ -40,7 +56,7 @@ function makeDeps() {
     registerTargetEffect: vi.fn(),
     getRuntimeValue: vi.fn(() => store.uses || {}),
     setRuntimeValue: vi.fn((c, k, v) => { store.uses = v; return Promise.resolve(); }),
-    addEntry: vi.fn((c, entry) => { store.logs = store.logs || []; store.logs.push(entry); return Promise.resolve(); }),
+    addEntry: vi.fn(() => Promise.resolve()),
   };
 }
 
@@ -49,7 +65,7 @@ afterEach(() => {
 });
 
 describe('MA-0830 giant squid disk data shape', () => {
-  it('Ink Cloud reaction row carries verbatim self-zone bytes: 8-ft centered radius, numeric maxUses 1, save-less', () => {
+  it('Ink Cloud reaction row carries verbatim self-zone bytes: 8-ft centered radius, numeric maxUses 1, save-less (advisory = current disk bytes)', () => {
     expect(REACTION_ROW.name).toBe('Ink Cloud');
     expect(REACTION_ROW.trigger).toBe('The squid takes damage while underwater.');
     expect(REACTION_ROW.description).toBe('The squid releases ink that fills a 15-foot <strong>Cube</strong> centered on itself, and the squid moves up to its Swim Speed. The Cube is <strong>Heavily Obscured</strong> for 1 minute or until a strong current or similar effect disperses the ink.');
@@ -58,6 +74,9 @@ describe('MA-0830 giant squid disk data shape', () => {
     expect(REACTION_ROW.maxUses).toBe(1);
     expect(REACTION_ROW.range).toBe('15-foot Cube');
     expect(REACTION_ROW.duration).toBe('1 minute (advisory)');
+    // Save-less + no attack roll: the self-aura predicate accepts this row
+    // and the save/attack seams never claim it (predicate truth table is
+    // base-owned: monsterSelfAura.test.js — never re-proved here).
     expect(REACTION_ROW.save_dc).toBeUndefined();
     expect(REACTION_ROW.attack_bonus).toBeUndefined();
     expect(REACTION_ROW.zone).toEqual({
@@ -66,13 +85,8 @@ describe('MA-0830 giant squid disk data shape', () => {
       no_save: true,
       effect_key: 'ink_cloud',
       noun: 'ink',
-      advisory: 'Cube NOT parsed (§62): 15-foot Cube modeled at 8-ft centered radius, heavily obscured for 1 minute or until a strong current disperses the ink; squid moves up to its Swim Speed; underwater trigger precondition — all GM-enforced. No vision model (§70).',
+      advisory: '15-foot Cube, heavily obscured for 1 minute or until a strong current disperses the ink; squid moves up to its Swim Speed; underwater trigger precondition — all GM-enforced.',
     });
-    // Self-aura seam accepts this exact row; co-located rows survive intact
-    // (generic false-negatives are base-owned: monsterSelfAura.test.js).
-    expect(isSelfAuraRow(REACTION_ROW)).toBe(true);
-    expect(squid.reactions).toHaveLength(1);
-    expect(squid.actions.map(a => a.name)).toEqual(['Multiattack', 'Bite', 'Tentacle']);
   });
 });
 
@@ -97,7 +111,7 @@ describe('MA-0830 activation', () => {
       'Giant Squid 1',
       'ink_cloud',
       'Giant Squid 1',
-      expect.objectContaining({ radiusFt: 8, noun: 'ink' }),
+      { radiusFt: 8, noun: 'ink', duration: 'concentration' },
     );
     // Spend persisted to the MA-0020 monsterSpellUses store (never hand-set).
     expect(deps.store.uses).toEqual({ 'Ink Cloud': 1 });

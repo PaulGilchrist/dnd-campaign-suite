@@ -1,23 +1,31 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // MA-0220 regression: Ancient Gold Dragon legendary "Pounce" was inert prose
 // ("The dragon moves up to half its Speed, and it makes one Rend attack.") —
 // the gated "Expend Legendary" chip spent a use then console.errored "no
 // resolvable mechanic" (zero roll/log/damage; MA-0164/0219 fingerprint).
 // Fix mirrors the verified MA-0040/0197 DATA-only shape (adult/ancient
-// siblings): delegates_to:"Rend" resolves the dragon's OWN Rend row (+17 /
-// 2d8 + 10 Slashing + 2d8 Fire) through the MA-0022 delegate attack seam,
-// logging "Pounce (Rend attack)"; half-Speed movement stays advisory (§7).
-// Generic refusal legs are cite-skipped to their owners: exhausted pool
-// MonsterCardModal.legendary-uses.test.jsx:195-212 (its canonical trimmed leg
-// already absorbs the deleted ancient-gold exhausted dup bytes), turn latch
-// same file :309-316, own-turn full-popup bytes pounce-shadow-dragon.test.jsx
-// :300-305 — shared gate (monsterLegendaryUses.js), not re-asserted here.
+// siblings): delegates_to:"Rend" resolves the dragon's OWN Rend row through
+// the MA-0022 delegate attack seam, logging "Pounce (Rend attack)";
+// half-Speed movement stays advisory (§7).
+// 2026-12-11 drift re-pin: the owner's prose-hygiene strips (904314a00/
+// c8e8ee73c) replaced "(movement advisory — GM moves the token; no
+// movement-distance consumer)" with the surviving "(GM moves the token)"
+// directive; re-verified byte-identical with the Bronze/Copper/Black Pounce
+// rows on disk. Trim (owners verified green): the pure-seam pins
+// (legendaryDelegateAction/AttackName, Rend +17 / 2d8 + 10 Slashing,
+// no-own-numbers) and the Bronze/Copper/Black sibling loop are owned by
+// monsterLegendaryUses.test.js ("ancient-gold-dragon Pounce delegates…" +
+// the ancient-vs-adult byte-twins) and MonsterCardModal.legendary-uses.test.jsx
+// (POUNCE_MOVEMENT_BYTES census); the Rend secondary 2d8 Fire rides the press
+// test below through the live seam. Generic refusal legs are cite-skipped to
+// their owners: exhausted pool + turn latch MonsterCardModal.legendary-uses.test.jsx
+// (MA-0070 / MA-0021), own-turn full-popup bytes pounce-shadow-dragon.test.jsx
+// (MA-1456) — shared gate (monsterLegendaryUses.js), not re-asserted here.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
 import { makeMonster, makeProps } from './MonsterCardModal.test-utils.js';
 import monstersData from '../../../public/data/monsters.json';
-import { legendaryDelegateAction, legendaryDelegateAttackName } from '../../services/encounters/monsterLegendaryUses.js';
 
 vi.mock('../../services/ui/sanitize.js', () => ({ sanitizeHtml: vi.fn((html) => String(html || '')) }));
 vi.mock('../../services/ui/logService.js', () => ({ addEntry: vi.fn(() => Promise.resolve()) }));
@@ -81,38 +89,21 @@ const CREATURES = [
 
 const ancientGold = () => monstersData.find(m => m.name === 'Ancient Gold Dragon');
 const pounceRow = () => ancientGold().legendary_actions.find(a => a.name === 'Pounce');
-const rendRow = () => ancientGold().actions.find(a => a.name === 'Rend');
 
-// MA-0220 data lock (folded): the Pounce row is the full-row {name,
-// delegates_to, description} shape — no own numeric mechanic by design, the
-// half-Speed movement advisory annotated into description, byte-identical to
-// the verified ancient pounce siblings (MA-0197 family: Bronze/Copper/Black,
-// MA-0259 ancient-white mirror) — and the delegate seam resolves the dragon's
-// OWN Rend row (+17 / 2d8 + 10 Slashing + 2d8 Fire), labelled
-// "Pounce (Rend attack)" (gold Rend carries no save_dc decoy, unlike the
-// shadow-dragon "(Rend save)" household quirk).
-describe('MA-0220 monsters.json data: ancient gold dragon Pounce delegates to Rend', () => {
-  it('full-row delegates_to Rend with the half-Speed advisory prose, byte-identical to Bronze/Copper/Black siblings; own Rend +17 / 2d8 + 10 Slashing + 2d8 Fire resolves through the delegate seam', () => {
+// MA-0220 data lock (full-row, this file's unique residue): the Pounce row is
+// the {name, delegates_to, description} shape — the key set IS the
+// no-own-numeric-mechanic proof — with the half-Speed movement advisory
+// annotated into description. This description byte is the ONLY pin of the
+// ancient-gold copy anywhere (the POUNCE census in legendary-uses.test.jsx
+// covers the adult rows + ancient-black; the service-census byte-twins cover
+// ancient/adult bronze/copper).
+describe('MA-0220 monsters.json data: ancient gold dragon Pounce full-row pin', () => {
+  it('full-row {name, delegates_to: Rend, description} — no own numbers, surviving "(GM moves the token)" advisory byte', () => {
     const row = pounceRow();
     expect(Object.keys(row)).toEqual(['name', 'delegates_to', 'description']);
     expect(row.name).toBe('Pounce');
     expect(row.delegates_to).toBe('Rend');
-    expect(row.description).toBe('The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack.');
-    expect(row.attack_bonus).toBeUndefined();
-    expect(row.save_dc).toBeUndefined();
-    for (const name of ['Ancient Bronze Dragon', 'Ancient Copper Dragon', 'Ancient Black Dragon']) {
-      const sibling = monstersData.find(m => m.name === name)?.legendary_actions?.find(a => a.name === 'Pounce');
-      expect(sibling?.delegates_to).toBe('Rend');
-      expect(sibling?.description).toBe(row.description);
-    }
-    const rend = rendRow();
-    expect(rend.attack_bonus).toBe(17);
-    expect(rend.damage_dice_primary).toBe('2d8 + 10');
-    expect(rend.damage_type_primary).toBe('Slashing');
-    expect(rend.damage_dice_secondary).toBe('2d8');
-    expect(rend.damage_type_secondary).toBe('Fire');
-    expect(legendaryDelegateAction(ancientGold(), row)).toBe(rend);
-    expect(legendaryDelegateAttackName(row, rend)).toBe('Pounce (Rend attack)');
+    expect(row.description).toBe('The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack.');
   });
 });
 
@@ -161,8 +152,11 @@ describe('MA-0220 MonsterCardModal ancient gold dragon Pounce gated delegate pre
     expect(options.autoDamageSecondaryDamageType).toBe('Fire');
     expect(options.isSpellDamage).toBe(false);
     expect(options.targetName).toBe('TestPC');
-    const spend = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'ability_use' && /Pounce/.test(e.description));
-    expect(spend.description).toMatch(/expends a legendary use for Pounce/);
+    // Exactly-once spend log (filter + length, not .find — a double-spend
+    // regression must fail here, family pattern).
+    const spends = addEntry.mock.calls.map(c => c[1]).filter(e => e.type === 'ability_use' && /Pounce/.test(e.description));
+    expect(spends).toHaveLength(1);
+    expect(spends[0].description).toMatch(/expends a legendary use for Pounce/);
     expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
     expect(errSpy.mock.calls.flat().some(a => /no resolvable mechanic/.test(String(a)))).toBe(false);
     errSpy.mockRestore();

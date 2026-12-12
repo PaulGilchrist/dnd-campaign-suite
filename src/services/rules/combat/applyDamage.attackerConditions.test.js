@@ -1,41 +1,37 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // Lane: applyDamage attacker-condition riders — effects keyed off the ATTACKER,
 // dispatched only inside handleWardedDamageEvents when damage actually lands.
 //
-// Producer bytes consulted (#967):
-//   applyDamage.js:883            wardDamage > 0 gate — whole attacker-rider dispatch skipped on 0
-//   applyDamage.js:814-817        attackerName && attackerName !== creature.name gate
-//   psychicVeilService.js:3-19    REAL service (deliberately NOT mocked): Psychic Veil buff hit →
-//                                 filter 'invisible' from activeConditions THEN strip buff from
-//                                 activeBuffs (deterministic write order :12 → :16)
-//   applyDamage.js (was :563-567)  preserveInvisibleOnStealthAttack — NO-OP doc-stub DELETED
-//                                 (#1184 owner verdict): Supreme Sneak preservation is structural —
-//                                 no lane ends Hide-based invisible on attack (endInvisibilityOnHostileAction
-//                                 is spell-tracked-gated, invisibilityService.js:12-15) and the
-//                                 turn-boundary ledger is owned by applySupremeSneakTurnStart
-//                                 (turnStartEffects.js, pinned turnStartEffects_additional.test.js:179-181),
-//                                 so no behavioral test could ever discriminate the stub (#1035)
+// Producer bytes consulted (function-name anchors — line numbers drift):
+//   applyDamage.js emitWardDamageEvents — `wardDamage > 0` gate: the whole
+//     warded-event dispatch (attacker rider included) is skipped when damage is 0.
+//   applyDamage.js handleWardedDamageEvents — `attackerName && attackerName !== creature.name`
+//     guard around checkPsychicVeil: self-damage never fires the rider.
+//   psychicVeilService.js checkPsychicVeil — REAL service (deliberately NOT mocked):
+//     Psychic Veil buff hit → filter 'invisible' from activeConditions, then strip
+//     the buff from activeBuffs; each write is change-gated (no no-op writes).
+//
+// Data authority: public/data/2024/classes.json Soulknife 'Psychic Veil' —
+//   "Ends after dealing damage or forcing saving throw." This lane pins the
+//   damage-landing half; the save-forcing half is not exercised in the applyDamage path.
 //
 // Generic arithmetic (resistance/immunity halving truth-tables) is owned by
-// applyDamage.helpers.test.js:52-84 (#1182 cla023 disk-driven B/P/S) — NOT re-driven here;
-// immunity appears only as a reach fixture to zero wardDamage for the gate leg (#1022).
+// applyDamage.helpers.test.js — NOT re-driven here; immunity appears only as a
+// reach fixture to zero wardDamage for the gate leg.
 //
-// Leg table (dup-map #1038) — one leg per production guard, byte-distinct fixtures:
-// | # | leg                        | guard exercised            | fixture delta vs hit leg      |
-// |---|----------------------------|----------------------------|-------------------------------|
-// | 1 | hit strips stacked rider | psychicVeilService body  | baseline (exact filtered bytes #1160) |
-// | 2 | immune → no dispatch       | applyDamage.js:883       | Skeleton immunities:['psychic'] → wardDamage 0 |
-// | 3 | no buff → no rider       | psychicVeilService.js:6  | condition present, buff absent (distinct #948) |
-// | 4 | self-damage → no rider   | applyDamage.js:814       | attackerName === targetName   |
+// No Supreme Sneak test here: the preserveInvisibleOnStealthAttack no-op doc-stub
+// was deleted (owner verdict) and Hide-based invisible preservation is structural —
+// endInvisibilityOnHostileAction is spell-tracked-gated, and the turn-boundary
+// ledger is owned by applySupremeSneakTurnStart (pinned by the 'supreme_sneak'
+// parameterized test in rules/effects/turnStartEffects_additional.test.js).
 //
-// Old -> new map:
-//   old 1 'removes Psychic Veil buff and Invisible condition...' → new 1 (stacked stack + exact
-//       rider-write census replaces two loose not/toHaveBeenCalledWith pairs)
-//   old 2 'does not remove ... (immune)'                          → new 2 (rider census widened)
-//   old 3 'does not remove ... lacks the buff'                    → new 3 (rider census widened)
-//   old 4 'Supreme Sneak — preserve Invisible...'                 → DELETED vacuous (preserveInvisible
-//       OnStealthAttack was a no-op stub; assertion passed for any stealthAttackCost value —
-//       never reached an observable labeled branch #1035/#1160; stub + call-site deleted #1184)
+// Leg table — one leg per production guard, byte-distinct fixtures:
+// | # | leg                        | guard exercised                        | fixture delta vs hit leg       |
+// |---|----------------------------|----------------------------------------|--------------------------------|
+// | 1 | hit strips stacked rider | psychicVeilService body               | baseline (exact filtered bytes) |
+// | 2 | immune → no dispatch       | emitWardDamageEvents wardDamage>0 gate | Skeleton immunities:['psychic'] |
+// | 3 | no buff → no rider       | checkPsychicVeil buff keying           | condition present, buff absent |
+// | 4 | self-damage → no rider   | handleWardedDamageEvents attacker guard | attackerName === targetName    |
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { applyDamageToTarget } from './applyDamage.js';
@@ -179,7 +175,7 @@ describe('Psychic Veil — attacker rider on damage landing', () => {
     vi.restoreAllMocks();
   });
 
-  it('strips Invisible and the Psychic Veil buff from the attacker on a landed Psychic hit — exact filtered bytes, conditions before buffs', async () => {
+  it('strips Invisible and the Psychic Veil buff from the attacker on a landed Psychic hit — exact filtered bytes, nothing else touched', async () => {
     const cs = { round: 1, creatures: [makeNpc('Goblin')] };
     stubVeiledAttacker('Warlock', { buffs: VEILED_BUFFS, conditions: VEILED_CONDITIONS });
 
@@ -191,10 +187,13 @@ describe('Psychic Veil — attacker rider on damage landing', () => {
 
     expect(result.finalDamage).toBe(5);
     expect(result.newHp).toBe(5);
-    expect(riderWrites('Warlock')).toEqual([
-      ['Warlock', 'activeConditions', ['poisoned'], CAMPAIGN],
-      ['Warlock', 'activeBuffs', [RIDER_INACTIVE_BUFF], CAMPAIGN],
-    ]);
+    // Exact census, order-insensitive: the two keys are independent store lanes,
+    // so their interleaving is not observable behavior — WHAT gets written (and
+    // that nothing else is) is the behavior.
+    const writes = riderWrites('Warlock');
+    expect(writes).toHaveLength(2);
+    expect(writes).toContainEqual(['Warlock', 'activeConditions', ['poisoned'], CAMPAIGN]);
+    expect(writes).toContainEqual(['Warlock', 'activeBuffs', [RIDER_INACTIVE_BUFF], CAMPAIGN]);
   });
 
   it('leaves the veiled attacker untouched when the Psychic hit is immune (wardDamage 0 skips the attacker-rider dispatch)', async () => {
@@ -215,12 +214,16 @@ describe('Psychic Veil — attacker rider on damage landing', () => {
     const cs = { round: 1, creatures: [makeNpc('Goblin')] };
     stubVeiledAttacker('Fighter', { buffs: [RIDER_INACTIVE_BUFF], conditions: VEILED_CONDITIONS });
 
-    await applyDamageToTarget(cs, 'Goblin', 5, ['Slashing'], {
+    const result = await applyDamageToTarget(cs, 'Goblin', 5, ['Slashing'], {
       campaignName: CAMPAIGN,
       characters: [makePlayerCharacter('Fighter')],
       attackerName: 'Fighter',
     });
 
+    // Damage-landed anchor: the hit landed and the dispatch ran, so the empty
+    // census is the buff-keying gate — not a broken pipeline passing vacuously.
+    expect(result.finalDamage).toBe(5);
+    expect(result.newHp).toBe(5);
     expect(riderWrites('Fighter')).toEqual([]);
   });
 

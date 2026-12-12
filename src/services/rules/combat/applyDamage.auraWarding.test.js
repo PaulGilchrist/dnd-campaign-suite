@@ -1,29 +1,41 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // Regression tests for CLA-022: Aura of Warding resistances must be applied
 // during damage calculation (not just displayed in the UI).
 //
 // LANE — applyDamage.js aura-warding DAMAGE-CONSUMER faces only:
-// computeAuraComboEffects is consulted inside resolveCreatureDefenses
-// (:775-780) and its resistances merge additively into damage math at :779.
+// resolveCreatureDefenses consults computeAuraComboEffects and merges its
+// resistances additively into the live resistances — the merge sits OUTSIDE the
+// isPlayer block, so NPC allies receive it too.
 // Cite owners (NEVER re-driven here):
 // - Producer self-filter/dedupe/range/stacking precedence → auraComboEffects.test.js
 //   (it never calls applyDamageToTarget); corona sync → coronaAuraUtils.test.js (#1183)
 // - Condition-immunity aura channels → auraConditionImmunity.test.js / conditionSaveService
-// - Generic B/P/S resistance arithmetic CANON → applyDamage.helpers.test.js :52-84 (#1182)
+// - Generic B/P/S resistance arithmetic CANON → applyDamage.helpers.test.js
+//   (computeDamageAfterResistances describe, #1182)
 // - buff-granted resistances → applyDamage.buffs.test.js; attacker riders → #1184 lane
-// - base computedStats resistances (no aura consulted) → applyDamage.test.js :345
+// - base computedStats resistances (no aura consulted) → applyDamage.test.js
+//   ("resolves player defenses from computedStats" + the monster static-resistance test)
+// - player HP anchor fallback (row currentHp → bucket hitPoints → row maxHp) →
+//   applyDamage.thinBucket.test.js
 // Aura grants NOT part of this contract: aura immunities returned by the producer are
 // CONDITION immunities (never damage), and aura-sourced halvings deliberately do NOT
-// enter passiveResistances, so logPassiveResistance (:317) stays silent for them.
+// enter passiveResistances, so logPassiveResistance stays silent for them.
 //
-// old -> new map (7 -> 4):
-// - "halves Radiant / Necrotic / Psychic" (3 tests)      -> T1 it.each ward census (#903)
-// - "unresisted type full" + "outside every aura full" (2) -> T2 no-reduction census (2 legs,
-//   byte-distinct fixtures #1022; distinct reaches of the :778 length-guard #1035)
-// - "merges aura resistances with base without duplicates" -> T3 additive-merge census
-//   (strengthened: BOTH legs run with the ward ACTIVE — falsifier for a resistances-replace
-//   defect at :779; old weak leg was applyDamage.test.js :345 territory)
-// - "NPC ally inside the aura"                            -> T4 NPC ward face (kept)
+// Census structure (4 its / 6 cases):
+// - T1 it.each: each Aura of Warding type halves 20→10, consulted DURING the
+//   damage calc with the exact producer args (#903/#967)
+// - T2: zero-reduction census — ward-active out-of-grant type AND ward-inactive
+//   in-grant type both land full (byte-distinct fixtures #1022; the two distinct
+//   reaches of the aura-resistances length guard #1035)
+// - T3: additive-merge census — BOTH legs run with the ward ACTIVE, falsifier for
+//   a resistances-replace defect in the merge
+// - T4: NPC ward face (merge outside the isPlayer block)
+// Removed 2026-12-11: the T1b getRuntimeValue 3-arg arity pin — the real
+// arity-2 getRuntimeValue structurally discards the 3rd arg and
+// resolvePlayerDamageAnchor masks a dropped campaignName with the creature-row
+// anchor, so the pin guarded a behaviorally-neutral argument (true isolation
+// deferred #1520). The campaign-guarded stub below still keeps the reads
+// store-faithful.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks BEFORE imports (hoisted by vitest) ───────────────────
@@ -136,10 +148,12 @@ describe('applyDamageToTarget — Aura of Warding resistances (CLA-022)', () => 
     vi.clearAllMocks();
     getRuntimeValue.mockReset();
     // Store-faithful runtime (#1137/#1091). Arity mirrors the source's real reads:
-    // activeBuffs (:753) and currentHitPoints (:451, #1185 FIXED — now passes
-    // campaignName like siblings :432/:443) are served ONLY for the exact
-    // campaign tuple (#932/#1019) — a revert to the old 2-arg read yields
-    // undefined here and applyPlayerHpDamage throws (:463), failing loudly.
+    // activeBuffs (resolveCreatureDefenses) and currentHitPoints
+    // (applyPlayerHpDamage) are served ONLY for the exact campaign tuple
+    // (#932/#1019). Honest caveat (#1520): the real getRuntimeValue is arity-2
+    // and discards the 3rd arg, and applyPlayerHpDamage's resolvePlayerDamageAnchor
+    // masks a dropped campaignName with the creature-row anchor — the guard keeps
+    // the stub store-faithful regardless.
     getRuntimeValue.mockImplementation((key, subKey, campaignName) => {
       if (campaignName !== CAMPAIGN) return undefined;
       if (subKey === 'currentHitPoints') return 30;
@@ -173,25 +187,8 @@ describe('applyDamageToTarget — Aura of Warding resistances (CLA-022)', () => 
     },
   );
 
-  // T1b — structural arg-pin (#1185 FIXED): the currentHitPoints read at :451
-  // now carries campaignName with the EXACT 3-arg tuple shape of its siblings
-  // (:753 activeBuffs shown as the consistency witness). Behavioral parity is
-  // guaranteed by the campaign-guarded stub above (2-arg revert => undefined
-  // => throw at :463); this pin locks the bytes-level arity consistency.
-  // Caveat stays honest: getRuntimeValue is arity-2 (useRuntimeState.js:63),
-  // the 3rd arg is discarded there too — true isolation is deferred #1520.
-  it('reads currentHitPoints with the exact campaign tuple, matching sibling read shape', async () => {
-    const cs = makeCombatSummary([createPlayerCreature('Cleric')]);
-    const characters = [createMinimalCharacter('Cleric')];
-    computeAuraComboEffects.mockResolvedValue(wardingAuraEffects());
-
-    await applyDamageToTarget(cs, 'Cleric', 20, ['Radiant'], { campaignName: CAMPAIGN, characters });
-
-    expect(getRuntimeValue).toHaveBeenCalledWith('Cleric', 'currentHitPoints', CAMPAIGN);
-    expect(getRuntimeValue).toHaveBeenCalledWith('Cleric', 'activeBuffs', CAMPAIGN);
-  });
-
-  // T2 — zero-reduction census, two distinct reaches of the :778 length-guard (#1035).
+  // T2 — zero-reduction census, two distinct reaches of the aura-resistances
+  // length guard in resolveCreatureDefenses (#1035).
   it('reduces nothing for types outside the ward or when no aura contributes', async () => {
     const cs = makeCombatSummary([createPlayerCreature('Cleric')]);
     const characters = [createMinimalCharacter('Cleric')];
@@ -212,7 +209,8 @@ describe('applyDamageToTarget — Aura of Warding resistances (CLA-022)', () => 
   });
 
   // T3 — additive-merge census: both legs run with the ward ACTIVE, so a
-  // `resistances = auraComboEffects.resistances` replace-defect at :779 fails leg B.
+  // `resistances = auraComboEffects.resistances` replace-defect in the
+  // resolveCreatureDefenses merge fails leg B.
   it('merges aura resistances onto base character resistances without replacing either', async () => {
     const character = createMinimalCharacter('Cleric', { resistances: ['Fire'] });
     computeAuraComboEffects.mockResolvedValue(wardingAuraEffects()); // byte-distinct from base 'Fire'
@@ -227,7 +225,8 @@ describe('applyDamageToTarget — Aura of Warding resistances (CLA-022)', () => 
     expect(baseHalf.resistanceDetails).toEqual([{ damageType: 'Fire', status: 'resistant' }]);
   });
 
-  // T4 — the :779 merge sits outside the isPlayer block: NPC allies receive it too.
+  // T4 — the resolveCreatureDefenses aura merge sits outside the isPlayer block:
+  // NPC allies receive it too.
   it('halves damage for an NPC ally inside the aura', async () => {
     computeAuraComboEffects.mockResolvedValue(wardingAuraEffects());
     const npcAlly = {

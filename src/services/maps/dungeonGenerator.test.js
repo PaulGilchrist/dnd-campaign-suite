@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect } from 'vitest';
 import * as dungeonGenerator from './dungeonGenerator.js';
 import { generateDungeon, visualize } from './dungeonGenerator.js';
@@ -43,6 +43,12 @@ import { generateAdjacentDungeon } from './adjacentDungeonGenerator.js';
 //     dense census leg
 //   visualize dims × 2, floor/wall/stairs glyphs, conditional glyph loop (5 its) → synthetic
 //     glyph-map exact-string pin + degenerate g5 visualize byte pin
+// 2026-12-11 re-audit (case count unchanged, one leg dropped): the module-surface test's
+//   exact-key-set leg was a pure change-detector with zero behavioral value — every export's
+//   existence is already proven by direct import/usage in the tests below, and both real
+//   consumers (regenerateMap.js, GenerateDungeonModal) mock this module wholesale. The
+//   re-export identity leg is the only unique coverage on this file (it is the sole check
+//   that regenerateMap.js's live import path resolves), so it stays as that test's whole body.
 
 // Walls as ASCII rows — one ASCII row pins the exact wall set for every cell of the map.
 const ascii = (map) => {
@@ -61,9 +67,13 @@ const itemBytes = (i) =>
   `${i.id}:${i.type}@${i.gridX},${i.gridY}:${i.rotation ?? ''}${i.name ? `:${i.name}` : ''}${i.visible ? '' : ':hidden'}`;
 
 describe('dungeonGenerator', () => {
-  it('module surface: exactly generateDungeon + visualize, and re-exports the adjacent generator the Modal imports through here', () => {
-    expect(Object.keys(dungeonGenerator).sort()).toEqual(['generateAdjacentDungeon', 'generateDungeon', 'visualize']);
-    // Wiring pin only — adjacent behavior is owned by adjacentDungeonGenerator.test.js.
+  it('re-export wiring: generateAdjacentDungeon resolves to the real adjacent generator through this module', () => {
+    // regenerateMap.js imports BOTH generators from this file, and every suite that
+    // exercises those consumers (regenerateMap.test.js, GenerateDungeonModal.test.jsx)
+    // mocks this module wholesale — this identity pin is the only check that the
+    // re-export survives. Adjacent behavior itself is owned by
+    // adjacentDungeonGenerator.test.js; generateDungeon/visualize export existence is
+    // proven by the direct imports and calls in every test below.
     expect(dungeonGenerator.generateAdjacentDungeon).toBe(generateAdjacentDungeon);
   });
 

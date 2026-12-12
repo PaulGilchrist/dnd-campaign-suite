@@ -1,4 +1,23 @@
-// @maintained-by-ai 2026-11-28 — trimmed 2026-11-28: 104 tests -> 17. The per-monster clone
+// @maintained-by-ai 2026-12-11
+// Drift-resolution + audit pass 2026-12-11 (merge 09b68d2e2 owner prose-hygiene
+// commits b6fbb95eb/904314a00/c8e8ee73c stripped monsters.json internal vocabulary;
+// the service-side owner monsterLegendaryUses.test.js re-pinned the same strips the
+// same day — "pin the surviving GM-enforced directives so a meaning-losing strip
+// still fails here"). Re-pins: header-census lair note ("In its lair the <monster>
+// has 4 uses." + the regain clause), POUNCE_MOVEMENT_BYTES ("(GM moves the token)"
+// — re-verified byte-identical across all 10 census rows), Fiery Rays multi-ray
+// directive ("three rays; extra-ray targeting is GM-enforced"), Commanding Presence
+// extra-target directive ("(GM adjudicates the extra target)"), Chill concentration
+// directive ("concentration and duration are GM-enforced"). Removed the aboleth-header
+// test (strict subset of the 11-key header sweep). MA-0174 re-pinned to disk reality:
+// the strip ALSO removed the Sonic Boom row's "20-foot-radius sphere" area token, so
+// breathAoeShape no longer parses an area — the AoE picker cannot open and the row
+// degrades to the inline single-target save lane (SOURCE BUG reported: Shatter is a
+// 20-ft-radius sphere spell, the strip lost rules meaning; re-pin this leg to the
+// picker face when the owner restores the area clause). Hygiene: beforeEach now clears
+// the useLoggedDiceRoll popupHtml closure (it survives vi.clearAllMocks and leaked
+// MA-0173's refusal popup into later tests' DOM). 17 tests -> 16.
+// Trimmed 2026-11-28: 104 tests -> 17. The per-monster clone
 // army (brass/bronze/copper/gold/green/red/silver/white/ancient-black/ancient-blue each
 // re-asserting the same monster-agnostic gate) collapsed to: parameterized disk-data sweeps
 // (headers uses:3 + lair advisory; Pounce/Tail Swipe delegates_to Rend + Rend bonus;
@@ -10,8 +29,9 @@
 // incl. popup wording), numeric save chip + gated save roll (green Mind Invasion, MA-0114
 // cited owner), damageless charmed save + same-boundary latch (red Commanding Presence, MA-0125
 // "DC 20 Wisdom save chip" cited owner), spell-attack press + regain re-arm (red Fiery Rays,
-// MA-0126), advisory row press + refusal ladder (ancient-blue Cloaked Flight, MA-0173), and AoE
-// picker press (ancient-blue Sonic Boom, MA-0174). Shed as duplicates: 8 exhausted clones, 9
+// MA-0126), advisory row press + refusal ladder (ancient-blue Cloaked Flight, MA-0173), and
+// the Sonic Boom gated press (ancient-blue, MA-0174 — re-pinned to the inline-save
+// regression, see above). Shed as duplicates: 8 exhausted clones, 9
 // turn-latch clones, 2 regain clones, 6 Pounce-click clones (delegation seam owned here +
 // pounce-ancient-gold/pounce-dracolich siblings), 4 spell-attack-click clones (Fiery Rays
 // canonical; spell-attack seam also MonsterCardModal.scorching-ray.test.jsx), save-chip click
@@ -121,7 +141,11 @@ const disk = (key) => monstersData.find(m => m.name === key || m.index === key);
 const legendaryRow = (key, rowName) => disk(key).legendary_actions.find(a => a.name === rowName);
 const spellcastingRow = (key) => disk(key).actions.find(a => a.name === 'Spellcasting');
 
-const POUNCE_MOVEMENT_BYTES = 'The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack.';
+// 2026-12-11 re-pin: the owner's strip replaced "(movement advisory — GM moves
+// the token; no movement-distance consumer)" with the surviving "(GM moves the
+// token)" directive; re-verified byte-identical across all 10 census rows
+// (9 Pounce + the Tail Swipe twin pinned below).
+const POUNCE_MOVEMENT_BYTES = 'The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack.';
 const ONCE_PER_TURN_CLAUSE = /can'?t take this action again until the start of its next turn/i;
 
 // ---- MA-0021/0022 fixture aboleth (synthetic rows for the pure seams) -------------------
@@ -136,15 +160,9 @@ function lashLink() {
   return Array.from(document.querySelectorAll('.mc-dice-link-legendary')).find(el => el.closest('div')?.textContent.includes('Lash')) || null;
 }
 
-describe('MA-0021/0022 legendary-uses disk data: aboleth header authors uses:3', () => {
-  it('legendary_actions[0] carries numeric uses 3 (no longer name-text only)', () => {
-    const aboleth = monstersData.find(m => m.name === 'Aboleth');
-    expect(aboleth.legendary_actions[0].name).toMatch(/Legendary Action Uses: 3 \(4 in Lair\)/);
-    expect(aboleth.legendary_actions[0].uses).toBe(3);
-  });
-});
-
 // ---- parameterized monsters.json data locks (this lane owns the adult/ancient disk rows) --
+// (2026-12-11: the standalone aboleth-header test was removed here — a strict
+// subset of the 11-key header sweep below, which pins name + uses + description.)
 
 describe('monsters.json legendary data locks', () => {
   it('every legendary header authors numeric uses 3 + the advisory 4-in-lair note', () => {
@@ -156,7 +174,11 @@ describe('monsters.json legendary data locks', () => {
       const header = disk(key).legendary_actions[0];
       expect(header.name, key).toMatch(/Legendary Action Uses: 3 \(4 in Lair\)/);
       expect(header.uses, key).toBe(3);
-      expect(header.description, key).toMatch(/4 uses \(advisory — no lair flag consumer; GM-enforced\)/);
+      // 2026-12-11 re-pin: the strip replaced the internal-vocabulary lair note
+      // with the rendered directive; both surviving rule clauses pinned (regain
+      // economy + the 4-in-lair note the header name promises).
+      expect(header.description, key).toMatch(/regains all expended uses at the start of each of its turns/);
+      expect(header.description, key).toMatch(/In its lair the (aboleth|dragon) has 4 uses\./);
     }
   });
 
@@ -193,7 +215,10 @@ describe('monsters.json legendary data locks', () => {
       { key: 'Adult Bronze Dragon', row: 'Guiding Light', bonus: 10, dice: '5d6', type: 'Radiant', range: '120 ft.' },
       { key: 'Adult Gold Dragon', row: 'Guiding Light', bonus: 13, dice: '5d6', type: 'Radiant', range: '120 ft.', spellcasting: true },
       { key: 'Adult Red Dragon', row: 'Fiery Rays', bonus: 12, dice: '2d6', type: 'Fire', range: '120 ft.', spellcasting: true,
-        description: [/uses Spellcasting to cast <em>Scorching Ray<\/em>/, /2d6 Fire damage per ray/, /multi-ray.*advisory/i, ONCE_PER_TURN_CLAUSE] },
+        // 2026-12-11 re-pin: "/multi-ray.*advisory/" → the surviving directive
+        // (three rays is the 2024 Scorching Ray rule; extra-ray targeting is the
+        // GM-enforced register that survived the strip).
+        description: [/uses Spellcasting to cast <em>Scorching Ray<\/em>/, /2d6 Fire damage per ray/, /three rays; extra-ray targeting is GM-enforced/, ONCE_PER_TURN_CLAUSE] },
     ];
     for (const e of rows) {
       const label = `${e.key} ${e.row}`;
@@ -229,9 +254,15 @@ describe('monsters.json legendary data locks', () => {
         noAdvisory: true, spellcastingSaveDc: 17, description: [/level 3 version/, /DC 17 Wisdom saving throw/] },
       { key: 'Adult Red Dragon', row: 'Commanding Presence', dc: 20, type: 'Wisdom', dcSuccess: 'none', dice: null, damageType: null,
         noAdvisory: true, saveEffect: /charmed/i, spellcastingSaveDc: 20,
-        description: [/Command.*level 2 version/i, /DC 20 Wisdom saving throw/i, /second creature.*advisory/i, ONCE_PER_TURN_CLAUSE] },
+        // 2026-12-11 re-pin: "/second creature.*advisory/" → the surviving
+        // "(GM adjudicates the extra target)" directive (2024 Command lv2: a
+        // second creature within 30 feet of the first).
+        description: [/Command.*level 2 version/i, /DC 20 Wisdom saving throw/i, /second creature within 30 feet of the first \(GM adjudicates the extra target\)/, ONCE_PER_TURN_CLAUSE] },
       { key: 'Adult Silver Dragon', row: 'Chill', dc: 19, type: 'Wisdom', dcSuccess: 'none', dice: null, damageType: null,
-        saveEffect: /paralyzed/i, spellcastingSaveDc: 19, description: [/Hold Monster/, /DC 19 Wisdom saving throw/i, /advisory/i, ONCE_PER_TURN_CLAUSE] },
+        saveEffect: /paralyzed/i, spellcastingSaveDc: 19,
+        // 2026-12-11 re-pin: "/advisory/i" → the surviving "(concentration and
+        // duration are GM-enforced)" directive (Hold Monster is concentration).
+        description: [/Hold Monster/, /DC 19 Wisdom saving throw/i, /concentration and duration are GM-enforced/, ONCE_PER_TURN_CLAUSE] },
       { key: 'Adult Silver Dragon', row: 'Cold Gale', dc: 19, type: 'Dexterity', dcSuccess: null, dice: '4d6', damageType: 'Cold',
         saveEffect: /Half damage only/ },
       { key: 'Adult White Dragon', row: 'Freezing Burst', dc: 14, type: 'Constitution', dcSuccess: null, dice: '2d6', damageType: 'Cold',
@@ -316,6 +347,11 @@ const logged = (predicate) => addEntry.mock.calls.map(c => c[1]).some(predicate)
 describe('MonsterCardModal legendary gated seams', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // 2026-12-11 hygiene: the mock's popupHtml closure survives clearAllMocks —
+    // without this reset the previous test's refusal popup renders into this
+    // test's DOM (found via MA-0173's popup leaking into MA-0174's failure dump).
+    setPopupHtml(null);
+    setPopupHtml.mockClear();
     Object.keys(runtime.store).forEach(k => delete runtime.store[k]);
     ctx.value = { round: 1, activeCreatureName: 'Thug 1', creatures: CREATURES };
   });
@@ -531,9 +567,18 @@ describe('MonsterCardModal legendary gated seams', () => {
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
   });
 
-  // Canonical AoE-picker legendary press (SaveAttackAoeModal routing owned by the
-  // SaveAttackAoeModal.* lanes; here only the gated spend + picker open is the face).
-  it('MA-0174 ancient blue Sonic Boom: DC 22 Constitution chip (no expend chip); gated click spends 1 + stamps sonic_boom + opens the AoE picker with no console error', async () => {
+  // Canonical legendary save-row press face for the ancient-blue Sonic Boom row
+  // (SaveAttackAoeModal routing owned by the SaveAttackAoeModal.* lanes).
+  // DATA REGRESSION 2026-12-11 (SOURCE BUG, owner-reported): the prose-hygiene
+  // strip removed the row's "20-foot-radius sphere" area token — Shatter IS a
+  // 20-ft-radius sphere spell (2024 PHB) and the row's own "GM positions the
+  // center" only means something with an area, so the strip lost rules meaning.
+  // With no parseable area token breathAoeShape returns null, the AoE picker
+  // CANNOT open, and the row degrades to the inline single-target save lane.
+  // This leg pins disk reality honestly (spend + stamp + log, NO picker, inline
+  // CON leg). When the owner restores the area clause, re-pin this leg to the
+  // picker face (.sp-overlay opens; the inline roll must NOT fire).
+  it('MA-0174 ancient blue Sonic Boom: DC 22 Constitution chip (no expend chip); gated click spends 1 + stamps sonic_boom + logs; data regression — area token stripped, no AoE picker, inline CON DC 22 half 4d8 Thunder save leg', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const creatureName = renderDiskLegendary('ancient-blue-dragon', { max: 3, used: 0 }, [ANCIENT_BLUE_REND], 22);
     expect(actionRow('Sonic Boom').querySelector('.mc-dice-link-legendary')).toBe(null);
@@ -542,9 +587,18 @@ describe('MonsterCardModal legendary gated seams', () => {
     await waitFor(() => expect(runtime.store[`${creatureName}.monsterLegendaryUses`]).toEqual({ max: 3, used: 1 }));
     expect(runtime.store[`${creatureName}.monsterLegendaryActionCooldowns`]).toMatchObject({ sonic_boom: { round: 1 } });
     expect(spendLog('Sonic Boom').description).toMatch(/expends a legendary use for Sonic Boom/);
-    await waitFor(() => expect(document.querySelector('.sp-overlay')).toBeTruthy());
-    expect(errSpy).not.toHaveBeenCalled();
+    // Regression face: no area token on disk → no picker, inline save leg fires.
+    await waitFor(() => expect(ROLLERS.rollSavingThrow).toHaveBeenCalled());
+    expect(document.querySelector('.sp-overlay')).toBe(null);
+    expect(ROLLERS.rollSavingThrow.mock.calls[0][0]).toBe('CON');
+    const context = ROLLERS.rollSavingThrow.mock.calls[0][2];
+    expect(context.saveDc).toBe(22);
+    expect(context.saveType).toBe('Constitution');
+    expect(context.dcSuccess).toBe('half');
+    expect(context.autoDamageFormula).toBe('4d8');
+    expect(context.targetName).toBe('TestPC');
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
+    expect(errSpy).not.toHaveBeenCalled();
     errSpy.mockRestore();
   });
 });

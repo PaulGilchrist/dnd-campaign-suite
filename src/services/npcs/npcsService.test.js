@@ -1,32 +1,36 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // Lane: npcsService.js — the ONLY verifier of /api/campaigns/:c/npcs CRUD transport (exact-if-fetch #1010).
 // Split (owner #1180): npcGenerator.test.js owns /data/* transport; npcFormUtils.test.js owns form
-// defaults (#1179); npcCombatService.test.js owns initiative (#1178); consumers mock this module.
+// defaults (#1179); npcCombatService.test.js owns initiative (#1178); every consumer mocks this
+// module — real transport is pinned here and nowhere else.
 // Every fetch pins method+URL+body bytes; every mock loud-decoys on extra calls (#1166).
-// Server-envelope citations (real bytes BY NAME from server/routes/npcs.js + server/utils/jsonEntityCrud.js):
-//   PUT    /npcs/:name  200 { success:true, npc } npcs.js:126 | 400 guard npcs.js:112, msg template npcs.js:34
-//   GET    /npcs        200 { npcs:[...] } jsonEntityCrud.js:49 (responseWrapper — NOT a bare array)
-//   POST   /npcs        200 { success:true } :74 | 400 { error:'Expected an array for npcs' } :62
-//                       | 400 validateList npcs.js:44 (bestiary guard, same :34 template)
-//   GET    /npcs/:id    (server route jsonEntityCrud.js:104 itemWrapper { npc } | 404 :89/:97) —
-//                       client export loadNPC DELETED #1181: zero prod callers (fresh census); the
-//                       lane dropped its transport + error rows accordingly.
-//   DELETE /npcs/:id    200 { success:true } :133 | 404 { error:'NPC not found' } :119 (missing file)
-// CUSTOM-NPC invariant (@app MANDATORY): npcs.json is custom-only; the client lane surfaces the
-// server's plain-English bestiary 400 verbatim and never retries — pinned in the guard lane.
-// Pass-through honesty: loadNPCs resolves the FULL wrapped envelope (consumers unpack
-// .npcs at Initiative.jsx:255, Sessions.jsx:216; NPCs.jsx:132 unwraps saveNPC's PUT .npc) —
-// pinned here, not unwrapped.
-// Old->new map (20 old -> 14 new): all transport pins kept, strengthened with real envelopes
-// (old bare-array / bare-{name} / {success,savedCount} fakes were shapes the real server never sends);
-// rename+encoding rows folded into transport table (%20 campaign+name, %26 special char);
-// 'empty list' + per-endpoint 'encode' + 10 error/network units consolidated into the
-// error table + one propagated-rejection test; generic-fallback folded per row (#959).
-// No wall-clock (#app): zero timers. Source console.error in catches silenced, not asserted (#app).
+// Server-envelope citations (real bytes from server/routes/npcs.js + server/utils/jsonEntityCrud.js,
+// anchored by function name — line refs drift):
+//   PUT    /npcs/:name  200 { success:true, npc } (PUT upsert handler) | 400 guards: name
+//                       required / name collision / bestiaryNameError (custom-NPC invariant, @app)
+//   GET    /npcs        200 { npcs:[...] } (responseWrapper — NOT a bare array)
+//   POST   /npcs        200 { success:true } | 400 'Expected an array for npcs' | 400 validateList
+//   DELETE /npcs/:id    200 { success:true } | 404 { error:'NPC not found' } (missing file/row)
+//   GET    /npcs/:id    — client export loadNPC DELETED #1181: zero prod callers (fresh census).
+//   GET    /npcs/board  200 { npcs:[...] } whitelisted chip rows; the client UNWRAPS to a bare
+//                       array (Array.isArray guard → []) — the ONE export that does not pass the
+//                       envelope through (usePoiStoryData sets lanes.npcs from the resolved value).
+// Custom-NPC invariant: the service has NO bestiary-specific code — the server's plain-English
+// bestiaryNameError 400 rides the generic !response.ok relay pinned in the error table; the
+// template bytes themselves are owned by bestiaryNameGuard.test.js (byte-identical pin).
+// Pass-through honesty: loadNPCs/saveNPCs/deleteNPC resolve the FULL wrapped envelope (consumers
+// unpack .npcs in Initiative/Sessions; NPCs.jsx unwraps saveNPC's PUT .npc) — pinned here.
+// Console lane split: a flagged 409 conflict is a benign rejected edit (the editor banner +
+// "Reload list" affordance own user feedback) -> console.warn, NEVER console.error; genuine
+// failures stay red. No wall-clock (#app): zero timers. Source console.error in catches silenced,
+// not asserted (#app).
+// 2026-12-11 pass: added the loadNpcBoard lane (only untested export); folded the guard lane +
+// standalone unflagged-conflict + network-console rows into their tables (same code branch);
+// citations re-anchored by function name.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { loadNPCs, saveNPCs, deleteNPC, saveNPC } from './npcsService.js';
+import { loadNPCs, loadNpcBoard, saveNPCs, deleteNPC, saveNPC } from './npcsService.js';
 
-// ─── Fixtures (real shapes: cleanNPCData output, npcFormUtils.js:53) ──────
+// ─── Fixtures (plausible editor body — cleanNPCData shape, npcFormUtils.js) ──
 
 const CUSTOM_NPC = {
   name: 'Bram Ironhand', race: 'Dwarf', classRole: 'Warrior', attitude: 'Friendly',
@@ -34,9 +38,6 @@ const CUSTOM_NPC = {
   tags: 'smith', notes: '', armorClass: 16, hitPoints: '20', hitDice: '',
   speed: { walk: '25 ft.' }, imagePath: '',
 };
-
-// npcs.js:34 verbatim template — the bestiary-guard 400 plain-English byte.
-const bestiaryError = (name) => `"${name}" is a published monster — monsters join through the Encounter Builder with their real stat block. NPCs are for custom characters with their own name.`;
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
@@ -69,13 +70,14 @@ afterEach(() => {
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
 describe('exact fetch transport + real server envelopes', () => {
+  // `result` defaults to the envelope (pass-through exports); loadNpcBoard is the sole unwrapper.
   it.each([
     {
       label: 'saveNPC: PUT full URL bytes, resolves wrapped PUT envelope',
       invoke: (c) => saveNPC(c, CUSTOM_NPC),
       url: '/api/campaigns/test-campaign/npcs/Bram%20Ironhand',
       opts: { method: 'PUT', headers: CT, body: JSON.stringify(CUSTOM_NPC) },
-      envelope: { success: true, npc: CUSTOM_NPC }, // npcs.js:126
+      envelope: { success: true, npc: CUSTOM_NPC },
     },
     {
       label: 'saveNPC rename: URL pins oldName, body byte-pins newName, %20/%26 encoded',
@@ -85,87 +87,88 @@ describe('exact fetch transport + real server envelopes', () => {
       envelope: { success: true, npc: { ...CUSTOM_NPC, name: 'Bram & Sons' } },
     },
     {
-      label: 'loadNPCs: GET collection, resolves WRAPPED { npcs:[...] } (jsonEntityCrud.js:49)',
+      label: 'loadNPCs: GET collection, resolves WRAPPED { npcs:[...] } (not a bare array)',
       invoke: (c) => loadNPCs(c),
       url: '/api/campaigns/test-campaign/npcs',
       opts: { method: 'GET', headers: CT },
       envelope: { npcs: [CUSTOM_NPC] },
     },
     {
-      label: 'saveNPCs: POST exact { npcs } body bytes, resolves { success:true } (:74)',
+      label: 'loadNpcBoard: GET /npcs/board UNWRAPS to the bare array (chip-board contract)',
+      invoke: (c) => loadNpcBoard(c),
+      url: '/api/campaigns/test-campaign/npcs/board',
+      opts: { method: 'GET', headers: CT },
+      envelope: { npcs: [CUSTOM_NPC] },
+      result: [CUSTOM_NPC],
+    },
+    {
+      label: 'loadNpcBoard: non-array body degrades to [] (popover lanes never crash)',
+      invoke: (c) => loadNpcBoard(c),
+      url: '/api/campaigns/test-campaign/npcs/board',
+      opts: { method: 'GET', headers: CT },
+      envelope: {},
+      result: [],
+    },
+    {
+      label: 'saveNPCs: POST exact { npcs } body bytes, resolves { success:true }',
       invoke: (c) => saveNPCs(c, [CUSTOM_NPC]),
       url: '/api/campaigns/test-campaign/npcs',
       opts: { method: 'POST', headers: CT, body: JSON.stringify({ npcs: [CUSTOM_NPC] }) },
       envelope: { success: true },
     },
     {
-      label: 'deleteNPC: DELETE exact opts — no headers, no body (:79-80)',
+      label: 'deleteNPC: DELETE exact opts — no headers, no body',
       invoke: (c) => deleteNPC(c, 'Bram Ironhand'),
       url: '/api/campaigns/test-campaign/npcs/Bram%20Ironhand',
       opts: { method: 'DELETE' },
-      envelope: { success: true }, // :133
+      envelope: { success: true },
     },
-  ])('$label', async ({ invoke, url, opts, envelope }) => {
+  ])('$label', async ({ invoke, url, opts, envelope, result }) => {
     const fetchMock = fetchQueue(ok(envelope));
     vi.stubGlobal('fetch', fetchMock);
 
-    const result = await invoke('test-campaign');
+    const resolved = await invoke('test-campaign');
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(url, opts);
-    expect(result).toEqual(envelope);
-  });
-});
-
-describe('custom-NPC invariant lanes (@app: npcs.json custom-only)', () => {
-  // Server rejects bestiary names with a plain-English 400 (npcs.js:112 PUT, :44 POST);
-  // the client lane surfaces the verbatim message and never retries.
-  it.each([
-    {
-      label: 'saveNPC surfaces PUT bestiary guard 400 verbatim, one fetch only',
-      invoke: (c) => saveNPC(c, { name: 'Goblin', race: 'Goblinoid' }),
-      errorBody: { error: bestiaryError('Goblin') },
-    },
-    {
-      label: 'saveNPCs surfaces POST validateList bestiary guard 400 verbatim, one fetch only',
-      invoke: (c) => saveNPCs(c, [{ name: 'Owlbear' }]),
-      errorBody: { error: bestiaryError('Owlbear') },
-    },
-  ])('$label', async ({ invoke, errorBody }) => {
-    const fetchMock = fetchQueue(err(errorBody));
-    vi.stubGlobal('fetch', fetchMock);
-
-    await expect(invoke('test-campaign')).rejects.toThrow(errorBody.error);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(resolved).toEqual(result ?? envelope);
   });
 });
 
 describe('error lane: server bytes verbatim, then || fallback, per export', () => {
-  // Two pinned failed fetches per row: real server error field surfaces verbatim,
-  // error-less JSON lands on the client's generic fallback string (#959).
+  // Two pinned failed fetches per row: the server error field surfaces verbatim,
+  // error-less JSON lands on the client's generic fallback string (#959). The
+  // custom-NPC bestiary 400 rides this same generic relay (the service has no
+  // bestiary code); its template bytes are pinned in bestiaryNameGuard.test.js.
   it.each([
     {
       label: 'saveNPC',
       invoke: (c) => saveNPC(c, CUSTOM_NPC),
-      serverError: { error: 'Failed to update NPC' }, // npcs.js:129 -> asyncHandler 500
+      serverError: { error: 'Failed to update NPC' }, // PUT handler -> asyncHandler 500
       fallback: 'Failed to save NPC',
     },
     {
       label: 'loadNPCs',
       invoke: (c) => loadNPCs(c),
-      serverError: { error: 'Failed to read NPCs' }, // jsonEntityCrud.js:52
+      serverError: { error: 'Failed to read NPCs' }, // list GET catch
       fallback: 'Failed to load NPCs',
+    },
+    {
+      label: 'loadNpcBoard',
+      invoke: (c) => loadNpcBoard(c),
+      serverError: { error: 'Internal server error' }, // asyncHandler 500 fallback copy
+      fallback: 'Failed to load NPC board',
     },
     {
       label: 'saveNPCs',
       invoke: (c) => saveNPCs(c, []),
-      serverError: { error: 'Expected an array for npcs' }, // jsonEntityCrud.js:62
+      serverError: { error: 'Expected an array for npcs' }, // POST array guard
       fallback: 'Failed to save NPCs',
     },
     {
       label: 'deleteNPC',
       invoke: (c) => deleteNPC(c, 'Bram Ironhand'),
-      serverError: { error: 'NPC not found' }, // jsonEntityCrud.js:119 404 (missing file)
+      serverError: { error: 'NPC not found' }, // 404 (missing file/row)
       fallback: 'Failed to delete NPC',
     },
   ])('$label: error field verbatim, error-less JSON -> generic fallback', async ({ invoke, serverError, fallback }) => {
@@ -183,19 +186,22 @@ describe('error lane: server bytes verbatim, then || fallback, per export', () =
     await Promise.all([
       expect(saveNPC('test-campaign', CUSTOM_NPC)).rejects.toThrow('ENOTFOUND'),
       expect(loadNPCs('test-campaign')).rejects.toThrow('ENOTFOUND'),
+      expect(loadNpcBoard('test-campaign')).rejects.toThrow('ENOTFOUND'),
       expect(saveNPCs('test-campaign', [])).rejects.toThrow('ENOTFOUND'),
       expect(deleteNPC('test-campaign', 'Bram Ironhand')).rejects.toThrow('ENOTFOUND'),
     ]);
   });
 });
 
-// ─── Console lane split (improve 2026-10-27-H) ──────────────────────────────
+// ─── Console lane split ─────────────────────────────────────────────────────
 // A handled 409 concurrent-edit conflict is a benign rejected edit — the
 // editor banner + "Reload list" affordance owns user feedback, so it must
 // land on console.warn, NEVER the red console.error channel. Genuine save
-// failures (5xx, network rejection) keep logging at error.
+// failures (5xx, network rejection) keep logging at error. Network rejections
+// take the same falsy-conflict else-branch pinned below (propagation is pinned
+// in the error lane), so no separate network console row is needed.
 describe('409 console lane split: conflict -> warn, genuine failure -> error', () => {
-  // conflictErrorBody bytes (jsonEntityCrud.js:88, noun 'NPC' from npcs.js:46).
+  // conflictErrorBody() bytes — PUT lane's noun 'NPC' + the decoded row name.
   const CONFLICT_MESSAGE =
     'NPC "Bram Ironhand" was modified in another tab or session since you loaded it — reload the list and re-apply your edit — it was NOT saved.';
   const conflictBody = { error: CONFLICT_MESSAGE, conflict: true };
@@ -221,41 +227,21 @@ describe('409 console lane split: conflict -> warn, genuine failure -> error', (
   });
 
   it.each([
-    { label: 'saveNPC', invoke: (c) => saveNPC(c, CUSTOM_NPC) },
-    { label: 'saveNPCs', invoke: (c) => saveNPCs(c, [CUSTOM_NPC]) },
-  ])('$label: non-conflict 500 -> error only, no warn, err.conflict=false', async ({ invoke }) => {
+    { label: 'saveNPC', invoke: (c) => saveNPC(c, CUSTOM_NPC), errorBody: { error: 'Failed to update NPC' } },
+    { label: 'saveNPCs', invoke: (c) => saveNPCs(c, [CUSTOM_NPC]), errorBody: { error: 'Failed to save NPCs' } },
+    // Only the sanctioned `conflict === true` byte routes to warn — an
+    // explicit false (conflict-shaped message or not) stays red.
+    { label: 'saveNPC unflagged', invoke: (c) => saveNPC(c, CUSTOM_NPC), errorBody: { error: 'Conflict-ish but unflagged', conflict: false } },
+  ])('$label: unflagged failure -> error only, no warn, err.conflict=false', async ({ invoke, errorBody }) => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.stubGlobal('fetch', fetchQueue(err({ error: 'Failed to update NPC' })));
+    vi.stubGlobal('fetch', fetchQueue(err(errorBody)));
 
     const thrown = await invoke('test-campaign').catch((e) => e);
 
-    expect(thrown.message).toBe('Failed to update NPC');
+    expect(thrown).toBeInstanceOf(Error);
+    expect(thrown.message).toBe(errorBody.error);
     expect(thrown.conflict).toBe(false);
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Error saving NPC'), thrown);
-    expect(warnSpy).not.toHaveBeenCalled();
-  });
-
-  it('saveNPC: an ok:false body without conflict:true is not treated as a conflict', async () => {
-    // 409-shaped probes aside, only the sanctioned { conflict: true } byte
-    // routes to warn — a plain error body stays red.
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.stubGlobal('fetch', fetchQueue(err({ error: 'Conflict-ish but unflagged', conflict: false })));
-
-    const thrown = await saveNPC('test-campaign', CUSTOM_NPC).catch((e) => e);
-
-    expect(thrown.conflict).toBe(false);
-    expect(console.error).toHaveBeenCalledWith('Error saving NPC:', thrown);
-    expect(warnSpy).not.toHaveBeenCalled();
-  });
-
-  it('saveNPC/saveNPCs: network rejection stays console.error (no conflict flag)', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('ENOTFOUND'))));
-
-    await expect(saveNPC('test-campaign', CUSTOM_NPC)).rejects.toThrow('ENOTFOUND');
-    await expect(saveNPCs('test-campaign', [])).rejects.toThrow('ENOTFOUND');
-
-    expect(console.error).toHaveBeenCalledTimes(2);
     expect(warnSpy).not.toHaveBeenCalled();
   });
 });

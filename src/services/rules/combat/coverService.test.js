@@ -1,8 +1,8 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // Lane: computeCover rules TABLE (items / doors / walls / geometry) — SOLE OWNER.
 // Consumer lanes cite here, never re-drive the table:
 //   services/maps/effectiveWalls.test.js .. walls Set/array/nullish coercion + secret-door
-//                                           derivation internals (row "w" below only wires them
+//                                           derivation internals (row "u" wires them
 //                                           THROUGH computeCover as consumers see them)
 //   services/combat/coverService.test.js .. intervening-CREATURE −2 lane (different module)
 //   automation/contextBuilder-*.test.js ... computeCover MOCKED there
@@ -14,15 +14,15 @@
 //   (0,0)->(2,4): interior (0,1),(1,2),(1,3)     (0,0)<->(5,5) same cell / (0,0)->(1,0): no interior
 // Two-cell occupancy: vertical = (x,y)+(x,y+1); horizontal/default = (x,y)+(x+1,y).
 //
-// Old->new map: 4 bespoke no-cover tests + nullish-walls coercion -> rows a,b,v (coercion
-// cited to effectiveWalls); full-cover wall/door/array/multi/2-cell -> rows b,c,w;
-// ¾ item loop -> rows e-h; half loop + extra-props -> rows i-o; priority suite -> rows d,p;
-// two-cell suites -> rows r,s (+ occupancy in e-h); diagonals/edges -> rows w,x,r-t,y-aa;
-// door "stops at first" -> dropped (set-membership, same path as row c);
-// constants toContain/Set-size -> exact golden-object pins.
-// Furniture tiers additionally pin sourceLabel (the covering item's consumer
-// name — rows e-p, y, z, ab, ac; named item row j proves the rename law).
-// coverSourceLabel's own faces pinned in the describe at the bottom.
+// Row families: a clear · b wall · c/s closed-vs-open door · d full outranks items ·
+// i ¾ outranks half · e–h ¾ tier set · k–p half tier set · j named-item label + extra
+// props · q nearer-of-two label wins · r reversed shot · t/u secret-door added-side/
+// deleted-side wiring · v unknown types + off-ray items ignored · w/x diagonal geometry ·
+// y/z steep-ray two-cell (rotation 90 vs default-horizontal) · aa negative coords ·
+// ab–ad endpoints exclusive (same cell / target cell / attacker's own cell).
+// Furniture tiers additionally pin sourceLabel (the covering item's consumer name —
+// rows e–j, q, y, z, aa); named-item row j proves the rename law. coverSourceLabel's
+// own faces pinned in the describe at the bottom.
 import { describe, it, expect } from 'vitest'
 import { computeCover, coverSourceLabel, COVER, COVER_AC_BONUS } from './coverService.js'
 
@@ -67,10 +67,10 @@ describe('computeCover', () => {
     ['n: fountain on line ⇒ half cover', A, T, [], [{ type: 'fountain', gridX: 2, gridY: 0 }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Fountain' }],
     ['o: pillar on line ⇒ half cover', A, T, [], [{ type: 'pillar', gridX: 2, gridY: 0 }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Pillar' }],
     ['p: statue on line ⇒ half cover', A, T, [], [{ type: 'statue', gridX: 2, gridY: 0 }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Statue' }],
-    ['q: closed door coexisting with open door on the line ⇒ full cover', A, T, [], [
-      { type: 'door', gridX: 1, gridY: 0, open: true },
-      { type: 'door', gridX: 3, gridY: 0, open: false },
-    ], { level: COVER.FULL, acBonus: null }],
+    ['q: two half items on the line ⇒ half cover labeled by the NEARER one (ray-order scan)', A, T, [], [
+      { type: 'chair', gridX: 3, gridY: 0 },
+      { type: 'barrel', gridX: 1, gridY: 0 },
+    ], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Barrel' }],
     ['r: reversed shot still sees the wall ⇒ full cover', T, A, new Set(['2,0']), [], { level: COVER.FULL, acBonus: null }],
     ['s: open door ⇒ no cover (falsifier of closed-door row c)', A, T, [], [{ type: 'door', gridX: 2, gridY: 0, open: true }], { level: COVER.NONE, acBonus: 0 }],
     ['t: hidden secret door, no base wall ⇒ full cover (added-side wiring)', A, T, new Set(), [{ type: 'secretDoor', gridX: 2, gridY: 0, visible: false }], { level: COVER.FULL, acBonus: null }],
@@ -87,13 +87,12 @@ describe('computeCover', () => {
     // Steep ray (0,0)->(2,4): interior (0,1),(1,2),(1,3).
     ['y: steep ray, vertical 2-cell item, secondary cell only ⇒ ¾ cover', A, { gridX: 2, gridY: 4 }, [], [{ type: 'bed', gridX: 1, gridY: 1, rotation: 90 }], { level: COVER.THREE_QUARTER, acBonus: 5, sourceLabel: 'Bed' }],
     ['z: steep ray, missing rotation defaults horizontal, secondary cell only ⇒ ¾ cover', A, { gridX: 2, gridY: 4 }, [], [{ type: 'table', gridX: 0, gridY: 2 }], { level: COVER.THREE_QUARTER, acBonus: 5, sourceLabel: 'Table' }],
-    ['aa: steep ray, same spot but off the ray ⇒ no cover', A, { gridX: 2, gridY: 4 }, [], [{ type: 'barrel', gridX: 1, gridY: 1 }], { level: COVER.NONE, acBonus: 0 }],
     // Negative coords: (0,0)->(-3,-3) interior (-1,-1),(-2,-2).
-    ['ab: altar on negative diagonal ⇒ ¾ cover', A, { gridX: -3, gridY: -3 }, [], [{ type: 'altar', gridX: -1, gridY: -1, rotation: 0 }], { level: COVER.THREE_QUARTER, acBonus: 5, sourceLabel: 'Altar' }],
-    ['ac: pillar on a 50-cell shot ⇒ half cover', A, { gridX: 50, gridY: 0 }, new Set(), [{ type: 'pillar', gridX: 25, gridY: 0 }], { level: COVER.HALF, acBonus: 2, sourceLabel: 'Pillar' }],
-    // Endpoints never count as cover (line interior is exclusive).
-    ['ad: attacker and target on one walled cell ⇒ no cover', { gridX: 5, gridY: 5 }, { gridX: 5, gridY: 5 }, ['5,5'], [{ type: 'barrel', gridX: 5, gridY: 5 }], { level: COVER.NONE, acBonus: 0 }],
-    ['ae: melee adjacency, closed door on target cell ⇒ no cover', A, { gridX: 1, gridY: 0 }, [], [{ type: 'door', gridX: 1, gridY: 0, open: false }], { level: COVER.NONE, acBonus: 0 }],
+    ['aa: altar on negative diagonal ⇒ ¾ cover', A, { gridX: -3, gridY: -3 }, [], [{ type: 'altar', gridX: -1, gridY: -1, rotation: 0 }], { level: COVER.THREE_QUARTER, acBonus: 5, sourceLabel: 'Altar' }],
+    // Endpoints never count as cover (line interior is exclusive of BOTH ends).
+    ['ab: attacker and target on one walled cell ⇒ no cover', { gridX: 5, gridY: 5 }, { gridX: 5, gridY: 5 }, ['5,5'], [{ type: 'barrel', gridX: 5, gridY: 5 }], { level: COVER.NONE, acBonus: 0 }],
+    ['ac: melee adjacency, closed door on target cell ⇒ no cover', A, { gridX: 1, gridY: 0 }, [], [{ type: 'door', gridX: 1, gridY: 0, open: false }], { level: COVER.NONE, acBonus: 0 }],
+    ['ad: pillar on the attacker\'s own cell ⇒ no cover (start endpoint exclusive)', A, T, new Set(), [{ type: 'pillar', gridX: 0, gridY: 0 }], { level: COVER.NONE, acBonus: 0 }],
   ])('%s', (_label, from, to, walls, placedItems, expected) => {
     expect(computeCover(from, to, walls, placedItems)).toEqual(expected)
   })

@@ -1,32 +1,41 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // CLA-315 applyDamage consumer-seam lane: trigger passthrough onto campaign
 // lastAttack — applyDamageToTarget(options.trigger) → stampLastAttack
-// (applyDamage.js:937-942) → buildLastAttackUpdate explicit-null default
-// (:197) + guarded overwrite (:213). Owns: fall hit stamps trigger:'falling';
-// the next un-triggered hit writes explicit trigger:null so the
-// existingAttack spread (:196) can never leak 'falling' into the next hit
-// and fail-open every matchesTrigger consumer.
+// (applyDamage.js:1069, call site :1156) → buildLastAttackUpdate (:200-223):
+// the explicit trigger:null default (:205) beats the existingAttack spread
+// (:204) and the guarded re-stamp (:221) restores the hit's own trigger.
+// Owns: the fall hit stamps trigger:'falling'; the next un-triggered hit
+// writes explicit trigger:null so the spread can never leak 'falling' into
+// the next hit and fail-open every matchesTrigger consumer.
 //
 // Owners cited, NOT re-driven here:
-// - Producer (trigger:'falling' origin): fallDamage.js:31-47 chain header +
-//   apply args, ladder math → fallDamage.test.js:47-59, :61-84 exact bytes.
+// - Producer (trigger:'falling' origin + chain-header seed): fallDamage.js:33-48
+//   → fallDamage.test.js:47-59 ladder, :61-84 seam bytes (header pin :65-68).
+//   fallDamage is the ONLY production caller that passes trigger, and it always
+//   seeds the header first — the seeded shape below is the real flow.
 // - Reaction consumers pressing against the stamped lastAttack:
-//   damageReductionHandler.js:81-86 (matchesTrigger) → slow-fall lane;
-//   featherFallHandler.js:34 → featherFallHandler.test.js.
+//   damageReductionHandler.js:71-77 (matchesTrigger falling leg) → slow-fall
+//   lane; featherFallHandler.js:34 → featherFallHandler.test.js.
 // - Entry guards (null summary / unusable rawDamage / missing target) →
-//   applyDamage.test.js:157-163.
+//   applyDamage.test.js:149-156.
 // - B/P/S + floor resistance math → applyDamage.helpers.test.js
-//   (computeDamageAfterResistances, applyDamage.js:41-50) CANON.
+//   (computeDamageAfterResistances, applyDamage.js:50+) CANON.
 //
-// old→new map:
-// - "stamps trigger on the fall damage lastAttack" → strengthened: producer
-//   chain header seeded verbatim; exact full written bytes (rollType carried,
-//   trigger stamped); fall damage actually lands (50 → 23 HP).
-// - "clears a stale trigger:null on the next un-triggered hit" →
-//   strengthened: JSON-backed keyed store instead of hand-fed stale stub —
-//   hit 2 ORGANICALLY consumes hit 1's fall stamp from the store, making the
-//   spread-leak falsifier real; exact bytes pin primary/secondary chain
-//   plus a no-'falling'-anywhere assert.
+// old→new map (2026-12-11 pass):
+// - two tests → one consolidated narrative: seeded fall stamp exact bytes →
+//   un-triggered hit null-overwrite exact bytes → HP/actualDamage accumulation
+//   across both hits. The dropped leg (unseeded fall + trigger anchor) re-ran
+//   the same primary-stamp branch in a shape no production caller produces,
+//   without an exact-bytes pin; the passthrough falsifier lives equally in the
+//   seeded shape (drop the :221 re-stamp and trigger goes null despite the
+//   seeded header). The seeded secondary stamp now pins rollType:'fall'
+//   spread-through — only trigger is reset, the rest of the standing record
+//   carries, which is the seam's full observable contract.
+// - dropped redundancy: JSON 'falling' substring check (the exact-bytes toEqual
+//   already fails on any leaked key or value), rangeValidation mock
+//   (applyDamage.js never imports it; the warding-bond leg early-returns on
+//   the empty activeBuffs fixture), global.fetch.mockReset (the never-resolving
+//   implementation survives vi.clearAllMocks).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { applyDamageToTarget } from './applyDamage.js';
@@ -50,9 +59,6 @@ vi.mock('../../combat/concentration/concentrationRules.js', () => ({
   rollConcentrationSave: vi.fn(),
 }));
 vi.mock('../../ui/utils.js', () => ({ default: { guid: vi.fn(() => 'test-guid-001') } }));
-vi.mock('./rangeValidation.js', () => ({
-  getDistanceFeet: vi.fn(() => 30),
-}));
 vi.mock('../../rules/features/silenceService.js', () => ({
   isCreatureInSilenceZone: vi.fn(() => false),
 }));
@@ -61,6 +67,8 @@ vi.mock('../../combat/automation/automationPassives.js', () => ({
   getDamageResistances: vi.fn(() => []),
 }));
 
+// addEntry → POST /log is fire-and-forget inside applyDamage; a never-resolving
+// promise keeps real network calls and unhandled rejections out of the lane.
 global.fetch = vi.fn(() => new Promise(() => {}));
 
 // Store-faithful keyed runtime stub: JSON snapshots per target:key, so every
@@ -85,7 +93,7 @@ getRuntimeValue.mockImplementation((target, key) => store.get(`${target}:${key}`
 setRuntimeValue.mockImplementation((target, key, value) => {
   // Separate clones: the journal entry stays an immutable point-in-time
   // snapshot even though source code mutates the value read back from the
-  // store (recordActualDamageInLastAttack mutates existing, :506).
+  // store (recordActualDamageInLastAttack mutates existing, :602).
   writes.push({ target, key, value: JSON.parse(JSON.stringify(value ?? null)) });
   store.set(`${target}:${key}`, JSON.parse(JSON.stringify(value ?? null)));
   return Promise.resolve();
@@ -108,17 +116,18 @@ function lastAttackWrites() {
 describe('applyDamageToTarget trigger passthrough (CLA-315)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    global.fetch.mockReset();
     seedStore();
   });
 
-  it('fall hit stamps trigger:falling onto lastAttack, carries producer chain header, lands the damage', async () => {
-    // Producer chain header verbatim (fallDamage.js:31-40, pinned by fallDamage.test.js:65-68)
+  it('fall stamps trigger:falling onto lastAttack carrying the producer chain header; the next un-triggered hit writes explicit trigger:null — no spread leak', async () => {
+    // Producer chain header verbatim (fallDamage.js:33-41, pinned by fallDamage.test.js:65-68)
     store.set('campaign:lastAttack', {
       attackerName: 'Falling', targetName: 'Monk', rollType: 'fall', trigger: 'falling',
       rawDamage: 0, damageApplied: false, timestamp: 1000,
     });
 
+    // Hit 1 — the fall: the explicit-null default (:205) is restored by the
+    // guarded re-stamp (:221), the header spreads through, damage lands 50 → 23.
     await applyDamageToTarget(cs, 'Monk', 27, ['bludgeoning'], { campaignName: 'test-campaign', characters: [character], attackerName: 'Falling', trigger: 'falling' });
 
     expect(lastAttackWrites()[0]).toEqual({
@@ -131,24 +140,17 @@ describe('applyDamageToTarget trigger passthrough (CLA-315)', () => {
       damageApplied: true,
       timestamp: expect.any(Number),
     });
-    // Impact damage flows the seam untouched (no resistances in fixture): 50 → 23,
-    // and the standing record consumers read is fall-stamped + actualDamage-recorded.
     expect(store.get('Monk:currentHitPoints')).toBe(23);
-    expect(store.get('campaign:lastAttack')).toMatchObject({ trigger: 'falling', rollType: 'fall', actualDamage: 27 });
-  });
 
-  it('next un-triggered hit writes explicit trigger:null — the fall stamp cannot spread-leak', async () => {
-    // Hit 1: real fall through the seam, stamp lands in the keyed store...
-    await applyDamageToTarget(cs, 'Monk', 27, ['bludgeoning'], { campaignName: 'test-campaign', characters: [character], attackerName: 'Falling', trigger: 'falling' });
-    expect(store.get('campaign:lastAttack').trigger).toBe('falling');
+    // Hit 2 — an un-triggered slash ORGANICALLY consumes the fall stamp as
+    // existingAttack: the explicit trigger:null must beat the spread, while the
+    // fall's standing record (chain header, primary leg, actualDamage) carries.
     const writesAfterFall = writes.length;
-
-    // Hit 2: un-triggered slash ORGANICALLY consumes the fall stamp as existingAttack
     await applyDamageToTarget(cs, 'Monk', 5, ['slashing'], { campaignName: 'test-campaign', characters: [character], attackerName: 'Orc' });
 
     const stamp = writes.slice(writesAfterFall).filter(({ target, key }) => target === 'campaign' && key === 'lastAttack')[0].value;
     expect(stamp).toEqual({
-      attackerName: 'Orc', targetName: 'Monk',
+      attackerName: 'Orc', targetName: 'Monk', rollType: 'fall',
       trigger: null,
       rawDamage: 5, primaryDamage: 27, primaryDamageType: 'bludgeoning',
       secondaryDamage: 5, secondaryDamageType: 'slashing',
@@ -158,9 +160,9 @@ describe('applyDamageToTarget trigger passthrough (CLA-315)', () => {
       actualDamage: 27, // carried via spread from the fall's standing record
       timestamp: expect.any(Number),
     });
-    // Guard falsifier: 'falling' must be absent from the whole record, not just the key
-    expect(JSON.stringify(stamp)).not.toContain('falling');
-    // Both hits actually landed: 50 → 23 → 18; secondary accumulates actualDamage 27+5
+    // Both hits landed: 50 → 23 → 18; the secondary leg accumulates
+    // actualDamage 27+5, and the standing record reads trigger:null so every
+    // matchesTrigger consumer fails CLOSED, not open.
     expect(store.get('Monk:currentHitPoints')).toBe(18);
     expect(store.get('campaign:lastAttack')).toMatchObject({ trigger: null, actualDamage: 32 });
   });

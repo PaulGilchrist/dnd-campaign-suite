@@ -1,37 +1,38 @@
-// @maintained-by-ai 2026-10-18 — trimmed to colossus/death-knight-distinct lanes: by-name
-// data locks (header uses:2 resolves, Smite→Radiant Ray + Stomp→Slam, Dread
-// Authority advisory cast-row, Lunge→Dread Blade w/ secondary bytes) + one
-// effect-distinct click per lane (2 delegated attack ctx with distinct damage
-// bytes, 1 advisory record, 1 delegated attack ctx). Generic
-// exhausted/latch/own-turn/cooldown/regain/refusal shapes are cite-skipped to
-// their owners (map below).
+// @maintained-by-ai 2026-12-11 — MA-0510 (Colossus) / MA-0566 (Death Knight)
+// lanes: by-name data locks (header uses:2 resolves; Smite→Radiant Ray +
+// Stomp→Slam and Lunge→Dread Blade delegate resolution with byte-exact weapon
+// rows; Dread Authority advisory cast-row pinned byte-exact to the surviving
+// GM-adjudicates copy) + one effect-distinct gated click per monster (delegated
+// attack w/ spend-log arithmetic, advisory record w/ zero rolls).
+//
+// Trimmed 2026-12-11: the Stomp and Lunge click tests were removed — both ride
+// the SAME delegated-attack execution path as the kept Smite click
+// (chip → legendaryDelegateAction → legendaryDelegateAttackName → rollAttack
+// bytes), and their per-row bytes are already locked byte-exact by the data
+// locks below. The two-leg delegated click is owned by the canonical
+// MonsterCardModal.legendary-uses.test.jsx MA-0127 (red Pounce→Rend, both
+// damage legs) — that owner must stay green.
 //
 // Cite-skipped generics (covered by owners — verified):
 // - gate / spend / turn-latch / own-turn / exhausted / refusal / regain units:
 //   src/services/encounters/monsterLegendaryUses.test.js :79-110, :112-143, :145-162
 // - per-action cooldown stamp / refusal / regain re-arm (incl. the Dread
 //   Authority once-per-turn lane): monsterLegendaryUses.test.js :652-705
-// - modal exhausted refusal + turn-latch lanes (the ONE exhausted sibling is
-//   kept at the beholder #626):
-//   MonsterCardModal.legendary-uses-beholder.test.jsx :213-223,
-//   MonsterCardModal.legendary-uses.test.jsx :190, :310
+// - modal exhausted refusal (MA-0070) + turn-latch lanes:
+//   MonsterCardModal.legendary-uses.test.jsx :398, :361
 // MA-0510 regression: Colossus legendary_actions[0] was the Smite CHILD row
 // with uses:1 — legendaryHeaderAction() swallowed it as the header, so the
-// card printed "Smite (1 left)" as header text with ZERO Smite affordance
-// (MonsterCardBody renders slice(1)), and the rendered Stomp sibling SILENTLY
-// BURNED the shared uses:1 counter with console.error "delegates_to undefined —
-// no resolvable mechanic" (MA-0510/MA-0511). Fix mirrors the canonical
-// MA-0021/MA-0022 aboleth DATA-only one-pass template: header "Legendary
-// Action Uses: 2" + numeric uses:2 (RAW two legendary actions), and BOTH
-// prose children authored the SAME pass with delegates_to onto byte-existing
-// weapon rows (Smite → Radiant Ray +18 4d10 Radiant; Stomp → Slam +18
-// 4d10+10 Bludgeoning).
+// card printed "Smite (1 left)" with ZERO Smite affordance, and the rendered
+// Stomp sibling SILENTLY BURNED the shared uses counter with console.error
+// "delegates_to undefined — no resolvable mechanic" (MA-0510/MA-0511). Fix
+// mirrors the canonical MA-0021/MA-0022 aboleth DATA-only one-pass template:
+// header "Legendary Action Uses: 2" + numeric uses:2, both prose children with
+// delegates_to onto byte-existing weapon rows.
 // MA-0566: Death Knight had NO legendary header — legendary_actions[0] was
-// the Dread Authority CHILD with uses:1 (same MA-0510/MA-0511 silent-burn
-// fingerprint). Fix is the same DATA-only one-pass template: header uses:2,
-// Dread Authority authored as the canonical MA-0058/MA-0270 advisory cast-row
-// (Command has no word→condition consumer — honest record-only adjudication),
-// Lunge authored delegates_to:"Dread Blade".
+// the Dread Authority CHILD with uses:1 (same silent-burn fingerprint). Fix is
+// the same template: header uses:2, Dread Authority as the canonical
+// MA-0058/MA-0270 advisory cast-row (honest record-only adjudication), Lunge
+// authored delegates_to:"Dread Blade".
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -168,8 +169,10 @@ describe('MA-0566 monsters.json data: death knight legendary rows by-name locks'
     expect(da.uses).toBeUndefined();
     expect(da.delegates_to).toBeUndefined();
     expect(da.advisory).toBe('command');
-    expect(da.advisory_message).toMatch(/Command/);
-    expect(da.advisory_message).toMatch(/advisory record/);
+    // Byte-exact pin of the surviving copy (2026-12-11 hygiene strip removed
+    // the "advisory record" authoring label; the GM-adjudicates directive +
+    // can't-repeat latch clause are the rules meaning and must not be stripped).
+    expect(da.advisory_message).toBe("uses Spellcasting to cast Command (Charisma save DC 18) at one creature it can see within range — GM adjudicates the command word and the target's response. The can't-repeat clause is enforced by the legendary row cooldown latch.");
     expect(da.description).toMatch(/can't take this action again until the start of its next turn/);
 
     const lunge = m.legendary_actions.find(a => a.name === 'Lunge');
@@ -186,9 +189,10 @@ describe('MA-0566 monsters.json data: death knight legendary rows by-name locks'
   });
 });
 
-// Live seam: counter mounts, one effect-distinct gated click per honest lane
-// spends 1 BEFORE rolling and lands its ctx once with zero "no resolvable
-// mechanic" burn (the MA-0510/MA-0566 fingerprint).
+// Live seam: counter mounts, one effect-distinct gated click per monster
+// (delegated attack / advisory record) spends 1 BEFORE landing and writes its
+// ctx exactly once with zero "no resolvable mechanic" burn (the MA-0510/MA-0566
+// fingerprint).
 describe('MA-0510/MA-0566 MonsterCardModal gated legendary economy', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -224,26 +228,9 @@ describe('MA-0510/MA-0566 MonsterCardModal gated legendary economy', () => {
     const options = ROLLERS.rollAttack.mock.calls[0][2];
     expect(options.autoDamageFormula).toBe('4d10');
     expect(options.damageType).toBe('Radiant');
-    const spend = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'ability_use' && /Smite/.test(e.description));
-    expect(spend.description).toMatch(/expends a legendary use for Smite/);
-    expect(spend.description).toMatch(/1 of 2 left/);
-    expectNoBurn(errSpy);
-    errSpy.mockRestore();
-  });
-
-  it('colossus Stomp chip click spends 1 and rolls delegated +18 / 4d10 + 10 Bludgeoning — damage bytes distinct from Smite, zero burn', async () => {
-    renderMonster('Colossus');
-    const chip = laChip('Stomp');
-    expect(chip).not.toBeNull();
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    fireEvent.click(chip);
-    await waitFor(() => expect(runtime.store['Colossus 1.monsterLegendaryUses']).toEqual({ max: 2, used: 1 }));
-    await waitFor(() => expect(ROLLERS.rollAttack).toHaveBeenCalled());
-    expect(ROLLERS.rollAttack.mock.calls[0][0]).toBe('Stomp (Slam attack)');
-    expect(ROLLERS.rollAttack.mock.calls[0][1]).toBe(18);
-    const options = ROLLERS.rollAttack.mock.calls[0][2];
-    expect(options.autoDamageFormula).toBe('4d10 + 10');
-    expect(options.damageType).toBe('Bludgeoning');
+    const spend = addEntry.mock.calls.map(c => c[1]).filter(e => e.type === 'ability_use' && /expends a legendary use for Smite/.test(e.description));
+    expect(spend).toHaveLength(1);
+    expect(spend[0].description).toMatch(/1 of 2 left/);
     expectNoBurn(errSpy);
     errSpy.mockRestore();
   });
@@ -259,30 +246,12 @@ describe('MA-0510/MA-0566 MonsterCardModal gated legendary economy', () => {
     await waitFor(() => expect(setPopupHtml).toHaveBeenCalled());
     expect(String(setPopupHtml.mock.calls[0][0])).toContain('Dread Authority');
     expect(String(setPopupHtml.mock.calls[0][0])).toMatch(/Command/);
-    const record = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'ability_use' && e.abilityName === 'Dread Authority' && !/expends/.test(e.description));
-    expect(record).toBeTruthy();
-    expect(record.description).toMatch(/Command/);
+    const records = addEntry.mock.calls.map(c => c[1]).filter(e => e.type === 'ability_use' && e.abilityName === 'Dread Authority' && !/expends/.test(e.description));
+    expect(records).toHaveLength(1);
+    expect(records[0].description).toMatch(/Command/);
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
     expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
     expect(ROLLERS.rollDamage).not.toHaveBeenCalled();
-    expectNoBurn(errSpy);
-    errSpy.mockRestore();
-  });
-
-  it('death knight Lunge chip click spends 1 and rolls delegated +11 / 2d6 + 5 Slashing (+ 3d8 Necrotic secondary rides), zero burn', async () => {
-    renderMonster('Death Knight');
-    const chip = laChip('Lunge');
-    expect(chip).not.toBeNull();
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    fireEvent.click(chip);
-    await waitFor(() => expect(runtime.store['Death Knight 1.monsterLegendaryUses']).toEqual({ max: 2, used: 1 }));
-    await waitFor(() => expect(ROLLERS.rollAttack).toHaveBeenCalled());
-    expect(ROLLERS.rollAttack.mock.calls[0][0]).toBe('Lunge (Dread Blade attack)');
-    expect(ROLLERS.rollAttack.mock.calls[0][1]).toBe(11);
-    const options = ROLLERS.rollAttack.mock.calls[0][2];
-    expect(options.autoDamageFormula).toBe('2d6 + 5');
-    expect(options.damageType).toBe('Slashing');
-    expect(options.autoDamageSecondaryFormula).toBe('3d8');
     expectNoBurn(errSpy);
     errSpy.mockRestore();
   });

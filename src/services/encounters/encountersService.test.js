@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // encountersService lane: owns the transport bytes of the encounter-CRUD client —
 // exact GET/POST/PUT/DELETE tuples against /api/campaigns/:campaign/encounters[/...],
 // campaign AND encounter names encodeURIComponent'd into every URL, exact envelope
@@ -14,6 +14,9 @@
 // Old→new map: 6×'custom error message' its + 1×generic + 6×'network failure'
 // its → 2 it.each tables + 1 network sweep; 7 success/shape its → 1 request-table;
 // 6 formatEncounterName its → 1 table.
+// 2026-12-11 pass: "verbatim" rejections strengthened from substring toThrow to
+// ANCHORED messages (/^…$/) + the 404 status leg to explicit message/status
+// assertions — a `generic: server error` prefix mutation now fails the table.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   loadEncounters,
@@ -122,11 +125,13 @@ describe('encountersService', () => {
   it.each(ERROR_PATHS)(
     '$label rejects with the server error verbatim, falls back to its generic literal, logging once per site',
     async ({ invoke, generic }) => {
+      // Anchored regexes = the thrown message EQUALS the server string / the
+      // generic literal — not merely contains it.
       fetchSpy.mockResolvedValueOnce({ ok: false, json: () => Promise.resolve({ error: 'Server says no' }) });
-      await expect(invoke()).rejects.toThrow('Server says no');
+      await expect(invoke()).rejects.toThrow(/^Server says no$/);
 
       fetchSpy.mockResolvedValueOnce({ ok: false, json: () => Promise.resolve({}) });
-      await expect(invoke()).rejects.toThrow(generic);
+      await expect(invoke()).rejects.toThrow(new RegExp(`^${generic}$`));
 
       expect(fetchSpy).toHaveBeenCalledTimes(2); // one attempt per invocation
       expect(consoleError).toHaveBeenCalledTimes(2); // swallowed loudly, never silently
@@ -138,7 +143,7 @@ describe('encountersService', () => {
       fetchSpy.mockReset().mockRejectedValueOnce(new Error(`network down: ${label}`)); // determinism re-arm
       consoleError.mockClear();
 
-      await expect(invoke()).rejects.toThrow(`network down: ${label}`);
+      await expect(invoke()).rejects.toThrow(new RegExp(`^network down: ${label}$`));
 
       expect(fetchSpy).toHaveBeenCalledTimes(1);
       expect(consoleError).toHaveBeenCalledTimes(1);
@@ -148,10 +153,11 @@ describe('encountersService', () => {
   it('updateEncounter attaches the HTTP status to the rejection (404 = vanished row → EB create-modal fallback)', async () => {
     fetchSpy.mockResolvedValueOnce({ ok: false, status: 404, json: () => Promise.resolve({ error: 'Encounter not found' }) });
 
-    await expect(updateEncounter(CAMPAIGN, ENCOUNTER, UPDATE_DATA)).rejects.toMatchObject({
-      message: 'Encounter not found',
-      status: 404,
-    });
+    const error = await updateEncounter(CAMPAIGN, ENCOUNTER, UPDATE_DATA).catch(e => e);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe('Encounter not found');
+    expect(error.status).toBe(404);
     // Still the single-layer fingerprint: one service log, no extra lines.
     expect(consoleError).toHaveBeenCalledTimes(1);
   });
