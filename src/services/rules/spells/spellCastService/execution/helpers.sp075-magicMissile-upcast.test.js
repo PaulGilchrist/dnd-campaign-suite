@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 // SP-075 (git 46d041dbb 'Magic Missile (2024) upcast level dropped in MM lane'):
 // executeMagicMissile derives dart count and log spellLevel from metaCtx.slotLevel —
 // pins that the upcast level threaded by the confirm lane (CLA-312; confirm-side
@@ -221,7 +221,7 @@ describe('SP-075 executeMagicMissile — dart count tracks the paid slot level',
       type: 'spell',
       characterName: CASTER,
       spellName: 'Magic Missile',
-      spellLevel: 1, // 0 || spell.level :0-swallow twin cited to sibling :347 (#1454)
+      spellLevel: 1, // the || chain's spell.level arm; the :0-swallow twin is the sibling's 'metaCtx.slotLevel 0 is :0-swallowed' row (#1454)
       castingTime: spell5e.casting_time, // 5e disk byte '1 action'
       missileCount: 3,
       missileDamage: '1d4 + 1',

@@ -1,5 +1,4 @@
 marker	lastChange	reason	file
-2026-10-21	2026-12-06	changed-since-maintained	src/services/rules/spells/spellCastService/execution/helpers.sp075-magicMissile-upcast.test.js
 2026-10-21	2026-12-04	changed-since-maintained	src/services/rules/features/healingWordService.test.js
 2026-10-21	2026-12-04	changed-since-maintained	src/services/rules/spells/spellCastService/execution/index.genericHealFortified.test.js
 2026-10-21	2026-12-03	changed-since-maintained	src/services/rules/effects/clearAllExpirationEffects_rest_cleanup.test.js

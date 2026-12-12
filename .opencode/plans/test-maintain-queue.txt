@@ -1,4 +1,3 @@
-src/services/rules/spells/spellCastService/execution/helpers.sp075-magicMissile-upcast.test.js
 src/services/rules/features/healingWordService.test.js
 src/services/rules/spells/spellCastService/execution/index.genericHealFortified.test.js
 src/services/rules/effects/clearAllExpirationEffects_rest_cleanup.test.js
