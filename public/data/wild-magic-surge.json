@@ -96,7 +96,7 @@
     },
     {
         "range": "77-80",
-        "duration": "1 hours",
+        "duration": "1d4 hours",
         "effect": "Random creature within 60 ft is poisoned for 1d4 hours."
     },
     {
