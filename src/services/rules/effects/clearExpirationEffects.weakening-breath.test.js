@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 /**
  * MA-0102 lane: weakening_breath_auto_success expiration type ONLY — the
  * Weakening Breath auto-success leg (RAW "After 1 minute, it succeeds
@@ -10,23 +10,31 @@
  * wrapper with a single-type list; multi-type dispatch is owned by
  * clearExpirationEffects.test.js.
  *
- * Handler under test: clearExpirationEffects.js:480-495. Pins:
+ * Handler under test: the 'weakening_breath_auto_success' leg in
+ * clearExpirationEffects.js. Pins:
  *   - write budget (#1292): the campaign.targetEffects rewrite is GATED on
  *     something actually being removed; the auto-success log is UNCONDITIONAL
  *   - filter scoping (#1295-fix): AND-triple effectKey + target + source
- *     (payload carries source per weakeningBreathService.js:49; fix#44 house
- *     shape per banishmentHandler.js:108). A second dragon's weakening_breath
+ *     (the expiry payload carries source — weakeningBreathService.js arms it
+ *     on every grant; fix#44 house shape). A second dragon's weakening_breath
  *     te on the SAME target SURVIVES its sibling's clock — pre-fix the
- *     source-blind filter collateral-stripped it; the survivor assertion at
+ *     source-blind filter collateral-stripped it; the survivor assertion in
  *     the two-dragon test below is the deliberately flipped #1295 pin.
- *   - null canon (#1517): strict === — a source-less legacy clock expires
- *     only source-less twins; one-sided-null rows survive (no cross-source
- *     strip). Disk census: zero weakening_breath rows in public/campaigns.
+ *   - canonical writer: a drained-last-row filter EVICTS the bucket key
+ *     (writeTargetEffectsBucket drain-to-evict producer law, owner ruling
+ *     2026-12-01 — the bucket law itself is owned by
+ *     combat/conditions/targetEffectsBucket.test.js; this file pins only that
+ *     this handler routes through it, never a bare `[]` POST).
+ *
+ * Null/legacy shapes (source-less clocks, source-less te rows) are NOT pinned:
+ * the producer guards attackerName and stamps source on every grant, and the
+ * disk census shows zero weakening_breath rows in public/campaigns — the
+ * no-legacy policy bars legacy-shape fixtures as regression protectors.
  *
  * Owned elsewhere — do not duplicate here:
  *   - clock/expiration registration payload (type, effectKey, rounds:
  *     10 finite + until:'combat' marker):
- *     services/rules/features/weakeningBreathService.test.js:85
+ *     services/rules/features/weakeningBreathService.test.js
  *   - roll-time strCheckDisadvantage consumers:
  *     hooks/combat/d20RollComputation.weakening-breath.test.js,
  *     components/encounter/MonsterCardHelpers.weakening-breath.test.js,
@@ -34,7 +42,7 @@
  *     hooks/combat/handlers/handlePlainDamage.weakening-breath.test.js
  *   - te registry definition: targetEffectDefinitions.test.js
  *
- * Cited by: clearExpirationEffects.test.js:30-31 and
+ * Cited by: clearExpirationEffects.test.js:35-36 and
  * clearExpirationEffects_additional_types.test.js:18-19 (both disclaim this
  * type to this file).
  */
@@ -64,10 +72,11 @@ const BLUE = 'Adult Blue Dragon 1';
 const TARGET = 'EvasiveFighter';
 const FOREIGN_TARGET = 'SomeoneElse';
 
-// Production-shaped expiration entry (weakeningBreathService.js:49).
+// Production-shaped expiration entry — weakeningBreathService arms exactly
+// this { type, effectKey, source, target } payload on every failed save.
 const EXPIRATION = [{ type: 'weakening_breath_auto_success', effectKey: 'weakening_breath', source: GOLD, target: TARGET }];
 
-// Exact log payload pinned byte-for-byte against clearExpirationEffects.js:486-494.
+// Exact log payload pinned byte-for-byte against the handler's addEntry call.
 const AUTO_SUCCESS_LOG = {
     campaign: CAMPAIGN,
     entry: {
@@ -99,53 +108,25 @@ describe('MA-0102 weakening_breath_auto_success expiration type', () => {
 
         // Filter is the AND-triple effectKey + target + source (#1295-fix) —
         // the payload's source (GOLD) is consulted, so BLUE's te on TARGET
-        // survives GOLD's clock byte-exact. Pre-fix this asserted
-        // [foreignTe, unrelatedTe] (BLUE collateral-stripped) — flipped here.
+        // survives GOLD's clock. Pre-fix this asserted [foreignTe, unrelatedTe]
+        // (BLUE collateral-stripped) — flipped here.
         expect(runtimeStore['campaign.targetEffects']).toEqual([secondDragonTe, foreignTe, unrelatedTe]);
-        expect(runtimeStore['campaign.targetEffects'][0]).toBe(secondDragonTe);
         expect(writes).toEqual(['campaign.targetEffects']);
         expect(logs).toEqual([AUTO_SUCCESS_LOG]);
     });
 
-    it('single-source self-expiry: the only weakening_breath te on the target belongs to the clock\'s source — stripped in one gated write', () => {
+    it('single-source self-expiry: the only weakening_breath te on the target belongs to the clock\'s source — stripped through the canonical bucket writer, key evicted (never an [] ghost)', () => {
         const ownTe = { target: TARGET, effect: 'weakening_breath', source: GOLD, dc: 21 };
         runtimeStore['campaign.targetEffects'] = [ownTe];
 
         clearExpirationEffects(EXPIRATION, TARGET, GOLD, CAMPAIGN);
 
-        expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: key gone, not []
+        // Drain-to-evict: the emptied bucket DELETEs the key outright
+        // (writeTargetEffectsBucket producer law) — an empty-array POST would
+        // leave an `[]` ghost in change-data.
+        expect(runtimeStore['campaign.targetEffects']).toBeUndefined();
         expect(writes).toEqual(['campaign.targetEffects']);
         expect(logs).toEqual([AUTO_SUCCESS_LOG]);
-    });
-
-    it('null-source arms (#1517 canon): strict === — both-null legacy twin expires; one-sided-null survives (te w/ source vs source-less clock; clock w/ source vs source-less te); gated writes', () => {
-        const legacyClock = [{ type: 'weakening_breath_auto_success', effectKey: 'weakening_breath', target: TARGET }];
-
-        // both-null identity is the law: source-less legacy te + source-less clock → stripped.
-        const nullTe = { target: TARGET, effect: 'weakening_breath' };
-        runtimeStore['campaign.targetEffects'] = [nullTe];
-        clearExpirationEffects(legacyClock, TARGET, GOLD, CAMPAIGN);
-        expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: key gone, not []
-        expect(writes).toEqual(['campaign.targetEffects']);
-
-        // te HAS source, clock does NOT → survives (no collateral on modern rows).
-        writes.length = 0;
-        logs.length = 0;
-        const sourcedTe = { target: TARGET, effect: 'weakening_breath', source: GOLD };
-        runtimeStore['campaign.targetEffects'] = [sourcedTe];
-        clearExpirationEffects(legacyClock, TARGET, GOLD, CAMPAIGN);
-        expect(runtimeStore['campaign.targetEffects']).toEqual([sourcedTe]);
-        expect(writes).toEqual([]);
-        expect(logs.length).toBe(1);
-
-        // clock HAS source, te does NOT → survives (badge stands, conservative).
-        writes.length = 0;
-        logs.length = 0;
-        runtimeStore['campaign.targetEffects'] = [nullTe];
-        clearExpirationEffects(EXPIRATION, TARGET, GOLD, CAMPAIGN);
-        expect(runtimeStore['campaign.targetEffects']).toEqual([nullTe]);
-        expect(writes).toEqual([]);
-        expect(logs.length).toBe(1);
     });
 
     it('no weakening_breath te present → zero targetEffects writes (gated), but the auto-success log still fires once', () => {

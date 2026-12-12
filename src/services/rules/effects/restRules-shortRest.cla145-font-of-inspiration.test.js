@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // CLA-145: Font of Inspiration SHORT-rest re-arm lane (restRules-shortRest.js).
 // Mechanism: disk canon (2024 classes.json Bard lv5) says "regain all expended
 // uses ... when you finish a Short or Long Rest". 'bardicInspirationUses' is NOT
@@ -9,10 +9,13 @@
 // write). The honest label rides the return flag — fontOfInspirationRestored is
 // true only when a below-max numeric pool was actually restored, never on the
 // passive's presence or the null-key pin. LR contrast: LR DOES re-arm, but via
-// the generic LONG_REST_RESOURCES null-reset lane (restRules-constants base lane),
-// not this adder. Consume side (slot->use conversion) is owned by
-// fontOfInspirationHandler.test.js; non-modal generic restore by
-// restRules-shortRest.test.js — not duplicated here.
+// the generic LONG_REST_RESOURCES null-reset lane (restRules-longRest.test.js
+// null-fan-out proof), not this adder. Consume side (slot->use conversion) is
+// owned by fontOfInspirationHandler.test.js; the BELOW-MAX restore in both
+// lanes (stored 0 -> CHA max, restored:true) and the skipAutoRecovery gate
+// boundary are owned by the restRules-shortRest.test.js crown it.each — this
+// file keeps only the honest-label boundaries (at max / unset key), the
+// non-holder bait, and the disk canon.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -66,7 +69,6 @@ vi.mock('../../../services/ui/storage.js', () => ({
 }))
 
 import { getRuntimeValue, setRuntimeBatch } from '../../../hooks/runtime/useRuntimeState.js'
-import { addEntry } from '../../../services/ui/logService.js'
 
 const CAMPAIGN = 'test-campaign'
 const BARD = 'HeroesFeastBard'
@@ -121,9 +123,11 @@ describe('CLA-145 applyShortRest — Font of Inspiration restore lane', () => {
     expect(LONG_REST_RESOURCES).toContain('bardicInspirationUses')
   })
 
+  // Below-max restore (0 or mid-pool -> CHA max, restored:true) in BOTH lanes is
+  // asserted by the restRules-shortRest.test.js crown it.each — not re-run here.
+  // These are the two NO-RESTORE boundaries of the honest label: the write must
+  // stay absent (at max) or fabricate nothing claimed as restored (unset key).
   it.each([
-    ['empty pool refills to CHA max', 0, 5, true],
-    ['mid-pool regains every expended use', 2, 5, true],
     ['already at max writes nothing and reports nothing', 5, undefined, false],
     ['unset key pins CHA max but nothing was expended to restore', undefined, 5, false],
   ])('modal lane (skipAutoRecovery:true): %s', async (_desc, storedBI, wantWrite, wantRestored) => {
@@ -148,27 +152,5 @@ describe('CLA-145 applyShortRest — Font of Inspiration restore lane', () => {
     expect(updates.currentHitPoints).toBe(163)
     expect(updates.bardicInspirationUses).toBeUndefined()
     expect(result.fontOfInspirationRestored).toBe(false)
-  })
-
-  it.each([
-    ['modal lane skips Arcane Recovery', { skipAutoRecovery: true }, undefined, 0],
-    ['ungated lane recovers slots and consumes the budget', undefined, 2, 1],
-  ])('skipAutoRecovery gate boundary: %s', async (_desc, options, wantSlot, wantArcaneLogs) => {
-    stubRuntime({ spell_slots_level_1: 0 })
-    const wizard = makeBard({
-      class: { name: 'Wizard' },
-      level: 4,
-      spellAbilities: { spell_slots_level_1: 4 },
-      automation: { passives: [{ type: 'resource_restoration', resourceKey: 'arcaneRecoveryLevels' }] },
-    })
-    await applyShortRest(wizard, CAMPAIGN, options)
-
-    const updates = getBatchUpdates()
-    expect(updates.spell_slots_level_1).toBe(wantSlot)
-    const arcaneLogs = vi.mocked(addEntry).mock.calls
-      .map(c => c[1])
-      .filter(e => e && /^arcane_recovery_/.test(e.automationType || ''))
-    expect(arcaneLogs).toHaveLength(wantArcaneLogs)
-    if (wantArcaneLogs) expect(arcaneLogs[0].automationType).toBe('arcane_recovery_applied')
   })
 })

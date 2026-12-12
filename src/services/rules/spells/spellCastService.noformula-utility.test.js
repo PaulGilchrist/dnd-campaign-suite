@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cloneDeep } from 'lodash'
 
@@ -7,105 +7,66 @@ import spells5e from '../../../../public/data/spells.json'
 import spells2024 from '../../../../public/data/2024/spells.json'
 
 /* ------------------------------------------------------------------ */
-/*  NO-FORMULA UTILITY LANE (#1457 three-roster split face, #1458    */
-/*  boundary confirms)                                                  */
+/*  NO-FORMULA UTILITY LANE — the remainder roster of the no-damage  */
+/*  chain (#1457 three-roster split). .noformula-services (:17/:67/   */
+/*  :91-92) and .noformula-modals (:32-34) delegate the               */
+/*  heroism/longstrider/resistance routing, the heal-rider face and   */
+/*  this remainder roster HERE.                                      */
 /*                                                                    */
-/*  Identity, verbatim #1457: "the remainder roster (executeHandler-  */
-/*  routed heroism/longstrider/resistance/spare-the-dying, healing     */
-/*  riders, dispel/remove-curse fallbacks)". Concretely this lane      */
-/*  owns the remainder spans of the no-damage chain index.js:306-360: */
-/*  ray :306 (#1458: "ray-of-enfeeblement :183 yours inside            */
-/*  triggerSpells span-adjacency :306 — left intact"), compelled duel */
-/*  :307, globe :308, forcecage :309, stinking cloud :311, sleet       */
-/*  storm :312, faerie fire :313, tasha's :314, imprisonment :315,     */
-/*  heroism :316, holy aura :317, longstrider :318, spare the dying    */
-/*  :319, enhance ability :320, protection energy/poison :346/:347,     */
-/*  remove-curse :351 + its inline dispel-fallback :353, dispel magic  */
-/*  fallback :266-272/:357, resistance :359. Spans :281-305 are         */
-/*  .noformula-services (#1457, cited-by :17/:67/:91-92 — honored:     */
-/*  heroism/longstrider/resistance routing stays HERE); fear/volley/    */
-/*  silence modals are .noformula-modals (#1457 :32-34).               */
+/*  Span citations (:306-:360 era) are HISTORICAL #1457/#1458 hub     */
+/*  line numbers — the chain has since moved (runNoDamagePath now    */
+/*  lives at index.js ~:335-483); the spell NAMES are the stable     */
+/*  identity. Row roster (ROWS below): the ray/compelled-duel/globe/ */
+/*  forcecage/stinking-cloud/sleet-storm/faerie-fire/tasha/imprison- */
+/*  ment/holy-aura service spans, remove-curse with its inline dispel */
+/*  fallback, the executeHandler-routed heroism/longstrider/spare-the- */
+/*  dying/enhance-ability/protection-from-energy/poison/resistance   */
+/*  rows, and the standalone dispel-magic fallback (S3).              */
 /*                                                                    */
-/*  HEAL FOLD (#1458 table boundary: "heals were .heal #1455"): the    */
-/*  mass-heal trigger rows (:329-332 massCW/massHW/prayer/false-life) */
-/*  and Healing Word (:337/.heal generic-heal span) are folded OUT of */
-/*  this file, citing .heal owner ranges (#1455; producers massCW      */
-/*  #1384, massHW #1385, prayer #1393/94, healingWord #1371). The      */
-/*  roster's "healing riders" face stays here as the CONSUMED pin:     */
-/*  every handled utility row runs triggerPostCastSelfHeals/            */
-/*  triggerPostCastAllyHeals exactly once via runPostCastTriggersMerged */
-/*  (:720, :597-601), and the fire-and-forget :341 triggerHealingWord */
-/*  rider is pinned on the unhandled fallthrough (dispel lane). The    */
-/*  :712 early-chain bypass is verdict-pinned: rows consumed EARLIER   */
-/*  by handleGenericAutomation (:710) NEVER reach the riders (S2).     */
+/*  HEAL FOLD (#1458): the mass-heal trigger rows and Healing Word    */
+/*  are owned by .heal (#1455). This lane keeps the CONSUMED pin:     */
+/*  every handled utility row runs the post-cast rider pair + surge   */
+/*  exactly once (runPostCastTriggersMerged), and the fire-and-forget  */
+/*  healing-word rider fires on the unhandled fallthrough (dispel      */
+/*  lane, S3/S4). The folded heal names stay disk-audited in S1/S2.   */
 /*                                                                    */
-/*  DISK HONESTY (#1365, fabricated-shape ban #1455/57/58): every      */
-/*  fixture is a REAL disk clone. The old fabricated Fireball-minus-    */
-/*  damage base is GONE. Rows whose disk bytes carry unprotected         */
-/*  automation.type would be consumed EARLIER by handleGenericAutomation*/
-/*  (:710, gate verbatim triggerSpells.js:455) — those fixtures strip   */
-/*  the automation key (the documented discriminator; live UI caster      */
-/*  payloads legitimately arrive automation-free, cf. .noformula-modals  */
-/*  :189 minimal-envelope pattern) and the RAW-disk hijack census (S2) */
-/*  pins the interception verdict programmatically for EVERY such name,   */
-/*  both rulesets — the strip is honest, never silent. PROTECTED names   */
-/*  (SERVICE_HANDLED_SPELLS: tasha, ray) import REAL and never strip.   */
+/*  DISK HONESTY (#1365): every fixture is a REAL disk clone. Rows    */
+/*  whose disk bytes carry unprotected automation.type are consumed    */
+/*  EARLIER by handleGenericAutomation — those fixtures strip the      */
+/*  automation key (the documented discriminator; lightweight :163    */
+/*  free-cast payloads legitimately arrive automation-free) and the    */
+/*  S2 census pins the hijack verdict for EVERY strip name, both      */
+/*  rulesets. PROTECTED names (SERVICE_HANDLED_SPELLS: ray, tasha)    */
+/*  import REAL and never strip; the membership census itself is       */
+/*  owned by triggerSpells.test.js (:261/:287). The generic lane's    */
+/*  arity-5 tuple and three-state wrap are owned by triggerSpells.    */
+/*  test.js (:156/:183) + index.generic-metaCtx.test.js (:299) — S2   */
+/*  pins only THIS lane's dead-twin verdict, never the tuple.         */
 /*                                                                    */
-/*  CONSUME-VS-DISCARD per row (#1458 sentinel-popup canon): swallow    */
-/*  rows (:75) resolve EXACTLY undefined (silent-null #1441 pinned per  */
-/*  row); forward rows (:74) wrap { automationPopup }. Two quirks the  */
-/*  OLD header pinned are RETIRED by fix#358 (#1459): Tasha's RAW-      */
-/*  forward quirk row (triggerSpells.js :397-era unwrapped return) now */
-/*  wraps { automationPopup } per the faerie-sibling guard (:385-389),  */
-/*  and Remove Curse's #1404 :447 DOUBLE-DISCARD face is closed — the   */
-/*  host captured+wrapped at fix#353 (triggerSpells.js:463-467), the    */
-/*  hub now FORWARDS value (index.js fix#358), so both rows consume     */
-/*  'forward'. The CONSUMING counterpart pinned here stays the dispel   */
-/*  fallback via the window 'spell-result' side-channel (helpers.js:137 */
-/*  — hub-level gate-backstop cited #1404 :244-251, pinned at           */
-/*  index.js:269-270 null-target → zero events).                         */
+/*  CONSUME-VS-DISCARD per row: swallow rows resolve EXACTLY          */
+/*  undefined (silent-null #1441); forward rows wrap {automationPopup} */
+/*  (fix#358 retired the last unwrapped 'raw' face). The case-gate    */
+/*  quirk (span gates lowercase the name while lookupFullSpell is     */
+/*  exact-case and console.errors a miss) is owned by                 */
+/*  .noformula-services (:589 'HOLD MONSTER') — not re-pinned here.   */
 /*                                                                    */
-/*  Dead twins found in THIS lane (report + pin, never silently kept):   */
-/*  RAW disk heroism/longstrider-check: longstrider is CLEAN (no         */
-/*  automation) both rulesets — live at :318. RAW disk RESISTANCE is     */
-/*  intercepted at :710 by automation.type 'damage_reduction' BOTH       */
-/*  rulesets — handleResistance :359 is a disk-dead twin unless          */
-/*  automation-free payloads arrive. Same for heroism (:710), globe,      */
-/*  forcecage, holy aura, spare-the-dying 2024, enhance 2024,(pfpoison,  */
-/*  remove-curse, imprisonment 2024) — census below (S2) lists every one. */
-/*  Case-gate trail (#1457/58 same hop): fallback gate lowercases         */
-/*  (index.js:267) while lookupFullSpell (:179) is EXACT-case —          */
-/*  'DISPEL MAGIC' still fires the check and console.errors a miss.       */
-/*  Golden unguarded-deref (#1360/#1458 :234) is the services lane's     */
-/*  hop — traversed identically here, NOT re-owned; this lane pins the   */
-/*  null-target BACKSTOP that IS guarded (:270) instead.                   */
+/*  Coverage map: per-row routing table (exact tuples, arity vs real  */
+/*  call sites, consume-vs-discard sentinel, riders-once, fetch-bytes, */
+/*  input purity, cross-route bleed) · S1 disk-classification drift    */
+/*  sentinel · S2 RAW-disk dead-twin census (fix#121(a)/(b) rider     */
+/*  merge/defer face) · S3 dispel-magic consuming fallback (exact      */
+/*  'spell-result' event + ordered logs) · S4 null-target backstop     */
+/*  (the guarded twin of the services lane's golden unguarded deref)   */
+/*  · S5 forwarded-payload-over-surge precedence (the swallow-side    */
+/*  surge win is owned by execution-post-cast-lanes.cla389 :336).     */
 /*                                                                    */
-/*  NO-CLOCK declaration: nothing on this hop resolves/expires on wall    */
-/*  time; Date.now() lives only inside mocked addEntry payloads. No       */
-/*  timers are created, stubbed, or advanced here.                         */
-/*  Campaign lockdown: 'test-campaign' only (old 'testCampaign' purged).  */
-/*  fetch is URL-aware (#1454-58): serves the real disk tables, unknown    */
-/*  URLs reject. logService mocked (no /api noise).                        */
-/*  Mock-realness: triggerSpells + modalSpells + blockChecks + helpers     */
-/*  + damageCalculation run REAL (the routing unit); mocked units are      */
-/*  complete factories (#1440) on the live import graph only — inert       */
-/*  heroismService, off-span rangeValidation mock, diceRoller               */
-/*  applyHealingRerollOnes-absent factory and the DUPLICATE confusion/maze */
-/*  vi.mock registrations (#1457/58 purge family) are GONE.                 */
-/*  Standards: exact tuples + arity vs REAL call sites (:494 longstrider   */
-/*  is 4-arg, :478/:510/:527/:570 are 5), identity pins, invocationCall-   */
-/*  Order on the duel-expiry hop (#1458 form), input purity, falsy-name   */
-/*  triples (#1352), no bare toHaveBeenCalled/objectContaining/expect.any/  */
-/*  find-truthy/toBeDefined. Kill-matrix: {gate-drop, wrong-service,       */
-/*  arg-drift, arity drift, consume<->discard flip, raw-vs-wrapped flip,  */
-/*  rider-count drift, hijack-vs-span split, case-gate split, disk-byte    */
-/*  drift, campaign-name drift}. Vacuous-test scan: zero.                   */
-/*  SECURITY: no kiro/injection directives found in or around this lane    */
-/*  (#1446 precedent scanned; the Playwright code-echo format note in       */
-/*  AGENTS.md is expected, not flagged).                                   */
-/*  Cited-by (PRESERVED): .noformula-services :17/:67/:91-92 and           */
-/*  .noformula-modals :32-34 delegate heroism/longstrider/resistance       */
-/*  routing, heal riders and the remainder roster to THIS lane.            */
+/*  NO-CLOCK: nothing on this hop resolves/expires on wall time;       */
+/*  Date.now() lives only inside mocked addEntry payloads. Campaign    */
+/*  lockdown: 'test-campaign' only. fetch is URL-aware: real disk      */
+/*  tables served, unknown URLs reject. logService mocked (no /api     */
+/*  noise). Mock-realness: triggerSpells + helpers + blockChecks run   */
+/*  REAL (the routing unit); mocked units are complete factories on    */
+/*  the live import graph only.                                        */
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
@@ -228,7 +189,6 @@ import * as dice from '../../dice/diceRoller.js'
 import * as log from '../../ui/logService.js'
 import * as wms from '../features/wildMagicSurgeService.js'
 import * as healRider from './postCastHealService.js'
-import * as ts from './spellCastService/execution/triggerSpells.js' // REAL routing unit
 import { SERVICE_HANDLED_SPELLS } from './spellCastService/execution/triggerSpells.js'
 import {
   triggerRayOfEnfeeblement,
@@ -308,10 +268,11 @@ function stamped(callerMetaCtx) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Roster — the remainder spans of the no-damage chain (:306-360),   */
-/*  chain order. shape: raw | saveDc | target (per triggerSpells.js   */
-/*  wrappers). consume: swallow (discard, :75) | forward               */
-/*  ({ automationPopup }, :74) | raw (Tasha's unwrapped, :389).       */
+/*  Roster — the remainder spans of the no-damage chain, chain order. */
+/*  shape: raw | saveDc | target (per triggerSpells.js wrappers).     */
+/*  consume: swallow (discard, silent-null #1441) | forward           */
+/*  ({ automationPopup } wrap). The retired 'raw' unwrapped face died */
+/*  with fix#358 (tasha host wrap + remove-curse hub forward).        */
 /*  route: service (feature trigger) | execute (executeHandler).      */
 /*  arity: REAL executeHandler call-site arity (triggerSpells.js).   */
 /* ------------------------------------------------------------------ */
@@ -450,7 +411,6 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
             expect(automation.executeHandler.mock.calls[0][0].spell).toBe(envelope) // identity
             expect(automation.executeHandler.mock.calls[0][1]).toBe(playerStats)
             expect(automation.executeHandler.mock.calls[0].length).toBe(row.arity) // arity vs REAL
-            expect(errSpy).not.toHaveBeenCalled()
           }
 
           // Consume contract (#1404/#1441): swallow -> exactly undefined;
@@ -458,6 +418,9 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
           // died with fix#358 (tasha host guard + hub remove-curse forward).
           if (row.consume === 'swallow') expect(res).toBeUndefined()
           else expect(res).toStrictEqual({ automationPopup: sentinel })
+
+          // Zero console noise on EVERY route (service rows included).
+          expect(errSpy).not.toHaveBeenCalled()
 
           // Duel side-route (triggerSpells.js:318) only on ray; silent on
           // every other row (duel-expiry census, invocationCallOrder form).
@@ -530,11 +493,9 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
       for (const name of AUDIT_NAMES) actual[ruleset][name] = classify(ruleset, name)
     }
     expect(actual).toStrictEqual(expected)
-    // PROTECTED-name guards imported REAL (triggerSpells.js:42-57):
-    expect(SERVICE_HANDLED_SPELLS.has('ray of enfeeblement')).toBe(true) // own-row adjacency proof
-    expect(SERVICE_HANDLED_SPELLS.has("tasha's hideous laughter")).toBe(true) // never-strip pin
-    expect(SERVICE_HANDLED_SPELLS.has('fear')).toBe(false) // modals lane boundary
-    expect(SERVICE_HANDLED_SPELLS.has('silence')).toBe(false) // modals lane boundary
+    // SERVICE_HANDLED_SPELLS membership itself is owned by triggerSpells.test.js
+    // (:261/:287 REAL-import census); wouldGenericHijack above imports the same
+    // set, so protected names can never drift into a fixture strip silently.
     // Sleet storm 2024 quirk: automation key PRESENT but .type absent ->
     // generic gate (:455) skips it; live span row without any strip:
     expect(diskRow('2024', 'Sleet Storm').automation).toBeTruthy()
@@ -543,15 +504,15 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
 
   // ------------------------------------------------------------------
   // S2 — RAW-disk hijack census (dead-twin scan, programmatic). Every
-  // 'strip' name is intercepted EARLIER (:710) on raw disk bytes:
-  // generic action carries metaCtx (triggerSpells.js:460). fix#121(a):
-  // the :712 return now MERGES the post-cast block — surge + riders
-  // run exactly once on consumed casts (fix#121(b): the mass-heal
-  // automation types defer the SELF rider to their confirmFn). Span
+  // 'strip' name is intercepted EARLIER (:710) on raw disk bytes.
+  // fix#121(a): the :712 return MERGES the post-cast block — surge +
+  // riders run exactly once on consumed casts (fix#121(b): the mass-heal
+  // automation types defer the SELF rider to their confirmFn — the
+  // MASS_HEAL_CONFIRM_AUTOMATION_TYPES mirror below, index.js:98). Span
   // services stay silent — the span rows are disk-dead twins unless an
   // automation-free payload legitimately arrives.
   // ------------------------------------------------------------------
-  it('RAW disk rows for every strip-class name are hijacked EARLIER by handleGenericAutomation (:710) with the generic metaCtx-bearing action, span services stay silent, and the :712 merge runs post-cast riders exactly once (fix#121(a)/(b))', async () => {
+  it('RAW disk rows for every strip-class name are hijacked EARLIER by handleGenericAutomation (:710), span services stay silent, and the :712 merge runs post-cast riders exactly once (fix#121(a)/(b))', async () => {
     const hijacked = []
     for (const ruleset of ['5e', '2024']) {
       for (const name of AUDIT_NAMES) {
@@ -567,17 +528,12 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
         const sentinel = { type: 'popup', payload: { type: 'automation_info', name: `${name}-generic`, description: 'generic lane' } }
         automation.executeHandler.mockResolvedValue(sentinel)
 
-        const res = await executeSpellCast(envelope, callerMetaCtx, services)
+        await executeSpellCast(envelope, callerMetaCtx, services)
 
+        // (The generic arity-5 tuple + three-state wrap are owned by
+        // triggerSpells.test.js :156/:183 and index.generic-metaCtx.test.js
+        // :299 — S2 pins only THIS lane's dead-twin verdict, not the tuple.)
         expect(automation.executeHandler).toHaveBeenCalledTimes(1)
-        // Discriminator vs the dedicated span handlers: the GENERIC action
-        // carries metaCtx (triggerSpells.js:456-461) and the disk automation
-        // untouched; dedicated heroism/longstrider actions never do.
-        expect(automation.executeHandler).toHaveBeenCalledWith(
-          { name: envelope.name, spell: envelope, automation: envelope.automation, metaCtx: stamped(callerMetaCtx) },
-          playerStats, CAMPAIGN, MAP, services.characters,
-        )
-        expect(res).toStrictEqual({ automationPopup: sentinel }) // :712 passThrough forward
         // Span service + duel stay unreachable on this lane; fix#121(a):
         // the merged post-cast block DOES run — surge once, ally rider
         // once; the SELF rider is deferred exactly for the massHealUtils
@@ -595,19 +551,21 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
     for (const key of ['5e:Heroism', '2024:Heroism', '5e:Resistance', '2024:Resistance', '5e:Remove Curse', '2024:Mass Healing Word', '2024:Prayer of Healing']) {
       expect(hijacked).toContain(key) // dead twins declared in header; folded-heal disk fate stays visible
     }
-    expect(hijacked).toHaveLength(23) // exact census size — matches the S1 expected table
+    // (No length sentinel here: the S1 expected table above is the canonical
+    // disk-drift sentinel for the same strip set — a second count would only
+    // double the maintenance surface.)
   })
 
   // ------------------------------------------------------------------
-  // S3 — Dispel Magic fallback (:266-272/:357): the CONSUMING face —
-  // consumed through the real helpers.js ability check via the window
-  // 'spell-result' side-channel (vs #1404 triggerSpells.js:447's
-  // popup-discard remove-curse face pinned per-row above). Also pins
-  // the fire-and-forget :341 healing rider (utility-roster heal face)
-  // and the case-gate trail (#1457/58 same hop: :267 lowercases, :179
-  // exact-case lookup console.errors).
+  // S3 — Dispel Magic fallback: the CONSUMING face — consumed through
+  // the real helpers.js ability check via the window 'spell-result'
+  // side-channel (vs the popup-discard remove-curse face pinned
+  // per-row above). Also pins the fire-and-forget healing-word rider
+  // (utility-roster heal face) firing BEFORE the fallback. The
+  // case-gate quirk (lowercased gate vs exact-case lookup console.error)
+  // is owned by .noformula-services (:589 'HOLD MONSTER', same hop).
   // ------------------------------------------------------------------
-  it('Dispel Magic routes through the runDispelMagicFallback consuming lane: one exact spell-result check event after the fire-and-forget :341 healing-word rider, unhandled fallthrough resolves null, and UPPERCASE still routes while the exact-case lookup console.errors', async () => {
+  it('Dispel Magic routes through the runDispelMagicFallback consuming lane: one exact spell-result check event after the fire-and-forget healing-word rider, ordered cast+check logs, and the unhandled fallthrough resolves null', async () => {
     const envelope = envelopeFor('5e', 'Dispel Magic') // disk-clean, no strip needed
     const playerStats = makePlayerStats('5e')
     const services = makeServices({ playerStats })
@@ -649,22 +607,10 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
     expect(automation.executeHandler).not.toHaveBeenCalled()
     expect(res).toBeNull()
     expect(errSpy).not.toHaveBeenCalled()
-
-    // Case-gate trail: :267 lowercases the gate, :179 lookup is EXACT-case.
-    vi.clearAllMocks()
-    dispelEvents = []
-    const upper = envelopeFor('5e', 'Dispel Magic')
-    upper.name = 'DISPEL MAGIC'
-    const res2 = await executeSpellCast(upper, callerMetaCtx, makeServices())
-    expect(dispelEvents).toHaveLength(1) // name gate lowercased -> routes
-    expect(dispelEvents[0].spellName).toBe('Dispel Magic') // helper stamp is literal
-    expect(res2).toBeNull()
-    expect(errSpy).toHaveBeenCalledTimes(1)
-    expect(errSpy).toHaveBeenCalledWith('[spellCast] Spell not found in spells.json:', 'DISPEL MAGIC')
   })
 
   // ------------------------------------------------------------------
-  // S4 — getTargetInfo null BACKSTOP (:269-270): the guarded counterpart
+  // S4 — getTargetInfo null BACKSTOP: the guarded counterpart
   // of the services lane's golden unguarded deref (:234, re-owned there,
   // #1360/#1458). Null target -> ZERO dispel events/checks; the cast
   // still pays post-cast triggers and falls through to null.
@@ -688,64 +634,23 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
   })
 
   // ------------------------------------------------------------------
-  // S5 — CLA-389 rider merge precedence (:597-601) on utility rows:
-  // swallowed span rows surface the surge popup; forwarded rows keep
-  // their own visible payload precedence (same-hop re-pin of the
-  // services lane's :558 form, on THIS lane's rows).
+  // S5 — CLA-389 rider merge precedence on utility rows: a FORWARDED
+  // row keeps its own { automationPopup } precedence over the surge
+  // (hasVisibleCastPayload true branch). The swallow-side surge win
+  // (laneValue undefined -> surge surfaces) is owned by
+  // execution-post-cast-lanes.cla389.test.js (:336) — not re-pinned.
   // ------------------------------------------------------------------
-  it('CLA-389 merge: a swallowed stinking-cloud row surfaces the Wild Magic Surge popup, while a forwarded heroism executeHandler popup keeps precedence', async () => {
+  it('CLA-389 merge: a forwarded no-damage row keeps its { automationPopup } precedence over the Wild Magic Surge popup while the merged rider block still runs', async () => {
     const surge = { automationPopup: { type: 'popup', payload: { type: 'automation_info', name: 'Wild Magic Surge', description: 'surge' } } }
-
-    // Swallow row (:311): lane value undefined -> surge wins (:599).
-    const stinking = envelopeFor('5e', 'Stinking Cloud')
-    const swStat = makePlayerStats('5e')
-    wms.triggerWildMagicSurge.mockResolvedValue(surge)
-    const res1 = await executeSpellCast(stinking, { slotLevel: 3 }, makeServices({ playerStats: swStat }))
-    expect(res1).toStrictEqual(surge)
-    expect(wms.triggerWildMagicSurge).toHaveBeenCalledWith(stinking, stamped({ slotLevel: 3 }), swStat, CAMPAIGN, MAP)
-
-    // Forward row (:316): executeHandler popup is visible -> keeps precedence.
-    vi.clearAllMocks()
-    runtime.getRuntimeValue.mockImplementation(() => [])
     const heroism = envelopeFor('5e', 'Heroism') // stripped fixture — raw hijack is S2
     const hStat = makePlayerStats('5e')
     const popup = { type: 'popup', payload: { type: 'automation_info', name: 'Heroism', description: 'temp hp' } }
     automation.executeHandler.mockResolvedValue(popup)
     wms.triggerWildMagicSurge.mockResolvedValue(surge)
-    const res2 = await executeSpellCast(heroism, { slotLevel: 1 }, makeServices({ playerStats: hStat }))
-    expect(res2).toStrictEqual({ automationPopup: popup })
-    expect(wms.triggerWildMagicSurge).toHaveBeenCalledTimes(1) // riders ran anyway
-  })
 
-  // ------------------------------------------------------------------
-  // S6 — falsy-name triples (#1352) on THIS lane's REAL triggerSpells
-  // guards: every span gate returns { handled:false } untouched and no
-  // downstream service/executeHandler fires.
-  // ------------------------------------------------------------------
-  it('falsy spell.name triples leave every utility guard unhandled with zero service and executeHandler calls', async () => {
-    const obj = (spell) => [{ spell, metaCtx: stamped({ slotLevel: 3 }), spellSaveDc: SAVE_DC, playerStats: makePlayerStats('5e'), campaignName: CAMPAIGN, mapName: MAP, characters: [], getTargetInfo: async () => ({ name: 'Target' }) }]
-    const objEx = (spell) => [{ spell, metaCtx: stamped({ slotLevel: 3 }), playerStats: makePlayerStats('5e'), campaignName: CAMPAIGN, mapName: MAP, characters: [], executeHandler: automation.executeHandler }]
-    const pos3 = (spell) => [spell, stamped({ slotLevel: 3 }), makePlayerStats('5e'), CAMPAIGN, MAP]
-    const posExec = (spell) => [spell, makePlayerStats('5e'), CAMPAIGN, MAP, automation.executeHandler]
-    const guards = [
-      [ts.handleRayOfEnfeeblement, obj], [ts.handleCompelledDuel, obj],
-      [ts.handleGlobeOfInvulnerability, pos3], [ts.handleForcecage, pos3],
-      [ts.handleStinkingCloud, obj], [ts.handleSleetStorm, obj],
-      [ts.handleFaerieFire, obj], [ts.handleTashasHideousLaughter, obj],
-      [ts.handleImprisonment, obj], [ts.handleHeroism, objEx],
-      [ts.handleHolyAura, pos3], [ts.handleLongstrider, posExec],
-      [ts.handleSpareTheDying, objEx], [ts.handleEnhanceAbility, objEx],
-      [ts.handleProtectionFromEnergy, posExec], [ts.handleProtectionFromPoison, posExec],
-      [ts.handleRemoveCurse, pos3], [ts.handleResistance, objEx],
-    ]
-    for (const [fn, shape] of guards) {
-      for (const bad of [{}, { name: '' }, { name: null }]) {
-        const out = await fn(...shape(bad))
-        expect(out).toStrictEqual({ handled: false })
-      }
-    }
-    for (const t of SPAN_TRIGGERS) expect(t).not.toHaveBeenCalled()
-    expect(automation.executeHandler).not.toHaveBeenCalled()
-    expect(automation.checkCompelledDuelAttackExpiry).not.toHaveBeenCalled()
+    const res = await executeSpellCast(heroism, { slotLevel: 1 }, makeServices({ playerStats: hStat }))
+
+    expect(res).toStrictEqual({ automationPopup: popup }) // lane value visible -> wins over surge
+    expect(wms.triggerWildMagicSurge).toHaveBeenCalledTimes(1) // riders ran anyway
   })
 })

@@ -1,77 +1,37 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 /* ------------------------------------------------------------------ */
-/*  HUB AoE-modal routing + generic-heal branch lane (#1464)          */
-/*                                                                    */
-/*  Domain: this lane owns TWO hub faces of executeSpellCast:         */
-/*   1) AoE picker PAYLOAD assembly routed through the hub when the   */
-/*      spell row SUPPLIES area_of_effect directly (lookupFullSpell   */
-/*      :172 bypassed — the disk-MERGE face is spellCastService.      */
-/*      execute.test.js:391's flagship, cited, never re-owned).       */
-/*      Selection MECHANICS live in the SaveAttackAoeModal /          */
-/*      SaveAttackAoeModal picker lanes (#1345-era, cited);           */
-/*      module-direct handleAoE payload math lives in                   */
-/*      savePath-aoe-damage/-condition/-meta.test.js (cited).          */
-/*   2) the generic-heal branches the siblings do NOT pin at hub:    */
-/*      applyMaxHeal ('max' expression, index.js:391) and the          */
-/*      resolveHealExpression highestBelow ladder fallback (:368).     */
-/*                                                                    */
-/*  REC DISPOSITIONS (#1454 verbatim recs #1/#2/#3 targeting this     */
-/*  file):                                                              */
-/*   - rec #1: saveAttackAoe objectContaining shells PURGED — both     */
-/*     modal rows are full-set toStrictEqual payloads + identity       */
-/*     (#1446 bar).                                                     */
-/*   - rec #2: generic-heal block (5 bare-toHaveBeenCalled rows)      */
-/*     FOLDED/rewritten. Folded (stronger coverage exists):             */
-/*       old:297 dice-branch -> heal.test.js:336 +                     */
-/*             execution/aoeHealingSpecial.test.js:533 (#1455 hub       */
-/*             compute-vs-forward boundary);                            */
-/*       old:343 combat-context-null -> heal.test.js:309;              */
-/*       old:360 target-undefined -> heal.test.js:324.                 */
-/*     Kept+strengthened (no stronger pin existed anywhere):           */
-/*       old:274 max-branch -> disk 2024 Resurrection {7:'max'}       */
-/*       real producer, full envelope + exact forward tuple;           */
-/*       old:320 highestBelow fallback -> disk 2024 Goodberry          */
-/*       {1:'1'} cast at slot 2 (RAW-upcast real-producer             */
-/*       justification #1455 dead-fixture ban).                        */
-/*   - rec #3: no mocked-delegate handled:true twins here — every     */
-/*     row drives the REAL hub chain; all four fixtures are REAL      */
-/*     disk rows (reachability verified: Grease 2024 automation       */
-/*     carries effects.fail so :455 generic-automation does NOT       */
-/*     consume it; Resurrection/Goodberry carry no automation key and */
-/*     no name guard).                                                  */
-/*                                                                    */
-/*  Fixture honesty: old fabricated fixtures retired — 5e disk Grease */
-/*  automation is an ARRAY (:172-shape) and never produces the        */
-/*  aoeCondition popup (its :187 condition-only test reads false),    */
-/*  and 5e disk has NO 'max' heal expression — the real 'max'         */
-/*  producers are 2024 Resurrection/True Resurrection. Both rulesets */
-/*  ride programmatically (#1365): 5e Fireball + 2024 trio, URL       */
-/*  chosen by playerStats.rules (:175, URL-aware fetch #1454);       */
-/*  area_of_effect size is numeric on 5e disk, string on 2024 disk   */
-/*  (#1421/13 split) — this lane reads shape via String().toLowerCase */
-/*  only (:31), size bytes pass through untouched: no .match/.replace */
-/*  crash surface. dc byte flips dex->DEX observed at payload        */
-/*  saveType. Casting-time stamp parity CLA-399: 'Action' (2024)     */
-/*  normalizes to '1 action' and stamps; '1 hour' never does.         */
-/*  Forward-vs-compute (#1335/#1455 verdict form): the hub COMPUTES   */
-/*  the clamped heal (:391/:420) and FORWARDS (summary,name,amount,   */
-/*  campaign) to the applyHealingToTarget producer — pinned below;     */
-/*  HP-key census #1367: currentHitPoints read ONLY on these generic  */
-/*  hub-producer rows. NO-CLOCK: heals/awards instantaneous; Grease   */
-/*  duration rides the payload (SP-024) for the modal-side lifecycle  */
-/*  — no timer stored here. Riders double-fire quirk (#1357/58) and   */
-/*  post-cast lanes owned by heal.test.js / execution-post-cast —      */
-/*  cited, not re-owned.                                                */
-/*                                                                    */
-/*  PRESERVED-CITED-BY (mock-line citations, old->new exact):          */
-/*   - imprisonmentService.test.js:9 cited :117 -> now :215            */
-/*   - globeOfInvulnerabilityService.test.js:30 cited :99 -> now :197 */
-/*   - powerWordStunService.test.js:8 cited :109 -> now :207           */
-/*  heal.test.js:48 and execute.test.js:391 cite scenario blocks       */
-/*  (old :273-379 / :243) — dispositions in the REC block above.       */
-/*  Mock block order preserved verbatim from the pre-#1464 file         */
-/*  (phantom rules/ui/logService.js mock deleted — module does not      */
-/*  exist; no importer resolves it).                                    */
+/*  HUB lane ownership (executeSpellCast end-to-end, REAL disk rows):  */
+/*                                                                     */
+/*   1) AoE picker ROUTING on the lookup-BYPASS face — a spell row that */
+/*      SUPPLIES area_of_effect skips lookupFullSpell (index.js        */
+/*      :215-216) and must land on the right picker modal:             */
+/*        - 5e Fireball (damage path)            -> saveAttackAoe      */
+/*        - 2024 Grease (no formula -> the       */
+/*          runNoDamagePath chain declines -> save path) -> aoeCondition*/
+/*      Full payload SCHEMAS are NOT re-pinned here — they live in:    */
+/*        - saveAttackAoe envelope -> spellCastService.execute.test.js */
+/*          (merge face, full envelope) + savePath-aoe-damage/-meta;   */
+/*        - aoeCondition schema    -> savePath-aoe-condition.test.js   */
+/*          (full strict popup incl. effects-half pick, duration,      */
+/*          includeCaster, CON-default saveType);                      */
+/*      lookup-bypass fetch face -> aoeHealingSpecial.test.js:577;     */
+/*      lastActionSpellCast casing table -> execution-early-resolutions */
+/*      .test.js; post-cast rider tuples -> execution-post-cast*.      */
+/*                                                                     */
+/*   2) Generic-heal branches no sibling pins:                         */
+/*        - applyMaxHeal ('max' expression, index.js:584) — 2024       */
+/*          Resurrection {7:'max'}; index.genericHealFortified.test.js */
+/*          :392 defers the max branch HERE;                           */
+/*        - resolveHealExpression highestBelow ladder ABOVE the max    */
+/*          key (index.js:489) — 2024 Goodberry {1:'1'} cast at slot 2 */
+/*          (RAW-upcast real producer); healingEdgeCases.test.js:19-20 */
+/*          defers this face HERE (its own probe covers below-minimum  */
+/*          + synthetic gap ladders).                                  */
+/*                                                                     */
+/*  Fixture honesty: every row is a REAL disk row; both rulesets ride  */
+/*  programmatically via the playerStats.rules URL choice. NO-CLOCK:   */
+/*  heals are instantaneous; Grease duration rides the payload         */
+/*  (SP-024) for the modal-side lifecycle — no timer stored here.      */
 /* ------------------------------------------------------------------ */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
@@ -86,14 +46,16 @@ import * as damageUtils from '../../../combat/damageUtils.js'
 import * as dice from '../../../../dice/diceRoller.js'
 import * as logService from '../../../../ui/logService.js'
 import * as runtime from '../../../../../hooks/runtime/useRuntimeState.js'
-import * as wildMagic from '../../../features/wildMagicSurgeService.js'
 
 const CAMPAIGN = 'test-campaign'
 
 const disk = (name, rules) => cloneDeep((rules === '2024' ? spells2024 : spells5e).find(s => s.name === name))
 
 /* ------------------------------------------------------------------ */
-/*  Mocks — block order preserved verbatim (#1464 recs cite lines)    */
+/*  Mocks — load-safety for the hub's transitive import graph; every   */
+/*  test below drives the REAL executeSpellCast chain (no delegate      */
+/*  mocking). Collaborator behavior owned by sibling lanes is cited    */
+/*  in the header, never re-asserted here.                             */
 /* ------------------------------------------------------------------ */
 
 vi.mock('../../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -107,7 +69,7 @@ vi.mock('../../../../../hooks/runtime/useRuntimeState.js', () => ({
 }))
 
 vi.mock('../../../../dice/diceRoller.js', () => ({
-  // Faithful stub (#1449/1456): null/empty guard mirrors diceRoller.js:78;
+  // Faithful stub: null/empty guard mirrors diceRoller.js:78;
   // bare numeric formulas resolve to their literal total (Goodberry '1' pin).
   rollExpression: vi.fn((formula) => {
     if (!formula) return null
@@ -115,7 +77,7 @@ vi.mock('../../../../dice/diceRoller.js', () => ({
     return { total: 15, rolls: [6, 5, 4], modifier: 0 }
   }),
   rollExpressionMaximized: vi.fn((formula) => (formula ? { total: 24, rolls: [6, 6, 6, 6], modifier: 0, maximized: true } : null)),
-  // Export completeness: consumed by index.js:25; never fires (real
+  // Export completeness: consumed by index.js:26; never fires (real
   // hasRerollHealingOnes is false on zero passives).
   applyHealingRerollOnes: vi.fn((rolls) => ({ displayRolls: rolls, originalRolls: null })),
 }))
@@ -242,7 +204,7 @@ vi.mock('../../../../automation/handlers/class-wizard/arcaneWardHandler.js', () 
 }))
 
 /* ------------------------------------------------------------------ */
-/*  Test-data factories — REAL disk rows only (#1455 fixture ban)    */
+/*  Test-data factories — REAL disk rows only                          */
 /* ------------------------------------------------------------------ */
 
 function makePlayerStats(overrides = {}) {
@@ -288,16 +250,16 @@ function entriesOfType(type) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Suite — hub AoE modal routing & generic-heal branches             */
+/*  Suite — hub AoE picker routing & generic-heal branches             */
 /* ------------------------------------------------------------------ */
 
-describe('executeSpellCast — hub AoE modal routing & generic-heal branches (disk rows)', () => {
+describe('executeSpellCast — hub AoE picker routing & generic-heal branches (disk rows)', () => {
   let consoleError
 
   beforeEach(() => {
     vi.clearAllMocks()
-    // URL-aware fetch stub (#1454): lookupFullSpell (:175) resolves both
-    // catalog tiers; no unmocked-fetch noise, no live-server risk.
+    // URL-aware fetch stub: lookupFullSpell resolves both catalog tiers;
+    // no unmocked-fetch noise, no live-server risk.
     vi.stubGlobal('fetch', vi.fn(async (url) => ({
       ok: true,
       json: async () => (String(url).includes('/2024/') ? spells2024 : spells5e),
@@ -319,123 +281,59 @@ describe('executeSpellCast — hub AoE modal routing & generic-heal branches (di
   })
 
   // ------------------------------------------------------------------
-  // saveAttackAoe — hub picker payload, area_of_effect supplied
-  // directly (lookup bypassed; disk-MERGE face owned by
-  // spellCastService.execute.test.js:391, cited).
+  // AoE picker ROUTING (lookup-bypass face): the two hub branches that
+  // reach a picker modal — the damage path (formula present) and the
+  // no-formula fall-through (runNoDamagePath chain declines, then the
+  // dc branch routes to the save path). Adjudication-critical payload
+  // bytes only; full schemas owned by execute.test.js (merge face) and
+  // savePath-aoe-condition.test.js (see header).
   // ------------------------------------------------------------------
-  it('routes the REAL 5e disk Fireball into the saveAttackAoe modal with the complete payload envelope, identity refs, stamped metaCtx riders, and zero hub dice (rec #1, #1446 bar)', async () => {
-    const spell = disk('Fireball') // dc byte: dc_type 'DEX' (uppercase — old fabricated lowercase 'dex' retired)
-    const services = makeServices()
+  const aoeRoutingRows = [
+    {
+      name: 'Fireball', rules: '5e', slotLevel: 3, modalName: 'saveAttackAoe',
+      payload: { shape: 'sphere', range: 150, damage: '8d6', damageType: 'Fire', dcSuccess: 'half' },
+      // Bypass lane hands the picker the CALLER's own row (fullSpell ===
+      // spell); the merged-object face is execute.test.js's.
+      identity: (payload, spell) => expect(payload.action.spell).toBe(spell),
+    },
+    {
+      name: 'Grease', rules: '2024', slotLevel: 1, modalName: 'aoeCondition',
+      payload: { shape: 'square', range: 60, duration: '1 minute', conditionLabel: 'prone', includeCaster: true },
+      identity: (payload, spell) => expect(payload.action.automation).toBe(spell.automation),
+    },
+  ]
 
-    const result = await executeSpellCast(spell, { slotLevel: 3 }, services)
+  for (const row of aoeRoutingRows) {
+    it(`routes the REAL ${row.rules} disk ${row.name} into the ${row.modalName} picker — lookup bypassed, identity forwarded, adjudication bytes resolved from disk, zero hub dice`, async () => {
+      const spell = disk(row.name, row.rules)
+      const services = makeServices()
 
-    // Lookup bypassed for rows carrying area_of_effect (:172):
-    expect(fetch).not.toHaveBeenCalled()
+      const result = await executeSpellCast(spell, { slotLevel: row.slotLevel }, services)
 
-    const payload = result.automationPopup.payload
-    expect(result.automationPopup).toStrictEqual({
-      type: 'modal',
-      modalName: 'saveAttackAoe',
-      payload: {
-        action: { name: 'Fireball', automation: {}, spell },
-        playerStats: services.playerStats,
-        campaignName: CAMPAIGN,
-        shape: 'sphere',
-        range: 150,
-        damage: '8d6',
-        damageType: 'Fire',
-        radiantSoulChaMod: 0,
-        empoweredEvocationIntMod: 0,
-        saveType: 'DEX',
-        saveDc: 17,
-        dcSuccess: 'half',
-        activeOverlay: null,
-        metamagicCareful: false,
-        metamagicHeighten: false,
-        overchannelActive: false,
-        overchannelUseCount: 0,
-        overchannelSpellLevel: 3,
-      },
+      // area_of_effect supplied -> lookupFullSpell bypass: no catalog fetch.
+      expect(fetch).not.toHaveBeenCalled()
+
+      const popup = result.automationPopup
+      expect(popup.modalName).toBe(row.modalName)
+      expect(popup.payload).toMatchObject(row.payload)
+      expect(popup.payload.playerStats).toBe(services.playerStats)
+      row.identity(popup.payload, spell)
+
+      // The picker defers adjudication: the hub rolls NO dice at cast time.
+      expect(services.rollAttack.mock.calls).toEqual([])
+      expect(services.rollDamage.mock.calls).toEqual([])
+      expect(consoleError).not.toHaveBeenCalled()
     })
-    // Identity: merged-spell ref IS the caller's row (bypass lane, fullSpell === spell).
-    expect(payload.action.spell).toBe(spell)
-    expect(payload.playerStats).toBe(services.playerStats)
-
-    // The picker defers adjudication: the hub rolls NO damage here
-    // (per-target dice live in the modal lane, #1345-era picker, cited).
-    expect(services.rollAttack.mock.calls).toEqual([])
-    expect(services.rollDamage.mock.calls).toEqual([])
-
-    // CLA-389 post-payment merge (:754-759) rode the hub-stamped metaCtx
-    // (CLA-134) — bypass-lane face of the execute.test.js:391 merge pin.
-    expect(vi.mocked(damageUtils.getCombatContext).mock.calls).toEqual([[CAMPAIGN]])
-    expect(wildMagic.triggerWildMagicSurge).toHaveBeenCalledWith(
-      spell,
-      { slotLevel: 3, metamagicHeighten: false, finalFormula: '8d6', featsOfChaosArmedAtCast: false },
-      services.playerStats,
-      CAMPAIGN,
-      'testMap',
-    )
-    // CLA-399: '1 action' stamp — the ONLY runtime write on this lane.
-    expect(runtime.setRuntimeValue.mock.calls).toEqual([['TestWizard', 'lastActionSpellCast', 1, CAMPAIGN]])
-  })
+  }
 
   // ------------------------------------------------------------------
-  // aoeCondition — hub picker payload, 2024 disk Grease. REAL
-  // producer census (updated 2026-11-19): BOTH rulesets' Grease rows are
-  // now multi-entry arrays; savePath resolves the condition-carrying half
-  // (2024 save_only effects.fail -> aoeCondition; the 5e array's halves
-  // carry no effects -> reads NON-condition-only at the :187 census and
-  // routes to saveAttackAoe). Other condition-only 2024 disk rows
-  // (Color Spray/Entangle) keep the object shape. Module-direct condition
-  // bytes: savePath-aoe-condition.test.js:120/:144 (cited).
+  // Generic heal branch 1 — applyMaxHeal ('max' expression). Owned here:
+  // index.genericHealFortified.test.js:392 defers the max branch to this
+  // file. Dice/combat-context-null/target-undefined faces are folded into
+  // spellCastService.heal.test.js; compute-vs-forward boundary into
+  // aoeHealingSpecial.test.js.
   // ------------------------------------------------------------------
-  it('routes the REAL 2024 disk Grease (no damage, automation.effects.fail) into the aoeCondition modal with the complete payload envelope and zero hub dice (#1365 both-rulesets face)', async () => {
-    const spell = disk('Grease', '2024')
-    const services = makeServices()
-
-    const result = await executeSpellCast(spell, { slotLevel: 1 }, services)
-
-    expect(fetch).not.toHaveBeenCalled() // area_of_effect supplied -> bypass
-
-    const payload = result.automationPopup.payload
-    expect(result.automationPopup).toStrictEqual({
-      type: 'modal',
-      modalName: 'aoeCondition',
-      payload: {
-        action: { name: 'Grease', automation: spell.automation },
-        playerStats: services.playerStats,
-        campaignName: CAMPAIGN,
-        shape: 'square',
-        range: 60,
-        duration: '1 minute', // SP-024: duration rides the payload for the MODAL-side lifecycle — no clock stored here
-        saveType: 'DEX',
-        saveDc: 17,
-        effects: [{ type: 'prone', condition: 'prone' }],
-        conditionLabel: 'prone',
-        activeOverlay: null,
-        metamagicCareful: false,
-        metamagicHeighten: false,
-        includeCaster: true,
-      },
-    })
-    expect(payload.effects).toBe(spell.automation[0].effects.fail)
-    expect(payload.metamagicHeighten).toBe(false) // metaCtx pre-stamped at :680
-    expect(services.rollDamage.mock.calls).toEqual([])
-    expect(services.rollAttack.mock.calls).toEqual([])
-    // 2024 'Action' normalizes to '1 action' (CLA-399) -> stamped exactly once.
-    expect(runtime.setRuntimeValue.mock.calls).toEqual([['TestWizard', 'lastActionSpellCast', 1, CAMPAIGN]])
-    expect(consoleError).not.toHaveBeenCalled()
-  })
-
-  // ------------------------------------------------------------------
-  // Generic heal at the hub (:337) — branches the siblings do NOT
-  // pin: applyMaxHeal envelope and the highestBelow ladder fallback.
-  // Dice-branch, combat-context-null, target-undefined faces FOLDED
-  // per rec #2 -> heal.test.js:336/:309/:324; compute-vs-forward
-  // boundary -> aoeHealingSpecial.test.js:533 (#1455).
-  // ------------------------------------------------------------------
-  it('computes the max-heal branch from the REAL 2024 disk Resurrection ({7:"max"}), forwards the exact clamped tuple, returns the applyMaxHeal envelope (no rolls keys), and logs hp_change without a forward-side formula (#1335 hub computes)', async () => {
+  it('computes the max-heal branch from the REAL 2024 disk Resurrection ({7:"max"}), forwards the exact clamped tuple, returns the applyMaxHeal envelope (no rolls keys), and logs hp_change without a forward-side formula', async () => {
     const spell = disk('Resurrection', '2024')
     const summary = { creatures: [{ name: 'Target', maxHp: 100, currentHp: 30 }] }
     vi.mocked(damageUtils.getCombatContext).mockResolvedValue(summary)
@@ -446,7 +344,7 @@ describe('executeSpellCast — hub AoE modal routing & generic-heal branches (di
 
     const result = await executeSpellCast(spell, { slotLevel: 7 }, services)
 
-    // Ruleset-split URL (#175): the 2024 catalog was fetched, exactly once.
+    // Ruleset-split URL: the 2024 catalog was fetched, exactly once.
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(fetch).toHaveBeenCalledWith('/data/2024/spells.json')
 
@@ -454,12 +352,12 @@ describe('executeSpellCast — hub AoE modal routing & generic-heal branches (di
     expect(dice.rollExpression.mock.calls).toEqual([])
     expect(dice.rollExpressionMaximized.mock.calls).toEqual([])
 
-    // Forward tuple: producer receives the hub-computed clamp (100-30),
-    // its return value is ignored on this path (#1335/#1455).
+    // Forward tuple: producer receives the hub-computed clamp (100-30);
+    // its return value is ignored on this path.
     expect(vi.mocked(applyHealing.applyHealingToTarget).mock.calls).toEqual([[summary, 'Target', 70, CAMPAIGN]])
 
     // applyMaxHeal envelope: 7 keys — the rolled branch adds the two
-    // healingReroll keys (:394 vs :422) — shape IS the branch proof.
+    // healingReroll keys; shape IS the branch proof.
     expect(result).toStrictEqual({
       targetName: 'Target', healAmount: 70, formula: 'max', rolls: [], rawTotal: 70,
       bonusHeal: 0, bonusDetails: [],
@@ -479,6 +377,10 @@ describe('executeSpellCast — hub AoE modal routing & generic-heal branches (di
     expect(consoleError).not.toHaveBeenCalled()
   })
 
+  // ------------------------------------------------------------------
+  // Generic heal branch 2 — resolveHealExpression highestBelow ladder
+  // ABOVE the max key (owned here per healingEdgeCases.test.js:19-20).
+  // ------------------------------------------------------------------
   it('resolves the highestBelow heal-ladder fallback casting the REAL 2024 disk Goodberry ({1:"1"}) at slot 2, rolls the literal once, and returns the rolled-branch envelope with reroll keys', async () => {
     const spell = disk('Goodberry', '2024') // ladder {1:'1'} — cast at slot 2 misses the key, falls back to level 1 ('1')
     const summary = { creatures: [{ name: 'TestWizard', maxHp: 100, currentHp: 30 }] }
@@ -498,8 +400,8 @@ describe('executeSpellCast — hub AoE modal routing & generic-heal branches (di
     // Clamp min(1, 100-30) = 1 — the fallback HEALED the ladder level it resolved.
     expect(vi.mocked(applyHealing.applyHealingToTarget).mock.calls).toEqual([[summary, 'TestWizard', 1, CAMPAIGN]])
 
-    // Rolled-branch envelope (index.js:422): exactly the two reroll keys
-    // beyond the max-branch shape — proves branch AND resolved formula.
+    // Rolled-branch envelope: exactly the two reroll keys beyond the
+    // max-branch shape — proves branch AND resolved formula.
     expect(result).toStrictEqual({
       targetName: 'TestWizard', healAmount: 1, formula: '1', rolls: [], rawTotal: 1,
       bonusHeal: 0, bonusDetails: [], healingRerollOriginalRolls: null, healingRerollDisplayRolls: [],
@@ -507,8 +409,7 @@ describe('executeSpellCast — hub AoE modal routing & generic-heal branches (di
 
     expect(entriesOfType('hp_change')).toEqual([{
       type: 'hp_change', targetName: 'TestWizard', delta: 1, currentHp: 31, maxHp: 100,
-      isHealing: true, sourceName: 'TestWizard', note: 'Goodberry',
-      formula: '1', bonusDetails: undefined,
+      isHealing: true, sourceName: 'TestWizard', note: 'Goodberry', formula: '1',
     }])
     expect(consoleError).not.toHaveBeenCalled()
   })

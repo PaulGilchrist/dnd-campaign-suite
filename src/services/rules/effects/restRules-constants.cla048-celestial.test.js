@@ -1,14 +1,21 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 // CLA-048: 2024 races.json Celestial Revelation is recharge:'long_rest' only —
 // a spent `_celestialRevelationUses` counter (0) must SURVIVE a Short Rest
 // (Short Rest re-armed the latch live) and be nulled by the Long Rest atomic
 // batch (null = re-armed: the handler gate reads `stored ?? auto.usesMax`,
 // gate contract owned by celestialRevelationHandler.test.js).
-// Payload assertions mirror the cla130/cla140 constants-lane pattern.
+// Heavenly Wings (BUG fix 2026-12-03) stamps the CLA-096 once-per-Long-Rest
+// flag 'heavenlyWingsUsed' directly at commit time; the CLA-130 rule — a
+// stamped latch missing from the LONG_REST reset list dies permanently — is
+// pinned here behaviorally (survives SR / nulled at LR), so the array
+// membership assertions the lane used to carry are redundant.
+// Full-set fan-out mechanics (every registered key nulled in one batch) are
+// owned by restRules-longRest/shortRest.test.js; these single-key tests are
+// the registration membership proofs for the two latches above.
+// Mock surface mirrors the cla096/cla099/cla130/cla140 constants-lane pattern.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import races2024 from '../../../../public/data/2024/races.json' with { type: 'json' };
 
-// Mock surface mirrors restRules-constants.cla130/cla140 sibling lanes.
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(() => undefined),
@@ -63,7 +70,14 @@ import { applyShortRest, applyLongRest } from './restRules.js';
 import { getRuntimeValue, setRuntimeBatch, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 
 const CAMPAIGN = 'test-campaign';
-const LATCH_KEY = '_celestialRevelationUses';
+const CHARACTER = 'AasimarSorc';
+// The two long-rest-only latches this race owns, in their SPENT shapes: the
+// uses counter celestialRevelationHandler spends to 0, and the Heavenly Wings
+// once-per-rest flag stamped true at commit.
+const SPENT_LATCHES = {
+  _celestialRevelationUses: 0,
+  heavenlyWingsUsed: true,
+};
 
 function findFeature(node, name) {
   if (Array.isArray(node)) {
@@ -85,7 +99,7 @@ function findFeature(node, name) {
 
 function makeStats(overrides = {}) {
   return {
-    name: 'AasimarSorc',
+    name: CHARACTER,
     hitPoints: 24,
     level: 3,
     proficiency: 2,
@@ -101,6 +115,11 @@ function batchFor(name) {
   return call[1];
 }
 
+function stubSpentLatches() {
+  vi.mocked(getRuntimeValue).mockImplementation((_name, key) =>
+    Object.hasOwn(SPENT_LATCHES, key) ? SPENT_LATCHES[key] : undefined);
+}
+
 describe('CLA-048 Celestial Revelation rest-latch behavior', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -112,52 +131,26 @@ describe('CLA-048 Celestial Revelation rest-latch behavior', () => {
     expect(feature?.automation?.recharge).toBe('long_rest');
   });
 
-  it('a spent latch (0) survives a Short Rest with ZERO writes — re-arm stays closed', async () => {
-    vi.mocked(getRuntimeValue).mockImplementation((_name, key) =>
-      key === LATCH_KEY ? 0 : undefined);
+  it('spent latches survive a Short Rest with ZERO writes — re-arm stays closed', async () => {
+    stubSpentLatches();
 
     await applyShortRest(makeStats(), CAMPAIGN);
 
-    const updates = batchFor('AasimarSorc');
-    expect(updates).not.toHaveProperty(LATCH_KEY);
-    expect(setRuntimeValue).not.toHaveBeenCalledWith('AasimarSorc', LATCH_KEY, expect.anything(), CAMPAIGN);
+    const updates = batchFor(CHARACTER);
+    for (const key of Object.keys(SPENT_LATCHES)) {
+      expect(updates, `${key} must not re-arm on a Short Rest`).not.toHaveProperty(key);
+      expect(setRuntimeValue).not.toHaveBeenCalledWith(CHARACTER, key, expect.anything(), CAMPAIGN);
+    }
   });
 
-  it('applyLongRest nulls the latch in the atomic batch (null = re-armed for the gate)', async () => {
-    await applyLongRest(makeStats(), CAMPAIGN);
-
-    const updates = batchFor('AasimarSorc');
-    expect(updates[LATCH_KEY]).toBeNull();
-  });
-
-  // BUG fix 2026-12-03: the Heavenly Wings CR commit now stamps the CLA-096
-  // once-per-Long-Rest flag 'heavenlyWingsUsed' directly (the buffHandler
-  // dispatch that used to own it always hit the false-refusal gate instead).
-  // CLA-130 rule: a stamped latch must sit in LONG_REST_RESOURCES or the use
-  // dies permanently — these pins keep that registration honest.
-  it('canon: heavenlyWingsUsed is registered in LONG_REST_RESOURCES (CLA-130)', async () => {
-    const { LONG_REST_RESOURCES, SHORT_REST_RESOURCES } = await import('./restRules-constants.js');
-    expect(LONG_REST_RESOURCES).toContain('heavenlyWingsUsed');
-    expect(SHORT_REST_RESOURCES).not.toContain('heavenlyWingsUsed');
-  });
-
-  it('applyLongRest nulls the stamped heavenlyWingsUsed flag in the atomic batch', async () => {
-    vi.mocked(getRuntimeValue).mockImplementation((_name, key) =>
-      key === 'heavenlyWingsUsed' ? true : undefined);
+  it('applyLongRest nulls both spent latches in the atomic batch (null = re-armed for the gate)', async () => {
+    stubSpentLatches();
 
     await applyLongRest(makeStats(), CAMPAIGN);
 
-    const updates = batchFor('AasimarSorc');
-    expect(updates['heavenlyWingsUsed']).toBeNull();
-  });
-
-  it('a stamped heavenlyWingsUsed flag survives a Short Rest with ZERO writes', async () => {
-    vi.mocked(getRuntimeValue).mockImplementation((_name, key) =>
-      key === 'heavenlyWingsUsed' ? true : undefined);
-
-    await applyShortRest(makeStats(), CAMPAIGN);
-
-    const updates = batchFor('AasimarSorc');
-    expect(updates).not.toHaveProperty('heavenlyWingsUsed');
+    const updates = batchFor(CHARACTER);
+    for (const [key, spent] of Object.entries(SPENT_LATCHES)) {
+      expect(updates[key], `spent ${key} (${spent}) must be nulled at Long Rest`).toBeNull();
+    }
   });
 });

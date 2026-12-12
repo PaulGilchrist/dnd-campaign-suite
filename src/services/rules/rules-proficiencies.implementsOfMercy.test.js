@@ -1,11 +1,12 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // CLA-181 — Implements of Mercy (2024 Warrior of Mercy monk major, classes.json lv3):
 // "Gain proficiency in Insight and Medicine skills and Herbalism Kit."
 // Rules-root lane: pins getProficiencies (rules-proficiencies.js 2024 path wiring
-// bonusSource = class.major) end-to-end against real disk data. The utility-level
-// merge and the featuresToIgnore constant are owned by proficiencyUtils.test.js and
-// featureCategories2024.test.js respectively; PB tiers are owned by
-// abilityCalc2024.test.js — this file pins only the grant wiring + bonus integration.
+// bonusSource = class.major) end-to-end against real disk data, plus the granted-skill
+// bonus integration through getAbilities. Owned elsewhere, not re-pinned here: the
+// utility-level merge (proficiencyUtils.test.js), the characterAdvancement/featuresToIgnore
+// constant (featureCategories2024.test.js), the lv3 major-feature merge lane
+// (classRules2024.test.js), PB tiers (abilityCalc2024.test.js).
 import { describe, it, expect, vi } from 'vitest';
 import { cloneDeep } from 'lodash';
 import { getProficiencies } from './rules-proficiencies.js';
@@ -57,12 +58,6 @@ function makeMercyMonk() {
 }
 
 describe('CLA-181 Implements of Mercy — rules-proficiencies (2024 Warrior of Mercy)', () => {
-  it('disk row: Warrior of Mercy major declares exactly the three bonus_proficiencies bytes', () => {
-    const monk = classesData.find(c => c.name === 'Monk');
-    const major = monk.majors.find(m => m.name === 'Warrior of Mercy');
-    expect(major.bonus_proficiencies).toEqual(['Skill: Insight', 'Skill: Medicine', 'Herbalism Kit']);
-  });
-
   it('skill lane grants Insight and Medicine beyond the selected Religion — full tuple', () => {
     const playerStats = makeMercyMonk();
     expect(getProficiencies(playerStats, true, playerStats)).toEqual([2, ['Insight', 'Medicine', 'Religion']]);
@@ -88,15 +83,5 @@ describe('CLA-181 Implements of Mercy — rules-proficiencies (2024 Warrior of M
       'Perception': 3,
       'Survival': 3,
     });
-  });
-
-  it('classRules.getFeatures surfaces the lv3 Implements of Mercy row in characterAdvancement', () => {
-    const playerStats = makeMercyMonk();
-    const rows = classRules.getFeatures(playerStats).characterAdvancement.filter(f => f.name === 'Implements of Mercy');
-    expect(rows).toEqual([{
-      name: 'Implements of Mercy',
-      level: 3,
-      description: 'Gain proficiency in Insight and Medicine skills and Herbalism Kit.',
-    }]);
   });
 });

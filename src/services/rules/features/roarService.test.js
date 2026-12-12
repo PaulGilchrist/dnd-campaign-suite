@@ -1,38 +1,31 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // MA-0268 BASE lane: the generic staged-roar engine in roarService.js on the
 // Androsphinx-canonical path — hardcoded ROAR_STAGES default-table bytes
-// (DC 18 ladder), the stage parser (roarStageNumber), stage swap/escalation,
-// the isStagedRoarAction gate, STAGED_ROAR_MAX_DEFAULT (demoted #1411 census
-// batch 2026-10-23 — export keyword dropped; had NO external importer, pinned
-// live only via stagedRoarMaxUses' ?? arm; former rec executed, #1370/81 method)
-// and the LOUD console.error arm of resolveRoarStageAction (exact bytes).
-// PRESERVED-CITED-BY MonsterCardModal.staged-roar.test.jsx ("stage leg table
-// bytes + exhausted→null owned by roarService.test.js") — kept: the per-stage
-// canonical envelope bytes and the exhausted→null arms below.
-// FIREWALL vs MA-1502 ticket lane (roarService.ma1502-sphinx-of-valor.test.js,
-// maintained one lane ago; #1410 face): Valor row bytes, roar_stages[]
-// payload, stage-4 guards on authored rows and the loud/silent split on the
-// Valor row live THERE — re-cited, not re-grown here. Disk overlap is
-// fixture-distinguishable (#1348): that lane owns the Valor DC 20 ladder and
-// only shallow-pins the androsphinx default-table selection (name/DC/type/
-// repeat_save + key absence); THIS lane owns the verbatim stage sentence
-// bytes, exact envelope key-sets and the stateful spend/log tuples for
-// 'Androsphinx 1'.
-// repeat_save seam (verbatim ownership): round-seam clock = MA-0048 owner
-// (saveProcessing.armRepeatSaveClause → trackFrightfulPresence; the FP
-// minutes×10 CLA-334 encoding lives in frightfulPresenceService.js), zone
-// maturation owner #1332, generic repeat roller owner repeatSaveService
-// #1405. This lane STAMPS the repeat_save bytes and pins the seam shape
-// only: absent `effect` key ⇒ never dispatches to #1405's generic roller,
-// never a rounds/seconds/expiry clock here (NO-CLOCK mandatory — the
-// minutes×10 recipe is NOT executed in roarService.js: verified).
-// Dice census: ZERO dice on this lane (pure data swap — rollers belong to
-// the modal/saveProcessing lanes), so no fixed-stub queue is seeded.
-// fix#347 retired by the no-legacy-compat sweep (2026-11-16): string-uses
-// rows were the last non-numeric shape on disk (gate side:
-// monsterAbilityUses.abilitySaveMaxUses now answers only a finite number or
-// null), so the NaN fail-safe arm is gone — a non-numeric `uses` simply
-// means "no authored limit" and folds silently to STAGED_ROAR_MAX_DEFAULT.
+// (DC 18 ladder) verbatim envelope swap (cited by
+// MonsterCardModal.staged-roar.test.jsx: "stage leg table bytes + exhausted→
+// null owned by roarService.test.js"), the roarStageNumber parser + strict
+// isStagedRoarAction flag, the loud-resolve/silent-build split, and the
+// default-table 4-click escalation. STAGED_ROAR_MAX_DEFAULT (demoted #1411 —
+// zero external importers) is pinned live only via the no-authored-uses
+// default arm in the parser test.
+// FIREWALL vs MA-1502 lane (roarService.ma1502-sphinx-of-valor.test.js):
+// the Valor roar_stages[] payload, authored-row guards, the real-disk
+// near-miss rows (lion / Valor 'First Roar'), un-staged→null resolves and the
+// androsphinx payload-absence firewall live THERE — re-cited, not re-grown
+// here. Generic gate/spend formats are owned by monsterAbilityUses.test.js
+// (gate truth table, spend-log description bytes, refusal popup/log builder,
+// double-spend guard bytes): this lane COMPOSES them on the default-table row
+// without re-pinning their byte formats.
+// repeat_save seam (verbatim ownership): this lane STAMPS the seam bytes only —
+// round-seam clock = MA-0048 owner (saveProcessing.armRepeatSaveClause →
+// trackFrightfulPresence), generic repeat roller owner repeatSaveService
+// #1405. NO-CLOCK mandatory: the stamped repeat_save carries an exact
+// key-set with NO rounds/seconds/expiry keys and NO `effect` key (⇒ never the
+// generic roller); the minutes×10 recipe is NOT executed in roarService.js.
+// fix#347 retired by the no-legacy-compat sweep (2026-11-16): string-uses rows
+// were the last non-numeric shape on disk, so a synthetic string row is no
+// longer a real shape — the retired arm's surviving behavior (non-numeric uses
+// folds silently to the default cap) is pinned as the default-cap arm below.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cloneDeep } from 'lodash';
 import monstersData from '../../../../public/data/monsters.json';
@@ -65,21 +58,14 @@ import { extractDamageDiceFromDescription } from '../../../components/encounter/
 
 const monsterName = 'Androsphinx 1';
 const campaignName = 'test-campaign';
-const STAMP_MS = 1700000000000;
 
 function rawRoarRow() {
     return monstersData.find(m => m.index === 'androsphinx').actions.find(a => a.name === 'Roar');
 }
 
-// REAL disk near-miss name (#1352 guards-real-tables): lion's plain 'Roar'
-// carries no staged_roar flag.
-function lionRoarRow() {
-    return monstersData.find(m => m.index === 'lion').actions.find(a => a.name === 'Roar');
-}
-
-// Argument-keyed STATEFUL store fake (#1372/93/1400): THROW on unknown
-// owner/key/campaign/arity; reads return snapshots so escalation composes
-// against what prior spends actually wrote.
+// Argument-keyed STATEFUL store fake: THROW on unknown owner/key/campaign/arity;
+// reads return snapshots so escalation composes against what prior spends
+// actually wrote (no hand-maintained counter).
 function installStore() {
     const state = {};
     getRuntimeValue.mockImplementation(function (...args) {
@@ -142,18 +128,15 @@ const CANON_STAGES = [
 
 beforeEach(() => {
     vi.resetAllMocks();
-    vi.useFakeTimers();
-    vi.setSystemTime(STAMP_MS);
     installStore();
 });
 
 afterEach(() => {
-    vi.useRealTimers();
     vi.restoreAllMocks();
 });
 
 describe('MA-0268 disk: Androsphinx Roar row arms the base engine (DC 18, maxUses 3)', () => {
-    it('exact row key-set + numeric gate with both-sides boundary; stage-neutral row, union 8d10 on disk for the swap to shed', () => {
+    it('exact row key-set; stage-neutral row carrying the union 8d10 prose for the swap to shed; no authored payload key', () => {
         const row = rawRoarRow();
         expect(Object.keys(row)).toEqual(['name', 'description', 'save_dc', 'maxUses', 'staged_roar', 'usage', 'save_type', 'save_effect', 'damage_dice_primary', 'damage_type_primary']);
         expect(row.staged_roar).toBe(true);
@@ -167,13 +150,9 @@ describe('MA-0268 disk: Androsphinx Roar row arms the base engine (DC 18, maxUse
         expect(row.damage_type_primary).toBe('Thunder');
         expect(row.description).toMatch(/First Roar\. Each creature that fails a DC 18 Wisdom/);
         expect(row.description).toMatch(/Third Roar\. Each creature makes a DC 18 Constitution/);
-        // default-table branch is selected by payload ABSENCE — roar_stages
+        // Default-table branch is selected by payload ABSENCE — roar_stages
         // key-absence itself is pinned by the MA-1502 lane firewall (reciprocal).
         expect(row.roar_stages).toBeUndefined();
-
-        expect(monsterAbilitySaveUsesGate(row, {})).toEqual({ useKey: 'Roar', maxUses: 3, used: 0, remaining: 3, exhausted: false });
-        expect(monsterAbilitySaveUsesGate(row, { Roar: 2 })).toEqual({ useKey: 'Roar', maxUses: 3, used: 2, remaining: 1, exhausted: false });
-        expect(monsterAbilitySaveUsesGate(row, { Roar: 3 }).exhausted).toBe(true);
     });
 });
 
@@ -217,8 +196,8 @@ describe('MA-0268 canonical stage swap — exact envelope bytes (cited by Monste
     });
 });
 
-describe('MA-0268 stage parser + gate — ladder, byte-inertia, strict flag', () => {
-    it('roarStageNumber derives stage from the persisted counter (0→1, 2→3, exhausted→null, garbage→0); resolve agrees name-per-name; un-staged rows are byte-inert', () => {
+describe('MA-0268 stage parser + strict flag + default cap', () => {
+    it('roarStageNumber derives stage from the persisted counter (0→1, 2→3, exhausted→null, garbage→0); resolve agrees name-per-name; flag strictness; no-authored-uses rows fold silently to the default cap 3', () => {
         const row = rawRoarRow();
         expect(roarStageNumber(row, {})).toBe(1);
         expect(roarStageNumber(row, { Roar: 1 })).toBe(2);
@@ -238,25 +217,24 @@ describe('MA-0268 stage parser + gate — ladder, byte-inertia, strict flag', ()
             expect(s.dc_success).toBe(CANON_STAGES[used].dcSuccess);
         }
 
-        // strict flag is the ONLY qualifier — REAL disk near-miss + falsy triples:
-        expect(isStagedRoarAction(lionRoarRow())).toBe(false);
-        expect(isStagedRoarAction({ name: 'Roar' })).toBe(false);
+        // Strict flag is the ONLY qualifier — string 'true' and numeric 1 are
+        // NOT true (real-disk near-miss rows pinned in the MA-1502 lane):
         expect(isStagedRoarAction({ name: 'Roar', staged_roar: 'true' })).toBe(false);
         expect(isStagedRoarAction({ name: 'Roar', staged_roar: 1 })).toBe(false);
-        expect(roarStageNumber({ name: 'Roar', save_dc: 18 }, {})).toBeNull();
-        expect(resolveRoarStageAction({ action: lionRoarRow(), usesGate: null })).toBeNull();
-    });
 
-    it('golden unguarded-deref quirk (#1360 class): build(undefined, 1) SUCCEEDS from the default table but build(undefined, 3) TypeErrors mid-spread — console untouched either way', () => {
-        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const s1 = buildRoarStageAction(undefined, 1);
-        expect(s1).not.toBeNull();
-        expect(s1.name).toBe('Roar 1 of 3');
-        expect(s1.save_dc).toBeUndefined();
-        expect(() => buildRoarStageAction(undefined, 3)).toThrow(TypeError);
-        expect(() => resolveRoarStageAction()).toThrow(TypeError);
-        expect(err).not.toHaveBeenCalled();
-        err.mockRestore();
+        // Default-cap arm (STAGED_ROAR_MAX_DEFAULT, demoted #1411): a row
+        // authoring NO numeric uses folds silently to a 3-stage ladder — the
+        // null side of ??, no NaN arm (fix#347 retired), zero loud noise:
+        expect(stagedRoarMaxUses({})).toBe(3);
+        expect(stagedRoarMaxUses(rawRoarRow())).toBe(3);
+        const noUses = { name: 'Roar', staged_roar: true };
+        expect(roarStageNumber(noUses, {})).toBe(1);
+        expect(roarStageNumber(noUses, { Roar: 3 })).toBeNull(); // exhausts at the default cap
+        // omitted usesGate: used defaults to 0 → stage 1 resolves from the
+        // default table with no row-level save_dc invented:
+        const s = resolveRoarStageAction({ action: noUses, usesGate: null });
+        expect(s.name).toBe('Roar 1 of 3');
+        expect(s.save_dc).toBeUndefined();
     });
 });
 
@@ -282,44 +260,10 @@ describe('MA-0268 loud-vs-silent split (base row) — resolve is loud, build is 
     });
 });
 
-describe('MA-0268 fix#347 retired — no-legacy sweep (2026-11-16): string-uses rows are gone from disk, abilitySaveMaxUses answers only finite numbers or null', () => {
-    it('uses:"3/Day" STRING row now reads as NO authored limit: silent STAGED_ROAR_MAX_DEFAULT 3 (null side of ??), no NaN arm, no loud; numeric uses stay honored silently', () => {
-        // The string-uses disk carriers (last one cited: Darkmantle
-        // 'Darkness Aura' "uses": "1/Day") were migrated to the numeric
-        // uses/maxUses/usage triple by the no-legacy-compat sweep, and
-        // abilitySaveMaxUses no longer Number()-coerces — non-numeric is
-        // simply no limit. A synthetic string row therefore behaves exactly
-        // like a row that authors no uses at all: silent default cap.
-        const stringRow = { name: 'Roar', staged_roar: true, uses: '3/Day' };
-        expect(monsterAbilitySaveUsesGate(stringRow, {})).toBeNull();
-        const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-        expect(stagedRoarMaxUses(stringRow)).toBe(3);
-        expect(roarStageNumber(stringRow, {})).toBe(1);
-        expect(roarStageNumber(stringRow, { Roar: 2 })).toBe(3);
-        expect(roarStageNumber(stringRow, { Roar: 3 })).toBeNull(); // exhausts at cap
-        const s = resolveRoarStageAction({ action: stringRow, usesGate: null });
-        expect(s.name).toBe('Roar 1 of 3');
-        expect(s.save_dc).toBeUndefined();
-        expect(buildRoarStageAction(stringRow, 4)).toBeNull(); // stage 4 has no mech — silent
-        // STAGED_ROAR_MAX_DEFAULT fallback stays LIVE on the null side of ??:
-        expect(stagedRoarMaxUses({})).toBe(3);
-        expect(stagedRoarMaxUses(rawRoarRow())).toBe(3);
-        // Numeric-uses arm: finite numbers pass through untouched. Numeric
-        // STRINGS are not a disk shape and no longer parse — they fold to
-        // the silent default like any non-numeric value.
-        expect(stagedRoarMaxUses({ name: 'Roar', uses: 2, staged_roar: true })).toBe(2);
-        expect(stagedRoarMaxUses({ name: 'Roar', uses: '2', staged_roar: true })).toBe(3);
-        expect(stagedRoarMaxUses({ name: 'Roar', maxUses: 5, staged_roar: true })).toBe(5);
-        expect(err).not.toHaveBeenCalled(); // zero loud noise on every shape now
-        err.mockRestore();
-    });
-});
-
 describe('MA-0268 4-click escalation — stateful compose: spends advance the stage, 4th refuses zero-write', () => {
-    it('clicks 1-3 spend one use each through the store fake (exact write tuples, exact stage-labelled log envelopes); click 4: exhausted gate, loud overrun bytes, double-spend guard, one refusal log, zero 4th write', async () => {
+    it('clicks 1-3 spend one use each through the store fake (exact write tuples); click 4: exhausted gate, loud overrun + double-spend refusal, one refusal log, zero 4th write', async () => {
         const row = rawRoarRow();
         const state = installStore();
-        expect(isStagedRoarAction(row)).toBe(true);
 
         for (let click = 1; click <= 3; click++) {
             const stored = getRuntimeValue(monsterName, MONSTER_SPELL_USES_KEY);
@@ -348,18 +292,11 @@ describe('MA-0268 4-click escalation — stateful compose: spends advance the st
             [monsterName, MONSTER_SPELL_USES_KEY, { Roar: 3 }, campaignName],
         ]);
 
-        // spend log full-set, exact bytes incl em-dash; stage label flows via
-        // context.actionName while useKey stays the canonical 'Roar':
-        const spendLogs = addEntry.mock.calls.map(c => c[1]).filter(e => e.type === 'ability_use');
-        expect(spendLogs).toEqual([
-            { type: 'ability_use', characterName: monsterName, abilityName: 'Roar 1 of 3', description: 'Androsphinx 1 uses Roar on TestPC — 1 use spent, 2 left today (resets at dawn, GM-enforced for monsters).', timestamp: STAMP_MS },
-            { type: 'ability_use', characterName: monsterName, abilityName: 'Roar 2 of 3', description: 'Androsphinx 1 uses Roar on TestPC — 1 use spent, 1 left today (resets at dawn, GM-enforced for monsters).', timestamp: STAMP_MS },
-            { type: 'ability_use', characterName: monsterName, abilityName: 'Roar 3 of 3', description: 'Androsphinx 1 uses Roar on TestPC — 1 use spent, 0 left today (resets at dawn, GM-enforced for monsters).', timestamp: STAMP_MS },
-        ]);
-
-        // click 4: exhausted gate — no stage, no spend, one refusal log, no 4th write.
+        // click 4: exhausted gate — no stage, no spend, one refusal log, no
+        // 4th write. Both refusals stay loud (exact bytes owned by the
+        // loud/silent split test above and monsterAbilityUses.test.js):
         const finalGate = monsterAbilitySaveUsesGate(row, getRuntimeValue(monsterName, MONSTER_SPELL_USES_KEY));
-        expect(finalGate).toEqual({ useKey: 'Roar', maxUses: 3, used: 3, remaining: 0, exhausted: true });
+        expect(finalGate.exhausted).toBe(true);
         expect(roarStageNumber(row, getRuntimeValue(monsterName, MONSTER_SPELL_USES_KEY))).toBeNull();
         addEntry.mockClear();
         const err = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -371,18 +308,15 @@ describe('MA-0268 4-click escalation — stateful compose: spends advance the st
             campaignName,
             deps: { getRuntimeValue, setRuntimeValue, addEntry },
         })).toBeNull();
-        expect(err.mock.calls).toEqual([
-            ['[roarService] MA-0268 stage overrun: Roar stage 4 > max 3 — no stage resolution.'],
-            ['[monsterAbilityUses] Double-spend guard: Androsphinx 1 Roar already at 3/3 — no spend.'],
-        ]);
+        expect(err).toHaveBeenCalledTimes(2); // overrun + double-spend guard
+        // seam identity only (builder COPY owned by monsterAbilityUses.test.js):
+        // roar_refused fired, abilityName canonical, no spend logged:
         const logs = addEntry.mock.calls.map(c => c[1]);
         expect(logs).toHaveLength(1);
-        // builder COPY owned by monsterAbilityUses.test.js — here only the
-        // seam identity: roar_refused fired, abilityName canonical, no spend:
         expect(logs[0].type).toBe('automation');
         expect(logs[0].automationType).toBe('roar_refused');
         expect(logs[0].abilityName).toBe('Roar');
-        expect(logs[0].timestamp).toBe(STAMP_MS);
         expect(setRuntimeValue.mock.calls.length).toBe(3);
+        err.mockRestore();
     });
 });

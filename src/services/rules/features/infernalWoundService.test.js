@@ -1,19 +1,20 @@
-// @maintained-by-ai 2026-10-21
-// MA-0367 sole-real-body owner (turnStartEffects.infernal-wound.test.js:27 pins the
-// dispatch with the service MOCKED; THIS file runs the real body of every export).
-// REAL, unmocked: targetEffectDefinitions — registerTargetEffect merge semantics at
-// :1492-1506 (target+effect+source find; extraProps.duration overwrites the
-// 'concentration' default) and the registry row at :258. Fakes are argument-keyed
-// strict: wrong-campaign or unknown-store reads THROW. Fixed-stub dice tables pin
-// die structure + exact arithmetic (never real rolls, never in-range-only). Write
-// budgets are exact full tuples incl skipSync POSITION (arity 4 = broadcasts live
-// HP; arity 5 true = SSE-echo suppression). Logs asserted byte-exact, survivors
-// never logged. No clocks: the close clock (owner duration law 2026-11-29:
+// @maintained-by-ai 2026-12-12
+// MA-0367 sole-real-body owner: every sibling lane either MOCKS this service
+// (dispatch pins) or delegates its internals here (saveProcessing.infernal-
+// wound.test.js) — THIS file runs the real body of every export. REAL,
+// unmocked: targetEffectDefinitions (registerTargetEffect merge semantics:
+// target+effect+source find; extraProps.duration overwrites the 'concentration'
+// default) and targetEffectsBucket (drain-to-evict te writes). The
+// infernal_wound registry row (label/icon/cls/fields/defaults) is pinned in
+// targetEffectDefinitions.test.js — not re-pinned here. Fakes are
+// argument-keyed strict: wrong-campaign or unknown-store reads THROW.
+// Fixed-stub dice tables pin die structure + exact arithmetic (never real
+// rolls). Write budgets are exact full tuples incl skipSync POSITION (arity 4
+// = broadcasts live HP; arity 5 true = SSE-echo suppression). Logs asserted
+// byte-exact. No game clocks: the close clock (owner duration law 2026-11-29:
 // FINITE 10 rounds = the authored 1 minute at 1 round = 6 seconds + the
-// until:'combat' sweep marker, swept at a new initiative roll / short rest /
-// long rest — maturity OR sweep, whichever hits first) lives in
-// expirationQueue; the only
-// Date.now() here is log metadata.
+// until:'combat' sweep marker, maturity OR sweep whichever hits first) lives
+// in expirationQueue; the only Date.now() here is log metadata.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const CAMPAIGN = 'test-campaign';
@@ -113,7 +114,6 @@ import {
     removeInfernalWoundOnHeal,
     cancelInfernalWoundAfterSaveSuccess,
 } from './infernalWoundService.js';
-import { getEffectDefinition } from '../../combat/conditions/targetEffectDefinitions.js';
 
 beforeEach(() => {
     vi.resetAllMocks(); // vitest 4 retains creation impls — explicit re-seed below
@@ -163,8 +163,6 @@ describe('MA-0367 grantInfernalWound', () => {
             { type: 'automation', automationType: 'infernal_wound_granted', characterName: 'Hero', sourceName: DEVIL, abilityName: 'Infernal Glaive', description: "Hero failed Bearded Devil 1's Infernal Glaive save (DC 12) — Infernal Wound: loses 1d10 Hit Points at the start of each of its turns (closes after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier). Closes on any healing or a DC 12 Wisdom (Medicine) action (GM-enforced — badge ×)." },
             { type: 'automation', automationType: 'infernal_wound_granted', characterName: 'Kira', sourceName: DEVIL, abilityName: 'Infernal Glaive', description: "Kira failed Bearded Devil 1's Infernal Glaive save (DC 12) — Infernal Wound: loses 1d10 Hit Points at the start of each of its turns (closes after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier). Closes on any healing or a DC 12 Wisdom (Medicine) action (GM-enforced — badge ×)." },
         ]);
-
-        expect(getEffectDefinition('infernal_wound')).toMatchObject({ label: 'Infernal Wound', icon: 'fa-droplet', cls: 'effect-debuff', fields: ['source', 'dc', 'bleedDie'], defaults: { bleedDie: '1d10' } });
     });
 
     it('already-wounded RAW refusal: no second te, no clock refresh, zero writes on re-fire, byte-exact refused log', async () => {
@@ -186,6 +184,9 @@ describe('MA-0367 grantInfernalWound', () => {
         expect(await grantWound({ attackerName: DEVIL2 })).toEqual({ granted: false, alreadyWounded: true });
         expect(teList()).toEqual(teSnapshot);
         expect(pendingOf(DEVIL2)).toEqual([]);
+        // Refusal is target-scoped, not attacker-scoped: a DIFFERENT devil's
+        // re-fire is refused too, and its log still names the real attacker.
+        expect(addEntryLogs[1].sourceName).toBe(DEVIL2);
     });
 });
 

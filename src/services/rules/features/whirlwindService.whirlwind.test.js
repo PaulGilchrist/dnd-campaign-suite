@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // MA-0610: whirlwindService — SOLE owner of the REAL applyWhirlwindTurnStart
 // body: the Djinni Create Whirlwind turn-START recurring tick. Lane boundary:
 //   - Arming/registration is NOT here: zone dict → te transport bytes live in
@@ -307,43 +307,38 @@ describe('whirlwindService — MA-0610 turn-START tick consumer (Djinni whirlwin
         expect(logs[3].description).toBe('Bandit 1 is Restrained in the whirlwind\'s whirlwind — takes 19 Thunder damage (6d6) at the start of its turn (turn-end repeat save still to come; zone concentration, 20-ft/turn movement and the once-per-turn save latch are GM-enforced).');
     });
 
-    it('Restrained gate never rolls: real near-miss containment store, empty store, and non-array string form', async () => {
-        seed('campaign', 'targetEffects', [te()]);
-        seed(BANDIT, 'activeConditions', ['grappled', 'prone']); // REAL near-miss conditions
-        await applyWhirlwindTurnStart(BANDIT, CAMPAIGN);
-
-        seed(BANDIT, 'activeConditions', 'restrained'); // non-array string — Array.isArray guard inert
-        await applyWhirlwindTurnStart(BANDIT, CAMPAIGN);
-
-        // diceQueue empty — ANY roll attempt THROWS (loud, not silent).
-        expect(diceCalls).toEqual([]);
-        expect(reads).toEqual([
-            'campaign.targetEffects', `${BANDIT}.activeConditions`,
-            'campaign.targetEffects', `${BANDIT}.activeConditions`,
-        ]);
-        expect(runtimeWrites).toEqual([]);
-        expect(cacheWrites).toEqual([]);
-        expect(storageWrites).toEqual([]);
-        expect(logs).toEqual([]);
-        expect(events).toEqual([]);
-    });
-
-    it('te filter inert: foreign effect / foreign target / effect-less / null entries and undefined activeName', async () => {
+    it('no-op gate chain: undefined activeName, foreign te rows, near-miss and non-array conditions never roll, pay, or log', async () => {
+        // Phase A: foreign/malformed te rows only — filter stops at the scan.
         seed('campaign', 'targetEffects', [
             te({ effect: 'constrict_grapple' }),
             te({ target: 'Bandit 2' }),
             { target: BANDIT, source: DJINNI }, // no effect key
             null,
         ]);
-        seed(BANDIT, 'activeConditions', ['restrained']); // Restrained stands, but no matching te
+        seed(BANDIT, 'activeConditions', ['grappled', 'prone']); // REAL near-miss conditions
 
         await applyWhirlwindTurnStart(undefined, CAMPAIGN); // !activeName guard: zero reads
+        await applyWhirlwindTurnStart(BANDIT, CAMPAIGN); // no whirlwind te matches
+
+        // Phase B: matching te now stands, but Restrained does not.
+        seed('campaign', 'targetEffects', [te()]);
+        await applyWhirlwindTurnStart(BANDIT, CAMPAIGN); // near-miss gate
+
+        // Phase C: 'restrained' as a bare string — Array.isArray guard inert.
+        seed(BANDIT, 'activeConditions', 'restrained');
         await applyWhirlwindTurnStart(BANDIT, CAMPAIGN);
 
-        expect(reads).toEqual(['campaign.targetEffects']); // undefined-name paid nothing; filter stopped at the scan
+        // diceQueue empty — ANY roll attempt THROWS (loud, not silent);
+        // cs never armed — any loadCombatSummary call THROWS too.
         expect(diceCalls).toEqual([]);
+        expect(reads).toEqual([
+            'campaign.targetEffects', // Phase A scan (undefined name read nothing)
+            'campaign.targetEffects', `${BANDIT}.activeConditions`, // Phase B
+            'campaign.targetEffects', `${BANDIT}.activeConditions`, // Phase C
+        ]);
         expect(runtimeWrites).toEqual([]);
         expect(cacheWrites).toEqual([]);
+        expect(storageWrites).toEqual([]);
         expect(logs).toEqual([]);
         expect(events).toEqual([]);
     });

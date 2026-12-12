@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 // BUG CLA-130 rest-lane lock: 2024 Paladin lv5 Faithful Steed (classes.json
 // free_spell uses:1 recharge:"long_rest") spends `_Faithful_Steed_freeCastCount`
 // to 0 via spellPreparationService.adjustRechargeCounter. The spent 0 must
@@ -6,14 +6,17 @@
 // atomic batch (null = available: featureFreeCastCount `stored ?? uses` fallback
 // re-arms the Free Cast badge). Family rule (CLA-096/099/130): every feature-keyed
 // `_<Feature>_freeCastCount` latch derived from disk class data must re-arm in the
-// LR batch or the free use dies permanently. Badge-authorization semantics are owned
-// by spellPreparationService.cla130-faithful-steed.test.js; the summon spawn lane by
+// LR batch or the free use dies permanently — pinned here as the disk-scanned
+// FAMILY proof (a latch missing from LONG_REST_RESOURCES is invisible to the
+// registry loop in restRules-longRest.test.js, which only iterates registered
+// keys; gated-owner skips and the setRuntimeValue writer lanes are owned there
+// too). Badge-authorization semantics are owned by
+// spellPreparationService.cla130-faithful-steed.test.js; the summon spawn lane by
 // findSteedSummon.test.js (#1156 family). This file pins ONLY the rest-lane bytes.
 // Mock surface mirrors sibling cla048/cla096/cla099/cla140 rest-lane tests verbatim.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import classes5e from '../../../../public/data/classes.json' with { type: 'json' };
 import classes2024 from '../../../../public/data/2024/classes.json' with { type: 'json' };
-import { getLongRestResources } from './restRules-constants.js';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     deleteRuntimeKey: vi.fn(),
@@ -119,21 +122,20 @@ describe('CLA-130 Faithful Steed free-cast latch rest-lane contract', () => {
   });
 
   it('canon: 2024 classes.json Faithful Steed is a once-per-Long-Rest free Find Steed', () => {
-    const keys = freeCastLatchKeys(classes2024);
-    // Scanner health + data anchor: the row exists, is a long-rest free_spell of
-    // Find Steed with uses:1, and its cast-time latch key spells exactly
-    // `_Faithful_Steed_freeCastCount` (name→key derivation mirrors spellPreparationService).
-    expect(keys.has(STEED_LATCH)).toBe(true);
-    let auto = null;
+    let feature = null;
     const walk = (node) => {
-      if (auto || !node || typeof node !== 'object') return;
-      if (node.name === 'Faithful Steed' && node.automation?.type === 'free_spell') { auto = node.automation; return; }
+      if (feature || !node || typeof node !== 'object') return;
+      if (node.name === 'Faithful Steed' && node.automation?.type === 'free_spell') { feature = node; return; }
       (Array.isArray(node) ? node : Object.values(node)).forEach(walk);
     };
     walk(classes2024);
-    expect(auto.spell).toBe('Find Steed');
-    expect(auto.uses).toBe(1);
-    expect(auto.recharge).toBe('long_rest');
+    // Data anchor: the disk row keeps the CLA-130 shape (a once-per-Long-Rest
+    // free Find Steed). The latch-key derivation is pinned by the family scan
+    // below, which derives keys from the same disk names.
+    expect(feature, 'Faithful Steed free_spell row must exist in 2024 classes.json').toBeTruthy();
+    expect(feature.automation.spell).toBe('Find Steed');
+    expect(feature.automation.uses).toBe(1);
+    expect(feature.automation.recharge).toBe('long_rest');
   });
 
   it('a spent latch (0) survives a Short Rest with ZERO writes — re-arm stays closed (RAW: Long Rest only)', async () => {
@@ -148,36 +150,18 @@ describe('CLA-130 Faithful Steed free-cast latch rest-lane contract', () => {
     expect(setRuntimeValue.mock.calls.filter(c => c[1] === STEED_LATCH)).toHaveLength(0);
   });
 
-  it('applyLongRest nulls every _<Feature>_freeCastCount latch — disk-scanned family AND registry — in the atomic batch', async () => {
-    vi.mocked(getRuntimeValue).mockImplementation((_name, key) =>
-      key === STEED_LATCH ? 0 : undefined);
-
-    // improve ghost-keys: two latches on the LR list are GATED owned-only
-    // seeds (_Star_Map_freeCastCount, _Steps_of_the_Fey_freeCastCount —
-    // trackedResources.js GATED_TRACKED_KEYS). The batch skips them for
-    // characters that do not carry them in `_trackedResources`; this
-    // fixture registers the owner state so the CLA-130 full-family proof
-    // still fires. Non-owner skip arms are pinned in restRules-longRest
-    // .test.js; every other latch keeps the unconditional fan-out.
-    await applyLongRest({
-      ...makeStats(),
-      _trackedResources: {
-        _Star_Map_freeCastCount: { current: 2, max: 2 },
-        _Steps_of_the_Fey_freeCastCount: { current: 1, max: 1 },
-      },
-    }, CAMPAIGN);
+  it('applyLongRest null-re-arms the whole disk-scanned _<Feature>_freeCastCount family in the atomic batch', async () => {
+    await applyLongRest(makeStats(), CAMPAIGN);
 
     const diskKeys = [...freeCastLatchKeys(classes5e), ...freeCastLatchKeys(classes2024)];
-    // CLA-130 family floor: Faithful Steed, Contact Patron, Misty Wanderer,
-    // Paladin's Smite and Favored Enemy latches must all be visible to the scan.
+    // Scanner health + family floor: the 5e/2024 Paladin-Warlock family (Faithful
+    // Steed, Contact Patron, Misty Wanderer, Paladin's Smite, Favored Enemy) must
+    // be visible to the scan so the coverage loop below cannot pass vacuously.
+    expect(new Set(diskKeys).size, 'disk latch scan must see the CLA-130 family').toBeGreaterThanOrEqual(5);
     expect(diskKeys).toContain(STEED_LATCH);
-    expect(diskKeys).toContain('_Contact_Patron_freeCastCount');
-    expect(new Set(diskKeys).size).toBeGreaterThanOrEqual(5);
 
     const updates = batchFor('ElderPaladin');
-    const latches = new Set([...diskKeys,
-      ...getLongRestResources().filter(k => k.endsWith('_freeCastCount'))]);
-    for (const key of latches) {
+    for (const key of diskKeys) {
       expect(updates, `${key} must be null-re-armed or the free use dies permanently`).toHaveProperty(key, null);
     }
   });

@@ -1,31 +1,28 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // CLA-404: Beast Spells (Druid lv18 passive) — lane: blockChecks.js BEAST-FORM
-// BLOCKING face. Disk identity (#1362, read 2026-10-21): BOTH catalogs carry the
-// row — public/data/classes.json class_levels[17].features[0] and
-// public/data/2024/classes.json class_levels[17].features[0], each with
-// automation {type:'passive_rule', effect:'beast_spells'} (2014 lv18, 2024 lv18;
-// not renamed). The consumer is ruleset-agnostic: blockChecks.js:9-10 never reads
-// `rules`, so one byte-shape serves both.
+// BLOCKING face, module-direct through the PUBLIC seam checkBlockedBySpellcastingBuff
+// (beastSpellsAllowsCast was demoted module-local, fix#300 — no direct-import rows).
+// Disk identity (re-verified 2026-12-12): BOTH catalogs carry the row —
+// public/data/classes.json and public/data/2024/classes.json, Druid
+// class_levels[17].features[0] "Beast Spells", automation
+// {type:'passive_rule', effect:'beast_spells'} (lv18 in both rulesets, not
+// renamed). The gate never reads `rules`, so one byte-shape serves both.
 //
-// OWNERSHIP SPLIT vs #1450 (materialComponents.js, cited verbatim there): the
-// text-detector internals (COSTLY_OR_CONSUMED_MATERIAL_RE
-// /(\d[\d,]*\s*(?:gp|gold)|worth|consumes)/i, case-fold, Aid free-text false
-// side, 33-row registry) are #1450's lane — NOT re-derived here. This lane pins
-// the blockChecks WIRING: which cast attempts the beast-form gate + detector
-// verdict combos block, exact refusal message bytes, refusable-vs-passthrough,
-// and the missing-material-text silent-allow (#1441-family).
+// OWNERSHIP SPLIT: detector internals (COSTLY_OR_CONSUMED_MATERIAL_RE, registry
+// rows, case-folding, false sides) = materialComponents.test.js (#1450) — NOT
+// re-derived here; the detector runs REAL (unmocked) on this lane's caller path.
+// No-blocking-buff face + Rage stance_refused bytes = blockChecks.test.js (B1/B2).
+// Hub gate ORDER + downstream short-circuit = spellCastService.execute.test.js.
+// This lane pins the blockChecks WIRING: which cast attempts the beast-form gate
+// blocks, exact refusal message bytes, refusable-vs-passthrough, and the
+// missing-material-text silent-allow.
 //
 // 4-QUADRANT TABLE (beastSpells passive × costly/consumed material):
-//   holder × free     → null (allow, no log)                 [gate: allow]
-//   holder × costly   → material refusal (text or registry)  [gate: 2 rows]
-//   holder × M, no cost text, no registry row → null         [gate: passthrough]
-//   non-holder × any  → blanket form refusal (CLA-391)       [gate: no-passive]
-// Hub gate ORDER of this seam vs other blockers lives at execution/index.js:652
-// REAL-chain (#1454 lane) + modals refusal pins (#1457) — module-direct only here.
-// fix#300 (#1465 external-dead census): beastSpellsAllowsCast demoted module-local
-// in blockChecks.js (zero external production importers; fix#294 shape) — the former
-// direct-import truth table now runs through the PUBLIC seam checkBlockedBySpellcastingBuff
-// (fix#82 coordinated, same pass).
+//   holder × free/M-no-cost/null-spell  → null, no log        [tests 1]
+//   holder × costly (text or registry)  → material refusal    [test 2]
+//   non-holder × any (incl. costly)     → blanket form refusal [test 3]
+//   passive matrix: absent/wrong-effect/wrong-type/missing automation all take
+//   the blanket branch (test 3); unnamed buff → 'Shape-Shift' fallback.
 // NO-CLOCK: blocking here is instantaneous — no timers, no game clock (#mandatory).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -85,8 +82,8 @@ const { getActiveBuffs } = await import('../../../../combat/buffs/buffService.js
 const { checkBlockedBySpellcastingBuff } = await import('./blockChecks.js');
 
 /* ------------------------------------------------------------------ */
-/*  Fixtures — disk-faithful bytes (fabricated-shape ban #1455/57/  */
-/*  58/63): every spell below is a REAL row in its cited catalog.   */
+/*  Fixtures — disk-faithful bytes (fabricated-shape ban): every      */
+/*  spell below is a REAL row in its cited catalog.                   */
 /* ------------------------------------------------------------------ */
 
 const WILD_SHAPE_BUFF = { name: 'Wild Shape', effect: 'shape_shift', blocksSpellcasting: true };
@@ -109,8 +106,8 @@ const SUMMON_BEAST = {
   material: 'a feather, tuft of fur, and fish tail inside a gilded acorn worth 200+ GP',
 };
 // Acid Arrow — 5e disk bytes: real M component, NO cost text, NO registry row.
-// Passthrough-quadrant fixture (silent-allow, sanctioned by blockChecks.js:23-25
-// + materialComponents.js CLA-404 comment: cost/consumption lives only in text).
+// Passthrough-quadrant fixture (silent-allow, sanctioned by the materialComponents
+// CLA-404 comment: cost/consumption lives only in text).
 const ACID_ARROW_5E = {
   name: 'Acid Arrow',
   level: 2,
@@ -125,15 +122,24 @@ beforeEach(() => {
 });
 
 describe('checkBlockedBySpellcastingBuff — Beast Spells gate quadrants (CLA-404)', () => {
-  it('passive holder + free-component spell → allowed in Beast form, ruleset-agnostic, with zero log calls', async () => {
-    expect(await checkBlockedBySpellcastingBuff(GUIDANCE, lv18Druid(), 'test-campaign')).toBeNull();
-    // 5e twin: same passive bytes, different rules field — module never reads `rules`.
+  it('passive-holder ALLOW face: free-component cantrips in both rulesets, real-M passthrough with no cost text, and the null-spell quirk all return silent null with zero log calls', async () => {
+    // Ruleset-agnostic: the gate never reads `rules` — the 5e twin flows the same.
     const speakWithAnimals5e = { name: 'Speak with Animals', level: 1, rules: '5e', components: ['V', 'S'], material: null };
+    expect(await checkBlockedBySpellcastingBuff(GUIDANCE, lv18Druid(), 'test-campaign')).toBeNull();
     expect(await checkBlockedBySpellcastingBuff(speakWithAnimals5e, lv18Druid(), 'test-campaign')).toBeNull();
+    // Passthrough quadrant (documented silent-allow): a real M component that is
+    // neither cost-texted nor a registry row must NOT be caught by "has M".
+    expect(await checkBlockedBySpellcastingBuff(ACID_ARROW_5E, lv18Druid(), 'test-campaign')).toBeNull();
+    // Quirk pin (silent-null): detector(false) on a null spell → the gate takes
+    // the allow branch BEFORE any spell deref, so the call completes silently
+    // (the detector's own null handling is pinned in materialComponents.test.js;
+    // the gate-side consequence — no throw at spell.name — is owned here).
+    expect(await checkBlockedBySpellcastingBuff(null, lv18Druid(), 'test-campaign')).toBeNull();
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('passive holder + text-detector costly material (Summon Beast disk bytes) → material refusal, exact popup + full log-entry key set', async () => {
+  it('passive-holder DENY face (costly/consumed material): text-detector row pins the exact popup + full log-entry key set; name-only registry row pins the wiring that the FULL spell ref reaches the detector', async () => {
+    // Text-detector row (Summon Beast disk bytes) — full observable shape.
     const result = await checkBlockedBySpellcastingBuff(SUMMON_BEAST, lv18Druid(), 'test-campaign');
     expect(result).toStrictEqual({
       automationPopup: {
@@ -159,28 +165,26 @@ describe('checkBlockedBySpellcastingBuff — Beast Spells gate quadrants (CLA-40
       name: 'Wild Shape',
       description: 'Summon Beast blocked — costly or consumed Material components are not allowed while in Beast form (Beast Spells exception).',
     });
-  });
-
-  it('passive holder + trimmed spell ref (name only) → registry fallback still blocks with material reasoning (#1450 registry, wiring pinned here)', async () => {
-    const result = await checkBlockedBySpellcastingBuff({ name: 'Raise Dead' }, lv18Druid(), 'test-campaign');
-    expect(result.automationPopup.payload.description).toBe(
+    // Registry-fallback wiring row: a trimmed ref (name only, no material text)
+    // still lands in the MATERIAL branch — proves the gate forwards the whole
+    // spell object, so the detector's registry lookup (Raise Dead, owned by
+    // materialComponents.test.js) can fire here. Byte templates above already
+    // pinned; this row pins the branch only.
+    const registryResult = await checkBlockedBySpellcastingBuff({ name: 'Raise Dead' }, lv18Druid(), 'test-campaign');
+    expect(registryResult.automationPopup.payload.description).toBe(
       'Raise Dead requires a Material component with a cost (or one the spell consumes) — Beast Spells does not allow it while Wild_Sage_Druid is in Beast form.'
     );
-    const entry = addEntry.mock.calls[0][1];
-    expect(entry.automationDetail).toBe('material_component');
-    expect(entry.automationType).toBe('shape_shift_refused');
-    expect(entry.description).toBe('Raise Dead blocked — costly or consumed Material components are not allowed while in Beast form (Beast Spells exception).');
+    expect(addEntry).toHaveBeenCalledTimes(2);
+    const registryEntry = addEntry.mock.calls[1][1];
+    expect(registryEntry.automationType).toBe('shape_shift_refused');
+    expect(registryEntry.automationDetail).toBe('material_component');
+    expect(registryEntry.description).toBe('Raise Dead blocked — costly or consumed Material components are not allowed while in Beast form (Beast Spells exception).');
   });
 
-  it('passive holder + real M-component spell with no cost text and no registry row → silent ALLOW (documented passthrough, #1441-family)', async () => {
-    expect(await checkBlockedBySpellcastingBuff(ACID_ARROW_5E, lv18Druid(), 'test-campaign')).toBeNull();
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('no beast_spells passive (empty, wrong-effect, empty) → CLA-391 blanket form refusal; unnamed buff falls back to Shape-Shift name', async () => {
-    // Wrong-effect passive kills effect-mutants of the some() filter.
+  it('non-holder DENY face: absent/wrong-effect/wrong-type/missing automation passives all take the CLA-391 blanket refusal (even for costly spells, with no material detail), and an unnamed blocking buff falls back to the Shape-Shift name', async () => {
+    // Passive matrix — wrong-effect kills effect-mutants of the some() filter,
+    // wrong-type kills type-mutants despite the correct effect byte.
     const hunterLore = druid([{ type: 'passive_rule', effect: 'hunter_lore' }]);
-    // Wrong-type passive kills type-mutants despite correct effect byte.
     const wrongType = druid([{ type: 'class_feature', effect: 'beast_spells' }]);
     for (const stats of [noPassiveDruid(), hunterLore, wrongType]) {
       const result = await checkBlockedBySpellcastingBuff(GUIDANCE, stats, 'test-campaign');
@@ -192,6 +196,26 @@ describe('checkBlockedBySpellcastingBuff — Beast Spells gate quadrants (CLA-40
       expect(entry.automationType).toBe('shape_shift_refused');
       expect(entry.description).toBe('Guidance blocked — Wild_Sage_Druid cannot cast spells while under Wild Shape.');
     }
+    // Golden non-throw guard: automation key absent entirely → blanket popup,
+    // the optional-chained passive read must not throw.
+    await expect(checkBlockedBySpellcastingBuff(GUIDANCE, { name: 'Wild_Sage_Druid' }, 'test-campaign')).resolves.toStrictEqual({
+      automationPopup: {
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Wild Shape',
+          description: 'Guidance cannot be cast while Wild_Sage_Druid is under Wild Shape — no Spellcasting is allowed.',
+        },
+      },
+    });
+    // Costly spell WITHOUT the passive still gets the GENERIC refusal — the
+    // material branch is holder-gated, not spell-gated.
+    const costlyNonHolder = await checkBlockedBySpellcastingBuff(SUMMON_BEAST, noPassiveDruid(), 'test-campaign');
+    expect(costlyNonHolder.automationPopup.payload.description).toBe(
+      'Summon Beast cannot be cast while Wild_Sage_Druid is under Wild Shape — no Spellcasting is allowed.'
+    );
+    const costlyEntry = addEntry.mock.calls.at(-1)[1];
+    expect(costlyEntry.automationDetail).toBeUndefined();
     // Unnamed blocking buff → 'Shape-Shift' fallback bytes.
     getActiveBuffs.mockReturnValue([{ effect: 'shape_shift', blocksSpellcasting: true }]);
     const result = await checkBlockedBySpellcastingBuff(GUIDANCE, noPassiveDruid(), 'test-campaign');
@@ -199,26 +223,5 @@ describe('checkBlockedBySpellcastingBuff — Beast Spells gate quadrants (CLA-40
     expect(result.automationPopup.payload.description).toBe(
       'Guidance cannot be cast while Wild_Sage_Druid is under Shape-Shift — no Spellcasting is allowed.'
     );
-  });
-});
-
-describe('CLA-404 truth table — PUBLIC SEAM (fix#300/#1465: beastSpellsAllowsCast demoted module-local, fix#82 coordinated retarget)', () => {
-  // Every row flows through checkBlockedBySpellcastingBuff with the blocking
-  // WILD_SHAPE_BUFF active (beforeEach): allow-side verdict === null, deny-side
-  // verdict === automationPopup — the demoted helper's boolean maps 1:1 onto the
-  // public gate's observable shape (fix#297 row-9 public-surface pattern).
-  it('holder×free allow; holder×costly and non-holder×any deny; missing automation denies without throwing; null spell silently allows', async () => {
-    // Quadrant rows (disk-faithful fixtures above).
-    await expect(checkBlockedBySpellcastingBuff(GUIDANCE, lv18Druid(), 'test-campaign')).resolves.toBeNull();
-    await expect(checkBlockedBySpellcastingBuff(SUMMON_BEAST, lv18Druid(), 'test-campaign')).resolves.toMatchObject({ automationPopup: { type: 'popup' } });
-    await expect(checkBlockedBySpellcastingBuff(GUIDANCE, noPassiveDruid(), 'test-campaign')).resolves.toMatchObject({ automationPopup: { type: 'popup' } });
-    await expect(checkBlockedBySpellcastingBuff(SUMMON_BEAST, noPassiveDruid(), 'test-campaign')).resolves.toMatchObject({ automationPopup: { type: 'popup' } });
-    // Golden non-throw guard (#1360 family): automation key absent → deny popup, no throw.
-    await expect(checkBlockedBySpellcastingBuff(GUIDANCE, { name: 'Wild_Sage_Druid' }, 'test-campaign')).resolves.toMatchObject({ automationPopup: { type: 'popup' } });
-    // Quirk pin (silent-null): null spell → detector false → ALLOW for passive holders;
-    // the public gate returns null at the allow branch BEFORE any spell deref, so the
-    // call completes silently (materialComponents #1450 pins its own detector(false)
-    // side; the gate-side consequence is owned here).
-    await expect(checkBlockedBySpellcastingBuff(null, lv18Druid(), 'test-campaign')).resolves.toBeNull();
   });
 });

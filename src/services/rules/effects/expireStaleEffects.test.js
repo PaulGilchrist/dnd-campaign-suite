@@ -1,21 +1,18 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // Lane: direct-module + barrel-import entry-point face of expireStaleEffects
 // with the CLEAR side LIVE (real expireForCreature/expireForTarget/
 // clearExpirationEffects run — no mock on the clear path). Maturity truth
 // table, dispatch-arg routing and rewrite payloads are owned by the twin
-// expirations_expireStaleEffects.test.js (#1298) which mocks the clear side
-// to pin the sweep; here the sweep is proven end-to-end against the real
-// handlers. Early exits are owned here (cited by expirations_applyAuraDamage
-// .test.js:15 and the twin header). Phase 3 sleet seam: sleetStormHandler
-// .areaSave.test.js + twin. Phase 5 web: expireStaleEffects.web.test.js.
-// Cited BY: stinkingCloudHandler.areaSave.test.js ("expireStaleEffects.test
-// .js:344-386" — the SP-111 block, preserved at the bottom of this file;
-// range shifted to :292-334 after this pass), clearExpirationEffects.test.js
-// (real-clear consequence face), naturesVeilHandler.test.js (self-targeted
-// Phase 2 face — the :251-280 real invisible-clear owner, preserved).
-// Phase 6 grease: expireStaleEffects.grease.test.js.
-// No-timers policy: the round is read ONLY through the getCurrentCombatRound
-// seam; store fixtures use the exact-payload seedStore pattern (#1294).
+// expirations_expireStaleEffects.test.js which mocks the clear side to pin
+// the sweep; here the sweep is proven end-to-end against the real handlers.
+// Early exits are owned here (cited by expirations_applyAuraDamage.test.js).
+// Cited BY: stinkingCloudHandler.areaSave.test.js (SP-111 consumer-side
+// routing — the block at the bottom of this file). Sibling phase lanes:
+// sleet seam — the twin + expireStaleEffects.immunity-threading.test.js;
+// web — expireStaleEffects.web.test.js; grease — expireStaleEffects.grease
+// .test.js. No-timers policy: the round is read ONLY through the
+// getCurrentCombatRound seam; store fixtures use the exact-payload
+// seedStore pattern (#1294).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -88,9 +85,8 @@ function seedActiveCombat(activeName, currentRound, creatures) {
 }
 
 // ---------------------------------------------------------------------------
-// Early exits — owned here (cited by expirations_applyAuraDamage.test.js
-// and the twin header). Nothing may read or write the store before the
-// combat guards pass.
+// Early exits — owned here (cited by expirations_applyAuraDamage.test.js).
+// Nothing may read or write the store before the combat guards pass.
 // ---------------------------------------------------------------------------
 describe('expireStaleEffects — early exits', () => {
   beforeEach(resetMocks);
@@ -110,20 +106,10 @@ describe('expireStaleEffects — early exits', () => {
 
   it.each([
     { name: 'null', summary: null },
-    { name: 'not-an-object', summary: 'not-an-object' },
-  ])('bails before any store read when combat summary is $name', async ({ summary }) => {
-    getCombatSummary.mockReturnValue(summary);
-
-    await expireStaleEffects('MyCampaign');
-
-    expect(getRuntimeValue).not.toHaveBeenCalled();
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { name: 'missing', summary: {} },
-    { name: 'not an array', summary: { creatures: 'not-an-array' } },
-  ])('bails before any store read when combat summary creatures is $name', async ({ summary }) => {
+    { name: 'not an object', summary: 'not-an-object' },
+    { name: 'missing creatures', summary: {} },
+    { name: 'with non-array creatures', summary: { creatures: 'not-an-array' } },
+  ])('bails before any store read when the combat summary is $name', async ({ summary }) => {
     getCombatSummary.mockReturnValue(summary);
 
     await expireStaleEffects('MyCampaign');
@@ -212,22 +198,27 @@ describe('expireStaleEffects — stale vs fresh entries (real clear)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Self-targeted expirations — scan other stores / own-store expiry with
-// the real condition clear running. Cited owner: the :251 pre-rewrite test
-// (now :224) — real invisible-clear end-to-end, preserved verbatim.
+// Self-targeted expirations — the Phase 2 cross-store scan (an entry stored
+// on ANOTHER creature's queue but targeting the active creature fires
+// whenever the target becomes active, regardless of who owns the entry) with
+// the real condition clear running, plus the corrupt own-store normalization
+// branch of expireForCreature.
 // ---------------------------------------------------------------------------
-describe('expireStaleEffects — self-targeted expirations', () => {
+describe('expireStaleEffects — self-targeted expirations (real clear)', () => {
   beforeEach(() => {
     resetMocks();
     getCurrentCombatRound.mockReturnValue(4);
     getActiveCreatureName.mockReturnValue('RangerGirl');
   });
 
-  it('expires invisible condition when target matches active creature and round is met', async () => {
+  it('expires an invisible condition stored on another creature\'s queue when the target becomes active', async () => {
     seedActiveCombat('RangerGirl', 4, [{ name: 'RangerGirl' }]);
-    getAllStoreKeys.mockReturnValue(['RangerGirl', 'Goblin']);
+    getAllStoreKeys.mockReturnValue(['Goblin']);
     seedStore({
-      'RangerGirl.pendingExpirations': [
+      // RangerGirl's own queue is empty — the strip below can ONLY come from
+      // the Phase 2 cross-store scan of Goblin's queue.
+      'RangerGirl.pendingExpirations': [],
+      'Goblin.pendingExpirations': [
         { target: 'RangerGirl', effects: [{ type: 'condition', condition: 'invisible' }], appliedRound: 3, expiryRounds: 1 },
       ],
       'RangerGirl.activeConditions': ['invisible'],
@@ -235,36 +226,17 @@ describe('expireStaleEffects — self-targeted expirations', () => {
 
     await expireStaleEffects('test-campaign');
 
-    // Should have removed the invisible condition from activeConditions —
-    // via the merged one-write strip lane (§5 MA-0809 law).
+    // Real condition clear ran for the cross-store entry's target via the
+    // merged one-write strip lane (§5 MA-0809 law)...
     expect(setRuntimeObject).toHaveBeenCalledWith(
       'RangerGirl',
       { activeConditions: [] },
       'test-campaign'
     );
-    // Should have cleared the expired entry
-    expect(setRuntimeValue).toHaveBeenCalledWith(
-      'RangerGirl',
-      KEY,
-      [],
-      'test-campaign'
-    );
-  });
-
-  it('keeps self-targeted expiration when round not yet met (zero writes)', async () => {
-    seedActiveCombat('RangerGirl', 4, [{ name: 'RangerGirl' }]);
-    getAllStoreKeys.mockReturnValue(['RangerGirl']);
-    seedStore({
-      'RangerGirl.pendingExpirations': [
-        { target: 'RangerGirl', effects: [{ type: 'condition', condition: 'invisible' }], appliedRound: 3, expiryRounds: 2 },
-      ],
-      'RangerGirl.activeConditions': ['invisible'],
-    });
-
-    await expireStaleEffects('test-campaign');
-
-    // entry survives at round 4 < 3 + 2 — nothing at all is written
-    expect(setRuntimeValue).not.toHaveBeenCalled();
+    // ...exactly one queue write in the whole sweep, rewriting the ENTRY
+    // OWNER's queue empty (not the target's).
+    expect(setRuntimeValue).toHaveBeenCalledTimes(1);
+    expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', KEY, [], 'test-campaign');
   });
 
   it('normalizes the own corrupt store to [] without touching another creature\'s live store', async () => {
@@ -289,69 +261,68 @@ describe('expireStaleEffects — self-targeted expirations', () => {
 
 // ---------------------------------------------------------------------------
 // SP-111 Stinking Cloud turn-start CON saves (Phase 4) — CITED BY
-// stinkingCloudHandler.areaSave.test.js (was :344-386, now :233-270).
+// stinkingCloudHandler.areaSave.test.js for consumer-side routing.
 // ---------------------------------------------------------------------------
 describe('expireStaleEffects — SP-111 Stinking Cloud turn-start saves', () => {
-  beforeEach(() => {
-    resetMocks();
-    getActiveCreatureName.mockReturnValue('Thug 1');
-  });
+  beforeEach(resetMocks);
 
-  it('forces a CON area save when the active creature has a live stinking_cloud te', async () => {
-    seedActiveCombat('Thug 1', 2, [{ name: 'Thug 1' }]);
+  const CLOUD_TRACKING = { saveDc: 18, saveType: 'CON', radius: 20, mapName: 'Cave' };
+  const HERO_STATS = { name: 'Hero', immunities: ['poisoned'] };
+
+  // LIVE PIN: the immunity gate's ONLY stats source is the 5th dispatch arg
+  // (the runtime `computedStats` bucket has no producer and its read is
+  // deleted). A dropped thread or a bucket re-read fails the 5th-arg pin.
+  it.each([
+    {
+      label: 'no roster threaded (monster carrier) — 5th arg undefined',
+      activeName: 'Thug 1',
+      characters: undefined,
+      expectedStats: undefined,
+    },
+    {
+      label: 'roster threaded — computedStats resolved into the 5th arg',
+      activeName: 'Hero',
+      characters: [{ name: 'Hero', computedStats: HERO_STATS }],
+      expectedStats: HERO_STATS,
+    },
+  ])('forces a CON area save at the caster tracking DC/map: $label', async ({ activeName, characters, expectedStats }) => {
+    seedActiveCombat(activeName, 2, [{ name: activeName }]);
     seedStore({
-      'campaign.targetEffects': [{ target: 'Thug 1', effect: 'stinking_cloud', source: 'TestWizard', duration: 'concentration', dc: 18 }],
-      'TestWizard._stinkingCloud_TestWizard': { saveDc: 18, saveType: 'CON', radius: 20, mapName: 'Cave' },
+      'campaign.targetEffects': [{ target: activeName, effect: 'stinking_cloud', source: 'TestWizard', duration: 'concentration', dc: 18 }],
+      'TestWizard._stinkingCloud_TestWizard': CLOUD_TRACKING,
     });
 
-    await expireStaleEffects('test-campaign');
+    await expireStaleEffects('test-campaign', undefined, characters);
 
-    expect(processStinkingCloudAreaSave).toHaveBeenCalledTimes(1);
     // 5-arg dispatch (Option A, bug-zone-save-computedstats-bucket-has-no-
     // producer): caster, carrier, campaign, tracking mapName, roster-resolved
-    // targetStats — undefined here because no characters array was threaded
-    // (monster carrier: the handler's monster leg needs no stats).
-    expect(processStinkingCloudAreaSave).toHaveBeenCalledWith('TestWizard', 'Thug 1', 'test-campaign', 'Cave', undefined);
-  });
-
-  it('threads the roster-resolved targetStats (computedStats || character) into the recurring save', async () => {
-    // LIVE PIN: the immunity gate's ONLY stats source is this threaded param
-    // (the runtime `computedStats` bucket has no producer and its read is
-    // deleted). A dropped thread or a bucket re-read fails the 5th-arg pin.
-    seedActiveCombat('Hero', 2, [{ name: 'Hero' }]);
-    seedStore({
-      'campaign.targetEffects': [{ target: 'Hero', effect: 'stinking_cloud', source: 'TestWizard', duration: 'concentration', dc: 18 }],
-      'TestWizard._stinkingCloud_TestWizard': { saveDc: 18, saveType: 'CON', radius: 20, mapName: 'Cave' },
-    });
-    const heroStats = { name: 'Hero', immunities: ['poisoned'] };
-
-    await expireStaleEffects('test-campaign', 'Hero', [{ name: 'Hero', computedStats: heroStats }]);
-
+    // targetStats.
     expect(processStinkingCloudAreaSave).toHaveBeenCalledTimes(1);
-    expect(processStinkingCloudAreaSave).toHaveBeenCalledWith('TestWizard', 'Hero', 'test-campaign', 'Cave', heroStats);
+    expect(processStinkingCloudAreaSave).toHaveBeenCalledWith('TestWizard', activeName, 'test-campaign', 'Cave', expectedStats);
   });
 
-  it('skips the save when the caster zone tracking is gone (cloud ended)', async () => {
+  it.each([
+    {
+      name: 'the caster zone tracking is gone (cloud ended)',
+      store: {
+        'campaign.targetEffects': [{ target: 'Thug 1', effect: 'stinking_cloud', source: 'TestWizard', duration: 'concentration', dc: 18 }],
+      },
+    },
+    {
+      name: 'the live te sits on another creature, not the active one',
+      store: {
+        'campaign.targetEffects': [{ target: 'Rug', effect: 'stinking_cloud', source: 'TestWizard', duration: 'concentration', dc: 18 }],
+        // tracking seeded ON PURPOSE: a target-filter regression would fire
+        // the save off another creature's te instead of skipping it.
+        'TestWizard._stinkingCloud_TestWizard': CLOUD_TRACKING,
+      },
+    },
+  ])('does not force a CON save when $name', async ({ store }) => {
     seedActiveCombat('Thug 1', 2, [{ name: 'Thug 1' }]);
-    seedStore({
-      'campaign.targetEffects': [{ target: 'Thug 1', effect: 'stinking_cloud', source: 'TestWizard', duration: 'concentration', dc: 18 }],
-    });
+    seedStore(store);
 
     await expireStaleEffects('test-campaign');
 
     expect(processStinkingCloudAreaSave).not.toHaveBeenCalled();
-  });
-
-  it('does not force saves for creatures without a stinking_cloud te', async () => {
-    seedActiveCombat('Thug 1', 2, [{ name: 'Thug 1' }]);
-    seedStore({
-      // the te sits on Rug, not on the active creature
-      'campaign.targetEffects': [{ target: 'Rug', effect: 'stinking_cloud', source: 'TestWizard', duration: 'concentration', dc: 18 }],
-    });
-
-    await expireStaleEffects('test-campaign');
-
-    expect(processStinkingCloudAreaSave).not.toHaveBeenCalled();
-    expect(getRuntimeValue).not.toHaveBeenCalledWith('TestWizard', '_stinkingCloud_TestWizard', 'test-campaign');
   });
 });

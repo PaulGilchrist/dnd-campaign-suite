@@ -1,31 +1,29 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // SP-091 family, RESULTS lane of the direct-service twin (5e, enforce=false via
 // rules-less CLERIC_STATS). Lane split (READ prayerOfHealingService.js to confirm):
-//   - prayerOfHealingService.test.js (base): trigger/name gate, combat-context
-//     failure, selection (caster exclusion, latch refuse, 2024 cap 5, range filter,
-//     distance sort, placedItems fallback), heal_at_slot_level ladder resolution,
-//     clamp application, and the 2024 consume-side setRuntimeBatch stamp bytes.
-//   - prayerOfHealingHandler.test.js: modal/handler confirm lane (latch contract
-//     end-to-end, heal_multi payload, 5e twin byte-inertness on the handler side).
-//   - restRules-longRest.sp091-prayer-latch.test.js (#1311): clear side of the
-//     'prayerOfHealingAffected' latch — never re-pinned here.
-// THIS lane owns the outcome-shape PRODUCED back to the caller for the 5e twin:
-// exact envelope key-set, per-target rows (order, dice rolls, rawTotal-vs-
-// healAmount over-log bytes, delta-0 rows), hp_change log payloads with frozen
-// timestamps, exact applyHealingToTarget args, zero runtime writes (5e inert —
-// writer=base #stamp, clearer=#1311, inert=here: the three-lane byte pair),
-// 5e disk parity cap of SIX (public/data/spells.json "Up to six creatures"),
-// maximization routing (global + per-target), and Fortified Health consumption
-// via finalizePrayerPostCast — load-bearing: massHealingWordHandler.confirm.test.js
-// removed its FH quartet citing THIS file as the service-lane FH owner.
-// Disk identity (verified both rulesets): lv2, no save, 30 ft, Instantaneous,
-// non-concentration => NO CLOCK (latchStamp is a round-counter stamp, never a
-// countdown; 5e lane performs zero latch writes anyway).
-// HP-key census: reads canonical 'currentHitPoints' (service:122) for kept
-// targets; 'hitPoints' would be read ONLY for type:'player' rows (#1393
-// per-target maxHp law) — this lane's creature rows carry maxHp directly, so
-// the strict keyed store fake throws on any other owner/key/campaign/arity — a
-// wrong-key refactor breaks here. Dice fixed-stub queues THROW past the last stub.
+//   - prayerOfHealingService.test.js (base): name gate, pre-combat guards,
+//     selection (caster exclusion, 2024 cap-5, range filter, distance sort,
+//     placedItems fallback), ladder + casting-mod resolution, clamp, #1393
+//     maxHp law (caster-fallback DELETED, loud-skip on unresolved ceilings),
+//     null-roll per-target skip, 2024 consume-side stamp, noTargets arm.
+//   - prayerOfHealingHandler.test.js: modal/handler confirm lane (the
+//     massHealUtils loop + finalizePrayerPostCast FH gate).
+//   - restRules-longRest.sp091-prayer-latch.test.js (#1311): latch CLEAR side.
+// THIS lane owns the 5e-twin OUTCOME SHAPE: exact envelope key-set, per-target
+// rows (order, dice rolls, rawTotal-vs-healAmount, delta-0 rows with the
+// isHealing sign law), hp_change log bytes with frozen timestamps, exact
+// applyHealingToTarget args, ZERO runtime writes (writer=base, clearer=#1311,
+// inert=here), 5e disk parity cap of SIX (public/data/spells.json "Up to six
+// creatures"), maximization routing (global + per-target), and Fortified Health
+// consumption via finalizePrayerPostCast — load-bearing:
+// massHealingWordHandler.confirm.test.js removed its FH quartet citing THIS
+// file; the base lane cites this file for maximization + cap-6. The production
+// caller (triggerSpells.js handlePrayerOfHealing) discards the envelope; the
+// shape is pinned as the module's observable output.
+// HP-key census: the 5e lane reads canonical 'currentHitPoints' ONLY
+// (service:154) — the strict keyed store fake throws on any other
+// owner/key/campaign/arity, so a wrong-key or latch-reading refactor breaks
+// here. Dice fixed-stub queues THROW past the last stub.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { triggerPrayerOfHealing } from './prayerOfHealingService.js';
 
@@ -194,7 +192,6 @@ describe('prayerOfHealingService results lane (5e twin outcome shape)', () => {
         const result = await triggerPrayerOfHealing(SPELL_LV2, undefined, CLERIC_STATS, CAMPAIGN_NAME, MAP_NAME);
 
         // Full envelope: exact key-set + self-consistent producer numbers.
-        expect(Object.keys(result)).toEqual(['targets', 'formula', 'totalHealed', 'rolls', 'rawTotal']);
         expect(result).toEqual({
             targets: [
                 { targetName: 'Ally1', healAmount: 5, rolls: [4, 6], rawTotal: 10 },
@@ -208,7 +205,7 @@ describe('prayerOfHealingService results lane (5e twin outcome shape)', () => {
         });
 
         // Over-log census: rawTotal stays unclamped (10/15/18) while healAmount
-        // clamps (5/15/0) — service:128-129 producer arithmetic.
+        // clamps (5/15/0) — service:160/:165 producer arithmetic.
         // Reads: canonical 'currentHitPoints' only, in target order.
         expect(reads).toEqual([
             ['Ally1', 'currentHitPoints'],
@@ -228,28 +225,25 @@ describe('prayerOfHealingService results lane (5e twin outcome shape)', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(setRuntimeBatch).not.toHaveBeenCalled();
 
-        // hp_change rows: one per target incl. the delta-0 row, full payload bytes.
-        const rows = addEntry.mock.calls.map(c => c[1]);
-        expect(addEntry).toHaveBeenCalledTimes(3);
-        expect(addEntry.mock.calls.map(c => c[0])).toEqual([CAMPAIGN_NAME, CAMPAIGN_NAME, CAMPAIGN_NAME]);
-        expect(rows).toEqual([
-            { type: 'hp_change', targetName: 'Ally1', delta: 5, currentHp: 50, maxHp: 50, isHealing: true, sourceName: 'Cleric', note: 'Prayer of Healing', formula: '2d8 + 3', bonusDetails: undefined, timestamp: FIXED_TS },
-            { type: 'hp_change', targetName: 'Ally2', delta: 15, currentHp: 25, maxHp: 30, isHealing: true, sourceName: 'Cleric', note: 'Prayer of Healing', formula: '2d8 + 3', bonusDetails: undefined, timestamp: FIXED_TS },
-            // Ally3 delta-0 row: the over-log stays, but the isHealing stamp
-            // follows the delta SIGN (healingRoll.js:88 law, 2026-11-14 MM) —
-            // a row that healed nothing never claims isHealing:true.
-            { type: 'hp_change', targetName: 'Ally3', delta: 0, currentHp: 40, maxHp: 40, isHealing: false, sourceName: 'Cleric', note: 'Prayer of Healing', formula: '2d8 + 3', bonusDetails: undefined, timestamp: FIXED_TS },
+        // Log census: one hp_change row per target incl. the delta-0 row, full
+        // payload bytes (campaign arg + payload in ONE exact assertion — any
+        // automation/prayer_of_healing row would fail it; those are
+        // enforcement-only bytes owned by base+handler lanes). Ally3 delta-0
+        // row: the over-log stays, but the isHealing stamp follows the delta
+        // SIGN (healingRoll.js:88 law, 2026-11-14 MM) — a row that healed
+        // nothing never claims isHealing:true.
+        expect(addEntry.mock.calls).toEqual([
+            [CAMPAIGN_NAME, { type: 'hp_change', targetName: 'Ally1', delta: 5, currentHp: 50, maxHp: 50, isHealing: true, sourceName: 'Cleric', note: 'Prayer of Healing', formula: '2d8 + 3', bonusDetails: undefined, timestamp: FIXED_TS }],
+            [CAMPAIGN_NAME, { type: 'hp_change', targetName: 'Ally2', delta: 15, currentHp: 25, maxHp: 30, isHealing: true, sourceName: 'Cleric', note: 'Prayer of Healing', formula: '2d8 + 3', bonusDetails: undefined, timestamp: FIXED_TS }],
+            [CAMPAIGN_NAME, { type: 'hp_change', targetName: 'Ally3', delta: 0, currentHp: 40, maxHp: 40, isHealing: false, sourceName: 'Cleric', note: 'Prayer of Healing', formula: '2d8 + 3', bonusDetails: undefined, timestamp: FIXED_TS }],
         ]);
-        // 5e twin: zero automation-envelope logs (refused/short-rest/range-advisory
-        // are enforcement-only; base+handler lanes own those bytes).
-        expect(rows.some(r => r.type === 'automation' || r.type === 'prayer_of_healing')).toBe(false);
 
         expect(window.dispatchEvent).toHaveBeenCalledTimes(1);
         expect(window.dispatchEvent.mock.calls[0][0].type).toBe('combat-summary-updated');
     });
 
     it('heals exactly six targets and no more — 5e disk parity (public/data/spells.json "Up to six creatures")', async () => {
-        // Non-enforce twin => maxTargets 6 (service:184); the 2024 cap-5 side is
+        // Non-enforce twin => maxTargets 6 (service:225); the 2024 cap-5 side is
         // pinned by prayerOfHealingService.test.js. Seven non-caster creatures:
         // only the first six may be rolled/rowed — queue drains at 6 and THROWS.
         const seven = ['Cleric', 'Ally1', 'Ally2', 'Ally3', 'Ally4', 'Ally5', 'Ally6', 'Ally7'];
@@ -361,22 +355,6 @@ describe('prayerOfHealingService results lane (5e twin outcome shape)', () => {
         expect(markFortifiedHealthUsed).not.toHaveBeenCalled();
     });
 
-    it('returns a zero envelope without logs or writes when every roll fails', async () => {
-        getCombatContext.mockResolvedValue(buildParty(['Cleric', 'Ally1', 'Ally2', 'Ally3'], [60, 50, 30, 40]));
-        seedStore({ Ally1: 10, Ally2: 10, Ally3: 10 });
-        rollExpression.mockImplementation(seedDice([null, null, null]));
-
-        const result = await triggerPrayerOfHealing(SPELL_LV2, {}, CLERIC_STATS, CAMPAIGN_NAME, MAP_NAME);
-
-        expect(result).toEqual({ targets: [], formula: '2d8 + 3', totalHealed: 0, rolls: [], rawTotal: 0 });
-        expect(rollExpression).toHaveBeenCalledTimes(3); // null-roll skip is per-target, loop continues
-        expect(applyHealingToTarget).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled(); // refuse happens before the log write (service:126 precedes :141)
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(setRuntimeBatch).not.toHaveBeenCalled();
-        expect(window.dispatchEvent).toHaveBeenCalledTimes(1);
-    });
-
     it('completes the heal and reports log failures when every addEntry rejects', async () => {
         getCombatContext.mockResolvedValue(buildParty(['Cleric', 'Ally1', 'Ally2'], [60, 50, 30]));
         seedStore({ Ally1: 10, Ally2: 10 });
@@ -397,52 +375,4 @@ describe('prayerOfHealingService results lane (5e twin outcome shape)', () => {
         expect(consoleSpy).toHaveBeenCalledTimes(2);
         expect(consoleSpy.mock.calls.every(c => c[0] === '[prayerOfHealing] Error:')).toBe(true);
     });
-
-    it('#1393 twin: maxHp-less ally is skipped LOUDLY while the rest heal — ledger stays non-negative, caster pool inert', async () => {
-        // PRE-FIX capture (service.orig.js probe, 2026-10-22): maxHp fell back to
-        // the CASTER's hitPoints 5 -> NoMaxAlly row healAmount min(10, 5-0)... the
-        // strict store below had NO NoMaxAlly seed at all, and a 5-HP caster capped
-        // any unresolved row at its own pool; negative deltas (5-HP caster healing a
-        // wounded 20-HP ally => -bytes) polluted totalHealed. POST-FIX: skip +
-        // console.error, healthy ally clamps on its OWN maxHp, zero negative bytes.
-        const ctx = {
-            players: [{ name: 'Cleric', gridX: 1, gridY: 1 }, { name: 'NoMaxAlly', gridX: 2, gridY: 1 }, { name: 'Ally1', gridX: 3, gridY: 1 }],
-            creatures: [{ name: 'NoMaxAlly' }, { name: 'Ally1', maxHp: 20 }],
-            placedItems: [],
-            round: 1,
-        };
-        clearCalls2();
-        getCombatContext.mockResolvedValue(ctx);
-        const reads = seedStore({ Ally1: 10 }); // strict: any NoMaxAlly store read THROWS
-        rollExpression.mockImplementation(seedDice([{ total: 15, rolls: [7, 8] }])); // one roll only
-
-        const result = await triggerPrayerOfHealing(SPELL_LV2, {}, { ...CLERIC_STATS, hitPoints: 5 }, CAMPAIGN_NAME, MAP_NAME);
-
-        expect(consoleSpy).toHaveBeenCalledTimes(1);
-        expect(consoleSpy).toHaveBeenCalledWith('[prayerOfHealingService] Skipping NoMaxAlly: unresolved maxHp (target.maxHp=undefined, type=undefined). No roll, no write, no latch.');
-        // Ally1 rolls 15 into room 10 => clamped to its OWN 20 (never the caster's 5).
-        expect(result).toEqual({
-            targets: [{ targetName: 'Ally1', healAmount: 10, rolls: [7, 8], rawTotal: 15 }],
-            formula: '2d8 + 3',
-            totalHealed: 10,
-            rolls: [7, 8],
-            rawTotal: 15,
-        });
-        expect(reads).toEqual([['Ally1', 'currentHitPoints']]);
-        expect(rollExpression).toHaveBeenCalledTimes(1); // skipped target rolled NOTHING
-        expect(applyHealingToTarget).toHaveBeenCalledTimes(1);
-        expect(applyHealingToTarget).toHaveBeenCalledWith(ctx, 'Ally1', 10, CAMPAIGN_NAME);
-        const rows = addEntry.mock.calls.map(c => c[1]);
-        expect(rows).toHaveLength(1); // skip produced NO log row
-        expect(rows[0]).toEqual({ type: 'hp_change', targetName: 'Ally1', delta: 10, currentHp: 20, maxHp: 20, isHealing: true, sourceName: 'Cleric', note: 'Prayer of Healing', formula: '2d8 + 3', bonusDetails: undefined, timestamp: FIXED_TS });
-        expect(rows.every(r => r.delta >= 0)).toBe(true);
-        // 5e twin write-budget unchanged: zero runtime writes.
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(setRuntimeBatch).not.toHaveBeenCalled();
-    });
 });
-
-function clearCalls2() {
-    [getCombatContext, rollExpression, rollExpressionMaximized, applyHealingToTarget, addEntry, getRuntimeValue]
-        .forEach(m => m.mockClear());
-}

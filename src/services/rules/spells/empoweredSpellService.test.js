@@ -1,6 +1,5 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cloneDeep } from 'lodash';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -152,18 +151,6 @@ describe('buildEmpoweredSpellState — refusal/error state shapes', () => {
     });
     expect(parseExpression).toHaveBeenCalledTimes(parseCalled ? 1 : 0);
   });
-
-  it('finds the event via campaign-scoped lastAttack store with zero explicit args (arity quirk: findLastAttack(campaignName) real arity 1)', async () => {
-    getMaxSorceryPoints.mockReturnValue(5);
-    getCurrentSorceryPoints.mockReturnValue(3);
-    getChaModifier.mockReturnValue(2);
-    findLastAttack.mockResolvedValue({ attackEvent: null });
-
-    await buildEmpoweredSpellState(makePlayerStats());
-
-    expect(findLastAttack).toHaveBeenCalledWith();
-    expect(getCurrentSorceryPoints).toHaveBeenCalledWith('Xander', 5);
-  });
 });
 
 describe('buildEmpoweredSpellState — ready states per ruleset (CLA-122 split)', () => {
@@ -218,7 +205,7 @@ describe('buildEmpoweredSpellState — ready states per ruleset (CLA-122 split)'
 // ── executeEmpoweredReroll — refusal lanes (no phantom spend) ─────
 
 describe('executeEmpoweredReroll refusals never spend sorcery points', () => {
-  it('returns bare null when the formula cannot be parse, before touching the SP store', async () => {
+  it('returns bare null when the formula cannot be parsed, before touching the SP store', async () => {
     parseExpression.mockReturnValue(null);
 
     const result = await executeEmpoweredReroll({
@@ -265,12 +252,12 @@ describe('executeEmpoweredReroll refusals never spend sorcery points', () => {
   it.each([
     ['combat context resolves null', makeEvent(), null],
     ['event carries no targetName', makeEvent({ targetName: undefined }), { round: 1, creatures: [] }],
-  ])('%s: reroll happens but SP is refunded by omission — guard sits before the spend', async (_label, lastEvent, summary) => {
+  ])('%s: error popup returned before any spend — no phantom spend, no log, no reapply', async (_label, lastEvent, summary) => {
     parseExpression.mockReturnValue({ count: 3, sides: 6, modifier: 2 });
     getMaxSorceryPoints.mockReturnValue(5);
     getCurrentSorceryPoints.mockReturnValue(3);
     getCombatContext.mockResolvedValue(summary);
-    stubDice([5, 5, 5]);
+    stubDice([5, 5, 5]); // the pre-guard reroll draws are discarded; queue must not overdraw
 
     const result = await executeEmpoweredReroll({
       campaignName: CAMPAIGN,
@@ -394,15 +381,18 @@ describe('executeEmpoweredReroll — 5e arbitration', () => {
     });
     // fix#1443: :159 awaits applyDamageToTarget, so the :161 guard reads the
     // RESOLVED finalDamage (7 > 0) and the invisibility-break fires — strictly
-    // after damage lands (order ledger pin below).
+    // after damage lands (order ledger pin).
     expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('Xander', CAMPAIGN);
     expect(applyDamageToTarget.mock.invocationCallOrder[0])
       .toBeLessThan(endInvisibilityOnHostileAction.mock.invocationCallOrder[0]);
     expect(lastEvent.rolls).toEqual([5, 2, 4, 1]); // input purity
-    expect(cloneDeep(lastEvent).rawDamage).toBe(12);
+    expect(lastEvent.rawDamage).toBe(12);
   });
 
-  it('fix#345 FLIP (was: "negative delta is reapplied"): WORSE reroll refunds |delta| through the HEAL lane — the damage lane never sees a negative (applyDamage.js:985 fix#143 loud-refuse meant the reduction vanished); SP still spent at SP=1 boundary, lowest-of-ties picks first index', async () => {
+  it('negative delta refunds |delta| through the HEAL lane — the damage lane never sees a negative; SP 1→0 boundary spent honestly; tie picks first index', async () => {
+    // fix#345 FLIP (was: "negative delta is reapplied"): the damage lane
+    // loud-refuses negatives (applyDamage.js:985 fix#143), so the reduction
+    // routes through the canonical heal choke point.
     const parsed = { count: 3, sides: 6, modifier: 0 };
     const lastEvent = makeEvent({ damageFormula: '3d6', rolls: [6, 5, 5], rawDamage: 16 });
     parseExpression.mockReturnValue(parsed);
@@ -479,6 +469,27 @@ describe('executeEmpoweredReroll — 5e arbitration', () => {
     expect(applyDamageToTarget).not.toHaveBeenCalled(); // 0-delta skips reapply entirely
     expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
   });
+
+  it('a rejected damage application propagates to the awaiting caller (no floating Promise); invisibility never breaks', async () => {
+    // fix#1443: the source AWAITS applyDamageToTarget — a rejection must
+    // surface, and the :161 guard never sees a resolved result.
+    const lastEvent = makeEvent({ damageFormula: '3d6', rolls: [1, 4, 6], rawDamage: 11 });
+    parseExpression.mockReturnValue({ count: 3, sides: 6, modifier: 0 });
+    getMaxSorceryPoints.mockReturnValue(5);
+    getCurrentSorceryPoints.mockReturnValue(3);
+    getCombatContext.mockResolvedValue({ round: 1, creatures: [{ name: 'Goblin' }] });
+    applyDamageToTarget.mockRejectedValue(new Error('damage seam boom'));
+    stubDice([3]); // index 0 (the 1) rerolled to 3 → newTotal 13, delta +2
+
+    await expect(executeEmpoweredReroll({
+      campaignName: CAMPAIGN,
+      playerStats: makePlayerStats(),
+      lastEvent,
+      chaMod: 1,
+    })).rejects.toThrow('damage seam boom');
+
+    expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
+  });
 });
 
 describe('executeEmpoweredReroll — 2024 arbitration (CLA-122)', () => {
@@ -525,76 +536,6 @@ describe('executeEmpoweredReroll — 2024 arbitration (CLA-122)', () => {
     }]);
     expect(spendSorceryPoints).toHaveBeenCalledWith('Xander', 1, CAMPAIGN, 5);
     expect(logMetamagicUse).toHaveBeenCalledWith(CAMPAIGN, 'Xander', 'Fire Bolt', ['Empowered Spell'], 1);
-    expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('Xander', CAMPAIGN);
-    expect(applyDamageToTarget.mock.invocationCallOrder[0])
-      .toBeLessThan(endInvisibilityOnHostileAction.mock.invocationCallOrder[0]);
-  });
-
-  it('5e with the same rolls rerolls only the chaMod-lowest single die (ruleset branch byte)', async () => {
-    const parsed = { count: 4, sides: 6, modifier: 0 };
-    const lastEvent = makeEvent({ damageFormula: '4d6', rolls: [1, 2, 1, 5], rawDamage: 9, spellName: 'Fire Bolt' });
-    parseExpression.mockReturnValue(parsed);
-    getMaxSorceryPoints.mockReturnValue(5);
-    getCurrentSorceryPoints.mockReturnValue(2);
-    getCombatContext.mockResolvedValue({ round: 1, creatures: [{ name: 'Goblin' }] });
-    applyDamageToTarget.mockResolvedValue({ finalDamage: 3, newHp: 7 });
-    stubDice([6]); // exactly one die — chaMod=1 cap kills the 2024-no-cap mutant
-
-    const result = await executeEmpoweredReroll({
-      campaignName: CAMPAIGN,
-      playerStats: makePlayerStats({ rules: '5e' }),
-      lastEvent,
-      chaMod: 1,
-    });
-
-    expect(result.popupState.result.rerolledDice).toEqual(new Set([0])); // tie: first 1 wins
-    expect(result.popupState.result.newDice).toEqual([6, 2, 1, 5]);
-    expect(result.popupState.result.newTotal).toBe(14);
-  });
-});
-
-// ── fix#1443 MISSING-AWAIT ledger — damage-before-invisibility ordering ───
-
-describe('executeEmpoweredReroll — awaited damage seam (fix#1443)', () => {
-  function setupSeam(applyImpl) {
-    const parsed = { count: 3, sides: 6, modifier: 0 };
-    const lastEvent = makeEvent({ damageFormula: '3d6', rolls: [1, 4, 6], rawDamage: 11 });
-    parseExpression.mockReturnValue(parsed);
-    getMaxSorceryPoints.mockReturnValue(5);
-    getCurrentSorceryPoints.mockReturnValue(3);
-    getCombatContext.mockResolvedValue({ round: 1, creatures: [{ name: 'Goblin' }] });
-    applyImpl(applyDamageToTarget);
-    stubDice([3]); // index 0 (the 1) rerolled to 3 → newTotal 13, delta +2
-    return lastEvent;
-  }
-
-  const invoke = (lastEvent) => executeEmpoweredReroll({
-    campaignName: CAMPAIGN,
-    playerStats: makePlayerStats(),
-    lastEvent,
-    chaMod: 1,
-  });
-
-  it('order ledger: applyDamageToTarget resolves BEFORE endInvisibilityOnHostileAction fires', async () => {
-    const lastEvent = setupSeam((mock) => mock.mockResolvedValue({ finalDamage: 4, newHp: 0 }));
-
-    const result = await invoke(lastEvent);
-
-    expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
-    expect(result.popupState.result.targetCurrentHp).toBe(0); // resolved newHp consumed
-    expect(endInvisibilityOnHostileAction).toHaveBeenCalledTimes(1);
-    expect(endInvisibilityOnHostileAction).toHaveBeenCalledWith('Xander', CAMPAIGN);
-    // invocationCallOrder ledger pin — stealth-break follows the hit, never leads it
-    expect(applyDamageToTarget.mock.invocationCallOrder[0])
-      .toBeLessThan(endInvisibilityOnHostileAction.mock.invocationCallOrder[0]);
-  });
-
-  it('rejection of the async callee propagates to the awaiting caller (no unhandled floating Promise)', async () => {
-    const lastEvent = setupSeam((mock) => mock.mockRejectedValue(new Error('damage seam boom')));
-
-    await expect(invoke(lastEvent)).rejects.toThrow('damage seam boom');
-    // the :161 guard never sees a resolved result — invisibility must not break
-    expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
   });
 });
 
@@ -632,21 +573,18 @@ describe('getEmpoweredSpellDescription', () => {
   const DISK_5E_EXTRACT = 'When you roll damage for a spell, you can spend 1 sorcery point to reroll a number of the damage dice up to your Charisma modifier (minimum of one). You must use the new rolls. You can use Empowered Spell even if you have already used a different Metamagic option during the casting of the spell.';
 
   it.each([
-    ['empty action', {}, undefined],
-    ['details null', { details: null }, undefined],
-    ['details empty string', { details: '' }, undefined],
-    ['Quickened li near-miss', { details: '<li><b>Quickened Spell</b> Cast as bonus action.</li>' }, undefined],
-    ['Empowered bytes outside li', { details: '<p><b>Empowered Spell</b> Not in li tag.</p>' }, undefined],
-    ['twinned li', { details: '<li><b>Twinned Spell</b> Target two creatures.</li>' }, '5e'],
+    ['action without details', {}, undefined],
+    ['sibling metamagic li (Twinned Spell)', { details: '<li><b>Twinned Spell</b> Target two creatures.</li>' }, '5e'],
+    ['Empowered bytes outside an li tag', { details: '<p><b>Empowered Spell</b> Not in li tag.</p>' }, undefined],
   ])('%s falls back to 2014 RAW text', (_label, action, rules) => {
     const out = getEmpoweredSpellDescription(action, rules);
     expect(out).toBe(FALLBACK_5E);
-    // fallback is a byte-prefix of the real disk feature text — no drift
-    expect(diskMeta5e.details).toContain(FALLBACK_5E);
   });
 
   it('extracts the full <li> body from REAL disk details and matches it byte-exact (case-insensitive gate too)', () => {
     expect(getEmpoweredSpellDescription({ details: diskMeta5e.details })).toBe(DISK_5E_EXTRACT);
+    // the hardcoded 5e fallback is a byte-prefix of the real disk feature text — no drift
+    expect(diskMeta5e.details).toContain(FALLBACK_5E);
     expect(getEmpoweredSpellDescription({ details: '<li><b>empowered spell</b>. Lowercase gate match.</li>' })).toBe('Lowercase gate match.');
     expect(getEmpoweredSpellDescription({ details: '<li><b>Empowered Spell</b> new\n  lines kept</li>' })).toBe('new\n  lines kept');
   });

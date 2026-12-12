@@ -1,52 +1,62 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 /* ------------------------------------------------------------------ */
 /*  spellStats lane — the computeSpellStats PRODUCER face of           */
-/*  execution/index.js:191-222 (+ innate read :692, innate +1 seam     */
-/*  :254). There is no spellStats.js module; this file names the       */
-/*  lane, the unit is index.js's stats block, pinned THROUGH            */
-/*  executeSpellCast at its pass-through seams:                        */
-/*    :704 handleMassSuggestion(spell, spellSaveDc, ...) — every cast   */
-/*    :767 handleNoSavePath({ spellToHit, ... }) — no-DC rows          */
-/*    :409 rollExpression('<expr + MOD>') — spellCastingMod byte       */
-/*    :254 rollDamage context.saveDc — adjudication innate +1          */
-/*    :237 addEntry type:'spell' log — saveDC (pre-innate)             */
-/*  Boundary (declared in spellCastService.execute.test.js:34 /        */
-/*  spellCastService.test.js:38 — "computeSpellStats arithmetic …     */
-/*  execution/spellStats.test.js"): outer lanes send STALE sentinels  */
-/*  (toHit 99 / saveDc 13) and prove TRANSPORT of 9/17; this lane     */
-/*  owns the arithmetic that produces them. savePath.js:139 innate +1  */
-/*  twin is owned by savePath-single-target:444 / savePath-aoe-meta;  */
-/*  MOD-replace mechanics by spellCastService.heal:336.                */
+/*  execution/index.js:234-274 (+ innate read :945, stats call :949).  */
+/*  There is no spellStats.js module; this file names the lane, the    */
+/*  unit is index.js's stats block, pinned THROUGH executeSpellCast    */
+/*  at its pass-through seams:                                         */
+/*    :957  handleMassSuggestion(spell, spellSaveDc, ...) — every cast */
+/*    :1064 handleNoSavePath({ spellToHit, ... }) — no-DC rows         */
+/*    :601/:604 rollExpression('<expr + MOD>') via applyRolledHeal —  */
+/*           spellCastingMod byte (Cure Wounds '1d8 + MOD' heal lane)  */
+/*    :312  runStatusEffectsFallback context.saveDc — adjudication     */
+/*           innate +1                                                 */
+/*    :295-301 logGenericSpellCast — saveDC (pre-innate)               */
+/*  Boundary (declared in spellCastService.execute.test.js:36 /        */
+/*  spellCastService.test.js:40 — "computeSpellStats arithmetic …      */
+/*  execution/spellStats.test.js"): outer lanes send STALE sentinels   */
+/*  (toHit 99 / saveDc 13) and prove TRANSPORT of 9/17; this lane      */
+/*  owns the arithmetic that produces them. savePath.js:107/:139       */
+/*  innate +1 twins are owned by savePath-single-target /              */
+/*  savePath-aoe-meta; the cached-saveDc verbatim arm (:243-245) is    */
+/*  pinned at spellCastService.test.js:252 +                           */
+/*  index.magicalAmbushTransport.test.js (CLA-219 fallback); metaCtx   */
+/*  caller purity by index.generic-metaCtx.test.js; the psychic-       */
+/*  inert components byte by spellCastService.psychic-optin.test.js.   */
 /*                                                                     */
-/*  #1473 pin: computeSpellStats makes spellSaveDc ALWAYS NUMERIC —   */
-/*  computed arm :199 = 8 + prof (never a missing/undefined byte at    */
-/*  any seam); cached arm :201 passes the authored DC through.         */
-/*  #1492 pin: the innate +1 at :254 rides a numeric base today       */
+/*  #1473 pin: computeSpellStats makes spellSaveDc ALWAYS NUMERIC —    */
+/*  computed arm :242 = 8 + prof (never a missing/undefined byte at    */
+/*  any seam); cached arm :244 passes the authored DC through.         */
+/*  #1492 pin: the innate +1 at :312 rides a numeric base today       */
 /*  (17→18); the NaN-latent face lives at savePath.js:139, not here.  */
 /*  #1501 CLA-212 pin: spell.spellCastingAbility stamp (producer      */
 /*  lineage featBuffService.js:617) beats the spellAbilities default   */
-/*  at :695 and recomputes toHit/DC/mod from the named ability row.    */
-/*  #1500 pin: proficiency throw guard :195-198 (kills every            */
-/*  8+prof arithmetic row dead if removed); :192 ?.||0 / :218 ||0.     */
-/*  #1505 pin: metamagicHeighten arrives at :256 as an explicit        */
-/*  `false` byte (never key-absent) for a plain-vanilla caster.        */
+/*  at :948 and recomputes toHit/DC/mod from the named ability row.    */
+/*  #1500 pin: proficiency throw guard :238-241 (kills every          */
+/*  8+prof arithmetic row dead if removed); :235 ?.||0 / :262 ||0.    */
+/*  #1505 pin: metamagicHeighten arrives at :314 as an explicit        */
+/*  `false` byte (never key-absent) for a plain-vanilla caster (:933   */
+/*  fold).                                                             */
 /*  fix#355(b) (#1496) FLIP: the MOD arm's silent fallthrough when a   */
-/*  truthy cantripSpellAbility is ABSENT from abilities is retired —    */
-/*  Row E console.errors the data hole and coalesces to                 */
-/*  spellAbilities.modifier (massHealUtils.js:10-:22 twin; MOD census   */
-/*  now 4/6/0/0/7/+5 control — every byte unique #1348).                 */
+/*  truthy cantripSpellAbility is ABSENT from abilities is retired —   */
+/*  Row E console.errors the data hole and coalesces to                */
+/*  spellAbilities.modifier (massHealUtils.js:10-:22 twin; MOD census  */
+/*  4/6/0/0/7/+5 control — rows C/D share the 0 output BY DESIGN      */
+/*  (distinct null-safety mutants), every other byte unique #1348).    */
 /*                                                                     */
 /*  Fixtures: REAL disk rows (drift-throw if a row disappears) +      */
-/*  runtime PlayerStats shape (abilities:[{name,bonus}] as computed by  */
+/*  runtime PlayerStats shape (abilities:[{name,bonus}] as computed by */
 /*  rulesFactory's PlayerStats; bonus = RAW floor((score-10)/2)).      */
 /*  Mutually distinguishable #1348: massSuggestion-seam DC census      */
-/*  15/17/14/10 (T1,T1b,T1c,T2), noSavePath spellToHit census 9/0     */
-/*  (T4), MOD-byte census '1d8 + 4'/'1d8 + 0'/'1d8 + 6' (T5),          */
-/*  adjudication-context saveDc census 18/17 (T6). Stale sentinels     */
-/*  99/13/6 differ from every computed value so swap-mutants die.      */
-/*  NO-CLOCK: pure compute + inert seam captures; the only Date.now()  */
-/*  lives in the addEntry log stamp (benign, never asserted). No       */
-/*  timers, no clocks. Campaign lockdown: every cast is test-campaign. */
+/*  15/17/10/14 (T1 rows 1-4) + 13 data-hole twin (T5), noSavePath     */
+/*  spellToHit census 9/0/99 (T3 rows 1-3), MOD-byte census            */
+/*  '1d8 + 4'/'1d8 + 6'/'1d8 + 0'/'1d8 + 0' (T4) + 7 hole / +5        */
+/*  control (T5), adjudication-context saveDc census 18/17 (T6).      */
+/*  Stale sentinels 99/13/6 differ from every computed value so       */
+/*  swap-mutants die. NO-CLOCK: pure compute + inert seam captures;    */
+/*  the only Date.now() lives in the addEntry log stamp (benign,       */
+/*  never asserted). No timers, no clocks. Campaign lockdown: every    */
+/*  cast is test-campaign.                                             */
 /* ------------------------------------------------------------------ */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -326,7 +336,7 @@ const W2 = () => makeCaster({
   abilities: makeAbilities({ Strength: 8, Dexterity: 12, Constitution: 14, Intelligence: 18, Wisdom: 12, Charisma: 12 }),
   proficiency: 2,
   level: 3,
-  spellAbilities: { toHit: 99, modifier: 6 }, // no saveDc, no spellCastingAbility — :199 arm
+  spellAbilities: { toHit: 99, modifier: 6 }, // no saveDc, no spellCastingAbility — :237 arm
 });
 
 function services(stats, overrides = {}) {
@@ -342,80 +352,71 @@ function services(stats, overrides = {}) {
 
 /* seam capture helpers — exact, not expect.any */
 const massSuggestionDc = () => handleMassSuggestion.mock.calls.map(c => c[1]);
-const spellLogEntry = () => addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'spell');
+const spellLogs = () => addEntry.mock.calls.map(c => c[1]).filter(e => e.type === 'spell');
+const spellLogEntry = (i = 0) => spellLogs()[i];
 
-describe('executeSpellCast — computeSpellStats producer (index.js:191-222)', () => {
+describe('executeSpellCast — computeSpellStats producer (index.js:234-274)', () => {
   beforeEach(() => {
     vi.clearAllMocks(); // keeps factory impls; re-stamp the two test-mutated ones
     isInnateSorceryActive.mockReturnValue(false);
   });
 
-  it('recomputes spellSaveDc = 8 + ability.mod + proficiency at every DC seam: spell-stamped Wisdom override (:695,:207) wins over the Intelligence default (8+3+4=15 vs 8+5+4=17), a 2024 disk Fireball computes identical arithmetic on its own caster (8+4+2=14), and stale cached saveDc 13 never survives the recompute — while playerStats/metaCtx/spell inputs are never mutated', async () => {
+  it('recomputes spellSaveDc at every producer arm — the spell stamp beats the caster default (WIS 15 vs INT 17 at the :957 seam AND the cast log), a no-ability caster falls through the cached-absent arm to 8 + proficiency (10, always numeric), stale cached saveDc 13 never survives an ability recompute, and playerStats inputs are never mutated', async () => {
     const stats = makeCaster();
-    const metaCtx = { targetName: 'Goblin' };
     const statsSnapshot = cloneDeep(stats);
-    const metaSnapshot = cloneDeep(metaCtx);
 
     // Row 1: spell.spellCastingAbility stamp (featBuffService.js:617 lineage, #1501/#1478)
     const fb = diskRow('Fireball');
     fb.spellCastingAbility = 'Wisdom';
-    await executeSpellCast(fb, { ...metaCtx }, services(stats));
+    await executeSpellCast(fb, { targetName: 'Goblin' }, services(stats));
     expect(handleMassSuggestion).toHaveBeenCalledWith(fb, 15, stats, CAMPAIGN);
     const log1 = spellLogEntry();
     expect(log1.saveDC).toBe(15);
     expect(log1).toMatchObject({ type: 'spell', spellName: 'Fireball', spellLevel: 3, targetName: 'Goblin' });
 
     // Row 2: no spell stamp → spellAbilities.spellCastingAbility default → INT recompute.
-    // Kills "cached saveDc wins" (would be 13) and "spell stamp ignored" (would be 17 here, 13 there).
-    const fb2 = diskRow('Fireball');
-    await executeSpellCast(fb2, { targetName: 'Goblin' }, services(makeCaster()));
-    expect(handleMassSuggestion.mock.calls[1][1]).toBe(17);
-    expect(addEntry.mock.calls.map(c => c[1]).filter(e => e.type === 'spell')[1].saveDC).toBe(17);
+    // Kills "cached saveDc 13 wins" (would be 13) and "spell stamp ignored" (would be 17 here, 13 there).
+    await executeSpellCast(diskRow('Fireball'), { targetName: 'Goblin' }, services(makeCaster()));
+    expect(massSuggestionDc()[1]).toBe(17); // 8 + INT 5 + prof 4
+    expect(spellLogEntry(1).saveDC).toBe(17);
 
-    // Row 3: #1365 dual-ruleset — REAL 2024 disk row on its own W2 caster: arithmetic is
-    // ruleset-invariant in the producer (only lookupFullSpell's URL differs, owned elsewhere).
+    // Row 3 (#1473): W2 carries NO cached saveDc and NO spellCastingAbility anywhere →
+    // the :237-242 computed arm; the DC is always numeric (never undefined at the seam).
+    await executeSpellCast(diskRow('Fireball'), { targetName: 'Goblin' }, services(W2()));
+    expect(massSuggestionDc()[2]).toBe(10); // 8 + prof 2
+    expect(spellLogEntry(2).saveDC).toBe(10);
+
+    // Row 4: stamp WITHOUT a caster default (W2 has no spellAbilities.spellCastingAbility)
+    // — kills a "stamp honoured only when the default exists" mutant; the arithmetic is
+    // ruleset-invariant here (only lookupFullSpell's URL differs, owned elsewhere).
     const fb2024 = diskRow('Fireball', '2024');
     fb2024.spellCastingAbility = 'Intelligence';
-    const w2 = W2();
-    await executeSpellCast(fb2024, { targetName: 'Goblin' }, services(w2));
-    expect(handleMassSuggestion.mock.calls[2][1]).toBe(14);
+    await executeSpellCast(fb2024, { targetName: 'Goblin' }, services(W2()));
+    expect(massSuggestionDc()[3]).toBe(14); // 8 + INT 4 + prof 2
 
-    // purity (#1479/#1505): the caller owns every input object — compute mutates none.
-    expect(metaCtx).toEqual(metaSnapshot);
-    expect(Object.keys(metaCtx)).toEqual(['targetName']); // :680 copies — no metamagicHeighten key written back
+    // purity (#1479): the caller owns every input object — compute mutates none.
+    // (metaCtx caller purity is owned by index.generic-metaCtx.test.js; the
+    // psychic-inert components byte by spellCastService.psychic-optin.test.js.)
     expect(stats).toEqual(statsSnapshot);
-    expect(fb.components).toEqual(['V', 'S', 'M']); // psychic reduction inert without config (:159-167)
   });
 
-  it('computes spellSaveDc = 8 + proficiency through the cached-absent arm :194-199 — always numeric (#1473), never an undefined byte at the :704 seam or the cast log', async () => {
-    const stats = W2(); // spellAbilities {toHit:99, modifier:6}: no saveDc, no spellCastingAbility
-    const fb = diskRow('Fireball');
-    await executeSpellCast(fb, { targetName: 'Goblin' }, services(stats));
-
-    expect(handleMassSuggestion).toHaveBeenCalledTimes(1);
-    const [, dc] = handleMassSuggestion.mock.calls[0];
-    expect(dc).toBe(10); // 8 + prof 2 — numeric guarantee pinned
-    expect(typeof dc).toBe('number');
-    expect(spellLogEntry().saveDC).toBe(10);
-  });
-
-  it('throws and aborts the cast before the early chain and the cast log when saveDc and proficiency are both missing (:195-198 guard, #1500)', async () => {
+  it('throws and aborts the cast before the early chain and the cast log when saveDc and proficiency are both missing (:238-241 guard, #1500)', async () => {
     const stats = W2();
     stats.proficiency = null;
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
       await expect(
-        executeSpellCast(diskRow('Fireball'), { targetName: 'Goblin' }, services(stats)),
+        executeSpellCast(diskRow('Fire Bolt'), { targetName: 'Goblin' }, services(stats)),
       ).rejects.toThrow('playerStats.proficiency is required for spell save DC calculation');
       expect(spy.mock.calls.map(c => c[0])).toContain('[spellCast] executeSpellCast: playerStats.proficiency is missing');
       expect(handleMassSuggestion).not.toHaveBeenCalled();
-      expect(addEntry).not.toHaveBeenCalled(); // :698 log sits after :696 — guard aborts before any byte lands
+      expect(addEntry).not.toHaveBeenCalled(); // :951 log sits after :949 — guard aborts before any byte lands
     } finally {
       spy.mockRestore();
     }
   });
 
-  it('derives handleNoSavePath.spellToHit: recomputed INT row 5+4=9 beats the stale cached 99 (:206), and a caster with null spellAbilities receives the 0 default (:192 ?.||0) with the computed-arm DC alongside', async () => {
+  it('derives handleNoSavePath.spellToHit from all three arms: recomputed INT row 5+4=9 beats the stale cached 99 (:249), a caster with null spellAbilities receives the 0 default (:235 ?.||0), and a caster with NO spellCastingAbility keeps its cached toHit verbatim', async () => {
     const NO_DC_KEYS = ['campaignName', 'characters', 'getTargetInfo', 'mapName', 'metaCtx', 'playerStats', 'rollAttack', 'spellToHit', 'damageType', 'spell'].sort();
 
     // Row 1: REAL Fire Bolt row (no dc) → damage path → no-save seam.
@@ -426,46 +427,50 @@ describe('executeSpellCast — computeSpellStats producer (index.js:191-222)', (
     expect(opts.spellToHit).toBe(9); // 5 + 4 — cached 99 killed
     expect(opts.damageType).toBe('Fire');
 
-    // Row 2: spellAbilities null → toHit falls to the :192 0-default; saveDc falls to :199 (8+4=12).
+    // Row 2: spellAbilities null → toHit falls to the :235 0-default (the ?. at :235/:237
+    // survives too — without it this cast would TypeError).
     handleNoSavePath.mockClear();
     const bare = makeCaster({ spellAbilities: null });
     await executeSpellCast(diskRow('Fire Bolt'), { targetName: 'Goblin' }, services(bare));
-    const opts2 = handleNoSavePath.mock.calls[0][0];
-    expect(opts2.spellToHit).toBe(0);
-    expect(massSuggestionDc()[1]).toBe(12);
+    expect(handleNoSavePath.mock.calls[0][0].spellToHit).toBe(0);
+
+    // Row 3: no spellCastingAbility anywhere (spellCalc.js:157-159 proves the shape —
+    // class.spell_casting_ability absent) → the cached toHit rides verbatim (:235 init).
+    const noAbility = makeCaster({ spellAbilities: { toHit: 99, saveDc: 13, modifier: 6 } });
+    await executeSpellCast(diskRow('Fire Bolt'), { targetName: 'Goblin' }, services(noAbility));
+    expect(handleNoSavePath.mock.calls[1][0].spellToHit).toBe(99);
   });
 
-  it('resolves spellCastingMod for the heal MOD byte from the three fallback arms :211-219: ability-row override 4 (not cached 6), cached modifier 6, undefined-modifier ||0, and null-spellAbilities init 0', async () => {
+  it('resolves spellCastingMod for the heal MOD byte from the fallback arms :262-271: ability-row override 4 (not cached 6), cached modifier 6, undefined-modifier ||0, and null-spellAbilities init 0', async () => {
     const cw = () => diskRow('Cure Wounds'); // REAL row {1:'1d8 + MOD'}, no dc → generic-heal seam
 
-    // Row A: spellAbilities default overridden to Charisma (+4) matched at :212-215 → 4,
-    // kills cached-modifier-first (:218 would give 6).
+    // Row A: spellAbilities default overridden to Charisma (+4) matched at :264-267 → 4,
+    // kills cached-modifier-first (:262 would give 6).
     await executeSpellCast(cw(), { targetName: 'Goblin' }, services(makeCaster({
       spellAbilities: { spellCastingAbility: 'Charisma', toHit: 99, saveDc: 13, modifier: 6 },
     })));
     expect(rollExpression).toHaveBeenCalledWith('1d8 + 4');
-    expect(massSuggestionDc()[0]).toBe(16); // 8 + CHA 4 + prof 4 (:207 recompute, not cached 13)
 
-    // Row B: no spellCastingAbility, cached modifier 6 → :218 arm.
+    // Row B: no spellCastingAbility, cached modifier 6 → :262 arm.
     await executeSpellCast(cw(), { targetName: 'Goblin' }, services(makeCaster({
       spellAbilities: { toHit: 99, saveDc: 13, modifier: 6 },
     })));
     expect(rollExpression).toHaveBeenLastCalledWith('1d8 + 6');
 
-    // Row C: modifier absent → :218 ||0 swallows undefined to 0 ('1d8 + undefined' mutant dies).
+    // Row C: modifier absent → :262 ||0 swallows undefined to 0 ('1d8 + undefined' mutant dies).
     await executeSpellCast(cw(), { targetName: 'Goblin' }, services(makeCaster({
       spellAbilities: { toHit: 99, saveDc: 13 },
     })));
     expect(rollExpression).toHaveBeenLastCalledWith('1d8 + 0');
 
-    // Row D: spellAbilities null skips :217 entirely → :211 init 0 (:199 gives DC 8+4=12).
+    // Row D: spellAbilities null → :948 default absent (no stamp on the disk row
+    // either) so :264 is skipped; :262 ?.modifier → undefined → ||0 → 0.
     await executeSpellCast(cw(), { targetName: 'Goblin' }, services(makeCaster({ spellAbilities: null })));
     expect(rollExpression).toHaveBeenLastCalledWith('1d8 + 0');
-    expect(massSuggestionDc()[3]).toBe(12);
   });
 
-  it('FLIPPED #1496 (fix#355(b)) Row E: truthy cantripSpellAbility ABSENT from the abilities list is LOUD — console.error names the defect and the MOD coalesces to spellAbilities.modifier per the massHealUtils.js getSpellCastingMod twin (:10-:22, cached 7 here), never the silent 0 the pre-fix if/else-if shipped; the tolerant DC twin stays byte-unchanged', async () => {
-    // Data-hole shape (attackCalc2024.js:16-:23 findAbility law: absent row = data
+  it('FLIPPED #1496 (fix#355(b)) Row E: truthy cantripSpellAbility ABSENT from the abilities list is LOUD — console.error names the defect, the MOD coalesces to spellAbilities.modifier per the massHealUtils.js getSpellCastingMod twin (:10-:22, cached 7 here), never the silent 0 the pre-fix if/else-if shipped, and the tolerant DC twin keeps the cached saveDc byte-unchanged', async () => {
+    // Data-hole shape (attackCalc2024.js:28-:35 findAbility law: absent row = data
     // hole, log loudly, never fabricate): the featBuffService.js:617-lineage spell
     // stamp / spellAbilities default still NAMES Charisma while the abilities row is
     // stripped (e.g. Admin clear). MOD census #1348: this row's 7 is unique —
@@ -484,8 +489,11 @@ describe('executeSpellCast — computeSpellStats producer (index.js:191-222)', (
       expect(loud[0]).toContain('computeSpellStats');
       expect(loud[0]).toContain('absent from playerStats.abilities');
       expect(loud[0]).toContain('massHealUtils getSpellCastingMod twin');
-      // Lawful default = twin fallback (massHealUtils.js:18-:19), NOT 0:
+      // Lawful default = twin fallback (massHealUtils.js:18-:21), NOT 0:
       expect(rollExpression).toHaveBeenLastCalledWith('1d8 + 7');
+      // The DC twin is tolerant by design (:246-252 keeps the spellAbilities-derived
+      // byte when the named row is absent — no recompute, no throw):
+      expect(massSuggestionDc()[0]).toBe(13);
       // Normal path unchanged (quiet control): named row PRESENT → ability.bonus wins,
       // zero console noise from the new third arm.
       spy.mockClear();
@@ -499,7 +507,7 @@ describe('executeSpellCast — computeSpellStats producer (index.js:191-222)', (
     }
   });
 
-  it('reads innate sorcery at :692 for (name, campaign) and applies the +1 ONLY at the adjudication-context seam :254 — REAL Friends disk row: active 17→18, inactive stays 17, and every other byte of the zero-damage rollDamage envelope (pre-innate 17 at :704 and in the cast log, explicit metamagicHeighten:false #1505, lowercase disk status byte) is exact', async () => {
+  it('reads innate sorcery at :945 for (name, campaign) and applies the +1 ONLY at the adjudication-context seam :312 — REAL Friends disk row: active 17→18, inactive stays 17, and every other byte of the zero-damage rollDamage envelope (pre-innate 17 at :957 and in the cast log, explicit metamagicHeighten:false #1505, lowercase disk status byte) is exact', async () => {
     const envelope = (saveDc) => ({
       name: 'Friends', formula: '0', total: 0, rolls: [], modifier: 0,
       context: {
@@ -516,13 +524,13 @@ describe('executeSpellCast — computeSpellStats producer (index.js:191-222)', (
     const rollDamage = vi.fn();
     await executeSpellCast(diskRow('Friends'), { targetName: 'Goblin' }, services(makeCaster(), { rollDamage }));
     expect(isInnateSorceryActive).toHaveBeenCalledWith('SpellStatsWizard', CAMPAIGN);
-    expect(handleMassSuggestion.mock.calls[0][1]).toBe(17); // :704 carries the PRE-innate DC
+    expect(handleMassSuggestion.mock.calls[0][1]).toBe(17); // :957 carries the PRE-innate DC
     expect(spellLogEntry().saveDC).toBe(17);
     expect(spellLogEntry().concentration).toBe(true);
     expect(rollDamage).toHaveBeenCalledTimes(1);
     expect(rollDamage.mock.calls[0][0]).toEqual(envelope(18)); // #1492: +1 on a numeric base
 
-    // Row 2: innate INACTIVE — kills the always-+1 mutant at :254.
+    // Row 2: innate INACTIVE — kills the always-+1 mutant at :312.
     isInnateSorceryActive.mockReturnValue(false);
     const rollDamage2 = vi.fn();
     await executeSpellCast(diskRow('Friends'), { targetName: 'Goblin' }, services(makeCaster(), { rollDamage: rollDamage2 }));

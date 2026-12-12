@@ -1,19 +1,20 @@
-// @maintained-by-ai 2026-10-21
-// CLA-388 lane: the ONLY tripwire pinning `_Wild_Companion_freeCast` registration.
+// @maintained-by-ai 2026-12-12
+// CLA-388 lane: the ONLY tripwire pinning `_Wild_Companion_freeCast` REGISTRATION.
 // The grant is stamped by WildCompanionModal.jsx (:43/:60, paid-but-unspent Find
 // Familiar array after expending a slot or a Wild Shape use) and re-armed to null by
-// the generic LONG_REST_RESOURCES batch (restRules-constants.js:266) — "the familiar
+// the generic LONG_REST_RESOURCES batch (restRules-constants.js:282) — "the familiar
 // disappears when you finish a Long Rest" (2024 classes.json Druid lv2).
-// Why this lane is NOT subsumed by the base full-set proof (#1312): the disk row is a
-// free_spell with resourceCost "wild_companion" and NO uses/recharge, so the cla130
-// disk scanner skips it (restRules-constants.cla130-faithful-steed.test.js:98), and the
-// key lacks the `_freeCastCount` suffix its registry filter uses (:165) — if the key were
-// ever de-registered, no sibling scan notices and the paid familiar grant survives every
-// Long Rest, violating RAW. The base lane cites this file as CLA-388 owner
-// (restRules-longRest.test.js:16-17). Consume-side (badge prep / clear on cast) is
-// owned by spellPreparationService.wildCompanion.test.js and WildCompanionModal.test.jsx.
+// Why this lane is NOT subsumed by the base full-set proof (#1312): the base loop
+// (restRules-longRest.test.js:174) iterates getLongRestResources() itself, so
+// DE-REGISTERING the key makes it pass vacuously; and the cla130 disk scanner skips
+// this row (no uses/recharge — restRules-constants.cla130-faithful-steed.test.js:102-103)
+// while the key lacks the `_freeCastCount` suffix its filter uses (:104). The disk
+// row's exact bytes + latch-key derivation are drift-pinned stronger (load-time throw)
+// in spellPreparationService.wildCompanion.test.js:112-127 — NOT re-asserted here.
+// The base lane cites this file as CLA-388 owner (restRules-longRest.test.js:16-17).
+// Consume-side (badge prep / clear on cast) is owned by
+// spellPreparationService.wildCompanion.test.js and WildCompanionModal.test.jsx.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import classes2024 from '../../../../public/data/2024/classes.json' with { type: 'json' };
 import { getLongRestResources } from './restRules-constants.js';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -106,26 +107,11 @@ describe('CLA-388 Wild Companion Long Rest reset', () => {
     vi.mocked(getRuntimeValue).mockReturnValue(undefined);
   });
 
-  it('canon: a paid Wild Companion grant is a registered LONG_REST_RESOURCES key the disk scanners cannot see', () => {
-    // Disk anchor: 2024 Druid lv2 Wild Companion is a free_spell Find Familiar paid
-    // with wild_companion resources — no uses/recharge, so the cla130 freeCastCount
-    // scanner never derives this latch and the registry pin below is the sole guard.
-    let auto = null;
-    const walk = (node) => {
-      if (auto || !node || typeof node !== 'object') return;
-      if (node.name === 'Wild Companion' && node.automation?.type === 'free_spell') { auto = node.automation; return; }
-      (Array.isArray(node) ? node : Object.values(node)).forEach(walk);
-    };
-    walk(classes2024);
-    expect(auto, '2024 classes.json must ship the Wild Companion free_spell row').toBeTruthy();
-    expect(auto.spell).toBe('Find Familiar');
-    expect(auto.resourceCost).toBe('wild_companion');
-    expect(auto.uses ?? null).toBeNull();
-    expect(auto.recharge ?? null).toBeNull();
-    // Modal-stamp key derivation (WildCompanionModal.jsx:43/:60) spells exactly this.
-    expect(`_${'Wild Companion'.replace(/\s+/g, '_')}_freeCast`).toBe(GRANT_KEY);
-    // Membership tripwire: de-registering silently strands every paid familiar past
-    // its Long Rest death (base batch loops whatever remains; nothing else names it).
+  it('canon: the paid Wild Companion grant is a registered LONG_REST_RESOURCES key', () => {
+    // Membership tripwire — this lane's sole reason to exist. De-registering the
+    // key silently strands every paid familiar past its Long Rest (RAW violation):
+    // the base batch loops whatever remains, the cla130 disk scan never derives
+    // this latch, and no other test names the key.
     expect(getLongRestResources()).toContain(GRANT_KEY);
   });
 

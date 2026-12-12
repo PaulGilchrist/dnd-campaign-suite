@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cloneDeep } from 'lodash'
 
@@ -9,53 +9,68 @@ import * as runtime from '../../../hooks/runtime/useRuntimeState.js'
 import * as dice from '../../dice/diceRoller.js'
 import * as logService from '../../../services/ui/logService.js'
 import * as silence from '../features/silenceService.js'
-import * as invis from '../features/invisibilityService.js'
-import * as friends from '../features/friendsService.js'
 import * as buffService from '../../combat/buffs/buffService.js'
 import * as rider from './postCastRiderService.js'
 import * as healRider from './postCastHealService.js'
 
 /* ------------------------------------------------------------------ */
 /*  MASTER LANE — barrel spellCastService.js, hub transport face.    */
+/*  Re-scoped 2026-12-12 (trim pass): every fold-out below cites its */
+/*  owner; this lane keeps ONLY the hub-seam contracts no sibling    */
+/*  can pin.                                                          */
 /*                                                                     */
-/*  Identity per #1454 split table: save-DC / range auto-miss /       */
-/*  emp-evoc bake / overchannel / heal-throw slot-null /              */
-/*  corrupt-conditions loud-DEGRADE (fix#126 #1495), ALL through the  */
-/*  REAL hub chain (index.js gates/stamps, damageCalculation.js,       */
-/*  savePath.js single-target branch, triggerSpells.js name gates,    */
-/*  helpers.js, rangeValidation.js, castingTimeUtils.js, blockChecks.js */
-/*  run real; damageUtils.js runs real — these rows never reach        */
-/*  getCombatContext, and fetchCalls [] on the proficiency-abort row   */
-/*  proves it).                                                          */
-/*  Mocked edges mirror the .execute lane canon (#1454): runtime,      */
-/*  dice (faithful null guard, diceRoller.js:78), log, feature         */
-/*  services, riders. Refund keeps only the barrel-call + the 0→1     */
-/*  boundary (#1461 face) — full gate table owned by                   */
-/*  execution/helpers-spellBreaker.test.js:78-110.                     */
+/*  Identity (per #1454 split table, re-scoped):                       */
+/*   - refund BARREL re-export surface — the liveness proof            */
+/*     index.js:1075 + helpers.js:133 cite for the zero-production-   */
+/*     importer export.                                                */
+/*   - cached-saveDc VERBATIM transport — the arm                      */
+/*     spellStats.test.js:22 cites here (arithmetic is spellStats').  */
+/*   - auto-miss REAL producer-position wiring —                       */
+/*     savePath-single-target.test.js:17 cites here.                  */
+/*   - emp-evoc SAVE-lane bake — master bytes cla120:121 cites here   */
+/*     (the .execute lane :355 owns the no-save lane bake).           */
+/*   - overchannel hub arming: 2→3 consume-before-damage order +      */
+/*     context bytes through opts.                                     */
+/*   - corrupt-conditions LOUD-DEGRADE fold byte (fix#126 #1495) —    */
+/*     metamagicHeighten:false through REAL savePath (featureTriggers */
+/*     mocks savePath, so only this lane can observe the byte).       */
+/*  ALL through the REAL hub chain (index.js gates/stamps,            */
+/*  damageCalculation.js, savePath.js single-target branch,           */
+/*  triggerSpells.js name gates, helpers.js, rangeValidation.js,      */
+/*  castingTimeUtils.js, blockChecks.js run real; damageUtils.js      */
+/*  runs real — these rows never reach getCombatContext, and          */
+/*  fetchCalls [] on the refund row proves it). Mocked edges mirror   */
+/*  the .execute lane canon (#1454): runtime, dice (faithful null     */
+/*  guard, diceRoller.js:78), log, feature services, riders.          */
 /*                                                                     */
 /*  FOLDED OUT (owners cited, report-strengthened here):               */
-/*   - old refund rows (2→3, null, -1) ..... execution/helpers-spellBreaker.test.js:78-110 */
+/*   - old refund rows (2→3, null, -1, 0→1) .. execution/helpers-spellBreaker.test.js:121-170 */
 /*   - SP-002 null-activeConditions CONTINUE execution-early-resolutions.test.js:331-350 */
-/*   - computeSpellStats arithmetic ........ execution/spellStats.test.js */
+/*   - computeSpellStats arithmetic: 8+prof fallback + the            */
+/*     proficiency-abort guard (#1500) .... execution/spellStats.test.js:364/:403 */
 /*   - savePath single-target full ctx key-set execution/savePath-single-target.test.js */
 /*   - CLA-134 finalFormula/featsOfChaos transport ... .execute lane #1454 */
 /*   - disk Fireball AoE popup / modal payloads ............ savePath-aoe-* lanes + .noformula-modals */
+/*   - heal slot-null double-null guard (bytes + full census)         */
+/*     ... spellCastService.healingEdgeCases.test.js:408              */
+/*   - corrupt-activeConditions riders/writes/log census              */
+/*     ... spellCastService.featureTriggers.test.js:400               */
+/*   - overchannel roller formula, plain-roll denial, hub 0→1 write . */
+/*     aoeHealingSpecial.test.js:655/:674 (hub) + damageCalculation.test.js:355 (unit) */
+/*   - hostile endFriends/endInvisibility transport + CLA-399 stamp   */
+/*     arm table .......... execution-early-resolutions.test.js (:504 + :465) */
 /*                                                                     */
-/*  FIXTURE TRUTH (this sweep's dead-fixture fix): the old fake        */
-/*  Fireball/BurningHands payloads only reached rollDamage because     */
-/*  the real lookupFullSpell fetch (index.js:176) FAILED in jsdom —   */
-/*  real disk Fireball carries area_of_effect sphere and would flip    */
-/*  every row to the AoE modal. Rows now run REAL disk rows (Blight,  */
-/*  Hellish Rebuke, Cure Wounds) served by a URL-aware fetch stub      */
-/*  (#1454-60 pattern); Hellish Rebuke is the ONLY disk evocation      */
-/*  single-target save spell (dc DEX, 2d10) so emp-evoc/overchannel   */
-/*  reach the single-target rollDamage lane. Positions use the REAL    */
-/*  producer shape {gridX, gridY} (useSpellPositionResolver.js:34) —   */
-/*  the old {x, y} keys made getDistanceFeet return NaN and the        */
-/*  auto-miss pass by coincidence (rangeValidation.js:16-19).           */
+/*  FIXTURE TRUTH: rows run REAL disk rows (Blight, Hellish Rebuke)   */
+/*  served by a URL-aware fetch stub (#1454-60 pattern); Hellish      */
+/*  Rebuke is the ONLY disk evocation single-target save spell (dc    */
+/*  DEX, 2d10) so emp-evoc/overchannel reach the single-target        */
+/*  rollDamage lane. Positions use the REAL producer shape            */
+/*  {gridX, gridY} (useSpellPositionResolver.js:34) — the old {x, y}  */
+/*  keys made getDistanceFeet return NaN and the auto-miss pass by    */
+/*  coincidence (rangeValidation.js:16-19).                           */
 /*                                                                     */
-/*  No-clock policy: NO game timers in this lane; addEntry/log         */
-/*  timestamps live behind the log mock. Campaign is 'test-campaign'   */
+/*  No-clock policy: NO game timers in this lane; addEntry/log        */
+/*  timestamps live behind the log mock. Campaign is 'test-campaign'  */
 /*  on every row (#1456-61 lockdown sweep applied here).               */
 /* ------------------------------------------------------------------ */
 
@@ -76,7 +91,7 @@ vi.mock('../../dice/diceRoller.js', () => ({
 }))
 
 // Graph hygiene: the automation barrel pulls the full handler graph. No disk
-// row run by this lane carries automation.type (disk Blight/HR/CW verified
+// row run by this lane carries automation.type (disk Blight/HR verified
 // automation-free), so handleGenericAutomation (triggerSpells.js:455) never
 // fires and executeHandler is pinned un-called on every damage row.
 vi.mock('../../automation/index.js', () => ({
@@ -231,10 +246,12 @@ describe('spellCastService.js barrel — hub transport lane', () => {
   })
 
   describe('refundSpellBreakerSlot (barrel surface + zero boundary)', () => {
-    // Full gate table (2→3 tuple, arity, null, negative) owned module-direct
-    // by execution/helpers-spellBreaker.test.js:78-110. This row is the
-    // only pin that calls the barrel re-export and the only 0→1 boundary
-    // (gate is `currentSlots == null || currentSlots < 0`, helpers.js:105).
+    // Full gate table (2→3 tuple at lv3, 0→1 zero boundary at lv5, lv9 level
+    // kill, null/undefined/negative guards) owned module-direct by
+    // execution/helpers-spellBreaker.test.js:121-170. This row's unique job
+    // is the BARREL re-export surface — the liveness proof index.js:1075 and
+    // helpers.js:133 cite for the zero-production-importer export — plus the
+    // 0→1 boundary at lv3 (the sibling covers lv5).
     it('refunds the stored 0 slots to exactly 1 through the barrel export', () => {
       runtime.getRuntimeValue.mockReturnValue(0)
 
@@ -275,49 +292,15 @@ describe('spellCastService.js barrel — hub transport lane', () => {
         spellName: 'Blight', saveDC: 13,
       })
       expect(fetchCalls).toEqual(['/data/spells.json'])
-      // applyHostileCastSideEffects transport (index.js:59-69): a hostile
-      // non-friends cast ends Friends/Invisibility and arms Battle Magic.
-      expect(friends.endFriendsOnHostileAction).toHaveBeenCalledWith('TestWizard', CAMPAIGN)
-      expect(invis.endInvisibilityOnHostileAction).toHaveBeenCalledWith('TestWizard', CAMPAIGN)
-      expect(runtime.setRuntimeValue.mock.calls).toEqual([
-        ['TestWizard', 'lastActionSpellCast', 1, CAMPAIGN],
-      ])
+      // Hostile-side transport (endFriends/endInvisibility + the CLA-399
+      // stamp census) is owned by execution-early-resolutions.test.js
+      // (hostile describe :504 + lastActionSpellCast arm table :465) —
+      // not re-pinned here per the #1454 split table.
     })
 
-    it('computes the fallback DC as 8 + proficiency when spellAbilities.saveDc is absent', async () => {
-      const spell = blightDisk()
-      const ctx = makeCtx({
-        playerStats: makePlayerStats({ spellAbilities: { toHit: 9 } }),
-      })
-
-      await executeSpellCast(spell, { slotLevel: 4, targetName: 'Goblin1' }, ctx)
-
-      expect(ctx.rollDamage).toHaveBeenCalledTimes(1)
-      expect(ctx.rollDamage.mock.calls[0][0].context.saveDc).toBe(12)
-    })
-
-    it('aborts before any roll or log when proficiency and saveDc are both missing', async () => {
-      const spell = blightDisk()
-      const ctx = makeCtx({
-        playerStats: makePlayerStats({ proficiency: null, spellAbilities: {} }),
-      })
-
-      await expect(
-        executeSpellCast(spell, { slotLevel: 4, targetName: 'Goblin1' }, ctx),
-      ).rejects.toThrow('playerStats.proficiency is required for spell save DC calculation')
-
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        '[spellCast] executeSpellCast: playerStats.proficiency is missing',
-      )
-      expect(ctx.rollDamage).not.toHaveBeenCalled()
-      expect(ctx.rollAttack).not.toHaveBeenCalled()
-      // The lookup (index.js:689) is paid before stats resolve (index.js:696).
-      expect(fetchCalls).toEqual(['/data/spells.json'])
-      // The only write is the pre-stat Battle Magic stamp; no slot spend.
-      expect(runtime.setRuntimeValue.mock.calls).toEqual([
-        ['TestWizard', 'lastActionSpellCast', 1, CAMPAIGN],
-      ])
-    })
+    // 8+prof fallback arithmetic + the proficiency-abort guard (#1500) are
+    // owned by execution/spellStats.test.js:364 (Row 3) / :403 — the cached
+    // row above owns the TRANSPORT seam they both feed.
   })
 
   describe('range validation — auto-miss lane (master-owned, #1454 split)', () => {
@@ -340,9 +323,9 @@ describe('spellCastService.js barrel — hub transport lane', () => {
         name: 'Blight', formula: '8d8', total: 0, rolls: [], modifier: 0,
       })
       expect(miss.context.isAutoMiss).toBe(true)
-      // rangeValidation.js:90-93 — 30 ft range, long-range 60 ft.
+      // rangeValidation.js:90-93 — 30 ft range, long-range 60 ft. (saveDc in
+      // the miss context: cla389:468 owns that byte; cached arm: golden row.)
       expect(miss.context.rangeReason).toBe('Out of range (200 ft > 60 ft)')
-      expect(miss.context.saveDc).toBe(13)
       expect(ctx.rollDamage.mock.calls[1][0].total).toBe(10)
       expect(dice.rollExpression).toHaveBeenCalledTimes(1)
       expect(dice.rollExpressionMaximized).not.toHaveBeenCalled()
@@ -381,7 +364,14 @@ describe('spellCastService.js barrel — hub transport lane', () => {
   })
 
   describe('overchannel (via hub)', () => {
-    it('maximizes exactly once, increments the use count 2→3 before the damage roll, and writes only the use-count key', async () => {
+    // Roller formula ('2d10 [Overchannel Maximize]' through the maximized
+    // roller, plain-roll denial) + the hub 0→1 write census:
+    // aoeHealingSpecial.test.js:655/:674; compute arithmetic + deny table:
+    // damageCalculation.test.js:355; consumer context key-set:
+    // savePath-single-target.test.js:227. This row keeps ONLY the hub-seam
+    // contract: stored 2→3 single write BEFORE the damage roll, and the
+    // compute output riding into handleSavePath opts as context bytes.
+    it('arms overchannel from the disk passive at the hub: stored 2→3 single write before the damage roll, context bytes ride to rollDamage', async () => {
       const spell = hellishRebukeDisk()
       const ctx = makeCtx({
         playerStats: makePlayerStats({
@@ -396,68 +386,33 @@ describe('spellCastService.js barrel — hub transport lane', () => {
 
       await executeSpellCast(spell, { overchannel: true, slotLevel: 1, targetName: 'Goblin1' }, ctx)
 
-      expect(dice.rollExpressionMaximized).toHaveBeenCalledTimes(1)
-      expect(dice.rollExpressionMaximized).toHaveBeenCalledWith('2d10 [Overchannel Maximize]')
-      expect(dice.rollExpression).not.toHaveBeenCalled()
-      expect(ctx.rollDamage).toHaveBeenCalledTimes(1)
-      const { name, formula, total, rolls, modifier } = ctx.rollDamage.mock.calls[0][0]
-      expect({ name, formula, total, rolls, modifier }).toEqual({
-        name: 'Hellish Rebuke', formula: '2d10 [Overchannel Maximize]', total: 24, rolls: [6, 6, 6, 6], modifier: 0,
-      })
+      // Exact arithmetic 2→3, single write (damageCalculation.js:118-124);
+      // the count is consumed at compute time, BEFORE damage lands.
+      expect(runtime.setRuntimeValue.mock.calls).toEqual([
+        ['TestWizard', 'Overchannel_useCount', 3, CAMPAIGN],
+      ])
+      expect(runtime.setRuntimeValue.mock.invocationCallOrder[0])
+        .toBeLessThan(ctx.rollDamage.mock.invocationCallOrder[0])
       const { context } = ctx.rollDamage.mock.calls[0][0]
       expect(context.overchannelActive).toBe(true)
       expect(context.overchannelUseCount).toBe(3)
       expect(context.overchannelSpellLevel).toBe(1)
-      // Exact arithmetic 2→3, single write (damageCalculation.js:118-124).
-      expect(runtime.setRuntimeValue.mock.calls).toEqual([
-        ['TestWizard', 'Overchannel_useCount', 3, CAMPAIGN],
-      ])
-      // The count is consumed at compute time, BEFORE damage lands.
-      expect(runtime.setRuntimeValue.mock.invocationCallOrder[0])
-        .toBeLessThan(ctx.rollDamage.mock.invocationCallOrder[0])
     })
   })
 
-  describe('healing spells — slot-null defensive throw (master face, #1454)', () => {
-    it('throws before any heal lands when both metaCtx.slotLevel and spell.level are null, logging zero hp_change', async () => {
-      // Defensive shape: real disk Cure Wounds is level 1; custom/homebrew
-      // producers (npcs.json custom rows) can pass level:null. The throw
-      // bytes at index.js:440-442 are owned by this lane per #1454.
-      const spell = { ...cloneDeep(spells5e.find((s) => s.name === 'Cure Wounds')), level: null }
-      const ctx = makeCtx({ getTargetInfo: vi.fn(() => ({ name: 'Ally1' })) })
-
-      await expect(
-        executeSpellCast(spell, { slotLevel: null, targetName: 'Ally1' }, ctx),
-      ).rejects.toThrow('slot level is required for healing spell')
-
-      expect(consoleErrorSpy).toHaveBeenCalledWith(
-        '[spellCast] executeSpellCast: slot level is missing (metaCtx.slotLevel and spell.level) for healing spell',
-      )
-      expect(ctx.rollDamage).not.toHaveBeenCalled()
-      expect(ctx.rollAttack).not.toHaveBeenCalled()
-      // The generic cast log is paid pre-throw (spellLevel null spells 0 —
-      // index.js:241); NO hp_change log and no HP writes follow.
-      expect(logService.addEntry).toHaveBeenCalledTimes(1)
-      const [, logEntry] = logService.addEntry.mock.calls[0]
-      expect({ type: logEntry.type, spellName: logEntry.spellName, spellLevel: logEntry.spellLevel, saveDC: logEntry.saveDC }).toEqual({
-        type: 'spell', spellName: 'Cure Wounds', spellLevel: 0, saveDC: null,
-      })
-      expect(runtime.setRuntimeValue.mock.calls).toEqual([
-        ['TestWizard', 'lastActionSpellCast', 1, CAMPAIGN],
-      ])
-      expect(fetchCalls).toEqual(['/data/spells.json'])
-    })
-  })
+  // Heal slot-null double-null guard (throw bytes + console tuple + the full
+  // pre-throw census incl. the generic cast log spellLevel:0 shape) is owned
+  // by spellCastService.healingEdgeCases.test.js:408 — strictly stronger,
+  // never re-pinned here per the #1454 split table.
 
   describe('corrupt caster state — fix#126 loud DEGRADE (#1495)', () => {
-    // null-continue branch owned by execution-early-resolutions.test.js:331-350.
-    // RETIRED ABORT (pre-fix capture, green pre-fix): corrupt non-null
-    // activeConditions REJECTED executeSpellCast at the unguarded ambush read —
-    // whole cast + all post-cast riders dead (#1495). fix#126 self-catches at
-    // the hub (:157-:164/:774, mirroring the fix#119 :817 confusion-await catch):
-    // the resolver's abort bytes stay LOUD, the cast DEGRADES to
-    // metamagicHeighten:false and pays its lane honestly.
-    it('degrades a corrupt non-null activeConditions LOUDLY and completes the cast — resolver byte + hub catch byte, ambush bonus lost, spell lands', async () => {
+    // null-continue branch owned by execution-early-resolutions.test.js:331-350;
+    // the riders-alive/zero-writes/log census owned by
+    // spellCastService.featureTriggers.test.js:400 (its savePath is MOCKED, so
+    // it structurally cannot observe the rollDamage fold byte). This row keeps
+    // ONLY what needs the REAL save lane: the LOUD resolver+hub-catch pair and
+    // the metamagicHeighten:false degrade fold through a completed cast.
+    it('degrades a corrupt non-null activeConditions LOUDLY to metamagicHeighten:false — the cast still lands through the real save lane', async () => {
       const spell = blightDisk()
       const ctx = makeCtx()
       runtime.getRuntimeValue.mockImplementation((_character, key) => {
@@ -467,25 +422,16 @@ describe('spellCastService.js barrel — hub transport lane', () => {
 
       const result = await executeSpellCast(spell, { slotLevel: 4, targetName: 'Goblin1' }, ctx)
 
-      // No rejection — the Blight damage lane completed (transport bytes mirror
-      // the golden save-DC row above).
+      // No rejection — the resolver's LOUD guard byte then the hub catch byte,
+      // and the Blight save lane completed.
       expect(result).toBeNull()
       expect(consoleErrorSpy.mock.calls.map(c => c[0])).toEqual([
         '[spellCast] casterConditions: activeConditions is not an array',
         '[spellCast] Magical Ambush resolution failed:',
       ])
       expect(ctx.rollDamage).toHaveBeenCalledTimes(1)
-      expect(ctx.rollDamage.mock.calls[0][0].context.saveDc).toBe(13)
       // degraded fold byte — explicit false, never absent, never true
       expect(ctx.rollDamage.mock.calls[0][0].context.metamagicHeighten).toBe(false)
-      expect(dice.rollExpression).toHaveBeenCalledTimes(1)
-      expect(dice.rollExpression).toHaveBeenCalledWith('8d8')
-      expect(runtime.setRuntimeValue.mock.calls).toEqual([
-        ['TestWizard', 'lastActionSpellCast', 1, CAMPAIGN],
-      ])
-      expect(fetchCalls).toEqual(['/data/spells.json'])
-      expect(logService.addEntry).toHaveBeenCalledTimes(1)
-      expect(runtime.getRuntimeValue).toHaveBeenCalledWith('TestWizard', 'activeConditions', CAMPAIGN)
     })
   })
 })

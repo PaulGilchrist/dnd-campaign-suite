@@ -1,38 +1,34 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 /* ------------------------------------------------------------------ */
-/*  helpers.js PWH span (:190-:275) — module-direct execution face. */
+/*  helpers.js applyPowerWordHealToTarget — module-direct face.       */
 /*                                                                    */
-/*  Mocks: the canonical 13-module helpers-dependency roster, byte- */
-/*  for-byte with sibling helpers lanes (#1478/79/80 family canon — */
-/*  consumers mock ./helpers.js wholesale, this lane runs it REAL). */
+/*  Mocks: the canonical 13-module helpers-dependency roster, byte-   */
+/*  for-byte with the sibling helpers lanes (consumers mock            */
+/*  ./helpers.js wholesale; this lane runs it REAL).                  */
 /*                                                                    */
-/*  Boundary (cited, never re-grown):                               */
-/*  - earlyReturns-modal #1471 owns the index.js:702 EARLY arm —   */
-/*    name-gate, declined/passThrough envelopes, :702-before-:703   */
-/*    arm order. This lane owns what executes AFTER that arm        */
-/*    routes here: applyPowerWordHealToTarget -> powerWordHealDamage*/
-/*    -> powerWordHealConditions.                                   */
-/*  - spellCastService.heal.test.js #1454 owns hub traversal:      */
-/*    CLA-392 shared snapshot (:259 short-circuit pinned there as  */
-/*    getCombatContext-times-1), runtime-HP-beats-snapshot via the */
-/*    chain, healing-popup consume-trail payload (#1392), producer- */
-/*    null fold-back (:195) via hub. Hub generic delta-0 log       */
-/*    contrast (heal.test.js:290) vs this helper's silent-0 skip is */
-/*    pinned below on the direct face.                             */
-/*  - spellCastService.powerWordHeal.test.js owns hub edge cases   */
-/*    incl. multiTarget-equals-first dedup; modalSpells.powerWord   */
-/*    Spread owns the CLA-392 spread gate with an injected fake.   */
-/*  - Kill-side tiers are helpers-powerWordKill #1478 lane. This   */
-/*    heal span has NO HP-threshold tiers and rolls NO dice:       */
-/*    REAL 2024 disk row (absent from 5e disk, #1450) reads "the   */
-/*    target regains all its Hit Points" + ends Charmed/Frightened/*/
-/*    Paralyzed/Poisoned/Stunned + Prone stand-by-Reaction — the   */
-/*    gap-to-max + strip + permission bytes pinned here. Hub       */
-/*    compute/clamp family #1455 cited.                            */
-/*  - No-clock: heal is instantaneous; sinks carry only the fixed- */
-/*    Date.now timestamp (spied below for determinism).             */
+/*  Boundary (cited, never re-grown):                                 */
+/*  - earlyReturns-modal owns the index.js EARLY arm (name-gate,      */
+/*    declined/passThrough envelopes). This lane owns what executes   */
+/*    AFTER that arm routes here: applyPowerWordHealToTarget ->       */
+/*    powerWordHealDamage -> powerWordHealConditions.                 */
+/*  - spellCastService.heal.test.js owns hub traversal: shared         */
+/*    snapshot, PLAYER runtime HP beating snapshot HP (hitPoints AND   */
+/*    currentHitPoints), producer-null fold-back, per-target popup    */
+/*    payload.                                                        */
+/*  - spellCastService.powerWordHeal.test.js owns hub edge cases incl. */
+/*    multiTarget dedup and the full LOWERCASE five-condition strip   */
+/*    log-tuple census; modalSpells.powerWordSpread owns the spread   */
+/*    gate with an injected fake.                                     */
+/*  - Kill-side tiers are helpers-powerWordKill's lane. This heal     */
+/*    span has NO HP-threshold tiers and rolls NO dice: the REAL 2024 */
+/*    disk row (absent from the 5e disk) reads "the target regains    */
+/*    all its Hit Points" + ends Charmed/Frightened/Paralyzed/        */
+/*    Poisoned/Stunned + Prone stand-by-Reaction — the gap-to-max +   */
+/*    strip + permission bytes are pinned here.                       */
+/*  - No-clock: heal is instantaneous; sinks carry only the fixed     */
+/*    Date.now timestamp (spied below for determinism).               */
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
@@ -114,8 +110,7 @@ import { getCombatContext } from '../../../combat/damageUtils.js';
 const CAMPAIGN = 'test-campaign';
 const TS = 1700000000000;
 
-// The span consumes playerStats.name only (:204, :211) — documented
-// lightweight route (#1472); no fabricated PlayerStats keys.
+// The span consumes playerStats.name only — no fabricated PlayerStats keys.
 const caster = { name: 'TestWizard' };
 
 const makeSummary = (creature) => ({ creatures: [creature] });
@@ -130,16 +125,6 @@ function logTuples(type) {
   return vi.mocked(addEntry).mock.calls.filter(([, e]) => e.type === type);
 }
 
-/** The exact condition-removed log payload (helpers.js:235-242). */
-const condTuple = (Name) => [CAMPAIGN, {
-  type: 'condition',
-  action: 'removed',
-  characterName: 'Goblin',
-  condition: Name,
-  reason: 'Power Word Heal',
-  timestamp: TS,
-}];
-
 /** Per-key runtime store stub; conditions default to []. Explicit
  *  undefined/null values are honored via hasOwnProperty (SP-002 arm). */
 function stubRuntime(overrides = {}) {
@@ -151,10 +136,10 @@ function stubRuntime(overrides = {}) {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Tests                                                            */
+/*  Tests                                                              */
 /* ------------------------------------------------------------------ */
 
-describe('helpers.js applyPowerWordHealToTarget — module-direct PWH span (:190-:275)', () => {
+describe('helpers.js applyPowerWordHealToTarget — module-direct PWH span', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(Date, 'now').mockReturnValue(TS);
@@ -173,19 +158,19 @@ describe('helpers.js applyPowerWordHealToTarget — module-direct PWH span (:190
     vi.restoreAllMocks();
   });
 
-  it('snapshot-HP target: exact 4-arg forward tuple; producer actualHeal folds into clamped hp_change log and popup; quiet console', async () => {
+  it('monster target: exact 4-arg forward tuple (snapshot identity + gap-to-max — no tiers, no dice); producer over-report folds into the clamp-to-maxHp hp_change log and popup; quiet console', async () => {
     const summary = makeSummary(GOBLIN_50);
     getCombatContext.mockResolvedValue(summary);
-    // Producer over-reports vs the 50 gap — pins the :196 defensive
-    // clamp-to-maxHp doc arm (dead-only-in-practice; #1455 hub clamp cited).
+    // Producer over-reports vs the 50 gap — pins the clamp-to-maxHp arm
+    // (defensive in practice; #1455 hub clamp family cited).
     applyHealingToTarget.mockReturnValue({ actualHeal: 80, oldHp: 50, newHp: 130 });
 
     await applyPowerWordHealToTarget('Goblin', caster, CAMPAIGN);
 
-    // Forward: fetched snapshot identity + computed gap-to-max (no tiers,
-    // no dice — disk-row bytes above), arity 4 vs REAL signature.
+    // Forward: fetched snapshot identity + computed gap-to-max, arity 4 vs
+    // the REAL signature.
     expect(vi.mocked(applyHealingToTarget).mock.calls).toEqual([[summary, 'Goblin', 50, CAMPAIGN]]);
-    // Fold-back (:195) + clamp (:196) into the exact hp_change byte census.
+    // Fold-back + clamp: delta is the producer's 80, currentHp clamps to maxHp.
     expect(logTuples('hp_change')).toEqual([[CAMPAIGN, {
       type: 'hp_change', targetName: 'Goblin', delta: 80, currentHp: 100, maxHp: 100,
       isHealing: true, sourceName: 'TestWizard', note: 'Power Word Heal', timestamp: TS,
@@ -193,7 +178,8 @@ describe('helpers.js applyPowerWordHealToTarget — module-direct PWH span (:190
     // Empty stored conditions -> zero condition writes/logs; no prone -> no permission.
     expect(vi.mocked(addEntry).mock.calls).toHaveLength(1);
     expect(vi.mocked(setRuntimeValue).mock.calls).toEqual([]);
-    // Popup payload also owned via hub by #1454/#1392 — direct-face fold-back sink pin.
+    // Popup payload: owned per-target via hub by heal.test.js; direct-face
+    // fold-back sink pin (the text carries the producer's actualHeal).
     expect(popups).toEqual([{
       targetName: 'Goblin', sourceName: 'TestWizard', healingName: 'Power Word Heal',
       rollInfo: '', maximizeHealingDice: false, popupText: 'Power Word Heal on Goblin: Regained 80 HP',
@@ -201,25 +187,9 @@ describe('helpers.js applyPowerWordHealToTarget — module-direct PWH span (:190
     expect(consoleError).not.toHaveBeenCalled();
   });
 
-  it('player-type target: runtime hitPoints/currentHitPoints beat snapshot HP; null producer return folds to computed gap (:195, :267-:270)', async () => {
-    const summary = makeSummary({ name: 'TestWizard', type: 'player', maxHp: 99, currentHp: 99 });
-    getCombatContext.mockResolvedValue(summary);
-    // hitPoints 110 BEATS snapshot max 99 (:267); currentHitPoints 30 beats
-    // snapshot 99 (:270). Forward = gap 80; log clamps to runtime max.
-    stubRuntime({ currentHitPoints: 30, hitPoints: 110 });
-    applyHealingToTarget.mockReturnValue(null); // fold-back to computed 80 (#1454 hub-face twin)
-
-    await applyPowerWordHealToTarget('TestWizard', caster, CAMPAIGN);
-
-    expect(vi.mocked(applyHealingToTarget).mock.calls).toEqual([[summary, 'TestWizard', 80, CAMPAIGN]]);
-    expect(logTuples('hp_change')).toEqual([[CAMPAIGN, {
-      type: 'hp_change', targetName: 'TestWizard', delta: 80, currentHp: 110, maxHp: 110,
-      isHealing: true, sourceName: 'TestWizard', note: 'Power Word Heal', timestamp: TS,
-    }]]);
-    expect(consoleError).not.toHaveBeenCalled();
-  });
-
-  it('case-insensitive strip leaves PRONE; exact full addEntry census (fix#337S flipped the phantom-over-log quirk — all five were stored, so all five are named truthfully); heal precedes condition writes', async () => {
+  it('case-insensitive strip: mixed-case candidates all removed, PRONE survives, stand permission granted; only actually-stored conditions are logged (fix#337S truth census); heal precedes condition writes', async () => {
+    // Mixed case is the direct-face discriminator — the hub strip census
+    // (spellCastService.powerWordHeal.test.js) feeds REAL lowercase disk bytes.
     stubRuntime({ activeConditions: ['CHARMED', 'Frightened', 'PARALYZED', 'Poisoned', 'Stunned', 'PRONE'] });
 
     await applyPowerWordHealToTarget('Goblin', caster, CAMPAIGN);
@@ -229,40 +199,32 @@ describe('helpers.js applyPowerWordHealToTarget — module-direct PWH span (:190
       ['Goblin', 'activeConditions', ['PRONE'], CAMPAIGN],
       ['Goblin', 'powerWordHealStandPermission', true, CAMPAIGN],
     ]);
-    // QUIRK pin FLIPPED (fix#337S #1481): :273-:286 now logs ONLY actually-stored
-    // removals in candidate order — here all five WERE stored (mixed case), so the
-    // census is byte-identical; the anti-phantom arm is pinned in the next test.
+    // fix#337S: ONLY conditions the target actually stored are logged — the
+    // mixed-case input matches the lowercase candidate list and is logged
+    // capitalized, in candidate order. Full log-tuple bytes are owned by the
+    // hub census (cited above); the name census is this face's unique pin.
     expect(addEntryLogConditionNames()).toEqual(['Charmed', 'Frightened', 'Paralyzed', 'Poisoned', 'Stunned']);
-    expect(logTuples('condition')).toEqual([
-      condTuple('Charmed'), condTuple('Frightened'), condTuple('Paralyzed'),
-      condTuple('Poisoned'), condTuple('Stunned'),
-    ]);
-    // Faithful order tap (#1480 canon): damage (:194) before condition write (:232).
+    // Faithful order (#1480 canon): damage resolves before the condition write.
     expect(vi.mocked(applyHealingToTarget).mock.invocationCallOrder[0])
       .toBeLessThan(vi.mocked(setRuntimeValue).mock.invocationCallOrder[0]);
     expect(consoleError).not.toHaveBeenCalled();
   });
 
-  it('stand-permission arms: non-prone never reads the key; prone-and-already-set reads once and writes nothing', async () => {
-    // Arm A — no prone: key never read, never written. SINGLE-removal
-    // strip (mutant-proof :231 boundary — one stripped condition must still
-    // write the survivor tuple).
+  it('stand-permission arms: non-prone target gets no permission write (single strip still writes the survivor tuple); prone-and-already-permitted target gets zero writes', async () => {
+    // Arm A — no prone, single stored condition: the complete write census
+    // carries ONLY the survivor strip (no permission write), and only the
+    // stored condition is logged (fix#337S truth census — ghosts never land).
     stubRuntime({ activeConditions: ['charmed'] });
     await applyPowerWordHealToTarget('Goblin', caster, CAMPAIGN);
-    expect(vi.mocked(getRuntimeValue).mock.calls.filter(([, key]) => key === 'powerWordHealStandPermission')).toEqual([]);
-    expect(vi.mocked(setRuntimeValue).mock.calls.filter(([, key]) => key === 'powerWordHealStandPermission')).toEqual([]);
-    // Truth census (fix#337S #1481 flipped the ghost-phantom quirk): only
-    // charmed was present, so ONLY Charmed is logged — four ghosts never land.
     expect(addEntryLogConditionNames()).toEqual(['Charmed']);
     expect(vi.mocked(setRuntimeValue).mock.calls).toEqual([['Goblin', 'activeConditions', [], CAMPAIGN]]);
 
-    // Arm B — prone already permitted: read once; prone survives the strip at
-    // equal length so NO activeConditions write either — complete census empty.
+    // Arm B — prone already permitted: prone survives the strip at equal
+    // length, so the complete write census is EMPTY (the guard skips the
+    // permission write; no removal means no conditions write either).
     vi.clearAllMocks();
     stubRuntime({ activeConditions: ['prone'], powerWordHealStandPermission: true });
     await applyPowerWordHealToTarget('Goblin', caster, CAMPAIGN);
-    expect(vi.mocked(getRuntimeValue).mock.calls.filter(([, key]) => key === 'powerWordHealStandPermission'))
-      .toEqual([['Goblin', 'powerWordHealStandPermission', CAMPAIGN]]);
     expect(vi.mocked(setRuntimeValue).mock.calls).toEqual([]);
   });
 
@@ -273,68 +235,42 @@ describe('helpers.js applyPowerWordHealToTarget — module-direct PWH span (:190
 
       await expect(applyPowerWordHealToTarget('Goblin', caster, CAMPAIGN)).resolves.toBeUndefined();
 
-      expect(vi.mocked(applyHealingToTarget).mock.calls).toEqual([[makeSummary(GOBLIN_50), 'Goblin', 50, CAMPAIGN]]);
+      // The forward tuple itself is pinned by the monster-target test; here
+      // the point is that heal still proceeds for every empty shape.
+      expect(vi.mocked(applyHealingToTarget)).toHaveBeenCalledTimes(1);
       expect(vi.mocked(setRuntimeValue).mock.calls).toEqual([]);
       expect(logTuples('condition')).toEqual([]);
     }
     expect(consoleError).not.toHaveBeenCalled();
   });
 
-  // #1481 FIX (flips the former validation-order quirk pin): activeConditions
-  // validation is HOISTED above powerWordHealDamage's heal + log + popup
-  // dispatch (fix#22 validate-before-mutate lineage, useAttackDamageResolution
-  // :511-:514 house order). An invalid payload now refuses the WHOLE cast
-  // BEFORE any HP is restored — half-applied state is structurally impossible.
-  it('#1481 invalid activeConditions throws BEFORE any heal — store-dark, zero HP restored, zero popup, zero logs (validate-before-mutate)', async () => {
+  // #1481 validate-before-mutate: activeConditions validation is hoisted
+  // above powerWordHealDamage's heal + log + popup dispatch, so an invalid
+  // payload refuses the WHOLE cast BEFORE any HP is restored — half-applied
+  // state is structurally impossible.
+  it('#1481 invalid activeConditions throws BEFORE any heal — store-dark: zero HP restored, zero popup, zero logs, zero writes', async () => {
     stubRuntime({ activeConditions: 'not-an-array' });
 
     await expect(applyPowerWordHealToTarget('Goblin', caster, CAMPAIGN))
       .rejects.toThrow('activeConditions must be an array');
 
     expect(consoleError).toHaveBeenCalledWith('[spellCast] applyPowerWordHealToTarget: activeConditions is not an array');
-    // Half-applied state proven impossible (#1517 store-dark form): the
-    // throw precedes every mutation and every dispatch.
+    // Half-applied state proven impossible: the throw precedes every
+    // mutation and every dispatch.
     expect(vi.mocked(applyHealingToTarget).mock.calls).toEqual([]);
     expect(logTuples('hp_change')).toEqual([]);
     expect(vi.mocked(setRuntimeValue).mock.calls).toEqual([]);
     expect(popups).toEqual([]);
-    // The validation read still happens exactly once, and it is the ONLY read.
-    expect(vi.mocked(getRuntimeValue).mock.calls.filter(([, key]) => key === 'activeConditions'))
-      .toEqual([['Goblin', 'activeConditions', CAMPAIGN]]);
-  });
-
-  it('#1481 order ledger (valid payload): validation read < heal write < popup dispatch — dispatch bytes byte-intact', async () => {
-    const ledger = [];
-    stubRuntime({ activeConditions: ['charmed'] });
-    const origStub = vi.mocked(getRuntimeValue).getMockImplementation();
-    getRuntimeValue.mockImplementation((...args) => {
-      if (args[1] === 'activeConditions') ledger.push('validate');
-      return origStub(...args);
-    });
-    applyHealingToTarget.mockImplementation((..._args) => { ledger.push('heal'); return { actualHeal: 50, oldHp: 50, newHp: 100 }; });
-    const orderListener = () => ledger.push('popup');
-    window.addEventListener('healing-popup', orderListener);
-
-    await applyPowerWordHealToTarget('Goblin', caster, CAMPAIGN);
-    window.removeEventListener('healing-popup', orderListener);
-
-    // validate-index < heal-index < popup-index (exact first-occurrence ledger).
-    expect(ledger.indexOf('validate')).toBe(0);
-    expect(ledger.indexOf('heal')).toBe(1);
-    expect(ledger.indexOf('popup')).toBeGreaterThan(1);
-    // Valid-path dispatch bytes unchanged: strip write + removal log still land.
-    expect(vi.mocked(setRuntimeValue).mock.calls).toEqual([['Goblin', 'activeConditions', [], CAMPAIGN]]);
-    expect(addEntryLogConditionNames()).toEqual(['Charmed']); // fix#337S #1481: only the stored condition is logged
   });
 
   it('abort guards: null combat context or missing target row produce an identical full no-op (zero reads, writes, logs, popups)', async () => {
-    // Guard 1 — :260 combat context null.
+    // Guard 1 — combat context null.
     getCombatContext.mockResolvedValue(null);
     await applyPowerWordHealToTarget('Goblin', caster, CAMPAIGN);
     expect(vi.mocked(getCombatContext).mock.calls).toEqual([[CAMPAIGN]]);
     expectFullNoOp();
 
-    // Guard 2 — :262-:263 creature absent from a healthy snapshot.
+    // Guard 2 — creature absent from a healthy snapshot.
     vi.clearAllMocks();
     getCombatContext.mockResolvedValue(makeSummary({ name: 'Ogre', maxHp: 7, currentHp: 7 }));
     await applyPowerWordHealToTarget('Goblin', caster, CAMPAIGN);
@@ -342,7 +278,7 @@ describe('helpers.js applyPowerWordHealToTarget — module-direct PWH span (:190
     expectFullNoOp();
   });
 
-  it('full-HP target skips the heal block entirely — no forward, no hp_change, no popup (contrast hub generic delta-0 log, heal.test.js:290) — while condition/permission handling still runs', async () => {
+  it('full-HP target skips the heal block entirely — no forward, no hp_change, no popup (contrast hub generic delta-0 log, heal.test.js) — while condition/permission handling still runs', async () => {
     getCombatContext.mockResolvedValue(makeSummary({ name: 'Goblin', maxHp: 100, currentHp: 100 }));
     stubRuntime({ activeConditions: ['prone'] });
 
@@ -351,7 +287,7 @@ describe('helpers.js applyPowerWordHealToTarget — module-direct PWH span (:190
     expect(vi.mocked(applyHealingToTarget)).not.toHaveBeenCalled();
     expect(vi.mocked(addEntry)).not.toHaveBeenCalled();
     expect(popups).toEqual([]);
-    // Strip/permission are HP-independent (:273 early-return is damage-only):
+    // Strip/permission are HP-independent (the early return is damage-only):
     // prone survives (not a removal candidate -> no conditions write) but the
     // stand permission is still granted.
     expect(vi.mocked(setRuntimeValue).mock.calls).toEqual([

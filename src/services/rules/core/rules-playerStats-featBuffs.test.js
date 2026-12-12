@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../ui/dataLoader.js', () => ({
@@ -181,24 +181,26 @@ const setupDefaults = () => {
   automationService.getAllSaveProficiencies.mockReturnValue([]);
   abilityCalc.getAbilities.mockResolvedValue(defaultAbilities);
   abilityCalc.getHitPoints.mockReturnValue(12);
-  // No getCarryingCapacity stub: rules.js:394-399 routes carryingCapacity through
-  // abilityCalc.getHitPoints (capacity pin lives in rules-core.test.js:96-114).
   proficiencyUtils.getProficiencies.mockReturnValue([5, []]);
   vi.mocked(featBuffService.computeAllFeatBuffs).mockReturnValue({
     abilityScoreIncreases: [], proficiencies: [], features: [],
   });
 };
 
-describe('rules.getPlayerStats - feat proficiency/expertise buff application', () => {
+describe('rules.getPlayerStats - feat proficiency buff filters', () => {
   beforeEach(() => { vi.clearAllMocks(); setupDefaults(); });
 
-  it('appends non-choice feat proficiencies to existing ones without leaking choice placeholders', async () => {
-    // Buff shapes mirror featBuffService output (featBuffService.js:62/:66)
+  it('appends non-choice feat proficiencies without applying choice buffs', async () => {
+    // Buff shapes mirror featBuffService output verbatim: pushProficiency
+    // (featBuffService.js:62) emits no isChoice key; pushProficiencyChoice
+    // (:66) sets isChoice: true. This is the only rules-level pin of the
+    // isChoice leg — the append/dedupe leg lives in
+    // rules-playerStats-fightingStyles-feats.test.js.
     vi.mocked(featBuffService.computeAllFeatBuffs).mockReturnValue({
       abilityScoreIncreases: [],
       proficiencies: [
-        { name: 'Heavy Armor', type: 'proficiency' },                        // Heavily Armored
-        { name: "Artisan's Tools", type: 'proficiency', isChoice: true },  // Crafter — wizard choice, never a placeholder
+        { name: 'Heavy Armor', type: 'proficiency' },                       // Heavily Armored — granted
+        { name: "Artisan's Tools", type: 'proficiency', isChoice: true },  // Crafter — wizard choice
       ],
       features: [],
     });
@@ -206,22 +208,11 @@ describe('rules.getPlayerStats - feat proficiency/expertise buff application', (
 
     const result = await getPlayerStats(makePlayerSummary());
 
-    // rules.js:92-107: non-choice buff appended, existing proficiency preserved
+    // One exact array pins every filter leg at once (rules.js:92-107): the
+    // existing proficiency survives, the non-choice buff appends, and the
+    // choice buff contributes no row — neither its raw name nor an
+    // "N from: X" placeholder (rules.js:76-77; the legacy-placeholder
+    // cleanup filter is pinned in rules.getPlayerStats.test.js).
     expect(result.proficiencies).toEqual(['Light Armor', 'Heavy Armor']);
-    // rules.js:76-77: choice buffs add nothing to proficiencies
-    expect(result.proficiencies).not.toContain("Artisan's Tools");
-    expect(result.proficiencies.some((p) => /^\d+ from: /.test(p))).toBe(false);
-  });
-
-  it('merges expertSkills into expertise without overwriting existing expertise', async () => {
-    const result = await getPlayerStats(makePlayerSummary({
-      expertise: ['Insight'],
-      expertSkills: ['History'],
-    }));
-
-    // rules.js:83-88 pushes onto the initialized expertise array; order-insensitive exact set
-    expect(result.expertise).toHaveLength(2);
-    expect(result.expertise).toContain('Insight');
-    expect(result.expertise).toContain('History');
   });
 });

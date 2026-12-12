@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 /**
  * Lane: MAIN per-type clear dispatch, pinned through the PUBLIC wrapper
  * clearAllExpirationEffects (rest/initiative seam): queue read → class
@@ -37,9 +37,10 @@
  *
  * Cited by: clearExpirationEffects_additional_types.test.js header (main queue
  * types — condition, stunned, speed_zero, remove_active_buff, feign death,
- * haste, bardic/maneuver flags — owned here), clearAllExpirationEffects_additional.test.js
- * :98 and :284, naturesSanctuaryHandler.test.js:9 (remove_natures_sanctuary
- * expiry effects owned here).
+ * haste, bardic/maneuver flags — owned here),
+ * clearAllExpirationEffects_additional.test.js (queue-lane + "heroism and
+ * target-effect scoping" describe headers), naturesSanctuaryHandler.test.js
+ * header (remove_natures_sanctuary expiry effects owned here).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -112,7 +113,6 @@ function resetMocks() {
   getAllStoreKeys.mockReset();
   getAllStoreKeys.mockReturnValue([]);
   localStorage.clear();
-  window.dispatchEvent = vi.fn();
 }
 
 function stubUtilsNameIdentity() {
@@ -157,12 +157,15 @@ describe('clearExpirationEffects effect types (via clearAllExpirationEffects)', 
 
     clearAllExpirationEffects('Goblin', 'MyCampaign');
 
-    // Merged one-write strip (§5 MA-0809 same-endpoint reorder law).
+    // Merged one-write strip (§5 MA-0809 same-endpoint reorder law): the
+    // strip rides ONE setRuntimeObject — no per-key activeConditions write
+    // may accompany it (a stale per-key snapshot could reorder last).
     expect(setRuntimeObject).toHaveBeenCalledWith(
       'Orc',
       { activeConditions: ['frightened', 'blinded'] },
       'MyCampaign',
     );
+    expect(writesTo('Orc', 'activeConditions')).toHaveLength(0);
   });
 
   it('type advantage_on_target — removes one target from the attacker store, preserving the others', () => {
@@ -436,8 +439,9 @@ describe('clearExpirationEffects effect types (via clearAllExpirationEffects)', 
   });
 
   describe('tashas_laughter_expiration effect type', () => {
-    // Simple-name dispatch via the same wrapper is pinned by #1285 :112;
-    // this pins the whitespace→underscore damage-trigger key transformation.
+    // Simple-name dispatch via the same wrapper is pinned by #1285's
+    // retired-Infinity-sentinel test; this pins the whitespace→underscore
+    // damage-trigger key transformation.
     it('resets the damage trigger flag under the space-to-underscore key', () => {
       emptyRuntime(
         [{ target: 'Orc War Chief', effects: [{ type: 'tashas_laughter_expiration' }], appliedRound: 1 }],
@@ -463,8 +467,10 @@ describe('clearExpirationEffects effect types (via clearAllExpirationEffects)', 
 
       clearAllExpirationEffects('Goblin', 'MyCampaign');
 
-      // Merged one-write strip (§5 MA-0809 same-endpoint reorder law).
+      // Merged one-write strip (§5 MA-0809 same-endpoint reorder law): ONE
+      // setRuntimeObject, zero per-key activeConditions writes.
       expect(setRuntimeObject).toHaveBeenCalledWith('Human', { activeConditions: ['poisoned'] }, 'MyCampaign');
+      expect(writesTo('Human', 'activeConditions')).toHaveLength(0);
     });
   });
 

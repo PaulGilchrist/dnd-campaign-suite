@@ -1,42 +1,33 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // CLA-372 lane — SOLE OWNER of the uncannyMetabolismUsed latch rest-boundary
-// contract (verified: no sibling test in this folder names the key, and it is
-// NOT registered in LONG_REST_RESOURCES/SHORT_REST_RESOURCES, so the base lane's
-// full-set batch proof in restRules-longRest.test.js does not subsume it).
+// contract. Verified subsumption: the key is absent from LONG_REST_RESOURCES
+// and every short-rest reset list (the distinct `uncannyMetabolismUses`
+// tracked resource lives in the trackedResources tests), so the base lane's
+// full-set batch proof in restRules-longRest.test.js does not cover it, and
+// no sibling rest test names the key. Consumers: initiativeHandler.js
+// handleUncannyMetabolism stamps `true` and refuses while `=== true`;
+// useInitiativeEffects.js recoverPerfectFocus reads `=== true`. The
+// initiative-seam no-clear leg lives with the CLA-372 comment in
+// initiativeProcessing.js — initiative-lane tests own that seam (not
+// re-mocked here, no over-mocking).
 // Contract faces, each pinned once:
-//   1. Long Rest re-arms a SPENT latch (`true` seeded) to exact byte `false` —
-//      store-backed overwrite, not a call-membership echo (restRules-longRest.js
-//      resetFlags row `['uncannyMetabolismUsed', false]` inside the Psionic
-//      Strike block; resetFlags writes skipSync=true).
-//   2. Exactly ONE standalone write with the full byte tuple incl. skipSync=true,
-//      and the atomic batch payload never carries the latch (a stale latch riding
-//      the batch would broadcast spent/armed ordering bugs).
-//   3. The "ONLY legitimate reset" half of CLA-372: a Short Rest must leave the
-//      spent latch untouched — discriminated by its LIVE neighbor row
-//      psionicStrikeUsedThisTurn (shortRest nulls it, must NOT null the latch).
-// Consumers: initiativeHandler.js handleUncannyMetabolism stamps `true`
-// (:212) and refuses while `=== true` (:157); useInitiativeEffects.js
-// recoverPerfectFocus reads `=== true` (:261). The initiative-seam no-clear
-// leg lives with initiativeProcessing.js:37-38 (comment) — initiative-lane
-// tests own that seam; not re-mocked here (no over-mocking).
+//   1. Long Rest re-arms the latch with exactly ONE standalone write,
+//      byte-exact `false` + skipSync=true (the resetFlags row `['uncannyMetabolismUsed', false]`
+//      in the Psionic Strike block of restRules-longRest.js; resetFlags writes
+//      skipSync=true).
+//   2. Short Rest must NOT re-arm it (once-per-LONG-rest): no standalone
+//      write, no delete, and the latch stays out of the atomic batch — which
+//      the batch would fan if the key ever joined SHORT_REST_NULL_FLAG_KEYS.
+//      Discriminated non-vacuously by the adjacent live row
+//      psionicStrikeUsedThisTurn that the short-rest batch DOES null.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { applyLongRest, applyShortRest } from './restRules.js'
 
-// Stateful runtime store: seeded spent-state must be observably overwritten;
-// residue (latch staying `true`) fails the reset row loudly.
-const { mockStore } = vi.hoisted(() => ({ mockStore: new Map() }))
-
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     deleteRuntimeKey: vi.fn(),
-  getRuntimeValue: vi.fn((name, key) => mockStore.get(`${name}::${key}`)),
-  setRuntimeBatch: vi.fn((name, data) => {
-    for (const [key, value] of Object.entries(data ?? {})) {
-      mockStore.set(`${name}::${key}`, value)
-    }
-  }),
-  setRuntimeValue: vi.fn((name, key, value) => {
-    mockStore.set(`${name}::${key}`, value)
-  }),
+  getRuntimeValue: vi.fn(() => undefined),
+  setRuntimeBatch: vi.fn(),
+  setRuntimeValue: vi.fn(),
   getAllStoreKeys: vi.fn(() => []),
 }))
 
@@ -61,32 +52,7 @@ vi.mock('../../../services/encounters/combatData.js', () => ({
   setCombatSummaryCache: vi.fn(),
 }))
 
-vi.mock('../../../services/combat/concentration/concentrationService.js', () => ({
-  clearAllConcentrations: vi.fn(),
-}))
-
-vi.mock('../../../services/automation/handlers/class-warlock/celestialResilienceHandler.js', () => ({
-  grantCelestialResilience: vi.fn(() => null),
-  // automation/index.js imports handle + confirm/skip statically — mock full surface
-  handle: vi.fn(() => null),
-  confirmCelestialResilience: vi.fn(() => null),
-  skipCelestialResilience: vi.fn(() => null),
-}))
-
-vi.mock('../../../services/automation/handlers/buffs/tempHpService.js', () => ({
-  setTempHp: vi.fn((name, amount) => amount),
-}))
-
-vi.mock('../features/invisibilityService.js', () => ({
-  endInvisibility: vi.fn(),
-  endGreaterInvisibility: vi.fn(),
-}))
-
-vi.mock('../../../services/ui/storage.js', () => ({
-  default: { set: vi.fn() },
-}))
-
-import { setRuntimeValue, setRuntimeBatch } from '../../../hooks/runtime/useRuntimeState.js'
+import { setRuntimeValue, setRuntimeBatch, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js'
 
 const CAMPAIGN = 'test-campaign'
 const NAME = 'Disciplined_Monk'
@@ -109,52 +75,42 @@ function latchWrites() {
   return vi.mocked(setRuntimeValue).mock.calls.filter(c => c[0] === NAME && c[1] === LATCH)
 }
 
-// The atomic batch payload fired for the monk (pins that the batch ran at all).
-function batchPayload() {
-  const call = vi.mocked(setRuntimeBatch).mock.calls.find(c => c[0] === NAME)
-  expect(call, `${NAME} rest must fire one atomic batch`).toBeTruthy()
-  return call[1]
-}
-
 beforeEach(() => {
   vi.clearAllMocks()  // clears call records; static vi.fn impls survive
-  mockStore.clear()   // explicit store re-seed (clearAllMocks never touches Maps)
 })
 
 describe('CLA-372 — uncannyMetabolismUsed once-per-Long-Rest latch', () => {
-  it('long rest re-arms a SPENT latch to exact byte `false`', async () => {
-    mockStore.set(`${NAME}::${LATCH}`, true) // mid-adventure spent state
-
+  it('long rest re-arms the latch: one byte-exact false+skipSync write', async () => {
     await applyLongRest(makeMonkStats(), CAMPAIGN)
 
-    // `false`, not null/undefined — proves the dedicated resetFlags row ran
-    // and overwrote the seed (a deleted row leaves residue `true`).
-    expect(mockStore.get(`${NAME}::${LATCH}`)).toBe(false)
-  })
-
-  it('long rest writes the latch exactly once with the full byte tuple (skipSync=true) and never carries it in the batch', async () => {
-    mockStore.set(`${NAME}::${LATCH}`, true)
-
-    await applyLongRest(makeMonkStats(), CAMPAIGN)
-
+    // Full-set equality over all latch writes: catches a dropped reset row,
+    // duplicate re-arm, wrong value (null/true instead of `false`), or a lost
+    // skipSync flag (SSE-echo contract — the server already holds the state).
     expect(latchWrites()).toEqual([[NAME, LATCH, false, CAMPAIGN, true]])
-    // The latch rides only the dedicated skipSync row — a stale spent/armed
-    // value inside the atomic batch would broadcast wrong availability ordering.
-    expect(batchPayload()).not.toHaveProperty(LATCH)
   })
 
-  it('short rest does NOT re-arm the spent latch (once-per-LONG-rest)', async () => {
-    mockStore.set(`${NAME}::${LATCH}`, true)
-
+  it('short rest does NOT re-arm the latch (once-per-LONG-rest)', async () => {
     await applyShortRest(makeMonkStats(), CAMPAIGN)
 
-    expect(mockStore.get(`${NAME}::${LATCH}`)).toBe(true)
-    expect(latchWrites()).toHaveLength(0)
-    const batch = batchPayload()
-    expect(batch).not.toHaveProperty(LATCH)
-    // Branch discriminator: the short rest DID run its own Psionic Strike
-    // neighbour reset (live row, restRules-shortRest.js SHORT_REST_NULL_FLAG_KEYS)
-    // while correctly leaving the long-rest latch spent.
-    expect(batch.psionicStrikeUsedThisTurn).toBeNull()
+    expect(latchWrites()).toEqual([])
+    // Non-vacuous bait: the short-rest batch lane ran and actively nulls the
+    // adjacent psionicStrikeUsedThisTurn row (SHORT_REST_NULL_FLAG_KEYS) —
+    // the latch row is deliberately absent from the same batch. Merged over
+    // EVERY batch call, so a future batch split cannot smuggle the key past
+    // the absence check.
+    const updates = Object.assign(
+      {},
+      ...vi.mocked(setRuntimeBatch).mock.calls
+        .filter(([name]) => name === NAME)
+        .map(([, batch]) => batch),
+    )
+    expect(updates.psionicStrikeUsedThisTurn).toBeNull()
+    expect(LATCH in updates).toBe(false)
+    // The consumer reads the latch through `=== true`, so a delete would
+    // silently clear the spent state too — pin the delete lane empty.
+    expect(
+      vi.mocked(deleteRuntimeKey).mock.calls.filter(([, key]) => key === LATCH),
+      `${LATCH} must not be deleted by a Short Rest`,
+    ).toHaveLength(0)
   })
 })

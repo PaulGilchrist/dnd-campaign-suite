@@ -1,35 +1,41 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /* OWNER MAP — execution/index.js pre-chain lane (#1382/#1458/#1461/ */
 /* #1462/#1470/#1474/#1495). OWNED HERE: ambush DEGRADE family        */
-/* (fix#126 — guards :132/:140 pure-throw, hub catch :157-:164 @:774), */
-/* SP-002 null-activeConditions CONTINUE (:124-129, cited :331-350), */
-/* lastActionSpellCast casings (:67) + endFriends/endInvisibility     */
-/* transport (:60-63) (#1382), cast-log bytes (:225-244), Hunter's    */
-/* Mark/Hex consumption exits + CLA-389 single-write (:514/:629-636). */
+/* (fix#126 — resolveMagicalAmbushInvisible guards :138-154 pure-     */
+/* throw, resolveMagicalAmbushOrDegrade hub catch :167-174, single    */
+/* hub call :928), SP-002 null-activeConditions CONTINUE (:145-152,   */
+/* proven tolerance-not-catch via console absence), lastActionSpell-  */
+/* Cast casings (:84-86) + endFriends/endInvisibility transport        */
+/* (:76-80) (#1382), cast-log bytes (logGenericSpellCast :283-303),   */
+/* Hunter's Mark/Hex consumption exits + CLA-389 single-write         */
+/* (runMarkedTargetSpell :869-877, castHex :722-732, :747 skip gate). */
 /* FOLDED OUT (owners cited, never re-grown): silence popup/log bytes */
 /* + no-V guard -> spellCastService.execute.test.js:341-377 +         */
 /* noformula-modals.test.js:484-531 (SP-106); corrupt activeConditions */
-/* ABORT bytes -> spellCastService.test.js:452-470; :701-709 modal    */
-/* arms + :707 Promise quirk -> earlyReturns-modal (#1471); :710/712  */
-/* generic bypass -> earlyReturns-generic (#1470); hub gate order ->  */
-/* execution-block-checks (#1474); CLA-219 :680 fold ->                */
+/* ABORT bytes -> spellCastService.test.js:452-470; modal arms + the  */
+/* confusion-await Promise quirk (:954-1001, :966-975) ->             */
+/* earlyReturns-modal (#1471); :985 generic bypass ->                 */
+/* earlyReturns-generic (#1470); hub gate order ->                    */
+/* execution-block-checks (#1474); CLA-219 :933 fold ->               */
 /* index.magicalAmbushTransport; CLA-134 stamp -> aoeSpells:375;      */
 /* applyHexEffects writes / CLA-107 -> spellCastService.hexEffects.   */
 /* FIXTURE TRUTH: lightweight payloads (#1472) — area_of_effect makes */
-/* needsLookup false (:172) so fetch NEVER fires; fullSpell === spell. */
+/* needsLookup false (:215) so fetch NEVER fires; fullSpell === spell. */
 /* normalizeCastingTime + psychicSpellsHandler run REAL (pure guards). */
 /* No clocks. Campaign lockdown: test-campaign. Kill matrix: guard     */
-/* removed -> throw row; == null -> corrupt-row absent-here (parent   */
-/* owns bytes); normalize skipped -> 'Action' arm; === inverted ->    */
-/* Friends arm; includes('action') -> '1 reaction' arm; Hex skip and  */
-/* :514 guard removed -> addEntry/applyHexEffects singleton censuses. */
+/* removed -> throw row; SP-002 null-tolerance removed -> console-     */
+/* absence row; == null -> corrupt-row absent-here (parent owns bytes); */
+/* normalize skipped -> 'Action' arm; === inverted -> Friends arm;     */
+/* includes('action') -> '1 reaction' arm; Hex skip and :747 guard     */
+/* removed -> addEntry/applyHexEffects singleton censuses. */
 
 /* Mocks — every dependency of execution/index.js. The barrel edge is */
-/* mocked at the REAL import path (compelledDuelHandler, index.js:6 — */
-/* SP-026); the triggerSpells table is exhaustive because :710's       */
-/* handleGenericAutomation consults it on every pass-through row.      */
+/* mocked at the REAL import path (compelledDuelHandler, index.js:7 — */
+/* SP-026); the triggerSpells table is exhaustive against index.js's  */
+/* import list — the early chain (:954-1001) invokes every handle* on */
+/* each pass-through cast, so a missing export would crash the lane.  */
 
 vi.mock('../../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn((_playerName, _key, _campaignName) => undefined),
@@ -77,7 +83,6 @@ vi.mock('../../../../rules/spells/postCastRiderService.js', () => ({
   triggerBewitchingMagic: vi.fn(() => Promise.resolve()),
   triggerPostCastRiderSaves: vi.fn(() => Promise.resolve()),
   triggerSpellThief: vi.fn(() => Promise.resolve()),
-  triggerSoulstitchSpells: vi.fn(() => Promise.resolve()),
   getEmpoweredEvocationFeatures: vi.fn(() => []),
   getEmpoweredEvocationIntModifier: vi.fn(() => 0),
 }));
@@ -253,13 +258,13 @@ const { endInvisibilityOnHostileAction } = await import('../../../features/invis
 const { isInnateSorceryActive } = await import('../../../../combat/buffs/buffService.js');
 const { resolveSpellDamageWithTypes } = await import('../../../core/spellDamageUtils.js');
 const { getSilenceSource, isCreatureInSilenceZone } = await import('../../../features/silenceService.js');
-const { applyHexEffects, triggerDispelMagic } = await import('./helpers.js');
+const { applyHexEffects } = await import('./helpers.js');
 const { handleSavePath } = await import('./savePath.js');
 const { checkCompelledDuelAttackExpiry } = await import('../../../../automation/handlers/spells/compelledDuelHandler.js');
 
 /* ------------------------------------------------------------------ */
 /*  Fixtures — lightweight payloads (#1472 form). area_of_effect is  */
-/*  present so lookupFullSpell's needsLookup (:172) is FALSE and no  */
+/*  present so lookupFullSpell's needsLookup (:215) is FALSE and no  */
 /*  fetch fires; fullSpell stays the spell itself (identity).        */
 /* ------------------------------------------------------------------ */
 
@@ -303,8 +308,8 @@ function makePlayerStats(overrides = {}) {
 const rollAttack = vi.fn();
 const rollDamage = vi.fn();
 
-function runCast(spell, playerStats = makePlayerStats()) {
-  return executeSpellCast(spell, { targetName: 'Goblin' }, {
+function runCast(spell, playerStats = makePlayerStats(), metaCtx = { targetName: 'Goblin' }) {
+  return executeSpellCast(spell, metaCtx, {
     rollAttack,
     rollDamage,
     playerStats,
@@ -313,9 +318,9 @@ function runCast(spell, playerStats = makePlayerStats()) {
   });
 }
 
-/* Exact refusal bytes (index.js :142/:151) — identity of the exit
-   point is pinned here; the silence lane's own ownership of these
-   bytes lives in execute.test.js:341-377 / noformula-modals:484-531. */
+/* Exact refusal bytes (index.js checkSilenceBlock :181-197) — identity
+   of the exit point is pinned here; the silence lane's own ownership of
+   these bytes lives in execute.test.js:341-377 / noformula-modals:484-531. */
 const SILENCE_POPUP = {
   automationPopup: {
     type: 'popup',
@@ -325,12 +330,6 @@ const SILENCE_POPUP = {
       description: 'Fireball cannot be cast — TestWizard is inside a Silence zone and Verbal spell components are impossible there.',
     },
   },
-};
-const SILENCE_LOG_REST = {
-  type: 'automation',
-  creatureName: 'TestWizard',
-  name: 'Silence',
-  description: 'Fireball blocked — TestWizard is inside SilenceCaster\'s Silence zone; Verbal components are impossible there.',
 };
 
 function withoutTimestamp(campaign, entry) {
@@ -363,11 +362,12 @@ describe('executeSpellCast — early resolutions', () => {
     it('fix#126 (#1495): passives-missing throw self-catches at the hub — cast CONTINUES degraded to metamagicHeighten:false, loud console pair, silence gate still reaches the cast', async () => {
       // Pre-fix capture (#1495, pinned green pre-fix): executeSpellCast REJECTED
       // WHOLE with 'playerStats.automation.passives is required…' — the paid slot
-      // burned and every post-cast rider (surge/heals/marks, CLA-389 merge
-      // :784+:793+:800+:824+:832) was structurally unreachable. fix#126 mirrors
-      // the fix#119 :817 confusion-await self-catch law: guard throws stay LOUD
-      // inside the resolver (pure :128-:144, exported contract intact) and the
-      // single hub caller (:157-:164 → :774) degrades to the zero-bonus shape.
+      // burned and every post-cast rider (surge/heals/marks, the fix#121(a)/
+      // CLA-389 merges) was structurally unreachable. fix#126 mirrors
+      // the fix#119 confusion-await self-catch law (:966-975): guard throws stay
+      // LOUD inside the resolver (resolveMagicalAmbushInvisible :138-154, pure,
+      // exported contract intact) and the single hub caller (:928 →
+      // resolveMagicalAmbushOrDegrade :167-174) degrades to the zero-bonus shape.
       const arms = [
         ['passives: null', makePlayerStats({ automation: { passives: null } })],
         ['passives key absent', makePlayerStats({ automation: {} })],
@@ -377,8 +377,9 @@ describe('executeSpellCast — early resolutions', () => {
         for (const [label, playerStats] of arms) {
           vi.clearAllMocks();
           getRuntimeValue.mockReturnValue([]);
-          // Exit at the silence gate (:721) so the continue is observable without
-          // walking the damage chain — SP-002 arm (:393) pattern, same next gate.
+          // Exit at the silence gate so the continue is observable without
+          // walking the damage chain — the SP-002 test below uses the same
+          // next gate.
           getSilenceSource.mockReturnValue('SilenceCaster');
           isCreatureInSilenceZone.mockReturnValue(true);
 
@@ -386,12 +387,12 @@ describe('executeSpellCast — early resolutions', () => {
 
           // No rejection: the cast reached the silence gate and returned its refusal.
           expect(result, label).toStrictEqual(SILENCE_POPUP);
-          // Guard byte (:131) then hub catch byte (:161) — exact order, nothing else.
+          // Guard byte (:141) then hub catch byte (:171) — exact order, nothing else.
           expect(spy.mock.calls.map(c => c[0]), label).toEqual([
             '[spellCast] magicalAmbush check: playerStats.automation.passives is missing',
             '[spellCast] Magical Ambush resolution failed:',
           ]);
-          // The resolver died BEFORE its caster read (:137): exactly one hub
+          // The resolver died BEFORE its caster read (:147): exactly one hub
           // read per remaining gate — W19=A adds the teleport-gate te read
           // (cages empty short-circuit) ahead of the antimagic read.
           expect(getRuntimeValue.mock.calls, label).toEqual([['campaign', 'targetEffects'], ['campaign', 'targetEffects']]);
@@ -410,41 +411,56 @@ describe('executeSpellCast — early resolutions', () => {
   });
 
   /* ---------------------------------------------------------------- */
-  /*  SP-002 — null caster activeConditions continues (:124-129)     */
+  /*  SP-002 — null caster activeConditions continues (:145-152)     */
   /* ---------------------------------------------------------------- */
 
   describe('SP-002 null caster activeConditions', () => {
-    it('SP-002: does not abort the cast when caster activeConditions is null', async () => {
-      getRuntimeValue.mockImplementation((_character, key) => (
-        key === 'activeConditions' ? null : []
-      ));
-      // Exit at the next gate (:682) so the continue is observable without
-      // walking the damage chain (chain arms owned by earlyReturns-* lanes).
-      getSilenceSource.mockReturnValue('SilenceCaster');
-      isCreatureInSilenceZone.mockReturnValue(true);
+    it('SP-002: a Magical-Ambush caster with null activeConditions TOLERATES the empty state — the resolver reads it, finds no invisible, and the cast continues with NO fix#126 degrade catch', async () => {
+      // The caster carries the real magical_ambush passive so the resolver
+      // actually evaluates casterConditions.some(...) (:153) against the
+      // null-derived []. If the null-tolerance byte (:152) were removed, the
+      // .some would throw and the hub catch would console.error the degrade
+      // pair — the absence of ANY console.error below proves TOLERANCE, not
+      // catch-and-continue. (An empty-passives fixture could not tell the
+      // two apart: magicalAmbush false short-circuits the .some.)
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        getRuntimeValue.mockImplementation((_character, key) => (
+          key === 'activeConditions' ? null : []
+        ));
+        // Exit at the silence gate so the continue is observable without
+        // walking the damage chain (chain arms owned by earlyReturns-* lanes).
+        getSilenceSource.mockReturnValue('SilenceCaster');
+        isCreatureInSilenceZone.mockReturnValue(true);
 
-      const result = await runCast(makeSpell());
+        const playerStats = makePlayerStats({
+          automation: { passives: [{ type: 'passive_rule', effect: 'magical_ambush' }] },
+        });
+        const result = await runCast(makeSpell(), playerStats);
 
-      // A pre-chain abort would have rejected; instead the cast reached the
-      // silence gate and returned its refusal with empty caster conditions.
-      expect(result).toStrictEqual(SILENCE_POPUP);
-      expect(getRuntimeValue.mock.calls).toEqual([
-        ['campaign', 'targetEffects'], // W19=A teleport gate (cages empty → pass)
-        ['campaign', 'targetEffects'],
-        ['TestWizard', 'activeConditions', CAMPAIGN],
-      ]);
-      const [logCampaign, logRest] = withoutTimestamp(...addEntry.mock.calls[0]);
-      expect(addEntry.mock.calls.length).toBe(1);
-      expect(logCampaign).toBe(CAMPAIGN);
-      expect(logRest).toEqual(SILENCE_LOG_REST);
-      // Refusal precedes :687 — the cast never paid its hostile side effects.
-      expect(endFriendsOnHostileAction.mock.calls).toEqual([]);
-      expect(endInvisibilityOnHostileAction.mock.calls).toEqual([]);
+        // A pre-chain abort would have rejected; instead the cast reached the
+        // silence gate and returned its refusal (the refusal bytes themselves
+        // are owned by execute.test.js:341-377 — the identity of the exit
+        // point is all this lane needs).
+        expect(result).toStrictEqual(SILENCE_POPUP);
+        // Exact read census: teleport gate + antimagic (empty cages
+        // short-circuit), then the SP-002 3-arg activeConditions read.
+        // Dropping the read or its campaignName argument fails this census.
+        expect(getRuntimeValue.mock.calls).toEqual([
+          ['campaign', 'targetEffects'],
+          ['campaign', 'targetEffects'],
+          ['TestWizard', 'activeConditions', CAMPAIGN],
+        ]);
+        expect(spy).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 
   /* ---------------------------------------------------------------- */
-  /*  lastActionSpellCast casing table (#1382, index.js:67 CLA-399) */
+  /*  lastActionSpellCast casing table (#1382, index.js:84-86        */
+  /*  CLA-399 via the REAL normalizeCastingTime)                      */
   /* ---------------------------------------------------------------- */
 
   describe('lastActionSpellCast', () => {
@@ -454,25 +470,24 @@ describe('executeSpellCast — early resolutions', () => {
         ['Action', true], // CLA-399: 2024 casing via REAL normalizeCastingTime
         ['Bonus Action', false], // CLA-399 negative
         ['1 bonus action', false],
-        ['1 reaction', false], // kills an includes('action') shortcut at :67
+        ['1 reaction', false], // kills an includes('action') shortcut at :84
       ];
 
       for (const [castingTime, armsFlag] of arms) {
         vi.clearAllMocks();
         getRuntimeValue.mockReturnValue([]);
-        setRuntimeValue.mockResolvedValue(undefined);
-        addEntry.mockResolvedValue(undefined);
 
         const result = await runCast(makeSpell({ casting_time: castingTime }));
 
-        // Every arm traverses the hostile lane to its null exit (:771).
+        // Every arm traverses the hostile lane to its null exit at the
+        // post-cast tail.
         expect(result, castingTime).toBeNull();
         if (armsFlag) {
           expect(setRuntimeValue.mock.calls, castingTime).toEqual([STAMP_TUPLE]);
         } else {
           // Full census: ANY spurious stamp (wrong casing or extra call) fails.
           expect(setRuntimeValue.mock.calls, castingTime).toEqual([]);
-          // Positive trail proves :60-63 executed — the skip is the :67 gate,
+          // Positive trail proves :76-80 executed — the skip is the :84 gate,
           // not an aborted lane (which would make the negative vacuous).
           expect(endFriendsOnHostileAction.mock.calls, castingTime).toEqual([HOSTILE_TUPLE]);
           expect(endInvisibilityOnHostileAction.mock.calls, castingTime).toEqual([HOSTILE_TUPLE]);
@@ -482,35 +497,35 @@ describe('executeSpellCast — early resolutions', () => {
   });
 
   /* ---------------------------------------------------------------- */
-  /*  endFriends / endInvisibility transport (#1382, index.js:60-63) */
+  /*  Hostile cast side effects (:76-87 applyHostileCastSideEffects) */
+  /*  — Friends/Invisibility transport (#1382) + the Friends gate    */
   /* ---------------------------------------------------------------- */
 
-  describe('endFriends / endInvisibility', () => {
-    it('ends Friends and Invisibility exactly once each, with exact tuples, on a hostile non-Friends cast', async () => {
-      const result = await runCast(makeSpell({ name: 'Fireball' }));
+  describe('hostile cast side effects', () => {
+    it('ends Friends and Invisibility exactly once each on any hostile cast, yet never ends Friends for the Friends spell in any casing — Invisibility still ends', async () => {
+      const arms = [
+        ['Fireball', true],
+        ['Friends', false],
+        ['friends', false], // :77 lowercase name-gate
+        ['FRIENDS', false],
+      ];
 
-      expect(result).toBeNull();
-      expect(endFriendsOnHostileAction.mock.calls).toEqual([HOSTILE_TUPLE]);
-      expect(endInvisibilityOnHostileAction.mock.calls).toEqual([HOSTILE_TUPLE]);
-    });
-
-    it('never ends Friends for the Friends spell in any casing, yet still ends Invisibility once per cast', async () => {
-      for (const name of ['Friends', 'friends', 'FRIENDS']) {
+      for (const [name, endsFriends] of arms) {
         vi.clearAllMocks();
         getRuntimeValue.mockReturnValue([]);
-        addEntry.mockResolvedValue(undefined);
 
         const result = await runCast(makeSpell({ name }));
 
         expect(result, name).toBeNull();
-        expect(endFriendsOnHostileAction.mock.calls, name).toEqual([]);
+        expect(endFriendsOnHostileAction.mock.calls, name).toEqual(endsFriends ? [HOSTILE_TUPLE] : []);
+        // Invisibility ends on EVERY cast — the Friends gate spares only Friends.
         expect(endInvisibilityOnHostileAction.mock.calls, name).toEqual([HOSTILE_TUPLE]);
       }
     });
   });
 
   /* ---------------------------------------------------------------- */
-  /*  Generic cast log (:225-244) — full key-set bytes               */
+  /*  Generic cast log (logGenericSpellCast :283-303) — full key-set */
   /* ---------------------------------------------------------------- */
 
   describe('spell cast log', () => {
@@ -537,40 +552,30 @@ describe('executeSpellCast — early resolutions', () => {
   });
 
   /* ---------------------------------------------------------------- */
-  /*  Hunter's Mark / Hex consumption (:629-636, CLA-389 single-write)*/
+  /*  Hunter's Mark / Hex consumption (runMarkedTargetSpell :1022,   */
+  /*  CLA-389 single-write :747)                                      */
   /* ---------------------------------------------------------------- */
 
   describe('Hunter\'s Mark / Hex', () => {
-    it('consumes Hunter\'s Mark at the marked-target gate: undefined exit, its own generic log, zero hex writes, zero duel expiry', async () => {
+    it('consumes Hunter\'s Mark at the marked-target gate: undefined exit, its own generic log, zero hex writes', async () => {
       const result = await runCast(makeSpell({ name: 'Hunter\'s Mark' }));
 
       expect(result).toBeUndefined();
-      // Consumed at :725 BEFORE the duel-expiry (:731) and save-path (:754) seam.
+      // Consumed by runMarkedTargetSpell (:1022) BEFORE the duel-expiry
+      // (:1028) and save-path (:1052) seams — the damage path never runs.
       expect(checkCompelledDuelAttackExpiry.mock.calls).toEqual([]);
       expect(handleSavePath.mock.calls).toEqual([]);
-      // CLA-389 double-write guard (:514): marked-target spells never re-apply hex.
+      // CLA-389 double-write guard (:747): marked-target spells never re-apply
+      // hex in the post-cast block — Hunter's Mark writes no hex at all.
       expect(applyHexEffects.mock.calls).toEqual([]);
-      expect(triggerDispelMagic.mock.calls).toEqual([]);
-      // Generic log ran for Hunter's Mark (only Hex is skipped at :226).
-      expect(addEntry.mock.calls.length).toBe(1);
-      const [logCampaign, entryRest] = withoutTimestamp(...addEntry.mock.calls[0]);
-      expect(logCampaign).toBe(CAMPAIGN);
-      expect(entryRest).toEqual({
-        type: 'spell',
-        characterName: 'TestWizard',
-        targetName: 'Goblin',
-        spellName: 'Hunter\'s Mark',
-        spellLevel: 3,
-        castingTime: '1 action',
-        damageType: 'Fire',
-        damageFormula: '1d8',
-        saveDC: 17,
-        concentration: false,
-        description: null,
-      });
+      // The generic log RAN for Hunter's Mark (only Hex is skipped at :285);
+      // the full key-set shape is pinned by the spell-cast-log test above.
+      expect(addEntry.mock.calls).toHaveLength(1);
+      expect(addEntry.mock.calls[0][0]).toBe(CAMPAIGN);
+      expect(addEntry.mock.calls[0][1]).toMatchObject({ type: 'spell', spellName: 'Hunter\'s Mark' });
     });
 
-    it('Hex exit is owned by castHex: undefined result, one applyHexEffects call, and a single hex-shaped log — generic log skipped, base vs Eldritch bytes', async () => {
+    it('Hex exit is owned by castHex: undefined result, ONE applyHexEffects call with the threaded ability, and a single hex-shaped log — generic log skipped, base vs Eldritch bytes', async () => {
       const arms = [
         ['Hex', undefined, 'ability check disadvantage'],
         ['Hex with Eldritch Hex', [{ name: 'Eldritch Hex', type: 'conditional_disadvantage' }],
@@ -580,26 +585,27 @@ describe('executeSpellCast — early resolutions', () => {
       for (const [label, passives, effectsApplied] of arms) {
         vi.clearAllMocks();
         getRuntimeValue.mockReturnValue([]);
-        addEntry.mockResolvedValue(undefined);
 
         const spell = makeSpell({ name: 'Hex' });
         const playerStats = makePlayerStats(passives ? { automation: { passives } } : {});
-        const result = await runCast(spell, playerStats);
+        // Production shape: the chooser lane threads hexAbility in metaCtx
+        // (:723) — no CLA-107 drop and no console noise here. (The CLA-107
+        // console byte + zero-effect store legs are owned by
+        // spellCastService.hexEffects.test.js.)
+        const result = await runCast(spell, playerStats, { targetName: 'Goblin', hexAbility: 'DEX' });
 
         expect(result, label).toBeUndefined();
-        // Single-write census: castHex (:498) is the ONLY hex write — the
-        // CLA-389 post-cast guard (:514) skips its own applyHexEffects.
+        // Single-write census: castHex (:728) is the ONLY hex write — the
+        // CLA-389 post-cast guard (:747) skips its own applyHexEffects.
         expect(applyHexEffects.mock.calls, label).toEqual([
-          [spell, playerStats, CAMPAIGN, 'Goblin', null],
+          [spell, playerStats, CAMPAIGN, 'Goblin', 'DEX'],
         ]);
-        expect(applyHexEffects.mock.calls[0][0], label).toBe(spell);
-        // Consumed before the dispel fallback (:353/:357), duel expiry (:731)
-        // and save path (:754).
-        expect(triggerDispelMagic.mock.calls, label).toEqual([]);
+        // Consumed before the duel-expiry (:1028) and save-path (:1052).
         expect(checkCompelledDuelAttackExpiry.mock.calls, label).toEqual([]);
         expect(handleSavePath.mock.calls, label).toEqual([]);
-        // Exactly ONE log: castHex's own entry — the generic log (:226) is skipped
-        // for Hex. Full shape (no timestamp key) proves the generic shape is absent.
+        // Exactly ONE log: castHex's own entry — the generic log (:285) is
+        // skipped for Hex. Full shape (no timestamp key) proves the generic
+        // shape is absent.
         expect(addEntry.mock.calls.length, label).toBe(1);
         const [logCampaign, hexEntry] = addEntry.mock.calls[0];
         expect(logCampaign, label).toBe(CAMPAIGN);
@@ -610,7 +616,7 @@ describe('executeSpellCast — early resolutions', () => {
           spellName: 'Hex',
           spellLevel: 1,
           castingTime: '1 bonus action',
-          hexAbility: null,
+          hexAbility: 'DEX',
           effectsApplied,
         });
       }

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { cloneDeep } from 'lodash'
 
@@ -48,6 +48,12 @@ import * as healRider from './postCastHealService.js'
 /*   - execution/aoeSpells.test.js "generic healing" — same         */
 /*     scenarios but bare toHaveBeenCalled(); the exact forwarding */
 /*     tuple + genericHealResult key-set is this lane's face.       */
+/*   - execution/index.genericHealFortified + index.genericHeal-   */
+/*     MonsterBoardRow + spellCastService.healingEdgeCases — ALL  */
+/*     dice-branch bytes (MOD substitute, maximize/reroll seams,   */
+/*     the delta-0 full-HP clamp-to-zero face, the zero-bonus      */
+/*     face) + ladder/fallback edges (2026-12-12 trim: this lane  */
+/*     keeps the flat-heal golden + degradation faces only).       */
 /*   - producers/delegates: disk-tier heal math #1278, healService */
 /*     ladder #1372, healingWord #1371, massCW #1384, massHW #1385,*/
 /*     prayer #1393/94, postCastHeal riders #1452, dormant          */
@@ -286,25 +292,6 @@ describe('executeSpellCast — hub heal lane (heal path + regenerate + power wor
       expect(consoleError).not.toHaveBeenCalled()
     })
 
-    it('delta-0 full-HP target: no forward to applyHealingToTarget, but hp_change delta-0 log + envelope still emitted', async () => {
-      globalThis.__healHp.Target = { max: 100, current: 100 }
-      vi.mocked(damageUtils.getCombatContext).mockResolvedValue({ creatures: [{ name: 'Target', maxHp: 100, currentHp: 100 }] })
-      const spell = disk('Heal')
-
-      const result = await executeSpellCast(spell, { slotLevel: 6 }, makeServices())
-
-      expect(vi.mocked(applyHealing.applyHealingToTarget)).not.toHaveBeenCalled()
-      expect(result).toEqual({
-        targetName: 'Target', healAmount: 0, formula: '70', rolls: [], rawTotal: 70,
-        bonusHeal: 0, bonusDetails: [], healingRerollOriginalRolls: null, healingRerollDisplayRolls: [],
-      })
-      // Family-consistent zero-heal behavior (vs #1384/85 delta-0 over-log): hub logs the zero heal anyway.
-      expect(entriesOfType('hp_change')).toEqual([{
-        type: 'hp_change', targetName: 'Target', delta: 0, currentHp: 100, maxHp: 100,
-        isHealing: true, sourceName: 'TestCaster', note: 'Heal', formula: '70', bonusDetails: undefined,
-      }])
-    })
-
     it('null combat context degrades ONLY the forward — heal still computed, envelope + hp_change log emitted', async () => {
       const spell = disk('Heal')
 
@@ -330,22 +317,6 @@ describe('executeSpellCast — hub heal lane (heal path + regenerate + power wor
       expect(vi.mocked(applyHealing.applyHealingToTarget)).not.toHaveBeenCalled()
       expect(entriesOfType('hp_change')).toEqual([])
       expect(vi.mocked(healRider.triggerPostCastSelfHeals).mock.calls[0][1]).toEqual({ slotLevel: 6, metamagicHeighten: false, targetNames: undefined })
-    })
-
-    it('dice-branch spell (Cure Wounds): substitutes MOD with the Wisdom modifier, rolls once, forwards the rolled total', async () => {
-      globalThis.__healHp.Target = { max: 100, current: 20 }
-      const spell = disk('Cure Wounds') // REAL disk row {1:'1d8 + MOD'}
-      const summary = { creatures: [{ name: 'Target', maxHp: 100, currentHp: 20 }] }
-      vi.mocked(damageUtils.getCombatContext).mockResolvedValue(summary)
-
-      const result = await executeSpellCast(spell, { slotLevel: 1 }, makeServices())
-
-      expect(vi.mocked(dice.rollExpression).mock.calls).toEqual([['1d8 + 5']])
-      expect(vi.mocked(applyHealing.applyHealingToTarget).mock.calls).toEqual([[summary, 'Target', 15, CAMPAIGN]])
-      expect(result).toEqual({
-        targetName: 'Target', healAmount: 15, formula: '1d8 + 5', rolls: [6, 5, 4], rawTotal: 15,
-        bonusHeal: 0, bonusDetails: [], healingRerollOriginalRolls: null, healingRerollDisplayRolls: [6, 5, 4],
-      })
     })
   })
 
@@ -420,7 +391,9 @@ describe('executeSpellCast — hub heal lane (heal path + regenerate + power wor
           { type: 'hp_change', targetName: 'Target', delta: 70, currentHp: 100, maxHp: 100, isHealing: true, sourceName: 'TestCaster', note: 'Power Word Heal' },
           { type: 'hp_change', targetName: 'Target2', delta: 60, currentHp: 80, maxHp: 80, isHealing: true, sourceName: 'TestCaster', note: 'Power Word Heal' },
         ])
-        // healing-popup consume-trail payload (#1392) — asserted nowhere else.
+        // Two-target popup census (#1392): payload key-set is owned by the
+        // powerWordHeal sibling (popupDetail); pinned here PER TARGET — the
+        // second leg's runtime-bound payload (80/80 -> 60) is this face.
         expect(popups).toEqual([
           { targetName: 'Target', sourceName: 'TestCaster', healingName: 'Power Word Heal', rollInfo: '', maximizeHealingDice: false, popupText: 'Power Word Heal on Target: Regained 70 HP' },
           { targetName: 'Target2', sourceName: 'TestCaster', healingName: 'Power Word Heal', rollInfo: '', maximizeHealingDice: false, popupText: 'Power Word Heal on Target2: Regained 60 HP' },

@@ -1,43 +1,36 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // MA-0298 Soul Tome trap SERVICE lane (self-owned bytes only). Provenance:
-// attacker 'Arcanaloth' + action 'Banishing Claw (Requires Soul Tome)' live at
-// public/data/monsters.json:20373/:20386 (disk grep 2026-10-21; no items.json
-// artifact row — the trap rides the monster action, parsed upstream). te key
-// 'banished_demiplane' is registry-owned at targetEffectDefinitions.js:618
-// (label 'Banished (Demiplane)', group 'Spells' → GM-adder visible, #1373 OK).
-// SEAM (verified against navigationHandlers.js): applySoulTomeTrapTurnEnd rides
-// applyOutgoingTurnEndPasses at :229, BEFORE MA-0610 applyRepeatSaveTurnEnd :238
-// and zoneRepeat :247 — the #1405 'soulTome -> repeatSave -> zoneRepeat' order,
-// quoted verbatim from the citation, held. Upstream arm/consumer lane is owned
-// by useLoggedDiceRollEventHandlers.ma0298-soul-tome.test.js (this lane pins
-// the service behind that mocked call, not the seam routing); parse clause owned
-// by MonsterCardHelpers.soul-tome-trap.test.js.
+// attacker 'Arcanaloth' + 'Banishing Claw (Requires Soul Tome)' live in
+// public/data/monsters.json — the trap rides the monster action, parsed
+// upstream (parse clause owned by MonsterCardHelpers.soul-tome-trap.test.js;
+// no items.json artifact row). te key 'banished_demiplane' is registry-owned
+// (targetEffectDefinitions.js, group 'Spells' → GM-adder visible). The upstream
+// arm/consumer lane is owned by useLoggedDiceRollEventHandlers.ma0298-soul-tome
+// .test.js; grantSoulTomeTrap is a vi.mock'd no-op in FOUR sibling consumer
+// suites — the service internals live SOLELY here. Seam routing
+// (applyOutgoingTurnEndPasses order vs repeatSave/zoneRepeat) is owned by the
+// navigationHandlers lane, not pinned here.
 // NO-CLOCK: grant emits ZERO addExpiration imports/calls — the te is
 // duration:'indefinite_until_repeat_save' with soulTome:true, NO rounds field;
 // terminator is the turn-END repeat save only. Bound-at-3 is advisory GM prose
 // (no fail-counter consumer — CLA-325 precedent).
-// Write-budget audited HERE: production registerTargetEffect writes
-// setRuntimeValue(..., campaignName, true) — skipSync=true POSITION 5
-// (targetEffectDefinitions.js:1510, mirrored by the fake); the service's own
-// writes (soulTomeTrapService.js:36/:44/:52) are arity-4 WITHOUT skipSync —
-// original writes, no SSE-echo loop risk.
-// Pinned AS-IS source smells: (1) fix#353 FIXED (#1419): the PC prompt no
-// longer hard-codes 'CHA' — resolveRepeatSave takes the te-threaded saveType
-// (:141/:146 caller bytes) and mirrors the NPC-leg idiom above it (:96
-// `saveTypeAbbr(csCreature?.saveType)`), normalizing via the SAME saveTypeAbbr
-// whose silent 'cha' default (:27/:29) IS the NPC leg's only fallback law —
-// zero console.error on the fallback, none invented. WIS-honored and
-// absent-te->silent-CHA arms pinned below; prose interpolates the honored
-// abbr (repo idiom: baneService.js:96/:113 'CHA save'). NPC leg still reads
-// the COMBAT SUMMARY row (quirk 3, byte-pinned at :303); (2) service calls
-// getRuntimeValue with 3 args while production is arity-2 (:63) — 3rd arg
-// inert by design, arity censused on every read; (3) NPC auto-roll reads
-// saveType/saveBonuses from the COMBAT SUMMARY row, not from the te (:96-97),
-// with `?? 0` bonus fallback; (4) saveDc uses `te.dc ?? 17` (dc:0 would pass
-// through — DC 0 is not an authored RAW value, not exercised); (5) grant logs
-// condition-applied even when the condition dedup skips the write (:35 vs :81).
-// Cross-file overlap NOTE (report-only): grantSoulTomeTrap is vi.mock'd no-op
-// in THREE sibling consumer suites — service internals live solely here.
+// Write-budget: registry merges land via the mocked registerTargetEffect
+// (arity-5 skipSync=true store write); the service's own strips ride
+// writeTargetEffectsBucket (drain-to-evict: non-empty → whole-bucket POST,
+// emptied bucket → deleteRuntimeKey, NEVER an `[]` ghost — the law itself is
+// pinned in targetEffectsBucket.test.js; the eviction test below pins the
+// service's ride on it). Writes are censused with arity+skipSync (SSE-echo
+// loop hazard); the service's inert 3rd campaign arg on getRuntimeValue is
+// drift-checked but NOT censused (no behavioral consequence).
+// Pinned AS-IS source quirks: NPC auto-roll reads saveType/saveBonuses from
+// the COMBAT SUMMARY row (not the te) with `?? 0` bonus fallback; saveDc uses
+// `te.dc ?? 17` (dc:0 would pass through — not an authored RAW value, not
+// exercised); grant logs condition-applied even when the condition dedup
+// skips the write. fix#353 (#1419): the PC repeat-save prompt no longer
+// hard-codes CHA — saveType threads from the live te through the same
+// saveTypeAbbr the NPC leg uses, whose silent 'cha' default is the ONLY
+// fallback law (zero console.error on it — none invented); the fallback arms
+// are pinned below.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const C = 'test-campaign';
@@ -49,7 +42,8 @@ const STEEL = new Error('log service down');
 
 const runtimeStore = {};
 const writes = [];      // `${owner}.${key}/${arity}[:skipSync]`
-const reads = [];       // `${owner}.${key}/${arity}`
+const reads = [];       // `${owner}.${key}`
+const deletes = [];     // `${owner}.${key}` — evicted runtime keys
 const logs = [];        // full addEntry entry objects (campaign validated in fake)
 const listeners = [];   // createSaveListener opts
 const registryCalls = []; // direct registry-lane records
@@ -58,9 +52,9 @@ let saveOutcome = { roll: 19, saveBonus: -1, success: true };
 let denyTeWrite = false; // honesty leg: register becomes no-op
 let rejectLogs = false;
 
-function rtGet(owner, key, arity) {
+function rtGet(owner, key) {
     const k = `${owner}.${key}`;
-    reads.push(`${k}/${arity}`);
+    reads.push(k);
     if (!(k in runtimeStore)) throw new Error(`unexpected runtime read ${k}`);
     return runtimeStore[k];
 }
@@ -73,14 +67,19 @@ function rtSet(owner, key, value, arity, skipSync) {
     runtimeStore[k] = value;
 }
 
-// Production getRuntimeValue is arity-2 (useRuntimeState.js:63) — service
-// passes a 3rd campaign arg; censused inert. Production setRuntimeValue is
-// arity-4 (:78); registry mirrors arity-5 skipSync=true (:1510).
+// Production getRuntimeValue is arity-2 — the service passes an inert 3rd
+// campaign arg (drift-checked here, arity deliberately not censused).
+// Production setRuntimeValue is arity-4; the registry lane mirrors the
+// arity-5 skipSync=true store write — the write census keeps that distinction.
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
-    deleteRuntimeKey: vi.fn(),
+    deleteRuntimeKey: (owner, key, campaign) => {
+        if (campaign !== C) throw new Error(`delete campaign drift: ${campaign}`);
+        deletes.push(`${owner}.${key}`);
+        delete runtimeStore[`${owner}.${key}`];
+    },
     getRuntimeValue: (owner, key, campaign) => {
         if (campaign !== undefined && campaign !== C) throw new Error(`campaign arg drift: ${campaign}`);
-        return rtGet(owner, key, campaign === undefined ? 2 : 3);
+        return rtGet(owner, key);
     },
     setRuntimeValue: (owner, key, value, campaign, skipSync) => {
         if (campaign !== C) throw new Error(`write ${owner}.${key} campaign drift: ${campaign}`);
@@ -109,9 +108,9 @@ vi.mock('../../automation/common/savePrompt.js', () => ({
     },
 }));
 
-// Mirrors production registerTargetEffect exactly (targetEffectDefinitions.js
-// :1492-1511): dedupe by (target, effect, source), duration:'concentration'
-// default OVERWRITTEN by extraProps, arity-5 skipSync=true store write.
+// Mirrors production registerTargetEffect exactly (targetEffectDefinitions.js):
+// dedupe by (target, effect, source), duration:'concentration' default
+// OVERWRITTEN by extraProps, arity-5 skipSync=true store write.
 vi.mock('../../combat/conditions/targetEffectDefinitions.js', () => ({
     registerTargetEffect: (campaign, targetName, effectKey, source, extra = {}) => {
         registryCalls.push({ lane: 'register', targetName, effectKey, source });
@@ -140,7 +139,8 @@ const TE = (overrides = {}) => ({
     ...overrides,
 });
 // MA-0104 legendary-Banish decoy — same effect key, NO soulTome flag,
-// rounds:2 clock (matches registry row :618 'until start of attacker next turn').
+// rounds:2 clock (matches the registry row's 'until start of attacker next
+// turn' duration).
 const MA104 = (target = V) => ({
     target, effect: 'banished_demiplane', source: 'Ancient Gold Dragon',
     duration: 'until_start_of_attacker_next_turn', rounds: 2,
@@ -156,7 +156,7 @@ function seedCond(owner, conditions) { runtimeStore[`${owner}.activeConditions`]
 function seedTes(...tes) { runtimeStore['campaign.targetEffects'] = tes; }
 const tes = () => runtimeStore['campaign.targetEffects'];
 const cond = owner => runtimeStore[`${owner}.activeConditions`];
-const clearCalls = () => { writes.length = reads.length = logs.length = listeners.length = registryCalls.length = 0; };
+const clearCalls = () => { writes.length = reads.length = deletes.length = logs.length = listeners.length = registryCalls.length = 0; };
 
 beforeEach(() => {
     vi.useFakeTimers();
@@ -183,7 +183,7 @@ describe('grantSoulTomeTrap — soulTome failed-save producer (NO expiry clock)'
             { lane: 'register', targetName: V, effectKey: 'banished_demiplane', source: ARC },
             { lane: 'active-read', targetName: V, effectKey: 'banished_demiplane' }, // honest post-write verify feeds the 'unconfirmed' suffix
         ]);
-        expect(reads).toEqual(['Wild_Sage_Druid.activeConditions/3']); // 3rd campaign arg censused inert (production arity 2)
+        expect(reads).toEqual(['Wild_Sage_Druid.activeConditions']);
         expect(writes).toEqual(['campaign.targetEffects/5:skipSync', 'Wild_Sage_Druid.activeConditions/4']);
         expect(listeners).toEqual([]); // grant never prompts — the turn-END seam owns the save
         expect(logs).toEqual([
@@ -198,18 +198,18 @@ describe('grantSoulTomeTrap — soulTome failed-save producer (NO expiry clock)'
         ]);
     });
 
-    it('capitalized seed dedups WITHOUT a condition write yet STILL logs applied (quirk 5); unknown saveType coerces to CHA; omitted dc stores undefined', async () => {
+    it('capitalized seed dedups WITHOUT a condition write yet STILL logs applied (quirk); unknown saveType coerces to CHA; omitted dc stores undefined', async () => {
         const seeded = ['Incapacitated', 'blinded'];
         seedCond(V, seeded);
         await grantSoulTomeTrap({ campaignName: C, attackerName: ARC, targetName: V, saveType: 'xyz' });
 
         expect(cond(V)).toBe(seeded); // zero writes for activeConditions: pure identity, unmutated + length stable
         expect(writes.filter(w => w.endsWith('activeConditions/4'))).toEqual([]);
-        expect(tes()[0]).toStrictEqual(TE({ dc: undefined, saveType: 'CHA' })); // saveTypeAbbr fallback :29; dc key present-undefined (strict-checked) → turn-END `?? 17`
+        expect(tes()[0]).toStrictEqual(TE({ dc: undefined, saveType: 'CHA' })); // saveTypeAbbr silent fallback; dc key present-undefined (strict-checked) → turn-END `?? 17`
         expect(logs).toEqual([
             { type: 'automation', automationType: 'banished_demiplane_granted', characterName: V, sourceName: ARC, abilityName: LABEL, description: grantedDesc(V, 'undefined'), timestamp: 1792584000000 },
             { type: 'condition', action: 'applied', characterName: V, condition: 'Incapacitated', sourceName: ARC, sourceAbility: LABEL, timestamp: 1792584000000 },
-        ]); // applied log fires despite the deduped write (quirk 5); honest 'DC undefined' prose pinned
+        ]); // applied log fires despite the deduped write (quirk); honest 'DC undefined' prose pinned
     });
 
     it('denied te write is NOT swallowed: granted log carries the exact " (te write unconfirmed)" suffix; addEntry rejections surface with pinned console.error prefixes and zero throw', async () => {
@@ -227,7 +227,7 @@ describe('grantSoulTomeTrap — soulTome failed-save producer (NO expiry clock)'
     });
 });
 
-describe('applySoulTomeTrapTurnEnd — MA-0048 turn-END repeat-save consumer (navigationHandlers seam :229)', () => {
+describe('applySoulTomeTrapTurnEnd — MA-0048 turn-END repeat-save consumer', () => {
     it('does not fire on an empty store nor on near-miss tes: MA-0104 unflagged, soulTome:"true" STRING non-strict, bystander-flagged — handled:false byte-inert', async () => {
         const res0 = await applySoulTomeTrapTurnEnd(C, V);
         expect(res0).toEqual({ handled: false }); // exact envelope
@@ -244,7 +244,7 @@ describe('applySoulTomeTrapTurnEnd — MA-0048 turn-END repeat-save consumer (na
         expect(writes).toEqual([]);
         expect(logs).toEqual([]);
         expect(listeners).toEqual([]);
-        expect(reads).toEqual(['campaign.targetEffects/3']);
+        expect(reads).toEqual(['campaign.targetEffects']);
     });
 
     it('repeat-save SUCCESS strips ONLY soulTome-flagged tes: exact return envelope, surviving-row census, survivor triple (bystander te+cond byte-identical and never logged), all three logs byte-exact', async () => {
@@ -283,6 +283,20 @@ describe('applySoulTomeTrapTurnEnd — MA-0048 turn-END repeat-save consumer (na
         expect(logs.some(l => JSON.stringify(l).includes(B))).toBe(false); // survivor never logged
     });
 
+    it('escape with the soul-tome row as the ONLY bucket row evicts the key outright (drain-to-evict) — no `[]` ghost POST', async () => {
+        seedTes(TE());
+        seedCond(V, ['incapacitated']);
+        saveOutcome = { roll: 20, saveBonus: 0, success: true };
+        clearCalls();
+
+        const res = await applySoulTomeTrapTurnEnd(C, V);
+
+        expect(res).toEqual({ handled: true, success: true, roll: 20, total: 20 });
+        expect(deletes).toEqual(['campaign.targetEffects']); // the bucket lane that empties DELETEs the key (law pinned in targetEffectsBucket.test.js; this pins the service's ride on it)
+        expect('campaign.targetEffects' in runtimeStore).toBe(false); // key gone, NOT an empty-array ghost
+        expect(writes).toEqual(['Wild_Sage_Druid.activeConditions/4']); // zero targetEffects writes on the escape
+    });
+
     it('repeat-save FAIL keeps trap bytes with ZERO writes and logs the bound-at-3 GM advisory byte-exact (roll+bonus<dc)', async () => {
         seedTes(TE());
         const conds = ['incapacitated'];
@@ -308,13 +322,9 @@ describe('applySoulTomeTrapTurnEnd — MA-0048 turn-END repeat-save consumer (na
         ]);
     });
 
-    // fix#353 arms (#1419): PC leg honors the te-threaded saveType; fallback
-    // law is the NPC leg's OWN silent 'cha' default in saveTypeAbbr (:27/:29)
-    // — zero console.error on the fallback path is ITSELF pinned (no invented
-    // loud law) — while :78's granted-prose 'DC undefined' leg stays byte-
-    // honest as pinned in the grant lane above (fix#353 adjudication: the sole
-    // production caller threads saveDc through detail.saveDc ?? pending.saveDc,
-    // useLoggedDiceRollEventHandlers.js:455; no fabricated numeric default).
+    // fix#353 arms (#1419): honored te-threaded saveType (WIS arm below),
+    // then the FALLBACK law — saveTypeAbbr's OWN silent 'cha' default, with
+    // zero console.error on it ITSELF pinned (no invented loud arm).
     it('te-saveType-honored: WIS-stamped te prompts WIS and every PC-leg log byte carries WIS (retired hardcoded CHA impossible)', async () => {
         seedTes(TE({ saveType: 'WIS' }));
         seedCond(V, ['incapacitated']);
@@ -338,18 +348,22 @@ describe('applySoulTomeTrapTurnEnd — MA-0048 turn-END repeat-save consumer (na
         ]);
     });
 
-    it('absent te.saveType: silent CHA fallback via the NPC-leg saveTypeAbbr law (prompt + field + prose all CHA, ZERO console.error — loud arm not invented)', async () => {
-        const teNoType = TE();
-        delete teNoType.saveType;
-        seedTes(teNoType);
-        seedCond(V, ['incapacitated']);
-        saveOutcome = { roll: 3, saveBonus: -1, success: false };
+    it('saveType normalization: absent te.saveType + absent dc → silent CHA prompt/log/prose at the DC-17 consumer fallback; malformed casing ("ChA") coerced to CHA, never echoed verbatim — zero console.error on either arm', async () => {
         const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+        saveOutcome = { roll: 3, saveBonus: -1, success: false };
+
+        // Arm A: the dc-less te shape the grant lane stores when saveDc is
+        // omitted, PLUS a missing saveType → BOTH consumer-side fallbacks in
+        // one seed: saveTypeAbbr silent 'cha' + `te.dc ?? 17`.
+        const noTypeNoDc = TE();
+        delete noTypeNoDc.saveType;
+        delete noTypeNoDc.dc;
+        seedTes(noTypeNoDc);
+        seedCond(V, ['incapacitated']);
         clearCalls();
 
-        const res = await applySoulTomeTrapTurnEnd(C, V);
-
-        expect(res).toEqual({ handled: true, success: false, roll: 3, total: 2 });
+        const resA = await applySoulTomeTrapTurnEnd(C, V);
+        expect(resA).toEqual({ handled: true, success: false, roll: 3, total: 2 });
         expect(listeners).toEqual([{ targetName: V, saveType: 'CHA', saveDc: 17, dcSuccess: 'none', sourceName: ARC, condition: `${LABEL} (repeat save)` }]);
         expect(logs).toEqual([
             { type: 'ability_use', characterName: ARC, abilityName: LABEL, description: repeatDesc(V, 17), promptId: 'soul-prompt-1' },
@@ -358,19 +372,21 @@ describe('applySoulTomeTrapTurnEnd — MA-0048 turn-END repeat-save consumer (na
                 success: false, roll: 3, total: 2, saveBonus: -1, description: failDesc(V, 17, 3, -1, 2), timestamp: 1792584000000,
             },
         ]);
-        expect(err).not.toHaveBeenCalled();
-    });
 
-    it('malformed te.saveType normalizes through saveTypeAbbr (echoed verbatim into the log field BEFORE fix#353; coerced to CHA with it)', async () => {
+        // Arm B: present-but-malformed casing normalizes through saveTypeAbbr
+        // ('ChA' → 'CHA') — the pre-fix#353 verbatim echo is impossible.
         seedTes(TE({ saveType: 'ChA' }));
         seedCond(V, ['incapacitated']);
-        saveOutcome = { roll: 19, saveBonus: 0, success: true };
         clearCalls();
 
-        await applySoulTomeTrapTurnEnd(C, V);
+        const resB = await applySoulTomeTrapTurnEnd(C, V);
+        expect(resB).toEqual({ handled: true, success: false, roll: 3, total: 2 });
+        expect(listeners[0].saveType).toBe('CHA');
+        const resultLog = logs.find(l => l.type === 'save_result');
+        expect(resultLog.saveType).toBe('CHA');
+        expect(resultLog.description).toBe(failDesc(V, 17, 3, -1, 2));
 
-        expect(listeners[0].saveType).toBe('CHA'); // saveTypeAbbr('ChA') -> 'cha' -> 'CHA'
-        expect(logs.find(l => l.type === 'save_result').saveType).toBe('CHA');
+        expect(err).not.toHaveBeenCalled(); // silent fallback law — no invented loud arm
     });
 
     it('NPC leg auto-rolls inline (NO prompt) off the COMBAT-SUMMARY save row: missing saveType/saveBonuses chain to bonus 0 and the >= dc boundary decides', async () => {

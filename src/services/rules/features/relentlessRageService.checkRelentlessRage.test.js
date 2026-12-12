@@ -1,25 +1,37 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 //
 // CHECK lane: pins ONLY the pre-prompt gate of checkRelentlessRage() — the
-// zero-HP interceptor predicate (relentlessRageService.js:52) invoked by
-// applyDamage.js ZERO_HP_INTERCEPTORS at ordinal 4 (applyDamage.js:599,
-// chain orchestration owned by the applyDamage lane). The predicate decides
-// whether a raging Barbarian at 0 HP gets a CON save (canon per-ruleset,
-// #1399 adjudicated: 5e TEXT drop-to-1 → disk healExpression 1; 2024 TEXT
-// twice-your-Barbarian-level → disk '2 * barbarian_level'), requests the
-// save prompt, and returns {intercepted}/{awaitingSave} bytes.
+// zero-HP interceptor registered in applyDamage.js ZERO_HP_INTERCEPTORS. The
+// predicate finds the feature's automation row, gates on an exact "Rage"
+// activeBuffs entry, derives saveDc from the relentlessRageUses latch (canon
+// +5/use per the disk text), requests the save prompt via createSaveListener,
+// logs the trigger, and returns the {intercepted}/{awaitingSave} bytes —
+// WITHOUT writing any state.
 //
-// LATCH PAIR: this predicate is the READER of 'relentlessRageUses'
-// (DC = saveDc + uses * dcScaling); the WRITER (increment after save
+// LATCH PAIR: this predicate is the READER of 'relentlessRageUses' (key via
+// the shared getRuntimeUsesKey helper); the WRITER (increment after save
 // resolution, consume-even-on-fail) is pinned by the saveResults lane
 // (relentlessRageService.saveResults.test.js 'increments uses after save').
 // Refuse-vs-consume: a refused check performs zero writes — pinned here.
-// Rest-seam reset of the uses latch is owned by the rest lanes (no clock
-// here; uses latch is disk-canon recharge 'short_or_long_rest').
+// Rest-seam reset of the uses latch is owned by the rest lanes (disk-canon
+// recharge 'short_or_long_rest'; no clock here).
 //
-// Save-result resolution, death-save slot machine, heal-expression
-// evaluation, and addEntry-rejection resilience belong to the sibling
-// deathSaves / saveResults / errors / helpers lanes — not duplicated here.
+// DISK CANON: the ladder rows drive a fixture tied to the REAL classes.json
+// automation (both rulesets) so it cannot drift from disk. The #1399
+// per-ruleset healExpression divergence (5e drop-to-1 ↔ 2024
+// 2×Barbarian-level) is pinned here as description-text↔expression pairing
+// plus the non-heal-key identity tripwire; the VALUES are driven end-to-end
+// by the helpers lane (relentlessRageService.helpers.test.js '#1399 disk
+// law, both rulesets') — not re-pinned here.
+//
+// LANE BOUNDARIES: save-result resolution, death-save slot machine,
+// heal-expression evaluation, addEntry-rejection resilience, and
+// save-dismissed hygiene belong to the sibling saveResults / deathSaves /
+// helpers / errors / save-dismissed lanes; the interception RETURN contract
+// at the dispatcher belongs to applyDamage.relentlessRage.test.js.
+//
+// The strict argument-keyed store fake below THROWS on any key the predicate
+// must never read (retired keys such as 'ragePoints' die here).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -58,8 +70,8 @@ import classes5e from '../../../../public/data/classes.json';
 const campaignName = 'test-campaign';
 const CREATURE = { name: 'TestBarbarian', currentHp: 0 };
 
-// Disk-canon automation row (verified programmatically below against both
-// /data/classes.json and /data/2024/classes.json, Barbarian level 11).
+// Ladder fixture; its saveType/saveDc/dcScaling are tied to the real disk
+// rows by the disk-canon test at the bottom of this file.
 const CANON_AUTOMATION = {
   type: 'reaction_save_heal',
   saveType: 'CON',
@@ -111,67 +123,41 @@ describe('relentlessRageService.checkRelentlessRage', () => {
     logService.addEntry.mockResolvedValue({});
   });
 
-  it('refuses malformed feature input with exactly {intercepted:false} and zero runtime reads', () => {
+  it('refuses malformed feature input with {intercepted:false}, zero runtime reads and zero side effects', () => {
+    // One row per distinct guard face: optional-chain/nullish, non-array,
+    // empty list, nameless feature, matched name without automation, and
+    // null-entry deref + near-miss names (kills contains-style matching).
     const computedRows = [
       undefined,
-      {},
-      { allFeatures: null },
       { allFeatures: 'invalid' },
       { allFeatures: [] },
       { allFeatures: [{}] },
       { allFeatures: [{ name: 'Relentless Rage' }] },
-      { allFeatures: [{ name: 'Relentless Rage', automation: null }] },
-      // null entries are deref-guarded (feature?.name); lookalike name must
-      // NOT match (kills contains-style name mutations).
       { allFeatures: [{ name: 'Rage' }, null, { name: 'Relentless Fury' }] },
     ];
     for (const computed of computedRows) {
       reseed(CANON_AUTOMATION);
       const result = checkRelentlessRage(CREATURE, computed, campaignName);
       expectRefused(result);
+      // The feature gate fails BEFORE any store interaction.
       expect(runtimeState.getRuntimeValue).not.toHaveBeenCalled();
     }
   });
 
-  it('gates on an exact "Rage" activeBuffs entry and consumes nothing when refused', () => {
-    const refuseRows = [
-      [],
-      null,
-      [{ name: 'Endless Rage' }], // substring bait — name equality is exact
-      [{ name: 'rage' }], // case bait
-    ];
-    for (const activeBuffs of refuseRows) {
+  it('refuses when Rage is not exactly active — empty/missing/substring/case bait never prompt, log, or write', () => {
+    for (const activeBuffs of [[], null, [{ name: 'Endless Rage' }], [{ name: 'rage' }]]) {
       reseed(CANON_AUTOMATION, { activeBuffs });
-      const result = checkRelentlessRage(CREATURE, makePlayerComputed(), campaignName);
-      expectRefused(result);
-      // Reads activeBuffs once but never the uses latch: a refusal
-      // neither escalates nor consumes.
-      expect(runtimeState.getRuntimeValue.mock.calls).toEqual([
-        ['TestBarbarian', 'activeBuffs', campaignName],
-      ]);
+      expectRefused(checkRelentlessRage(CREATURE, makePlayerComputed(), campaignName));
     }
-    // Contrast: exact 'Rage' entry passes the same gate.
-    reseed(CANON_AUTOMATION);
-    expect(checkRelentlessRage(CREATURE, makePlayerComputed(), campaignName)).toEqual({
-      intercepted: true,
-      awaitingSave: true,
-    });
   });
 
-  it('intercepts canonical drop-to-0 with the full prompt contract, reader-only latch', () => {
+  it('intercepts canonical drop-to-0: awaitingSave bytes, reader-only latch, full prompt + trigger-log contract', () => {
     reseed(CANON_AUTOMATION);
     const result = checkRelentlessRage(CREATURE, makePlayerComputed(), campaignName);
 
     expect(result).toEqual({ intercepted: true, awaitingSave: true });
-    // Full read-set, exact order and arity: getRuntimeValue takes exactly
-    // two parameters, so the trailing campaignName on the activeBuffs read
-    // is inert and the bare uses read is not a defect.
-    expect(runtimeState.getRuntimeValue.mock.calls).toEqual([
-      ['TestBarbarian', 'activeBuffs', campaignName],
-      ['TestBarbarian', 'relentlessRageUses'],
-    ]);
-    // Reader-only contract: the predicate never writes (increment is the
-    // saveResults lane's writer pin).
+    // Reader-only contract: the predicate never writes — the uses increment
+    // is the saveResults lane's writer pin.
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
 
     expect(createSaveListener).toHaveBeenCalledTimes(1);
@@ -191,8 +177,10 @@ describe('relentlessRageService.checkRelentlessRage', () => {
     });
   });
 
-  it('escalates saveDc by canon +5 per prior use and mirrors the DC in the log line', () => {
-    // uses null -> 0 via `?? 0` (rest-reset latch state).
+  it('escalates saveDc by canon +5 per prior use (null latch reads 0) and mirrors the DC in the log line', () => {
+    // Disk text: "Each time you use this feature after the first, the DC
+    // increases by 5." uses null -> 0 via `?? 0` (rest-reset latch state;
+    // the real store returns null for a missing key).
     for (const [uses, expectedDc] of [[0, 10], [1, 15], [2, 20], [3, 25], [null, 10]]) {
       reseed(CANON_AUTOMATION, { uses });
       const result = checkRelentlessRage(CREATURE, makePlayerComputed(), campaignName);
@@ -214,12 +202,10 @@ describe('relentlessRageService.checkRelentlessRage', () => {
     }
   });
 
-  it('applies automation defaults and honors custom saveType/saveDc overrides', () => {
+  it('defaults falsy automation keys via || and honors custom saveType/saveDc overrides', () => {
     const rows = [
-      // Empty automation: all three `||` defaults fire -> CON, DC 10.
-      [{ saveType: 'CON', saveDc: 10 }, {}, 0],
-      // Falsy-triple bait: 0/null fall through the `||` guards to
-      // defaults, NOT 0-DC; null dcScaling stays flat even at uses=1.
+      // Falsy-triple bait: 0/null fall through the `||` guards to the
+      // defaults — NOT a 0-DC prompt; null dcScaling stays flat at uses=1.
       [{ saveType: 'CON', saveDc: 10 }, { saveType: null, saveDc: 0, dcScaling: null }, 1],
       // Custom values pass through untouched; absent dcScaling -> flat at uses=1.
       [{ saveType: 'WIS', saveDc: 12 }, { saveType: 'WIS', saveDc: 12 }, 1],
@@ -244,62 +230,41 @@ describe('relentlessRageService.checkRelentlessRage', () => {
     }
   });
 
-  it('drives the predicate from disk canon and enforces the #1399 per-ruleset text-vs-expression law', () => {
+  it('disk canon: both ruleset lv11 rows declare the ladder inputs (CON, DC 10, +5/use) and differ ONLY in healExpression — #1399 text↔expression pairing', () => {
     const diskRows = [classes5e, classes2024].map(data =>
       data.find(c => c.name === 'Barbarian').class_levels[10].features
         .find(f => f.name === 'Relentless Rage')
     );
-    // #1399 FIX (2026-10-22): the two rulesets legitimately DIFFER on
-    // healExpression — 5e PHB text says "you drop to 1 hit point instead"
-    // (lawful byte: numeric literal 1, evaluated verbatim by BOTH consumers'
-    // typeof-number arms), while 2024 text says "change to a number equal to
-    // twice your Barbarian level" (lawful byte: '2 * barbarian_level').
-    // Tripwire: every OTHER automation key stays identical across rulesets.
-    const { healExpression: hp5e, ...rest5e } = diskRows[0].automation;
-    const { healExpression: hp24, ...rest24 } = diskRows[1].automation;
+    const [row5e, row2024] = diskRows;
+    const { healExpression: hp5e, ...rest5e } = row5e.automation;
+    const { healExpression: hp24, ...rest24 } = row2024.automation;
+
+    // Tripwire: every automation key EXCEPT healExpression stays identical
+    // across rulesets, and the rows genuinely differ on it.
     expect(rest5e).toEqual(rest24);
-    expect(hp5e).toBe(1);
-    expect(hp24).toBe('2 * barbarian_level');
-    // Text-vs-expression pairing — each row's automation must match ITS OWN
-    // description text (the pre-fix 5e row carried the 2024 formula under the
-    // drop-to-1 text; that fabrication is what #1399 closed).
-    expect(diskRows[0].description).toContain('you drop to 1 hit point instead');
-    expect(diskRows[1].description).toContain('twice your Barbarian level');
+    expect(hp5e).not.toBe(hp24);
 
-    for (const feature of diskRows) {
-      const { saveDc, dcScaling, saveType } = feature.automation;
-      for (const uses of [0, 2]) {
-        const automation = { ...CANON_AUTOMATION, ...feature.automation };
-        reseed(automation, { uses });
-        const expectedDc = saveDc + uses * dcScaling;
-        const result = checkRelentlessRage(CREATURE, makePlayerComputed(automation), campaignName);
+    // #1399 pairing: each row's description carries ITS OWN ruleset's
+    // healing law — the 5e PHB text "you drop to 1 hit point instead" and
+    // the 2024 "twice your Barbarian level". A re-fabrication of either
+    // row (2024 formula under 5e text was the original #1399 bug) fails
+    // here at the data law; the expression VALUES are driven end-to-end
+    // (committed currentHp) by the helpers lane.
+    expect(row5e.description).toContain('you drop to 1 hit point instead');
+    expect(row2024.description).toContain('twice your Barbarian level');
 
-        expect(result).toEqual({ intercepted: true, awaitingSave: true });
-        expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
-          targetName: 'TestBarbarian',
-          saveType,
-          saveDc: expectedDc,
-        });
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-          type: 'ability_use',
-          characterName: 'TestBarbarian',
-          abilityName: 'Relentless Rage',
-          description: `Relentless Rage triggered — TestBarbarian must make ${saveType} save (DC ${expectedDc})`,
-          source: 'Relentless Rage',
-          promptId: 'prompt-123',
-        });
-      }
+    // Ladder tie: the inputs this lane's DC math consumes are the
+    // disk-declared canon — the fixture rows above cannot drift from disk.
+    for (const row of diskRows) {
+      const { saveType, saveDc, dcScaling } = row.automation;
+      expect({ saveType, saveDc, dcScaling }).toEqual({ saveType: 'CON', saveDc: 10, dcScaling: 5 });
     }
   });
 
-  it('golden quirks: undefined computed refuses silently; undefined creature deref throws TypeError', () => {
-    // Optional-chain guard on playerComputed (relentlessRageService.js:53).
-    reseed(CANON_AUTOMATION);
-    expect(checkRelentlessRage(CREATURE, undefined, campaignName)).toEqual({ intercepted: false });
-
-    // Unguarded creature.name (relentlessRageService.js:63) — golden
-    // TypeError: the applyDamage interceptor chain always supplies a
-    // creature, so no guard exists and none shall be added silently.
+  it('golden: a missing creature throws TypeError — fail-loud by design, the interceptor chain always supplies one', () => {
+    // Unguarded creature.name deref: the applyDamage interceptor chain
+    // always supplies a creature, so no guard exists and none shall be
+    // added silently (no-fallbacks law).
     reseed(CANON_AUTOMATION);
     expect(() => checkRelentlessRage(undefined, makePlayerComputed(), campaignName)).toThrow(TypeError);
   });

@@ -1,14 +1,21 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 // CLA-096: 2024 races.json Draconic Flight is recharge:'long_rest' with a
 // 10-minute buff — buffHandler stamps `draconicFlightUsed = true` on activation
 // and expiry/retract/Incapacitated drop the buff WITHOUT refunding the use
 // (draconicFlightService never touches the latch), so the spent true must
 // SURVIVE a Short Rest with zero writes and be nulled by the Long Rest atomic
 // batch (null = re-armed: the gate reads `getRuntimeValue(...) === true`,
-// contract owned by buffHandler.draconic-flight.test.js). Expiry logging is
-// owned by clearExpirationEffects.draconic-flight-expiry.test.js; the
-// Incapacitated tick by turnStartEffects.draconic-flight-incapacitated.test.js.
-// Mock surface mirrors sibling cla048/cla130/cla140 rest-lane tests verbatim.
+// contract owned by buffHandler.draconic-flight.test.js).
+// The base lanes (restRules-shortRest/longRest.test.js) own the full-set
+// fan-out loops — "every REGISTERED key is nulled in the one batch" — but they
+// iterate the registry itself, so they cannot catch the latch being ADDED to
+// SHORT_REST_RESOURCES (re-arm leak) or REMOVED from LONG_REST_RESOURCES (the
+// CLA-130 family: the use dies permanently). The two rest tests below pin
+// exactly those two membership edges; the canon test is the disk pin that
+// draconicFlightService.test.js delegates to. Expiry logging is owned by
+// clearExpirationEffects.draconic-flight-expiry.test.js; the Incapacitated
+// tick by turnStartEffects.draconic-flight-incapacitated.test.js. Mock
+// surface mirrors sibling cla048/cla130/cla140 rest-lane tests verbatim.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import races2024 from '../../../../public/data/2024/races.json' with { type: 'json' };
 

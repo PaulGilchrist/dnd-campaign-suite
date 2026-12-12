@@ -1,16 +1,26 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // L5-003 §8.3 (triage #1) — duration-clock producer tests.
 // The clock here is the repo's ROUND counter: entries mature at initiative
 // seams (roundToSet / getCurrentCombatRound), NEVER on wall-clock time
 // (no-timers MANDATORY). Source audit: Date.now() appears ONLY inside
 // addEntry log payloads (benign logging category), never in maturity math.
-// WRITE-face split: the until-stamp / single-write payload INSIDE
-// addExpiration is owned VERBATIM by addExpiration.ba001-single-write.test.js;
-// this file owns arm semantics (which args the clock is armed with), the
-// initiative-20 round-wrap drain, and the T4 combat-scoped sweep seams'
-// gates + delegation + log wording. Caller wiring (initiative/rest seams)
-// is covered by createCreatureHandlers.test.jsx / initiative.test.jsx /
-// restRules-*.test.js against this mocked module — not duplicated here.
+// OWNERSHIP SPLIT (2026-12-12 trim):
+//  • THIS file owns the module's own contract — parser policy, arm ARGS,
+//    the initiative-20 round-wrap drain (gate / dirty-store rewrite / log /
+//    anchored-entry survival), and the T4 sweep wrappers' gates, delegation
+//    ARGS, log copy and count passthrough.
+//  • expirationQueue.js INTERNALS are owned elsewhere and therefore mocked
+//    here: addExpiration's until-stamped payload (addExpiration.ba001-
+//    single-write.test.js), maturity truth table + SWEEP_CLASS_SEAMS class
+//    filtering (expirationQueue.test.js, concentrationBackstopDrainMatrix +
+//    parkedSitesG3DrainMatrix against the REAL queue), real-sweeper eviction
+//    and store scoping (encounterToInitiative.per-creature-seam.test.js).
+//    The mock uses the REAL zero-import ladder leaf (durationLadder.js — no
+//    hand-written mirror drift), a minimal maturity mirror for the drain, and
+//    a plain count source for the class-filtered sweeper.
+//  • Caller wiring (initiative/rest seams) is covered by
+//    createCreatureHandlers.test.jsx / initiative.test.jsx / restRules-*
+//    against this mocked module — not duplicated here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -18,59 +28,38 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     setRuntimeValue: vi.fn(),
     getAllStoreKeys: vi.fn(() => []),
 }));
-vi.mock('./expirationQueue.js', () => ({
-    addExpiration: vi.fn(),
-    // Mirror of the real universal elapsed-time ladder classifier (lane C,
-    // expirationQueue.js sweepClassForRounds) — the exhaustive ladder proof
-    // lives in this folder's queue tests.
-    sweepClassForRounds: (rounds) => {
-        if (!Number.isFinite(rounds)) return undefined;
-        if (rounds < 10) return undefined;
-        if (rounds < 600) return 'combat';
-        if (rounds < 14400) return 'rest';
-        return 'longRest';
-    },
-    // Mirror the real maturity rule (currentRound >= appliedRound + rounds;
-    // creature anchors mature ONLY when an activeName is supplied — the
-    // round-wrap drain passes null, so anchored entries must survive there).
-    // The exhaustive consumer suite lives in this folder's queue tests.
-    processExpirationList: vi.fn((list, currentRound, _owner, _campaignName, activeName) => {
-        const processed = [];
-        let expiredCount = 0;
-        for (const item of list) {
-            const rounds = item.expiryRounds ?? Infinity;
-            const isRoundExpired = Number.isFinite(item.appliedRound) && currentRound >= item.appliedRound + rounds;
-            const isCreatureExpired = !!(item.expireOnCreatureName && activeName
-                && item.expireOnCreatureName === activeName && currentRound > item.appliedRound);
-            if (isRoundExpired || isCreatureExpired) expiredCount++;
-            else processed.push(item);
-        }
-        return { processed, expiredCount, changed: expiredCount > 0 };
-    }),
-    // Mirror the real seam-aware class-ladder sweep (SWEEP_CLASS_SEAMS) so
-    // the seam tests see realistic swept counts while owning only
-    // gate/delegation/log. The exhaustive class matrix lives in this
-    // folder's queue tests.
-    sweepCombatScopedExpirations: vi.fn(({ campaignName, ownerName = null, seam = 'newCombat' }) => {
-        const classSeams = {
-            combat: ['newCombat', 'shortRest', 'longRest'],
-            rest: ['shortRest', 'longRest'],
-            longRest: ['longRest'],
-        };
-        const drains = (e) => (classSeams[e?.until] || []).includes(seam);
-        const keys = ownerName ? [ownerName] : (getAllStoreKeys() || []);
-        let swept = 0;
-        for (const key of keys) {
-            const list = getRuntimeValue(key, 'pendingExpirations');
-            if (!Array.isArray(list) || !list.length) continue;
-            const doomed = list.filter(drains);
-            if (!doomed.length) continue;
-            swept += doomed.length;
-            setRuntimeValue(key, 'pendingExpirations', list.filter((e) => !drains(e)), campaignName);
-        }
-        return swept;
-    }),
-}));
+vi.mock('./expirationQueue.js', async () => {
+    // The ladder classifier is the REAL pure leaf (expirationQueue.js merely
+    // re-exports it) — zero-import module, no engine graph, no mirror drift.
+    const { sweepClassForRounds } = await vi.importActual('./durationLadder.js');
+    return {
+        addExpiration: vi.fn(),
+        sweepClassForRounds,
+        // Minimal mirror of the real maturity rule (currentRound >=
+        // appliedRound + rounds; creature anchors mature ONLY when an
+        // activeName is supplied — the round-wrap drain passes null, so
+        // anchored entries must survive there). The exhaustive consumer proof
+        // lives in this folder's queue tests (real processExpirationList).
+        processExpirationList: vi.fn((list, currentRound, _owner, _campaignName, activeName) => {
+            const processed = [];
+            let expiredCount = 0;
+            for (const item of list) {
+                const rounds = item.expiryRounds ?? Infinity;
+                const isRoundExpired = Number.isFinite(item.appliedRound) && currentRound >= item.appliedRound + rounds;
+                const isCreatureExpired = !!(item.expireOnCreatureName && activeName
+                    && item.expireOnCreatureName === activeName && currentRound > item.appliedRound);
+                if (isRoundExpired || isCreatureExpired) expiredCount++;
+                else processed.push(item);
+            }
+            return { processed, expiredCount, changed: expiredCount > 0 };
+        }),
+        // The class-filtered sweep itself is queue-owned (real-queue proofs:
+        // per-creature-seam lane + drain matrices). The wrappers under test
+        // owe only delegation ARGS + log copy + count passthrough, so the
+        // sweeper is a plain count source each test sets explicitly.
+        sweepCombatScopedExpirations: vi.fn(() => 0),
+    };
+});
 vi.mock('./turnStartEffects.js', () => ({ KEY: 'pendingExpirations' }));
 vi.mock('../../encounters/combatData.js', () => ({ getCurrentCombatRound: vi.fn(() => 1) }));
 vi.mock('../../ui/logService.js', () => ({ addEntry: vi.fn(() => Promise.resolve()) }));
@@ -88,6 +77,7 @@ beforeEach(() => {
     getRuntimeValue.mockReturnValue(null);
     getAllStoreKeys.mockReturnValue([]);
     getCurrentCombatRound.mockReturnValue(1);
+    sweepCombatScopedExpirations.mockReturnValue(0);
 });
 
 describe('authored-duration parsing policy (CLA-334 recipe + owner duration law 2026-11-29)', () => {
@@ -108,20 +98,26 @@ describe('authored-duration parsing policy (CLA-334 recipe + owner duration law 
         }
     });
 
-    it('authored >=1 MINUTE ⇒ canonical owner-law shape: FINITE minutes×10/hours×600 + the UNIVERSAL ELAPSED-TIME LADDER class (AGENTS.md restated 2026-11-29: ≥1m <1h combat, ≥1h <24h rest, ≥24h longRest — Infinity RETIRED, lane C)', () => {
+    it('authored >=1 MINUTE ⇒ canonical owner-law shape: FINITE minutes×10/hours×600 + the UNIVERSAL ELAPSED-TIME LADDER class (1 round = 6 seconds; ≥1m <1h combat, ≥1h <24h rest, ≥24h longRest — Infinity RETIRED, AGENTS.md restated 2026-11-29)', () => {
         for (const [text, rounds, until] of [
             ['1 minute', 10, 'combat'],
             ['10 minutes', 100, 'combat'],
-            ['1 hour', 600, 'rest'],
-            ['8 hours', 4800, 'rest'],
-            ['24 hours', 14400, 'longRest'],
             ['1 minute (advisory)', 10, 'combat'],
             // fix#24 underscore-enum normalization extends to minute/hour clauses
             ['10_minutes', 100, 'combat'],
+            ['1 hour', 600, 'rest'],
+            ['2 hours', 1200, 'rest'],
+            ['8 hours', 4800, 'rest'],
+            ['24 hours', 14400, 'longRest'],
         ]) {
-            expect(clauseDurationRounds(text)).toBeUndefined();
-            expect(clauseDurationClock(text)).toEqual({ rounds, until });
+            expect(clauseDurationClock(text), text).toEqual({ rounds, until });
+            // The sub-minute parser REFUSES ≥1-minute clauses — exactly one
+            // canonical clock shape per duration; a law-classed count ALWAYS
+            // rides its marker (a bare countdown is the superseded pre-2026-10
+            // shape, never emitted here).
+            expect(clauseDurationRounds(text), text).toBeUndefined();
         }
+        // Sub-minute counts stay plain: no marker is ever fabricated for them.
         expect(clauseDurationRounds('2 rounds')).toBe(2);
         expect(clauseDurationClock('2 rounds')).toBeUndefined();
     });
@@ -140,22 +136,6 @@ describe('authored-duration parsing policy (CLA-334 recipe + owner duration law 
         for (const text of unclocked) {
             expect(clauseDurationRounds(text)).toBeUndefined();
             expect(clauseDurationClock(text)).toBeUndefined();
-        }
-    });
-});
-
-describe('owner duration law (2026-11-29) — conversion rate', () => {
-    it('1 round = 6 seconds, strictly: 1 min → 10, 10 min → 100, 1 hour → 600, 24 hr → 14,400; the class is the universal ladder (1m combat / 1h rest / 24h longRest — AGENTS.md restated 2026-11-29)', () => {
-        expect(clauseDurationClock('1 minute')).toEqual({ rounds: 10, until: 'combat' });
-        expect(clauseDurationClock('10 minutes')).toEqual({ rounds: 100, until: 'combat' });
-        expect(clauseDurationClock('1 hour')).toEqual({ rounds: 600, until: 'rest' });
-        expect(clauseDurationClock('24 hours')).toEqual({ rounds: 14400, until: 'longRest' });
-        // A law-classed count ALWAYS rides its marker — a bare countdown
-        // without the marker is the superseded pre-2026-10 shape, never
-        // emitted here (the ladder never answers undefined for ≥1 minute).
-        for (const text of ['1 minute', '2 hours']) {
-            expect(clauseDurationClock(text).until).toBeDefined();
-            expect(Number.isFinite(clauseDurationClock(text).rounds)).toBe(true);
         }
     });
 });
@@ -197,8 +177,6 @@ describe('armDurationClockIfEnforced', () => {
             rounds: 10, // 1 minute × 10 rounds/minute — the canonical example
             until: 'combat',
         });
-        expect(durationArmNote('combat')).toContain('finite round count');
-        expect(durationArmNote('combat')).toContain('next initiative roll or a rest');
     });
 
     it('live + sub-minute rounds ⇒ finite round clock with exact args (no until key)', () => {
@@ -212,7 +190,6 @@ describe('armDurationClockIfEnforced', () => {
             campaignName: 'test-campaign',
             rounds: 2,
         });
-        expect(durationArmNote(2)).toBe('2 rounds (enforcement: zones)');
     });
 
     it('NEVER arms — returns null with ZERO writes whenever enforcement is off or nothing is authored', () => {
@@ -233,6 +210,13 @@ describe('armDurationClockIfEnforced', () => {
         }
         expect(addExpiration).not.toHaveBeenCalled();
     });
+
+    it('durationArmNote: each class reads its OWN seams (Q9 display law — the rest/longRest copy never borrows the initiative-roll claim); finite counts read as plain round clocks', () => {
+        expect(durationArmNote('combat')).toContain('next initiative roll or a rest');
+        expect(durationArmNote('rest')).toContain('short or long rest');
+        expect(durationArmNote('longRest')).toContain('at a long rest');
+        expect(durationArmNote(2)).toBe('2 rounds (enforcement: zones)');
+    });
 });
 
 describe('drainRoundWrapClocks — initiative-20 cadence seam (rank 3)', () => {
@@ -252,37 +236,29 @@ describe('drainRoundWrapClocks — initiative-20 cadence seam (rank 3)', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('zones ON: matures round clocks at the wrap, rewrites the dirty store once, logs — creature-anchored entries SURVIVE the wrap', () => {
+    it('zones ON: matures round clocks at the wrap, rewrites the DIRTY store once, logs the count — creature-anchored entries SURVIVE and survivor-only stores are NOT rewritten', () => {
         getRuntimeValue.mockImplementation((name, key) => {
             if (name === 'campaign' && key === 'enforcement') return ZONES_ON;
             if (name === 'Dragon' && key === 'pendingExpirations') return [lairEntry(1), lairEntry(1, 5)];
             if (name === 'Hero' && key === 'pendingExpirations') return [{ ...lairEntry(0, Infinity), expireOnCreatureName: 'Hero' }];
+            if (name === 'Goblin' && key === 'pendingExpirations') return [lairEntry(1, 5)]; // nothing matured
             return null;
         });
-        getAllStoreKeys.mockReturnValue(['campaign', 'Dragon', 'Hero']);
+        getAllStoreKeys.mockReturnValue(['campaign', 'Dragon', 'Hero', 'Goblin']);
         expect(drainRoundWrapClocks({ campaignName: 'test-campaign', roundToSet: 2 })).toBe(1);
-        // one rewrite carrying the un-matured entry only; the anchored Hero
-        // store must NOT be touched (drain passes activeName: null — if it
-        // leaked its store key as activeName, the anchored entry would expire)
+        // ONE rewrite — the dirty Dragon store, carrying the un-matured
+        // survivor only. Hero's anchored entry must NOT expire (drain passes
+        // activeName: null — if it leaked its store key as activeName, the
+        // anchor would fire), and Goblin's survivor-only store stays
+        // byte-untouched (changed=false ⇒ no write).
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(setRuntimeValue).toHaveBeenCalledWith('Dragon', 'pendingExpirations', [lairEntry(1, 5)], 'test-campaign');
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
             automationType: 'enforcement_clock_expired',
+            characterName: 'Campaign',
             description: expect.stringContaining('Initiative-20 cadence: 1 zone/effect clock expired at the round-2 wrap'),
         }));
-    });
-
-    it('nothing matured ⇒ no writes, no log', () => {
-        getRuntimeValue.mockImplementation((name, key) => {
-            if (name === 'campaign' && key === 'enforcement') return ZONES_ON;
-            if (key === 'pendingExpirations') return [lairEntry(1, 5)];
-            return null;
-        });
-        getAllStoreKeys.mockReturnValue(['Dragon']);
-        expect(drainRoundWrapClocks({ campaignName: 'test-campaign', roundToSet: 2 })).toBe(0);
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
     });
 
     it('no roundToSet falls back to getCurrentCombatRound at the seam', () => {
@@ -298,132 +274,56 @@ describe('drainRoundWrapClocks — initiative-20 cadence seam (rank 3)', () => {
     });
 });
 
-describe('no-timers T4 — combat-duration sweeps (new initiative roll / rests)', () => {
-    const combatEntry = () => ({
-        target: 'Dragon',
-        effects: [{ type: 'remove_target_effect', effectKey: 'stinking_cloud', source: 'Dragon', target: 'Dragon' }],
-        appliedRound: 1,
-        expiryRounds: 100, // canonical shape: 10 minutes ⇒ FINITE 100 + marker
-        expireOnCreatureName: null,
-        until: 'combat',
-    });
-    const legacyEntry = () => ({
-        target: 'Hero',
-        effects: [{ type: 'remove_target_effect', effectKey: 'bless', source: 'Cleric', target: 'Hero' }],
-        appliedRound: 1,
-        expiryRounds: 2,
-        expireOnCreatureName: null,
-    });
-
-    it('enforcement OFF ⇒ zero scans, zero writes, zero log (byte-parity)', async () => {
+describe('no-timers T4 — sweep wrappers: gates, delegation args, log copy', () => {
+    it('gates: enforcement OFF (board) or no resting-creature name (rest) ⇒ ZERO delegation, zero log', async () => {
         getRuntimeValue.mockReturnValue(null);
         expect(await sweepNewCombatClocks('test-campaign')).toBe(0);
-        expect(getAllStoreKeys).not.toHaveBeenCalled();
+        expect(await sweepNewCombatClocks(null)).toBe(0);
+        expect(await sweepRestClocks('test-campaign', 'short')).toBe(0);
         expect(sweepCombatScopedExpirations).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
     });
 
-    it('board clear: gates live, delegates the ALL-stores sweep, logs the swept count', async () => {
-        getRuntimeValue.mockImplementation((name, key) => {
-            if (name === 'campaign' && key === 'enforcement') return ZONES_ON;
-            if (name === 'Dragon' && key === 'pendingExpirations') return [legacyEntry(), combatEntry()];
-            return null;
-        });
-        getAllStoreKeys.mockReturnValue(['campaign', 'Dragon']);
+    it('board clear: delegates the ALL-stores sweep (seam newCombat, NO ownerName) and logs the swept count', async () => {
+        getRuntimeValue.mockImplementation((name, key) =>
+            (name === 'campaign' && key === 'enforcement' ? ZONES_ON : null));
+        sweepCombatScopedExpirations.mockReturnValue(1);
         expect(await sweepNewCombatClocks('test-campaign')).toBe(1);
-        // delegation WITHOUT ownerName = every store; the seam kind and the
-        // class filter + survivor rewrite INSIDE the queue are owned by the
-        // expirationQueue suite (see sweep at #1285 clear-side lane).
+        // Delegation WITHOUT ownerName = every store; the class filter +
+        // survivor rewrite INSIDE the queue are owned by the real-queue
+        // suites (per-creature-seam lane proves the real sweeper evicts
+        // until:'combat' entries board-wide and logs the same count).
         expect(sweepCombatScopedExpirations).toHaveBeenCalledWith({ campaignName: 'test-campaign', seam: 'newCombat' });
         expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
             automationType: 'enforcement_clock_expired',
+            characterName: 'Campaign',
             description: expect.stringContaining('Combat board cleared: 1 combat-scoped effect ended'),
         }));
     });
 
-    it('rests sweep short AND long, scoped to the RESTING creature only (owner ruling 2026-11-10 — per-creature clear)', async () => {
-        for (const [restKind, wording] of [
-            ['short', 'Short rest: Hero1'],
-            ['long', 'Long rest: Hero1'],
+    it('rests: short AND long map to their ladder seams scoped to the RESTING creature only (owner ruling 2026-11-10), with class-neutral "timed effects" audit copy (backlog 2026-11-30 — never call an hour/day-scale drain "combat-scoped")', async () => {
+        for (const [restKind, seam, owner, count, want] of [
+            ['short', 'shortRest', 'Hero1', 1, "Short rest: Hero1's 1 timed effect ended (enforcement: zones)."],
+            ['long', 'longRest', 'Dragon', 1, "Long rest: Dragon's 1 timed effect ended (enforcement: zones)."],
+            // A long rest drains a MIX of ladder rungs — no single class label
+            // would stay honest, so the row names no class at all.
+            ['long', 'longRest', 'Dragon', 3, "Long rest: Dragon's 3 timed effects ended (enforcement: zones)."],
         ]) {
             vi.clearAllMocks();
-            getRuntimeValue.mockImplementation((name, key) =>
-                (name === 'Hero1' && key === 'pendingExpirations' ? [combatEntry()] : null));
-            getAllStoreKeys.mockReturnValue(['Hero1', 'Hero2']);
-            expect(await sweepRestClocks('test-campaign', restKind, 'Hero1')).toBe(1);
-            // delegation WITH ownerName = just the resting creature's store,
-            // never the board-wide sweep (per-creature seam law), carrying
-            // the ladder seam kind ('shortRest'/'longRest').
+            sweepCombatScopedExpirations.mockReturnValue(count);
+            expect(await sweepRestClocks('test-campaign', restKind, owner)).toBe(count);
+            // Delegation WITH ownerName = just the resting creature's store,
+            // never the board-wide sweep (per-creature seam law), carrying the
+            // ladder seam kind ('shortRest'/'longRest').
             expect(sweepCombatScopedExpirations).toHaveBeenCalledWith({
                 campaignName: 'test-campaign',
-                ownerName: 'Hero1',
-                seam: restKind === 'long' ? 'longRest' : 'shortRest',
+                ownerName: owner,
+                seam,
             });
             expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
                 automationType: 'enforcement_clock_expired',
-                characterName: 'Hero1',
-                description: expect.stringContaining(wording),
-            }));
-        }
-    });
-
-    it('class-ladder wiring: the board wrapper never drains rest/longRest class, a short rest never drains longRest, a long rest drains all three (AGENTS.md 2026-11-29 — seam kinds mapped by these wrappers)', async () => {
-        const marked = (until) => ({ ...combatEntry(), until });
-        // Board clear (seam 'newCombat'): only combat drains.
-        getRuntimeValue.mockImplementation((name, key) => {
-            if (name === 'campaign' && key === 'enforcement') return ZONES_ON;
-            if (name === 'Dragon' && key === 'pendingExpirations') return [marked('combat'), marked('rest'), marked('longRest')];
-            return null;
-        });
-        getAllStoreKeys.mockReturnValue(['Dragon']);
-        expect(await sweepNewCombatClocks('test-campaign')).toBe(1);
-        expect(setRuntimeValue).toHaveBeenCalledWith('Dragon', 'pendingExpirations', [marked('rest'), marked('longRest')], 'test-campaign');
-        // Short rest: combat + rest drain, longRest SURVIVES.
-        vi.clearAllMocks();
-        getRuntimeValue.mockImplementation((name, key) =>
-            (name === 'Dragon' && key === 'pendingExpirations' ? [marked('combat'), marked('rest'), marked('longRest')] : null));
-        expect(await sweepRestClocks('test-campaign', 'short', 'Dragon')).toBe(2);
-        expect(setRuntimeValue).toHaveBeenCalledWith('Dragon', 'pendingExpirations', [marked('longRest')], 'test-campaign');
-        // Long rest: all three classes drain ⇒ store emptied.
-        vi.clearAllMocks();
-        getRuntimeValue.mockImplementation((name, key) =>
-            (name === 'Dragon' && key === 'pendingExpirations' ? [marked('combat'), marked('rest'), marked('longRest')] : null));
-        expect(await sweepRestClocks('test-campaign', 'long', 'Dragon')).toBe(3);
-        expect(setRuntimeValue).toHaveBeenCalledWith('Dragon', 'pendingExpirations', [], 'test-campaign');
-    });
-
-    it('rest-sweep audit copy is class-neutral "timed effects" for rest-only, longRest-only, and mixed drains (backlog 2026-11-30 — never call an hour/day-scale drain "combat-scoped")', async () => {
-        const marked = (until) => ({ ...combatEntry(), until });
-        const cases = [
-            // Short rest drains the 'rest' rung alone.
-            {
-                restKind: 'short',
-                entries: [marked('rest')],
-                want: "Short rest: Dragon's 1 timed effect ended (enforcement: zones).",
-            },
-            // Long rest drains the 'longRest' rung alone (day-scale, e.g. 24 h immunity).
-            {
-                restKind: 'long',
-                entries: [marked('longRest')],
-                want: "Long rest: Dragon's 1 timed effect ended (enforcement: zones).",
-            },
-            // Long rest drains a MIX of all three rungs — no single class
-            // label would stay honest, so the row names no class at all.
-            {
-                restKind: 'long',
-                entries: [marked('combat'), marked('rest'), marked('longRest')],
-                want: "Long rest: Dragon's 3 timed effects ended (enforcement: zones).",
-            },
-        ];
-        for (const { restKind, entries, want } of cases) {
-            vi.clearAllMocks();
-            getRuntimeValue.mockImplementation((name, key) =>
-                (name === 'Dragon' && key === 'pendingExpirations' ? entries : null));
-            expect(await sweepRestClocks('test-campaign', restKind, 'Dragon')).toBe(entries.length);
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                automationType: 'enforcement_clock_expired',
-                characterName: 'Dragon',
+                characterName: owner,
                 description: want,
             }));
             // The exact-row pin above already excludes the stale class label;
@@ -432,26 +332,14 @@ describe('no-timers T4 — combat-duration sweeps (new initiative roll / rests)'
         }
     });
 
-    it('a rest with no resting-creature name sweeps nobody (defensive guard)', async () => {
+    it('zero swept ⇒ count returned but NO log row at either seam (the swept > 0 guard — nothing armed stays silent)', async () => {
         getRuntimeValue.mockImplementation((name, key) =>
-            (name === 'Dragon' && key === 'pendingExpirations' ? [combatEntry()] : null));
-        getAllStoreKeys.mockReturnValue(['Dragon']);
-        expect(await sweepRestClocks('test-campaign', 'short')).toBe(0);
-        expect(sweepCombatScopedExpirations).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('nothing armed ⇒ zero writes, zero log at every sweep seam', async () => {
-        getRuntimeValue.mockImplementation((name, key) => {
-            if (name === 'campaign' && key === 'enforcement') return ZONES_ON;
-            if (key === 'pendingExpirations') return [legacyEntry()];
-            return null;
-        });
-        getAllStoreKeys.mockReturnValue(['Dragon']);
+            (name === 'campaign' && key === 'enforcement' ? ZONES_ON : null));
+        sweepCombatScopedExpirations.mockReturnValue(0);
         expect(await sweepNewCombatClocks('test-campaign')).toBe(0);
         expect(await sweepRestClocks('test-campaign', 'short', 'Dragon')).toBe(0);
-        expect(await sweepRestClocks('test-campaign', 'long', 'Dragon')).toBe(0);
-        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // Both seams DID delegate (non-vacuous) — the silence is the zero-count guard.
+        expect(sweepCombatScopedExpirations).toHaveBeenCalledTimes(2);
         expect(addEntry).not.toHaveBeenCalled();
     });
 });

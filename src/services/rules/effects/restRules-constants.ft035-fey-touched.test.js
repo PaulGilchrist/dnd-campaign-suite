@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 // BUG FT-035(b) rest-lane lock: Fey Touched (2024/feats.json 'Fey Magic' row) spends
 // TWO live latches at cast time, keyed by FEATURE name, never by the formData key:
 // the chosen-spell row spends the shared `_Fey_Magic_freeCastCount` (rules.js
@@ -79,7 +79,7 @@ vi.mock('../../../services/ui/storage.js', () => ({
 }));
 
 import { applyShortRest, applyLongRest } from './restRules.js';
-import { getRuntimeValue, setRuntimeBatch, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { deleteRuntimeKey, getRuntimeValue, setRuntimeBatch, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 
 const CAMPAIGN = 'test-campaign';
 const CHAR = 'FeyNewTest';
@@ -182,6 +182,9 @@ describe('FT-035(b) Fey Touched free-cast latch rest-lane contract', () => {
       expect(updates, `${key} must not be re-armed by a Short Rest`).not.toHaveProperty(key);
       // Arity-safe: no standalone write of the live latch at any argument count.
       expect(setRuntimeValue.mock.calls.filter(c => c[1] === key), `${key} must stay spent after a Short Rest`).toHaveLength(0);
+      // Third store lane: a delete also re-arms (consumer `stored ?? uses` fallback),
+      // so "untouched" must cover batch, standalone write AND delete.
+      expect(deleteRuntimeKey.mock.calls.filter(c => c[1] === key), `${key} must not be deleted by a Short Rest`).toHaveLength(0);
     }
   });
 

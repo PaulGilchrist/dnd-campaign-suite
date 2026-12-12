@@ -1,98 +1,57 @@
-// @maintained-by-ai 2026-10-21
-// CLA-308 regression (git 649b48918 "fix(CLA-308): Shadow Arts inert — no castable row"):
-// Shadow Arts (2024 Warrior of Shadow lv3 Monk) free-cast authorization, per-spell
-// once-per-Long-Rest consumption and rollback in spellPreparationService.
+// @maintained-by-ai 2026-12-12
+// CLA-308 regression (git 649b48918 "fix(CLA-308): Shadow Arts inert — no castable
+// row"): Shadow Arts (2024 Warrior of Shadow lv3 Monk) free-cast authorization,
+// per-spell once-per-Long-Rest consumption and rollback in spellPreparationService.
 //
-// IDENTITY SPLIT — two shadow families, never cross-polluted:
-//   OWNED HERE: Shadow Arts MONK SUBCLASS (CLA-308) — automation PASSIVE type
-//     'shadow_arts', counter prefix '_Shadow_Arts_<Spell>_freeCastCount', helpers
-//     perSpellFreeCastAvailable(:136)/consumePerSpellFreeCastCounter(:346)/
-//     restorePerSpellFreeCastCounter(:365), FREE_CAST_CHECKS gate row #7.
-//   NOT HERE: Shadow Touched FEAT (FT-070) — free_spell entry with
-//     perSpellTracking:true, prefix '_Shadow_Magic_' (shadowTouched sibling),
-//     gate row #8 via scanFreeCastEntries. Per-spellTracking consume/restore
-//     semantics owned by spellPreparationService.incrementFreeCastResource.test.js
-//     (#1512) whose :60 cites this file back: "shadowArts.test.js ->
-//     restorePerSpellFreeCastCounter 0->1 + fresh-null" — both rows kept below (T5/T6).
-//   Oracle census (spellPreparationService.isFreeCastAuthorized.test.js:28, VERBATIM):
-//     "#7  shadow_arts same shape, Shadow_Arts prefix  [shadowArts sibling owns]"
-//     — the gate-table scan order is folded-out there; the shadowArts decision rows
-//     live here. Also cited-by (by file name, pins hold): automationShadowArts.
-//     route.test.js:19-20, spellCalc2024-shadow-arts.test.js:12-13,
-//     passWithoutTraceService.test.js:13-14 (pins '_Shadow_Arts_Pass_Without_
-//     Trace_freeCastCount' spelling — see spell-name census below).
+// DISK ROWS (readFileSync drift-throw; fixtures are disk bytes):
+//   2024 classes.json shadow_arts automation: freeCastSpells ['Darkness','Darkvision',
+//   'Pass Without Trace','Silence'], usesMax 1, recharge 'long_rest', saveAbility
+//   'WIS'. Disk text "Each of these spells can be cast in this way once per Long
+//   Rest" + usesMax 1 -> COUNTED one-per-spell channel; latch key bytes
+//   '_Shadow_Arts_<Spell, spaces->underscores>_freeCastCount' — the T1 read census
+//   is the spelling authority (Pass_Without_Trace included). Re-arm to null lives in
+//   restRules-longRest.shadowArts.test.js (no clock here — the counter only moves at
+//   cast/rollback seams).
+//   2024-ONLY lane: the 5e 'Shadow' subclass text is ki-based (lowercase spell names,
+//   NO shadow_arts automation row) -> a 5e sheet has no passive and is denied at the
+//   guard (no-passive row). The freeCastSpells gate is case-EXACT includes() — the
+//   5e lowercase names are pinned denied (case row).
 //
-// DISK ROWS (readFileSync drift-throw, #1509-#1519 streak; fixtures are disk bytes):
-//   2024 classes.json[5]/majors[1]/features[0] 'Shadow Arts' lv3, .automation =
-//     {type:'shadow_arts', casting_time:'passive', freeCastSpells:['Darkness',
-//     'Darkvision','Pass Without Trace','Silence'], usesMax:1, recharge:'long_rest',
-//     saveAbility:'WIS'} — passive.name stamped by the producer (rules.js shape,
-//     same convention as shadowTouched.test.js:264).
-//   COUNTED VERDICT (#1519 uses-word census): disk feature text "Each of these
-//     spells can be cast in this way once per Long Rest" + usesMax:1 -> COUNTED
-//     one-per-spell channel. Latch key bytes '_Shadow_Arts_<Spell>_freeCastCount'
-//     (spell name with spaces -> underscores), exact-of-1 per spell. Re-arm to
-//     null is restRules-longRest.shadowArts.test.js's seam (no clock here, no
-//     rounds — counter only moves at cast/rollback seams).
-//   NO-KI VERDICT: this service never touches ki. 5e classes.json[5]/subclasses[1]
-//     'Shadow' text is ki-based ("spend 2 ki points to cast darkness, darkvision,
-//     pass without trace, or silence" — lowercase names) and carries NO shadow_arts
-//     automation row -> the lane is 2024-only; a 5e sheet has no passive and is
-//     denied at the guard (T2 row 3). ki bookkeeping lives outside this lane.
-//   CASE TRAIL (#1457/#1519 idiom): the freeCastSpells gate is `.includes(spellName)`
-//     — case-EXACT against Title-case disk bytes. The 5e lowercase list names
-//     ('darkness') are pinned denied in T2.
+// IDENTITY SPLIT (siblings own the rest — cited, never re-grown):
+//   OWNED HERE: gate #7 decision rows (the oracle sibling isFreeCastAuthorized.
+//     test.js folds #7 out — "[shadowArts sibling owns]"), the consume log-note
+//     bytes, and the restorePerSpellFreeCastCounter rows cited by
+//     incrementFreeCastResource.test.js ("0->1 + fresh-null no-refund").
+//   NOT HERE: Shadow Touched feat (shadowTouched sibling), phantasmal twin consume
+//     bytes (modifications.test.js T6-T8), CLA-312 level gate + refuted-flag
+//     payment (featFreeCastBaseLevel/resource-flow siblings), re-arm
+//     (restRules-longRest.shadowArts), producer stamps (spellCalc2024-shadow-arts),
+//     route dispatch (automationShadowArts.route), spent/latch-key probes
+//     (spentFreeCastDisclosure).
+//   Quirk (report-only, intentional): PER_SPELL_CAST_GRANTS.Shadow_Arts.buildNote is
+//     arity-1 — consume passes (spellName, count-1) and the second arg is ignored;
+//     usesMax 1 means the note always says "spent", never "N remaining" (the
+//     phantasmal twin uses the count).
 //
-// QUIRK SCAN (report-only):
-//   - PER_SPELL_CAST_GRANTS.Shadow_Arts.buildNote (:342) is arity-1 while the
-//     consume site passes (spellName, count-1) (:360) — remaining arg silently
-//     ignored (1:2 quantified, intentional: usesMax=1 means "spent", never "N
-//     remaining" wording; phantasmal twin uses it — its lane owns that note).
-//   - getRuntimeValue real store returns NULL (not undefined) for absent keys
-//     (useRuntimeState.js:74) — mock canned null here (store-mock faithfulness
-//     #1517); fresh-null => usesMax fallback at :141 is the exercised byte.
-//   - consume guard `if (count <= 0) return` (:352): a 0-stored counter never
-//     underflows to -1 and logs nothing (T4 second row).
-//   - The free-cast stamps (_shadowArtsFreeCast, spellCastingAbility 'WIS') are
-//     PRODUCED by spellCalc2024.js:456 stampShadowArtsFreeCasts and consumed by
-//     SpellDetailPopup.jsx:289 — this lane only carries them through unchanged on
-//     modifiedSpell (pinned by full toStrictEqual in T3, no re-derivation).
-//   - Arity census home is spellPreparationService.resource-flow.test.js:427-428
-//     (#1517-19, cited not duplicated). Call tuples below are asserted complete.
+// KILL MATRIX (named by function — source line numbers drift; T# = test order):
+//   perSpellFreeCastAvailable: drop usesMax fallback -> fresh NaN-denies (T1);
+//     drop campaignName -> read-tuple arity fails (T1 census); case-fold or drop the
+//     includes gate -> lowercase/off-list rows flip (T2); drop the !passive guard ->
+//     the no-passive row throws (T2).
+//   resolveFreeCastPayment: drop the live re-query -> a spent-counter lie sails
+//     freeCastUsed (T4).
+//   consumePerSpellFreeCastCounter: wrong write/prefix -> T3 census; drop the
+//     `count <= 0` guard -> spent re-cast writes -1 and logs (T4); swap the grants
+//     map -> T3 note bytes die.
+//   restorePerSpellFreeCastCounter: drop the spell-list gate -> a SEEDED off-list key
+//     refunds (T5); flip `stored != null` -> fresh-null over-refunds (T5); drop the
+//     `< usesMax` clamp -> at-cap refunds to 2 (T5).
+//   Any spell-slot read/write in the lane -> T1-T4 slot censuses die.
 //
-// MOCK-COMPLETENESS CENSUS (#1440 exact-of-N): the service imports 7 modules;
-// 6 are mocked below (useRuntimeState, combatData, concentrationService, storage,
-// logService, metamagicRules); castingTimeUtils.js is left REAL (pure string util,
-// no side effects). Direct-path imports only — no barrel residue. Unit under test
-// never mocked. No canned hollowing: every mock returns falsy-not-configured so
-// foreign lane reads are observable as zero-writes in the censuses.
-//
-// CAMPAIGN: 'test-campaign' (lockdown-compliant; store + log fully mocked — no network).
-//
-// KILL MATRIX (analytic — mutants that must die, no runs needed to state):
-//   perSpellFreeCastAvailable: drop usesMax fallback :141 -> NaN>0 false -> T1 fresh dies;
-//   drop campaignName from read :140 -> read-census tuple arity mismatch -> T1 dies;
-//   case-fold the includes gate -> T2 lowercase row flips -> dies;
-//   drop gate entirely -> Fireball reads null->1>0 authorize -> T2 row 1 dies;
-//   consume write (not count-1) or wrong prefix -> T3 write-census dies;
-//   consume guard <=0 removed -> T4 second cast writes -1 + logs -> dies;
-//   grants map swapped (Shadow note vs Phantasmal note) -> T3 payload dies;
-//   freeCastUsed/metaCtx stamp dropped :842-843 -> T3 result toStrictEqual dies;
-//   restore stored!=null guard flipped -> T6 null over-refund write -> dies;
-//   restore <usesMax flipped -> T5 no-write census dies;
-//   spell slot consulted anywhere in the lane -> T1/T2 auth read-census and
-//   T3/T4 write-census (zero 'spell_slots_level_' touches) die.
-// Phantasmal_Creatures prefix mutants die in the phantasmal lane, not here.
-//
-// OLD->NEW MAP (all 10 prior tests folded, none dropped silently):
-//   old#1 fresh-all-four + old#2 spent-refuse + old#3 per-spell-independence +
-//   old#6 campaign-passthrough -> T1; old#4 non-list-deny + old#5 no-passive-
-//   control -> T2; old#7 consume/log/no-slot -> T3; old#8 Silence-independent +
-//   (new) underflow guard row -> T4; old#9 restore-0->1 -> T5 (cited row);
-//   old#10 fresh-null-no-refund -> T6 (cited row). old#DC-test (172-186) REMOVED:
-//   vacuous self-compute — saveDc 18 was asserted against its own fixture literal
-//   and modifiedSpell.spellCastingAbility was a spread pass-through; its only real
-//   byte (stamp carry) is now pinned by T3's full modifiedSpell toStrictEqual.
+// MOCKS (exact-of-7 imports): 6 boundaries mocked (useRuntimeState, combatData,
+// concentrationService, storage, logService, metamagicRules); castingTimeUtils runs
+// REAL (pure string util). The store mock answers NULL for absent keys (real-store
+// semantics). Campaign 'test-campaign'; store + log fully mocked — no network.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -136,7 +95,7 @@ const CASTER = 'Disciplined_Monk';
 
 // ---- disk bytes (drift-throw if the rows move) -------------------------------------
 const classes2024 = JSON.parse(readFileSync(resolve(process.cwd(), 'public/data/2024/classes.json'), 'utf8'));
-const spellsDisk = JSON.parse(readFileSync(resolve(process.cwd(), 'public/data/spells.json'), 'utf8'));
+const spells2024 = JSON.parse(readFileSync(resolve(process.cwd(), 'public/data/2024/spells.json'), 'utf8'));
 
 const shadowFeature = classes2024[5].majors[1].features.find(f => f.name === 'Shadow Arts');
 if (!shadowFeature || shadowFeature.automation?.type !== 'shadow_arts') {
@@ -152,11 +111,12 @@ if (JSON.stringify(SHADOW_ARTS_SPELLS) !== JSON.stringify(['Darkness', 'Darkvisi
 const shadowPassive = { ...shadowFeature.automation, name: shadowFeature.name };
 
 function diskSpell(name) {
-  const row = spellsDisk.find(s => s.name === name);
-  if (!row) throw new Error(`disk drift: spells.json '${name}' row absent`);
+  const row = spells2024.find(s => s.name === name);
+  if (!row) throw new Error(`disk drift: 2024 spells.json '${name}' row absent`);
   return row;
 }
-// spellCalc2024.js:456 producer stamps (carry-only here — T3 pins the pass-through).
+// spellCalc2024 stampShadowArtsFreeCasts producer stamps (carry-only here — T3 pins
+// the pass-through byte-for-byte, no re-derivation).
 function stampedSpell(name) {
   return { ...diskSpell(name), spellCastingAbility: shadowFeature.automation.saveAbility, _shadowArtsFreeCast: true };
 }
@@ -189,7 +149,7 @@ const slotReads = () => getRuntimeValue.mock.calls.filter(c => String(c[1]).star
 const slotWrites = () => setRuntimeValue.mock.calls.filter(c => String(c[1]).startsWith('spell_slots_level_'));
 
 // Seed a spent counter; every absent key reads back null, never undefined
-// (real store semantics, useRuntimeState.js:74).
+// (real store semantics — getRuntimeValue answers null for absent keys).
 function seedRuntime(map) {
   getRuntimeValue.mockImplementation((_characterKey, key) => (key in map ? map[key] : null));
 }
@@ -222,15 +182,18 @@ describe('isFreeCastAuthorized — gate #7 shadow_arts per-spell counters', () =
     expect(isFreeCastAuthorized(CASTER, 'Darkness', 2, stats, CAMPAIGN)).toBe(false);
     expect(shadowReads()).toEqual([[CASTER, '_Shadow_Arts_Darkness_freeCastCount', CAMPAIGN]]);
     expect(isFreeCastAuthorized(CASTER, 'Silence', 2, stats, CAMPAIGN)).toBe(true);
-    expect(shadowReads()[shadowReads().length - 1]).toEqual([CASTER, '_Shadow_Arts_Silence_freeCastCount', CAMPAIGN]);
+    expect(shadowReads()).toEqual([
+      [CASTER, '_Shadow_Arts_Darkness_freeCastCount', CAMPAIGN],
+      [CASTER, '_Shadow_Arts_Silence_freeCastCount', CAMPAIGN],
+    ]);
   });
 
   it('denies everything off the Title-case disk grant: other spells, lowercase case-trail, and no shadow_arts passive', () => {
     const stats = makeShadowArtsStats();
     expect(isFreeCastAuthorized(CASTER, 'Fireball', 3, stats, CAMPAIGN)).toBe(false);
-    // Case trail #1457/#1519: gate is case-exact includes(); the 5e ki-text
-    // subclass lists these names lowercase — a lowercase cast is NOT a grant and
-    // never even reaches a counter read (full-set census below).
+    // Case trail: gate is case-exact includes(); the 5e ki-text subclass lists
+    // these names lowercase — a lowercase cast is NOT a grant and never even
+    // reaches a counter read (full-set census below).
     seedRuntime({});
     expect(isFreeCastAuthorized(CASTER, 'darkness', 2, stats, CAMPAIGN)).toBe(false);
     // Producer-absence control (5e sheet reality): no passive -> guard denies
@@ -280,7 +243,7 @@ describe('prepareSpellCast — CLA-308 free-cast consumption ledger', () => {
     });
   });
 
-  it('per-spell consume independence and spent-counter underflow guard', async () => {
+  it('per-spell consume independence; a spent-counter lie is REFUTED — freeCastUsed flips false, no -1 write, no log', async () => {
     seedRuntime({ '_Shadow_Arts_Darkness_freeCastCount': 0 });
     const ctx = {
       playerName: CASTER,
@@ -295,9 +258,9 @@ describe('prepareSpellCast — CLA-308 free-cast consumption ledger', () => {
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry.mock.calls[0][1].spellName).toBe('Silence');
 
-    // Already-spent Darkness cast (caller-lied authorization): fix#341(a) — the lie is
-    // REFUTED LOUD at the intersection seam (perSpellFreeCastAvailable :136-142 reads
-    // the spent 0 and denies); the cast pays normally (dry lv2 bank -> honest unpaid),
+    // Already-spent Darkness cast (caller-lied authorization): fix#341(a) — the lie
+    // is REFUTED LOUD at the intersection seam (perSpellFreeCastAvailable reads the
+    // spent 0 and denies); the cast pays normally (dry lv2 bank -> honest unpaid),
     // consume never underflows to -1 and never logs.
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const spentAgain = await prepareSpellCast(stampedSpell('Darkness'), {}, ctx);
@@ -313,19 +276,35 @@ describe('prepareSpellCast — CLA-308 free-cast consumption ledger', () => {
   });
 });
 
-describe('incrementFreeCastResource — CLA-308 rollback (cited by incrementFreeCastResource.test.js:60)', () => {
-  it('restores a spent 0 counter back to usesMax 1 and writes nothing else', () => {
-    seedRuntime({ '_Shadow_Arts_Darkness_freeCastCount': 0 });
-    incrementFreeCastResource(CASTER, 'Darkness', 2, makeShadowArtsStats(), CAMPAIGN);
-    expect(setRuntimeValue.mock.calls).toEqual([[CASTER, '_Shadow_Arts_Darkness_freeCastCount', 1, CAMPAIGN]]);
-    expect(addEntry).not.toHaveBeenCalled(); // restore never logs (FREE_CAST_RESTORE_OPS.logPerSpell null)
-  });
-
-  it('rollback is inert for a fresh null counter and for spells off the grant list', () => {
+describe('incrementFreeCastResource — CLA-308 rollback (cited by incrementFreeCastResource.test.js dedup map)', () => {
+  it('ledger: a spent 0 refunds to usesMax 1 and never logs; fresh-null, at-cap and off-list keys stay write-silent', () => {
     const stats = makeShadowArtsStats();
-    incrementFreeCastResource(CASTER, 'Darkness', 2, stats, CAMPAIGN); // null = fresh: no over-refund
+
+    // Spent 0 -> exactly usesMax, one write, no log row (the restore lane never logs):
     seedRuntime({ '_Shadow_Arts_Darkness_freeCastCount': 0 });
-    incrementFreeCastResource(CASTER, 'Fireball', 3, stats, CAMPAIGN); // non-grant spell
+    incrementFreeCastResource(CASTER, 'Darkness', 2, stats, CAMPAIGN);
+    expect(setRuntimeValue.mock.calls).toEqual([[CASTER, '_Shadow_Arts_Darkness_freeCastCount', 1, CAMPAIGN]]);
+    expect(addEntry).not.toHaveBeenCalled();
+
+    // Fresh null (Long-Rest re-arm byte / never-consumed): nothing to refund —
+    // a rollback can never over-fill a key the batch already re-armed:
+    vi.clearAllMocks();
+    seedRuntime({ '_Shadow_Arts_Darkness_freeCastCount': null });
+    incrementFreeCastResource(CASTER, 'Darkness', 2, stats, CAMPAIGN);
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+
+    // At cap (usesMax): the clamp holds — a second refund cannot mint a use:
+    vi.clearAllMocks();
+    seedRuntime({ '_Shadow_Arts_Darkness_freeCastCount': 1 });
+    incrementFreeCastResource(CASTER, 'Darkness', 2, stats, CAMPAIGN);
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+
+    // Off-list spell: the spell-list gate returns before ANY read/write — the key
+    // is PLANTED LIVE (a 0 a dropped gate would refund to 1) so this row is
+    // falsifiable against the gate mutant, not just null-coalesced:
+    vi.clearAllMocks();
+    seedRuntime({ '_Shadow_Arts_Fireball_freeCastCount': 0 });
+    incrementFreeCastResource(CASTER, 'Fireball', 3, stats, CAMPAIGN);
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
   });

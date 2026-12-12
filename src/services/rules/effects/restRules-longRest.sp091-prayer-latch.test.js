@@ -1,14 +1,14 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 // SP-091: Prayer of Healing once-per-Long-Rest latch re-arm — CLA-288 byte-twin
-// (relentlessEnduranceUsed, restRules-longRest.js:712 resetFlags). The affected
-// creature's own-store latch (prayerOfHealingAffected, stamped by
+// (relentlessEnduranceUsed, the resetFlags batch in restRules-longRest.js). The
+// affected creature's own-store latch (prayerOfHealingAffected, stamped by
 // prayerOfHealingLatch.js; the consume-side stamp contract is owned by
 // prayerOfHealingService.test.js / prayerOfHealingHandler.test.js — no round
 // trip duplicated here) must be cleared ONLY by that creature's Long Rest.
 // Subsumption check: the key is absent from LONG_REST_RESOURCES and from every
-// Short Rest reset list, so this file owns both directions. The relentlessEnduranceUsed
-// sibling batch is pinned byte-exact by restRules-longRest.boonOfRecoveryFT015.test.js —
-// prayer-only rows here.
+// Short Rest reset list, so this file owns both directions. The
+// relentlessEnduranceUsed sibling batch is pinned byte-exact by
+// restRules-longRest.boonOfRecoveryFT015.test.js — prayer-only rows here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { applyLongRest, applyShortRest } from './restRules.js';
 
@@ -41,14 +41,15 @@ vi.mock('../../../services/encounters/combatData.js', () => ({
   setCombatSummaryCache: vi.fn(),
 }));
 
-import { setRuntimeValue, setRuntimeBatch } from '../../../hooks/runtime/useRuntimeState.js';
+import { setRuntimeValue, setRuntimeBatch, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
 
 const CAMPAIGN = 'test-campaign';
+const NAME = 'ClericTest';
 const PRAYER_KEY = 'prayerOfHealingAffected';
 
 function makePlayerStats(overrides = {}) {
   return {
-    name: 'ClericTest',
+    name: NAME,
     level: 20,
     hitPoints: 100,
     proficiency: 6,
@@ -76,21 +77,32 @@ describe('SP-091 Prayer of Healing affected-latch lifecycle', () => {
     // store: catches a dropped reset, duplicate re-arm, truthy stamp, or a
     // lost skipSync flag (SSE-echo contract — server already holds the state).
     expect(prayerWrites()).toEqual([
-      ['ClericTest', 'prayerOfHealingAffected', null, 'test-campaign', true],
+      [NAME, PRAYER_KEY, null, CAMPAIGN, true],
     ]);
   });
 
   it('short rest does NOT re-arm the latch (CLA-048), while adjacent short-rest latches stay live', async () => {
     await applyShortRest(makePlayerStats(), CAMPAIGN);
 
-    // Non-vacuous bait: the short-rest atomic batch ran and actively resets
-    // the adjacent boonOfFateUsed latch — the prayer row is deliberately absent.
-    expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
-    const [batchName, updates] = setRuntimeBatch.mock.calls[0];
-    expect(batchName).toBe('ClericTest');
+    // Non-vacuous bait: the short-rest batch lane ran and actively resets the
+    // adjacent boonOfFateUsed latch — the prayer row is deliberately absent.
+    // Merged over EVERY ClericTest batch call, so a future batch split cannot
+    // smuggle the prayer key past the absence check.
+    const updates = Object.assign(
+      {},
+      ...setRuntimeBatch.mock.calls
+        .filter(([name]) => name === NAME)
+        .map(([, batch]) => batch)
+    );
     expect(updates.boonOfFateUsed).toBe(false);
 
-    expect('prayerOfHealingAffected' in updates).toBe(false);
+    expect(PRAYER_KEY in updates).toBe(false);
     expect(prayerWrites()).toEqual([]);
+    // The consumer reads the latch through Boolean() (prayerOfHealingLatch.js),
+    // so a delete would silently clear it — pin the delete lane empty too.
+    expect(
+      deleteRuntimeKey.mock.calls.filter(([, key]) => key === PRAYER_KEY),
+      `${PRAYER_KEY} must not be deleted by a Short Rest`
+    ).toHaveLength(0);
   });
 });

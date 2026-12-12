@@ -1,69 +1,78 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 /* ------------------------------------------------------------------ */
-/*  OWNER: CLA-219 :680 fold TRANSPORT face (hub executeSpellCast).  */
-/*  Ownership reconciled by bytes (2026-10-21): execution-early-      */
-/*  resolutions.test.js:5 owns the ambush THROW family (index.js:117- */
-/*  120) and SP-002 null-conditions continue (:124-129); its owner    */
-/*  map folds 'CLA-219 :680 fold' HERE. earlyReturns-generic.test.js: */
-/*  424 owns the stamp riding the GENERIC :710 executeHandler         */
-/*  envelope — this lane owns the three remaining consumers: the       */
-/*  dedicated-handler chain (:295), the savePath opts (:746/:623),    */
-/*  and the status-effects fallback rollDamage context (:250-259).    */
-/*  Throws are NOT re-grown here (cited: execution-early-resolutions  */
-/*  :361-384); passives-missing arms therefore use automation.        */
-/*  passives:[] — the non-throwing empty state.                        */
+/*  OWNER: CLA-219 fold TRANSPORT — the hub consumer lanes of the     */
+/*  resolveMagicalAmbushInvisible result: hasInvisible and the        */
+/*  metamagicHeighten fold (index.js :933). Three lanes + the resolver */
+/*  discriminants:                                                  */
+/*   - dedicated-handler chain (:391 handleCommand echo),            */
+/*   - savePath opts (:1041-1043: stamped metaCtx + RAW hasInvisible */
+/*     + real disk formula + threaded store reader),                 */
+/*   - status-effects fallback rollDamage context (:305-318),        */
+/*   - resolve discriminants (:144 passive_rule+magical_ambush AND   */
+/*     :153 case-coerced invisible condition).                       */
+/*                                                                     */
+/*  Ownership reconciled — cited, NEVER re-grown here:                 */
+/*   - ambush THROW family + SP-002 null-conditions degrade family:   */
+/*     execution-early-resolutions.test.js (fix#126/#1495).           */
+/*   - 3-arg ambush read census (campaignName arity, exact tuple):    */
+/*     execution-early-resolutions.test.js (:452 census).             */
+/*   - hostile cast side effects (Friends/Invisibility release at     */
+/*     the cast seam, Friends gate casings): execution-early-         */
+/*     resolutions.test.js (#1382).                                   */
+/*   - cast log row content + count: index.castRowTargetName /        */
+/*     attackLane-cast-row-count.                                     */
+/*   - ruleset-aware lookupFullSpell URL routing:                     */
+/*     spellCastService.execute.test.js:534 (+ noformula-modals:339); */
+/*     pinned once below on this file's both-ruleset arms only.       */
+/*   - generic :710 envelope stamp + caller purity: earlyReturns-     */
+/*     generic:445 / index.generic-metaCtx.                           */
+/*   - CLA-134 finalFormula/featsOfChaosArmedAtCast semantics:        */
+/*     aoeSpells.test.js:375 (presence at the savePath seam still    */
+/*     pinned below).                                                 */
+/*   - savePath-internal metamagicHeighten discrimination:            */
+/*     savePath-aoe-meta / savePath-single-target (module-direct).    */
 /*                                                                     */
 /*  FIXTURE TRUTH: disk rows pulled programmatically from both ruleset */
-/*  datasets (#1365); the Magical Ambush passive bytes come from       */
-/*  public/data/2024/classes.json (:9978 region) — zero fabricated     */
-/*  spell shapes (the retired fixtures' 5:'5d10' PK tier does NOT     */
-/*  exist on the 5e disk). resolveSpellDamageWithTypes runs REAL       */
-/*  (pure, zero imports) so formula routing is disk bytes: Command ->  */
-/*  null formula (noDamage lane), Phantasmal Killer -> '4d10'          */
-/*  (savePath lane), Telekinesis -> null (fallback lane). fetch is     */
-/*  mocked to serve the same disk JSON — no network (#1472 lightweight */
-/*  route not needed: every row takes the real lookup). psychicSpells */
-/*  Handler + compelledDuelHandler + castingTimeUtils run REAL (pure   */
-/*  guards, store reads hit the mocked runtime). getPsychicSpellsConfig */
-/*  finds nothing -> no component reduction (census-stable).           */
+/*  datasets; the Magical Ambush passive bytes come from               */
+/*  public/data/2024/classes.json — zero fabricated spell shapes       */
+/*  (the retired fixtures' 5:'5d10' PK tier does NOT exist on the 5e   */
+/*  disk). resolveSpellDamageWithTypes runs REAL (pure) so formula     */
+/*  routing is disk bytes: Command -> null formula (noDamage lane),    */
+/*  Phantasmal Killer -> '4d10' (savePath lane), Telekinesis -> null   */
+/*  (fallback lane). fetch is mocked to serve the same disk JSON —    */
+/*  no network. psychicSpellsHandler + compelledDuelHandler +         */
+/*  castingTimeUtils run REAL (pure guards).                          */
 /*                                                                     */
-/*  TRANSPORT PINS: exact getRuntimeValue/setRuntimeValue tuple        */
-/*  censuses (campaignName arity; setRuntimeValue is 4-arg per         */
-/*  useRuntimeState.js:78 — the lastActionSpellCast stamp rides it on */
-/*  every '1 action'/'Action' cast via the REAL normalizeCastingTime, */
-/*  CLA-399). Fold adds ZERO extra writes (index.js:676-680 'metaCtx  */
-/*  threading only — no new persistence'): censuses below prove it.   */
-/*  No POST/SSE in this lane (store edge is the mocked hook module);  */
-/*  skipSync discipline lives at the useRuntimeState/setRuntimeObject   */
-/*  layer, untouched here. NO-CLOCK: fold is cast-seam instantaneous; */
-/*  the only invisibility removal is the endInvisibilityOnHostileAction */
-/*  service call (:61) — zero duration bytes stored by this lane.      */
-/*  Campaign lockdown: test-campaign (#1484 held).                     */
+/*  LAWS PINNED: (1) the fold stamps metamagicHeighten on every lane's */
+/*  payload and the caller object is never mutated (fresh spread);     */
+/*  (2) BOTH disk discriminants AND an invisible condition are         */
+/*  required, case-coerced (:153 String().toLowerCase); (3) an         */
+/*  explicit sorcerer Heightened metaCtx survives the fold OR while    */
+/*  opts.hasInvisible stays resolution-only — the asymmetry is         */
+/*  asserted, not hidden; (4) the fold adds ZERO store writes — the    */
+/*  only write on a fold lane is the CLA-399 lastActionSpellCast stamp */
+/*  (write censuses). NO-CLOCK: cast-seam instantaneous; the only      */
+/*  invisibility removal is the endInvisibilityOnHostileAction service */
+/*  call — zero duration bytes stored by this lane.                    */
 /*                                                                     */
-/*  QUIRK SCAN (reported, pinned, NOT fixed): :256 `hasInvisible ||   */
-/*  metaCtx?.metamagicHeighten` is a tautological inline-dup (#1357/   */
-/*  58 class) — metaCtx.metamagicHeighten is ALREADY folded to exactly */
-/*  that expression at :680, so :256 can never differ from :251's      */
-/*  spread; mutant 'drop :256 key' survives by design, mutant ':256 -> */
-/*  false' is killed by the fallback test. Asymmetry pinned: an        */
-/*  explicit sorcerer Heightened metaCtx survives the fold (:680 OR)   */
-/*  while opts.hasInvisible stays false (:675 resolution only) — the   */
-/*  consumer-side difference is asserted, not hidden. :130 String().   */
-/*  toLowerCase coercion is pinned with a capitalised store row.       */
+/*  QUIRK (reported, pinned, NOT fixed): runStatusEffectsFallback's    */
+/*  `hasInvisible || metaCtx?.metamagicHeighten` (:314) is a           */
+/*  tautological inline-dup (#1357/58 class) — :933 already folds      */
+/*  hasInvisible into metaCtx.metamagicHeighten, so the first operand  */
+/*  can never change the result.                                       */
 /*                                                                     */
-/*  KILL MATRIX: K1 fold removed at :680 -> all four tests' true arms */
-/*  fail; K2 :130 comparison inverted/case-dropped -> T2 'Invisible'  */
-/*  arm fails; K3 :121 discriminants ('passive_rule' / 'magical_ambush */
-/*  ') flipped -> T2 decoy arms fail; K4 :680 OR -> && / caller-metaCtx */
-/*  side dropped -> T3 explicit-heightened arm fails; K5 hasInvisible  */
-/*  dropped from savePathOpts (:746/:623) -> T3 opts.hasInvisible      */
-/*  fails; K6 :680 mutates caller instead of spreading -> T1/T3 caller */
-/*  snapshots fail; K7 campaignName dropped from :124 read -> exact     */
-/*  tuple censuses fail; K8 new store write added to fold -> write     */
-/*  censuses fail; K9 :256 metamagicHeighten -> false (tautology only   */
-/*  killable via :680) -> T4 exact rollDamage payload fails; K10 fake  */
-/*  spell fixture (no status_effects / wrong damage bytes) -> disk-     */
-/*  derived fetch+formula+payload pins fail loudly.                     */
+/*  KILL MATRIX: K1 fold removed at :933 -> every true arm fails;      */
+/*  K2 :153 coercion/case dropped -> T2 'Invisible' arm fails;         */
+/*  K3 :144 discriminants ('passive_rule'/'magical_ambush') flipped -> */
+/*  T2 decoy arms fail; K4 :933 OR -> && / caller side dropped ->      */
+/*  T3 explicit-heightened arm fails; K5 hasInvisible dropped from     */
+/*  savePathOpts (:1043) -> T3 opts.hasInvisible fails; K6 fold        */
+/*  mutates caller instead of spreading -> T1/T3 caller snapshots      */
+/*  fail; K7 any new store write on a fold lane -> write censuses      */
+/*  fail; K8 fake spell fixture (no status_effects / wrong damage      */
+/*  bytes) -> disk-derived formula+payload pins fail loudly.           */
+/*                                                                     */
+/*  Campaign lockdown: test-campaign.                                   */
 /* ------------------------------------------------------------------ */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -75,16 +84,12 @@ import classes2024 from '../../../../../../public/data/2024/classes.json';
 /* ------------------------------------------------------------------ */
 /*  Mocks — every dependency of execution/index.js. triggerSpells.js  */
 /*  is mocked EXHAUSTIVELY against its real export list (48 handlers) */
-/*  so no chain position (:278-:320) can crash on an undefined hole   */
-/*  (#1440 line-by-line). Runs REAL on purpose (pure guards):         */
-/*  compelledDuelHandler (:6 direct edge, SP-026), psychicSpells      */
-/*  Handler (:19), castingTimeUtils (:30), core/spellDamageUtils      */
-/*  (:21). The barrel (:3) carries ONLY executeHandler — the retired  */
-/*  checkCompelledDuelAttackExpiry key was a dead mock: index.js:6    */
-/*  imports it from the direct path, which stays unmocked here too.   */
-/*  './spellResolution.js' was a dead-MODULE mock (hub never imports  */
-/*  it) — removed (#1484 dead-module-mock hunt; barrel retired        */
-/*  entirely fix#301).                                                  */
+/*  so no chain position can crash on an undefined hole. Runs REAL on  */
+/*  purpose (pure guards): compelledDuelHandler (direct edge,         */
+/*  SP-026), psychicSpellsHandler, castingTimeUtils, core/            */
+/*  spellDamageUtils. The barrel carries ONLY executeHandler —        */
+/*  checkCompelledDuelAttackExpiry is imported by index.js from the   */
+/*  direct path, which stays unmocked here too.                       */
 /* ------------------------------------------------------------------ */
 
 vi.mock('../../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -254,10 +259,7 @@ vi.mock('../../../../../services/encounters/combatData.js', () => ({
 /* ------------------------------------------------------------------ */
 
 import { getRuntimeValue, setRuntimeValue } from '../../../../../hooks/runtime/useRuntimeState.js';
-import { addEntry } from '../../../../ui/logService.js';
 import { executeHandler } from '../../../../automation/index.js';
-import { endFriendsOnHostileAction } from '../../../features/friendsService.js';
-import { endInvisibilityOnHostileAction } from '../../../features/invisibilityService.js';
 import { handleCommand } from './triggerSpells.js';
 import { handleSavePath } from './savePath.js';
 import { executeSpellCast } from './index.js';
@@ -308,22 +310,9 @@ function baseOpts(playerStats) {
   };
 }
 
-/* Exact store-read censuses for the three lanes (order-bearing):
- * every cast pays the W19=A teleport-gate te read (runCastBlockChecks, cages
- * empty → pass), the antimagic hub read (:91) and the ambush read
- * (:124); no-damage and fallback lanes then pay the sanctuary read
- * (:566) after the chain exit; the damage lane additionally pays the
- * REAL duel read (:177) and the CLA-134 feats read (:741). */
-const TELEPORT_GATE = ['campaign', 'targetEffects'];
-const ANTIMAGIC = ['campaign', 'targetEffects'];
-const SANCTUARY = ['campaign', 'targetEffects'];
-const AMBUSH_READ = [CASTER, 'activeConditions', CAMPAIGN];
-const FEATS_READ = [CASTER, 'featsOfChaosActive', CAMPAIGN];
-const NO_DAMAGE_CENSUS = [TELEPORT_GATE, ANTIMAGIC, AMBUSH_READ, SANCTUARY];
-const DAMAGE_CENSUS = [TELEPORT_GATE, ANTIMAGIC, AMBUSH_READ, ANTIMAGIC, FEATS_READ, SANCTUARY];
-const FALLBACK_CENSUS = [TELEPORT_GATE, ANTIMAGIC, AMBUSH_READ, FEATS_READ, SANCTUARY];
-/* The only fold-lane-adjacent write is the CLA-399 lastActionSpellCast
- * stamp (:63) — the fold itself (:680) must add ZERO writes (#1484). */
+/* The fold adds ZERO store writes: the only write any fold lane may pay
+ * is the CLA-399 lastActionSpellCast stamp (applyHostileCastSideEffects,
+ * :84-86) — the exact write census per lane proves it. */
 const WRITE_CENSUS = [[CASTER, 'lastActionSpellCast', 1, CAMPAIGN]];
 
 function ambushSetup(passives, conditions, rules = '2024') {
@@ -343,9 +332,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   getRuntimeValue.mockReturnValue(undefined);
   // clearAllMocks keeps implementations — neutralise the Command consumer
-  // so pass-through lanes (fallback, savePath) are not hijacked (:295).
+  // so pass-through lanes (fallback, savePath) are not hijacked.
   handleCommand.mockImplementation(async () => ({ handled: false }));
-  // lookupFullSpell (:170) fetches the disk dataset — serve the same real
+  // lookupFullSpell fetches the disk dataset — serve the same real
   // JSON so no test hits the network and fullSpell stays disk-truth.
   globalThis.fetch = vi.fn(async (url) => ({
     ok: true,
@@ -353,9 +342,10 @@ beforeEach(() => {
   }));
 });
 
-describe('CLA-219 :680 fold transport — dedicated Command handler lane (:295)', () => {
-  it('stamps metamagicHeighten from invisible+disk-passive on both rulesets, echoes the fresh stamped metaCtx to handleCommand, and pays the exact store census (campaignName arity, zero fold writes)', async () => {
+describe('CLA-219 fold transport — dedicated Command handler lane (:391)', () => {
+  it('stamps metamagicHeighten from invisible+disk-passive on both rulesets, echoes the fresh stamped metaCtx to handleCommand with the caller untouched, passes the lane popup through, and pays only the CLA-399 stamp write', async () => {
     consumeCommand();
+
     const arms = [
       ['5e / invisible', '5e', ['invisible'], true],
       ['2024 / invisible', '2024', ['invisible'], true],
@@ -364,10 +354,6 @@ describe('CLA-219 :680 fold transport — dedicated Command handler lane (:295)'
 
     for (const [label, rules, conditions, expected] of arms) {
       vi.clearAllMocks();
-      globalThis.fetch = vi.fn(async (url) => ({
-        ok: true,
-        json: async () => (url.includes('/2024/') ? spells2024 : spells5e),
-      }));
       const playerStats = ambushSetup(REAL_PASSIVE, conditions, rules);
       const caller = {};
       const spell = diskRow('Command', rules);
@@ -375,34 +361,29 @@ describe('CLA-219 :680 fold transport — dedicated Command handler lane (:295)'
       const result = await executeSpellCast(spell, caller, baseOpts(playerStats));
 
       const [[captured]] = handleCommand.mock.calls;
-      // :680 injects the key always — defined boolean, never absent.
+      // :933 injects the key always — defined boolean, never absent.
       expect(captured.metaCtx, label).toEqual({ metamagicHeighten: expected });
-      // Fresh object at :680 — caller snapshot untouched (K6).
+      // Fresh object at :933 — caller snapshot untouched (K6).
       expect(captured.metaCtx, label).not.toBe(caller);
       expect(caller, label).toEqual({});
-      // :295 -> :712 passThrough, CLA-389 merge keeps the lane popup.
+      // :391 -> passThrough; the lane's visible popup survives to the caller.
       expect(result.automationPopup.modalName, label).toBe('commandChoice');
-      // Transport censuses: exact tuples pin the 3-arg ambush read (#1484
-      // campaign-arg-omitted guard) and prove no extra persistence (:680).
-      expect(getRuntimeValue.mock.calls, label).toEqual(NO_DAMAGE_CENSUS);
+      // Zero-extra-writes law: the CLA-399 stamp is the ONLY store write.
       expect(setRuntimeValue.mock.calls, label).toEqual(WRITE_CENSUS);
-      // Ruleset disk routing (CLA-399 'Action' + 5e '1 action' both stamp).
+      // Ruleset disk routing on this file's both-ruleset arms (the shared
+      // lookupFullSpell law is pinned in spellCastService.execute.test.js).
       expect(globalThis.fetch.mock.calls.map((c) => c[0]), label)
         .toEqual([rules === '2024' ? '/data/2024/spells.json' : '/data/spells.json']);
-      expect(addEntry.mock.calls.map((c) => c[0]), label).toEqual([CAMPAIGN]);
-      // Cast-seam invisibility release (NO-CLOCK: no stored duration).
-      expect(endInvisibilityOnHostileAction.mock.calls, label).toEqual([[CASTER, CAMPAIGN]]);
-      expect(endFriendsOnHostileAction.mock.calls, label).toEqual([[CASTER, CAMPAIGN]]);
     }
   });
 });
 
-describe('CLA-219 resolve discriminants via the fold (:121/:130)', () => {
-  it('requires BOTH passive_rule+magical_ambush disk bytes AND an invisible condition — decoys false, lowercase and capitalised store rows both true', async () => {
+describe('CLA-219 resolve discriminants via the fold (resolveMagicalAmbushInvisible :144/:153)', () => {
+  it('requires BOTH passive_rule+magical_ambush disk bytes AND an invisible condition — decoys false, lowercase and capitalised store rows both true, empty passives false', async () => {
     consumeCommand();
     const arms = [
       ['lowercase store row', REAL_PASSIVE, ['invisible'], true],
-      ['capitalised store row coerced (:130)', REAL_PASSIVE, ['Invisible'], true],
+      ['capitalised store row coerced (:153)', REAL_PASSIVE, ['Invisible'], true],
       ['passive_rule, wrong effect', [{ name: 'Witch Bolt', ...AMBUSH_AUTOMATION, effect: 'wrong_effect' }], ['invisible'], false],
       ['magical_ambush, wrong type', [{ name: 'Magical Ambush', ...AMBUSH_AUTOMATION, type: 'wrong_type' }], ['invisible'], false],
       ['empty passives (non-throwing empty state)', [], ['invisible'], false],
@@ -410,19 +391,17 @@ describe('CLA-219 resolve discriminants via the fold (:121/:130)', () => {
 
     for (const [label, passives, conditions, expected] of arms) {
       vi.clearAllMocks();
-      consumeCommand();
       const playerStats = ambushSetup(passives, conditions);
 
       await executeSpellCast(diskRow('Command', '2024'), {}, baseOpts(playerStats));
 
       const [[captured]] = handleCommand.mock.calls;
       expect(captured.metaCtx, label).toEqual({ metamagicHeighten: expected });
-      expect(getRuntimeValue.mock.calls, label).toEqual(NO_DAMAGE_CENSUS);
     }
   });
 });
 
-describe('CLA-219 stamped metaCtx + hasInvisible ride savePath opts (:746)', () => {
+describe('CLA-219 stamped metaCtx + hasInvisible ride savePath opts (:1041-1043)', () => {
   it('delivers the disk-resolved formula, both ambush carries, and the threaded store-reader identity to handleSavePath across invisible/visible/explicit-heightened arms', async () => {
     const arms = [
       ['2024 invisible', '2024', ['invisible'], undefined, true, true],
@@ -432,43 +411,37 @@ describe('CLA-219 stamped metaCtx + hasInvisible ride savePath opts (:746)', () 
 
     for (const [label, rules, conditions, callerExtra, expectedMeta, expectedRaw] of arms) {
       vi.clearAllMocks();
-      globalThis.fetch = vi.fn(async (url) => ({
-        ok: true,
-        json: async () => (url.includes('/2024/') ? spells2024 : spells5e),
-      }));
       const playerStats = ambushSetup(REAL_PASSIVE, conditions, rules);
       const caller = { ...callerExtra };
 
       await executeSpellCast(diskRow('Phantasmal Killer', rules), caller, baseOpts(playerStats));
 
       const [[opts]] = handleSavePath.mock.calls;
-      // Exact key-set at the damage seam: :680's fold SURVIVES the :741
-      // fresh re-spread (CLA-134 adds finalFormula + featsOfChaosArmedAt
-      // — semantics owned by aoeSpells.test.js:375, presence pinned here).
+      // Exact key-set at the damage seam: the :933 fold SURVIVES the CLA-134
+      // fresh re-spread (:1038 adds finalFormula + featsOfChaosArmedAt —
+      // semantics owned by aoeSpells.test.js:375, presence pinned here).
       expect(opts.metaCtx, label).toEqual({
         metamagicHeighten: expectedMeta,
         finalFormula: null,
         featsOfChaosArmedAtCast: false,
       });
-      // Asymmetry pinned: :680 OR keeps the explicit flag TRUE while the
-      // dedicated :675 key stays FALSE for a visible caster (K4/K5).
+      // Asymmetry pinned: the :933 OR keeps the explicit flag TRUE while the
+      // resolution-only key stays FALSE for a visible caster (K4/K5).
       expect(opts.hasInvisible, label).toBe(expectedRaw);
-      // Formula is REAL disk resolution bytes, not a mock default (#1468).
+      // Formula is REAL disk resolution bytes, not a mock default.
       expect(opts.formula, label).toBe('4d10');
-      // The mocked store reader itself is threaded into the lane (:746).
+      // The mocked store reader itself is threaded into the lane (:1042).
       expect(opts.getRuntimeValue, label).toBe(getRuntimeValue);
       expect(opts.campaignName, label).toBe(CAMPAIGN);
+      // Caller untouched across the two spreads (:933 + :1038).
       expect(opts.metaCtx, label).not.toBe(caller);
       expect(caller, label).toEqual(callerExtra || {});
-      expect(getRuntimeValue.mock.calls, label).toEqual(DAMAGE_CENSUS);
       expect(setRuntimeValue.mock.calls, label).toEqual(WRITE_CENSUS);
-      expect(globalThis.fetch.mock.calls.map((c) => c[0]), label)
-        .toEqual([rules === '2024' ? '/data/2024/spells.json' : '/data/spells.json']);
     }
   });
 });
 
-describe('CLA-219 fallback rollDamage context carries the stamp (:250-259)', () => {
+describe('CLA-219 fallback rollDamage context carries the stamp (runStatusEffectsFallback :305-318)', () => {
   it('routes an unhandled DC status-effect disk row (Telekinesis) through the fallback with the exact rollDamage payload — metamagicHeighten true, zero generic dispatch', async () => {
     const playerStats = ambushSetup(REAL_PASSIVE, ['invisible']);
     const spell = diskRow('Telekinesis', '2024');
@@ -487,8 +460,8 @@ describe('CLA-219 fallback rollDamage context carries the stamp (:250-259)', () 
       context: {
         targetName: 'HexWarlock',
         attackerName: CASTER,
-        // :251 spread + :256 inline-dup (tautological post-:680 — see
-        // header QUIRK SCAN): both feed the same folded value.
+        // :314 spread + inline-dup (tautological post-:933 — see header
+        // QUIRK): both feed the same folded value.
         metamagicHeighten: true,
         spellSchool: 'Transmutation',
         saveDc: 14,
@@ -498,10 +471,8 @@ describe('CLA-219 fallback rollDamage context carries the stamp (:250-259)', () 
         statusEffects: ['Restrained'],
       },
     });
-    expect(payload.context.statusEffects).toBe(spell.status_effects);
-    expect(getRuntimeValue.mock.calls).toEqual(FALLBACK_CENSUS);
     expect(setRuntimeValue.mock.calls).toEqual(WRITE_CENSUS);
-    // No automation.type on the disk row — the :710 generic lane stays clean.
+    // No automation.type on the disk row — the generic lane stays clean.
     expect(executeHandler.mock.calls).toEqual([]);
   });
 });

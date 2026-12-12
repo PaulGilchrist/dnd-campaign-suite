@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // SP-128 cast lane: expeditiousRetreatService.triggerExpeditiousRetreat body.
 // Owns "cast stamp + grant flag" (delegated VERBATIM by dashHandler.test.js:5-6
 // "cast stamp + grant flag → rules/features/expeditiousRetreatService.test.js"
@@ -10,7 +10,8 @@
 // concentrationService.js:168, CharBonusActions.jsx:731; the former exported ER_*
 // constants had NO repo importer and were excised/demoted to module-local mirrors in
 // the #1359 dead-export batch, so tests pin literals, not exports, as the wire contract),
-// turnStartEffects offer append (dedupe + non-array sanitize), spell log, popup envelope.
+// turnStartEffects offer append (preserve-other-entries + dedupe + non-array
+// sanitize), spell log, popup envelope.
 // Writes are 4-arg cast-origin POSTs (no skipSync — by design, service.js:33-36: no te
 // marker; the persisted flag is authoritative). Disk canon: spells.json + 2024/spells.json
 // both "Expeditious Retreat", level 1, concentration, up to 10 min → combat-scoped flag,
@@ -139,9 +140,8 @@ describe('expeditiousRetreatService.triggerExpeditiousRetreat', () => {
 
     describe('concentration DC formula: 8 + (proficiency || 2) + (abilities?.CON?.bonus ?? 0)', () => {
         it.each([
-            ['prof+CON both flow', { proficiency: 2, abilities: { CON: { bonus: 3 } } }, 13],
-            ['prof 0 falsy → || defaults to 2 (quirk: silent)', { proficiency: 0, abilities: { CON: { bonus: 0 } } }, 10],
-            ['abilities missing → ?. short-circuits, ?? defaults CON 0', { abilities: undefined }, 10],
+            ['proficiency + CON bonus both flow', { proficiency: 2, abilities: { CON: { bonus: 3 } } }, 13],
+            ['prof 0 → || defaults 2; abilities missing → ?. crash-safe + ?? defaults 0', { proficiency: 0 }, 10],
         ])('%s → DC %i', async (_label, statsPatch, expectedDc) => {
             await cast({ name: CASTER, ...statsPatch });
 
@@ -163,11 +163,27 @@ describe('expeditiousRetreatService.triggerExpeditiousRetreat', () => {
             [CASTER, 'turnStartEffects', [{ type: 'expeditious_retreat_dash_offer' }], CAMPAIGN],
         ]);
         expect(addEntry).toHaveBeenCalled();
-        expect(result).not.toBeNull();
-        expect(result.type).toBe('popup');
+        expect(result?.type).toBe('popup');
     });
 
-    it('offer append: dedupes existing offer entry (tolerating null/junk entries); sanitizes non-array stored value', async () => {
+    it('offer append: preserves other entries, dedupes an existing offer (tolerating null/junk), sanitizes non-array stored value', async () => {
+        // stored array WITHOUT an ER offer → appended after the existing entries,
+        // never replacing them (a replace-mutation would pass the other two phases)
+        getRuntimeValue.mockImplementation((_n, key) =>
+            key === 'turnStartEffects'
+                ? [{ type: 'steady_aim_clear' }]
+                : null,
+        );
+
+        await cast();
+
+        expect(setRuntimeValue.mock.calls).toEqual([
+            [CASTER, 'expeditiousRetreatActive', true, CAMPAIGN],
+            [CASTER, 'turnStartEffects', [{ type: 'steady_aim_clear' }, { type: 'expeditious_retreat_dash_offer' }], CAMPAIGN],
+        ]);
+
+        // existing ER offer among junk entries → deduped; flag stamp is the only write
+        setRuntimeValue.mockClear();
         getRuntimeValue.mockImplementation((_n, key) =>
             key === 'turnStartEffects'
                 ? [{ type: 'steady_aim_clear' }, null, { type: 'expeditious_retreat_dash_offer' }]
@@ -176,7 +192,6 @@ describe('expeditiousRetreatService.triggerExpeditiousRetreat', () => {
 
         await cast();
 
-        // no second offer write; flag stamp still the only write
         expect(setRuntimeValue.mock.calls).toEqual([
             [CASTER, 'expeditiousRetreatActive', true, CAMPAIGN],
         ]);

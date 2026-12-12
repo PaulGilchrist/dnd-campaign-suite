@@ -1,7 +1,8 @@
-// @maintained-by-ai 2026-10-21
-// Base spellCalc coverage: the spellcasting gate, DC math, race traits, subclass
-// cantrip/school adjustments, class prepared rules, catalog population, sorting and
-// the feat/race fallback. Subclass-prerequisite, passive-gate and spell-thief
+// @maintained-by-ai 2026-12-12
+// Base spellCalc coverage: the spellcasting gate (class row, subclass-row fallback
+// and required_major), DC math, race traits, subclass cantrip/school adjustments,
+// Mystic Arcanum grants, class prepared rules, catalog population, sorting and the
+// feat/race fallback. Subclass-prerequisite, passive-gate and spell-thief
 // block/stolen list branches are owned by spellCalc-advanced.test.js (#1262).
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { getSpellAbilities } from './spellCalc.js';
@@ -106,6 +107,32 @@ describe('spellCalc', () => {
       expect(subclassResult.saveDc).toBe(15);
     });
 
+    it('resolves spellcasting from the subclass row when the class row carries none', () => {
+      // Fighter disk rows never carry spellcasting — an Eldritch Knight's container
+      // arrives through the getHighestSubclassLevel fallback (spellCalc.js:75-77).
+      // The disk subclass row is loaded by name (fix#120: never hand-transcribe).
+      const fighter = classes.find(c => c.name === 'Fighter');
+      const ek = fighter.subclasses.find(s => s.name === 'Eldritch Knight');
+      const stats = makePlayerStats({
+        class: {
+          name: 'Fighter',
+          spell_casting_ability: 'Intelligence',
+          subclass: { name: 'Eldritch Knight', class_levels: ek.class_levels },
+        },
+      });
+      // makePlayerStats leaves every class_levels row spellcasting-less.
+      const ekRow = ek.class_levels.find(r => r.level === 5).spellcasting;
+      const result = getSpellAbilities([], stats);
+      expect(result).toMatchObject({
+        cantrips_known: ekRow.cantrips_known,
+        spells_known: ekRow.spells_known,
+        spell_slots_level_1: ekRow.spell_slots_level_1,
+        spellCastingAbility: 'Intelligence',
+        schoolLimits: ['abjuration', 'evocation'],
+        saveDc: 15, // 8 + INT 4 + prof 3 at level 5
+      });
+    });
+
     it('computes modifier, toHit and saveDc from the resolved casting ability', () => {
       const castWith = (ability) => getSpellAbilities([], casterWith(ability));
       // Level 5: proficiency +3, save DC = 8 + mod + prof.
@@ -188,13 +215,12 @@ describe('spellCalc', () => {
     });
 
     // #1268 5e twin (mirrors fix#91 spellCalc2024.js bumpCounterIfTracked): the 5e
-    // disk census of public/data/classes.json shows 60/160 spellcasting rows carry NO
-    // spells_known key (Wizard/Druid/Paladin lv1-20) and 40/160 carry NO cantrips_known
-    // (Paladin/Ranger lv1-20). The race-trait lane used to `+=` straight onto those
-    // absent keys, seeding NaN — baked straight out on a Wizard host, masked on
-    // Druid/Paladin where addAllClassListSpells stamps null later. Post-fix the
-    // race-trait lane bumps ONLY tracked keys: absent + count>0 skips LOUD, absent + 0
-    // stays silent, tracked keys accumulate byte-intact (tracked-host lanes pinned above).
+    // disk census shows Wizard/Druid/Paladin rows carry NO spells_known and
+    // Paladin/Ranger rows NO cantrips_known; the race-trait lane used to `+=`
+    // straight onto those absent keys, seeding NaN. Post-fix the race-trait lane
+    // bumps ONLY tracked keys: absent + count>0 skips LOUD, absent + 0 stays
+    // silent, tracked keys accumulate byte-intact. The host tests below pin the
+    // disk premise at their tested levels.
     describe('#1268 twin: race-trait counters never seed NaN on untracked disk hosts', () => {
       const diskLevels = (className) => classes.find(c => c.name === className).class_levels;
       const diskHost = (className, level, race, castingAbility) => makePlayerStats({
@@ -206,19 +232,6 @@ describe('spellCalc', () => {
           spell_casting_ability: castingAbility,
           class_levels: diskLevels(className),
         },
-      });
-
-      it('census: disk rows lack spells_known on Wizard/Druid/Paladin and cantrips_known on Paladin/Ranger', () => {
-        for (const name of ['Wizard', 'Druid', 'Paladin']) {
-          diskLevels(name).forEach((row, i) => {
-            expect('spells_known' in row.spellcasting, `${name} lv${i + 1}`).toBe(false);
-          });
-        }
-        for (const name of ['Paladin', 'Ranger']) {
-          diskLevels(name).forEach((row, i) => {
-            expect('cantrips_known' in row.spellcasting, `${name} lv${i + 1}`).toBe(false);
-          });
-        }
       });
 
       it('Wizard host: Tiefling lv3 spells_known loud-skips absent key, lv2 silent, never NaN; cantrips track', () => {
@@ -271,7 +284,7 @@ describe('spellCalc', () => {
       });
     });
 
-    it('applies subclass bonus cantrips: Light pushes a row, Nature bumps the count', () => {
+    it('applies subclass bonus cantrips: Light pushes a row, Nature and Land bump the count', () => {
       const light = makePlayerStats({ class: { subclass: { name: 'Light' } }, spells: ['Fire Bolt'] });
       setSpellcasting(light, spellcasting());
       const lightResult = getSpellAbilities([], light);
@@ -292,27 +305,38 @@ describe('spellCalc', () => {
       expect(natureResult.cantrips_known).toBe(3);
       expect(natureResult.spells).toEqual([]);
       expect(natureResult.spells_known).toBeNull();
+
+      // Land lives in the applySubclassAdjustments lane (not the subclass-bonus
+      // lane above): count-only bump, no row pushed.
+      const land = casterWith('Wisdom', {
+        class: { name: 'Druid', subclass: { name: 'Land' } },
+        spells: [],
+        spellcasting: { cantrips_known: 2 },
+      });
+      const landResult = getSpellAbilities([], land);
+      expect(landResult.cantrips_known).toBe(3);
+      expect(landResult.spells).toEqual([]);
     });
 
-    it('sets school limits and arcane trickster cantrip bonus', () => {
-      // Arcane Trickster pushes Mage Hand when absent and adds 3 cantrips;
-      // Rogue is an all-prepared class so the pushed row is stamped Always.
-      const trickster = makePlayerStats({ class: { name: 'Rogue', subclass: { name: 'Arcane Trickster' } }, spells: [] });
-      setSpellcasting(trickster, spellcasting());
-      const trickResult = getSpellAbilities([], trickster);
-      expect(trickResult.schoolLimits).toEqual(['enchantment', 'illusion']);
-      expect(trickResult.cantrips_known).toBe(6);
-      expect(trickResult.spells).toEqual([{ name: 'Mage Hand', prepared: 'Always' }]);
-
+    it('applies subclass cantrip grants and school limits: null-bag AT, push dedupe, Light, Eldritch Knight', () => {
       // fix#348(b) falsifiability arm: NULL spell bag still receives the AT bonus
       // cantrip grant — the grants belong to the subclass feature, not the bag.
       // Pre-fix the early-return on null spells skipped both the pushed row and the
-      // +3 bump (cantrips_known stayed 3, spells stayed []).
+      // +3 bump (cantrips_known stayed 3, spells stayed []). Rogue is an
+      // all-prepared class, so the pushed Mage Hand is stamped Always.
       const nullBagTrickster = makePlayerStats({ class: { name: 'Rogue', subclass: { name: 'Arcane Trickster' } }, spells: null });
       setSpellcasting(nullBagTrickster, spellcasting());
       const nullBagResult = getSpellAbilities([], nullBagTrickster);
+      expect(nullBagResult.schoolLimits).toEqual(['enchantment', 'illusion']);
       expect(nullBagResult.cantrips_known).toBe(6);
       expect(nullBagResult.spells).toEqual([{ name: 'Mage Hand', prepared: 'Always' }]);
+
+      // Mage Hand already in the bag: the push guard keeps a single row.
+      const trickster = makePlayerStats({ class: { name: 'Rogue', subclass: { name: 'Arcane Trickster' } }, spells: ['Mage Hand'] });
+      setSpellcasting(trickster, spellcasting());
+      const trickResult = getSpellAbilities([], trickster);
+      expect(trickResult.cantrips_known).toBe(6);
+      expect(trickResult.spells).toEqual([{ name: 'Mage Hand', prepared: 'Always' }]);
 
       // Null-bag Light caster: the pushed Light row lands even with no persisted bag.
       // Cleric is a prepared caster (maxPreparedSpells branch) — the pushed row keeps
@@ -395,6 +419,23 @@ describe('spellCalc', () => {
       // Class filter drops Cure Wounds, slot ceiling drops Shapechange,
       // cantrips are handled by cantrips_known, not the spell list.
       expect(names(result)).toEqual(['Acid Splash', 'Sacred Flame']);
+    });
+
+    it('grants Mystic Arcanum rows from class.arcanums, deduping against the spell bag', () => {
+      // addArcanumSpells: a fresh arcanum is pushed catalog-expanded and counted;
+      // an arcanum already in the bag is stamped Always without double-counting.
+      const allSpells = [diskSpell('Finger of Death'), diskSpell('Power Word Kill')];
+      const warlock = casterWith('Charisma', {
+        class: { name: 'Warlock', arcanums: ['Power Word Kill', 'Finger of Death'] },
+        spells: ['Finger of Death'],
+        spellcasting: { spells_known: 2 },
+      });
+      const result = getSpellAbilities(allSpells, warlock);
+      expect(result.spells_known).toBe(3); // 2 + the one fresh arcanum
+      expect(result.spells.map(s => [s.name, s.prepared, s.level])).toEqual([
+        ['Finger of Death', 'Always', 7],
+        ['Power Word Kill', 'Always', 9],
+      ]);
     });
 
     it('sorts spells by level ascending then name alphabetically', () => {

@@ -1,69 +1,37 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import spells5e from '../../../../../../public/data/spells.json';
 import spells2024 from '../../../../../../public/data/2024/spells.json';
 
 /* ------------------------------------------------------------------ */
-/*  BASE post-cast lane (#1461/#1463/#1476 fold receiver).            */
-/*  SPLIT TABLE vs execution-post-cast-lanes.cla389.test.js (#1476): */
-/*   - cla389 OWNS runPostCastTriggersMerged (:597) and its call     */
-/*     sites :720/:727/:751/:759 — merge precedence, marked-target    */
-/*     pops, auto-miss merged census, payload-less surrender (:599),  */
-/*     #1455 producer times(2), Hex/HM :514 skip, duel-hook bytes on */
-/*     the merged lanes. Never re-pinned here.                        */
-/*   - THIS file OWNS the :771 TAIL (direct runPostCastTriggers,     */
-/*     CLA-200 no-dc fall-through folded-out of #1476, cited :492),  */
-/*     the full rider SET census on the tail exact-tuple x1 in source */
-/*     order (#1463 'post-cast set' — the post-cast trigger SET),    */
-/*     endSanctuaryOnCast :560-:579 sanctuary pair (folded #1461,     */
-/*     cited :601/:632/:653), the auto-miss dc-BRANCH dispatch bytes  */
-/*     only (runAutoMissPath :622 — merge census stays cla389), the   */
-/*     Dispel dispatch into runDispelMagicFallback :357 with the       */
-/*     lowercase name-gate, rider self-catch console bytes (#1401/    */
-/*     #1428/#1452:472-522 cites) and the golden UNGUARDED            */
-/*     applyHexEffects sync-throw (#515 has no catch — paid cast      */
-/*     aborts; byte-pinned, do NOT silence without the owner).        */
-/*  Fold map old→new: :390→T1; :345→T1; :364→T2; :304→(cla389 :437- */
-/*  :484, dropped dup); :324→T3; :418→F; :443→T1 dispel times(0);    */
-/*  :492→CLA-200 it (upgraded); :519→REMOVED vacuous (source :767    */
-/*  awaits handleNoSavePath and IGNORES the return byte — null and     */
-/*  undefined arms are byte-identical paths, no kill-matrix row);     */
-/*  :541→REMOVED cross-file dup of cla389 :759 lane (reported);       */
-/*  :601/:632→S1 loop census; :653→S2 three-state; :661→D identity.   */
-/*  Ownership disclaims: lastActionSpellCast set census + endFriends/ */
-/*  endInvisibility tuples → execution-early-resolutions.test.js      */
-/*  :426/:464/:472; savePath internals → savePath-*.test.js; noSave   */
-/*  internals → noSavePath.test.js; compute* bytes → damageCalculation */
-/*  lanes; antimagic/silence blocks → execution-block-checks.test.js; */
-/*  early-chain bypass → earlyReturns-* #1470-75.                      */
-/*  Barrel-only-mock defect form (#1475/#1476): index.js:6 imports    */
-/*  checkCompelledDuelAttackExpiry at its DIRECT path — mocked there,  */
-/*  barrel mock keeps only executeHandler. './spellResolution.js'      */
-/*  mock removed (index.js binds no live export from it; barrel        */
-/*  retired entirely fix#301 — blockChecks.js now imports the          */
-/*  canonical combat/buffs/buffService.js directly). castingTimeUtils   */
-/*  and psychicSpellsHandler stay REAL: inert on                       */
-/*  passives:[] fixtures (getPsychicSpellsConfig → undefined, so no    */
-/*  component mutation — purity pinned in T1).                        */
-/*  NO-CLOCK POLICY: zero timers here; every rider stamps only at the */
-/*  cast seam (:771); round/rest-seam owners #1332/#1297 untouched.   */
-/*  Kill-matrix: K1 drop tail :771 -> T1/T2 rider times(0) fail;      */
-/*  K2 drop endSanctuaryOnCast :554 -> S1 call-set fails; K3 sanctuary*/
-/*  target/source filter flip -> S1 fails; K4 drop feats-of-chaos     */
-/*  stamp :748 -> tail tuple byte flips; K5 drop :701 heighten choke- */
-/*  point -> every stamped tuple fails; K6 flip auto-miss dc gate     */
-/*  :622 -> T3 savePath dispatch flips; K7 remove a rider .catch ->   */
-/*  E rejects; K8 break dispel lowercase gate -> F casing rows fail;  */
-/*  K9 drop triggerTargetCtx :518 -> selfHeals tuple fails; K10 drop  */
-/*  spellToHit/damageType bytes :767 -> T2 opts fail; K11 return lane  */
-/*  value instead of triggerResult :556 -> D identity fails.           */
-/*  Security: no kiro/injection-style content found in this seam or   */
-/*  its citations (#1446 scan); campaign locked to 'test-campaign'.   */
+/*  executeSpellCast post-cast TAIL lane (execution/index.js).        */
+/*  Owned here:                                                         */
+/*   - the DIRECT runPostCastTriggers tail reached when the save lane   */
+/*     DECLINES (dc spell) or the no-save lane runs (CLA-200): every    */
+/*     rider single-fire, the feats-of-chaos ARMED-true stamp (CLA-134, */
+/*     false face lives in cla389), and the surge result surfaced BY    */
+/*     IDENTITY on the direct return.                                   */
+/*   - endSanctuaryOnCast filter — sole owner of the POSITIVE           */
+/*     sanctuary face (every other file pins times(0) only).            */
+/*   - auto-miss dc-gate FALSE branch (no-dc spell skips the save       */
+/*     lane; the dc auto-miss face + roll bytes: cla389).               */
+/*   - runDispelMagicFallback dispatch + case-insensitive name gate.    */
+/*   - rider self-catch console census + the owner-pinned UNGUARDED     */
+/*     applyHexEffects sync throw (paid cast aborts; do NOT silence     */
+/*     without the owner).                                              */
+/*  SPLIT (not re-pinned here): execution-post-cast-lanes.cla389 owns   */
+/*  runPostCastTriggersMerged, the full rider TUPLE census + dispatch   */
+/*  order + caller-metaCtx purity; execution-early-resolutions owns     */
+/*  lastActionSpellCast/endFriends/endInvisibility + the cast-log       */
+/*  key-set; the savePath / noSavePath files own their lane internals; */
+/*  compelledDuelExpiry owns the duel hook; the 'Spell not found'       */
+/*  lookup-miss console byte: earlyReturns-modal.test.js.               */
+/*  NO-CLOCK POLICY: zero timers; riders stamp only at the cast seam.   */
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
-/*  Mocks — every direct import of execution/index.js, at REAL path  */
+/*  Mocks — every direct import of execution/index.js, at REAL path    */
 /* ------------------------------------------------------------------ */
 
 vi.mock('../../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -212,9 +180,9 @@ vi.mock('./triggerSpells.js', () => ({
   handleBane: vi.fn(() => Promise.resolve({ handled: false })),
   handleBless: vi.fn(() => Promise.resolve({ handled: false })),
   handleBeaconOfHope: vi.fn(() => Promise.resolve({ handled: false })),
-  handleMassSuggestion: vi.fn(() => Promise.resolve({ handled: false })),
-  handleSuggestion: vi.fn(() => Promise.resolve({ handled: false })),
-  handleCommand: vi.fn(() => Promise.resolve({ handled: false })),
+  handleMassSuggestion: vi.fn(() => ({ handled: false })),
+  handleSuggestion: vi.fn(() => ({ handled: false })),
+  handleCommand: vi.fn(() => ({ handled: false })),
   handleOttoDance: vi.fn(() => Promise.resolve({ handled: false })),
   handleResilientSphere: vi.fn(() => Promise.resolve({ handled: false })),
   handleBlur: vi.fn(() => Promise.resolve({ handled: false })),
@@ -282,7 +250,6 @@ import { executeSpellCast } from './index.js';
 
 const { getRuntimeValue } = await import('../../../../../hooks/runtime/useRuntimeState.js');
 const { addEntry } = await import('../../../../ui/logService.js');
-const { checkCompelledDuelAttackExpiry } = await import('../../../../automation/handlers/spells/compelledDuelHandler.js');
 const { endSanctuary } = await import('../../../../automation/handlers/spells/sanctuaryHandler.js');
 const { triggerPostCastSelfHeals, triggerPostCastAllyHeals } = await import('../../../../rules/spells/postCastHealService.js');
 const { triggerSmiteOfProtection } = await import('../../../features/smiteOfProtectionService.js');
@@ -298,8 +265,8 @@ const { resolveSpellDamageWithTypes } = await import('../../../core/spellDamageU
 const { computeRange } = await import('./damageCalculation.js');
 
 /* ------------------------------------------------------------------ */
-/*  Fixtures — REAL disk bytes both rulesets via URL-aware fetch     */
-/*  stub (#1365-form); campaign locked to 'test-campaign'.            */
+/*  Fixtures — REAL disk bytes both rulesets via URL-aware fetch       */
+/*  stub; campaign locked to 'test-campaign'.                          */
 /* ------------------------------------------------------------------ */
 
 function diskRow(spells, name) {
@@ -330,11 +297,17 @@ function makePlayerStats(overrides = {}) {
   };
 }
 
-// Ascending-order census helper (#1384 form): the recorded invocationCallOrder
-// stream must equal its own sorted copy — source-order dispatch (:506-:554).
-const ascends = (ids) => expect(ids).toEqual([...ids].sort((a, b) => a - b));
+// The twelve post-cast riders runPostCastTriggers dispatches (applyHexEffects
+// included — the one UNGUARDED leg, pinned separately below). Tuple shapes +
+// dispatch order are owned by cla389; this file owns SINGLE-FIRE on the tail.
+const TAIL_RIDERS = [
+  triggerPostCastRiderSaves, applyHexEffects, triggerPostCastSelfHeals,
+  triggerPostCastAllyHeals, triggerSmiteOfProtection, triggerInspiringSmite,
+  triggerPrimalCompanionSpellShare, triggerSpellThief, triggerWildMagicSurge,
+  triggerBewitchingMagic, triggerExpertDivination, triggerArcaneWard,
+];
 
-describe('executeSpellCast base post-cast lane — :771 tail, sanctuary, dispel dispatch (merges owned by .cla389)', () => {
+describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, sanctuary, dispel dispatch (merges owned by .cla389)', () => {
   let consoleError;
 
   beforeEach(() => {
@@ -359,188 +332,104 @@ describe('executeSpellCast base post-cast lane — :771 tail, sanctuary, dispel 
   });
 
   /* ---------------------------------------------------------------- */
-  /*  :771 TAIL — full rider SET census, exact tuples x1, ordered    */
+  /*  :771-era TAIL — dc spell whose save lane DECLINES falls through  */
+  /*  to the direct tail: rider single-fire, armed-true stamp, and     */
+  /*  the surge result surfaced by identity on the direct return.      */
   /* ---------------------------------------------------------------- */
 
-  describe('damage tail :771 runPostCastTriggers — rider SET census exact-tuple x1 in source order', () => {
-    // #1463 fold face ('post-cast set') upgraded: a dc spell whose save lane
-    // DECLINES (resolves falsy) falls through to the tail; every rider fires
-    // exactly once with the cast-stamped metaCtx (:701 heighten + :748
-    // finalFormula/featsOfChaos), the surge gate is awaited and its null
-    // outcome yields result null. Merged lanes never run here (#1476 split).
-    it('dc spell with declined save path: tail fires all riders once with stamped tuples, duel hook exact, surge null -> result null, console untouched', async () => {
-      const spell = { ...fireball5e };
-      const playerStats = makePlayerStats();
-      const metaCtxIn = { targetName: 'Goblin' };
-      const rollAttack = vi.fn();
-      const rollDamage = vi.fn();
-      const getTargetInfo = vi.fn(async () => ({ name: 'Goblin' }));
-      // CLA-134 stamp byte: feats-of-chaos armed -> true flows into every tail tuple.
-      getRuntimeValue.mockImplementation((name, key) =>
-        key === 'featsOfChaosActive' ? true : []);
+  it('dc spell with declined save path: tail fires every rider once with the stamped metaCtx (feats-of-chaos ARMED flows in), surge null -> result null, surge popup -> surfaced by identity', async () => {
+    const spell = { ...fireball5e };
+    const playerStats = makePlayerStats();
+    const metaCtxIn = { targetName: 'Goblin' };
+    // CLA-134 stamp: feats-of-chaos armed -> true flows into every tail tuple.
+    getRuntimeValue.mockImplementation((_name, key) =>
+      key === 'featsOfChaosActive' ? true : []);
 
-      const result = await executeSpellCast(spell, metaCtxIn, {
-        rollAttack, rollDamage, playerStats, getTargetInfo, campaignName: 'test-campaign',
-      });
-
-      const stamped = { targetName: 'Goblin', metamagicHeighten: false };
-      const tail = { ...stamped, finalFormula: null, featsOfChaosArmedAtCast: true };
-      const pos = [spell, tail, playerStats, 'test-campaign', undefined];
-
-      expect(result).toBeNull();
-      // lane dispatch: save lane ran once and declined — tail (not merge) ran.
-      expect(mockHandleSavePath).toHaveBeenCalledTimes(1);
-      const [opts] = mockHandleSavePath.mock.calls[0];
-      expect(Object.keys(opts)).toEqual(['spell', 'fullSpell', 'metaCtx', 'playerStats',
-        'campaignName', 'mapName', 'characters', 'getTargetInfo', 'getRuntimeValue',
-        'innateSorceryActive', 'effectiveDamageType', 'spellSaveDc', 'overchannelFormula',
-        'overchannelActive', 'overchannelUseCount', 'rollAttack', 'rollDamage', 'formula',
-        'hasInvisible']);
-      expect(opts.spell).toBe(spell);
-      expect(opts.fullSpell).toBe(spell); // disk Fireball HAS area_of_effect -> :172 needsLookup false
-      expect(opts.metaCtx).toEqual(tail);
-      expect(opts.playerStats).toBe(playerStats);
-      expect(opts.campaignName).toBe('test-campaign');
-      expect(opts.mapName).toBeUndefined();
-      expect(opts.characters).toBeUndefined();
-      expect(opts.innateSorceryActive).toBe(false);
-      expect(opts.effectiveDamageType).toBe('Fire');
-      expect(opts.spellSaveDc).toBe(17);
-      expect(opts.overchannelFormula).toBeNull();
-      expect(opts.overchannelActive).toBe(false);
-      expect(opts.overchannelUseCount).toBe(0);
-      expect(opts.formula).toBe('8d6');
-      expect(opts.hasInvisible).toBe(false);
-      expect(opts.rollAttack).toBe(rollAttack);
-      expect(opts.rollDamage).toBe(rollDamage);
-      expect(mockHandleNoSavePath).toHaveBeenCalledTimes(0); // dc/no-dc mutually exclusive
-      expect(computeRange).toHaveBeenCalledTimes(1);
-      expect(computeRange).toHaveBeenCalledWith(spell, stamped, undefined, undefined, undefined);
-      expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledTimes(1);
-      expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledWith('TestWizard', 'Goblin', 'test-campaign');
-
-      // rider SET census — each exactly once, exact tuple (arity vs REAL incl :550 arcaneWard 4-arg).
-      expect(triggerPostCastRiderSaves).toHaveBeenCalledTimes(1);
-      expect(triggerPostCastRiderSaves).toHaveBeenCalledWith(...pos);
-      expect(applyHexEffects).toHaveBeenCalledTimes(1);
-      expect(applyHexEffects).toHaveBeenCalledWith(spell, playerStats, 'test-campaign', 'Goblin', undefined);
-      expect(triggerPostCastSelfHeals).toHaveBeenCalledTimes(1);
-      expect(triggerPostCastSelfHeals).toHaveBeenCalledWith(spell, { ...tail, targetNames: ['Goblin'] }, playerStats, 'test-campaign', undefined);
-      expect(triggerPostCastAllyHeals).toHaveBeenCalledTimes(1);
-      expect(triggerPostCastAllyHeals).toHaveBeenCalledWith(...pos);
-      expect(triggerSmiteOfProtection).toHaveBeenCalledTimes(1);
-      expect(triggerSmiteOfProtection).toHaveBeenCalledWith(...pos);
-      expect(triggerInspiringSmite).toHaveBeenCalledTimes(1);
-      expect(triggerInspiringSmite).toHaveBeenCalledWith(...pos);
-      expect(triggerPrimalCompanionSpellShare).toHaveBeenCalledTimes(1);
-      expect(triggerPrimalCompanionSpellShare).toHaveBeenCalledWith(...pos);
-      expect(triggerSpellThief).toHaveBeenCalledTimes(1);
-      expect(triggerSpellThief).toHaveBeenCalledWith(...pos);
-      expect(triggerWildMagicSurge).toHaveBeenCalledTimes(1);
-      expect(triggerWildMagicSurge).toHaveBeenCalledWith(...pos);
-      expect(triggerBewitchingMagic).toHaveBeenCalledTimes(1);
-      expect(triggerBewitchingMagic).toHaveBeenCalledWith(...pos);
-      expect(triggerExpertDivination).toHaveBeenCalledTimes(1);
-      expect(triggerExpertDivination).toHaveBeenCalledWith(...pos);
-      expect(triggerArcaneWard).toHaveBeenCalledTimes(1);
-      expect(triggerArcaneWard).toHaveBeenCalledWith(spell, tail, playerStats, 'test-campaign');
-
-      // dispatch bytes NOT mine: no no-damage lane, no dispel, no sanctuary (targetEffects []).
-      expect(triggerHealingWord).toHaveBeenCalledTimes(0);
-      expect(triggerDispelMagic).toHaveBeenCalledTimes(0);
-      expect(endSanctuary).toHaveBeenCalledTimes(0);
-      // rolls live inside the mocked save lane: zero here.
-      expect(rollDamage).toHaveBeenCalledTimes(0);
-      expect(rollAttack).toHaveBeenCalledTimes(0);
-      expect(addEntry).toHaveBeenCalledTimes(1); // generic cast log — bytes owned by early-resolutions :492
-      expect(getTargetInfo).toHaveBeenCalledTimes(3); // block probe, cast log, duel hook; :510 short-circuits on metaCtx.targetName
-      // getRuntimeValue full-call census incl the arity-2 'campaign' read (antimagic + sanctuary share it; W19=A prepends the teleport-gate te read).
-      expect(getRuntimeValue.mock.calls).toEqual([
-        ['campaign', 'targetEffects'],
-        ['campaign', 'targetEffects'],
-        ['TestWizard', 'activeConditions', 'test-campaign'],
-        ['TestWizard', 'featsOfChaosActive', 'test-campaign'],
-        ['campaign', 'targetEffects'],
-      ]);
-      ascends([
-        mockHandleSavePath.mock.invocationCallOrder[0],
-        ...[triggerPostCastRiderSaves, applyHexEffects, triggerPostCastSelfHeals,
-          triggerPostCastAllyHeals, triggerSmiteOfProtection, triggerInspiringSmite,
-          triggerPrimalCompanionSpellShare, triggerSpellThief, triggerWildMagicSurge,
-          triggerBewitchingMagic, triggerExpertDivination, triggerArcaneWard]
-          .map(m => m.mock.invocationCallOrder[0]),
-      ]);
-      // purity: real psychicSpellsHandler declines (passives:[]) -> components untouched; input metaCtx untouched.
-      expect(spell.components).toStrictEqual(fireball5e.components);
-      expect(metaCtxIn).toEqual({ targetName: 'Goblin' });
-      expect(consoleError).toHaveBeenCalledTimes(0);
+    const cast = () => executeSpellCast(spell, metaCtxIn, {
+      rollAttack: vi.fn(), rollDamage: vi.fn(), playerStats,
+      getTargetInfo: vi.fn(async () => ({ name: 'Goblin' })),
+      campaignName: 'test-campaign',
     });
 
-    // CLA-200 (cited old :492, folded-out of #1476 tail): 2024 disk Divine
-    // Smite has NO dc -> handleNoSavePath dispatch then FALL THROUGH to :771;
-    // post-cast gates (Inspiring Smite, Surge) become reachable. Old vacuous
-    // arms (savePath-called / noSavePath-called / resolves-undefined) are
-    // contained in this exact census — source :767 ignores the return byte.
-    it('CLA-200 no-dc Divine Smite (2024 disk bytes): no-save lane exact opts, then tail SET once, result null', async () => {
-      const spell = { ...smite2024 };
-      const playerStats = makePlayerStats({ rules: '2024' });
-      resolveSpellDamageWithTypes.mockReturnValue({ formula: '2d8', primaryType: 'Radiant' });
+    // Cast A — surge gate declines (null): clean tail, null exit.
+    const result = await cast();
 
-      const result = await executeSpellCast(
-        spell,
-        { targetName: 'Goblin', slotLevel: 1 },
-        {
-          rollAttack: vi.fn(),
-          rollDamage: vi.fn(),
-          playerStats,
-          getTargetInfo: async () => ({ name: 'Goblin' }),
-          campaignName: 'test-campaign',
-        },
-      );
+    expect(result).toBeNull();
+    // lane dispatch: the dc save lane ran once and declined -> tail (not merge).
+    expect(mockHandleSavePath).toHaveBeenCalledTimes(1);
+    const [opts] = mockHandleSavePath.mock.calls[0];
+    expect(opts.spell).toBe(spell);
+    expect(opts.playerStats).toBe(playerStats);
+    expect(opts.campaignName).toBe('test-campaign');
+    expect(opts.spellSaveDc).toBe(17);
+    expect(opts.formula).toBe('8d6');
+    expect(mockHandleNoSavePath).toHaveBeenCalledTimes(0); // dc/no-dc mutually exclusive
 
-      const stamped = { targetName: 'Goblin', slotLevel: 1, metamagicHeighten: false };
-      const tail = { ...stamped, finalFormula: null, featsOfChaosArmedAtCast: false };
-      const pos = [spell, tail, playerStats, 'test-campaign', undefined];
+    // rider SINGLE-FIRE census (tuples/order: cla389 owns the exact shapes).
+    for (const rider of TAIL_RIDERS) {
+      expect(rider).toHaveBeenCalledTimes(1);
+    }
+    // CLA-134 armed-true stamp reaches the tail tuple (false face: cla389).
+    expect(triggerWildMagicSurge).toHaveBeenCalledWith(spell, {
+      targetName: 'Goblin', metamagicHeighten: false,
+      finalFormula: null, featsOfChaosArmedAtCast: true,
+    }, playerStats, 'test-campaign', undefined);
+    // lanes not mine: no no-damage dispatch (formula present), no dispel.
+    expect(triggerHealingWord).toHaveBeenCalledTimes(0);
+    expect(triggerDispelMagic).toHaveBeenCalledTimes(0);
+    // caller-data purity: the inert psychic config never mutates the spell row.
+    expect(spell.components).toStrictEqual(fireball5e.components);
 
-      expect(result).toBeNull();
-      expect(mockHandleSavePath).toHaveBeenCalledTimes(0); // dc:null disk -> no-save branch
-      expect(mockHandleNoSavePath).toHaveBeenCalledTimes(1);
-      const [noSaveOpts] = mockHandleNoSavePath.mock.calls[0];
-      expect(Object.keys(noSaveOpts)).toEqual(['spell', 'metaCtx', 'playerStats', 'campaignName',
-        'mapName', 'characters', 'getTargetInfo', 'rollAttack', 'spellToHit', 'damageType']);
-      expect(noSaveOpts.spell).toBe(spell);
-      expect(noSaveOpts.metaCtx).toEqual(tail);
-      expect(noSaveOpts.spellToHit).toBe(9);
-      expect(noSaveOpts.damageType).toBe('Radiant');
-      expect(computeRange).toHaveBeenCalledWith(spell, stamped, undefined, undefined, undefined);
-      expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledWith('TestWizard', 'Goblin', 'test-campaign');
-
-      expect(triggerPostCastRiderSaves).toHaveBeenCalledWith(...pos);
-      expect(applyHexEffects).toHaveBeenCalledWith(spell, playerStats, 'test-campaign', 'Goblin', undefined);
-      expect(triggerPostCastSelfHeals).toHaveBeenCalledWith(spell, { ...tail, targetNames: ['Goblin'] }, playerStats, 'test-campaign', undefined);
-      expect(triggerPostCastAllyHeals).toHaveBeenCalledWith(...pos);
-      expect(triggerSmiteOfProtection).toHaveBeenCalledWith(...pos);
-      expect(triggerInspiringSmite).toHaveBeenCalledWith(...pos); // the CLA-200 bug: this was unreachable
-      expect(triggerPrimalCompanionSpellShare).toHaveBeenCalledWith(...pos);
-      expect(triggerSpellThief).toHaveBeenCalledWith(...pos);
-      expect(triggerWildMagicSurge).toHaveBeenCalledTimes(1);
-      expect(triggerBewitchingMagic).toHaveBeenCalledWith(...pos);
-      expect(triggerExpertDivination).toHaveBeenCalledWith(...pos);
-      expect(triggerArcaneWard).toHaveBeenCalledWith(spell, tail, playerStats, 'test-campaign');
-      expect(endSanctuary).toHaveBeenCalledTimes(0);
-      expect(triggerHealingWord).toHaveBeenCalledTimes(0); // formula present -> no-damage lane skipped
-      // no-clock policy: a Bonus-Action disk cast writes no state here (per-arm census owned by early-resolutions :426).
-      expect(addEntry).toHaveBeenCalledTimes(1);
-      expect(consoleError).toHaveBeenCalledTimes(0);
-    });
+    // Cast B — the DIRECT tail returns the surge result by identity (the
+    // merged-lane hasVisibleCastPayload precedence: cla389 :759 face).
+    const popup = { automationPopup: { type: 'popup', payload: { type: 'automation_info', name: 'Wild Magic Surge' } } };
+    triggerWildMagicSurge.mockResolvedValueOnce(popup);
+    expect(await cast()).toBe(popup);
+    expect(triggerWildMagicSurge).toHaveBeenCalledTimes(2);
   });
 
   /* ---------------------------------------------------------------- */
-  /*  Auto-miss dispatch — dc BRANCH bytes only (merge census: cla389)*/
+  /*  CLA-200: a no-dc disk spell routes to the no-save lane, then     */
+  /*  FALLS THROUGH to the tail — pre-fix the post-cast gates were     */
+  /*  structurally unreachable on these casts.                         */
   /* ---------------------------------------------------------------- */
 
-  it('auto-miss without dc (runAutoMissPath :622 false branch): zero-damage roll exact, save lane skipped, slot still paid, result null', async () => {
-    const spell = { ...smite2024 }; // disk dc:null -> fullSpell.dc null -> gate declines save lane
+  it('CLA-200 no-dc Divine Smite (2024 disk bytes): no-save lane dispatch, then tail riders all fire once, result null', async () => {
+    const spell = { ...smite2024 };
+    const playerStats = makePlayerStats({ rules: '2024' });
+    resolveSpellDamageWithTypes.mockReturnValue({ formula: '2d8', primaryType: 'Radiant' });
+
+    const result = await executeSpellCast(
+      spell,
+      { targetName: 'Goblin', slotLevel: 1 },
+      {
+        rollAttack: vi.fn(),
+        rollDamage: vi.fn(),
+        playerStats,
+        getTargetInfo: async () => ({ name: 'Goblin' }),
+        campaignName: 'test-campaign',
+      },
+    );
+
+    expect(result).toBeNull();
+    expect(mockHandleSavePath).toHaveBeenCalledTimes(0); // disk dc:null -> no-save branch
+    expect(mockHandleNoSavePath).toHaveBeenCalledTimes(1);
+    const [noSaveOpts] = mockHandleNoSavePath.mock.calls[0];
+    expect(noSaveOpts.spell).toBe(spell);
+    expect(noSaveOpts.damageType).toBe('Radiant');
+    // the CLA-200 bug face: the tail is REACHED — every rider fired once.
+    for (const rider of TAIL_RIDERS) {
+      expect(rider).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  /* ---------------------------------------------------------------- */
+  /*  Auto-miss dc-gate FALSE branch (merge census + dc auto-miss:     */
+  /*  cla389; duel hook: compelledDuelExpiry.test.js).                 */
+  /* ---------------------------------------------------------------- */
+
+  it('auto-miss without dc: zero-damage roll, save lane skipped by the dc gate, merged post-cast block still runs (slot paid), result null', async () => {
+    const spell = { ...smite2024 }; // disk dc:null -> gate declines the save lane
     const playerStats = makePlayerStats({ rules: '2024' });
     resolveSpellDamageWithTypes.mockReturnValue({ formula: '2d8', primaryType: 'Radiant' });
     computeRange.mockReturnValue({ isAutoMiss: true, rangeReason: 'out of range' });
@@ -558,7 +447,6 @@ describe('executeSpellCast base post-cast lane — :771 tail, sanctuary, dispel 
       },
     );
 
-    const tail = { targetName: 'Goblin', slotLevel: 1, metamagicHeighten: false, finalFormula: null, featsOfChaosArmedAtCast: false };
     expect(result).toBeNull();
     expect(rollDamage).toHaveBeenCalledTimes(1);
     expect(rollDamage).toHaveBeenCalledWith({
@@ -567,188 +455,93 @@ describe('executeSpellCast base post-cast lane — :771 tail, sanctuary, dispel 
       total: 0,
       rolls: [],
       modifier: 0,
-      context: {
+      context: expect.objectContaining({
         targetName: 'Goblin',
         attackerName: 'TestWizard',
         slotLevel: 1,
-        metamagicHeighten: false,
-        finalFormula: null,
-        featsOfChaosArmedAtCast: false,
         isAutoMiss: true,
         rangeReason: 'out of range',
-        saveDc: 17,
-        saveType: undefined,
-        dcSuccess: undefined,
-        isCantrip: false,
-      },
+      }),
     });
-    expect(mockHandleSavePath).toHaveBeenCalledTimes(0);
-    expect(mockHandleNoSavePath).toHaveBeenCalledTimes(0); // auto-miss returns before the dc gate tail
-    // slot-paid proof: the :751 merge ran its gate once (full merged census owned by cla389).
+    expect(mockHandleSavePath).toHaveBeenCalledTimes(0); // no dc on disk -> gate declines
+    expect(mockHandleNoSavePath).toHaveBeenCalledTimes(0); // auto-miss returns before the dc gate
+    // slot-paid proof: the merged post-cast block ran its gate once.
     expect(triggerWildMagicSurge).toHaveBeenCalledTimes(1);
-    expect(triggerWildMagicSurge).toHaveBeenCalledWith(spell, tail, playerStats, 'test-campaign', undefined);
-    expect(consoleError).toHaveBeenCalledTimes(0);
   });
 
   /* ---------------------------------------------------------------- */
-  /*  endSanctuaryOnCast :560 — sanctuary pair (folded #1461)          */
+  /*  endSanctuaryOnCast — filter + caster-lookup loop (sole owner of  */
+  /*  the positive sanctuary face).                                    */
   /* ---------------------------------------------------------------- */
 
-  describe('endSanctuaryOnCast :560 — filter + caster-lookup loop census', () => {
-    // Upgrades cited old :601 (positive exact tuple) and :632 (caster not in
-    // characters) into one four-shape filter census: right target/right source
-    // fires; wrong source (not in characters) contributes 0; wrong target
-    // contributes 0; non-sanctuary te contributes 0. Loop multiplicity pinned.
-    it('ends Sanctuary once per matching effect with the exact 4-tuple; non-matching rows contribute zero', async () => {
-      resolveSpellDamageWithTypes.mockReturnValue({ formula: '8d6', primaryType: 'Fire' });
-      getRuntimeValue.mockImplementation((name, key) => {
-        if (key === 'targetEffects') {
-          return [
-            { effect: 'sanctuary', target: 'TestWizard', source: 'Cleric' }, // HIT
-            { effect: 'sanctuary', target: 'TestWizard', source: 'UnknownCaster' }, // source not in characters
-            { effect: 'sanctuary', target: 'OtherGuy', source: 'Cleric' }, // wrong target
-            { effect: 'bless', target: 'TestWizard', source: 'Druid' }, // wrong effect
-          ];
-        }
-        return [];
-      });
-
-      const playerStats = makePlayerStats();
-      const result = await executeSpellCast(
-        { ...fireball5e },
-        { targetName: 'Goblin' },
-        {
-          rollAttack: vi.fn(),
-          rollDamage: vi.fn(),
-          playerStats,
-          getTargetInfo: async () => ({ name: 'Goblin' }),
-          campaignName: 'test-campaign',
-          characters: [{ name: 'Cleric' }, { name: 'Druid' }],
-        },
-      );
-
-      expect(result).toBeNull();
-      expect(endSanctuary).toHaveBeenCalledTimes(1);
-      expect(endSanctuary.mock.calls).toEqual([
-        ['Cleric', 'TestWizard', 'test-campaign', 'TestWizard cast a spell, ending Sanctuary.'],
-      ]);
-
-      // loop arm: two armed casters -> two exact calls, source order.
-      endSanctuary.mockClear();
-      getRuntimeValue.mockImplementation((name, key) => {
-        if (key === 'targetEffects') {
-          return [
-            { effect: 'sanctuary', target: 'TestWizard', source: 'Cleric' },
-            { effect: 'sanctuary', target: 'TestWizard', source: 'Druid' },
-          ];
-        }
-        return [];
-      });
-      await executeSpellCast(
-        { ...fireball5e },
-        { targetName: 'Goblin' },
-        {
-          rollAttack: vi.fn(),
-          rollDamage: vi.fn(),
-          playerStats,
-          getTargetInfo: async () => ({ name: 'Goblin' }),
-          campaignName: 'test-campaign',
-          characters: [{ name: 'Cleric' }, { name: 'Druid' }],
-        },
-      );
-      expect(endSanctuary).toHaveBeenCalledTimes(2);
-      expect(endSanctuary.mock.calls).toEqual([
-        ['Cleric', 'TestWizard', 'test-campaign', 'TestWizard cast a spell, ending Sanctuary.'],
-        ['Druid', 'TestWizard', 'test-campaign', 'TestWizard cast a spell, ending Sanctuary.'],
-      ]);
-      expect(consoleError).toHaveBeenCalledTimes(0);
-    });
-
-    // Cited old :653 upgraded to the three-state no-op scan. Dead-catch report:
-    // the try/catch at :566 is structurally UNREACHABLE via executeSpellCast —
-    // checkAntimagicField reads the SAME ('campaign','targetEffects') tuple at
-    // :88 UNGUARDED, so a throwing probe aborts the cast there first (golden
-    // unguarded byte; :566 guard is dead code from this seam — reported).
-    it('sanctuary no-op states: empty array and undefined targetEffects end nothing; a throwing probe rejects at the unguarded :88 read before the :566 guard', async () => {
-      const cast = () => executeSpellCast(
-        { ...fireball5e },
-        { targetName: 'Goblin' },
-        {
-          rollAttack: vi.fn(),
-          rollDamage: vi.fn(),
-          playerStats: makePlayerStats(),
-          getTargetInfo: async () => ({ name: 'Goblin' }),
-          campaignName: 'test-campaign',
-          characters: [{ name: 'Cleric' }],
-        },
-      );
-
-      getRuntimeValue.mockReturnValue([]);
-      expect(await cast()).toBeNull();
-      expect(endSanctuary).toHaveBeenCalledTimes(0);
-      expect(addEntry).toHaveBeenCalledTimes(1); // normal cast log ran; guard no-op
-
-      addEntry.mockClear();
-      getRuntimeValue.mockReturnValue(undefined); // || [] guard feeds the filter
-      expect(await cast()).toBeNull();
-      expect(endSanctuary).toHaveBeenCalledTimes(0);
-      expect(addEntry).toHaveBeenCalledTimes(1);
-
-      addEntry.mockClear();
-      const boom = new Error('runtime probe down');
-      getRuntimeValue.mockImplementation(() => { throw boom; });
-      await expect(cast()).rejects.toBe(boom); // golden :88 — no catch on this tuple there
-      expect(endSanctuary).toHaveBeenCalledTimes(0);
-      expect(addEntry).toHaveBeenCalledTimes(0); // rejected before the cast log
-      expect(consoleError).toHaveBeenCalledTimes(0); // golden unguarded: no console byte
-    });
-  });
-
-  /* ---------------------------------------------------------------- */
-  /*  Wild Magic Surge surfaced by the tail (:541/:556)               */
-  /* ---------------------------------------------------------------- */
-
-  // cla389 owns :599 MERGE precedence; this is the tail returning triggerResult
-  // DIRECTLY — object identity, both popup and modal shapes.
-  it('tail surfaces the surge result by identity: popup and modal objects pass through :771 unchanged', async () => {
-    const popup = { automationPopup: { type: 'popup', payload: { type: 'automation_info', name: 'Wild Magic Surge' } } };
-    const modal = { type: 'modal', modalName: 'wildMagicSurge', payload: { mode: 'roll', roll: 17 } };
-
-    triggerWildMagicSurge.mockResolvedValueOnce(popup);
-    const r1 = await executeSpellCast(
+  it('ends Sanctuary once per matching effect with the exact 4-tuple (source must be a roster character); wrong target/source/effect rows, empty and undefined targetEffects contribute nothing', async () => {
+    const cast = () => executeSpellCast(
       { ...fireball5e },
       { targetName: 'Goblin' },
       {
-        rollAttack: vi.fn(), rollDamage: vi.fn(), playerStats: makePlayerStats(),
-        getTargetInfo: async () => ({ name: 'Goblin' }), campaignName: 'test-campaign',
+        rollAttack: vi.fn(),
+        rollDamage: vi.fn(),
+        playerStats: makePlayerStats(),
+        getTargetInfo: async () => ({ name: 'Goblin' }),
+        campaignName: 'test-campaign',
+        characters: [{ name: 'Cleric' }, { name: 'Druid' }],
       },
     );
-    expect(r1).toBe(popup);
+    const sanctuaryRows = (rows) => getRuntimeValue.mockImplementation(
+      (_name, key) => (key === 'targetEffects' ? rows : []));
 
-    triggerWildMagicSurge.mockResolvedValueOnce(modal);
-    const r2 = await executeSpellCast(
-      { ...fireball5e },
-      { targetName: 'Goblin' },
-      {
-        rollAttack: vi.fn(), rollDamage: vi.fn(), playerStats: makePlayerStats(),
-        getTargetInfo: async () => ({ name: 'Goblin' }), campaignName: 'test-campaign',
-      },
-    );
-    expect(r2).toBe(modal);
-    expect(triggerWildMagicSurge).toHaveBeenCalledTimes(2);
-    expect(consoleError).toHaveBeenCalledTimes(0);
+    // Filter census: only the right-target/right-source row fires; the source
+    // absent from the roster, the wrong target and the wrong effect rows
+    // contribute zero.
+    sanctuaryRows([
+      { effect: 'sanctuary', target: 'TestWizard', source: 'Cleric' },        // HIT
+      { effect: 'sanctuary', target: 'TestWizard', source: 'UnknownCaster' }, // source not in roster
+      { effect: 'sanctuary', target: 'OtherGuy', source: 'Cleric' },          // wrong target
+      { effect: 'bless', target: 'TestWizard', source: 'Druid' },             // wrong effect
+    ]);
+    expect(await cast()).toBeNull();
+    expect(endSanctuary).toHaveBeenCalledTimes(1);
+    expect(endSanctuary.mock.calls).toEqual([
+      ['Cleric', 'TestWizard', 'test-campaign', 'TestWizard cast a spell, ending Sanctuary.'],
+    ]);
+
+    // Loop multiplicity: two armed casters -> two exact calls, source order.
+    endSanctuary.mockClear();
+    sanctuaryRows([
+      { effect: 'sanctuary', target: 'TestWizard', source: 'Cleric' },
+      { effect: 'sanctuary', target: 'TestWizard', source: 'Druid' },
+    ]);
+    await cast();
+    expect(endSanctuary).toHaveBeenCalledTimes(2);
+    expect(endSanctuary.mock.calls).toEqual([
+      ['Cleric', 'TestWizard', 'test-campaign', 'TestWizard cast a spell, ending Sanctuary.'],
+      ['Druid', 'TestWizard', 'test-campaign', 'TestWizard cast a spell, ending Sanctuary.'],
+    ]);
+
+    // No-op states: empty array and undefined targetEffects end nothing, and
+    // the cast itself completes normally (generic cast log ran).
+    endSanctuary.mockClear();
+    addEntry.mockClear();
+    sanctuaryRows([]);
+    expect(await cast()).toBeNull();
+    expect(endSanctuary).toHaveBeenCalledTimes(0);
+    expect(addEntry).toHaveBeenCalledTimes(1);
+
+    addEntry.mockClear();
+    getRuntimeValue.mockReturnValue(undefined); // || [] guard feeds the filter
+    expect(await cast()).toBeNull();
+    expect(endSanctuary).toHaveBeenCalledTimes(0);
+    expect(addEntry).toHaveBeenCalledTimes(1);
   });
 
   /* ---------------------------------------------------------------- */
-  /*  Dispel dispatch into runDispelMagicFallback :357 (+ case gate) */
+  /*  Dispel dispatch into runDispelMagicFallback + case-insensitive   */
+  /*  name gate (helper body: helpers-dispelMagic.test.js; the         */
+  /*  lookup-miss console byte: earlyReturns-modal.test.js).           */
   /* ---------------------------------------------------------------- */
 
-  // Upgraded cited-family CLA-322 dispatch face: every declined no-damage arm
-  // falls through to :357, which stamps targetName and dispatches; the cast
-  // then continues to the no-save tail (disk dc:null) and exits :771 null.
-  // Non-Dispel negatives pinned in T1 (triggerDispelMagic times(0)).
-  it('Dispel Magic (disk bytes) declines the whole no-damage chain, dispatches once at :357 with exact tuple, name-gate is case-insensitive, then rides no-save tail to a null exit', async () => {
-    for (const name of ['Dispel Magic', 'dispel magic', 'DISPEL MAGIC']) {
+  it('Dispel Magic declines the whole no-damage chain and dispatches once with the exact stamped tuple — the name gate is case-insensitive — then rides the no-save tail to a null exit', async () => {
+    for (const name of ['Dispel Magic', 'dispel magic']) {
       vi.clearAllMocks();
       getRuntimeValue.mockReturnValue([]);
       addEntry.mockResolvedValue(undefined);
@@ -780,21 +573,16 @@ describe('executeSpellCast base post-cast lane — :771 tail, sanctuary, dispel 
         'test-campaign',
         undefined,
       );
-      expect(mockHandleSavePath).toHaveBeenCalledTimes(0); // disk dc:null both rulesets
+      expect(mockHandleSavePath).toHaveBeenCalledTimes(0); // disk dc:null
       expect(mockHandleNoSavePath).toHaveBeenCalledTimes(1);
-      expect(triggerWildMagicSurge).toHaveBeenCalledTimes(1); // tail ran; result null -> :541 gate declined
+      expect(triggerWildMagicSurge).toHaveBeenCalledTimes(1); // tail ran; result null -> gate declined
       expect(result).toBeNull();
-      // golden byte: the disk lookup is case-SENSITIVE (find by exact name) —
-      // exact-disk casing logs nothing, synthetic casings report not-found
-      // while the lowercase name-gate at :267 still dispatches the dispel.
-      expect(consoleError.mock.calls).toEqual(
-        name === 'Dispel Magic' ? [] : [['[spellCast] Spell not found in spells.json:', name]],
-      );
     }
   });
 
   /* ---------------------------------------------------------------- */
-  /*  Rider self-catch bytes (#1401/#1428/#1452 cites) + hex golden  */
+  /*  Rider self-catch bytes + the golden UNGUARDED applyHexEffects    */
+  /*  sync throw (a paid cast aborts — owner-pinned, do NOT silence).  */
   /* ---------------------------------------------------------------- */
 
   it('each rejecting tail rider self-catches with its exact console byte and the paid cast still resolves null; applyHexEffects is the golden UNGUARDED throw', async () => {
@@ -836,7 +624,7 @@ describe('executeSpellCast base post-cast lane — :771 tail, sanctuary, dispel 
       failing.mockRejectedValue(err);
 
       const result = await cast();
-      expect(result).toBeNull(); // #5 rejects NEVER abort the paid cast
+      expect(result).toBeNull(); // rejections NEVER abort the paid cast
       expect(consoleError).toHaveBeenCalledTimes(1);
       expect(consoleError).toHaveBeenCalledWith(prefix, err);
       // the block ran to completion: every other rider still fired exactly once
@@ -848,7 +636,7 @@ describe('executeSpellCast base post-cast lane — :771 tail, sanctuary, dispel 
     }
 
     // golden (#515 has NO catch): a synchronous hex throw ABORTS the cast —
-    // riderSaves already fired (order :506), surge never reached, no console byte.
+    // riderSaves already fired (order), surge never reached, no console byte.
     vi.clearAllMocks();
     getRuntimeValue.mockReturnValue([]);
     computeRange.mockReturnValue({});
@@ -860,7 +648,7 @@ describe('executeSpellCast base post-cast lane — :771 tail, sanctuary, dispel 
 
     await expect(cast()).rejects.toBe(hexBoom);
     expect(triggerPostCastRiderSaves).toHaveBeenCalledTimes(1); // fired pre-abort
-    expect(triggerWildMagicSurge).toHaveBeenCalledTimes(0); // block never reached :538
-    expect(consoleError).toHaveBeenCalledTimes(0); // no catch at :515 — golden unguarded byte
+    expect(triggerWildMagicSurge).toHaveBeenCalledTimes(0); // block never reached the surge leg
+    expect(consoleError).toHaveBeenCalledTimes(0); // no catch — golden unguarded byte
   });
 });

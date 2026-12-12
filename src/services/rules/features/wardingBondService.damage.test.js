@@ -1,39 +1,41 @@
-// @maintained-by-ai 2026-10-21
-// LANE: this file owns ONLY HP arithmetic (service :22-30/:81-83) and the full
-// hp_change numeric envelopes (:37-46) on both caster-HP read paths (:77-80).
-// #1425 split table, verbatim: ".damage.test.js — HP arithmetic (:22-30), full
-// hp_change envelopes, both caster HP paths (:78-80)". Faces owned elsewhere and
-// NEVER re-grown here:
-//   .test.js          — buff-lookup gates (:57-62), distance gate/end (:67-75), SP-125 end envelopes
-//   .concentration    — concentration-dc stamp (:47-49) + :34-36 read-source split; lethal end
-//                       census + em-dash byte (:174-203 there); player in-place mutate no write-back
-//                       QUIRK (:147-172 there)
-//   .log              — hp_change payload/message bytes field-by-field
-//   .edgeCases        — wardDamage 0 '-0' delta artifact, #1427 negative/NaN loud-refuse
-//                       arms + sign-convention rows, multi-buff first-match
-//   .errors           — addEntry rejection console.error('[wardingBond] Error:', e)
-// MIRRORED DAMAGE IS FULL, NOT HALF (disk RAW, both rulesets):
-// public/data/spells.json + public/data/2024/spells.json 'Warding Bond':
-// "each time it takes damage, you take the same amount of damage". The /2 in this
-// service exists only at :48 concentration-save-DC math (owned by .concentration).
-// Upstream forwarding (applyDamage.js): :865 `let wardDamage = finalDamage;` —
-// pre-rolled, unreduced by the bond; sole caller :804 inside handleWardedDamageEvents.
-// Service signature (:56) forwards wardDamage verbatim into shareWardingBondDamage
-// (:82); :23 `const sharedDamage = wardDamage;` — the shared-damage carrier pin.
-// ZERO-DICE DECLARATION: damage arrives pre-rolled as the wardDamage parameter —
-// this service contains no dice RNG, so no fixed-stub is needed (nothing to stub).
-// NO-CLOCK: zero timers/Date.now() gates here. hp_change entries carry NO timestamp
-// key (:37-46), so full-set envelopes are deterministic with no fake-timer freeze.
-// The only Date.now() (:18) is the ability_use log stamp inside endWardingBond —
-// inspected here only as an entry-type sentinel, never byte-read (log/base/concentration lanes).
-// CLAMP SEMANTICS PIN (:25 Math.max(0, hp - shared)): overkill clamps newHp to 0 and
-// the envelope delta byte equals ACTUAL HP lost, not raw damage (oldHp - newHp, :40).
-// newHp <= 0 is always terminal (:51) — the bond ends on any drop to 0; end byte censuses
-// cited to .concentration test 4 and .test.js SP-125, not duplicated.
-// DEAD-EXPORT HUNT: service exports exactly one symbol, applyWardingBond (:56) — re-verified
-// live via sole production caller applyDamage.js:804. No extras.
-// NO-CLOCK QUIRK SCAN: service :73-75 second isDistanceInRange guard is unreachable
-// dead code (reported in maintenance pass; gates themselves owned by .test.js lane).
+// @maintained-by-ai 2026-12-12
+// LANE: wardingBondService.js — the HP-arithmetic faces NO sibling owns (pruned to the
+// minimum 2026-12-12): (1) NPC caster whose summary creature LACKS maxHp — the hp_change
+// envelope's maxHp slot falls back to 10 (`(casterCreature.maxHp || 10)`; no sibling seeds
+// a maxHp-less caster); (2) the terminal overkill mirror — clamps to 0, delta = ACTUAL
+// loss, and carries the family's ONLY isUnconscious:true envelope byte (grep-verified:
+// every sibling hp_change row is non-terminal); (3) the caster-already-at-0 gate — mirror
+// skipped entirely, zero writes/logs. Face (3) is explicitly delegated HERE by
+// applyDamage.warding-bond.test.js:15-16 ("dead-caster casterHp>0 gate —
+// wardingBondService.damage.test.js").
+// PRUNED 2026-12-12 — faces verified stronger elsewhere, DO NOT re-grow here:
+//   Full-mirror arithmetic ("you take the SAME amount of damage", both spells.json;
+//     sharedDamage === wardDamage, never /2) — .log.test.js Seraphine row pins the full
+//     hp_change payload byte-for-byte (exact key-set + caster-name kill-literals);
+//     .test.js gate-pass rows witness 64-6=58; applyDamage.warding-bond.test.js pins the
+//     end-to-end mirror (raw 11 -> caster 5).
+//   Overkill-clamp / exact-drop arithmetic rows — .edgeCases.test.js sign-convention
+//     it.each ([17,5,12,-5] / [10,10,0,-10] / [10,25,0,-10]).
+//   Terminal strip census on drop-to-0 — .test.js SP-125 lethal row (PRESERVED_BUFF
+//     proves non-bond buffs survive the strip) + .concentration lethal row (em-dash
+//     description byte).
+//   Player-caster store-read paths (store beats stale summary HP; isPlayer stamp; 4-key
+//     read census; write tuple; caster-absent-from-summary mirror) — .log.test.js Kestrel
+//     decoy row (decoy 77/21 vs store 19/23, exact key order) + .concentration player row.
+//   Success-path console-clean census — .log/.test.js/.edgeCases pin empty console behind
+//     a bounded microtask flush.
+// FAMILY MAP: .test.js buff gates / distance gate / SP-125 ends; .concentration dc stamp;
+//   .log payload bytes; .edgeCases -0 / negative / NaN / multi-buff; .errors collaborator
+//   failures. NOTE: siblings' headers still cite the pre-prune .damage faces and stale
+//   wardingBondService.js line numbers (source refactored since: clamp now :60, dead-caster
+//   gate :152, caster read paths :149-151, hp_change envelope :75-94) — orchestrator to
+//   re-anchor family-wide in the next sweep.
+// STUBS: argument-keyed STATEFUL store fake throws on unknown owner|key, wrong campaign,
+//   or arity drift (get=3/set=4) — unseeded caster keys make every census non-vacuous.
+//   addEntry re-seeded mockResolvedValue(undefined) per test; console.error spy restored
+//   afterEach. ZERO-DICE (damage arrives pre-rolled as the wardDamage parameter); NO-CLOCK
+//   (hp_change entries carry no timestamp key; the only Date.now() is the break-log stamp
+//   on the terminal row — never byte-read here).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { applyWardingBond } from './wardingBondService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
@@ -57,9 +59,8 @@ const campaignName = 'TestCampaign';
 
 // Argument-keyed STATEFUL store fake. Throws on unknown owner|key, wrong campaign,
 // or arity drift at this service's call sites (getRuntimeValue/3, setRuntimeValue/4).
-// getRuntimeValue returns the LIVE stored reference — production useRuntimeState.js:74
-// (`store.get(propertyName)`) does the same. Same fake shape as the sibling
-// .concentration lane (:47-76) so the family behaves identically under audit.
+// Same fake shape as the sibling .concentration/.log lanes so the family behaves
+// identically under audit.
 function seedStore(initial) {
     const data = new Map(Object.entries(initial));
     const reads = [];
@@ -95,9 +96,7 @@ function bondBuff(casterName) {
     return [{ effect: 'warding_bond', sourceCharacter: casterName }];
 }
 
-const MISSING = Symbol('missing-key');
-
-describe('wardingBondService damage lane — HP arithmetic and full hp_change envelopes', () => {
+describe('wardingBondService damage lane — maxHp-fallback envelope, terminal isUnconscious byte, dead-caster gate', () => {
     let consoleError;
 
     beforeEach(() => {
@@ -112,142 +111,66 @@ describe('wardingBondService damage lane — HP arithmetic and full hp_change en
         consoleError.mockRestore();
     });
 
-    it('uses the wardDamage parameter as the shared damage value', () => {
-        // FULL-MIRROR RAW pin: "you take the SAME amount of damage" (both spells.json).
-        // 10 - 7 = 3. A /2 mirror would leave 7 — the byte 3 discriminates full vs half.
-        // Also pins: service writes ONLY the caster (target and bystander untouched),
-        // NPC lane touches the store exactly once (the buff lookup), and the whole
-        // hp_change numeric envelope as one exact set (payload message bytes owned by .log).
+    it('NPC caster WITHOUT maxHp in combatSummary: hp_change envelope maxHp falls back to 10', () => {
+        // Provenance pin: same arithmetic as the .edgeCases sign-convention row
+        // (17 - 5 = 12) but the summary creature carries NO maxHp — the envelope byte
+        // maxHp: 10 can only come from `(casterCreature.maxHp || 10)`, never from a
+        // store read (the reads census proves the NPC lane touches no caster keys).
         getDistanceFeet.mockReturnValue(30);
-        const paladin = { name: 'Paladin', currentHp: 10, maxHp: 10 };
+        const paladin = { name: 'Paladin', currentHp: 17 }; // no maxHp — the fallback face
         const goblin = { name: 'Goblin' };
-        const sprite = { name: 'Sprite', currentHp: 40, maxHp: 40 };
         const { reads, writes } = seedStore({ 'Goblin|activeBuffs': bondBuff('Paladin') });
 
-        applyWardingBond(goblin, { creatures: [paladin, goblin, sprite] }, campaignName, 7);
+        applyWardingBond(goblin, { creatures: [paladin, goblin] }, campaignName, 5);
 
-        expect(paladin.currentHp).toBe(3); // full mirror: sharedDamage === wardDamage (:23)
-        expect(sprite.currentHp).toBe(40); // bystander never written (survivor scoping)
-        expect('currentHp' in goblin).toBe(false); // target HP is the caller's job (:865 upstream)
-        expect(reads).toEqual(['Goblin|activeBuffs']); // NO caster store read on the NPC lane
-        expect(writes).toEqual([]); // NPC caster mutates in place (:29), never the store
+        expect(paladin.currentHp).toBe(12); // full mirror executed in place
+        expect(reads).toEqual(['Goblin|activeBuffs']); // buff lookup is the ONLY store touch
+        expect(writes).toEqual([]); // NPC caster mutates in place, never the store
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry.mock.calls[0][1]).toEqual({
             type: 'hp_change',
             targetName: 'Paladin',
-            delta: -7, // raw damage, not halved
-            currentHp: 3,
-            maxHp: 10,
+            delta: -5,
+            currentHp: 12,
+            maxHp: 10, // fallback byte — the creature has no maxHp; nothing else was read
             isHealing: false,
             isUnconscious: false,
             abilityName: 'Warding Bond',
         });
-        expect(consoleError).not.toHaveBeenCalled(); // addEntry resolved — rejection face owned by .errors
     });
 
-    it.each([
-        // [startHp, wardDamage, newHp, envelope delta, seed maxHp, envelope maxHp, terminal?]
-        // Overkill: :25 clamps to 0; delta byte is ACTUAL loss (-10), NOT raw damage (-25).
-        [10, 25, 0, -10, 10, 10, true],
-        // Exact drop: no clamp distortion — delta matches raw damage.
-        [25, 25, 0, -25, 25, 25, true],
-        // Caster missing maxHp in combatSummary: :33 `|| 10` fallback lands in envelope.
-        [17, 5, 12, -5, MISSING, 10, false],
-    ])('NPC caster %i HP minus %i shared damage clamps per :25 (row %#)', (hp, dmg, newHp, delta, seedMaxHp, envMaxHp, terminal) => {
+    it('terminal mirror (overkill): clamps to 0, delta is the ACTUAL loss, isUnconscious true', () => {
+        // The family's ONLY pin of the terminal hp_change byte isUnconscious: true —
+        // every sibling envelope row is non-terminal. 20 damage on 14 HP: newHp clamps
+        // to 0 and delta is -14 (actual loss), NOT -20 (raw damage). The strip/end
+        // structure itself belongs to .test.js SP-125 + .concentration — not re-grown.
         getDistanceFeet.mockReturnValue(30);
-        const paladin = { name: 'Paladin', currentHp: hp };
-        if (seedMaxHp !== MISSING) paladin.maxHp = seedMaxHp;
+        const paladin = { name: 'Paladin', currentHp: 14, maxHp: 28 };
         const goblin = { name: 'Goblin' };
-        // Terminal rows must seed the caster's own buffs — endWardingBond (:10) strips
-        // them from the STORE even for an in-summary NPC caster. Non-terminal rows leave
-        // it unseeded: the fake THROWS if production reads it before the drop-to-0 gate.
-        const seed = { 'Goblin|activeBuffs': bondBuff('Paladin') };
-        if (terminal) seed['Paladin|activeBuffs'] = bondBuff('Paladin');
-        const { reads, writes } = seedStore(seed);
-
-        applyWardingBond(goblin, { creatures: [paladin, goblin] }, campaignName, dmg);
-
-        expect(paladin.currentHp).toBe(newHp);
-        expect(addEntry.mock.calls[0][1]).toEqual({
-            type: 'hp_change',
-            targetName: 'Paladin',
-            delta,
-            currentHp: newHp,
-            maxHp: envMaxHp,
-            isHealing: false,
-            isUnconscious: newHp <= 0,
-            abilityName: 'Warding Bond',
-        });
-        if (terminal) {
-            // Drop-to-0 ends the bond (:51). Byte censuses live in .concentration test 4
-            // and .test.js SP-125 — only structure is pinned here: read order through
-            // endWardingBond and both activeBuffs strips, entry types in order.
-            expect(reads).toEqual([
-                'Goblin|activeBuffs',
-                'Goblin|activeBuffs',
-                'Paladin|activeBuffs',
-            ]);
-            expect(writes).toEqual([
-                ['Goblin', 'activeBuffs', []],
-                ['Paladin', 'activeBuffs', []],
-            ]);
-            expect(addEntry.mock.calls.map(c => c[1].type)).toEqual(['hp_change', 'ability_use']);
-        } else {
-            expect(reads).toEqual(['Goblin|activeBuffs']);
-            expect(writes).toEqual([]);
-            expect(addEntry).toHaveBeenCalledTimes(1);
-        }
-    });
-
-    it.each([
-        // Both player-caster HP read paths (:77-80): HP comes from the LIVE STORE,
-        // never from combatSummary. Caster absent from summary — getDistanceFeet is
-        // not even called (null distance stays in range; gridless leniency face is .test.js).
-        { inSummary: false },
-        // Caster IN summary but type 'player' with STALE summary HP — :77 short-circuits
-        // on type === 'player' and the store value wins (in-summary 999 is ignored).
-        { inSummary: true },
-    ])('player caster HP read from live store (in-summary: $inSummary) — setRuntimeValue write census', ({ inSummary }) => {
-        const goblin = { name: 'Goblin' };
-        const staleCaster = { name: 'Paladin', type: 'player', currentHp: 999, maxHp: 999 };
-        const creatures = inSummary ? [staleCaster, goblin] : [goblin];
-        if (inSummary) getDistanceFeet.mockReturnValue(30);
-        const { reads, writes } = seedStore({
+        seedStore({
             'Goblin|activeBuffs': bondBuff('Paladin'),
-            'Paladin|currentHitPoints': 26,
-            'Paladin|maxHitPoints': 52,
-            'Paladin|concentration': null, // read at :34-36; dc-stamp face owned by .concentration
+            'Paladin|activeBuffs': bondBuff('Paladin'), // endWardingBond strips the caster too
         });
 
-        applyWardingBond(goblin, { creatures }, campaignName, 10);
+        applyWardingBond(goblin, { creatures: [paladin, goblin] }, campaignName, 20);
 
-        // Write census: exact [owner, key, value] (campaign enforced by the fake's throw) —
-        // value from the store (26 - 10), not the summary (999 - 10).
-        expect(writes).toEqual([['Paladin', 'currentHitPoints', 16]]);
-        expect(reads).toEqual([
-            'Goblin|activeBuffs',
-            'Paladin|currentHitPoints',
-            'Paladin|maxHitPoints',
-            'Paladin|concentration',
-        ]);
-        expect(staleCaster.currentHp).toBe(999); // player-in-summary never mutated in place (:26-27)
+        expect(paladin.currentHp).toBe(0);
         expect(addEntry.mock.calls[0][1]).toEqual({
             type: 'hp_change',
             targetName: 'Paladin',
-            delta: -10,
-            currentHp: 16,
-            maxHp: 52, // from store maxHitPoints (:31-32), not the stale 999
+            delta: -14, // ACTUAL HP lost, not the raw 20 — the clamp is honest
+            currentHp: 0,
+            maxHp: 28,
             isHealing: false,
-            isUnconscious: false,
+            isUnconscious: true, // drop-to-0 byte — sole family pin (grep-verified)
             abilityName: 'Warding Bond',
-            isPlayer: true, // player caster carries the canonical stamp (type-split lane)
         });
-        if (!inSummary) expect(getDistanceFeet).not.toHaveBeenCalled();
     });
 
-    it('caster already at 0 HP: :81 gate skips the mirror — zero writes, zero logs', () => {
-        // Non-vacuous via census: HP byte unchanged AND the fake proves no read past
-        // the buff lookup, no store write, no log entry, no console noise.
+    it('caster already at 0 HP: mirror skipped entirely — zero writes, zero log entries, clean console', () => {
+        // Non-vacuous via census: the throwing fake proves no read past the buff lookup,
+        // and no write/log/console leg exists. Explicitly delegated to this lane by
+        // applyDamage.warding-bond.test.js:15-16 (dead-caster gate).
         getDistanceFeet.mockReturnValue(30);
         const paladin = { name: 'Paladin', currentHp: 0, maxHp: 10 };
         const goblin = { name: 'Goblin' };
@@ -256,9 +179,9 @@ describe('wardingBondService damage lane — HP arithmetic and full hp_change en
         applyWardingBond(goblin, { creatures: [paladin, goblin] }, campaignName, 5);
 
         expect(paladin.currentHp).toBe(0);
-        expect(reads).toEqual(['Goblin|activeBuffs']); // :78-80 caster read never reached past gate
+        expect(reads).toEqual(['Goblin|activeBuffs']); // gate stopped before any caster leg
         expect(writes).toEqual([]);
         expect(addEntry).not.toHaveBeenCalled();
-        expect(consoleError).not.toHaveBeenCalled();
+        expect(consoleError).not.toHaveBeenCalled(); // nothing async was ever scheduled
     });
 });

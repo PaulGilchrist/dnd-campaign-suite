@@ -1,8 +1,8 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 /**
  * Lane: the 'calm_emotions_end' expiration handler (SP-020 B5) in
  * clearExpirationEffects.js, dispatched via the public clearExpirationEffects
- * entry point (registry key read from EXPIRATION_HANDLERS at source L467).
+ * entry point (registry key in EXPIRATION_HANDLERS).
  *
  * Pinned here (exact payloads, no find()/some()/length>0):
  *  - caster-owned calm_emotions + indifferent targetEffects stripped as one
@@ -13,12 +13,12 @@
  *  - the 'Calm Emotions' immunity buff stripped from calm_emotions targets by
  *    name+source while unrelated buffs survive, and NO buff write when the
  *    target carries no matching buff (per-target write gate);
- *  - caster concentration released (mutation + storage.set exact payload) even
- *    when every target saved and the owned set is empty;
- *  - full log bytes for automationType 'calm_emotions_ended';
- *  - write-gate negatives: nothing owned → zero setRuntimeValue writes,
- *    zero storage writes, zero log entries (idempotent re-fire after a
- *    concentration break already swept the te and clock together).
+ *  - with the owned set empty (every target saved, or a re-fire after the
+ *    concentration break already swept the te) the te/buff/restore/log legs
+ *    short-circuit; only the concentration leg writes, and only when the
+ *    caster still holds the concentration (already-null concentration →
+ *    zero writes anywhere — idempotent);
+ *  - full log bytes for automationType 'calm_emotions_ended'.
  *
  * 'charmed'/'dominated' condition-clear types are additional_types lane —
  * this handler never touches activeConditions, pinned via exact write arrays.
@@ -165,27 +165,34 @@ describe('calm_emotions_end expiration (SP-020 B5)', () => {
         expect(runtimeStore['campaign.targetEffects']).toEqual([foreignTe]);
     });
 
-    it('releases concentration even when every target saved (owned set empty)', () => {
-        combatSummaryRef.cs = { creatures: [{ name: CASTER, concentration: { spell: 'Calm Emotions' } }] };
+    it.each([
+        {
+            label: 'caster still holds concentration',
+            cs: { creatures: [{ name: CASTER, concentration: { spell: 'Calm Emotions' } }] },
+            persistedSummary: { creatures: [{ name: CASTER, concentration: null }] },
+        },
+        {
+            label: 'concentration already broken (idempotent re-fire)',
+            cs: { creatures: [{ name: CASTER, concentration: null }] },
+            persistedSummary: null,
+        },
+    ])('owned set empty — $label: only the concentration leg acts, never te/buff/restore/log', ({ cs, persistedSummary }) => {
+        combatSummaryRef.cs = cs;
 
         clearExpirationEffects([{ type: 'calm_emotions_end', source: CASTER }], CASTER, CASTER, CAMPAIGN);
 
-        expect(combatSummaryRef.cs).toEqual({ creatures: [{ name: CASTER, concentration: null }] });
-        expect(storageWrites).toEqual([['combatSummary', combatSummaryRef.cs, CAMPAIGN]]);
-        // te/buff/log legs all short-circuit on the empty owned set.
+        // te/buff/restore/log legs all short-circuit on the empty owned set.
         expect(runtimeWrites).toEqual([]);
         expect(restoreCalls).toEqual([]);
         expect(logs).toEqual([]);
-    });
-
-    it('is idempotent — re-fire after the concentration break already swept te + clock writes nothing', () => {
-        combatSummaryRef.cs = { creatures: [{ name: CASTER, concentration: null }] };
-
-        clearExpirationEffects([{ type: 'calm_emotions_end', source: CASTER }], CASTER, CASTER, CAMPAIGN);
-
-        expect(runtimeWrites).toEqual([]);
-        expect(storageWrites).toEqual([]);
-        expect(restoreCalls).toEqual([]);
-        expect(logs).toEqual([]);
+        if (persistedSummary) {
+            // Concentration released with the mutated summary persisted verbatim.
+            expect(combatSummaryRef.cs).toEqual(persistedSummary);
+            expect(storageWrites).toEqual([['combatSummary', persistedSummary, CAMPAIGN]]);
+        } else {
+            // Already-null concentration: the storage.set guard holds — zero writes anywhere.
+            expect(combatSummaryRef.cs).toEqual({ creatures: [{ name: CASTER, concentration: null }] });
+            expect(storageWrites).toEqual([]);
+        }
     });
 });

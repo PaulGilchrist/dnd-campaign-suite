@@ -1,37 +1,42 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 //
-// HELPERS lane — #1402 DEAD-EXPORT CENSUS BATCH (2026-10-23): the pure-function
-// exports evaluateHealExpression and getRuntimeUsesKey were DEMOTED to module
-// private (export line deleted at the file tail; #1371/#1381 drop-export-class,
-// fix#297 inspireSmite twin). Fresh census that authorized the demotion:
-// production importers of relentlessRageService.js = exactly ONE, applyDamage.js,
-// importing ONLY checkRelentlessRage; 'evaluateHealExpression' and
-// 'getRuntimeUsesKey' had ZERO non-test consumers (grep census, both tokens,
-// src/**/*.js|jsx). Internally they stay LIVE: getRuntimeUsesKey is the latch
-// key builder at checkRelentlessRage :152 (reader, arity-2 quirk) and :242
-// (the writer shares the byte); evaluateHealExpression is the success-leg heal
-// evaluator at :183. Per the convert-private-imports-to-behavior-via-public-
-// surface law, this lane now drives ONLY checkRelentlessRage through the
-// save-result seam and pins evaluator outcomes by the committed currentHp
-// write — the old pure-call pins are retired, not silently dropped.
+// HELPERS lane: owns heal-expression evaluation END-TO-END through the public
+// surface — checkRelentlessRage() intercept → save-result success → committed
+// currentHitPoints write. The #1402 dead-export census demoted
+// evaluateHealExpression/getRuntimeUsesKey to module-private (zero non-test
+// importers; applyDamage.js imports ONLY checkRelentlessRage); the old
+// pure-call pins are retired, evaluator outcomes are pinned by the committed
+// write. Disk rows (classes.json lv11, both rulesets) feed the drives as REAL
+// inputs — invented nothing (#1362/#1399).
 //
-// RETIRED ARMS (honest coverage delta, each with the reason):
-//  - numeric-input-0 vs literal-'1' vs unknown-field-'5 * charisma'→0: the
-//    fix#1403 Math.max(1, heal) clamp at :192 collapses every ≤0 evaluation
-//    to the SAME HP=1 write — surface-indistinguishable by construction. The
-//    zero-clamp face (evaluator 0 → write 1 → log mirrors 1) is OWNED by the
-//    saveResults lane (#1403 "evaluator owns the 0, the WRITE floors it at 1")
-//    and every deathSaves failing row. Not duplicated here; not lost.
-//  - getRuntimeUsesKey(null/undefined) TypeError throw: the only production
-//    call site passes the literal 'Relentless Rage' (:152) — nullish faces
-//    are unreachable via the public surface, so the throw pin retired with
-//    the pure lane (the key-space rows below: multi-space, case, trim — all
-//    collapse onto the same shared byte and ride the latch pins in one).
-//  - disk-row reads (classes.json lv11 Relentless Rage automation): still
-//    consumed here as REAL inputs — invented nothing (#1362).
+// LANE BOUNDARIES (cited, never re-pinned):
+//  - disk canon text↔expression pairing, pre-prompt gate and DC ladder → the
+//    check lane (relentlessRageService.checkRelentlessRage.test.js), which
+//    cites THIS file's '#1399 disk law' test NAME for the end-to-end VALUES
+//    (name retained verbatim below).
+//  - clamp faces (evaluator 0/negative → the WRITE floors at 1, #1403), the
+//    full success write budget, exact log bytes, one-shot consume and the
+//    promptId guard → the saveResults lane. A ≤0 evaluation is
+//    surface-indistinguishable by construction (Math.max(1, heal) collapses
+//    every face to the same HP=1 write), so the zero-clamp face is owned
+//    there, not duplicated here.
+//  - latch key derivation → shared/usesKey.test.js; the 'relentlessRageUses'
+//    reader/writer key byte, its single-read census and the 0→1→2 bump
+//    sequence are pinned by the strict store fakes (any other key THROWS) and
+//    saveResults 'increments uses after save'. This lane's former latch-key
+//    test retired as REDUNDANT (2026-12-12 pass).
+//  - death-save slot machine → deathSaves lane; addEntry-rejection resilience
+//    → errors lane; dismiss hygiene → save-dismissed lane; the dispatcher
+//    interception contract → applyDamage.relentlessRage.test.js.
+//  - input purity census (#1395) rides EVERY drive: healCommitted snapshots
+//    the comp BEFORE the check call and compares after the flush. The former
+//    standalone purity test retired into this always-on census (2026-12-12:
+//    the helper's old snapshot was taken AFTER the drive and was vacuous —
+//    it passed even if comp had been mutated; fixed here).
 //
-// PRESERVED-CITED-BY: none incoming. Cross-file removals: none performed.
-// DICE: zero dice — every roll is a fixed detail byte authored here.
+// PRESERVED-CITED-BY: check lane cites '#1399 disk law, both rulesets' (kept
+// verbatim). Cross-file removals: none performed (see maintenance summary).
+// DETERMINISM: zero dice — every roll is a fixed detail byte authored here.
 // NO-CLOCK: checkRelentlessRage resolves ONLY at the save-result prompt seam;
 // the flush is a bounded fixed-tick microtask drain (no timers exist).
 
@@ -84,11 +89,12 @@ const flush = async () => {
 let saveSeq = 0;
 const savePromptId = () => `save-prompt-${++saveSeq}`;
 
-// Strict argument-keyed store fake (#1372): unknown owner/key/arity THROWS.
+// Strict argument-keyed store fake: unknown owner/key/arity THROWS, so any
+// store key the service must not touch — or a renamed latch key — dies here.
 const READ_SPEC = {
   activeBuffs: 3,
-  relentlessRageUses: 2, // arity-2 quirk :153 — the getRuntimeUsesKey output byte
-  activeConditions: 3, // success leg :202 only
+  relentlessRageUses: 2, // arity-2 quirk — the getRuntimeUsesKey output byte
+  activeConditions: 3, // success leg only
 };
 const WRITE_KEYS = new Set([
   'currentHitPoints',
@@ -124,17 +130,17 @@ function makeStore(seed) {
   return { state, reads, writes };
 }
 
-// REAL disk rows (both rulesets): lv11 Barbarian's Relentless Rage automation —
-// the evaluator's lawful inputs, programmatic not invented (#1362/#1399).
+// REAL disk rows (both rulesets): lv11 Barbarian's Relentless Rage automation
+// — the evaluator's lawful inputs, programmatic not invented.
 const diskRows = [classes5e, classes2024].map(data =>
   data.find(c => c.name === 'Barbarian').class_levels[10].features
     .find(f => f.name === 'Relentless Rage')
 );
 
-function computed(healExpression, { level = 7, classLevels } = {}) {
+function computed(healExpression, { level, classLevels } = {}) {
   return {
     name: NAME,
-    level,
+    ...(level === undefined ? {} : { level }),
     allFeatures: [
       {
         name: 'Relentless Rage',
@@ -152,13 +158,15 @@ function computed(healExpression, { level = 7, classLevels } = {}) {
 }
 
 // Drive the public seam: check → save-result success → committed HP write.
-// Returns the hpGained the surface actually committed (evaluator + #1403 clamp).
+// Returns the hp the surface actually committed (evaluator + #1403 clamp).
+// The purity census (#1395) rides every drive: snapshot BEFORE the check call.
 async function healCommitted(comp) {
   const store = makeStore({ activeBuffs: [{ name: 'Rage', effect: 'stance' }] });
   const creature = { name: NAME, type: 'player', currentHp: 0 };
   createSaveListener.mockImplementation(() => ({ promptId: savePromptId() }));
   logService.addEntry.mockResolvedValue({});
 
+  const before = JSON.parse(JSON.stringify(comp));
   const intercept = checkRelentlessRage(creature, comp, CAMPAIGN);
   expect(intercept).toEqual({ intercepted: true, awaitingSave: true });
   const promptId = createSaveListener.mock.results.at(-1).value.promptId;
@@ -169,65 +177,38 @@ async function healCommitted(comp) {
 
   const hpWrite = store.writes.find(([key]) => key === 'currentHitPoints');
   expect(hpWrite, 'success leg must commit a currentHitPoints write').toBeDefined();
-  const snap = JSON.parse(JSON.stringify(comp)); // input purity census (#1395)
-  expect(comp).toEqual(snap);
-  return { hp: hpWrite[1], store };
+  expect(comp).toEqual(before); // input purity census (#1395)
+  return hpWrite[1];
 }
 
 // ── Tests ──────────────────────────────────────────────────────
 
-describe('getRuntimeUsesKey (demoted #1402 — rides the public latch byte)', () => {
-  it('the shared latch key of reader :152 and writer :242 is exactly relentlessRageUses — built from the literal "Relentless Rage" (multi-space/case/trim variants of that literal are internal-only; the ONE production call site passes the fixed literal)', async () => {
-    const { hp, store } = await healCommitted(computed(1, { level: 11 }));
-    expect(hp).toBe(1);
-    expect(store.reads).toContain('relentlessRageUses'); // reader key byte
-    const bump = store.writes.find(([key]) => key === 'relentlessRageUses');
-    expect(bump).toBeDefined();
-    expect(bump[1]).toBe(1); // same builder byte feeds the writer (:242)
-    expect(store.reads.filter(k => k === 'relentlessRageUses')).toHaveLength(1);
-  });
-});
-
-describe('evaluateHealExpression (demoted #1402 — rides the clamped HP write)', () => {
+describe('evaluateHealExpression (demoted #1402 — rides the committed HP write)', () => {
+  // NAME cited verbatim by the check lane header — keep the phrase intact.
   it('#1399 disk law, both rulesets: numeric literal 1 (5e "drop to 1") and the 2024 "2 * barbarian_level" land exactly — lying bare levels cannot fake the result', async () => {
     expect(diskRows[0].automation.healExpression).toBe(1); // 5e row: NUMBER literal
     expect(diskRows[1].automation.healExpression).toBe('2 * barbarian_level'); // 2024 row
 
     // 5e: literal 1 beats a lying bare level 11 (typeof arm first, no level chain)
-    expect((await healCommitted(computed(1, { level: 11 }))).hp).toBe(1);
+    expect(await healCommitted(computed(1, { level: 11 }))).toBe(1);
     // STRING-shaped '1' via the #1399 numeric-literal arm — 1, NOT the level 11
-    expect((await healCommitted(computed('1', { level: 11 }))).hp).toBe(1);
+    expect(await healCommitted(computed('1', { level: 11 }))).toBe(1);
     // 2024: class chain 20 behind lying bare level 3 → 40, never 6, never 20
-    expect((await healCommitted(computed('2 * barbarian_level', { level: 3, classLevels: [{ name: 'Barbarian', level: 20 }] }))).hp).toBe(40);
+    expect(await healCommitted(computed('2 * barbarian_level', { level: 3, classLevels: [{ name: 'Barbarian', level: 20 }] }))).toBe(40);
   });
 
-  it('unanchored-hardcoded-regex baits return 2*level NOT the parsed multiplier nor the tail: 12*barbarian_level->22, +5 discarded->22, case-folded fires too', async () => {
-    const lv11 = { level: 11 };
-    expect((await healCommitted(computed('12 * barbarian_level', lv11))).hp).toBe(22); // parsed 12 discarded
-    expect((await healCommitted(computed('2 * barbarian_level + 5', lv11))).hp).toBe(22); // +5 discarded
-    expect((await healCommitted(computed('2 * BARBARIAN_LEVEL', lv11))).hp).toBe(22); // /i flag
-  });
-
-  it('anchored-generic arm resolves BOTH fields, unknown fields zero out, and the level chain clamps through getBarbarianLevel miss', async () => {
-    expect((await healCommitted(computed('3 * level', { level: 7 }))).hp).toBe(21);
-    // Barbarian-chain miss: class chain holds only Fighter lv20 → getBarbarianLevel
-    // falls to playerComputed.level 5 → 2*5=10, never 40 (Fighter level).
-    expect((await healCommitted(computed('2 * barbarian_level', { level: 5, classLevels: [{ name: 'Fighter', level: 20 }] }))).hp).toBe(10);
-  });
-
-  it('fallback-arm pair are MUTUALLY DISTINGUISHABLE from the anchored arm: trailing-space and dice-text rows never parse, landing on the bare level — 7, not 49 nor a fabricated die', async () => {
-    expect((await healCommitted(computed('7 * level ', { level: 7 }))).hp).toBe(7); // anchored ^...$ fails trailing space → :53 level fallback
-    expect((await healCommitted(computed('1d8+CON', { level: 7 }))).hp).toBe(7); // unparseable → level fallback
-    expect((await healCommitted(computed(undefined, { level: 7 }))).hp).toBe(7); // falsy → :39 level fallback
-    const noLevel = computed(undefined, { level: 7 }); // falsy + NO level key at all →
-    delete noLevel.level; // the ||1 clamp chain lands the write at 1
-    expect((await healCommitted(noLevel)).hp).toBe(1);
-  });
-
-  it('input purity (#1395): the playerComputed passed through five evaluations is never mutated, class chain included', async () => {
-    const comp = computed('2 * barbarian_level', { level: 3, classLevels: [{ name: 'Barbarian', level: 20 }] });
-    const before = JSON.parse(JSON.stringify(comp));
-    await healCommitted(comp);
-    expect(comp).toEqual(before);
+  // One row per distinct evaluator arm face; each rides the committed write.
+  it.each([
+    { title: 'the hardcoded 2×barbarian_level arm shadows a larger parsed multiplier — 12×11 → 22, never 132', comp: computed('12 * barbarian_level', { level: 11 }), hp: 22 },
+    { title: 'the hardcoded arm tolerates a discarded trailing +5 — 22, never 27', comp: computed('2 * barbarian_level + 5', { level: 11 }), hp: 22 },
+    { title: 'the hardcoded arm is case-insensitive', comp: computed('2 * BARBARIAN_LEVEL', { level: 11 }), hp: 22 },
+    { title: 'the anchored generic arm resolves the level field — 3×7 = 21', comp: computed('3 * level', { level: 7 }), hp: 21 },
+    { title: 'a Barbarian-chain miss falls to the bare level — Fighter 20 ignored, 2×5 = 10, never 40', comp: computed('2 * barbarian_level', { level: 5, classLevels: [{ name: 'Fighter', level: 20 }] }), hp: 10 },
+    { title: 'a trailing space defeats the anchored arm → level fallback — 7, not 49', comp: computed('7 * level ', { level: 7 }), hp: 7 },
+    { title: 'dice text is unparseable → level fallback — 7, not a fabricated die', comp: computed('1d8+CON', { level: 7 }), hp: 7 },
+    { title: 'a falsy expression → level fallback', comp: computed(undefined, { level: 7 }), hp: 7 },
+    { title: 'a falsy expression with NO level key bottoms out at the ||1 clamp', comp: computed(undefined), hp: 1 },
+  ])('evaluator arm: $title', async ({ comp, hp }) => {
+    expect(await healCommitted(comp)).toBe(hp);
   });
 });

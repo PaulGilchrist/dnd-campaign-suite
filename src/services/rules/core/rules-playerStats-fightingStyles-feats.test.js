@@ -1,4 +1,10 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
+// Lane owner: rules.getPlayerStats TRUNK integration of fighting-style grants
+// (5e + 2024 builders — pure-module grant shapes are owned by
+// rules-fightingStyles.mn020.test.js), the sorted/deduped action-array output
+// contract, the feat proficiency-buff legs (rules-playerStats-featBuffs.test.js
+// owns the isChoice filter leg), and the expertSkills merge guard (delegated
+// here by rules.getPlayerStats.test.js's expertise-seam test).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../ui/dataLoader.js', () => ({
@@ -153,7 +159,7 @@ const makePlayerSummary = (overrides = {}) => ({
 });
 
 // getPlayerStats replaces playerStats.class with cr.getClass()'s result
-// (rules.js:444), so fighting styles must be pinned on the class mock, not
+// (rules.js:450), so fighting styles must be pinned on the class mock, not
 // only on the playerSummary.
 const setupDefaults = (overrides = {}) => {
   vi.mocked(dataLoader.loadSkills).mockResolvedValue(defaultSkills);
@@ -298,37 +304,35 @@ describe('rules.getPlayerStats - action array sorting and dedupe', () => {
 describe('rules.getPlayerStats - feat proficiency buffs', () => {
   beforeEach(() => { vi.clearAllMocks(); setupDefaults(); });
 
-  it('expands an all_skills feat buff into the full skill list without leaking it into proficiencies', async () => {
-    // rules.js:69-73: name 'all_skills' + type 'skill' fans out to every
-    // loadSkills() name; the non-choice proficiency filter at rules.js:92
-    // requires type 'proficiency', so 'all_skills' itself must not appear.
-    vi.mocked(featBuffService.computeAllFeatBuffs).mockReturnValue({
-      abilityScoreIncreases: [],
-      proficiencies: [{ name: 'all_skills', type: 'skill', isChoice: false }],
-      features: [],
-    });
-    const result = await getPlayerStats(makePlayerSummary());
-
-    expect(result.skillProficiencies).toEqual(defaultSkills.map((s) => s.name));
-    expect(result.proficiencies).not.toContain('all_skills');
-  });
-
-  it('skips duplicated proficiencies — both those already granted and repeats within the buff list', async () => {
-    // Existing proficiencies arrive via the getProficiencies channel
-    // (rules.js:492), not the playerSummary — mock it there so the
-    // dedupe Set at rules.js:99-104 actually runs.
-    proficiencyUtils.getProficiencies.mockReturnValue([5, ['Heavy Armor']]);
+  it('fans all_skills out to every skill and dedupes non-choice proficiencies, with neither lane leaking into the other', async () => {
+    // One featBuffs.proficiencies array drives both legs in a single call:
+    // rules.js:69-73 fans name 'all_skills' + type 'skill' out to every
+    // loadSkills() name (skill lane only), and the non-choice filter at
+    // rules.js:92 requires type 'proficiency', so 'all_skills' itself must
+    // contribute no proficiency row. The dedupe Set at rules.js:99-104 skips
+    // an already-granted proficiency and repeats within the buff list. Buff
+    // shapes mirror featBuffService output verbatim (pushProficiency at
+    // featBuffService.js:62 emits no isChoice key; the isChoice:true leg is
+    // owned by rules-playerStats-featBuffs.test.js). Existing proficiencies
+    // arrive via the getProficiencies channel (rules.js:494), not the
+    // playerSummary — the skill lane stays empty so the fan-out pin is clean.
+    proficiencyUtils.getProficiencies.mockImplementation(
+      (_playerStats, skill) => (skill ? [5, []] : [5, ['Heavy Armor']]),
+    );
     vi.mocked(featBuffService.computeAllFeatBuffs).mockReturnValue({
       abilityScoreIncreases: [],
       proficiencies: [
-        { name: 'Heavy Armor', type: 'proficiency', isChoice: false }, // already granted → skipped
-        { name: 'Heavy Armor', type: 'proficiency', isChoice: false }, // repeat in buff list → skipped
-        { name: 'Medium Armor', type: 'proficiency', isChoice: false }, // new → appended once
+        { name: 'all_skills', type: 'skill' },           // fans out to skills only
+        { name: 'Heavy Armor', type: 'proficiency' },   // already granted → skipped
+        { name: 'Heavy Armor', type: 'proficiency' },   // repeat in buff list → skipped
+        { name: 'Medium Armor', type: 'proficiency' },  // new → appended once
       ],
       features: [],
     });
     const result = await getPlayerStats(makePlayerSummary());
 
+    expect(result.skillProficiencies).toEqual(defaultSkills.map((s) => s.name));
+    // Exact array subsumes the leak check: 'all_skills' appears in neither lane.
     expect(result.proficiencies).toEqual(['Heavy Armor', 'Medium Armor']);
   });
 });

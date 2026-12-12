@@ -1,11 +1,12 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // LONG-REST BASE LANE: atomic batch reset (HP/slots/hit dice + the generic
 // null-everything batch over every registered LONG_REST_RESOURCES key — this file's
 // full-set proof subsumes all single-key echo lanes, #1301/#1306/#1311), exhaustion
 // step-down, per-feature flag resets, Portent/Arcane Ward/Bastion/Stonecunning/
 // Adrenaline/Overchannel, Signature Spells, Magic Initiate + FT-070 Shadow Magic
-// per-spell bytes, Vow of Enmity, Spell Thief batch tracking + caster-null branch,
-// campaign targetEffects stateful survivors, Wild Shape cleanup, regenerateActive
+// per-spell bytes, Vow of Enmity, Spell Thief batch tracking (caster-block prune
+// branches are owned by restRules-longRest-special.test.js), campaign targetEffects
+// stateful survivors, Wild Shape cleanup, regenerateActive
 // clearing (cited owner: restRules-longRest-special.test.js:8-10), invisibility end,
 // and Celestial Resilience self/allies/error paths.
 // NOT re-run here (owned by gated special lanes): FT-035 Fey Magic latch bytes
@@ -136,19 +137,15 @@ describe('applyLongRest', () => {
 
   describe('atomic batch reset', () => {
     it('fully restores HP, spell slots and hit dice and null-re-arms every registered LONG_REST_RESOURCES key in one batch', async () => {
-      // CLA-050 _circleOfTheLandType, CLA-293 _RendMind_Used, psychicVeilUses,
-      // wardingFlareUses, naturalRecovery*, channelDivinityCharges, focusPoints,
-      // ragePoints, sorceryPoints, illusorySelfUses... all rest on this one
-      // registration-membership proof: buildLongRestCharData nulls EVERY
-      // LONG_REST_RESOURCES key, so single-key echo tests add nothing (#1301).
-      // Full-set registration membership: every LONG_REST_RESOURCES key ->
-      // null. EXCEPTION (improve tracked-resource-ghost-keys): the batch
-      // skips GATED_TRACKED_KEYS the resting character does NOT own — the
-      // fixture below registers EVERY gated key in `_trackedResources`
-      // (exactly what computeTrackedResources bakes for a hypothetical
-      // all-owner), so the full null fan-out must fire for every key with
-      // zero exceptions. Unowned skips + retained latch fans are pinned in
-      // the lane below; every latch keeps the unconditional CLA-130 fan-out.
+      // Registration-membership proof: buildLongRestCharData nulls EVERY
+      // LONG_REST_RESOURCES key in one batch (CLA-050 _circleOfTheLandType,
+      // CLA-293 _RendMind_Used, wardingFlareUses, naturalRecovery*,
+      // channelDivinityCharges, focusPoints, sorceryPoints, illusorySelfUses...
+      // all ride this one proof — single-key echo tests add nothing, #1301).
+      // The fixture registers EVERY GATED_TRACKED_KEY in `_trackedResources`
+      // (the computeTrackedResources all-owner shape) so the full null
+      // fan-out must fire with zero exceptions; unowned skips + retained
+      // latch fans are pinned in the gated-keys lane below.
       const trackedAll = Object.fromEntries(
         GATED_TRACKED_KEYS.map((key) => [key, { current: 1, max: 1 }]),
       )
@@ -249,18 +246,15 @@ describe('applyLongRest', () => {
   })
 
   describe('Chef Bolstering Treats (cited by restRules-longRest-special.test.js)', () => {
-    it('re-arms the craft count to proficiency for holders only', async () => {
+    it('re-arms the craft count to proficiency for a Bolstering Treats holder', async () => {
+      // The non-holder negative (no chefBolsteringTreats write without the
+      // feature) is owned by restRules-longRest-special.test.js ('Chef features
+      // on long rest' — 'skips chef resets...' leg).
       await applyLongRest(makeStats({
         proficiency: 4,
         automation: { specialActions: [{ type: 'temp_hp_buff', name: 'Bolstering Treats' }] },
       }), CAMPAIGN)
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'chefBolsteringTreats', 4, CAMPAIGN, true)
-
-      vi.clearAllMocks()
-      await applyLongRest(makeStats(), CAMPAIGN)
-      expect(setRuntimeValue).not.toHaveBeenCalledWith(
-        'Test Hero', 'chefBolsteringTreats', expect.anything(), CAMPAIGN, expect.anything(),
-      )
     })
   })
 
@@ -306,7 +300,8 @@ describe('applyLongRest', () => {
 
     it('re-arms Magic Initiate, CLA-252 Phantasmal Creatures and FT-070 Shadow Magic counters with no surplus writes', async () => {
       // FT-035 Fey Magic latch bytes are owned by restRules-constants.ft035-fey-touched
-      // .test.js (#1306); _Shadow_Arts_ per-spell by the shadowArts lane (#1310).
+      // .test.js (#1306); _Shadow_Arts_ per-spell by the shadowArts lane (#1310);
+      // the Natural Recovery log line by the NR describe below.
       // This run pins the remaining consumer keys of resetPerSpellFreeCastCounters and
       // resetMagicInitiateFreeCasts, incl. the _phantasmalCreatures_list clear.
       const stats = makeStats({
@@ -328,7 +323,6 @@ describe('applyLongRest', () => {
               recharge: 'long_rest',
               halvesHp: true,
             },
-            { type: 'natural_recovery' },
           ],
         },
       })
@@ -349,8 +343,9 @@ describe('applyLongRest', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', '_Level_1_Spell_[Instance_1]_freeCastCount', null, CAMPAIGN, true)
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', '_Level_1_Spell_[Instance_2]_freeCastCount', null, CAMPAIGN, true)
       // Full writer-set: the free-cast keys above + the unconditional Favored Enemy
-      // and FT-035 shared-latch writes (:689 fires every rest; its byte contract is
-      // owned by the ft035 lane) — proves no spell-name drift, no surplus writes.
+      // and FT-035 shared-latch writes (they fire every rest; the FT-035 byte
+      // contract is owned by the ft035 lane) — proves no spell-name drift,
+      // no surplus writes.
       expect(writeKeys(c =>
         c[0] === 'Test Hero' && String(c[1]).endsWith('_freeCastCount') && c[2] === null && c[4] === true,
       )).toEqual([
@@ -363,15 +358,6 @@ describe('applyLongRest', () => {
         '_Shadow_Magic_Invisibility_freeCastCount',
         '_Shadow_Magic_Shadow_of_Moil_freeCastCount',
       ])
-      // Natural Recovery's only LR observable at this seam is its log line
-      // (the batch keys come from registration, covered by the base batch test)
-      expect(addEntry).toHaveBeenCalledWith(
-        CAMPAIGN,
-        expect.objectContaining({
-          type: 'long_rest',
-          message: expect.stringContaining('Natural Recovery (spell slots)'),
-        }),
-      )
     })
   })
 
@@ -431,7 +417,7 @@ describe('applyLongRest', () => {
       expect(setRuntimeBatch.mock.calls[0][1]).toEqual(flushed)
     })
 
-    it('log flag stays live for holders and is absent for non-holders, with no NR key writes either way', async () => {
+    it('logs the Natural Recovery resource line for holders only', async () => {
       await applyLongRest(nrDruidStats(), CAMPAIGN)
       expect(addEntry).toHaveBeenCalledWith(
         CAMPAIGN,
@@ -448,28 +434,22 @@ describe('applyLongRest', () => {
       await applyLongRest(makeStats(), CAMPAIGN)
       const msg = addEntry.mock.calls.find(c => c[1]?.type === 'long_rest')?.[1]?.message ?? ''
       expect(msg).not.toContain('Natural Recovery (spell slots)')
-      // Non-holder: the two unseeded handler latches still re-arm in the
-      // batch (registration membership), while the GATED
-      // naturalRecoverySlots key this Fighter never owned stays fully
-      // absent (improve ghost-keys) — and no stray standalone writes ever
-      // existed for these keys (dead call confirmed).
-      const batch = batchFor('Test Hero')
-      for (const key of ['naturalRecoveryFreeCast', 'naturalRecoveryFreeCastUsed']) {
-        expect(batch).toHaveProperty(key, null)
-      }
-      expect(batch).not.toHaveProperty('naturalRecoverySlots')
-      expect(vi.mocked(setRuntimeValue).mock.calls.filter(c => NR_KEYS.includes(c[1]))).toHaveLength(0)
+      // (Batch membership for the NR keys — null re-arm for the unseeded
+      // handler latches, gated naturalRecoverySlots absence for non-owners —
+      // is subsumed by the atomic-batch full-set proof and the gated-keys
+      // lane above; the no-standalone-write guard by the #1348 test above.)
     })
   })
 
   describe('Portent dice', () => {
-    it('refreshes 2 dice below level 14 and 3 at 14+ for specialActions holders', async () => {
+    it('refreshes 2 dice below level 14 and 3 at 14+ for specialActions and passive holders, and never rolls for non-holders', async () => {
       const stats = makeStats({ automation: { specialActions: [{ type: 'portent' }] } })
       await applyLongRest(stats, CAMPAIGN)
       expect(rollD20).toHaveBeenCalledTimes(2)
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'portentDice', JSON.stringify([10, 10]), CAMPAIGN, true)
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'portentUsedThisTurn', null, CAMPAIGN, true)
 
+      // level 14 boundary: 3 dice
       vi.clearAllMocks()
       await applyLongRest(makeStats({
         level: 14,
@@ -477,15 +457,16 @@ describe('applyLongRest', () => {
       }), CAMPAIGN)
       expect(rollD20).toHaveBeenCalledTimes(3)
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'portentDice', JSON.stringify([10, 10, 10]), CAMPAIGN, true)
-    })
 
-    it('detects Portent via 5e passives and never rolls for non-holders', async () => {
+      // 5e passive detection lane (name-matched passive_buff)
+      vi.clearAllMocks()
       await applyLongRest(makeStats({
         automation: { passives: [{ type: 'passive_buff', name: 'Portent', effect: 'portent_d20_pool' }] },
       }), CAMPAIGN)
       expect(rollD20).toHaveBeenCalledTimes(2)
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'portentDice', JSON.stringify([10, 10]), CAMPAIGN, true)
 
+      // non-holder: no rolls, no writes
       vi.clearAllMocks()
       await applyLongRest(makeStats(), CAMPAIGN)
       expect(rollD20).not.toHaveBeenCalled()
@@ -549,7 +530,9 @@ describe('applyLongRest', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'adrenalineRushUses', null, CAMPAIGN, true)
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'Overchannel_useCount', 0, CAMPAIGN, true)
       // Anti-resurrection pins (G6b): the deleted ghost keys never fan, even
-      // for an owner whose sibling uses-key resets above.
+      // for an owner whose sibling uses-key resets above. (A gated re-add of
+      // either ghost fan would fire HERE, so the non-owner leg below need not
+      // re-pin them.)
       expect(vi.mocked(setRuntimeValue).mock.calls.filter(c => c[1] === 'stonecunningRestTimestamp'))
         .toHaveLength(0)
       expect(vi.mocked(setRuntimeValue).mock.calls.filter(c => c[1] === 'adrenalineRushRestTimestamp'))
@@ -558,9 +541,7 @@ describe('applyLongRest', () => {
       // No ward target -> no WardTarget writes, caster reset still fires;
       // and for a NON-owner the gated stonecunning/adrenaline rows are
       // neither fanned by the batch nor re-written by the resetFlags site
-      // (ghost-free long rest, criteria 4) — both G6b ghost timestamps
-      // (stonecunning + adrenaline) were deleted with their producer-less
-      // fans.
+      // (ghost-free long rest, criteria 4).
       vi.clearAllMocks()
       vi.mocked(getRuntimeValue).mockImplementation(() => undefined)
       await applyLongRest(makeStats(), CAMPAIGN)
@@ -570,10 +551,6 @@ describe('applyLongRest', () => {
       expect(vi.mocked(setRuntimeValue).mock.calls.filter(c => c[1] === 'adrenalineRushUses')).toHaveLength(0)
       expect(batchFor('Test Hero')).not.toHaveProperty('stonecunningUses')
       expect(batchFor('Test Hero')).not.toHaveProperty('adrenalineRushUses')
-      expect(vi.mocked(setRuntimeValue).mock.calls.filter(c => c[1] === 'stonecunningRestTimestamp'))
-        .toHaveLength(0) // G6b ghost key: fans for NOBODY, owner or not.
-      expect(vi.mocked(setRuntimeValue).mock.calls.filter(c => c[1] === 'adrenalineRushRestTimestamp'))
-        .toHaveLength(0) // G6b ghost key: fans for NOBODY, owner or not.
     })
 
     it('nulls long-rest post-cast rider keys and leaves short-rest/unsaved riders out of the batch', async () => {
@@ -635,11 +612,13 @@ describe('applyLongRest', () => {
   })
 
   describe('Spell Thief (cited by restRules-longRest-special.test.js)', () => {
-    it('re-arms uses to 1, clears blocked/stolen tracking in the batch, and nulls the caster block', async () => {
+    it('re-arms uses to 1 and clears blocked/stolen tracking in the batch', async () => {
+      // The caster-block prune branches (filtered JSON when others remain,
+      // null when empty, plus the non-thief negative) are owned by
+      // restRules-longRest-special.test.js ('Spell Thief caster block prune').
       vi.mocked(getRuntimeValue).mockImplementation((_name, key) => {
         if (key === '_spellThiefBlockedList') return JSON.stringify([{ casterName: 'Caster1', spellName: 'Fireball' }])
         if (key === '_spellThiefStolenList') return JSON.stringify([{ casterName: 'Caster2', spellName: 'Witch Bolt' }])
-        if (key === '_spellThiefCasterBlock') return JSON.stringify([{ thiefName: 'Test Hero', spellName: 'Fireball' }])
         return undefined
       })
       await applyLongRest(makeStats({ automation: { reactions: [{ type: 'spell_thief' }] } }), CAMPAIGN)
@@ -650,8 +629,6 @@ describe('applyLongRest', () => {
       expect(updates['spellThiefStolen_Caster2_Witch Bolt']).toBeNull()
       expect(updates._spellThiefBlockedList).toBeNull()
       expect(updates._spellThiefStolenList).toBeNull()
-      // Last thief entry pruned -> caster block goes fully null
-      expect(setRuntimeValue).toHaveBeenCalledWith('Caster1', '_spellThiefCasterBlock', null, CAMPAIGN)
     })
   })
 
@@ -752,9 +729,9 @@ describe('applyLongRest', () => {
       // Resting creature: regen off + HP refilled to stored max
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'regenerateActive', false, CAMPAIGN)
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'currentHitPoints', 60, CAMPAIGN)
-      // Another regenerator is left byte-intact — their rest is their own seam.
-      expect(setRuntimeValue).not.toHaveBeenCalledWith('Char3', 'regenerateActive', false, CAMPAIGN)
-      expect(vi.mocked(setRuntimeValue).mock.calls.filter(c => c[0] === 'Char2')).toHaveLength(0)
+      // Another regenerator's store is left byte-intact — their rest is their
+      // own seam (full zero-write filter, not just the one key).
+      expect(vi.mocked(setRuntimeValue).mock.calls.filter(c => c[0] === 'Char3')).toHaveLength(0)
     })
   })
 
@@ -824,9 +801,15 @@ describe('applyLongRest', () => {
       vi.clearAllMocks()
       // clearAllMocks keeps implementations — restore the resolving-log baseline
       vi.mocked(addEntry).mockReturnValue(Promise.resolve({}))
-      // Level is required for the warlock level + CHA temp HP math — honest throw
+      // Level is required for the warlock level + CHA temp HP math — honest
+      // throw, with the loud console.error the handler logs first.
+      const levelSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
       await expect(applyLongRest(celestialStats({ level: null }), CAMPAIGN))
         .rejects.toThrow('playerStats.level is required')
+      expect(levelSpy).toHaveBeenCalledWith(
+        '[restRules] applyLongRest: playerStats.level is missing for celestial patron temp HP',
+      )
+      levelSpy.mockRestore()
     })
   })
 })

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 // CLA-308 regression: Shadow Arts long-rest re-arm (re-arm policy lane — cited owner:
 // automationShadowArts.route.test.js and spellCalc2024-shadow-arts.test.js both delegate
 // "re-arm" here; consumption lives in spellPreparationService.shadowArts.test.js).
@@ -147,6 +147,15 @@ describe('applyLongRest — CLA-308 Shadow Arts re-arm', () => {
       },
     })
     await applyLongRest(stats, CAMPAIGN)
+    // Bait validity: both adjacent branches fired — so the zero-shadow assertion
+    // below cannot pass vacuously off a silently-broken fixture. (The adjacent
+    // branches' full byte contract is owned by restRules-longRest.test.js.)
+    expect(setRuntimeValue.mock.calls.map(call => String(call[1]))).toEqual(
+      expect.arrayContaining([
+        '_Phantasmal_Creatures_Minor_Illusion_freeCastCount',
+        '_Shadow_Magic_Invisibility_freeCastCount',
+      ]),
+    )
     expect(shadowWrites()).toHaveLength(0)
   })
 })

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // CLA-405: Fleet Step grant service — producer-lane tests. Gate opens on the REAL
 // disk row public/data/2024/classes.json:6900 ("Fleet Step", Warrior of the Open
 // Hand, level 11, prose-only, no automation key): "When you take a Bonus Action
@@ -126,17 +126,13 @@ describe('fleetStepService (CLA-405)', () => {
             }));
         });
 
-        it('does NOT grant when Step of the Wind was the trigger (auto-type leg and name-only leg)', async () => {
-            // exclusion is the disk rule itself: "other than Step of the Wind"
+        it('refuses Step-of-the-Wind triggers and ineligible characters with NO write and NO log', async () => {
+            // trigger exclusion is the disk rule itself: "other than Step of the Wind"
+            // (auto-type leg + name-only leg catching the distinct Heightened row :6139)
             expect(await grantFleetStep(openHandMonk(), campaignName, 'Step of the Wind', { type: 'step_of_the_wind' })).toBe(false);
             expect(await grantFleetStep(openHandMonk(), campaignName, 'Heightened Step of the Wind', {})).toBe(false);
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-        });
-
-        it('does NOT grant for ineligible characters (lv<11 / non-Monk)', async () => {
+            // eligibility gate leg (lv<11; the class/rules legs are pinned in isFleetStepEligible)
             expect(await grantFleetStep(openHandMonk({ level: 7 }), campaignName, 'Patient Defense', {})).toBe(false);
-            expect(await grantFleetStep({ name: 'ElfTest', rules: '2024', level: 20, class: { name: 'Rogue' } }, campaignName, 'Cunning Action', {})).toBe(false);
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
         });

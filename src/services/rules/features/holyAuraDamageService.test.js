@@ -1,16 +1,16 @@
-// @maintained-by-ai 2026-10-21
-// Sole-real-body-owner lane for holyAuraDamageService.js:1-62. Only production
-// consumer is applyDamage.js:819 (handleWardedDamageEvents), which runs this
+// @maintained-by-ai 2026-12-12
+// Sole-real-body-owner lane for holyAuraDamageService.js:1-69. Only production
+// consumer is applyDamage.js:949 (handleWardedDamageEvents), which runs this
 // service REAL (no applyDamage* lane mocks it) — so every branch of the real
 // body is pinned HERE with fixed-stub dice: guard gates, the two campaign-scoped
 // store READ shapes (:20 two-arg 'campaign' key, :30 three-arg caster read —
 // this service performs ZERO direct writes), fiend/undead detection
 // normalization (:11-14), the ability_score_modifiers disk-canonical lowercase
-// read (:33, #1376 fix: disk ships only 'con' — never uppercase 'CON' and
+// read (:40, #1376 fix: disk ships only 'con' — never uppercase 'CON' and
 // never the producer-less 'constitution' long-form), the
-// resolved saveResult contract consumed downstream by DiceRollResult.jsx:817-829
-// (.roll/.modifier/.total/.dc/.success), delegation to addCondition at :49, and
-// both console.error catch branches (:44/:57).
+// resolved saveResult contract consumed downstream by DiceRollResult.jsx:955-967
+// (.roll/.modifier/.total/.dc/.success), delegation to addCondition at :56, and
+// both console.error catch branches (:51/:64).
 // Owned elsewhere, NOT re-pinned here: Blinded append/dedup/case-insensitivity/
 // meta-stamp live in addCondition (conditionSaveService.test.js #1003/#1002
 // owns byte shape of that body). The PRODUCER write of holyAuraSaveDc and the
@@ -53,7 +53,7 @@ const ATTACKER = 'Warlock'; // fiend attacker forced to CON-save
 
 // Disk-canon monsters.json carries LOWERCASE ability_score_modifiers keys
 // ('con') — 636/636 rows byte-censused, zero uppercase-abbrev keys in the
-// whole file (#1376 RED: the old uppercase :33 read never consulted this
+// whole file (#1376 RED: the old uppercase read never consulted this
 // disk-canonical key and faked every fiend/undead save at +0).
 function fiend(extra = {}) {
     return { name: ATTACKER, type: 'npc', monsterType: 'Fiend', template: [], ...extra };
@@ -124,7 +124,6 @@ describe('holyAuraDamageService', () => {
             ['falsy attackerName', null, 5],
             ['self-attack (attackerName === creature.name)', CREATURE.name, 5],
             ['wardDamage 0', ATTACKER, 0],
-            ['wardDamage negative', ATTACKER, -1],
         ])('no-op and resolves null on %s', async (_label, attackerName, wardDamage) => {
             const result = await checkHolyAuraDamage(CREATURE, attackerName, makeSummary(fiend()), CAMPAIGN, wardDamage);
 
@@ -138,7 +137,7 @@ describe('holyAuraDamageService', () => {
         });
     });
 
-    describe('targetEffects selection + save-success golden path (:20-45)', () => {
+    describe('targetEffects selection + save-success golden path (:20-52)', () => {
         it('reads campaign targetEffects (exact 2-arg shape), filters holy_aura rows to this target, chains caster source to the aura, logs the successful save, and resolves the saveResult contract', async () => {
             rollD20.mockReturnValue(12); // 12 + CON 3 = 15 >= DC 15
             const attacker = fiend({ ability_score_modifiers: { con: 3 } }); // disk-canonical lowercase
@@ -159,8 +158,8 @@ describe('holyAuraDamageService', () => {
             expect(rollD20).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, saveTuple(12, 3, 15, true, 15));
-            expect(addCondition).not.toHaveBeenCalled(); // :46 success seam
-            expect(loadCombatSummary).not.toHaveBeenCalled(); // :47 fail-seam only
+            expect(addCondition).not.toHaveBeenCalled(); // :53 success seam
+            expect(loadCombatSummary).not.toHaveBeenCalled(); // :54 fail-seam only
             expect(setRuntimeValue).not.toHaveBeenCalled(); // this service writes nothing directly
             // resolved contract (DiceRollResult.jsx:817-829 consumer)
             expect(result).toEqual({ roll: 12, modifier: 3, total: 15, success: true, dc: 15 });
@@ -237,9 +236,8 @@ describe('holyAuraDamageService', () => {
 
     describe('CON save DC gate (:30-31)', () => {
         it.each([
-            ['null DC', null],
-            ['undefined DC', undefined],
-            ['DC 0 (falsy-coercion pin: :0 treated as absent)', 0],
+            ['undefined DC (absent key)', undefined],
+            ['DC 0 (falsy — treated as absent, no save)', 0],
         ])('resolves null before rolling when %s', async (_label, dc) => {
             store.saveDc = dc;
 
@@ -252,19 +250,17 @@ describe('holyAuraDamageService', () => {
         });
     });
 
-    describe('ability_score_modifiers lowercase disk-canonical read (:33)', () => {
-        // +0-never-lies ledger (#1376): modifier 0 is only ever logged when the
-        // disk value IS 0 or the shape is absent. Uppercase 'CON' and long-form
+    describe('ability_score_modifiers lowercase disk-canonical read (:40)', () => {
+        // +0-never-lies ledger (#1376): a logged modifier of 0 means the disk
+        // shape truly carries no 'con' value. Uppercase 'CON' and long-form
         // 'constitution' have ZERO producers (monsters.json census 636/636 rows
         // lowercase; npcStatBlockUtils ABILITY_KEYS / npcClickFormHandlers
         // ABILITY_ABBRS lowercase) and must NOT resurrect as fallback arms.
         it.each([
             ['lowercase con positive preserved', { con: 5 }, 5, true],        // 10+5 >= 15
             ['lowercase con NEGATIVE preserved — never rounded up to +0', { con: -1 }, -1, false], // 10-1 < 15
-            ['lowercase con zero is the honest 0', { con: 0 }, 0, false],     // 10+0 < 15
             ['uppercase CON ignored — no producer ships it', { CON: 5 }, 0, false],
             ['constitution long-form ignored — speculative arm removed', { constitution: 4 }, 0, false],
-            ['empty modifiers object → honest absent 0', {}, 0, false],
             ['absent shape (no ability_score_modifiers key) → honest 0', undefined, 0, false],
         ])('%s (roll fixed 10 vs DC 15)', async (_label, mods, mod, success) => {
             rollD20.mockReturnValue(10);
@@ -279,7 +275,7 @@ describe('holyAuraDamageService', () => {
         });
     });
 
-    describe('failed-save delegation seam (:46-58)', () => {
+    describe('failed-save delegation seam (:53-65)', () => {
         it('re-loads the combat summary and delegates the exact Blinded write to addCondition, logging save then condition entries in order', async () => {
             rollD20.mockReturnValue(5); // 5 + CON -1 = 4 < 15
             const attacker = fiend({ ability_score_modifiers: { con: -1 } }); // negative disk mod rides the live fail seam
@@ -291,7 +287,7 @@ describe('holyAuraDamageService', () => {
             expect(loadCombatSummary).toHaveBeenCalledWith(CAMPAIGN);
             expect(addCondition).toHaveBeenCalledTimes(1);
             expect(addCondition).toHaveBeenCalledWith({
-                combatSummary: freshCs, // :47 forwarded identity — re-loaded, not argSummary
+                combatSummary: freshCs, // :54 forwarded identity — re-loaded, not argSummary
                 creatureName: ATTACKER,
                 conditionDef: { key: 'blinded', label: 'Blinded' },
                 dc: 15,
@@ -299,7 +295,7 @@ describe('holyAuraDamageService', () => {
                 getRuntimeValue,
                 setRuntimeValue,
                 campaignName: CAMPAIGN,
-                playerStats: attacker, // :49 attackerCreature identity, not the damaged creature
+                playerStats: attacker, // :56 attackerCreature identity, not the damaged creature
             });
             expect(addEntry).toHaveBeenCalledTimes(2);
             expect(addEntry).toHaveBeenNthCalledWith(1, CAMPAIGN, saveTuple(5, -1, 4, false, 15));

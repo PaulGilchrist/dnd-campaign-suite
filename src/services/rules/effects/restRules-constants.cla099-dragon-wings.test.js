@@ -1,11 +1,12 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 // BUG CLA-099 / CLA-130 rule lock: the once-per-Long-Rest uses counter
 // (`dragonWingsUses`, spent to 0 by dragonWingsHandler) and the active stamp
 // (`dragonWingsActive`, cleared to false by dragonWingsService on retract /
 // expiry) must live in LONG_REST_RESOURCES or the use dies permanently once
 // the 1-hour rounds clock or a retract drops the buff that carried the gate.
-// Long-rest lane nulls the pair via the atomic batch (null = full uses:
-// the gate reads `storedUses ?? auto.uses`, dragonWingsHandler.js:134-135).
+// Long-rest lane nulls the pair via the atomic batch (null = full uses: the
+// gate reads the stored counter and falls back to auto.uses when it is null —
+// dragonWingsHandler.js usesRemaining lane).
 // A Short Rest must NOT refund the use — RAW is once per Long Rest (or the
 // 3 SP restore, owned by dragonWingsHandler.test.js).
 // Activation is owned by dragonWingsHandler/dragonWingsService.test.js;
@@ -142,8 +143,12 @@ describe('CLA-099 Dragon Wings rest-latch behavior', () => {
     const updates = batchFor('TestDragonSorcerer');
     expect(updates).not.toHaveProperty(USES_KEY);
     expect(updates).not.toHaveProperty(ACTIVE_KEY);
-    expect(setRuntimeValue).not.toHaveBeenCalledWith('TestDragonSorcerer', USES_KEY, expect.anything(), CAMPAIGN);
-    expect(setRuntimeValue).not.toHaveBeenCalledWith('TestDragonSorcerer', ACTIVE_KEY, expect.anything(), CAMPAIGN);
+    // Direct-write net: NO setRuntimeValue call may touch either key, whatever
+    // the value — a null write would itself be a refund (null = full uses at
+    // the gate), and expect.anything() would not catch it.
+    const wrote = (key) => vi.mocked(setRuntimeValue).mock.calls.some(c => c[1] === key);
+    expect(wrote(USES_KEY)).toBe(false);
+    expect(wrote(ACTIVE_KEY)).toBe(false);
   });
 
   it('applyLongRest nulls the uses counter and active stamp in the atomic batch (null = full uses for the gate)', async () => {

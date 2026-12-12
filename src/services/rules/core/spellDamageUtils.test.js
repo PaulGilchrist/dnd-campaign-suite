@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // Damage-formula resolution lane owner (cited by spellCalc2024-circle-of-land.test.js and
 // useSpellUpcastFlow.cla050-fixed-level.test.js): this file is the ONLY unmocked coverage of
 // spellDamageUtils.js — CharActions/CharReactions/CharBonusActions and the spellCastService
@@ -6,7 +6,10 @@
 // Damage canon: dice are never rolled — formula STRINGS are pinned byte-exact. Spell rows are
 // read from disk (public/data/spells.json + 2024/spells.json) and deep-cloned before any
 // mutation; synthetic rows are labeled as such (no disk spell carries both damage ladders, and
-// no cantrip heal row exists on disk).
+// no cantrip heal row exists on disk). The fifth export, deriveMagicMissileDarts, is pinned in
+// spellDamageUtils.magicMissileDarts.test.js. Null/undefined entry posture for the whole family
+// is pinned once by the it.each parity block at the bottom — individual tests cover only their
+// unique shapes.
 import { describe, it, expect } from 'vitest';
 import { cloneDeep } from 'lodash';
 import {
@@ -31,9 +34,7 @@ const disk2024 = (name) => {
 
 describe('spellDamageUtils', () => {
   describe('resolveSpellDamageAtLevel', () => {
-    it('returns empty string when spell or damage data is absent', () => {
-      expect(resolveSpellDamageAtLevel(null, 5)).toBe('');
-      expect(resolveSpellDamageAtLevel(undefined, 5)).toBe('');
+    it('returns empty string when the damage tables are absent or empty', () => {
       expect(resolveSpellDamageAtLevel({ name: 'Mage Hand' }, 5)).toBe('');
       expect(resolveSpellDamageAtLevel({ level: 1, damage: null }, 5)).toBe('');
       expect(
@@ -81,9 +82,12 @@ describe('spellDamageUtils', () => {
   // CLA-050: Circle of the Land fixed-level rows resolve their damage formula
   // at the stamped level, not the spells-DB base level.
   describe('resolveSpellDamageAtLevel — CLA-050 fixed-level rows', () => {
-    it('resolves the formula at the fixed level for stamped rows', () => {
+    it('resolves the formula at the fixed level for stamped rows, base tier for unstamped', () => {
+      // Stamped Burning Hands resolves at rung 3 ('5d6'); the same disk row unstamped resolves
+      // at the base rung ('3d6') — the pair pins that the stamp, not the row, moves the value.
       const burningHands = { ...cloneDeep(disk5e('Burning Hands')), _circleOfTheLandFixedLevel: 3 };
       expect(resolveSpellDamageAtLevel(burningHands, 20)).toBe('5d6');
+      expect(resolveSpellDamageAtLevel(disk5e('Burning Hands'), 20)).toBe('3d6');
     });
 
     it('keeps character-level scaling for a fixed-level cantrip-tier ladder (Fire Bolt)', () => {
@@ -92,10 +96,6 @@ describe('spellDamageUtils', () => {
       const fireBolt = { ...cloneDeep(disk2024('Fire Bolt')), level: 3, _circleOfTheLandFixedLevel: 3 };
       expect(resolveSpellDamageAtLevel(fireBolt, 20)).toBe('4d10');
       expect(resolveSpellDamageAtLevel(fireBolt, 4)).toBe('1d10');
-    });
-
-    it('leaves unstamped rows at the base tier (paired control)', () => {
-      expect(resolveSpellDamageAtLevel(disk5e('Burning Hands'), 20)).toBe('3d6');
     });
   });
 
@@ -108,13 +108,12 @@ describe('spellDamageUtils', () => {
       expect(isAutoHitSpell(disk5e('Healing Word'))).toBe(true);
     });
 
-    it('does not auto-hit attack-roll spells, lookalike names, or empty input', () => {
-      expect(isAutoHitSpell(null)).toBe(false);
-      expect(isAutoHitSpell(undefined)).toBe(false);
-      expect(isAutoHitSpell({})).toBe(false);
+    it('does not auto-hit attack-roll spells, lookalike names, or spells without a heal table', () => {
       expect(isAutoHitSpell(disk5e('Fire Bolt'))).toBe(false);
       expect(isAutoHitSpell(disk5e('Thunderwave'))).toBe(false);
       expect(isAutoHitSpell({ name: 'Big Missile' })).toBe(false);
+      // Auto-hit for heals keys off heal_at_slot_level, NOT the name: a Healing Word-shaped
+      // row with no heal table is not an auto-hit.
       expect(isAutoHitSpell({ name: 'Healing Word', damage: { damage_at_slot_level: {} } })).toBe(false);
       expect(isAutoHitSpell({ name: 'Cure Wounds', heal_at_slot_level: null })).toBe(false);
     });
@@ -184,14 +183,9 @@ describe('spellDamageUtils', () => {
 
     it('returns empty string for spells without a usable heal_at_slot_level', () => {
       expect(resolveHealExpression(disk5e('Fire Bolt'), 5, 3)).toBe('');
+      // A string instead of a tier table, and an empty table, both decline.
       expect(resolveHealExpression({ level: 1, heal_at_slot_level: '1d8' }, 1, 1)).toBe('');
       expect(resolveHealExpression({ level: 1, heal_at_slot_level: {} }, 1, 1)).toBe('');
-      // fix: entry guard — every sibling resolver short-circuits `!spell` before
-      // dereferencing its table (resolveSpellDamageAtLevel :11, isAutoHitSpell :39,
-      // resolveSpellDamageWithTypes :124); the heal resolver now declines identically
-      // instead of throwing on spell.heal_at_slot_level.
-      expect(resolveHealExpression(null, 5, 3)).toBe('');
-      expect(resolveHealExpression(undefined, 5, 3)).toBe('');
     });
 
     it('scales a cantrip heal ladder by player level and substitutes MOD (synthetic row)', () => {

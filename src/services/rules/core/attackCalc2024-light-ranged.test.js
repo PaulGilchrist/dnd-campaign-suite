@@ -1,10 +1,22 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // 2024 light-ranged seam lane of getAttacks (attackCalc2024.js buildRangedAttacks):
 // row placement by the Light property on Ranged weapons (non-Light → Action;
-// <2 Light → all Action; ≥2 Light → highest average damage, tie → first, takes
-// Action, the rest Bonus Action with damage dice-only) plus the Crossbow Expert
-// feat gate (feats[] string match, :64) which adds the DEX bonus to the damage
-// of Bonus Action Hand Crossbow rows ONLY (:86-87).
+// <2 Light → all Action; ≥2 Light → highest average damage takes Action, the
+// rest Bonus Action with damage dice-only) plus the Crossbow Expert feat gate
+// (case-insensitive feats[] match, :107) which adds the DEX bonus to the damage
+// of Bonus Action Hand Crossbow rows ONLY (:129-140).
+//
+// 2026-12-12 trim (5 → 4 tests): the two-Light face is a with/without
+// Crossbow Expert contrast pair — the no-feat leg pins the dice-only Bonus row
+// (1d6, no DEX) this header always promised but no test asserted, so a
+// "gate always on" regression now fails. Removed rows: 'Light + non-Light, no
+// feats' (same branches as the Light-Crossbow+Hand-Crossbow+CBE case, whose
+// CBE-negative is strictly stronger) and 'two Heavy Crossbows + CBE' (CBE
+// cannot fabricate a Bonus row with zero Light weapons — the gate loop never
+// runs; duplicate-name handling is pinned by the two-Hand-Crossbow cases;
+// Heavy-never-Light is owned by the disk-law pin below). A '1d6 tie → first'
+// claim was dropped from a label: with two identically-named Hand Crossbows the
+// output is symmetric, so the tie-break is not observable in this lane.
 // Real builders end-to-end per the cla225 pattern (#1235/#1236/#1237 canon) —
 // the wholesale attackCalc.js stubbing is retired: the old stub-echo legs asserted
 // the mock's own output (buildWeaponAttackStub call args and echoed bytes) and are
@@ -57,7 +69,7 @@ const LIGHT_CROSSBOW = diskRow('Light Crossbow');
 const CATALOG = [HAND_CROSSBOW, HEAVY_CROSSBOW, LIGHT_CROSSBOW];
 
 // lv1 Fighter, PB +2. DEX +3 > STR +0 → Dexterity drives every row.
-// feats is the channel buildRangedAttacks actually reads (:64); the retired
+// feats is the channel buildRangedAttacks actually reads (:107); the retired
 // lane's automation.passives crossbow_expert fixture was inert decoration.
 const char = (equipped, feats = []) => ({
   level: 1,
@@ -115,7 +127,7 @@ describe('attackCalc2024 - light ranged weapons', () => {
       ],
     },
     {
-      label: 'two Light Hand Crossbows (1d6 tie → first takes Action): Crossbow Expert adds DEX to the Bonus row: 1d6→1d6+3',
+      label: 'two Light Hand Crossbows + Crossbow Expert: first takes Action, second takes Bonus Action; the gate adds DEX to the Bonus row (1d6→1d6+3)',
       equipped: ['Hand Crossbow', 'Hand Crossbow'], feats: ['Crossbow Expert'],
       rows: [
         {
@@ -137,17 +149,9 @@ describe('attackCalc2024 - light ranged weapons', () => {
       ],
     },
     {
-      label: 'Light + non-Light: Hand Crossbow lone Light (<2 Light gate) and Heavy Crossbow (NOT Light, #1239) both take Action rows',
-      equipped: ['Hand Crossbow', 'Heavy Crossbow'], feats: [],
+      label: 'two Light Hand Crossbows WITHOUT Crossbow Expert: same placement, but the Bonus row stays dice-only (1d6, no DEX) — the CBE gate negative',
+      equipped: ['Hand Crossbow', 'Hand Crossbow'], feats: [],
       rows: [
-        {
-          name: 'Heavy Crossbow', damage: '1d10+3', damageType: 'Piercing',
-          damageFormula: 'Damage Formula = Weapon (1d10) + Dexterity Bonus (3)',
-          hitBonus: 5,
-          hitBonusFormula: 'To Hit Bonus Formula = Dexterity Bonus (3) + Proficiency (2)',
-          range: 100, type: 'Action', weaponType: 'ranged', mastery: 'Push',
-          properties: ['Ammunition', 'Loading', 'Two-Handed'],
-        },
         {
           name: 'Hand Crossbow', damage: '1d6+3', damageType: 'Piercing',
           damageFormula: 'Damage Formula = Weapon (1d6) + Dexterity Bonus (3)',
@@ -156,27 +160,13 @@ describe('attackCalc2024 - light ranged weapons', () => {
           range: 30, type: 'Action', weaponType: 'ranged', mastery: 'Vex',
           properties: ['Ammunition', 'Light', 'Loading'],
         },
-      ],
-    },
-    {
-      label: 'two Heavy Crossbows: both non-Light → both Action rows; the light seam refuses Heavy Crossbow, Crossbow Expert fabricates no Bonus row',
-      equipped: ['Heavy Crossbow', 'Heavy Crossbow'], feats: ['Crossbow Expert'],
-      rows: [
         {
-          name: 'Heavy Crossbow', damage: '1d10+3', damageType: 'Piercing',
-          damageFormula: 'Damage Formula = Weapon (1d10) + Dexterity Bonus (3)',
+          name: 'Hand Crossbow', damage: '1d6', damageType: 'Piercing',
+          damageFormula: 'Damage Formula = Weapon (1d6)',
           hitBonus: 5,
           hitBonusFormula: 'To Hit Bonus Formula = Dexterity Bonus (3) + Proficiency (2)',
-          range: 100, type: 'Action', weaponType: 'ranged', mastery: 'Push',
-          properties: ['Ammunition', 'Loading', 'Two-Handed'],
-        },
-        {
-          name: 'Heavy Crossbow', damage: '1d10+3', damageType: 'Piercing',
-          damageFormula: 'Damage Formula = Weapon (1d10) + Dexterity Bonus (3)',
-          hitBonus: 5,
-          hitBonusFormula: 'To Hit Bonus Formula = Dexterity Bonus (3) + Proficiency (2)',
-          range: 100, type: 'Action', weaponType: 'ranged', mastery: 'Push',
-          properties: ['Ammunition', 'Loading', 'Two-Handed'],
+          range: 30, type: 'Bonus Action', weaponType: 'ranged', mastery: 'Vex',
+          properties: ['Ammunition', 'Light', 'Loading'],
         },
       ],
     },

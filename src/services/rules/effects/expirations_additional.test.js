@@ -1,13 +1,22 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // Barrel lane for expirations.js → turnStartEffects.js: effect handlers NOT
 // pinned elsewhere — ensureArray guard (full-message pin),
 // vitalityOfTheTree_turn_start, aura_of_life_turn_start_heal (log included),
 // confusion_turn_start (delegates to handleConfusionTurnStart + logs the
-// behavior), and regenerate_turn_start_heal via the barrel dispatch
-// (cited by regenerateHandler.active.test.js as the turn-start tick face).
-// Direct orchestration dispatch/order: applyTurnStartEffects.test.js.
-// Inner Radiance empty-list inertness: turnStartEffects_innerRadiance.test.js.
-// addExpiration queue write + barrel-import smoke: #1280/#1281 lanes.
+// behavior; null result ⇒ no phantom log row), and the regenerate turn seam
+// as one parameterized exact-HP census (fix#356(a) one-authoritative-writer:
+// typed-row expression pays once / flat-1 fallback control / inactive
+// zero-write; stateful store so every currentHitPoints write is visible).
+// Ownership: applyTurnStartEffects.test.js delegates the regenerate
+// fallback tick + latch HERE; regenerateHandler.active.test.js cites this
+// file as the turn-seam owner. Orchestration dispatch/order lives in
+// applyTurnStartEffects.test.js. Inner Radiance empty-list inertness:
+// turnStartEffects_innerRadiance.test.js. addExpiration queue write +
+// barrel-import smoke: #1280/#1281 lanes.
+// Prod dupe kept as an honest pin (owner ruling pending): the wrapper
+// re-logs the same turn_start_behavior entry handleConfusionTurnStart
+// already logged (flagged in confusionTurnStartHandler.test.js as "owned by
+// the turnStartEffects lane").
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -40,26 +49,40 @@ vi.mock('../../ui/logService.js', () => ({
   addEntry: vi.fn().mockResolvedValue(undefined),
 }));
 
-vi.mock('../../rules/combat/rangeValidation.js', () => ({
-  getDistanceFeet: vi.fn(() => 5),
-}));
-
-vi.mock('../../automation/handlers/spells/slowHandler.js', () => ({
-  processSlowRepeatSave: vi.fn().mockResolvedValue(undefined),
-  handle: vi.fn(),
-}));
-
-vi.mock('../../automation/handlers/spells/tashasLaughterHandler.js', () => ({
-  processTashasLaughterRepeatSave: vi.fn().mockResolvedValue(undefined),
-  handle: vi.fn(),
-}));
-
 vi.mock('../../automation/handlers/spells/confusionTurnStartHandler.js', () => ({
   handleConfusionTurnStart: vi.fn().mockResolvedValue({ behaviorText: 'Attacks nearest creature' }),
 }));
 
-vi.mock('../../automation/handlers/spells/sleetStormHandler.js', () => ({
-  processSleetStormAreaSave: vi.fn().mockResolvedValue(undefined),
+vi.mock('../../combat/automation/automationExpressions.js', () => ({
+  // Faithful-enough stub: numeric strings evaluate to their number so
+  // healExpression pass-through is distinguishable from fixed heals.
+  evaluateAutoExpression: vi.fn((expr) => (typeof expr === 'number' ? expr : Number(expr))),
+}));
+
+// The service/damage-chain mocks below cut the transitive import graph of
+// the REAL auraDamageService / clearExpirationEffects / guardianOfFaithHandler
+// modules (loaded via the barrel's expirationQueue → zoneDurationClock chain).
+// Nothing in this file executes them; the mocks only keep the module graph
+// light and side-effect-free at load.
+vi.mock('../../rules/combat/rangeCheck.js', () => ({
+  isWithinRange: vi.fn().mockResolvedValue(true),
+}));
+
+vi.mock('../../rules/combat/applyDamage.js', () => ({
+  applyDamageToTarget: vi.fn(),
+}));
+
+vi.mock('../../../hooks/useAllySelection.js', () => ({
+  getAllyList: vi.fn(() => []),
+}));
+
+vi.mock('../../combat/concentration/concentrationService.js', () => ({
+  breakConcentration: vi.fn(),
+  cleanupConcentrationEffects: vi.fn(),
+}));
+
+vi.mock('../../automation/handlers/buffs/tempHpService.js', () => ({
+  setTempHp: vi.fn(),
 }));
 
 vi.mock('../../combat/summons/summonedCreatureService.js', () => ({
@@ -82,38 +105,10 @@ vi.mock('../../automation/handlers/spells/shapechangeService.js', () => ({
   revertShapechange: vi.fn(),
 }));
 
-vi.mock('../../combat/automation/automationExpressions.js', () => ({
-  // Faithful-enough stub: numeric strings evaluate to their number so
-  // healExpression pass-through is distinguishable from fixed heals.
-  evaluateAutoExpression: vi.fn((expr) => (typeof expr === 'number' ? expr : Number(expr))),
-}));
-
-vi.mock('../../rules/combat/rangeCheck.js', () => ({
-  isWithinRange: vi.fn().mockResolvedValue(true),
-}));
-
-vi.mock('../../rules/combat/applyDamage.js', () => ({
-  applyDamageToTarget: vi.fn(),
-}));
-
-vi.mock('../../combat/concentration/concentrationService.js', () => ({
-  breakConcentration: vi.fn(),
-  cleanupConcentrationEffects: vi.fn(),
-}));
-
-vi.mock('../../automation/handlers/buffs/tempHpService.js', () => ({
-  setTempHp: vi.fn(),
-}));
-
-vi.mock('../../../hooks/useAllySelection.js', () => ({
-  getAllyList: vi.fn(() => []),
-}));
-
 import { applyTurnStartEffects } from './expirations.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
 import { handleConfusionTurnStart } from '../../automation/handlers/spells/confusionTurnStartHandler.js';
-import utils from '../../ui/utils.js';
 
 function resetMocks() {
   vi.clearAllMocks();
@@ -148,7 +143,6 @@ describe('applyTurnStartEffects — additional effect types', () => {
   beforeEach(() => {
     resetMocks();
     getRuntimeValue.mockImplementation((_name, _prop, _campaign) => null);
-    utils.getName.mockImplementation((v) => String(v));
   });
 
   describe('vitalityOfTheTree_turn_start effect', () => {
@@ -213,18 +207,15 @@ describe('applyTurnStartEffects — additional effect types', () => {
         turnStartEffects: [{ type: 'aura_of_life_turn_start_heal' }],
       }, 'TestCampaign');
 
-      expect(setRuntimeValue).not.toHaveBeenCalledWith(
-        'TestCharacter',
-        'currentHitPoints',
-        expect.anything(),
-        'TestCampaign',
-      );
+      // Zero-write census over ALL currentHitPoints writes — value-blind, so
+      // no bad write shape can slip past the gate assertion.
+      expect(setRuntimeValue.mock.calls.filter(([, key]) => key === 'currentHitPoints')).toEqual([]);
     });
   });
 
   describe('confusion_turn_start effect', () => {
-    it('delegates to handleConfusionTurnStart and logs the turn-start behavior', async () => {
-      getRuntimeValue.mockImplementation(() => null);
+    it('delegates to handleConfusionTurnStart and logs the behavior; logs nothing when the delegate returns null', async () => {
+      handleConfusionTurnStart.mockResolvedValue({ behaviorText: 'Attacks nearest creature' });
 
       await applyTurnStartEffects('TestCharacter', {
         turnStartEffects: [{ type: 'confusion_turn_start' }],
@@ -240,63 +231,57 @@ describe('applyTurnStartEffects — additional effect types', () => {
         note: 'Attacks nearest creature',
         timestamp: expect.any(Number),
       });
+
+      // Delegate found no confusion te (the real handler returns null then) —
+      // the wrapper must not log a phantom turn-start behavior row.
+      handleConfusionTurnStart.mockResolvedValue(null);
+      addEntry.mockClear();
+      await applyTurnStartEffects('TestCharacter', {
+        turnStartEffects: [{ type: 'confusion_turn_start' }],
+      }, 'TestCampaign');
+
+      expect(addEntry).not.toHaveBeenCalled();
     });
   });
 
-  describe('regenerate_turn_start_heal effect', () => {
-    it('fix#356(a) one-authoritative-writer exact-HP arithmetic: healExpression pays EXACTLY once per turn', async () => {
-      // Pre-fix double-write (flat-1 buff tick after the typed row) made the
-      // old flat-mock arm indistinguishable (+1 tick invisible, #1296 harvest).
-      // Stateful store: the tick's 13+1=14 add-on is now visible.
-      const store = { regenerateActive: true, hitPoints: 20, currentHitPoints: 10 };
-      getRuntimeValue.mockImplementation((name, prop) => store[prop] ?? null);
+  describe('regenerate_turn_start_heal effect — fix#356(a) exact-HP census', () => {
+    // One-authoritative-writer: the typed disk-expression row (healExpression
+    // from spells.json automation) and the flat-1 spell-buff tick heal the
+    // SAME RAW event ("regains 1 hit point at the start of each of its
+    // turns"). Pre-fix double-write made the old flat-mock arm
+    // indistinguishable (+1 tick invisible, #1296 harvest). The stateful
+    // store makes every currentHitPoints write visible, so "exactly once"
+    // is a census, not a toHaveBeenCalledWith hope.
+    it.each([
+      [
+        'typed disk-expression row + regenerateActive: the expression pays EXACTLY once (10+3=13); the flat-1 sibling tick skips via the turn-seam latch',
+        true,
+        [{ type: 'regenerate_turn_start_heal', healExpression: '3' }],
+        [13],
+      ],
+      [
+        'regenerateActive WITHOUT a typed row (cast lanes stamp the flag bare): the flat-1 fallback pays exactly once (10+1=11)',
+        true,
+        [],
+        [11],
+      ],
+      [
+        'regenerateActive false: no heal write at all',
+        false,
+        [{ type: 'regenerate_turn_start_heal', healExpression: '3' }],
+        [],
+      ],
+    ])('%s', async (_case, regenerateActive, turnStartEffects, expectedWrites) => {
+      const store = { regenerateActive, hitPoints: 20, currentHitPoints: 10 };
+      getRuntimeValue.mockImplementation((_name, prop) => store[prop] ?? null);
       const hpWrites = [];
-      setRuntimeValue.mockImplementation(async (name, prop, value) => {
+      setRuntimeValue.mockImplementation(async (_name, prop, value) => {
         if (prop === 'currentHitPoints') { hpWrites.push(value); store[prop] = value; }
       });
 
-      await applyTurnStartEffects('TestCharacter', {
-        turnStartEffects: [{ type: 'regenerate_turn_start_heal', healExpression: '3' }],
-      }, 'TestCampaign');
+      await applyTurnStartEffects('TestCharacter', { turnStartEffects }, 'TestCampaign');
 
-      // Exactly ONE currentHitPoints write, landing 10+3=13 — the disk
-      // expression owner (healExpression) wins; the spell-buff sibling tick
-      // skips via the turn-seam latch. Pre-fix this arm was RED [13, 14].
-      expect(hpWrites).toEqual([13]);
-    });
-
-    it('fix#356(a) fallback control: regenerateActive WITHOUT a typed row pays exactly one +1 tick', async () => {
-      // Cast lanes stamp regenerateActive without a row
-      // (spellCastService/execution/helpers.js:538, regenerateHandler.js:154) -
-      // the flat tick stays alive for those, healing 10+1=11 once.
-      const store = { regenerateActive: true, hitPoints: 20, currentHitPoints: 10 };
-      getRuntimeValue.mockImplementation((name, prop) => store[prop] ?? null);
-      const hpWrites = [];
-      setRuntimeValue.mockImplementation(async (name, prop, value) => {
-        if (prop === 'currentHitPoints') { hpWrites.push(value); store[prop] = value; }
-      });
-
-      await applyTurnStartEffects('TestCharacter', { turnStartEffects: [] }, 'TestCampaign');
-
-      expect(hpWrites).toEqual([11]);
-    });
-
-    it('does not heal currentHitPoints when regenerateActive is false', async () => {
-      getRuntimeValue.mockImplementation((name, prop) => {
-        if (prop === 'regenerateActive') return false;
-        return null;
-      });
-
-      await applyTurnStartEffects('TestCharacter', {
-        turnStartEffects: [{ type: 'regenerate_turn_start_heal', healExpression: '3' }],
-      }, 'TestCampaign');
-
-      expect(setRuntimeValue).not.toHaveBeenCalledWith(
-        'TestCharacter',
-        'currentHitPoints',
-        expect.anything(),
-        'TestCampaign',
-      );
+      expect(hpWrites).toEqual(expectedWrites);
     });
   });
 });

@@ -1,20 +1,24 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 // SP-008: Aura of Life expiry cleanup leg — when the remove_active_buff
-// expiration for 'Aura of Life' fires (rounds:100 clock expiry OR the
-// concentration-break seam running clearPendingExpirations), the buff, the
-// aura_of_life te badge, the auraOfLifeHpMaxProtected flag and the
-// turn-start heal entry must ALL be purged together — previously the te
-// badge persisted after the buff purge ("badge lies").
+// expiration for 'Aura of Life' fires (the rounds:100 clock expiry OR the
+// concentration-break seam both flush the production pair through
+// clearPendingExpirations), the buff, the aura_of_life te badge, the
+// auraOfLifeHpMaxProtected flag and the turn-start heal entry must ALL be
+// purged together — previously the te badge persisted after the buff purge
+// ("badge lies").
 //
 // Aura-family lane map: damage/service internals live in
 // auraDamageService.test.js (#1284) and applyAuraDamage consumer shapes in
-// applyAuraDamage.test.js (#1282) — this file owns EXPIRATION CLEAR only.
-// #1287 folded its remove_aura_of_life_buff + aura_of_life_hp_protection_end
-// expiry tests in here (stronger merged-write pin); handler is called
-// DIRECTLY so unconditional wrapper writes cannot mask broken dispatch.
-// logService is mocked inert: the Aura of Life expiry handlers emit no
-// addEntry (the apply-side logs in auraOfLifeHandler) — mock isolates the
-// import graph only.
+// applyAuraDamage.test.js (#1282) — this file owns EXPIRATION CLEAR only;
+// the sibling clearExpirationEffects.test.js and
+// clearExpirationEffects_additional_types.test.js delegate these types here.
+// The handler is called DIRECTLY so unconditional wrapper writes cannot mask
+// broken dispatch. logService is mocked inert: the expiry handlers emit no
+// addEntry (the apply-side logs live in auraOfLifeHandler) — the mock
+// isolates the import graph only.
+// The retired remove_aura_of_life_buff type (no live producer) is NOT pinned;
+// cleanup self-sufficiency is proven through the live remove_active_buff leg
+// firing WITHOUT the pair's flag leg instead.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const runtimeStore = {};
@@ -48,8 +52,9 @@ function seedAura(target) {
     ];
 }
 
-// Exact production payload registered by auraOfLifeHandler (rounds clock +
-// concentration-break seam both flush this pair through clearPendingExpirations).
+// Exact production payload registered by auraOfLifeHandler:109-112 (the
+// rounds clock and the concentration-break seam both flush this pair through
+// clearPendingExpirations).
 const AURA_EXPIRATION_EFFECTS = [
     { type: 'remove_active_buff', buffName: 'Aura of Life' },
     { type: 'aura_of_life_hp_protection_end' },
@@ -60,75 +65,62 @@ beforeEach(() => {
 });
 
 describe('SP-008 Aura of Life expiry cleanup leg', () => {
-    it('buff expiry strips buff, te badge, HP-max flag and turn-start heal together', () => {
+    it('canonical pair purges buff, te badge, HP-max flag and turn-start heal together — another target\'s and another caster\'s badges survive', () => {
         seedAura(TARGET);
         runtimeStore['campaign.targetEffects'] = [
             { target: TARGET, effect: 'aura_of_life', source: CLERIC, duration: 'concentration' },
             { target: 'OtherAlly', effect: 'aura_of_life', source: CLERIC, duration: 'concentration' },
+            { target: TARGET, effect: 'aura_of_life', source: 'OtherCaster', duration: 'concentration' },
         ];
 
         clearExpirationEffects(AURA_EXPIRATION_EFFECTS, TARGET, CLERIC, CAMPAIGN);
 
-        // Only the expired aura is purged from each list — co-existing
-        // Bless / Heroism buffs, another target's te badge survive intact.
+        // Only the expired aura is purged: the te filter is triple-scoped
+        // (effect+target+source), so OtherAlly's badge (different target) and
+        // OtherCaster's badge (different source, same target) stand; the
+        // co-existing Bless buff and Heroism turn-start entry survive intact.
         expect(runtimeStore[`${TARGET}.activeBuffs`]).toEqual([
             { name: 'Bless', effect: 'bless', sourceCharacter: CLERIC },
         ]);
         expect(runtimeStore[`${TARGET}.auraOfLifeHpMaxProtected`]).toBe(false);
         expect(runtimeStore['campaign.targetEffects']).toEqual([
             { target: 'OtherAlly', effect: 'aura_of_life', source: CLERIC, duration: 'concentration' },
+            { target: TARGET, effect: 'aura_of_life', source: 'OtherCaster', duration: 'concentration' },
         ]);
         expect(runtimeStore[`${TARGET}.turnStartEffects`]).toEqual([
             { type: 'heroism_temp_hp', name: 'Heroism' },
         ]);
     });
 
-    it('te from a DIFFERENT source on the same target is collateral-safe', () => {
-        seedAura(TARGET);
-        runtimeStore['campaign.targetEffects'] = [
-            { target: TARGET, effect: 'aura_of_life', source: 'OtherCaster', duration: 'concentration' },
-        ];
-
-        clearExpirationEffects(AURA_EXPIRATION_EFFECTS, TARGET, CLERIC, CAMPAIGN);
-
-        // te purge is triple-scoped (effect+target+source): OtherCaster's
-        // badge stands. The buff-list purge is name-scoped (single aura
-        // entry per target model), so the buff itself still goes.
-        expect(runtimeStore['campaign.targetEffects']).toEqual([
-            { target: TARGET, effect: 'aura_of_life', source: 'OtherCaster', duration: 'concentration' },
-        ]);
-        expect(runtimeStore[`${TARGET}.activeBuffs`]).toEqual([
-            { name: 'Bless', effect: 'bless', sourceCharacter: CLERIC },
-        ]);
-    });
-
-    it('remove_aura_of_life_buff legacy type purges the same set', () => {
+    it('remove_active_buff leg ALONE — the cleanup itself (not the pair\'s flag leg) drops the HP-max flag and drains the emptied te bucket to eviction', () => {
         seedAura(TARGET);
         runtimeStore['campaign.targetEffects'] = [
             { target: TARGET, effect: 'aura_of_life', source: CLERIC, duration: 'concentration' },
         ];
 
-        // No second aura_of_life_hp_protection_end leg here: this is the
-        // ONLY pin that the cleanup itself (not the pair's flag leg) drops
-        // the HP-max protection flag.
-        clearExpirationEffects([{ type: 'remove_aura_of_life_buff', buffName: 'Aura of Life' }], TARGET, CLERIC, CAMPAIGN);
+        // No aura_of_life_hp_protection_end leg here: this is the ONLY pin
+        // that the ACTIVE_BUFF_NAME_CLEANUP itself drops the HP-max
+        // protection flag (the pair's flag leg is redundant insurance), and
+        // the only drain-to-evict pin for this lane.
+        clearExpirationEffects([{ type: 'remove_active_buff', buffName: 'Aura of Life' }], TARGET, CLERIC, CAMPAIGN);
 
         expect(runtimeStore[`${TARGET}.activeBuffs`]).toEqual([
             { name: 'Bless', effect: 'bless', sourceCharacter: CLERIC },
         ]);
         expect(runtimeStore[`${TARGET}.auraOfLifeHpMaxProtected`]).toBe(false);
-        expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: the emptied key is gone
+        expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: the emptied key is deleted, never persisted as an [] ghost
         expect(runtimeStore[`${TARGET}.turnStartEffects`]).toEqual([
             { type: 'heroism_temp_hp', name: 'Heroism' },
         ]);
     });
 
-    it('empty runtime baseline → no-op: never throws, no spurious campaign write', () => {
+    it('empty runtime baseline → clean no-op: never throws, no spurious campaign write', () => {
         expect(() => clearExpirationEffects(AURA_EXPIRATION_EFFECTS, TARGET, CLERIC, CAMPAIGN)).not.toThrow();
         // removeTargetEffectsIfChanged write-gate: unchanged length means
         // the campaign store is never overwritten (no needless SSE broadcast).
         expect(runtimeStore['campaign.targetEffects']).toBeUndefined();
-        // Per-target guard reads resolve to clean empty arrays downstream.
+        // Per-target reads resolve to clean empty arrays downstream — a
+        // re-fire against a target without the aura leaves the clean baseline.
         expect(runtimeStore[`${TARGET}.activeBuffs`]).toEqual([]);
         expect(runtimeStore[`${TARGET}.turnStartEffects`]).toEqual([]);
         expect(runtimeStore[`${TARGET}.auraOfLifeHpMaxProtected`]).toBe(false);

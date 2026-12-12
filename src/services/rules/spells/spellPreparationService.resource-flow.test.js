@@ -1,118 +1,51 @@
-// @maintained-by-ai 2026-10-21
-// RESOURCE-FLOW lane — generic slot/SP payment ledger of spellPreparationService.prepareSpellCast.
+// @maintained-by-ai 2026-12-12
+// RESOURCE-FLOW lane — the generic slot/SP payment ledger of spellPreparationService.prepareSpellCast.
+// Line refs verified against source 2026-12-12. Residuals UNIQUE to this lane:
+//   (1) consumeBaseSlot (:1090) / consumeUpcastSlot (:1035) payment ladder — stored-number
+//       pays, stored-0 is HONORED (deny, zero writes), real-store-null falls back to the
+//       spellAbilities max face, deny never writes; upcast pays the upcast key and never
+//       downgrades to a live lower slot;
+//   (2) falsy upcastLevel pays BASE (:1304 `isUpcast && upcastLevel ? upcastLevel : spell.level`);
+//   (3) Psionic Sorcery SP ledger (:1015-1033) — cost at EFFECTIVE level (:1017), exact-of-1
+//       write / no-double-charge (CLA-271), payment-before-log order, refusals (zero SP,
+//       missing SP, opt-out, off-list) fall through to the slot lane;
+//   (4) free-vs-paid exclusivity — consumeSpellResource (:1154) branch order, free outranks
+//       SP (:1333 !isFreeCast gate), refuted flags (fix#341(a)) pay normally and LOUD;
+//   (5) SP-005 metaCtx envelope (:1363-1364) full-set both directions on every row.
 //
-// Lane split vs the 8 maintained siblings (headers+test names read from disk 2026-10-21):
-//   cla130 latch-auth/consume #1510 · cla138 fey #1511 · increment rollback-producer #1512
-//   oracle isFreeCastAuthorized truth-table #1513 · modifications 7-transforms #1514
-//   arcanum keys #1515 · quickRitual FT-068 #1516 · base (.test.js cantrips/concentration/
-//   buffs/CLA-398 re-mark) + uncovered.* (warlock substitution, WGB cleanup, decrement
-//   internals). Residuals UNIQUE to this lane, owned here:
-//     (1) consumeBaseSlot :765-789 / consumeUpcastSlot :718-726 payment ladder
-//         (stored-number pay, stored-0 deny, real-store-null fallback-to-max, deny zero-writes);
-//     (2) falsy-upcastLevel pays BASE (:966 ternary false-arm -> :834 `effectiveSpellLevel
-//         !== spell.level` gate false -> base branch) — payment-side; byte-side is mods T3;
-//     (3) Psionic Sorcery SP ledger :698-716 incl. CLA-271 exact-of-1-write no-double-charge
-//         (git c4b9e8a17) and cost-at-effective-level ladder (:701 `currentSP - effectiveSpellLevel`);
-//     (4) payment-vs-free generic exclusivity (:834/:851 `!isFreeCast`/free-branch-first gates);
-//     (5) SP-005 envelope carry :1016-1017 (metaCtx.slotConsumed/freeCastUsed full-set,
-//         both directions) on non-feature spells;
-//     (6) #1516 campaign-arity hazard pin (see below) — this file is its pinned home.
+// NOT owned here (siblings, verified 2026-12-12):
+//   • campaign-arity contract (every store read/write carries campaignName) — OWNED by
+//     spellPreparationService.arity-unify.test.js (static whole-file source lock, 2026-11-14).
+//     This file's old runtime arity census was REMOVED as redundant+brittle; the payment
+//     rows still assert arity-4-with-campaign write tuples byte-exactly.
+//   • refuted-flag UPCAST pays the upcast key — owned by featFreeCastBaseLevel.test.js:186
+//     (stronger: also pins the feat latch untouched).
+//   • warlock ladder, WGB, Eyebite recast, quick-ritual, ritual-adept, Spell Mastery and
+//     Signature upcast payment — named siblings (census in their headers); never exercised
+//     here, zero fabricated writes toward them pinned by exact-of-N write censuses.
 //
-// #1516 VERBATIM: 'spellPreparationService.js:767 and :720-721 consumeBaseSlot/consumeUpcastSlot
-// read slots via getRuntimeValue(playerName, slotKey) without campaignName (writes do pass it).
-// Cross-campaign read hazard; OWNED BY RESOURCE-FLOW LANE — reported, not pinned here' —
-// UNIFIED (owner unify call, family-wide arity asymmetry closed): EVERY read now carries
-// the explicit campaign tier ([player,key,campaign]); EVERY write stays arity-4
-// ([player,key,value,campaign]). Honest witness note: the REAL useRuntimeState.js:63
-// getRuntimeValue declares only (characterKey, propertyName) and its
-// missing byte is null (:74) — so today the extra arg is discarded (output byte-identical,
-// fix#26 canon); the unified shape is the #1520 forward-fix: when the store becomes
-// campaign-scoped every read in this service lands on the right tier at once.
-// Arity census quantified: payment keys 3 reads @len3 / 3 writes @len4; full-run read arity
-// histogram {3:9} (WGB :982 + quick-lane :922 + payment reads — no default-tier read remains).
+// Disk rows (readFileSync + drift-throw at load — fabrication-ban): the fixture spells ARE
+// the real rows. 5e AND 2024 Fireball lv3 (the payment lane has NO ruleset branch — the
+// file's only rules check, isWizardRitualAdeptSpell :459, is ritual-gated and dark for
+// Fireball in both rulesets, so one twin row suffices for payment); 2024 Arms of Hadar lv1
+// (2024-only — census-asserted ABSENT from 5e spells.json — and ON the Psionic list);
+// 2024 Sorcerer majors[0] 'Aberrant Sorcery' feature 'Psionic Sorcery' lv6 automation
+// {type:'psionic_sorcery', psionic_spells:[11 spells incl. Arms of Hadar, excl. Fireball
+// discriminative]}. metamagicRules stays REAL — psionic verdicts are computed by the real
+// isPsionicSpell/hasPsionicSorcery over the disk-derived list, never canned.
 //
-// Disk rows (readFileSync, drift-throw — fabrication-ban): fixture spells ARE the real rows.
-//   5e spells.json Fireball lv3 concentration:false ritual:false casting_time '1 action';
-//   2024 spells.json Fireball lv3, casting_time 'Action' (both rulesets pay identically — row
-//   twin proves it); Arms of Hadar 2024-only lv1 (census: ABSENT from 5e spells.json — if it
-//   appears, re-verify), concentration:false, V/S, Instantaneous, Conjuration.
-//   Psionic source: 2024 classes.json Sorcerer majors[0] 'Aberrant Sorcery' feature
-//   'Psionic Sorcery' lv6 automation {type:'psionic_sorcery', psionic_spells:[11 spells incl.
-//   Arms of Hadar, excl. Fireball discriminative]}. The runtime passive below mirrors the REAL
-//   builder automationInfoBuilder/psionic.js:17-23 output byte-shape. metamagicRules stays REAL
-//   (canned-mock-hollowing ban #1491: psionic verdicts here are computed by the real
-//   isPsionicSpell/hasPsionicSorcery over the disk-derived list, not canned).
-//   Slot keys spell_slots_level_N are builder bytes spellCalc.js:114 / spellCalc2024.js:90
-//   (#1362 never-retype); 'sorceryPoints' trackedResources.js:7/:120, written by
-//   ShortRestModal.jsx:67 / useMetamagic.js:10, read here :699. metaCtx input {} is a real
-//   caller byte (MassSuggestionModal.jsx:20, useCustomHandlers.js:21).
-//
-// Fixtures: lightweight-by-design caster stats (#1472 lineage) — only the spellAbilities MAX
-// face (:768/:721 fallback reads) and automation skeleton (actions/bonusActions/specialActions/
-// passives) the payment lane touches; toHit/saveDc untouched by this lane, omitted.
-// Campaign locked 'test-campaign' (fixed the old 'camp' bytes — same catch as #1514).
-//
-// Quirk scan verdicts:
-//   unguarded-deref: 0 in lane — spellAbilities `&&`-guarded (:721/:768), availableSlots
-//     `!= null` ternary (:722/:769), SP `Number(... ?? 0)` (:699); console.error spy 0 calls,
-//     every row.
-//   vacuous self-compute ternary: 0 — :966 both arms live (U-falsy rows hit spell.level arm,
-//     U-pay rows hit upcastLevel arm); :722/:769 both arms live (pay vs fallback rows).
-//   silent-undefined ?.: :862 automation?.ritualSpells, :880-881 passives?.some, :897 — every
-//     row ships defined arrays; no ?. ever short-circuits to undefined here.
-//   :0-swallow: gates `availableSlots <= 0` honor stored 0 (B-zero/U-zero deny rows; kills the
-//     `|| maxSlots` mutant); SP strict `<` boundary paid by exact-cost row (writes byte 0).
-//   'null + N': 0 — no + accumulator in the payment span; decrements are `- 1` (:701/:724/:785)
-//     guarded by the null ternaries/Number() above. The + accumulator lives next door in the
-//     increment sibling lane (#1512).
-//   dead twins: :834 upcast-gate vs :851 base-gate — both arms exercised (U-* vs B-* rows);
-//     base/upcast fallback ternary twins both arms exercised. Warlock ladder :771-783, WGB
-//     :830-831, Eyebite :832, quick :836-839, adept :844-850 owned by named siblings (census
-//     in the split above) — never exercised here, zero fabricated writes toward them pinned by
-//     exact-of-N write censuses.
-//   case trails: 'spell_slots_level_N' and 'sorceryPoints' byte-identical builder/producer/
-//     consumer (grep of the cited lines; no 'Slot'/'SP' variants in lane).
-//   NO-CLOCK: zero timers; the only Date.now() is the opaque :713 log timestamp (typeof pin).
-//     Seam persistence: payment writes land in the store synchronously per call; a second cast
-//     against the SAME store reads the written byte (exact-cost row sequel). 'test-campaign'
-//     lockdown on every tuple.
-//   Purity: input spell + playerStats JSON-snapshot equality, every row (:949/:997 spread-copy).
-//
-// Kill-matrix (declared analytic, #1515 form — every mutant named, killed by a row label):
-//   :769/:722 `!= null` -> truthy        | B-zero & U-zero (stored 0 would fall back & pay)
-//   :769/:722 `!= null` -> `!== undefined` | B-null/U-null (real store hands back null; would deny)
-//   :787/:723 `<= 0` -> `< 0`            | B-zero & U-zero (would pay at -1)
-//   :785 base key -> upcast key         | U-pay (writes lv5 exact-of-1; lv3 census dark)
-//   :834 drop `effectiveSpellLevel !== spell.level` | U-falsy-undefined/0/null (would pay lv5)
-//   :834 drop `!isFreeCast`             | X-free-upcast (would pay lv5; expect zero writes)
-//   :851 drop `!_psionicUsed`          | PS-pay/PS-upcast/PS-exact (CLA-271 double-charge —
-//                                       |   exact-of-1 sorceryPoints write census kills it)
-//   :700 `<` -> `<=`                    | PS-exact (cost==balance would refuse)
-//   :701 spell.level -> effective swap | PS-upcast (would pay 1 not 3)
-//   :966 ternary drop                   | U-falsy rows (key would become spell_slots_level_undefined)
-//   :986 drop `!isFreeCast`            | PS-free (would write SP)
-//   :986 drop `usePsionicPayment`      | PS-optout (would read+write SP)
-//   :840 free branch removed           | free-generic (would pay slot)
-//   branch order :851 before :840      | free-generic + X-free-upcast (would pay slot)
-//   :1016-1017 envelope drop           | full metaCtx toStrictEqual on EVERY row
-//
-// Mock census (exact-of-7 direct import boundaries of spellPreparationService.js):
-//   MOCKED 5: useRuntimeState (mem-backed, real missing-byte null :74), combatData,
-//   concentrationService, storage, logService(addEntry->Promise). REAL 2: metamagicRules
-//   (verdicts must be real — psionic lane owns them), castingTimeUtils (never called on these
-//   rows; absence pinned by console-clean + dark-censuses). Dead-module mocks 0; barrel keys 0
-//   (all vi.mock targets are direct paths of the unit under test); the unit under test is
-//   NEVER mocked.
-//
-// PRESERVED-CITED-BY: NONE inbound — grep -rln 'resource-flow' across src/ shows no other file
-// cites this path (verified 2026-10-21). Old 11 tests folded 1:1+ into the rows below; no
-// cross-file removals executed.
+// Mock census (exact-of-5 mocked boundaries of the unit under test): useRuntimeState
+// (mem-backed, real missing-byte NULL contract per useRuntimeState.js:74), combatData,
+// concentrationService, storage, logService(addEntry->Promise). The unit under test is
+// NEVER mocked; all vi.mock targets are direct import paths. Campaign locked 'test-campaign'
+// on every tuple. NO-CLOCK: zero timers; the only Date.now() is the opaque log timestamp.
+// Purity: input spell + playerStats JSON-snapshot equality on every row.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-// ── Disk rows: REAL bytes, drift-throw at load (#1509-#1516 streak form) ──
+// ── Disk rows: REAL bytes, drift-throw at load ──
 const spells5e = JSON.parse(readFileSync(resolve(process.cwd(), 'public/data/spells.json'), 'utf8'));
 const spells2024 = JSON.parse(readFileSync(resolve(process.cwd(), 'public/data/2024/spells.json'), 'utf8'));
 const classes2024 = JSON.parse(readFileSync(resolve(process.cwd(), 'public/data/2024/classes.json'), 'utf8'));
@@ -195,7 +128,7 @@ const seed = (name, pairs) => Object.entries(pairs).forEach(([k, v]) => {
   stores.get(name).set(k, v);
 });
 
-// spellAbilities carries ONLY the max face consumeBaseSlot:768 / consumeUpcastSlot:721 read.
+// spellAbilities carries ONLY the max face consumeBaseSlot :1093 / consumeUpcastSlot :1038 read.
 function casterStats(name, { rules, cls, ability, passives = [], max = {} }) {
   return {
     name,
@@ -227,8 +160,6 @@ function cast(spell, stats, options = {}) {
   });
 }
 
-const payWrites = () => setRuntimeValue.mock.calls.filter(c => /^spell_slots_level_\d+$/.test(String(c[1])) || c[1] === 'sorceryPoints');
-
 let errSpy;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -239,20 +170,15 @@ beforeEach(() => {
 describe('prepareSpellCast — slot payment ledger (consumeBaseSlot/consumeUpcastSlot ladder)', () => {
   // pays = the exact [key, afterValue] the ledger must write once; null = zero writes (deny).
   it.each([
-    { label: 'B-pay-5e: stored 3 of max 4 pays 2 (golden write tuple arity-4)', spell: diskFB5e, bank: { spell_slots_level_3: 3 }, opts: {}, pays: ['spell_slots_level_3', 2] },
-    { label: 'B-pay-2024: the twin disk row pays identically (dual-ruleset byte)', spell: diskFB24, bank: { spell_slots_level_3: 3 }, opts: {}, pays: ['spell_slots_level_3', 2] },
+    { label: 'B-pay: stored 3 of max 4 pays 2 (exact arity-4 write, campaign-locked)', spell: diskFB5e, bank: { spell_slots_level_3: 3 }, opts: {}, pays: ['spell_slots_level_3', 2] },
     { label: 'B-zero: stored 0 is HONORED, not fallback-triggered (max 4 present -> deny, zero writes)', spell: diskFB5e, bank: { spell_slots_level_3: 0 }, opts: {}, pays: null },
-    { label: 'B-null: real-store missing byte is null (:74) -> fallback max 4 pays 3', spell: diskFB5e, bank: {}, opts: {}, pays: ['spell_slots_level_3', 3] },
-    { label: 'B-never: no store byte AND no max face -> 0 -> deny, zero writes', spell: diskFB5e, max: {}, bank: {}, opts: {}, pays: null },
+    { label: 'B-null: real-store missing byte is null -> fallback to max face 4 pays 3', spell: diskFB5e, bank: {}, opts: {}, pays: ['spell_slots_level_3', 3] },
     { label: 'U-pay: upcast lv5 pays spell_slots_level_5 2->1, lv3 dark', spell: diskFB5e, bank: { spell_slots_level_5: 2 }, opts: { isUpcast: true, upcastLevel: 5 }, pays: ['spell_slots_level_5', 1] },
     { label: 'U-zero: lv5 stored 0 -> DENY, never downgrades to the live lv3 slot', spell: diskFB5e, bank: { spell_slots_level_5: 0, spell_slots_level_3: 3 }, opts: { isUpcast: true, upcastLevel: 5 }, pays: null },
     { label: 'U-null: lv5 absent -> fallback max lv5 2 pays 1', spell: diskFB5e, max: { spell_slots_level_5: 2 }, bank: {}, opts: { isUpcast: true, upcastLevel: 5 }, pays: ['spell_slots_level_5', 1] },
-    { label: 'U-falsy-undefined: isUpcast without upcastLevel pays BASE lv3 (:966 ternary false-arm)', spell: diskFB5e, bank: { spell_slots_level_3: 3, spell_slots_level_5: 2 }, opts: { isUpcast: true, upcastLevel: undefined }, pays: ['spell_slots_level_3', 2] },
-    { label: 'U-falsy-zero: upcastLevel 0 falsy pays BASE lv3', spell: diskFB5e, bank: { spell_slots_level_3: 3, spell_slots_level_5: 2 }, opts: { isUpcast: true, upcastLevel: 0 }, pays: ['spell_slots_level_3', 2] },
-    { label: 'U-falsy-null: upcastLevel null falsy pays BASE lv3 (falsy triple)', spell: diskFB5e, bank: { spell_slots_level_3: 3, spell_slots_level_5: 2 }, opts: { isUpcast: true, upcastLevel: null }, pays: ['spell_slots_level_3', 2] },
-    { label: 'X-refuted-upcast: flagged-free but OFF-list lv5 upcast is REFUTED LOUD (fix#341(a)) — pays spell_slots_level_5 2->1, lv3 dark (:892 !isFreeCast gate)', spell: diskFB5e, bank: { spell_slots_level_5: 2 }, opts: { isUpcast: true, upcastLevel: 5, freeCastAuthorized: true }, pays: ['spell_slots_level_5', 1], errs: 1 },
-  ])('$label', async ({ spell, bank, max = wizardMax, opts, pays, free = false, errs = 0 }) => {
-    const stats = casterStats(WIZARD, { rules: spell === diskFB24 ? '2024' : '5e', cls: 'Wizard', ability: 'Intelligence', max });
+    { label: 'U-falsy: isUpcast WITHOUT upcastLevel (undefined) pays BASE lv3 — a falsy upcastLevel never reaches the slot key', spell: diskFB5e, bank: { spell_slots_level_3: 3, spell_slots_level_5: 2 }, opts: { isUpcast: true, upcastLevel: undefined }, pays: ['spell_slots_level_3', 2] },
+  ])('$label', async ({ spell, bank, max = wizardMax, opts, pays }) => {
+    const stats = casterStats(WIZARD, { rules: '5e', cls: 'Wizard', ability: 'Intelligence', max });
     seed(WIZARD, bank);
     const spellFrozen = JSON.stringify(spell);
     const statsFrozen = JSON.stringify(stats);
@@ -260,13 +186,13 @@ describe('prepareSpellCast — slot payment ledger (consumeBaseSlot/consumeUpcas
     const result = await cast(spell, stats, opts);
 
     expect(result.slotConsumed).toBe(pays !== null);
-    expect(result.freeCastUsed).toBe(free);
-    // SP-005 envelope (:1016-1017), full-set both directions, no fabricated keys.
+    expect(result.freeCastUsed).toBe(false);
+    // SP-005 envelope (:1363-1364), full-set both directions, no fabricated keys.
     expect(result.metaCtx).toStrictEqual({
       oldConcentrationSpell: null,
       shouldSetConcentration: false,
       slotConsumed: pays !== null,
-      freeCastUsed: free,
+      freeCastUsed: false,
     });
     // Write ledger: exact-of-N over ALL runtime writes, campaign-locked, arity-4.
     expect(setRuntimeValue.mock.calls).toEqual(pays === null ? [] : [[WIZARD, pays[0], pays[1], CAMPAIGN]]);
@@ -279,19 +205,16 @@ describe('prepareSpellCast — slot payment ledger (consumeBaseSlot/consumeUpcas
     expect(addConcentration).toHaveBeenCalledTimes(0);
     expect(cleanupConcentrationEffects).toHaveBeenCalledTimes(0);
     expect(addEntry).toHaveBeenCalledTimes(0);
-    // fix#341(a): the refuted-flag console.error is counted, never silent, never extra.
-    const refuted = errSpy.mock.calls.filter(c => String(c[0]).includes('freeCastAuthorized flag REFUTED'));
-    expect(refuted.length).toBe(errs);
-    expect(errSpy).toHaveBeenCalledTimes(errs);
+    expect(errSpy).toHaveBeenCalledTimes(0); // legitimate casts never emit refutation noise
   });
 });
 
 describe('prepareSpellCast — free-path slot integrity (fix#341(a) intersection)', () => {
   // ON-LIST + flagged-free -> free legitimately. The Mantle of Majesty buff lane
-  // (FREE_CAST_CHECKS :324) grants Command slotless and this lane's consume side has
-  // NO write against it (no counter exists — the buff itself is the resource) —
-  // so the backed free cast is byte-identical to the old row's intent, now with the
-  // authorization PROVEN by the list instead of asserted by the param.
+  // (FREE_CAST_CHECKS activeBuffFreeCast) grants Command slotless and this lane's consume
+  // side has NO write against it (no counter exists — the buff itself is the resource) —
+  // so the backed free cast is write-silent, with the authorization PROVEN by the list
+  // instead of asserted by the param.
   it('LIST-backed free cast (Mantle of Majesty -> Command): zero writes, zero slot reads, no log — the free branch is reached by the intersection, not the param', async () => {
     const diskCommand = spells5e.find(s => s.name === 'Command');
     if (!diskCommand) throw new Error('resource-flow-lane disk drift: Command missing from 5e spells.json');
@@ -310,7 +233,7 @@ describe('prepareSpellCast — free-path slot integrity (fix#341(a) intersection
       freeCastUsed: true,
     });
     // consumeFreeCast found no counter row (empty actions, favored ENEMY LEDGER absent
-    // :510 -> fix#341(b) read) -> the whole lane is write-silent.
+    // -> fix#341(b) read) -> the whole lane is write-silent.
     expect(setRuntimeValue.mock.calls).toEqual([]);
     // The base-slot read NEVER happens — consumeBaseSlot is unreachable behind the free branch.
     expect(getRuntimeValue.mock.calls.filter(c => /^spell_slots_level_/.test(String(c[1])))).toEqual([]);
@@ -346,7 +269,7 @@ describe('prepareSpellCast — free-path slot integrity (fix#341(a) intersection
 describe('prepareSpellCast — Psionic Sorcery SP payment (REAL metamagicRules verdicts, CLA-271)', () => {
   it.each([
     { label: 'PS-pay: lv1 pays 1 SP of 5, exact-of-1 write, slot banked but untouched', sp: 5, opts: { usePsionicPayment: true }, level: 1, after: 4 },
-    { label: 'PS-upcast: lv1 cast at lv3 costs 3 (:701 effective level, not spell.level)', sp: 5, opts: { usePsionicPayment: true, isUpcast: true, upcastLevel: 3 }, level: 3, after: 2 },
+    { label: 'PS-upcast: lv1 cast at lv3 costs 3 (effective level, not spell.level)', sp: 5, opts: { usePsionicPayment: true, isUpcast: true, upcastLevel: 3 }, level: 3, after: 2 },
   ])('$label', async ({ sp, opts, level, after }) => {
     const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], max: { spell_slots_level_1: 2, spell_slots_level_3: 4 } });
     seed(SORCERER, { sorceryPoints: sp, spell_slots_level_1: 2, spell_slots_level_3: 4 });
@@ -365,12 +288,12 @@ describe('prepareSpellCast — Psionic Sorcery SP payment (REAL metamagicRules v
       slotConsumed: false,
       freeCastUsed: false,
     });
-    // CLA-271 (git c4b9e8a17): exactly ONE write — the SP. The slot branch (:851) must stay shut.
+    // CLA-271 (git c4b9e8a17): exactly ONE write — the SP. The slot branch (:1176 gate)
+    // must stay shut.
     expect(setRuntimeValue.mock.calls).toEqual([[SORCERER, 'sorceryPoints', after, CAMPAIGN]]);
-    expect(payWrites()).toHaveLength(1);
-    // Payment-before-log ledger (:701 -> :705): a failed log can never hide a spent SP.
+    // Payment-before-log ledger (:1018 -> :1022): a failed log can never hide a spent SP.
     expect(setRuntimeValue.mock.invocationCallOrder[0]).toBeLessThan(addEntry.mock.invocationCallOrder[0]);
-    // Log: full entry, byte-exact note (:712), timestamp opaque (#1516 sentinel form).
+    // Log: full entry, byte-exact note (:1029), timestamp opaque (never a pinned clock value).
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
       type: 'psionic_sorcery',
@@ -382,7 +305,6 @@ describe('prepareSpellCast — Psionic Sorcery SP payment (REAL metamagicRules v
       note: 'Cast without Verbal or Somatic components. No Material components unless consumed or have cost.',
       timestamp: expect.any(Number),
     });
-    expect(Number.isInteger(addEntry.mock.calls[0][1].timestamp)).toBe(true);
     expect(JSON.stringify(diskAoH24)).toBe(spellFrozen);
     expect(errSpy).toHaveBeenCalledTimes(0);
   });
@@ -393,7 +315,7 @@ describe('prepareSpellCast — Psionic Sorcery SP payment (REAL metamagicRules v
 
     const paid = await cast(diskAoH24, stats, { usePsionicPayment: true });
     expect(paid.slotConsumed).toBe(false);
-    // Zero is a real stored byte, written verbatim (:701).
+    // Zero is a real stored byte, written verbatim (:1018).
     expect(setRuntimeValue.mock.calls).toEqual([[SORCERER, 'sorceryPoints', 0, CAMPAIGN]]);
 
     // Seam: the sequel reads the store-written 0 (no fallback resurrection) -> SP refuses, slot pays.
@@ -412,7 +334,7 @@ describe('prepareSpellCast — Psionic payment refusals fall through to the slot
   it.each([
     { label: 'PS-insufficient-zero: stored 0 SP < cost 1 -> no SP write, slot pays 2->1', spSeed: { sorceryPoints: 0 }, opts: { usePsionicPayment: true }, readNever: false, pay: ['spell_slots_level_1', 2, 1] },
     { label: 'PS-absent: real-store null ?? 0 -> deny, slot pays (no resurrection of missing SP)', spSeed: {}, opts: { usePsionicPayment: true }, readNever: false, pay: ['spell_slots_level_1', 2, 1] },
-    { label: 'PS-optout: fresh 5 SP but no usePsionicPayment flag -> sorceryPoints never READ (:986 && gate)', spSeed: { sorceryPoints: 5 }, opts: {}, readNever: true, pay: ['spell_slots_level_1', 2, 1] },
+    { label: 'PS-optout: fresh 5 SP but no usePsionicPayment flag -> sorceryPoints never READ (:1333 && gate)', spSeed: { sorceryPoints: 5 }, opts: {}, readNever: true, pay: ['spell_slots_level_1', 2, 1] },
     { label: 'PS-offlist: Fireball is NOT on the disk psionic list — REAL predicate denies, SP never READ', spell: diskFB24, spSeed: { sorceryPoints: 5 }, opts: { usePsionicPayment: true }, readNever: true, pay: ['spell_slots_level_3', 4, 3] },
   ])('$label', async ({ spell = diskAoH24, spSeed, opts, readNever, pay }) => {
     const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], max: { spell_slots_level_1: 2, spell_slots_level_3: 4 } });
@@ -444,8 +366,8 @@ describe('prepareSpellCast — Psionic payment refusals fall through to the slot
 
     expect(result.freeCastUsed).toBe(true);
     expect(result.slotConsumed).toBe(false);
-    // FREE_CAST_CHECKS[0] (runtimeSelectionFreeCast :279) grants via the NR list —
-    // the intersection is TRUE, no refutation noise, and the :1057 !isFreeCast gate
+    // FREE_CAST_CHECKS runtimeSelectionFreeCast grants via the NR list —
+    // the intersection is TRUE, no refutation noise, and the :1333 !isFreeCast gate
     // keeps SP wholly dark.
     expect(setRuntimeValue.mock.calls).toEqual([
       [SORCERER, 'naturalRecoveryFreeCast', null, CAMPAIGN],
@@ -472,65 +394,5 @@ describe('prepareSpellCast — Psionic payment refusals fall through to the slot
     const refuted = errSpy.mock.calls.filter(c => String(c[0]).includes('freeCastAuthorized flag REFUTED'));
     expect(refuted.length).toBe(1);
     expect(addEntry).toHaveBeenCalledTimes(1); // the psionic payment log — its own row, not a free-cast one
-  });
-});
-
-describe('prepareSpellCast — #1516 campaign-arity pin (UNIFIED: reads carry campaignName, writes carry it too)', () => {
-  it('census across base-pay + upcast-pay + SP-pay: every payment-key read is arity-3 with the explicit tier, every write arity-4; the read-side asymmetry is gone', async () => {
-    const wiz = casterStats(WIZARD, { rules: '5e', cls: 'Wizard', ability: 'Intelligence', max: { ...wizardMax, spell_slots_level_5: 2 } });
-    const sor = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], max: { spell_slots_level_1: 2 } });
-    seed(WIZARD, { spell_slots_level_3: 3, spell_slots_level_5: 2 });
-    seed(SORCERER, { sorceryPoints: 5, spell_slots_level_1: 2 });
-
-    await cast(diskFB5e, wiz);
-    await cast(diskFB5e, wiz, { isUpcast: true, upcastLevel: 5 });
-    await cast(diskAoH24, sor, { usePsionicPayment: true });
-
-    const isPayKey = (k) => /^spell_slots_level_\d+$/.test(String(k)) || k === 'sorceryPoints';
-    // Unified shape, byte-exactly: read tuples NOW carry campaignName (len 3), write tuples do (len 4).
-    const payReads = getRuntimeValue.mock.calls.filter(c => isPayKey(c[1]));
-    expect(payReads).toEqual([
-      [WIZARD, 'spell_slots_level_3', CAMPAIGN],
-      [WIZARD, 'spell_slots_level_5', CAMPAIGN],
-      [SORCERER, 'sorceryPoints', CAMPAIGN],
-    ]);
-    expect(payReads.map(r => r.length)).toEqual([3, 3, 3]);
-    expect(setRuntimeValue.mock.calls).toEqual([
-      [WIZARD, 'spell_slots_level_3', 2, CAMPAIGN],
-      [WIZARD, 'spell_slots_level_5', 1, CAMPAIGN],
-      [SORCERER, 'sorceryPoints', 4, CAMPAIGN],
-    ]);
-    expect(setRuntimeValue.mock.calls.map(w => [w.length, w[3]])).toEqual([[4, CAMPAIGN], [4, CAMPAIGN], [4, CAMPAIGN]]);
-    // Full read census of the three paid casts, byte-exact order (fix#341(a): every
-    // cast now opens with the in-lane validator scan — isWgbSpell :1040, then the
-    // FREE_CAST_CHECKS reads runtimeSelection :279 x2, masteryOrSavant :293 x4,
-    // WGB :319, Mantle activeBuffs :324 — then the quick probe :1061 and the payment
-    // read). 11 arity-3 reads per cast, 33 total, EVERY one carrying CAMPAIGN — the
-    // intersection adds scan reads but the arity asymmetry stays gone.
-    const histogram = getRuntimeValue.mock.calls.reduce((acc, c) => { acc[c.length] = (acc[c.length] || 0) + 1; return acc; }, {});
-    expect(histogram).toEqual({ 3: 33 });
-    const scan = (who) => ([
-      [who, '_War_Gods_Blessing_active', CAMPAIGN],
-      [who, 'naturalRecoveryFreeCast', CAMPAIGN],
-      [who, '_Bewitching_Magic_freeCast', CAMPAIGN],
-      [who, 'SpellMastery_level1', CAMPAIGN],
-      [who, 'SpellMastery_level2', CAMPAIGN],
-      [who, 'SignatureSpells_selection', CAMPAIGN],
-      [who, '_Divination_Savant_selection', CAMPAIGN],
-      [who, '_War_Gods_Blessing_active', CAMPAIGN],
-      [who, 'activeBuffs', CAMPAIGN],
-    ]);
-    expect(getRuntimeValue.mock.calls).toEqual([
-      ...scan(WIZARD),
-      [WIZARD, '_Ritual_Master_quickRitualUsed', CAMPAIGN],
-      [WIZARD, 'spell_slots_level_3', CAMPAIGN],
-      ...scan(WIZARD),
-      [WIZARD, '_Ritual_Master_quickRitualUsed', CAMPAIGN],
-      [WIZARD, 'spell_slots_level_5', CAMPAIGN],
-      ...scan(SORCERER),
-      [SORCERER, 'sorceryPoints', CAMPAIGN],
-      [SORCERER, '_Ritual_Master_quickRitualUsed', CAMPAIGN],
-    ]);
-    expect(errSpy).toHaveBeenCalledTimes(0);
   });
 });

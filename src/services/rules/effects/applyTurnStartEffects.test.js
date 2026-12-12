@@ -1,16 +1,19 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // Turn-start orchestration owner: dispatch contract of applyTurnStartEffects
 // (via the expirations.js barrel) — guard returns, effect-type → handler
-// routing in array order, and the hasInspiration / CLA-307 / umbral_sight /
-// elder_champion / regenerate-buff / bait_and_switch lanes.
+// routing in array order (the exact-call census also pins the unconditional
+// bait_and_switch_clear trio), and the hasInspiration / CLA-307 /
+// umbral_sight / elder_champion lanes.
 // Callee internals are owned by sibling lanes: innerRadiance + Holy Nimbus
 // pre-guard + runtime merge (expirations_applyAuraDamage.test.js,
 // turnStartEffects_innerRadiance.test.js), resistance/infernal-wound/
 // constrict/whirlwind pre-playerStats seams (turnStartEffects.*.test.js),
 // topple/cloak/wild-magic/flag clears (expirations_expireStaleEffects.test.js),
-// remaining handlers (turnStartEffects_additional.test.js,
-// expirations_additional.test.js). No round-counter reads on this face;
-// round-sensitive handlers are pinned in their own lanes (no-timers policy).
+// remaining handlers incl. the regenerate-buff fallback tick + fix#356(a)
+// latch (expirations_additional.test.js), and the bait_and_switch queue
+// dispatch (clearAllExpirationEffects_additional.test.js). No round-counter
+// reads on this face; round-sensitive handlers are pinned in their own lanes
+// (no-timers policy).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -63,6 +66,7 @@ vi.mock('../../automation/handlers/spells/tashasLaughterHandler.js', () => ({
 
 import { applyTurnStartEffects } from './expirations.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { evaluateAutoExpression } from '../../combat/automation/automationExpressions.js';
 
 function resetMocks() {
   vi.clearAllMocks();
@@ -235,6 +239,10 @@ describe('applyTurnStartEffects', () => {
       setupHp(true, 10);
       await applyTurnStartEffects('TestCharacter', effects, 'TestCampaign');
       expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'currentHitPoints', 15, 'TestCampaign');
+      // The constant-5 evaluator mock makes the arithmetic blind to WHICH
+      // expression was resolved — pin that the row's own healExpression is
+      // what reaches the engine (not a hardcoded/default value).
+      expect(evaluateAutoExpression).toHaveBeenCalledWith('5', effects);
 
       setupHp(true, 18);
       await applyTurnStartEffects('TestCharacter', effects, 'TestCampaign');
@@ -244,47 +252,6 @@ describe('applyTurnStartEffects', () => {
       setupHp(false, 10);
       await applyTurnStartEffects('TestCharacter', effects, 'TestCampaign');
       expect(setRuntimeValue).toHaveBeenCalledTimes(2);
-    });
-  });
-
-  describe('regenerate buff healing', () => {
-    it('heals when regenerateActive flag is true', async () => {
-      getRuntimeValue.mockImplementation((_name, prop) => {
-        if (prop === 'regenerateActive') return true;
-        if (prop === 'hitPoints') return 20;
-        if (prop === 'currentHitPoints') return 10;
-        return null;
-      });
-
-      await applyTurnStartEffects('Target', { turnStartEffects: [] }, 'TestCampaign');
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Target',
-        'currentHitPoints',
-        11,
-        'TestCampaign'
-      );
-      // fix#356(a) count pin: exactly ONE currentHitPoints write — fallback
-      // tick is the sole writer when no typed row exists (no double-tick).
-      const hpWrites = setRuntimeValue.mock.calls.filter(c => c[1] === 'currentHitPoints');
-      expect(hpWrites).toHaveLength(1);
-    });
-  });
-
-  describe('bait_and_switch_clear turn-start effect', () => {
-    it('clears baitAndSwitch state when effect is present', async () => {
-      getRuntimeValue.mockImplementation((_name, prop) => {
-        if (prop === 'baitAndSwitchActive') return true;
-        return null;
-      });
-
-      await applyTurnStartEffects('TestCharacter', {
-        turnStartEffects: [{ type: 'bait_and_switch_clear' }]
-      }, 'TestCampaign');
-
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'baitAndSwitchActive', null, 'TestCampaign');
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'baitAndSwitchBonus', null, 'TestCampaign');
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestCharacter', 'baitAndSwitchSource', null, 'TestCampaign');
     });
   });
 });

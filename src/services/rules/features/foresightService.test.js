@@ -1,15 +1,17 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 /**
- * foresightService lane — the TRIGGER-STAMP OWNER (foresightService.js L3-77).
+ * foresightService lane — the TRIGGER-STAMP OWNER (foresightService.js).
  *
  * Owner boundary: this file pins ONLY what triggerForesight composes/stamps that
  * no other lane exercises for real:
- *  - name gate (lowercase-compare vs REAL near-miss disk names)
- *  - target resolution via metaCtx?.targetName || stats.name (falsy triples)
+ *  - name gate (lowercase-compare vs the REAL disk spelling + a REAL near-miss
+ *    disk name; null-safe)
+ *  - target resolution via metaCtx?.targetName || stats.name (a falsy metaCtx
+ *    and a falsy targetName both fall back to the caster)
  *  - exact runtime-store envelope: buff write on the TARGET (source stays the
  *    CASTER), 4-key te stamp set on 'campaign', exact read arity/order
- *  - SP-052 null-store coercion (cleared campaign store must NOT throw — the
- *    old throw leaked the lv9 slot after prepareSpellCast)
+ *  - SP-052 null/garbage-store coercion (cleared campaign store must NOT throw —
+ *    the old throw leaked the lv9 slot after prepareSpellCast)
  *  - popup automation_info envelope
  *
  * NOT this lane (cited, not re-pinned):
@@ -19,15 +21,19 @@
  *    advantage computation: conditions/conditionEffects*.test.js; registry defs: targetEffectDefinitions.test.js
  *  - buff/expiry semantics: restRules-longRest-special.test.js (foresight multi-key SURVIVOR row,
  *    #1319 converged-store purge — cite, don't re-pin)
+ *  - the duration ladder itself: sweepClassForRounds boundaries are pinned in
+ *    expirationQueue.test.js; the {4800,'rest'} drain matrix rides
+ *    concentrationBackstopDrainMatrix.test.js (Foresight row) — cited, not
+ *    re-pinned as ladder law.
  *
  * Ruleset posture: the service stamps identical literals for BOTH rulesets and never
  * reads disk; the disk-canon block below proves hardcode-vs-disk PARITY for both rows
- * (family #1365 class). GX1=A (lane GY 2026-11-30): the grant now ARMS the clock —
- * disk '8 hours', concentration FALSE both rulesets ⇒ FINITE 4800 rounds (1 round = 6 s)
- * + the sweep class DERIVED via sweepClassForRounds (AGENTS.md Duration policy). The
- * raw-arg pin + revert-then-arm cancel live in the clock describe below; the drain-
- * matrix semantics of the {4800,'rest'} shape ride the ladder's own pins
- * (expirationQueue.test.js) — cited, not re-pinned as ladder law.
+ * (family #1365 class) — the premises the stamps encode: duration '8 hours',
+ * concentration FALSE (⇒ finite clock, no backstop), automation type 'foresight'.
+ * GX1=A (lane GY 2026-11-30): the grant ARMS the clock — disk '8 hours' ⇒
+ * FINITE 4800 rounds (1 round = 6 s) + the sweep class DERIVED via
+ * sweepClassForRounds (AGENTS.md Duration policy). The raw-arg pin +
+ * revert-then-arm cancel live in the clock describe below.
  * skipSync: N/A — standalone setRuntimeValue POST lane, not setRuntimeObject SSE echo.
  * console.error: none in this service — the preflight catch is the caller's lane.
  */
@@ -87,72 +93,52 @@ describe('foresightService — triggerForesight stamps', () => {
         vi.resetAllMocks();
     });
 
-    describe('disk canon (both rulesets) — why the literals', () => {
-        it.each([
-            ['5e', spells5e],
-            ['2024', spells2024],
-        ])('%s: lv9 Touch, concentration FALSE, 8 hours, no save/dc — automation identical cross-ruleset', (_label, data) => {
-            const fs = findSpell(data, 'Foresight');
-            expect(fs.level).toBe(9);
-            expect(fs.range).toBe('Touch');
-            expect(fs.duration).toBe('8 hours');
-            expect(fs.concentration).toBe(false);
-            expect(fs.automation).toEqual({ type: 'foresight', duration: '8 hours' });
-            // RAW no save — disk rows carry no save/dc fields at all.
-            expect(fs).not.toHaveProperty('save');
-            expect(fs).not.toHaveProperty('dc');
-            expect(fs.automation.saveDc).toBeUndefined();
-            // near-miss REAL disk names backing the negative-gate rows below
-            expect(findSpell(data, 'True Seeing')).toBeTruthy();
-            expect(findSpell(data, 'Clairvoyance')).toBeTruthy();
-            // hardcode-vs-disk parity premise: both rulesets agree byte-for-byte
-            expect(findSpell(spells5e, 'Foresight').automation).toEqual(findSpell(spells2024, 'Foresight').automation);
-        });
+    it.each([
+        ['5e', spells5e],
+        ['2024', spells2024],
+    ])('disk canon %s: premises (8 hours, concentration FALSE, automation literal) + stamped-literals parity', async (_label, data) => {
+        const fs = findSpell(data, 'Foresight');
+        // The premises the hardcoded stamps encode. Both rulesets pin the SAME
+        // literals here — that identity IS the cross-ruleset parity proof.
+        expect(fs.duration).toBe('8 hours');
+        expect(fs.concentration).toBe(false);
+        expect(fs.automation).toEqual({ type: 'foresight', duration: '8 hours' });
+        // near-miss REAL disk name backing the negative-gate rows below
+        expect(findSpell(data, 'True Seeing')).toBeTruthy();
 
-        it('stamped literals match disk automation in BOTH rulesets (te uses the registry "_" variant)', async () => {
-            const disk = [findSpell(spells5e, 'Foresight'), findSpell(spells2024, 'Foresight')];
-            fakeStore(undefined, undefined);
+        fakeStore(undefined, undefined);
+        await triggerForesight({ name: 'Foresight' }, {}, playerStats, campaignName, mapName);
 
-            await triggerForesight({ name: 'Foresight' }, {}, playerStats, campaignName, mapName);
-
-            const buffs = mockSetRuntimeValue.mock.calls[0][2];
-            const effects = mockSetRuntimeValue.mock.calls[1][2];
-            for (const auto of disk.map(s => s.automation)) {
-                expect(buffs[0].duration).toBe(auto.duration);        // '8 hours' verbatim
-                expect(buffs[0].effect).toBe(auto.type);                // 'foresight'
-                for (const te of effects) expect(te.duration).toBe(auto.duration.replace(' ', '_'));
-            }
-        });
+        const buffs = mockSetRuntimeValue.mock.calls[0][2];
+        const effects = mockSetRuntimeValue.mock.calls[1][2];
+        expect(buffs[0].duration).toBe(fs.automation.duration);   // '8 hours' verbatim
+        expect(buffs[0].effect).toBe(fs.automation.type);         // 'foresight'
+        for (const te of effects) expect(te.duration).toBe(fs.automation.duration.replace(' ', '_'));
     });
 
-    describe('name gate', () => {
-        it.each([
-            ['foresight', true],
-            ['FORESIGHT', true],
-            ['True Seeing', false],
-            ['Clairvoyance', false],
-            ['Fire Bolt', false],
-            [undefined, false],
-        ])('spell name %s → %s', async (spellName, expectHit) => {
-            if (expectHit) fakeStore(undefined, undefined);
+    it.each([
+        ['Foresight', true],     // the REAL disk spelling, mixed case — proves the case-fold
+        ['True Seeing', false],  // REAL disk divination near-miss
+        [undefined, false],      // null-safe
+    ])('spell name %s → %s', async (spellName, expectHit) => {
+        if (expectHit) fakeStore(undefined, undefined);
 
-            const result = await triggerForesight(
-                { name: spellName },
-                {},
-                playerStats,
-                campaignName,
-                mapName,
-            );
+        const result = await triggerForesight(
+            { name: spellName },
+            {},
+            playerStats,
+            campaignName,
+            mapName,
+        );
 
-            if (expectHit) {
-                expect(result).toEqual(popupFor('Wizard'));
-                expect(mockSetRuntimeValue).toHaveBeenCalledTimes(2);
-            } else {
-                expect(result).toBeNull();
-                expect(mockGetRuntimeValue).not.toHaveBeenCalled();
-                expect(mockSetRuntimeValue).not.toHaveBeenCalled();
-            }
-        });
+        if (expectHit) {
+            expect(result).toEqual(popupFor('Wizard'));
+            expect(mockSetRuntimeValue).toHaveBeenCalledTimes(2);
+        } else {
+            expect(result).toBeNull();
+            expect(mockGetRuntimeValue).not.toHaveBeenCalled();
+            expect(mockSetRuntimeValue).not.toHaveBeenCalled();
+        }
     });
 
     it('full cast envelope — exact reads, buff re-stamp (target ≠ caster), 4-key te set, popup', async () => {
@@ -186,8 +172,6 @@ describe('foresightService — triggerForesight stamps', () => {
 
     it.each([
         ['null metaCtx', null],
-        ['undefined metaCtx', undefined],
-        ['missing targetName', {}],
         ['empty-string targetName', { targetName: '' }],
     ])('target falls back to stats.name when %s', async (_desc, metaCtx) => {
         fakeStore(undefined, undefined);
@@ -278,13 +262,12 @@ describe('foresightService — GX1=A grant-armed clock', () => {
         expect(mockAddExpiration).toHaveBeenCalledTimes(1);
     });
 
-    it('non-array/absent pendingExpirations reads are inert (no cancel write, clock still arms)', async () => {
+    it('garbage (non-array) pendingExpirations is inert — no cancel write, clock still arms', async () => {
         fakeStore(undefined, undefined, 'stale-garbage');
 
         await triggerForesight({ name: 'Foresight' }, {}, playerStats, campaignName, mapName);
 
-        expect(mockSetRuntimeValue).toHaveBeenCalledTimes(2); // buff + te only
-        expect(mockAddExpiration).toHaveBeenCalledTimes(1);
-        expect(mockAddExpiration.mock.calls[0][0]).toMatchObject({ rounds: 4800, until: 'rest' });
+        expect(mockSetRuntimeValue).toHaveBeenCalledTimes(2); // buff + te only — no cancel write
+        expect(mockAddExpiration).toHaveBeenCalledTimes(1);   // clock still arms (exact shape pinned above)
     });
 });

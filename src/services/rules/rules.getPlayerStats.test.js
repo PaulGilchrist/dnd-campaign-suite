@@ -1,96 +1,39 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // rules.getPlayerStats TRUNK-ORCHESTRATION lane: owns the call-ORDER and
-// integration seams of rules.js getPlayerStats (:431-569) as observable bytes —
-// NOT the segments. Segment ownership (cite, never re-run):
-//   • #1441 CLA-229 collect-before-abilities + reresolveAutomationUsesMax
-//     (:551) ordering: rules.cla229-usesMax.test.js (usesMax=3 pin cited by
-//     spellCastHandler.resourceCost.test.js:26 — untouched there).
-//   • #1442 CLA-396 saveProficiencies unconditional writer (:518) + seam-order:
-//     rules.cla396-saveProficiencies.test.js.
-//   • #1443 FT-047 ASI reconcile (:51-65) + Quiet Study append (:184-189):
-//     rules.ft047-keenMind.test.js.
-//   • #1440 CLA-181 getProficiencies2024 bonusSource=class.major wiring:
-//     rules-proficiencies.implementsOfMercy.test.js (mock-factory-completeness
-//     canon applied HERE: dataLoader factory supplies getCachedBackgroundData —
-//     previously MISSING, its try/catch consumers rules-proficiencies.js:77/:98
-//     would turn a future thunk-invoke into a silent skip).
-//   • #1254-#1259 getPlayerStats sub-cluster: proficiency tiers + HP/CC
-//     passthrough (basics #1255), feat buffs (#1256), fighting styles (#1257),
-//     computeInitiative internals (#1258), senses→senseUtils chain + speed
-//     passthrough (#1259), cloneDeep isolation + canMoveThroughCreatureSpace
-//     (#1254, rules-playerStats-advanced.test.js:164). 2024 string-action
-//     normalization + magic/utilize/craft concat: core/rules-actions.test.js:110-146
-//     + rules.helpers.test.js:176-201. Facade delegates: rules.test.js.
-//     The old CLA-209 lane in THIS file is retained+strengthened per
-//     rules-playerStats-advanced.test.js:158 ownership note.
+// integration seams of rules.js getPlayerStats as observable bytes. The two
+// full-output goldens (T1 5e / T2 2024) pin every trunk writer, so deleting or
+// reordering a trunk step flips a byte; ruleset-distinguishing mock values
+// (DEX 3 vs 4, HP 45 vs 78, module markers) kill dispatch swaps, and no golden
+// contains a pre-baked key the trunk computes.
 //
-// ORCHESTRATION ORDER MAP (observable; each step's output byte is pinned in the
-// goldens so a deleted/reordered trunk step flips a byte):
-//   :432 cloneDeep → :435 runtime Fey/Shadow seeds → :438 rules type → :440
-//   proficiency floor((lv-1)/4+2) → :444 cr.getClass (canonical persisted
-//   class.fightingStyles rides the merge) → :449 wildMagicSurgeTable → :450 rr.getRace → :451/:452
-//   raceTraits → :453 getMagicItems (5e null / 2024 [] dispatch) → :456-459
-//   2024-only senses seed + equipment passthrough → :461 initActionArrays
-//   (+class.expertise merge) → :463 getActions tuple → :466 fighting styles +
-//   sort → :468-474 allFeatures concat order → :477-481 2024-only feat/background
-//   feature lanes → :484-490 automation collectors → :491-493 languages/
-//   proficiencies/skills tuples → :497-502 placeholder filter → :512 applyFeatBuffs
-//   → :518 saveProficiencies → :520-522 free-cast writers (MI→FT→ST order pinned
-//   by automation.specialActions push order) → :525/:529 resort (maneuvers seam) →
-//   :530 saveModifiers RE-collection → :533-541 CLA-209 push after it → :543
-//   allFeatures assign → :545 abilities → :551 reresolve → :552 hitPoints →
-//   :553 carryingCapacity → :554-555 speed fold → :556 initiative → :557 AC tuple
-//   → :558-559 spellAbilities/attacks → :562 hunterPrey → :566 computeSenses
-//   (5e-only immunities/resistances + final senses write for BOTH rulesets).
+// Segment internals are owned by siblings (cite, never re-run):
+//   CLA-229 usesMax re-resolve → rules.cla229-usesMax.test.js · CLA-396
+//   saveProficiencies → rules.cla396-saveProficiencies.test.js · FT-047 ASI
+//   reconcile → rules.ft047-keenMind.test.js · CLA-181 bonusSource →
+//   rules-proficiencies.implementsOfMercy.test.js · proficiency tiers + HP/CC
+//   passthrough → core/rules-playerStats-basics.test.js · expertSkills merge →
+//   core/rules-playerStats-{featBuffs,fightingStyles-feats}.test.js ·
+//   initiative → rules-initiative.test.js · AC → rules-armorClass lanes ·
+//   speed/senses → core/rules-playerStats-senses-speed.test.js · racial traits
+//   + input isolation (cloneDeep) → core/rules-playerStats-advanced.test.js ·
+//   carryingCapacity raw law → core/rules-core.test.js · facade dispatch →
+//   rules.test.js · factory seam → rulesFactory*.test.js · maneuvers →
+//   core/maneuvers.test.js · Hunter's Prey → rules-hunterPrey.test.js.
 //
-// QUIRK SCANS (report-only, source untouched):
-//   • #1251 FIXED rules.js:394-399 (was carryingCapacity=HP in BOTH branches): the trunk
-//     now dispatches abilityCalc.getCarryingCapacity through the extended bundle
-//     (rules-core.js:23), so the goldens carry the lane's stub values 150/999 and the
-//     previously-dead getCarryingCapacity mocks at :129/:144 are LIVE trunk collaborators.
-//   • ✅ FIXED #1256 rules.js:379-391 no-op ternaries in getAbilities/getHitPoints
-//     facades (identical branches) COLLAPSED to direct getSubModules-routed calls;
-//     facade lane rules.test.js:244+ keeps the dispatch pins (goldens traverse the
-//     wrappers at :545/:552/:553).
-//   • Golden unguarded-deref: rules-initiative.js:8-9 dexAbility.bonus throws on
-//     degenerate rosters; the graph traverses :556 with the full six-ability mock
-//     rows (console untouched). Reorder mutant (:556 before :545) is killed twice
-//     over: abilities census byte + TypeError rejection.
-//   • Never-executed guards (rules.js:456-459 twin of #1443's :184-behind-uniqBy
-//     form): :457 senses=[] seed is always overwritten by :566 rr.getSenses — no
-//     output assertion can distinguish its removal (undeletable-by-test; the :566
-//     marker row kills :566 deletion only). FT free-cast dedupe guards
-//     (freeSpellAlreadyAdded :275/:307/:346) never fire with the empty-automation
-//     fixtures here; dedupe owners: cla229/#1257 lanes.
-//   • :0-swallow census (trunk-declared, untested): proficiency uses summary.level
-//     (level-less summary → NaN); applyAbilityScoreFeatIncreases computed||0.
-//   • Case gates traced: loadFeatData receives exactly '5e'/'2024' (:254) and
-//     loadBackgroundData exactly '2024' (:268) — pinned via toHaveBeenCalledWith
-//     exact args in both goldens; reconcile lowercases both sides (#1443 owns).
-//   • Mock-completeness audit (#1440 form, live graph importers): utils{getAbilityLongName
-//     ← rules.js/rules-core}; attackCalc{parseMagicItemName ← rules-armorClass,
-//     getAttacks ← rules-core}; attackCalc2024{getAttacks}; abilityCalc(2024){getAbilities,
-//     getHitPoints ← rules-core}; spellCalc(2024){getSpellAbilities}; classRules{getClass
-//     ← rules.js:444, getFeatures ← rules-actions, getRangerFeatures←rules-fightingStyles
-//     lane consumers}; raceRules{getRace,getTraits,getImmunities,getResistances,getSenses ←
-//     rules.js/rules-actions/rules-senses}; proficiencyUtils(2024){getProficiencies,
-//     getProficiencyChoiceCount ← rules-proficiencies via getSubModules}; useRuntimeState
-//     {getRuntimeValue ← rules-helpers/rules-armorClass/senseUtils/maneuvers/magicSpells};
-//     spell-utils{getSpellMaxLevel ← rules.js/rules-core}; dataLoader{loadFeatData,
-//     loadSkills,loadWildMagicSurgeTable ← rules.js; loadBackgroundData/loadFeatData ←
-//     rules-fightingStyles; loadManeuvers ← maneuvers; getCachedBackgroundData ←
-//     rules-proficiencies ADDED this pass}; featBuffService{computeAllFeatBuffs};
-//     automationService{7 names ← rules.js + evaluateAutoExpression ← rules-initiative +
-//     buildAttackInfo ← rules-fightingStyles}; elfishLineageHandler{elfishLineageSpeedBonus
-//     ← speedUtils}. Audit PASS (1 gap found + fixed: getCachedBackgroundData).
-//   • Collector/fixture freshness (cla229 lesson): every vi.fn returning objects
-//     constructs FRESH rows per call so no cross-test in-place mutation (the
-//     CLA-209 push, free-cast pushes) leaks a stale byte.
-// FIXTURE-MASKING SELF-CHECK: goldens contain NO pre-baked key the trunk computes
-// — saveProficiencies/hasPowerfulBuild/equipment/feyTouchedSpell absent from inputs;
-// ruleset-distinguishing mock values (DEX 3 vs 4, HP 45 vs 78, module markers) mean
-// a dispatch swap flips bytes. PASS declared per golden.
-// NO-CLOCK: pure synchronous compute through the mock graph; zero timers/Date.now.
+// Uniquely owned HERE: CLA-209 Powerful Build grapple-escape push surviving the
+// final saveModifiers re-collection (T3; cited by rules-playerStats-advanced) ·
+// runtime Fey/Shadow seeds → MI→FT→ST free-cast writers (T4; cited by
+// spellPreparationService.shadowTouched) · class.expertise-before-expertSkills
+// order (T5) · retired top-level fightingStyles no-lift pin (T6 — the factory
+// sibling stubs the trunk, so only this file pins the REAL trunk) · legacy "N
+// from: X" placeholder filter (T7).
+//
+// MOCK GRAPH DISCIPLINE: each vi.mock factory enumerates the COMPLETE export set
+// of its live-graph importer (a missing export turns a future thunk-invoke into
+// a silent skip — getCachedBackgroundData was such a gap); collectors return
+// FRESH rows per call so the trunk's in-place pushes (CLA-209, free-cast) can't
+// leak bytes across tests. Pure synchronous compute through the mock graph —
+// zero timers/Date.now.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import rules from './rules.js'
 
@@ -125,13 +68,13 @@ vi.mock('./core/abilityCalc.js', () => ({
     { name: 'Charisma', bonus: 0, totalScore: 10 },
   ]),
   getHitPoints: vi.fn(() => 45),
-  // #1251 FIXED: live trunk collaborator via the extended getSubModules bundle (:23).
+  // Live trunk collaborator via the extended getSubModules bundle (rules-core.js).
   getCarryingCapacity: vi.fn(() => 150),
 }))
 
 vi.mock('./core/abilityCalc2024.js', () => ({
   // Mutually-distinguishable from the 5e twin (DEX +4, HP 78): any ruleset
-  // dispatch swap at :442/:545/:552/:557 flips golden bytes.
+  // dispatch swap flips golden bytes.
   getAbilities: vi.fn(() => [
     { name: 'Strength', bonus: 1, totalScore: 12 },
     { name: 'Dexterity', bonus: 4, totalScore: 18 },
@@ -164,7 +107,7 @@ vi.mock('../character/classRules.js', () => ({
       languages: [],
       class_levels: [],
       expertise: playerSummary.class?.expertise || [],
-      // Mirrors the REAL 5e merge (classRules.js:33 lodash merge preserves
+      // Mirrors the REAL 5e merge (classRules.js lodash merge preserves
       // file-carried keys like fightingStyles).
       ...(playerSummary.class?.fightingStyles ? { fightingStyles: playerSummary.class.fightingStyles } : {}),
     })),
@@ -186,8 +129,7 @@ vi.mock('../character/classRules2024.js', () => ({
       major: playerSummary.class?.major || null,
       languages: [],
       class_levels: [],
-      // Mirrors the REAL 2024 Object.assign (classRules2024.js:97-100
-      // preserves file-carried keys like fightingStyles).
+      // Mirrors the REAL 2024 Object.assign (preserves file-carried keys).
       ...(playerSummary.class?.fightingStyles ? { fightingStyles: playerSummary.class.fightingStyles } : {}),
     })),
     getFeatures: vi.fn(() => ({
@@ -215,8 +157,8 @@ vi.mock('../character/race-rules/index.js', () => ({
       characterAdvancement: [],
     })),
     // Distinguishable markers: immunities/resistances ownership transferred to
-    // THIS file by rules-playerStats-senses-speed.test.js:6; a getImmunities/
-    // getResistances swap at rules-senses.js:21-22 flips golden bytes.
+    // THIS file by rules-playerStats-senses-speed.test.js; a getImmunities/
+    // getResistances swap at rules-senses.js flips golden bytes.
     getImmunities: vi.fn(() => ['Lightning']),
     getResistances: vi.fn(() => ['Cold']),
     getSenses: vi.fn(() => []),
@@ -236,15 +178,15 @@ vi.mock('../character/race-rules/index.js', () => ({
     })),
     getImmunities: vi.fn(() => ['Fire']),
     getResistances: vi.fn(() => ['Poison']),
-    // Marker proves the FINAL :566 write overrides the :457 [] seed AND pins
-    // the rules2024 module (vs rules5e) in the dispatch census.
+    // Marker proves the FINAL senses write overrides the early 2024 seed AND
+    // pins the rules2024 module (vs rules5e) in the dispatch census.
     getSenses: vi.fn(() => [{ name: 'Darkvision', value: '120 ft.' }]),
   },
 }))
 
 vi.mock('../character/proficiencyUtils.js', () => ({
-  // Arg-sensitive markers: skill vs non-skill lane swap at rules.js:492/:493
-  // flips golden bytes; internals owned by proficiencyUtils lanes (#1440).
+  // Arg-sensitive markers: skill vs non-skill lane swap flips golden bytes;
+  // internals owned by the proficiencyUtils lanes.
   getProficiencies: vi.fn((_playerStats, skill) => (skill ? [2, ['Athletics']] : [4, ['Bagpipes']])),
   getProficiencyChoiceCount: vi.fn(() => 0),
 }))
@@ -265,9 +207,9 @@ vi.mock('../shared/spell-utils.js', () => ({
   getSpellMaxLevel: vi.fn(() => 9),
 }))
 
-// COMPLETE export set for every live-graph importer (see header audit);
-// getCachedBackgroundData ADDED this pass (#1440 mock-completeness form —
-// consumed at rules-proficiencies.js:77/:98 inside try/catch).
+// COMPLETE export set for every live-graph importer (header mock-discipline
+// note): getCachedBackgroundData was a past gap — consumers inside try/catch
+// would turn a missing export into a silent skip.
 vi.mock('../ui/dataLoader.js', () => ({
   loadFeatData: vi.fn(async () => ({ abilityScoreIncreases: [], proficiencies: [], features: [] })),
   loadSkills: vi.fn(async () => []),
@@ -285,9 +227,9 @@ vi.mock('../character/featBuffService.js', () => ({
   })),
 }))
 
-// Fresh automation object per call (cla229 lesson): the CLA-209 push and the
-// free-cast writers mutate automation.specialActions in-place; a shared literal
-// would leak rows across tests and fake-kill reorder mutants.
+// Fresh automation object per call: the CLA-209 push and the free-cast writers
+// mutate automation.specialActions in-place; a shared literal would leak rows
+// across tests and fake-kill reorder mutants.
 vi.mock('../combat/automation/automationService.js', () => ({
   collectAutomationFromFeatures: vi.fn(() => ({
     passives: [],
@@ -312,7 +254,7 @@ vi.mock('../automation/handlers/class-other/elfishLineageHandler.js', () => ({
   handle: vi.fn(),
 }))
 
-// Fresh top-level summary per call (#1441/43 fresh-object discipline).
+// Fresh top-level summary per call (fresh-object discipline).
 const makeSummary = (overrides = {}) => ({
   name: 'Trunk Fighter',
   rules: '5e',
@@ -343,16 +285,13 @@ describe('rules.getPlayerStats trunk orchestration', () => {
   })
 
   // T1 — golden census, 5e direction. Exact full output: every trunk writer
-  // (:432-:566) contributes a pinned byte; deleting/reordering any step flips
-  // at least one key. Owns immunities/resistances at rules-root (transferred
-  // by rules-playerStats-senses-speed.test.js:6, formerly :290 toBeDefined).
-  // class.fightingStyles: ['Defense'] exercises the canonical persisted shape
-  // riding the cr.getClass merge into the golden (the former top-level
-  // fightingStyles→class lift step is DELETED per the no-legacy
-  // fightingStyles migration — bug-rulesfactory-wipes-fightingstyles-mapping;
-  // end-to-end survival through the factory re-assignment is pinned by
-  // rulesFactory.fightingStyles.test.js; Defense itself adds NO AC without
-  // armor, rules-armorClass.js:21 — so AC stays 10+DEX).
+  // contributes a pinned byte; deleting/reordering any step flips at least one
+  // key. Owns immunities/resistances at rules-root (transferred by
+  // rules-playerStats-senses-speed.test.js). class.fightingStyles: ['Defense']
+  // exercises the canonical persisted shape riding the cr.getClass merge (the
+  // former top-level lift is DELETED per the no-legacy migration — survival
+  // through the factory is pinned by rulesFactory.fightingStyles.test.js;
+  // Defense itself adds NO AC without armor, so AC stays 10+DEX).
   it('5e golden: every trunk step contributes exact bytes in fixed order', async () => {
     const result = await getStats(makeSummary({
       class: { name: 'Fighter', subclass: { name: 'Champion' }, fightingStyles: ['Defense'] },
@@ -405,13 +344,13 @@ describe('rules.getPlayerStats trunk orchestration', () => {
         { name: 'Charisma', bonus: 0, totalScore: 10 },
       ],
       hitPoints: 45,
-      // #1251 FIXED: facade now dispatches abilityCalc.getCarryingCapacity — this is the
-      // lane's 5e mock stub value (was the 45 HP-defect echo). rules-core.test.js:96-118
-      // owns the honest raw-law twin against the real module.
+      // Facade dispatches abilityCalc.getCarryingCapacity — lane stub value;
+      // rules-core.test.js owns the honest raw-law twin against the real module.
       carryingCapacity: 150,
       speed: 30,
       initiative: 3,
-      // computeInitiative boolean flags (:31-:43) — trunk bytes, internals #1258.
+      // computeInitiative boolean flags — trunk bytes, internals owned by
+      // rules-playerStats-initiative.test.js.
       initiativeAdvantage: false,
       noSurprise: false,
       unseenAttackerAdvantageNegate: false,
@@ -428,13 +367,12 @@ describe('rules.getPlayerStats trunk orchestration', () => {
     expect(loadFeatData).toHaveBeenCalledWith('5e')
   })
 
-  // T2 — golden census, 2024 direction (distinct fixture per #1348/#1442 form:
-  // level 9 → PB 4, DEX +4, marker modules). Kills every 2024-only trunk step:
-  // :456-459 equipment passthrough (5e golden lacks the key), :453 magicItems
-  // [] (vs 5e null), :477-481 addBackgroundFeatures traversal (null data →
-  // allFeatures unchanged), bonusSource=class.major eager deref :119-126,
-  // :566 final senses override of the :457 seed, and the 5e-only ABSENCE of
-  // immunities/resistances keys.
+  // T2 — golden census, 2024 direction (distinct fixture: level 9 → PB 4,
+  // DEX +4, marker modules). Kills every 2024-only trunk step: equipment
+  // passthrough (5e golden lacks the key), magicItems [] (vs 5e null),
+  // background-feature traversal (null data → allFeatures unchanged),
+  // bonusSource=class.major eager deref, the final senses override of the
+  // early seed, and the 5e-only ABSENCE of immunities/resistances keys.
   it('2024 golden: ruleset-specific writers and module dispatch exact bytes', async () => {
     const result = await getStats(makeSummary({
       rules: '2024',
@@ -489,8 +427,7 @@ describe('rules.getPlayerStats trunk orchestration', () => {
         { name: 'Charisma', bonus: 0, totalScore: 10 },
       ],
       hitPoints: 78,
-      // #1251 FIXED: 2024 branch dispatches getCarryingCapacity — lane mock stub value
-      // (was the 78 HP-defect echo).
+      // 2024 branch dispatches getCarryingCapacity — lane mock stub value.
       carryingCapacity: 999,
       speed: 30,
       initiative: 4,
@@ -498,8 +435,8 @@ describe('rules.getPlayerStats trunk orchestration', () => {
       noSurprise: false,
       unseenAttackerAdvantageNegate: false,
       armorClass: 16,
-      // Ordering canary: AC (:557) consumes the :545 abilities — Monk WIS +2
-      // (rules-armorClass.js:13-17) is absent if abilities aren't computed yet.
+      // Ordering canary: AC consumes the previously computed abilities — Monk
+      // WIS +2 is absent if abilities aren't computed yet.
       armorClassFormula: 'Monk Wisdom Bonus (2) + Unarmored AC (10) + Dexterity Bonus (4)',
       spellAbilities: { spellcastingAbility: 'WIS' },
       attacks: [{ name: 'Quarterstaff' }],
@@ -509,11 +446,11 @@ describe('rules.getPlayerStats trunk orchestration', () => {
     expect(loadBackgroundData).toHaveBeenCalledWith('2024')
   })
 
-  // T3 — CLA-209 (owned here, cited by rules-playerStats-advanced.test.js:158):
-  // the Powerful Build grapple-escape modifier pushed at :533-541 must SURVIVE
-  // the final saveModifiers re-collection at :530. Exact one-element census:
-  // moving the push above :530 yields [] (collector mock), duplicating it yields
-  // length 2, deleting :451 applyPowerfulBuild loses hasPowerfulBuild.
+  // T3 — CLA-209 (owned here, cited by rules-playerStats-advanced): the
+  // Powerful Build grapple-escape modifier pushed AFTER the final saveModifiers
+  // re-collection must SURVIVE it. Exact one-element census: moving the push
+  // above the re-collection yields [] (collector mock), duplicating it yields
+  // length 2, deleting applyPowerfulBuild loses hasPowerfulBuild.
   it('CLA-209: Powerful Build grapple-escape modifier survives the final saveModifiers re-collection', async () => {
     const result = await getStats(makeSummary({
       name: 'Goliath Test',
@@ -541,14 +478,12 @@ describe('rules.getPlayerStats trunk orchestration', () => {
     }])
   })
 
-  // T4 — free-cast writer seam :520-522 (sole owner: no lane pins the trunk
-  // invocation of addMagicInitiateFreeCasts/addFeyTouchedFreeCast/
-  // addShadowTouchedFreeCasts; ft035/#1257/#1443 own feature-collection
-  // internals). Fey/Shadow seeds must flow from the runtime store at :435 to
-  // the writers, so the whole chain is pinned: runtime → seed keys → exact
-  // specialActions rows (resort order) → automation.specialActions push order
-  // MI→FT→ST. Deleting :435 drops FT+ST rows; deleting :520/:521/:522 drops
-  // exactly one row each; reordering flips the automation census.
+  // T4 — free-cast writer seam (sole owner: no lane pins the trunk invocation
+  // of addMagicInitiateFreeCasts/addFeyTouchedFreeCast/addShadowTouchedFreeCasts;
+  // ft035/#1257 lanes own feature-collection internals). Fey/Shadow seeds must
+  // flow from the runtime store to the writers, so the whole chain is pinned:
+  // runtime → seed keys → exact specialActions rows (resort order) →
+  // automation.specialActions push order MI→FT→ST.
   it('free-cast seam: runtime seeds flow to MI→FT→ST writers in pinned push order', async () => {
     runtimeStore.set('feyTouchedSpell', 'Faerie Fire')
     runtimeStore.set('shadowTouchedSpell', 'Blur')
@@ -557,8 +492,8 @@ describe('rules.getPlayerStats trunk orchestration', () => {
       magicInitiateInstances: [{ class: 'Cleric', level1Spell: 'Toll the Dead' }],
     }))
 
-    expect([result.feyTouchedSpell, result.shadowTouchedSpell]).toEqual(['Faerie Fire', 'Blur'])
-    expect(result.specialActions.map((a) => a.name)).toEqual(['Fey Magic', 'Level 1 Spell [Instance 1]', 'Shadow Magic'])
+    expect(result.feyTouchedSpell).toBe('Faerie Fire')
+    expect(result.shadowTouchedSpell).toBe('Blur')
     expect(result.specialActions).toStrictEqual([
       {
         name: 'Fey Magic',
@@ -587,26 +522,25 @@ describe('rules.getPlayerStats trunk orchestration', () => {
   })
 
   // T5 — expertise assembly seam: class.expertise merges at initActionArrays
-  // (:117-119, :461) BEFORE expertSkills pushes at applyProficiencyFeatBuffs
-  // (:83-89, :512). Exact ordered census kills both deletions AND the :461/
-  // :512 swap. expertSkills merge semantics owned by rules-playerStats-
-  // featBuffs.test.js:214 + rules-playerStats-fightingStyles-feats.test.js:338
+  // BEFORE expertSkills pushes at applyProficiencyFeatBuffs. Exact ordered
+  // census kills both deletions AND the merge-order swap. expertSkills merge
+  // semantics owned by rules-playerStats-featBuffs/-fightingStyles-feats
   // (they feed expertise via summary, not class.expertise — no cross-pin).
-  it('expertise seam: class.expertise (:461) lands before expertSkills (:512)', async () => {
+  it('expertise seam: class.expertise lands before expertSkills', async () => {
     const result = await getStats(makeSummary({
       class: { name: 'Rogue', subclass: { name: 'Thief' }, expertise: ['Stealth'] },
       expertSkills: ['Perception'],
     }))
 
     expect(result.expertise).toStrictEqual(['Stealth', 'Perception'])
-    expect(result.proficiencies).toStrictEqual(['Bagpipes'])
   })
 
   // T6 — no-legacy pin (bug-rulesfactory-wipes-fightingstyles-mapping): the
   // top-level fightingStyles→class.fightingStyles lift step is DELETED. A
   // summary carrying ONLY the retired top-level shape must reach no consumer:
-  // the clone keeps the inert byte, class gains no fightingStyles key
-  // (toStrictEqual below). Re-adding a lift at either seam flips this pin.
+  // the clone keeps the inert byte, class gains no fightingStyles key.
+  // Re-adding a lift at either seam flips this pin. (The factory sibling's
+  // no-legacy test stubs the trunk, so only this file pins the REAL trunk.)
   it('retired top-level fightingStyles shape grants nothing to class', async () => {
     const result = await getStats(makeSummary({ fightingStyles: ['Defense'] }))
 
@@ -618,5 +552,26 @@ describe('rules.getPlayerStats trunk orchestration', () => {
       class_levels: [],
       expertise: [],
     })
+  })
+
+  // T7 — legacy placeholder filter: proficiencies persisted from older saves as
+  // "N from: X" choice placeholders (the shape raceBuffService emits) are
+  // stripped on load; real entries pass through and the skill lane is untouched
+  // (the filter only cleans the tool/gear lane). The extra real entry makes the
+  // pin non-vacuous: a dead override would yield ['Bagpipes'] alone, a deleted
+  // filter would keep the placeholders. The mock override is restored in-test
+  // so the graph stays pristine for any test appended after this one.
+  it('strips legacy "N from: X" placeholder proficiencies on load', async () => {
+    const { getProficiencies } = await import('../character/proficiencyUtils.js')
+    getProficiencies.mockImplementation((_playerStats, skill) => (skill
+      ? [2, ['Athletics']]
+      : [4, ['Bagpipes', "Healer's Tools", '3 from: Musical Instruments', '1 from: Arcana, History']]))
+
+    const result = await getStats(makeSummary())
+
+    expect(result.proficiencies).toStrictEqual(['Bagpipes', "Healer's Tools"])
+    expect(result.skillProficiencies).toStrictEqual(['Athletics'])
+
+    getProficiencies.mockImplementation((_playerStats, skill) => (skill ? [2, ['Athletics']] : [4, ['Bagpipes']]))
   })
 })
