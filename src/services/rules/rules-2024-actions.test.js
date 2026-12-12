@@ -1,16 +1,20 @@
-// @maintained-by-ai 2026-10-21
-// Lane: rules-actions.js getActions2024 vs the 5e twin (same file, getActions5e).
-// #1435 CLOSED: both arms now share requireArray (rules-actions.js:12-19) and the
-// player-first uniqBy order, so this lane pins 2024-side PARITY of the guard table:
-//   - 5e throws on all four channels not-an-array: rules.helpers.test.js:197-220
-//     and core/rules-error-handling.test.js:38-61 (both fixtures are rules:'5e').
-//   - 2024 magic/utilize/craft folding + full-set dedup/sort: core/rules-actions.test.js:127
-//   - 2024 string normalization all five channels: core/rules-actions.test.js:159, rules.helpers.test.js:176-201
-//   - facade identity + language channels: core/rules-languages.test.js, core/rules-core.test.js:73
-// getActions is pure merge/dedup/sort — zero-dice, zero-store (getRuntimeValue is
-// imported by rules-helpers for mergeAutomationSpecialActions only, never invoked
-// here). Only stubbed seams: classRules/classRules2024/raceRules feature providers
-// (true collaborators with their own lanes: classRules2024.test.js, race-rules/).
+// @maintained-by-ai 2026-12-12
+// Lane: rules-actions.js getActions2024 vs its 5e twin (same file, getActions5e) —
+// the 2024-side PARITY of the shared boundary guard (#1435) and the player-first
+// dedup law (#1435(b)). Pure merge/dedup/sort: zero dice, zero store, zero fs.
+// Stubbed seams: classRules/classRules2024/raceRules feature providers — true
+// collaborators with their own lanes (classRules2024.test.js, race-rules/).
+//
+// NOT re-pinned here (owned elsewhere, verified 2026-12-12):
+//   - 5e guard bytes + console.error + short-circuit order: rules.helpers.test.js
+//     ("getActions 5e guard table"); 5e null-per-channel: core/rules-error-handling.test.js.
+//   - 2024 magic/utilize/craft folding + cross-source dedup/sort (actions and
+//     specialActions channels, incl. absent-key optionality): core/rules-actions.test.js
+//     ("2024: folds magic/utilize/craft ...").
+//   - 2024 string normalization: core/rules-actions.test.js ("2024: normalizes string
+//     actions ...") + rules.helpers.test.js ("getActions 2024 string channels").
+//   - 5e merge/first-wins with property preservation (actions channel):
+//     core/rules-actions.test.js ("5e: merges playerStats ...").
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../character/classRules.js', () => ({
@@ -48,7 +52,7 @@ const stats = (overrides = {}) => ({
   ...overrides,
 });
 
-describe('rules.getActions 2024 guard + precedence parity with 5e twin (#1435 closed)', () => {
+describe('rules.getActions 2024 parity with the 5e twin', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     classRules.getFeatures.mockReturnValue(emptyCats());
@@ -63,108 +67,81 @@ describe('rules.getActions 2024 guard + precedence parity with 5e twin (#1435 cl
     ${'bonusActions'}
     ${'reactions'}
     ${'specialActions'}
-  `('#1435 fixed: 2024 required-array guard fires on $field for null and undefined — parity with the 5e throw table (rules.helpers.test.js:197-220)', ({ field }) => {
-    for (const bad of [null, undefined]) {
-      const playerStats = stats({ rules: '2024' });
-      delete playerStats[field];
-      if (bad === null) playerStats[field] = null;
-      expect(() => rules.getActions(playerStats, {})).toThrow(`Missing array: ${field} for TestCharacter`);
-    }
-  });
-
-  it.each`
-    field
-    ${'actions'}
-    ${'bonusActions'}
-    ${'reactions'}
-    ${'specialActions'}
-  `('#1348 both-arms throw matching text shape: truthy-non-array $field now THROWS at the boundary in BOTH rulesets (was: 2024 ternary guard-hole passing garbage downstream)', ({ field }) => {
-    for (const garbage of ['not an array', {}, () => {}, new Map()]) {
-      for (const ruleset of ['2024', '5e']) {
-        const playerStats = stats({ rules: ruleset });
-        playerStats[field] = garbage;
-        expect(() => rules.getActions(playerStats, {})).toThrow(`Missing array: ${field} for TestCharacter`);
+  `('boundary guard #1435: $field throws "Missing array: $field for TestCharacter" on null/undefined/truthy non-arrays in BOTH rulesets — identical bytes', ({ field }) => {
+    // The 5e-only console.error bytes and guard short-circuit order are owned by
+    // rules.helpers.test.js; this lane pins that 2024 throws the SAME message at
+    // the same seam (the old 2024 ternary guard-hole passed garbage downstream).
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      for (const bad of [null, undefined, 'not an array', {}]) {
+        for (const ruleset of ['2024', '5e']) {
+          const playerStats = stats({ rules: ruleset });
+          playerStats[field] = bad;
+          expect(() => rules.getActions(playerStats, {})).toThrow(
+            `Missing array: ${field} for TestCharacter`,
+          );
+        }
       }
+    } finally {
+      errSpy.mockRestore();
     }
   });
 
-  it('2024 falsy bonusActions/reactions THROW (flipped from the old :73-90 tolerance pin — 5e parity, guard-hole closed #1435); optional magic/utilize/craft channels still default to []', () => {
-    expect(() => rules.getActions(
-      stats({ rules: '2024', bonusActions: null }), {},
-    )).toThrow(new Error('Missing array: bonusActions for TestCharacter'));
-    expect(() => rules.getActions(
-      stats({ rules: '2024', reactions: undefined }), {},
-    )).toThrow(new Error('Missing array: reactions for TestCharacter'));
+  it('2024: class features merge into bonusActions/reactions and characterAdvancement passes through — every channel sorted alphabetically', () => {
+    // Complements core/rules-actions.test.js, which owns the 2024 merge proof for
+    // the actions/specialActions channels (magic/utilize/craft folding); the
+    // bonusActions/reactions/characterAdvancement channels are pinned here.
+    classRules2024.getFeatures.mockReturnValue({
+      ...emptyCats(),
+      bonusActions: [{ name: 'Second Wind' }],
+      reactions: [{ name: 'Reaction Strike' }],
+      characterAdvancement: [{ name: 'Ability Score Improvement' }],
+    });
 
-    // magic/utilize/craft remain OPTIONAL (no 5e-twin counterpart): absent is []-by-contract,
-    // pinned by core/rules-actions.test.js:127 folding.
-    const [actions, bonusActions, reactions] = rules.getActions(
+    const [, bonusActions, reactions, , characterAdvancement] = rules.getActions(
       stats({
         rules: '2024',
-        actions: [{ name: 'Attack' }],
-        magicActions: [{ name: 'Cast a Spell' }],
+        bonusActions: [{ name: 'Cunning Action' }],
+        reactions: [{ name: 'Opportunity Attack' }],
       }),
       {},
     );
-    expect(actions.map((a) => a.name)).toEqual(['Attack', 'Cast a Spell']);
-    expect(bonusActions).toEqual([]);
-    expect(reactions).toEqual([]);
-  });
 
-  it('#1435 valid-array parity: 2024 merge/dedup/sort unchanged by the shared strict guard', () => {
-    classRules2024.getFeatures.mockReturnValue({
-      ...emptyCats(),
-      bonusActions: [{ name: 'Second Wind' }, { name: 'Cunning Action' }],
-    });
-    const [, bonusActions, reactions] = rules.getActions(
-      stats({ rules: '2024', bonusActions: [{ name: 'Cunning Action' }], reactions: [{ name: 'Opportunity Attack' }] }),
-      {},
-    );
     expect(bonusActions).toEqual([{ name: 'Cunning Action' }, { name: 'Second Wind' }]);
-    expect(reactions).toEqual([{ name: 'Opportunity Attack' }]);
+    expect(reactions).toEqual([{ name: 'Opportunity Attack' }, { name: 'Reaction Strike' }]);
+    expect(characterAdvancement).toEqual([{ name: 'Ability Score Improvement' }]);
   });
 
-  it('#1435(b) FIXED precedence: duplicate-name special action resolves to the PLAYER row in 2024 too — player-first is disk-law in all four channels, both rulesets', () => {
+  it('#1435(b): same-name collision resolves to the PLAYER row with all properties kept — player-fed channels, BOTH rulesets', () => {
     classRules.getFeatures.mockReturnValue({
       ...emptyCats(),
       actions: [{ name: 'Attack', description: '5e feature attack' }],
+      bonusActions: [{ name: 'Quickened', description: '5e feature quick' }],
       specialActions: [{ name: 'Rally', description: '5e feature rally' }],
     });
     classRules2024.getFeatures.mockReturnValue({
       ...emptyCats(),
       actions: [{ name: 'Attack', description: '2024 feature attack' }],
+      bonusActions: [{ name: 'Quickened', description: '2024 feature quick' }],
       specialActions: [{ name: 'Rally', description: '2024 feature rally' }],
     });
 
-    // 2024: player-mapped rows list FIRST in actions (:49-:50) AND specialActions
-    // (:79-:80) — uniqBy first-wins keeps the PLAYER row in both channels. The pre-fix
-    // features-first ordering (:71-:74 old bytes, feature 'Rally' beat 'player rally')
-    // was the documented inversion; captured pre-fix winner: {"name":"Rally","description":"2024 feature rally"}.
-    const [actions2024, bonusActions2024, , specialActions2024] = rules.getActions(
-      stats({
-        rules: '2024',
-        actions: [{ name: 'Attack', description: 'player attack' }],
-        bonusActions: [{ name: 'Quickened', description: 'player quick' }],
-        specialActions: [{ name: 'Rally', description: 'player rally' }],
-      }),
-      {},
-    );
-    expect(actions2024).toEqual([{ name: 'Attack', description: 'player attack' }]);
-    expect(bonusActions2024).toEqual([{ name: 'Quickened', description: 'player quick' }]);
-    expect(specialActions2024).toEqual([{ name: 'Rally', description: 'player rally' }]);
+    // Player rows are concatenated FIRST in every player-fed channel of both arms,
+    // so uniqBy first-wins keeps the player-owned row. The pre-fix 2024 ordering
+    // (features-first) made the FEATURE row win — captured winner was
+    // {"name":"Rally","description":"2024 feature rally"}.
+    const playerRows = (ruleset) => stats({
+      rules: ruleset,
+      actions: [{ name: 'Attack', description: 'player attack' }],
+      bonusActions: [{ name: 'Quickened', description: 'player quick' }],
+      specialActions: [{ name: 'Rally', description: 'player rally' }],
+    });
 
-    // 5e twin, same names: player row wins in ALL channels (rules-actions.js:101-:104).
-    const [actions5e, bonusActions5e, , specialActions5e] = rules.getActions(
-      stats({
-        rules: '5e',
-        actions: [{ name: 'Attack', description: 'player attack' }],
-        bonusActions: [{ name: 'Quickened', description: 'player quick' }],
-        specialActions: [{ name: 'Rally', description: 'player rally' }],
-      }),
-      {},
-    );
-    expect(actions5e).toEqual([{ name: 'Attack', description: 'player attack' }]);
-    expect(bonusActions5e).toEqual([{ name: 'Quickened', description: 'player quick' }]);
-    expect(specialActions5e).toEqual([{ name: 'Rally', description: 'player rally' }]);
+    for (const ruleset of ['2024', '5e']) {
+      const [actions, bonusActions, , specialActions] = rules.getActions(playerRows(ruleset), {});
+      expect(actions).toEqual([{ name: 'Attack', description: 'player attack' }]);
+      expect(bonusActions).toEqual([{ name: 'Quickened', description: 'player quick' }]);
+      expect(specialActions).toEqual([{ name: 'Rally', description: 'player rally' }]);
+    }
   });
 });

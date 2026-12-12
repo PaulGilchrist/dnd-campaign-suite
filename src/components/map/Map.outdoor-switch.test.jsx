@@ -1,20 +1,20 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-12
 // ─── Lane: Map CONTAINER — outdoor mapName switch (#798) ─────────────────────
 // OWNED here (only this deep tree can prove):
-//   • outdoor → outdoor switch remounts HexMap so its real useMapLoader
-//     re-runs: load fires for the NEW name with exact bytes, rendered
-//     content becomes the NEW map's, and stale rows of the OLD map are gone.
-//     Pre-fix (#798 red capture): Map.jsx rendered <HexMap> with no key, the
-//     hook's never-reset isInitialized guard (hex-map useMapLoader :161)
-//     early-returned the deps effect (:186 arm dead), and the flip produced
-//     NO load call for the new name — the old map's terrain/pois stayed on
-//     screen. Fix: key={mapName} on <HexMap> in Map.jsx (:351).
+//   • outdoor → outdoor switch remounts HexMap (key={mapName}) so its real
+//     useMapLoader re-runs: load fires for the NEW name with exact bytes,
+//     rendered content becomes the NEW map's, stale rows of the OLD map are
+//     gone, and the toolbar MOUNT census shows a SECOND mount — a prop-churn
+//     "fix" without the key cannot pass. Pre-fix (#798 red capture): Map.jsx
+//     rendered <HexMap> with no key, the hook's never-reset isInitialized
+//     guard (hex-map useMapLoader :161) early-returned the deps effect
+//     (:186 arm dead), and the flip produced NO load call for the new name —
+//     the old map's terrain/pois stayed on screen.
+//     Stable-mapName law rides the same test: re-renders of an unchanged name
+//     load exactly once (moot-key) and flush no saves.
 //   • late-resolve generation pin: a load for the OLD name resolving after
 //     the flip settles into the UNMOUNTED old instance (setState no-op) —
 //     it must not repaint the new map nor persist the old map's bytes.
-//   • single-mount unchanged: same mapName across re-renders loads exactly
-//     once and — dirty gate (backlog 2026-10-26) — flushes ZERO saves with no
-//     edits (envelope exactness on real edits owned by useMapLoader.api).
 //
 // Cited to owners (never re-driven here):
 //   outdoor dispatch props-down / mount census ..... Map.test.jsx #922 T4
@@ -23,10 +23,16 @@
 //   late-resolve-after-unmount (hook level) ......... useMapLoader.api canary
 //   SSE connection primitive .......................... subscriber #915
 //
+// Old→new (this pass): 3 tests → 2 — the single-mount-quiet test's load-once
+//   leg folded into the flip test (its execution path is a strict prefix of
+//   the flip test's; its zero-save leg is owned by useMapLoader.api), and the
+//   toolbar census probe now pushes MOUNT-ONLY ([] deps via a ref) so the
+//   census truly proves remount instead of also counting prop updates.
+//
 // MapsManager / App-level switching is out of this lane's frame: everything
 // below drives <Map> directly, campaign is 'test-campaign'.
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const H = vi.hoisted(() => ({
@@ -254,12 +260,15 @@ vi.mock('../hex-map/POILayer.jsx', () => ({
     },
 }));
 vi.mock('../hex-map/HexMapToolbar.jsx', async () => {
-    const { useEffect } = await import('react');
+    const { useEffect, useRef } = await import('react');
     const HexToolbarProbe = ({ mapName, displayName }) => {
-        // Mount census: pushed once per HexMapToolbar MOUNT, so an
-        // outdoor→outdoor flip that does NOT remount HexMap is observable
-        // (pre-fix: 'vale-b.json' renders as a prop update, never mounts).
-        useEffect(() => { H.toolbarMounts.push(mapName); }, [mapName]);
+        // Mount census ([] deps): pushed once per HexMapToolbar MOUNT —
+        // prop updates do NOT count — so an outdoor→outdoor flip that does
+        // not remount HexMap (missing key={mapName}) is observable as a
+        // census of one, not two (pre-fix: 'vale-b.json' renders as a prop
+        // update, never mounts).
+        const nameRef = useRef(mapName);
+        useEffect(() => { H.toolbarMounts.push(nameRef.current); }, []);
         return <div data-testid="hex-toolbar"><span data-testid="hex-display-name">{displayName}</span></div>;
     };
     return { default: HexToolbarProbe };
@@ -366,9 +375,14 @@ describe('Map — outdoor mapName switch (#798)', () => {
         H.payloadB = payloadB();
     });
 
-    it('A→B flip reloads: load fires for B with exact bytes and rendered content becomes B (stale A rows gone)', async () => {
+    it('stable mapName loads once; A→B flip remounts and reloads B (exact bytes, stale rows gone, zero saves)', async () => {
         const { rerender } = render(mapEl(MAP_A));
         await waitFor(() => expect(screen.getByTestId('hex-display-name')).toHaveTextContent('Vale of A'));
+        expect(loadCallsFor(MAP_A)).toEqual([[CAMPAIGN, MAP_A]]);
+
+        // Moot-key law: re-renders of the SAME name must not reload.
+        rerender(mapEl(MAP_A));
+        rerender(mapEl(MAP_A));
         expect(loadCallsFor(MAP_A)).toEqual([[CAMPAIGN, MAP_A]]);
 
         // Flip the mapName prop on the still-mounted <Map> (GM map switch).
@@ -386,8 +400,8 @@ describe('Map — outdoor mapName switch (#798)', () => {
         const lastTerrain = H.terrain[H.terrain.length - 1];
         expect(lastTerrain).toEqual(payloadB().terrain);
 
-        // HexMapToolbar mounted once per map name (remount census): B's
-        // toolbar MOUNTED, not merely re-rendered with a new prop.
+        // Remount census (mount-only probe): B's toolbar MOUNTED as a second
+        // instance — a prop-update "fix" without key={mapName} cannot pass.
         expect(H.toolbarMounts).toEqual([MAP_A, MAP_B]);
 
         // Save sanity (dirty gate, backlog 2026-10-26): a zero-edit A→B flip
@@ -408,9 +422,10 @@ describe('Map — outdoor mapName switch (#798)', () => {
         await waitFor(() => expect(screen.getByTestId('hex-display-name')).toHaveTextContent('Vale of B'));
         const savesAfterB = [...H.saveCalls];
 
-        // A's straggler now resolves with A's bytes.
+        // A's straggler now resolves with A's bytes; the act flush makes any
+        // (wrongly) applied repaint/persist deterministic instead of a race.
         await waitFor(() => expect(H.resolveA).toBeTruthy());
-        await waitFor(() => { H.resolveA(); });
+        await act(async () => { H.resolveA(); });
 
         // B stays B: content, terrain bytes and persisted snapshots unchanged.
         expect(screen.getByTestId('hex-display-name')).toHaveTextContent('Vale of B');
@@ -418,26 +433,6 @@ describe('Map — outdoor mapName switch (#798)', () => {
         expect(screen.getByText('Bastion B')).toBeInTheDocument();
         expect(H.terrain[H.terrain.length - 1]).toEqual(payloadB().terrain);
         expect(H.saveCalls).toEqual(savesAfterB);
-        expect(saveCallsFor(MAP_A)).toHaveLength(0);
-    });
-
-    it('single-mount flow is quiet: stable mapName loads once and writes nothing without edits', async () => {
-        const { rerender } = render(mapEl(MAP_A));
-        await waitFor(() => expect(screen.getByTestId('hex-display-name')).toHaveTextContent('Vale of A'));
-
-        rerender(mapEl(MAP_A));
-        rerender(mapEl(MAP_A));
-
-        // Guard/moot-key unchanged: exactly one load + one toolbar mount for A.
-        expect(loadCallsFor(MAP_A)).toEqual([[CAMPAIGN, MAP_A]]);
-        expect(loadCallsFor(MAP_B)).toHaveLength(0);
-        expect(H.toolbarMounts).toEqual([MAP_A]);
-
-        // Dirty gate (backlog 2026-10-26): the loaded snapshot seeds the
-        // persistence baseline — re-renders of a stable, unedited map emit
-        // ZERO saves (previously one mount-flush envelope save; envelope
-        // exactness on real edits stays pinned in the hook api lane).
-        await new Promise((resolve) => setTimeout(resolve, 50));
         expect(saveCallsFor(MAP_A)).toHaveLength(0);
     });
 });

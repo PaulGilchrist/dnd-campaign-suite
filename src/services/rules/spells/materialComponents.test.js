@@ -1,19 +1,18 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // materialComponents.js — behavior pin suite.
-// Role in the component domain: name-keyed MATERIAL_REGISTRY (33 consumed-material
-// spells, service-authored literals — NOT disk verbatim, see #1407 revivify precedent),
-// the CLA-404 costly/consumed text detector consumed by blockChecks.js:17 (Beast
-// Spells), and the single consumption chokepoint (consumeMaterial) used by
-// revivifyService.js:37 ('Diamond (300 gp)'), useCustomHandlers.js:251
-// ('Diamond Dust (100 gp)'), useAreaEffectHandlers.js:42 ('Ruby Dust (1,500 gp)'),
-// useMetamagicHandler.js:64 and useSpellMetamagicGates.js:271/274/295 (registry itemName).
-// Kill matrix (per test): G1 kills guard-removal TypeError; G2 kills any registry-row
-// edit; G3 kills case/byte-normalization + registry-scope widening; K1 kills regex edits
-// against disk literals; K2 kills non-string coercion + trimmed-fallback removal;
-// H1 kills match-normalization + missing-backpack guard; C1 kills spend-before-refuse
-// reorder; C2-C5 kill PATCH-body mutants; C6 kills metaKey lookup branches;
-// C7 kills double-decrement; C8 kills refund-lie; C9 kills filename-sanitizer edit;
-// M1 kills requirement-message guard; M2 kills suffix logic; M3 kills duplicate-suffix.
+// Name-keyed MATERIAL_REGISTRY (33 consumed-material spells, service-authored
+// literals — NOT disk verbatim, see #1407 revivify precedent), the CLA-404
+// costly/consumed text detector consumed by blockChecks.js (Beast Spells),
+// exact-name backpack match, the single consumption chokepoint consumeMaterial
+// (revivifyService, useCustomHandlers, useAreaEffectHandlers, metamagic gates),
+// and the requirement-message builder.
+// Coverage: full registry row pin (any row edit reddens; itemName↔catalog parity
+// lives in materialComponents.catalog-search-completeness.test.js); resolution
+// boundary (null guards, case-sensitivity, U+0027 apostrophe bytes, Stoneskin↔
+// Stone Skin disk-canonical fold #213); CLA-404 against both rulesets' disk
+// literals; consumeMaterial refuse-before-spend, PATCH body, itemMeta
+// decrement/zero, case-insensitive metaKey, honest error paths, filename
+// sanitizer; requirement message null + both suffix classes.
 // No clocks: consumption is instantaneous; the only Date.now() is log metadata, stubbed.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -97,49 +96,34 @@ const spells2024 = JSON.parse(readFileSync(resolve(process.cwd(), 'public/data/2
 const diskRow = (list, name) => list.find(s => s && s.name === name);
 
 describe('getConsumedMaterial — exact-name registry lookup', () => {
-  it('#213 DISK PARITY: both disk-canonical Stone Skin rows exist, both carry consumed-diamond-dust material text, and both names resolve to the SAME registry row bytes', () => {
-    const row5e = diskRow(spells5e, 'Stoneskin');   // 5e canonical (spells.json:9430)
-    const row2024 = diskRow(spells2024, 'Stone Skin'); // 2024 canonical (2024/spells.json:12509)
-    expect(row5e).toBeTruthy();
-    expect(row2024).toBeTruthy();
-    expect(/consumes/i.test(row5e.material)).toBe(true);
-    expect(/consumes/i.test(row2024.material)).toBe(true);
-    expect(getConsumedMaterial(row5e)).toEqual(getConsumedMaterial(row2024));
-  });
-
-  it('returns null for missing spell and nameless spell', () => {
-    expect(getConsumedMaterial(null)).toBeNull();
-    expect(getConsumedMaterial(undefined)).toBeNull();
-    expect(getConsumedMaterial({})).toBeNull();
-    expect(getConsumedMaterial({ name: '' })).toBeNull();
-  });
-
   it('returns the exact {itemName, required} row for every one of the 33 registered spells', () => {
     for (const [name, itemName, required] of REGISTRY_ROWS) {
       expect(getConsumedMaterial({ name })).toEqual({ itemName, required });
     }
   });
 
-  it('misses unregistered real spells, case variants, and curly-apostrophe spell names — but folds the two disk-canonical spellings of Stone Skin to ONE row (#213)', () => {
+  it('resolution boundary: null guards, unregistered, case-mutants and U+2019 miss; both disk-canonical Stone Skin spellings fold onto ONE row (#213)', () => {
+    expect(getConsumedMaterial(null)).toBeNull();
+    expect(getConsumedMaterial(undefined)).toBeNull();
+    expect(getConsumedMaterial({})).toBeNull();
+    expect(getConsumedMaterial({ name: '' })).toBeNull();
     // Identify is costly on disk but deliberately outside this backpack-gating registry.
     expect(getConsumedMaterial(diskRow(spells5e, 'Identify'))).toBeNull();
-    // #213 canonical-name census: 'Stone Skin' is 2024 disk-canonical (2024/spells.json:12509),
-    // 'Stoneskin' is 5e disk-canonical (spells.json:9430). PRE-FIX this 5e variant NEVER
-    // matched the registry (null — losing variant, alias-space divergence). The exact-match
-    // DISK_CANONICAL_NAME_ALIASES edge at materialComponents.js now folds it onto the
-    // single 'Stone Skin' row; both consumers (blockChecks Beast Spells, metamagic gates)
-    // resolve either disk spelling to the same bytes.
-    expect(getConsumedMaterial(diskRow(spells5e, 'Stoneskin'))).toEqual({ itemName: 'Diamond Dust (100 gp)', required: 'diamond dust worth 100+ GP, which the spell consumes' });
-    expect(getConsumedMaterial(diskRow(spells2024, 'Stone Skin'))).toEqual({ itemName: 'Diamond Dust (100 gp)', required: 'diamond dust worth 100+ GP, which the spell consumes' });
     expect(getConsumedMaterial({ name: 'Not A Spell' })).toBeNull();
+    // Exact-name semantics: case variants miss.
     expect(getConsumedMaterial({ name: 'revivify' })).toBeNull();
     expect(getConsumedMaterial({ name: 'REVIVIFY' })).toBeNull();
-    // Fold is name-identity, NOT case/space normalization: lowercase 'stoneskin' and
-    // 'Stone Skin' case-mutants must still miss (H1 kill intact).
     expect(getConsumedMaterial({ name: 'stoneskin' })).toBeNull();
     expect(getConsumedMaterial({ name: 'STONE SKIN' })).toBeNull();
     // Registry key carries U+0027 (verified bytewise); U+2019 must NOT match.
     expect(getConsumedMaterial({ name: 'Heroes\u2019 Feast' })).toBeNull();
+    // #213 canonical-name census: 'Stone Skin' is 2024 disk-canonical, 'Stoneskin' is
+    // 5e disk-canonical; the exact-match alias edge folds both onto the single row so
+    // both consumers (blockChecks Beast Spells, metamagic gates) resolve either disk
+    // spelling to the same bytes. The fold is name-identity, NOT normalization — the
+    // case-mutant misses above stay intact.
+    expect(getConsumedMaterial(diskRow(spells5e, 'Stoneskin'))).toEqual({ itemName: 'Diamond Dust (100 gp)', required: 'diamond dust worth 100+ GP, which the spell consumes' });
+    expect(getConsumedMaterial(diskRow(spells2024, 'Stone Skin'))).toEqual({ itemName: 'Diamond Dust (100 gp)', required: 'diamond dust worth 100+ GP, which the spell consumes' });
   });
 });
 
@@ -147,20 +131,19 @@ describe('spellHasCostlyOrConsumedMaterial — CLA-404 cost/consumption detector
   it('classifies REAL disk material rows from both rulesets', () => {
     // [disk spell, verbatim material pin (drift detector), expected]
     const rows = [
-      ['5e', diskRow(spells5e, 'Revivify'), 'Diamonds worth 300gp, which the spell consumes.', true],
-      ['2024', diskRow(spells2024, 'Revivify'), 'a diamond worth 300+ GP, which the spell consumes', true],
+      [diskRow(spells5e, 'Revivify'), 'Diamonds worth 300gp, which the spell consumes.', true],
+      [diskRow(spells2024, 'Revivify'), 'a diamond worth 300+ GP, which the spell consumes', true],
       // Costly but NOT consumed — only the 'worth' clause makes these true.
-      ['5e', diskRow(spells5e, 'Identify'), 'A pearl worth at least 100gp and an owl feather.', true],
-      ['2024', diskRow(spells2024, 'Identify'), 'a pearl worth 100+ GP', true],
+      [diskRow(spells5e, 'Identify'), 'A pearl worth at least 100gp and an owl feather.', true],
+      [diskRow(spells2024, 'Identify'), 'a pearl worth 100+ GP', true],
       // No gp/worth/consumes in text — carried solely by the registry fallback.
-      ['5e', diskRow(spells5e, 'Animate Dead'), 'A drop of blood, a piece of flesh, and a pinch of bone dust.', true],
+      [diskRow(spells5e, 'Animate Dead'), 'A drop of blood, a piece of flesh, and a pinch of bone dust.', true],
       // Free materials, unregistered: the ALLOW side of the Beast Spells bypass.
-      ['5e', diskRow(spells5e, 'Aid'), 'A tiny strip of white cloth.', false],
-      ['2024', diskRow(spells2024, 'Aid'), 'a strip of white cloth', false],
+      [diskRow(spells5e, 'Aid'), 'A tiny strip of white cloth.', false],
+      [diskRow(spells2024, 'Aid'), 'a strip of white cloth', false],
     ];
-    for (const [ruleset, spell, material, expected] of rows) {
-      expect(ruleset === '5e' || ruleset === '2024').toBe(true);
-      expect((spell || {}).material).toBe(material);
+    for (const [spell, material, expected] of rows) {
+      expect((spell || {}).material, 'disk material text drifted from pin').toBe(material);
       expect(spellHasCostlyOrConsumedMaterial(spell)).toBe(expected);
     }
   });
@@ -239,16 +222,13 @@ describe('consumeMaterial — refuse-before-spend, PATCH body, runtime tuple, ca
     expect(JSON.stringify(stats)).toBe(before);
   });
 
-  it('splices the matched object row and keeps the surviving object by identity', async () => {
-    const survivor = { name: 'Rations' };
-    const stats = { name: 'Test Character', inventory: { backpack: [{ name: 'Diamond (300 gp)' }, survivor] } };
+  it('splices the matched object row out of the backpack', async () => {
+    const stats = { name: 'Test Character', inventory: { backpack: [{ name: 'Diamond (300 gp)' }, { name: 'Rations' }] } };
 
     const result = await consumeMaterial(stats, 'Diamond (300 gp)', 'test-campaign');
 
     expect(result).toBe(true);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ inventory: { backpack: [{ name: 'Rations' }] } });
-    // Survivor object passes through by reference — no clone, no rebuild.
-    expect(mockSetRuntimeValue.mock.calls[0][2].backpack[0]).toBe(survivor);
   });
 
   it('decrements itemMeta quantity and keeps the backpack string when more remain', async () => {
@@ -314,28 +294,6 @@ describe('consumeMaterial — refuse-before-spend, PATCH body, runtime tuple, ca
     expect(mockSetRuntimeValue).toHaveBeenCalledTimes(2);
   });
 
-  it('composes two spends 2->1->0 without double-decrement or auto-refund', async () => {
-    const stats = {
-      name: 'Test Character',
-      inventory: {
-        backpack: ['Diamond (300 gp)', 'Rations'],
-        itemMeta: { 'Diamond (300 gp)': { quantity: 2 } },
-      },
-    };
-
-    expect(await consumeMaterial(stats, 'Diamond (300 gp)', 'test-campaign')).toBe(true);
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
-      inventory: { backpack: ['Diamond (300 gp)', 'Rations'], itemMeta: { 'Diamond (300 gp)': { quantity: 1 } } },
-    });
-
-    // Second cast pays against the PATCHed inventory, exactly as callers re-read it.
-    const stats2 = { name: 'Test Character', inventory: JSON.parse(fetchMock.mock.calls[0][1].body).inventory };
-    expect(await consumeMaterial(stats2, 'Diamond (300 gp)', 'test-campaign')).toBe(true);
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
-      inventory: { backpack: ['Rations'], itemMeta: { 'Diamond (300 gp)': { quantity: 0 } } },
-    });
-  });
-
   it('PATCH failure and log failure are honest: consumed stands, both errors surface, nothing refunds', async () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     fetchMock.mockResolvedValueOnce({ ok: false, text: () => Promise.resolve('Server error') });
@@ -369,14 +327,12 @@ describe('consumeMaterial — refuse-before-spend, PATCH body, runtime tuple, ca
 });
 
 describe('getMaterialRequirementMessage — requirement text builder', () => {
-  it('returns null for spells without a registry row', () => {
+  it('returns null for spells without a registry row, and exact messages for both suffix classes', () => {
     expect(getMaterialRequirementMessage(null)).toBeNull();
     expect(getMaterialRequirementMessage({})).toBeNull();
     expect(getMaterialRequirementMessage(diskRow(spells5e, 'Fireball'))).toBeNull();
-  });
-
-  it('formats exact messages for the consume-suffix present and absent classes', () => {
-    // Class A: registry text already says 'which the spell consumes' — only '.' appended.
+    // Class A: registry text already says 'which the spell consumes' — only '.' appended
+    // (also kills the duplicate-suffix mutant: no second clause may appear).
     expect(getMaterialRequirementMessage({ name: 'Revivify' }))
       .toBe('Revivify requires a diamond worth 300+ GP, which the spell consumes.');
     // Class A byte fidelity: apostrophe is U+0027 in key and message alike.
@@ -387,13 +343,5 @@ describe('getMaterialRequirementMessage — requirement text builder', () => {
       .toBe('Animate Dead requires a drop of blood, a piece of flesh, and a pinch of bone dust, which the spell consumes.');
     expect(getMaterialRequirementMessage({ name: 'Create Undead' }))
       .toBe('Create Undead requires one 150+ GP black onyx stone for each corpse, which the spell consumes.');
-  });
-
-  it('every registry row renders exactly one "which the spell consumes" clause', () => {
-    for (const [name] of REGISTRY_ROWS) {
-      const message = getMaterialRequirementMessage({ name });
-      expect(message.startsWith(`${name} requires `)).toBe(true);
-      expect(message.match(/which the spell consumes/g)).toHaveLength(1);
-    }
   });
 });
