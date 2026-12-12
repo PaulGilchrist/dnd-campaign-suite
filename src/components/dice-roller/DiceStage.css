@@ -1,0 +1,107 @@
+/*
+ * DiceStage.css — the rolled-die overlay: a fixed full-window transparent
+ * stage above page content. Z band (pinned by DiceStage.stacking.test.js):
+ * above the sidebar (100) and every content chrome so the die flies over the
+ * whole app, below the modal tier (1000+) so dialogs cover the die — the same
+ * posture the dnd-tools dice stage shipped with. Only the projected hit-box
+ * over the die takes pointer events, so the page stays usable while a die is
+ * on screen. Rides the theme tokens so dark/light faces stay consistent.
+ */
+
+.dice-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  pointer-events: none;
+}
+
+.dice-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.dice-hit {
+  position: absolute;
+  padding: 0;
+  background-color: transparent;
+  border: none;
+  border-radius: 50%;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.dice-hit:focus-visible {
+  outline: 2px solid var(--border-color-focus);
+  outline-offset: 2px;
+}
+
+.dice-result {
+  position: absolute;
+  transform: translateX(-50%);
+  padding: 2px 12px;
+  background-color: var(--background-color-card);
+  border: 1px solid var(--border-color);
+  border-radius: 999px;
+  color: var(--color-text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 150ms;
+  pointer-events: none;
+}
+
+.dice-result.shown {
+  opacity: 1;
+}
+
+.dice-stage-message {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background-color: var(--background-color-error);
+  border: 1px solid var(--border-color-error);
+  border-radius: 8px;
+  color: var(--color-text);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* The error chip is the one part of the stage that takes pointer events: a
+ * failed roll has no die to click, so this button (and Escape) is the only
+ * way to clear it. Mirrors .dice-hit's pointer-events opt-in over the
+ * pointer-events:none stage. */
+.dice-stage-message-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background-color: transparent;
+  border: none;
+  border-radius: 50%;
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.dice-stage-message-close:hover {
+  color: var(--color-hover);
+  background-color: var(--background-color-card-hover);
+}
+
+.dice-stage-message-close:focus-visible {
+  outline: 2px solid var(--border-color-focus);
+  outline-offset: 1px;
+}

@@ -57,6 +57,18 @@ export const CUE_URLS = {
     'weather-snow': '/audio/weather-snow.wav',
     'weather-wind': '/audio/weather-wind.wav',
     'weather-extreme': '/audio/weather-extreme.wav',
+    // Dice-tray cues (3D dice stage, ported from dnd-tools — Kenney "Casino
+    // Audio" pack, CC0): the throw when the die leaves the tray, three clack
+    // variants so the tumble never sounds machine-gunned, the landing thud and
+    // the settle click. Fired through the diceCues adapter by the scene's
+    // animation timeline; every gate above (sfx-enabled, volume, Sound Owner,
+    // unlock) applies unchanged. MP3s, not WAVs — Safari has no Ogg Vorbis.
+    'dice-throw': '/audio/dice/throw.mp3',
+    'dice-clack-1': '/audio/dice/clack-1.mp3',
+    'dice-clack-2': '/audio/dice/clack-2.mp3',
+    'dice-clack-3': '/audio/dice/clack-3.mp3',
+    'dice-thud': '/audio/dice/thud.mp3',
+    'dice-settle': '/audio/dice/settle.mp3',
 };
 
 // localStorage pref slots (per-client UI settings, theme-toggle idiom).

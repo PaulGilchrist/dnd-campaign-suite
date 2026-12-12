@@ -368,7 +368,7 @@ All campaign state lives as JSON files under `public/campaigns/<name>/` — plai
 
 - **Retroactive advantage/disadvantage:** clicking an ability/save/skill rolls **two d20s behind the scenes**; after the result appears, Advantage/Disadvantage togglets let you *then* decide which applies. Forced disadvantage (e.g. Frightened) shows a purple badge and locks to the lower die.
 - **Attacks:** clicking a hit bonus rolls against the current target's AC; on a hit the damage auto-rolls and applies (crit doubles the dice); resistance/immunity notices appear.
-- **Dice tray** (sidebar): d4–d100 quick rolls in a popup (press Escape to dismiss).
+- **Dice tray** (sidebar): d4–d100 quick rolls as a thrown 3D die — it tumbles across the table, lands face-up with its number to the camera, and stays there until you click it (the result badge rides under the die; every roll is logged to the campaign log). The d100 throws a real percentile pair — two d10s, tens and ones. Dice sounds ride the same Sound Effects toggle as the combat cues.
 - **Spell sheets, actions, custom actions:** everything dice-related comes from defined sheet content — to roll something bespoke, add it as a custom action.
 - **Music panel:** five moods (Town, Outdoors, Combat, Dungeon, Tavern) — selecting a mood auto-plays an ambience track, with pause/volume and per-mood track editing. Every mood **opens with bundled CC0 beds committed in the app itself** (an offline, internet-less table has sound on first boot — no downloads, no uploads), followed by YouTube-backed alternates; you can also upload **locally-hosted audio files** per campaign from the track editor (mp3/ogg/m4a/wav served from the GM's machine).
 - **Spell overlays, rulers, items:** see §11.
@@ -392,7 +392,7 @@ The turn-admin hotkeys only work on the GM's localhost screen — a player's key
 
 - **Enter** commits inline edits (renames, inline HP/initiative, saves)
 - **Escape** closes modals and cancels renames
-- Any keypress dismisses dice popups and the avatar viewer
+- Any keypress dismisses the avatar viewer; a thrown die is dismissed by clicking it (Escape only clears the dice asset-error chip)
 - **Cmd/Ctrl + Enter** submits a note to the campaign log
 
 ---

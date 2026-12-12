@@ -63,11 +63,20 @@ describe('asset census', () => {
     it('one-shots are ≤1 s (ceremonial cues ≤1.5 s) and the weather beds are 4–7 s loops (16-bit mono PCM header)', () => {
         const ceremonial = new Set(['levelup', 'player-death']);
         for (const [key, url] of Object.entries(CUE_URLS)) {
-            const wav = readFileSync(join(process.cwd(), 'public', url.slice(1)));
-            expect(wav.subarray(0, 4).toString()).toBe('RIFF');
-            expect(wav.readUInt16LE(22), `${key} is mono`).toBe(1);
-            const rate = wav.readUInt32LE(24);
-            const seconds = wav.readUInt32LE(40) / (rate * 2);
+            const buf = readFileSync(join(process.cwd(), 'public', url.slice(1)));
+            if (url.endsWith('.mp3')) {
+                // Dice cues ship as MP3 (Kenney CC0 pack — Safari-safe): no
+                // PCM header to parse, so lock presence + a real MP3/ID3 start.
+                expect(buf.length, `${key} non-empty`).toBeGreaterThan(0);
+                const isId3 = buf.subarray(0, 3).toString() === 'ID3';
+                const isFrameSync = buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+                expect(isId3 || isFrameSync, `${key} MP3 header`).toBe(true);
+                continue;
+            }
+            expect(buf.subarray(0, 4).toString()).toBe('RIFF');
+            expect(buf.readUInt16LE(22), `${key} is mono`).toBe(1);
+            const rate = buf.readUInt32LE(24);
+            const seconds = buf.readUInt32LE(40) / (rate * 2);
             if (key.startsWith('weather')) {
                 expect(seconds, `${key} loop length`).toBeGreaterThanOrEqual(4);
                 expect(seconds).toBeLessThanOrEqual(7);
@@ -101,6 +110,12 @@ describe('cue map / decoder', () => {
             'weather-snow': '/audio/weather-snow.wav',
             'weather-wind': '/audio/weather-wind.wav',
             'weather-extreme': '/audio/weather-extreme.wav',
+            'dice-throw': '/audio/dice/throw.mp3',
+            'dice-clack-1': '/audio/dice/clack-1.mp3',
+            'dice-clack-2': '/audio/dice/clack-2.mp3',
+            'dice-clack-3': '/audio/dice/clack-3.mp3',
+            'dice-thud': '/audio/dice/thud.mp3',
+            'dice-settle': '/audio/dice/settle.mp3',
         });
     });
 

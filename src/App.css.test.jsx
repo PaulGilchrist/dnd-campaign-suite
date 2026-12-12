@@ -486,7 +486,6 @@ describe('App.css', () => {
       ['components/common/ConditionChoiceModal.css', '.cc-overlay'],
       ['components/common/ConcentrationPromptModal.css', '.cnp-overlay'],
       ['components/common/popup.css', '.popup-overlay'],
-      ['components/sidebar/DiceTray.css', '.dice-tray-popup-overlay'],
       ['components/initiative/EffectAdder.css', '.ea-overlay'],
       ['components/initiative/QuickMonsterSpawn.css', '.qms-overlay'],
       ['components/encounter/MonsterCardModal.css', '.mc-overlay'],
