@@ -1,14 +1,18 @@
-// @maintained-by-ai 2026-11-27 — deterministic full-mock lane over the stable
+// @maintained-by-ai 2026-12-13 — deterministic full-mock lane over the stable
 // handle() trigger-dispatch table, the generic save / no-save paths, the generic
 // damage-application envelope (save-prompt + save-result wiring), resource-cost
 // validation (Focus Points + uses), Physicians' Touch poison fail-rider, Energy
-// Redirection and CLA-297 Retaliation. Test-trim audit 2026-11-27: multi-call
-// re-harness tests split into single-branch/it.each legs (full-shape popup/log
-// toEqual, exact zero-spend mock.calls censuses, frozen Date.now, gate-order
-// short-circuit pins, lane defaults re-installed in beforeEach); the Spear
-// direct-match dispatch leg dropped (stronger-owned by reactiveStrike sibling);
-// the two save-success skip tests merged; foreign-promptId + no-combat-context
-// legs added. Listener strays swept in afterEach (shared mock promptId).
+// Redirection and CLA-297 Retaliation. Test-trim audit 2026-12-13 (44→39):
+// dropped the FT-103 'other trigger never consults isPolearmWeapon' leg (the
+// generic no-save dispatch pin below catches the same mutation), the Energy
+// 'chosen types is null' row (same Array.isArray coercion branch as the bare
+// string row), the no-melee 'null' row (identical to undefined under `|| []`),
+// the target-refusal '{}' row (same !targetInfo?.target branch as null), and
+// 'applies nothing on save failure when damageExpression is missing' (the
+// alsoInflicts fail row carries NO damageExpression and pins the exact
+// [commit, condition] log census — a broken guard adds a roll row and fails
+// it). Energy save-success log upgraded to the full-shape toEqual census
+// matching the fail leg.
 //
 // TRIO MAP on reactionDamageHandler.js (test-trim audit 2026-10-15):
 // - THIS file owns the generic save-type/no-save paths, Energy Redirection
@@ -16,27 +20,20 @@
 //   CLA-297 Retaliation (damage_from_adjacent_creature — sole handler home).
 // - reactionDamageHandler.reactiveStrike.test.js owns FT-103
 //   creature_enters_reach_while_holding_polearm: full gate lane there, incl.
-//   the honest empty-equipped holding refusal ('refuses with no polearm
-//   equipped...') — the old main-lane 'returns popup when isPolearmWeapon
-//   returns false' never reached isPolearmWeapon (rig had no inventory) and
-//   was REMOVED here; its full-pin home is that merged sibling test.
+//   the honest empty-equipped holding refusal — this file keeps only the two
+//   findEquippedPolearmAttack fallback legs the sibling's rigs never reach.
 // - reactionDamageHandler.handOfHarm.test.js owns the CLA-158 holder-hit save
 //   trigger creature_within_5ft_hits_on_attack_roll. Its canonical shed pins
 //   live HERE and stay: 'builds the DC, arms the save listener with exact
 //   config, returns the popup, and logs the full ability_use row' and
-//   'applies zero damage and zero targetEffects when the save succeeds' (the
-//   former separate damage/targetEffects success tests merged, same branch). The standalone-Flurry FP test was
-//   removed (held-Flurry specialActions mock inert — no flurry branch remains
-//   in consumeResourceCost); the generic-path FP-write pin folded into
-//   'charges 1 Focus Point before the prompt opens', handOfHarm keeps its own
-//   'charges 1 Focus Point on commit'.
+//   'applies zero damage and zero targetEffects when the save succeeds'.
+//   handOfHarm keeps its own holder-lane 'charges 1 Focus Point on commit';
+//   the generic non-holder FP-write pin lives HERE.
 // - CLA-361 Thought Shield: canonical lane lives in
 //   src/services/rules/combat/applyDamage.thoughtShield.test.js — SAME
-//   handle(), 16 tests over every gate refusal, latch, and persist leg, with a
-//   MUTATING applyDamageToTarget mock so persistence is actually verified.
-//   The main-file CLA-361 block (4 tests) was removed as full duplication —
-//   its cs-mutation guard was vacuous under the no-op {} mock. Amendment to
-//   the trio-map comment lines in both sibling files: forward-flagged 2026-10-15.
+//   handle(), every gate refusal, latch, and persist leg, with a MUTATING
+//   applyDamageToTarget mock so persistence is actually verified.
+//   No CLA-361 block in this file.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { handle } from './reactionDamageHandler.js';
 
@@ -180,9 +177,13 @@ describe('reactionDamageHandler', () => {
     // FT-103 dispatch legs ONLY — the full gate/latch/economy lane lives in
     // reactionDamageHandler.reactiveStrike.test.js (which stronger-covers the
     // direct equipped-row match and the melee-over-thrown preference; the old
-    // third 'Spear direct match' leg here was dropped as its duplicate).
-    // Weapon-classification truth lives in polearmUtils.test.js —
-    // isPolearmWeapon is mocked here, so only CONSULTS + row-selection legs pin.
+    // 'Spear direct match' leg was dropped as its duplicate, and the
+    // 'other trigger never consults isPolearmWeapon' leg as a duplicate of the
+    // generic no-save dispatch pin below — under a dispatch mutation that rig
+    // hits the FT-103 target refusal, so the generic test already fails).
+    // Weapon-classification truth lives in
+    // polearmUtils.test.js — isPolearmWeapon is mocked here, so only CONSULTS
+    // + row-selection legs pin.
     describe('creature_enters_reach_while_holding_polearm dispatch legs (FT-103)', () => {
         function armedPolearmRig() {
             resolveTarget.mockResolvedValue({ target: { name: 'Bandit 1' } });
@@ -232,25 +233,6 @@ describe('reactionDamageHandler', () => {
             });
             expect(isPolearmWeapon.mock.calls).toEqual([['Glaive +2'], ['Glaive']]);
         });
-
-        it('routes a non-polearm trigger through the generic path without consulting isPolearmWeapon', async () => {
-            findLastAttack.mockResolvedValue({ attackerName: 'Enemy' });
-            const longsword = { name: 'Longsword', type: 'Action', range: 5, damage: '1d8+3' };
-            const ps = makePlayerStats({
-                inventory: { equipped: ['Longsword'] },
-                attacks: [longsword],
-            });
-            const action = makeAction({ automation: { trigger: 'other_trigger' } });
-
-            const result = await handle(action, ps, 'test-campaign', null, []);
-
-            // The FT-103 gate is trigger-keyed — any other trigger never reaches it.
-            expect(result).toEqual({
-                type: 'attack_roll',
-                payload: { attack: longsword, targetName: 'Enemy', sourceName: 'Reaction Strike' },
-            });
-            expect(isPolearmWeapon.mock.calls).toEqual([]);
-        });
     });
 
     describe('damage_taken_of_chosen_resistance_type trigger (Energy Redirection)', () => {
@@ -294,10 +276,11 @@ describe('reactionDamageHandler', () => {
 
         // Gate census: ctx reads 0 before the combat-context gate, 1 after it;
         // the chosen-types popup carries `automation`, the mid-chain refusers
-        // do not (source shape asymmetry, pinned).
+        // do not (source shape asymmetry, pinned). Empty-array and non-array
+        // (bare string) chosen types cover both refusal branches of
+        // getChosenResistanceTypes (length-0 vs Array.isArray coercion).
         it.each([
             { label: 'chosen types is empty', chosen: [], csCalls: 0, description: 'Reaction Strike requires you to have chosen damage types for Energy Resistances.', withAutomation: true },
-            { label: 'chosen types is null', chosen: null, csCalls: 0, description: 'Reaction Strike requires you to have chosen damage types for Energy Resistances.', withAutomation: true },
             { label: 'chosen types is a bare string', chosen: 'Fire', csCalls: 0, description: 'Reaction Strike requires you to have chosen damage types for Energy Resistances.', withAutomation: true },
             { label: 'no combat context exists', chosen: ['Fire'], cs: null, csCalls: 1, description: 'No combat context available.' },
             { label: 'no recent attack exists', chosen: ['Fire'], cs: {}, lastAttack: null, csCalls: 1, description: "No recent attack found. Energy Redirection requires you to have taken damage of a type you've chosen resistance against." },
@@ -417,9 +400,16 @@ describe('reactionDamageHandler', () => {
             const response = await result.payload.onTargetSelected('Goblin');
 
             expect(applyDamageToTarget.mock.calls).toEqual([]);
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                description: 'TestHero redirects Fire energy to Goblin. Goblin succeeded their DEX save (DC 10) and took 0 Fire damage.',
-            }));
+            expect(addEntry.mock.calls).toEqual([[
+                'test-campaign', {
+                    type: 'ability_use',
+                    characterName: 'TestHero',
+                    abilityName: 'Reaction Strike',
+                    description: 'TestHero redirects Fire energy to Goblin. Goblin succeeded their DEX save (DC 10) and took 0 Fire damage.',
+                    targetName: 'Goblin',
+                    timestamp: FROZEN_NOW,
+                },
+            ]]);
             expect(response).toEqual({
                 type: 'popup',
                 payload: {
@@ -490,9 +480,10 @@ describe('reactionDamageHandler', () => {
             });
         });
 
+        // Empty covers the no-attack refusal; undefined covers the `|| []`
+        // guard on a character with no attacks row (null is the same coercion).
         it.each([
             { label: 'empty', attacks: [] },
-            { label: 'null', attacks: null },
             { label: 'undefined', attacks: undefined },
         ])('refuses with the no-melee-attack popup when attacks is $label', async ({ attacks }) => {
             const ps = makePlayerStats({ attacks });
@@ -665,11 +656,8 @@ describe('reactionDamageHandler', () => {
     });
 
     describe('saveType path - target and resource validation', () => {
-        it.each([
-            { label: 'resolveTarget returns null', armed: null },
-            { label: 'resolveTarget returns no target row', armed: {} },
-        ])('refuses requiring a target when $label — no prompt, zero spend', async ({ armed }) => {
-            resolveTarget.mockResolvedValue(armed);
+        it('refuses requiring a target when resolveTarget returns null — no prompt, zero spend', async () => {
+            resolveTarget.mockResolvedValue(null);
 
             const result = await handle(saveAction(), makePlayerStats(), 'test-campaign', null);
 
@@ -917,24 +905,10 @@ describe('reactionDamageHandler', () => {
             expect(addEntry.mock.calls.length).toBe(1); // commit row only
         });
 
-        it('applies nothing on save failure when damageExpression is missing', async () => {
-            const action = saveAction();
-            resolveTarget.mockResolvedValue({ target: { name: 'Enemy' } });
-            getCombatContext.mockResolvedValue({ creatures: [] });
-
-            await handle(action, makePlayerStats(), 'test-campaign', null);
-
-            window.dispatchEvent(new CustomEvent('save-result', {
-                detail: { promptId: 'test-prompt-id', success: false },
-            }));
-            await flush();
-
-            expect(rollExpression.mock.calls).toEqual([]);
-            expect(applyDamageToTarget.mock.calls).toEqual([]);
-            expect(setRuntimeValue.mock.calls).toEqual([]);
-            expect(addEntry.mock.calls.length).toBe(1); // commit row only
-        });
-
+        // Carries alsoInflicts but NO damageExpression and pins the exact
+        // [commit, condition] census — this also pins the `!damageExpression`
+        // early-return guard in applyFailDamage (a broken guard would inject a
+        // roll row here and fail the toEqual).
         it('appends the full targetEffect row and a condition log on save failure when alsoInflicts exists', async () => {
             const action = saveAction({ alsoInflicts: 'frightened' });
             resolveTarget.mockResolvedValue({ target: { name: 'Enemy' } });

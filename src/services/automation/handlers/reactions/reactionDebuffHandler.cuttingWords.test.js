@@ -1,49 +1,55 @@
-// @maintained-by-ai 2026-11-27 — CLA-071: Cutting Words — debuff CONTENT &
+// @maintained-by-ai 2026-12-13 — CLA-071: Cutting Words — debuff CONTENT &
 // WORDING lane (non-latch sibling).
 //
 // reactionDebuffHandler octet — lane: CUTTING WORDS content (default route →
-// handleBardicRoll → handleAttackRollDebuff / handleDamageDebuff /
-// appendAttackOutcomeLines / attackRollHtml; automation/index.js
-// `reaction_debuff` → handle → DEFAULT_EFFECT_ROUTE). This file owns the
-// popup composition as FULL-SHAPE toEqual literals: d20-hit→MISS display,
-// hit-outcome prose branches ("now misses!" + healed line, "No damage event
-// found to reverse", "already missed — no effect"), the primaryDamage-fallback
-// heal leg (total 0 + primary 10 routes to the ATTACK lane because
-// gateBardicReaction's isDamageLane watches damageTypes/totalDamage, not
-// primary — the both-legs census of reverseHitDamage's `healAmount > 0`),
-// damage-reduction wording incl. the max(0) floor and the null-heal-result
-// shape (no "HP:" suffix), the 1d6 die-size pin (level-3 class_levels lookup),
-// the bardic-uses exhaustion early exit (the only no-uses_expression budget
-// channel in the octet — the uses_expression-channel refusal copy is
-// .earlyExits.test.js), and the generic ability_use tail row (DEFAULT_EFFECT_
-// ROUTE, tail:null — the only file pinning that seam, both alive and
-// rejecting-log-channel legs).
+// handleBardicRoll → handleAttackRollDebuff / handleDamageDebuff → generic
+// ability_use tail; automation/index.js `reaction_debuff` → handle →
+// DEFAULT_EFFECT_ROUTE). This file owns the popup composition as FULL-SHAPE
+// toEqual literals: the attack-lane heal leg (total 0 + primary 10 routes to
+// the ATTACK lane because gateBardicReaction's isDamageLane watches
+// damageTypes/totalDamage, not primary — the healed-amount prose + non-null
+// defenderHp ON THIS ROUTE are pinned only here; the exact heal ARGS ride
+// .cuttingWords.latch.test.js on the same fixture), the damage-lane wording
+// (reduction + healed line + HP-suffix; the max(0) floor and the null-heal-
+// result shape with no HP-suffix), the 1d6 die-size pin (level-3 class_levels
+// lookup), the generic ability_use tail row (DEFAULT_EFFECT_ROUTE, tail:null —
+// the only file pinning that row's FULL shape; latch pins only its count), the
+// applied-response survivor leg on a rejected tail-log write (latch owns the
+// refusal-side survivor), and the bardicUsesMax front-door exhaustion channel
+// (the only no-uses_expression budget channel in the octet — earlyExits owns
+// the uses_expression-channel refusal, uses.test.js the stamp side).
 //
-// Seam map: .attacksVsAlly.test.js header carries the full octet map. Not
-// restated here: "Attack still hits." + d20-floor-at-1 + AC-dash and the
-// no-recent-roll/mismatch exits → defaultPath.test.js; shield/target/null-
-// combat-context exits → earlyExits.test.js; latch/marker/identity + exact-
-// arg rollback-heal + refusal-log censuses → cuttingWords.latch.test.js
-// (post #1880 it owns ALL exact-arg applyHealingToTarget pins, so this file's
-// former expect.anything() heal pin is dropped — an ARG-DERIVED sync clamp
-// here proves amount correctness behaviorally instead: a wrong amount shifts
-// the pinned prose/defenderHp literals); budget-stamp censuses → uses.test.js.
+// Seam map: .attacksVsAlly.test.js header carries the full octet map. Trim
+// 2026-12-13: the zero-damage reversal-failure and already-missed prose cases
+// are REMOVED — both are full-shape pins in .defaultPath.test.js (its
+// effectiveAc case carries the "now misses! + No damage event found to
+// reverse" prose with null defenderHp and zero heal; its floor case carries
+// "already missed — no effect."), and the targetAc-fallback AC ladder is
+// pinned by defaultPath's no-effectiveAc cases. Not restated here: "Attack
+// still hits." + d20-floor-at-1 + AC-dash + no-recent-roll/mismatch exits +
+// no_defender gate → defaultPath.test.js; shield/target/null-combat-context
+// exits + uses_expression exhaustion → earlyExits.test.js; latch/marker/
+// identity + exact-arg heal args + refusal-log survivor →
+// cuttingWords.latch.test.js; budget stamp censuses + key selection →
+// uses.test.js; healed prose on the disadvantage route → attacksVsAlly.
 //
-// Arity census (family rec #1877/#1880 twist): currentUsesFor (:416) reads
-// getRuntimeValue with 2 args while the gate reads (:611/:615) pass a silently
-// ignored 3rd campaignName; the uses-exhaustion leg pins its ordered exact
-// 2-arg read array so a stray read or arity drift at THIS seam fails here —
-// the gate-read censuses are latch-owned and not re-pinned.
+// Arity note (family rec #1877/#1880): currentUsesFor (:418) reads
+// getRuntimeValue with 2 args while the gate reads (:613/:617) pass a
+// silently ignored 3rd campaignName; the exhaustion leg pins its ordered
+// exact 2-arg read array so a stray read or arity drift at THIS seam fails
+// here — the gate-read censuses are latch-owned and not re-pinned.
 //
-// Deterministic: FROZEN Date.now in beforeEach (fixture timestamps + the tail
-// row's timestamp pinned literal); vi.resetAllMocks + ALL lane defaults
-// re-installed every test (bare vi.fn factories, no clearAllMocks residue, no
-// factory-set impls); infoPopup is the REAL dependency-free builder (family-
-// wide mirror-mock purge) so the envelope + automation echo stay honest;
-// rollDie census [[6]] + rollD20-never (the second-d20 lane is disadvantage-
-// route owned); ordered findLastAttack double-read census on every applied
-// leg; full-array addEntry tail census doubles as the times(1) detector.
-// No *Once chains, no mid-test re-harnesses (per-case rig installs only).
+// Deterministic: FROZEN Date.now in beforeEach (tail-row timestamp pinned
+// literal); vi.resetAllMocks + ALL lane defaults re-installed every test (bare
+// vi.fn factories, no factory-set impls); infoPopup is the REAL
+// dependency-free builder so the envelope + automation echo stay honest;
+// applyHealingToTarget is an ARG-DERIVED SYNC clamp (source seam is
+// unawaited) so a wrong heal amount shifts the pinned prose/defenderHp
+// literals instead of hiding behind a hardcoded return; seed-pinned 1d6 face
+// 4 through diceRoller.rollDie (never raw Math.random), rollD20-never (the
+// second-d20 lane is disadvantage-route owned); ordered findLastAttack
+// double-read census on every applied leg; full-array addEntry tail census
+// doubles as the times(1) detector. No *Once chains, no mid-test re-harnesses.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './reactionDebuffHandler.js';
 
@@ -158,7 +164,7 @@ const popupFor = (description, defenderHp) =>
     ? { type: 'popup', payload: { type: 'automation_info', name: 'Cutting Words', description, automation: AUTO } }
     : { ...popupFor(description), defenderHp };
 
-// Generic DEFAULT_EFFECT_ROUTE tail row (handle()'s addEntry, :783) under the
+// Generic DEFAULT_EFFECT_ROUTE tail row (handle()'s addEntry, :788) under the
 // frozen clock — description mirrors the popup literal, targetName is the
 // applied() attacker.
 const tailRow = (description) => ({
@@ -204,6 +210,13 @@ function damageLaneResult(rawDamage) {
   };
 }
 
+// Damage-lane 15−4 wording — shared by the reduction case and the
+// rejected-tail-log survivor variant (identical rig, dead log channel).
+const DAMAGE_15_DESCRIPTION =
+  DAMAGE_HEADER +
+  'Original damage: 15<br/>Reduced damage: <b>11</b><br/>Healed Goblin for 4 HP.<br/>Goblin HP: ' +
+  (HEAL_BASE_HP + 4);
+
 describe('CLA-071: Cutting Words — content & wording (non-latch lane)', () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -214,7 +227,7 @@ describe('CLA-071: Cutting Words — content & wording (non-latch lane)', () => 
     useRuntimeState.setRuntimeValue.mockResolvedValue(undefined);
     useRuntimeState.setRuntimeObject.mockResolvedValue(undefined);
     logService.addEntry.mockResolvedValue({});
-    damageUtils.getCombatContext.mockResolvedValue({ round: 1, creatures: [{ name: defenderName, hp: 15 }] });
+    damageUtils.getCombatContext.mockResolvedValue({ round: 1 });
     targetResolver.resolveTarget.mockResolvedValue({ target: { name: attackerName } });
     targetResolver.resolveMapPositions.mockResolvedValue(null); // range-skip default
     // NOTE: isWithinRange is never reached on this lane — positions-null
@@ -243,21 +256,7 @@ describe('CLA-071: Cutting Words — content & wording (non-latch lane)', () => 
 
   const CONTENT_CASES = [
     {
-      title: 'hit→MISS with zero damage: reversal-failure prose, no heal call, defenderHp null',
-      attack: attackLaneResult(
-        { d20: 14, bonus: 3, targetAc: 17, hit: true },
-        { totalDamage: 0, primaryDamage: 0 }
-      ),
-      description:
-        BI_HEADER +
-        'Attack roll: d20(14) + 3 = 17 vs AC 17 → <b>HIT</b><br/>' +
-        'Reduced: d20(10) + 3 = 13 vs AC 17 → <b>MISS</b><br/>' +
-        '<br/><i>The attack now misses!</i><br/><i>No damage event found to reverse for Goblin.</i>',
-      defenderHp: null,
-      heals: 0,
-    },
-    {
-      title: 'hit→MISS with primaryDamage-only event: heals via the fallback leg and surfaces newHp',
+      title: 'hit→MISS with primaryDamage-only event: fallback heal leg, healed prose + defenderHp surfaced',
       attack: attackLaneResult(
         { d20: 14, bonus: 3, targetAc: 17, hit: true },
         { totalDamage: 0, primaryDamage: 10 }
@@ -268,56 +267,28 @@ describe('CLA-071: Cutting Words — content & wording (non-latch lane)', () => 
         'Reduced: d20(10) + 3 = 13 vs AC 17 → <b>MISS</b><br/>' +
         '<br/><i>The attack now misses!</i><br/>Goblin healed for 10 HP.',
       defenderHp: HEAL_BASE_HP + 10,
-      heals: 1,
     },
     {
-      title: 'already-missed attack: MISS ladder + no-effect prose, no heal, no reversal line',
-      attack: attackLaneResult(
-        { d20: 8, bonus: 2, targetAc: 15, hit: false },
-        { totalDamage: 0, primaryDamage: 0 }
-      ),
-      description:
-        BI_HEADER +
-        'Attack roll: d20(8) + 2 = 10 vs AC 15 → <b>MISS</b><br/>' +
-        'Reduced: d20(4) + 2 = 6 vs AC 15 → <b>MISS</b><br/>' +
-        '<br/><i>The attack already missed — no effect.</i>',
-      defenderHp: null,
-      heals: 0,
-    },
-    {
-      title: 'damage lane 15−4: reduction wording, clamp-healed 4 HP, HP-suffix + defenderHp surfaced',
+      title: 'damage lane 15−4: reduction wording, healed 4 HP, HP-suffix + defenderHp surfaced',
       attack: damageLaneResult(15),
-      description:
-        DAMAGE_HEADER +
-        'Original damage: 15<br/>Reduced damage: <b>11</b><br/>Healed Goblin for 4 HP.<br/>Goblin HP: ' +
-        (HEAL_BASE_HP + 4),
+      description: DAMAGE_15_DESCRIPTION,
       defenderHp: HEAL_BASE_HP + 4,
-      heals: 1,
     },
     {
-      title: 'damage lane 1−4: max(0) floor, heal returns null → no HP-suffix line, defenderHp null',
+      title: 'damage lane 1−4: max(0) floor, null heal result → no HP-suffix line, defenderHp null',
       attack: damageLaneResult(1),
       nullHeal: true,
       description:
         DAMAGE_HEADER +
         'Original damage: 1<br/>Reduced damage: <b>0</b><br/>Healed Goblin for 1 HP.',
       defenderHp: null,
-      heals: 1,
     },
     {
       title: 'applied response survives a rejected generic-tail log write',
-      attack: attackLaneResult(
-        { d20: 14, bonus: 3, targetAc: 17, hit: true },
-        { totalDamage: 0, primaryDamage: 0 }
-      ),
+      attack: damageLaneResult(15),
       rejectLog: true,
-      description:
-        BI_HEADER +
-        'Attack roll: d20(14) + 3 = 17 vs AC 17 → <b>HIT</b><br/>' +
-        'Reduced: d20(10) + 3 = 13 vs AC 17 → <b>MISS</b><br/>' +
-        '<br/><i>The attack now misses!</i><br/><i>No damage event found to reverse for Goblin.</i>',
-      defenderHp: null,
-      heals: 0,
+      description: DAMAGE_15_DESCRIPTION,
+      defenderHp: HEAL_BASE_HP + 4,
     },
   ];
 
@@ -342,34 +313,30 @@ describe('CLA-071: Cutting Words — content & wording (non-latch lane)', () => 
     // Gate + dispatch each read the last attack once (two-call census).
     expect(damageRollback.findLastAttack.mock.calls).toEqual([[campaignName], [campaignName]]);
 
-    // Heal census: clamp makes the pinned prose/defenderHp literals prove the
-    // amount; this proves the count (zero-heal legs never touch the seam).
-    expect(applyHealing.applyHealingToTarget).toHaveBeenCalledTimes(c.heals);
+    // Every applied leg here heals exactly once; the clamp makes the pinned
+    // prose/defenderHp literals prove the AMOUNT, this proves the COUNT.
+    expect(applyHealing.applyHealingToTarget).toHaveBeenCalledTimes(1);
 
     // Generic ability_use tail: full-array census = times(1) detector; the
     // description mirrors the popup literal; survives the rejecting leg.
     expect(logService.addEntry.mock.calls).toEqual([[campaignName, tailRow(c.description)]]);
   });
 
-  it('bardic budget exhausted: front-door refusal with Long-Rest copy, one 2-arg read, zero dispatch', async () => {
+  it('bardic budget exhausted (no uses_expression): front-door refusal via the tracked bardic channel, one 2-arg read, refusal row logged', async () => {
     // Only octet path exercising the no-uses_expression bardicUsesMax budget
-    // (uses.test.js covers the stamp-side channels on a fresh budget). Stored
-    // current 0 ⇒ handle() returns BEFORE getCombatContext/dispatch.
+    // (earlyExits owns the uses_expression-channel refusal copy; uses.test.js
+    // the stamp side). Stored current 0 ⇒ handle() returns BEFORE
+    // getCombatContext/dispatch — the ordered read census proves nothing
+    // downstream of the front door ran (no latch/marker reads, no spend).
     useRuntimeState.getRuntimeValue.mockReturnValue(0);
 
     const result = await handle(makeCuttingWordsAction(), makeBardStats(), campaignName, mapName);
 
     expect(result).toEqual(popupFor('Cutting Words has no uses remaining. Recharges on a Long Rest.'));
-    // Ordered EXACT-arity read census (:416 passes 2 args): the single budget
-    // read is all that ran — no gate reads, no re-reads.
+    // Ordered EXACT-arity read census (:418 passes 2 args): the single budget
+    // read on the tracked bardic key is all that ran.
     expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([[playerName, 'bardicInspirationUses']]);
-    // Guard-ORDER zero-run pins: nothing downstream of the front door fired.
     expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
-    expect(targetResolver.resolveTarget).not.toHaveBeenCalled();
-    expect(damageRollback.findLastAttack).not.toHaveBeenCalled();
-    expect(diceRoller.rollDie).not.toHaveBeenCalled();
-    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
-    expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
     // W13=G12c promotion (G11-b list): one refusal row before the popup.
     expect(logService.addEntry).toHaveBeenCalledTimes(1);
     expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({

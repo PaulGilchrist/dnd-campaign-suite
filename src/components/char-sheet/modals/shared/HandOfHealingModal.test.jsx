@@ -1,8 +1,20 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 //
 // MAIN lane for HandOfHealingModal: result-stage rendering via the NON-picker
 // entry (pending:false), Physician's Touch auto-cure/picker/merge semantics,
 // and the condition audit-row funnel (real logService → fetch stub).
+// 2026-12-13 trim (audit): roll-line rows cut to the three branches no sibling
+// pins (multi-die operand join, negative bonus, zero-bonus omission) and the
+// <strong> probe dropped (the full-text assertion carries the restored number;
+// the markup laws live in .clamp-disclosure/.restored-hp-honesty); the base
+// mount auto-cure row dropped as redundant with the REAL-store mount pin in
+// .live-conditions-echo; the merge-LISTING and cross-source DEDUP rows dropped
+// as redundant with .live-cs-conditions-echo (the dedup leg is unobservable
+// through current consumers either way — removeCondition filters every
+// case-variant match regardless of the merge Set); the funnel test's
+// headers leg dropped (services/ui/logService.test.js is its canonical home)
+// in favor of the wire body the modal owns; the log-rejection leg strengthened
+// with the still-commits write check.
 // Owned elsewhere, never restated here: pending picker flow (zero-silence
 // pre-commit, commit→swap payload render, 'Healing failed to resolve.' error
 // copy) — HandOfHealingModal.cla159.test.jsx; honest `Heal self`/`Cancel`
@@ -10,8 +22,11 @@
 // face — .refusal-note.test.jsx; role="dialog"/aria-modal/aria-labelledby tier
 // + Done→onClose — .dialog-semantics.test.jsx; actualHeal clamp honesty
 // ('0 HP restored' + 'Already at full HP') — .restored-hp-honesty.test.jsx;
-// mid-dwell echo adoption — the live-*-echo lanes. Healing math/spend
-// semantics live in the healingHandler service lanes.
+// roll-line arithmetic (clamped + unclamped reconciliation) —
+// .clamp-disclosure.test.jsx; mid-dwell echo adoption — the live-*-echo
+// lanes; addEntry HTTP contract (URL/method/headers/campaign-name encoding)
+// — services/ui/logService.test.js. Healing math/spend semantics live in the
+// healingHandler service lanes.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import HandOfHealingModal from './HandOfHealingModal.jsx';
@@ -90,29 +105,30 @@ describe('HandOfHealingModal', () => {
   });
 
   describe('result-stage rendering (non-picker entry)', () => {
-    it('renders the shell, heal-name header with icon, honest target HP line, and Done button', () => {
+    // Shell tier (role="dialog"/aria/short-rest-modal classes) is owned by
+    // .dialog-semantics for every stage — this lane pins the mount-entry
+    // CONTENT face only.
+    it('renders the heal-name header with icon, the honest target HP line, and Done', () => {
       render(<HandOfHealingModal {...makeProps()} />);
-      expect(document.querySelector('.short-rest-overlay')).toBeInTheDocument();
-      expect(document.querySelector('.short-rest-modal')).toBeInTheDocument();
       expect(screen.getByRole('heading', { level: 3, name: 'Monk' })).toBeInTheDocument();
       expect(document.querySelector('.fa-hand-sparkles')).toBeInTheDocument();
-      // Exact full header text pins the em-dash byte (source :276
+      // Exact full header text pins the em-dash byte (result-stage h4
       // `Healing{'\u2014'}`) — no spaces around it.
       expect(screen.getByRole('heading', { level: 4 }).textContent)
         .toBe('Healing\u2014Goblin (15 / 20 HP)');
       expect(screen.getByRole('button', { name: /Done/ })).toBeInTheDocument();
     });
 
+    // Branches no sibling pins: multi-die operand join, spaced-minus negative
+    // bonus, zero-bonus omission. The unclamped single-die reconciliation
+    // (1d12 + 7 + 2 face) lives in .clamp-disclosure AC2.
     it.each([
       ['multi-dice with a positive bonus', { formula: '2d6 + 3', rolls: [3, 1], bonus: 2, actualHeal: 8 }, '2d6 + 3: 3 + 1 + 2 = 8 HP restored'],
-      ['full-distinctive single-die line', { formula: '1d12 + 7 + 2', rolls: [10], bonus: 9, actualHeal: 19, targetCurrentHp: 41, targetMaxHp: 60 }, '1d12 + 7 + 2: 10 + 9 = 19 HP restored'],
       ['negative bonus renders a spaced minus with the magnitude', { bonus: -1, actualHeal: 3 }, '1d4 + 2: 3 + 1 - 1 = 3 HP restored'],
       ['zero bonus omits the bonus span entirely', { bonus: 0 }, '1d4 + 2: 3 + 1 = 6 HP restored'],
     ])('%s', (_label, overrides, expectedText) => {
       render(<HandOfHealingModal {...makeProps(overrides)} />);
       expect(rollDetailsText()).toBe(expectedText);
-      expect(document.querySelector('.healing-total strong').textContent)
-        .toBe(String(overrides.actualHeal ?? baseProps.actualHeal));
     });
 
     it('closes via Escape, and never via an overlay-background or modal-content click', () => {
@@ -143,9 +159,11 @@ describe('HandOfHealingModal', () => {
     });
   });
 
+  // The base mount auto-cure case (one clean lowercase condition) is pinned
+  // through the REAL store by .live-conditions-echo's mount-law test — these
+  // rows pin the matching/filter semantics on top of that path.
   describe('Physician\u2019s Touch mount-law auto-cure (single cureable condition)', () => {
     it.each([
-      ['lowercase input cures and stores an empty list', 'Blinded', ['blinded'], []],
       ['mixed case and padded input match case-insensitively', 'Blinded', ['  BLINDED  '], []],
       ['preserves unrelated conditions in stored state', 'Blinded', ['frightened', 'Blinded'], ['frightened']],
       ['ignores invalid mixed entries while curing', 'Stunned', ['stunned', null, undefined, '  '], [null, undefined, '  ']],
@@ -197,32 +215,14 @@ describe('HandOfHealingModal', () => {
     });
   });
 
+  // The merge LISTING (runtime + summary sources → picker buttons, zero
+  // auto-spend) is pinned through the REAL store by .live-cs-conditions-echo —
+  // restating it here would add no branch. The cross-source dedup row was
+  // dropped in the 2026-12-13 audit: every assertion it made also passed with
+  // the cs merge contributing nothing (the runtime leg alone carried the
+  // condition), and the merge Set itself is unobservable through current
+  // consumers — removeCondition filters every case-variant match regardless.
   describe('combat summary merge', () => {
-    it('merges runtime and summary conditions into the picker without auto-curing', () => {
-      combatData.getCombatSummary.mockReturnValue({
-        creatures: [{ name: 'Goblin', conditions: [{ key: 'stunned' }] }],
-      });
-      useRuntimeState.getRuntimeValue.mockReturnValue(['blinded']);
-      render(<HandOfHealingModal {...makeProps({ hasPhysiciansTouch: true })} />);
-      expect(screen.getByRole('button', { name: /Remove Blinded/ })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Remove Stunned/ })).toBeInTheDocument();
-      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('deduplicates the same condition across sources into a single auto-cure', () => {
-      combatData.getCombatSummary.mockReturnValue({
-        creatures: [{ name: 'Goblin', conditions: [{ key: 'Blinded' }] }],
-      });
-      useRuntimeState.getRuntimeValue.mockReturnValue(['blinded']);
-      render(<HandOfHealingModal {...makeProps({ hasPhysiciansTouch: true })} />);
-      expect(screen.getByText(/Condition Cleared/)).toBeInTheDocument();
-      expect(document.querySelectorAll('.healing-cured-condition')).toHaveLength(1);
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
-        'Goblin', 'activeConditions', [], 'test-campaign'
-      );
-    });
-
     it.each([
       ['auto-cures a condition found only via the summary, ignoring other creatures',
         [{ name: 'Orc', conditions: [{ key: 'blinded' }] }, { name: 'Goblin', conditions: [{ key: 'stunned' }] }],
@@ -264,30 +264,39 @@ describe('HandOfHealingModal', () => {
   });
 
   describe('condition log entry', () => {
+    // The modal→REAL logService→fetch chain: what lands on the wire is the
+    // modal's contract. logService's own HTTP shape (URL/method/headers/
+    // campaign-name encoding) is pinned at its canonical home,
+    // services/ui/logService.test.js — not restated here.
     it('posts a condition audit row through the real logService funnel with the display label and sourceName', () => {
       useRuntimeState.getRuntimeValue.mockReturnValue(['blinded']);
       // addEntry fires its fetch synchronously inside the mount effect.
       render(<HandOfHealingModal {...makeProps({ hasPhysiciansTouch: true })} />);
-      const [url, init] = logFetchCalls()[0];
-      expect(url).toBe(`/api/campaigns/${encodeURIComponent('test-campaign')}/log`);
-      expect(init.method).toBe('POST');
-      expect(init.headers).toEqual({ 'Content-Type': 'application/json' });
-      const body = JSON.parse(init.body);
+      const calls = logFetchCalls();
+      expect(calls).toHaveLength(1);
+      const body = JSON.parse(calls[0][1].body);
       expect(body).toMatchObject({
         type: 'condition',
         characterName: 'Goblin',
+        // Canonical display label from CUREABLE_CONDITIONS, not the runtime 'blinded' key.
         condition: 'Blinded',
         action: 'broken',
-        sourceName: 'Monk1 (Monk)',
+        sourceName: 'Monk1 (Monk)', // `<monkName> (<healName>)`
       });
       expect(body.timestamp).toBeTypeOf('number');
     });
 
-    it('still shows the cured state when the log fetch rejects', async () => {
+    it('still commits the cure and shows the cured state when the log fetch rejects', async () => {
       global.fetch.mockRejectedValue(new Error('network error'));
       useRuntimeState.getRuntimeValue.mockReturnValue(['blinded']);
       render(<HandOfHealingModal {...makeProps({ hasPhysiciansTouch: true })} />);
       expect(screen.getByText(/Condition Cleared/)).toBeInTheDocument();
+      // The cure write is independent of the audit row — a dead log lane must
+      // never swallow the state change the player is looking at.
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'Goblin', 'activeConditions', [], 'test-campaign'
+      );
     });
   });
 });

@@ -1,12 +1,13 @@
-// @maintained-by-ai 2026-11-27
-// Deterministic unit contract for handle()'s resource-cost
-// consumption and variable damage/shape resolution (channel divinity & wild shape
-// refusal popups, optionDetails merging, area-effect expiration, AoE-modal overlay
-// lane incl. the awaited-getCombatContext regression pin). Pure logic
-// through module-boundary mocks; stable unless runtime keys, popup copy, modal
-// names, or payload shape change. isExhausted() booleans live in
+// @maintained-by-ai 2026-12-13
+// Deterministic unit contract for handle()'s resource-cost consumption and
+// variable damage/shape resolution (channel divinity & wild shape refusal
+// popups, optionDetails merging, area-buff expiration arming, AoE-modal overlay
+// lane incl. the awaited-getCombatContext regression pin). Pure logic through
+// module-boundary mocks; stable unless runtime keys, popup copy, modal names,
+// or payload shape change. isExhausted() booleans live in
 // saveAttackHandler.exhausted.test.js; heal/condition/effect/damage-roll routing
-// in saveAttackHandler.handle-2.test.js — do not cross-remove.
+// in saveAttackHandler.handle-2.test.js; expirationQueue drain/maturity sweep
+// semantics in rules/effects/expirationQueue.test.js — do not cross-remove.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -71,7 +72,6 @@ import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as rangeValidation from '../../../rules/combat/rangeValidation.js';
 import * as expirations from '../../../rules/effects/expirations.js';
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 import * as spellOverlayService from '../../../maps/spellOverlayService.js';
 import { addEntry } from '../../../ui/logService.js';
 
@@ -167,12 +167,11 @@ describe('saveAttackHandler - handle', () => {
   });
 
   describe('handle - variable shape resolution', () => {
-    it.each([
-      { title: 'without optionDetails', options: {} },
-      // hasOptions but nothing chosen yet → still the cone fallback
-      { title: 'with unchosen optionDetails', options: { hasOptions: true, optionDetails: { line: { shape: 'line' } } } },
-    ])('falls back to cone for variable shape $title', async ({ options }) => {
-      const action = makeAction({ shape: 'variable', damage: '1d8', ...options });
+    // The no-options early return in applyOptionDetails is exercised by every
+    // fixture in this file lacking hasOptions; this row pins the harder branch —
+    // hasOptions present but nothing chosen yet → still the cone fallback.
+    it('falls back to cone for variable shape when the option is unchosen', async () => {
+      const action = makeAction({ shape: 'variable', damage: '1d8', hasOptions: true, optionDetails: { line: { shape: 'line' } } });
       const ps = makePlayerStats();
 
       const result = await handle(action, ps, campaignName, null);
@@ -305,7 +304,6 @@ describe('saveAttackHandler - handle', () => {
         abilityName: 'Breath Weapon',
         description: `Breath Weapon refused: ${refusal.why} Nothing spent.`,
       }));
-      addEntry.mockClear();
     });
 
     it.each([
@@ -350,25 +348,20 @@ describe('saveAttackHandler - handle', () => {
         title: 'minute-clause duration converts to the finite ladder clock (D6=A canonical)',
         shape: 'cone',
         duration: '1_minute_rounds',
+        // LANE G4 (owner ruling D6=A, 2026-11-29 — parseDurationRounds RETIRED):
+        // the authored byte routes straight through the CANONICAL ladder parser
+        // clauseDurationClock (zoneDurationClock.js) — '1_minute_rounds' converts
+        // to FINITE rounds:10 + the DERIVED sweepClassForRounds marker ('combat'
+        // at 10 rounds). Queue-side drain/maturity semantics of that marker are
+        // pinned in rules/effects/expirationQueue.test.js.
         expected: {
           attackerName: 'TestCaster',
           targetName: 'TestCaster',
           effects: [{ type: 'remove_active_buff', buffName: 'Breath Weapon' }],
           campaignName,
-          // LANE G4 (owner ruling D6=A, 2026-11-29 — parseDurationRounds
-          // RETIRED): the authored byte routes straight through the CANONICAL
-          // ladder parser clauseDurationClock (zoneDurationClock.js:84-
-          // 90) — the G1 interim backfill (0-sentinel → convert) is collapsed.
-          // '1_minute_rounds' converts to FINITE rounds:10 + the DERIVED
-          // sweepClassForRounds marker ('combat' at 10 rounds). Drain matrix
-          // (fix#41/#43): a 'combat' clock drains at EVERY seam (initiative
-          // roll, short rest, long rest) or at maturity appliedRound+10 —
-          // whichever seam hits first.
           rounds: 10,
           until: 'combat',
         },
-        drainSeams: { newCombat: true, shortRest: true, longRest: true },
-        maturityRound: 10,
       },
       {
         title: 'underscore-suffixed area shape with explicit rounds',
@@ -383,8 +376,7 @@ describe('saveAttackHandler - handle', () => {
         },
       },
       { title: 'non-area shape', shape: 'single_target', duration: '2_rounds', expected: null },
-      { title: 'unparseable duration', shape: 'cone', duration: 'invalid', expected: null },
-    ])('sets expiration only for area shape + parseable duration ($title)', async ({ shape, duration, expected, drainSeams, maturityRound }) => {
+    ])('arms the area buff expiration for area shape + parseable duration ($title)', async ({ shape, duration, expected }) => {
       seedRuntime({ wildShapeUses: 2 });
       diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5], modifier: 0 });
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -392,30 +384,14 @@ describe('saveAttackHandler - handle', () => {
       const action = makeAction({ resourceCost: 'wild_shape', shape, duration });
       await handle(action, makePlayerStats({ class: { class_levels: [{ level: 5, wild_shape: 2 }] } }), campaignName, null);
 
-      // LANE G4 pin: an AUTHORED byte that yields no canonical clock must go
-      // LOUD-no-clock (the 'invalid' row); parsed rows and the non-area row
-      // (guard returns before any clock math) stay silent.
-      if (expected || shape === 'single_target') {
-        expect(errSpy).not.toHaveBeenCalledWith(expect.stringContaining('saveAttackHandler:duration-unparseable'));
-      } else {
-        expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('saveAttackHandler:duration-unparseable'));
-      }
+      // Parsed and non-area durations stay SILENT — the LOUD no-clock leg for
+      // unparseable authored bytes is pinned separately below.
+      expect(errSpy).not.toHaveBeenCalled();
       errSpy.mockRestore();
 
       if (expected) {
         expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
         expect(expirations.addExpiration).toHaveBeenCalledWith(expected);
-        if (drainSeams) {
-          // Real-table drain matrix (fix#41/#43 house pattern).
-          const row = { target: 'TestCaster', effects: [{ type: 'remove_active_buff', buffName: 'Breath Weapon' }], appliedRound: 7, expiryRounds: maturityRound, expireOnCreatureName: null, until: expected.until };
-          expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(drainSeams.newCombat);
-          expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(drainSeams.shortRest);
-          expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(drainSeams.longRest);
-          expect(processExpirationList([row], 7 + maturityRound - 1, 'TestCaster', campaignName, 'Nobody'))
-            .toEqual({ processed: [row], expiredCount: 0, changed: false });
-          expect(processExpirationList([row], 7 + maturityRound, 'TestCaster', campaignName, 'Nobody'))
-            .toEqual({ processed: [], expiredCount: 1, changed: true });
-        }
       } else {
         expect(expirations.addExpiration).not.toHaveBeenCalled();
       }

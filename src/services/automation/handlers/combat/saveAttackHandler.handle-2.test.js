@@ -1,18 +1,20 @@
-// @maintained-by-ai 2026-11-27 — deterministic unit contract for handle()'s routing lanes:
-// tracked-uses cost (incl. long_rest_or_expend_rage fallback), heal/condition/AoE
-// modal routing, effect-only and condition popups, pushEffect normalization, and
+// @maintained-by-ai 2026-12-13 — deterministic unit contract for handle()'s routing lanes:
+// tracked-uses cost (incl. the long_rest_or_expend_rage rage fallback reading the
+// runtime store AND its _trackedResources mirror), heal/condition modal routing,
+// effect-only and condition popups, pushEffect normalization, and
 // buildSaveAttackRollResult payload + notes composition (darkness-dispelled note
 // only reachable when condition+damage bypasses the AoE modal guard). Pure logic
 // through module-boundary mocks; resolveScaling/resolveUses and the canonical
-// duration parsers (clauseDurationRounds/clauseDurationClock,
-// zoneDurationClock.js — lane G4: parseDurationRounds is RETIRED) run
-// REAL (pure) instead of mirrored mocks. Full-shape toEqual on popups/modals/roll
-// results; it.each tables for refusal copy, rider copy, and attacker-position lanes;
-// argument-keyed getRuntimeValue re-seeds (no *Once chains). Stable unless runtime
-// keys, popup copy, modal names, or payload shape change. Channel-divinity /
-// wild-shape consumption and shape-resolution lanes live in
+// duration parsers (clauseDurationRounds/clauseDurationClock, zoneDurationClock.js)
+// run REAL (pure) instead of mirrored mocks. Full-shape toEqual on
+// popups/modals/roll results; it.each tables for refusal copy, rider copy, and
+// attacker-position lanes; argument-keyed getRuntimeValue re-seeds (no *Once
+// chains). Stable unless runtime keys, popup copy, modal names, or payload shape
+// change. Channel-divinity / wild-shape consumption, shape-resolution lanes and
+// the AoE-modal shape/dcSuccess-default lanes live in
 // saveAttackHandler.handle.test.js; isExhausted() booleans in
-// saveAttackHandler.exhausted.test.js — do not cross-remove.
+// saveAttackHandler.exhausted.test.js; expirationQueue sweep/maturity semantics
+// in rules/effects/expirationQueue.test.js — do not cross-remove.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -61,7 +63,6 @@ import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as mapsService from '../../../maps/mapsService.js';
 import * as rangeValidation from '../../../rules/combat/rangeValidation.js';
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../rules/effects/expirationQueue.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -128,19 +129,27 @@ describe('saveAttackHandler - handle (part 2)', () => {
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('auto-spends one rage point and continues when long_rest_or_expend_rage and rage available', async () => {
-      seedUses(0, 6);
+    it.each([
+      { title: 'from the runtime store', storedRage: 6, ps: {}, spent: 5 },
+      {
+        title: 'from the _trackedResources mirror when the runtime key is null',
+        storedRage: null,
+        ps: { _trackedResources: { ragePoints: { current: 4 } } },
+        spent: 3,
+      },
+    ])('auto-spends one rage point ($title) and continues', async ({ storedRage, ps, spent }) => {
+      seedUses(0, storedRage);
       diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5], modifier: 0 });
 
       const action = makeAction({ usesMax: 1, recharge: 'long_rest_or_expend_rage', damage: '1d6' });
 
-      const result = await handle(action, makePlayerStats(), campaignName, null);
+      const result = await handle(action, makePlayerStats(ps), campaignName, null);
 
       expect(result.type).toBe('roll');
       expect(result.payload.formula).toBe('1d6');
       // zero-spend census: rage is the ONLY write
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestCaster', 'ragePoints', 5, campaignName);
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestCaster', 'ragePoints', spent, campaignName);
     });
 
     it('decrements tracked uses by exactly one on successful use', async () => {
@@ -264,6 +273,9 @@ describe('saveAttackHandler - handle (part 2)', () => {
         expectedGrid: [undefined, undefined],
       },
     ])('resolves attackerPos when $title', async ({ players, load, expectedPos, expectedGrid }) => {
+      // The reject row exercises the handler's catch-and-warn leg by design —
+      // silenced so the suite output stays clean.
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
       if (load === 'reject') {
         mapsService.loadMapData.mockRejectedValueOnce(new Error('not found'));
       } else {
@@ -278,6 +290,7 @@ describe('saveAttackHandler - handle (part 2)', () => {
       expect(result.payload.attackerPos).toEqual(expectedPos);
       expect(result.payload.attackerGridX).toBe(expectedGrid[0]);
       expect(result.payload.attackerGridY).toBe(expectedGrid[1]);
+      warnSpy.mockRestore();
     });
 
     it('falls through to the damage roll (no modal) when healExpression has no area shape', async () => {
@@ -335,15 +348,15 @@ describe('saveAttackHandler - handle (part 2)', () => {
       expect(custom.payload.saveType).toBe('CON');
     });
 
-    it('G4 GREASE CURE: minute-clause duration arms {10,combat} into the modal; sub-minute N_rounds stays plain finite', async () => {
+    it('G4 GREASE CURE: minute-clause duration arms {rounds:10, until:combat} into the setCondition modal; sub-minute N_rounds stays plain finite', async () => {
       // Owner-ruled cure (D6=A, 2026-11-29) for the 5e Grease save_attack
       // instant-death bug: the retired parseDurationRounds stamped 0 for the
       // disk byte '1 minute' (public/data/spells.json:5052) and
       // SetConditionModal armed expiryRounds:0 — the cast-time Prone matured
       // the SAME round it landed. The canonical parser threads the FINITE
-      // count + derived class instead, matching the grease_area_save twin
-      // (greaseAreaSaveHandler zoneDurationRounds '1_minute' → 10 +
-      // sweepClassForRounds 'combat').
+      // count + derived class into the modal payload instead, matching the
+      // grease_area_save twin. (Queue-side drain/maturity semantics for those
+      // bytes are pinned in rules/effects/expirationQueue.test.js.)
       damageUtils.getCombatContext.mockResolvedValue({ round: 2 });
 
       const grease = await handle(
@@ -355,18 +368,6 @@ describe('saveAttackHandler - handle (part 2)', () => {
       expect(grease.modalName).toBe('setCondition');
       expect(grease.payload.durationRounds).toBe(10);
       expect(grease.payload.expirationUntil).toBe('combat');
-
-      // Real-table drain matrix (fix#41/#43 house pattern): the entry
-      // SetConditionModal arms from these payload bytes matures at
-      // appliedRound+10 and drains at EVERY sweep seam, whichever first.
-      const row = { target: 'TestCaster', effects: [{ type: 'prone', condition: 'prone' }], appliedRound: 7, expiryRounds: 10, expireOnCreatureName: null, until: 'combat' };
-      expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(true);
-      expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
-      expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
-      expect(processExpirationList([row], 7 + 10 - 1, 'TestCaster', campaignName, 'Nobody'))
-        .toEqual({ processed: [row], expiredCount: 0, changed: false });
-      expect(processExpirationList([row], 7 + 10, 'TestCaster', campaignName, 'Nobody'))
-        .toEqual({ processed: [], expiredCount: 1, changed: true });
 
       // Sub-minute authored counts keep the PLAIN finite contract (no marker
       // — clauseDurationRounds precedent): '2_rounds' → rounds 2, until null.
@@ -416,6 +417,11 @@ describe('saveAttackHandler - handle (part 2)', () => {
   });
 
   describe('handle - effect only (no damage)', () => {
+    // Rider copy branches of getRiderDescription: explicit-value extraction
+    // (speed_reduction), the push default + saveType override, the
+    // speed_reduction default, and the raw-string default leg. Push
+    // explicit-value extraction is pinned via the roll-notes lane below
+    // ('5_ft' → 'pushed 5 ft'), so the popup table needs no explicit-push row.
     it.each([
       {
         title: 'speed_reduction with explicit value',
@@ -423,14 +429,9 @@ describe('saveAttackHandler - handle (part 2)', () => {
         description: "Breath Weapon — DEX save DC 13. On a failed save, the target's Speed is reduced by 15 ft.",
       },
       {
-        title: 'push with custom saveType',
-        automation: { effect: 'push', effectValue: '10_ft', saveType: 'STR' },
+        title: 'push defaults to 10 ft and honors a saveType override',
+        automation: { effect: 'push', saveType: 'STR' },
         description: 'Breath Weapon — STR save DC 13. On a failed save, the target is pushed 10 ft.',
-      },
-      {
-        title: 'push defaults to 10 ft',
-        automation: { effect: 'push' },
-        description: 'Breath Weapon — DEX save DC 13. On a failed save, the target is pushed 10 ft.',
       },
       {
         title: 'speed_reduction defaults to 15 ft',
@@ -526,19 +527,6 @@ describe('saveAttackHandler - handle (part 2)', () => {
       const result = await handle(makeAction({ damage: '2d6' }), makePlayerStats(), campaignName, null);
 
       expect(result).toBeNull();
-    });
-
-    it.each([
-      { shape: 'cone', expected: 'half' },
-      { shape: 'line', expected: 'none' },
-    ])('defaults dcSuccess to $expected for shape $shape in the AoE modal', async ({ shape, expected }) => {
-      const action = makeAction({ damage: '1d8', shape });
-
-      const result = await handle(action, makePlayerStats(), campaignName, null);
-
-      expect(result.type).toBe('modal');
-      expect(result.modalName).toBe('saveAttackAoe');
-      expect(result.payload.dcSuccess).toBe(expected);
     });
 
     it('passes explicit dcSuccess and saveType through to contextConfig unlabelled', async () => {

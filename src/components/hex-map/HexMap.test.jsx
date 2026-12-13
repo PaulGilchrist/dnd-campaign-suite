@@ -1,7 +1,8 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // HexMap container lane — rendering/loading transition, toolbar wiring (name/back/panels/
 // viewport buttons), tool-conditional SVG pointer·context routing, background-click cleanup,
-// delete-dialog lifecycle, exact child prop forwarding, and POI drag-and-drop.
+// delete-dialog lifecycle, exact child prop forwarding + layer paint order, and
+// POI drag-and-drop.
 // Travel-tool destination selection + advance logging live in HexMap.travel.test.jsx and
 // event-dialog dispatch, camp/weather commands, POI linked-map validation, TravelPanel flag
 // forwarding, and weather-overlay visibility live in HexMap.additional.test.jsx (#792 split).
@@ -253,7 +254,7 @@ describe('HexMap', () => {
         setupDefaultMocks();
     });
 
-    it('shows a loading message until the map loads, then the full canvas', () => {
+    it('shows a loading message until the map loads, then the full canvas with the document-scale legend', () => {
         useMapLoader.mockReturnValue(makeMapLoader({ loading: true }));
         const { rerender } = render(<HexMap campaignName="test" mapName="test-map" />);
         expect(screen.getByText('Loading map...')).toBeInTheDocument();
@@ -261,19 +262,13 @@ describe('HexMap', () => {
         expect(mapSvg()).not.toBeInTheDocument();
         expect(screen.getByTestId('toolbar')).toBeInTheDocument();
 
-        useMapLoader.mockReturnValue(makeMapLoader());
+        // miPerHex canonical-shape change (2026-12-08): the legend chip renders
+        // the ACTIVE map's stored scale — the faerun-overview board (24 mi/hex)
+        // must never keep the old hardcoded 6 copy.
+        useMapLoader.mockReturnValue(makeMapLoader({ miPerHex: 24 }));
         rerender(<HexMap campaignName="test" mapName="test-map" />);
         expect(screen.queryByText('Loading map...')).not.toBeInTheDocument();
         expect(mapSvg()).toBeInTheDocument();
-        expect(screen.getByText('1 hex = 6 miles')).toBeInTheDocument();
-    });
-
-    // miPerHex canonical-shape change (2026-12-08): the legend chip renders the
-    // ACTIVE map's stored scale — the faerun-overview board (24 mi/hex) must
-    // never keep the old hardcoded 6 copy.
-    it('renders the legend scale from the document miPerHex (24 on the world overview)', () => {
-        useMapLoader.mockReturnValue(makeMapLoader({ miPerHex: 24 }));
-        renderMap();
         expect(screen.getByText('1 hex = 24 miles')).toBeInTheDocument();
         expect(screen.queryByText('1 hex = 6 miles')).not.toBeInTheDocument();
     });
@@ -468,7 +463,7 @@ describe('HexMap', () => {
         expect(pm.setRoadStartPoiId).toHaveBeenCalledWith(null);
     });
 
-    it('forwards exact container state to every child layer', () => {
+    it('forwards exact container state to every child layer and stacks terrain→river→water→grid', () => {
         const ml = makeMapLoader({
             gridSize: 12,
             terrain: { '3,4': 'forest' },
@@ -487,7 +482,7 @@ describe('HexMap', () => {
         useEncounterGeneration.mockReturnValue(eg);
         useHexMapSSESync.mockReturnValue(sse);
 
-        render(<HexMap campaignName="test" mapName="test-map" isLocalhost />);
+        const { container } = render(<HexMap campaignName="test" mapName="test-map" isLocalhost />);
 
         // hexCols is derived from the config oracle, never hand-computed.
         const hexCols = hexColsForSquare(12);
@@ -547,21 +542,10 @@ describe('HexMap', () => {
         const sseEvent = { key: 'map-data-test-test-map', data: {} };
         childProps.subscriber.handleEvent(sseEvent);
         expect(sse.handleSSEEvent).toHaveBeenCalledWith(sseEvent);
-    });
 
-    // Owner law 2026-12-10 (river-water occlusion): the water fill must paint
-    // ABOVE the river layer so a river entering a lake is occluded at the
-    // shoreline instead of overlapping it. DOM order IS the paint order in SVG.
-    it('stacks the water fill above the river layer and the grid above both', () => {
-        const ml = makeMapLoader({ gridSize: 12, terrain: { '3,4': 'water' } });
-        useMapLoader.mockReturnValue(ml);
-        usePoiManagement.mockReturnValue(makePoiManagement());
-        useTravelManagement.mockReturnValue(makeTravelMgmt());
-        useEncounterGeneration.mockReturnValue(makeEncounterGeneration());
-        useHexMapSSESync.mockReturnValue({ handleSSEEvent: vi.fn() });
-
-        const { container } = render(<HexMap campaignName="test" mapName="test-map" />);
-
+        // Owner law 2026-12-10 (river-water occlusion): the water fill must paint
+        // ABOVE the river layer so a river entering a lake is occluded at the
+        // shoreline instead of overlapping it. DOM order IS the paint order in SVG.
         const ids = [...container.querySelectorAll('[data-testid]')].map(n => n.getAttribute('data-testid'));
         const at = (testId) => ids.indexOf(testId);
         expect(at('terrain-layer'), 'terrain layer present').toBeGreaterThan(-1);

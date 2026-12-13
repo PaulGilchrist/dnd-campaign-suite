@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // Spell-share HANDLER lane: owns the handler-direct branches of primalCompanionSpellShareHandler.js —
 // guard popups (type gate > strict-alive gate > spell gate), the 30-ft range-gate refusal with a
 // zero-spend census, the caster-effect match window (spellEffectKey normalization + `${spellKey}_`
@@ -9,6 +9,9 @@
 // primalCompanionSpellShareService.test.js; the service->handler composition seam (real rangeToFeet,
 // read/write order census, chain re-share) lives in primalCompanionSpellShare.share-chain.test.js —
 // never re-grow those here (ownership split ratified #1395).
+// (2026-12-13 re-verify after the 2026-12-01 writeTargetEffectsBucket refactor: the te write now runs
+// through the REAL bucket module against the mocked setRuntimeValue — census unchanged; the mock also
+// mirrors deleteRuntimeKey; the no-spell guard gained its zero-spend + gate-order census.)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './primalCompanionSpellShareHandler.js';
 
@@ -17,6 +20,11 @@ const store = {};
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn((name, key) => store[`${name}.${key}`]),
     setRuntimeValue: vi.fn(async (name, key, value) => { store[`${name}.${key}`] = value; }),
+    // The handler writes te via the REAL writeTargetEffectsBucket (unmocked), which also imports
+    // deleteRuntimeKey for the drain-to-evict branch. Unreachable from this handler (the bucket
+    // always holds caster + shared rows at write time), but the mock must mirror the module surface
+    // or a future empty-bucket path would throw a confusing TypeError instead of failing clean.
+    deleteRuntimeKey: vi.fn((name, key) => { delete store[`${name}.${key}`]; }),
 }));
 
 vi.mock('../../../ui/logService.js', () => ({
@@ -189,7 +197,7 @@ describe('primalCompanionSpellShareHandler', () => {
         // fix#104(c) twin (#1348 four-arm table, mirroring the service alive-gate pin in
         // primalCompanionSpellShareService.test.js): alive is STRICT !== true refuse at the
         // handler too. Producer census: 'primalCompanionAlive' is written true only at
-        // summon/restore (primalCompanionHandler.js:305/:533) — never false — so the old
+        // summon/restore (primalCompanionHandler.js:308/:540) — never false — so the old
         // `=== false` gate never armed for unknown-alive companions and the share dispatched.
         // The true-dispatch arm is the top positive-control test above.
         it.each([
@@ -222,9 +230,9 @@ describe('primalCompanionSpellShareHandler', () => {
             expect(store[`${PLAYER}.lastSpellShare`]).toBeUndefined();
         });
 
-        // Read-order pin (type gate strictly before alive gate) via popup identity: with
-        // alive=true but no type, a swapped guard order would fall through to applyShareEffects'
-        // DIFFERENT 'No primal companion to share spell with.' message — no mock census needed.
+        // Popup-identity pin: the handler's OWN type gate answers ('No primal companion summoned.')
+        // — distinct from applyShareEffects' sibling message — with a zero-spend census consistent
+        // with the other guard tests (no range consult, no writes, no log).
         it('declines with the summoned-popup when no companion type is set, even while alive=true', async () => {
             store[`${PLAYER}.primalCompanionAlive`] = true;
             store['campaign.targetEffects'] = [{ ...PWT_TE }];
@@ -234,18 +242,24 @@ describe('primalCompanionSpellShareHandler', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.description).toBe('No primal companion summoned.');
             expect(result.payload.automation).toBeDefined();
+            expect(isWithinRange).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(addEntry).not.toHaveBeenCalled();
         });
 
-        it('returns info popup when triggered without a cast spell', async () => {
+        // Spell gate sits BEFORE the range consult (applyShareEffects order): a missing spell
+        // refuses without even asking the range gate, and spends nothing.
+        it('returns info popup when triggered without a cast spell, before the range gate, writing nothing', async () => {
             seedLiveCaster();
 
             const result = await handle(makeAction({ spell: undefined }), makePlayerStats(), 'test-campaign');
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toBe('No spell cast to share.');
+            expect(isWithinRange).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
+            expect(store['campaign.targetEffects']).toEqual([PWT_TE]);
         });
     });
 });

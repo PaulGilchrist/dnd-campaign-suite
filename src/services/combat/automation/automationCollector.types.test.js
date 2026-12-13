@@ -1,29 +1,29 @@
-// @maintained-by-ai 2026-11-27
-// Home of the automationRouter type→bucket breadth matrix — per the family map in
-// automationCollector.coverage.test.js ("router bucket tables → automationCollector.types.test.js").
+// @maintained-by-ai 2026-12-13
+// Home of the automationRouter type→bucket dispatch matrix — per the family map in
+// automationService.collection.test.js ("type→bucket breadth matrix → THIS FILE").
 // Fixtures are synthetic shapes pinning dispatch machinery, not disk content from public/data.
 //
-// ATTACK_RIDER_OWNER-SPLIT-VERDICT (#2089, EXECUTED): automationService.js:5 is a PURE re-export of
-// './automationCollector.js', so automationService.collection.test.js ran the exact same
-// collectAutomationFromFeatures chain as the attack_rider predicate table below; that strict-subset
-// batch has since been removed from collection.test.js. Canonical import: direct
-// './automationCollector.js' (here).
+// ROSTER CONSOLIDATION (2026-12-13): rows that differ ONLY in the token string (same
+// handler, same branch) are now ONE full-envelope roster per handler family — a lost,
+// misspelled, or double-pushed token still fails the envelope equality, and the toEqual
+// diff names the exact token. Distinct BRANCH legs keep per-row pins (it.each): each row
+// proves a different predicate outcome. Detection power unchanged; 160 its → 50.
 //
-// BRANCH-COMPLETION PASS (2026-11-27): every routeX branch the whole suite previously never
-// reached is now pinned here — routeFireBurn (both legs; the three types appeared in ZERO tests),
-// routeMeta (both legs; the builder lane pins row bytes only, not buckets), routeCtPassiveOrReaction
-// 'passive'→specialActions, routeAutoReroll '1 action'/'passive' legs (its default→reactions leg is
-// the collection.test.js roster's), routeCtPassiveBonusOrAction 'passive'→specialActions (builder
-// must carry casting_time — extra_action does NOT, proven by the roster's Extra Action row),
-// routeSaveStyle's exact-string trigger disjunct (the regex disjunct was already pinned), and
-// routeDamageTypeChoice's elemental_affinity leg (the elementalAdept test is a passives-consumer
-// lane, not routing). Legs owned elsewhere and intentionally NOT re-pinned: routeSaveStyle/
-// routeCtPassiveBonusOrAction bonus legs (collection roster healing/buff_ally rows), primal_knowledge
-// spread (collection roster), grapple_damage (turnStartEffects lane), SPECIAL_AUTOMATIONS
-// row bytes (coverage lane). (#2089: the routeCombatSuperiority bonusActionManeuvers spread
-// was DELETED as dead — no builder ever emits that envelope field; the live bonus-action
-// maneuver lane is maneuvers.js pushing features directly onto playerStats.bonusActions,
-// pinned in maneuvers.test.js.)
+// Ownership splits (cited, never re-pinned here):
+//   • routeSaveStyle / routeCtPassiveBonusOrAction bonus_action legs, the
+//     routeCtPassiveOrReaction default leg (countercharm/damage_reduction rows), the
+//     routeAutoReroll default leg, and the primal_knowledge spread: the
+//     automationService.collection.test.js mixed roster. psionic_strike is NOT pinned
+//     here for that reason — its only unowned contribution was that default leg.
+//   • SPECIAL_AUTOMATIONS exact row bytes (relentless/arcane_ward/spell_breaker/
+//     projected_ward): automationCollector.coverage.test.js. arcane_apotheosis stays
+//     HERE — the coverage lane does not pin it.
+//   • grapple_damage: turnStartEffects lane. combat_superiority_grant_attack / movement /
+//     skill_check rows: automationCollector.combatSuperiority* files. The maneuver
+//     bonus-action lane is maneuvers.js pushing features directly onto
+//     playerStats.bonusActions (maneuvers.test.js), not this router.
+//   • Canonical collector import: direct './automationCollector.js' (#2089 — the
+//     automationService.js facade re-export leg stays pinned by collection.test.js).
 import { describe, it, expect } from 'vitest'
 import { collectAutomationFromFeatures } from './automationCollector.js'
 import { makePlayerStats, makeFeature } from './automationService.test-utils.js'
@@ -32,21 +32,24 @@ const ps = makePlayerStats()
 
 const ROUTED_BUCKETS = ['actions', 'bonusActions', 'reactions', 'specialActions', 'passives', 'autoEffects', 'saveModifiers', 'primalKnowledge', 'ritualSpells']
 
-// Full routing envelope: every bucket asserted at once — the row(s) appear in the expected
-// bucket(s) and NOWHERE ELSE. Catches the ROUTES fallback (specialActions), a double-push,
-// and a lost row, all in one assertion.
-function expectRouted(automation, expected = {}) {
-    const result = collectAutomationFromFeatures([makeFeature(automation)], ps)
-    const allBuckets = Object.fromEntries(ROUTED_BUCKETS.map(b => [b, []]))
+// Full routing envelope: collect the feature(s), then assert every bucket at once — the
+// row(s) appear in the expected bucket(s), in feature order, and NOWHERE ELSE. Catches
+// the ROUTES fallback (specialActions), a double-push, and a lost row in one assertion.
+// Accepts plain type strings or full automation objects.
+function expectEnvelope(automations, expected = {}) {
+    const features = automations.map(a => makeFeature(typeof a === 'string' ? { type: a } : a))
+    const result = collectAutomationFromFeatures(features, ps)
     expect(Object.fromEntries(ROUTED_BUCKETS.map(b => [b, result[b].map(r => r.type)])))
-        .toEqual({ ...allBuckets, ...expected })
+        .toEqual({ ...Object.fromEntries(ROUTED_BUCKETS.map(b => [b, []])), ...expected })
 }
 
-function expectRoutedAll(automationType) {
-    expectRouted({ type: automationType }, { actions: [automationType] })
+function expectRouted(automation, expected = {}) {
+    expectEnvelope([automation], expected)
 }
 
 // ── pushTo('actions') direct types ──
+// Includes CLA-357's arcane_charge/telekinetic_movement (the old dedicated double-push
+// regression block): full-envelope equality catches a second row as well as a missing one.
 
 describe('collectAutomationFromFeatures – direct action types', () => {
     const actionTypes = [
@@ -54,12 +57,16 @@ describe('collectAutomationFromFeatures – direct action types', () => {
         'bastion_of_law', 'contact_patron', 'dragon_companion',
         'remove_curse', 'stealth_attack',
         'primal_companion_command', 'primal_companion_restore',
+        'arcane_charge', 'telekinetic_movement',
     ]
 
-    it.each(actionTypes)('routes %s to actions only', expectRoutedAll)
+    it('routes every direct action token to actions only', () => {
+        expectEnvelope(actionTypes, { actions: actionTypes })
+    })
 })
 
 // ── routeSaveStyle: save-based spells (plus critical-trigger → passives) ──
+// The bonus_action leg is owned by the collection.test.js roster (healing/buff_ally rows).
 
 describe('collectAutomationFromFeatures – save-style routing', () => {
     const spellTypes = [
@@ -68,11 +75,13 @@ describe('collectAutomationFromFeatures – save-style routing', () => {
         'stinking_cloud', 'tashas_laughter',
     ]
 
-    it.each(spellTypes)('routes %s to actions only', expectRoutedAll)
+    it('routes every no-trigger save-style spell to actions only', () => {
+        expectEnvelope(spellTypes, { actions: spellTypes })
+    })
 
     // routeSaveStyle trigger gate has two disjuncts: the /_crit|critical_/ regex and an
     // exact-string match. Both legs positive here; the negative leg (no trigger → actions)
-    // is every spellTypes row above.
+    // is the roster row above.
     it.each([
         ['regex disjunct', 'on_critical'],
         ['exact-string disjunct', 'cunning_strike_poison_save_fail'],
@@ -82,32 +91,46 @@ describe('collectAutomationFromFeatures – save-style routing', () => {
 })
 
 // ── routeCtPassiveBonusOrAction: default branch → actions ──
+// The 'passive' leg (→ specialActions) is pinned via free_spell in the casting_time table
+// below; the bonus_action leg is owned by the collection roster (buff_ally row).
 
 describe('collectAutomationFromFeatures – casting_time bonus-or-action family', () => {
     const types = ['extra_action', 'free_spell', 'heroes_feast', 'fey_reinforcements']
 
-    it.each(types)('routes %s (no casting_time) to actions only', expectRoutedAll)
+    it('routes every member (no casting_time) to actions only', () => {
+        expectEnvelope(types, { actions: types })
+    })
 })
 
 // ── routeBonusByAction: action-field conditional ──
+// The builder injects a default `action` for most of these (guarded_mind/
+// clockwork_cavalcade default 'action'; the psionic/primal/trance builders default
+// 'bonus_action'), so the no-action-field roster pins builder+router interaction per token.
 
 describe('collectAutomationFromFeatures – action-field conditional types', () => {
-    it.each([
-        { type: 'guarded_mind', defaultBucket: 'actions', overrideVal: 'bonus_action', overrideBucket: 'bonusActions' },
-        { type: 'concentration_bonus_attack', defaultBucket: 'bonusActions', overrideVal: null, overrideBucket: null },
-        { type: 'telekinetic_leap', defaultBucket: 'bonusActions', overrideVal: 'action', overrideBucket: 'actions' },
-        { type: 'primal_companion_summon', defaultBucket: 'bonusActions', overrideVal: 'action', overrideBucket: 'actions' },
-        { type: 'clockwork_cavalcade', defaultBucket: 'actions', overrideVal: 'bonus_action', overrideBucket: 'bonusActions' },
-        { type: 'telekinetic_shove', defaultBucket: 'bonusActions', overrideVal: 'action', overrideBucket: 'actions' },
-    ])('routes $type: default → $defaultBucket, action:$overrideVal → $overrideBucket', ({ type, defaultBucket, overrideVal, overrideBucket }) => {
-        expectRouted({ type }, { [defaultBucket]: [type] })
-        if (overrideBucket) {
-            expectRouted({ type, action: overrideVal }, { [overrideBucket]: [type] })
-        }
+    it('routes each token with no action field to its builder-default bucket', () => {
+        expectEnvelope([
+            'guarded_mind', 'concentration_bonus_attack', 'telekinetic_leap',
+            'primal_companion_summon', 'clockwork_cavalcade', 'telekinetic_shove',
+            'trance_of_order',
+        ], {
+            actions: ['guarded_mind', 'clockwork_cavalcade'],
+            bonusActions: ['concentration_bonus_attack', 'telekinetic_leap', 'primal_companion_summon', 'telekinetic_shove', 'trance_of_order'],
+        })
     })
 
-    it('routes trance_of_order with action bonus_action to bonusActions only', () => {
-        expectRouted({ type: 'trance_of_order', action: 'bonus_action' }, { bonusActions: ['trance_of_order'] })
+    it('routes each token with an explicit action field to the action-named bucket', () => {
+        expectEnvelope([
+            { type: 'guarded_mind', action: 'bonus_action' },
+            { type: 'telekinetic_leap', action: 'action' },
+            { type: 'primal_companion_summon', action: 'action' },
+            { type: 'clockwork_cavalcade', action: 'bonus_action' },
+            { type: 'telekinetic_shove', action: 'action' },
+            { type: 'trance_of_order', action: 'bonus_action' },
+        ], {
+            actions: ['telekinetic_leap', 'primal_companion_summon', 'telekinetic_shove'],
+            bonusActions: ['guarded_mind', 'clockwork_cavalcade', 'trance_of_order'],
+        })
     })
 })
 
@@ -120,24 +143,26 @@ describe('collectAutomationFromFeatures – bonus action types', () => {
         'fast_hands', 'steps_of_the_fey', 'primal_companion_bonus_action_command',
     ]
 
-    it.each(bonusActionTypes)('routes %s to bonusActions only', (type) => {
-        expectRouted({ type }, { bonusActions: [type] })
+    it('routes every token to bonusActions only', () => {
+        expectEnvelope(bonusActionTypes, { bonusActions: bonusActionTypes })
     })
 })
 
 // ── pushTo('reactions') types ──
+// psionic_strike is NOT here: it routes through routeCtPassiveOrReaction, whose default
+// leg the collection.test.js roster already pins (countercharm/damage_reduction rows).
 
 describe('collectAutomationFromFeatures – reaction types', () => {
     const reactionTypes = [
-        'psionic_strike', 'telekinetic_thrust', 'glorious_defense',
+        'telekinetic_thrust', 'glorious_defense',
         'relentless_avenger', 'soul_of_vengeance', 'sentinel_guardian',
         'reaction_save', 'reaction_spell', 'reaction_damage', 'shadowy_dodge',
         'beguiling_defenses', 'searing_vengeance', 'illusory_self',
         'superior_hunter_defense', 'lucky_point', 'spell_thief', 'restore_balance',
     ]
 
-    it.each(reactionTypes)('routes %s to reactions only', (type) => {
-        expectRouted({ type }, { reactions: [type] })
+    it('routes every token to reactions only', () => {
+        expectEnvelope(reactionTypes, { reactions: reactionTypes })
     })
 })
 
@@ -145,19 +170,23 @@ describe('collectAutomationFromFeatures – reaction types', () => {
 
 describe('collectAutomationFromFeatures – special action types', () => {
     const specialActionTypes = [
-        // avenging_angel's info builder normalizes the row type to temp_buff —
-        // pin the routed row's actual builder fingerprint, not the authoring type.
-        { type: 'starry_form', rowType: 'starry_form' }, { type: 'twinkling_constellations', rowType: 'twinkling_constellations' }, { type: 'tactical_mind', rowType: 'tactical_mind' },
-        { type: 'living_legend', rowType: 'living_legend' }, { type: 'cloak_of_shadows', rowType: 'cloak_of_shadows' }, { type: 'holy_nimbus', rowType: 'holy_nimbus' }, { type: 'holy_aura', rowType: 'holy_aura' },
-        { type: 'avenging_angel', rowType: 'temp_buff' }, { type: 'elder_champion', rowType: 'elder_champion' }, { type: 'large_form', rowType: 'large_form' },
-        { type: 'celestial_resilience', rowType: 'celestial_resilience' }, { type: 'revelation_in_flesh', rowType: 'revelation_in_flesh' }, { type: 'peerless_athlete', rowType: 'peerless_athlete' },
-        { type: 'dragon_wings', rowType: 'dragon_wings' }, { type: 'clairvoyant_combatant', rowType: 'clairvoyant_combatant' }, { type: 'create_thrall', rowType: 'create_thrall' },
-        { type: 'celestial_revelation', rowType: 'celestial_revelation' }, { type: 'elfish_lineage', rowType: 'elfish_lineage' }, { type: 'gnomish_lineage', rowType: 'gnomish_lineage' },
-        { type: 'fiendish_legacy', rowType: 'fiendish_legacy' }, { type: 'portent', rowType: 'portent' }, { type: 'signature_spells', rowType: 'signature_spells' },
+        'starry_form', 'twinkling_constellations', 'tactical_mind',
+        'living_legend', 'cloak_of_shadows', 'holy_nimbus', 'holy_aura',
+        'elder_champion', 'large_form',
+        'celestial_resilience', 'revelation_in_flesh', 'peerless_athlete',
+        'dragon_wings', 'clairvoyant_combatant', 'create_thrall',
+        'celestial_revelation', 'elfish_lineage', 'gnomish_lineage',
+        'fiendish_legacy', 'portent', 'signature_spells',
     ]
 
-    it.each(specialActionTypes)('routes %s to specialActions only', ({ type, rowType }) => {
-        expectRouted({ type }, { specialActions: [rowType] })
+    it('routes every token to specialActions only', () => {
+        expectEnvelope(specialActionTypes, { specialActions: specialActionTypes })
+    })
+
+    it('routes avenging_angel to specialActions under its builder-normalized temp_buff row type', () => {
+        // avenging_angel's info builder normalizes the row type to temp_buff —
+        // pin the routed row's actual builder fingerprint, not the authoring type.
+        expectRouted({ type: 'avenging_angel' }, { specialActions: ['temp_buff'] })
     })
 })
 
@@ -179,30 +208,31 @@ describe('collectAutomationFromFeatures – passive types', () => {
         'primal_companion_dodge', 'auto_effect',
     ]
 
-    it.each(passiveTypes)('routes %s to passives only', (type) => {
-        expectRouted({ type }, { passives: [type] })
+    it('routes every token to passives only', () => {
+        expectEnvelope(passiveTypes, { passives: passiveTypes })
     })
 
     // These builders normalize the info row type to 'passive_rule' — the author
     // type→bucket dispatch is still pinned (removing the route would fall through
     // to the specialActions default and change the buckets).
-    it.each([
-        ['umbral_sight', { passives: ['passive_rule'] }],
-        ['naturally_stealthy', { passives: ['passive_rule'] }],
-        ['supreme_sneak', { passives: ['passive_rule'] }],
-        // builder emits effect 'bonus_healing' → routePassiveRule double-pushes
-        ['healing_bonus', { passives: ['passive_rule'], specialActions: ['passive_rule'] }],
-    ])('routes %s (builder-normalized row) to $expected', (type, expected) => {
-        expectRouted({ type }, expected)
+    it('routes builder-normalized passive_rule types to passives', () => {
+        expectEnvelope(['umbral_sight', 'naturally_stealthy', 'supreme_sneak'], {
+            passives: ['passive_rule', 'passive_rule', 'passive_rule'],
+        })
     })
 
-    // routePassiveSpecial members land in BOTH buckets — pinned per row.
-    it.each([
-        'post_cast_ally_heal', 'post_cast_smite_cover', 'post_cast_inspiring_smite',
-        'moonlight_step_rider', 'damage_type_modifier', 'weapon_mastery_choice',
-        'use_magic_device',
-    ])('routes %s to passives AND specialActions', (type) => {
-        expectRouted({ type }, { passives: [type], specialActions: [type] })
+    it('routes healing_bonus (builder normalizes to passive_rule + effect bonus_healing) to passives AND specialActions', () => {
+        expectRouted({ type: 'healing_bonus' }, { passives: ['passive_rule'], specialActions: ['passive_rule'] })
+    })
+
+    // routePassiveSpecial / pushToBoth members land in BOTH buckets — pinned as one roster.
+    it('routes every dual-bucket token to passives AND specialActions', () => {
+        const dualTypes = [
+            'post_cast_ally_heal', 'post_cast_smite_cover', 'post_cast_inspiring_smite',
+            'moonlight_step_rider', 'damage_type_modifier', 'weapon_mastery_choice',
+            'use_magic_device',
+        ]
+        expectEnvelope(dualTypes, { passives: dualTypes, specialActions: dualTypes })
     })
 
     it('routes auto_effect psychic_teleportation to bonusActions instead of passives', () => {
@@ -210,7 +240,7 @@ describe('collectAutomationFromFeatures – passive types', () => {
     })
 
     // routeDamageTypeChoice effect gate: elemental_affinity diverts to specialActions;
-    // the default leg is the damage_type_choice row in the passiveTypes table above.
+    // the default leg is the damage_type_choice row in the passiveTypes roster above.
     it('routes damage_type_choice effect elemental_affinity to specialActions instead of passives', () => {
         expectRouted({ type: 'damage_type_choice', effect: 'elemental_affinity' }, { specialActions: ['damage_type_choice'] })
     })
@@ -244,8 +274,7 @@ describe('collectAutomationFromFeatures – passive_rule effect routing', () => 
             automation: { type: 'passive_rule', effect: 'arcane_apotheosis', condition: 'innate_sorcery_active', casting_time: 'passive' },
         }], ps)
         // Full-envelope fingerprint (fix#364, rec #972): exact row in passives and
-        // EVERY other routed bucket empty — subsumes the former actions/specialActions
-        // empties pair and additionally fingerprints the six buckets it left unchecked.
+        // EVERY other routed bucket empty.
         expect(Object.fromEntries(ROUTED_BUCKETS.map(b => [b, result[b]]))).toEqual({
             ...Object.fromEntries(ROUTED_BUCKETS.map(b => [b, []])),
             passives: [{
@@ -275,30 +304,40 @@ describe('collectAutomationFromFeatures – casting_time conditional routing', (
         { automation: { type: 'cosmic_omen', casting_time: '1 bonus_action' }, expected: { bonusActions: ['cosmic_omen'] } },
         { automation: { type: 'cosmic_omen', casting_time: '1 reaction' }, expected: { reactions: ['cosmic_omen'] } },
         { automation: { type: 'cosmic_omen', casting_time: '1 action' }, expected: { actions: ['cosmic_omen'] } },
-        // routeBonusByCt family: bonus vs action/default
-        { automation: { type: 'illusory_reality', casting_time: '1 bonus_action' }, expected: { bonusActions: ['illusory_reality'] } },
-        { automation: { type: 'illusory_reality', casting_time: '1 action' }, expected: { actions: ['illusory_reality'] } },
-        { automation: { type: 'lesser_restoration', casting_time: '1 bonus_action' }, expected: { bonusActions: ['lesser_restoration'] } },
-        { automation: { type: 'lesser_restoration', casting_time: '1 action' }, expected: { actions: ['lesser_restoration'] } },
-        { automation: { type: 'protection_from_poison', casting_time: '1 bonus_action' }, expected: { bonusActions: ['protection_from_poison'] } },
-        { automation: { type: 'protection_from_poison' }, expected: { actions: ['protection_from_poison'] } },
-        // routeFireBurn: builder defaults casting_time to '1 action' → actions; anything else → passives.
-        { automation: { type: 'fire_burn' }, expected: { actions: ['fire_burn'] } },
-        { automation: { type: 'frosts_chill' }, expected: { actions: ['frosts_chill'] } },
-        { automation: { type: 'hills_tumble' }, expected: { actions: ['hills_tumble'] } },
-        { automation: { type: 'fire_burn', casting_time: 'passive' }, expected: { passives: ['fire_burn'] } },
         // routeAutoReroll: action / passive legs (its default ''→reactions leg is the roster's in
         // automationService.collection.test.js).
         { automation: { type: 'auto_reroll', casting_time: '1 action' }, expected: { actions: ['auto_reroll'] } },
         { automation: { type: 'auto_reroll', casting_time: 'passive' }, expected: { specialActions: ['auto_reroll'] } },
-        // routeCtPassiveOrReaction passive leg (default→reactions pinned by the psionic_strike row
-        // above and the collection roster's countercharm row).
+        // routeCtPassiveOrReaction passive leg (default→reactions pinned by the collection
+        // roster's countercharm/damage_reduction rows).
         { automation: { type: 'countercharm', casting_time: 'passive' }, expected: { specialActions: ['countercharm'] } },
         // routeCtPassiveBonusOrAction passive leg via free_spell — extra_action's builder drops
         // casting_time, so free_spell is the family member that can reach it.
         { automation: { type: 'free_spell', casting_time: 'passive' }, expected: { specialActions: ['free_spell'] } },
+        // routeFireBurn else-leg (the builder-default '1 action'→actions leg is the roster below).
+        { automation: { type: 'fire_burn', casting_time: 'passive' }, expected: { passives: ['fire_burn'] } },
     ])('$automation.type $automation.casting_time → $expected', ({ automation, expected }) => {
         expectRouted(automation, expected)
+    })
+
+    // routeBonusByCt: '1 bonus action' → bonusActions, everything else → actions.
+    it('routes the bonus-by-ct family: bonus casts to bonusActions, action/absent casts to actions', () => {
+        expectEnvelope([
+            { type: 'illusory_reality', casting_time: '1 bonus_action' },
+            { type: 'lesser_restoration', casting_time: '1 bonus_action' },
+            { type: 'protection_from_poison', casting_time: '1 bonus_action' },
+            { type: 'illusory_reality', casting_time: '1 action' },
+            { type: 'lesser_restoration', casting_time: '1 action' },
+            { type: 'protection_from_poison' },
+        ], {
+            bonusActions: ['illusory_reality', 'lesser_restoration', 'protection_from_poison'],
+            actions: ['illusory_reality', 'lesser_restoration', 'protection_from_poison'],
+        })
+    })
+
+    // routeFireBurn builder-default leg: the builder injects casting_time '1 action'.
+    it('routes the fire-burn family default (builder ct "1 action") to actions', () => {
+        expectEnvelope(['fire_burn', 'frosts_chill', 'hills_tumble'], { actions: ['fire_burn', 'frosts_chill', 'hills_tumble'] })
     })
 })
 
@@ -337,13 +376,6 @@ describe('collectAutomationFromFeatures – combat_superiority oncePerTurn routi
     })
 })
 
-// ── CLA-357 regression: the router used to push these rows TWICE (sheet
-// name-dedupe hid the dupe) — one action per feature is truth. ──
-
-describe('collectAutomationFromFeatures – CLA-357 single-row regression', () => {
-    it.each(['arcane_charge', 'telekinetic_movement'])('routes exactly one %s action row', expectRoutedAll)
-})
-
 // ── Contact Patron (CLA-061) regression ──
 
 describe('collectAutomationFromFeatures – Contact Patron (CLA-061)', () => {
@@ -373,7 +405,8 @@ describe('collectAutomationFromFeatures – Contact Patron (CLA-061)', () => {
         // casting_time '1 minute or Ritual' (normalizeCastingTime returns it
         // unchanged) is what keeps the free_spell row on the actions leg.
         const result = collectAutomationFromFeatures([contactPatronFeature], ps)
-        expect(Object.fromEntries(ROUTED_BUCKETS.map(b => [b, result[b].map(({ type, name }) => ({ type, name }))]))).toEqual({
+        const fingerprint = Object.fromEntries(ROUTED_BUCKETS.map(b => [b, result[b].map(({ type, name }) => ({ type, name }))]))
+        expect(fingerprint).toEqual({
             actions: [{ type: 'free_spell', name: 'Contact Patron' }],
             bonusActions: [],
             reactions: [],

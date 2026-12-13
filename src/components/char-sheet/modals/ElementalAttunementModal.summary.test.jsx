@@ -1,18 +1,19 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 /**
- * ElementalAttunementModal — SUMMARY SECTION lane (jsx:681-719 rendering + the Close commit
- * DESCRIPTION variants). This lane owns what only the summary view can show: the per-element
+ * ElementalAttunementModal — SUMMARY SECTION lane (jsx:736-773 rendering + the Close commit
+ * DESCRIPTION variant). This lane owns what only the summary view can show: the per-element
  * summary VARIANT lines (Fire-saved and Cold-failed exact lines are npc-save's; the Cold-saved,
  * Lightning-failed, Thunder-saved and Fire-failed lines — plus the CON DC banner variant — are
  * owned here), multi-target AGGREGATE rows (row order, success/fail className mapping on the
- * summary rows, mixed pass/fail NOT sorted), the mixed NPC+player aggregation (NPCs always land
- * above an awaited player — resolution order, not selection order — pinned as a product note),
- * and onClose invocation on Close + the expiration log DESCRIPTION VARIANTS (custom action names /
- * non-Fire elements; the default Fire expiration payload is deactivation's).
+ * summary rows, mixed pass/fail NOT sorted), and the mixed NPC+player aggregation (NPCs always
+ * land above an awaited player — resolution order, not selection order — pinned as a product
+ * note). The expiration log DESCRIPTION VARIANT (custom action name ⇒ hardcoded default
+ * description) is owned here; the default-Fire payload is deactivation's, and onClose-on-Close
+ * is .phase-flow's/.deactivation's (consolidated 2026-12-13 — see TRIMMED).
  *
  * HARNESS (stated per .player-save run2#1977 handoff): every element arm here reaches the summary
  * through the NPC branch — creatures are type:'npc', resolved in-flight during processing
- * (d20 draw at jsx:395), never via a dispatched 'save-result' event. So the Fire-failed line
+ * (d20 draw at jsx:396), never via a dispatched 'save-result' event. So the Fire-failed line
  * pinned below ('Goblin1: Failed (d20 2+-1 = 1). … 5 fire damage') does NOT collide with
  * .player-save's PLAYER Fire-failed line (rendered off an event echo for type:'player'):
  * same template, different branch and different exact bytes. This lane consumes player-save
@@ -29,22 +30,29 @@
  *                               result lines); this lane reuses their numbers ONLY where the pin is
  *                               aggregate ORDER, never to re-pin a lone line.
  * - .npc-save.test.jsx        — NPC save math, live store writes, exact log rows, persistAndNotify
- *                               order, exact single-target 'Saved (d20 19+2 = 21). 1d10 fire…' and
- *                               'Failed (d20 11+-10 = 1) — speed reduced by 15 ft.' summary lines
- *                               (verified at npc-save :435-436).
+ *                               order, and the exact single-target summary lines 'Goblin1: Saved
+ *                               (d20 19+2 = 21). 1d10 fire: 1d10 [5] = 5 → 2 fire damage' and
+ *                               'Goblin1: Failed (d20 11+-10 = 1) — speed reduced by 15 ft.'
+ *                               (pinned by test name in its "damage elements — saved" it.each and
+ *                               "Cold speed_reduction — failed save" test — the old ':435-436'
+ *                               line pin went stale after run2#3413).
  * - .player-save.test.jsx     — prompt payloads, save-result event handling, listener lifecycle,
- *                               double-roll divergence. Its player addEntry rejection lanes now
- *                               sit at ITS file bottom (~:758); the stale ':290-340' cite for them
- *                               lives in .error-handling's header (report-only, not this file).
- * - .deactivation.test.jsx    — handleResultsClose commit payloads, §39 single-clock order,
- *                               duplicate expiration default-Fire log (exact payload at :267-277),
- *                               double-commit defect pin, inertness.
+ *                               double-roll divergence. Its player addEntry rejection lanes live
+ *                               in ITS bottom describe "player addEntry rejection lanes (owned here
+ *                               per .error-handling delegation)" (name-cited; the old '~:758' line
+ *                               pin went stale). The stale ':290-340' cite for them in
+ *                               .error-handling's header is report-only, not this file.
+ * - .deactivation.test.jsx    — handleResultsClose commit payloads, §39 single-clock order, the
+ *                               default-Fire expiration log payload (its "attunement flags go live
+ *                               in the store BEFORE the clock is armed" test — name-cited; the old
+ *                               ':267-277' line pin went stale), double-commit defect pin,
+ *                               inertness, and onClose-on-Close (its duplicate-clock FLAG test).
  * - .error-handling.test.jsx  — addEntry/loadMapData/addExpiration rejection survival.
  *
  * TRIMMED (2026-11-27 audit; no test lost coverage, mock surface shrunk):
  * - CreatureSelectionModal mock — PURGED (#1911/#1974/#1977 unreachable-modal method): every
- *   render passes activeOverlay, so the targets effect auto-selects (jsx:416-447) and the
- *   creatureSelection mount (jsx:470) is structurally unreachable. Its real import chain
+ *   render passes activeOverlay, so the targets effect auto-selects (jsx:416-473) and the
+ *   creatureSelection mount (jsx:686-697) is structurally unreachable. Its real import chain
  *   (spellOverlayService → already-mocked paths) is inert — .player-save proved the same purge.
  * - combatData mock key `setCombatSummaryCache` — PURGED phantom (#1910): the component imports
  *   getCombatSummary ONLY; nothing here touches the cache setter.
@@ -56,20 +64,33 @@
  *   engine (by-fixture movement proving aggregate damage), not a rules mirror; the real fn carries
  *   5-arg store/log behavior this lane deliberately keeps out.
  *
+ * TRIMMED (2026-12-13 audit; 9 cases → 7, no coverage lost):
+ * - Close lane CONSOLIDATED from 3 it.each arms (Cold, Thunder, renamed-Lightning) to ONE
+ *   renamed-action arm. onClose-on-summary-Close is already pinned by .phase-flow's full-chain
+ *   test ("onClose fires exactly once per tap") and .deactivation's duplicate-clock FLAG test —
+ *   the arm-level onClose assertion was redundant. The default-name × non-Fire description arms
+ *   added nothing: element interpolation into the description is proven by the retained arm
+ *   (Lightning), and the default action name × Fire payload is .deactivation's pin.
+ * - VACUOUS by-identity pins REMOVED: `getCombatSummary.mock.results[...].toBe(summary)` and the
+ *   `.every(r => r.value === summary)` check are trivially true under `mockReturnValue` (every
+ *   call returns the same object whatever the component does). The REAL identity proof is the
+ *   HP assertions: the live applyDamageToTarget stub mutates only the summary object the
+ *   component actually passed, so a clone/re-fetch would fail those pins.
+ *
  * FLAG (product note, owned here as the aggregation lane; line refs re-verified against current
- * component bytes 2026-11-27):
- * - ElementalAttunementModal.jsx:692 — summary rows render in results-array order, which is
+ * component bytes 2026-12-13):
+ * - ElementalAttunementModal.jsx:747 — summary rows render in results-array order, which is
  *   RESOLUTION order: NPCs (resolved during processing) always appear ABOVE players (appended
  *   when their save-result event lands), regardless of selection order. A player selected first
  *   is listed last. Pinned below; product fix: order rows by selection order if that matters.
- * - ElementalAttunementModal.jsx:578 — expiration description hardcodes 'Elemental Attunement'
- *   even when the action has a custom name (abilityName carries action.name); the pair can
- *   silently drift. The renamed-action arm below pins the actual behavior.
+ * - ElementalAttunementModal.jsx:632-633 — expiration description hardcodes 'Elemental
+ *   Attunement' even when the action has a custom name (abilityName carries action.name); the
+ *   pair can silently drift. The renamed-action arm below pins the actual behavior.
  *
  * Anti-vacuity: live runtime store (cells inspected); live applyDamageToTarget stub mutates the
  * ONE by-identity combat fixture so aggregate HP movement is proven on the summary itself;
  * REAL computeDamageAfterSave/Resistances run (rule math is not restated here); Math.random
- * pinned (d20 = floor(r*20)+1 at jsx:395; promptId draw at jsx:225 consumes the earlier value —
+ * pinned (d20 = floor(r*20)+1 at jsx:396; promptId draw at jsx:226 consumes the earlier value —
  * sequential Once pins account for it) so every roll total in every exact line is deterministic;
  * Date.now frozen; exact full-line text; exact row className mapping; role-scoped queries; fresh
  * vi.fn onClose per render; mockReset + re-arm per test; findBy only for genuine async seams
@@ -229,12 +250,6 @@ async function openSummary(element) {
     return screen.findByRole('button', { name: /Close/ });
 }
 
-// The expiration log is the ability_use entry whose description carries the expiry sentence;
-// any processing ability_use rows (Cold speed-reduction) are filtered OUT, not re-pinned.
-function expirationLogCalls() {
-    return logService.addEntry.mock.calls.filter(([, e]) => e.type === 'ability_use' && typeof e.description === 'string' && e.description.includes('lasts 10 minutes.'));
-}
-
 // ── Setup / teardown ──
 
 beforeEach(() => {
@@ -325,9 +340,6 @@ describe('ElementalAttunementModal summary section', () => {
             render(<ElementalAttunementModal {...makeProps()} />);
             await openSummary('Fire');
 
-            // Aggregate identity: the rows came from THIS frozen by-identity fixture.
-            expect(combatData.getCombatSummary.mock.results[0].value).toBe(summary);
-
             const rows = summaryRows();
             expect(rows.map(r => r.className)).toEqual(['abjure-result-success', 'abjure-result-fail']);
             expect(rows.map(r => r.textContent)).toEqual([
@@ -343,7 +355,7 @@ describe('ElementalAttunementModal summary section', () => {
             // Selection order is [Player1, Goblin1] (overlay list order, preserved by the Set),
             // but the NPC resolves during processing and the player only lands when its
             // save-result event arrives — so the summary lists Goblin1 FIRST.
-            // Sequential draws: promptId (jsx:225) consumes 0.5, the NPC d20 (jsx:395) draws 0.9.
+            // Sequential draws: promptId (jsx:226) consumes 0.5, the NPC d20 (jsx:396) draws 0.9.
             vi.spyOn(Math, 'random').mockReturnValueOnce(0.5).mockReturnValueOnce(0.9);
             const player = { name: 'Player1', type: 'player', currentHp: 20, maxHp: 20, saveBonuses: {}, resistances: [], immunities: [] };
             const summary = seedCreatures([player, npc('Goblin1', { dex: 5 })]);
@@ -366,50 +378,49 @@ describe('ElementalAttunementModal summary section', () => {
             await screen.findByRole('button', { name: /Close/ });
 
             const rows = summaryRows();
-            // DEFECT FACE (filed, jsx:256-vs-:266/:285 double-roll divergence): the '[5] = 8'
+            // DEFECT FACE (filed, jsx:257-vs-:258/:283-284 double-roll divergence): the '[5] = 8'
             // bytes on the Player1 row are the summary RE-DISPLAYING the contradiction — rolls
             // re-rolled from the mocked die, total taken from the event echo. Pinned as rendered;
-            // not laundered into self-consistent '[8] = 8'.
+            // not laundered into self-consistent '[8] = 8'. (The log-side contradiction is
+            // .player-save's FLAG pin; this is the summary-face echo of the same defect.)
             expect(rows.map(r => r.textContent)).toEqual([
                 'Goblin1: Saved (d20 19+5 = 24). 1d10 fire: 1d10 [5] = 5 → 2 fire damage',
                 'Player1: Failed (d20 3+2 = 5). 1d10 fire: 1d10 [5] = 8 → 8 fire damage',
             ]);
             expect(rows.map(r => r.className)).toEqual(['abjure-result-success', 'abjure-result-fail']);
             // Aggregate damage on the LIVE fixture: NPC halved on save (7−2), player full on fail (20−8).
+            // These HP pins are ALSO the by-identity proof: the stub mutates only the summary object
+            // the component itself passed — a clone or re-fetch would leave them unmoved.
             expect(summary.creatures.find(c => c.name === 'Goblin1').currentHp).toBe(5);
             expect(summary.creatures.find(c => c.name === 'Player1').currentHp).toBe(12);
             // The resolved player is retired from the pending list — the aggregate has no ghosts.
             expect(document.querySelector('.abjure-result-pending')).toBeNull();
-            // Every read consumed the SAME by-identity fixture (no silent re-fetch mid-aggregate).
-            expect(combatData.getCombatSummary.mock.results.every(r => r.value === summary)).toBe(true);
         });
     });
 
-    describe('close from summary — onClose invocation + expiration log DESCRIPTION variants', () => {
-        // The DEFAULT Fire expiration payload is .deactivation's (:267-277); these arms own the
-        // VARIANTS: non-Fire elements and a custom (renamed) action. Description is BYTE-exact.
-        it.each([
-            { element: 'Cold', actionName: 'Elemental Attunement' },
-            { element: 'Thunder', actionName: 'Elemental Attunement' },
-            {
-                // FLAG (jsx:578): description hardcodes 'Elemental Attunement' even though
-                // abilityName carries the custom action name — the pair can silently drift.
-                element: 'Lightning', actionName: 'Storm Soul Manifestation',
-            },
-        ])('$actionName × $element: Close fires onClose once and logs the exact expiration row', async ({ element, actionName }) => {
+    describe('close from summary — expiration log DESCRIPTION variant', () => {
+        // The DEFAULT Fire expiration payload AND onClose-on-Close are siblings' pins
+        // (.deactivation "attunement flags go live…" test; .phase-flow full-chain / .deactivation
+        // FLAG test). This lane owns the one variant nothing else pins: a CUSTOM action name.
+        // FLAG (jsx:632-633): abilityName carries the custom name while the description
+        // hardcodes 'Elemental Attunement' — the pair can silently drift; pinned as rendered.
+        // Element interpolation is proven here (Lightning); the default-name × Fire bytes are
+        // .deactivation's — the old Cold/Thunder it.each arms re-walked the same template path.
+        it('Close logs the exact expiration row: custom abilityName, hardcoded default description', async () => {
             seedCreatures([npc('Goblin1', {})]);
-            const props = makeProps({ action: Object.freeze({ name: actionName, automation: baseAction.automation }) });
+            const customAction = Object.freeze({ name: 'Storm Soul Manifestation', automation: baseAction.automation });
 
-            render(<ElementalAttunementModal {...props} />);
-            const closeBtn = await openSummary(element);
+            render(<ElementalAttunementModal {...makeProps({ action: customAction })} />);
+            const closeBtn = await openSummary('Lightning');
             fireEvent.click(closeBtn);
 
-            expect(props.onClose).toHaveBeenCalledTimes(1);
-            expect(expirationLogCalls()).toEqual([[CAMPAIGN, {
+            // Exactly ONE ability_use row (same filter idiom as .deactivation); the description
+            // is BYTE-exact including the interpolated element and the hardcoded default name.
+            expect(logService.addEntry.mock.calls.filter(([, e]) => e.type === 'ability_use')).toEqual([[CAMPAIGN, {
                 type: 'ability_use',
                 characterName: PLAYER,
-                abilityName: actionName,
-                description: `${PLAYER}'s <strong>Elemental Attunement (${element})</strong> lasts 10 minutes.`,
+                abilityName: 'Storm Soul Manifestation',
+                description: `${PLAYER}'s <strong>Elemental Attunement (Lightning)</strong> lasts 10 minutes.`,
             }]]);
         });
     });

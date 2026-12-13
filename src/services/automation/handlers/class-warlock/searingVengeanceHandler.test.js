@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // SEARING VENGEANCE HANDLE/SKIP LANE (quad file 3/4). Canonical home of:
 // - handle() routing truth tables, each full-shape pinned: exhausted-uses popup,
 //   no-combat popup (the handle() twin — ConfirmPath owns the at-confirm one),
@@ -272,6 +272,9 @@ describe('searingVengeanceHandler.handle', () => {
     expect(result.type).toBe('modal');
     expect(result.modalName).toBe('searingVengeance');
     expect(result.payload.targetName).toBe('TestWarlock');
+    // self-target resolves REAL max HP from runtime (70), not the 1/1 placeholder
+    expect(result.payload.targetMaxHp).toBe(70);
+    expect(result.payload.healAmount).toBe(35);
     // healed target (self) excluded from burst; healthy ally remains a valid burst target
     expect(result.payload.creatureTargets).toEqual([
       { name: 'Ally', type: 'player', currentHp: 30, maxHp: 50 },

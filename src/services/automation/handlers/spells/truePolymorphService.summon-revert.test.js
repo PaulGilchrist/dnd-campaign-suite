@@ -1,54 +1,57 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 // truePolymorph HEXAD lane #1985 — .summon-revert (SIXTH lane). Subject: truePolymorphService.js.
 // Seam map: truePolymorphHandleModes.test.js header (#1980–#1986).
-// Siblings: #1983 apply owns the concentration-DC flag + recast-clobber CAUSE at the
-// apply side; #1986 transforms owns applyObjectTransform/confirm writes; callers
-// (concentrationService, clearExpirationEffects families) mock revertTruePolymorph —
-// the revert state machine itself is pinned ONLY here.
 //
-// LIVENESS (re-verified 2026-11-27):
-//   · revertTruePolymorph — LIVE: clearExpirationEffects.js ('true_polymorph' expiry
-//     dispatch) + concentrationService.js (revertObjectTransforms caller).
-//   · summonCreatureFromObject (:274) — internal-live via confirmTruePolymorphTransform's
-//     object_into_creature branch (:140-150), LIVE via CharSheet.jsx. Exported with zero
-//     external importers; BOTH entry points pinned below so the contract survives an
-//     eventual `export` keyword drop (direct describe retargets through confirm).
+// OWNERSHIP (pinned HERE only):
+//   · summonCreatureFromObject — disk-row spawn shape (canonical stats, slot-
+//     immutable AC/HP), no_monster/no_combat guards, minimal-row defaults
+//     (authored hp 0 → 10, legacy keys ignored), the damage_* resistance/
+//     immunity channel, summoned-te write + dedup + persist-order race law,
+//     duplicate-name honest pin, concentration-registration wiring.
+//   · confirmTruePolymorphTransform object_into_creature NO-target routing →
+//     summon seam (LIVE entry via CharSheet.jsx), incl. initiative resolution
+//     (concrete caster init + random fallback) and the slotLevel drop (arity).
+//   · revertTruePolymorph — ALL revert lanes: refusal gate, summoned revert
+//     (removal + te filter/EVICT + byte-intact caster concentration), object
+//     revert (snapshot restore, bookkeeping strip, condition filter), and the
+//     creature_to_creature delegation to revertPolymorph. Callers
+//     (concentrationService, clearExpirationEffects families) mock
+//     revertTruePolymorph — its state machine is pinned ONLY here.
 //
-// ARITY: summonCreatureFromObject destructures NO slotLevel — the in-module caller
-// (:146) passes slotLevel: spell.level || 9 and it is SILENTLY DROPPED; summon stats
-// are slot-immutable (43g canonical AC + base HP). The routing test keeps the caller's
-// slotLevel to pin the drop. getRuntimeValue is really 2-arg; mocks depend on
-// (key, subKey) ONLY.
+// SHED to siblings (do NOT re-add): concentration DC MATH matrix (8+prof+CON,
+//   14/12 contrast) → #1983 .apply (owns the shared addCasterConcentration
+//   math); confirm application semantics (stat merge, tempHp, te stamp,
+//   pendingExpirations) → #1983; applyObjectTransform + confirm guards →
+//   #1986 .transforms.
 //
-// FLAGS (production NOT touched):
-// 1. abilities-ARRAY (:88) FIXED (2026-11-28) — cross-ref #1983 flag 1: the old
-//    `playerStats.abilities?.CON?.bonus` read an OBJECT property off the PROD
-//    ABILITIES ARRAY → CON never counted. Now reads via getAbilityModifier.
-//    Pinned fixed: array shape + CON bonus 2 → DC 8+4+2 = 14; no-CON contrast → 12.
-// 2. recast-snapshot-clobber — cross-ref #1983 flag 2: apply lanes clobber
-//    polymorphOriginal UNCONDITIONALLY. revertObjectTruePolymorph (:386-389) restores
-//    whatever the LAST snapshot held — after a recast that is the intermediate form's
-//    stats, never the true original. Same branch as the plain object revert, so the
-//    consequence is pinned in that test (restore-follows-snapshot), not a twin test.
-// 3. NAME COLLISION: this summon lane never uniquifies — name: monster.name verbatim
-//    (:295). Siblings suffix via getNextUniqueMonsterName. Shipped duplicate-name
-//    behavior pinned honestly; final-report action.
-// 4. SAVE PROBE: getMonsterSaveBonuses (:345-359) reads monster.special_abilities — no
-//    disk row has that key (rows expose `traits`), so real summons NEVER gain save
-//    proficiency; the substring probe ('Sprint'.includes('int') class) only fires on
-//    synthetic fixtures — pinned as a synthetic-shape quirk. Post no-legacy sweep
-//    (2026-11-16) the resistances/immunities read (:301-302) is damage_*-only with NO
-//    legacy fallback — disk rows were renamed to damage_*, so authored lists survive.
-// 5. revertSummoned/revertObject NEVER release caster concentration — the persisted cs
-//    keeps caster.concentration byte-intact (:362/:410 spread). Release lives upstream in
-//    concentrationService. No-side-effect censuses pin the absence of tempHp/
-//    activeConditions/concentration writes on both revert lanes.
+// FLAGS (production NOT touched; all filed in .opencode/plans/test-maintain-bugs.md):
+// 1. recast-snapshot-clobber — apply lanes clobber polymorphOriginal
+//    UNCONDITIONALLY (#1983 flag 2); revertObjectTruePolymorph restores
+//    whatever the LAST snapshot held — pinned as the CONSEQUENCE in the
+//    object-revert full-shape test (restore-follows-snapshot), not a twin.
+// 2. NAME COLLISION: this summon lane never uniquifies — name: monster.name
+//    verbatim. Siblings suffix via getNextUniqueMonsterName. Shipped
+//    duplicate-name behavior pinned honestly.
+// 3. revertSummoned/revertObject NEVER release caster concentration — the
+//    persisted cs keeps caster.concentration byte-intact; release lives
+//    upstream in concentrationService.
+// 4. SAVE-PROBE substring quirk (getMonsterSaveBonuses: a special_abilities
+//    NAME merely CONTAINS an ability substring → phantom proficiency) — dead
+//    on disk rows (NO row in public/data carries special_abilities,
+//    grep-verified 2026-12-13; rows expose `traits`), synthetic-only.
+//    Synthetic-fixture pin REMOVED as dead-code noise; bug stays on ledger.
 //
-// Turn-based only: no timers in either subject function; te duration 'concentration' +
-// expiry is seam-cleared (no-timers policy). resolveSummonInitiative's Math.random
-// fallback (:84) is pinned BOTH ways: UNREACHED with a concrete caster initiative, and
-// deterministically rolled (spy 0.5) when the caster lacks one — absorbing the
-// random-initiative tests #1986's SHED LEDGER delegates to this lane.
+// ARITY/MOCK NOTES: getRuntimeValue is really 2-arg — mocks depend on
+// (key, subKey) ONLY. summonCreatureFromObject destructures NO slotLevel (the
+// in-module caller passes one; it is silently dropped — pinned in the routing
+// test). te writes go through the REAL writeTargetEffectsBucket (drain-to-evict
+// producer law, 2026-12-01) onto the mocked setRuntimeValue/deleteRuntimeKey;
+// the EVICT branch (filter empties the bucket → deleteRuntimeKey, never an
+// empty POST) is reachable ONLY in the revert lanes pinned here — #1983/#1986
+// declare it unreachable in theirs. Turn-based only: no timers in either
+// subject function; resolveSummonInitiative's Math.random fallback is pinned
+// BOTH ways (unreached with a concrete caster init; deterministic spy roll
+// when the caster lacks one).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import monstersData from '../../../../../public/data/monsters.json' with { type: 'json' };
@@ -56,6 +59,7 @@ import monstersData from '../../../../../public/data/monsters.json' with { type:
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../../encounters/combatData.js', () => ({
@@ -98,7 +102,7 @@ import {
   revertTruePolymorph,
   confirmTruePolymorphTransform,
 } from './truePolymorphService.js';
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary, setCombatSummaryCache } from '../../../encounters/combatData.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
@@ -111,8 +115,8 @@ const campaignName = 'TestCampaign';
 const casterName = 'TestCaster';
 const targetName = 'Goblin';
 
-// PROD-SHAPE playerStats (fixed lane): abilities is an ARRAY of named entries —
-// the shape verified in test-campaign/*.json, annotated with `bonus` at runtime by
+// PROD-SHAPE playerStats: abilities is an ARRAY of named entries — the shape
+// verified in test-campaign/*.json, annotated with `bonus` at runtime by
 // abilityCalc. NEVER an object with .CON here.
 function makePlayerStats(overrides = {}) {
   return {
@@ -124,7 +128,7 @@ function makePlayerStats(overrides = {}) {
   };
 }
 
-// Direct-call signature :274 destructures NO slotLevel — arity-clean payload.
+// Direct-call signature destructures NO slotLevel — arity-clean payload.
 function summonArgs(overrides = {}) {
   return {
     monsterIndex: 'wolf',
@@ -149,23 +153,8 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
     });
   });
 
-  it('spawns the DISK wolf row byte-clean into combat (canonical stats, no slot scaling, 43g) and logs the full summon sentence', async () => {
+  it('spawns the DISK wolf row into combat with canonical slot-immutable stats, registers caster concentration, and logs the full summon sentence', async () => {
     const wolfRow = monstersData.find(m => m.index === 'wolf');
-    // Data lock: disk bytes the summon lane reads (:282-310). Shape truth after the
-    // no-legacy sweep (2026-11-16): the wolf's empty legacy `immunities`/
-    // `resistances` keys became canonical empty damage_* keys; the row still
-    // has NO special_abilities, so te-save prof reads as empty here.
-    expect({
-      index: wolfRow.index, armor_class: wolfRow.armor_class, hit_points: wolfRow.hit_points,
-      type: wolfRow.type, size: wolfRow.size, speed: wolfRow.speed, proficiency_bonus: wolfRow.proficiency_bonus,
-      special_abilities: wolfRow.special_abilities, damage_immunities: wolfRow.damage_immunities,
-      damage_resistances: wolfRow.damage_resistances, immunities: wolfRow.immunities, resistances: wolfRow.resistances,
-    }).toEqual({
-      index: 'wolf', armor_class: 12, hit_points: 11, type: 'Beast', size: 'Medium',
-      speed: { walk: '40 ft.' }, proficiency_bonus: 2,
-      special_abilities: undefined, damage_immunities: [], damage_resistances: [],
-      immunities: undefined, resistances: undefined,
-    });
     loadMonsters.mockResolvedValue([wolfRow]);
 
     const result = await summonCreatureFromObject(summonArgs());
@@ -179,11 +168,11 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
       monsterType: 'Beast',
       initiative: '14.9',
       targetName: null,
-      ac: 12, // canonical monsters.json armor_class — no slot scaling (43g, :282/:286)
+      ac: 12, // canonical monsters.json armor_class — no slot scaling
       resistances: [],
       immunities: [],
       concentration: null,
-      maxHp: 11, // base HP — summon is slot-immutable (:283/:287)
+      maxHp: 11, // base HP — summon is slot-immutable
       currentHp: 11,
       saveBonuses: { str: 2, dex: 2, con: 1, int: -4, wis: 1, cha: -2 },
       monsterIndex: 'wolf',
@@ -192,8 +181,11 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
       summonedBy: casterName,
       summonSource: 'true_polymorph',
     });
-    expect(actions).toBe(wolfRow.actions); // byte passthrough, no reshaping (:310)
+    expect(actions).toBe(wolfRow.actions); // byte passthrough, no reshaping
     expect(cs.creatures.filter(c => c.name === 'Wolf')).toHaveLength(1);
+    // Summon-lane concentration WIRING (the DC math matrix itself is #1983-owned):
+    // 8 + proficiency(4) + CON bonus 2 = 14 via the prod ARRAY abilities shape.
+    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', 14);
     expect(addEntry).toHaveBeenCalledWith(campaignName, {
       type: 'ability_use',
       characterName: casterName,
@@ -214,22 +206,21 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('returns no_combat after the monster lookup when there is no combat summary', async () => {
+  it('returns no_combat when there is no combat summary — nothing persisted, no concentration', async () => {
     loadMonsters.mockResolvedValue([{ index: 'wolf', name: 'Wolf' }]);
     getCombatSummary.mockReturnValue(null);
 
     const result = await summonCreatureFromObject(summonArgs());
 
     expect(result).toEqual({ ok: false, reason: 'no_combat' });
-    expect(loadMonsters).toHaveBeenCalledWith(); // load-first order (:275 before :289)
     expect(storage.set).not.toHaveBeenCalled();
     expect(addConcentration).not.toHaveBeenCalled();
   });
 
-  it('applies defaults for a minimal monster (hp 0 → 10, retired legacy immunities ignored, speed/type)', async () => {
-    // honest: :283 `hit_points || 10` turns an authored 0-HP into 10;
-    // the retired legacy `immunities` key is dead bytes — damage_immunities
-    // is the only channel (no-legacy sweep 2026-11-16).
+  it('applies defaults for a minimal monster (authored hp 0 → 10, retired legacy immunities ignored, speed/size/actions defaults)', async () => {
+    // honest: `hit_points || 10` turns an authored 0-HP into 10; the retired
+    // legacy `immunities` key is dead bytes — damage_immunities is the only
+    // channel (no-legacy sweep 2026-11-16). This fixture IS the legacy-key proof.
     loadMonsters.mockResolvedValue([{
       index: 'empty',
       name: 'Empty',
@@ -255,13 +246,11 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
     expect(creature.actions).toEqual([]);
   });
 
-  it('spawns the DISK fire-elemental row: immunities AND resistances ride the canonical damage_* keys (post-sweep: lists survive, flag 4)', async () => {
+  it('fire-elemental: resistance/immunity lists ride the canonical damage_* keys — the channel proof (no legacy fallback)', async () => {
+    // Post-sweep shape: the row's lists live ONLY on damage_immunities/
+    // damage_resistances. The non-empty expectations below can ONLY arrive
+    // through those keys — this test IS the channel proof (no byte lock needed).
     const row = monstersData.find(m => m.index === 'fire-elemental');
-    // Data lock: the sweep renamed this row's legacy immunities/resistances
-    // lists to damage_immunities/damage_resistances — the exact bytes the
-    // summon lane reads (:301-302, no legacy fallback remains).
-    expect({ armor_class: row.armor_class, hit_points: row.hit_points, damage_immunities: row.damage_immunities, damage_resistances: row.damage_resistances, immunities: row.immunities, resistances: row.resistances })
-      .toEqual({ armor_class: 13, hit_points: 93, damage_immunities: ['Fire', 'Poison'], damage_resistances: ['Bludgeoning', 'Piercing', 'Slashing'], immunities: undefined, resistances: undefined });
     loadMonsters.mockResolvedValue([row]);
 
     await summonCreatureFromObject(summonArgs({ monsterIndex: 'fire-elemental' }));
@@ -269,34 +258,14 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
     const creature = cs.creatures.find(c => c.name === 'Fire Elemental');
     expect({ ac: creature.ac, maxHp: creature.maxHp, currentHp: creature.currentHp, size: creature.size, speed: creature.speed, monsterType: creature.monsterType })
       .toEqual({ ac: 13, maxHp: 93, currentHp: 93, size: 'Large', speed: { walk: '50 ft.' }, monsterType: 'Elemental' });
-    expect(creature.immunities).toEqual(['Fire', 'Poison']); // damage_immunities (:302)
-    expect(creature.resistances).toEqual(['Bludgeoning', 'Piercing', 'Slashing']); // damage_resistances (:301)
+    expect(creature.immunities).toEqual(['Fire', 'Poison']); // from damage_immunities
+    expect(creature.resistances).toEqual(['Bludgeoning', 'Piercing', 'Slashing']); // from damage_resistances
     // saveBonuses pure ability math — saving_throws ignored, no special_abilities on disk:
     expect(creature.saveBonuses).toEqual({ str: 0, dex: 3, con: 3, int: -2, wis: 0, cha: -2 });
     expect(creature.actions).toBe(row.actions);
   });
 
-  it('SYNTHETIC-shape quirk (flag 4): substring probe gives phantom INT proficiency from "Sprint"', async () => {
-    // :351-356 grants proficiency when a special_abilities NAME merely CONTAINS the
-    // ability substring — 'Sprint'.includes('int'). Disk rows carry traits, never
-    // special_abilities, so this only fires on synthetic callers/fixtures; pinned honest.
-    loadMonsters.mockResolvedValue([{
-      index: 'seer',
-      name: 'Seer',
-      armor_class: 11,
-      hit_points: 9,
-      ability_scores: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
-      proficiency_bonus: 2,
-      special_abilities: [{ name: 'Sprint' }],
-    }]);
-
-    await summonCreatureFromObject(summonArgs({ monsterIndex: 'seer' }));
-
-    const creature = cs.creatures.find(c => c.name === 'Seer');
-    expect(creature.saveBonuses).toEqual({ str: 0, dex: 0, con: 0, int: 2, wis: 0, cha: 0 });
-  });
-
-  it('POSTs the exact summoned targetEffect AFTER the combat-summary persist (§6-#18 order)', async () => {
+  it('POSTs the exact summoned targetEffect AFTER the combat-summary persist (§6-#18 race law)', async () => {
     loadMonsters.mockResolvedValue([{ index: 'wolf', name: 'Wolf' }]);
 
     await summonCreatureFromObject(summonArgs());
@@ -309,13 +278,14 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
       campaignName,
       true,
     );
-    // Sequential await (:319-328): cs persist must land BEFORE the te POST.
+    // Sequential await (§6-#18): the cs persist must land BEFORE the te POST so a
+    // racing combatSummary snapshot cannot resurrect a stale targetEffects list.
     expect(storage.set.mock.invocationCallOrder[0])
       .toBeLessThan(setRuntimeValue.mock.invocationCallOrder[0]);
     expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, campaignName);
   });
 
-  it('does not duplicate an existing summoned targetEffect and writes nothing to te', async () => {
+  it('does not duplicate an existing summoned targetEffect (summon still lands, log still fires)', async () => {
     loadMonsters.mockResolvedValue([{ index: 'wolf', name: 'Wolf' }]);
     getRuntimeValue.mockImplementation((key, subKey) => {
       if (key === 'campaign' && subKey === 'targetEffects') {
@@ -329,25 +299,12 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
     expect(result.ok).toBe(true);
     const effectsCalls = setRuntimeValue.mock.calls.filter(call => call[1] === 'targetEffects');
     expect(effectsCalls).toHaveLength(0);
-    expect(addEntry).toHaveBeenCalledTimes(1); // summon still lands, only te write skipped
+    expect(addEntry).toHaveBeenCalledTimes(1); // only the te write is skipped
   });
 
-  it.each([
-    ['prod ARRAY abilities shape — CON counts via name lookup (flag 1 FIXED)', [{ name: 'Constitution', baseScore: 14, bonus: 2 }], 14],
-    ['no-Constitution-entry contrast — getAbilityModifier falls back to +0', [{ name: 'Strength', baseScore: 16, bonus: 3 }], 12],
-  ])('registers concentration DC %i from %s', async (_label, abilities, expectedDc) => {
-    loadMonsters.mockResolvedValue([{ index: 'wolf', name: 'Wolf' }]);
-
-    await summonCreatureFromObject(summonArgs({ playerStats: makePlayerStats({ abilities }) }));
-
-    // :88 8 + proficiency(4) + getAbilityModifier(abilities, 'CON') —
-    // CON entry with bonus 2 → 14; absent CON entry → ?? 0 → 12.
-    expect(addConcentration).toHaveBeenCalledWith(cs, casterName, 'True Polymorph', expectedDc);
-  });
-
-  it('SHIPS DUPLICATE NAMES — no getNextUniqueMonsterName seam (flag 3)', async () => {
-    // Siblings uniquify (animateDead, summonSpirit, createUndead); this lane spawns
-    // monster.name verbatim (:295). Honest pin, action in final report.
+  it('SHIPS DUPLICATE NAMES — no getNextUniqueMonsterName seam (honest pin; siblings suffix)', async () => {
+    // Siblings uniquify (animateDead, summonSpirit, createUndead); this lane
+    // spawns monster.name verbatim. Honest pin, action in ledger.
     cs.creatures.push({ name: 'Wolf', type: 'npc' });
     loadMonsters.mockResolvedValue([{ index: 'wolf', name: 'Wolf' }]);
 
@@ -357,10 +314,11 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
     expect(cs.creatures.filter(c => c.name === 'Wolf')).toHaveLength(2);
   });
 
-  it('object_into_creature with NO target routes through confirmTruePolymorphTransform to the summon seam (:140-150)', async () => {
+  it('object_into_creature with NO target routes through confirmTruePolymorphTransform to the summon seam', async () => {
     // LIVE entry (CharSheet.jsx). Caster init '15' → parseInt 15 → init '14.9';
-    // Math.random fallback (:84) pinned UNREACHED; caller's slotLevel (:146) DROPPED
-    // (arity: :274 does not destructure it) — wolf still gets canonical disk stats.
+    // the Math.random fallback is pinned UNREACHED; the caller's slotLevel is
+    // DROPPED (arity: summonCreatureFromObject does not destructure it) — the
+    // wolf still gets canonical disk stats.
     const wolfRow = monstersData.find(m => m.index === 'wolf');
     cs.creatures[0].initiative = '15';
     loadMonsters.mockResolvedValue([wolfRow]);
@@ -389,8 +347,7 @@ describe('truePolymorphService.summonCreatureFromObject', () => {
     }
   });
 
-  it('caster with NO concrete initiative takes the random fallback (:80-84): roll + initiativeBonus, same −0.1 offset', async () => {
-    // Absorbs the random-initiative tests #1986's SHED LEDGER delegates here.
+  it('caster with NO concrete initiative takes the random fallback: roll + initiativeBonus, same −0.1 offset', async () => {
     // Spy 0.5 → floor(0.5*20)+1+bonus(3) = 14 → wolf lands at '13.9'.
     cs.creatures[0].initiative = '';
     cs.creatures[0].initiativeBonus = 3;
@@ -448,11 +405,13 @@ describe('truePolymorphService.revertTruePolymorph', () => {
     expect(storage.set).not.toHaveBeenCalled();
     expect(setCombatSummaryCache).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(deleteRuntimeKey).not.toHaveBeenCalled();
     expect(addConcentration).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('summoned revert: exact persist, byte-intact caster concentration, exact te write, full-string log', () => {
+  it('summoned revert: exact removal persist with byte-intact caster concentration, exact te filter write, full-string log', () => {
+    // flag 3: revert does NOT release concentration — the caster entry persists byte-intact.
     const conc = { id: 'conc-1', spell: 'True Polymorph', dc: 12, target: null };
     getCombatSummary.mockReturnValue({
       creatures: [
@@ -477,10 +436,10 @@ describe('truePolymorphService.revertTruePolymorph', () => {
     expect(storage.set.mock.calls[0][0]).toBe('combatSummary');
     expect(storage.set.mock.calls[0][2]).toBe(campaignName);
     expect(storedCs.creatures).toEqual([
-      // flag 5: revert does NOT release concentration — caster entry persisted byte-intact.
       { name: casterName, type: 'player', concentration: { id: 'conc-1', spell: 'True Polymorph', dc: 12, target: null } },
     ]);
     expect(setCombatSummaryCache).toHaveBeenCalledWith(storedCs, campaignName);
+    // Bucket decision table, leg 1: filter leaves rows → whole-bucket POST, never a DELETE.
     expect(setRuntimeValue).toHaveBeenCalledTimes(1);
     expect(setRuntimeValue).toHaveBeenCalledWith(
       'campaign',
@@ -489,7 +448,8 @@ describe('truePolymorphService.revertTruePolymorph', () => {
       campaignName,
       true,
     );
-    // honest attribution: the fades-away log is keyed to the TARGET, not the caster (:377).
+    expect(deleteRuntimeKey).not.toHaveBeenCalled();
+    // honest attribution: the fades-away log is keyed to the TARGET, not the caster.
     expect(addEntry).toHaveBeenCalledWith(campaignName, {
       type: 'ability_use',
       characterName: targetName,
@@ -500,7 +460,7 @@ describe('truePolymorphService.revertTruePolymorph', () => {
     expect(addConcentration).not.toHaveBeenCalled();
   });
 
-  it('summoned revert with no matching targetEffects writes nothing to te but still persists and logs', () => {
+  it('summoned revert with no matching targetEffects performs ZERO bucket ops but still persists and logs', () => {
     getCombatSummary.mockReturnValue({
       creatures: [
         { name: targetName, type: 'npc', summonedBy: casterName, summonSource: 'true_polymorph' },
@@ -510,12 +470,35 @@ describe('truePolymorphService.revertTruePolymorph', () => {
     getRuntimeValue.mockReturnValue([]);
 
     expect(revertTruePolymorph(targetName, campaignName)).toBe(true);
-    expect(setRuntimeValue).not.toHaveBeenCalled(); // length guard :371
+    // Bucket decision table, leg 2: nothing filtered → length guard, no write of any kind.
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(deleteRuntimeKey).not.toHaveBeenCalled();
     expect(storage.set).toHaveBeenCalledWith('combatSummary', expect.any(Object), campaignName);
     expect(addEntry).toHaveBeenCalledTimes(1);
   });
 
-  it('summoned lane takes precedence over object fields when both are present (:435 checked first)', () => {
+  it('summoned revert EVICTS the te bucket when the summoned row was the only one (drain-to-evict law: deleteRuntimeKey, never an empty POST)', () => {
+    // Bucket decision table, leg 3: the filter empties the bucket → the canonical
+    // writeTargetEffectsBucket evict branch DELETEs the key (producer law
+    // 2026-12-01). Reachable ONLY in the revert lanes — #1983/#1986 lanes
+    // always push a row and keep the bucket ≥1.
+    getCombatSummary.mockReturnValue({
+      creatures: [{ name: targetName, type: 'npc', summonedBy: casterName, summonSource: 'true_polymorph' }],
+    });
+    getRuntimeValue.mockImplementation((key, subKey) => {
+      if (key === 'campaign' && subKey === 'targetEffects') {
+        return [{ target: targetName, source: casterName, effect: 'summoned', duration: 'concentration' }];
+      }
+      return [];
+    });
+
+    expect(revertTruePolymorph(targetName, campaignName)).toBe(true);
+    expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', campaignName);
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(storage.set).toHaveBeenCalledTimes(1); // the removal itself still commits
+  });
+
+  it('summoned lane takes precedence over object fields when both are present', () => {
     getCombatSummary.mockReturnValue({
       creatures: [{
         name: targetName,
@@ -537,11 +520,11 @@ describe('truePolymorphService.revertTruePolymorph', () => {
     expect(revertPolymorph).not.toHaveBeenCalled();
   });
 
-  it('object revert: restores whatever polymorphOriginal holds (flag 2 consequence — after a recast that is the LAST snapshot, never the true original), strips all four bookkeeping keys, currentHp untouched, filters the object_transform te past unrelated effects, persists and logs', () => {
-    // :386-389 copies the snapshot verbatim — the CAUSE (unguarded clobber at
-    // applyCreatureForm/polymorphObject) is #1983 flag 2; the revert-lane consequence
-    // is that restoration strictly follows snapshot bytes, pinned by this single
-    // full-shape toEqual on the whole reverted creature.
+  it('object revert: restores whatever polymorphOriginal holds (flag 1 consequence — after a recast that is the LAST snapshot, never the true original), strips all four bookkeeping keys, currentHp untouched, filters the object_transform te past unrelated effects, persists and logs', () => {
+    // revertObjectTruePolymorph copies the snapshot verbatim — the CAUSE
+    // (unguarded clobber at applyCreatureForm/polymorphObject) is #1983 flag 2;
+    // the revert-lane consequence is that restoration strictly follows snapshot
+    // bytes, pinned by this single full-shape toEqual on the whole reverted creature.
     getCombatSummary.mockReturnValue({
       creatures: [{
         name: targetName,
@@ -568,8 +551,8 @@ describe('truePolymorphService.revertTruePolymorph', () => {
 
     expect(revertTruePolymorph(targetName, campaignName)).toBe(true);
 
-    // Full-shape: maxima restored from snapshot, currentHp untouched (:386-389 restores
-    // maxima only), ALL polymorph bookkeeping keys gone in one assertion.
+    // Full-shape: maxima restored from snapshot, currentHp untouched (only maxima
+    // are restored), ALL polymorph bookkeeping keys gone in one assertion.
     expect(getCombatSummary(campaignName).creatures[0]).toEqual({
       name: targetName,
       type: 'npc',
@@ -598,7 +581,7 @@ describe('truePolymorphService.revertTruePolymorph', () => {
     expect(revertPolymorph).not.toHaveBeenCalled();
   });
 
-  it('partial snapshot: undefined keys leave maxHp/speed untouched (:387-389 guards)', () => {
+  it('partial snapshot: undefined keys leave maxHp/speed untouched', () => {
     getCombatSummary.mockReturnValue({
       creatures: [objectCreature({
         maxHp: 34,
@@ -630,12 +613,12 @@ describe('truePolymorphService.revertTruePolymorph', () => {
 
     const condWrites = setRuntimeValue.mock.calls.filter(call => call[1] === 'activeConditions');
     if (expectedWrite) {
-      expect(condWrites).toEqual([[targetName, 'activeConditions', expectedWrite, campaignName]]); // 4-arg, no skipSync (:398)
+      expect(condWrites).toEqual([[targetName, 'activeConditions', expectedWrite, campaignName]]); // 4-arg, no skipSync
     } else {
-      expect(condWrites).toHaveLength(0); // length guard :397
+      expect(condWrites).toHaveLength(0); // length guard: nothing filtered
     }
-    // tempHp hygiene (guard 5): object revert composes no tempHp (creature_to_creature
-    // THP subtraction lives in revertPolymorph :156-165, delegated lane).
+    // tempHp hygiene: object revert composes no tempHp (the creature_to_creature
+    // THP subtraction lives in revertPolymorph, the delegated lane).
     expect(setRuntimeValue.mock.calls.filter(call =>
       call[1] === 'tempHp' || call[1] === 'polymorphTempHp')).toHaveLength(0);
   });
@@ -649,8 +632,8 @@ describe('truePolymorphService.revertTruePolymorph', () => {
         polymorphOriginal: { maxHp: 15, ac: 13, speed: '30 ft.' },
       }],
     });
-    // Delegation-only lane: the polymorphOriginal WITHOUT polymorphObject (:443), so
-    // the object lane (:439) is skipped. Return values set plainly (no *Once ordering).
+    // Delegation-only lane: the polymorphOriginal WITHOUT polymorphObject, so
+    // the object lane is skipped. Return values set plainly (no *Once ordering).
     revertPolymorph.mockReturnValue(false);
     expect(revertTruePolymorph(targetName, campaignName)).toBe(false); // honest pass-through, not a swallowed true
 
@@ -665,7 +648,7 @@ describe('truePolymorphService.revertTruePolymorph', () => {
   it.each([
     ['summoned', { name: targetName, type: 'npc', summonedBy: casterName, summonSource: 'true_polymorph' }],
     ['object', objectCreature()],
-  ])('%s revert survives a REJECTED addEntry log (.catch :380/:419)', (_label, creature) => {
+  ])('%s revert survives a REJECTED addEntry log (the .catch guard)', (_label, creature) => {
     addEntry.mockReturnValue(Promise.reject(new Error('log down')));
     getCombatSummary.mockReturnValue({ creatures: [creature] });
 

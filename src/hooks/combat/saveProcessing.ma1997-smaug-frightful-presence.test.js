@@ -1,24 +1,30 @@
-// @maintained-by-ai 2026-11-26
-// MA-1997: Smaug the Golden "Frightful Presence" — FP save row authored ONLY
-// conditions:["frightened"] + save_dc/save_type: the DC 22 Wisdom save adjudicated
-// honestly on the live EB-NPC inline lane (chip armed, victim rolled, failure
-// stamped on log/lastAttack) but extractConditionsFromSaveEffect (Helpers:383) is
-// save_effect-scoped with ZERO description fallback and plain action.conditions is
-// NOT a save-lane producer (MA-1927/§346) → applyDamagelessSaveConditions
-// (saveProcessing.js) early-returned and Frightened NEVER landed = FAIL(a).
-// DATA fix: save_effect:"…Frightened…" (canonical word §346) + the MA-1577
-// adult-blue-dracolich FP service shape (OBJECT success_immunity + repeat_save
-// between save_type and save_effect — booleans kill it, MA-0147). dc_success
-// stays ABSENT — damageless row, half-default never computes damage (§63 moot,
-// zero hp_change live-verified). Live post-fix: fail-face grants frightened +
-// grant log + frightful_presence tracked te with merged finite owner-law clock
-// (2026-11-29 duration-law reversion: rounds: 10 + until:'combat' marker); success
-// face grants frightful_presence_immunity te (24h = 14400 rounds) and the
-// MA-0030 refusal gate refuses re-fires (`frightful_presence_refused (immunity)`).
-// Authority per saveProcessing.frightful-presence.test.js ownership map: this
-// file + the MA-2026 Tiamat twin own the FP success face + refusal gate on
-// disk rows. (MA-1996 Fire Breath sibling guard lives in its dedicated
-// services/encounters/monsterRecharge.ma1996-smaug-fire-breath-recharge.test.js.)
+// @maintained-by-ai 2026-12-13
+// MA-1997: Smaug the Golden "Frightful Presence" — the FP save row authored
+// ONLY conditions:["frightened"] + save_dc/save_type (DC 22 WIS) was
+// adjudicated honestly on the live EB-NPC inline lane, but
+// extractConditionsFromSaveEffect (MonsterCardHelpers, save_effect-scoped,
+// ZERO description fallback — plain action.conditions is NOT a save-lane
+// producer, MA-1927/§346) found nothing → applyDamagelessSaveConditions
+// early-returned and Frightened NEVER landed = FAIL(a). DATA fix:
+// save_effect:"…Frightened…" (canonical word §346) + the MA-1577 FP service
+// shape (OBJECT success_immunity + repeat_save — booleans kill it, MA-0147);
+// dc_success stays ABSENT (damageless row, half-default never pays damage,
+// §63 moot). Post-fix live faces: fail grants frightened + FP tracked te +
+// merged owner-law clock (10 rounds + until:'combat'); success grants the
+// 24h frightful_presence_immunity te (14400 rounds + until:'longRest') and
+// the gazeImmunityActive gate refuses re-fires against it.
+// Ownership (per saveProcessing.frightful-presence.test.js map): this file +
+// the MA-2026 Tiamat twin own the FP success face + refusal gate on disk
+// rows; the dracolich player-lane fail face + repeat_save forwarding live in
+// the MA-0048 file; generic extractor arms in ma1392 (word-scan →
+// ['frightened']) + ma2013 (save_effect-less → []); the gate truth table in
+// MonsterCardHelpers.gaze-immunity.test.js (armed-leg-only pins here).
+// 2026-12-13 pass: the hand-mirrored expirationQueue ladder mock is retired
+// for the real-module importActual pattern (saveProcessing.chilling-gaze-
+// immunity.test.js precedent — no copy that could drift from durationLadder);
+// the fingerprint's JSON key-ORDER asserts dropped (no consumer reads key
+// order; the object toEqual pins already carry the MA-0147 shape); the
+// success-face clock assertion upgraded to the full clock shape.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 
@@ -29,7 +35,7 @@ const SMAUG = monsters.find((m) => m.index === 'smaug-the-golden');
 const FP = SMAUG.actions.find((a) => a.name === 'Frightful Presence');
 
 describe('MA-1997 disk fingerprint: Smaug Frightful Presence save_effect + FP service shape authored', () => {
-  it('row bytes: DC 22 WIS control-only core + MA-1577 canonical FP clause + service shape (objects, not booleans, MA-0147)', () => {
+  it('row bytes: DC 22 WIS control-only core + canonical FP clause + MA-1577 service shape (objects, not booleans, MA-0147)', () => {
     expect(SMAUG.name).toBe('Smaug the Golden');
     expect(FP.save_dc).toBe(22);
     expect(FP.save_type).toBe('Wisdom');
@@ -40,30 +46,26 @@ describe('MA-1997 disk fingerprint: Smaug Frightful Presence save_effect + FP se
 
     expect(FP.success_immunity).toEqual({ effect: 'frightful_presence_immunity', duration: '24_hours', duration_minutes: 1440 });
     expect(FP.repeat_save).toEqual({ condition: 'frightened', save_type: 'Wisdom', duration_minutes: 1 });
-    const keys = Object.keys(FP);
-    expect(keys.indexOf('success_immunity')).toBeGreaterThan(keys.indexOf('save_type'));
-    expect(keys.indexOf('repeat_save')).toBeLessThan(keys.indexOf('save_effect'));
     expect(FP.dc_success).toBeUndefined(); // damageless row — half-default never pays damage (§63 moot)
   });
 
   // Extractor unit fold: `extractConditionsFromSaveEffect(FP.save_effect)` →
   // ['frightened'] is redundant — the save_effect bytes are pinned verbatim
-  // above, the extraction→grant seam runs end-to-end through
-  // saveContextFromRow in the live fail-face test below, and the generic
-  // word-scan + empty/absent-input arms are stronger-owned by
-  // saveProcessing.ma1392-vengeful-glare-frightened-only.test.js:119 (FP rows
-  // → ['frightened']) and saveProcessing.ma2013-sun-wukong-locking-word.test.js:63
+  // above, the extraction→grant seam runs end-to-end through saveContextFromRow
+  // in the live fail-face test below, and the generic word-scan + empty/absent
+  // arms are stronger-owned by
+  // saveProcessing.ma1392-vengeful-glare-frightened-only.test.js (FP rows →
+  // ['frightened']) and saveProcessing.ma2013-sun-wukong-locking-word.test.js
   // (save_effect-less row → [], the exact pre-fix FAIL(a) input).
+  // The absent-te (targetEffects:[])→null arm is owner-canon: the empty-arm
+  // truth table lives in MonsterCardHelpers.gaze-immunity.test.js; per that
+  // file's lane map only the armed leg for this distinct disk row is pinned
+  // here (grant→refuse loop: the live success face grants exactly this te
+  // shape, sourced from this row's success_immunity).
   it('gazeImmunityActive refuses FP re-fires once the success-immunity te stands (live refused press)', () => {
     const immunityTe = { target: 'Bandit 2', effect: 'frightful_presence_immunity', source: 'Smaug the Golden 1' };
     expect(gazeImmunityActive({ action: FP, target: { name: 'Bandit 2' }, monsterName: 'Smaug the Golden 1', targetEffects: [immunityTe] })).toEqual(
       expect.objectContaining({ effect: 'frightful_presence_immunity', durationMinutes: 1440 }));
-    // absent-te (targetEffects:[])→null re-pin folded (pass #509 rec, fix#277
-    // echo-class): hand-fed [] is pure parser-input echo of the owner empty-arm
-    // truth-table MonsterCardHelpers.gaze-immunity.test.js:48 — same parse exit
-    // (find over [] finds nothing regardless of row), zero Smaug-specific signal.
-    // The armed leg above stays: distinct-cause consumer seam (this disk FP row's
-    // success_immunity bytes + source-name match against the granted te, §MA-1997).
   });
 });
 
@@ -120,25 +122,15 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
   playerIsImmuneToCondition: () => false,
 }));
 
+// The REAL ladder rides through (sweepClassForRounds / sweepClassEarlyEndCopy
+// are owned verbatim by expirationQueue.test.js — no hand-mirror here that
+// could drift from durationLadder.js): the until:'longRest' asserted on the
+// success face must be the real classifier's verdict on the row's authored
+// 1440 minutes. Only the clock WRITE is spied.
+// (saveProcessing.chilling-gaze-immunity.test.js precedent.)
 const addExpiration = vi.fn();
-vi.mock('../../services/rules/effects/expirationQueue.js', () => ({
-    // Lane C (2026-11-29): mirrors of the real pure ladder exports
-    // (expirationQueue.js re-exports ./durationLadder.js) — this suite owns
-    // the addExpiration bytes; the exhaustive ladder proof lives in
-    // expirationQueue.test.js.
-    sweepClassForRounds: (rounds) => {
-        if (!Number.isFinite(rounds)) return undefined;
-        if (rounds < 10) return undefined;
-        if (rounds < 600) return 'combat';
-        if (rounds < 14400) return 'rest';
-        return 'longRest';
-    },
-    sweepClassEarlyEndCopy: (until) => {
-        if (until === 'combat') return 'a new combat or a rest ends it earlier';
-        if (until === 'rest') return 'a rest ends it earlier';
-        if (until === 'longRest') return 'a long rest ends it earlier';
-        return null;
-    },
+vi.mock('../../services/rules/effects/expirationQueue.js', async (importActual) => ({
+  ...(await importActual()),
   addExpiration: (...args) => addExpiration(...args),
 }));
 
@@ -154,7 +146,7 @@ function saveContextFromRow({ targetName, effectiveD20 }) {
     actionName: FP.name,
     saveDc: FP.save_dc,
     saveType: FP.save_type,
-    dcSuccess: 'half', // untouched default transport (row authors no dc_success)
+    dcSuccess: 'half', // production transport for a DC>0 row authoring no dc_success (MonsterCardModal resolveBlockSaveDcSuccess: action.dc_success ?? 'half')
     autoDamageFormula: null, // damageless row — applyDamagelessSaveConditions lane
     saveConditions: extractConditionsFromSaveEffect(FP.save_effect),
     successImmunity: FP.success_immunity,
@@ -199,6 +191,9 @@ describe('MA-1997 live-lane: Frightened now lands on the failed save (was FAIL(a
       target: TARGET, effect: 'frightful_presence', source: SMAUG_NAME, dc: 22, condition: 'frightened',
       saveType: 'Wisdom', duration: '1_minute', autoSuccessMinutes: 1, until: 'combat',
     }]);
+    // ONE merged owner-law clock — FINITE 10 rounds (authored 1 minute at
+    // 1 round = 6 seconds) + until:'combat'; its legs strip te + Frightened
+    // then grant the 24h immunity ("or the effect ends").
     expect(addExpiration).toHaveBeenCalledTimes(1);
     expect(addExpiration.mock.calls[0][0]).toEqual({
       attackerName: SMAUG_NAME, targetName: TARGET, campaignName,
@@ -222,15 +217,20 @@ describe('MA-1997 live-lane: Frightened now lands on the failed save (was FAIL(a
     expect(applyDamageToTarget).not.toHaveBeenCalled();
     expect(runtimeStore['Bandit 2.activeConditions']).toBeUndefined();
     const tes = runtimeStore['campaign.targetEffects'] || [];
-    expect(tes).toEqual([expect.objectContaining({
-      target: 'Bandit 2', effect: 'frightful_presence_immunity', source: SMAUG_NAME, duration: '24_hours', rounds: 14400, until: 'longRest',
-    })]);
+    expect(tes).toHaveLength(1);
+    expect(tes[0]).toMatchObject({
+      target: 'Bandit 2', effect: 'frightful_presence_immunity', source: SMAUG_NAME,
+      duration: '24_hours', rounds: 14400, until: 'longRest',
+    });
+    // ONE clock: the row's duration_minutes:1440 (24 h) at the law rate ⇒
+    // 14400 rounds + the REAL ladder classifier's until:'longRest' verdict
+    // (AGENTS.md 2026-11-29 — long rest only; never initiative/short rest).
     expect(addExpiration).toHaveBeenCalledTimes(1);
-    expect(addExpiration.mock.calls[0][0].rounds).toBe(14400);
-    // Disk row success_immunity authors duration_minutes:1440 (24 h) ⇒ the
-    // save-granted-immunity ladder class is until:'longRest' (AGENTS.md
-    // 2026-11-29 — long rest only; never initiative/short rest).
-    expect(addExpiration.mock.calls[0][0].until).toBe('longRest');
+    expect(addExpiration.mock.calls[0][0]).toMatchObject({
+      attackerName: SMAUG_NAME, targetName: 'Bandit 2', campaignName,
+      rounds: 14400, until: 'longRest',
+      effects: [{ type: 'remove_target_effect', effectKey: 'frightful_presence_immunity', source: SMAUG_NAME, target: 'Bandit 2' }],
+    });
     expect(addEntryLogs.some(e => e.automationType === 'frightful_presence_immunity_granted')).toBe(true);
     expect(addEntryLogs.some(e => e.automationType === 'frightful_presence_tracked')).toBe(false);
   });

@@ -1,19 +1,17 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 // Options lane for CharCharacterAdvancement (siblings: .rendering.test.jsx owns
 // grouping/filtering, .coverage.test.jsx owns the live sanitizeHtml wiring —
 // seam map in .coverage.test.jsx header):
-//   - automation.options rendering: exact ordered census of .clickable rows,
-//     string and object shapes (mixed lists share both branches, rows dropped)
-//   - current-option highlight: runtime value wins by NAME, fallback to
-//     options[0] (string) / options[0].name (object), stale value highlights
-//     nothing; read key derived from feature name, campaign passed through
+//   - current-option highlight: exact ordered census of .clickable rows; the
+//     runtime value wins by NAME (string and object options alike), no runtime
+//     value falls back to options[0] / options[0].name, a stale value
+//     highlights nothing; read key derived from feature name, campaign
+//     passed through
 //   - click → setRuntimeValue('_<Name>_option', optionName) exactly once,
-//     spaces (incl. runs of whitespace) collapse to one underscore, then a
-//     single buffs-updated event
-//   - falsy automation/options and lists shorter than 2 hide the Choice row
-//     while the feature row still renders (falsy variants collapsed to one
-//     null leg; undefined/null options and null automation all resolve to the
-//     same `options &&` branch)
+//     spaces (incl. runs of whitespace) collapse to one underscore, object
+//     options persist their name, then a single buffs-updated event
+//   - the two legs of `options && options.length > 1` (falsy automation;
+//     single-item list) hide the Choice row while the feature row still renders
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import CharCharacterAdvancement from './CharCharacterAdvancement.jsx';
@@ -138,14 +136,7 @@ describe('CharCharacterAdvancement - Options', () => {
       key: '_Choose_option',
     },
     {
-      label: 'multi-word feature names map each space to an underscore',
-      name: 'Bonus Feats',
-      options: ['Sharpshooter', 'Polearm Master'],
-      click: 'Polearm Master',
-      key: '_Bonus_Feats_option',
-    },
-    {
-      label: 'runs of whitespace collapse to a single underscore',
+      label: 'multi-word names collapse each space, including runs, to one underscore',
       name: 'Raging  Edge',
       options: ['First', 'Second'],
       click: 'Second',
@@ -187,7 +178,6 @@ describe('CharCharacterAdvancement - Options', () => {
 
   it.each([
     { label: 'automation is null', automation: null },
-    { label: 'options is empty', automation: { options: [] } },
     { label: 'options has a single item', automation: { options: ['Solo'] } },
   ])('shows no Choice row when %s, but still renders the feature', ({ automation }) => {
     const { container } = render(

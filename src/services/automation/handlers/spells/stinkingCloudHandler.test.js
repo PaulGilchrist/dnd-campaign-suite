@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 — cast-lane handle() ownership: gate refusals,
+// @maintained-by-ai 2026-12-13 — cast-lane handle() ownership: gate refusals,
 // zone-placement commits, per-creature save-driven effect application, and the
 // ordered commit/read censuses. Siblings own the adjacent lanes:
 // stinkingCloudHandler.areaSave.test.js (turn-start sweep + turn-end shed),
@@ -246,23 +246,18 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
   });
 
   describe('target selection', () => {
-    it('arms one CON save per creature, in roster order, when metaCtx selects nothing', async () => {
+    it.each([
+      ['no metaCtx selection arms one CON save per creature, in roster order', {}, ['EnemyGoblin', 'EnemyOrc']],
+      ['metaCtx selection arms saves ONLY for the chosen subset', { targets: ['EnemyGoblin'] }, ['EnemyGoblin']],
+    ])('%s', async (_label, metaCtx, expectedTargets) => {
       getCombatContext.mockResolvedValue(multiTargetCombat);
 
-      await handle(makeAction(), makePlayerStats(), campaignName, null);
+      await handle(makeAction({}, metaCtx), makePlayerStats(), campaignName, null);
 
-      expect(createSaveListener.mock.calls).toEqual([
-        savePrompt('EnemyGoblin'),
-        savePrompt('EnemyOrc'),
-      ]);
-    });
-
-    it('arms saves ONLY for the metaCtx-selected subset, with the exact CON config', async () => {
-      getCombatContext.mockResolvedValue(multiTargetCombat);
-
-      await handle(makeAction({}, { targets: ['EnemyGoblin'] }), makePlayerStats(), campaignName, null);
-
-      expect(createSaveListener.mock.calls).toEqual([savePrompt('EnemyGoblin')]);
+      // savePrompt pins the exact CON config (saveType/saveDc/dcSuccess).
+      expect(createSaveListener.mock.calls).toEqual(
+        expectedTargets.map((name) => savePrompt(name)),
+      );
     });
   });
 
@@ -366,8 +361,8 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
         saveResultLog('EnemyGoblin', false),
       ]);
       // Ordered read census with EXACT source arity: the lane's own te read
-      // is 2-arg (stinkingCloudHandler.js:513; getRuntimeValue's signature is
-      // 2-param, extra campaignName args elsewhere are silently ignored).
+      // (applyCloudPoisonedTarget) is 2-arg; getRuntimeValue's signature is
+      // 2-param, extra campaignName args elsewhere are silently ignored.
       expect(getRuntimeValue.mock.calls).toEqual([
         ['EnemyGoblin', 'activeConditions', campaignName],
         ['EnemyGoblin', 'activeConditionMeta', campaignName],
@@ -428,29 +423,30 @@ describe('stinkingCloudHandler cast lane (handle)', () => {
   });
 
   describe('zone duration policy (finite owner-law count + marker ≥1 minute, finite rounds sub-minute)', () => {
-    it.each([
-      ['2_minutes', 20, 'combat'],
-      ['1_minute', 10, 'combat'],
-      ['3_rounds', 3, null],
-      ['1_round', 1, null],
-    ])('encodes automation.duration %s as the zone expiry rounds:%s until:%s', async (duration, rounds, until) => {
-      await handle(makeAction({ duration }), makePlayerStats(), campaignName, null);
+    // Parser math (minutes×10 / hours×600, sub-minute rounds, unmatched text)
+    // is owned by zoneDurationClock.test.js — this lane only pins its wiring:
+    // source precedence (auto.duration → action.spell.duration → default; the
+    // default 'Concentration, up to 1 minute' → (10,'combat') is pinned by the
+    // success census above) and which clock shape each branch arms.
+    it('a sub-minute automation duration passes through as a finite rounds clock with no sweep marker', async () => {
+      await handle(makeAction({ duration: '3_rounds' }), makePlayerStats(), campaignName, null);
 
-      // ≥1 minute ⇒ FINITE minutes×10 count (owner duration law
-      // 2026-11-29: 1 round = 6 seconds — 20/10 rounds) + until:'combat'
-      // marker; pure sub-minute N_rounds stays a FINITE passthrough.
-      expect(addExpiration.mock.calls).toEqual([[zoneExpiration(rounds, until)]]);
+      expect(addExpiration.mock.calls).toEqual([[zoneExpiration(3, null)]]);
     });
 
     it('falls back to action.spell.duration when automation omits one', async () => {
       await handle(makeAction({}, {}, { duration: '4_minutes' }), makePlayerStats(), campaignName, null);
 
+      // ≥1 minute ⇒ FINITE minutes×10 count (owner duration law
+      // 2026-11-29: 1 round = 6 seconds) + until:'combat' marker.
       expect(addExpiration.mock.calls).toEqual([[zoneExpiration(40, 'combat')]]);
     });
 
     it('an unmatched duration string arms no zone expiration', async () => {
       await handle(makeAction({ duration: 'until dispelled' }), makePlayerStats(), campaignName, null);
 
+      // MA-1215: never invent a clock — the concentration-loss sweep owns that
+      // boundary.
       expect(addExpiration.mock.calls).toEqual([]);
     });
   });

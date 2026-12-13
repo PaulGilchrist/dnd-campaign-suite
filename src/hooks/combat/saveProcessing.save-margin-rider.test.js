@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // GENERIC save-margin-rider authority (MA-0639 origin: Drow Hand Crossbow
 // "If the saving throw fails by 5 or more, the target is also unconscious
 // while poisoned in this way"). applySaveMarginRider is armed SOLELY by the
@@ -12,15 +12,28 @@
 // legs, its expiry derived from the base clause's AUTHORED duration via the
 // canonical zoneDurationClock parsers (OWNER DURATION LAW, AGENTS.md restated
 // 2026-11-29 — 1 round = 6 seconds: sub-minute "N rounds" stays a plain
-// finite clock; ≥1-minute durations arm the FINITE count at that rate
-// ("1 minute" Thri-Kreen ⇒ 10, "1 hour" drow ⇒ 600) carrying the
-// until:'combat' sweep marker — maturity OR sweep, whichever hits first;
-// `rounds: Infinity` is RETIRED. A row with NO numeric authored duration
-// (Homunculus prose) rides a sweep-marker clock with NO fabricated count
-// (MA-1215) — never two racing clocks). Byte-inert for
+// finite clock with NO marker; ≥1-minute durations arm the FINITE count at
+// that rate — "1 minute" Thri-Kreen ⇒ 10 + until:'combat', "1 hour" drow ⇒
+// 600 + until:'rest' — maturity OR sweep, whichever hits first;
+// `rounds: Infinity` is RETIRED). A row with NO numeric authored duration
+// rides a sweep-marker clock with NO fabricated count (MA-1215) — a
+// DEFENSIVE lane only: every live save_margin row authors a duration (the
+// Homunculus Bite composite harvests "for 1 minute" from its DESCRIPTION via
+// the parser's description fallback, MonsterCardHelpers.js:399-402, and
+// rides the finite 10-round clock — its live-row bands are pinned in
+// saveProcessing.ma1000-homunculus-margin-band.test.js). Byte-inert for
 // every clauseless row. Genericity is proved on the Thri-Kreen Bite live row
 // (also: 'paralyzed', DC 11) — threshold AND rider condition come from data,
 // not the drow's 5/'unconscious'.
+// 2026-12-13 trim (cite-skips, never re-anchored here): the two live rows'
+// disk bytes + parsed margins (drow: MonsterCardHelpers.save-margin.test.js;
+// Thri-Kreen row bytes, parse, repeat_save AND the shallow fail arm:
+// MonsterCardModal.ma1584-thri-kreen-bite-margin.test.jsx — the latter via
+// the real buildSaveOptions transport); the queue-side ladder/maturity/seam
+// proof (expirationQueue.test.js) and twin-condition expiry eviction
+// (clearExpirationEffects.condition-expiry-log.test.js). The former
+// clauseless / duration-less / sub-minute clock-shape tests consolidated
+// into ONE margin-shape matrix below.
 // Maintained twins delegate here for generic rider mechanics:
 // - saveProcessing.ma1000-homunculus-margin-band.test.js (rider-only bands)
 // - saveProcessing.ma1351-pseudodragon-sting-margin.test.js (damage-bearing bands)
@@ -177,29 +190,18 @@ beforeEach(() => {
 });
 
 describe('save-margin-rider (generic)', () => {
-    it('monsters.json data lock: margin rows arm live DC/failsBy/also/duration', () => {
-        expect(DROW_ROW.save_dc).toBe(13);
-        expect(marginOf(DROW_ROW)).toEqual({ failsBy: 5, also: 'unconscious', duration: '1 hour' });
-        // The genericity witness: a live row whose rider is NOT the drow's
-        // unconscious — threshold, rider condition AND duration come from data.
-        expect(TK_ROW.save_dc).toBe(11);
-        expect(marginOf(TK_ROW)).toEqual({ failsBy: 5, also: 'paralyzed', duration: '1 minute' });
-        // The release-advisory fork reads the row's structured repeat_save key.
-        expect(TK_ROW.repeat_save).toBeTruthy();
-    });
-
     it.each([
         { label: 'boundary — deep (margin === failsBy)', total: 8, conditions: ['poisoned', 'unconscious'], clock: true },
         { label: 'shallow — base only (margin 4 < failsBy)', total: 9, conditions: ['poisoned'], clock: false },
         { label: 'success (margin 0)', total: 13, conditions: undefined, clock: false },
-    ])('drow DC $save_dc band, total $total: $label', async ({ total, conditions, clock }) => {
+    ])('drow band, total $total: $label', async ({ total, conditions, clock }) => {
         await resolveNpcSave(drowContext(total));
 
         expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(conditions);
         expect(addExpiration).toHaveBeenCalledTimes(clock ? 1 : 0);
     });
 
-    it('deep fail (nat 3, margin 10): full grant contract — meta, named log, ONE merged combat-scoped clock, NO damage', async () => {
+    it('deep fail (nat 3, margin 10): full grant contract — meta, named log, ONE merged owner-law clock, NO damage', async () => {
         await resolveNpcSave(drowContext(3));
 
         expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['poisoned', 'unconscious']);
@@ -235,13 +237,6 @@ describe('save-margin-rider (generic)', () => {
         expect(applyDamageToTarget).not.toHaveBeenCalled();
     });
 
-    it('generic rider is data-driven (Thri-Kreen also:paralyzed, DC 11): shallow fail by 4 keeps base only, no clock', async () => {
-        await resolveNpcSave(thriKreenContext(TK_ROW.save_dc - 4));
-
-        expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['poisoned']);
-        expect(addExpiration).not.toHaveBeenCalled();
-    });
-
     // Genericity pin (bug save-margin-rider-hardcoded-log-prose, was a
     // deliberate it.fails FIXME): deep fail at the Thri-Kreen's own threshold
     // proves threshold AND rider condition come from data, the merged clock
@@ -271,41 +266,67 @@ describe('save-margin-rider (generic)', () => {
         expect(log.description).not.toMatch(/1 hour/i);
     });
 
-    it('byte-inert without the structured key: poisoned grant + no clock (legacy row)', async () => {
-        await resolveNpcSave(drowContext(3, null));
-
-        expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['poisoned']);
-        expect(appliedLogs().map(e => e.condition)).toEqual(['Poisoned']);
-        expect(addExpiration).not.toHaveBeenCalled();
+    // Margin-shape → grant+clock matrix (owner duration law rungs + the two
+    // defensive shapes; AGENTS.md restated 2026-11-29). The finite+marker
+    // rungs on LIVE rows are pinned elsewhere in this file (drow "1 hour" ⇒
+    // 600/rest in the full-contract pin, Thri-Kreen "1 minute" ⇒ 10/combat
+    // in the genericity pin); this matrix owns the remaining three shapes:
+    // clauseless (byte-inert — no rider, no clock), no authored duration
+    // (MA-1215 — the rider lands but the merged clock rides the until:'combat'
+    // sweep marker with NO fabricated count; a DEFENSIVE lane — no live disk
+    // row exercises it, every save_margin row authors a duration), and
+    // sub-minute (policy floor — plain finite rounds:N, NO marker).
+    // Fixtures arm through the REAL parseSaveMarginClause transport (a
+    // synthetic save_effect that authors no "for N" duration) rather than a
+    // hand-built key clone; the parser contract itself (duration-less parse,
+    // "2 rounds" harvest) is owned by MonsterCardHelpers.save-margin.test.js.
+    const DURATIONLESS_MARGIN = parseSaveMarginClause({
+        save_margin: { fails_by: 5, also: 'Unconscious' },
+        save_effect: 'Failure: be poisoned.',
+    });
+    const SUB_MINUTE_MARGIN = parseSaveMarginClause({
+        save_margin: { fails_by: 5, also: 'Unconscious' },
+        save_effect: 'Failure: the target is poisoned for 2 rounds.',
     });
 
-    // Duration policy (AGENTS.md owner law, restated 2026-11-29): a row that
-    // authors NO numeric duration has no count to convert — never a
-    // fabricated clock (MA-1215). The merged clock rides the until:'combat'
-    // sweep marker with NO finite count (the addExpiration design-hold: no
-    // authored duration; the sweeper owns the boundary). The drow
-    // context above already proves the "1 hour" finite+marker leg; this pins
-    // the duration-less fallback on one merged clock, armed through the REAL
-    // parseSaveMarginClause transport (a synthetic
-    // save_effect that authors no "for N" duration) rather than a hand-built
-    // key clone.
-    it('margin with no authored duration falls back to the single sweep-owned clock (marker, no fabricated count)', async () => {
-        const durationless = parseSaveMarginClause({
-            save_margin: { fails_by: 5, also: 'Unconscious' },
-            save_effect: 'Failure: be poisoned.',
-        });
-        expect(durationless).toEqual({ failsBy: 5, also: 'unconscious' });
-        await resolveNpcSave(drowContext(3, durationless));
+    it.each([
+        {
+            label: 'clauseless row (no structured key): byte-inert — base poisoned only, no rider, no clock',
+            margin: null,
+            conditions: ['poisoned'],
+            logs: ['Poisoned'],
+            clock: null,
+        },
+        {
+            label: 'no authored duration (MA-1215): rider + sweep-owned clock, NO fabricated count',
+            margin: DURATIONLESS_MARGIN,
+            conditions: ['poisoned', 'unconscious'],
+            logs: ['Poisoned', 'Unconscious'],
+            clock: { rounds: null, until: 'combat' }, // never a laundered constant, never Infinity
+        },
+        {
+            label: 'sub-minute authored (policy floor): plain finite rounds:2 clock, NO marker',
+            margin: SUB_MINUTE_MARGIN,
+            conditions: ['poisoned', 'unconscious'],
+            logs: ['Poisoned', 'Unconscious'],
+            clock: { rounds: 2, until: null },
+        },
+    ])('saveMargin shape — $label', async ({ margin, conditions, logs, clock }) => {
+        await resolveNpcSave(drowContext(3, margin));
 
-        expect(addExpiration).toHaveBeenCalledTimes(1);
-        expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-            rounds: null, // no count to convert — never a laundered constant, never Infinity
-            until: 'combat',
-            effects: [
-                { type: 'condition', condition: 'poisoned' },
-                { type: 'condition', condition: 'unconscious' },
-            ],
-        }));
+        expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(conditions);
+        expect(appliedLogs().map(e => e.condition)).toEqual(logs);
+        expect(addExpiration).toHaveBeenCalledTimes(clock ? 1 : 0);
+        if (clock) {
+            expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+                rounds: clock.rounds,
+                until: clock.until,
+                effects: [
+                    { type: 'condition', condition: 'poisoned' },
+                    { type: 'condition', condition: 'unconscious' },
+                ],
+            }));
+        }
     });
 
     it('immunity to the base condition blocks the rider too (unconscious WHILE poisoned)', async () => {
@@ -315,6 +336,7 @@ describe('save-margin-rider (generic)', () => {
         await resolveNpcSave({ ...drowContext(3), _characters: [{ name: TARGET }] });
 
         expect(runtimeStore[`${TARGET}.activeConditions`]).toBeUndefined();
+        expect(appliedLogs()).toHaveLength(0);
         expect(addExpiration).not.toHaveBeenCalled();
     });
 
@@ -327,12 +349,12 @@ describe('save-margin-rider (generic)', () => {
     });
 
     // DURATION POLICY regression (fix#9 pattern, wardingBondHandler.test.js
-    // twin): route the PRODUCED stamp (addExpiration args captured above)
+    // twin): route the PRODUCED stamp (addExpiration args captured below)
     // through the REAL expirationQueue consumer — the drow's FINITE 600-round
     // owner-law clock does not mature BEFORE its count at round seams (no
-    // wall-clock advance) and drains EARLY at the seam sweep (the
-    // until:'combat' marker still wins the race whenever a new initiative
-    // roll / rest lands before appliedRound + 600).
+    // wall-clock advance) and drains EARLY at the rest-seam sweep (the
+    // until:'rest' marker wins the race whenever a short OR long rest lands
+    // before appliedRound + 600; a new initiative roll must NOT drain it).
     it('finite+marker rider clock does not mature before its count and drains at the seam sweep', async () => {
         const queue = await vi.importActual('../../services/rules/effects/expirationQueue.js');
 
@@ -340,7 +362,6 @@ describe('save-margin-rider (generic)', () => {
 
         const args = addExpiration.mock.calls[0][0];
         expect(args.rounds).toBe(600); // 1 hour × 600 at 1 round = 6 seconds — finite, never Infinity
-        expect(Number.isFinite(args.rounds)).toBe(true);
         expect(args.until).toBe('rest'); // lane C ladder: hour-scale rider ⇒ 'rest'
 
         // Producer args feed the real queue (mocked runtime store backend).
@@ -371,21 +392,5 @@ describe('save-margin-rider (generic)', () => {
         // write strips both legs (clearExpirationEffects.js:62 lane).
         const cleared = runtimeStore[`${TARGET}.__merged`];
         expect(cleared.activeConditions).toEqual([]);
-    });
-
-    it('SUB-MINUTE authored duration stays a finite rounds:N clock, never the sentinel (policy floor)', async () => {
-        const roundsMargin = parseSaveMarginClause({
-            save_margin: { fails_by: 5, also: 'Unconscious' },
-            save_effect: 'Failure: the target is poisoned for 2 rounds.',
-        });
-        expect(roundsMargin.duration).toBe('2 rounds');
-
-        await resolveNpcSave(drowContext(3, roundsMargin));
-
-        expect(addExpiration).toHaveBeenCalledTimes(1);
-        expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-            rounds: 2,
-            until: null,
-        }));
     });
 });

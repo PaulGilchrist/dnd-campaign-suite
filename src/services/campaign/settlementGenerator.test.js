@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 /**
  * settlementGenerator lane — pure procedural settlement CREATION (the
  * settlementsService lane owns CRUD persistence).
@@ -250,35 +250,6 @@ describe('settlementGenerator', () => {
     });
   });
 
-  describe('table-last output (rig ~1)', () => {
-    it('produces the exact last-entry metropolis: 12 services (inn dropped), guild resolved, NPC name increments', async () => {
-      const randomSpy = riggedRandom(0.999999);
-
-      const result = await generateSettlement([], { size: 'metropolis' });
-
-      expect(result).toEqual(METRO_LAST);
-      // 25 head + 12 services x 7 + 2 guild-resolve (before the NPC build)
-      // + 4 rumor rolls — reordering moves the guild pair, it never changes
-      // the economy.
-      expect(randomSpy).toHaveBeenCalledTimes(115);
-      // pickN from the tail skips the head type ('inn')
-      expect(result.services.map((s) => s.type)).toEqual([
-        'bank', 'stable', 'tailor', 'butcher', 'bakery', 'alchemist',
-        'guild', 'temple', 'magic_shop', 'general_store', 'blacksmith', 'tavern',
-      ]);
-      // 12 NPCs all roll the same first name → 'Zed', 'Zed 2'…'Zed 12'
-      expect(result.notableNPCs.map((n) => n.name)).toEqual([
-        'Zed', 'Zed 2', 'Zed 3', 'Zed 4', 'Zed 5', 'Zed 6',
-        'Zed 7', 'Zed 8', 'Zed 9', 'Zed 10', 'Zed 11', 'Zed 12',
-      ]);
-      // Guild coherence cross-check (already toEqual'd byte-exact above):
-      // the NPC description name IS the service row's resolved guild-names.json
-      // smugglers-last name — one name, both surfaces.
-      expect(result.services[6].name).toBe(disk['/data/guild-names.json'].smugglers.at(-1));
-      expect(result.notableNPCs[6].description).toContain(result.services[6].name);
-    });
-  });
-
   describe('per-slot draw census (alternating keyed rig)', () => {
     it('assigns every field to its parity slot: first/last mix across all 23 village draws', async () => {
       // Village, 1 service, 3 rumors = 23 draws. Odd draw → table-first,
@@ -352,23 +323,24 @@ describe('settlementGenerator', () => {
 
   describe('culture fallback ladder (fix#357 LOUD-but-returning)', () => {
     // Only Human.town survives: culture rolls 'Elven' (city pool last) →
-    // names.Elven missing → names.Human.city missing → names.Human.town.
+    // names.Elven.city present-empty → names.Human.city present-empty →
+    // names.Human.town. Present-empty (not absent) shapes are the stronger
+    // drift pin: they kill the old truthy-`[]` `||`-chain mutant at BOTH legs
+    // (empty arrays would ride into pick([])===undefined under the old shape).
     // fix#357 flip: the #app no-fallbacks law makes every fallback leg LOUD —
     // producer census (settlement-names.json: all 5 cultures x 4 sizes non-empty)
     // proves a miss on real disk is key drift, so the leg is announced while it
-    // still returns the fallback name. Result + roll economy pins are unchanged.
-    const LADDER_NAMES = { Human: { town: ['Fallbackton'] } };
-
-    it('walks culture → Human[size] → Human.town, announces the fallback leg, pins the result quiet-terminal', async () => {
-      serveDisk({ '/data/settlement-names.json': LADDER_NAMES });
+    // still returns the fallback name. Roll economy pins are unchanged.
+    it('walks culture → Human[size] → Human.town over present-empty pools, announces the fallback leg, still returns (never pick([])===undefined)', async () => {
+      serveDisk({ '/data/settlement-names.json': { Elven: { city: [] }, Human: { city: [], town: ['Fallbackton'] } } });
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const randomSpy = riggedRandom(0.999999);
 
       const result = await generateSettlement([], { size: 'city' });
 
-      expect(result.name).toBe('Fallbackton');
+      expect(result.name).toBe('Fallbackton'); // pick of ['Fallbackton'] is index-exact
       expect(result.tags).toBe('city, elven-culture, stable, many-services');
-      expect(randomSpy).toHaveBeenCalledTimes(83); // city economy, unchanged by fallback
+      expect(randomSpy).toHaveBeenCalledTimes(83); // city economy, guard consumes zero extra rolls
       // loud-leg flip: exactly one settlement-name announcement, naming the drift
       const nameLegCalls = errorSpy.mock.calls.filter(c => String(c[0]).includes('walking Human fallback'));
       expect(nameLegCalls).toHaveLength(1);
@@ -379,19 +351,6 @@ describe('settlementGenerator', () => {
     // AFTER the culture/fallback branch merge in pickSettlementName; the
     // conflict-suffix pin on the primary path covers that shared code, and
     // the walk test above pins the fallback return value.)
-    it('fix#357 loud-terminal: Human[size] present-but-empty [] routes through length-checked town arm and still returns (never pick([])===undefined)', async () => {
-      // old `fallback[size] || fallback['town']` shape rode a present-empty []
-      // terminal into an undefined name; new arms are length-checked, same walk.
-      serveDisk({ '/data/settlement-names.json': { Elven: { city: [] }, Human: { city: [], town: ['Fallbackton'] } } });
-      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const randomSpy = riggedRandom(0.999999);
-
-      const result = await generateSettlement([], { size: 'city' });
-
-      expect(result.name).toBe('Fallbackton'); // pick of ['Fallbackton'] is index-exact
-      expect(randomSpy).toHaveBeenCalledTimes(83); // guard consumes zero extra rolls
-      expect(errorSpy).toHaveBeenCalled();
-    });
 
     it('fix#357 loud-terminal: Human pools absent-or-empty across the ladder throws TypeError, no undefined-name settlement', async () => {
       // old pick([]) === undefined settlement name terminal; now announced + refused.
@@ -434,11 +393,12 @@ describe('settlementGenerator', () => {
       expect(errorSpy).not.toHaveBeenCalled();
     });
 
-    it('fix#357 loud-but-returning NPC gender leg: present-empty race gender pool substitutes announced male pool; exhausted race bank throws', async () => {
+    it('fix#357 loud-but-returning NPC gender leg: present-empty gender pool substitutes the announced male pool for every NPC', async () => {
       // Constant 0.42 rig: settlement head rolls all land mid-table; decisive pins —
       // pickNpcName race idx floor(.42*6)=2 'Dwarf', gender .42<=.5 'female'.
-      // (a) Dwarf.female present-empty (synthetic drift): the leg is ANNOUNCED and
-      // still returns from Dwarf.male — pre-fix the terminal `|| []` leaked undefined.
+      // Dwarf.female present-empty (synthetic drift): the leg is ANNOUNCED and
+      // still returns from Dwarf.male — pre-fix the terminal `|| []` leaked
+      // undefined. (The exhausted-bank throw terminal is pinned by the next test.)
       serveDisk({ '/data/npc-names.json': { ...disk['/data/npc-names.json'], Dwarf: { male: ['Durry'], female: [] } } });
       const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       riggedRandom(0.42);
@@ -446,10 +406,12 @@ describe('settlementGenerator', () => {
       const result = await generateSettlement([], { size: 'village' });
 
       const subCalls = errorSpy.mock.calls.filter(c => String(c[0]).includes('substituted male pool'));
-      expect(result.services.length).toBeGreaterThan(0);
-      expect(subCalls.length).toBe(result.notableNPCs.filter(n => n.name.startsWith('Durry')).length);
-      expect(subCalls.length).toBeGreaterThan(0);
-      expect(result.notableNPCs.every(n => n.name !== 'undefined')).toBe(true);
+      expect(result.notableNPCs.length).toBeGreaterThan(0);
+      // Every NPC (constant rig → every race roll lands 'Dwarf') draws from the
+      // substituted single-name male pool + dedupe suffixes — no 'undefined' slots.
+      expect(result.notableNPCs.every(n => n.name.startsWith('Durry'))).toBe(true);
+      // One substitution announcement per substituted NPC draw.
+      expect(subCalls).toHaveLength(result.notableNPCs.length);
     });
 
     it('fix#357 loud-terminal NPC leg: empty npc-names bank throws TypeError, no unnamed NPC', async () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import monsters from '../../../public/data/monsters.json';
 import { extractConditionsFromSaveEffect } from '../../components/encounter/MonsterCardHelpers.js';
@@ -38,14 +38,16 @@ vi.mock('../../services/encounters/combatData.js', () => ({
     getCombatSummary: () => null,
 }));
 
-// Mirror of the REAL pure resolvers (applyDamage.js computeDamageAfterSave/
-// computeDamageAfterEvasion, incl. MA-0367 dc_success:'full'); the generic
-// half/none arithmetic is owned verbatim by applyDamage.helpers.test.js —
-// this seam only pins dispatch (what saveProcessing forwards).
-const applyDamageToTarget = vi.fn(async (_cs, _target, finalDamage) => ({ finalDamage, newHp: 60 - finalDamage }));
+// Dispatch pin only: the pure resolvers are owned verbatim by the real module
+// tests (yeti-chilling-gaze-dc-success.test.js locks computeDamageAfterSave/
+// computeDamageAfterEvasion against the disk dc_success; applyDamage.helpers.
+// test.js owns the generic half/none arithmetic). This seam spies what
+// saveProcessing.js FORWARDS to applyDamageToTarget — zero on success
+// (dc_success:'none'), the full roll on fail. computeDamageAfterSave is not
+// mocked: saveProcessing.js never imports it.
+const applyDamageToTarget = vi.fn(async (_cs, _target, finalDamage) => ({ finalDamage }));
 vi.mock('../../services/rules/combat/applyDamage.js', () => ({
     normalizeSaveType: (t) => String(t || '').toUpperCase(),
-    computeDamageAfterSave: (raw, success, dcSuccess) => (!success ? raw : dcSuccess === 'half' ? Math.floor(raw / 2) : dcSuccess === 'full' ? raw : 0),
     computeDamageAfterEvasion: (total, saveSuccess, dcSuccess, evasionActive) =>
         (evasionActive && dcSuccess === 'half') ? (saveSuccess ? 0 : Math.floor(total / 2))
             : (!saveSuccess ? total : dcSuccess === 'half' ? Math.floor(total / 2) : dcSuccess === 'full' ? total : 0),
@@ -61,24 +63,15 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
     playerIsImmuneToCondition: () => false,
 }));
 
+// The REAL ladder rides through (sweepClassForRounds / sweepClassEarlyEndCopy /
+// entryDrainsAtSweepSeam are owned verbatim by expirationQueue.test.js — no
+// hand-mirror here that could drift): the until:'rest' asserted below must be
+// the real classifier's verdict on the disk row's authored 60 minutes. Only the
+// clock WRITE is spied.
 const addExpiration = vi.fn();
-vi.mock('../../services/rules/effects/expirationQueue.js', () => ({
+vi.mock('../../services/rules/effects/expirationQueue.js', async (importActual) => ({
+    ...(await importActual()),
     addExpiration: (...args) => addExpiration(...args),
-    // Mirror of the real universal-ladder classifier (lane C); the class
-    // proof below rides the REAL importActual table.
-    sweepClassForRounds: (rounds) => {
-        if (!Number.isFinite(rounds)) return undefined;
-        if (rounds < 10) return undefined;
-        if (rounds < 600) return 'combat';
-        if (rounds < 14400) return 'rest';
-        return 'longRest';
-    },
-    sweepClassEarlyEndCopy: (until) => {
-        if (until === 'combat') return 'a new combat or a rest ends it earlier';
-        if (until === 'rest') return 'a rest ends it earlier';
-        if (until === 'longRest') return 'a long rest ends it earlier';
-        return null;
-    },
 }));
 
 import { processSaveRoll } from './saveProcessing.js';
@@ -87,16 +80,19 @@ const campaignName = 'test-campaign';
 const YETI = 'Abominable Yeti 1';
 const TARGET = 'AberrantSorcerer';
 
-// fix#1362 disk-is-authority applied to fixtures (pass #509 rec): this lane used to
-// HAND-MIRROR the Abominable Yeti Chilling Gaze row (DC 18 CON, dc_success:none,
-// 6d6 Cold, Paralyzed on fail, 1h gaze_immunity on success) — a hand-typed duplicate
-// goes stale silently when disk edits; this read-only IMPORT cannot. Every forwarded
-// field now derives from the real row bytes, keyed exactly as the production
-// transport stamps them (MonsterCardModal.jsx buildAbilitySaveRollContext: saveDc +
-// saveType full word, autoDamage fields via resolveSaveLegDamageFields, saveConditions
-// save_effect-scoped via extractConditionsFromSaveEffect, successImmunity verbatim
-// `action?.success_immunity || null` passthrough). The mapping lines are this
-// lane's consumer seam.
+// Disk-is-authority fixture (fix#1362): every forwarded field derives from the
+// REAL Abominable Yeti Chilling Gaze row bytes, keyed exactly as the production
+// transport stamps them (MonsterCardModal.jsx buildAbilitySaveRollContext:
+// saveDc + saveType full word, autoDamage fields, saveConditions via
+// extractConditionsFromSaveEffect, successImmunity verbatim). A hand-typed
+// duplicate goes stale silently when disk edits; this read-only import cannot.
+// Lane map: THIS file owns the live GRANT seam off the disk row; the parse /
+// gate / refusal truth tables live in MonsterCardHelpers.gaze-immunity.test.js;
+// the disk dc_success lock + real resolver arithmetic live in
+// yeti-chilling-gaze-dc-success.test.js. Clause-less rows (e.g. Cold Breath)
+// granting nothing on success are parse-owned — the helpers test's null arms
+// make grantSuccessImmunity's early return the only possible outcome; not
+// re-pinned at this seam.
 const gazeRow = monsters.find((m) => m.name === 'Abominable Yeti').actions.find((a) => a.name === 'Chilling Gaze');
 const gazeContext = {
     saveDc: gazeRow.save_dc,
@@ -130,11 +126,15 @@ beforeEach(() => {
     addEntryLogs.length = 0;
 });
 
-// No-clause rows (e.g. Cold Breath) granting nothing on success is parse-owned:
-// MonsterCardHelpers.gaze-immunity.test.js null arms make grantSuccessImmunity's
-// early return the only possible outcome — no need to re-pin it at this seam.
 describe('MA-0030 Chilling Gaze dc_success:none + 1h gaze immunity', () => {
-    it('successful save: ZERO damage, gaze_immunity te sourced from yeti, 600-round expiry clock + the SAVE-GRANTED-IMMUNITY sweep class (disk row authors duration_minutes:60 ⇒ exactly 1 hour ⇒ ladder class until:\'rest\' — AGENTS.md restated 2026-11-29: ≥1h <24h immunities drain at a short OR long rest ONLY, NEVER at a new initiative roll; expirationQueue.js:222 SWEEP_CLASS_SEAMS), granted log', async () => {
+    // Owner duration ladder (AGENTS.md, restated 2026-11-29): the disk row
+    // authors duration_minutes:60 ⇒ exactly 1 hour ⇒ 600 rounds + until:'rest'
+    // — a 1-hour immunity drains at a short OR long rest, NEVER at a new
+    // initiative roll. The marker→seam drain table is owned verbatim by
+    // expirationQueue.test.js (SWEEP_CLASS_SEAMS + seam matrix); this seam
+    // pins the REAL classifier's verdict landing on BOTH the registered te and
+    // the clock, off the real disk row.
+    it('successful save: ZERO damage forwarded, gaze_immunity te sourced from the yeti + 600-round until:\'rest\' clock, grant logged, no conditions', async () => {
         await resolveSave({ ...gazeContext }, true, 24);
 
         expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
@@ -156,19 +156,12 @@ describe('MA-0030 Chilling Gaze dc_success:none + 1h gaze immunity', () => {
 
         expect(addEntryLogs.some(e => e.automationType === 'gaze_immunity_granted')).toBe(true);
         expect(runtimeStore[`${TARGET}.activeConditions`]).toBeUndefined();
-        // Class proof on the REAL seam table: a 60-minute immunity must
-        // survive a new initiative roll and die at a short OR long rest —
-        // whichever hits first (AGENTS.md immunity ladder ≥1h <24h ⇒ 'rest').
-        const { entryDrainsAtSweepSeam } = await vi.importActual('../../services/rules/effects/expirationQueue.js');
-        const entry = addExpiration.mock.calls[0][0];
-        expect(entryDrainsAtSweepSeam(entry, 'newCombat')).toBe(false);
-        expect(entryDrainsAtSweepSeam(entry, 'shortRest')).toBe(true);
-        expect(entryDrainsAtSweepSeam(entry, 'longRest')).toBe(true);
     });
 
-    it('gaze fail pays FULL damage + Paralyzed with no immunity grant (success-gate: the clause never fires on a failed save)', async () => {
+    it('failed save: FULL damage + Paralyzed from the disk save_effect; the success-gate blocks the immunity grant entirely', async () => {
         await resolveSave({ ...gazeContext }, false, 11);
 
+        expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
         expect(applyDamageToTarget.mock.calls[0][2]).toBe(24);
         expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['paralyzed']);
         expect(addExpiration).not.toHaveBeenCalled();

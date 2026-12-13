@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 — action-handler wiring lane: popup-confirm dispatch args, SoF cast threading, prepared-spell cap writes, latch-reset gate, sheet event listeners
+// @maintained-by-ai 2026-12-13 — action-handler wiring lane: popup-confirm dispatch args, SoF cast threading, prepared-spell cap writes, latch-reset gate, sheet event listeners
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -592,6 +592,15 @@ describe('runtime sync on load', () => {
     mockStore.set(`${CHARACTER}:activeBuffs`, [{ damageBonusExpression: '2d6' }]);
     await renderSheet();
 
+    // Gate the negative leg: hitPoints is published by the PARENT (CharSheet)
+    // effect of the same commit that mounts CharSheetContent, and React flushes
+    // child passive effects before parent ones — so hitPoints in the store
+    // proves the latch-reset effect (CharSheetContent) has already run.
+    // Without the gate, a late-flushing effect would let a broken raging guard
+    // pass the "no write" assertions below vacuously.
+    await waitFor(() => {
+      expect(mockStore.get(`${CHARACTER}:hitPoints`)).toBe(40);
+    });
     expect(mockStore.get(`${CHARACTER}:fanaticalFocusUsed`)).toBe(true);
     expect(setRuntimeValue).not.toHaveBeenCalledWith(CHARACTER, 'fanaticalFocusUsed', false, CAMPAIGN);
   });

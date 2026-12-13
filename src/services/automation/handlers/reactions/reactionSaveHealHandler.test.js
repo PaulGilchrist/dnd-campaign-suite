@@ -1,49 +1,43 @@
-// @maintained-by-ai 2026-11-27 — commit-census lane over reactionSaveHealHandler.handle()
-// (Relentless Rage save-then-heal reaction). LIVE: automation/index.js
-// `reaction_save_heal` → handleReactionSaveHeal; fed by public/data/classes.json:277
-// (healExpression 1) + 2024/classes.json:488 ('2 * barbarian_level'); whitelisted in
-// combat/automation/automationRouter.js:232.
+// @maintained-by-ai 2026-12-13
+// Relentless Rage save-then-heal reaction lane over reactionSaveHealHandler.handle()
+// (automation type `reaction_save_heal`; wired in automation/index.js:357,
+// whitelisted in combat/automation/automationRouter.js:232, fed by live data
+// public/data/classes.json 'healExpression: 1' and 2024/classes.json
+// '2 * barbarian_level'). This handler writes currentHitPoints DIRECTLY — it
+// never calls applyHealing, so applyHealing's batch laws are not covered here;
+// the handler-local heal-expression evaluator IS owned here.
 //
-// THIS lane owns: gate-ORDERED refusals with exact read-channel censuses (Rage
-// stance name-match → combat context → 0-HP → uses-exhausted), the trigger-commit
-// census (createSaveListener args + ability_use trigger log + full-shape popup +
-// uses-key derivation via the REAL getRuntimeUsesKey), HP-resolution branch legs,
-// the save-outcome commit censuses (HP write → success log → dispatch → uses
-// spend, exact ordered arrays; failure half: log → death-prompt → uses spend,
-// zero HP write), the death-save slot machine + prompt gates, the heal-expression
-// table (this handler writes currentHitPoints DIRECTLY — it never calls
-// applyHealing, so healing batch laws live in applyHealing.test.js but THIS
-// evaluator is owned here), and addEntry-rejection resilience.
+// THIS lane owns: the four refusal gates (Rage stance name-match → combat
+// context → 0-HP → uses-exhausted, each pinned by its exact popup + zero side
+// effects), the trigger commit (createSaveListener args + ability_use trigger
+// log + full-shape popup + uses-key derivation via the REAL getRuntimeUsesKey,
+// proven by a custom-feature spend landing on 'unbreakableSpiritUses'),
+// getPlayersLastKnownHp branch legs, the save-outcome commit censuses (success:
+// HP write → success log → dispatch → uses spend; failure: log → death prompt →
+// uses spend, zero HP write), the post-fail HP gate, the death-save slot
+// machine + promptId guards, the heal-expression table, and addEntry-rejection
+// resilience.
 //
 // SEAM MAP: relentlessRageService.js (rules/features/) is a DISTINCT parallel
-// module intercepted by applyDamage.js — its five *.test.js lanes own that
-// surface. The survive_and_heal direct-write lane (boonOfRecoveryHandler) was
-// deleted 2026-11-29 — the live owner is applyDamage.js's
-// checkBoonOfRecoveryLastStand interceptor (+ restRules-longRest recharge);
-// reactionDebuffHandler.uses owns keyed-budget router math (this lane's budget
-// is a hardcoded maxUses=1). No heal helper is mocked because none exists.
-//
-// DEAD KNOBS (not pinned): `ragePoints` is never read by the source — the
-// exact read-key census ['activeBuffs', ...] in every refusal/commit row proves
-// absence. `dcScaling` is inert: currentUses is always 0 at DC-calc time because
-// currentUses>=1 refuses upstream, so baseDc + 0*scaling ≡ baseDc.
+// module intercepted by applyDamage.js — its *.test.js lanes own that surface.
+// reactionDebuffHandler.uses owns keyed-budget router math; this handler's
+// budget is a hardcoded maxUses=1. No heal helper is mocked because none exists.
 //
 // SOURCE QUIRK PINNED AS BEHAVIOR: a '<n> * <unknown_field>' expression matches
-// the generic numeric multiplier regex, looks up nothing, and heals 0 (see
-// 'multiplier on an unknown field' row) — a same-source pattern in live data
-// ('3 * monk_level') would yield 0 IF ever routed to this handler type.
+// the generic numeric multiplier regex, looks up nothing, and heals 0 (see the
+// '3 * monk_level' row). `dcScaling` is inert: currentUses is always 0 at
+// DC-calc time because currentUses>=1 refuses upstream, so baseDc + 0*scaling
+// ≡ baseDc and the live data's dcScaling: 5 never applies.
 //
 // HARNESS: bare vi.fn factories with ALL implementations re-installed in
 // beforeEach after vi.resetAllMocks (no clearAllMocks residue: the old file let
 // mockRejectedValue leak across tests). The mocked createSaveListener returns a
 // CONSTANT promptId, and the handler registers self-removing window save-result/
 // death-save-result listeners — tests that pass the guards but never fire a save
-// would otherwise leak live listeners into later tests (run2#1832 double-fire
-// bomb). window.addEventListener is therefore spied and every save/death/
-// combat-summary listener registered during a test is removed in afterEach.
-// Fixture healExpression mirrors live 2024 data ('2 * barbarian_level'), NOT the
-// retired misleading 'barbarian_level + 4' string that silently evaluated to the
-// level-fallback leg.
+// would otherwise leak live listeners into later tests (double-fire on the
+// constant promptId). window.addEventListener is therefore spied and every
+// listener registered during a test is removed in afterEach. Fixture
+// healExpression mirrors live 2024 data ('2 * barbarian_level').
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -162,8 +156,6 @@ function triggerDeathSaveResult(extra = {}) {
   }));
 }
 
-const readKeys = () => runtimeState.getRuntimeValue.mock.calls.map((c) => c[1]);
-
 // Drive a failed feature save to the post-commit seam (uses spent, death
 // listener registered by the caller flow if HP gate passes).
 async function driveFailedSave(action = makeAction()) {
@@ -234,55 +226,41 @@ describe('reactionSaveHealHandler', () => {
     vi.restoreAllMocks();
   });
 
-  // ── Refusal gates (gate-ORDERED: exact read-channel census proves each
-  //    earlier gate never touches a later channel; zero writes overall) ──
+  // ── Refusal gates (each gate's exact popup + zero side effects) ──
 
   it.each([
     {
       title: 'Rage stance missing (stance-tagged buff with wrong name does not count)',
       runtime: { activeBuffs: [{ name: 'Whirling Fury', effect: 'stance' }] },
-      combatCalls: 0,
-      reads: ['activeBuffs'],
       desc: 'Rage is not active. Relentless Rage requires an active Rage.',
     },
     {
       title: 'activeBuffs non-array is treated as no stance',
       runtime: { activeBuffs: undefined },
-      combatCalls: 0,
-      reads: ['activeBuffs'],
       desc: 'Rage is not active. Relentless Rage requires an active Rage.',
     },
     {
       title: 'no combat context',
       combatNull: true,
-      combatCalls: 1,
-      reads: ['activeBuffs'],
       desc: 'No combat active.',
     },
     {
       title: 'player above 0 HP (player branch reads runtime HP, not creature currentHp 0)',
       runtime: { currentHitPoints: 5 },
-      combatCalls: 1,
-      reads: ['activeBuffs', 'currentHitPoints'],
       desc: `${P} is not at 0 Hit Points.`,
     },
     {
       title: 'uses exhausted (hardcoded maxUses=1)',
       runtime: { relentlessRageUses: 1 },
-      combatCalls: 1,
-      reads: ['activeBuffs', 'currentHitPoints', 'relentlessRageUses'],
       desc: 'Relentless Rage has no uses remaining. Recharges after a Short or Long Rest.',
     },
-  ])('refuses with $title: full-shape popup, zero spend, no later-channel reads', async ({ runtime, combatNull, combatCalls, reads, desc }) => {
+  ])('refuses with $title: full-shape popup, zero spend, no listener or log', async ({ runtime, combatNull, desc }) => {
     if (runtime) mockRuntime(runtime);
     if (combatNull) damageUtils.getCombatContext.mockResolvedValue(null);
     const action = makeAction();
     const result = await handle(action, makePlayerStats(), campaignName, null);
 
     expect(result).toEqual(refusalPopup(action, desc));
-    expect(readKeys()).toEqual(reads);
-    expect(damageUtils.getCombatContext).toHaveBeenCalledTimes(combatCalls);
-    // Full-array zero-spend census (not key-filtered).
     expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
@@ -290,36 +268,42 @@ describe('reactionSaveHealHandler', () => {
 
   // ── Trigger commit: prompt args + trigger log + popup + uses-key ──
 
-  it.each([
-    {
-      title: 'custom feature name/saveType/DC flows through prompt, log, popup and uses-key',
-      action: makeAction({ saveType: 'WIS', saveDc: 15 }, 'Unbreakable Spirit'),
-      prompt: { targetName: P, saveType: 'WIS', saveDc: 15 },
-      reads: ['activeBuffs', 'currentHitPoints', 'unbreakableSpiritUses'],
-    },
-    {
-      title: 'empty automation defaults CON/DC 10 and name-fallback Relentless Rage',
-      action: { automation: {} },
-      prompt: { targetName: P, saveType: 'CON', saveDc: 10 },
-      reads: ['activeBuffs', 'currentHitPoints', 'relentlessRageUses'],
-    },
-    {
-      title: 'stance entry needs only the name "Rage" (effect tag irrelevant)',
-      action: makeAction(),
-      runtime: { activeBuffs: [{ name: 'Rage' }] },
-      prompt: { targetName: P, saveType: 'CON', saveDc: 12 },
-      reads: ['activeBuffs', 'currentHitPoints', 'relentlessRageUses'],
-    },
-  ])('trigger commit ($title): exact prompt args, trigger log, popup shape, reads', async ({ action, prompt, runtime, reads }) => {
-    if (runtime) mockRuntime(runtime);
+  it('custom feature name/saveType/DC flow through prompt, log and popup, and the spend lands on the derived uses key', async () => {
+    const action = makeAction({ saveType: 'WIS', saveDc: 15 }, 'Unbreakable Spirit');
     const result = await handle(action, makePlayerStats(), campaignName, null);
 
     expect(savePrompt.createSaveListener).toHaveBeenCalledTimes(1);
-    expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, prompt);
+    expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, { targetName: P, saveType: 'WIS', saveDc: 15 });
     expect(logService.addEntry.mock.calls).toEqual([[campaignName, triggerLog(action)]]);
     expect(result).toEqual(commitPopup(action));
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(readKeys()).toEqual(reads);
+
+    // Behavioral pin of the uses-key derivation: the spend commits to
+    // 'unbreakableSpiritUses' (the real getRuntimeUsesKey output for the custom
+    // feature name), not the default 'relentlessRageUses'.
+    triggerSaveResult(true);
+    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(2));
+    expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+      [P, 'currentHitPoints', 10, campaignName],
+      [P, 'unbreakableSpiritUses', 1, campaignName],
+    ]);
+  });
+
+  it('empty automation defaults to CON save, DC 10 and the Relentless Rage name fallback', async () => {
+    const action = { automation: {} };
+    const result = await handle(action, makePlayerStats(), campaignName, null);
+
+    expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, { targetName: P, saveType: 'CON', saveDc: 10 });
+    expect(logService.addEntry.mock.calls).toEqual([[campaignName, triggerLog(action)]]);
+    expect(result).toEqual(commitPopup(action));
+    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+  });
+
+  it('a stance buff matching only by name "Rage" (no effect tag) passes the gate', async () => {
+    mockRuntime({ activeBuffs: [{ name: 'Rage' }] });
+    const action = makeAction();
+    const result = await handle(action, makePlayerStats(), campaignName, null);
+    expect(result).toEqual(commitPopup(action));
   });
 
   // ── HP-resolution branch legs (getPlayersLastKnownHp) ──
@@ -353,11 +337,10 @@ describe('reactionSaveHealHandler', () => {
     if (proceeds) {
       expect(result).toEqual(commitPopup(action));
     } else {
+      // The runtime mock sits at 0 HP, so refusing at all proves the branch
+      // read the creature's currentHp 5 instead of the runtime 0.
       expect(result).toEqual(refusalPopup(action, `${P} is not at 0 Hit Points.`));
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-      // Branch read creature HP, never the runtime 0: only one currentHitPoints
-      // read would occur if the player branch had run — it did not.
-      expect(readKeys()).toEqual(['activeBuffs']);
     }
   });
 
@@ -480,15 +463,8 @@ describe('reactionSaveHealHandler', () => {
 
   it.each([
     {
-      title: 'success marks first empty save slot',
-      death: { isNat20: false, roll: 15, success: true },
-      writes: [
-        [P, 'deathSaves', [true, false, false], campaignName],
-        [P, 'deathFailures', [false, false, false], campaignName],
-      ],
-      log: { roll: 15, isNatural20: false, success: true },
-    },
-    {
+      // Subsumes the all-empty success case: a partially-filled track is the
+      // shape that catches a hardcoded newSaves[0] write.
       title: 'success fills the next empty slot',
       runtime: { deathSaves: [true, true, false] },
       death: { isNat20: false, roll: 12, success: true },
@@ -558,7 +534,7 @@ describe('reactionSaveHealHandler', () => {
   it.each([
     { title: 'numeric expression passes through (live 5e data)', expr: 1, ps: {}, hp: 1 },
     { title: '"2 * barbarian_level" uses player level (barbarianLevel field ignored)', expr: '2 * barbarian_level', ps: {}, hp: 10 },
-    { title: '"2 * barbarian_level" prefers Barbarian class_levels', expr: '2 * barbarian_level', ps: { level: 8, class: { class_levels: [{ name: 'Barbarian', level: 8 }] } }, hp: 16 },
+    { title: '"2 * barbarian_level" prefers the Barbarian class_levels over player level', expr: '2 * barbarian_level', ps: { level: 5, class: { class_levels: [{ name: 'Barbarian', level: 8 }] } }, hp: 16 },
     { title: '"2 * barbarian_level" with no Barbarian class falls to player level', expr: '2 * barbarian_level', ps: { class: { class_levels: [{ name: 'Fighter', level: 10 }] } }, hp: 10 },
     { title: '"2 * level"', expr: '2 * level', ps: { level: 7 }, hp: 14 },
     { title: 'multiplier on an unknown field evaluates to 0 (source quirk)', expr: '3 * monk_level', ps: { level: 5 }, hp: 0 },
@@ -594,21 +570,13 @@ describe('reactionSaveHealHandler', () => {
       errors: 2, // trigger log + success log
     },
     {
-      title: 'failure path still spawns the death prompt',
+      title: 'failure path still spawns the death prompt and the nat20 revival commits',
       flow: async () => {
         triggerSaveResult(false);
         await vi.waitFor(() => expect(sendDeathSavePrompt).toHaveBeenCalledTimes(1));
         expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
           [P, 'relentlessRageUses', 1, campaignName],
         ]);
-      },
-      errors: 2,
-    },
-    {
-      title: 'death-save branch still writes slots and revives on nat20',
-      flow: async () => {
-        triggerSaveResult(false);
-        await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(1));
         triggerDeathSaveResult({ isNat20: true, roll: 20, success: true });
         await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(4));
         expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
@@ -618,7 +586,7 @@ describe('reactionSaveHealHandler', () => {
           [P, 'deathFailures', [false, false, false], campaignName],
         ]);
       },
-      errors: 3, // + death_save log
+      errors: 3, // trigger + failure + death_save logs
     },
   ])('rejected addEntry on the $title does not block commits and is console.error-logged', async ({ flow, errors }) => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

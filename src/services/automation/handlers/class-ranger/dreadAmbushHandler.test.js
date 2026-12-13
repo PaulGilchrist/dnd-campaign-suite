@@ -1,7 +1,8 @@
-// @maintained-by-ai 2026-11-26
-// Sole owner of dreadAmbushHandler.handle() runtime composition (5e Ranger): uses gate,
-// oncePerTurn gate, findLastAttack attack gates, level scaling resolution, damage apply,
-// uses decrement, log entry, and full-string popup/log description pins.
+// @maintained-by-ai 2026-12-13
+// Sole owner of dreadAmbushHandler.handle() runtime composition (5e Ranger): uses gate
+// (incl. unrecorded-uses → evaluated-max init), oncePerTurn gate, findLastAttack attack
+// gates, level scaling resolution, damage apply, uses decrement, log entry, and
+// full-string popup/log description pins.
 // Distinct lanes, do not absorb here: dread_ambush_speed / dreadAmbushSpeedActive turn-start
 // latch (turnStartEffects*.test.js), dread_ambush_initiative (rules-playerStats-initiative),
 // dread_ambush_damage info-builder metadata (automationInfoBuilder/reaction.test.js),
@@ -117,6 +118,19 @@ describe('dreadAmbushHandler', () => {
                 automation: action.automation,
             },
         });
+    });
+
+    it('initializes unrecorded uses to the evaluated maximum and decrements from there', async () => {
+        // No dreadAmbushUses key stored yet (e.g. before the first regrant): current uses
+        // default to the evaluated max — never 0/NaN — so the first press still spends one.
+        getRuntimeValue.mockImplementation((_p, key) => (key === 'characters' ? [] : undefined));
+        evaluateAutoExpression.mockReturnValue(3);
+
+        await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+        expect(setRuntimeValue.mock.calls).toEqual([
+            [playerName, 'dreadAmbushUses', 2, campaignName],
+        ]);
     });
 
     it('takes the target from findLastAttack and the damageType from automation, and writes no uses when uses_expression is absent', async () => {
@@ -274,13 +288,18 @@ describe('dreadAmbushHandler', () => {
         }));
     });
 
-    it('still returns the popup and logs to console when addEntry rejects', async () => {
+    it('still completes the full success path and logs to console when addEntry rejects', async () => {
         const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         addEntry.mockRejectedValue(new Error('Log service error'));
 
         const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-        expect(result.type).toBe('popup');
+        // The log failure must not corrupt the handler's success return: damage was
+        // applied and the full success popup is still returned.
+        expect(applyDamageToTarget).toHaveBeenCalled();
+        expect(result.payload.description).toBe(
+            'Dread Ambush: Dealt <strong>7</strong> Psychic damage to Goblin. (Rolled 2d6.)',
+        );
         expect(consoleSpy).toHaveBeenCalledWith('[dreadAmbushHandler] Error:', expect.any(Error));
 
         consoleSpy.mockRestore();

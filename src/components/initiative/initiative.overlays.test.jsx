@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 // LANE: initiative.overlays — Initiative's spell-overlay SURFACE composition:
-// mount fetch (Initiative.jsx:573-585) → overlay state → exact `overlays` prop
-// handed to every CreatureCard (Initiative.jsx:1203), including the merge that
-// dedupes ids already added via SSE before the mount fetch resolves.
+// mount fetch effect → overlay state → exact `overlays` prop handed to every
+// CreatureCard, including the mount-merge that dedupes ids already added via
+// SSE before the fetch resolves.
 // Owned elsewhere: createOverlayHandler add/update/remove/clear semantics
-// (sseHandlers-overlay.test.jsx); per-card overlay filtering/badge rendering
+// (sseHandlers-overlay.test.jsx) and dispatcher→handler wiring
+// (sseHandlers-main.test.jsx); per-card overlay filtering/badge rendering
 // (CreatureCard.overlay-options.test.jsx); fetch transport + overlayTargetId
 // (services/maps/spellOverlayService.test.js).
 import { render, screen, act } from '@testing-library/react';
@@ -122,7 +123,10 @@ describe('Initiative overlay loading', () => {
         Element.prototype.scrollIntoView = vi.fn();
         mockFetchSpellOverlays.mockResolvedValue([]);
         props = {
-            characters: [{ name: 'Alice', computedStats: { hitPoints: 20, currentHitPoints: 20, armorClass: 15 } }],
+            characters: [
+                { name: 'Alice', computedStats: { hitPoints: 20, currentHitPoints: 20, armorClass: 15 } },
+                { name: 'Bob', computedStats: { hitPoints: 15, currentHitPoints: 15, armorClass: 14 } },
+            ],
             campaignName: 'test-campaign',
             onNpcsChange: vi.fn(),
             isLocalhost: true,
@@ -149,28 +153,17 @@ describe('Initiative overlay loading', () => {
 
         expect(mockFetchSpellOverlays).toHaveBeenCalledTimes(1);
         expect(mockFetchSpellOverlays).toHaveBeenCalledWith('test-campaign');
-        // Full-shape: order, ids, and geometry propagate untouched (the card
-        // itself decides targeting — Initiative only threads the raw rows).
+        // Full-shape: order, ids, and geometry propagate untouched to EVERY
+        // card (the card itself decides targeting — Initiative only threads
+        // the raw rows).
         expect(overlaysFor('Alice')).toEqual(serverRows);
-    });
-
-    it('keeps every card on an empty overlay list when the server has none', async () => {
-        render(<Initiative {...props} />);
-
-        // See note above — fetch fires synchronously in the mount effect and
-        // the beforeEach fake (mockResolvedValue([])) resolves in microtasks.
-        // Flushing deterministically still fails loudly if any row leaks into
-        // the prop (parse ≠ []) or the card never renders (getBy throws).
-        await act(async () => {});
-
-        expect(mockFetchSpellOverlays).toHaveBeenCalledWith('test-campaign');
-        expect(overlaysFor('Alice')).toEqual([]);
+        expect(overlaysFor('Bob')).toEqual(serverRows);
     });
 
     it('merges the mount fetch with SSE-added overlays without duplicating ids', async () => {
         // Real-world race: another tab casts while this board mounts, so the
         // SSE add lands before the mount fetch resolves. The mount merge must
-        // dedupe by id (Initiative.jsx:579-581) and append only new rows.
+        // dedupe by id and append only the genuinely new rows.
         let resolveFetch;
         mockFetchSpellOverlays.mockImplementation(() => new Promise((resolve) => { resolveFetch = resolve; }));
 

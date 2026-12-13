@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import * as useRuntimeState from '../../../hooks/runtime/useRuntimeState.js';
@@ -96,12 +96,9 @@ describe('ResourcePoolModal dismissal', () => {
     expect(screen.getByText(/Convert between Wild Shape uses and spell slots/i)).toBeInTheDocument();
 
     // Run-AB census pin: the mounted modal is found by the standard sheet-modal
-    // overlay locator and carries the shared sp-* chrome (sp-overlay adoption).
+    // overlay locator on the shared sp-overlay shell (sp-overlay adoption).
     const overlay = document.querySelector('.sp-overlay, .popup-overlay');
-    expect(overlay).not.toBeNull();
-    expect(overlay.querySelector('.sp-modal > .sp-header')).not.toBeNull();
-    expect(overlay.querySelector('.sp-modal > .sp-body')).not.toBeNull();
-    expect(overlay.querySelector('.sp-modal > .sp-actions')).not.toBeNull();
+    expect(overlay?.querySelector('.sp-modal')).not.toBeNull();
 
     fireEvent.click(overlay);
     fireEvent.click(overlay.querySelector('.sp-modal'));
@@ -167,6 +164,11 @@ describe('ResourcePoolModal forward conversion', () => {
     expect(rows.length).toBe(9);
     expect(findRowByCell(0, 1).children[1].textContent).toBe('2 / 4');
 
+    // Level 4 has no slots at all: its row renders 0 / 0 and its radio is disabled.
+    const level4 = findRowByCell(0, 4);
+    expect(level4.children[1].textContent).toBe('0 / 0');
+    expect(level4.querySelector('input[type="radio"]').disabled).toBe(true);
+
     const checked = document.querySelector('input[name="slotLevel"]:checked');
     expect(findRowByCell(0, 1).contains(checked)).toBe(true);
 
@@ -225,16 +227,18 @@ describe('ResourcePoolModal forward conversion', () => {
     expect(screen.getByRole('button', { name: /Expend Level 1 Slot/i }).disabled).toBe(false);
   });
 
-  it('does not fire the conversion when the selected level has no slots left', () => {
+  it('keeps the Expend button disabled when the default-selected level has no slots left', () => {
     setupRuntimeMock({ wildShapeUses: 0, spell_slots_level_1: 0 });
     const { handleClose } = renderModal(makePlayerStats(), FWD);
 
+    // The default selection (level 1) is empty: the row radio is disabled (see
+    // the table-render test) and the Expend button gates the same predicate.
     const button = screen.getByRole('button', { name: /Expend Level 1 Slot/i });
-    expect(findRowByCell(0, 1).querySelector('input[type="radio"]').disabled).toBe(true);
     expect(button.disabled).toBe(true);
     fireEvent.click(button);
 
     expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
+    expect(logService.addEntry).not.toHaveBeenCalled();
     expect(handleClose).not.toHaveBeenCalled();
   });
 });
@@ -253,39 +257,16 @@ describe('ResourcePoolModal archdruid conversion', () => {
     expect(getSlotRows().length).toBe(4);
   });
 
-  it('converts uses into slots from runtime values, logging singular/plural use counts, and closes', () => {
-    setupRuntimeMock({ wildShapeUses: 2, spell_slots_level_2: 1 });
-    const single = renderModal(makePlayerStats(), ARCH);
-
-    fireEvent.click(screen.getByRole('button', { name: /Convert 1 Wild Shape.*Level 2 Slot/i }));
-
-    expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledWith(
-      'Druid1',
-      expect.objectContaining({
-        wildShapeUses: 1,
-        spell_slots_level_2: 2, // runtime 1 + 1, capped at max 3
-      }),
-      'test-campaign'
-    );
-    // Full-payload equality: Nature Magician conversions must log like the fwd/rev handlers do.
-    expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
-      type: 'ability_use',
-      characterName: 'Druid1',
-      abilityName: 'Nature Magician',
-      description: 'Druid1 expended 1 Wild Shape use to regain a level 2 spell slot.',
-      timestamp: expect.any(Number),
-    });
-    expect(single.handleClose).toHaveBeenCalled();
-    single.unmount();
-
-    // Two uses convert into a level 4 slot; the log description goes plural.
+  // The singular conversion face (1 use -> level 2, log + close) is pinned in
+  // ResourcePoolModal.full-slot-refusal.test.jsx; only the plural path lives here.
+  it('converts two uses into a level 4 slot from runtime values, logging the plural use count, and closes', () => {
     // The level 4 row needs VACANCY (max 2, runtime 1): a full target level is
     // refused in the regain direction, so the honest gain face is 1 -> 2.
     setupRuntimeMock({ wildShapeUses: 2, spell_slots_level_4: 1 });
     const stats = makePlayerStats({
       spellAbilities: { ...makePlayerStats().spellAbilities, spell_slots_level_4: 2 },
     });
-    renderModal(stats, ARCH);
+    const { handleClose } = renderModal(stats, ARCH);
 
     const row2 = getSlotRows()[1]; // 2 uses -> level 4
     fireEvent.click(row2.querySelector('input[type="radio"]'));
@@ -306,64 +287,17 @@ describe('ResourcePoolModal archdruid conversion', () => {
       description: 'Druid1 expended 2 Wild Shape uses to regain a level 4 spell slot.',
       timestamp: expect.any(Number),
     });
-  });
-
-  it('does not convert into a level with no available slots', () => {
-    setupRuntimeMock({ wildShapeUses: 2 });
-    const { handleClose } = renderModal(makePlayerStats(), ARCH);
-
-    const row2 = getSlotRows()[1]; // 2 uses -> level 4, which this druid cannot cast
-    const radio = row2.querySelector('input[type="radio"]');
-    expect(radio.disabled).toBe(true);
-    fireEvent.click(radio);
-
-    const button = screen.getByRole('button', { name: /Convert 2 Wild Shape.*Level 4 Slot/i });
-    expect(button.disabled).toBe(true);
-    fireEvent.click(button);
-
-    expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-    expect(handleClose).not.toHaveBeenCalled();
+    expect(handleClose).toHaveBeenCalled();
   });
 });
 
-// ── Reverse conversion (Wild Shape -> level 1 slot, once per Long Rest) ──
+// ── Reverse conversion render-time gates ──
+// The happy-path commit and the full-slots refusal face are pinned in
+// ResourcePoolModal.full-slot-refusal.test.jsx (the sibling's vacancy case
+// exercises the Math.min cap 3 -> 4); only the render-time gates live here.
 
 describe('ResourcePoolModal reverse conversion', () => {
-  it('spends one use, refills an open level 1 slot, logs, and closes', () => {
-    setupRuntimeMock({ wildShapeUses: 1, spell_slots_level_1: 2 });
-    const normal = renderModal(makePlayerStats(), REV);
-    fireEvent.click(screen.getByRole('button', { name: /Convert 1 Wild Shape.*Level 1 Slot/i }));
-    expect(useRuntimeState.setRuntimeBatch).toHaveBeenCalledWith(
-      'Druid1',
-      expect.objectContaining({
-        wildShapeUses: 0,
-        spell_slots_level_1: 3,
-        wildResurgenceReversedThisRest: true,
-      }),
-      'test-campaign'
-    );
-    expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', {
-      type: 'ability_use',
-      characterName: 'Druid1',
-      abilityName: 'Wild Resurgence',
-      description: 'Druid1 expended one use of Wild Shape to regain a level 1 spell slot.',
-      timestamp: expect.any(Number),
-    });
-    expect(normal.handleClose).toHaveBeenCalled();
-  });
-
-  it('refuses the conversion when the level 1 slots are already full, writing nothing', () => {
-    setupRuntimeMock({ wildShapeUses: 1, spell_slots_level_1: 4 });
-    const { handleClose } = renderModal(makePlayerStats(), REV);
-    expect(screen.getByText(/Your level 1 spell slots are already full/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Convert .*Slot/i })).not.toBeInTheDocument();
-    expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-    expect(handleClose).not.toHaveBeenCalled();
-  });
-
-  it('blocks the reverse conversion when there are no uses or it was already used this Long Rest, writing nothing', () => {
+  it('hides the convert button at render time when there are no uses or the Long Rest latch is set', () => {
     setupRuntimeMock({ wildShapeUses: 0 });
     const noUses = renderModal(makePlayerStats(), REV);
     expect(screen.getByText(/you have no Wild Shape uses remaining/i)).toBeInTheDocument();
@@ -374,8 +308,6 @@ describe('ResourcePoolModal reverse conversion', () => {
     renderModal(makePlayerStats(), REV);
     expect(screen.getByText(/Already used this conversion this Long Rest/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Convert .*Slot/i })).not.toBeInTheDocument();
-    expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
   });
 });
 

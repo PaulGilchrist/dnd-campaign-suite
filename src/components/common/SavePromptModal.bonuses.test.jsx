@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 // SavePromptModal — bonus folding & advantage-mode arithmetic at the roll seam.
 //
 // Owned HERE (each leg exact-pins the visible total AND the full
@@ -6,11 +6,13 @@
 // changes the bytes):
 // - CLA-324 against_spell spell-origin gate: prompt isSpellDamage flag, the
 //   campaign lastAttack rollType 'spell-save' branch (attacker-match grants,
-//   foreign attacker withholds), and the no-evidence plain roll.
+//   a NO-attacker prompt grants on lastAttack alone, foreign attacker
+//   withholds), and the no-evidence plain roll.
 // - Dodge DEX-only advantage vs CON plain (5e; the 2024 gate is dodge-2024).
 // - Circle of Power blanket advantage, and buff-under-prompt-disadvantage
 //   precedence (2d20 stay on the table, min wins, Disadvantage label wins)
-//   plus its roll-seam Evasion-note grant on a half-damage prompt.
+//   plus its Evasion-note grant on a half-damage prompt (armed-prompt face —
+//   the note renders outside the result conditional, no roll needed).
 // - Holy Nimbus seam wiring (Fiend attacker → advantage). The attacker-type/
 //   ally-list gate itself is unit-pinned in savePromptUtils.test.js.
 // - Bane + bless 1d4 effect-die stacking in production roll order (values 3/4
@@ -18,7 +20,8 @@
 //   silent decoy leg proving the (target, effect) filter: foreign-target bane
 //   and an unlisted effect roll NO die at all.
 // - Warding Bond flat folds: truthy saveBonus only (missing → no token, no
-//   fabricated bonus) and first-matching-buff-wins selection (5 before 1).
+//   fabricated bonus) and first-TRUTHY-buff-wins selection (1 before 5 — a
+//   max/last/sum-wins reader all change the total).
 //
 // Covered ELSEWHERE — do not re-add here:
 // - Hold-until-Done submit + exact payload shape ... actions.test.jsx (#1935)
@@ -125,6 +128,8 @@ vi.mock('../../services/automation/handlers/buffs/circleOfPowerHandler.js', asyn
 // - dex: DEX save DC 17 (Dodge boundary: total 18 must beat DC 17)
 // - disadvantage: STR save DC 14, prompt disadvantage flag, dcSuccess 'half'
 // - attacker: CON save DC 12 with attackerName 'Fiend', NO spell-origin flag
+// - plain: CON save DC 12, NO spell-origin flag, NO attackerName (CLA-324
+//   no-attacker lastAttack leg)
 vi.mock('./Subscriber.jsx', () => {
   function MockSubscriber({ handleEvent, campaignName }) {
     return React.createElement(
@@ -134,6 +139,7 @@ vi.mock('./Subscriber.jsx', () => {
       React.createElement('button', { 'data-testid': 'subscriber-trigger-dex', onClick: () => handleEvent({ key: `change-${campaignName}-savePrompt-testTarget`, data: { promptId: 'test-prompt-dex', targetName: 'testTarget', saveType: 'dex', saveDc: 17, disadvantage: false, dcSuccess: 'half', sourceName: 'Sacred Flame' } }) }),
       React.createElement('button', { 'data-testid': 'subscriber-trigger-disadvantage', onClick: () => handleEvent({ key: `change-${campaignName}-savePrompt-testTarget3`, data: { promptId: 'test-prompt-disadv', targetName: 'testTarget3', saveType: 'str', saveDc: 14, disadvantage: true, dcSuccess: 'half', sourceName: 'Fireball' } }) }),
       React.createElement('button', { 'data-testid': 'subscriber-trigger-attacker', onClick: () => handleEvent({ key: `change-${campaignName}-savePrompt-testTarget`, data: { promptId: 'test-prompt-attacker', targetName: 'testTarget', saveType: 'con', saveDc: 12, disadvantage: false, attackerName: 'Fiend' } }) }),
+      React.createElement('button', { 'data-testid': 'subscriber-trigger-plain', onClick: () => handleEvent({ key: `change-${campaignName}-savePrompt-testTarget`, data: { promptId: 'test-prompt-plain', targetName: 'testTarget', saveType: 'con', saveDc: 12, disadvantage: false } }) }),
     );
   }
   return { default: MockSubscriber };
@@ -211,9 +217,10 @@ describe('SavePromptModal — save bonus sources', () => {
   it.each`
     label                          | triggerTestId                 | lastAttack                                              | dice        | rolls | total    | breakdown
     ${'spell-origin prompt flag'}  | ${'subscriber-trigger'}      | ${null}                                                 | ${[15, 18]} | ${2}  | ${'21'}  | ${'d20 (15, 18) + 3 (Advantage)'}
-    ${'no spell evidence'}         | ${'subscriber-trigger-attacker'} | ${null}                                             | ${[15]}     | ${1}  | ${'18'}  | ${'d20 (15) + 3'}
     ${'lastAttack spell-save, matching attacker'} | ${'subscriber-trigger-attacker'} | ${{ rollType: 'spell-save', attackerName: 'Fiend' }}  | ${[15, 18]} | ${2}  | ${'21'}  | ${'d20 (15, 18) + 3 (Advantage)'}
+    ${'lastAttack spell-save, no attacker on prompt'} | ${'subscriber-trigger-plain'} | ${{ rollType: 'spell-save', attackerName: 'Dragon' }} | ${[15, 18]} | ${2}  | ${'21'}  | ${'d20 (15, 18) + 3 (Advantage)'}
     ${'lastAttack spell-save, foreign attacker'}  | ${'subscriber-trigger-attacker'} | ${{ rollType: 'spell-save', attackerName: 'Dragon' }} | ${[15]}     | ${1}  | ${'18'}  | ${'d20 (15) + 3'}
+    ${'no spell evidence'}         | ${'subscriber-trigger-attacker'} | ${null}                                             | ${[15]}     | ${1}  | ${'18'}  | ${'d20 (15) + 3'}
   `('CLA-324 $label → $rolls die(s), total $total', async ({ triggerTestId, lastAttack, dice, rolls, total, breakdown }) => {
     rigDice(dice);
     mockStore({ 'campaign.lastAttack': lastAttack });
@@ -230,10 +237,10 @@ describe('SavePromptModal — save bonus sources', () => {
   // ── Dodge buff (DEX saves only, 2014 ruleset) ──
 
   it.each`
-    saveType | triggerTestId            | dice        | rolls | total    | breakdown                       | success
-    ${'DEX'} | ${'subscriber-trigger-dex'} | ${[15, 18]} | ${2}  | ${'18'}  | ${'d20 (15, 18) + 0 (Advantage)'} | ${'SAVE SUCCESS'}
-    ${'CON'} | ${'subscriber-trigger'}     | ${[15]}     | ${1}  | ${'15'}  | ${'d20 (15) + 0'}                   | ${'SAVE SUCCESS'}
-  `('Dodge buff leaves a $saveType save plain-vs-advantaged by ability gate', async ({ triggerTestId, dice, rolls, total, breakdown, success }) => {
+    saveType | triggerTestId            | dice        | rolls | total    | breakdown
+    ${'DEX'} | ${'subscriber-trigger-dex'} | ${[15, 18]} | ${2}  | ${'18'}  | ${'d20 (15, 18) + 0 (Advantage)'}
+    ${'CON'} | ${'subscriber-trigger'}     | ${[15]}     | ${1}  | ${'15'}  | ${'d20 (15) + 0'}
+  `('Dodge buff leaves a $saveType save plain-vs-advantaged by ability gate', async ({ triggerTestId, dice, rolls, total, breakdown }) => {
     rigDice(dice);
     mockStore({ 'testTarget.activeBuffs': [{ effect: 'dodge' }] });
 
@@ -241,12 +248,12 @@ describe('SavePromptModal — save bonus sources', () => {
     await triggerPrompt(triggerTestId);
     const result = await rollSave();
 
-    // DEX keeps the highest of 2 (18 ≥ DC 17); CON rolls once and Dodge
-    // contributes nothing to the breakdown.
+    // DEX keeps the highest of 2 — 18 ≥ DC 17, so a min-take mutant would fail
+    // the save and rollSave's SAVE SUCCESS wait would reject; CON rolls once
+    // and Dodge contributes nothing to the breakdown.
     expect(rollD20).toHaveBeenCalledTimes(rolls);
     expect(result.total).toBe(total);
     expect(result.breakdown).toBe(breakdown);
-    expect(screen.getByText(success)).toBeInTheDocument();
   });
 
   // ── Circle of Power (all saves; precedence vs prompt disadvantage) ──
@@ -269,19 +276,19 @@ describe('SavePromptModal — save bonus sources', () => {
     expect(rollD20).toHaveBeenCalledTimes(expectedRolls);
     expect(result.total).toBe(total);
     expect(result.breakdown).toBe(breakdown);
-    expect(screen.getByText('SAVE SUCCESS')).toBeInTheDocument();
   });
 
-  it('Circle of Power grants its roll-seam Evasion note on a half-damage prompt', async () => {
-    rigDice([15, 18]);
+  it('Circle of Power lights the Evasion note on a half-damage prompt', async () => {
     vi.mocked(circleOfPowerHandler.isCircleOfPowerActive).mockReturnValue(true);
 
     renderModal();
     await triggerPrompt('subscriber-trigger-disadvantage');
-    await rollSave();
 
+    // Armed-prompt face copy (EvasionNote renders outside the hasResult
+    // conditional), so no roll is needed; this pins the CoP disjunct of the
+    // note gate. The note's CLA-211 stamp/own-evasion/incapacitated branches
+    // are owned by .evasion-note-selection.test.jsx.
     expect(screen.getByText('Evasion: No damage on success, half damage on failure')).toBeInTheDocument();
-    expect(screen.queryByText('Half damage on successful save')).not.toBeInTheDocument();
   });
 
   // ── Holy Nimbus seam (source-restricted advantage reaches the roll) ──
@@ -335,15 +342,9 @@ describe('SavePromptModal — save bonus sources', () => {
     // both tokens. Silent leg: nothing matches (target, effect), so NO 1d4 is
     // rolled and no token renders.
     expect(rollExpression).toHaveBeenCalledTimes(dice.length);
-    if (dice.length) {
-      expect(rollExpression).toHaveBeenCalledWith('1d4');
-      expect(result.total).toBe(total);
-      expect(result.breakdown).toBe(breakdown);
-      expect(screen.getByText('SAVE SUCCESS')).toBeInTheDocument();
-    } else {
-      expect(result.total).toBe(total);
-      expect(result.breakdown).toBe(breakdown);
-    }
+    expect(result.total).toBe(total);
+    expect(result.breakdown).toBe(breakdown);
+    if (dice.length) expect(rollExpression).toHaveBeenCalledWith('1d4');
   });
 
   // ── Warding Bond flat bonus (truthy gate + first-buff selection) ──
@@ -352,7 +353,7 @@ describe('SavePromptModal — save bonus sources', () => {
     label                       | buffs                                                          | total    | breakdown
     ${'saveBonus: 1'}           | ${[{ effect: 'warding_bond', saveBonus: 1 }]}                  | ${'16'}  | ${'d20 (15) + 1 +1 [Warding Bond]'}
     ${'missing saveBonus'}      | ${[{ effect: 'warding_bond' }]}                                | ${'15'}  | ${'d20 (15) + 0'}
-    ${'two buffs, first wins'}  | ${[{ effect: 'warding_bond', saveBonus: 5 }, { effect: 'warding_bond', saveBonus: 1 }]} | ${'20'}  | ${'d20 (15) + 5 +5 [Warding Bond]'}
+    ${'two buffs, first wins'}  | ${[{ effect: 'warding_bond', saveBonus: 1 }, { effect: 'warding_bond', saveBonus: 5 }]} | ${'16'}  | ${'d20 (15) + 1 +1 [Warding Bond]'}
   `('warding_bond buff — $label', async ({ buffs, total, breakdown }) => {
     rigDice([15]);
     mockStore({ 'testTarget.activeBuffs': buffs });
@@ -361,9 +362,11 @@ describe('SavePromptModal — save bonus sources', () => {
     await triggerPrompt();
     const { total: visibleTotal, breakdown: visibleBreakdown } = await rollSave();
 
+    // The exact breakdown pin doubles as the no-fabrication check: a missing
+    // saveBonus must not render a Warding Bond token. The 1-before-5 pair
+    // pins the `.find(effect && saveBonus)` first-truthy read — a max/last/
+    // sum-wins reader would total 20/20/21 instead of 16.
     expect(visibleTotal).toBe(total);
     expect(visibleBreakdown).toBe(breakdown);
-    // A warding_bond buff without saveBonus must not fake a bonus token.
-    if (total === '15') expect(visibleBreakdown).not.toMatch(/Warding Bond/);
   });
 });

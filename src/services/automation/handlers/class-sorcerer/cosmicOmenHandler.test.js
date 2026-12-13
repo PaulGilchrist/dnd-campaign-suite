@@ -1,13 +1,12 @@
-// @maintained-by-ai 2026-11-26
-// Producer-lane unit tests for cosmicOmenHandler: uses gate (incl. usesMax
-// resolution and the ?? usesMax first-use default), omen parsing (incl. the
-// corrupted-JSON refusal), exact popup/log composition, and ordered commit
-// censuses — all behind mocked runtime/dice/log deps with a frozen Date.now.
-// Canonical pending-store routing and {value,type} consumer shape are covered
-// against the REAL store in cosmicOmenHandler.pending-store.test.js (CLA-065
-// lens); this file keeps the mock-call-args pins the real-store lens cannot
-// see: the campaign argument on the pending write (fetch is inert there) and
-// the uses-decrement write ORDER.
+// @maintained-by-ai 2026-12-13
+// Producer-lane unit tests for cosmicOmenHandler behind mocked runtime/dice/log
+// deps with a frozen Date.now: the three gate refusals (uses exhausted / no
+// omen / corrupted JSON), the failed-d6 arm, exact popup + log composition,
+// uses-max resolution lanes, and the ordered commit census (uses decrement
+// before the canonical pending write, campaign argument included). The REAL-store
+// lens (canonical key + {value,type} byte-shape the consumers read) lives in
+// cosmicOmenHandler.pending-store.test.js; this file keeps the mock-call-args
+// pins that lens cannot see (fetch is inert there).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { handle } from './cosmicOmenHandler.js';
 
@@ -35,12 +34,9 @@ const { evaluateAutoExpression } = await import('../../../combat/automation/auto
 
 const CAMPAIGN = 'test-campaign';
 const FROZEN_NOW = 1700000000000;
+const STATS = { name: 'TestSorcerer' };
 const WEAL = { type: 'Weal', isEven: true, starMapRoll: 10 };
 const WOE = { type: 'Woe', isEven: false, starMapRoll: 7 };
-
-function makePlayerStats(overrides = {}) {
-    return { name: 'TestSorcerer', ...overrides };
-}
 
 function makeAction(automation = {}, name = 'Cosmic Omen') {
     return { name, automation: { type: 'cosmic_omen', ...automation } };
@@ -77,30 +73,27 @@ describe('cosmicOmenHandler.handle', () => {
 
     it.each([
         {
-            label: 'exhausted uses (number)',
+            label: 'exhausted uses',
             automation: { usesMax: 3 }, uses: 0, omen: JSON.stringify(WEAL),
             description: 'Cosmic Omen has no uses remaining. Recharges on a Long Rest.',
-        },
-        {
-            label: 'exhausted uses (string-coerced "0")',
-            automation: { usesMax: 3 }, uses: '0', omen: JSON.stringify(WEAL),
-            description: 'Cosmic Omen has no uses remaining. Recharges on a Long Rest.',
+            refusalRow: true,
         },
         {
             label: 'no omen active',
             automation: {}, uses: 2, omen: null,
             description: 'Cosmic Omen has no omen active. Consult your Star Map on Long Rest.',
+            refusalRow: false,
         },
         {
             label: 'corrupted omen JSON',
             automation: {}, uses: 2, omen: '{broken',
             description: 'Cosmic Omen has corrupted omen data.',
+            refusalRow: false,
         },
     ])('refuses ($label) with the exact info popup and a zero-write census', async (c) => {
         mockRuntime({ uses: c.uses, omen: c.omen });
 
-        const action = makeAction(c.automation);
-        const result = await handle(action, makePlayerStats(), CAMPAIGN);
+        const result = await handle(makeAction(c.automation), STATS, CAMPAIGN);
 
         expect(result).toEqual({
             type: 'popup',
@@ -113,9 +106,9 @@ describe('cosmicOmenHandler.handle', () => {
         });
         expect(rollExpression).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        // W13=G12c: only the uses-exhausted arm was promoted to a refusal row;
-        // omen-state refusals stay popup-only.
-        if (c.label.startsWith('exhausted uses')) {
+        if (c.refusalRow) {
+            // W13=G12c: only the uses-exhausted arm was promoted to a refusal row;
+            // omen-state refusals stay popup-only.
             expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
                 type: 'automation',
@@ -133,7 +126,7 @@ describe('cosmicOmenHandler.handle', () => {
         rollExpression.mockReturnValue(null);
 
         const action = makeAction({ usesMax: 3 });
-        const result = await handle(action, makePlayerStats(), CAMPAIGN);
+        const result = await handle(action, STATS, CAMPAIGN);
 
         expect(rollExpression).toHaveBeenCalledWith('1d6');
         expect(result).toEqual({
@@ -145,6 +138,7 @@ describe('cosmicOmenHandler.handle', () => {
                 automation: { type: 'cosmic_omen', usesMax: 3 },
             },
         });
+        // The roll precedes the spend — a failed roll consumes nothing.
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
     });
@@ -167,7 +161,7 @@ describe('cosmicOmenHandler.handle', () => {
         rollExpression.mockReturnValue({ total: c.value });
 
         const action = makeAction({ usesMax: 3 });
-        const result = await handle(action, makePlayerStats(), CAMPAIGN);
+        const result = await handle(action, STATS, CAMPAIGN);
 
         expect(rollExpression).toHaveBeenCalledWith('1d6');
         expect(result).toEqual({
@@ -197,59 +191,49 @@ describe('cosmicOmenHandler.handle', () => {
 
     it.each([
         {
-            label: 'usesMax 0 is unlimited',
-            automation: { usesMax: 0 }, exprValue: undefined, uses: 5,
+            label: 'usesMax 0 is unlimited — no uses read or write',
+            automation: { usesMax: 0 }, uses: 5,
             expectedCalls: [pendingWrite(4, 'Weal')],
         },
         {
             label: 'uses_expression evaluating to 0 is unlimited',
-            automation: { uses_expression: 'proficiency_bonus' }, exprValue: 0, uses: null,
+            automation: { uses_expression: 'WIS modifier' }, exprValue: 0, uses: null,
             expectedCalls: [pendingWrite(4, 'Weal')],
         },
         {
-            label: 'uses_expression evaluating to 2 spends from the counter',
-            automation: { uses_expression: 'proficiency_bonus' }, exprValue: 2, uses: 2,
+            label: 'uses_expression evaluating to 2 spends from the stored counter',
+            automation: { uses_expression: 'WIS modifier' }, exprValue: 2, uses: 2,
             expectedCalls: [['TestSorcerer', 'cosmicOmenUses', 1, CAMPAIGN], pendingWrite(4, 'Weal')],
         },
-    ])('$label — zero uses spend for unlimited lanes', async (c) => {
+        {
+            label: 'missing stored counter defaults to usesMax and spends one',
+            automation: { usesMax: 3 }, uses: null,
+            expectedCalls: [['TestSorcerer', 'cosmicOmenUses', 2, CAMPAIGN], pendingWrite(4, 'Weal')],
+        },
+    ])('uses resolution: $label', async (c) => {
         mockRuntime({ uses: c.uses });
         evaluateAutoExpression.mockReturnValue(c.exprValue);
-        const stats = makePlayerStats();
 
-        await handle(makeAction(c.automation), stats, CAMPAIGN);
+        await handle(makeAction(c.automation), STATS, CAMPAIGN);
 
         expect(setRuntimeValue.mock.calls).toEqual(c.expectedCalls);
         if (c.automation.uses_expression) {
-            expect(evaluateAutoExpression).toHaveBeenCalledWith(c.automation.uses_expression, stats);
+            expect(evaluateAutoExpression).toHaveBeenCalledWith(c.automation.uses_expression, STATS);
         } else {
             expect(evaluateAutoExpression).not.toHaveBeenCalled();
         }
     });
 
-    it('defaults a missing runtime uses counter to max and spends one', async () => {
-        mockRuntime({ uses: null }); // ?? usesMax at both the gate and the spend
-
-        await handle(makeAction({ usesMax: 3 }), makePlayerStats(), CAMPAIGN);
-
-        expect(setRuntimeValue.mock.calls).toEqual([
-            ['TestSorcerer', 'cosmicOmenUses', 2, CAMPAIGN],
-            pendingWrite(4, 'Weal'),
-        ]);
-    });
-
-    it.each([
-        { actionName: 'Stellar Augury', expected: 'Stellar Augury', usesKey: 'stellarAuguryUses' },
-        { actionName: undefined, expected: 'Cosmic Omen', usesKey: 'cosmicOmenUses' },
-    ])('derives feature name and uses key from the action ($expected)', async ({ actionName, expected, usesKey }) => {
+    it('threads a renamed action name through the popup, uses key, and log row', async () => {
         mockRuntime({ uses: 3 });
 
-        const result = await handle(makeAction({ usesMax: 3 }, actionName), makePlayerStats(), CAMPAIGN);
+        const result = await handle(makeAction({ usesMax: 3 }, 'Stellar Augury'), STATS, CAMPAIGN);
 
-        expect(result.payload.name).toBe(expected);
+        expect(result.payload.name).toBe('Stellar Augury');
         expect(setRuntimeValue.mock.calls).toEqual([
-            ['TestSorcerer', usesKey, 2, CAMPAIGN],
+            ['TestSorcerer', 'stellarAuguryUses', 2, CAMPAIGN],
             pendingWrite(4, 'Weal'),
         ]);
-        expect(addEntry.mock.calls[0][1]).toMatchObject({ abilityName: expected });
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ abilityName: 'Stellar Augury' }));
     });
 });

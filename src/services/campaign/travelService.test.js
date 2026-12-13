@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 import { describe, it, expect } from 'vitest';
 import {
   TERRAIN_MOVE_COST,
@@ -53,9 +53,10 @@ describe('travelService', () => {
       expect(MAX_TRAVEL_HOURS_PER_DAY).toBe(8);
       expect(HORSEBACK_SPEED_MULTIPLIER).toBe(2);
       // KEPT — sole REAL-bytes pin of travelService.EXHAUSTION_LEVELS.
-      // useTravelManagement.js:598/:609 consume it but that lane's tests mock
-      // the constant (useTravelManagement.test.js:23); exhaustionRules.test.js:40
-      // pins the DISTINCT exhaustionRules.js:1 definition. Import-surface pin IS needed.
+      // useTravelManagement.js:853/:864 consume it but that lane's tests mock
+      // the constant (useTravelManagement.test.js:25); exhaustionRules.test.js
+      // pins the DISTINCT exhaustionRules.js definition. Import-surface pin IS
+      // needed.
       expect(EXHAUSTION_LEVELS).toBe(6);
       // 5/6 speed per exhaustion stack (homebrew: forced-march hours stack as
       // levels in useTravelManagement, each costing 1/6 of remaining budget)
@@ -177,6 +178,12 @@ describe('travelService', () => {
         '4,0': 'plains',
       };
       const result = calculatePath({ col: 0, row: 0 }, { col: 4, row: 0 }, { hexCols: 5, hexRows: 5, terrain, roads: [] });
+      // Tie-break-independent optimality pin: a 4-move route would be FORCED
+      // through (1,0)-(3,0) (mountains), so every optimal path is exactly 5
+      // moves / 6 hexes regardless of which detour A* picks; the no-mountain
+      // filter then rules out the straight. Together they also reject a
+      // non-contiguous "path" (which would be far shorter).
+      expect(result).toHaveLength(6);
       expect(result.filter(h => terrain[`${h.col},${h.row}`] === 'mountains')).toEqual([]);
       expect(result[0]).toEqual({ col: 0, row: 0 });
       expect(result[result.length - 1]).toEqual({ col: 4, row: 0 });
@@ -191,18 +198,30 @@ describe('travelService', () => {
       expect(result).toEqual([{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]);
     });
 
-    it('should route straight along cheap plains road when it is the shortest lane', () => {
-      // Road cost on plains floors to 1 (vs 0.75 off-road), but any detour
-      // costs more, so the straight road lane wins deterministically.
-      const roads = [{ hexes: ['1,0', '2,0', '3,0'] }];
-      const terrain = { '1,0': 'plains', '2,0': 'plains', '3,0': 'plains' };
-      const result = calculatePath({ col: 0, row: 0 }, { col: 4, row: 0 }, { hexCols: 10, hexRows: 10, terrain, roads });
-      expect(result).toEqual([
+    it('should flip onto a roaded mountain straight when the discount undercuts the detour', () => {
+      // Sole pin of calculatePath's road branch (neighborMoveCost routes through
+      // getHexMoveCostWithRoad when roads are present) — ignore roads and the
+      // with-road call returns the detour. Terrain: (1,0),(2,0) mountains,
+      // (1,1) hills; start (0,0) -> end (2,0). Cost math (both outcomes are the
+      // true unique optimum, so the pins are tie-break-independent):
+      //   roadless: straight 2+2 = 4.00 vs detour (0,1)+(1,1) 0.75+1+2 = 3.75.
+      //   roaded:   straight 1.5+1.5 = 3.00 vs detour 0.75+1+1.5 = 3.25.
+      // NOTE: a road on PLAINS cannot flip a decision the other way to test
+      // routing — its floor-1 cost (1) is MORE than off-road plains (0.75), so
+      // roaded-plains straights only ever get worse; that quirk is pinned at the
+      // unit level in getHexMoveCostWithRoad above.
+      const terrain = { '1,0': 'mountains', '2,0': 'mountains', '1,1': 'hills' };
+      const grid = { hexCols: 6, hexRows: 6, terrain, roads: [] };
+      expect(calculatePath({ col: 0, row: 0 }, { col: 2, row: 0 }, grid)).toEqual([
+        { col: 0, row: 0 },
+        { col: 0, row: 1 },
+        { col: 1, row: 1 },
+        { col: 2, row: 0 },
+      ]);
+      expect(calculatePath({ col: 0, row: 0 }, { col: 2, row: 0 }, { ...grid, roads: [{ hexes: ['1,0', '2,0'] }] })).toEqual([
         { col: 0, row: 0 },
         { col: 1, row: 0 },
         { col: 2, row: 0 },
-        { col: 3, row: 0 },
-        { col: 4, row: 0 },
       ]);
     });
 

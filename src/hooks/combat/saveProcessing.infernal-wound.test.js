@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // MA-0367 inline-save seam (unique lane): fixture built per #505 — context
 // fields derive BY-name from the authored Bearded Devil/Infernal Glaive disk
 // row (symbol lookup, no line-pin: the row drifts) and the wound arm is BUILT
@@ -148,12 +148,9 @@ describe('MA-0367 block-save Infernal Wound grant', () => {
         const te = woundTe();
         expect(te).toMatchObject({ target: TARGET, effect: 'infernal_wound', source: DEVIL, bleedDie: '1d10', duration: 'until_1_minute' });
 
-        // 2026-11-29 duration-law reversion: the disk authors "The wound
-        // closes after 1 minute" / wound_expires_minutes: 1 — FINITE 10
-        // rounds at 1 round = 6 seconds + the until:'combat' sweep marker
-        // (owner duration law, AGENTS.md). Maturity OR sweep, whichever hits
-        // first; a missing marker (bare count, never swept at the combat
-        // boundary) would not pass this pin.
+        // Owner duration law (AGENTS.md): disk authors "closes after 1 minute"
+        // ⇒ FINITE 10 rounds (1 round = 6s) + until:'combat' sweep marker —
+        // a bare count (no marker) would not pass this pin.
         const clocks = runtimeStore[`${DEVIL}.pendingExpirations`] || [];
         expect(clocks).toHaveLength(1);
         expect(clocks[0].expiryRounds).toBe(10);
@@ -169,6 +166,9 @@ describe('MA-0367 block-save Infernal Wound grant', () => {
     it('successful save: FULL unhalved damage, ZERO wound / clock / grant (save gates only the wound)', async () => {
         await resolveSave({ ...glaiveContext }, true, 20);
 
+        // dispatch pin: dcSuccess 'full' rides the context into the damage
+        // leg UNHALVED on success (helper truth table owned by
+        // applyDamage.save-full.test.js; this pins the routing, not the math)
         expect(applyDamageToTarget.mock.calls[0][2]).toBe(7);
         expect(woundTe()).toBeUndefined();
         expect(runtimeStore[`${DEVIL}.pendingExpirations`] || []).toHaveLength(0);

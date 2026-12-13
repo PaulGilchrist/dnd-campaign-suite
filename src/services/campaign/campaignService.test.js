@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 /**
  * campaignService — client-side fetch contract for campaign/character CRUD.
  *
@@ -38,6 +38,9 @@
  * RequestInit census per function; non-2xx/network-reject error paths are
  * assertion-identical and run as it.each tables; every error path pins its
  * single console.error (non-silent doctrine).
+ * 2026-12-13: success + missing-key fallback legs consolidated into one
+ * table per lister; loadCharacters success census now pins the per-FILE
+ * URL-encode leg (space-bearing file names) too.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
@@ -68,27 +71,21 @@ describe('campaignService', () => {
   });
 
   describe('getCharacterFolders', () => {
-    it('returns the folders array from a GET to /api/campaigns (no request body)', async () => {
+    // Success + healthy-but-malformed fallback share one table: both legs are
+    // the ok:true unwrap (`data.folders || []`), differing only in body shape.
+    it.each([
+      ['returns the folders array', { folders: ['Campaign 1', 'Campaign 2', 'test-campaign'] }, ['Campaign 1', 'Campaign 2', 'test-campaign']],
+      ['resolves to [] when the folders key is missing', {}, []]
+    ])('GETs /api/campaigns (no request body) and %s', async (_label, body, expected) => {
       fetchSpy.mockResolvedValue({
         ok: true,
-        json: () => Promise.resolve({ folders: ['Campaign 1', 'Campaign 2', 'test-campaign'] })
+        json: () => Promise.resolve(body)
       });
 
       const result = await getCharacterFolders();
 
-      expect(result).toEqual(['Campaign 1', 'Campaign 2', 'test-campaign']);
+      expect(result).toEqual(expected);
       expect(fetchSpy).toHaveBeenCalledWith('/api/campaigns');
-    });
-
-    it('returns empty array when folders key is missing', async () => {
-      fetchSpy.mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve({})
-      });
-
-      const result = await getCharacterFolders();
-
-      expect(result).toEqual([]);
     });
 
     // Rethrow contract (2026-11-02 BG): callers must distinguish an outage
@@ -112,28 +109,33 @@ describe('campaignService', () => {
   });
 
   describe('getCharacterFiles', () => {
-    it('GETs the URL-encoded campaign and returns the files array', async () => {
+    // Success + healthy-but-malformed fallback share one table; the campaign
+    // segment is URL-encoded (raw 'My Campaign' → 'My%20Campaign').
+    it.each([
+      [
+        'returns the files array',
+        'My Campaign',
+        { files: ['char1.json', 'char2.json'] },
+        '/api/campaigns/My%20Campaign',
+        ['char1.json', 'char2.json']
+      ],
+      [
+        'resolves to [] when the files key is missing',
+        'campaign1',
+        {},
+        '/api/campaigns/campaign1',
+        []
+      ]
+    ])('GETs the URL-encoded campaign and %s', async (_label, campaign, body, url, expected) => {
       fetchSpy.mockResolvedValue({
         ok: true,
-        json: () => Promise.resolve({ files: ['char1.json', 'char2.json'] })
+        json: () => Promise.resolve(body)
       });
 
-      const result = await getCharacterFiles('My Campaign');
+      const result = await getCharacterFiles(campaign);
 
-      expect(result).toEqual(['char1.json', 'char2.json']);
-      expect(fetchSpy).toHaveBeenCalledWith('/api/campaigns/My%20Campaign');
-    });
-
-    it('returns empty array when files key is missing', async () => {
-      fetchSpy.mockResolvedValue({
-        ok: true,
-        json: () => Promise.resolve({})
-      });
-
-      const result = await getCharacterFiles('campaign1');
-
-      expect(result).toEqual([]);
-      expect(fetchSpy).toHaveBeenCalledWith('/api/campaigns/campaign1');
+      expect(result).toEqual(expected);
+      expect(fetchSpy).toHaveBeenCalledWith(url);
     });
 
     // Swallow-to-[] branch for both failure triggers (same catch); the
@@ -157,9 +159,11 @@ describe('campaignService', () => {
 
   describe('loadCharacters', () => {
     it('fetches every URL-encoded per-file URL in order and returns parsed characters', async () => {
+      // File names carry spaces so BOTH encodeURIComponent legs are pinned:
+      // the campaign segment and the per-file segment.
       const bodies = {
-        '/api/campaigns/My%20Campaign/hero.json': { name: 'Hero' },
-        '/api/campaigns/My%20Campaign/villain.json': { name: 'Villain' }
+        '/api/campaigns/My%20Campaign/hero%20sheet.json': { name: 'Hero' },
+        '/api/campaigns/My%20Campaign/villain%20roster.json': { name: 'Villain' }
       };
       // URL-keyed impl (not an order-dependent *Once chain): each response is
       // pinned to its exact encoded URL, so a wrong URL yields an undefined
@@ -168,12 +172,12 @@ describe('campaignService', () => {
         Promise.resolve({ ok: true, json: () => Promise.resolve(bodies[url]) })
       );
 
-      const result = await loadCharacters('My Campaign', ['hero.json', 'villain.json']);
+      const result = await loadCharacters('My Campaign', ['hero sheet.json', 'villain roster.json']);
 
       expect(result).toEqual([{ name: 'Hero' }, { name: 'Villain' }]);
       expect(fetchSpy.mock.calls.map(call => call[0])).toEqual([
-        '/api/campaigns/My%20Campaign/hero.json',
-        '/api/campaigns/My%20Campaign/villain.json'
+        '/api/campaigns/My%20Campaign/hero%20sheet.json',
+        '/api/campaigns/My%20Campaign/villain%20roster.json'
       ]);
     });
 

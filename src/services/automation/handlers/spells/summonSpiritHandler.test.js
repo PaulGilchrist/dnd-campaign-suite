@@ -1,5 +1,6 @@
-// @maintained-by-ai 2026-11-27
-// MAIN LANE #1978 (trio close; #1978-IMPROVE-AND-TRIM 2026-11-27, 46->25 titles) —
+// @maintained-by-ai 2026-12-13
+// MAIN LANE #1978 (trio close; #1978-IMPROVE-AND-TRIM 2026-11-27, 46->25 titles;
+// 2026-12-13 IMPROVE-AND-TRIM pass, 25->22 titles — see TRIM LOG below) —
 // summonSpiritHandler orchestration canonical: handle()/confirmSummonSpirit modal
 // dispatch, SP-015/SP-114 AC-HP ladder, CLA-066 Create Thrall rider, CLA-252
 // phantasmal free cast, SP-005 refusal + unique-name/markers, SP-120 Fey chooser.
@@ -9,13 +10,15 @@
 //   mao #1977  = MA-0284/0285 Huge/Large Slam disk locks + resolveMonsterActions
 //     sign-fold consumers — zero concentration content, none restated here.
 // Fold coverage per mao's claim lives HERE: Celestial Spirit (MA-0465/0466/0467),
-// Construct Spirit (Clay) (MA-0516), synthetic rows — never re-joined
-// to the Huge/Large sign matrix.
+// synthetic rows — never re-joined to the Huge/Large sign matrix. MA-0516 Clay
+// left this file 2026-12-13 (disk byte-lock owned by
+// MonsterCardHelpers.berserk-lashing.test.js; fold paths owned by MA-0465/0466/
+// 0467 here + the mao sibling).
 // findSteedSummon consumer lane (CLA-130, 8/8) closed — only direct handler
 // content pinned here; no delegation-lane restatement.
-// Exports live (#1916 verified): handle + confirmSummonSpirit registered in
-// services/automation/index.js:619-620 (summon_spirit / summon_spirit_confirm)
-// and confirmSummonSpirit consumed by CharActionModals.SecondaryModals.jsx;
+// Exports live (#1916 verified; 2026-12-13 re-verified): handle registered as
+// summon_spirit in services/automation/index.js (registry lane), confirmSummonSpirit
+// re-exported from index.js and consumed by CharActionModals.SecondaryModals.jsx;
 // resolveCreateThrallRiderHit consumed by MonsterCardModal.jsx.
 // TURN-BASED ONLY: no timers in this file; Date.now is frozen ONLY as a log-byte
 // sentinel (vi.spyOn), never a game clock. Duration policy (owner law,
@@ -46,6 +49,21 @@
 //     combatant wiring e2e proven once by Defender);
 //   - per-variant Fey spawn triple -> one sequential census (single code path,
 //     distinct monsterIndex lookups).
+// TRIM LOG (2026-12-13 pass — subsumed-or-slimmed; siblings read-only):
+//   - SP-120 three-variant disk data lock (the chooser-census test pins the same
+//     names/monsterIndex/AC/HP behaviorally through the real confirm lane);
+//   - SP-038/047 RAW AC-ladder disk locks (the draconic leg is pinned
+//     behaviorally by the lv5/lv6 cast test below; the fey-spirit leg was a pure
+//     disk pin with no behavioral consumer — data governance, not behavior);
+//   - MA-0516 Clay fold (disk-row byte-lock owned by
+//     MonsterCardHelpers.berserk-lashing.test.js; the fold paths — spell-level
+//     token, null attack_bonus backfill, reaction byte-shape — are owned by the
+//     MA-0465/0466/0467 tests here and the mao sibling);
+//   - CLA-066 non-thrall control slimmed to the thrall-gate negatives + the
+//     concentration control (clock/te/log shape pins belong to the census test,
+//     the cited default-lane control cla138 defers to);
+//   - CLA-066 automation-shape test slimmed (toBeDefined + concentration pins
+//     redundant with the legacy-thrall test's same-lane kills).
 import { handle, confirmSummonSpirit, resolveMonsterActions, resolveMonsterReactions, resolveCreateThrallRiderHit } from './summonSpiritHandler.js';
 import summonFeySpells from '../../../../../public/data/2024/spells.json' with { type: 'json' };
 import summonFeyMonsters from '../../../../../public/data/monsters.json' with { type: 'json' };
@@ -524,7 +542,7 @@ describe('summonSpiritHandler', () => {
                 },
             };
 
-            it('canonical caster WITHOUT Create Thrall: concentrates, fixed AC/HP, inert rows, no temp HP, one summons log, finite+marker spell-end clock', async () => {
+            it('canonical caster WITHOUT Create Thrall: fixed AC/HP, canonical rows only (no rider transport, no Psychic Strike), no temp HP, still concentrates', async () => {
                 loadMonsters.mockResolvedValue(mockMonsters);
                 const combatSummary = getCombatSummary(mockCampaignName);
 
@@ -538,23 +556,13 @@ describe('summonSpiritHandler', () => {
                 expect(added.createThrall).toBe(false);
                 expect(added.actions[0].thrall_hex_rider).toBeUndefined();
                 expect(setTempHpOnKey).not.toHaveBeenCalled();
-
-                expect(getRuntimeValue('campaign', 'targetEffects')).toEqual([{
-                    target: 'Aberrant Spirit (Mind Flayer) 1', source: 'TestCaster', effect: 'summoned', summonSource: 'spell', duration: 'concentration',
-                }]);
+                // Differential control vs the thrall test below: the SAME spell on
+                // a caster WITHOUT the feature still writes caster concentration
+                // (kills a misfiring thrall gate). The clock/te/log shape itself is
+                // the census test's pin — the default-lane control cla138 defers to;
+                // the thrall-side no-Conc + 10-round 'combat' clock is pinned in the
+                // legacy test below.
                 expect(addConcentration).toHaveBeenCalledWith(combatSummary, 'TestCaster', 'Summon Aberration', 13);
-                // 'Concentration, up to 1 hour' ≥1 HOUR ⇒ FINITE hours×600
-                // = 600 rounds + the ladder class until:'rest' (lane C:
-                // ≥1h <24h drains at a short OR long rest only — an
-                // initiative roll never; owner duration law 2026-11-29,
-                // header note — CLA-334 hours×600 count, parser-riding).
-                expect(addExpiration).toHaveBeenCalledWith({
-                    attackerName: 'TestCaster', targetName: 'TestCaster', effects: [
-                        { type: 'remove_summoned_creatures', spell: 'Summon Aberration' },
-                    ], campaignName: mockCampaignName, rounds: 600, until: 'rest',
-                });
-                expect(addEntry).toHaveBeenCalledTimes(1);
-                expect(addEntry.mock.calls[0][1].type).toBe('summons');
             });
 
             it('Create Thrall via legacy class_levels: rider transport + full-shape folded rows, exact THP, 1_minute marker, finite+marker clock, both logs', async () => {
@@ -640,13 +648,12 @@ describe('summonSpiritHandler', () => {
                 await confirmSummonSpirit(makeAberrantAction(), automationShapeWarlock, mockCampaignName, 'Aberrant Spirit (Mind Flayer)');
 
                 const added = combatSummary.creatures.find(c => c.name?.startsWith('Aberrant Spirit (Mind Flayer)'));
-                expect(added).toBeDefined();
                 expect(added.createThrall).toBe(true); // conditional on the gate, not a stamp
                 // resolveThrallHexBonus reads the authored attack_rider passive.
                 expect(added.actions[0].thrall_hex_bonus).toEqual({ expression: '2d8', damageType: 'Necrotic' });
-                expect(addConcentration).not.toHaveBeenCalled();
-                // THP = 14 + 3 = 17 (no-conc clock fully pinned in the legacy test —
-                // same seam, one pin suffices).
+                // THP = 14 + 3 = 17 (the no-Conc concentration skip + 10-round
+                // 'combat' clock are fully pinned in the legacy test — same seam,
+                // one pin suffices).
                 expect(setTempHpOnKey).toHaveBeenCalledWith('Aberrant Spirit (Mind Flayer) 1', 'tempHp', 17, mockCampaignName);
             });
 
@@ -876,17 +883,6 @@ describe('summonSpiritHandler', () => {
             spell: { level: spellLevel, duration: summonFeySpell.duration, concentration: true },
         });
 
-        it('encodes three Trickster/Warrior/Guide variants with distinct monsterIndex entries', () => {
-            expect(summonFeyVariants.map(v => v.name)).toEqual([
-                'Fey Spirit (Trickster)',
-                'Fey Spirit (Warrior)',
-                'Fey Spirit (Guide)',
-            ]);
-            summonFeyVariants.forEach(v => {
-                expect(summonFeyMonsters.find(m => m.index === v.monsterIndex)?.name).toBe(v.name);
-            });
-        });
-
         it('each chooser variant spawns through its own monsterIndex at base AC 12 / HP 30, te markers in cast order', async () => {
             loadMonsters.mockResolvedValue(summonFeyMonsters);
             const combatSummary = getCombatSummary(mockCampaignName);
@@ -1019,44 +1015,8 @@ describe('summonSpiritHandler', () => {
         });
     });
 
-    describe('MA-0516 Berserk Lashing fold (Construct Spirit (Clay))', () => {
-        const clay = summonFeyMonsters.find(m => m.index === 'construct-spirit-clay');
-        const lv20Mods = { slotLevel: 5, spellAttackMod: 11, spellSaveDc: 19, wisModifier: 0, spellcastingModifier: 5 };
-
-        it('disk reactions[0] carries the gated attack automation + At Will sentinel (MA-0341 byte-shape); fold rides it unchanged and the lashing route folds the Slam action row', () => {
-            expect(clay.reactions[0].name).toBe('Berserk Lashing');
-            expect(clay.reactions[0].automation).toMatchObject({ type: 'reaction', trigger: 'damage_taken', effect: 'attack', attack: 'Slam' });
-            expect(clay.reactions[0].usage).toBe('At Will');
-            expect(clay.reactions[0].attack_bonus).toBeNull();
-
-            const [reaction] = resolveMonsterReactions(clay, lv20Mods);
-            expect(reaction.automation).toEqual(clay.reactions[0].automation);
-            expect(reaction.attack_bonus).toBeNull();
-            const [slam] = resolveMonsterActions(clay, lv20Mods);
-            expect(slam.attack_bonus).toBe(11);
-            expect(slam.damage_dice_primary).toBe('1d8+4+5');
-        });
-    });
-
-    describe('SP-038/SP-047 AC-ladder disk blocks (draconic-spirit + fey-spirit)', () => {
+    describe('SP-038/SP-047 Draconic Spirit AC-ladder cast (draconic-spirit disk block)', () => {
         const draconicSpell = summonFeySpells.find(s => s.index === 'draconic-spirit');
-        const draconic = summonFeyMonsters.find(m => m.index === 'draconic-spirit');
-        const feySpell = summonFeySpells.find(s => s.index === 'fey-spirit');
-        const fey = summonFeyMonsters.find(m => m.index === 'fey-spirit');
-
-        it('both RAW AC-ladder spell rows route to their blocks and both blocks carry the SP-015 armor_class_scales_with_slot opt-in', () => {
-            expect(draconicSpell.description.join(' ')).toContain('AC 14 + the spell\'s level');
-            expect(draconicSpell.automation).toMatchObject({ type: 'summon_spirit', baseLevel: 5, hpPerLevelAbove: 10 });
-            expect(draconicSpell.automation.variants).toEqual([{ name: 'Draconic Spirit', monsterIndex: 'draconic-spirit' }]);
-            expect(draconic.armor_class).toBe(14);
-            expect(draconic.armor_class_scales_with_slot).toBe(true);
-
-            expect(feySpell.description.join(' ')).toContain('AC 12 + the spell\'s level');
-            expect(feySpell.automation).toMatchObject({ type: 'summon_spirit', baseLevel: 3, hpPerLevelAbove: 10 });
-            expect(feySpell.automation.variants).toEqual([{ name: 'Fey Spirit', monsterIndex: 'fey-spirit' }]);
-            expect(fey.armor_class).toBe(12);
-            expect(fey.armor_class_scales_with_slot).toBe(true);
-        });
 
         it('lv5 cast spawns AC 19 / HP 50 and lv6 upcast spawns AC 20 / HP 60', async () => {
             loadMonsters.mockResolvedValue(summonFeyMonsters);

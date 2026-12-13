@@ -1,12 +1,17 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // BASE lane: core attack orchestration through createLogAndShow — roll → hit/miss
-// boundary → target resolution → damage/auto-damage transport → log + popup
-// essentials, plus roll-type tails (initiative/save), Indomitable Might logging,
-// and Compelled Duel / Taunting Step source gating (targetResolution.js).
+// boundary → named-target resolution → damage/auto-damage transport → log +
+// popup essentials, plus the initiative tail, Indomitable Might logging, and
+// Compelled Duel / Taunting Step source gating (targetResolution.js).
 // Feature lanes are owned by siblings: blockers/sanctuary (blocked-attacks),
 // majesty trigger (target-effects-majesty*), graze, ledger dice shape (§82 law,
 // ledger-dice), potent-cantrip, veer, shield/shield-of-faith/cover AC
-// forwarding (shield-of-faith), warding-bond.
+// forwarding (shield-of-faith), warding-bond. Roll-mechanic consumers are
+// pinned at their own seams, cut here per the family ownership map:
+// d20 selection / d20Floor10 / Lucky (d20RollComputation), player-AC math +
+// the no-AC throw (targetAcComputation), the tandem-footwork fold
+// (initiativeProcessing), save rows incl. the DC-save adjudication row
+// (manual-save-single-row).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
@@ -153,7 +158,7 @@ vi.mock('../../services/rules/spells/metamagicRules.js', () => ({
 
 import { rollD20 } from '../../services/dice/diceRoller.js';
 import { getTargetFromAttacker, findCreatureByName } from '../../services/rules/combat/damageUtils.js';
-import { getRuntimeValue, setRuntimeValue } from '../runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../runtime/useRuntimeState.js';
 import { loadCombatSummary } from '../../services/encounters/combatData.js';
 import { clearAllExpirationEffects } from '../../services/rules/effects/expirations.js';
 import { addEntry } from '../../services/ui/logService.js';
@@ -239,18 +244,6 @@ describe('createLogAndShow (useLoggedDiceRollAttack) — base attack lane', () =
             expect(popupOf(1).extraAttackSwing).toBeUndefined();
         });
 
-        it('floors a low d20 to 10 when context.d20Floor10, flipping miss to hit', async () => {
-            rollD20.mockReturnValueOnce(5);
-            getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 15 });
-            await fn('Longsword', 9, 'attack', { targetName: 'Goblin', d20Floor10: true });
-            // raw 5 + 9 = 14 would miss AC 15; floored 10 + 9 = 19 hits
-            expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
-                rolls: [5],
-                total: 10,
-                hit: true,
-            }));
-        });
-
         it('folds defensiveDuelistBonus into effectiveAC', async () => {
             rollD20.mockReturnValue(12);
             getTargetFromAttacker.mockReturnValue({ name: 'Goblin', ac: 12 });
@@ -302,22 +295,16 @@ describe('createLogAndShow (useLoggedDiceRollAttack) — base attack lane', () =
     });
 
     describe('target resolution', () => {
-        it('resolves player target AC from the characters array', async () => {
-            const ally = { name: 'Ally', type: 'player', armorClass: 16 };
+        it('resolves player target AC from the characters-array computedStats', async () => {
+            // The board creature carries NO flat armorClass — 16 can only
+            // come from the characters-array computedStats lookup.
+            const ally = { name: 'Ally', type: 'player' };
             findCreatureByName.mockReturnValue(ally);
             getTargetFromAttacker.mockReturnValue(ally);
             deps.characters = [{ name: 'Ally', computedStats: { armorClass: 16 } }];
             fn = createLogAndShow(deps);
             await fn('Longsword', 5, 'attack', { targetName: 'Ally' });
             expect(popupOf().targetAc).toBe(16);
-        });
-
-        it('throws when a player target has no armorClass', async () => {
-            findCreatureByName.mockReturnValue({ name: 'Ally', type: 'player' });
-            getTargetFromAttacker.mockReturnValue({ name: 'Ally', type: 'player' });
-            deps.characters = [{ name: 'Ally' }];
-            fn = createLogAndShow(deps);
-            await expect(fn('Longsword', 5, 'attack', { targetName: 'Ally' })).rejects.toThrow('has no AC defined');
         });
     });
 
@@ -338,17 +325,15 @@ describe('createLogAndShow (useLoggedDiceRollAttack) — base attack lane', () =
     });
 
     describe('initiative roll type', () => {
-        it('logs initiative, resets tandemFootworkBonus, and clears expiration effects', async () => {
+        it('logs an initiative roll row and clears expiration effects for the new combat', async () => {
             getTargetFromAttacker.mockReturnValue(null);
-            getRuntimeValue.mockImplementation((name, prop) => (
-                name === defaultCharacterName && prop === 'tandemFootworkBonus' ? 5 : null
-            ));
             await fn('Initiative', 3, 'initiative', {});
             expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
                 rollType: 'initiative',
                 name: 'Initiative',
             }));
-            expect(setRuntimeValue).toHaveBeenCalledWith(defaultCharacterName, 'tandemFootworkBonus', 0, defaultCampaignName);
+            // Only pin for the new-combat expiration sweep — the
+            // tandem-footwork fold itself is owned by initiativeProcessing.test.js.
             expect(clearAllExpirationEffects).toHaveBeenCalledWith(defaultCharacterName, defaultCampaignName, 'newCombat');
         });
 
@@ -358,18 +343,6 @@ describe('createLogAndShow (useLoggedDiceRollAttack) — base attack lane', () =
             await expect(fn('Initiative', 3, 'initiative', null)).resolves.toBeUndefined();
             expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
                 rollType: 'initiative',
-            }));
-        });
-    });
-
-    describe('save roll type', () => {
-        it('logs save result with saveDc and saveType when provided', async () => {
-            getTargetFromAttacker.mockReturnValue(null);
-            await fn('Constitution', 3, 'save', { saveType: 'CON', saveDc: 15, attackerName: 'Goblin' });
-            expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
-                rollType: 'save',
-                saveType: 'CON',
-                saveDc: 15,
             }));
         });
     });

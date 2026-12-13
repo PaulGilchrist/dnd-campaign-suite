@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 // SavePromptModal — actions
 // Server-first adjudication surface: campaign scoping of prompt events, the
 // savePromptCleared channel (exact-promptId eviction, foreign-id retention),
@@ -205,35 +205,29 @@ describe('SavePromptModal — actions', () => {
     expect(screen.getByText('testTarget')).toBeInTheDocument();
   });
 
-  it('removes the prompt when a savePromptCleared event names its promptId, submitting nothing', async () => {
+  it('evicts only the named promptId: a foreign clear keeps the pending save, a matching clear removes it submitting nothing', async () => {
     renderModal();
     await openPrompt();
 
-    fireEvent.click(screen.getByTestId('subscriber-trigger-cleared'));
+    // handleClearedEvent filters by promptId — a foreign clear must not
+    // silently drop the pending adjudication.
+    fireEvent.click(screen.getByTestId('subscriber-trigger-cleared-other'));
+    expect(screen.getByTestId('active-save-prompt')).toBeInTheDocument();
+    expect(screen.getByText('testTarget')).toBeInTheDocument();
 
     // Queue eviction is synchronous state — no waitFor needed.
+    fireEvent.click(screen.getByTestId('subscriber-trigger-cleared'));
     expect(screen.queryByTestId('active-save-prompt')).not.toBeInTheDocument();
+
     // The prompt was answered elsewhere; this client never fabricates a
     // submit or a second clear for it.
     expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
     expect(savePromptService.clearSavePrompt).not.toHaveBeenCalled();
   });
 
-  it('keeps the prompt when savePromptCleared names a different promptId', async () => {
-    renderModal();
-    await openPrompt();
-
-    fireEvent.click(screen.getByTestId('subscriber-trigger-cleared-other'));
-
-    // handleClearedEvent filters by promptId — a foreign clear must not
-    // silently drop the pending adjudication.
-    expect(screen.getByTestId('active-save-prompt')).toBeInTheDocument();
-    expect(screen.getByText('testTarget')).toBeInTheDocument();
-  });
-
   // ── Result submission ──
 
-  it('holds the result through the roll, then submits it exactly once on Done and clears the prompt', async () => {
+  it('holds the result through the roll, then on Done submits it exactly once and dispatches the full save-result detail', async () => {
     renderModal();
     await openPrompt();
     await rollAndWaitForResult();
@@ -246,22 +240,15 @@ describe('SavePromptModal — actions', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
+    // Server sink: one Done, one post of the full-shape payload, one key clear.
     expect(screen.queryByTestId('active-save-prompt')).not.toBeInTheDocument();
-    // Double-submit detector: one Done, one server post, one key clear.
     expect(savePromptService.sendSaveResult).toHaveBeenCalledTimes(1);
     expect(savePromptService.sendSaveResult).toHaveBeenCalledWith('test-campaign', 'testTarget', expectedSendPayload);
     expect(savePromptService.clearSavePrompt).toHaveBeenCalledTimes(1);
     expect(savePromptService.clearSavePrompt).toHaveBeenCalledWith('test-campaign', 'testTarget');
-  });
 
-  it('dispatches the save-result custom event with full adjudication detail on Done', async () => {
-    renderModal();
-    await openPrompt();
-    await rollAndWaitForResult();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-
-    // The dispatch is synchronous with the Done click.
+    // Local sink: consumers read this dispatch; it fires synchronously with
+    // the Done click and carries the full adjudication detail exactly once.
     expect(saveResults).toHaveLength(1);
     expect(saveResults[0]).toEqual(expectedDispatchDetail);
   });

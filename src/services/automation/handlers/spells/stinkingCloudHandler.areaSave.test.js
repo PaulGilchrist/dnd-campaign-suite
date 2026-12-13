@@ -1,86 +1,76 @@
-// @maintained-by-ai 2026-11-27 — IMPROVE-AND-TRIM pass (#1973): 16→26 cases; per-outcome ordered commit/log/read censuses with full-shape toEqual under frozen Date.now; gate-order exact read censuses; honest-bytes pin (lane consumes ONLY tracking.saveDc/radius(+`|| 20` fallback), saveType hardcoded 'CON' like the sleet twin, unlike the forwarding grease twin); whitespace key-normalisation, promptId-paired censuses, save-promise reject leg, keyed-impl log-rejection family (no *Once chains); resetAllMocks-safe inline-base factories; header claims re-verified vs current bytes
+// @maintained-by-ai 2026-12-13 — IMPROVE-AND-TRIM pass: 26→21 cases. Dropped:
+// the undefined-stats immunity row (the cast-immunity sibling pins the
+// unthreaded-roster leg through the REAL immunity chain), the `|| 20`
+// radius-fallback row (defensive default for corrupt tracking, not a rules
+// behavior), 2 of 4 addEntry-rejection rows (per-site matrix → one row per
+// save branch), the turn-end missing-targetName row (its empty read census
+// over-pins a guard whose no-op behavior holds without it); removed
+// assertions subsumed by exact-array censuses (computedStats `.every`,
+// tautological store re-checks, unreachable addConcentration/getCombatSummary
+// negatives). All line refs re-verified against current bytes (the 2026-11-29
+// G2 backstop and 99488b198 drain-to-evict te writes shifted them).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// ── PAIR seam map (stinkingCloudHandler.js — this file + stinkingCloudHandler.test.js) ─
-// THIS file (#1973) — SP-111 RECURRING area-save CONTENT (processStinkingCloudAreaSave +
-//   applyStinkingCloudTurnEnd): exact-key `_stinkingCloud_<caster>` tracking guard incl.
-//   whitespace normalisation (reader mirrors the writer's replace(/\s+/g,'_')), the
-//   mapName-gated caster-anchored range check (skip when falsy, proceed when it THROWS),
-//   poison-immunity skip gates (monster cs-row 'Poison' damage immunity + player
-//   Poisoned-condition registry against the PASSED roster stats — never a runtime
-//   `computedStats` bucket, which has NO producer: bug-zone-save-computedstats-bucket-has-no-producer),
-//   turn-start CON save via createSaveListener, Poisoned apply/refresh with
-//   activeConditionMeta dc/ability/source, block-te registerTargetEffect write (REAL
-//   registry fn → setRuntimeValue 5th arg skipSync=true) + in-place dedupe, rollback
-//   ledger (addTargetResult, appliedDamage 0 — this spell deals NO damage, condition +
-//   action block only), promptId-paired ordered log censuses both legs, popup prose
-//   (composed INLINE at :149-156, not via spellNoticePopup), save-promise reject
-//   propagation, keyed log-rejection resilience, and the turn-end shed lane ("until the
-//   end of the current turn"): sheds only when the creature carries a live stinking_cloud
-//   zone te (manual poison never auto-shed), idempotent no-side-effect guards.
-// SIBLING stinkingCloudHandler.test.js (#1974 main, swept 2026-11-27) — cast-time
-//   handle() orchestration: buildSaveDc, combat-context gate, target selection,
-//   per-target cast saves (disadvantage on heightenTarget), cast-time Poisoned/meta/
-//   zone-marker writes, concentration registration, the `_stinkingCloud_<caster>`
-//   tracking STORE, the zone-expiration content (clear_runtime_value +
-//   remove_target_effect stinking_cloud/no_action_and_bonus_action), the cast-time
-//   block-te write (skipSync=true), immunity counting, popup tallies, [stinkingCloud]
-//   catch chains. Those content pins now LIVE there — nothing inherited-unpinned.
-// Gate ORDER (stinkingCloud-DISTINCT bytes; do not family-merge blindly):
-//   tracking (:106) → in-area (:110-118, only when mapName truthy) → awaited
-//   getCombatContext + immunity (:120-124) → save. There is NO already-poisoned skip
-//   gate — a Poisoned creature re-saves every turn start (the refresh census below
-//   proves it), unlike the grease twin (area→immunity→prone) and the sleet twin
-//   (area→prone→immunity). The exact-array read censuses FAIL if the lane re-orders.
-// Field consumption (honest bytes, #1891/#1892 family audit): the lane reads ONLY
-//   tracking.saveDc and tracking.radius (with a `|| 20` fallback); createSaveListener's
-//   saveType and every log/popup string HARDCODE 'CON' — like sleet (hardcoded 'DEX'),
-//   UNLIKE grease (which forwards tracking.saveType). A contradicted tracking.saveType
-//   changes nothing here; latent-only, the sole producer (handle :315) always writes
-//   'CON'. Pinned below ('consumes ONLY' family). tracking.duration/timestamp/
-//   mapName/campaignName are stored by handle but never read by this lane.
-// Duration policy: this lane stores NO durations/expirations (handle-lane owns those;
-//   the addExpiration mock is import-side-effect isolation only). Cross-file note: the
-//   cast lane's ≥1-minute durations now arm the canonical FINITE count at 1 round =
-//   6 seconds + until:'combat' marker (rounds:1×10=10 for 'Concentration, up to 1
-//   minute', owner duration law 2026-11-29 resolving #1822 — the 2026-10 Infinity
-//   sentinel is RETIRED and the CLA-334 minutes×10 encoding in
-//   resolveStinkingCloudDurationExpiry rides the parser again);
-//   sub-minute "N rounds" stays a finite clock. Pinned in stinkingCloudHandler.test.js.
+// ── LANE MAP (stinkingCloudHandler.js family) ─────────────────────────────
+// THIS file — the RECURRING zone-save lane: processStinkingCloudAreaSave
+//   (turn-start CON save re-forced while the creature's stinking_cloud zone te
+//   persists) + applyStinkingCloudTurnEnd (the "until the end of the current
+//   turn" shed). Zero damage — Poisoned + action block only.
+// Siblings (do NOT duplicate here): stinkingCloudHandler.test.js — cast-time
+//   handle() orchestration + zone-duration policy; stinkingCloudHandler.cast-
+//   immunity.test.js — the SHARED stinkingCloudTargetImmune gate through
+//   handle() with the REAL immunity chain; stinkingCloudHandler.results-payload
+//   .test.js — the aoe_condition_results face; expireStaleEffects.test.js —
+//   consumer-side routing.
+// Gate ORDER (stinkingCloud-DISTINCT — do not family-merge blindly):
+//   tracking (:115) → in-area (:121-129, only when mapName truthy) → awaited
+//   getCombatContext + immunity (:131-135) → save (:137). There is NO
+//   already-poisoned skip gate — a Poisoned creature re-saves every turn start
+//   (the refresh census proves it), unlike the grease (area→immunity→prone) and
+//   sleet (area→prone→immunity) twins. The exact-array read censuses FAIL if
+//   the lane re-orders.
+// Field consumption (honest bytes): the lane reads ONLY tracking.saveDc and
+//   tracking.radius (with a `|| 20` fallback for corrupt tracking); saveType
+//   and every prose string HARDCODE 'CON' — like sleet ('DEX'), UNLIKE grease
+//   which forwards tracking.saveType. Latent-only: the sole producer (handle
+//   :326) always writes 'CON'. tracking.duration/timestamp/mapName/campaignName
+//   are stored but never read here — duration policy (finite owner-law count +
+//   until:'combat' marker) lives in the cast lane, pinned in its sibling test.
+// Reject contract: `await promise` (:152) sits OUTSIDE any try — a rejected
+//   save promise PROPAGATES out of the lane (sleet-twin behavior; the grease
+//   twin swallows to null — family divergence, pinned honestly).
 // Arity (per #1878): every getRuntimeValue CALL this lane (and the REAL
-//   registerTargetEffect callee) makes is 3-arg in source bytes (:104 tracking, :160/
-//   :216/:44/:54 activeConditions, :165 activeConditionMeta, :231 + registry :1535
-//   targetEffects) while the real getRuntimeValue is 2-param (read-side campaignName is
-//   inert) — censuses below match the source calls, not the signature. setRuntimeValue
-//   writes are 4-arg with campaignName threaded, EXCEPT the registerTargetEffect
-//   targetEffects write which is 5-arg (skipSync=true) — the censuses keep the two
-//   targetEffects-write shapes distinguishable.
-// Liveness (re-verified 2026-11-27 against current bytes): expireStaleEffects.js:123
-//   Phase 4 processZoneTurnStartSaves(effectKey 'stinking_cloud', trackingPrefix
-//   'stinkingCloud') consumes caster zone tracking and calls
-//   processStinkingCloudAreaSave(te.source, activeName, campaignName, zoneTracking
-//   .mapName); in-area enumeration is consumer-side (te.target === active creature),
-//   geometry detail lives behind isWithinRange here. Consumer-side routing pinned in
-//   expireStaleEffects.test.js. applyStinkingCloudTurnEnd LIVE at
-//   src/components/initiative/navigationHandlers.js:240 (own-turn-end seam); handle()
-//   LIVE via automation index.js:584 'stinking_cloud' dispatch. grease joined this wired
-//   family 2026-11-19 (owner "WIRE IT", Phase 6); sleet Phase 3 / web Phase 5 share the
-//   pattern (sleet quartet closed 20/…, grease lane 13 cases).
-// Reject contract: `await promise` (:141) sits OUTSIDE any try — a rejected save promise
-//   PROPAGATES out of the lane (sleet-twin behavior; the grease twin swallows to null —
-//   family divergence, pinned honestly). PROD DEFECT grep (sleetStorm's old un-awaited
-//   getCombatContext contrast): CLEAN — both sites awaited (:120 area save, :287 handle).
-// Turn-based only: no timers in this file or in these handler lanes; Date.now() is
-//   frozen solely to pin write-metadata timestamps (log rows), never a game clock.
-// Mock rationale: targetEffectDefinitions is REAL (unmocked) — registerTargetEffect
-//   owns the dedupe + skipSync write through the mocked runtime store. areaSpellUtils
-//   is REAL but import-graph-only for this lane (the recurring popup is composed
-//   inline); its imports (concentrationService / combatData / storage) are mocked to
-//   isolate module-import side effects of the handler graph. damageRollback mock:
-//   addTargetResult is awaited in this lane; storeSpellLastAttack is handle()-side only.
-// Mock factories carry BASE implementations inline (vi.fn(async…)) so they survive
-//   vi.resetAllMocks() — no *Once chains, no mid-test re-harness beyond the fresh
-//   exact-key store each test installs at its start.
+//   registerTargetEffect callee) makes is 3-arg in source bytes (:115 tracking,
+//   :171/:227 conditions, :176 meta, :242 targetEffects, registry :1622) while
+//   the real getRuntimeValue is 2-param (read-side campaignName is inert) —
+//   censuses match the source calls, not the signature. setRuntimeValue writes
+//   are 4-arg, EXCEPT registerTargetEffect's te write — 5-arg skipSync via
+//   writeTargetEffectsBucket (drain-to-evict canonical home, 99488b198); the
+//   censuses keep the two te-write shapes distinguishable.
+// Liveness (re-verified 2026-12-13): expireStaleEffects.js:123 Phase 4 →
+//   processZoneTurnStartSaves (:67-78) calls processStinkingCloudAreaSave(
+//   te.source, activeName, campaignName, zoneTracking.mapName,
+//   resolveTargetStats(...)) — the immunity gate's 5th arg is the roster-resolved
+//   PlayerStats threaded from the caller's characters roster, never a runtime
+//   bucket (bug-zone-save-computedstats-bucket-has-no-producer).
+//   applyStinkingCloudTurnEnd LIVE at navigationHandlers.js:241 (own-turn-end
+//   seam); handle() LIVE via automation index.js:560 dispatch.
+// Turn-based only: no timers in this file or in these handler lanes; Date.now()
+//   is frozen solely to pin write-metadata timestamps (log rows), never a game
+//   clock.
+// Mock rationale: targetEffectDefinitions is REAL (unmocked) —
+//   registerTargetEffect owns the dedupe + skipSync write through the mocked
+//   runtime store. areaSpellUtils is REAL but import-graph-only for this lane
+//   (the recurring popup is composed inline at :160-167); its imports
+//   (concentrationService / combatData / storage) are mocked to isolate
+//   module-import side effects of the handler graph. damageRollback mock:
+//   addTargetResult is awaited in this lane; storeSpellLastAttack is
+//   handle()-side only. The useRuntimeState mock also exports
+//   deleteRuntimeKey — targetEffectsBucket.js imports it; this lane's te
+//   buckets are never emptied (eviction path unexercised). Mock factories carry
+//   BASE implementations inline (vi.fn(async…)) so they survive
+//   vi.resetAllMocks() — no *Once chains, no mid-test re-harness beyond the
+//   fresh exact-key store each test installs at its start.
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
 
@@ -104,10 +94,11 @@ vi.mock('../../../ui/logService.js', () => ({
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  deleteRuntimeKey: vi.fn(), // imported by targetEffectsBucket.js; never reached here
 }));
 
 // Import-side-effect isolation only — neither recurring export calls addExpiration
-// (cast-time wires owned by sibling #1974).
+// (cast-time wires owned by the sibling cast-lane test).
 vi.mock('../../../rules/effects/expirations.js', () => ({
   addExpiration: vi.fn(async () => {}),
 }));
@@ -148,8 +139,6 @@ import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
 import * as automationImmunities from '../../../combat/automation/automationImmunities.js';
 import * as expirations from '../../../rules/effects/expirations.js';
-import * as concentrationService from '../../../combat/concentration/concentrationService.js';
-import * as combatData from '../../../encounters/combatData.js';
 
 // ── Constants & helpers ────────────────────────────────────────
 
@@ -329,14 +318,13 @@ describe('stinkingCloudHandler.processStinkingCloudAreaSave', () => {
         casterName, c.targetOverride || targetName, campaignName, mapName, c.stats,
       )).toBeNull();
 
-      // exact-array read census: the tracking read (:104, 3-arg) is the ONLY
+      // exact-array read census: the tracking read (:115, 3-arg) is the ONLY
       // read on every skip leg — the lane has no condition/meta gate ahead of
       // the immunity answer, and the deleted `computedStats` bucket (Option A)
-      // is never read.
+      // can never reappear (the exact census admits no other read).
       expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([
         [casterName, TRACKING_KEY, campaignName],
       ]);
-      expect(useRuntimeState.getRuntimeValue.mock.calls.every(([, key]) => key !== 'computedStats')).toBe(true);
       c.extras();
       expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
       expect(logService.addEntry).not.toHaveBeenCalled();
@@ -345,17 +333,15 @@ describe('stinkingCloudHandler.processStinkingCloudAreaSave', () => {
   });
 
   describe('immunity contract (awaited async context)', () => {
-    // LIVE pins (bug-zone-save-computedstats-bucket-has-no-producer): the
+    // LIVE pin (bug-zone-save-computedstats-bucket-has-no-producer): the
     // awaited ASYNC context resolves the PLAYER row so the immunity branch is
     // reachable exactly as in production, and playerStats is the targetStats
     // PARAMETER the expireStaleEffects sweep threads from the caller's roster
     // (`characters.find(...) → computedStats || character`) — never re-wrapped.
-    it.each([
-      ['roster-resolved stats', { name: 'Hero', immunities: [] }],
-      ['absent roster target (undefined stats → the rule guard answers false)', undefined],
-    ])('non-immune player with %s proceeds to the save — gate receives the param verbatim', async (_case, stats) => {
+    it('non-immune player proceeds to the save — gate receives the roster param verbatim', async () => {
       harness();
       playerContext('Hero');
+      const stats = { name: 'Hero', immunities: [] };
       mockSave(true);
 
       const result = await processStinkingCloudAreaSave(casterName, 'Hero', campaignName, mapName, stats);
@@ -426,7 +412,7 @@ describe('stinkingCloudHandler.processStinkingCloudAreaSave', () => {
 
   describe('save outcome sequences', () => {
     it('failed save — exact request, popup, ordered log census (promptId-paired), ordered read/write censuses, zero-damage ledger, no handle-lane side effects', async () => {
-      const store = harness({
+      harness({
         tes: [zoneTe],
         conditions: [],
         meta: {},
@@ -488,9 +474,9 @@ describe('stinkingCloudHandler.processStinkingCloudAreaSave', () => {
         }],
       ]);
 
-      // ordered full-array read census: tracking (:104), conditions re-read on
-      // apply (:160), meta (:165), then the REAL registerTargetEffect read
-      // (registry :1535) — nothing else.
+      // ordered full-array read census: tracking (:115), conditions re-read on
+      // apply (:171), meta (:176), then the REAL registerTargetEffect read
+      // (registry :1622) — nothing else.
       expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([
         [casterName, TRACKING_KEY, campaignName],
         [targetName, 'activeConditions', campaignName],
@@ -499,14 +485,14 @@ describe('stinkingCloudHandler.processStinkingCloudAreaSave', () => {
       ]);
 
       // ordered full-array write census: 4-arg condition + meta writes, then
-      // the block te through the REAL registry as a 5-arg skipSync write (the
-      // existing zone te survives untouched, block appended).
+      // the block te through the REAL registry → writeTargetEffectsBucket as a
+      // 5-arg skipSync write (the existing zone te survives untouched, block
+      // appended).
       expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
         [targetName, 'activeConditions', ['poisoned'], campaignName],
         [targetName, 'activeConditionMeta', { poisoned: { dc: 18, ability: 'con', source: 'stinking_cloud' } }, campaignName],
         ['campaign', 'targetEffects', [zoneTe, blockTe], campaignName, true],
       ]);
-      expect(store.store['campaign.targetEffects'][1]).toEqual(blockTe);
 
       // rollback ledger: ONE entry, failure shape, zero damage (no dice here).
       expect(damageRollback.addTargetResult).toHaveBeenCalledTimes(1);
@@ -519,12 +505,13 @@ describe('stinkingCloudHandler.processStinkingCloudAreaSave', () => {
         appliedDamage: 0,
       });
 
-      // Lane-delta guards vs the handle lane (#1974): this recurring lane owns
-      // no cast-time side effects.
+      // Merge-leak fences vs the cast lane: the recurring poison applier shares
+      // its shape with handle()'s applyCloudPoisonedTarget (which arms the
+      // concentration-backstop expiration) and handle() itself (which stores the
+      // last attack) — a refactor merging the two must not leak either into
+      // this lane.
       expect(expirations.addExpiration).not.toHaveBeenCalled();
       expect(damageRollback.storeSpellLastAttack).not.toHaveBeenCalled();
-      expect(concentrationService.addConcentration).not.toHaveBeenCalled();
-      expect(combatData.getCombatSummary).not.toHaveBeenCalled();
     });
 
     it('successful save — sheds Poisoned + block te, popup + logs only, 4-arg shed writes, zone marker survives', async () => {
@@ -617,23 +604,20 @@ describe('stinkingCloudHandler.processStinkingCloudAreaSave', () => {
       ]);
     });
 
-    it.each([
-      { label: 'forwards tracking.radius (30 → 30)', radius: 30, expectedRadius: 30 },
-      { label: 'falls back to 20 when tracking.radius is missing', radius: undefined, expectedRadius: 20 },
-    ])('consumes ONLY tracking.saveDc/radius — $label — while saveType stays hardcoded CON (honest bytes, latent-only vs the forwarding grease twin)', async (c) => {
+    it('consumes ONLY tracking.saveDc/radius — radius forwarded (30 → 30) — while saveType stays hardcoded CON (honest bytes, latent-only vs the forwarding grease twin)', async () => {
       // HONEST BYTE: this lane reads tracking.saveDc + tracking.radius (with a
-      // `|| 20` fallback) and HARDCODES 'CON' in the listener args and every
-      // prose string — like the sleet twin ('DEX'), UNLIKE grease which
-      // forwards tracking.saveType. The sole producer (handle :315) always
-      // writes saveType:'CON', so a contradicted tracked saveType is a
-      // latent-only quirk; re-pin if the lane ever parameterises.
-      harness({ tracking: { ...baseTracking, saveType: 'DEX', radius: c.radius } });
+      // `|| 20` fallback for corrupt tracking) and HARDCODES 'CON' in the
+      // listener args and every prose string — like the sleet twin ('DEX'),
+      // UNLIKE grease which forwards tracking.saveType. The sole producer
+      // (handle :326) always writes saveType:'CON', so a contradicted tracked
+      // saveType is a latent-only quirk; re-pin if the lane ever parameterises.
+      harness({ tracking: { ...baseTracking, saveType: 'DEX', radius: 30 } });
       monsterContext();
       mockSave(false);
 
       const result = await processStinkingCloudAreaSave(casterName, targetName, campaignName, mapName);
 
-      expect(rangeCheck.isWithinRange).toHaveBeenCalledWith(casterName, targetName, c.expectedRadius);
+      expect(rangeCheck.isWithinRange).toHaveBeenCalledWith(casterName, targetName, 30);
       expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
         targetName,
         saveType: 'CON', // hardcoded, NOT the contradicted tracked 'DEX'
@@ -664,7 +648,7 @@ describe('stinkingCloudHandler.processStinkingCloudAreaSave', () => {
 
   describe('error handling (floating addEntry catches, save promise)', () => {
     it('save promise rejects → PROPAGATES with only the paired ability_use logged and zero commits', async () => {
-      // `await promise` (:141) sits outside any try — sleet-twin contract (the
+      // `await promise` (:152) sits outside any try — sleet-twin contract (the
       // grease twin swallows to null; family divergence pinned honestly).
       harness();
       monsterContext();
@@ -686,10 +670,10 @@ describe('stinkingCloudHandler.processStinkingCloudAreaSave', () => {
     });
 
     // No *Once chains: keyed impl targets the rejected call by entry.type,
-    // immune to call-order drift.
+    // immune to call-order drift. One row per save branch (the per-site catch
+    // matrix is boilerplate-uniform; these two pin the BEHAVIOR — a rejected
+    // log never aborts the save or its commits).
     it.each([
-      { outcome: 'failed', success: false, rejectType: 'ability_use', condWrites: 1 },
-      { outcome: 'failed', success: false, rejectType: 'save_result', condWrites: 1 },
       { outcome: 'failed', success: false, rejectType: 'condition', condWrites: 1 },
       { outcome: 'successful', success: true, rejectType: 'save_result', condWrites: 0 },
     ])('addEntry rejection on $rejectType during a $outcome save is caught — exactly-1 console.error, commits complete independently', async (c) => {
@@ -723,7 +707,7 @@ describe('stinkingCloudHandler.processStinkingCloudAreaSave', () => {
 });
 
 // ── applyStinkingCloudTurnEnd: "until the end of the current turn" ───
-// LIVE seam at src/components/initiative/navigationHandlers.js:240 (end of the
+// LIVE seam at src/components/initiative/navigationHandlers.js:241 (end of the
 // affected creature's own turn). Reads/writes/logs only — no save, no ledger.
 
 describe('stinkingCloudHandler.applyStinkingCloudTurnEnd', () => {
@@ -754,12 +738,6 @@ describe('stinkingCloudHandler.applyStinkingCloudTurnEnd', () => {
         ['Thug 1', 'activeConditions', campaignName],
       ],
     },
-    {
-      title: 'targetName is missing',
-      name: '',
-      seed: { 'campaign.targetEffects': [zoneTe, blockTe], 'Thug 1.activeConditions': ['poisoned'] },
-      expectReads: [],
-    },
   ])('does nothing when $title — zero writes, zero logs', async (c) => {
     const store = installStore(createStore(c.seed));
 
@@ -773,14 +751,14 @@ describe('stinkingCloudHandler.applyStinkingCloudTurnEnd', () => {
   });
 
   it('clears Poisoned + block te at end of turn — ordered read/write censuses + exactly-1 frozen-clock removal log', async () => {
-    const store = installStore(createStore({
+    installStore(createStore({
       'campaign.targetEffects': [zoneTe, blockTe],
       'Thug 1.activeConditions': ['poisoned'],
     }));
 
     await applyStinkingCloudTurnEnd(campaignName, targetName);
 
-    // reads: campaign targetEffects (:44), then the creature's conditions (:54).
+    // reads: campaign targetEffects (:55), then the creature's conditions (:65).
     expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([
       ['campaign', 'targetEffects', campaignName],
       [targetName, 'activeConditions', campaignName],
@@ -803,7 +781,6 @@ describe('stinkingCloudHandler.applyStinkingCloudTurnEnd', () => {
         timestamp: FROZEN_NOW,
       }],
     ]);
-    expect(store.store['Thug 1.activeConditions']).toEqual([]);
   });
 
   it('resilient to log failure: rejected removal log still clears state and logs exactly-1 console.error', async () => {

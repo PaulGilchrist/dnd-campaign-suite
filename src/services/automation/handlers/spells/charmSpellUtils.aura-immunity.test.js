@@ -1,56 +1,47 @@
-// @maintained-by-ai 2026-11-27
-// #1884 charmSpellUtils.aura-immunity — canonical home (pair #1884/#1885) for the
-// handleCharmSpell aura-immunity suppression leg + legacy-charmed-write control.
-// CLA-020: Aura of Devotion — the Charm Person/Monster failed-save leg is gated by the
-// CLA-019 aura condition-immunity channel: protected targets SUPPRESS Charmed (suppression
-// logged, zero writes); unprotected control still gets charmed byte-identical.
+// @maintained-by-ai 2026-12-13
+// #1884 charmSpellUtils.aura-immunity — canonical home of the REAL charmPerson lane:
+// handle() → real handleCharmSpell (charmSpellUtils.js), covering the CLA-020 Aura of
+// Devotion suppression leg and the charmed write path it gates.
 //
-// Pair + canonical-home split (recorded 2026-10-16, re-verified against source bytes 2026-11-27):
-// - THIS file (#1884) drives the REAL charmPerson shell live via handle() → real
-//   charmSpellUtils (the :10 "only pair file that does" claim re-verified 2026-11-27: the
-//   charmMonster/charmPerson shell tests (#1927/#1928 pair) vi.mock handleCharmSpell and pin
-//   delegation config tables only; #1885 calls handleCharmSpell directly). Owned here:
-//   applyCharmFailure immunity gate (auraCoversCondition('charmed'), utils:104) +
-//   applyCharmImmunityLeg suppression (real logAuraConditionImmunity/describeAuraImmunity log
-//   copy), legacy-write control (activeConditions dedup/preserve + case-fold filter,
-//   activeConditionMeta merge, non-array store guard, addExpiration latch, condition/
-//   save_result/ability_use logs), resolveCharmTargetNames refusal popup
-//   (config.noTargetDescription), empty-combat refusal popup, charmPerson-only
-//   saveConditions:['charmed'] prompt spread (utils:191 branch OPENING with saveConditions —
-//   per #1928 handoff; the closing/absent leg is pinned by #1885's exact-shape charmMonster
-//   prompts, cited not re-pinned), multi-target immunity differential, buildCharmSummary
-//   immune-tail (both branches, full strings).
-// - #1885 metamagic-disadvantage: rollNpcSave 2d20 keep-low (creature + no-creature
-//   paths) + foldMagicalAmbush fold + metamagicHeighten disadvantage transport.
-// - Shell delegation faces live in charmMonsterHandler.test.js / charmPersonHandler.test.js
-//   (each keeps its own 3-test suite); NOT restated here. The humanoid gate is upstream in
-//   charmPersonService.js:11/:77-83 (service lane, not shell/utils) — no gate spec pinned here.
-// - Out-of-pair seams: PFEG ward block lives in saveProcessing.js
-//   (saveProcessing.pfeg-charm-immunity.test.js — green per-condition ward-filter lane, do not touch);
-//   dominateHandler.js / crownOfMadnessHandler.js consume rollNpcSave in their own lanes;
-//   auraConditionImmunity.test.js unit-pins the channel itself — so the frightened-only
-//   coverage-does-not-suppress-charmed parity case was DROPPED here as redundant
-//   (auraConditionImmunity.test.js:110 pins auraCoversCondition({immunities:['frightened']},
-//   'CHARMED') === false; the write leg it also exercised is pinned by the control test).
+// Pair + canonical-home split:
+// - Shell pair (#1883): charmPersonHandler.test.js / charmMonsterHandler.test.js vi.mock
+//   handleCharmSpell and pin the delegation config tables only. #1885
+//   (charmSpellUtils.metamagic-disadvantage.test.js) calls handleCharmSpell directly with a
+//   charmMonster config: rollNpcSave 2d20 math, foldMagicalAmbush, advantage/disadvantage
+//   transport, metaCtx target precedence, the storeSpellLastAttack snapshot, and the CLOSED
+//   saveConditions spread leg. THIS file is the only pair file driving the real charmPerson
+//   shell live.
+// - Owned here: the applyCharmFailure immunity gate (auraCoversCondition('charmed')) +
+//   suppression leg (real logAuraConditionImmunity log copy), the charmed write path
+//   (case-fold dedup, non-array store guard, meta merge, 600-rounds/'rest' addExpiration
+//   latch, condition/save_result/ability_use logs), resolveCharmTargetNames refusal popups,
+//   charmPerson's OPEN saveConditions:['charmed'] prompt spread, the prompt-free NPC auto
+//   lane × suppression, the successful-save short-circuit, the multi-target immunity
+//   differential, and both buildCharmSummary branches with the immune tail (full strings).
+// - The aura channel itself is unit-pinned in combat/auras/auraConditionImmunity.test.js
+//   (inert guard, covers/split/log pure functions) — so the frightened-only parity case
+//   stays dropped here as redundant: that file pins auraCoversCondition({immunities:
+//   ['frightened']}, 'CHARMED') === false, and the write leg is pinned by the control test.
 //
-// Mock boundaries (sweep 2026-11-27): the aura channel is stripped down one level — only
-// computeAuraComboEffects (the roster/range scan) is stubbed; getAuraConditionImmunities
-// (empty-roster inert guard), auraCoversCondition and logAuraConditionImmunity run REAL, so
-// the gate, guard and log copy under test are the production ones. spellNoticePopup is the
-// REAL builder (mirror-mock purged); its three module-graph imports (concentrationService/
-// combatData/storage) are stubbed as import-graph isolation only — never called on this lane
-// (stinkingCloudHandler.areaSave.test.js precedent). rollD20 stays mocked as a determinism
-// guard — no test reaches the no-creature auto-roll path (every NPC here is in the combat list).
+// Mock boundaries: only computeAuraComboEffects (the roster/range scan) is stubbed;
+// getAuraConditionImmunities, auraCoversCondition and logAuraConditionImmunity run REAL,
+// so the gate, guard and log copy under test are the production ones. spellNoticePopup is
+// the REAL builder; its import-graph deps (concentrationService/combatData/storage) are
+// stubbed for isolation only — never called on this lane. rollD20 stays mocked as a
+// determinism guard — every NPC here is in the combat list, so the no-creature auto-roll
+// path is never reached.
 //
-// Timestamps: Date.now frozen to FROZEN_TS; exactly two stamped outlets verified in source —
-// logAuraConditionImmunity's immunity log and the condition-applied log (utils:143). The
-// ability_use/save_result logs carry NO timestamp field. addExpiration latch pins the
-// combat-scoped effects payload — no minutes×10 rounds and no clock in this source
-// (no-timers policy). No wall-clock advancement in tests.
+// Timestamps: Date.now frozen to FROZEN_TS; the two stamped outlets are the immunity log
+// and the condition-applied log. No wall-clock advancement — turn-based, per no-timers.
 //
-// Caller liveness (grep-verified 2026-11-27): automation/index.js:546/:547 dynamically
-// dispatch charm_person/charm_monster → the two shells → handleCharmSpell. Registration is
-// the live production lane. No game timers — turn-based; all promises settle per-cast.
+// Pruned 2026-12-13 (redundancy pass): the empty-roster threading test — the inert guard +
+// no-delegation is pinned in auraConditionImmunity.test.js and "uncovered ⇒ charmed with no
+// immunity log" by the control test's exact log census; the residual assertion was internal
+// arg shape only. Dirty-store dedup + non-array guard consolidated into one table; the two
+// refusal popups consolidated into one table.
+//
+// Caller liveness: automation/index.js dynamically dispatches charm_person/charm_monster →
+// the two shells → handleCharmSpell. Registration is the live production lane.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const logEntries = [];
@@ -195,6 +186,7 @@ const saveResultLog = (targetName, description) => ({
     description,
 });
 
+let dateNowSpy;
 beforeEach(() => {
     vi.clearAllMocks();
     logEntries.length = 0;
@@ -208,12 +200,11 @@ beforeEach(() => {
     createAutoResolvedSave.mockReturnValue({ promptId: 'p-1', promise: Promise.resolve(FAILED_SAVE) });
     dateNowSpy = vi.spyOn(Date, 'now').mockReturnValue(FROZEN_TS);
 });
-let dateNowSpy;
 afterEach(() => {
     dateNowSpy.mockRestore();
 });
 
-describe('CLA-020 Aura of Devotion — charm spell failed-save leg', () => {
+describe('charmSpellUtils (real charmPerson shell) — aura suppression + charmed write path', () => {
     it('aura-covered ally: failed WIS save SUPPRESSES charmed — zero writes, ordered full-shape immunity logs, immune-tail summary', async () => {
         const popup = await castCharmPerson('EvasiveFighter');
 
@@ -290,29 +281,36 @@ describe('CLA-020 Aura of Devotion — charm spell failed-save leg', () => {
         expect(popup.payload.description).toBe('1 creature(s) charmed: Thug 1. 0 creature(s) saved: .');
     });
 
-    it('legacy-write dedup/preserve: re-cast on dirty state keeps other conditions, writes charmed exactly once, meta merge keeps unrelated keys', async () => {
-        // Case-folded dedup branch (utils:110): existing 'CHARMED' is filtered, others
-        // preserved, charmed lands once at the tail; meta spread keeps foreign keys.
-        runtimeStore['Thug 1:activeConditions'] = ['Poisoned', 'CHARMED'];
-        runtimeStore['Thug 1:activeConditionMeta'] = { poisoned: { dc: 12 }, charmed: { dc: 10, source: 'earlier-cast' } };
+    // applyCharmFailure's write path over a dirty store: the case-folded filter drops an
+    // existing 'CHARMED' (any case) while preserving other conditions, the meta spread keeps
+    // foreign keys and prior charmed sub-keys, and a corrupted non-array store is replaced
+    // rather than spread character-by-character.
+    it.each([
+        {
+            label: 're-cast over dirty state: case-folded dedup, other conditions preserved, meta merge keeps unrelated keys',
+            seed: {
+                'Thug 1:activeConditions': ['Poisoned', 'CHARMED'],
+                'Thug 1:activeConditionMeta': { poisoned: { dc: 12 }, charmed: { dc: 10, source: 'earlier-cast' } },
+            },
+            expectedConditions: ['Poisoned', 'charmed'],
+            expectedMeta: { poisoned: { dc: 12 }, charmed: { dc: 16, ability: 'wis', source: 'earlier-cast' } },
+        },
+        {
+            label: 'corrupted non-array store is replaced, not spread (a spread would yield ["c","h",…,"d","charmed"])',
+            seed: { 'Thug 1:activeConditions': 'charmed' },
+            expectedConditions: ['charmed'],
+            expectedMeta: { charmed: { dc: 16, ability: 'wis' } },
+        },
+    ])('legacy charmed write — $label', async ({ seed, expectedConditions, expectedMeta }) => {
+        Object.assign(runtimeStore, seed);
 
         await castCharmPerson('Thug 1');
 
-        expect(runtimeStore['Thug 1:activeConditions']).toEqual(['Poisoned', 'charmed']);
-        expect(runtimeStore['Thug 1:activeConditionMeta']).toEqual({
-            poisoned: { dc: 12 },
-            charmed: { dc: 16, ability: 'wis', source: 'earlier-cast' },
-        });
-        // Fresh condition applied over an existing charmed: exactly one applied-log rides out.
+        expect(runtimeStore['Thug 1:activeConditions']).toEqual(expectedConditions);
+        expect(runtimeStore['Thug 1:activeConditionMeta']).toEqual(expectedMeta);
+        // Fresh charmed over an existing one: exactly one applied-log and one expiration latch ride out.
         expect(logEntries.filter(e => e.type === 'condition' && e.action === 'applied')).toHaveLength(1);
         expect(expirationCalls).toHaveLength(1);
-    });
-
-    it('legacy-write guard: corrupt non-array activeConditions is replaced, not spread', async () => {
-        runtimeStore['Thug 1:activeConditions'] = 'charmed'; // non-array corruption
-        // Deleting the Array.isArray branch (utils:109) would spread chars: ['c','h',...,'d','charmed'].
-        await castCharmPerson('Thug 1');
-        expect(runtimeStore['Thug 1:activeConditions']).toEqual(['charmed']);
     });
 
     it('NPC auto-save × aura immunity: suppressed leg rides the inline adjudication', async () => {
@@ -348,7 +346,7 @@ describe('CLA-020 Aura of Devotion — charm spell failed-save leg', () => {
         expect(popup.payload.description).toBe('No creatures charmed. 0 creature(s) saved: . 1 creature(s) immune: Gnoll.');
     });
 
-    it('charmPerson savePrompt spread: config.saveConditions reaches the listener (shell-only key, utils:191 branch opens)', async () => {
+    it('charmPerson save prompt carries saveConditions:["charmed"] — OPEN leg of the config spread (the shell table alone does not prove utils forwards it; #1885 pins the CLOSED leg)', async () => {
         await castCharmPerson('Thug 1');
 
         expect(createSaveListener).toHaveBeenCalledWith(campaignName, {
@@ -364,24 +362,13 @@ describe('CLA-020 Aura of Devotion — charm spell failed-save leg', () => {
         });
     });
 
-    it('callers that omit characters thread an empty roster through the REAL inert guard — legacy write intact', async () => {
-        await castCharmPerson('EvasiveFighter', { metaCtx: {} });
-
-        expect(getAuraConditionImmunities).toHaveBeenCalledWith({ targetName: 'EvasiveFighter', characters: [] });
-        // Gate-ORDER zero-read: the empty-roster guard (auraConditionImmunity.js:10-12)
-        // short-circuits BEFORE the roster scan ever runs.
-        expect(computeAuraComboEffects).not.toHaveBeenCalled();
-        expect(runtimeStore['EvasiveFighter:activeConditions']).toEqual(['charmed']);
-        expect(logEntries.some(e => e.automationType === 'condition_immunity_aura')).toBe(false);
-    });
-
     it('successful save on covered target: nothing lands, aura channel never read (success leg short-circuits before the gate)', async () => {
         const popup = await castCharmPerson('EvasiveFighter', { saveResult: { success: true, roll: 19, total: 19, saveBonus: 0 } });
 
         expect(runtimeStore['EvasiveFighter:activeConditions']).toBeUndefined();
         expect(setCalls).toHaveLength(0);
-        // Gate-ORDER pin (utils:215-219): success returns via logSaveSuccess before
-        // applyCharmFailure, so the aura channel is not read at all.
+        // Gate-ORDER pin: the success leg returns via logSaveSuccess before applyCharmFailure,
+        // so the aura channel is not read at all.
         expect(getAuraConditionImmunities).not.toHaveBeenCalled();
         expect(addedResults).toEqual([{ targetName: 'EvasiveFighter', saveResult: 'success', roll: 19, total: 19, conditions: [], appliedDamage: 0 }]);
 
@@ -411,7 +398,7 @@ describe('CLA-020 Aura of Devotion — charm spell failed-save leg', () => {
 
         const popup = await handle(makeAction({ metaCtx: { charmPersonTargets: ['EvasiveFighter', 'Thug 1'], characters: devotionCharacters } }), playerStats(), campaignName, null);
 
-        // metaCtx.charmPersonTargets precedence + ordered per-target prompts (utils:273 loop).
+        // metaCtx.charmPersonTargets precedence + ordered per-target prompts.
         expect(createSaveListener.mock.calls.map(c => c[1].targetName)).toEqual(['EvasiveFighter', 'Thug 1']);
         expect(runtimeStore['EvasiveFighter:activeConditions']).toBeUndefined();
         expect(runtimeStore['Thug 1:activeConditions']).toEqual(['charmed']);
@@ -421,33 +408,32 @@ describe('CLA-020 Aura of Devotion — charm spell failed-save leg', () => {
             { name: 'Thug 1', key: 'activeConditionMeta', value: { charmed: { dc: 16, ability: 'wis' } } },
         ]);
         expect(logEntries.filter(e => e.automationType === 'condition_immunity_aura').map(e => e.characterName)).toEqual(['EvasiveFighter']);
-        expect(storeSpellLastAttack).toHaveBeenCalledTimes(1);
         expect(popup.payload.description).toBe('1 creature(s) charmed: Thug 1. 0 creature(s) saved: . 1 creature(s) immune: EvasiveFighter.');
     });
 
-    it('no target selected: refusal popup carries config.noTargetDescription, zero-read of every later channel', async () => {
-        getCombatContext.mockResolvedValue({ creatures: [{ name: 'Nobody', type: 'player' }] });
-        const popup = await handle(makeAction({ automation: { type: 'charm_person', saveDc: 16 } }), playerStats(), campaignName, null);
+    // handleCharmSpell's refusal gates: both popups come back before any side effect — no
+    // rollback snapshot, no prompt, no aura read, no writes, no logs.
+    it.each([
+        {
+            label: 'empty combat refuses before target resolution',
+            creatures: [],
+            automation: { type: 'charm_person', saveDc: 16, targetName: 'Thug 1' },
+            description: 'No creatures in combat. Charm Person has no effect.',
+        },
+        {
+            label: 'no target selected refuses with config.noTargetDescription',
+            creatures: [{ name: 'Nobody', type: 'player' }],
+            automation: { type: 'charm_person', saveDc: 16 },
+            description: 'No target selected. Charm Person has no effect.',
+        },
+    ])('refusal popup — $label', async ({ creatures, automation, description }) => {
+        getCombatContext.mockResolvedValue({ creatures });
+
+        const popup = await handle(makeAction({ automation }), playerStats(), campaignName, null);
 
         expect(popup).toEqual({
             type: 'popup',
-            payload: { type: 'automation_info', name: 'Charm Person', description: 'No target selected. Charm Person has no effect.' },
-        });
-        // Gate-ORDER (utils:255-256): refusal precedes rollback, prompt, aura and log legs.
-        expect(storeSpellLastAttack).not.toHaveBeenCalled();
-        expect(createSaveListener).not.toHaveBeenCalled();
-        expect(getAuraConditionImmunities).not.toHaveBeenCalled();
-        expect(setCalls).toHaveLength(0);
-        expect(logEntries).toEqual([]);
-    });
-
-    it('empty combat: refusal popup before target resolution, zero reads downstream', async () => {
-        // getCombatContext base in beforeEach is already { creatures: [] }.
-        const popup = await handle(makeAction({ automation: { type: 'charm_person', saveDc: 16, targetName: 'Thug 1' } }), playerStats(), campaignName, null);
-
-        expect(popup).toEqual({
-            type: 'popup',
-            payload: { type: 'automation_info', name: 'Charm Person', description: 'No creatures in combat. Charm Person has no effect.' },
+            payload: { type: 'automation_info', name: 'Charm Person', description },
         });
         expect(storeSpellLastAttack).not.toHaveBeenCalled();
         expect(createSaveListener).not.toHaveBeenCalled();

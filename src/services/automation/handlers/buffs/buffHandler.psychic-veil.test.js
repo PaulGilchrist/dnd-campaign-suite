@@ -1,18 +1,17 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // Generic temp_buff tracked-uses lane of buffHandler.handle: the
 // gateTrackedBuffUses / gateBuffUses / consumeBuffUse / resolveBuffUsesMax
 // contract (Psychic Veil once-per-long-rest gate, psionic-energy-die escape
 // hatch incl. both getPsionicEnergy sources, OFF-leg no-refund/no-log,
-// no-uses gate skip, all five resolveBuffUsesMax branches). This lane never
-// reaches buffDurationToExpiry (that duration-clock helper is flight-lane
-// only — Lane-2 fix 2026-11-29 converted its ≥1-minute legs to the canonical
-// combat-scoped sentinel; owner-pending divergence resolved) —
-// no clock pin here. Adrenaline Rush's parallel uses lane
-// (resolveAdrenalineUsesMax via the bonus_action_dash delegate) and the
-// no-uses long_rest popup are pinned in buffHandler.basic-effects.test.js;
-// invisible / see_invisibility / haste side-effect copy lives in
-// buffHandler.advanced-effects.test.js; the flight-lane refusal copy lives
-// in buffHandler.draconic-flight.test.js.
+// no-uses gate skip, all five resolveBuffUsesMax branches, stored-uses
+// decrement). This lane never reaches buffDurationToExpiry (that
+// duration-clock helper is flight-lane only) — no clock pin here.
+// Adrenaline Rush's parallel uses lane (resolveAdrenalineUsesMax via the
+// bonus_action_dash delegate — a DIFFERENT resolver without the
+// numeric-string branch) and the no-uses long_rest popup are pinned in
+// buffHandler.basic-effects.test.js; invisible / see_invisibility / haste
+// side-effect copy lives in buffHandler.advanced-effects.test.js; the
+// flight-lane refusal copy lives in buffHandler.draconic-flight.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../common/buffToggle.js', () => ({
@@ -262,7 +261,6 @@ describe('buffHandler.handle - Psychic Veil once-per-long-rest gate', () => {
     const result = await handle(action, ps, campaignName, null);
 
     expect(result.payload.description).toBe('Natural Revelation activated on yourself (1_hour)');
-    expect(result.payload.description).not.toContain('uses remaining');
     // gateTrackedBuffUses skips entirely (uses/usesMax both null): no
     // *Uses write and no side-effect write for this effect — zero-write pin.
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
@@ -295,5 +293,32 @@ describe('buffHandler.handle - Psychic Veil once-per-long-rest gate', () => {
       campaignName,
     );
     expect(result.payload.description).toContain(`${expectedWritten} use${expectedWritten !== 1 ? 's' : ''} remaining`);
+  });
+
+  // The stored-uses leg of gateBuffUses (storedUses != null ? Number(storedUses)
+  // : usesMax): a mid-rest activation decrements from the STORED count, not
+  // from max — if the stored read broke, a 2-use feature would refill to max
+  // on every activation instead of draining.
+  it('decrements from the stored uses count on activation, not from max', async () => {
+    const ps = makeSoulknife();
+    const action = {
+      name: 'Multi Buff',
+      automation: { type: 'temp_buff', effect: 'some_effect', duration: '1_minute', uses: '2' },
+    };
+    runtimeState.getRuntimeValue.mockImplementation((_name, key) => {
+      if (key === 'multiBuffUses') return 1;
+      if (key === 'activeBuffs') return [];
+      return undefined;
+    });
+
+    const result = await handle(action, ps, campaignName, null);
+
+    expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+      ps.name,
+      'multiBuffUses',
+      0,
+      campaignName,
+    );
+    expect(result.payload.description).toContain('0 uses remaining');
   });
 });

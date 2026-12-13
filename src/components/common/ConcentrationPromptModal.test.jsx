@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 (improved-and-trimmed)
+// @maintained-by-ai 2026-12-13
 // ConcentrationPromptModal — queue management, roll submission, and result display.
 //
 // Mock boundaries (true seams only): dice (determinism), the network send
@@ -16,7 +16,9 @@
 //   keep-low die: concentrationPromptRoll.te-disadvantage.test.js
 // - cross-tab null echoes, result-echo re-roll refusal, Roll double-click
 //   latch: ConcentrationPromptModal.cross-tab.test.jsx
-// - same-target multi-hit promptId scoping: ConcentrationPromptModal.multi-hit.test.jsx
+// - same-target multi-hit promptId scoping AND Dismiss-advances-to-the-sibling:
+//   ConcentrationPromptModal.multi-hit.test.jsx (the single-prompt
+//   dismiss-closes-without-submitting pin stays here)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import React from 'react';
@@ -188,52 +190,40 @@ describe('ConcentrationPromptModal', () => {
     await waitFor(() => { expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument(); });
     expect(sendConcentrationResult).not.toHaveBeenCalled();
     expect(rollD20).not.toHaveBeenCalled();
+    // A dismissed un-rolled prompt is a client-wide answer: its promptId key
+    // leaves the server store so no orphan outlives this tab.
+    expect(clearConcentrationPrompt).toHaveBeenCalledWith(CAMPAIGN, ROLLER, 'test-prompt-1');
   });
 
-  it('resolved head with a waiting sibling reads "(1 remaining)" — no "of" face on either stage', async () => {
-    // Resolved-face counter honesty (QE 2026-11-19 backlog) survives the
-    // 2026-12-01 run-J re-shape: the answered head leaves the pending tally,
-    // and the armed face now shares the same "(N remaining)" shape (the
-    // helper's own faces are unit-pinned in savePromptUtils.test.js).
+  it('walks the whole queue — honest "(1 remaining)" counter on both stages, one result per prompt', async () => {
+    // Counter honesty (QE 2026-11-19 / 2026-12-01 run J): the answered head
+    // leaves the pending tally and both stages read "(N remaining)", never an
+    // "N of M" face (the helper's own faces are unit-pinned in
+    // savePromptUtils.test.js — this pins the modal wiring).
     await openPrompt();
     fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
     await waitFor(() => { expect(screen.getByText('(1 remaining)')).toBeInTheDocument(); });
 
     await rollAndSeeResult();
 
+    // Resolved head + waiting sibling: still "(1 remaining)", no "of" face.
     expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
     expect(screen.queryByText(/\d+ of \d+/)).not.toBeInTheDocument();
-  });
 
-  it('dismiss advances to the next queued prompt', async () => {
-    await openPrompt();
-    fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
-    await waitFor(() => { expect(screen.getByText('(1 remaining)')).toBeInTheDocument(); });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    await waitFor(() => { expect(screen.getByText(ROLLER2)).toBeInTheDocument(); });
-    expect(screen.getByText('Haste')).toBeInTheDocument();
-    expect(screen.getByText('DC 13')).toBeInTheDocument();
-    expect(sendConcentrationResult).not.toHaveBeenCalled();
-  });
-
-  it('walks the whole queue, submitting one result per prompt', async () => {
-    await openPrompt();
-    fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
-    await waitFor(() => { expect(screen.getByText('(1 remaining)')).toBeInTheDocument(); });
-
-    await rollAndSeeResult();
     const next = screen.getByRole('button', { name: 'Next Check' });
     fireEvent.click(next);
     await waitFor(() => {
       expect(screen.getByText(ROLLER2)).toBeInTheDocument();
       expect(screen.getByText('Haste')).toBeInTheDocument();
+      expect(screen.getByText('DC 13')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /roll con save/i })).toBeInTheDocument();
     });
 
     await rollAndSeeResult();
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
     expect(sendConcentrationResult).toHaveBeenCalledTimes(2);
+    // Each submission carries ITS OWN prompt's target — the queue tracks
+    // per-prompt identity, never a stale head target.
     expect(sendConcentrationResult.mock.calls.map(([campaign, target]) => [campaign, target])).toEqual([
       [CAMPAIGN, ROLLER],
       [CAMPAIGN, ROLLER2],

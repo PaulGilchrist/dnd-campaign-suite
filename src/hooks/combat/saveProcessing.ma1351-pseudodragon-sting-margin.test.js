@@ -1,36 +1,36 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // MA-1351: Pseudodragon Sting fail-margin bands on the DAMAGE-BEARING save
 // leg — unlike the MA-0639/MA-1000 rider-only composites (save chip pays no
 // damage), Sting's save adjudicates its own 2d4 Poison pool, so the DC chip
-// routes applySaveOutcome → applySaveDamage and the structured context.saveMargin
-// rider must fire there too, gated on the base condition actually landing
-// ("unconscious WHILE poisoned"). Context is derived through the SAME live
-// transport the modal arms (parseSaveMarginClause +
-// extractConditionsFromSaveEffect over the monsters.json Sting row). The
-// merged clock follows the owner duration law (AGENTS.md restated 2026-11-29):
-// the base clause authors "for 1 hour" —
-// ≥1 HOUR ⇒ the FINITE count at 1 round = 6 seconds + the universal-ladder
-// class until:'rest' (lane C: ≥1h <24h drains at a short OR long rest only;
-// 2026-11-29 owner-law reversion; the retired
-// owner-ruling-2026-11-10 hours×600 pin stays byte-identical at 600, and the
-// 2026-10 Infinity sentinel is retired).
-// Lane fingerprints (pre-fix guards):
-// - shallow fail (margin < failsBy): POISONED only + FULL pool, no clock —
-//   no ungated unconscious over-grant;
-// - deep fail at the boundary: rider fires THROUGH the damage leg — both
-//   conditions on ONE merged finite+marker clock AND the full 2d4 still pays
-//   (inert rider = deep-band lost when the :1705 wiring regresses to the
-//   rider-only fork);
-// - success: dc_success "none" (fix#172 family, Failure:-only prose) pays
-//   ZERO, not half (the MA-0030 placement byte this row's only fingerprint
-//   lives here — dc-success-half-leak-family cite-skips MA-1351);
-// - byte-inert: no structured key → legacy poisoned + full damage, no clock.
-// Delegated elsewhere, not re-anchored here:
+// routes applySaveOutcome → applySaveDamage (saveProcessing.js:1887 call
+// site) and the structured context.saveMargin rider must fire there too,
+// gated on the base condition actually landing ("unconscious WHILE
+// poisoned"). Context is derived through the SAME live transport the modal
+// arms (parseSaveMarginClause + extractConditionsFromSaveEffect over the
+// monsters.json Sting row).
+// This file owns ONLY the live-row band adjudication for the damage-bearing
+// fork, as ONE parameterized band matrix:
+// - shallow fail → POISONED only + FULL pool, no clock (no ungated
+//   unconscious over-grant);
+// - deep fail at the boundary → both conditions on ONE merged finite+marker
+//   clock (authored "1 hour" ⇒ rounds 600 + until:'rest', 2026-11-29 owner
+//   duration law) AND the full 2d4 still pays — the inert-rider fingerprint:
+//   the deep band is lost when the :1887 wiring regresses to the rider-only
+//   fork, and the grant contract (meta, sourceAbility, margin prose) is
+//   pinned on that row;
+// - success → dc_success "none" (fix#172 family, Failure:-only prose) pays
+//   ZERO, not half.
+// Delegated elsewhere, not re-anchored here (cite-skips):
+// - disk-row bytes save_effect / save_margin / dc_success value + Sting
+//   sibling lock: MonsterCardModal.ma1584-thri-kreen-bite-margin.test.jsx;
+// - parseSaveMarginClause / extractConditionsFromSaveEffect unit contract:
+//   MonsterCardHelpers.save-margin.test.js (the matrix totals + deep-row
+//   clock anchor the parse OUTPUT on this row);
 // - generic rider mechanics (≥-gate, beyond-band prose, merged clock,
-//   byte-inert, immunity, no-double-grant, duration→rounds encoding):
-//   saveProcessing.save-margin-rider.test.js
-// - rider-only twin: saveProcessing.ma1000-homunculus-margin-band.test.js
-// - parseSaveMarginClause unit contract: MonsterCardHelpers.save-margin.test.js
+//   BYTE-INERT clauseless rows, immunity, no-double-grant, duration→rounds
+//   encoding, grant-log template byte-locks):
+//   saveProcessing.save-margin-rider.test.js;
+// - rider-only twin: saveProcessing.ma1000-homunculus-margin-band.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const runtimeStore = {};
@@ -45,8 +45,8 @@ vi.mock('../../services/ui/utils.js', () => ({
     default: { guid: () => 'id-' + Math.random().toString(36).slice(2) },
 }));
 
-// 2d4 face pinned to the row's average ("5 (2d4)"): fail pays 5; success
-// pays ZERO via the mocked half/none branch below.
+// 2d4 face pinned to the row's average ("5 (2d4)"): a fail pays 5; success
+// pays ZERO via the mocked dc_success:"none" branch below.
 const rollExpression = vi.fn(() => ({ total: 5, rolls: [2, 3], modifier: 0 }));
 vi.mock('../../services/dice/diceRoller.js', () => ({
     rollExpression: (...args) => rollExpression(...args),
@@ -115,7 +115,8 @@ const TARGET = 'Bandit 1';
 // Live monsters.json row — the disk row the modal's save-chip transport arms
 // into the damage-bearing context (autoDamageFormula '2d4' rides
 // applySaveOutcome → applySaveDamage). Margin and conditions come through the
-// REAL parsers (live-lane parity), not hand-built constants.
+// REAL parsers (live-lane parity), not hand-built constants: the matrix
+// totals and clock legs DERIVE from the live parse, so row drift fails here.
 const stingRow = JSON.parse(readFileSync('public/data/monsters.json', 'utf8'))
     .find(m => m.name === 'Pseudodragon').actions.find(a => a.name === 'Sting');
 const SAVE_DC = stingRow.save_dc;
@@ -123,7 +124,7 @@ const SAVE_TYPE = stingRow.save_type.slice(0, 3).toUpperCase();
 const MARGIN = parseSaveMarginClause(stingRow) ?? {};
 const SAVE_CONDITIONS = extractConditionsFromSaveEffect(stingRow.save_effect);
 
-const stingContext = (total, saveMargin = MARGIN) => ({
+const stingContext = (total) => ({
     saveDc: SAVE_DC,
     saveType: SAVE_TYPE,
     attackerName: ATTACKER,
@@ -132,18 +133,18 @@ const stingContext = (total, saveMargin = MARGIN) => ({
     autoDamageFormula: stingRow.damage_dice_primary,
     autoDamageDamageType: stingRow.damage_type_primary,
     saveConditions: SAVE_CONDITIONS,
-    saveMargin,
+    saveMargin: MARGIN,
     effectiveD20: total,
     effectiveBonus: 0,
 });
 
-async function resolveNpcSave(total, saveMargin) {
+async function resolveNpcSave(total) {
     await processSaveRoll({
         rollType: 'save',
         target: { name: TARGET, type: 'npc' },
         characterName: TARGET,
         campaignName,
-        context: stingContext(total, saveMargin),
+        context: stingContext(total),
         bonus: 0,
         r1: total,
         r2: null,
@@ -161,16 +162,13 @@ beforeEach(() => {
 });
 
 describe('MA-1351 Pseudodragon Sting margin bands (damage-bearing save leg)', () => {
-    it('monsters.json data lock: damage-bearing row arms the live margin/zero-success context', () => {
+    // Uniquely-owned disk bytes only (cite-skips in the header): the damage
+    // pool the save leg adjudicates + the fix#172 dc_success fingerprint with
+    // its MA-0030 placement (the ma1584 sibling lock owns the save_effect /
+    // save_margin bytes; the family census cite-skips this row).
+    it('monsters.json data lock: damage-bearing pool + dc_success "none" after save_type', () => {
         expect(SAVE_DC).toBe(12);
         expect(SAVE_TYPE).toBe('CON');
-        expect(SAVE_CONDITIONS).toEqual(['poisoned']);
-        // Real-parser anchor: shallow band ends at Poisoned ("for 1 hour" —
-        // the authored duration feeding the merged owner-law clock);
-        // deep-band rider is the structured save_margin key.
-        expect(MARGIN).toEqual({ failsBy: 5, also: 'unconscious', duration: '1 hour' });
-        // The damage-bearing fork vs the MA-1000 rider-only twin: this row
-        // carries its own save-leg pool.
         expect(stingRow.damage_dice_primary).toBe('2d4');
         expect(stingRow.damage_type_primary).toBe('Poison');
         // fix#172 family: Failure:-only save damage ("Failure: 5 (2d4) Poison
@@ -180,69 +178,71 @@ describe('MA-1351 Pseudodragon Sting margin bands (damage-bearing save leg)', ()
         expect(Object.keys(stingRow).indexOf('dc_success')).toBe(Object.keys(stingRow).indexOf('save_type') + 1);
     });
 
-    it(`shallow fail by 4 (total ${SAVE_DC - 4}): POISONED only + FULL pool — no Unconscious over-grant, no clock`, async () => {
-        await resolveNpcSave(SAVE_DC - 4);
+    it.each([
+        {
+            label: `shallow fail by 4 (total ${SAVE_DC - 4}): POISONED only + FULL pool — no Unconscious over-grant, no clock`,
+            total: SAVE_DC - 4,
+            conditions: ['poisoned'],
+            logs: ['Poisoned'],
+            damage: 5,
+            clock: null,
+            grant: null,
+        },
+        {
+            label: `deep fail at the boundary, margin exactly ${MARGIN.failsBy} (total ${SAVE_DC - MARGIN.failsBy}): both legs grant AND the full pool still pays, ONE merged owner-law clock`,
+            total: SAVE_DC - MARGIN.failsBy,
+            conditions: ['poisoned', 'unconscious'],
+            logs: ['Poisoned', 'Unconscious'],
+            damage: 5,
+            // Rider fires THROUGH the damage leg: a single merged clock
+            // carries both condition legs; the authored "1 hour" arms the
+            // FINITE count at 1 round = 6 seconds (600 rounds) + the ladder
+            // class until:'rest' (lane C; 2026-11-29 owner-law reversion;
+            // `rounds: Infinity` retired).
+            clock: { rounds: 600, until: 'rest' },
+            // Grant contract on the damage-bearing fork: the rider's grant is
+            // attributed to Sting, and the deep fail never forfeits the
+            // save-leg 2d4 pool (the `damage: 5` arm above).
+            grant: { sourceAbility: stingRow.name, failsBy: MARGIN.failsBy },
+        },
+        {
+            label: `success (total ${SAVE_DC}): ZERO damage (authored dc_success none, fix#172 family), zero conditions, zero clock`,
+            total: SAVE_DC,
+            conditions: undefined,
+            logs: [],
+            // RAW success: nothing — the pre-fix half-default paid 2 (floor
+            // of the rolled pool); dc_success:"none" collapses the zero leg.
+            damage: 0,
+            clock: null,
+            grant: null,
+        },
+    ])('$label', async ({ total, conditions, logs, damage, clock, grant }) => {
+        await resolveNpcSave(total);
 
-        expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['poisoned']);
-        expect(appliedLogs().map(e => e.condition)).toEqual(['Poisoned']);
-        expect(runtimeStore[`${TARGET}.activeConditionMeta`].poisoned).toMatchObject({ source: ATTACKER });
-        expect(addExpiration).not.toHaveBeenCalled();
+        expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(conditions);
+        expect(appliedLogs().map(e => e.condition)).toEqual(logs);
+        expect(addExpiration).toHaveBeenCalledTimes(clock ? 1 : 0);
         expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
-        expect(applyDamageToTarget.mock.calls[0][2]).toBe(5);
-    });
-
-    it(`deep fail at the boundary, margin exactly ${MARGIN.failsBy} (total ${SAVE_DC - MARGIN.failsBy}): both legs grant AND the full pool still pays, ONE merged owner-law clock`, async () => {
-        await resolveNpcSave(SAVE_DC - MARGIN.failsBy);
-
-        expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['poisoned', 'unconscious']);
-        expect(runtimeStore[`${TARGET}.activeConditionMeta`].poisoned).toMatchObject({ source: ATTACKER });
-        expect(runtimeStore[`${TARGET}.activeConditionMeta`].unconscious).toMatchObject({ source: ATTACKER });
-        expect(appliedLogs().map(e => e.condition)).toEqual(['Poisoned', 'Unconscious']);
-        const uncons = appliedLogs().find(e => e.condition === 'Unconscious');
-        expect(uncons.sourceName).toBe(ATTACKER);
-        expect(uncons.sourceAbility).toBe(stingRow.name);
-        expect(uncons.description).toMatch(new RegExp(`failed the save by ${MARGIN.failsBy}`));
-        // Rider fires THROUGH the damage leg: a single merged clock carries
-        // both condition legs; the authored "1 hour" arms the FINITE count at
-        // 1 round = 6 seconds (600 rounds) + the ladder class until:'rest'
-        // (lane C; 2026-11-29 owner-law reversion; `rounds: Infinity`
-        // retired)...
-        expect(addExpiration).toHaveBeenCalledTimes(1);
-        expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-            attackerName: ATTACKER,
-            targetName: TARGET,
-            campaignName,
-            rounds: 600,
-            until: 'rest',
-            effects: [
-                { type: 'condition', condition: 'poisoned' },
-                { type: 'condition', condition: MARGIN.also },
-            ],
-        }));
-        // ...and the deep fail never forfeits the save-leg 2d4 pool.
-        expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
-        expect(applyDamageToTarget.mock.calls[0][2]).toBe(5);
-    });
-
-    it(`success (total ${SAVE_DC}): ZERO damage (authored dc_success none, fix#172 family), zero conditions, zero clock`, async () => {
-        await resolveNpcSave(SAVE_DC);
-
-        expect(runtimeStore[`${TARGET}.activeConditions`]).toBeUndefined();
-        expect(appliedLogs()).toHaveLength(0);
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
-        // RAW success: nothing — the pre-fix half-default paid 2 (floor of the
-        // rolled pool); dc_success:"none" collapses the zero leg (§335).
-        expect(applyDamageToTarget.mock.calls[0][2]).toBe(0);
-    });
-
-    it('byte-inert without the structured key: poisoned + full damage, no clock (legacy row)', async () => {
-        await resolveNpcSave(2, null);
-
-        expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['poisoned']);
-        expect(appliedLogs().map(e => e.condition)).toEqual(['Poisoned']);
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
-        expect(applyDamageToTarget.mock.calls[0][2]).toBe(5);
+        expect(applyDamageToTarget.mock.calls[0][2]).toBe(damage);
+        if (clock) {
+            expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+                attackerName: ATTACKER,
+                targetName: TARGET,
+                campaignName,
+                ...clock,
+                effects: [
+                    { type: 'condition', condition: 'poisoned' },
+                    { type: 'condition', condition: MARGIN.also },
+                ],
+            }));
+        }
+        if (grant) {
+            expect(runtimeStore[`${TARGET}.activeConditionMeta`].poisoned).toMatchObject({ source: ATTACKER });
+            expect(runtimeStore[`${TARGET}.activeConditionMeta`].unconscious).toMatchObject({ source: ATTACKER });
+            const uncons = appliedLogs().find(e => e.condition === 'Unconscious');
+            expect(uncons.sourceName).toBe(ATTACKER);
+            expect(uncons.sourceAbility).toBe(grant.sourceAbility);
+            expect(uncons.description).toMatch(new RegExp(`failed the save by ${grant.failsBy}`));
+        }
     });
 });

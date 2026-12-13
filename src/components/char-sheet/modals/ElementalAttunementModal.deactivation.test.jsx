@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 /**
  * ElementalAttunementModal — DEACTIVATION lane (handleResultsClose seam only).
  *
@@ -8,6 +8,9 @@
  *                               NOTHING (no flags, no clock, no log) — the cancel/skip inertness
  *                               contract lives THERE, not here.
  * - .elemental-data.test.jsx  — ELEMENT_DATA structure integrity, non-mutation on render.
+ * - .duration-clock.test.jsx  — duration DERIVATION from the disk row (parser single-source
+ *                               proof, loud refusal before any write, disk anchors) and the
+ *                               release-clock drain matrix on the real expirationQueue.
  * - .phase-flow.test.jsx      — element→target→processing→summary transitions, DC math,
  *                               map-overlay loading, processing overlay click-to-close guard.
  * - .npc-save.test.jsx        — NPC save resolution (rolls, speed_reduction/push writes on the
@@ -31,15 +34,15 @@
  * (rounds: Infinity + expireOnCreatureName) is gone; there is no setTimeout
  * anywhere on this seam.
  *
- * FLAG (component, not fixed here — cites verified against jsx as of 2026-11-27):
- * - ElementalAttunementModal.jsx:597-615,673 — inline styles in the element picker and the
+ * FLAG (component, not fixed here — cites verified against jsx as of 2026-12-13):
+ * - ElementalAttunementModal.jsx:652-671,728 — inline styles in the element picker and the
  *   "All targets resolved" note violate the no-inline-styles house rule.
- * - ElementalAttunementModal.jsx:425-445 — unguarded async IIFE (map path): setState fires on
+ * - ElementalAttunementModal.jsx:426-446 — unguarded async IIFE (map path): setState fires on
  *   an unmounted component if the modal closes mid-map-load; no cancellation flag.
- * - ElementalAttunementModal.jsx:477-480 — unguarded .then(setResults): same unmount exposure.
- * - ElementalAttunementModal.jsx:127,304 — raw `<strong>${targetName}</strong>` HTML embedded in
+ * - ElementalAttunementModal.jsx:478-481 — unguarded .then(setResults): same unmount exposure.
+ * - ElementalAttunementModal.jsx:128,305 — raw `<strong>${targetName}</strong>` HTML embedded in
  *   log entries; XSS safety depends entirely on downstream log-render sanitization of combat names.
- * - ElementalAttunementModal.jsx:359-363,581 — DOUBLE-COMMIT defect: the auto-summary effect flips
+ * - ElementalAttunementModal.jsx:360-364,636 — DOUBLE-COMMIT defect: the auto-summary effect flips
  *   'done' back to 'summary' (the `!phase.startsWith('summary')` guard also matches 'done'), so
  *   the Close button survives the commit and handleResultsClose (no self-guard) re-arms a
  *   DUPLICATE expiration + duplicate flag writes + duplicate log on a second tap. Pinned as
@@ -262,11 +265,10 @@ describe('ElementalAttunementModal — deactivation commit (handleResultsClose)'
         const { closeBtn } = await armToSummary('Fire');
         fireEvent.click(closeBtn);
 
-        // Exact full four-arg writes, live in the store (not just call-recorder echoes).
+        // Exact full four-arg writes through the store (its write lane IS the cells
+        // map; the committed-state view is pinned by .phase-flow.test.jsx:300-301).
         expect(runtime.setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'elementalAttunementActive', true, CAMPAIGN);
         expect(runtime.setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'elementalAttunementElement', 'Fire', CAMPAIGN);
-        expect(cells.get(`${PLAYER}|elementalAttunementActive`)).toBe(true);
-        expect(cells.get(`${PLAYER}|elementalAttunementElement`)).toBe('Fire');
 
         // §39 ordering through the live store: both flag writes precede the arm, so the
         // clock never expires against state that was never set.
@@ -286,11 +288,16 @@ describe('ElementalAttunementModal — deactivation commit (handleResultsClose)'
         }]]);
     });
 
-    it('the summary face has no backdrop dismissal — clicking the header is inert, commit waits for Close', async () => {
+    it('the summary face has no backdrop dismissal — a backdrop click commits nothing; Close is the only exit', async () => {
         const props = makeProps({ activeOverlay: { type: 'sphere' } });
         render(<ElementalAttunementModal {...props} />);
         fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
-        fireEvent.click(await screen.findByText('Elemental Attunement (Fire) — Results'));
+        await screen.findByText('Elemental Attunement (Fire) — Results');
+
+        // Same idiom as the processing-face guard in .phase-flow.test.jsx: click the
+        // .sp-overlay backdrop itself. The summary face wires NO dismiss handler on
+        // either the overlay or the modal (jsx:738-739), so the click is inert.
+        fireEvent.click(document.querySelector('.sp-overlay'));
 
         expect(props.onClose).not.toHaveBeenCalled();
         expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
@@ -308,13 +315,13 @@ describe('ElementalAttunementModal — deactivation commit (handleResultsClose)'
         expect(arms).toHaveLength(1);
         expect(props.onClose).toHaveBeenCalledTimes(1);
 
-        // DEFECT (jsx:359-363,581): the auto-summary effect's `!phase.startsWith('summary')`
+        // DEFECT (jsx:360-364,636): the auto-summary effect's `!phase.startsWith('summary')`
         // guard is also true for 'done', so setPhase('done') instantly re-arms summary —
         // the Close button SURVIVES the commit even though onClose fired.
         expect(screen.getByRole('button', { name: /Close/ })).toBeInTheDocument();
 
         // Consequence: handleResultsClose has no self-guard, so a tap on the RE-MOUNTED
-        // button (the stale ref detached when 'done' rendered null at jsx:719) commits
+        // button (the stale ref detached when 'done' rendered null at jsx:774) commits
         // AGAIN — duplicate expiration queue entry, duplicate flag writes, duplicate log.
         fireEvent.click(screen.getByRole('button', { name: /Close/ }));
         expect(arms).toHaveLength(2);

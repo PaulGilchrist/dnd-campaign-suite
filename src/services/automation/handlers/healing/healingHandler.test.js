@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 //
 // ── #1815 self lane — healingHandler.js handleSelfHealing gates, uses ─────
 //    tracking, hit_die_roll, SELF-target reroll/maximize + handle() dispatch
@@ -14,8 +14,9 @@
 //
 // This lane owns:
 //   - handle() self dispatch: isSelf bypasses the requiresHealersKit kit
-//     seam (the `!isSelf &&` clause at healingHandler.js:733 — battleMedic
-//     only pins the non-self side) with the full popup/result commit census
+//     seam (the `!isSelf &&` clause — battleMedic only pins the non-self
+//     side): no resolveTarget, self-targeted heal census, and the popup copy
+//     that discriminates the self path from a kit refusal
 //   - usesKeyFor resource keys (it.each family): derived name-based
 //     'healingTouchUses', explicit resourceKey override, uninitialized
 //     `?? auto.uses` default — each with an ordered full-array
@@ -33,9 +34,11 @@
 //     auto.uses is configured
 //   - gateBloodied refusal text + exact-floor(maxHp/2) allow boundary (odd
 //     maxHp); the even-half allow is subsumed by the same `<=` comparison
-//   - rollHeal branch-selection it.each (maximize / rerollOnes / plain) with
+//   - rollHeal branch-selection it.each (maximize / rerollOnes) with
 //     SELF-scoped hasHealingMaximizationForTarget + hasRerollHealingOnes
-//     probe censuses (battleMedic pins the ALLY-scoped side only)
+//     probe censuses (battleMedic pins the ALLY-scoped side only); the plain
+//     branch is pinned by the hit-die allow-path's plain rollExpression
+//     census under the default false/false probe config — do not re-add
 //
 // Apply-fixture honesty (run2#1828 lesson, swept here 2026-11-27): the old
 // fixed-return {newHp:15, maxHp:20, actualHeal:5} applyHealingDirectly mirror
@@ -73,6 +76,17 @@
 //     three maximize/reroll/plain its collapsed into one branch it.each.
 //     setCallsForKeys key-filter helper deleted (superseded by full-array
 //     censuses). NEW pin: gateHitDiceCost `?? playerStats.level` default.
+//   - 2026-12-13 (#1815 re-sweep): 14 → 13 cases. Dispatch test slimmed to
+//     the routing law (no-resolveTarget + self-targeted heal census + the
+//     popup copy that discriminates a kit refusal; the full success commit
+//     census is secondWind t1's). Refusal family's description-sniffing
+//     addEntry conditional became a per-case refusalLog field. Hit-die allow
+//     and bloodied-boundary full-popup toEquals collapsed to description
+//     assertions (popup schema stays pinned by the refusal family + secondWind
+//     t1). rollHeal 'neither flag' case removed — the plain branch is pinned
+//     by the hit-die allow-path's plain rollExpression census. Bloodied
+//     boundary name fixed: 7+5=12 ≤ 15 never clamped ("clamping the heal
+//     honestly" was false).
 //
 // PROD FLAGS (test-only task, prod untouched):
 //   - healingHandler.js exports only `handle` — no dead exports on this
@@ -198,9 +212,10 @@ describe('healingHandler self_healing', () => {
 
   // ── handle() self dispatch ─────────────────────────────────
 
-  it('routes self_healing past the requiresHealersKit guard to the self path — no resolveTarget, exactly one skipSync use write, full popup', async () => {
-    // isSelf=true must bypass the kit branch (`!isSelf &&` at healingHandler.js:733):
-    // handleHealersKit would call resolveTarget; the self lane never does.
+  it('routes self_healing past the requiresHealersKit guard to the self path — no resolveTarget, self-targeted heal, popup copy that is not a kit refusal', async () => {
+    // isSelf=true must bypass the kit branch (`!isSelf &&` in handle()): a
+    // broken route lands in handleHealersKit, which refuses with "requires a
+    // Healer's Kit" (no inventory here) and never applies the heal.
     const ps = makePlayerStats();
     const action = makeAction({
       healExpression: '1d4+2',
@@ -210,22 +225,10 @@ describe('healingHandler self_healing', () => {
     const result = await handle(action, ps, campaignName, null);
 
     expect(targetResolver.resolveTarget.mock.calls).toEqual([]);
-    expect(diceRoller.rollExpression.mock.calls).toEqual([['1d4+2']]);
     expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
       [ps, 'TestHealer', 5, campaignName],
     ]);
-    expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
-      ['TestHealer', 'healingTouchUses', 0, campaignName, true],
-    ]);
-    expect(result).toEqual({
-      type: 'popup',
-      payload: {
-        type: 'automation_info',
-        name: 'Healing Touch',
-        automationType: 'self_healing',
-        description: 'Healing Touch: 1d4+2=5 (5) — Regained 5 HP (0 uses remaining).',
-      },
-    });
+    expect(result.payload.description).toBe('Healing Touch: 1d4+2=5 (5) — Regained 5 HP (0 uses remaining).');
   });
 
   // ── Uses tracking: usesKeyFor resource keys ───────────────
@@ -284,6 +287,14 @@ describe('healingHandler self_healing', () => {
       runtime: { healingTouchUses: 0 },
       // Short-Rest twin text is pinned by secondWind — not re-pinned here.
       description: 'Healing Touch has no uses remaining. Recharges on a Long Rest.',
+      // W13=G12c promotion (G11-a list): the gateTrackedUses arm logs exactly
+      // one refusal row; the non-uses refusal cases stay row-free.
+      refusalLog: {
+        type: 'automation',
+        automationType: 'healing_touch_refused',
+        reason: 'no_uses_remaining',
+        description: 'Healing Touch refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+      },
     },
     {
       case: 'hit-dice cost gate short of the stored pool',
@@ -291,6 +302,7 @@ describe('healingHandler self_healing', () => {
       psOverrides: {},
       runtime: { shortRestHitDice: 1 },
       description: 'Healing Touch requires 3 hit die(s) to use. You have 1 remaining.',
+      refusalLog: null,
     },
     {
       case: 'stored hit dice default to character level when uninitialized',
@@ -298,6 +310,7 @@ describe('healingHandler self_healing', () => {
       psOverrides: {},
       runtime: {},
       description: 'Healing Touch requires 6 hit die(s) to use. You have 5 remaining.',
+      refusalLog: null,
     },
     {
       case: 'bloodiedOnly while above half HP',
@@ -305,8 +318,9 @@ describe('healingHandler self_healing', () => {
       psOverrides: { currentHitPoints: 15, maxHitPoints: 20 },
       runtime: {},
       description: 'Healing Touch can only be used when Bloodied (at half HP or less).',
+      refusalLog: null,
     },
-  ])('refusal — $case touches nothing', async ({ automation, psOverrides, runtime, description }) => {
+  ])('refusal — $case touches nothing', async ({ automation, psOverrides, runtime, description, refusalLog }) => {
     runtimeMap(runtime);
 
     const result = await handle(makeAction(automation), makePlayerStats(psOverrides), campaignName, null);
@@ -326,16 +340,9 @@ describe('healingHandler self_healing', () => {
     expect(restRules.computeHitDieRecovery.mock.calls).toEqual([]);
     expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([]);
     expect(healingRoll.logHealingToSSE.mock.calls).toEqual([]);
-    // W13=G12c promotion (G11-a list): the gateTrackedUses arm logs exactly
-    // one refusal row; the non-uses refusal cases stay row-free.
-    if (description.startsWith('Healing Touch has no uses remaining')) {
+    if (refusalLog) {
       expect(addEntry).toHaveBeenCalledTimes(1);
-      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-        type: 'automation',
-        automationType: 'healing_touch_refused',
-        reason: 'no_uses_remaining',
-        description: 'Healing Touch refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
-      }));
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining(refusalLog));
     } else {
       expect(addEntry).not.toHaveBeenCalled();
     }
@@ -386,20 +393,12 @@ describe('healingHandler self_healing', () => {
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
       ['TestHealer', 'shortRestHitDice', 2, campaignName, true],
     ]);
-    expect(result).toEqual({
-      type: 'popup',
-      payload: {
-        type: 'automation_info',
-        name: 'Healing Touch',
-        automationType: 'self_healing',
-        description: 'Healing Touch: 1d10=6 (6) — Regained 7 HP (2 hit dice remaining).',
-      },
-    });
+    expect(result.payload.description).toBe('Healing Touch: 1d10=6 (6) — Regained 7 HP (2 hit dice remaining).');
   });
 
   // ── Bloodied only: allow boundary ──────────────────────────
 
-  it('bloodiedOnly allows at exactly floor(maxHp/2) on an odd max, clamping the heal honestly', async () => {
+  it('bloodiedOnly allows at exactly floor(maxHp/2) on an odd max (7 of 15) — the `<=` boundary', async () => {
     const ps = makePlayerStats({ currentHitPoints: 7, maxHitPoints: 15 });
     const action = makeAction({ healExpression: '1d4', bloodiedOnly: true });
 
@@ -408,19 +407,15 @@ describe('healingHandler self_healing', () => {
     expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
       [ps, 'TestHealer', 5, campaignName],
     ]);
-    expect(result).toEqual({
-      type: 'popup',
-      payload: {
-        type: 'automation_info',
-        name: 'Healing Touch',
-        automationType: 'self_healing',
-        description: 'Healing Touch: 1d4=5 (5) — Regained 5 HP (0 uses remaining).',
-      },
-    });
+    expect(result.payload.description).toBe('Healing Touch: 1d4=5 (5) — Regained 5 HP (0 uses remaining).');
   });
 
   // ── rollHeal branch selection (SELF-scoped probes) ─────────
 
+  // The plain (no-flag) branch is NOT re-pinned here: it is the default
+  // probe config of every allow-path test above, and the hit-die allow-path
+  // census pins rollExpression('1d10') with no options through the same
+  // resolveSelfHealingRoll wiring.
   it.each([
     {
       case: 'maximization',
@@ -434,13 +429,6 @@ describe('healingHandler self_healing', () => {
       maximize: false,
       rerollOnes: true,
       rollCalls: [['1d6', { rerollOnes: true }]],
-      maximizedCalls: [],
-    },
-    {
-      case: 'neither flag',
-      maximize: false,
-      rerollOnes: false,
-      rollCalls: [['1d6']],
       maximizedCalls: [],
     },
   ])('rollHeal selects the $case branch after probing maximization scoped to the SELF target', async ({ maximize, rerollOnes, rollCalls, maximizedCalls }) => {

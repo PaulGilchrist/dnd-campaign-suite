@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 /**
  * ElementalAttunementModal — PLAYER SAVE RESOLUTION lane (queuePlayerSavePrompt dispatch +
  * the 'save-result' window listener contract: live bus anchor + direct event dispatch, unique
@@ -29,6 +29,18 @@
  * junk/unknown-promptId drops, listener teardown on unmount, and the player addEntry rejection
  * lanes.
  *
+ * TRIMMED (2026-12-13 audit):
+ * - Lightning arm of the DISPATCH it.each — REMOVED, the describe is now a single Fire `it`:
+ *   the arm's only unique byte was the '1d8' formula at the queue call site, and that data
+ *   constant is pinned end-to-end by siblings (.elemental-data pins the picker note derived
+ *   from elementData.damage; .summary's Lightning resolution line renders r.formula — the same
+ *   field, :108). Family canon (.npc-save header): Lightning shares Fire's exact damage branch,
+ *   only data constants differ. The Fire arm still pins rollExpression at the queue call site.
+ * STRENGTHENED (2026-12-13):
+ * - Cold append test → 2-arm it.each: added the DEDUPE edge (target already carries
+ *   speed_reduction → the guard at :294-297 re-writes the array UNCHANGED, no duplicate).
+ *   Unpinned family-wide before this pass (npc-save's Cold arm seeds an empty list).
+ *
  * TRIMMED (2026-11-27 audit, same-branch deletions with rationale):
  * - 'two player targets get unique pinned promptIds' test — FOLDED INTO the out-of-order gate
  *   test below (identical 2-target fixture + identical sequential Math.random pins): the gate
@@ -46,28 +58,30 @@
  *   imports getCombatSummary ONLY; nothing in this file touches the cache setter.
  *
  * FLAG (defects, pinned not fixed — found live, owned here as the player resolution lane;
- * line refs re-verified against current component bytes 2026-11-27):
- * - ElementalAttunementModal.jsx:224-253,:516-517 — Thunder push is DEAD CODE for PLAYERS too
- *   (mirrors the NPC flag in .npc-save.test.jsx): queuePlayerSavePrompt dispatches on `damage`
- *   first (:227) so Thunder (effect:'push') queues a plain damage prompt, and the listener
- *   routes it to applyAttunementSaveDamage (:516-517) — applyNpcPush NEVER runs, no
- *   'targetEffects' cell ever appears. The Thunder arm below pins the ACTUAL behavior (damage
- *   lands, push silently dropped). Product fix: dispatch on `effect` alongside/before `damage`,
- *   or compose push with damage.
- * - ElementalAttunementModal.jsx:256 vs :266/:285 — DOUBLE-ROLL/divergence: the resolver
+ * line refs re-verified against current component bytes 2026-12-13):
+ * - ElementalAttunementModal.jsx:225-254,:517-518 — Thunder push is DEAD CODE for PLAYERS too
+ *   (mirrors the NPC flag in .npc-save.test.jsx, which additionally documents that the whole
+ *   NPC push chain :148-223 is unreachable for EVERY element — the effect dispatch sits behind
+ *   the damage dispatch): queuePlayerSavePrompt dispatches on `damage` first (:228) so Thunder
+ *   (effect:'push') queues a plain damage prompt, and the listener routes it to
+ *   applyAttunementSaveDamage (:517-518) — applyNpcPush NEVER runs, no 'targetEffects' cell
+ *   ever appears. The Thunder arm below pins the ACTUAL behavior (damage lands, push silently
+ *   dropped). Product fix: dispatch on `effect` alongside/before `damage`, or compose push
+ *   with damage.
+ * - ElementalAttunementModal.jsx:257 vs :267-268/:283 — DOUBLE-ROLL/divergence: the resolver
  *   re-rolls rollExpression(damage) for the log's `rolls` while `total`/damage math use the
- *   EVENT's echoed rawDamage; with real dice the log row could contradict itself ([5] rolled,
- *   total 8). Pinned. Product fix: send the prompt's rawDamage+rolls back on the event, or
- *   stop re-rolling.
- * - ElementalAttunementModal.jsx:496 — save-result with NO rawDamage echo computes damage from
+ *   EVENT's echoed rawDamage (:497); with real dice the log row could contradict itself
+ *   ([5] rolled, total 8). Pinned. Product fix: send the prompt's rawDamage+rolls back on the
+ *   event, or stop re-rolling.
+ * - ElementalAttunementModal.jsx:497 — save-result with NO rawDamage echo computes damage from
  *   `?? 0`: the player takes ZERO damage even though the prompt promised 1d10. The damage echo
  *   is an unenforced event contract. Pinned. Product fix: read rawDamage from the pending
  *   prompt record stored at queue time, not from the event.
- * - ElementalAttunementModal.jsx:498-499 — a save-result arriving while getCombatSummary is
+ * - ElementalAttunementModal.jsx:499-500 — a save-result arriving while getCombatSummary is
  *   null is silently DROPPED (early return, prompt stays pending forever, no log). Pinned.
- * - ElementalAttunementModal.jsx:597-621,673 — inline styles (picker + resolved note): same
- *   no-inline-styles flag as .deactivation/.elemental-data lanes (their headers still cite the
- *   stale ':579-603,653'); inherited, not fixed here.
+ * - ElementalAttunementModal.jsx:652-673,728 — inline styles (picker + resolved note): the
+ *   same no-inline-styles flag as .deactivation/.elemental-data lanes (their headers cite the
+ *   corrected ':652-671,728' / ':652-667,728'); inherited, not fixed here.
  *
  * FLAKE HARDENING (2026-11-27, family flush canon #1922/#1970/#1976 — the load-sensitivity fix
  * is assert-the-settled-state-after-an-explicit-flush, not poll-and-hope): every waitFor that
@@ -96,7 +110,7 @@ import ElementalAttunementModal from './ElementalAttunementModal.jsx';
 // Mechanism chain, exhaustively eliminated before pinning: (1) RNG is NOT live on this seam —
 // every die is mocked (the diceRoller vi.mock below) or event-echo-fed (detail.rawDamage),
 // promptIds are frozen (Math.random 0.5 / Date.now FROZEN_TS in beforeEach), and the modal's
-// only raw-Math.random d20 (ElementalAttunementModal.jsx:395) is on the NPC branch,
+// only raw-Math.random d20 (ElementalAttunementModal.jsx:396) is on the NPC branch,
 // unreachable for type:'player' targets; fix#169's unseeded siblings never execute here.
 // (2) Cross-file leak structurally impossible — vitest default forks pool gives this file its own
 // process/module registry; setup.js externals are inert mocks; no disk path (addEntry /
@@ -255,7 +269,7 @@ function clickElement(element) {
 async function clickElementAndWaitForPrompt(element) {
     clickElement(element);
     // Legitimately async: the prompt queue lands via the processing-effect .then
-    // microtask (ElementalAttunementModal.jsx:477), so the row rides findByText.
+    // microtask (ElementalAttunementModal.jsx:478), so the row rides findByText.
     await screen.findByText(/Waiting for save roll/);
     // Anti-lost-event anchor: flush any still-pending passive effect, then assert the
     // bus is LIVE before dispatching (never poll-and-hope: saveResultBusLive is sync
@@ -276,7 +290,7 @@ function pendingRows() {
 
 // ── save-result bus registration anchor (flake fix CI #183 / #184) ──
 // The modal registers its 'save-result' listener in a passive effect keyed on
-// pendingPrompts (ElementalAttunementModal.jsx:484-547; add/remove at :541-546). Under full-suite CPU contention
+// pendingPrompts (ElementalAttunementModal.jsx:485-548; add/remove at :542-546). Under full-suite CPU contention
 // findByText can resolve BEFORE that passive flush lands, so dispatchSaveResult hit a bus
 // nobody listened on: the prompt stayed pending forever and the count-anchored waitFors
 // timed out (observed victims: Thunder damage lane, Cold speed_reduction append lane).
@@ -325,26 +339,27 @@ afterEach(() => {
 describe('ElementalAttunementModal — player save resolution', () => {
 
     describe('save prompt dispatch (queuePlayerSavePrompt)', () => {
-        it.each([
-            { element: 'Fire', saveType: 'DEX', formula: '1d10' },
-            { element: 'Lightning', saveType: 'DEX', formula: '1d8' },
-        ])('$element queues ONE prompt with the rolled rawDamage and exact fields, persists once, writes nothing early', async ({ element, saveType, formula }) => {
+        // TRIMMED (2026-12-13): the Lightning arm of the old it.each — only unique byte was the
+        // '1d8' formula, a data constant pinned end-to-end by .elemental-data (picker note) and
+        // .summary (Lightning resolution line); Lightning shares Fire's exact damage branch
+        // (.npc-save header canon). Fire pins the branch + the rollExpression call site.
+        it('Fire queues ONE prompt with the rolled rawDamage and exact fields, persists once, writes nothing early', async () => {
             const p1 = makePlayer('Player1', 20, 3);
             const summary = seedPlayers(p1);
 
             render(<ElementalAttunementModal {...makeProps()} />);
-            await clickElementAndWaitForPrompt(element);
+            await clickElementAndWaitForPrompt('Fire');
 
             // Exact full payload — rawDamage is present (damage branch) and equal to the pinned roll.
             expect(savePromptService.sendSavePrompt.mock.calls).toEqual([[CAMPAIGN, {
                 promptId: PROMPT_ID_1,
                 targetName: 'Player1',
-                saveType,
+                saveType: 'DEX',
                 saveDc: 12,
                 sourceName: PLAYER,
                 rawDamage: 5,
             }]]);
-            expect(diceRoller.rollExpression).toHaveBeenCalledWith(formula);
+            expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d10');
             // Resolution is DEFERRED behind the prompt: no damage, no store writes, one persist
             // of the SAME summary (the player lane must still persist the encounter state).
             expect(applyDamageToTarget).not.toHaveBeenCalled();
@@ -448,7 +463,7 @@ describe('ElementalAttunementModal — player save resolution', () => {
         });
 
         it('FLAG pinned: event rawDamage is AUTHORITATIVE — the log can contradict its own re-rolled dice', async () => {
-            // (header flag :256 vs :266/:285) The resolver re-rolls for `rolls` but takes
+            // (header flag :257 vs :267-268/:283) The resolver re-rolls for `rolls` but takes
             // damage math from detail.rawDamage. Feed an echo (8) that differs from the dice (5).
             const p1 = makePlayer('Player1', 20, 3);
             const summary = seedPlayers(p1);
@@ -487,7 +502,7 @@ describe('ElementalAttunementModal — player save resolution', () => {
         });
 
         it('FLAG pinned: save-result with NO rawDamage echo resolves to ZERO damage despite the 1d10 the prompt promised', async () => {
-            // (header flag :496) `detail.rawDamage ?? 0` trusts the event echo; a save that
+            // (header flag :497) `detail.rawDamage ?? 0` trusts the event echo; a save that
             // answers without the echo silently zeroes the commit. Pinned as current behavior.
             const p1 = makePlayer('Player1', 20, 3);
             seedPlayers(p1);
@@ -512,7 +527,7 @@ describe('ElementalAttunementModal — player save resolution', () => {
         });
 
         it('Thunder: prompt is a plain damage prompt and a failed save lands damage but NO push — push is DEAD CODE for players too', async () => {
-            // (header flag :224-253,:516-517 — mirrors the NPC dead-push pin in .npc-save)
+            // (header flag :225-254,:517-518 — mirrors the NPC dead-push pin in .npc-save)
             const p1 = makePlayer('Player1', 20, 3);
             const summary = seedPlayers(p1);
 
@@ -583,9 +598,22 @@ describe('ElementalAttunementModal — player save resolution', () => {
             expect(results.textContent).toBe('Player1: Failed (d20 5+-10 = -5) — speed reduced by 15 ft.');
         });
 
-        it('failed save appends speed_reduction AFTER existing conditions — other conditions survive byte-exact', async () => {
+        it.each([
+            {
+                label: 'appends speed_reduction AFTER existing conditions — others survive byte-exact',
+                seed: ['prone', 'restrained'],
+                expected: ['prone', 'restrained', 'speed_reduction'],
+            },
+            {
+                // STRENGTHENED (2026-12-13): the dedupe guard (jsx:294-297) — a target already
+                // carrying speed_reduction gets the array re-written UNCHANGED, no duplicate.
+                label: 'already carries speed_reduction — the guard re-writes unchanged, NO duplicate',
+                seed: ['speed_reduction'],
+                expected: ['speed_reduction'],
+            },
+        ])('failed save: $label', async ({ seed, expected }) => {
             const p1 = makePlayer('Player1', 20, -10);
-            cells.set('Player1|activeConditions', ['prone', 'restrained']);
+            cells.set('Player1|activeConditions', seed);
             seedPlayers(p1);
 
             render(<ElementalAttunementModal {...makeProps()} />);
@@ -596,8 +624,8 @@ describe('ElementalAttunementModal — player save resolution', () => {
             // Flake fix (CI #184) + flush canon (2026-11-27): the cell write is SYNCHRONOUS
             // in the dispatched handler (mocked setRuntimeValue writes the Map inline) and
             // the act flush already ran — assert the live bytes directly, calls folded in.
-            expect(cells.get('Player1|activeConditions')).toEqual(['prone', 'restrained', 'speed_reduction']);
-            expect(runtime.setRuntimeValue).toHaveBeenCalledWith('Player1', 'activeConditions', ['prone', 'restrained', 'speed_reduction'], CAMPAIGN);
+            expect(cells.get('Player1|activeConditions')).toEqual(expected);
+            expect(runtime.setRuntimeValue).toHaveBeenCalledWith('Player1', 'activeConditions', expected, CAMPAIGN);
         });
 
         it('saved: NO condition lands in the LIVE store and the exact saved ability_use row is logged', async () => {
@@ -667,7 +695,7 @@ describe('ElementalAttunementModal — player save resolution', () => {
         });
 
         it('FLAG pinned: a save-result arriving while getCombatSummary is null is silently dropped — prompt stays pending forever', async () => {
-            // (header flag :498-499) The listener early-returns with no log, no resolution,
+            // (header flag :499-500) The listener early-returns with no log, no resolution,
             // and no way out of the processing view. Pinned as current behavior.
             const p1 = makePlayer('Player1', 20, 3);
             seedPlayers(p1);

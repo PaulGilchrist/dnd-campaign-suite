@@ -1,7 +1,10 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 /**
  * ClairvoyantCombatantModal — EXPIRATION lane (clock queue depth + round-seam semantics).
- * 6 tests (re-verified 2026-11-27: it.each 2 cases + 4 its).
+ * 5 tests (2026-12-13 pass: the arm-shape it.each [1,7] consolidated to one case — a
+ * non-default round (7) alone proves appliedRound snapshots the live round counter, so
+ * the round-1 variant added no discriminating confidence; also dropped same-object
+ * toBe identity pins in favor of the deep array toEqual assertions beside them).
  *
  * Ownership map (siblings, do not duplicate here):
  * - .test.jsx        — info-screen text (incl. pact-variant copy), custom action name, Cancel → onClose,
@@ -10,11 +13,12 @@
  *                      on EMPTY stores; there the clock queue presence is pinned only as key-set +
  *                      length-1 — depth/shape deferred TO this lane. Also createSaveListener args,
  *                      ability_use payload, listener lifecycle, Pact Magic, addEntry rejection
- * - .edgeCases.jsx   — NON-EMPTY stores: foreign targetEffects/buffs preserved at arm, triple-specific
- *                      te filtering on success, foreign activeBuff filtering, and an UNRELATED clock
- *                      (no remove_target_effect clause) surviving the arm→cancel cycle. Malformed
- *                      non-array activeBuffs face. Queue entries sharing this feature's
- *                      effectKey+source clause are NOT seeded there — the trim-filter clauses live here.
+ * - .edgeCases.jsx   — 2 tests (2026-12-13): FULL LIFECYCLE on populated live stores (arm
+ *                      preserves foreign entries in all three channels; success strips exactly
+ *                      this grant while the unrelated Blessing clock survives) + the TRUTHY
+ *                      NON-ARRAY arm-guard faces (activeBuffs jsx:103, queue jsx:74). Queue
+ *                      entries sharing this feature's effectKey+source clause are NOT seeded
+ *                      there — the trim-filter clauses live here.
  * - .result.jsx      — result-screen UI, Done/overlay clicks, save_result log content
  * This lane owns ONLY the expiration queue: exact armed-entry byte shape (expiryRounds=10 — the 1_minute
  * duration converted to ROUNDS per §5; appliedRound is a snapshot of getCurrentCombatRound, i.e. a round
@@ -36,15 +40,16 @@
  *   en.target/source). The filter now carries the fourth clause `ef.target === targetName`, matching
  *   the SIBLING te filter and buff filter, which always honored target. The behavior test below was
  *   flipped from over-trim-current-behavior to the fixed contract: foreign-target clocks survive.
- * - Inline style :239 — flagged in .confirm/.edgeCases lanes, not repeated here.
+ * - Stale "inline style :239" citation dropped 2026-12-13: the component contains ZERO
+ *   style= attributes (grep-verified); the flag no longer exists anywhere in the source.
  */
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import ClairvoyantCombatantModal from './ClairvoyantCombatantModal.jsx';
 
 // Unique promptId per mint: the component never removes listeners on unmount
-// (jsx:202-203, family-flagged), so leaked listeners from earlier tests can
-// never hijack anything in this lane.
+// (family-flagged; no cleanup effect exists), so leaked listeners from earlier
+// tests can never hijack anything in this lane.
 let promptCounter = 0;
 
 // ── Mocked modules (keys = exactly what the component imports, jsx:2-7;
@@ -218,8 +223,10 @@ async function arm(props = {}) {
 describe('ClairvoyantCombatantModal - expiration clock queue', () => {
   // ── Arm: exact queue entry byte shape, anchored to the combat round counter ──
 
-  it.each([1, 7])('arms exactly ONE queue entry with the exact byte shape, appliedRound anchored to round %i', async (round) => {
-    getCurrentCombatRound.mockReturnValue(round);
+  it('arms exactly ONE queue entry with the exact byte shape, appliedRound anchored to the live round', async () => {
+    // Non-default round (7, not the mocked default 1): proves appliedRound is a snapshot of
+    // getCurrentCombatRound — a hardcoded or wall-clock value would not equal 7.
+    getCurrentCombatRound.mockReturnValue(7);
     await arm();
 
     // Round anchor: the seam counter, called exactly once with this campaign —
@@ -233,7 +240,7 @@ describe('ClairvoyantCombatantModal - expiration clock queue', () => {
     // Exact depth AND shape — ordered removal-effects trio, 1_minute→10-round
     // conversion (§5), anchorless (§38), numeric appliedRound = the live round.
     // toEqual on the whole array pins all of it.
-    expect(payload[KEY]).toEqual([exactArmedEntry(round)]);
+    expect(payload[KEY]).toEqual([exactArmedEntry(7)]);
     // Literal-class pin (lane G3 D5): the 10-round boundary — exactly
     // 1 minute — must materialize as 'combat' in the armed entry.
     expect(payload[KEY][0].until).toBe('combat');
@@ -276,23 +283,20 @@ describe('ClairvoyantCombatantModal - expiration clock queue', () => {
     const stores = liveStores({ queue: [foreignSourceClock, foreignTargetClock, otherCreatureClock] });
     const { dispatchSuccess } = await arm();
 
-    // Arm appended its clock after all three seeds, foreign entries same-object.
+    // Arm appended its clock after all three seeds, foreign entries kept in order.
     const armedQueue = runtime.setRuntimeObject.mock.calls[0][1][KEY];
     expect(armedQueue).toHaveLength(4);
     expect(armedQueue.slice(0, 3)).toEqual([foreignSourceClock, foreignTargetClock, otherCreatureClock]);
-    expect(armedQueue[0]).toBe(foreignSourceClock);
-    expect(armedQueue[2]).toBe(otherCreatureClock);
 
     dispatchSuccess();
     await screen.findByText(/succeeded on Wisdom save/);
 
     const cancelQueue = runtime.setRuntimeObject.mock.calls[1][1][KEY];
-    // Exactly the three seeds survive — the trimmed entry is the armed
-    // own-target clock and nothing else.
+    // Exactly the three seeds survive, in order — the trimmed entry is the armed
+    // own-target clock and nothing else. Clause map: seed[0] survives via the
+    // source clause, seed[1] via the ef.target clause (G3c), seed[2] via the
+    // en.target clause.
     expect(cancelQueue).toEqual([foreignSourceClock, foreignTargetClock, otherCreatureClock]);
-    expect(cancelQueue[0]).toBe(foreignSourceClock); // survives via the source clause
-    expect(cancelQueue[1]).toBe(foreignTargetClock); // survives via the ef.target clause (G3c)
-    expect(cancelQueue[2]).toBe(otherCreatureClock); // survives via the en.target clause
     expect(stores.queue).toEqual([foreignSourceClock, foreignTargetClock, otherCreatureClock]);
   });
 
@@ -309,8 +313,7 @@ describe('ClairvoyantCombatantModal - expiration clock queue', () => {
     // Arm was the ONLY player-store write — the clock stays armed for the full
     // 10-round duration; nothing on the failure path may trim the queue.
     expect(runtime.setRuntimeObject).toHaveBeenCalledTimes(1);
-    expect(stores.queue).toHaveLength(1);
-    expect(stores.queue[0]).toBe(armedEntry); // byte-identical, not rewritten
+    expect(stores.queue).toEqual([armedEntry]); // content unchanged, not rewritten
     expect(stores.buffs).toHaveLength(1); // buff badge also survives
   });
 
@@ -321,7 +324,7 @@ describe('ClairvoyantCombatantModal - expiration clock queue', () => {
     // rather than overwrite the server-side queue with a fabricated [].
     const stores = liveStores();
     const { dispatchSuccess } = await arm();
-    expect(stores.queue).toHaveLength(1); // arm DID fabricate from null per §5 append
+    expect(stores.queue).toHaveLength(1); // arm appended its clock per the append contract
 
     runtime.getRuntimeValue.mockImplementation((key, prop) => {
       if (key === 'campaign' && prop === 'targetEffects') return [];

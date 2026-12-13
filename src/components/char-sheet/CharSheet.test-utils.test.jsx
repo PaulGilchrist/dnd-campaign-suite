@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 // ---------------------------------------------------------------------------
 // Contract pins for CharSheet.test-utils.jsx fixture factories.
 //
@@ -49,8 +49,9 @@ describe('createDefaultProps', () => {
     const overridden = createDefaultProps({ campaignName: 'other', onSaveClick: customFn });
     expect(overridden.campaignName).toBe('other');
     expect(overridden.onSaveClick).toBe(customFn);
-    // Unspecified defaults survive the override spread.
-    expect(overridden.playerSummary).toBe(props.playerSummary);
+    // Unspecified defaults survive the override spread (value, not identity —
+    // sharing the module-level mockPlayerSummary reference is an internal detail).
+    expect(overridden.playerSummary).toEqual({ name: 'Test Character', rules: '5e' });
     expect(overridden.characters).toEqual([]);
   });
 });
@@ -67,7 +68,7 @@ describe('createMockPlayerStats', () => {
       speed: 30,
     });
     expect(stats.abilities[0]).toMatchObject({ name: 'Strength', bonus: 2 });
-    expect(Array.isArray(stats.actions)).toBe(true);
+    expect(stats).toMatchObject({ actions: [] });
 
     const overridden = createMockPlayerStats({ name: 'Custom', level: 10, rules: '2024' });
     expect(overridden.name).toBe('Custom');

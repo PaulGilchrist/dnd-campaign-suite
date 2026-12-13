@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HexMapToolbar from './HexMapToolbar.jsx';
@@ -99,11 +99,12 @@ describe('HexMapToolbar', () => {
     const titleBytes = () =>
         [...container.querySelectorAll('.hex-map-toolbar button[title]')].map(b => b.getAttribute('title'));
 
-    // One two-arm census (MapToolbar #2192 canon): GM full editor set, then a
+    // Three-arm census (MapToolbar #2192 canon): GM full editor set, then a
     // no-remount rerender into the read-only visitor set. The visitor arm
     // feeds tool: TOOL_PAINT so the test proves hiding even when props imply
     // an armed editor state (the cluster must not render, let alone show its
-    // active face or the terrain-selector swatches).
+    // active face or the terrain-selector swatches). Third arm: a host that
+    // omits isLocalhost entirely gets the same safe read-only default.
     it('renders the exact button set and order for GM, read-only set for a visitor', () => {
         renderToolbar();
         expect(titleBytes()).toEqual(BUTTON_TITLE_ORDER);
@@ -112,6 +113,15 @@ describe('HexMapToolbar', () => {
         expect(titleBytes()).toEqual(VISITOR_TITLE_ORDER);
         expect(container.querySelector('.hex-map-grid-size')).toBeNull();
         expect(container.querySelector('.terrain-selector')).toBeNull();
+
+        // Default-prop arm: isLocalhost defaults to false (safe read-only),
+        // so the editor cluster, terrain selector and grid input stay hidden.
+        const noHost = { ...props };
+        delete noHost.isLocalhost;
+        render(<HexMapToolbar {...noHost} />, { container });
+        expect(titleBytes()).not.toContain(TOOL_TITLES[TOOL_PAINT]);
+        expect(container.querySelector('.terrain-selector')).toBeNull();
+        expect(container.querySelector('.hex-map-grid-size')).toBeNull();
     });
 
     // a0211afcb precedent: icon-only buttons mirror their title into an
@@ -119,9 +129,9 @@ describe('HexMapToolbar', () => {
     // intentional split: the erase button keeps its short accessible name
     // ("Erase terrain") while the title carries the terrain-vs-rivers
     // contract clarification (2026-10-27 QA run I — tooltip only, no rename).
-    // Two arms with a rerender: closed panel faces, then open-state faces —
-    // the toggle-open copies must mirror too (Run I erase split included).
-    it('mirrors every button title into its aria-label, closed and open panel arms', () => {
+    // The open-state toggle copies mirror too — pinned by the panel-toggle
+    // test's open-face title assertions below.
+    it('mirrors every button title into its aria-label', () => {
         const checkMirror = () => {
             const buttons = [...container.querySelectorAll('.hex-map-toolbar button')];
             expect(buttons.length).toBe(BUTTON_TITLE_ORDER.length);
@@ -139,12 +149,6 @@ describe('HexMapToolbar', () => {
         };
 
         renderToolbar();
-        checkMirror();
-
-        renderToolbar({ poiPanelOpen: true, marchingOrderOpen: true });
-        // Role+name queries prove the OPEN copies reached the accessible name.
-        expect(screen.getByRole('button', { name: 'Close POI panel' })).toHaveAttribute('title', 'Close POI panel');
-        expect(screen.getByRole('button', { name: 'Close marching order' })).toHaveAttribute('title', 'Close marching order');
         checkMirror();
     });
 
@@ -249,12 +253,10 @@ describe('HexMapToolbar', () => {
     it('travel button faces mirror the committed travelActive boolean, never the raw tool byte', () => {
         const face = () => screen.getByRole('button', { name: TOOL_TITLES[TOOL_TRAVEL] });
 
-        renderToolbar({ tool: TOOL_NONE, travelActive: false });
-        expect(face()).toHaveAttribute('aria-pressed', 'false');
-        expect(face()).not.toHaveClass('active');
-
         // Intent without commit (e.g. fresh-mount absorbed press): honest
-        // unpressed face, attribute present and false.
+        // unpressed face, attribute present and false — the divergent arm
+        // (tool byte armed, commit boolean not) is the whole law; the plain
+        // unarmed baseline is already pinned by the tool-family it.each.
         renderToolbar({ tool: TOOL_TRAVEL, travelActive: false });
         expect(face()).toHaveAttribute('aria-pressed', 'false');
         expect(face()).not.toHaveClass('active');
@@ -327,6 +329,9 @@ describe('HexMapToolbar', () => {
         props[setterKey].mockClear();
         renderToolbar({ [openKey]: true });
         const open = screen.getByRole('button', { name: openName });
+        // The open copy mirrors into BOTH faces (open-state arm of the
+        // a0211afcb title→aria-label census law).
+        expect(open).toHaveAttribute('title', openName);
         expect(open).toHaveClass('active');
         fireEvent.click(open);
         expect(props[setterKey]).toHaveBeenCalledTimes(1);
@@ -343,9 +348,9 @@ describe('HexMapToolbar', () => {
 
     // 3D diorama entry (indoor MapToolbar.jsx twin): renders ONLY when the
     // host supplies the handler, fires once, and mirrors title into the
-    // accessible name. With it supplied, it slots between the dress mount
-    // and Print in the byte-order census (visitor order above proves the
-    // slot for the LAN arm; this proves it on the GM arm).
+    // accessible name. Its slot (between the marching toggle and Print) is
+    // already pinned by the visitor-arm census above, which supplies
+    // onEnter3D and asserts the full VISITOR_TITLE_ORDER.
     it('renders the 3D button only when onEnter3D is provided and invokes it once', () => {
         renderToolbar();
         expect(screen.queryByTitle('View map in 3D')).not.toBeInTheDocument();
@@ -356,9 +361,6 @@ describe('HexMapToolbar', () => {
         expect(button).toHaveAttribute('title', 'View map in 3D');
         fireEvent.click(button);
         expect(onEnter3D).toHaveBeenCalledTimes(1);
-
-        // Slot: after the marching toggle (and dress mount), before Print.
-        expect(titleBytes()).toEqual([...BUTTON_TITLE_ORDER.slice(0, -4), 'View map in 3D', ...BUTTON_TITLE_ORDER.slice(-4)]);
     });
 
     // Weather-sound toggle (owner ruling 2026-12-10): host-gated like the 3D
@@ -392,12 +394,29 @@ describe('HexMapToolbar', () => {
         expect(onToggle).toHaveBeenCalledTimes(2);
     });
 
-    // The isLocalhost prop defaults to false (safe read-only state): a host
-    // that forgets to pass it must get the hidden editor cluster.
-    it('defaults a host-less render to the hidden (read-only) state', () => {
-        const noHost = { ...props };
-        delete noHost.isLocalhost;
-        render(<HexMapToolbar {...noHost} />, { container });
-        expect(screen.queryByTitle(TOOL_TITLES[TOOL_PAINT])).not.toBeInTheDocument();
+    // Big-picture atlas toggle (map-campaign-weave §4): host-gated like the
+    // 3D/weather buttons, but a read-only view feature — every origin gets
+    // it. Face mirrors the bigPicture boolean (label copy + aria-pressed +
+    // .active); one click fires the handler once. The hook's on/off state
+    // machine is owned by usePoiWeave.test.js and the framing math by
+    // hexViewMath.test.js — here: the toolbar button contract only.
+    it('renders the big-picture toggle only when the host supplies the handler, with a committed face', () => {
+        renderToolbar();
+        expect(screen.queryByRole('button', { name: /big-picture mode/i })).not.toBeInTheDocument();
+
+        const onToggle = vi.fn();
+        renderToolbar({ onToggleBigPicture: onToggle, bigPicture: false });
+        const closed = screen.getByRole('button', { name: 'Big-picture mode — frame the whole journey' });
+        expect(closed).toHaveAttribute('aria-pressed', 'false');
+        expect(closed).not.toHaveClass('active');
+        fireEvent.click(closed);
+        expect(onToggle).toHaveBeenCalledTimes(1);
+
+        renderToolbar({ onToggleBigPicture: onToggle, bigPicture: true });
+        const open = screen.getByRole('button', { name: 'Exit big-picture mode' });
+        expect(open).toHaveAttribute('aria-pressed', 'true');
+        expect(open).toHaveClass('active');
+        fireEvent.click(open);
+        expect(onToggle).toHaveBeenCalledTimes(2);
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 /**
  * sleepHandler.test.js — FAMILY QUAD seam map (Sleep / shake-awake family, queue #1957–#1959)
  *
@@ -159,15 +159,11 @@ describe('sleepHandler.handle', () => {
     });
   });
 
-  describe('target selection', () => {
-    it('skips the caster and processes the other creatures in encounter order', async () => {
-      getCombatContext.mockResolvedValue(baseCombatContext);
-      npcRollSuccess();
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null, []);
-
-      expect(loggedEntries('save_result').map(e => e.targetName)).toEqual(['Thug 1', 'Zombie 1']);
-    });
+  describe('target selection and DC resolution', () => {
+    // Caster-skip + encounter order are pinned by the staging test below:
+    // stageSleepTargets receives exactly ['Thug 1', 'Zombie 1'] in order, and
+    // a non-skipped caster (type 'player') would fall into the un-prompted
+    // player-save lane and throw — exclusion is structurally enforced.
 
     it('restricts processing to metaCtx.selectedTargets when provided', async () => {
       getCombatContext.mockResolvedValue(baseCombatContext);
@@ -178,26 +174,49 @@ describe('sleepHandler.handle', () => {
       expect(loggedEntries('save_result').map(e => e.targetName)).toEqual(['Thug 1']);
     });
 
-    it('prefers metaCtx.spellSaveDc over buildSaveDc', async () => {
+    it.each([
+      ['prefers metaCtx.spellSaveDc', { spellSaveDc: 19 }, 19, true],
+      ['falls back to buildSaveDc when metaCtx.spellSaveDc is absent', undefined, 13, false],
+    ])('resolves the save DC: %s', async (_label, metaCtx, dc, preferMeta) => {
       getCombatContext.mockResolvedValue(baseCombatContext);
       npcRollSuccess();
+      buildSaveDc.mockReturnValue(13);
 
-      await handle(makeAction({}, { spellSaveDc: 19 }), makePlayerStats(), campaignName, null, []);
+      const result = await handle(makeAction({}, metaCtx), makePlayerStats(), campaignName, null, []);
 
       const castLog = loggedEntries('ability_use')[0];
-      expect(castLog.description).toBe('TestCaster casts Sleep! 2 target(s) must make a WIS save (DC 19) or become Incapacitated until the end of their next turn.');
-      expect(buildSaveDc).not.toHaveBeenCalled();
+      expect(castLog.description).toBe(`TestCaster casts Sleep! 2 target(s) must make a WIS save (DC ${dc}) or become Incapacitated until the end of their next turn.`);
+      expect(result.payload.description).toBe(`Sleep (DC ${dc}): 0 Incapacitated until end of next turn, 2 succeeded.`);
+      if (preferMeta) {
+        expect(buildSaveDc).not.toHaveBeenCalled();
+      } else {
+        expect(buildSaveDc).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ name: 'TestCaster' }));
+      }
     });
   });
 
   describe('immunity gate', () => {
-    it('auto-succeeds immune creatures with the exact rollback shape, no roll, no prompt', async () => {
-      getCombatContext.mockResolvedValue(baseCombatContext);
-      npcRollFail();
-      isSleepImmune.mockImplementation(async (_cn, creature) => creature.name === 'Zombie 1');
+    it('auto-succeeds immune NPCs and players with characters passthrough — no roll, no prompt, excluded from staging', async () => {
+      getCombatContext.mockResolvedValue({
+        creatures: [
+          { name: 'Thug 1', type: 'npc', monsterType: 'Humanoid', saveBonuses: { wis: 0 } },
+          { name: 'Zombie 1', type: 'npc', monsterType: 'Undead' },
+          { name: 'Elf', type: 'player' },
+          { name: 'TestCaster', type: 'player', gridX: 5, gridY: 10 },
+        ],
+      });
+      npcRollFail(); // roll 1 — only the non-immune Thug 1 ever rolls
+      isSleepImmune.mockImplementation(async (_cn, creature) => creature.name !== 'Thug 1');
+      const characters = [{ name: 'Elf', computedStats: { name: 'Elf' } }];
 
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null, []);
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null, characters);
 
+      // Player targets are consulted with the characters array; immune ones never prompt.
+      expect(isSleepImmune).toHaveBeenCalledWith(campaignName, expect.objectContaining({ name: 'Elf' }), characters);
+      expect(createSaveListener).not.toHaveBeenCalled();
+      expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
+
+      // Auto-success logs the exact shape with no roll, and rolls nothing into rollback.
       const autoLog = loggedEntries('save_result').find(e => e.targetName === 'Zombie 1');
       expect(autoLog).toMatchObject({
         type: 'save_result',
@@ -219,72 +238,44 @@ describe('sleepHandler.handle', () => {
         appliedDamage: 0,
       });
 
-      // Only Thug 1 staged; the immune target is excluded — and never rolled.
+      // Only the non-immune Thug 1 is staged; both immune targets count as succeeded.
       expect(stageSleepTargets).toHaveBeenCalledTimes(1);
       expect(stageSleepTargets).toHaveBeenCalledWith(campaignName, 'TestCaster', ['Thug 1'], 17);
-      expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
-      expect(result.payload.description).toBe('Sleep (DC 17): 1 Incapacitated until end of next turn, 1 succeeded (1 auto-succeeded).');
-    });
-
-    it('consults isSleepImmune with characters for player targets, never prompting an immune player', async () => {
-      getCombatContext.mockResolvedValue({
-        creatures: [
-          { name: 'Elf', type: 'player' },
-          { name: 'TestCaster', type: 'player' },
-        ],
-      });
-      isSleepImmune.mockResolvedValue(true);
-      const characters = [{ name: 'Elf', computedStats: { name: 'Elf' } }];
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null, characters);
-
-      expect(isSleepImmune).toHaveBeenCalledWith(campaignName, expect.objectContaining({ name: 'Elf' }), characters);
-      expect(createSaveListener).not.toHaveBeenCalled();
-      expect(stageSleepTargets).not.toHaveBeenCalled();
-      expect(result.payload.description).toBe('Sleep (DC 17): 0 Incapacitated until end of next turn, 1 succeeded (1 auto-succeeded).');
+      expect(result.payload.description).toBe('Sleep (DC 17): 1 Incapacitated until end of next turn, 2 succeeded (2 auto-succeeded).');
     });
   });
 
   describe('npc saves (inline auto-roll)', () => {
-    it('auto-rolls a WIS save for NPCs and logs the exact fail shape', async () => {
+    it.each([
+      ['a failed save (roll 1 + bonus 0 < DC)', 0, false, 1],
+      ['a boundary total exactly equal to the DC counts as success (1 + 16 = DC 17)', 16, true, 17],
+    ])('auto-rolls the NPC WIS save: %s', async (_label, saveBonus, success, total) => {
       getCombatContext.mockResolvedValue({
         creatures: [
-          { name: 'Thug 1', type: 'npc', monsterType: 'Humanoid', saveBonuses: { wis: 0 } },
+          { name: 'Thug 1', type: 'npc', monsterType: 'Humanoid', saveBonuses: { wis: saveBonus } },
           { name: 'TestCaster', type: 'player' },
         ],
       });
-      npcRollFail(); // roll 1 + 0 = 1 < 17
-
-      await handle(makeAction(), makePlayerStats(), campaignName, null, []);
-
-      expect(createSaveListener).not.toHaveBeenCalled();
-      const failLog = loggedEntries('save_result').find(e => e.targetName === 'Thug 1');
-      expect(failLog).toMatchObject({
-        success: false,
-        roll: 1,
-        total: 1,
-        saveBonus: 0,
-        saveType: 'WIS',
-        saveDc: 17,
-      });
-      expect(failLog.description).toBe('Thug 1 failed its WIS save (DC 17) against Sleep.');
-    });
-
-    it('counts an NPC save total equal to the DC as a success (>=, bonus included)', async () => {
-      getCombatContext.mockResolvedValue({
-        creatures: [
-          { name: 'Veteran', type: 'npc', monsterType: 'Humanoid', saveBonuses: { wis: 16 } },
-          { name: 'TestCaster', type: 'player' },
-        ],
-      });
-      npcRollFail(); // roll 1 + 16 = 17 — exactly the DC
+      npcRollFail(); // roll 1
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null, []);
 
-      const saveLog = loggedEntries('save_result')[0];
-      expect(saveLog).toMatchObject({ targetName: 'Veteran', success: true, roll: 1, saveBonus: 16, total: 17 });
-      expect(saveLog.description).toBe('Veteran succeeded on its WIS save (DC 17) against Sleep.');
-      expect(result.payload.description).toBe('Sleep (DC 17): 0 Incapacitated until end of next turn, 1 succeeded.');
+      // NPC saves resolve inline — never through a player prompt.
+      expect(createSaveListener).not.toHaveBeenCalled();
+      const saveLog = loggedEntries('save_result').find(e => e.targetName === 'Thug 1');
+      expect(saveLog).toMatchObject({
+        success,
+        roll: 1,
+        total,
+        saveBonus,
+        saveType: 'WIS',
+        saveDc: 17,
+      });
+      expect(saveLog.description).toBe(success
+        ? 'Thug 1 succeeded on its WIS save (DC 17) against Sleep.'
+        : 'Thug 1 failed its WIS save (DC 17) against Sleep.');
+      const affected = success ? 0 : 1;
+      expect(result.payload.description).toBe(`Sleep (DC 17): ${affected} Incapacitated until end of next turn, ${1 - affected} succeeded.`);
     });
 
     it('stages all failed targets in one call with the real DC and logs Incapacitated per target', async () => {
@@ -390,19 +381,6 @@ describe('sleepHandler.handle', () => {
 
       expect(stageSleepTargets).not.toHaveBeenCalled();
       expect(result.payload.description).toBe('Sleep (DC 17): 0 Incapacitated until end of next turn, 2 succeeded.');
-    });
-
-    it('falls back to buildSaveDc when metaCtx.spellSaveDc is absent', async () => {
-      getCombatContext.mockResolvedValue(baseCombatContext);
-      npcRollSuccess();
-      buildSaveDc.mockReturnValue(13);
-
-      const result = await handle(makeAction(), makePlayerStats(), campaignName, null, []);
-
-      expect(buildSaveDc).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ name: 'TestCaster' }));
-      const castLog = loggedEntries('ability_use')[0];
-      expect(castLog.description).toBe('TestCaster casts Sleep! 2 target(s) must make a WIS save (DC 13) or become Incapacitated until the end of their next turn.');
-      expect(result.payload.description).toBe('Sleep (DC 13): 0 Incapacitated until end of next turn, 2 succeeded.');
     });
   });
 

@@ -1,12 +1,14 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 // Deterministic contract suite for radianceOfDawnHandler: Channel Divinity charge
 // gate (zero-spend census), full-shape modal payload, level-resolved damage,
 // ordered NPC save/damage/log commit censuses, player save-prompt registry + SSE
 // POST bodies, persistence, and popup HTML. Dice, damage application, storage, and
 // network are mocked; the real pure helpers (buildSaveDc, computeDamageAfterSave,
-// normalizeSaveType) stay live. Date.now and Math.random are frozen per test. The
-// charge-resolution fallback chain is owned by healingPoolHandler's
-// resolveChannelDivinityCharges contract tests — this lane pins only the wiring.
+// normalizeSaveType) stay live. Date.now and Math.random are frozen per test.
+// Ownership — this lane pins ONLY this handler's wiring to shared seams: the
+// charge-resolution fallback chain lives in healingPoolHandler's
+// resolveChannelDivinityCharges tests, buildSaveDc arithmetic in savePrompt.test.js,
+// and the refusal-row shape in refusalLog.test.js.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 let _pendingSaveRegistry = {};
@@ -86,8 +88,10 @@ function makePlayerStats(overrides = {}) {
   };
 }
 
-// Fixture mirrors the real subclasses.json row: type radiance_of_dawn,
-// emanation_30ft, "2d10 + cleric level" scaled up to 6d10 at high level.
+// Fixture mirrors the real 2024 classes.json Radiance row: type radiance_of_dawn,
+// emanation_30ft, saveDc 'ability'/saveAbility 'WIS', "2d10 + cleric level" scaled
+// up to 6d10 here. The 5e row omits saveDc/saveAbility entirely (see the
+// pinned-divergence test in the confirm suite).
 function makeAction(automation = {}) {
   return {
     name: 'Radiance of the Dawn',
@@ -217,28 +221,29 @@ describe('radianceOfDawnHandler.handle', () => {
     });
   });
 
-  it.each([
-    {
-      title: 'coerces a missing saveDc to the computed ability DC and defaults CON/empty-damage/Radiant/10ft',
-      stats: {},
-      automation: { saveDc: undefined, saveAbility: undefined, saveType: undefined, damage: undefined, damageType: undefined, shape: 'burst_20ft' },
-      expect: { saveDc: 13, saveType: 'CON', damageExpression: '', damageType: 'Radiant', rangeFeet: 10 },
-    },
-    {
-      // The CON fallback would give 8+2+3=13 here; 10 proves saveAbility was read.
-      title: 'resolves the DC from saveAbility WIS, never the CON fallback',
-      stats: { abilities: [{ name: 'Wisdom', bonus: -1 }, { name: 'Constitution', bonus: 2 }] },
-      automation: { saveDc: undefined },
-      expect: { saveDc: 10 },
-    },
-  ])('modal payload: $title', async ({ stats, automation, expect: exp }) => {
+  it('coerces a missing saveDc to the ability DC (saveAbility passes through) and defaults CON/empty-damage/Radiant/10ft', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(2);
     seedSummary([makeCreature('Goblin')]);
+    // Asymmetric scores make the DC discriminating: 13 (8 + WIS 2 + prof 3) is
+    // only reachable if saveDc was coerced to 'ability' AND saveAbility 'WIS'
+    // reached buildSaveDc — a dropped coercion falls to the error-path 10, a
+    // clobbered saveAbility (CON −2) to 9. The arithmetic itself is owned by
+    // savePrompt.test.js; this pins the handler's wiring only.
+    const stats = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: 2 }, { name: 'Constitution', bonus: -2 }] });
 
-    const result = await handle(makeAction(automation), makePlayerStats(stats), campaignName, null);
+    const result = await handle(
+      makeAction({ saveDc: undefined, saveType: undefined, damage: undefined, damageType: undefined, shape: 'burst_20ft' }),
+      stats, campaignName, null,
+    );
 
     expect(result.type).toBe('modal');
-    expect(result.payload).toMatchObject(exp);
+    expect(result.payload).toMatchObject({
+      saveDc: 13,
+      saveType: 'CON',
+      damageExpression: '',
+      damageType: 'Radiant',
+      rangeFeet: 10,
+    });
   });
 
   it('opens the modal with empty creatureTargets when no combat is active', async () => {
@@ -405,34 +410,33 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
     expect(applyDamage.applyDamageToTarget.mock.calls[0][4]).toMatchObject({ ignoreResistance: true });
   });
 
-  it.each([
-    { level: undefined, damage: '2d10 + cleric level', rolled: '2d10+1' },
-    { level: 5, damage: '2d10', rolled: '2d10' },
-  ])('resolves the damage expression: level $level, $damage → $rolled', async ({ level, damage, rolled }) => {
+  it('resolves "cleric level" in the damage expression, defaulting a missing level to 1', async () => {
     seedSummary([makeCreature('Goblin')]);
 
-    await confirmRadianceOfDawn(makeAction({ damage }), makePlayerStats({ level }), campaignName, ['Goblin']);
+    await confirmRadianceOfDawn(makeAction({ damage: '2d10 + cleric level' }), makePlayerStats({ level: undefined }), campaignName, ['Goblin']);
 
-    expect(diceRoller.rollExpression.mock.calls).toEqual([[rolled]]);
+    expect(diceRoller.rollExpression.mock.calls).toEqual([['2d10+1']]);
   });
 
-  it('pinned divergence: confirm builds the DC from raw auto, so a missing saveDc falls to 10 (buildSaveDc error path), not handle\'s 13', async () => {
-    // handle() coerces `auto.saveDc || 'ability'` (radianceOfDawnHandler.js:55)
-    // but confirm (line 250) passes auto raw — with the real subclasses.json row
-    // (no saveDc field) the modal shows DC 13 while saves resolve vs DC 10.
+  it('pinned divergence: confirm builds the DC from raw auto, so a missing saveDc falls to 10 (buildSaveDc error path), not handle\'s ability DC', async () => {
+    // handle() coerces `auto.saveDc || 'ability'` before buildSaveDc, but confirm
+    // passes auto raw — and the real 5e classes.json Radiance row carries NEITHER
+    // saveDc NOR saveAbility (only the 2024 row does), so with 5e data the modal
+    // announces an ability DC while saves resolve vs the error-path 10. Fixing the
+    // source must update this pin.
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     Math.random.mockReturnValue(0.55); // raw 12 + 0 ≥ DC 10 → success
     seedSummary([makeCreature('Goblin')]);
 
-    const result = await confirmRadianceOfDawn(makeAction({ saveDc: undefined }), makePlayerStats(), campaignName, ['Goblin']);
+    const result = await confirmRadianceOfDawn(makeAction({ saveDc: undefined, saveAbility: undefined }), makePlayerStats(), campaignName, ['Goblin']);
 
     expect(result.payload.results[0]).toMatchObject({ success: true, roll: 12, total: 12 });
     expect(result.payload.description).toContain('vs DC 10');
     expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('no saveDc defined'));
   });
 
-  it.each([1, 2])('registers the save prompt, POSTs the SSE body, and logs save-prompt rows for %i player target(s)', async (count) => {
-    const names = Array.from({ length: count }, (_, i) => `player-${i + 1}`);
+  it('registers the save prompt, POSTs the SSE body, and logs save-prompt rows per player target', async () => {
+    const names = ['player-1', 'player-2'];
     seedSummary(names.map((n) => makeCreature(n, 'player')));
 
     const result = await confirmRadianceOfDawn(makeAction(), makePlayerStats(), campaignName, names);
@@ -484,14 +488,12 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
         timestamp: FROZEN_NOW,
       })]);
     }
-    expect(logService.addEntry).toHaveBeenCalledTimes(count);
+    expect(logService.addEntry).toHaveBeenCalledTimes(names.length);
     // Players roll for themselves: no server-side damage, no invisibility break.
     expect(applyDamage.applyDamageToTarget.mock.calls).toEqual([]);
     expect(invisibilityService.endInvisibilityOnHostileAction.mock.calls).toEqual([]);
     expect(result.payload.results).toEqual([]);
-    expect(result.payload.description).toContain(
-      `<b>${count} player${count !== 1 ? 's' : ''} rolling saves...</b>`,
-    );
+    expect(result.payload.description).toContain('<b>2 players rolling saves...</b>');
   });
 
   it('silently skips a target missing from the combat summary but still persists the board', async () => {

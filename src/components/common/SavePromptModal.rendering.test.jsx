@@ -1,12 +1,13 @@
-// @maintained-by-ai 2026-11-27 — rendering lane: full-sentence copy toBe pins vs current source, testid flushes, mock keys mirrored to #1935-#1944, phantoms purged, roster-shape it.each dropped (zero rendering discriminating power)
+// @maintained-by-ai 2026-12-13 — removed 2 vacuous negatives ('Half/No damage on successful save' render nowhere — P1 subsumed them into stakes lines; half/none mutual-exclusivity lives in the real stakes-line pins), consolidated the advantage/disadvantage sentence-badge pair into one it.each
 // SavePromptModal — rendering (panel display face).
 // Static prompt-copy contract, complete sentences pinned byte-exact against
 // the CURRENT SavePromptModal.jsx: overlay/dialog visibility, the header copy,
 // the target/ability/DC sentence (advantage & disadvantage badges folded into
-// the same sentence bytes), the damage-outcome note rows (half / none
-// positives — MA-0367's own 'full' row and its half/none leak-guards are
-// .infernal-wound's), the dual-formula MA-0427 row, and source attribution —
-// including negative paths (what must NOT render).
+// the same sentence bytes), the half/none stakes-line faces with their
+// mutual-exclusivity negatives (MA-0367's 'full' row is .infernal-wound's;
+// the clause builder itself is promptStakes.test.js), the dual-formula
+// MA-0427 row, and source attribution — including negative paths (what must
+// NOT render).
 //
 // Queue-counter census note:
 // promptQueueCounterText is unit-pinned directly in savePromptUtils.test.js
@@ -218,34 +219,37 @@ describe('SavePromptModal — rendering', () => {
 
     // Plain prompt (no flags, no dcSuccess, no sourceName): no badges, no
     // queue counter (the single-prompt null face of promptQueueCounterText),
-    // no damage notes, no source line.
+    // no source line.
     expect(modal.queryByText('(Advantage)')).not.toBeInTheDocument();
     expect(modal.queryByText('(Disadvantage)')).not.toBeInTheDocument();
     expect(document.querySelector('.sp-queue-info')).toBeNull();
-    expect(modal.queryByText('Half damage on successful save')).not.toBeInTheDocument();
-    expect(modal.queryByText('No damage on successful save')).not.toBeInTheDocument();
     expect(document.querySelector('.sp-source')).toBeNull();
   });
 
-  it('folds (Disadvantage) — never (Advantage) — into the prompt sentence for a disadvantaged save', async () => {
+  // The prompt's own flag labels the sentence with EXACTLY ONE badge — the
+  // opposite badge must never appear, even with no aura/dodge/buff sources in
+  // play (the te-driven pre-roll chip is .holy-aura's face; the sentence face
+  // is this lane's).
+  it.each([
+    {
+      trigger: 'subscriber-trigger-disadvantage',
+      sentenceText: 'testTarget3 must make a STR saving throw. (Disadvantage)',
+      absent: '(Advantage)',
+      dc: 'DC 14',
+    },
+    {
+      trigger: 'subscriber-trigger-advantage',
+      sentenceText: 'testTarget5 must make a CHA saving throw. (Advantage)',
+      absent: '(Disadvantage)',
+      dc: 'DC 13',
+    },
+  ])('folds the prompt flag badge into the sentence, never the opposite ($trigger)', async ({ trigger, sentenceText, absent, dc }) => {
     renderModal();
-    const modal = await openPrompt('subscriber-trigger-disadvantage');
+    const modal = await openPrompt(trigger);
 
-    expect(modal.getByText(sentence('testTarget3 must make a STR saving throw. (Disadvantage)'))).toBeInTheDocument();
-    expect(modal.queryByText('(Advantage)')).not.toBeInTheDocument();
-    expect(modal.getByText('DC 14')).toBeInTheDocument();
-  });
-
-  it('folds (Advantage) — never (Disadvantage) — into the prompt sentence for an advantage-flagged save', async () => {
-    renderModal();
-    const modal = await openPrompt('subscriber-trigger-advantage');
-
-    // The prompt's own advantage:true flag labels the sentence even with no
-    // aura/dodge/buff sources in play (the te-driven pre-roll chip is
-    // .holy-aura's face).
-    expect(modal.getByText(sentence('testTarget5 must make a CHA saving throw. (Advantage)'))).toBeInTheDocument();
-    expect(modal.queryByText('(Disadvantage)')).not.toBeInTheDocument();
-    expect(modal.getByText('DC 13')).toBeInTheDocument();
+    expect(modal.getByText(sentence(sentenceText))).toBeInTheDocument();
+    expect(modal.queryByText(absent)).not.toBeInTheDocument();
+    expect(modal.getByText(dc)).toBeInTheDocument();
   });
 
   // ── Damage-outcome notes + source attribution ──

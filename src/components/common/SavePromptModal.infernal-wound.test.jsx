@@ -1,15 +1,17 @@
-// @maintained-by-ai 2026-11-27 — MA-0367 lane: 'full'-row note copy byte pin + reroll cancel seam bracketed at full/half/rawDamage-0; mock keys mirrored to #1935-#1943, phantoms purged, testid/exact-copy flushes
-// SavePromptModal — MA-0367 Infernal Wound: the dc_success "full" note copy and
-// the reroll-success cancel seam in createSubmitSaveResult.
+// @maintained-by-ai 2026-12-13 — trim pass: vacuous "full damage regardless" leak-guard it.each REMOVED (that copy exists nowhere in src; the stakes line is a single DOM element so clauses cannot co-render; per-mode copy byte-pinned in promptStakes.test.js, half/none exclusivity in .rendering.test.jsx); source-element assertion folded into the stakes regex so it pins the modal→builder sourceName wiring; the four cancel-seam legs kept untouched (each kills a distinct mutation)
+// SavePromptModal — MA-0367 Infernal Wound: the dc_success "full" stakes copy
+// and the reroll-success cancel seam in createSubmitSaveResult
+// (`success && rawDamage > 0` → `dcSuccess === 'full'`).
 //
 // Owned HERE:
 // 1) Copy: a dc_success "full" save prompt (Infernal Glaive wound save) must
 //    tell the player honestly that the damage stands in FULL regardless of the
-//    save — never "half damage" / "no damage on a successful save" — because
-//    this save gates only the wound. The "half" and "none" rows must never
-//    leak the MA-0367 full-damage copy. (Positive display of the half/none
-//    notes is already locked in SavePromptModal.rendering.test.jsx.)
-// 2) Cancel seam (SavePromptModal.jsx:653-662, `success && rawDamage > 0`):
+//    save — never "half damage" / "no damage" wording — because this save
+//    gates only the wound. This is also the family's only stakes-line coverage
+//    for a FIGURELESS prompt (the trigger carries no rawDamage; the clause is
+//    selected by dcSuccess alone), and the clause regex pins the
+//    modal→builder sourceName wiring.
+// 2) Cancel seam (createSubmitSaveResult, `success && rawDamage > 0`):
 //    every discriminating leg of the branch, each with its own observable
 //    outcome — full+rawDamage>0+success closes the wound via
 //    cancelInfernalWoundAfterSaveSuccess exactly once and restores NO HP (the
@@ -18,6 +20,10 @@
 //    rawDamage-0 full success skips BOTH legs (the `rawDamage > 0` gate).
 //
 // Owned ELSEWHERE — do not re-add here:
+// - Per-mode stakes COPY byte-pinning (exact clause strings incl. "full")
+//   .................................................. promptStakes.test.js
+// - Half/none rows' own stakes clauses + their mutual exclusivity through
+//   the DOM .......................................... .rendering.test.jsx
 // - Done payloads, hold-until-Done, rolled Next Save advancement, Apply(0)
 //   presentation gate ................................. .actions.test.jsx (#1935)
 // - 5e Dodge arithmetic, CLA-324 against_spell + lastAttack,
@@ -35,7 +41,6 @@
 //   reroll lanes ...................................... .rerolls.test.jsx
 // - Handler contract + wound service internals (te strip, clock cancel,
 //   closed-log) ....................................... infernalWoundService.test.js
-// - Prompt/result-panel copy for the half/none rows ... .rendering.test.jsx
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
@@ -126,8 +131,6 @@ vi.mock('./Subscriber.jsx', () => {
             React.createElement('button', { 'data-testid': testId, onClick: fire(`savePrompt-${data.targetName}`, data) });
         return React.createElement('div', { 'data-testid': 'subscriber' },
             button('trigger-full', { promptId: 'p-full', targetName: 'Torvin', saveType: 'con', saveDc: 12, dcSuccess: 'full', sourceName: 'Infernal Glaive' }),
-            button('trigger-half', { promptId: 'p-half', targetName: 'Torvin', saveType: 'dex', saveDc: 15, dcSuccess: 'half', sourceName: 'Fireball' }),
-            button('trigger-none', { promptId: 'p-none', targetName: 'Torvin', saveType: 'wis', saveDc: 16, dcSuccess: 'none', sourceName: 'Fireball' }),
             button('trigger-full-reroll', { promptId: 'p-full-reroll', targetName: 'Torvin', saveType: 'con', saveDc: 12, dcSuccess: 'full', rawDamage: 10, sourceName: 'Infernal Glaive' }),
             button('trigger-full-zero-reroll', { promptId: 'p-full-zero-reroll', targetName: 'Torvin', saveType: 'con', saveDc: 12, dcSuccess: 'full', rawDamage: 0, sourceName: 'Infernal Glaive' }),
             button('trigger-half-reroll', { promptId: 'p-half-reroll', targetName: 'Torvin', saveType: 'con', saveDc: 12, dcSuccess: 'half', rawDamage: 10, sourceName: 'Fireball' }),
@@ -155,30 +158,21 @@ async function openPrompt(triggerTestId) {
 }
 
 describe('MA-0367 dc_success "full" save prompt copy', () => {
-    it('shows the honest full-damage stakes line (and its wound-gating clause) with source, never reduction wording', async () => {
+    it('full row renders the honest full-damage stakes clause with its named source and never reduction wording', async () => {
         render(<SavePromptModal campaignName={CAMPAIGN} characters={[]} activeMapName={null} />);
         await openPrompt('trigger-full');
 
-        // P1: the unified stakes line carries the full-damage clause (the old
-        // "Full damage regardless — …" note is subsumed by it).
-        expect(screen.getByTestId('prompt-stakes-line')).toHaveTextContent(/damage lands either way — this save decides the additional effect/);
-        expect(screen.getByText(/Source: Infernal Glaive/i)).toBeInTheDocument();
+        // The unified stakes line carries the full-damage clause AND the
+        // prompt's own source name — naming the source inside the regex pins
+        // the modal→builder sourceName wiring (a dropped source would render
+        // "the incoming effect damage lands either way" and still match a
+        // source-less regex). This prompt carries NO rawDamage: the clause is
+        // selected by dcSuccess alone — the figureless-prompt edge no sibling
+        // lane covers.
+        expect(screen.getByTestId('prompt-stakes-line')).toHaveTextContent(/the Infernal Glaive damage lands either way/);
         // Nothing on a "full" row may promise damage reduction of any kind.
         expect(screen.queryByText(/half damage/i)).not.toBeInTheDocument();
         expect(screen.queryByText(/no damage/i)).not.toBeInTheDocument();
-    });
-
-    // Positive display of each row's own note lives in rendering.test.jsx;
-    // this guards only against the MA-0367 copy leaking onto other rows
-    // (kills a dropped/loosened `dcSuccess === 'full'` branch condition).
-    it.each([
-        ['half', 'trigger-half'],
-        ['none', 'trigger-none'],
-    ])('dc_success "%s" rows never render the "full damage regardless" copy', async (_dcSuccess, triggerTestId) => {
-        render(<SavePromptModal campaignName={CAMPAIGN} characters={[]} activeMapName={null} />);
-        await openPrompt(triggerTestId);
-
-        expect(screen.queryByText(/full damage regardless/i)).not.toBeInTheDocument();
     });
 });
 

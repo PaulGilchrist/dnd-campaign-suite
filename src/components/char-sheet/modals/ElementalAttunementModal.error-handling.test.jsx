@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 /**
  * ElementalAttunementModal — ERROR-HANDLING lane.
  *
@@ -18,10 +18,10 @@
  * - .deactivation.test.jsx    — handleResultsClose commit payloads, §39 single-clock order,
  *                                double-commit defect pin, mid-processing unmount inertness.
  * This lane owns ONLY failure behavior: every in-flight addEntry .catch lane the component can
- * actually reach (NPC save / speed reduction / expiration) proves the caught log rejection never
- * strands or rolls back the game-state commit; the loadMapData catch's stranded inert view; and
- * the PINNED unhandled-rejection behavior of the unguarded .then at jsx:477-480 (a future fix
- * adding .catch there flips these pins).
+ * actually reach (NPC save / speed reduction / expiration / attunement refusal) proves the caught
+ * log rejection never strands or rolls back the game-state commit; the loadMapData catch's
+ * stranded inert view; and the PINNED unhandled-rejection behavior of the unguarded .then at
+ * jsx:477-480 (a future fix adding .catch there flips these pins).
  *
  * DELETED (subsumed elsewhere): the prior single mega-test "handles logging, map loading, and
  * expiration errors without crashing" — its speed-reduction case is subsumed by the parameterised
@@ -340,6 +340,38 @@ describe('ElementalAttunementModal — error handling', () => {
             expect(arms).toHaveLength(1);
             expect(props.onClose).toHaveBeenCalledTimes(1);
         });
+
+        it('attunement-refusal log rejection: the caught error is logged and the loud abort keeps zero writes (Close never fires)', async () => {
+            const err = new Error('log-service down');
+            // Isolate the lane: only the refusal row (type 'automation') rejects; the
+            // Fire processing 'roll' log resolves.
+            logService.addEntry.mockImplementation((campaign, entry) =>
+                entry.type === 'automation' ? Promise.reject(err) : Promise.resolve());
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            seedOverlayCombat(combatNpc);
+
+            const props = makeProps({
+                activeOverlay: OVERLAY,
+                // Data hole: no parseable ≥1-minute duration → loud abort before any write.
+                action: Object.freeze({
+                    name: 'Elemental Attunement',
+                    automation: Object.freeze({ type: 'elemental_attunement', casting_time: '1 bonus action' }),
+                }),
+            });
+            render(<ElementalAttunementModal {...props} />);
+            fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
+            const closeBtn = await screen.findByRole('button', { name: /Close/ });
+            fireEvent.click(closeBtn);
+
+            await waitFor(() => expect(consoleSpy).toHaveBeenCalledWith('[ElementalAttunementModal] Error logging attunement refusal:', err));
+            // The refusal catch (jsx:602) swallows the log rejection so the Close handler can
+            // never crash the sheet on a data hole. The abort itself (zero writes, no clock,
+            // no Close) is owned by .duration-clock; here we prove the rejection changes none
+            // of it.
+            expect(cells.size).toBe(0);
+            expect(arms).toHaveLength(0);
+            expect(props.onClose).not.toHaveBeenCalled();
+        });
     });
 
     it('FLAG pinned: loadMapData rejection logs the exact error and strands an INVISIBLE view — no retry, no feedback, zero partial writes', async () => {
@@ -370,10 +402,47 @@ describe('ElementalAttunementModal — error handling', () => {
         expect(cells.size).toBe(0);
     });
 
+    // Both arms share the SAME pin mechanism (unguarded .then at jsx:477-480) and the same
+    // strand assertions; they differ only in the injection point and the write-state
+    // consequence — consolidated 2026-12-13 into one parameterised pair.
+    const diceErr = new Error('dice service unavailable');
+    const persistErr = new Error('persist failed');
+
     describe('FLAG pinned: unguarded .then(setResults) (jsx:477-480) — a rejecting resolve strands the processing view', () => {
-        it('dice rejection before the first target write: no partial writes, exact reason strands UNHANDLED, view stuck on Resolving…', async () => {
-            const diceErr = new Error('dice service unavailable');
-            diceRoller.rollExpression.mockImplementationOnce(() => { throw diceErr; });
+        it.each([
+            {
+                label: 'dice throws before the first target write',
+                injectFailure: () => diceRoller.rollExpression.mockImplementationOnce(() => { throw diceErr; }),
+                expectedRejection: diceErr,
+                assertAfterStrand: () => {
+                    // The throw hit resolveNpcDamageResult BEFORE applyDamage/addEntry/persist:
+                    // zero partial writes to store, log, or summary.
+                    expect(applyDamageToTarget).not.toHaveBeenCalled();
+                    expect(logService.addEntry).not.toHaveBeenCalled();
+                    expect(persistAndNotify).not.toHaveBeenCalled();
+                    expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
+                    expect(cells.size).toBe(0);
+                    // No retry lane exists in the component: exactly one dice roll attempted.
+                    expect(diceRoller.rollExpression).toHaveBeenCalledTimes(1);
+                },
+            },
+            {
+                label: 'persist throws AFTER in-memory mutation (applied damage silently lost)',
+                injectFailure: () => persistAndNotify.mockImplementation(() => { throw persistErr; }),
+                expectedRejection: persistErr,
+                assertAfterStrand: () => {
+                    // DATA-LOSS WINDOW (flagged in header): the 5 fire damage mutated the
+                    // in-memory summary and its log fired, but the persist that would make it
+                    // durable was skipped.
+                    expect(applyDamageToTarget).toHaveBeenCalledWith(combatNpc, 'Goblin1', 5, ['fire'], {
+                        campaignName: CAMPAIGN, characters: [], ignoreResistance: false, attackerName: PLAYER, suppressHpLog: false,
+                    });
+                    expect(logService.addEntry.mock.calls).toHaveLength(1);
+                    expect(logService.addEntry.mock.calls[0][1].rollType).toBe('save-damage');
+                },
+            },
+        ])('$label: exact reason strands UNHANDLED, view stuck on Resolving…', async ({ injectFailure, expectedRejection, assertAfterStrand }) => {
+            injectFailure();
             seedOverlayCombat(combatNpc);
 
             render(<ElementalAttunementModal {...makeProps({ activeOverlay: OVERLAY })} />);
@@ -384,45 +453,12 @@ describe('ElementalAttunementModal — error handling', () => {
                 fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
                 // PIN: exact reason strands on a handler-less chain. A fix adding .catch at
                 // :477-480 routes it back into the component and empties this — flipping the pin.
-                await waitFor(() => expect(rejections).toEqual([diceErr]));
-                expect(rejections[0]).toBe(diceErr);
+                await waitFor(() => expect(rejections).toEqual([expectedRejection]));
+                expect(rejections[0]).toBe(expectedRejection);
                 // Stranded forever: results never commit, auto-summary never fires, no Close.
                 expect(screen.getByText('Resolving DEX saving throws (DC 12)...')).toBeInTheDocument();
                 expect(screen.queryByRole('button', { name: /Close/ })).not.toBeInTheDocument();
-                // The throw hit resolveNpcDamageResult BEFORE applyDamage/addEntry/persist:
-                // zero partial writes to store, log, or summary.
-                expect(applyDamageToTarget).not.toHaveBeenCalled();
-                expect(logService.addEntry).not.toHaveBeenCalled();
-                expect(persistAndNotify).not.toHaveBeenCalled();
-                expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
-                expect(cells.size).toBe(0);
-                // No retry lane exists in the component: exactly one dice roll attempted.
-                expect(diceRoller.rollExpression).toHaveBeenCalledTimes(1);
-            } finally {
-                disarmUnguardedThenGuard();
-            }
-        });
-
-        it('persist rejection AFTER in-memory mutation: applied damage is silently lost, view stuck on Resolving…', async () => {
-            const persistErr = new Error('persist failed');
-            persistAndNotify.mockImplementation(() => { throw persistErr; });
-            seedOverlayCombat(combatNpc);
-
-            render(<ElementalAttunementModal {...makeProps({ activeOverlay: OVERLAY })} />);
-            armUnguardedThenGuard();
-            try {
-                fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
-                await waitFor(() => expect(rejections).toEqual([persistErr]));
-                expect(rejections[0]).toBe(persistErr);
-                expect(screen.getByText('Resolving DEX saving throws (DC 12)...')).toBeInTheDocument();
-                expect(screen.queryByRole('button', { name: /Close/ })).not.toBeInTheDocument();
-                // DATA-LOSS WINDOW (flagged in header): the 5 fire damage mutated the in-memory
-                // summary and its log fired, but the persist that would make it durable was skipped.
-                expect(applyDamageToTarget).toHaveBeenCalledWith(combatNpc, 'Goblin1', 5, ['fire'], {
-                    campaignName: CAMPAIGN, characters: [], ignoreResistance: false, attackerName: PLAYER, suppressHpLog: false,
-                });
-                expect(logService.addEntry.mock.calls).toHaveLength(1);
-                expect(logService.addEntry.mock.calls[0][1].rollType).toBe('save-damage');
+                assertAfterStrand();
             } finally {
                 disarmUnguardedThenGuard();
             }

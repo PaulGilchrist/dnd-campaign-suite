@@ -1,11 +1,12 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // HexMap container wiring — event/command overflow file. Three-way split of the HexMap container tests:
 //   HexMap.test.jsx        — rendering/loading, toolbar, panel open/close, SVG wheel/context/click cleanup,
 //                            POI layer partyPosition prop, drop-to-add-POI.
 //   HexMap.travel.test.jsx — travel-tool destination selection and advanceOneHex logging.
-//   this file              — EventDialog accept/skip/reroll dispatch + logging, force camp / forced march /
-//                            weather reroll dispatch + no-log, POI linked-map probe de-dup & enter gating,
-//                            TravelPanel flag forwarding.
+//   this file              — EventDialog accept/skip/reroll dispatch + logging (including the
+//                            re-roll→challenge_opened row), force camp / forced march / weather
+//                            reroll dispatch + no-log, POI linked-map probe de-dup & enter gating,
+//                            TravelPanel display-state forwarding.
 // EventDialog's own rendering is owned by EventDialog.test.jsx — every accept/skip/reroll click below
 // also proves the dialog is mounted with the wired callbacks, so no separate "dialog appears" tests here.
 // Shed to owners (verified 2026-11-28, no assertions duplicated here):
@@ -367,9 +368,16 @@ describe('HexMap event & command wiring', () => {
             expect(mapsService.loadMapData).toHaveBeenCalledWith('test', 'missing');
             poiLayerProps.current.onPoiEnter(pois[0]);
             await vi.waitFor(() => expect(onPoiEntered).toHaveBeenCalledWith('dungeon-1'));
-            poiLayerProps.current.onPoiEnter(pois[2]); // link failed validation → early return, no list re-check
-            poiLayerProps.current.onPoiEnter(pois[3]); // no linked map
-            await vi.waitFor(() => expect(onPoiEntered).toHaveBeenCalledTimes(1));
+            // The enter gates in handlePoiEnter are SYNCHRONOUS (linkedMap
+            // presence + the validated-set ref), so a POI slipping through must
+            // not even issue the list re-check fetch. Count loadMaps calls once
+            // the validated enter has settled (its promise chain has fully
+            // drained by the waitFor poll) — then the gated POIs must mint none.
+            const rechecksAfterEnter = mapsService.loadMaps.mock.calls.length;
+            poiLayerProps.current.onPoiEnter(pois[2]); // link failed validation → early return
+            poiLayerProps.current.onPoiEnter(pois[3]); // no linked map → early return
+            expect(mapsService.loadMaps).toHaveBeenCalledTimes(rechecksAfterEnter);
+            expect(onPoiEntered).toHaveBeenCalledTimes(1);
             expect(handleUnlinkMap).not.toHaveBeenCalled();
         });
         // Link-free POIs: the empty-Set prop is pinned by HexMap.test.jsx's POILayer props and the
@@ -533,12 +541,54 @@ describe('HexMap event & command wiring', () => {
                 weather, weatherIcon: null, eventType, eventTitle,
             });
         });
+
+        it('a re-roll that lands on a challenge mints challenge_opened beside the event_reroll row', () => {
+            const addEntry = vi.fn();
+            const tm = makeTravelMgmt({
+                isTravelActive: true,
+                pendingEvent: { type: 'skirmish', title: 'Goblin Ambush' },
+                // The hook contract: rerollEvent() returns the fired descriptor
+                // (useTravelManagement — `{ challenge }` when the roll landed on
+                // a skill challenge, null when the pool came up empty).
+                rerollEvent: vi.fn(() => ({
+                    challenge: { id: 'broken-wagon', kind: 'puzzle', title: 'The Broken Wagon', source: 'wander' },
+                })),
+                currentPosition: { col: 12, row: 6 },
+            });
+            useTravelManagement.mockReturnValue(tm);
+            useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
+            useMapLoader.mockReturnValue(makeMapLoader({
+                partyPosition: { col: 10, row: 5 },
+                terrain: { '12,6': 'forest' },
+                weather: { label: 'Cloudy' },
+            }));
+            render(<HexMap campaignName="test" mapName="test-map" />);
+            fireEvent.click(screen.getByTestId('event-reroll'));
+            // Both rows are synchronous and ordered: event_reroll retires the
+            // old event, then challenge_opened speaks the new interrupt (the
+            // row shape is owned by useTravelChallengeControls, real here).
+            expect(addEntry.mock.calls.map(([e]) => e.action)).toEqual(['event_reroll', 'challenge_opened']);
+            expect(addEntry).toHaveBeenNthCalledWith(2, {
+                type: 'travel', action: 'challenge_opened',
+                hex: { col: 12, row: 6 }, terrain: 'forest',
+                weather: 'Cloudy', weatherIcon: null,
+                challengeId: 'broken-wagon', challengeKind: 'puzzle',
+                title: 'The Broken Wagon', source: 'wander',
+                message: 'Challenge opened — "The Broken Wagon".',
+            });
+        });
     });
 
-    describe('TravelPanel and EventDialog mounting', () => {
-        it.each([true, false])('forwards travel state to TravelPanel only while active (isTravelActive=%s)', (isTravelActive) => {
+    describe('TravelPanel display-state forwarding', () => {
+        // The panel's own inactive rendering is owned by TravelPanel.test.jsx and the
+        // committed-face mount gate by HexMap.travel-toggle-adoption.test.jsx (real
+        // useTravelToolSync); the command buttons' wiring is proven by this file's click
+        // tests (camp / forced march / weather reroll) and HexMap.travel.test.jsx
+        // (advance). What only lands here: the container forwards the session's
+        // display state to the panel.
+        it('forwards the travel session display state to TravelPanel', () => {
             useTravelManagement.mockReturnValue(makeTravelMgmt({
-                isTravelActive,
+                isTravelActive: true,
                 horseback: true,
                 forcedMarchHours: 6,
                 dailyBudget: 50,
@@ -546,22 +596,11 @@ describe('HexMap event & command wiring', () => {
                 eventFrequency: 'frequent',
             }));
             render(<HexMap campaignName="test" mapName="test-map" />);
-            if (isTravelActive) {
-                expect(screen.getByTestId('btn-advance')).toBeInTheDocument();
-                expect(screen.getByTestId('btn-camp')).toBeInTheDocument();
-                expect(screen.getByTestId('btn-forced-march')).toBeInTheDocument();
-                expect(screen.getByTestId('btn-reroll-weather')).toBeInTheDocument();
-                expect(screen.getByTestId('event-frequency')).toHaveTextContent('frequent');
-                expect(screen.getByTestId('horseback')).toHaveTextContent('true');
-                expect(screen.getByTestId('forced-march-hours')).toHaveTextContent('6');
-                expect(screen.getByTestId('travel-daily-budget')).toHaveTextContent('50');
-                expect(screen.getByTestId('party-max-exhaustion')).toHaveTextContent('true');
-            } else {
-                expect(screen.queryByTestId('btn-advance')).not.toBeInTheDocument();
-                expect(screen.queryByTestId('event-frequency')).not.toBeInTheDocument();
-            }
-            // No pending event in either case — the dialog stays unmounted.
-            expect(screen.queryByTestId('event-dialog')).not.toBeInTheDocument();
+            expect(screen.getByTestId('event-frequency')).toHaveTextContent('frequent');
+            expect(screen.getByTestId('horseback')).toHaveTextContent('true');
+            expect(screen.getByTestId('forced-march-hours')).toHaveTextContent('6');
+            expect(screen.getByTestId('travel-daily-budget')).toHaveTextContent('50');
+            expect(screen.getByTestId('party-max-exhaustion')).toHaveTextContent('true');
         });
     });
 

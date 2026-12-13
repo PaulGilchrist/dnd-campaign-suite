@@ -1,9 +1,12 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // CLA-384: the confirm leg was unreachable dead code — locked contract is now
 // resource spend (uses OR 5 SP restore) + teleport te marker + refusal logs.
 // Modal payload and log descriptions are pinned full-shape; Date.now is frozen so
 // refusal/ability_use timestamps are deterministic. Damage/save formula legs are
-// owned by the modal + applyDamage lanes, not this handler.
+// owned by the modal + applyDamage lanes, not this handler. Fixtures mirror the
+// verbatim 2024 disk row (restoreCost: 5, no resourceKey); 2026-12-13 trim dropped
+// rows that re-covered branches already pinned (NaN uses — unrepresentable in the
+// JSON store; duplicate custom-restoreCost refusals; duplicate non-area shape).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { handle, applyWarpingImplosion } from './warpingImplosionHandler.js';
@@ -172,10 +175,6 @@ describe('warpingImplosionHandler', () => {
                 uses: null, sp: 10, type: 'modal', hasRemaining: true, canRestore: true,
             },
             {
-                label: 'NaN runtime uses treated as exhausted -> modal via restore',
-                uses: NaN, sp: 10, type: 'modal', hasRemaining: false, canRestore: true,
-            },
-            {
                 label: 'custom restoreCost affordable flips canRestore',
                 uses: 0, sp: 4, restoreCost: 3, type: 'modal', hasRemaining: false, canRestore: true,
             },
@@ -186,10 +185,6 @@ describe('warpingImplosionHandler', () => {
             {
                 label: 'uses exhausted and restore unaffordable -> refusal popup',
                 uses: 0, sp: 2, type: 'popup',
-            },
-            {
-                label: 'custom restoreCost unaffordable -> refusal popup',
-                uses: 0, sp: 2, restoreCost: 3, type: 'popup',
             },
         ])('$label', async ({ uses, sp, restoreCost, features, maxSP, type, hasRemaining, canRestore }) => {
             runtimeState.getRuntimeValue.mockReturnValue(uses);
@@ -287,16 +282,10 @@ describe('warpingImplosionHandler', () => {
                 description: 'Not enough Sorcery Points to restore Warping Implosion. Need 5 SP, you have 2. Nothing spent.',
                 logDescription: 'Warping Implosion refused — 2 Sorcery Points is not enough to restore (needs 5). Nothing spent.',
             },
-            {
-                label: 'custom restoreCost unaffordable',
-                restore: true, uses: 0, sp: 2, restoreCost: 3,
-                description: 'Not enough Sorcery Points to restore Warping Implosion. Need 3 SP, you have 2. Nothing spent.',
-                logDescription: 'Warping Implosion refused — 2 Sorcery Points is not enough to restore (needs 3). Nothing spent.',
-            },
-        ])('refuses with full-shape popup + refused log, spending nothing: $label', async ({ restore, uses, sp, restoreCost, description, logDescription }) => {
+        ])('refuses with full-shape popup + refused log, spending nothing: $label', async ({ restore, uses, sp, description, logDescription }) => {
             runtimeState.getRuntimeValue.mockReturnValue(uses);
             metamagic.getCurrentSorceryPoints.mockReturnValue(sp);
-            const action = restoreCost ? makeAction({ automation: { restoreCost } }) : makeAction();
+            const action = makeAction();
 
             const result = await applyWarpingImplosion(action, makePlayerStats(), campaignName, restore);
 
@@ -323,12 +312,14 @@ describe('warpingImplosionHandler', () => {
         });
 
         it.each([
-            { label: 'default restoreCost 5', restoreCost: undefined, spent: 5 },
+            { label: 'missing restoreCost falls back to 5', restoreCost: undefined, spent: 5 },
             { label: 'custom restoreCost honoured', restoreCost: 3, spent: 3 },
         ])('restore leg spends $spent SP, marks teleport, logs the restore: $label', async ({ restoreCost, spent }) => {
             runtimeState.getRuntimeValue.mockReturnValue(0);
             metamagic.getCurrentSorceryPoints.mockReturnValue(10);
-            const action = restoreCost ? makeAction({ automation: { restoreCost } }) : makeAction();
+            // restoreCost: undefined overrides the fixture's 5 with a MISSING key, so the
+            // default row genuinely exercises the `auto.restoreCost || 5` fallback.
+            const action = makeAction({ automation: { restoreCost } });
 
             const result = await applyWarpingImplosion(action, makePlayerStats(), campaignName, true);
 
@@ -344,7 +335,9 @@ describe('warpingImplosionHandler', () => {
             { label: 'derived default key', resourceKey: undefined, expectedKey: 'warpingImplosionUses' },
             { label: 'explicit resourceKey override', resourceKey: 'customImplosionUses', expectedKey: 'customImplosionUses' },
         ])('uses leg reads and decrements $expectedKey exactly once: $label', async ({ resourceKey, expectedKey }) => {
-            runtimeState.getRuntimeValue.mockReturnValue(1);
+            // Start at 2 so the decrement to 1 proves `currentUses - 1` arithmetic —
+            // a hardcoded 0 would pass a 1→0 pin.
+            runtimeState.getRuntimeValue.mockReturnValue(2);
             const action = resourceKey ? makeAction({ automation: { resourceKey } }) : makeAction();
 
             const result = await applyWarpingImplosion(action, makePlayerStats(), campaignName, false);
@@ -352,7 +345,7 @@ describe('warpingImplosionHandler', () => {
             expect(result).toEqual({ type: 'confirmed', restored: false });
             expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith(playerName, expectedKey, campaignName);
             expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, expectedKey, 0, campaignName);
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, expectedKey, 1, campaignName);
             expect(metamagic.spendSorceryPoints.mock.calls).toEqual([]);
             expect(teDefs.registerTargetEffect).toHaveBeenCalledWith(...TELEPORT_MARKER_ARGS);
         });
@@ -374,7 +367,6 @@ describe('warpingImplosionHandler', () => {
             { label: 'sphere_15ft is an area shape', shape: 'sphere_15ft', dark: true },
             { label: 'shape casing is tolerated', shape: 'Emanation_30ft', dark: true },
             { label: 'single_target is not an area shape', shape: 'single_target', dark: false },
-            { label: 'cone is not an area shape', shape: 'cone_90ft', dark: false },
         ])('darkness dispelled note for area shapes only: $label', async ({ shape, dark }) => {
             runtimeState.getRuntimeValue.mockReturnValue(1);
 

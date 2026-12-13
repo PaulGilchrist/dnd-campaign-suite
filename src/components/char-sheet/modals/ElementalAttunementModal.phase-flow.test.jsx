@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 /**
  * ElementalAttunementModal — PHASE-FLOW lane (the element→targets→processing→summary→close
  * state machine, proven through observable UI: each transition asserts the previous phase's
@@ -33,12 +33,36 @@
  * auto-advance, the no-load skip, the live-store commit, and the surviving-summary UI.
  * The DC-matrix trimmed "missing Wisdom"/"empty abilities" toContain twins of "undefined
  * abilities": all three hit the same `|| 0` branch (jsx:323).
+ * TRIMMED (2026-12-13 pass; no test lost coverage, mock surface + duplicate assertions shrunk):
+ * - applyDamage mirror overrides computeDamageAfterSave / computeDamageAfterResistancesWithDetails
+ *   — PURGED (#1977 mirror-mock canon, same purge as .summary/.npc-save/.player-save): the REAL
+ *   functions are byte-identical on every fixture here (only Fire resolves damage in this lane;
+ *   dcSuccess:'half' both ways; every fixture has empty resistances/immunities so the details fn
+ *   passes rawDamage through). The live-HP-mutating applyDamageToTarget stub STAYS — harness
+ *   engine, not a rules mirror (.summary/.npc-save precedent).
+ * - combatData mock key `setCombatSummaryCache` — PURGED phantom (#1910; the component imports
+ *   getCombatSummary ONLY — same purge as .summary/.npc-save/.player-save).
+ * - CreatureSelectionModal mock KEPT (carry-in audit 2026-12-13): unlike the purged sibling
+ *   lanes, renders here WITHOUT activeOverlay are real — the full-chain and no-summary tests
+ *   drive the targets→creatureSelection branch (jsx:459-472), so the mock is reachable and
+ *   load-bearing. Do NOT purge on the sibling precedent alone.
+ * - Duplicate assertion trims: Fire prompt-payload bytes → .player-save's exact toEqual pins
+ *   (queuePlayerSavePrompt dispatch lane); pending-row exact text → .player-save; summary result
+ *   row NAMES → the byte-exact .npc-save/.summary pins (this lane keeps the row COUNT as
+ *   transition evidence). The committed-STATE view (cells) stays here by mutual delegation —
+ *   .deactivation's flag-order pin cites it, and .deactivation owns the payload/order side.
+ * - FLAKE FIXED (2026-12-13, measured ~1-in-6 before): the full-chain test's all-NPC fixture
+ *   resolved in a microtask, racing the auto-summary flip past the processing-face assertion;
+ *   the chain fixture is now one NPC + one player so the pending gate holds processing STABLY
+ *   (the DC-matrix idiom), and BOTH save-result dispatch sites carry the .player-save flush
+ *   canon (`await act` before dispatch — CI #183/#184 dead-bus race).
  *
- * FLAG (cross-note, owned by .deactivation.test.jsx:300-316): the component does NOT render
- * null after commit — the auto-summary effect (jsx:359-363, `!phase.startsWith('summary')` also
- * matches 'done') flips 'done' back to 'summary', so the summary and its Close button SURVIVE
- * onClose(). The commit-seam test below pins that surviving-summary UI; the duplicate-clock
- * payload consequence is pinned in the deactivation lane.
+ * FLAG (cross-note, owned by .deactivation.test.jsx — line refs de-lined, the pin has moved):
+ * the component does NOT render null after commit — the auto-summary effect (jsx:359-363,
+ * `!phase.startsWith('summary')` also matches 'done') flips 'done' back to 'summary', so the
+ * summary and its Close button SURVIVE onClose(). The commit-seam test below pins that
+ * surviving-summary UI; the duplicate-clock payload consequence is pinned in the deactivation
+ * lane (cite by test name, not line number — it re-lines on every pass).
  * FLAG (this lane): zero-target overlay resolve strands the modal in 'processing' forever —
  * the resolve effect requires selectedTargets.size > 0, so no Close and no summary ever appear.
  * Pinned below; product fix: auto-advance (or surface a Cancel) when the overlay hits nothing.
@@ -48,7 +72,7 @@
  * queries; Math.random pinned (d20 = floor(r*20)+1 = 11); fresh vi.fn onClose per render;
  * mockReset + re-arm per test; findBy idiom; no bare setTimeout, no wall-clock waits.
  */
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ElementalAttunementModal from './ElementalAttunementModal.jsx';
 
@@ -73,11 +97,8 @@ vi.mock('../../../services/dice/diceRoller.js', () => ({
 
 vi.mock('../../../services/rules/combat/applyDamage.js', async (importOriginal) => ({
     ...await importOriginal(),
-    computeDamageAfterSave: vi.fn((damage, success, dcSuccess) => {
-        if (dcSuccess === 'half') return success ? Math.floor(damage / 2) : damage;
-        return damage;
-    }),
-    computeDamageAfterResistancesWithDetails: vi.fn(({ rawDamage }) => ({ finalDamage: rawDamage })),
+    // Harness engine only (rules mirrors purged — #1977 canon, see header): the REAL
+    // computeDamageAfterSave / …ResistancesWithDetails are byte-identical on these fixtures.
     applyDamageToTarget: vi.fn(),
 }));
 
@@ -91,7 +112,6 @@ vi.mock('../../../services/rules/combat/aoeService.js', () => ({
 
 vi.mock('../../../services/encounters/combatData.js', () => ({
     getCombatSummary: vi.fn(() => null),
-    setCombatSummaryCache: vi.fn(),
 }));
 
 vi.mock('../../../services/ui/logService.js', () => ({
@@ -110,6 +130,8 @@ vi.mock('../../../services/maps/mapsService.js', () => ({
     loadMapData: vi.fn(() => Promise.resolve(null)),
 }));
 
+// KEPT (not purged like the sibling lanes): this lane renders WITHOUT activeOverlay, so the
+// targets→creatureSelection branch is reachable and the full-chain test drives this face.
 vi.mock('./shared/CreatureSelectionModal.jsx', () => ({
     default: vi.fn(({ title, icon, targets, description, note, confirmLabel, confirmIcon: _ci, onConfirm, onSkip }) => (
         <div className="sp-overlay" onClick={onSkip}>
@@ -174,10 +196,14 @@ const goblinFixture = Object.freeze({
         Object.freeze({ name: 'Goblin1', type: 'npc', currentHp: 7, maxHp: 7, saveBonuses: Object.freeze({ dex: 2 }), resistances: Object.freeze([]), immunities: Object.freeze([]) }),
     ]),
 });
-const pairFixture = Object.freeze({
+// Chain fixture: one NPC + one player. The NPC resolves in-flight while the player's prompt
+// holds the processing face STABLY — an all-NPC chain resolves in a microtask and races the
+// auto-summary flip (measured flake ~1-in-6 runs; same stable-processing idiom the
+// DC-matrix describe uses).
+const chainFixture = Object.freeze({
     creatures: Object.freeze([
         goblinFixture.creatures[0],
-        Object.freeze({ name: 'Goblin2', type: 'npc', currentHp: 6, maxHp: 6, saveBonuses: Object.freeze({ dex: 0 }), resistances: Object.freeze([]), immunities: Object.freeze([]) }),
+        Object.freeze({ name: 'Player1', type: 'player', currentHp: 10, maxHp: 10, saveBonuses: Object.freeze({ dex: 3 }), resistances: Object.freeze([]), immunities: Object.freeze([]) }),
     ]),
 });
 const playerFixture = Object.freeze({
@@ -229,7 +255,7 @@ describe('ElementalAttunementModal phase flow', () => {
 
     describe('full chain element→selection→processing→summary→close', () => {
         it('walks the whole state machine in order — every transition removes the previous phase\'s controls', async () => {
-            combatData.getCombatSummary.mockReturnValue(pairFixture);
+            combatData.getCombatSummary.mockReturnValue(chainFixture);
             const props = makeProps();
             render(<ElementalAttunementModal {...props} />);
 
@@ -250,24 +276,33 @@ describe('ElementalAttunementModal phase flow', () => {
             // The enumeration consumed the fixture's two creatures.
             expect(screen.getByTestId('cs-modal-target-count').textContent).toBe('2');
 
-            // TRANSITION creatureSelection→processing on Activate.
+            // TRANSITION creatureSelection→processing on Activate. The player target holds
+            // the processing face STABLY behind the pending gate (no auto-summary race).
             fireEvent.click(screen.getByRole('button', { name: 'Activate' }));
             expect(await screen.findByText('Resolving DEX saving throws (DC 12)...')).toBeInTheDocument();
+            expect(screen.getByText('Waiting for save roll...', { selector: 'em' })).toBeInTheDocument();
             expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
             expect(screen.queryByRole('button', { name: 'Activate' })).not.toBeInTheDocument();
 
-            // TRANSITION processing→summary once both NPCs resolve.
+            // TRANSITION processing→summary once the outstanding player save resolves.
+            const [, prompt] = savePromptService.sendSavePrompt.mock.calls[0];
+            // Flush canon (.player-save CI #183/#184): the save-result listener registers in
+            // a passive effect keyed on pendingPrompts — flush it before dispatching or the
+            // event hits a bus nobody listens on (measured flake without this flush).
+            await act(async () => {});
+            fireEvent(window, new CustomEvent('save-result', {
+                detail: { promptId: prompt.promptId, roll: 20, total: 23, saveBonus: 3, success: true, rawDamage: 5 },
+            }));
             const summaryHeader = await screen.findByText('Elemental Attunement (Fire) — Results');
             expect(summaryHeader).toBeInTheDocument();
             expect(screen.getByText('Save DC 12 DEX')).toBeInTheDocument();
             // Previous phase's controls are GONE.
             expect(screen.queryByText('Resolving DEX saving throws (DC 12)...')).not.toBeInTheDocument();
-            expect(screen.queryByText('All targets resolved.')).not.toBeInTheDocument();
-            // Both fixture targets surfaced as result rows in the summary.
+            expect(screen.queryByText('Waiting for save roll...', { selector: 'em' })).not.toBeInTheDocument();
+            // Both fixture targets surfaced as result rows (COUNT is the transition evidence;
+            // exact row bytes/names are the .npc-save/.summary lanes' byte-pins).
             const resultLines = document.querySelectorAll('.aoe-results > div');
             expect(resultLines).toHaveLength(2);
-            expect(resultLines[0]).toHaveTextContent('Goblin1');
-            expect(resultLines[1]).toHaveTextContent('Goblin2');
 
             // TRANSITION summary→close: onClose fires exactly once per tap.
             fireEvent.click(screen.getByRole('button', { name: /Close/ }));
@@ -276,7 +311,7 @@ describe('ElementalAttunementModal phase flow', () => {
     });
 
     describe('processing→summary seam', () => {
-        it('overlay with no mapName auto-advances to summary, commits through the LIVE store on Close — FLAG: summary and Close survive onClose (see .deactivation.test.jsx:300)', async () => {
+        it('overlay with no mapName auto-advances to summary, commits through the LIVE store on Close — FLAG: summary and Close survive onClose (duplicate-clock consequence pinned in .deactivation.test.jsx, by test name)', async () => {
             aoeService.getAffectedCreatures.mockReturnValue([{ creature: goblinFixture.creatures[0] }]);
             const props = makeProps({ activeOverlay: OVERLAY });
             render(<ElementalAttunementModal {...props} />);
@@ -316,18 +351,18 @@ describe('ElementalAttunementModal phase flow', () => {
             render(<ElementalAttunementModal {...props} />);
             fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
 
-            // Pending: exact waiting row, no summary, no escape hatch while gated.
+            // Pending: waiting row renders, no summary, no escape hatch while gated
+            // (exact pending-row bytes are .player-save's pin).
             expect(await screen.findByText('Waiting for save roll...', { selector: 'em' })).toBeInTheDocument();
-            expect(document.querySelector('.abjure-result-pending')).toHaveTextContent('Player1: Waiting for save roll...');
             expect(screen.queryByText('Elemental Attunement (Fire) — Results')).not.toBeInTheDocument();
             expect(screen.queryByRole('button', { name: /Close/ })).not.toBeInTheDocument();
 
-            // Resolve the ONE prompt the component actually sent (identity of its own promptId).
-            expect(savePromptService.sendSavePrompt).toHaveBeenCalledTimes(1);
-            const [promptCampaign, prompt] = savePromptService.sendSavePrompt.mock.calls[0];
-            expect(promptCampaign).toBe(CAMPAIGN);
-            expect(prompt.targetName).toBe('Player1');
-
+            // Resolve the ONE prompt the component actually sent (payload bytes are
+            // .player-save's exact pins; here we only need its own promptId identity).
+            const [, prompt] = savePromptService.sendSavePrompt.mock.calls[0];
+            // Flush canon (.player-save CI #183/#184): listener registers in a passive
+            // effect — flush before dispatching or the event hits a dead bus.
+            await act(async () => {});
             fireEvent(window, new CustomEvent('save-result', {
                 detail: { promptId: prompt.promptId, roll: 20, total: 23, saveBonus: 3, success: true },
             }));
@@ -351,7 +386,6 @@ describe('ElementalAttunementModal phase flow', () => {
             expect(props.onClose).not.toHaveBeenCalled();
             // Still exactly the processing phase — nothing advanced, nothing closed.
             expect(screen.getByText('Resolving DEX saving throws (DC 12)...')).toBeInTheDocument();
-            expect(document.querySelector('.abjure-result-pending')).toHaveTextContent('Player1: Waiting for save roll...');
         });
 
         it('FLAG: an overlay that affects nobody strands the modal in processing — no results, no note, no Close, zero logs', async () => {

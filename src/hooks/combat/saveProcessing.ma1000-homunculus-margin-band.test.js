@@ -1,31 +1,40 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // MA-1000: Homunculus Bite fail-margin bands — the rider-only composite save
 // chip (MA-0560 fork, MA-1000 guard fix) rides applyDamagelessSaveConditions
 // with saveConditions ['poisoned'] (shallow-band-only save_effect, MA-0639
 // twin layout) + structured context.saveMargin {failsBy:5, also:'unconscious'}
 // derived LIVE from the monsters.json Homunculus row through the real
-// processSaveRoll seam. This file owns ONLY the live-row band adjudication
-// (per the cite-skip in MonsterCardModal.ma1000-homunculus-bite-save-rider):
-// shallow fail → POISONED only (the §214 no-over-grant holds end-to-end);
-// deep fail at the boundary → Poisoned + Unconscious on ONE merged clock at
-// the AUTHORED duration ("1 minute" ⇒ the FINITE 10-round owner-law count at
-// 1 round = 6 seconds + the until:combat sweep marker — 2026-11-29 duration-
-// law reversion of the retired ×10 laundering AND of the 2026-10 Infinity
-// sentinel),
-// zero save-leg damage (§410: autoDamageFormula null);
-// success → zero grants, zero clock.
+// processSaveRoll seam; the merged clock's duration ('1 minute') is harvested
+// by parseSaveMarginClause from the row DESCRIPTION — the fallback lane the
+// parser unit test owns. This file owns ONLY the live-row band adjudication
+// (per the cite-skip in MonsterCardModal.ma1000-homunculus-bite-save-rider),
+// as ONE parameterized band matrix:
+// - shallow fail → POISONED only (the §214 no-over-grant holds end-to-end);
+// - deep fail at the boundary → Poisoned + Unconscious on ONE merged clock at
+//   the AUTHORED duration ("1 minute" ⇒ the FINITE 10-round owner-law count
+//   at 1 round = 6 seconds + the until:combat sweep marker — 2026-11-29
+//   duration-law reversion of the retired ×10 laundering AND of the 2026-10
+//   Infinity sentinel);
+// - every band: zero save-leg damage (§410: autoDamageFormula null);
+// - success → zero grants, zero clock.
+// 2026-12-13 trim: the three former per-band tests collapsed into this
+// matrix; the dropped assertions are byte-locked in sibling files, not
+// weakened — disk row + parsed margin (modal test), grant-log prose/meta +
+// generic band/rider mechanics + the '1 minute'⇒10/combat encoding on
+// Thri-Kreen (save-margin-rider), parser contract (MonsterCardHelpers).
 // Delegated elsewhere, not re-anchored here:
 // - disk-row byte lock + save transport (DC/CON/save_margin/saveConditions):
 //   MonsterCardModal.ma1000-homunculus-bite-save-rider.test.js
-// - parseSaveMarginClause unit contract: MonsterCardHelpers.save-margin.test.js
-// - generic rider mechanics (boundary ≥ gate, margin-10 beyond-band prose +
-//   merged clock, clauseless byte-inert, immunity, no-double-grant):
+// - parseSaveMarginClause unit contract (incl. the description-duration
+//   fallback this row exercises): MonsterCardHelpers.save-margin.test.js
+// - generic rider mechanics (boundary ≥ gate, merged-clock prose, clauseless
+//   byte-inert, immunity, no-double-grant):
 //   saveProcessing.save-margin-rider.test.js
-// - damage-bearing save leg contrast: saveProcessing.ma1351-pseudodragon-sting-margin.test.js
+// - damage-bearing save leg contrast:
+//   saveProcessing.ma1351-pseudodragon-sting-margin.test.js
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const runtimeStore = {};
-const conditionLogs = [];
 
 vi.mock('../runtime/useRuntimeState.js', () => ({
     getRuntimeValue: (name, key) => runtimeStore[`${name}.${key}`],
@@ -46,7 +55,7 @@ vi.mock('../../services/automation/common/savePrompt.js', () => ({
 }));
 
 vi.mock('../../services/ui/logService.js', () => ({
-    addEntry: (campaignName, entry) => { conditionLogs.push(entry); return Promise.resolve(); },
+    addEntry: () => Promise.resolve(),
 }));
 
 vi.mock('../../services/encounters/combatData.js', () => ({
@@ -102,9 +111,10 @@ const ATTACKER = 'Homunculus 1';
 const TARGET = 'Bandit 1';
 
 // Live monsters.json row — the disk row buildAbilitySaveRollContext arms into
-// the rider-only save-chip context (saveDamageFormula null: rider-only fork).
+// the rider-only save-chip context (autoDamageFormula null: rider-only fork).
 // Byte-lock of this row lives in the modal test; here it is the integration
-// subject. The deep-band anchor below fails loudly if the row ever drifts.
+// subject — the band matrix below derives its totals and clock legs from the
+// LIVE parse, so row drift fails here too.
 const biteRow = JSON.parse(readFileSync('public/data/monsters.json', 'utf8'))
     .find(m => m.name === 'Homunculus').actions.find(a => a.name === 'Bite');
 const SAVE_DC = biteRow.save_dc;
@@ -140,64 +150,56 @@ async function resolveNpcSave(total) {
     });
 }
 
-const appliedLogs = () => conditionLogs.filter(e => e.type === 'condition' && e.action === 'applied');
-
 beforeEach(() => {
     vi.clearAllMocks();
     for (const k of Object.keys(runtimeStore)) delete runtimeStore[k];
-    conditionLogs.length = 0;
 });
 
 describe('MA-1000 Homunculus Bite margin bands (live row through the real save seam)', () => {
-    it(`shallow fail by 3 (total ${SAVE_DC - 3}): POISONED only — no Unconscious over-grant, no clock, no damage`, async () => {
-        await resolveNpcSave(SAVE_DC - 3);
+    it.each([
+        {
+            label: 'shallow fail by 3: POISONED only — no Unconscious over-grant (§214), no clock',
+            total: SAVE_DC - 3,
+            conditions: ['poisoned'],
+            clocks: 0,
+            expiry: null,
+        },
+        {
+            label: `deep fail at the boundary, margin exactly ${MARGIN.failsBy}: Poisoned + Unconscious, ONE merged owner-law clock`,
+            total: SAVE_DC - MARGIN.failsBy,
+            conditions: ['poisoned', 'unconscious'],
+            clocks: 1,
+            // Owner duration law (AGENTS.md restated 2026-11-29): the authored
+            // "1 minute" ⇒ FINITE 10 rounds (minutes × 10 at 1 round = 6
+            // seconds) + the until:'combat' sweep marker — never Infinity,
+            // never a laundered constant.
+            expiry: { rounds: 10, until: 'combat' },
+        },
+        {
+            label: 'success: zero grants, zero clock',
+            total: SAVE_DC,
+            conditions: undefined,
+            clocks: 0,
+            expiry: null,
+        },
+    ])('$label — and NO save-leg damage (§410)', async ({ total, conditions, clocks, expiry }) => {
+        await resolveNpcSave(total);
 
-        expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['poisoned']);
-        expect(appliedLogs().map(e => e.condition)).toEqual(['Poisoned']);
-        expect(runtimeStore[`${TARGET}.activeConditionMeta`].poisoned).toMatchObject({ source: ATTACKER });
-        expect(addExpiration).not.toHaveBeenCalled();
+        expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(conditions);
+        expect(addExpiration).toHaveBeenCalledTimes(clocks);
+        // §410: the rider-only save chip pays NO damage on every band.
         expect(applyDamageToTarget).not.toHaveBeenCalled();
-    });
-
-    it('deep fail at the boundary, margin exactly 5: row anchor + Poisoned + Unconscious, ONE merged owner-law clock (authored 1 minute ⇒ finite 10 rounds + until:combat marker) — NO damage (§410)', async () => {
-        // MA-1000 disk anchor: the bands below only mean what they say if the
-        // structured margin is armed as authored (full byte-lock: modal test).
-        expect(MARGIN).toEqual({ failsBy: 5, also: 'unconscious', duration: '1 minute' });
-
-        await resolveNpcSave(SAVE_DC - MARGIN.failsBy);
-
-        expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['poisoned', 'unconscious']);
-        expect(runtimeStore[`${TARGET}.activeConditionMeta`].unconscious).toMatchObject({ source: ATTACKER });
-        const uncons = appliedLogs().find(e => e.condition === 'Unconscious');
-        expect(uncons.sourceName).toBe(ATTACKER);
-        expect(uncons.sourceAbility).toBe('Bite');
-        expect(uncons.description).toMatch(/failed the save by 5/);
-        expect(addExpiration).toHaveBeenCalledTimes(1);
-        expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-            attackerName: ATTACKER,
-            targetName: TARGET,
-            campaignName,
-            // Owner duration law (AGENTS.md restated 2026-11-29): "1 minute"
-            // ⇒ FINITE 10 rounds (minutes × 10 at 1 round = 6 seconds) + the
-            // until:'combat' sweep marker — never Infinity, never a laundered
-            // constant.
-            rounds: 10,
-            until: 'combat',
-            effects: [
-                { type: 'condition', condition: 'poisoned' },
-                { type: 'condition', condition: MARGIN.also },
-            ],
-        }));
-        expect(applyDamageToTarget).not.toHaveBeenCalled();
-        expect(conditionLogs.filter(e => e.type === 'roll' && e.rollType === 'save-damage')).toHaveLength(0);
-    });
-
-    it(`success (total ${SAVE_DC}): zero grants, zero clock, zero damage`, async () => {
-        await resolveNpcSave(SAVE_DC);
-
-        expect(runtimeStore[`${TARGET}.activeConditions`]).toBeUndefined();
-        expect(appliedLogs()).toHaveLength(0);
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(applyDamageToTarget).not.toHaveBeenCalled();
+        if (expiry) {
+            expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+                attackerName: ATTACKER,
+                targetName: TARGET,
+                campaignName,
+                ...expiry,
+                effects: [
+                    { type: 'condition', condition: 'poisoned' },
+                    { type: 'condition', condition: MARGIN.also },
+                ],
+            }));
+        }
     });
 });

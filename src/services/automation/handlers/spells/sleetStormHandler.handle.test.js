@@ -1,12 +1,12 @@
-// @maintained-by-ai 2026-11-27 — IMPROVE-AND-TRIM pass: 24→14 cases (failed-save application tests merged into one ordered full write/addExpiration/log census; *Once summary chains → counter-based persistent reads; success-leg pins folded into the no-application guard; duration-verbatim legs folded into the tracking/duration pins; undefined-duration same-branch twin removed; frozen Date.now literal timestamps; DISTINCTIVE contradicted fixture DCs (buildSaveDc 17 vs spellAbilities 13 vs automation 8) and automation saveType 'CON' vs hardcoded 'DEX' bytes to prove derivation; header line refs re-verified vs current bytes; #1822 minutes×10 honest-bytes cite placed)
+// @maintained-by-ai 2026-12-13 — IMPROVE-AND-TRIM pass: 14→14 cases (all distinct branches kept; one assertion STRENGTHENED — already-tracked concentration-list guard now pins non-vacuity that the prone application still lands; two redundant assertions trimmed — '1_minute' verbatim-duration leg delegated to the unknown-duration test (same `auto.duration ||` branch), sanitize-test mapName tail delegated to the full-payload tracking pin; header de-staled vs current bytes — handle L36-179 / applySleetStormProneTarget L188-290, #1822 DURATION-POLICY divergence marked RESOLVED (source now runs the canonical clauseDurationRounds/clauseDurationClock parsers, zoneDurationClock.js deliberately unmocked), stale Infinity/no-rounds claim replaced with the {10,'combat'} backstop, dispatch/consumer line refs re-verified (index.js:561/:539, expireStaleEffects.js:42-57, clearExpirationEffects.js:583/:632, greaseAreaSaveHandler.js:30-36/:143-147), writeTargetEffectsBucket indirection noted, mock-factory export refs re-audited 2026-12-13)
 // ── sleetStorm QUARTET seam map (shared subject: sleetStormHandler.js) ──
 // lane (this) — #1961 .handle CAST-TIME: application/tracking/duration-
-//   expiration/concentration-registration of handle() (L25-158) +
-//   applySleetStormProneTarget internals (L167-269): exact-array condition
+//   expiration/concentration-registration of handle() (L36-179) +
+//   applySleetStormProneTarget internals (L188-290): exact-array condition
 //   writes, activeConditionMeta merge, addTargetResult failure, addExpiration
 //   shapes, breakConcentration, condition/concentration_lost/save_result(fail)
 //   logs, tracking-key write, duration→rounds parsing,
-//   registerSpellConcentration (areaSpellUtils.js:25-34 LIVE).
+//   registerSpellConcentration (areaSpellUtils.js:25-32 LIVE).
 // RAW check (2024 Essentials, verified at sleetStormHandler.js): weather area
 //   spell, Concentration ≤ 1 minute, DEX save (NOT CON), ZERO damage on every
 //   addTargetResult, fail = Prone + concentration loss. Turn-based: expiration
@@ -24,47 +24,54 @@
 //     addTargetResult-success). NOT pinned positively here.
 //   #1963 .test (main) — early returns, target selection, prompt shape
 //     (heightenTarget), isProneImmune + its addEntry rejection.
-// Consumed/liveness (re-verified 2026-11-27 vs current bytes):
-//   LIVE: dispatch 'sleet_storm' (index.js:585) AND 'sleet_storm_area_save'
-//     (index.js:558) → handle(); tracking key consumed by
+// Consumed/liveness (re-verified 2026-12-13 vs current bytes):
+//   LIVE: dispatch 'sleet_storm' (index.js:561) AND 'sleet_storm_area_save'
+//     (index.js:539) → handle(); tracking key consumed by
 //     expireStaleEffects.js:42-57 → processSleetStormAreaSave (areaSave lane);
 //     {type:'condition'} expiration consumed by clearExpirationEffects.js
-//     EXPIRATION_HANDLERS 'condition' (:557 → removeConditionWithExpiryLog;
+//     EXPIRATION_HANDLERS 'condition' (:583 → removeConditionWithExpiryLog;
 //     header previously cited a drifted :447/removeConditionEverywhere pair);
-//     no-rounds entry → expiryRounds Infinity (expirationQueue.js:23) — prone
-//     clears only via that seam, never a clock.
+//     the prone entry now carries a {10,'combat'} BACKSTOP clock (G2 D1=B,
+//     below) — no no-rounds/Infinity shape remains in this lane.
 //   WIRED (2026-11-19, owner "WIRE IT"): remove_sleet_storm_area PRODUCED
-//     L72-76 → consumed by clearExpirationEffects.js:599 (nulls the
+//     :93-97 → consumed by clearExpirationEffects.js:632 (nulls the
 //     `_sleetStorm_<caster>` zone tracking; pinned by
 //     clearExpirationEffects.grease-sleet-zone-expiry.test.js).
 //   PENDING-WIRING (pin contract-preservation, honest):
-//     • _sleetStorm_concentration_<caster> loss-list PRODUCED L219-225/
-//       L328-334, consumed NOWHERE (unchanged by the zone-clock wiring).
-// DURATION POLICY (#1822 owner-pending divergence, per #1891 carry): the
-//   '1_minute'→10 rounds minutes×10 encoding (sleetStormHandler.js:64-70) is
-//   the retired recipe — AGENTS.md canon: ≥1-minute durations are combat-
-//   scoped (cleared by new initiative/short/long rest), never a minutes×10
-//   countdown. Pinned as HONEST BYTES with the cite at the pin site; the
-//   grease twin (#1922, source :106-112) carries the family's first face with
-//   byte-distinct wording — sleet's face stays separately pinned. Source not
-//   fixed here; contract preservation, not re-specification.
+//     • _sleetStorm_concentration_<caster> loss-list PRODUCED :240-246/
+//       :349-355, consumed NOWHERE (grep-verified 2026-12-13).
+// DURATION POLICY (#1822 divergence RESOLVED 2026-11-29): the handler parses
+//   auto.duration via the CANONICAL owner-law parsers clauseDurationRounds /
+//   clauseDurationClock (sleetStormHandler.js:84-91) — ≥1-minute '1_minute'
+//   ⇒ finite minutes×10 count + sweepClassForRounds ladder marker
+//   ({10,'combat'}); sub-minute N_rounds ⇒ finite passthrough, until:null;
+//   unparseable/indefinite ⇒ NO clock (MA-1215). The per-target Prone leg
+//   carries its own {10,'combat'} BACKSTOP clock (:217-219, G2 D1=B owner
+//   ruling 2026-11-29); concentration stays the primary ender. The grease
+//   twin (#1922, greaseAreaSaveHandler.js zoneDurationRounds :30-36 + arm
+//   :143-147) carries the family's first face with byte-distinct wording —
+//   sleet's face stays separately pinned here.
 // PROSE/SAVE-TYPE verdict (#1892 carry, handle-lane side): handle() HARDCODES
-//   'DEX' everywhere — storeSpellLastAttack :45, tracking write :57,
-//   createSaveListener :103, save_result logs :135/:243 — it never reads
+//   'DEX' everywhere — storeSpellLastAttack :56, tracking write :68,
+//   createSaveListener :124, save_result logs :156/:264 — it never reads
 //   action.automation.saveType. Fixtures contradict it (automation.saveType:
 //   'CON') so the pins prove the hardcode, not a passthrough; consistent with
-//   the areaSave lane's derived-only-saveDc verdict (:57's stored saveType is
+//   the areaSave lane's derived-only-saveDc verdict (:68's stored saveType is
 //   written by this same hardcode, so prod bytes agree). No NEW divergence.
 // Arity (per #1878): setRuntimeValue writes ARE 4-arg with campaignName
 //   threaded — every write pin below matches the full source call. The
-//   targetEffects READ (sleetStormHandler.js:249) is 2-arg at name 'campaign'
-//   — pinned shape, not a typo to hide.
+//   targetEffects READ (sleetStormHandler.js:270) is 2-arg at name 'campaign'
+//   — pinned shape, not a typo to hide. The WRITE rides writeTargetEffectsBucket
+//   (:289), which forwards the same 4-arg setRuntimeValue for non-empty rows.
 // Mocks note: rangeCheck/automationImmunities are handle-dormant here
 //   (isWithinRange/playerIsImmuneToCondition run only in the areaSave lane,
-//   sleetStormHandler.js:271-310) — the factories isolate import side effects
-//   only; factory keys audited vs disk exports (savePrompt.js:35/:245,
-//   damageUtils getCombatContext, damageRollback.js:164/:212,
-//   concentrationService export block :527+, storage default :220).
+//   shouldSkipSleetAreaSave sleetStormHandler.js:292-331) — the factories
+//   isolate import side effects only; zoneDurationClock.js is deliberately
+//   NOT mocked (its clauseDuration parsers are PURE — the duration pins run
+//   against the real law code); factory keys audited vs disk exports
+//   (2026-12-13): savePrompt.js:36/:263, damageUtils getCombatContext,
+//   damageRollback.js:165/:213, concentrationService export block :528+,
+//   storage default :232 (set :142).
 // ──────────────────────────────────────────────────────────────────────────────
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -170,7 +177,7 @@ function makeAction(automation = {}) {
     name: 'Sleet Storm',
     automation: {
       type: 'sleet_storm',
-      // CONTRADICTED value: source hardcodes 'DEX' at :45/:57/:103/:135/:243
+      // CONTRADICTED value: source hardcodes 'DEX' at :56/:68/:124/:156/:264
       // — pins below say 'DEX' only because they are hardcoded, never read
       // from here (prose/save-type verdict, header).
       saveType: 'CON',
@@ -206,7 +213,7 @@ function successSaveListener() {
 
 // Runtime-store router: only the keys applySleetStormProneTarget READS.
 // targetEffects is read at name 'campaign' WITHOUT a campaign arg
-// (sleetStormHandler.js:249) — pinned shape, not a typo to hide.
+// (sleetStormHandler.js:270) — pinned shape, not a typo to hide.
 function routeRuntime({
   activeConditions = [],
   activeConditionMeta = {},
@@ -224,7 +231,7 @@ function routeRuntime({
 
 // Two distinct summary refs by READ ORDER (no *Once chains — persistent
 // counter impl, re-baselined every test): #1 registerSpellConcentration
-// (L79), #2 applySleetStormProneTarget's break read (L201). Distinct refs
+// (L100), #2 applySleetStormProneTarget's break read (L222). Distinct refs
 // let the storage.set censuses attribute each persist to its own branch.
 function stubSummaryReads(registerRead, breakRead) {
   let reads = 0;
@@ -259,9 +266,10 @@ const sleetTe = (overrides = {}) => ({
 
 // Owner duration law (AGENTS.md restated 2026-11-29): ≥1-minute durations
 // arm the FINITE count at 1 round = 6 seconds (minutes×10 / hours×600) +
-// until:'combat' sweep marker (expirationQueue.js:9-26) — the 2026-10
-// Infinity sentinel is RETIRED. Sub-minute
-// N_round stays a FINITE passthrough with an explicit until: null.
+// sweepClassForRounds ladder marker (durationLadder.js, re-exported via
+// expirationQueue.js:280) — the 2026-10 Infinity sentinel is RETIRED.
+// Sub-minute N_round stays a FINITE passthrough with an explicit until: null
+// (sleetStormHandler.js:87).
 const zoneExpiration = (rounds, caster = casterName, sleetKey = TRACKING_KEY, until = null) => ({
   attackerName: caster,
   targetName: caster,
@@ -303,8 +311,8 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
   describe('successful save — no-application guard', () => {
     it('applies nothing, yet still writes tracking and registers concentration once (area is unconditional)', async () => {
       // RAW: the weather area persists on caster concentration regardless of
-      // individual save outcomes — registration precedes the save loop (L79),
-      // tracking survives a full-save round (L52-61).
+      // individual save outcomes — registration precedes the save loop (L100),
+      // tracking survives a full-save round (L62-72).
       const result = await castOnGoblin();
 
       // Exact ordered write census: the ONLY surviving write is tracking.
@@ -367,7 +375,7 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
       // (disk 5e 'Up to 1 minute' / 2024 'Concentration, up to 1 minute';
       // finite count, drained early at a new initiative roll / short rest /
       // long rest, matures at +10 — whichever seam hits first). CONCENTRATION
-      // stays the primary ender (clearExpirationEffects.js:557); never a
+      // stays the primary ender (clearExpirationEffects.js:583); never a
       // round countdown on wall-clock.
       expect(expirations.addExpiration.mock.calls).toEqual([
         [
@@ -427,7 +435,7 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
         campaignName,
       ]);
       // Unrelated meta preserved; prone replaced-field-wise but its own
-      // prior keys kept (documented spread merge, sleetStormHandler.js:176-184).
+      // prior keys kept (documented spread merge, sleetStormHandler.js:196-205).
       const metaWrite = useRuntimeState.setRuntimeValue.mock.calls.find(
         (c) => c[1] === 'activeConditionMeta',
       );
@@ -497,6 +505,14 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
         (c) => c[1] === CONCENTRATION_KEY,
       );
       expect(concWrites.length).toBe(0);
+      // Non-vacuity: the includes-guard skips ONLY the list rewrite — the
+      // rest of the failed-save application still lands.
+      expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'Goblin',
+        'activeConditions',
+        ['prone'],
+        campaignName,
+      );
     });
 
     it('replaces existing sleet_storm entry in place, preserving others and order', async () => {
@@ -524,7 +540,7 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
       // Exact key set — no extra fields. Consumed LIVE by
       // expireStaleEffects.js:42-57 (saveDc + mapName gate the area saves).
       // saveType:'DEX' here survives the contradicted automation 'CON'
-      // (hardcoded :57); saveDc 17 is the buildSaveDc output, distinguishable
+      // (hardcoded :68); saveDc 17 is the buildSaveDc output, distinguishable
       // from automation.saveDc 8 and spellAbilities.saveDc 13.
       const trackingCall = useRuntimeState.setRuntimeValue.mock.calls.find(
         (c) => c[1] === TRACKING_KEY,
@@ -538,7 +554,7 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
           campaignName,
           saveDc: SAVE_DC,
           saveType: 'DEX',
-          radius: 20, // 20-foot-radius cylinder, hardcoded :58
+          radius: 20, // 20-foot-radius cylinder, hardcoded :69
           timestamp: FROZEN_NOW,
           duration: RAW_DEFAULT_DURATION,
         },
@@ -568,35 +584,28 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
       expect(expirations.addExpiration).toHaveBeenCalledWith(
         zoneExpiration(3, 'Test Wizard', '_sleetStorm_Test_Wizard'),
       );
-      const trackingCall = useRuntimeState.setRuntimeValue.mock.calls.find(
-        (c) => c[1] === '_sleetStorm_Test_Wizard',
-      );
-      expect(trackingCall[2].mapName).toBe(mapName);
     });
   });
 
   describe('duration parsing and expiration', () => {
     it("stamps the sleet '1_minute' duration with the finite owner-law count + marker (×10 canonical)", async () => {
-      // Owner duration law (AGENTS.md restated 2026-11-29): the honest-bytes
-      // pin of #1822 returns — '1_minute' converts STRICTLY at 1 round =
-      // 6 seconds: minutes×10 rounds:10, carrying until:'combat' so a new
-      // initiative roll / short rest / long rest sweeps it early
-      // (expirationQueue.js:9-26). The 2026-10 Infinity sentinel is RETIRED.
-      // The stinkingCloud twin carries the same shape.
+      // Owner duration law (AGENTS.md restated 2026-11-29): '1_minute'
+      // converts STRICTLY at 1 round = 6 seconds via the canonical parser
+      // (clauseDurationClock): minutes×10 rounds:10, carrying until:'combat'
+      // so a new initiative roll / short rest / long rest sweeps it early
+      // (sweepClassForRounds, durationLadder.js). The 2026-10 Infinity
+      // sentinel is RETIRED. The stinkingCloud twin carries the same shape.
       await castOnGoblin({ duration: '1_minute' });
 
       // Full addExpiration census: the WIRED remove_sleet_storm_area entry
-      // (consumed since 2026-11-19 by clearExpirationEffects.js:599; sleetKey
+      // (consumed since 2026-11-19 by clearExpirationEffects.js:632; sleetKey
       // ties to the tracking write). Success save → prone-condition entry
-      // never queued, so this is the ONLY expiration.
+      // never queued, so this is the ONLY expiration. (The verbatim
+      // tracking-duration passthrough leg is pinned in the unknown-duration
+      // test — same `auto.duration ||` branch, no duplicate here.)
       expect(expirations.addExpiration.mock.calls).toEqual([
         [zoneExpiration(10, casterName, TRACKING_KEY, 'combat')],
       ]);
-      // Verbatim passthrough leg: tracking stores the automation string as-is.
-      const trackingCall = useRuntimeState.setRuntimeValue.mock.calls.find(
-        (c) => c[1] === TRACKING_KEY,
-      );
-      expect(trackingCall[2].duration).toBe('1_minute');
     });
 
     it('parses N_round durations → one remove_sleet_storm_area expiration per cast, exact rounds in order', async () => {
@@ -614,7 +623,9 @@ describe('sleetStormHandler.handle — cast time (#1961)', () => {
 
       // Undefined/absent duration rides the SAME no-match branch — its
       // default-'Concentration, up to 1 minute' tracking leg is pinned in the
-      // full-shape tracking test (same-branch twin removed this pass).
+      // full-shape tracking test. This is also the canonical verbatim-
+      // passthrough pin for truthy durations (the '1_minute' test delegates
+      // to this pin — same `auto.duration ||` branch).
       expect(expirations.addExpiration).not.toHaveBeenCalled();
       const trackingCall = useRuntimeState.setRuntimeValue.mock.calls.find(
         (c) => c[1] === TRACKING_KEY,

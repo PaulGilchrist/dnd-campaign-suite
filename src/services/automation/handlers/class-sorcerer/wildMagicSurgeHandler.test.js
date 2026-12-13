@@ -1,18 +1,21 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 // Main lane: steady-state wild magic surge behaviour — roll-mode modals, autoSurge
 // bypass, once-per-turn latch, and use-marking/consumption happy paths.
 // CLA-389 gate-vs-chooser orderings (armed flag/passive meeting a gate MISS, the
 // lv14 controlledChaos affirmative pin) live in wildMagicSurgeHandler.cla389-gate.test.js
 // and are deliberately NOT re-pinned here.
 //
-// SHAPES (2026-11-27 trim, 28 → 20 tests): every popup/modal is pinned FULL-SHAPE
-// (toEqual, so an added/renamed payload key is a failure) and every handler makes an
-// EXACT ORDERED COMMIT CENSUS (`setRuntimeValue.mock.calls` toEqual) plus a log-row
-// census. Date.now is frozen so recorded surge rows carry a pin-able timestamp.
-// Negative/garbage use-counts were folded away where they hit the SAME `<= 0` branch
-// as zero, and the empty-table default is pinned ONCE for both surge modals instead
-// of once per lane. The double-roll PASSIVE arming lane and the gate-MISS cells are
-// the gate sibling's; not restated here.
+// SHAPES (2026-11-27 trim; 2026-12-13 tighten — 18 tests, count was stale at "20"):
+// every popup/modal is pinned FULL-SHAPE (toEqual, so an added/renamed payload key is
+// a failure) and every handler makes an EXACT ORDERED COMMIT CENSUS
+// (`setRuntimeValue.mock.calls` toEqual) plus an EXACT log-row census (no
+// objectContaining slack). Date.now is frozen so recorded surge rows carry a
+// pin-able timestamp. Negative/garbage use-counts were folded away where they hit the
+// SAME branch as zero — except the consume composite's NaN cell, which survives
+// because a `!== 0`-style guard passes NaN where zero fails. The empty-table default
+// is pinned ONCE for both surge modals instead of once per lane. The double-roll
+// PASSIVE arming lane and the gate-MISS cells are the gate sibling's; not restated
+// here.
 import {
     handle,
     handleTamedSurge,
@@ -287,9 +290,17 @@ describe('wildMagicSurgeHandler', () => {
 
             const result = await handle(makeAction(), makePlayerStats({ wildMagicSurgeTable: surgeTable }), 'campaign', 'map');
 
-            expect(result.type).toBe('popup');
-            expect(result.modalName).toBeUndefined();
-            expect(result.payload.description).toBe('Wild Magic Surge: Rolled 11 (not a 20). No surge occurs.');
+            // Full-shape pin (file idiom): the near-miss keeps the plain gate-miss
+            // popup byte-for-byte — no modal key exists at all.
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'Wild Magic Surge',
+                    description: 'Wild Magic Surge: Rolled 11 (not a 20). No surge occurs.',
+                    automation: { type: 'wild_magic_surge' },
+                },
+            });
             expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
             expect(diceRoller.rollDie).not.toHaveBeenCalled();
         });
@@ -312,14 +323,17 @@ describe('wildMagicSurgeHandler', () => {
             });
             expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
             // W13=G12c promotion (G11-a list): exactly one refusal row, zero
-            // game-state writes.
-            expect(logService.addEntry).toHaveBeenCalledTimes(1);
-            expect(logService.addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+            // game-state writes. Exact log-row census (file idiom — no
+            // objectContaining slack), full bytes including the frozen stamp.
+            expect(logService.addEntry.mock.calls).toEqual([['campaign', {
                 type: 'automation',
                 automationType: 'wild_magic_surge_refused',
                 reason: 'no_uses_remaining',
+                characterName: 'TestSorcerer',
+                abilityName: 'Wild Magic Surge',
                 description: 'Wild Magic Surge refused: no uses remaining (recharges after a Long Rest). Nothing spent.',
-            }));
+                timestamp: NOW,
+            }]]);
         });
 
         it('should open the tamedSurge modal with table passthrough, defaulting to one use when none is recorded', async () => {

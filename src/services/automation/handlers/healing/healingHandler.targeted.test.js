@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 //
 // ── #1814 targeted lane — healingHandler.js handleUsesHealing / ───────────
 //    handleUsesExpressionHealing / handleFlatHeal
@@ -20,21 +20,28 @@
 //   - handleUsesHealing exhaustion gate: hardcoded '…cannot be used again
 //     until you finish a Long Rest.' INDEPENDENT of auto.recharge (quirk vs
 //     the self lane's recharge-aware gateTrackedUses message in
-//     healingHandler.test.js) — pinned as a recharge-invariance it.each;
-//     update here if prod fixes it
+//     healingHandler.test.js) — pinned with a short_rest fixture, the one
+//     probe that FAILS if the message ever becomes recharge-aware
 //   - handleUsesExpressionHealing: expression roll, bonus weaving, ally-
-//     scoped maximization/rerollOnes branch selection, evaluated-number
-//     expressions (2 * proficiency_bonus) skipping the roller entirely, use
-//     consumption via 4-arg setRuntimeValue (NO skipSync flag — unlike the
-//     self lane's 5-arg writes), own-composition description with the
-//     remaining-uses grammar, and the THIS-LANE law that a use is spent even
-//     when the heal lands 0 (the self lane's CLA-305 no-spend-on-zero law is
-//     NOT mirrored here — Fortified-mark it.each pins both halves)
+//     scoped maximization/rerollOnes branch selection (one it.each, mirroring
+//     the self lane's branch family), evaluated-number expressions
+//     (2 * proficiency_bonus) skipping the roller entirely, use consumption
+//     via a plain 4-arg setRuntimeValue (the function takes exactly four
+//     parameters — the self lane's 5th `skipSync` argument is a no-op
+//     vestige, NOT a behavioral difference), own-composition description
+//     with the remaining-uses grammar (plural AND singular pinned), and the
+//     THIS-LANE law that a use is spent even when the heal lands 0 (the self
+//     lane's CLA-305 no-spend-on-zero law is NOT mirrored here — Fortified-
+//     mark it.each pins both halves)
 //   - handleFlatHeal: numeric healAmount + bonuses, full SSE-row schema
 //     WITHOUT remainingUses/maxUses keys (divergence from the expression
 //     lane pinned honestly), uses-consume-then-flat (the use is spent even
 //     at full HP), and the double-resolveTarget quirk (handleUsesHealing
 //     resolves the target, then handleFlatHeal resolves it AGAIN)
+//   - refusal family (all three console.error branches, one it.each):
+//     expression-lane roll-null, flat-lane unrollable expression, flat-lane
+//     non-numeric healAmount — null result + zero heal/log/write census +
+//     the loud console.error per case
 //
 // Apply fixture honesty (run2#1828 lesson, swept here 11-27): the old fixed
 // {newHp:15, actualHeal:5} mirror return silently mispainted a maximized 8
@@ -43,8 +50,9 @@
 // playerStats.hitPoints, current from the target's currentHitPoints runtime
 // bucket — so actualHeal/description/SSE rows compute per fixture. NOTE the
 // faithful quirk this exposes: the handler passes the HEALER's stats as the
-// max source for an ally target (healingHandler.js:635/678 →
-// healingRoll.js `maxHp = targetMaxHp ?? playerStats.hitPoints`).
+// max source for an ally target (healingHandler.js:640/713 → healingRoll.js
+// `maxHp = targetMaxHp ?? playerStats.hitPoints`), so ally heals clamp at
+// the HEALER's max — flagged, not laundered.
 //
 // FIXED (string-amount HP bug, run2#1829 flag): the Healer feat (feats.json,
 // type 'healing', uses:null, healExpression '1d6 + 4 + healer_kit') used to
@@ -54,23 +62,43 @@
 // NaN was written live. handleFlatHeal now resolves/rolls the expression to a
 // NUMBER (evaluate-or-roll seam shared with handleUsesExpressionHealing) and
 // refuses unparseable amounts with console.error; pinned below. NOTE the
-// residual DATA defect (out of scope): the 'healer_kit' token resolves nowhere
-// in buildDiceTokenPairs, so that feat's expression stays unrollable and
-// refuses loudly instead of healing — data fix is a separate lane.
+// residual DATA defect (out of scope): the 'healer_kit' token resolves
+// nowhere in buildDiceTokenPairs (automationExpressions.js), so that feat's
+// expression stays unrollable and refuses loudly instead of healing — data
+// fix is a separate lane.
 //
-// Sibling suites on this module (lane map in healingHandler.battleMedic.test.js):
-//   #1810 healingHandler.handOfHealing.cla159.test.js → handleMonkHealing /
-//         performMonkHeal armed-target + picker + confirm
-//   #1811 healingHandler.monk.test.js                  → handleMonkHealing
-//         self-path modal basics, martialArtsDie ladder, Physician's Touch
-//   #1812 healingHandler.secondWind.test.js            → handleSelfHealing
-//         generic self branch (CLA-305 amount pins, use gates, no-spend-on-
-//         zero law, hit-die 23,5 CON variant)
-//   #1813 healingHandler.tacticalShift.test.js         → triggerTacticalShift
-//         on Second Wind activation
-//   #1815 healingHandler.test.js                       → handleSelfHealing
-//         gates, uses tracking, hit_die_roll, reroll/maximize on SELF target
-//   healingHandler.battleMedic.test.js                 → handleHealersKit
+// Sibling suites on this module:
+//   healingHandler.test.js (re-swept 2026-12-13) → self-lane dispatch,
+//         usesKeyFor keys, gates, hit_die_roll, bloodied boundary, SELF-
+//         scoped rollHeal branches; delegates handleUsesHealing/Expression/
+//         Flat here
+//   healingHandler.secondWind.test.js → CLA-305 generic self branch (amount
+//         pins, use gates, no-spend-on-zero law, evaluated-number SELF
+//         variant, Fortified marking on self)
+//   healingHandler.tacticalShift.test.js → triggerTacticalShift riders
+//   healingHandler.battleMedic.test.js → handleHealersKit kit seam (incl.
+//         its own ally-scoped max/reroll + kit-lane roll-null — different
+//         function, not re-pinned here beyond this lane's own branches)
+//   healingHandler.handOfHealing.*.test.js / healingHandler.monk*.test.js /
+//         healingHandler.touchTargetLiveHp.test.js → monk lane
+//
+// 2026-12-13 (#1814 re-sweep): 16 → 15 cases, 12 → 11 it-blocks.
+//   - Exhaustion-gate it.each trimmed to the short_rest probe: the
+//     'long_rest' case was a blind spot (a recharge-aware message would
+//     still pass it); short_rest fails on ANY change to the hardcoded text.
+//   - maximize + reroll-ones its consolidated into one branch it.each
+//     (self-lane pattern); both uses-remaining grammars (plural/singular)
+//     kept as distinct cases; probe censuses now asserted in both cases.
+//   - Expression-lane roll-null + flat-lane unrollable-expression + string-
+//     healAmount refusals consolidated into one refusal-family it.each; the
+//     expression-lane case GAINED the missing console.error assertion.
+//   - String-amount prod-bug pin slimmed: full SSE row removed (schema is
+//     the flat-lane census's), typeof check removed (toBe(5) is stronger).
+//   - Bonus-weaving test lost its redundant maximization-probe assertion
+//     (the branch it.each pins the ally-scoped probe census).
+//   - Header corrected: the uses lane's 4-arg setRuntimeValue write is NOT
+//     a skipSync divergence — setRuntimeValue takes exactly four parameters;
+//     the self lane's 5th argument is ignored by the implementation.
 //
 // Deterministic: all seams mocked, no timers, inert fetch from setup.
 
@@ -97,7 +125,6 @@ vi.mock('../../common/healingRoll.js', () => ({
 }));
 
 vi.mock('../../../combat/automation/automationService.js', () => ({
-  resolveHealingBonuses: vi.fn(),
   resolveHealingBonusesWithDetails: vi.fn(),
   markFortifiedHealthUsed: vi.fn(),
   hasHealingMaximization: vi.fn(),
@@ -198,8 +225,9 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
       expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
         [ps, 'Ally', 5, campaignName],
       ]);
-      // Quirk: this lane writes uses WITHOUT the skipSync flag (the self
-      // lane writes with skipSync=true — healingHandler.test.js).
+      // Plain 4-arg uses write — setRuntimeValue takes exactly four
+      // parameters (the self lane's 5th `skipSync` argument is a no-op
+      // vestige; there is no behavioral divergence to pin).
       expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
         ['TestHealer', 'healingHandsUses', 0, campaignName],
       ]);
@@ -242,34 +270,34 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
       expect(result.payload.description).toBe('Cure Wounds on TestHealer: 1d8=5 (5) — Regained 5 HP (no uses remaining).');
     });
 
-    it.each(['short_rest', 'long_rest'])(
-      'refuses with the hardcoded Long Rest message when uses are exhausted regardless of recharge=$case, touching nothing',
-      async (recharge) => {
-        runtimeMap({ currentHitPoints: 10, cureWoundsUses: 0 });
-        const ps = makePlayerStats();
-        const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: 1, recharge });
+    it('refuses with the hardcoded Long Rest message even when recharge is short_rest — the gate ignores auto.recharge, touching nothing', async () => {
+      // Quirk: gate is before target resolution and hardcodes Long Rest
+      // regardless of auto.recharge (self lane's gateTrackedUses is
+      // recharge-aware — healingHandler.test.js). short_rest is the one
+      // probe that fails if the message ever becomes recharge-aware; a
+      // long_rest fixture would pass either way (blind spot, trimmed
+      // 2026-12-13).
+      runtimeMap({ currentHitPoints: 10, cureWoundsUses: 0 });
+      const ps = makePlayerStats();
+      const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: 1, recharge: 'short_rest' });
 
-        const result = await handle(action, ps, campaignName, null);
+      const result = await handle(action, ps, campaignName, null);
 
-        // Quirk: gate is before target resolution and hardcodes Long Rest
-        // regardless of auto.recharge (self lane's gateTrackedUses is
-        // recharge-aware — healingHandler.test.js).
-        expect(result).toEqual({
-          type: 'popup',
-          payload: {
-            type: 'automation_info',
-            name: 'Cure Wounds',
-            automationType: 'healing',
-            description: 'Cure Wounds has been used and cannot be used again until you finish a Long Rest.',
-          },
-        });
-        expect(targetResolver.resolveTarget).not.toHaveBeenCalled();
-        expect(diceRoller.rollExpression).not.toHaveBeenCalled();
-        expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
-        expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
-        expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
-      },
-    );
+      expect(result).toEqual({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Cure Wounds',
+          automationType: 'healing',
+          description: 'Cure Wounds has been used and cannot be used again until you finish a Long Rest.',
+        },
+      });
+      expect(targetResolver.resolveTarget).not.toHaveBeenCalled();
+      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+      expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
+      expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
+    });
   });
 
   // ── handleUsesExpressionHealing (expression rolled onto the target) ──
@@ -282,10 +310,10 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
 
       const result = await handle(action, ps, campaignName, null);
 
+      // 5 (roll) + 2 (Disciple of Life) woven into ONE amount.
       expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
         [ps, 'Ally', 7, campaignName],
       ]);
-      expect(automationService.hasHealingMaximizationForTarget).toHaveBeenCalledWith(ps, 'Ally', campaignName);
       expect(result.payload.description).toBe('Cure Wounds on Ally: 1d8=5 (5) — Regained 7 HP (no uses remaining).');
       expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
         targetName: 'Ally',
@@ -300,6 +328,7 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
         maxUses: 1,
         bonusDetails: [{ name: 'Disciple of Life', amount: 2 }],
       }]]);
+      // Non-Fortified details never mark Fortified Health.
       expect(automationService.markFortifiedHealthUsed.mock.calls).toEqual([]);
     });
 
@@ -335,33 +364,49 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
       expect(result.payload.description).toBe(description);
     });
 
-    it('maximization is ally-scoped and replaces the roll entirely (rollExpression never touched)', async () => {
-      automationService.hasHealingMaximizationForTarget.mockReturnValue(true);
+    // The plain (no-flag) branch is NOT re-pinned here: it is the default
+    // probe config of every other allow-path test, whose plain
+    // rollExpression censuses pin it through the same rollHeal wiring.
+    it.each([
+      {
+        case: 'maximization replaces the roll entirely',
+        maximize: true,
+        rerollOnes: false,
+        rollResult: { total: 8, rolls: [8], modifier: 0 },
+        uses: 3,
+        rollCalls: [],
+        maximizedCalls: [['1d8']],
+        description: 'Cure Wounds on Ally: 1d8=8 (maximized) — Regained 8 HP (2 uses remaining).',
+        sseMaximize: true,
+      },
+      {
+        case: 'reroll-ones passes { rerollOnes: true }',
+        maximize: false,
+        rerollOnes: true,
+        rollResult: { total: 2, rolls: [1, 1], modifier: 0 },
+        uses: 2,
+        rollCalls: [['1d8', { rerollOnes: true }]],
+        maximizedCalls: [],
+        description: 'Cure Wounds on Ally: 1d8=2 (rerolled ones) — Regained 2 HP (1 use remaining).',
+        sseMaximize: false,
+      },
+    ])('rollHeal selects the $case with ALLY-scoped probes', async ({ maximize, rerollOnes, rollResult, uses, rollCalls, maximizedCalls, description, sseMaximize }) => {
+      automationService.hasHealingMaximizationForTarget.mockReturnValue(maximize);
+      automationService.hasRerollHealingOnes.mockReturnValue(rerollOnes);
+      diceRoller.rollExpression.mockReturnValue(rollResult);
       const ps = makePlayerStats();
-      const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: 3 });
+      const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses });
 
       const result = await handle(action, ps, campaignName, null);
 
       expect(automationService.hasHealingMaximizationForTarget.mock.calls).toEqual([
         [ps, 'Ally', campaignName],
       ]);
-      expect(diceRoller.rollExpressionMaximized.mock.calls).toEqual([['1d8']]);
-      expect(diceRoller.rollExpression).not.toHaveBeenCalled();
-      expect(result.payload.description).toBe('Cure Wounds on Ally: 1d8=8 (maximized) — Regained 8 HP (2 uses remaining).');
-      expect(healingRoll.logHealingToSSE).toHaveBeenCalledWith(campaignName, expect.objectContaining({ maximize: true }));
-    });
-
-    it('reroll-ones passes { rerollOnes: true } and pins the singular one-use grammar', async () => {
-      automationService.hasRerollHealingOnes.mockReturnValue(true);
-      diceRoller.rollExpression.mockReturnValue({ total: 2, rolls: [1, 1], modifier: 0 });
-      const ps = makePlayerStats();
-      const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: 2 });
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(diceRoller.rollExpression.mock.calls).toEqual([['1d8', { rerollOnes: true }]]);
-      expect(diceRoller.rollExpressionMaximized).not.toHaveBeenCalled();
-      expect(result.payload.description).toBe('Cure Wounds on Ally: 1d8=2 (rerolled ones) — Regained 2 HP (1 use remaining).');
+      expect(automationService.hasRerollHealingOnes.mock.calls).toEqual([[ps]]);
+      expect(diceRoller.rollExpression.mock.calls).toEqual(rollCalls);
+      expect(diceRoller.rollExpressionMaximized.mock.calls).toEqual(maximizedCalls);
+      expect(result.payload.description).toBe(description);
+      expect(healingRoll.logHealingToSSE).toHaveBeenCalledWith(campaignName, expect.objectContaining({ maximize: sseMaximize }));
     });
 
     it('evaluated-number expressions resolve via the real expression helper and skip the dice roller', async () => {
@@ -377,19 +422,6 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
         [ps, 'Ally', 6, campaignName],
       ]);
       expect(result.payload.description).toBe('Cure Wounds on Ally: 2 * 3=6 (6) — Regained 6 HP (2 uses remaining).');
-    });
-
-    it('returns null without healing, logging, or spending when the roll fails', async () => {
-      diceRoller.rollExpression.mockReturnValue(null);
-      const ps = makePlayerStats();
-      const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: 1 });
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result).toBeNull();
-      expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
-      expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
-      expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
     });
   });
 
@@ -470,41 +502,58 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
       // Healer-feat dispatch shape (uses:null → handleFlatHeal). The old code
       // passed the raw expression STRING into applyHealingDirectly; the
       // clamp-faithful fixture here would have produced newHp NaN and written
-      // it to the currentHitPoints bucket.
+      // it to the currentHitPoints bucket. The full SSE row schema is the
+      // flat-lane census's above — not re-pinned here.
       const ps = makePlayerStats();
       const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: null });
 
       const result = await handle(action, ps, campaignName, null);
 
-      // rollExpression mock returns total 5 → numeric 5 + 0 bonus.
+      // rollExpression mock returns total 5 → numeric 5 + 0 bonus. toBe(5)
+      // fails for ANY non-number (the old '1d8' string regression).
       expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d8');
       const [applyPs, applyTarget, applyAmount, applyCampaign] = healingRoll.applyHealingDirectly.mock.calls[0];
       expect([applyPs, applyTarget, applyCampaign]).toEqual([ps, 'Ally', campaignName]);
-      expect(typeof applyAmount).toBe('number');
       expect(applyAmount).toBe(5);
-      // The clamp fixture ran REAL arithmetic: 10 + 5 = 15, not '101d8'.
-      expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
-        targetName: 'Ally',
-        sourceName: 'Cure Wounds',
-        actualHeal: 5,
-        newHp: 15,
-        maxHp: 20,
-        rollInfo: '1d8=5 (5)',
-        maximize: false,
-        healingName: 'Cure Wounds',
-        bonusDetails: [],
-      }]]);
+      // The clamp fixture ran REAL arithmetic: 10 + 5 = 15 → 'Regained 5 HP',
+      // not '101d8' NaN.
       expect(result.payload.description).toBe('Cure Wounds: 1d8=5 (5) — Regained 5 HP');
     });
+  });
 
-    it('unrollable healExpression (unresolved healer_kit token): refuses loudly with zero HP math, zero writes', async () => {
-      // Mirrors prod: diceRoller.rollExpression parses '1d6 + 4 + healer_kit'
-      // to null (the 'healer_kit' token resolves in no token table). The fix
-      // must return null instead of feeding the string into `currentHp +`.
+  // ── Refusal family: all three console.error branches ───────────
+
+  describe('refusal family (expression + flat lanes)', () => {
+    it.each([
+      {
+        case: 'expression lane: the roll fails (uses:1)',
+        automation: { healExpression: '1d8', uses: 1 },
+        actionName: 'Cure Wounds',
+        rollNull: true,
+        consoleMessage: '[healingHandler] Cure Wounds: rollExpression returned null',
+      },
+      {
+        // Mirrors prod: diceRoller.rollExpression parses '1d6 + 4 +
+        // healer_kit' to null (the 'healer_kit' token resolves in no token
+        // table). The refusal must not feed the string into `currentHp +`.
+        case: 'flat lane: unrollable expression (Healer feat healer_kit token, uses:null)',
+        automation: { healExpression: '1d6 + 4 + healer_kit', uses: null },
+        actionName: 'Healer',
+        rollNull: true,
+        consoleMessage: '[healingHandler] Healer: rollExpression returned null',
+      },
+      {
+        case: 'flat lane: string healAmount is REFUSED (no silent 0, no concat) — the string-vs-number contract',
+        automation: { healAmount: '5' },
+        actionName: 'Corrupted Feat',
+        rollNull: false,
+        consoleMessage: '[healingHandler] Corrupted Feat: no numeric healAmount or rollable healExpression',
+      },
+    ])('refusal — $case: null result, zero heal/log/write, one loud console.error', async ({ automation, actionName, rollNull, consoleMessage }) => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-      diceRoller.rollExpression.mockReturnValue(null);
+      if (rollNull) diceRoller.rollExpression.mockReturnValue(null);
       const ps = makePlayerStats();
-      const action = makeHealingAction('Healer', { healExpression: '1d6 + 4 + healer_kit', uses: null });
+      const action = makeHealingAction(actionName, automation);
 
       const result = await handle(action, ps, campaignName, null);
 
@@ -513,24 +562,7 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
       expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
       expect(consoleError).toHaveBeenCalledWith(
-        expect.stringContaining('[healingHandler] Healer: rollExpression returned null for resolved expression'),
-      );
-      consoleError.mockRestore();
-    });
-
-    it('string healAmount with no expression is REFUSED (no silent 0, no concat) — the string-vs-number contract', async () => {
-      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const ps = makePlayerStats();
-      const action = makeHealingAction('Corrupted Feat', { healAmount: '5' });
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(result).toBeNull();
-      expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
-      expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
-      expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
-      expect(consoleError).toHaveBeenCalledWith(
-        expect.stringContaining('[healingHandler] Corrupted Feat: no numeric healAmount or rollable healExpression'),
+        expect.stringContaining(consoleMessage),
       );
       consoleError.mockRestore();
     });

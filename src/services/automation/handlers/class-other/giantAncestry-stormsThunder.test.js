@@ -1,27 +1,28 @@
-// @maintained-by-ai 2026-11-26
-// Deterministic mocked-seam lane; every external module (runtime store, dice, log,
-// damage, findLastAttack, expirations) is mocked, so only the Storm's Thunder handler
-// composition runs under test and no churn is needed unless the handler contract moves.
+// @maintained-by-ai 2026-12-13
+// Deterministic mocked-seam lane: runtime store, dice, log, damage, findLastAttack
+// and expirations are all mocked, so only the Storm's Thunder handler composition
+// runs under test.
 //
 // REAL isWithinRange seam: unlike giantAncestry-stormsThunder.range.test.js (which
-// mocks rangeCheck.js), this lane runs the REAL isWithinRange end-to-end. With the
-// mocked runtime store there is no activeMapName, so it exercises the lenient
-// no-grid/no-map fallback feeding the success lanes. If that fallback ever stops
-// returning true, both success tests here fail — keep them. The range lane owns the
-// range-arg pins (isWithinRange called with 60), the full-string stormsThunderRange
-// refusal pin, the storms_thunder_refused log row (the ONLY logged refusal branch
-// on this trait — stormsThunderTargetGate is entirely unlogged), and the ability_use
-// spend log. Not duplicated here; this lane only asserts the total addEntry count.
+// mocks rangeCheck.js), this lane runs the REAL isWithinRange end-to-end. The mocked
+// runtime store has no activeMapName, so it exercises the lenient no-grid/no-map
+// fallback feeding the success lanes.
 //
-// Family recipe (mirrors giantAncestry-firesBurn.test.js / giantAncestry-frostsChill.
-// test.js): the shared stormsThunderTargetGate's four UNLOGGED info-branch refusals
-// ride one assertion-identical it.each table through dispatch (payload.name +
-// addExpiration zero-probes — Storm's Thunder stamps no targetEffect and no clock).
-// The direct lane keeps a single refusal pin to prove the shared gate is wired at
-// the direct entry, plus its distinct log composition (lowercase 'thunder damage'
-// via its own addEntry, vs the shared logAncestryDamageRoll helper's 'Thunder
-// damage'). The dispatch happy path runs it.each([[3,2],[1,0]]) to prove the spend
-// is a plain currentUses - 1 with no clamp at 1.
+// Lane ownership map (no cross-lane duplication):
+// - Range lane: the range-arg pins (isWithinRange called with 60), the full
+//   stormsThunderRangeRefusal text and its storms_thunder_refused log row, and the
+//   ability_use spend-log content.
+// - Selection lane: the entry-point arg-slot seam defect (handle()/handleDirectType
+//   pass `option` into handleStormsThunder's _mapName slot —
+//   giantAncestryEntryPoints.js:54/:112), pinned there as-is; this lane therefore
+//   calls the two sub-handlers directly with correct args.
+// - This lane: the total damage-popup contract + applyDamageToTarget wiring, the
+//   exact-key spend including the no-clamp 1→0 edge, the four UNLOGGED
+//   stormsThunderTargetGate branches (one assertion-identical it.each table with
+//   zero-spend probes — the trait stamps no targetEffect and no clock), the no-uses
+//   refusal (shared ancestryNoUsesPopup → storms_thunder_refused row with reason
+//   'no_uses_remaining'), and the direct lane's own log composition (lowercase
+//   'thunder damage' vs the shared logAncestryDamageRoll helper's 'Thunder damage').
 //
 // The option fixture is the real authored GIANT_OPTIONS entry via getOptionByName —
 // disk-is-authority, the exact object the selection flow ships to the handler.
@@ -38,12 +39,6 @@ vi.mock('../../../dice/diceRoller.js', () => ({
 
 vi.mock('../../../ui/logService.js', () => ({
     addEntry: vi.fn(async () => {}),
-}));
-
-// Not a tested collaborator: the handler chain loads the real automationService
-// module at import time; this factory stubs that deep load only.
-vi.mock('../../../combat/automation/automationService.js', () => ({
-    evaluateAutoExpression: vi.fn((_expr) => 5),
 }));
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({

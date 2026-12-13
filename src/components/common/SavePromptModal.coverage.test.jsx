@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 — chooser row UX, overlay inertness, confirm-leaves-PENDING, clear/dismiss advancement; flushed via testid/exact copy, mock keys mirrored to #1935-#1938 pattern
+// @maintained-by-ai 2026-12-13 — trimmed per ownership split: initial Apply(0)/unticked pins live in .actions, dismiss-advancement in .dismiss-hygiene (head-by-head, stronger); keeps tick/untick UX, overlay inertness, confirm-leaves-PENDING, savePromptCleared advancement
 // SavePromptModal — Leading Evasion chooser row UX & prompt queue advancement.
 //
 // Owns the contracts sibling files point at (see .cla211-leading-evasion and
@@ -8,15 +8,17 @@
 //      submit, nor skip, and leave the chooser fully usable.
 //   2. Confirming closes the chooser and leaves the save PENDING — the chooser
 //      records the share only; it never submits or clears the save itself.
-//   3. Queue advancement for the two unresolved lanes: an externally cleared
-//      prompt (savePromptCleared SSE) and a dismissed unrolled prompt both
-//      reveal the second save without fabricating a result submission.
+//   3. Queue advancement for an externally cleared prompt (savePromptCleared
+//      SSE): the second save is revealed without fabricating a result
+//      submission or a second clear.
 //
 // Not re-tested here: chooser presentation/initial Apply(0) gating and rolled
 // Next Save advancement (.actions), stamping/skip/dispatch detail
 // (.cla211-leading-evasion), Evasion-note display branches
 // (.evasion-note-selection), roll math (.rolling/.bonuses), single-prompt
-// cleared removal (.actions).
+// cleared removal (.actions), dismissed-unrolled-prompt advancement and
+// per-prompt arrival-key sweep (.dismiss-hygiene head-by-head), prompt copy
+// (.rendering/.rolling).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
@@ -176,8 +178,6 @@ describe('SavePromptModal — Leading Evasion chooser UX & queue advancement', (
 
     const row = chooserRow();
     const checkbox = within(row).getByRole('checkbox');
-    expect(checkbox).not.toBeChecked();
-    expect(screen.getByRole('button', { name: 'Apply Evasion (0)' })).toBeDisabled();
 
     // Click the row once: ticked, Apply enabled with the live count.
     // (The checkbox is readOnly — the label/row owns the toggle.)
@@ -240,10 +240,9 @@ describe('SavePromptModal — Leading Evasion chooser UX & queue advancement', (
     expect(screen.getByTestId('active-save-prompt')).toBeInTheDocument();
 
     // The chooser only records the share — the underlying save stays open and
-    // unadjudicated: correct prompt copy, Roll Save still available, and no
-    // result posted or cleared by the confirmation itself.
+    // unadjudicated: the right save panel is intact, Roll Save still
+    // available, and no result posted or cleared by the confirmation itself.
     expect(screen.getByText('testTarget2')).toBeInTheDocument();
-    expect(screen.getByText('DC 15')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Roll Save' })).toBeInTheDocument();
     expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
     expect(savePromptService.clearSavePrompt).not.toHaveBeenCalled();
@@ -261,36 +260,14 @@ describe('SavePromptModal — Leading Evasion chooser UX & queue advancement', (
     fireEvent.click(screen.getByTestId('subscriber-trigger-cleared'));
 
     // Eviction and advancement are synchronous store state — no waitFor.
+    // The second prompt is now the head; the first is gone.
+    expect(screen.getByTestId('active-save-prompt')).toBeInTheDocument();
     expect(screen.getByText('testTarget2')).toBeInTheDocument();
-    expect(screen.getByText('DC 15')).toBeInTheDocument();
-    expect(screen.getByText('(Disadvantage)')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Roll Save' })).toBeInTheDocument();
     // An external clear resolves nothing on this client: no fabricated
     // submission, no second DELETE for the evicted key, and the queue
     // indicator drops with the single remaining prompt.
     expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
     expect(savePromptService.clearSavePrompt).not.toHaveBeenCalled();
     expect(screen.queryByText(/\(\d+ (of \d+|remaining)\)/)).not.toBeInTheDocument();
-  });
-
-  it('advances to the second prompt when the first unrolled prompt is dismissed, clearing only the first', async () => {
-    renderModal();
-    await openPrompt();
-
-    fireEvent.click(screen.getByTestId('subscriber-trigger-second'));
-    expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-
-    expect(screen.getByText('testTarget2')).toBeInTheDocument();
-    expect(screen.getByText('DC 15')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Roll Save' })).toBeInTheDocument();
-    // Dismissing the unrolled first prompt server-side clears that arrival
-    // key exactly once — never the revealed one — and submits nothing for
-    // either prompt.
-    expect(savePromptService.clearSavePrompt).toHaveBeenCalledTimes(1);
-    expect(savePromptService.clearSavePrompt).toHaveBeenCalledWith('test-campaign', 'testTarget');
-    expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
-    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
   });
 });

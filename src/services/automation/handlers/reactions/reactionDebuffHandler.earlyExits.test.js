@@ -1,32 +1,44 @@
-// @maintained-by-ai 2026-11-27 — FRONT-DOOR GUARD lane over reactionDebuffHandler.js:
-// the generic handle() early returns BEFORE EFFECT_ROUTES dispatch (automation/index.js:338
+// @maintained-by-ai 2026-12-13 — FRONT-DOOR GUARD lane over reactionDebuffHandler.js:
+// the generic handle() early returns BEFORE EFFECT_ROUTES dispatch (automation/index.js
 // `reaction_debuff` → handle). This file owns, in guard order:
 //   1. requiresShield gate + hasShield/parseMagicItemName front-door entry
-//      (:753-754): the $-titled refusal family (nothing equipped; equipped
-//      item resolving to a non-shield) and the $-titled gate-release family
-//      ('+1 Shield' bonus strip; malformed '+ Shield' — the shared fix#201
-//      parser drops the dangling '+' and never eats the name) — the ONLY
-//      positive pins of this handler's shield gate in the octet,
-//   2. uses-exhausted gate via the uses_expression budget (:757-760) +
-//      rechargeLabel (:720-722): $-titled family pinning the numeric
-//      no-eval pass-through AND the evaluateAutoExpression(uses_expression,
-//      playerStats) string-channel ARG PIN (CANONICAL here — .uses.test.js
-//      header explicitly does not restate it), plus the 'Long Rest' vs
-//      'Short or Long Rest' copy legs. The bardicUsesMax budget channel of
-//      the same guard is owned by .cuttingWords.test.js; the stampPatch
+//      (:755-756): the refusal pin (equipped item resolving to a non-shield) and
+//      the $-titled gate-release family ('+1 Shield' bonus strip; malformed
+//      '+ Shield' — the shared fix#201 parser drops the dangling '+' and never
+//      eats the name; the ONLY pin in the octet proving THIS handler runs the
+//      shared parser rather than the old substring(3) local one, which yielded
+//      'hield' and a catalog miss — '+1 Shield' alone cannot tell them apart) —
+//      the ONLY positive pins of this handler's shield gate in the octet,
+//   2. uses-exhausted gate via the uses_expression budget (:759-765) +
+//      rechargeLabel (:722-724): $-titled family pinning the numeric no-eval
+//      pass-through AND the evaluateAutoExpression(uses_expression, playerStats)
+//      string-channel ARG PIN (CANONICAL here — .uses.test.js header explicitly
+//      does not restate it), one recharge-label leg per row: 'Long Rest' on the
+//      numeric row (the same copy .cuttingWords.test.js pins for its
+//      bardicUsesMax channel) and 'Short or Long Rest' on the string row
+//      (pinned NOWHERE else in the family). The bardicUsesMax budget channel
+//      of the same guard is owned by .cuttingWords.test.js; the stampPatch
 //      decrement channels by .uses.test.js,
-//   3. no-combat-context gate (:763-765) — CANONICAL family-wide: siblings
+//   3. no-combat-context gate (:768-770) — CANONICAL family-wide: siblings
 //      deliberately do not restate it,
 //   4. no-target-resolved gate on the DEFAULT_EFFECT_ROUTE (handleBardicRoll
-//      :627 'requires a target' refusal — CANONICAL full-string owner).
+//      :628-629 'requires a target' refusal — CANONICAL full-string owner).
 // Every refusal leg pins the full-shape popup toEqual through the REAL
-// infoPopup builder + the exact own-composition string + a full-array
-// zero-commit census (setRuntimeValue/setRuntimeObject/addEntry/
-// applyHealingToTarget .mock.calls === []) plus guard ORDER: each exit proves
-// the later seams never ran (ordered EXACT 2-arg getRuntimeValue read
-// censuses; zero resolveTarget/resolveMapPositions/findLastAttack/
-// isWithinRange calls; zero getCombatContext fetch where the gate precedes
-// it). Exact literals subsume the old not.toContain negatives.
+// infoPopup builder + the exact own-composition string + commit censuses (zero
+// setRuntimeValue/setRuntimeObject/applyHealingToTarget everywhere; addEntry
+// zero except the exit-2 refusal row, pinned by count + shape) plus guard
+// ORDER: each exit proves the later seams never ran (ordered EXACT 2-arg
+// getRuntimeValue read censuses; zero resolveTarget/resolveMapPositions/
+// findLastAttack/isWithinRange calls; zero getCombatContext fetch where the
+// gate precedes it). Exact literals subsume the old not.toContain negatives.
+//
+// Trim 2026-12-13 (9 → 7 tests): the 'nothing is equipped' shield-refusal row
+// is REMOVED — a degenerate zero-iteration loop fallthrough, strictly subsumed
+// by the Longsword row (parse → catalog find → armor_category mismatch →
+// false); the uses-exhaustion numeric+short_rest row is CONSOLIDATED into the
+// string-channel row (both rechargeLabel legs survive: 'Short or Long Rest'
+// moves onto the string row, the duplicate 'Long Rest' leg stays on the
+// numeric row).
 //
 // NOT this lane (seam map in .attacksVsAlly.test.js header): route-internal
 // findLastAttack/no-recent-roll gates (attacksVsAlly, wardingFlare,
@@ -41,10 +53,11 @@
 // dependency-free builder (family-wide mirror-mock purge); getDistanceFeet
 // dropped from the rangeValidation mock (nothing in this handler's import
 // graph consumes it). No FROZEN Date.now needed: every leg refuses at a gate
-// before any timestamp is read, and zero addEntry calls is pinned everywhere.
-// getRuntimeValue is the 2-param (charKey, key) function — read censuses pin
-// the exact source arity (#1878). The resolveMapPositions 2-arg call defect
-// (source :455/:497/:505, reported family-wide, never cemented) is
+// before any timestamp is read (the exit-2 refusal row is pinned by count +
+// objectContaining, not timestamp). getRuntimeValue is the 2-param (charKey,
+// key) function — read censuses pin the exact source arity (#1878). The
+// resolveMapPositions 2-arg call defect (handleAttacksVsAlly :457 /
+// wardingFlareRangeGate :499, reported family-wide, never cemented) is
 // UNREACHABLE on this lane: every kept leg pins zero calls. Static contract
 // strings + guard order; no churn expected when the app changes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -159,8 +172,8 @@ function makeAction(automation = {}) {
   };
 }
 
-// Full own-composition refusal strings (handle() :754/:760/:765,
-// handleBardicRoll :627) — the exact literals this lane canonicalises.
+// Full own-composition refusal strings (handle() :756/:765/:770,
+// handleBardicRoll :629) — the exact literals this lane canonicalises.
 const SHIELD_REFUSAL = 'Cutting Words: You must be holding a Shield to use this Reaction.';
 const TARGET_REFUSAL = 'Cutting Words requires a target. Select a creature in combat and try again.';
 const COMBAT_REFUSAL = 'No combat context found. Cannot apply Cutting Words.';
@@ -213,15 +226,11 @@ describe('reactionDebuffHandler — handle() front-door guards (before route dis
   });
 
   describe('early exit 1: requiresShield', () => {
-    it.each([
-      { title: 'nothing is equipped', equipped: [], equipment: [] },
-      {
-        title: 'the equipped item resolves to a non-shield (Longsword)',
-        equipped: ['Longsword'],
+    it('refuses with the exact shield copy when the equipped item resolves to a non-shield (Longsword): zero commits, every later gate unreferenced', async () => {
+      const ps = makePlayerStats({
+        inventory: { equipped: ['Longsword'] },
         equipment: [{ name: 'Longsword', weapon_category: 'martial_melee' }],
-      },
-    ])('refuses with the exact shield copy when $title: zero commits, every later gate unreferenced', async ({ equipped, equipment }) => {
-      const ps = makePlayerStats({ inventory: { equipped }, equipment });
+      });
       const action = makeAction({ requiresShield: true });
 
       const result = await handle(action, ps, campaignName, mapName);
@@ -261,9 +270,8 @@ describe('reactionDebuffHandler — handle() front-door guards (before route dis
 
   describe('early exit 2: uses exhausted (uses_expression budget) + recharge label', () => {
     it.each([
-      { title: 'numeric uses_expression passes through unevaluated', expr: 3, recharge: 'long_rest', label: 'Long Rest' },
-      { title: 'string uses_expression routes through evaluateAutoExpression', expr: 'proficiency_bonus', recharge: 'long_rest', label: 'Long Rest' },
-      { title: 'short_rest recharges on a Short or Long Rest', expr: 3, recharge: 'short_rest', label: 'Short or Long Rest' },
+      { title: 'numeric uses_expression passes through unevaluated; long_rest recharges on a Long Rest', expr: 3, recharge: 'long_rest', label: 'Long Rest' },
+      { title: 'string uses_expression routes through evaluateAutoExpression; short_rest recharges on a Short or Long Rest', expr: 'proficiency_bonus', recharge: 'short_rest', label: 'Short or Long Rest' },
     ])('refuses with the exact uses copy when exhausted via $title: zero commits, combat fetch unreferenced', async ({ expr, recharge, label }) => {
       const ps = makePlayerStats({});
       const action = makeAction({ uses_expression: expr, recharge });
@@ -335,7 +343,7 @@ describe('reactionDebuffHandler — handle() front-door guards (before route dis
 
       expect(result).toEqual(refusalPopup(TARGET_REFUSAL, action));
       expect(targetResolver.resolveTarget).toHaveBeenCalledWith(campaignName, PLAYER);
-      // Gate order INSIDE the route: the refusal at :627 precedes the range
+      // Gate order INSIDE the route: the refusal at :629 precedes the range
       // seam, the attack-history fetch, and every latch/marker READ — only
       // the front-door budget read happened all test.
       expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();

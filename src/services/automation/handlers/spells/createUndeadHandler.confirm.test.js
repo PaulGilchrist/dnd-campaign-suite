@@ -1,39 +1,42 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 /**
  * createUndead TRIO lane #1898 (confirm main) — shares createUndeadHandler.js with
  * createUndeadHandler.test.js (#1899 handle) and createUndeadHandler.confirm.storage.test.js
- * (confirm.storage). See the storage lane header for the full trio seam map.
+ * (confirm.storage — its header carries the full trio seam map).
  *
- * THIS LANE owns:
- *  - confirmCreateUndead guard refusals (missing caster, negative count, combat-summary
- *    load failure, ghoul-data load failure) as exact full-shape popup toEquals, each
- *    pinned as a no-side-effect guard (no combat read / no spawn / no persistence).
- *    The refusals carry NO logEntries key — the full-shape pin catches any leak.
- *  - count normalization (ghoulCount || 1) for missing/0/null,
- *  - exact spawned-creature shape incl. saveBonuses pass-through,
- *  - monster defaults / resistances / immunities || -chain mapping,
- *  - unique naming THROUGH the loop on the live summary (loop feeds its own growing
- *    creatures array; stored-side uniquification is the storage lane's), one shared
- *    initiative across the loop, and per-spawn saveBonuses wiring,
- *  - summoned-targetEffects dedupe via live-array seeding incl. exact written-bucket
- *    content (post-99488b198: the write seam posts a normalized copy, not the live array),
- *  - initiative resolve (caster init beats bonus), random-fallback roll, descending sort.
+ * THIS LANE owns the confirm-side LIVE wiring:
+ *  - guard refusals (missing caster, negative count, combat-summary load failure,
+ *    ghoul-data load failure) as exact full-shape popups, each pinned as a
+ *    no-side-effect guard (no combat read / no spawn / no persistence). Refusals
+ *    carry NO logEntries key — the full-shape pin catches any leak.
+ *  - count normalization (ghoulCount || 1): missing/0/null summon exactly one ghoul;
+ *    only NEGATIVE counts refuse (pairs with the guard table above).
+ *  - unique naming THROUGH the loop on the live summary (the loop feeds its own
+ *    growing creatures array; the REAL getNextUniqueMonsterName surfaces a stale
+ *    feed as duplicate names — no mock introspection needed), one shared
+ *    caster-resolved initiative across the loop, and per-spawn saveBonuses wiring.
+ *  - monster defaults / resistances / immunities || -chain mapping.
+ *  - summoned-targetEffects dedupe via live-array seeding (a same target+source+
+ *    'summoned' row is kept once, never re-appended).
+ *  - initiative: random-fallback roll when the caster's own roll is unset, and
+ *    descending sort (blank/missing initiative sorts as zero).
  *
- * Mock strategy (run3 sweep 2026-11-27, mirroring animateDeadHandler.confirm.details):
- *  - getMonsterSaveBonuses is a SENTINEL (output keyed by monster.index), not a mirror —
- *    its six-key input semantics belong to encounterToInitiative.test.js; this lane pins
- *    only that each spawn's wiring reads the right monster.
- *  - getNextUniqueMonsterName is the REAL pure helper via importOriginal. The trio's old
- *    mirror was STALE: since the 2026-11-09 series-renumbering law the first spawn is
- *    'Ghoul 1', never plain 'Ghoul'. With the real helper, a growing-array feed failure
- *    (stale snapshot) surfaces as duplicate names — no mock introspection needed.
- *    CROSS-FILE: createUndeadHandler.confirm.storage.test.js still mocks the stale
- *    mirror ('Ghoul', 'Ghoul 2', …) — reported, not edited here.
+ * Shed to siblings — do NOT re-absorb here:
+ *  - exact persisted row shape (full-row toEqual against the REAL
+ *    getMonsterSaveBonuses output), popup payload composition, detached-clone
+ *    storage write, te write-seam content/arity, CustomEvent, log strings,
+ *    metadata write → confirm.storage lane.
+ *  - handle() dispatch + slot resolution → createUndeadHandler.test.js.
  *
- * Honesty: handler NEVER clamps ghoulCount to maxTargets — it summons exactly what is
- * asked (non-clamp table pinned on the storage lane). makeAction merges automation
- * overrides (trio bug fixed here per handoff). Deterministic: every seam mocked, no
- * timers (summon persistence is combat-scoped), strict pins per house style.
+ * Mock strategy: getMonsterSaveBonuses is a SENTINEL (output keyed by
+ * monster.index) — its six-key input semantics belong to encounterToInitiative.test.js;
+ * this lane pins only that each spawn's wiring reads the right monster.
+ * getNextUniqueMonsterName is the REAL pure helper via importOriginal (since the
+ * 2026-11-09 series-renumbering law the first spawn is 'Ghoul 1', never plain 'Ghoul').
+ *
+ * Honesty: handler NEVER clamps ghoulCount to maxTargets (unclamped table pinned on
+ * the storage lane). Deterministic: every seam mocked, no timers (summon persistence
+ * is combat-scoped), strict pins per house style.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -84,7 +87,7 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         // clearAllMocks keeps implementations — force te-reader back to empty
-        // so getRuntimeValue.mockImplementation cannot leak between tests.
+        // so a prior test's mockImplementation cannot leak.
         getRuntimeValue.mockReturnValue(undefined);
     });
 
@@ -107,6 +110,7 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
         immunities: ['Poison'],
     };
 
+    // makeAction MERGES automation overrides (never replaces wholesale).
     function makeAction(overrides = {}) {
         return {
             name: 'Create Undead',
@@ -115,12 +119,12 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
         };
     }
 
-    function defaultCombatSummary() {
-        return {
-            creatures: [
-                { name: 'TestCaster', initiative: '15', initiativeBonus: 3 },
-            ],
-        };
+    // Arm a fresh combat summary and hand back the LIVE object the handler
+    // mutates in place (the persisted-clone contract lives on the storage lane).
+    function armSummary(creatures = [{ name: 'TestCaster', initiative: '15', initiativeBonus: 3 }]) {
+        const summary = { creatures };
+        getCombatSummary.mockReturnValue(summary);
+        return summary;
     }
 
     // ── guard refusals (no side effects) ──────────────────────────
@@ -153,78 +157,11 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
-        it('refuses when combat summary is null or undefined, before loading monsters', async () => {
-            for (const val of [null, undefined]) {
-                getCombatSummary.mockReturnValue(val);
-
-                const result = await confirmCreateUndead(
-                    makeAction(),
-                    mockPlayerStats,
-                    mockCampaignName,
-                    { ghoulCount: 1 },
-                );
-
-                expect(result.payload.description).toBe('Failed to load combat summary.');
-                expect(loadMonsters).not.toHaveBeenCalled();
-                expect(storage.set).not.toHaveBeenCalled();
-                expect(setRuntimeValue).not.toHaveBeenCalled();
-            }
-        });
-
-        it('refuses when ghoul monster data is missing or wrong index, spawning nothing', async () => {
-            for (const monsters of [[], [{ index: 'zombie' }]]) {
-                getCombatSummary.mockReturnValue(defaultCombatSummary());
-                loadMonsters.mockResolvedValue(monsters);
-                const summary = getCombatSummary(mockCampaignName);
-
-                const result = await confirmCreateUndead(
-                    makeAction(),
-                    mockPlayerStats,
-                    mockCampaignName,
-                    { ghoulCount: 1 },
-                );
-
-                expect(result.payload.description).toBe('Failed to load ghoul monster data.');
-                expect(summary.creatures).toHaveLength(1);
-                expect(storage.set).not.toHaveBeenCalled();
-                expect(setRuntimeValue).not.toHaveBeenCalled();
-            }
-        });
-    });
-
-    // ── count normalization (ghoulCount || 1) ──────────────────────
-
-    it('summons exactly one ghoul when count is missing, 0, or null', async () => {
-        loadMonsters.mockResolvedValue([mockGhoul]);
-
-        for (const payload of [{}, { ghoulCount: 0 }, { ghoulCount: null }]) {
-            getCombatSummary.mockReturnValue(defaultCombatSummary());
-            const summary = getCombatSummary(mockCampaignName);
-
-            const result = await confirmCreateUndead(
-                makeAction(),
-                mockPlayerStats,
-                mockCampaignName,
-                payload,
-            );
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(summary.creatures.filter(c => c.monsterIndex === 'ghoul').map(c => c.name))
-                .toEqual(['Ghoul 1']);
-        }
-    });
-
-    // ── happy-path shape ───────────────────────────────────────────
-
-    describe('confirm happy path', () => {
-        beforeEach(() => {
-            getCombatSummary.mockReturnValue(defaultCombatSummary());
-            loadMonsters.mockResolvedValue([mockGhoul]);
-        });
-
-        it('spawns the ghoul with the exact creature shape behind an automation_info popup', async () => {
-            const summary = getCombatSummary(mockCampaignName);
+        it.each([
+            { label: 'null', value: null },
+            { label: 'undefined', value: undefined },
+        ])('refuses when combat summary is $label, before loading monsters', async ({ value }) => {
+            getCombatSummary.mockReturnValue(value);
 
             const result = await confirmCreateUndead(
                 makeAction(),
@@ -233,80 +170,112 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
                 { ghoulCount: 1 },
             );
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.name).toBe('Create Undead');
-            // empty damage_immunities is truthy — immunities stays [], never ['Poison'];
-            // saveBonuses sentinel proves the spawn read the ghoul monster
-            expect(summary.creatures.find(c => c.monsterIndex === 'ghoul')).toEqual({
-                name: 'Ghoul 1',
-                type: 'npc',
-                monsterType: 'Undead',
-                initiative: '14.9',
-                targetName: null,
-                ac: 12,
-                resistances: [],
-                immunities: [],
-                concentration: null,
-                maxHp: 22,
-                currentHp: 22,
-                saveBonuses: { wiredFrom: 'ghoul' },
-                monsterIndex: 'ghoul',
-            });
+            expect(result.payload.description).toBe('Failed to load combat summary.');
+            expect(loadMonsters).not.toHaveBeenCalled();
+            expect(storage.set).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
-        it('maps monster defaults, resistances and immunities through the || -chain', async () => {
-            const table = [
-                { label: 'missing fields fall back to defaults', monster: { index: 'ghoul' },
-                  expectFields: { ac: 10, maxHp: 10, currentHp: 10, monsterType: 'Undead', resistances: [], immunities: [] } },
-                { label: 'damage_resistances ride through', monster: { ...mockGhoul, damage_resistances: ['bludgeoning', 'piercing'] },
-                  expectFields: { resistances: ['bludgeoning', 'piercing'] } },
-                { label: 'damage_immunities ride through', monster: { ...mockGhoul, damage_immunities: ['cold'] },
-                  expectFields: { immunities: ['cold'] } },
-                { label: 'retired legacy immunities key is ignored (no-legacy sweep)', monster: { ...mockGhoul, damage_immunities: undefined, immunities: ['poison'] },
-                  expectFields: { immunities: [] } },
-            ];
+        it.each([
+            { label: 'the monster list is empty', monsters: [] },
+            { label: 'ghoul is missing (wrong index)', monsters: [{ index: 'zombie' }] },
+        ])('refuses when $label, spawning nothing', async ({ monsters }) => {
+            const summary = armSummary();
+            loadMonsters.mockResolvedValue(monsters);
 
-            for (const { label, monster, expectFields } of table) {
-                getCombatSummary.mockReturnValue(defaultCombatSummary());
-                loadMonsters.mockResolvedValue([monster]);
+            const result = await confirmCreateUndead(
+                makeAction(),
+                mockPlayerStats,
+                mockCampaignName,
+                { ghoulCount: 1 },
+            );
 
-                await confirmCreateUndead(
-                    makeAction(),
-                    mockPlayerStats,
-                    mockCampaignName,
-                    { ghoulCount: 1 },
-                );
-
-                const summary = getCombatSummary(mockCampaignName);
-                expect(summary.creatures.find(c => c.monsterIndex === 'ghoul'), label).toMatchObject(expectFields);
-            }
+            expect(result.payload.description).toBe('Failed to load ghoul monster data.');
+            expect(summary.creatures).toHaveLength(1);
+            expect(storage.set).not.toHaveBeenCalled();
+            expect(setRuntimeValue).not.toHaveBeenCalled();
         });
+    });
 
-        it('loops summons into the live summary: unique names, shared initiative, per-spawn save wiring', async () => {
-            const summary = getCombatSummary(mockCampaignName);
+    // ── count normalization (ghoulCount || 1) ──────────────────────
+
+    it.each([
+        { label: 'missing', payload: {} },
+        { label: 'zero', payload: { ghoulCount: 0 } },
+        { label: 'null', payload: { ghoulCount: null } },
+    ])('summons exactly one ghoul when count is $label (0 normalizes; only negatives refuse)', async ({ payload }) => {
+        loadMonsters.mockResolvedValue([mockGhoul]);
+        const summary = armSummary();
+
+        const result = await confirmCreateUndead(
+            makeAction(),
+            mockPlayerStats,
+            mockCampaignName,
+            payload,
+        );
+
+        expect(result.type).toBe('popup');
+        expect(summary.creatures.filter(c => c.monsterIndex === 'ghoul').map(c => c.name))
+            .toEqual(['Ghoul 1']);
+    });
+
+    // ── live spawn wiring ─────────────────────────────────────────
+
+    it('loops summons into the live summary: unique names, shared initiative, per-spawn save wiring', async () => {
+        loadMonsters.mockResolvedValue([mockGhoul]);
+        const summary = armSummary();
+
+        await confirmCreateUndead(
+            makeAction(),
+            mockPlayerStats,
+            mockCampaignName,
+            { ghoulCount: 3 },
+        );
+
+        // REAL naming helper on a growing-array feed: a stale (non-growing)
+        // snapshot would repeat 'Ghoul 1'.
+        const ghouls = summary.creatures.filter(c => c.monsterIndex === 'ghoul');
+        expect(ghouls.map(c => c.name)).toEqual(['Ghoul 1', 'Ghoul 2', 'Ghoul 3']);
+        // ONE caster-resolved initiative (15; the +3 bonus is ignored once the
+        // caster's own roll is set) offset by -0.1 onto every ghoul.
+        expect(ghouls.map(c => c.initiative)).toEqual(['14.9', '14.9', '14.9']);
+        // Sentinel keyed by monster.index: each spawn's saveBonuses wiring read
+        // the ghoul (landing of the output is pinned on the storage lane).
+        expect(getMonsterSaveBonuses.mock.calls.map(c => c[0].index)).toEqual(['ghoul', 'ghoul', 'ghoul']);
+    });
+
+    it('maps monster defaults, resistances and immunities through the || -chain', async () => {
+        const table = [
+            { label: 'missing fields fall back to defaults', monster: { index: 'ghoul' },
+              expectFields: { ac: 10, maxHp: 10, currentHp: 10, monsterType: 'Undead', resistances: [], immunities: [] } },
+            { label: 'damage_resistances ride through', monster: { ...mockGhoul, damage_resistances: ['bludgeoning', 'piercing'] },
+              expectFields: { resistances: ['bludgeoning', 'piercing'] } },
+            { label: 'damage_immunities ride through', monster: { ...mockGhoul, damage_immunities: ['cold'] },
+              expectFields: { immunities: ['cold'] } },
+            { label: 'retired legacy immunities key is ignored (no-legacy sweep)', monster: { ...mockGhoul, damage_immunities: undefined, immunities: ['poison'] },
+              expectFields: { immunities: [] } },
+        ];
+
+        for (const { label, monster, expectFields } of table) {
+            const summary = armSummary();
+            loadMonsters.mockResolvedValue([monster]);
 
             await confirmCreateUndead(
                 makeAction(),
                 mockPlayerStats,
                 mockCampaignName,
-                { ghoulCount: 3 },
+                { ghoulCount: 1 },
             );
 
-            // real naming helper: a stale (non-growing) array feed would repeat 'Ghoul 1'
-            const ghouls = summary.creatures.filter(c => c.monsterIndex === 'ghoul');
-            expect(ghouls.map(c => c.name)).toEqual(['Ghoul 1', 'Ghoul 2', 'Ghoul 3']);
-            // ONE caster-resolved initiative offset onto every ghoul (15 - 0.1)
-            expect(ghouls.map(c => c.initiative)).toEqual(['14.9', '14.9', '14.9']);
-            expect(getMonsterSaveBonuses.mock.calls.map(c => c[0].index)).toEqual(['ghoul', 'ghoul', 'ghoul']);
-        });
+            expect(summary.creatures.find(c => c.monsterIndex === 'ghoul'), label).toMatchObject(expectFields);
+        }
     });
 
     // ── summoned target-effects dedupe (live array) ────────────────
 
     it('does not duplicate a live summoned effect for the same target and source', async () => {
-        getCombatSummary.mockReturnValue(defaultCombatSummary());
         loadMonsters.mockResolvedValue([mockGhoul]);
+        armSummary();
 
         const liveEffects = [
             { target: 'Ghoul 1', source: 'TestCaster', effect: 'summoned' },
@@ -321,40 +290,31 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
             { ghoulCount: 2 },
         );
 
-        // seeded Ghoul 1 te is kept once; only the new name is appended
+        // Seeded Ghoul 1 te is kept once; only the new name is appended. The
+        // write-seam content/arity contract lives on the storage lane
+        // (targetEffectsBucket normalizes rows before posting).
         expect(liveEffects).toEqual([
             { target: 'Ghoul 1', source: 'TestCaster', effect: 'summoned' },
             { target: 'Ghoul 2', source: 'TestCaster', effect: 'summoned' },
         ]);
-        // Write-seam law (99488b198): writeTargetEffectsBucket maps rows through
-        // normalizeTeRow, so it POSTs a NEW array equal in content to the live
-        // rows — identity with the runtime-read array is NOT the contract (the
-        // row-level shallow-copy semantics are pinned in targetEffectsBucket.test.js).
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(setRuntimeValue.mock.calls[0][2]).toEqual([
-            { target: 'Ghoul 1', source: 'TestCaster', effect: 'summoned' },
-            { target: 'Ghoul 2', source: 'TestCaster', effect: 'summoned' },
-        ]);
     });
 
-    // ── initiative: resolve, fallback, sort ────────────────────────
+    // ── initiative: fallback roll, sort ────────────────────────────
 
     describe('initiative handling', () => {
         beforeEach(() => {
             loadMonsters.mockResolvedValue([mockGhoul]);
         });
 
-        it('uses caster initiative over bonus, offset by 0.1', async () => {
-            const table = [
-                { initiative: '12', initiativeBonus: 2, expected: '11.9' },
-                { initiative: '10', initiativeBonus: 5, expected: '9.9' },
-            ];
-
-            for (const { initiative, initiativeBonus, expected } of table) {
-                getCombatSummary.mockReturnValue({
-                    creatures: [{ name: 'TestCaster', initiative, initiativeBonus }],
-                });
-                const summary = getCombatSummary(mockCampaignName);
+        it.each([
+            { label: 'an empty string', initiative: '', initiativeBonus: 3, expected: '13.9' },
+            { label: 'undefined', initiative: undefined, initiativeBonus: 5, expected: '15.9' },
+        ])('rolls d20 + bonus when caster initiative is $label, offset by 0.1', async ({ initiative, initiativeBonus, expected }) => {
+            const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+            try {
+                // floor(0.5 * 20) + 1 = 11, then + bonus, then - 0.1 per ghoul.
+                const summary = armSummary([{ name: 'TestCaster', initiative, initiativeBonus }]);
 
                 await confirmCreateUndead(
                     makeAction(),
@@ -364,64 +324,31 @@ describe('createUndeadHandler - confirmCreateUndead', () => {
                 );
 
                 expect(summary.creatures.find(c => c.monsterIndex === 'ghoul').initiative).toBe(expected);
-            }
-        });
-
-        it('rolls initiative value plus bonus when caster initiative is unset', async () => {
-            const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.5);
-            try {
-                // floor(0.5 * 20) + 1 = 11, then + bonus, then - 0.1 per ghoul
-                const table = [
-                    { initiative: '', initiativeBonus: 3, expected: '13.9' },
-                    { initiative: undefined, initiativeBonus: 3, expected: '13.9' },
-                    { initiative: undefined, initiativeBonus: 5, expected: '15.9' },
-                ];
-
-                for (const { initiative, initiativeBonus, expected } of table) {
-                    getCombatSummary.mockReturnValue({
-                        creatures: [{ name: 'TestCaster', initiative, initiativeBonus }],
-                    });
-                    const summary = getCombatSummary(mockCampaignName);
-
-                    await confirmCreateUndead(
-                        makeAction(),
-                        mockPlayerStats,
-                        mockCampaignName,
-                        { ghoulCount: 1 },
-                    );
-
-                    expect(summary.creatures.find(c => c.monsterIndex === 'ghoul').initiative).toBe(expected);
-                }
             } finally {
                 randomSpy.mockRestore();
             }
         });
 
-        it('sorts creatures by initiative descending, blank initiative sorts as zero', async () => {
-            const goblins = [
-                { name: 'Goblin', initiative: '5' },
-                { name: 'Goblin', initiative: '' },
-                { name: 'Goblin' },
-            ];
+        it.each([
+            { label: 'numeric initiative', goblin: { name: 'Goblin', initiative: '5' } },
+            { label: 'missing initiative sorts as zero', goblin: { name: 'Goblin' } },
+        ])('sorts creatures by initiative descending — $label', async ({ goblin }) => {
+            // '5' pins NUMERIC compare (a lexicographic compare would sort the
+            // goblin above the ghoul); the missing row pins the undefined→0
+            // guard (Number(undefined) is NaN and would corrupt the sort).
+            const summary = armSummary([
+                { name: 'TestCaster', initiative: '15', initiativeBonus: 0 },
+                goblin,
+            ]);
 
-            for (const goblin of goblins) {
-                getCombatSummary.mockReturnValue({
-                    creatures: [
-                        { name: 'TestCaster', initiative: '15', initiativeBonus: 0 },
-                        goblin,
-                    ],
-                });
-                const summary = getCombatSummary(mockCampaignName);
+            await confirmCreateUndead(
+                makeAction(),
+                mockPlayerStats,
+                mockCampaignName,
+                { ghoulCount: 1 },
+            );
 
-                await confirmCreateUndead(
-                    makeAction(),
-                    mockPlayerStats,
-                    mockCampaignName,
-                    { ghoulCount: 1 },
-                );
-
-                expect(summary.creatures.map(c => c.name)).toEqual(['TestCaster', 'Ghoul 1', 'Goblin']);
-            }
+            expect(summary.creatures.map(c => c.name)).toEqual(['TestCaster', 'Ghoul 1', 'Goblin']);
         });
     });
 });

@@ -1,16 +1,23 @@
-// @maintained-by-ai 2026-11-27 (improved-and-trimmed)
+// @maintained-by-ai 2026-12-13 (improved-and-trimmed)
 // DeathSavePromptModal — SSE queue management, roll dispatch payloads, and
 // outcome display. Mock boundaries: the network send/clear (savePromptService),
 // the rules roll (determinism), the log lane, the runtime-store reads/writes,
 // and the SSE Subscriber (captured to inject events directly).
 //
 // Covered elsewhere in this file family, NOT repeated here:
+// - counter COPY itself (promptQueueCounterText): savePromptUtils.test.js —
+//   this file only pins the modal's queue WIRING (resolved heads excluded,
+//   counter hidden on the last outstanding prompt)
 // - cross-tab null echoes, result-echo re-roll refusal, acting-tab panel
 //   survival: DeathSavePromptModal.cross-tab.test.jsx
 // - merged single-batch wire shape (isDead / HP restore / one POST per roll)
 //   on the REAL store + service: DeathSavePromptModal.roll-single-write.test.jsx
 // - stable/dead finality-row shapes: DeathSavePromptModal.finality-rows.test.jsx
 // - GM-only Cancel render + zero-write lane: DeathSavePromptModal.gm-cancel.test.jsx
+// - server-CAS 409 void + in-flight double-click: DeathSavePromptModal.cas-loss.test.jsx
+// - reload-replay hydration + clear fence: .reload-replay / .adopt-fence siblings
+// - pre-roll ladder face + stakes line: .ladder sibling; result-face tally:
+//   .result-tally sibling
 // - mount-side stale re-verdict (player-roster auto-evict):
 //   DeathSavePromptModal.stale-mount-recheck.test.jsx
 // The #1400 void-guard's positive leg (HP<=0 rolls normally) is exercised by
@@ -135,21 +142,19 @@ afterEach(() => {
 // ── Tests ──
 
 describe('DeathSavePromptModal', () => {
-  it('renders nothing until a death-save prompt arrives', () => {
+  it('renders nothing until a prompt arrives, then shows the target named in the event key', async () => {
     render(<DeathSavePromptModal campaignName={CAMPAIGN} />);
     expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Roll Death Save' })).not.toBeInTheDocument();
-  });
 
-  it('shows the target from the event key with a Roll Death Save button', async () => {
     // data carries only promptId — the displayed name must come from the key
-    await renderWithPrompt('InjuredAlly');
+    emitPrompt('InjuredAlly');
     expect(screen.getByText('InjuredAlly')).toBeInTheDocument();
     expect(screen.getByText(/must make a/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Roll Death Save' })).toBeInTheDocument();
   });
 
-  it('ignores SSE events that are not this campaign\'s death-save prompts', async () => {
+  it('ignores SSE events that are not this campaign\'s death-save prompts', () => {
     // other-campaign and other-key share the one prefix guard; null data is
     // the legitimate clear-echo branch, pinned in the cross-tab lane.
     render(<DeathSavePromptModal campaignName={CAMPAIGN} />);
@@ -164,52 +169,39 @@ describe('DeathSavePromptModal', () => {
     expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
     // a valid event still opens the modal afterwards
     emitPrompt('InjuredAlly');
-    expect(await screen.findByText(/must make a/i)).toBeInTheDocument();
+    expect(screen.getByText(/must make a/i)).toBeInTheDocument();
   });
 
-  // ── Queue display (pins promptQueueCounterText's pending-count-only copy
-  // via mount — backlog 2026-12-01 run J: no "x of N" denominator anywhere) ──
-
-  it('shows a queue counter only when a second prompt is waiting', async () => {
+  it('ignores a repeated prompt with the same promptId — no phantom queue twin', async () => {
     await renderWithPrompt('target1');
+    // duplicate echo of the live prompt: dedupe is by promptId, so nothing
+    // queues behind it (a phantom twin would surface the pending counter)
+    emitPrompt('target1');
     expect(screen.queryByText(/\(\d+ (of \d+|remaining)\)/)).not.toBeInTheDocument();
+    // dedupe is per-promptId, not per-target: a DIFFERENT prompt still queues
     emitPrompt('target2');
     expect(await screen.findByText('(1 remaining)')).toBeInTheDocument();
   });
 
-  it('resolved head with a waiting sibling reads "(1 remaining)" — no "of" face on either stage', async () => {
-    // Resolved-face counter honesty (QE 2026-11-19 backlog) survives the run-J
-    // re-shape: the answered head leaves the pending tally. The armed face now
-    // shares the same "(N remaining)" shape, so the only "x of y" face left is
-    // none.
+  it('drains a 3-deep queue honestly: pending-only counter 2 → 2 → 1 → hidden, per-target payloads, Done closes', async () => {
     await renderWithPrompt('target1');
-    emitPrompt('target2');
-    await screen.findByText('(1 remaining)');
+    // one outstanding prompt: no counter
+    expect(screen.queryByText(/\(\d+ (of \d+|remaining)\)/)).not.toBeInTheDocument();
 
-    await rollAndWaitForResult();
-
-    expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
-    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
-  });
-
-  it('draining a 3-deep queue never re-baselines a denominator: 2 → 1 remaining, no "of 3"/"of 2"', async () => {
-    // The run-J bug face: "(1 of 3)" → after the head is consumed → "(1 of 2)"
-    // hid whether a prompt was lost or consumed. Pending-count-only copy lets
-    // the count fall honestly as each head is consumed.
-    await renderWithPrompt('target1');
     emitPrompt('target2');
     emitPrompt('target3');
     await screen.findByText('(2 remaining)');
 
     await rollAndWaitForResult();
-    // Resolved head: the two queued twins still read 2 remaining.
+    // Resolved head: the two queued twins still read 2 remaining — a resolved
+    // head never counts as pending (the run-J re-baseline face would have shown
+    // "of 3" here, then dropped to "(1 of 2)" after the head was consumed).
     expect(screen.getByText('(2 remaining)')).toBeInTheDocument();
+    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
     await screen.findByText('target2');
-    // The old face would have re-baselined to "(1 of 2)" here.
     expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
-    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
 
     await rollAndWaitForResult();
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
@@ -220,67 +212,31 @@ describe('DeathSavePromptModal', () => {
     await rollAndWaitForResult();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
-  });
 
-  it('ignores a repeated prompt with the same promptId', async () => {
-    await renderWithPrompt('target1');
-    emitPrompt('target1');
-    expect(screen.queryByText(/\(\d+ (of \d+|remaining)\)/)).not.toBeInTheDocument();
-    // proving nothing extra was queued: rolling + Done closes the modal entirely
-    await rollAndWaitForResult();
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
-  });
-
-  it('drains queued prompts in order, rolling each target with its own payload', async () => {
-    await renderWithPrompt('target1');
-    emitPrompt('target2');
-    await screen.findByText('(1 remaining)');
-
-    await rollAndWaitForResult();
-    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
-
-    // advanced to a fresh prompt for target2 (counter hidden, Roll restored)
-    expect(await screen.findByText('target2')).toBeInTheDocument();
-    expect(screen.queryByText(/\(\d+ (of \d+|remaining)\)/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Roll Death Save' }));
-    await screen.findByText('DEATH SAVE SUCCESS');
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
-
-    expect(sendDeathSaveResult).toHaveBeenCalledTimes(2);
-    expect(sendDeathSaveResult.mock.calls[0][1]).toBe('target1');
-    expect(sendDeathSaveResult.mock.calls[1][1]).toBe('target2');
+    // each head rolled with its OWN target payload, in queue order
+    expect(sendDeathSaveResult.mock.calls.map(([, target]) => target)).toEqual(['target1', 'target2', 'target3']);
   });
 
   it('cannot be dismissed by clicking the modal or its backdrop', async () => {
     await renderWithPrompt('target1');
-    emitPrompt('target2');
-    await screen.findByText('(1 remaining)');
 
     // The overlay/modal are plain divs, so class selectors are the only handles.
     fireEvent.click(document.querySelector('.dsp-modal'));
     fireEvent.click(document.querySelector('.dsp-overlay'));
 
     expect(screen.getByText('target1')).toBeInTheDocument();
-    expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Roll Death Save' })).toBeInTheDocument();
     expect(clearDeathSavePrompt).not.toHaveBeenCalled();
   });
 
-  // ── Rolling and committing the result ──
-
-  it('replaces Roll with Done after rolling a single prompt', async () => {
+  it('a single roll flips Roll → Done, shows the success face, and commits one payload to the event, server, and clear lanes', async () => {
     await renderWithPrompt('target1');
     expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-    await rollAndWaitForResult();
-    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Roll Death Save' })).not.toBeInTheDocument();
-  });
-
-  it('broadcasts a death-save-result event and posts the same payload to the server', async () => {
-    await renderWithPrompt('target1');
     const resultLine = await rollAndWaitForResult();
+
+    // button census flips: Roll gone, Done in
+    expect(screen.queryByRole('button', { name: 'Roll Death Save' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
 
     // plain "success" face: label, roll value, and NO HP-restore line
     expect(screen.getByText('DEATH SAVE SUCCESS')).toBeInTheDocument();
@@ -305,20 +261,26 @@ describe('DeathSavePromptModal', () => {
     expect(clearDeathSavePrompt).toHaveBeenCalledWith(CAMPAIGN, 'target1');
   });
 
-  it('reads saved death saves from the runtime store before rolling', async () => {
-    getRuntimeValue.mockImplementation((targetName, prop) => {
-      if (targetName !== 'target1') return null;
-      return prop === 'deathSaves' ? [true, false, false] : [false, true, false];
+  describe('pre-roll counter reads', () => {
+    it.each([
+      {
+        label: 'banked counters ride through to the rules roll',
+        read: (name, key) => (key === 'deathSaves' ? [true, false, false] : [false, true, false]),
+        expectedSaves: [true, false, false],
+        expectedFailures: [false, true, false],
+      },
+      {
+        label: 'an empty bucket defaults to three empty slots on both tracks',
+        read: () => null,
+        expectedSaves: [false, false, false],
+        expectedFailures: [false, false, false],
+      },
+    ])('$label', async ({ read, expectedSaves, expectedFailures }) => {
+      getRuntimeValue.mockImplementation(read);
+      await renderWithPrompt('target1');
+      await rollAndWaitForResult();
+      expect(deathSaveRules.rollDeathSave).toHaveBeenCalledWith(expectedSaves, expectedFailures);
     });
-    await renderWithPrompt('target1');
-    await rollAndWaitForResult();
-    expect(deathSaveRules.rollDeathSave).toHaveBeenCalledWith([true, false, false], [false, true, false]);
-  });
-
-  it('defaults to three empty save slots when nothing is stored yet', async () => {
-    await renderWithPrompt('target1');
-    await rollAndWaitForResult();
-    expect(deathSaveRules.rollDeathSave).toHaveBeenCalledWith([false, false, false], [false, false, false]);
   });
 
   // ── Roll outcome display (merged isDead/HP batch shapes are pinned on the

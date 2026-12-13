@@ -1,15 +1,16 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-13
 // CharBonusActions rendering lane: bonus-action section visibility, attack /
 // feature / spell row display (level, range, to-hit, save DC, exhaustion,
-// badges, Mastery column), and the absent-numeric ?? 0 collapse (NaN class).
+// badges, Mastery column), the absent-numeric ?? 0 collapse (NaN class), and
+// the qualified roll-chip accessible names.
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CharBonusActions from './CharBonusActions.jsx';
 
 // Full shape of the mocked useSpellMetamagicFlow return — every key the
-// component destructures at CharBonusActions.jsx:884 (22 keys; the old
-// 10-key inline mock arrived 15 undefined silently and pinned three
-// keys the flow no longer even returns — run2#1826 class).
+// component destructures from the hook (22 keys; the old 10-key inline mock
+// arrived 15 undefined silently and pinned three keys the flow no longer even
+// returns — run2#1826 class).
 // resetAllMocks in beforeEach restores this default implementation, so
 // per-test mockReturnValue overrides never leak.
 const { flowShape } = vi.hoisted(() => ({
@@ -170,15 +171,18 @@ vi.mock('../../hooks/combat/useSpellCastExecutor.js', () => ({
 }));
 
 vi.mock('../../services/ui/formatUtils.js', () => ({
+  // Mirrors the real contract for the values this lane renders: plain numbers
+  // get " ft.", string ranges ('Touch') pass through unchanged.
   formatRange: vi.fn((range) => {
     if (!range && range !== 0) return '';
-    return `${range} ft.`;
+    return /^\d+$/.test(String(range)) ? `${range} ft.` : String(range);
   }),
   signFormatter: { format: (n) => (n >= 0 ? `+${n}` : `${n}`) },
-  getAttackSpellLevel: vi.fn((_spellAbilities, attackName) => {
-    if (attackName === 'Minor Illusion Attack') return 0;
-    if (attackName === 'Ice Knife') return 2;
-    return null;
+  // Real lookup contract (formatUtils.js): find the spell entry by attack
+  // name and return its level, else null — fixtures drive the result.
+  getAttackSpellLevel: vi.fn((spellAbilities, attackName) => {
+    const spell = spellAbilities?.spells?.find(s => s.name === attackName);
+    return spell ? spell.level : null;
   }),
 }));
 
@@ -280,22 +284,24 @@ describe('CharBonusActions - Rendering', () => {
         arm: () => vi.mocked(getInnateSorceryBonus).mockReturnValue({}),
         expected: 'DC 14 CON',
       },
-    ])('save DC attacks show $expected $label without a to-hit bonus', ({ arm, expected }) => {
+    ])('save DC attacks show $expected $label without a to-hit bonus or attack-roll chip', ({ arm, expected }) => {
       arm();
       const saveDcAttack = { name: 'Cone of Cold', range: 60, saveDc: 14, saveType: 'CON', damage: '8d8', damageType: 'Cold', type: 'Bonus Action' };
       render(<CharBonusActions playerStats={createStats({ attacks: [saveDcAttack] })} exhaustionPenalty={0} />);
       expect(screen.getByText(expected)).toBeInTheDocument();
-      // A save DC row never shows a to-hit bonus.
+      // A save DC row never shows a to-hit bonus or an attack-roll chip.
       expect(screen.queryByText('+5')).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Cone of Cold bonus action attack roll')).toBeNull();
       expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
     });
 
     it.each([
-      { attackName: 'Minor Illusion Attack', spellLevel: 0, expected: 'Cantrip' },
-      { attackName: 'Ice Knife', spellLevel: 2, expected: '2' },
-      { attackName: 'Main Gauche', spellLevel: null, expected: null },
-    ])('attack level column shows $expected for spell attack $attackName', ({ attackName, spellLevel, expected }) => {
-      // The formatUtils mock maps these two names to fixed levels; others → null.
+      { label: 'Cantrip for a level-0 spell attack', attackName: 'Minor Illusion Attack', spellLevel: 0, expected: 'Cantrip' },
+      { label: 'the level number for a leveled spell attack', attackName: 'Ice Knife', spellLevel: 2, expected: '2' },
+      { label: 'empty for a weapon attack with no spell level', attackName: 'Main Gauche', spellLevel: null, expected: null },
+    ])('attack level column: $label', ({ attackName, spellLevel, expected }) => {
+      // The faithful getAttackSpellLevel mock looks the entry up in
+      // spellAbilities.spells by attack name, so the fixture drives the level.
       const stats = createStats({
         attacks: [{ name: attackName, range: 60, hitBonus: 5, damage: '1d8', damageType: 'Psychic', type: 'Bonus Action' }],
         spellAbilities: { toHit: 5, spells: [{ name: attackName, level: spellLevel }] },
@@ -304,6 +310,8 @@ describe('CharBonusActions - Rendering', () => {
       if (expected) {
         expect(screen.getByText(expected)).toBeInTheDocument();
       } else {
+        // The row renders; the level cell stays empty (no Cantrip, no number).
+        expect(screen.getByText(attackName)).toBeInTheDocument();
         expect(screen.queryByText('Cantrip')).not.toBeInTheDocument();
       }
     });
@@ -332,14 +340,15 @@ describe('CharBonusActions - Rendering', () => {
       expect(screen.getByText(/Cunning Action:/)).toBeInTheDocument();
     });
 
-    it.each([
-      { label: 'healing_pool', automation: { type: 'healing_pool', pool: 15 }, badge: /Pool: 15 HP/ },
-      { label: 'damage', automation: { type: 'bonus_action_attack', damage: '1d8+3', damageType: 'Slashing' }, badge: /1d8\+3 Slashing/ },
-    ])('shows a $label automation badge on bonus action rows', ({ automation, badge }) => {
+    it('shows the healing-pool and damage automation badges on bonus action rows', () => {
       vi.mocked(hasAutomation).mockReturnValue(true);
-      const bonusAction = { name: 'Automated Feature', description: 'Feature with automation.', automation };
-      render(<CharBonusActions playerStats={createStats({ bonusActions: [bonusAction] })} />);
-      expect(screen.getByText(badge)).toBeInTheDocument();
+      const bonusActions = [
+        { name: 'Life Cleric', description: 'Feature with a healing pool.', automation: { type: 'healing_pool', pool: 15 } },
+        { name: 'Strike Feature', description: 'Feature with bonus-action damage.', automation: { type: 'bonus_action_attack', damage: '1d8+3', damageType: 'Slashing' } },
+      ];
+      render(<CharBonusActions playerStats={createStats({ bonusActions })} />);
+      expect(screen.getByText(/Pool: 15 HP/)).toBeInTheDocument();
+      expect(screen.getByText(/1d8\+3 Slashing/)).toBeInTheDocument();
     });
   });
 
@@ -347,26 +356,31 @@ describe('CharBonusActions - Rendering', () => {
     const bonusActionAttack = { name: 'Main Gauche', range: 5, hitBonus: 5, damage: '1d4+3', damageType: 'Piercing', type: 'Bonus Action' };
 
     it.each([
-      { label: 'with', passives: [{ type: 'weapon_kind_mastery', name: 'Weapon Kind Mastery' }] },
-      { label: 'without', passives: [] },
-    ])('shows the Mastery column header only $label a weapon_kind_mastery passive', ({ label, passives }) => {
+      { label: 'with', passives: [{ type: 'weapon_kind_mastery', name: 'Weapon Kind Mastery' }], shown: true },
+      { label: 'without', passives: [], shown: false },
+    ])('shows the Mastery column header only $label a weapon_kind_mastery passive', ({ passives, shown }) => {
       render(<CharBonusActions
         playerStats={createStats({ rules: '2024', attacks: [bonusActionAttack], automation: { passives } })}
         getWeaponMastery={() => null}
       />);
-      expect(!!screen.queryByText('Mastery')).toBe(label === 'with');
+      if (shown) {
+        expect(screen.getByText('Mastery')).toBeInTheDocument();
+      } else {
+        expect(screen.queryByText('Mastery')).not.toBeInTheDocument();
+      }
     });
   });
 
   describe('bonus action spells - level display', () => {
-    it.each([
-      { spell: { name: 'Shocking Grasp', level: 0, range: 'Touch', casting_time: '1 bonus action', prepared: 'Prepared' }, expected: 'Cantrip' },
-      { spell: { name: 'Hideous Laughter', level: 1, range: '60 ft.', casting_time: '1 bonus action', prepared: 'Prepared' }, expected: '1' },
-    ])('spell rows show $expected in the level column', ({ spell, expected }) => {
-      vi.mocked(getBonusActionSpellNames).mockImplementation(() => new Set([spell.name]));
-      render(<CharBonusActions playerStats={createStats({ spellAbilities: { spells: [spell] } })} />);
-      expect(screen.getByText(expected)).toBeInTheDocument();
-      expect(screen.getByText(spell.name)).toBeInTheDocument();
+    it('spell rows show Cantrip for level 0 and the level number for leveled spells', () => {
+      const cantrip = { name: 'Shocking Grasp', level: 0, range: 'Touch', casting_time: '1 bonus action', prepared: 'Prepared' };
+      const leveled = { name: 'Hideous Laughter', level: 1, range: '60 ft.', casting_time: '1 bonus action', prepared: 'Prepared' };
+      vi.mocked(getBonusActionSpellNames).mockImplementation(() => new Set([cantrip.name, leveled.name]));
+      render(<CharBonusActions playerStats={createStats({ spellAbilities: { spells: [cantrip, leveled] } })} />);
+      expect(screen.getByText('Cantrip')).toBeInTheDocument();
+      expect(screen.getByText('Shocking Grasp')).toBeInTheDocument();
+      expect(screen.getByText('1')).toBeInTheDocument();
+      expect(screen.getByText('Hideous Laughter')).toBeInTheDocument();
     });
   });
 
@@ -383,11 +397,15 @@ describe('CharBonusActions - Rendering', () => {
       expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
     });
 
-    it('spell hit cell renders to-hit without NaN when exhaustionPenalty prop is omitted', () => {
+    it('spell hit cell renders +7 with no NaN when exhaustionPenalty is omitted and carries the qualified aria-label', () => {
+      // One cell, two pins: the ?? 0 to-hit collapse (Run2 #27) and the
+      // run-C accessible name for the spell-hit lane.
       const spell = { name: 'Shocking Grasp', level: 0, range: 'Touch', casting_time: '1 bonus action', attack_type: 'Melee Spell Attack', prepared: 'Prepared' };
       vi.mocked(getBonusActionSpellNames).mockImplementation(() => new Set([spell.name]));
       render(<CharBonusActions playerStats={createStats({ spellAbilities: { toHit: 7, spells: [spell] } })} />);
-      expect(screen.getByText('+7')).toBeInTheDocument();
+      const hitChip = screen.getByLabelText('Shocking Grasp bonus action attack roll');
+      expect(hitChip).toHaveClass('clickable');
+      expect(hitChip).toHaveTextContent('+7');
       expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
     });
 
@@ -408,7 +426,9 @@ describe('CharBonusActions - Rendering', () => {
   // as the Abilities block and the Actions attacks grid, so its bare `+N` chips
   // carried the same mis-press ambiguity. Bonus chips take the "<name> bonus
   // action attack/damage roll" wording — the lane qualifier keeps the accessible
-  // name unique even when the same weapon appears in both grids.
+  // name unique even when the same weapon appears in both grids. (The spell-hit
+  // lane's label is pinned in the NaN-collapse describe above; the save-DC
+  // lane's negative — no attack-roll chip — in the save-DC it.each.)
   describe('roll-chip accessible names', () => {
     const bonusActionAttack = { name: 'Main Gauche', range: 5, hitBonus: 5, damage: '1d4+3', damageType: 'Piercing', type: 'Bonus Action' };
 
@@ -419,25 +439,6 @@ describe('CharBonusActions - Rendering', () => {
       expect(hitChip).toHaveClass('clickable');
       expect(hitChip).toHaveTextContent('+5');
       expect(screen.getByLabelText('Main Gauche bonus action damage roll')).toHaveTextContent('1d4+3');
-    });
-
-    it('bonus spell-attack hit chip is named "<Spell> bonus action attack roll"', () => {
-      const spell = { name: 'Shocking Grasp', level: 0, range: 'Touch', casting_time: '1 bonus action', attack_type: 'Melee Spell Attack', prepared: 'Prepared' };
-      vi.mocked(getBonusActionSpellNames).mockImplementation(() => new Set([spell.name]));
-      render(<CharBonusActions playerStats={createStats({ spellAbilities: { toHit: 7, spells: [spell] } })} />);
-
-      const hitChip = screen.getByLabelText('Shocking Grasp bonus action attack roll');
-      expect(hitChip).toHaveClass('clickable');
-      expect(hitChip).toHaveTextContent('+7');
-    });
-
-    it('save-DC bonus row keeps its DC readout and gains no attack-roll label', () => {
-      vi.mocked(getInnateSorceryBonus).mockReturnValue({ saveDcBonus: 0 });
-      const saveDcAttack = { name: 'Cone of Cold', range: 60, saveDc: 14, saveType: 'CON', damage: '8d8', damageType: 'Cold', type: 'Bonus Action' };
-      render(<CharBonusActions playerStats={createStats({ attacks: [saveDcAttack] })} exhaustionPenalty={0} />);
-
-      expect(screen.getByText('DC 14 CON')).toBeInTheDocument();
-      expect(screen.queryByLabelText('Cone of Cold bonus action attack roll')).toBeNull();
     });
   });
 });

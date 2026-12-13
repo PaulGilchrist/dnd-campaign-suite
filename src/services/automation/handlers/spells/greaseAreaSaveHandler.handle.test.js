@@ -1,70 +1,64 @@
-// @maintained-by-ai 2026-11-27 — IMPROVE-AND-TRIM pass (#1922): 22→18 cases; '1_minute'→10 minutes×10 re-pinned as honest bytes with #1822 divergence cite; custom-value tracking legs folded into one distinctive full-shape pin; saveType/condition fallbacks + mapData-null + log-radius-composition pairs consolidated; ordered exact-array censuses replace mid-test mockClear; *Once chains → beforeEach-rebaselined persistent rejections (leak-safe); header line refs re-verified (modalMap :287→:337, false conditionSaveService/damageRollback-mock claim corrected)
+// @maintained-by-ai 2026-12-13 — IMPROVE-AND-TRIM pass: 19→17 cases; Q7 disk pin absorbed the standalone '1_minute'→10 payload pin (identical bytes via the disk automation) and dropped the expirationQueue ladder matrix (owned by expirationQueue.test.js:273-313) + sub-minute tail (folded into the N_round census as a payload-null leg); the '1 minute' (space) parser-honesty test merged into the unrecognized-duration test, replacing its generic 'unknown' garbage leg (same failure path — the space byte is the MA-1215 law byte); size-parse '10-foot' leg dropped (output-identical to the 'invalid' fallback); stale line refs re-verified against current bytes (index.js :556→:537, SetConditionModal :16→:44, clearExpirationEffects :590→:623, handler internals re-mapped post complexity-ratchet extraction)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import spells5e from '../../../../../public/data/spells.json' with { type: 'json' };
 import spells2024 from '../../../../../public/data/2024/spells.json' with { type: 'json' };
 
-// ── PAIR seam map (greaseAreaSaveHandler.js — handle.test.js #1922 + areaSave.test.js #1921) ─
-// THIS file (#1922) — handle() ORCHESTRATION (this lane is the tracking WRITER):
+// ── PAIR seam map (greaseAreaSaveHandler.js — handle.test.js + areaSave.test.js) ─
+// THIS file — handle() ORCHESTRATION (this lane is the tracking WRITER):
 //   buildSaveDc inputs, caster map position (loadMapData), cast ability_use log
 //   (full-string, own composition), `_grease_<caster>` tracking STORE write
-//   (exact key + exact shape incl. radius — mine), addExpiration
-//   (remove_grease_area), setCondition modal payload (full-shape — mine).
-// SIBLING greaseAreaSaveHandler.areaSave.test.js (#1921) — processGreaseAreaSave
+//   (exact key + exact shape incl. radius — mine), zone-marker te stamps
+//   (exact shape — mine), addExpiration (remove_grease_area), setCondition
+//   modal payload (full-shape — mine).
+// SIBLING greaseAreaSaveHandler.areaSave.test.js — processGreaseAreaSave
 //   content + reader-side tracking guards: do NOT re-pin process* internals here.
-// Liveness (re-verified 2026-11-27 against current bytes):
-//   LIVE: handle() registered index.js:556 — 'grease_area_save' (5e spells.json
+// Liveness (re-verified 2026-12-13 against current bytes):
+//   LIVE: handle() registered index.js:537 — 'grease_area_save' (5e spells.json
 //     grease automation[1]; 2024 parity entry present in
 //     public/data/2024/spells.json — both rulesets route the recurring lane).
 //     Its setCondition modal is consumed live: useCharActionsAutomation.js:337
 //     modalMap (`setCondition: simpleModal('setConditionModal')`, dispatch
 //     :269) → CharActionModals renders SetConditionModal.jsx whose props
-//     destructure every pinned payload field (:16 — combatSummary/attackerName/
+//     destructure every pinned payload field (:44 — combatSummary/attackerName/
 //     attackerPos/saveDc/campaignName/mapData/featureName/conditionName/
 //     saveType/rangeFeet/durationRounds/expirationUntil).
 //   WIRED (2026-11-19, owner decision "WIRE IT" — SP-126 pattern copied):
-//     the tracking store's reader processGreaseAreaSave is now dispatched by
+//     the tracking store's reader processGreaseAreaSave is dispatched by
 //     expireStaleEffects.js Phase 6 (SP-111/SP-126 processZoneTurnStartSaves
 //     seam, effectKey 'grease', trackingPrefix 'grease'), pinned by
 //     expireStaleEffects.grease.test.js; handle() additionally stamps a
 //     `grease` zone marker te per area creature (pinned below) so the
-//     carrier-side sweep has a carrier list. 'remove_grease_area' now has an
-//     EXPIRATION_HANDLERS consumer in clearExpirationEffects.js: nulls this
-//     tracking key and strips the caster's grease tes (pin:
+//     carrier-side sweep has a carrier list. 'remove_grease_area' has an
+//     EXPIRATION_HANDLERS consumer in clearExpirationEffects.js:623 (nulls
+//     this tracking key + strips the caster's grease tes; pin:
 //     clearExpirationEffects.grease-sleet-zone-expiry.test.js). No ghost keys.
-//   Spell-shape (Q7 CLOSED, owner ruling 2026-11-29): spells.json
-//     automation[1].duration was '1 minute' (space) — unparseable by this
-//     snake_case-only parser ('1_minute' prefix, N_round), so the zone clock
-//     stood dormant (fix#36 honest pin). The cold-disk fix re-authored BOTH
-//     Grease grease_area_save rows to '1_minute' — the zone clock now ARMS
-//     (10 finite rounds + the ladder class, pinned by the disk-riding
-//     armed-by-law test below). The strict parser stays snake_case-only: a
-//     raw space byte remains unparseable and never fabricates a clock
-//     (MA-1215) — pinned honestly as a parser leg, no repair branch.
-// OWNER DURATION LAW (lane 6 facet 2, 2026-11-29 — supersedes the #1891/#1822
-//   divergence note): AGENTS.md restated 2026-11-29 CONVERTS durations at
-//   1 round = 6 seconds, so '1_minute'→10 rounds minutes×10 IS the canonical
-//   FINITE count (1 minute → 10) — no divergence. A ≥1-minute combat duration
-//   must ALSO carry the until:'combat' sweep marker (expirationQueue.js:7-22):
-//   the grease zone is a combat-duration surface (SP-126 stinking-family zone,
-//   concentration-shaped, swept re-saves ride turn starts — NOT a B2
-//   out-of-combat persistence), so the remove_grease_area entry now rides
-//   rounds:10 + until:'combat' (maturity OR sweep, whichever hits first).
-//   Sub-minute N_round counts stay plain finite clocks (until:null,
-//   clauseDurationRounds precedent). Re-pinned as LAW bytes below.
-// Prose verdict (#1891 ⚠ check): handle() composes NO condition prose — the
-//   cast log (:76) carries only name/saveType/DC/radius and conditionName
-//   travels as a derived payload field. The hardcoded-'Becomes Prone' prose is
-//   process-lane (recordGreaseFailure :184), owned by the .areaSave sibling.
-// Registry-integrity branch :98-100 (`!getEffectDefinition('grease')` →
-//   console.error) is dormant while the REAL registry carries 'grease' — its
-//   presence is registry-own lane territory, unpinned here both ways.
+// OWNER DURATION LAW (AGENTS.md, restated 2026-11-29 — 1 round = 6 seconds):
+//   '1_minute' ⇒ FINITE 10 rounds (zoneDurationRounds :31-37) and, ≥1 minute,
+//   the 'combat' sweep class via the universal ladder (zoneExpirationUntil
+//   :54-56 → sweepClassForRounds). The ladder's boundaries and the class×seam
+//   drain matrix are pinned by expirationQueue.test.js — NOT re-asserted here.
+//   Sub-minute N_round counts stay plain finite (until:null). Q7 disk authority
+//   (owner ruling 2026-11-29): both Grease grease_area_save rows author
+//   '1_minute' (verified below against the disk imports) — the zone clock
+//   ARMS. The parser stays snake_case-only: a raw '1 minute' (space) byte
+//   stays unparsed and never fabricates a clock (MA-1215), pinned honestly
+//   below — no repair branch (no-legacy law).
+// Registry-integrity branch (:132-134, `!getEffectDefinition('grease')` →
+//   console.error) is dormant while the REAL registry carries 'grease' —
+//   registry-own lane territory, unpinned here both ways.
+// Prose verdict: handle() composes NO condition prose — the cast log (:106)
+//   carries only name/saveType/DC/radius; conditionName travels as a derived
+//   payload field. The hardcoded-'Becomes Prone' prose is process-lane
+//   (recordGreaseFailure :192), owned by the .areaSave sibling.
 // Notes: rangeValidation/rangeCheck/automationImmunities/savePrompt.
 //   createSaveListener/expirations-free mocks — handle() calls none of
 //   isWithinRange/isDistanceInRange/playerIsImmuneToCondition/createSaveListener
 //   (those are process-lane); those mocks isolate import side effects only.
-//   conditionSaveService, damageRollback, targetEffectDefinitions and
-//   areaSpellUtils run REAL here (no factory): resolveSelectedSpellTargets is
-//   the real callee exercised by the te-selection tests.
+//   conditionSaveService, damageRollback, targetEffectDefinitions,
+//   targetEffectsBucket and areaSpellUtils run REAL here (no factory):
+//   resolveSelectedSpellTargets is the real callee exercised by the te-selection
+//   tests, and the te census observes writeTargetEffectsBucket's real
+//   4-arg setRuntimeValue('campaign','targetEffects',…) write.
 //   makeAction MERGES automation overrides (never replaces) — fixture convention.
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -169,7 +163,7 @@ function greaseStoreCalls() {
 // The campaign targetEffects write, if any.
 const teWrites = () => useRuntimeState.setRuntimeValue.mock.calls.filter((c) => c[1] === 'targetEffects');
 
-// Full expiration arg as source :115-117 composes it. Owner duration law
+// Full expiration arg as source :144-146 composes it. Owner duration law
 // (2026-11-29): ≥1-minute counts (the 1_minute→10 recipe) carry the
 // until:'combat' sweep marker; sub-minute counts pass until:null and the
 // stored entry stays plain (expirationQueue only stamps truthy markers).
@@ -219,8 +213,8 @@ describe('greaseAreaSaveHandler.handle', () => {
           conditionName: 'Prone',
           saveType: 'DEX',
           rangeFeet: 10,
-          // owner-law finite count + sweep marker + threaded modal marker —
-          // see the OWNER DURATION LAW paragraph in the header.
+          // owner-law finite count + sweep marker — see the OWNER DURATION LAW
+          // paragraph in the header.
           durationRounds: 10,
           expirationUntil: 'combat',
         },
@@ -259,10 +253,7 @@ describe('greaseAreaSaveHandler.handle', () => {
     });
 
     it('parses size values into rangeFeet, defaulting to 10', async () => {
-      let result = await handle(makeAction({ size: '10-foot' }), makePlayerStats(), campaignName, mapName);
-      expect(result.payload.rangeFeet).toBe(10);
-
-      result = await handle(makeAction({ size: '15-foot' }), makePlayerStats(), campaignName, mapName);
+      let result = await handle(makeAction({ size: '15-foot' }), makePlayerStats(), campaignName, mapName);
       expect(result.payload.rangeFeet).toBe(15);
 
       result = await handle(makeAction({ size: 'invalid' }), makePlayerStats(), campaignName, mapName);
@@ -274,63 +265,14 @@ describe('greaseAreaSaveHandler.handle', () => {
   });
 
   describe('duration and expiration', () => {
-    it("pins the '1_minute'→10 rounds owner-law count carrying the until:'combat' sweep marker", async () => {
-      // LAW BYTES PIN (lane 6 facet 2, 2026-11-29): the '1_minute'→10
-      // encoding (source :106-112, first face :108) is the canonical FINITE
-      // count at 1 round = 6 seconds (AGENTS.md duration policy — the old
-      // #1822/#1891 divergence note is superseded), and the grease zone is a
-      // combat duration, so the entry ALSO carries the until:'combat' sweep
-      // marker: a new initiative roll / short rest / long rest drains it even
-      // before the 10-round count matures (expirationQueue.js:7-22).
-      const result = await handle(makeAction({ duration: '1_minute' }), makePlayerStats(), campaignName, mapName);
-      expect(result.payload.durationRounds).toBe(10);
-      expect(result.payload.expirationUntil).toBe('combat');
-      expect(expirations.addExpiration.mock.calls).toEqual([[zoneExpiration(10)]]);
-      expect(expirations.addExpiration.mock.calls[0][0].until).toBe('combat');
-    });
-
-    it('parses N_round durations and commits one remove_grease_area expiration per cast, in order', async () => {
-      let result = await handle(makeAction({ duration: '3_rounds' }), makePlayerStats(), campaignName, mapName);
-      expect(result.payload.durationRounds).toBe(3);
-
-      result = await handle(makeAction({ duration: '1_rounds' }), makePlayerStats(), campaignName, mapName);
-      expect(result.payload.durationRounds).toBe(1);
-
-      result = await handle(makeAction({ duration: '5_rounds' }), makePlayerStats(), campaignName, mapName);
-      expect(result.payload.durationRounds).toBe(5);
-
-      // ordered exact-array census across all three casts
-      expect(expirations.addExpiration.mock.calls).toEqual([
-        [zoneExpiration(3)],
-        [zoneExpiration(1)],
-        [zoneExpiration(5)],
-      ]);
-    });
-
-    it("unrecognized durations arm no expiration; absent duration defaults tracking and tes to '1 minute'", async () => {
-      let result = await handle(makeAction({ duration: 'unknown' }), makePlayerStats(), campaignName, mapName);
-      expect(expirations.addExpiration).not.toHaveBeenCalled();
-      expect(result.payload.durationRounds).toBeUndefined();
-
-      result = await handle(makeAction({ duration: '' }), makePlayerStats(), campaignName, mapName);
-      expect(expirations.addExpiration).not.toHaveBeenCalled();
-
-      // undefined duration: expiration dormant, but source :91/:102 fall back
-      // to the literal '1 minute' in BOTH the tracking store and the te stamp.
-      result = await handle(makeAction({ duration: undefined }), makePlayerStats(), campaignName, mapName);
-      expect(expirations.addExpiration).not.toHaveBeenCalled();
-      expect(greaseStoreCalls()[2][2].duration).toBe('1 minute');
-      expect(teWrites()[2][2].every((te) => te.duration === '1 minute')).toBe(true);
-    });
-
-    it('Q7 disk fix (owner ruling 2026-11-29): both Grease grease_area_save rows author "1_minute" — the zone clock ARMS BY LAW: finite 10 rounds + universal-ladder class combat, drained at every sweep seam', async () => {
-      // Cold-disk authority (public/data JSON is canonical): 5e + 2024 rows
-      // re-authored from the parser-dormant '1 minute' (space) to '1_minute'.
-      // AGENTS.md Duration policy (restated 2026-11-29): 1 minute ⇒ FINITE
-      // 10 rounds at 1 round = 6 seconds; ≥1 min <1 h ⇒ the 'combat' class
-      // (sweepClassForRounds, expirationQueue.js — maturity OR sweep,
-      // whichever seam hits first). Drain-matrix legs: 'combat' drains at a
-      // NEW INITIATIVE ROLL, a SHORT rest, AND a LONG rest.
+    it('Q7 disk authority (owner ruling 2026-11-29): both Grease rows author "1_minute" — each cast arms the owner-law clock (finite 10 rounds + until:"combat") with exactly one remove_grease_area entry', async () => {
+      // Cold-disk authority (public/data JSON is canonical — cited as the Q7
+      // pin home by savePath-aoe-condition.test.js): the 5e + 2024
+      // grease_area_save rows author '1_minute' (the snake format this parser
+      // accepts), and the owner duration law converts 1 minute ⇒ FINITE 10
+      // rounds at 1 round = 6 seconds + the 'combat' sweep class. The ladder's
+      // boundary bytes and the class×seam drain matrix are owned by
+      // expirationQueue.test.js — not re-asserted here.
       for (const spells of [spells5e, spells2024]) {
         const grease = spells.find((s) => s.name === 'Grease');
         const auto = grease.automation.find((a) => a.type === 'grease_area_save');
@@ -338,39 +280,55 @@ describe('greaseAreaSaveHandler.handle', () => {
         const result = await handle(makeAction(auto), makePlayerStats(), campaignName, mapName);
         expect(result.payload.durationRounds).toBe(10);
         expect(result.payload.expirationUntil).toBe('combat');
-        expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-        expect(expirations.addExpiration).toHaveBeenCalledWith(zoneExpiration(10));
-        expirations.addExpiration.mockClear();
       }
-      const { entryDrainsAtSweepSeam, sweepClassForRounds } = await vi.importActual('../../../rules/effects/expirationQueue.js');
-      // The armed entry's class bytes are the law's own verdict + seams.
-      expect(sweepClassForRounds(10)).toBe('combat');
-      const entry = { target: casterName, effects: [{ type: 'remove_grease_area', greaseKey: TRACKING_KEY }], appliedRound: 1, expiryRounds: 10, until: 'combat' };
-      expect(['newCombat', 'shortRest', 'longRest'].map((s) => entryDrainsAtSweepSeam(entry, s))).toEqual([true, true, true]);
-      // tracking nulled + grease tes stripped together); the save-retry legs
-      // ride turn-starts while tracking stands — an expired clock sweeps
-      // both, so nothing double-clears (reader guards return null once
-      // tracking is gone; pinned by the .areaSave sibling).
-      const afterExpiry = await handle(makeAction({ duration: '1_rounds' }), makePlayerStats(), campaignName, mapName);
-      expect(afterExpiry.payload.durationRounds).toBe(1);
-      // Sub-minute (1 round < 1 minute) ⇒ class 1: NO marker, plain finite.
-      expect(afterExpiry.payload.expirationUntil).toBeNull();
-      expect(expirations.addExpiration).toHaveBeenCalledWith(zoneExpiration(1));
+      // ordered exact-array census: one entry per cast, law bytes verbatim
+      expect(expirations.addExpiration.mock.calls).toEqual([
+        [zoneExpiration(10)],
+        [zoneExpiration(10)],
+      ]);
     });
 
-    it('parser honesty unchanged: a raw "1 minute" (space) byte — no longer a disk byte since Q7 — stays unparsed, no fabricated clock (MA-1215)', async () => {
-      // The snake_case-only parser still refuses the space shape: the Q7 fix
-      // landed at the DATA, never as a parser repair branch (no-legacy law).
-      const result = await handle(makeAction({ duration: '1 minute' }), makePlayerStats(), campaignName, mapName);
+    it('parses N_round durations and commits one remove_grease_area expiration per cast, in order — sub-minute counts stay unmarked', async () => {
+      let result = await handle(makeAction({ duration: '3_rounds' }), makePlayerStats(), campaignName, mapName);
+      expect(result.payload.durationRounds).toBe(3);
+
+      result = await handle(makeAction({ duration: '5_rounds' }), makePlayerStats(), campaignName, mapName);
+      expect(result.payload.durationRounds).toBe(5);
+      // sub-minute (< 1 minute) ⇒ NO sweep marker, plain finite clock
+      expect(result.payload.expirationUntil).toBeNull();
+
+      // ordered exact-array census across both casts
+      expect(expirations.addExpiration.mock.calls).toEqual([
+        [zoneExpiration(3)],
+        [zoneExpiration(5)],
+      ]);
+    });
+
+    it("unrecognized durations arm no clock — the raw '1 minute' (space) byte stays unparsed (MA-1215, no parser repair branch); absent duration defaults tracking and tes to the '1 minute' literal", async () => {
+      // The snake_case-only parser refuses the space shape — the pre-Q7 disk
+      // byte. A future "helpful" parser tolerance would violate the no-legacy
+      // law; this leg fails it loudly. ('unknown'-style garbage travels the
+      // identical failure path — the space byte is the law-relevant one.)
+      let result = await handle(makeAction({ duration: '1 minute' }), makePlayerStats(), campaignName, mapName);
       expect(expirations.addExpiration).not.toHaveBeenCalled();
       expect(result.payload.durationRounds).toBeUndefined();
+
+      result = await handle(makeAction({ duration: '' }), makePlayerStats(), campaignName, mapName);
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+
+      // undefined duration: expiration dormant, but source :125/:136 fall back
+      // to the literal '1 minute' in BOTH the tracking store and the te stamp.
+      result = await handle(makeAction({ duration: undefined }), makePlayerStats(), campaignName, mapName);
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      expect(greaseStoreCalls()[2][2].duration).toBe('1 minute');
+      expect(teWrites()[2][2].every((te) => te.duration === '1 minute')).toBe(true);
     });
   });
 
   describe('tracking data storage (WIRED — read by the expireStaleEffects Phase 6 turn-start sweep)', () => {
     it('writes the exact key and full tracking shape once, derived from the automation (no hardcoding)', async () => {
       // Distinctive values on every derived field so a hardcoded shape field
-      // in source :81-92 cannot survive this pin.
+      // in source :115-126 cannot survive this pin.
       savePrompt.buildSaveDc.mockReturnValue(14);
       await handle(
         makeAction({ saveType: 'CON', conditionInflicted: 'Blinded', size: '15-foot', duration: '5_rounds' }),
