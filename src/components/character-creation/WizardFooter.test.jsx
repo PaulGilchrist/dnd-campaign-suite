@@ -1,29 +1,27 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import WizardFooter from './WizardFooter.jsx';
 
-// Owned truth-table for WizardFooter: full wizard-position matrix →
-// exact button set (labels, enabled state, semantic classes) and exact
-// callback routing. Flow-level gate interplay lives in
+// Owned truth-table for WizardFooter: the two ternaries (first-step
+// Cancel/Previous, last-step Next/Create/Save) produce exactly six
+// button-pair faces — each pinned once below with its exact label set,
+// enabled state, and semantic classes. Inert-prop permutations are
+// deliberately NOT repeated: isEditing never renders outside the last
+// step and isSaveEnabled never gates the create branch, so those extra
+// combinations render byte-identical trees. Gate overlays
+// (isNextDisabled / isSaveEnabled) and their cause titles live in the
+// dedicated tables further down. Flow-level gate interplay lives in
 // CharacterCreationWizard.submission.test.jsx; do not restate it here.
 const POSITION_CASES = [
   { name: 'first step', props: { isFirstStep: true, isLastStep: false },
     buttons: [['Cancel', false, 'btn btn-secondary'], ['Next', false, 'btn btn-primary']] },
-  { name: 'first step, Next disabled', props: { isFirstStep: true, isLastStep: false, isNextDisabled: true },
-    buttons: [['Cancel', false, 'btn btn-secondary'], ['Next', true, 'btn btn-primary']] },
   { name: 'middle step', props: { isFirstStep: false, isLastStep: false },
-    buttons: [['Previous', false, 'btn btn-secondary'], ['Next', false, 'btn btn-primary']] },
-  { name: 'middle step (edit)', props: { isFirstStep: false, isLastStep: false, isEditing: true },
     buttons: [['Previous', false, 'btn btn-secondary'], ['Next', false, 'btn btn-primary']] },
   { name: 'last step (create)', props: { isFirstStep: false, isLastStep: true },
     buttons: [['Previous', false, 'btn btn-secondary'], ['Create Character', false, 'btn btn-success']] },
-  { name: 'last step (create), Save lane gated', props: { isFirstStep: false, isLastStep: true, isSaveEnabled: false },
-    buttons: [['Previous', false, 'btn btn-secondary'], ['Create Character', false, 'btn btn-success']] },
   { name: 'last step (edit)', props: { isFirstStep: false, isLastStep: true, isEditing: true },
     buttons: [['Previous', false, 'btn btn-secondary'], ['Save Changes', false, 'btn btn-success']] },
-  { name: 'last step (edit), Save lane gated', props: { isFirstStep: false, isLastStep: true, isEditing: true, isSaveEnabled: false },
-    buttons: [['Previous', false, 'btn btn-secondary'], ['Save Changes', true, 'btn btn-success']] },
   { name: 'single step (create)', props: { isFirstStep: true, isLastStep: true },
     buttons: [['Cancel', false, 'btn btn-secondary'], ['Create Character', false, 'btn btn-success']] },
   { name: 'single step (edit)', props: { isFirstStep: true, isLastStep: true, isEditing: true },
@@ -79,14 +77,17 @@ describe('WizardFooter', () => {
   // disabled STATE is the pin (repo law — assert the disabled attribute,
   // never click a disabled control). Cause-naming idiom the sidebar Save
   // ships (e8643bce3): a gated button names its cause — the combined
-  // saveCauseTitle wins, else it falls back to the ladder step for the
-  // CURRENT ruleset; an open lane is never titled even with a ladder gap.
+  // saveCauseTitle wins over the ladder fallback computed from
+  // firstInvalidStep + ruleset; an open lane is never titled even with a
+  // ladder gap. The fallback row doubles as the ruleset-passthrough pin:
+  // step 5 ('Background') exists only in the 2024 flow, so a dropped
+  // ruleset prop would silence the title.
   const SAVE_TITLE_CASES = [
-    { name: 'ladder fallback cause when no saveCauseTitle is supplied',
-      props: { isSaveEnabled: false, ruleset: '5e', firstInvalidStep: 4 },
-      enabled: false, title: 'Complete "Subrace" first' },
-    { name: 'combined saveCauseTitle beats the ladder fallback (caps-only break)',
-      props: { isSaveEnabled: false, firstInvalidStep: null,
+    { name: 'ladder fallback names the blocking step in the current ruleset',
+      props: { isSaveEnabled: false, ruleset: '2024', firstInvalidStep: 5 },
+      enabled: false, title: 'Complete "Background" first' },
+    { name: 'supplied saveCauseTitle wins over the ladder fallback',
+      props: { isSaveEnabled: false, ruleset: '2024', firstInvalidStep: 5,
         saveCauseTitle: 'Feats/skills exceed the rules limit — fix highlighted steps' },
       enabled: false, title: 'Feats/skills exceed the rules limit — fix highlighted steps' },
     { name: 'stays silent when no cause is supplied at all (bare gated face)',
@@ -113,7 +114,10 @@ describe('WizardFooter', () => {
   // Next gate carries the same cause-naming idiom as both Save controls
   // (bug-wizard-next-silently-blocks-invalid-step): a gated Next names the
   // current step's validator message; an open lane is never titled even
-  // with a stale title supplied.
+  // with a stale title supplied. End-to-end lane lives in
+  // CharacterCreationWizard.blocked-next.test.jsx; the contract rows here
+  // pin the footer in isolation (the silent-gated and stale-title faces
+  // are covered nowhere else).
   const NEXT_TITLE_CASES = [
     { name: 'disabled Next names the blocking step message',
       props: { isNextDisabled: true, nextDisabledTitle: 'Background is required' },

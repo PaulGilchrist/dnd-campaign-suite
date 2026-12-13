@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 /**
  * Submission lane for CharacterCreationWizard — isolates the handleSubmit
  * boundary (CharacterCreationWizard.jsx handleSubmit) by mocking every hook,
@@ -22,22 +22,17 @@
  * validateSelectionCaps chain and calls onComplete(formData) in both modes —
  * so nothing is pinned for those.
  *
- * Trim log vs previous revision:
- *  - the three refusal tests (step-fail, final-fail, FT-001 submit-recheck)
- *    consolidated into one parameterized walk over all four branch failures
- *    — identical harness shape (fail one validator, click submit, assert the
- *    surfaced errors + which later validators submit never reached). This
- *    also adds the previously-uncovered selection-cap re-check branch
- *    (handleSubmit's defense-in-depth against the shipped over-cap FT-002
- *    bug: the gate can be open per navigation hook yet submit must still
- *    refuse an over-cap build).
- *  - FT-001 trimmed to its unique face: the mount-time ability-cap audit
- *    closing the sidebar Save gate (saveGateEnabled wiring). Its submit
- *    refusal half now lives in the parameterized walk.
- *  - happy-chain test extended to pin all four validator args + the chain
- *    ordering (previously pinned only validateStep/validateFinalFormData).
- *  - beforeEach now restores the validateSelectionCaps default too — it was
- *    the one mock a test could permanently override.
+ * Audit log vs previous revision (2026-12-13):
+ *  - all three groups verified as the ONLY coverage of their faces and kept:
+ *    the integration lane cannot spy validator args; the over-cap-save-gate
+ *    lane covers the SELECTION-cap leg of saveGateEnabled only (real
+ *    validators, in-cap abilities); WizardFooter/WizardSidebar units own
+ *    their own labels/states.
+ *  - added the one uncovered face of the submit lane: edit-flow submit
+ *    exempts the edited character's OWN name from the collision list handed
+ *    to validateFinalFormData (the component's existingNames self-exempt
+ *    memo — no sibling test renders edit mode with a non-empty
+ *    existingCharacters list).
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -328,9 +323,9 @@ describe('CharacterCreationWizard - Submission', () => {
     return { onComplete };
   }
 
-  const submit = async () => {
+  const submit = async (label = 'Create Character') => {
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Create Character' }));
+      fireEvent.click(screen.getByRole('button', { name: label }));
     });
   };
 
@@ -360,6 +355,23 @@ describe('CharacterCreationWizard - Submission', () => {
     // A clean submit mutates no form state on the way out.
     expect(mockSetErrors).not.toHaveBeenCalled();
     expect(mockSetFormData).not.toHaveBeenCalled();
+  });
+
+  it('edit-flow submit exempts the edited character\'s own name from the collision list', async () => {
+    const { onComplete } = renderWizard({
+      isEditing: true,
+      characterData: { rules: '5e', name: 'Brutus' },
+      existingCharacters: ['Brutus', 'Aragorn'],
+    });
+
+    await submit('Save Changes');
+
+    // The self-exempt memo (existingNames) must drop the saved character's
+    // own name before it reaches the final validator — otherwise saving a
+    // character under its existing name would collide with itself. Only the
+    // OTHER campaign name survives.
+    await waitFor(() => expect(validateFinalFormData).toHaveBeenCalledWith(mockFormData, ['Aragorn']));
+    await waitFor(() => expect(onComplete).toHaveBeenCalledWith(mockFormData));
   });
 
   it.each(REFUSAL_BRANCHES)(

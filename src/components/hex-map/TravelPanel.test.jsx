@@ -1,15 +1,19 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // TravelPanel leaf lane — owns the panel's own DOM: exact button labels + dispatch payloads,
 // byte-guarded disabled states, and prop-rendered display bytes (budget bar, next-hex ETA,
-// weather, forced-march status). Owned elsewhere, not re-tested here: destination-select
+// weather, forced-march chip incl. the stored-budget face, journey-ledger row, Provoke Event
+// GM gate, narration-control placement). Owned elsewhere, not re-tested here: destination-select
 // routing + advance logging (HexMap.travel.test.jsx #794), container forwarding
 // (HexMap.additional.test.jsx #792), travelInit derivation and pace budgets slow=2/normal=4/
 // fast=5 (#803, useTravelManagement), tool activation (#806), getHexTravelTime/
-// formatTravelTime math (travelService.test.js), frequency chip tooltips + active-chip class
-// + bogus-key fallback + effective-chance readout (TravelPanel.effective-event-chance.
-// test.jsx), exhausted-banner budget-context hint (TravelPanel.budget-context-hint.test.jsx).
-// Zero module mocks — real child render, vi.fn callbacks only. Display bytes are literals
-// (not recomputed via the service) so a mis-wired prop cannot silently agree with itself.
+// formatTravelTime math (travelService.test.js), terrain-key lookup + plains fallback +
+// horseback ETA (TravelPanel.next-hex-terrain.test.jsx — this file pins only the pace leg),
+// frequency chip tooltips + active-chip class + bogus-key fallback + effective-chance readout
+// (TravelPanel.effective-event-chance.test.jsx), exhausted-banner budget-context hint
+// (TravelPanel.budget-context-hint.test.jsx), hook-side provoke lane (HexMap.travel-challenge.
+// test.jsx — mocked panel). Zero module mocks — real child render, vi.fn callbacks only.
+// Display bytes are literals (not recomputed via the service) so a mis-wired prop cannot
+// silently agree with itself.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import TravelPanel from './TravelPanel.jsx';
@@ -60,9 +64,10 @@ const renderPanel = (overrides = {}) => {
 };
 
 describe('TravelPanel', () => {
-  it('renders nothing until travel is active', () => {
+  it('renders nothing until travel is active (header chrome and narration control included)', () => {
     renderPanel({ isTravelActive: false });
     expect(screen.queryByText('Travel Mode')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('travel-narration-control')).not.toBeInTheDocument();
   });
 
   describe('own-hex dead-click hint', () => {
@@ -191,16 +196,6 @@ describe('TravelPanel', () => {
         absentText: ['Arrived', 'Advance One Hex', 'Next hex'],
         disabled: ['Select a destination'],
       },
-      {
-        label: 'forced march status shows stacks and the stored daily budget (never speed, never a law-percent)',
-        // Backlog 2026-12-08 BW: the chip reads the SAME stored `dailyBudget`
-        // prop the Budget rows render (here 2 of a 2-spent day), so the two
-        // surfaces are one byte and can never disagree. The old chip walked
-        // getExhaustionMultiplierPercent(3)=69% independently — pinned absent.
-        props: { forcedMarchHours: 3, dailyBudget: 2, accruedCost: 2 },
-        visible: ['3 / 6 stacks', 'Daily budget: 2 hexes', '2.0 / 2'],
-        absentText: ['Speed:', 'Daily budget: 69%', 'Daily budget: 58%'],
-      },
     ])('$label', ({ props, visible = [], enabled = [], disabled = [], absentText = [], absentButtons = [] }) => {
       renderPanel(props);
       visible.forEach((text) => expect(screen.getByText(text)).toBeInTheDocument());
@@ -211,24 +206,20 @@ describe('TravelPanel', () => {
     });
   });
 
-  describe('advance button label/tooltip across route states', () => {
-    // Backlog 2026-10-26-E lock: one role-query per state pins label text,
-    // disabled byte, and tooltip together — fresh mount (empty path), live
-    // route, and route end, across one rerender seam, plus the tooltip
-    // precedence when the max-exhaustion gate is also set.
+  describe('advance button guidance tooltips', () => {
+    // Backlog 2026-10-26-E lock: the disabled-byte matrix lives in state
+    // variants and the live-route face (enabled, bare title) in the
+    // max-exhaustion gate above — this lane pins only the tooltip bytes: the
+    // no-destination guidance, the bare Arrived face, and the precedence when
+    // the max-exhaustion gate is ALSO set.
     const NO_DEST_TITLE = 'Select a destination hex on the map to plan a route';
     const MAX_HINT = 'A party member is at maximum exhaustion — rest required';
 
-    it('locks Select a destination / Advance One Hex / Arrived with sensible tooltips', () => {
+    it('prompts with guidance on an empty path; max-exhaustion tooltip wins', () => {
       const { rerender, unmount } = renderPanel({ path: [], hexesRemaining: 0 });
       const prompt = screen.getByRole('button', { name: 'Select a destination' });
       expect(prompt).toBeDisabled();
       expect(prompt).toHaveAttribute('title', NO_DEST_TITLE);
-
-      rerender(<TravelPanel {...makeProps()} />);
-      const live = screen.getByRole('button', { name: 'Advance One Hex' });
-      expect(live).toBeEnabled();
-      expect(live).not.toHaveAttribute('title');
 
       rerender(<TravelPanel {...makeProps({ pathIndex: 3 })} />);
       const ended = screen.getByRole('button', { name: 'Arrived' });
@@ -322,17 +313,59 @@ describe('TravelPanel', () => {
     });
   });
 
-  describe('next-hex ETA is wired to terrain, pace, and the plains fallback', () => {
-    // Default (plains @ normal → 1h 30m) and horseback (→ 45 min) are pinned in the
-    // variants/mount tests above; these rows pin the remaining inputs.
-    it.each([
-      { label: 'terrain cost (hills @ normal)', terrain: { '0,0': 'hills' }, travelPace: 'normal', time: '2h' },
-      { label: 'pace cost (mountains @ slow)', terrain: { '0,0': 'mountains' }, travelPace: 'slow', time: '6h' },
-      { label: 'plains fallback when the current hex has no entry', terrain: {}, travelPace: 'normal', time: '1h 30m' },
-    ])('$label', ({ terrain, travelPace, time }) => {
-      renderPanel({ terrain, travelPace });
+  describe('event tools (travel-events-expansion plan §4)', () => {
+    // The Provoke affordance + dedupe ledger ride the Events row. The hook-side
+    // provoke lane (event_provoke rows, challenge minting) is owned by
+    // HexMap.travel-challenge.test.jsx with a MOCKED panel — the panel's own
+    // faces (GM gate, dead-while-open, dispatch, ledger counts) are pinned here.
+    it('Provoke Event dispatches for the GM and is never rendered for a visitor', () => {
+      const { props, unmount } = renderPanel({ isLocalhost: true, onProvokeEvent: vi.fn() });
+      const provoke = screen.getByTestId('travel-provoke-event');
+      expect(provoke).toBeEnabled();
+      expect(provoke).toHaveAttribute('title', 'Force one event now — bypasses the frequency roll, respects the journey ledger');
+      fireEvent.click(provoke);
+      expect(props.onProvokeEvent).toHaveBeenCalledTimes(1);
+
+      unmount();
+      renderPanel({ onProvokeEvent: vi.fn() }); // isLocalhost unset — visitor face
+      expect(screen.queryByTestId('travel-provoke-event')).not.toBeInTheDocument();
+    });
+
+    it('Provoke Event is dead while an event or challenge is open', () => {
+      const { rerender } = renderPanel({
+        isLocalhost: true, onProvokeEvent: vi.fn(), pendingEvent: { title: 'Ambush' },
+      });
+      const provoke = screen.getByTestId('travel-provoke-event');
+      expect(provoke).toBeDisabled();
+      expect(provoke).toHaveAttribute('title', 'Resolve the current event or challenge first');
+
+      rerender(<TravelPanel {...makeProps({ isLocalhost: true, onProvokeEvent: vi.fn(), challengeOpen: true })} />);
+      expect(screen.getByTestId('travel-provoke-event')).toBeDisabled();
+    });
+
+    it('the journey ledger counts recorded events, plural-correct', () => {
+      const { rerender } = renderPanel({ eventsUsed: ['plains-storm'] });
+      expect(screen.getByText('Journey ledger: 1 event recorded')).toBeInTheDocument();
+      rerender(<TravelPanel {...makeProps({ eventsUsed: ['plains-storm', 'plains-wagon'] })} />);
+      expect(screen.getByText('Journey ledger: 2 events recorded')).toBeInTheDocument();
+      rerender(<TravelPanel {...makeProps()} />); // undefined guard — no ledger yet
+      expect(screen.getByText('Journey ledger: 0 events recorded')).toBeInTheDocument();
+    });
+  });
+
+  describe('next-hex ETA honors the pace prop', () => {
+    // Terrain-key lookup, the plains fallback, and the horseback leg are owned
+    // by TravelPanel.next-hex-terrain.test.jsx; plains @ normal (1h 30m) sits
+    // in the variants row above. This is the ONLY panel-level pin that the
+    // travelPace prop reaches getHexTravelTime: mountains (cost 2) at slow
+    // (3h/hex) must read 6h — never the normal-pace 4h, never the plains
+    // default (the old always-plains bug's faces).
+    it('mountains at slow pace reads 6h, never a normal-pace or plains time', () => {
+      renderPanel({ terrain: { '0,0': 'mountains' }, travelPace: 'slow' });
       expect(screen.getByText('Next hex')).toBeInTheDocument();
-      expect(screen.getByText(time)).toBeInTheDocument();
+      expect(screen.getByText('6h')).toBeInTheDocument();
+      expect(screen.queryByText('4h')).not.toBeInTheDocument();
+      expect(screen.queryByText('1h 30m')).not.toBeInTheDocument();
     });
   });
 
@@ -340,28 +373,30 @@ describe('TravelPanel', () => {
     // The chip used to render getExhaustionMultiplierPercent(hours) — a
     // (5/6)^hours law INDEPENDENT of the stored travel-dailyBudget the
     // Budget rows read, so the panel could show "0.0 / 3" beside "83%".
-    // With floor-steps off the day's bake the two diverge for every base.
-    // Now the chip IS the dailyBudget prop, so agreement is by construction;
-    // each row below pins the stored face beside the old law's number and
-    // asserts the law-percent never appears.
+    // Now the chip IS the dailyBudget prop, so agreement is by construction.
+    // Each row pins the stored face EXACTLY (plural- and singular-correct),
+    // the stack count, the same-byte budget bar, and the retired law-percent /
+    // speed faces (backlog 2026-11-11 JU) never appearing. The hours value
+    // never reaches the chip TEXT — one row per stored-budget face suffices.
     const CHIP = /Daily budget: \d+ hex(es)?/;
 
     it.each([
+      // 3 presses off base 4 store 2 — the old law said 58%, and the penalty
+      // must never be phrased as a speed cut ('Speed:' pinned absent).
+      { hours: 3, dailyBudget: 2, accrued: 2, lawPct: 'Daily budget: 58%' },
       // base 4 → 1 press stores floor(4×5/6)=3 (law said 83%)
       { hours: 1, dailyBudget: 3, accrued: 0, lawPct: 'Daily budget: 83%' },
-      // storm-baked base 3 → 1 press stores floor(3×5/6)=2 (law said 83%)
-      { hours: 1, dailyBudget: 2, accrued: 0, lawPct: 'Daily budget: 83%' },
-      // base 4 → 2 presses store 2 (law said 69%)
-      { hours: 2, dailyBudget: 2, accrued: 0, lawPct: 'Daily budget: 69%' },
-      // base 2 → 2 presses store 1 — the singular face (follow-up: NOT "1 hexes")
+      // base 4 → 2 presses store 1 — the singular face (NOT "1 hexes")
       { hours: 2, dailyBudget: 1, accrued: 0, lawPct: 'Daily budget: 69%' },
     ])('hours=$hours budget=$dailyBudget chip shows the stored hexes, never $lawPct',
       ({ hours, dailyBudget, accrued, lawPct }) => {
         renderPanel({ forcedMarchHours: hours, dailyBudget, accruedCost: accrued });
-        const chipText = `Daily budget: ${dailyBudget} hex${dailyBudget === 1 ? '' : 'es'}`;
-        expect(screen.getByText(CHIP)).toHaveTextContent(chipText);
-        expect(screen.queryByText(`${dailyBudget === 1 ? 'Daily budget: 1 hexes' : 'Daily budget: 1 hex'}`)).not.toBeInTheDocument();
+        const chip = screen.getByText(CHIP);
+        expect(chip.textContent.trim())
+          .toBe(`Daily budget: ${dailyBudget} hex${dailyBudget === 1 ? '' : 'es'}`);
+        expect(screen.getByText(`${hours} / 6 stacks`)).toBeInTheDocument();
         expect(screen.queryByText(lawPct)).not.toBeInTheDocument();
+        expect(screen.queryByText('Speed:')).not.toBeInTheDocument();
         // The budget-bar denominator is the SAME byte (one story per press).
         expect(screen.getByText(`${accrued.toFixed(1)} / ${dailyBudget}`)).toBeInTheDocument();
       });
@@ -378,17 +413,14 @@ describe('TravelPanel — travel narration control (travel-narration plan §4)',
   // The SAME shared NarrationControl the initiative tracker renders — one
   // global mode. Zero module mocks (the file's law): outside a provider the
   // control is the inert OFF face — the testid + header placement are owned
-  // here; the mode behavior lives in NarrationControl.test.jsx / useNarration.
+  // here (its disappearance with an inactive panel is pinned by the file's
+  // first test); the mode behavior lives in NarrationControl.test.jsx /
+  // useNarration.
   it('renders the travel-scope narration control in the panel header', () => {
     renderPanel();
     const control = screen.getByTestId('travel-narration-control');
     expect(control.closest('.travel-panel-header')).not.toBeNull();
     // Inert default face (no provider mounted in this leaf lane).
     expect(screen.getByTestId('travel-narration-mode-off')).toHaveAttribute('aria-pressed', 'false');
-  });
-
-  it('the control is gone with the panel when travel is inactive', () => {
-    renderPanel({ isTravelActive: false });
-    expect(screen.queryByTestId('travel-narration-control')).toBeNull();
   });
 });

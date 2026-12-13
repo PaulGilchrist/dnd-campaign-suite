@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import WizardSidebar from './WizardSidebar.jsx';
@@ -85,18 +85,15 @@ describe('WizardSidebar', () => {
       expect(circleOf('Basic Information')).not.toHaveClass('sidebar-tab-number-error');
     });
 
-    it('paints no circle when no step is pending (null/absent errorStep)', () => {
-      const { unmount } = renderSidebar({ ruleset: '2024', currentStep: 5 });
+    // The wizard always passes errorStep explicitly (null when nothing is
+    // pending), so null is the real "no pending" face.
+    it('paints no circle when nothing is pending (null) or the flagged step is outside the visible flow', () => {
+      const { unmount } = renderSidebar({ ruleset: '2024', currentStep: 5, errorStep: null });
       expect(document.querySelector('.sidebar-tab-number-error')).toBeNull();
       unmount();
 
-      renderSidebar({ ruleset: '2024', currentStep: 5, errorStep: null });
-      expect(document.querySelector('.sidebar-tab-number-error')).toBeNull();
-    });
-
-    it('ignores a step number outside the visible flow', () => {
-      // Stale-5e face: Background (canonical 5) is not rendered, so a pending
-      // error on it must not light any circle.
+      // Stale-5e face: Background (canonical 5) is not rendered in the 5e
+      // flow, so a pending error on it must not light any circle.
       renderSidebar({ ruleset: '5e', currentStep: 4, errorStep: 5 });
       expect(document.querySelector('.sidebar-tab-number-error')).toBeNull();
     });
@@ -162,31 +159,32 @@ describe('WizardSidebar', () => {
       expect(tabByTitle('Background')).not.toHaveAttribute('title');
     });
 
-    it('names the caps cause from saveCauseTitle on a non-ladder disablement', () => {
-      // The wizard's over-cap gates close the Save belt while the ladder is
-      // fully valid; the sentence rides the disabled button so the block is
-      // never silent. (Tabs have no caps stake — titleless coverage lives in
-      // the enablement test.)
+    // Save owns a second blocker besides the ladder — the caps belt — so it
+    // rides the wizard's single getSaveCauseTitle sentence when supplied:
+    // that sentence wins over the ladder fallback AND shows even when the
+    // ladder is fully valid (the block is never silent). Tabs have no caps
+    // stake: they name only the ladder step they wait on, never the sentence.
+    it.each([
+      {
+        face: 'the ladder is also broken',
+        props: { ruleset: '2024', currentStep: 2, getStepEnabled: (step) => step <= 5, firstInvalidStep: 5 },
+        classTabTitle: 'Complete "Background" first',
+      },
+      {
+        face: 'the ladder is clean (caps block Save alone)',
+        props: { firstInvalidStep: null },
+        classTabTitle: null,
+      },
+    ])('Save names the wizard sentence when $face', ({ props, classTabTitle }) => {
       const caps = 'Feats/skills exceed the rules limit — fix highlighted steps';
-      renderSidebar({ isSaveEnabled: false, firstInvalidStep: null, saveCauseTitle: caps });
+      renderSidebar({ isSaveEnabled: false, saveCauseTitle: caps, ...props });
       expect(saveButton()).toHaveAttribute('title', caps);
-    });
-
-    it('the wizard sentence wins over the ladder fallback on mixed drafts', () => {
-      // Distinct sentences: Save must ride the wizard's combined sentence
-      // even though a ladder cause is available...
-      const caps = 'Feats/skills exceed the rules limit — fix highlighted steps';
-      renderSidebar({
-        ruleset: '2024',
-        currentStep: 2,
-        getStepEnabled: (step) => step <= 5,
-        isSaveEnabled: false,
-        firstInvalidStep: 5,
-        saveCauseTitle: caps,
-      });
-      expect(saveButton()).toHaveAttribute('title', caps);
-      // ...while tabs keep naming the ladder step they wait on.
-      expect(tabByTitle('Class')).toHaveAttribute('title', 'Complete "Background" first');
+      const classTab = tabByTitle('Class');
+      if (classTabTitle === null) {
+        expect(classTab).not.toHaveAttribute('title');
+      } else {
+        expect(classTab).toHaveAttribute('title', classTabTitle);
+      }
     });
 
     it('omits the title when the blocking step is not part of the visible flow', () => {
@@ -203,6 +201,7 @@ describe('WizardSidebar', () => {
         firstInvalidStep: 5,
       });
       expect(tabByTitle('Class')).not.toHaveAttribute('title');
+      expect(saveButton()).not.toHaveAttribute('title');
     });
   });
 });

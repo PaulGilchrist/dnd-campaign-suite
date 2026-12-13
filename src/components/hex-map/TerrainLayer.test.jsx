@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import TerrainLayer from './TerrainLayer.jsx';
@@ -15,9 +15,11 @@ import { HEX_SIZE, TERRAIN_TYPES, DEFAULT_TERRAIN } from '../../config/outdoorCo
 // converter internals → hexMapUtils.test.js, grid geometry → HexGridLayer #791,
 // terrain paint STATE → the terrain hook, prop forwarding → HexMap.test.jsx (which
 // stubs this component, as do all HexMap.* siblings — this file is the only place
-// TerrainLayer's rendered output is proved). Unlike the river/road siblings this
-// layer has no console-error lane: unknown ids fail soft to default fill + a ⚠
-// badge, so there are no spies to restore.
+// TerrainLayer's rendered output is proved). Owner law 2026-12-08 (zero tile
+// overlap) is pinned here by expectScene's exact `d` bytes plus its no-transform
+// sentinel; the lattice geometry itself is the hexMapUtils golden's. Unlike the
+// river/road siblings this layer has no console-error lane: unknown ids fail soft
+// to default fill + a ⚠ badge, so there are no spies to restore.
 //
 // Hosted in a real <svg> (as the app does): bare <g>/<path>/<text> in a div makes
 // React log "unrecognized tag" noise.
@@ -52,6 +54,12 @@ function expectScene(container, { cells, warns }) {
     landCells.forEach((cell, i) => {
         expect(paths[i]).toHaveAttribute('d', dAt(cell.col, cell.row));
         expect(paths[i]).toHaveAttribute('fill', fillAt(cell.id, cell.col, cell.row));
+        // Owner law 2026-12-08 sentinel: the banned overlap mechanism (04fa9fdde)
+        // must stay dead — no transform scaling on a tile. The exact `d` bytes
+        // above already pin nominal HEX_SIZE geometry (they ride the
+        // hexMapUtils.test.js T7/T8 goldens); a transform is the one re-addable
+        // workaround the bytes alone cannot see.
+        expect(paths[i], `tile ${cell.col},${cell.row} must not carry a transform`).not.toHaveAttribute('transform');
     });
     cells.filter(({ id }) => id === 'water').forEach((cell) => {
         const waterD = dAt(cell.col, cell.row);
@@ -99,47 +107,6 @@ describe('TerrainLayer', () => {
         expect(fillAt(DEFAULT_TERRAIN, 0, 0)).toBe('rgb(190,200,131)');
     });
 
-    it('draws tiles at EXACT nominal HEX_SIZE with zero overlap — one colour per bordered hex (owner law 2026-12-08)', async () => {
-        const { container } = render(host({ hexCols: 3, hexRows: 2, terrain: {} }));
-        const paths = [...container.querySelectorAll('g.terrain-layer path')];
-        const cornersOf = p => p.getAttribute('d')
-            .match(/-?[\d.]+(?:[eE]-?\d+)?,-?[\d.]+(?:[eE]-?\d+)?/g)
-            .map(s => s.split(',').map(Number));
-
-        // Every corner sits at the NOMINAL circumradius about the centre: the
-        // painted area coincides exactly with the bordered hex HexGridLayer
-        // strokes (same helpers, same size) — nothing of a neighbour's colour
-        // may appear inside a hex's border, and nothing bleeds past the board.
-        const { x: cx, y: cy } = hexToPixel(0, 0, HEX_SIZE);
-        for (const [x, y] of cornersOf(paths[0])) {
-            expect(Math.hypot(x - cx, y - cy)).toBeCloseTo(HEX_SIZE, 6);
-        }
-
-        // Adjacent same-row tiles share EXACTLY ONE edge: the shared-edge x
-        // coincides (float noise aside) and tile 0 never extends PAST it into
-        // tile 1's bordered area (the banned 04fa9fdde overlap was max > min
-        // by 15% of the circumradius).
-        const max00 = Math.max(...cornersOf(paths[0]).map(([x]) => x));
-        const min10 = Math.min(...cornersOf(paths[1]).map(([x]) => x));
-        expect(max00).toBeCloseTo(min10, 12);
-        expect(max00).toBeLessThanOrEqual(min10 + 1e-9); // ZERO overshoot
-
-        // Same law for every horizontally adjacent pair on the row: any
-        // positive-width intrusion would paint one hex's neighbour's colour
-        // inside its border. (3 cols → indices 2→3 wrap rows; skip those.)
-        const COLS = 3;
-        for (let i = 0; i < paths.length - 1; i++) {
-            if ((i + 1) % COLS === 0) continue;
-            const right = Math.max(...cornersOf(paths[i]).map(([x]) => x));
-            const nextLeft = Math.min(...cornersOf(paths[i + 1]).map(([x]) => x));
-            expect(right, `tile ${i} must not intrude into tile ${i + 1}`).toBeLessThanOrEqual(nextLeft + 1e-9);
-        }
-
-        // The banned mechanism must stay dead at the module surface too: no
-        // overlap constant is exported any more.
-        expect(Object.keys(await import('./TerrainLayer.jsx'))).toEqual(['default']);
-    });
-
     it.each([
         {
             name: 'renders an empty non-null group on a zero-hex grid even with terrain painted',
@@ -180,7 +147,7 @@ describe('TerrainLayer', () => {
         expectScene(container, { cells: cellsWith(cols, rows, shown), warns });
     });
 
-    it('recomputes only when the terrain reference changes, dropping badges once ids become known', () => {
+    it('unknown-id badges follow terrain edits; untouched cells keep their tint bytes', () => {
         const stale = { '1,0': 'mountain' }; // unknown singular near-miss for 'mountains'
         const { container, rerender } = render(host({ hexCols: 3, hexRows: 1, terrain: stale }));
         expectScene(container, { cells: cellsWith(3, 1, ['plains', 'plains', 'plains']), warns: [[1, 0]] });
@@ -190,7 +157,7 @@ describe('TerrainLayer', () => {
         expect(before[0]).not.toBe(before[2]);
 
         rerender(host({ hexCols: 3, hexRows: 1, terrain: stale })); // same reference
-        expect(fillsOf(container)).toEqual(before); // same props → byte-identical output
+        expect(fillsOf(container)).toEqual(before); // pure render: same props → byte-identical output
 
         rerender(host({ hexCols: 3, hexRows: 1, terrain: { '1,0': 'mountains' } }));
         expectScene(container, { cells: cellsWith(3, 1, ['plains', 'mountains', 'plains']), warns: [] });

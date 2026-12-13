@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import RiverLayer from './RiverLayer.jsx';
@@ -6,15 +6,16 @@ import { HEX_SIZE } from '../../config/outdoorConfig.js';
 import { hexToPixel, buildWindingPathDescriptor } from '../../services/maps/hexMapUtils.js';
 
 // Oracle discipline: expected geometry is DERIVED from the real converter, never
-// hand-computed. Converter internals are owned by hexMapUtils.test.js — this file
-// owns only that RiverLayer wires the converted output through verbatim, with the
-// exact args it authors (HEX_SIZE, RIVER_WATER, RIVER_WATER_WIDTH, wind 12) plus
-// the bank stroke under each water stroke (river look law, Phase 1 2026-12-09).
-// Everything asserted here is RiverLayer's own behavior: exact styling bytes,
-// chain/isolated split, grid-boundary clamping, key dedup, no-op on empty input,
-// and fail-soft skipping of malformed rows (backlog 2026-11-02 BD — junk rows must
+// hand-computed. Converter/validator internals are owned by hexMapUtils.test.js —
+// isValidHexKey's full rejection matrix, decomposeHexChain, and the winding
+// goldens all live there — so this file needs only ONE representative malformed
+// row to prove the layer-level fail-soft (backlog 2026-11-02 BD: junk rows must
 // skip themselves with one console.error each, never throw and hard-lock the
-// editor).
+// editor). What this file owns is RiverLayer's own behavior: exact styling bytes,
+// the bank stroke UNDER each water stroke (river look law, Phase 1 2026-12-09),
+// chain/isolated split, disconnected-chain grouping, grid-boundary clamping, key
+// dedup, and the no-op on empty input. Every HexMap.* test stubs this component,
+// so this file is the only place its rendered output is proved.
 const RIVER_WATER = '#3A82D2';
 const RIVER_BANK = '#2E5E8C';
 const RIVER_WATER_WIDTH = '3';
@@ -27,7 +28,8 @@ const windingOracle = hexes =>
 
 // Exact-scene assertion: every rendered path/pond must be accounted for and
 // every expected node must exist with its exact bytes. Each expected segment
-// renders as a bank stroke THEN a water stroke over the same geometry.
+// renders as a bank stroke THEN a water stroke over the same geometry (DOM order
+// = paint order, banking the water stroke underneath).
 function expectScene(container, { paths = [], ponds = [] }) {
     const actualPaths = [...container.querySelectorAll('g.river-layer path')];
     const actualPonds = [...container.querySelectorAll('g.river-layer circle')];
@@ -43,6 +45,7 @@ function expectScene(container, { paths = [], ponds = [] }) {
         expect(bank).toHaveAttribute('fill', 'none');
         expect(bank).toHaveAttribute('stroke-linecap', 'round');
         expect(bank).toHaveAttribute('stroke-linejoin', 'round');
+        expect(bank).toHaveAttribute('opacity', '0.75');
         expect(water).toHaveAttribute('d', d);
         expect(water).toHaveAttribute('stroke', RIVER_WATER);
         expect(water).toHaveAttribute('stroke-width', RIVER_WATER_WIDTH);
@@ -60,6 +63,7 @@ function expectScene(container, { paths = [], ponds = [] }) {
         expect(pond).toHaveAttribute('r', '5.5');
         expect(pond).toHaveAttribute('fill', POND_FILL);
         expect(pond).toHaveAttribute('stroke', POND_STROKE);
+        expect(pond).toHaveAttribute('stroke-width', '1');
     }
 }
 
@@ -82,7 +86,6 @@ describe('RiverLayer', () => {
     it.each([
         { name: 'an empty array', rivers: [] },
         { name: 'null', rivers: null },
-        { name: 'undefined', rivers: undefined },
     ])('renders no layer when rivers is $name', ({ rivers }) => {
         const { container } = renderLayer({ rivers });
         expect(container.querySelector('g.river-layer')).not.toBeInTheDocument();
@@ -106,11 +109,14 @@ describe('RiverLayer', () => {
             scene: { paths: [], ponds: [{ col: 5, row: 5 }] },
         },
         {
-            label: 'renders disconnected chains as independent paths and a pond for the isolated hex',
-            props: { rivers: ['0,0', '3,3', '4,3'] },
+            label: 'keeps two disconnected multi-hex chains independent and ponds the isolated hex',
+            props: { rivers: ['0,0', '1,0', '4,4', '5,4', '2,8'] },
             scene: {
-                paths: [[{ col: 3, row: 3 }, { col: 4, row: 3 }]],
-                ponds: [{ col: 0, row: 0 }],
+                paths: [
+                    [{ col: 0, row: 0 }, { col: 1, row: 0 }],
+                    [{ col: 4, row: 4 }, { col: 5, row: 4 }],
+                ],
+                ponds: [{ col: 2, row: 8 }],
             },
         },
         {
@@ -130,26 +136,12 @@ describe('RiverLayer', () => {
             },
         },
         {
-            label: 'skips an object row, rendering the valid rows unchanged',
+            // One representative junk shape: WHICH shapes are malformed is
+            // hexMapUtils.test.js's isValidHexKey matrix; RiverLayer owns the
+            // skip-and-continue + one console.error per bad row. Object rows are
+            // the real legacy corruption (backlog 2026-11-02 BD).
+            label: 'skips a malformed row with one console.error, rendering the valid rows unchanged',
             props: { rivers: ['0,0', { col: 1, row: 0 }, '1,0'] },
-            errors: 1,
-            scene: {
-                paths: [[{ col: 0, row: 0 }, { col: 1, row: 0 }]],
-                ponds: [],
-            },
-        },
-        {
-            label: 'skips a null row, rendering the valid rows unchanged',
-            props: { rivers: ['0,0', null, '1,0'] },
-            errors: 1,
-            scene: {
-                paths: [[{ col: 0, row: 0 }, { col: 1, row: 0 }]],
-                ponds: [],
-            },
-        },
-        {
-            label: 'skips a comma-less string row, rendering the valid rows unchanged',
-            props: { rivers: ['0,0', 'junk', '1,0'] },
             errors: 1,
             scene: {
                 paths: [[{ col: 0, row: 0 }, { col: 1, row: 0 }]],

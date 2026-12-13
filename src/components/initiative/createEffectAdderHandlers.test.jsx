@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // createEffectAdderHandlers base lane: GM add-effect tab dispatch (effects/conditions/
 // concentration), the canonical early-return guard battery, exact te append bytes,
 // per-tab log shapes, unknown-tab fall-through semantics, and the away-row presence gate.
@@ -28,9 +28,11 @@
 //          (rewritten 2026-11-28: the old test passed via the exact-match branch and never
 //          exercised startsWith; now the board name is a strict prefix of the roster name)
 //   :198 unknown condition key rejected                    → "unknown condition key ... zero side effects"
-//   (new) CLA-019 suppressed addCondition: aura args threaded, no writes, modal stays
-//          open, refusal detail (label + immunitySource) returned to EffectAdder
-//   :233 effects all optional fields + :303 log shape    → it.each "exact te entry bytes" (full + honest saves)
+//   (new) CLA-019 suppressed addCondition → it.each "suppressed addCondition"
+//          (2 cases: immunitySource rides back / missing → generic fallback):
+//          aura args threaded, no writes, modal stays open, refusal detail returned
+//   :233 effects all optional fields + :303 log shape    → it.each "exact te entry bytes" (full + honest saves
+//          + unregistered key logs the raw key via the def?.label || key fallback)
 //   :272 effects minimal fields                           → CUT, covered by falling.test.js :89-98
 //   :285 dedupe/re-append existing te                     → "replaces the matching te" (exact array bytes)
 //   :331 concentration success + :371 non-Rage buffs + :385 null/[] buffs + :399 default dc
@@ -239,8 +241,11 @@ describe('createEffectAdderHandlers', () => {
             expect(setEffectAdderTarget).not.toHaveBeenCalled();
         });
 
-        it('CLA-019: a suppressed addCondition writes nothing, keeps the modal open, and returns the refusal detail with the immunity source', async () => {
-            vi.mocked(conditionSaveService.addCondition).mockReturnValue({ suppressed: true, immunitySource: 'Aura of Courage from Alice' });
+        it.each([
+            { name: 'the immunity source rides back', addResult: { suppressed: true, immunitySource: 'Aura of Courage from Alice' }, expectedSource: 'Aura of Courage from Alice' },
+            { name: 'a missing immunity source falls back to the generic label', addResult: { suppressed: true }, expectedSource: 'condition immunity' },
+        ])('CLA-019: suppressed addCondition ($name) — zero writes, modal stays open, refusal returned to EffectAdder', async ({ addResult, expectedSource }) => {
+            vi.mocked(conditionSaveService.addCondition).mockReturnValue(addResult);
 
             const outcome = await handlers.handleApplyEffect('conditions', { conditionKey: 'frightened', target: 'Alice', dc: 12, ability: 'wis' });
 
@@ -254,16 +259,7 @@ describe('createEffectAdderHandlers', () => {
             // refusal must be visible: the target is NOT cleared (modal stays open) and
             // the condition label + immunity source ride back to EffectAdder's inline notice
             expect(setEffectAdderTarget).not.toHaveBeenCalled();
-            expect(outcome).toEqual({ suppressed: true, conditionLabel: 'Frightened', immunitySource: 'Aura of Courage from Alice' });
-        });
-
-        it('a suppression without a plumbed immunitySource falls back to a generic source label', async () => {
-            vi.mocked(conditionSaveService.addCondition).mockReturnValue({ suppressed: true });
-
-            const outcome = await handlers.handleApplyEffect('conditions', { conditionKey: 'frightened', target: 'Alice', dc: 12, ability: 'wis' });
-
-            expect(setEffectAdderTarget).not.toHaveBeenCalled();
-            expect(outcome).toEqual({ suppressed: true, conditionLabel: 'Frightened', immunitySource: 'condition immunity' });
+            expect(outcome).toEqual({ suppressed: true, conditionLabel: 'Frightened', immunitySource: expectedSource });
         });
     });
 
@@ -273,6 +269,7 @@ describe('createEffectAdderHandlers', () => {
                 name: 'every optional field maps onto the entry',
                 data: { target: 'Alice', effectKey: 'goad', source: 'Bob', value: 5, ability: 'str', dc: 15, notes: 'GM note' },
                 entry: { target: 'Alice', effect: 'goad', source: 'Bob', value: 5, ability: 'str', saveDc: 15, saveAbility: 'str', notes: 'GM note' },
+                logLabel: 'Goad',
             },
             {
                 // improve leaked-saveAbility (2026-11-19): the old `|| 'wis'`
@@ -281,6 +278,7 @@ describe('createEffectAdderHandlers', () => {
                 name: 'dc without ability persists no saveAbility',
                 data: { target: 'Alice', effectKey: 'goad', dc: 12 },
                 entry: { target: 'Alice', effect: 'goad', saveDc: 12 },
+                logLabel: 'Goad',
             },
             {
                 // Ability-bearing payloads stamp ability AND saveAbility with the
@@ -288,8 +286,18 @@ describe('createEffectAdderHandlers', () => {
                 name: 'ability stamps ability + saveAbility, dc optional',
                 data: { target: 'Alice', effectKey: 'goad', ability: 'dex' },
                 entry: { target: 'Alice', effect: 'goad', ability: 'dex', saveAbility: 'dex' },
+                logLabel: 'Goad',
             },
-        ])('appends the exact te entry bytes — $name', ({ data, entry }) => {
+            {
+                // FT 2026-11-09: an UNREGISTERED key still persists and logs —
+                // the audit row falls back to the raw key (def?.label || key),
+                // byte-agreeing with the badge-× removal lane.
+                name: 'unregistered key logs the raw key as label',
+                data: { target: 'Alice', effectKey: 'homebrew_zone', source: 'GM' },
+                entry: { target: 'Alice', effect: 'homebrew_zone', source: 'GM' },
+                logLabel: 'homebrew_zone',
+            },
+        ])('appends the exact te entry bytes — $name', ({ data, entry, logLabel }) => {
             handlers.handleApplyEffect('effects', data);
 
             expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects');
@@ -303,7 +311,7 @@ describe('createEffectAdderHandlers', () => {
                 campaignName: 'test-campaign',
                 action: 'target-effect-applied',
                 creatureName: 'Alice',
-                conditionLabel: 'Goad',
+                conditionLabel: logLabel,
                 dc: data.dc,
                 ability: data.ability,
             });
@@ -391,7 +399,8 @@ describe('createEffectAdderHandlers', () => {
     // Initiative.effectAdder-away-gate.test.jsx delegates the
     // write-side half for all three tabs here. Present targets keep the lanes
     // above byte-intact; the control below proves the gate does not over-block
-    // the present row next door on the same mixed board.
+    // the present row next door on the same mixed board, nor a target with no
+    // board row at all (source law: only an EXPLICITLY-away row refuses).
     describe('away target refusal (presence gate)', () => {
         const awaySummary = {
             round: 1,
@@ -432,13 +441,20 @@ describe('createEffectAdderHandlers', () => {
             expect(outcome).toEqual({ awayRefusal: true, targetName: 'Bo' });
         });
 
-        it('control: the same board still applies for the present holder next door', async () => {
+        it('control: a present holder next door AND a target with no board row both apply — only an explicit away row refuses', async () => {
+            // 'Stranger' is in neither creatures nor characters: the gate's
+            // `targetRow &&` leg skips it, so a cleared-board/roster-only target
+            // keeps the normal apply lanes (source comment, 2026-11-10 ruling).
             await awayHandlers.handleApplyEffect('effects', { target: 'Alice', effectKey: 'goad' });
+            await awayHandlers.handleApplyEffect('effects', { target: 'Stranger', effectKey: 'goad' });
 
             expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
                 'campaign', 'targetEffects', [{ target: 'Alice', effect: 'goad' }], 'test-campaign',
             );
-            expect(combatLoggingService.logConditionEvent).toHaveBeenCalled();
+            expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
+                'campaign', 'targetEffects', [{ target: 'Stranger', effect: 'goad' }], 'test-campaign',
+            );
+            expect(combatLoggingService.logConditionEvent).toHaveBeenCalledTimes(2);
         });
     });
 
