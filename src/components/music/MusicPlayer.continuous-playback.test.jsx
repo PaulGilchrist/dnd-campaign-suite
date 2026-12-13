@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-11-06: 2026-11-06
+// @maintained-by-ai 2026-12-13
 /* Lane: continuous playback across view navigation (owner ruling 2026-11-06).
  * Music must NOT stop when the user leaves the Music view — the component is
  * persistent-mounted in App and only the PANEL hides (visible=false). Leaving
  * the view must never command the transport: no stop/dispose, no disarm POST,
- * no log row. Only the Pause/Stop buttons (or a real unmount, covered in
- * MusicPlayer.queue-exhausted.test.jsx) silence the audio. The fetch stub
- * mirrors the server music route's merge like the sibling lanes. */
+ * no log row; returning must not replay either. Only the Pause/Stop buttons
+ * (Stop is pinned byte-exact in MusicPlayer.local-stop-unmount.test.jsx; a
+ * real unmount in MusicPlayer.queue-exhausted.test.jsx) silence the audio.
+ * The fetch stub mirrors the server music route's merge like the sibling
+ * lanes. */
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import MusicPlayer from './MusicPlayer.jsx';
@@ -28,11 +30,8 @@ vi.mock('../../services/ui/logService.js', () => ({
   addEntry: (...args) => mockAddEntry(...args),
 }));
 
-function stubMusicServer(initialMusic) {
-  let server = {
-    mood: null, playing: false, volume: 0.6, overrides: {},
-    ...(initialMusic || {}),
-  };
+function stubMusicServer() {
+  let server = { mood: null, playing: false, volume: 0.6, overrides: {} };
   const posts = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, opts = {}) => {
     if (opts.method === 'POST' && String(url).endsWith('/music')) {
@@ -44,7 +43,7 @@ function stubMusicServer(initialMusic) {
     }
     return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
   });
-  return { posts, server: () => server };
+  return { posts };
 }
 
 function musicState() {
@@ -64,7 +63,7 @@ afterEach(() => {
 });
 
 describe('MusicPlayer continuous playback across views', () => {
-  it('hiding the panel (visible=false) keeps the frame mounted and never touches the transport', () => {
+  it('leaving the view neither commands nor disarms the transport, and returning does not replay', () => {
     const stub = stubMusicServer();
     const { rerender } = render(<MusicPlayer campaignName="test-campaign" visible />);
     fireEvent.click(townButton());
@@ -85,37 +84,15 @@ describe('MusicPlayer continuous playback across views', () => {
       'test-campaign',
       expect.objectContaining({ type: 'music', action: 'stop' })
     );
-  });
 
-  it('returning to the Music view re-renders the live transport state without re-commanding playback', () => {
-    const stub = stubMusicServer();
-    const { rerender } = render(<MusicPlayer campaignName="test-campaign" visible />);
-    fireEvent.click(townButton());
-    const postsAfterPlay = stub.posts.length;
-    rerender(<MusicPlayer campaignName="test-campaign" visible={false} />);
-
-    // Navigate back.
+    // Navigate back: honest live state, no replay command.
     rerender(<MusicPlayer campaignName="test-campaign" visible />);
 
-    expect(townButton()).toHaveClass('active'); // honest live state on return
+    expect(townButton()).toHaveClass('active');
     expect(frame(document.body)).not.toBeNull();
     expect(ambiencePlayer.playTracks).toHaveBeenCalledTimes(1); // no replay on return
     expect(ambiencePlayer.stop).not.toHaveBeenCalled();
     expect(ambiencePlayer.dispose).not.toHaveBeenCalled();
     expect(stub.posts).toHaveLength(postsAfterPlay);
-  });
-
-  it('Stop from the panel is the seam that silences and disarms', () => {
-    const stub = stubMusicServer();
-    const { rerender } = render(<MusicPlayer campaignName="test-campaign" visible />);
-    fireEvent.click(townButton());
-    fireEvent.click(screen.getByTitle('Stop'));
-    expect(ambiencePlayer.stop).toHaveBeenCalledTimes(1);
-    expect(musicState()).toMatchObject({ mood: null, playing: false });
-
-    // A later view switch with nothing playing writes nothing extra.
-    const postsAfterStop = stub.posts.length;
-    rerender(<MusicPlayer campaignName="test-campaign" visible={false} />);
-    expect(stub.posts).toHaveLength(postsAfterStop);
   });
 });

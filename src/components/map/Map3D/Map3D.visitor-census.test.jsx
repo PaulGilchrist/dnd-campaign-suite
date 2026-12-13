@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-20
+// @maintained-by-ai 2026-12-13
 import { render, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Map3D from './Map3D.jsx';
@@ -7,10 +7,12 @@ import Map3D from './Map3D.jsx';
 // the header chip used to read RAW doc counts, so a visitor watched the culled
 // scene say "1 monsters" for a token the build dispatch never rendered. Map3D
 // is a pure consumer of map3dCensus (shared with the scene's predicates) —
-// the derivation itself is pinned in ./map3dCensus.test.js; this file pins the
-// component wiring: per-origin rendering of the line, the ghost term, and the
-// LIVE update seam (the memo rebuilds on the same reactive inputs as the
-// scene — fog flip / memory change repaint the chip without a remount).
+// the counting rules themselves are pinned in ./map3dCensus.test.js (including
+// the memory-upgrade law); this file pins ONLY the component wiring:
+// per-origin rendering of the line (the isLocalhost bypass lives nowhere else —
+// Map3D.test.jsx's GM dataset passes every gate), the ghostCells→chip term,
+// and the LIVE update seam (the memo rebuilds on the same reactive inputs as
+// the scene — fog flip / memory change repaint the chip without a remount).
 // The scene is mocked; three.js is never loaded here.
 
 const buildMapMock = vi.fn();
@@ -83,12 +85,7 @@ describe('Map3D visitor census line (count only live-visible)', () => {
             .toBe('2 walls · 0 items · 1 player · 1 npc · 3 monsters');
     });
 
-    it('ghost face: a last-seen memory surfaces as `N last known` and never counts as a live monster', () => {
-        renderVisitor({ ghostCells: new Map([['m3', { gridX: 2, gridY: 2 }]]) });
-        expect(chipText()).toBe('1 wall · 0 items · 1 player · 1 npc · 1 monster · 1 last known');
-    });
-
-    it('live-updates with no remount when fog flips or the ghost memory lands/changes', async () => {
+    it('live-updates with no remount: a fog flip re-reveals monsters, and the ghost memory lands/drops the `N last known` term', async () => {
         const { props, rerender } = renderVisitor();
         expect(chipText()).toBe('1 wall · 0 items · 1 player · 1 npc · 1 monster');
 
@@ -97,7 +94,8 @@ describe('Map3D visitor census line (count only live-visible)', () => {
         await act(async () => { rerender(<Map3D {...props} fog={new Set(['5,5'])} />); });
         expect(chipText()).toBe('1 wall · 0 items · 1 player · 1 npc · 2 monsters');
 
-        // Fog swallows m3 again while the Last-Seen lane holds a memory.
+        // Fog swallows m3 again while the Last-Seen lane holds a memory: the
+        // ghost surfaces as `1 last known` and never counts as a live monster.
         await act(async () => {
             rerender(<Map3D {...props} fog={fog} ghostCells={new Map([['m3', { gridX: 2, gridY: 2 }]])} />);
         });
@@ -106,11 +104,5 @@ describe('Map3D visitor census line (count only live-visible)', () => {
         // Toggle OFF (ghostCells null) drops the memory term (byte-cull parity).
         await act(async () => { rerender(<Map3D {...props} ghostCells={null} />); });
         expect(chipText()).toBe('1 wall · 0 items · 1 player · 1 npc · 1 monster');
-    });
-
-    it('a token whose current cell is visible never double-counts: the memory upgrades to live (truth owns it)', () => {
-        renderVisitor({ ghostCells: new Map([['m1', { gridX: 4, gridY: 4 }]]) });
-        expect(chipText()).toBe('1 wall · 0 items · 1 player · 1 npc · 1 monster');
-        expect(chipText()).not.toMatch(/last known/);
     });
 });

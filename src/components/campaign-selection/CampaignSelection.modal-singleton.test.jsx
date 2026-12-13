@@ -1,10 +1,13 @@
-// @maintained-by-ai 2026-11-03
+// @maintained-by-ai 2026-12-12
 // One-modal-at-a-time invariant on the campaign-selection screen (2026-11-03
 // QA backlog): the New Campaign + Arena/Starter seed modals each own a
 // full-viewport .modal-overlay, and a stacked pair silently intercepts every
-// click on the buried one. While any modal is open the sibling quick-create
-// buttons render disabled, programmatic activation cannot stack a second
-// overlay, and Cancel restores all buttons with zero lingering overlays.
+// click on the buried one. OWNED here: the singleton disable law (whichever
+// create modal is open, the sibling quick-create buttons render disabled and
+// clicking them stacks no second overlay) and its Cancel teardown (every
+// button restored, zero lingering overlays). Close/reopen lanes — Escape,
+// backdrop, re-open-after-dismiss — are owned by
+// CampaignSelection.create-modal-dismiss.test.jsx.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CampaignSelection from './CampaignSelection.jsx';
@@ -33,7 +36,7 @@ import { getCharacterFolders } from '../../services/campaign/campaignService.js'
 const newCampaignBtn = () => screen.getByRole('button', { name: /New Campaign/ });
 const arenaBtn = () => screen.getByRole('button', { name: /New Arena Battle/ });
 const starterBtn = () => screen.getByRole('button', { name: /New Starter Adventure/ });
-const overlays = (container) => container.querySelectorAll('.modal-overlay');
+const overlays = () => document.querySelectorAll('.modal-overlay');
 
 async function renderSelection() {
   getCharacterFolders.mockResolvedValue(['Campaign1']);
@@ -49,63 +52,42 @@ beforeEach(() => {
 });
 
 describe('quick-create buttons yield to an open modal', () => {
-  it('disables the sibling create buttons while a seed modal is open (exactly one overlay)', async () => {
+  // Both open directions of the singleton law in one parameterized test:
+  // whichever create modal owns the screen, the OTHER quick-create buttons
+  // are disabled, clicking them cannot stack a second .modal-overlay (the
+  // original QA bug: a buried overlay silently intercepted every click),
+  // and the open modal's own controls stay reachable.
+  it.each([
+    ['New Arena Battle', arenaBtn, [newCampaignBtn, starterBtn]],
+    ['New Campaign', newCampaignBtn, [arenaBtn, starterBtn]],
+  ])('opening %s disables the sibling buttons and cannot be stacked', async (heading, open, siblings) => {
     await renderSelection();
 
-    fireEvent.click(arenaBtn());
-    expect(screen.getByRole('heading', { level: 2, name: 'New Arena Battle' })).toBeInTheDocument();
-    expect(starterBtn()).toBeDisabled();
-    expect(newCampaignBtn()).toBeDisabled();
+    fireEvent.click(open());
+    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
+    siblings.forEach((btn) => expect(btn()).toBeDisabled());
+    expect(overlays()).toHaveLength(1);
     // The modal's own controls stay reachable.
     expect(screen.getByPlaceholderText('Enter campaign name')).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
-    expect(overlays(document)).toHaveLength(1);
-  });
 
-  it('a disabled sibling click cannot stack a second .modal-overlay', async () => {
-    await renderSelection();
-
-    fireEvent.click(arenaBtn());
-    fireEvent.click(starterBtn());
-    fireEvent.click(newCampaignBtn());
-
-    expect(overlays(document)).toHaveLength(1);
-    expect(screen.getByRole('heading', { level: 2, name: 'New Arena Battle' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { level: 2, name: 'New Starter Adventure' })).not.toBeInTheDocument();
-  });
-
-  it('disables both seed buttons while the standard New Campaign modal is open', async () => {
-    await renderSelection();
-
-    fireEvent.click(newCampaignBtn());
-    expect(screen.getByRole('heading', { level: 2, name: 'New Campaign' })).toBeInTheDocument();
-    expect(arenaBtn()).toBeDisabled();
-    expect(starterBtn()).toBeDisabled();
-    expect(overlays(document)).toHaveLength(1);
+    // Disabled siblings cannot stack a second overlay.
+    siblings.forEach((btn) => fireEvent.click(btn()));
+    expect(overlays()).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
   });
 
   it('Cancel re-enables every quick-create button and leaves zero overlays', async () => {
     await renderSelection();
 
     fireEvent.click(starterBtn());
-    expect(overlays(document)).toHaveLength(1);
+    expect(overlays()).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
-    expect(overlays(document)).toHaveLength(0);
+    expect(overlays()).toHaveLength(0);
     expect(newCampaignBtn()).toBeEnabled();
     expect(arenaBtn()).toBeEnabled();
     expect(starterBtn()).toBeEnabled();
-  });
-
-  it('a seed modal reopens clickably after a previous one was cancelled', async () => {
-    await renderSelection();
-
-    fireEvent.click(arenaBtn());
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    fireEvent.click(starterBtn());
-
-    expect(screen.getByRole('heading', { level: 2, name: 'New Starter Adventure' })).toBeInTheDocument();
-    expect(overlays(document)).toHaveLength(1);
   });
 });

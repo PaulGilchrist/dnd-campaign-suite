@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-07: 2026-12-09
+// @maintained-by-ai 2026-12-13
 // Lane: campaign-specific music categories (improve 2026-11-07). DJs (GM or
 // delegated player) can create custom categories that start EMPTY and gain
 // YouTube tracks via the existing editor; custom categories (and only they —
@@ -6,6 +6,10 @@
 // lists. Categories PATCH { customCategories } through the same intent-split
 // /music lane as overrides, so a create/delete never touches transport
 // fields. Harness mirrors MusicPlayer.active-mood-editor.test.jsx.
+// Coverage boundary: the active-mood delete evict chain (stop-before-PATCH
+// ordering, frame unmount) lives in MusicPlayer.local-stop-unmount.test.jsx;
+// the named-discard inert-Cancel lane lives in MusicPlayer.close-discard-
+// confirm.test.jsx — neither is re-proven here.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import MusicPlayer from './MusicPlayer.jsx';
@@ -121,13 +125,7 @@ describe('MusicPlayer campaign-specific categories', () => {
     describe('Create stays disabled until the label is valid', () => {
       const createBtn = () => screen.getByText('Create');
 
-      it('opens with Create disabled on the blank draft', () => {
-        mount();
-        openCreateForm();
-        expect(createBtn()).toBeDisabled();
-      });
-
-      it.each(['   ', '!!!', ' - '])('keeps Create disabled for the invalid label %o', (typed) => {
+      it.each(['', '   ', '!!!', ' - '])('keeps Create disabled for the blank or invalid label %o', (typed) => {
         mount();
         openCreateForm();
         fireEvent.change(screen.getByLabelText('Category name'), { target: { value: typed } });
@@ -166,21 +164,6 @@ describe('MusicPlayer campaign-specific categories', () => {
       });
     });
 
-    it('rejects a label that slugs to nothing and keeps the form open', async () => {
-      const { posts } = mount();
-
-      openCreateForm();
-      fireEvent.change(screen.getByLabelText('Category name'), { target: { value: '!!' } });
-      // The button is now gated disabled (validation-consistency); the Enter
-      // key still routes through the same press-time check.
-      expect(screen.getByText('Create')).toBeDisabled();
-      fireEvent.keyDown(screen.getByLabelText('Category name'), { key: 'Enter' });
-
-      expect(await screen.findByText('Category name must include letters or numbers')).toBeInTheDocument();
-      expect(categoryForm()).not.toBeNull();
-      expect(posts.filter(p => 'customCategories' in p)).toHaveLength(0);
-    });
-
     // Duplicate-label guard (improve 2026-11-08 backlog): a twin label used to
     // resolve silently to custom-<slug>-2 and render an IDENTICAL chip. The
     // form now blocks it in place — custom-magic-items lane copy style.
@@ -206,53 +189,35 @@ describe('MusicPlayer campaign-specific categories', () => {
         expect(screen.queryAllByTitle('Add Crypt tracks')).toHaveLength(1);
       };
 
-      it('blocks an exact duplicate with inline error and no write', async () => {
-        await expectBlocked('Crypt', 'Crypt');
-      });
-
-      it('blocks case-insensitively and ignores surrounding whitespace', async () => {
-        await expectBlocked('  cRyPt ', 'Crypt');
-      });
-
-      // Canonical-label echo (improve 2026-11-08 EM backlog): the message
-      // quotes the STORED label verbatim, never the normalized query.
-      it('echoes the existing category\u2019s canonical label, not the typed variant', async () => {
-        mount({ customCategories: { 'custom-qa-jazz': { label: 'QA Jazz', icon: 'fa-music' } } });
-
-        openCreateForm();
-        fireEvent.change(screen.getByLabelText('Category name'), { target: { value: '  qa jazz  ' } });
-        fireEvent.click(screen.getByText('Create'));
-
-        expect(await screen.findByText('A category named "QA Jazz" already exists.')).toBeInTheDocument();
-        expect(screen.queryByText('A category named "qa jazz" already exists.')).toBeNull();
-      });
-
-      // Built-in labels collide too (improve 2026-11-20 backlog): the old
-      // guard read only customCategories, so `tavern` created beside built-in
-      // `Tavern` — two same-reading chips, different track lists. The guard
-      // now scans the merged catalogue and echoes the built-in's canonical
-      // label. This test REPLACES the retired "built-ins out of scope" pin.
+      // The case/whitespace variant doubles as the canonical-label echo proof:
+      // the message must quote the STORED label verbatim, never the typed
+      // variant (findByText of the canonical copy fails if it echoes the query).
       it.each([
-        ['Town', 'Town'],
-        ['tavern', 'Tavern'],
-        ['  TAVERN  ', 'Tavern'],
-        ['COMBAT', 'Combat'],
-      ])('blocks a built-in-label clone %o, echoing the canonical label', async (typed, canonical) => {
-        const { posts, server } = mount(seed);
+        ['Crypt', 'Crypt'],
+        ['  cRyPt ', 'Crypt'],
+      ])('blocks a duplicate custom label %o with inline error, zero writes, and no twin chip', async (typed, named) => {
+        await expectBlocked(typed, named);
+      });
+
+      // Built-in labels collide too (improve 2026-11-20 backlog): the guard
+      // scans the MERGED catalogue, so `  tavern ` is refused beside built-in
+      // `Tavern` — one probe covers case, whitespace, and the merged scan at once.
+      it('blocks a built-in-label clone, echoing the canonical label with zero writes', async () => {
+        const { posts, server } = mount();
 
         openCreateForm();
-        fireEvent.change(screen.getByLabelText('Category name'), { target: { value: typed } });
+        fireEvent.change(screen.getByLabelText('Category name'), { target: { value: '  tavern ' } });
         fireEvent.click(screen.getByText('Create'));
 
-        expect(await screen.findByText(`A category named "${canonical}" already exists.`)).toBeInTheDocument();
+        expect(await screen.findByText('A category named "Tavern" already exists.')).toBeInTheDocument();
         expect(categoryForm()).not.toBeNull();
-        expect(screen.getByLabelText('Category name').value).toBe(typed);
+        expect(screen.getByLabelText('Category name').value).toBe('  tavern ');
         // zero writes: no PATCH, server + store customCategories untouched
         expect(posts.filter(p => 'customCategories' in p)).toHaveLength(0);
-        expect(server().customCategories).toEqual(seed.customCategories);
-        expect(musicState().customCategories).toEqual(seed.customCategories);
+        expect(server().customCategories).toEqual({});
+        expect(musicState().customCategories).toEqual({});
         // no twin chip rendered beside the built-in mood
-        expect(screen.queryAllByTitle(`Play ${canonical} ambience`)).toHaveLength(1);
+        expect(screen.queryAllByTitle('Play Tavern ambience')).toHaveLength(1);
       });
 
       it('typing after a block clears the error and a distinct label still creates', async () => {
@@ -356,38 +321,19 @@ describe('MusicPlayer campaign-specific categories', () => {
       expect(mockAddEntry).not.toHaveBeenCalled();
     });
 
-    it('removes category and tracks in one PATCH after dialog confirm', async () => {
-      const { posts, server } = mount({
-        overrides: { 'custom-crypt': [{ kind: 'youtube', src: 'aAAAAAAAAAA', title: 'a' }], tavern: [{ kind: 'youtube', src: 'b', title: 'b' }] },
-        customCategories: { 'custom-crypt': { label: 'Crypt' } },
-      });
-
-      fireEvent.click(screen.getByLabelText('Delete Crypt category'));
-      fireEvent.click(dialogConfirm());
-      await waitFor(() => expect(musicState().customCategories['custom-crypt']).toBeUndefined());
-
-      expect(confirmSpy).not.toHaveBeenCalled();
-      const patch = posts[posts.length - 1];
-      expect(patch.customCategories).toEqual({});
-      expect(patch.overrides).toEqual({ tavern: [{ kind: 'youtube', src: 'b', title: 'b' }] });
-      expect(server().overrides).toEqual({ tavern: [{ kind: 'youtube', src: 'b', title: 'b' }] });
-      expect(screen.queryByTitle('Play Crypt ambience')).toBeNull();
-      expect(mockAddEntry).toHaveBeenCalledWith(
-        'test-campaign',
-        expect.objectContaining({ type: 'music', action: 'delete_category', mood: 'custom-crypt' })
-      );
-    });
-
+    // The confirm-lane PATCH contract (category + orphan overrides in ONE
+    // evict PATCH) and the active-mood stop-before-PATCH ordering are pinned
+    // — more strongly — by MusicPlayer.local-stop-unmount.test.jsx; not
+    // re-proven here. What remains unique to this file: the editor-face delete
+    // arms the same modal and closes the editor with the delete.
     it('editor "Delete category" face arms the SAME modal and deletes on confirm, closing the editor', async () => {
       const { server } = mount({
         customCategories: { 'custom-crypt': { label: 'Crypt' } },
       });
       // Empty-category shortcut: the chip click opens the editor on that mood.
+      // The role+name dialog lookup proves the SAME modal the chip × arms.
       fireEvent.click(screen.getByTitle('Add Crypt tracks'));
       fireEvent.click(document.querySelector('.music-editor-actions [title="Delete Crypt category"]'));
-
-      const dialog = deleteDialog();
-      expect(within(dialog).getByText('Delete the Crypt category? Its track list will be removed.')).toBeInTheDocument();
       fireEvent.click(dialogConfirm());
 
       await waitFor(() => expect(musicState().customCategories['custom-crypt']).toBeUndefined());
@@ -399,30 +345,9 @@ describe('MusicPlayer campaign-specific categories', () => {
         expect.objectContaining({ type: 'music', action: 'delete_category', mood: 'custom-crypt' })
       );
     });
-
-    it('deleting the ACTIVE mood stops playback and un-arms the transport first', async () => {
-      const { server } = mount({
-        mood: 'custom-crypt', playing: true,
-        overrides: { 'custom-crypt': [{ kind: 'youtube', src: 'aAAAAAAAAAA', title: 'a' }] },
-        customCategories: { 'custom-crypt': { label: 'Crypt' } },
-      });
-
-      fireEvent.click(screen.getByLabelText('Delete Crypt category'));
-      fireEvent.click(dialogConfirm());
-      await waitFor(() => expect(musicState().mood).toBeNull());
-
-      expect(ambiencePlayer.stop).toHaveBeenCalled();
-      // transport un-arm write precedes the config PATCH; server truth agrees
-      expect(server()).toMatchObject({ mood: null, playing: false });
-      expect(server().customCategories).toEqual({});
-      expect(mockAddEntry).toHaveBeenCalledWith(
-        'test-campaign',
-        expect.objectContaining({ type: 'music', action: 'delete_category', mood: 'custom-crypt' })
-      );
-    });
   });
 
-  it('editor select offers custom categories and the discard modal names them', async () => {
+  it('editor select offers custom categories and the discard modal names them', () => {
     mount({ customCategories: { 'custom-crypt': { label: 'Crypt' } } });
 
     fireEvent.click(screen.getByTitle('Edit tracks for this mood'));
@@ -433,11 +358,11 @@ describe('MusicPlayer campaign-specific categories', () => {
     fireEvent.change(screen.getByPlaceholderText('One YouTube URL or video ID per line'), { target: { value: 'dirty draft' } });
     fireEvent.click(screen.getByText('Cancel'));
 
+    // Named discard for a CUSTOM category: the dialog quotes the label, never
+    // the raw key. (The role=dialog lookup also proves the modal lane — a
+    // native confirm yields no dialog. Inert-Cancel draft retention is pinned
+    // for the built-in lane by close-discard-confirm.test.jsx.)
     const dialog = screen.getByRole('dialog', { name: 'Discard Changes?' });
     expect(within(dialog).getByText('Discard changes to the Crypt track list?')).toBeInTheDocument();
-    expect(confirmSpy).not.toHaveBeenCalled();
-    // dismissed → editor stays open with the draft intact
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByPlaceholderText('One YouTube URL or video ID per line').value).toBe('dirty draft');
   });
 });

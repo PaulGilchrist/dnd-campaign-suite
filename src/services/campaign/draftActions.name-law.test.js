@@ -1,10 +1,17 @@
-// @maintained-by-ai 2026-11-13
+// @maintained-by-ai 2026-12-13
 // Regression (bug-designer-draft-accepts-kind-word-entity-name): Approve is the
 // last gate before an AI draft becomes LIVE campaign data — the bug's live face
-// was Approve persisting an NPC row literally named "npc" with zero warning.
-// validateEntity now blocks such rows before they draft, and approveDraft keeps
-// the belt-and-braces refusal for legacy drafts already on disk. Same service-
-// mock convention as draftActions.test.js.
+// was Approve persisting an NPC row literally named "npc". validateEntity blocks
+// such rows before they draft (pinned in
+// server/services/ai/authoring/entitySchemas.name-law.test.js) and the pure
+// predicate in src/services/ai/entityNameLaw.test.js — this file pins the
+// belt-and-braces refusal for LEGACY drafts already on disk: every kind's belt
+// must be armed (a missing KIND_WORD_OF entry silently disables the belt), the
+// maps belt polices displayName/slug beyond name, and a properly-named draft
+// still approves through the normal save lane. No load-lane mocks: the belt
+// refuses before any lane I/O, so a regressed belt fails loudly on the
+// not-called save assertions. Same service-mock convention as
+// draftActions.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('./questsService.js', () => ({
@@ -33,39 +40,64 @@ vi.mock('../ui/logService.js', () => ({
     addEntry: vi.fn(), getLog: vi.fn(),
 }));
 
-import { loadQuests, saveQuests } from './questsService.js';
+import { saveQuests } from './questsService.js';
+import { saveFactions } from './factionsService.js';
 import { saveNPC } from '../npcs/npcsService.js';
-import { loadEncounter, updateEncounter } from '../encounters/encountersService.js';
+import { saveSettlement } from './settlementsService.js';
+import { saveSession } from './sessionsService.js';
+import { updateEncounter } from '../encounters/encountersService.js';
 import { loadMapData, saveMapData } from '../maps/mapsService.js';
+import { addEntry } from '../ui/logService.js';
 import { approveDraft } from './draftActions.js';
 
 beforeEach(() => vi.clearAllMocks());
 
-describe('approveDraft — the name law is enforced at the live gate', () => {
-    it('refuses a legacy kind-word draft and touches NO save lane', async () => {
-        await expect(approveDraft('C', 'npcs', { name: 'npc', draft: true, personality: 'Suspicious' }))
-            .rejects.toThrow(/name “npc” is a kind word.*Reject this draft/s);
-        expect(saveNPC).not.toHaveBeenCalled();
-    });
+// One row per draft kind: the kind word the belt reasons about (the singular
+// mapPlan for maps) and that kind's save lane. The npcs row IS the original
+// bug witness (name "npc").
+const KIND_LANES = [
+    { kind: 'factions', kindWord: 'faction', lane: saveFactions },
+    { kind: 'settlements', kindWord: 'settlement', lane: saveSettlement },
+    { kind: 'npcs', kindWord: 'npc', lane: saveNPC },
+    { kind: 'quests', kindWord: 'quest', lane: saveQuests },
+    { kind: 'encounters', kindWord: 'encounter', lane: updateEncounter },
+    { kind: 'sessions', kindWord: 'session', lane: saveSession },
+    { kind: 'maps', kindWord: 'mapPlan', lane: saveMapData },
+];
 
-    it('refuses placeholders on every kind, quoting the offending name', async () => {
-        loadQuests.mockResolvedValue([{ id: 'q1', name: 'TBD', draft: true }]);
-        await expect(approveDraft('C', 'quests', { id: 'q1', name: 'TBD', draft: true }))
-            .rejects.toThrow(/“TBD” is a placeholder/);
-        expect(saveQuests).not.toHaveBeenCalled();
+describe('approveDraft — the name law belt at the live gate', () => {
+    it.each(KIND_LANES)(
+        '$kind: a legacy draft named after its kind word is refused before any lane write',
+        async ({ kind, kindWord, lane }) => {
+            await expect(approveDraft('C', kind, { name: kindWord, draft: true }))
+                .rejects.toThrow(new RegExp(
+                    `^Not approved — name “${kindWord}” is a kind word.*Reject this draft`, 's'));
+            expect(lane).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled(); // no audit trace of a decision never made
+        }
+    );
 
-        loadEncounter.mockResolvedValue({ name: 'Untitled' });
-        await expect(approveDraft('C', 'encounters', { name: 'Untitled', draft: true }))
-            .rejects.toThrow(/“Untitled” is a placeholder/);
-        expect(updateEncounter).not.toHaveBeenCalled();
+    it.each([
+        {
+            label: 'displayName',
+            row: { slug: 'fungal-hollows', name: 'Fungal Hollows', displayName: 'Untitled', draft: true },
+            pattern: /displayName “Untitled” is a placeholder/,
+        },
+        {
+            label: 'slug',
+            row: { slug: 'map_plan', name: 'Sunken Temple', displayName: 'Sunken Temple', draft: true },
+            pattern: /slug “map_plan” is a kind word/,
+        },
+    ])(
+        'maps: a law-breaking $label is refused even when the name is clean',
+        async ({ row, pattern }) => {
+            await expect(approveDraft('C', 'maps', row)).rejects.toThrow(pattern);
+            expect(loadMapData).not.toHaveBeenCalled(); // refused before any disk read
+            expect(saveMapData).not.toHaveBeenCalled();
+        }
+    );
 
-        loadMapData.mockResolvedValue({ name: 'map_plan', displayName: 'Map Plan' });
-        await expect(approveDraft('C', 'maps', { slug: 'map_plan', name: 'map_plan', draft: true }))
-            .rejects.toThrow(/kind word/);
-        expect(saveMapData).not.toHaveBeenCalled();
-    });
-
-    it('properly-named drafts approve exactly as before (adjacent behavior intact)', async () => {
+    it('properly-named drafts approve exactly as before (the belt never false-positives)', async () => {
         await approveDraft('C', 'npcs', { name: 'Maren Tidal-Voss', draft: true, personality: 'Gruff' });
         expect(saveNPC).toHaveBeenCalledWith('C', { name: 'Maren Tidal-Voss', personality: 'Gruff' }, 'Maren Tidal-Voss');
     });

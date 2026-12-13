@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-02
+// @maintained-by-ai 2026-12-12
 // Phase 3.2 lane (Initiative CONTAINER ally editor): proves the GM-only
 // "Allies" trigger reaches every card through the container (LAN devices get
 // none), clicking it opens the shared AllySelectionModal (one allegiance model,
@@ -10,7 +10,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
 import * as combatData from '../../services/encounters/combatData.js';
 import { setAllyList } from '../../hooks/useAllySelection.js';
-import { addEntry } from '../../services/ui/logService.js';
 
 const syncStateStore = new Map();
 let lastCombatResult = null;
@@ -47,7 +46,6 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('../../services/ui/storage.js', () => ({
     default: { get: vi.fn(), set: vi.fn(), getProperty: vi.fn(), setProperty: vi.fn() },
 }));
-vi.mock('../../services/combat/conditions/savePromptService.js', () => ({ clearDeathSavePrompt: vi.fn() }));
 vi.mock('../../services/npcs/monsterUtils.js', () => ({ getMonsterImageUrl: vi.fn(() => Promise.resolve(null)), getMonsterData: vi.fn(() => Promise.resolve(null)) }));
 vi.mock('../../services/combat/conditions/conditionUtils.js', () => ({
     getAbilityLabel: (ability) => ability?.toUpperCase() || '',
@@ -56,7 +54,6 @@ vi.mock('../../services/combat/conditions/conditionUtils.js', () => ({
 vi.mock('../../services/npcs/npcsService.js', () => ({ loadNPCs: vi.fn(() => Promise.resolve({ npcs: [] })) }));
 vi.mock('../../services/encounters/npcStatBlockUtils.js', () => ({ npcToMonsterFormat: vi.fn(() => null), npcHasStatBlock: vi.fn(() => true) }));
 vi.mock('../../services/rules/effects/expirations.js', () => ({ expireStaleEffects: vi.fn(), applyTurnStartEffects: vi.fn(), applyTurnEndConditionRemoval: vi.fn(() => Promise.resolve()), clearExpirationEffects: vi.fn() }));
-vi.mock('../../services/combat/sessionService.js', () => ({ setSessionPhase: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../services/items/autoRewardService.js', () => ({ autoAwardCombatRewards: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../services/rules/effects/zoneDurationClock.js', () => ({ sweepNewCombatClocks: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../services/maps/spellOverlayService.js', () => ({
@@ -70,7 +67,6 @@ vi.mock('../../services/encounters/combatData.js', () => ({
     setCombatSummaryCache: vi.fn(),
     setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
-vi.mock('../../services/combat/auras/unbreakableMajesty.js', () => ({ clearPerRoundMajestyTrackers: vi.fn() }));
 vi.mock('../../services/encounters/initiativeService.js', () => ({
     setupCreatures: vi.fn((characters) => characters.map((ch) => ({ name: ch.name, type: 'player', initiative: '', targetName: null, concentration: null }))),
     addNpc: vi.fn(),
@@ -212,8 +208,9 @@ describe('Initiative ally editor (Phase 3.2 container wiring)', () => {
         expect(screen.getByTestId('ally-current')).toHaveTextContent('Grim');
 
         fireEvent.click(screen.getByTestId('ally-confirm'));
+        // Audit-row content is pinned exactly in useAllyEditor.test.js; here
+        // setAllyList proves the modal's onConfirm reaches the hook at all.
         expect(setAllyList).toHaveBeenCalledWith('Grim', ['Grim'], 'test-campaign');
-        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({ abilityName: 'Ally Selection' }));
         expect(screen.queryByTestId('ally-modal')).not.toBeInTheDocument();
     });
 

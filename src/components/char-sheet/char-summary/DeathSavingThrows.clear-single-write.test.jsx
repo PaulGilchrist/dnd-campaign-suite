@@ -1,16 +1,23 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-13
+// Wire-shape lock for the "Clear death state" lane, run against the REAL
+// useRuntimeState store behind a fetch spy. Lane split — the component-level
+// faces (batch keys, panel restore, the removal log row) are pinned with a
+// stand-in store in DeathSavingThrows.test.jsx; the ROLL lane's wire shape in
+// DeathSavingThrows.roll-single-write.test.jsx; the store-level slice /
+// self-skip law (a later single-field write ships only its own key) in
+// useRuntimeState.charBucketWrites.test.js. This file owns the clear lane's
+// wire face only.
+//
 // Regression (improve-run 2026-11-19, same family as the resolved
 // bug-clear-latch-eviction-resurrects-stamps): handleRemoveDead used to fire
-// THREE sequential setRuntimeValue calls (isDead/deathSaves/deathFailures),
-// each POSTing a whole-bucket snapshot of the character store. HTTP/1.1 socket
-// fan-out gives same-origin POSTs no arrival-order guarantee, so an earlier
-// body still carrying `isDead:1` could land LAST and RESURRECT the DEAD badge
-// via the SSE echo while the panel already showed the cleared face (live-
-// witnessed UI/server divergence). These pins run the REAL useRuntimeState
-// module against a fetch spy and lock the fix: one "Clear death state" click
-// is exactly ONE whole-bucket POST whose single body carries EVERY cleared
-// key — no intermediate body exists that could interleave — and the bucket's
-// other fields (e.g. currentHitPoints:0) ride through untouched.
+// THREE sequential setRuntimeValue calls, each POSTing a whole-bucket
+// snapshot. HTTP/1.1 socket fan-out gives same-origin requests no
+// arrival-order guarantee, so an earlier body still carrying `isDead:1`
+// could land LAST and RESURRECT the DEAD badge via the SSE echo while the
+// panel already showed the cleared face (live-witnessed divergence). Since
+// the 2026-12-06 two-tab field-merge fix the merged batch rides the scoped
+// PATCH lane as a changed-field slice — still exactly one request per click,
+// and a whole-bucket snapshot (the resurrectable shape) is structurally gone.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -33,6 +40,7 @@ vi.mock('../../../services/combat/conditions/targetEffectDefinitions.js', () => 
   getActiveTargetEffect: vi.fn(() => null),
 }));
 
+// Mocked so every fetch this test counts belongs to the clear lane itself.
 vi.mock('../../../services/ui/logService.js', () => ({
   addEntry: vi.fn(async () => ({})),
 }));
@@ -40,7 +48,6 @@ vi.mock('../../../services/ui/logService.js', () => ({
 // The real runtime-store module — this test pins the WIRE shape, so no fake.
 import { setRuntimeValue, clearRuntimeState } from '../../../hooks/runtime/useRuntimeState.js';
 import DeathSavingThrows from './DeathSavingThrows.jsx';
-import { addEntry } from '../../../services/ui/logService.js';
 
 const CAMPAIGN = 'test-campaign';
 const CHARACTER = 'DoomedCleric';
@@ -48,21 +55,6 @@ const EMPTY_TRACK = [false, false, false];
 const BUCKET_URL = `/api/campaigns/${CAMPAIGN}/${CHARACTER}`;
 
 let fetchCalls;
-
-function postsToBucket() {
-  // Lane amended 2026-12-06 (two-tab field-merge fix): the single clear write
-  // is now ONE scoped PATCH carrying the changed keys only — still exactly one
-  // request, and a later write can no longer replay a resurrectable snapshot.
-  return fetchCalls.filter((c) => c.url === BUCKET_URL && c.method === 'PATCH');
-}
-
-function loggedEntries() {
-  return vi.mocked(addEntry).mock.calls.map(([, entry]) => entry);
-}
-
-function clickClearButton() {
-  fireEvent.click(screen.getByRole('button', { name: 'Clear death state', exact: true }));
-}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -74,11 +66,11 @@ beforeEach(() => {
   clearRuntimeState(CHARACTER);
 });
 
-describe('DeathSavingThrows — clear death state is one write (no badge resurrection)', () => {
-  it('clears isDead + both tracks in exactly ONE whole-bucket POST whose single body nulls out the dying track', () => {
+describe('DeathSavingThrows — clear death state is one scoped write (no badge resurrection)', () => {
+  it('one click = exactly ONE bucket PATCH carrying every changed key — no resurrectable snapshot, HP untouched, Roll area re-arms', () => {
     // Replay the traffic that kills the character (each legitimate roll write
-    // rides its own POST) — including a 0-HP bucket field the clear must not
-    // touch.
+    // rides its own request) — including the 0-HP bucket field the clear must
+    // not touch and the already-clean save track the slice must self-skip.
     setRuntimeValue(CHARACTER, 'currentHitPoints', 0, CAMPAIGN);
     setRuntimeValue(CHARACTER, 'deathSaves', EMPTY_TRACK, CAMPAIGN);
     setRuntimeValue(CHARACTER, 'deathFailures', [true, true, true], CAMPAIGN);
@@ -94,67 +86,31 @@ describe('DeathSavingThrows — clear death state is one write (no badge resurre
       />
     );
     expect(screen.getByText(/DEAD/)).toBeInTheDocument();
-    clickClearButton();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear death state', exact: true }));
 
-    const clearPosts = postsToBucket();
-    // THE pin: one body ⇒ nothing to interleave. The pre-fix lane shipped
-    // THREE whole-bucket snapshots (clearing keys one at a time) whose arrival
-    // order could leave a stale body carrying `isDead:1` as the final server
-    // state — the SSE echo then re-armed the DEAD badge the UI had removed.
-    expect(clearPosts.length).toBe(1);
-    const value = JSON.parse(clearPosts[0].body).value;
+    // THE pin: exactly ONE request to the bucket and it is the scoped PATCH.
+    // The pre-fix lane shipped THREE whole-bucket snapshots (clearing keys one
+    // at a time) whose arrival order could leave a stale `isDead:1` body as
+    // the final server state. The census is method-blind on purpose: a
+    // whole-mirror POST riding along IS the resurrectable snapshot shape, so
+    // it must fail the count too.
+    const bucketReqs = fetchCalls.filter((c) => c.url === BUCKET_URL);
+    expect(bucketReqs).toHaveLength(1);
+    expect(bucketReqs[0].method).toBe('PATCH');
+
+    // One body carries EVERY changed (cleared) key — nothing to interleave.
+    const value = JSON.parse(bucketReqs[0].body).value;
     expect(value.isDead).toBe(0);
     expect(value.deathFailures).toEqual(EMPTY_TRACK);
-    // deathSaves already read [false,false,false] — unchanged, not re-shipped.
+    // deathSaves already read [false,false,false] — unchanged, so the slice
+    // self-skips it (store law pinned in useRuntimeState.charBucketWrites).
     expect(value).not.toHaveProperty('deathSaves');
-    // Other bucket fields stay server-side byte-untouched (never restored,
-    // never stripped by the clear): unchanged bytes are absent from the slice.
+    // HP stays server-side byte-untouched: the clear never resurrects.
     expect(value).not.toHaveProperty('currentHitPoints');
 
-    // The mirrored local store matches the PATCH (setRuntimeBatch is
-    // synchronous), and on the merge lane any LATER write from this tab ships
-    // ONLY its own changed key — a resurrectable whole-bucket snapshot is
-    // structurally impossible on this lane now.
-    setRuntimeValue(CHARACTER, 'lastAttack', { name: 'Glaive' }, CAMPAIGN);
-    const later = JSON.parse(postsToBucket().at(-1).body).value;
-    expect(later).not.toHaveProperty('isDead');
-    expect(later).not.toHaveProperty('deathSaves');
-    expect(later).not.toHaveProperty('deathFailures');
-
-    // Exactly one removal row per click.
-    const removedRows = loggedEntries().filter((entry) => entry.result === 'removed');
-    expect(removedRows).toHaveLength(1);
-    expect(removedRows[0]).toEqual(expect.objectContaining({
-      type: 'death_save',
-      characterName: CHARACTER,
-      result: 'removed',
-      totalSuccesses: 0,
-      totalFailures: 0,
-    }));
-  });
-
-  it('re-arms the Roll area at 0 HP without restoring HP', () => {
-    setRuntimeValue(CHARACTER, 'currentHitPoints', 0, CAMPAIGN);
-    setRuntimeValue(CHARACTER, 'deathFailures', [true, true, true], CAMPAIGN);
-    setRuntimeValue(CHARACTER, 'isDead', 1, CAMPAIGN);
-    fetchCalls = [];
-
-    render(
-      <DeathSavingThrows
-        playerStats={{ name: CHARACTER }}
-        campaignName={CAMPAIGN}
-        isLocalhost
-        onRollResult={vi.fn()}
-      />
-    );
-    clickClearButton();
-
+    // The cleared face: badge gone and the Roll area re-arms — with HP still
+    // 0 server-side, the character stays unconscious and rollable.
     expect(screen.queryByText(/DEAD/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /roll/i })).toBeInTheDocument();
-    // HP untouched: the only write is the dying-track clear PATCH, and HP is
-    // ABSENT from its slice — the server byte stays 0, character unconscious.
-    const clearPosts = postsToBucket();
-    expect(clearPosts.length).toBe(1);
-    expect(JSON.parse(clearPosts[0].body).value).not.toHaveProperty('currentHitPoints');
   });
 });

@@ -1,23 +1,26 @@
-// @maintained-by-ai 2026-11-11
+// @maintained-by-ai 2026-12-13
 // Unit-canonical home for src/services/ui/sseClient.js — REAL module, never mocked here.
-// Contract: ONE shared EventSource per campaign, fan-out to all handlers, native
-// EventSource auto-reconnect (NO hand-rolled reconnect loops, NO timers — every
-// branch below is driven by directly invoking the on* slots of a mocked
-// EventSource). Severity law (2026-11-11 improve sse-console-cleanliness,
-// sharpened 2026-11-22 improve sse-unload-race-console-hygiene):
-// error events while readyState===CONNECTING are the BENIGN reconnect face —
-// logged at console.debug until RECONNECT_ERROR_ESCALATION (3) consecutive
-// failures prove the API is persistently unreachable under a live tab, then
-// console.error. readyState===CLOSED (native retry definitively over) is always
-// console.error. Teardown pins the face to debug two ways: (1) the latched
-// `pageUnloading` flag, stamped by the EARLIEST unload signal — `beforeunload`
-// fires before `pagehide`, so an EventSource error that beats pagehide on
-// CDP-driven navigations still reads unloading; (2) `document.visibilityState`
-// === 'hidden' READ AT ERROR TIME (never latched — a backgrounded tab returns
-// and must keep its visible-tab escalation). Successful open/message resets the
-// streak; hidden/unloading only change the LOG LEVEL, never the counting.
-// Each test re-imports the module fresh (vi.resetModules) so the module-level
-// `pageUnloading` flag and `sources` pool never leak between faces.
+// Scope: the lanes NO sibling test covers. The shared-pool lifecycle (one
+// EventSource per campaign, fan-out to all handlers, URL shape, malformed-frame
+// tolerance, throwing-handler isolation, close-on-last-unsubscribe) is
+// behaviorally covered against the REAL module in
+// src/components/common/subscriber.test.jsx — not duplicated here. What lives
+// here: pool forget-on-final-unsubscribe, the GM client-id lane
+// (getOwnSseClientId), and the console severity law.
+// Severity law (2026-11-11 improve sse-console-cleanliness, sharpened
+// 2026-11-22 improve sse-unload-race-console-hygiene): error events while
+// readyState===CONNECTING are the BENIGN reconnect face — logged at console.debug
+// until RECONNECT_ERROR_ESCALATION (3) consecutive failures prove the API is
+// persistently unreachable under a live tab, then console.error. readyState===CLOSED
+// (native retry definitively over) is always console.error. Teardown pins the face
+// to debug two ways: (1) the latched `pageUnloading` flag, stamped by the EARLIEST
+// unload signal — `beforeunload` fires before `pagehide`, so an EventSource error
+// that beats pagehide on CDP-driven navigations still reads unloading; (2)
+// `document.visibilityState` === 'hidden' READ AT ERROR TIME (never latched — a
+// backgrounded tab returns and must keep its visible-tab escalation). Successful
+// open/message resets the streak; hidden/unloading only change the LOG LEVEL,
+// never the counting. Each test re-imports the module fresh (vi.resetModules) so
+// the module-level `pageUnloading` flag and `sources` pool never leak between faces.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock EventSource face: records instances, exposes readyState, and lets tests
@@ -40,7 +43,6 @@ class MockEventSource {
     addEventListener(type, fn) {
         this.namedListeners[type] = (this.namedListeners[type] || []).concat(fn);
     }
-    removeEventListener() {}
 
     fireNamed(type, data) {
         (this.namedListeners[type] || []).forEach(fn => fn({ data }));
@@ -95,58 +97,42 @@ describe('sseClient', () => {
         vi.unstubAllGlobals();
     });
 
-    describe('shared pool (unchanged reconnection behavior)', () => {
-        it('opens ONE EventSource per campaign and fans events to every handler', async () => {
-            const { subscribeToSSE } = await freshImport();
-            const h1 = vi.fn();
-            const h2 = vi.fn();
-            subscribeToSSE('test-campaign', h1);
-            subscribeToSSE('test-campaign', h2);
-
-            expect(MockEventSource.instances).toHaveLength(1);
-            expect(MockEventSource.instances[0].url).toContain('/subscribe?campaign=test-campaign');
-
-            MockEventSource.instances[0].fireMessage(JSON.stringify({ key: 'k', value: 1 }));
-            expect(h1).toHaveBeenCalledWith({ key: 'k', value: 1 });
-            expect(h2).toHaveBeenCalledWith({ key: 'k', value: 1 });
-        });
-
-        it('last unsubscribe closes the connection and forgets the campaign', async () => {
+    describe('shared pool', () => {
+        it('forgets the campaign on last unsubscribe, so a re-subscribe opens a fresh connection', async () => {
             const { subscribeToSSE } = await freshImport();
             const un1 = subscribeToSSE('test-campaign', vi.fn());
             const un2 = subscribeToSSE('test-campaign', vi.fn());
             const source = MockEventSource.instances[0];
 
             un1();
-            expect(source.readyState).toBe(MockEventSource.CONNECTING); // still open for h2
+            expect(source.readyState).toBe(MockEventSource.CONNECTING); // still open for un2
             un2();
             expect(source.readyState).toBe(MockEventSource.CLOSED);
 
-            // Re-subscribe after teardown creates a fresh connection.
+            // The pool entry is gone, not just empty: subscribing again creates
+            // a brand-new connection instead of reviving a closed one.
             subscribeToSSE('test-campaign', vi.fn());
             expect(MockEventSource.instances).toHaveLength(2);
-        });
-
-        it('a throwing handler is logged loudly but never breaks sibling handlers', async () => {
-            const { subscribeToSSE } = await freshImport();
-            const bad = vi.fn(() => { throw new Error('handler boom'); });
-            const good = vi.fn();
-            subscribeToSSE('test-campaign', bad);
-            subscribeToSSE('test-campaign', good);
-
-            MockEventSource.instances[0].fireMessage(JSON.stringify({ key: 'k' }));
-            expect(good).toHaveBeenCalled();
-            expect(errorSpy).toHaveBeenCalledWith('[SSE] handler error:', expect.any(Error));
         });
     });
 
     describe('client-id capture (GM heads-up lane)', () => {
-        it('answers null until the named client-id event lands, then names this tab\'s hub id', async () => {
+        it('null until the stamp arrives, replaced by each reconnect stamp, forgotten on unsubscribe', async () => {
             const { subscribeToSSE, getOwnSseClientId } = await freshImport();
-            subscribeToSSE('test-campaign', vi.fn());
+            const unsub = subscribeToSSE('test-campaign', vi.fn());
             expect(getOwnSseClientId('test-campaign')).toBeNull();
-            MockEventSource.instances[0].fireNamed('client-id', JSON.stringify({ clientId: 'abc-1' }));
-            expect(getOwnSseClientId('test-campaign')).toBe('abc-1');
+            expect(getOwnSseClientId('other-campaign')).toBeNull();
+
+            MockEventSource.instances[0].fireNamed('client-id', JSON.stringify({ clientId: 'first' }));
+            expect(getOwnSseClientId('test-campaign')).toBe('first');
+
+            // Each hub registration (a native reconnect re-registers under a
+            // fresh id) REPLACES the id — this tab's identity is the latest one.
+            MockEventSource.instances[0].fireNamed('client-id', JSON.stringify({ clientId: 'second' }));
+            expect(getOwnSseClientId('test-campaign')).toBe('second');
+
+            unsub();
+            expect(getOwnSseClientId('test-campaign')).toBeNull();
         });
 
         it('a malformed payload keeps the null face (lane degrades to the raw total, never throws)', async () => {
@@ -157,41 +143,10 @@ describe('sseClient', () => {
             expect(debugSpy).toHaveBeenCalled();
             expect(errorSpy).not.toHaveBeenCalled();
         });
-
-        it('a reconnect stamp REPLACES the id (each hub registration is its own identity)', async () => {
-            const { subscribeToSSE, getOwnSseClientId } = await freshImport();
-            subscribeToSSE('test-campaign', vi.fn());
-            MockEventSource.instances[0].fireNamed('client-id', JSON.stringify({ clientId: 'first' }));
-            MockEventSource.instances[0].fireNamed('client-id', JSON.stringify({ clientId: 'second' }));
-            expect(getOwnSseClientId('test-campaign')).toBe('second');
-        });
-
-        it('last unsubscribe forgets the id; unknown campaigns answer null', async () => {
-            const { subscribeToSSE, getOwnSseClientId } = await freshImport();
-            const unsub = subscribeToSSE('test-campaign', vi.fn());
-            MockEventSource.instances[0].fireNamed('client-id', JSON.stringify({ clientId: 'abc-1' }));
-            expect(getOwnSseClientId('other-campaign')).toBeNull();
-            unsub();
-            expect(getOwnSseClientId('test-campaign')).toBeNull();
-        });
     });
 
     describe('error severity branch', () => {
-        it('CONNECTING error (reconnect in flight) logs console.debug, never console.error', async () => {
-            const { subscribeToSSE } = await freshImport();
-            subscribeToSSE('test-campaign', vi.fn());
-
-            MockEventSource.instances[0].readyState = MockEventSource.CONNECTING;
-            MockEventSource.instances[0].fireError();
-
-            expect(debugSpy).toHaveBeenCalledWith(
-                '[SSE] connection error — reconnecting',
-                expect.any(Error)
-            );
-            expect(errorSpy).not.toHaveBeenCalled();
-        });
-
-        it('1–2 consecutive transient errors stay debug; the 3rd escalates to console.error', async () => {
+        it('transient CONNECTING errors stay debug; the 3rd consecutive one escalates to console.error', async () => {
             const { subscribeToSSE } = await freshImport();
             subscribeToSSE('test-campaign', vi.fn());
             const source = MockEventSource.instances[0];
@@ -207,7 +162,7 @@ describe('sseClient', () => {
             expect(errorSpy).toHaveBeenCalledWith('[SSE] connection error', expect.any(Error));
         });
 
-        it('a successful open resets the streak so flapping never escalates', async () => {
+        it('a successful open or received message resets the streak so flapping never escalates', async () => {
             const { subscribeToSSE } = await freshImport();
             subscribeToSSE('test-campaign', vi.fn());
             const source = MockEventSource.instances[0];
@@ -242,34 +197,17 @@ describe('sseClient', () => {
             expect(debugSpy).not.toHaveBeenCalled();
         });
 
-        it('pagehide (reload/tab-close teardown) pins even a mature error streak to debug', async () => {
+        // Rig for the CDP-navigation race: on programmatic reloads the final
+        // EventSource error can land AFTER pagehide but always after
+        // beforeunload, so the code stamps the unload latch on BOTH signals —
+        // each is dispatched alone here to prove either one pins a mature streak.
+        it.each(['pagehide', 'beforeunload'])('a %s (teardown) pins even a mature error streak to debug', async (signal) => {
             const { subscribeToSSE } = await freshImport();
             subscribeToSSE('test-campaign', vi.fn());
             const source = MockEventSource.instances[0];
             source.readyState = MockEventSource.CONNECTING;
 
-            window.dispatchEvent(new Event('pagehide'));
-
-            source.fireError();
-            source.fireError();
-            source.fireError();
-            source.fireError();
-            expect(errorSpy).not.toHaveBeenCalled();
-            expect(debugSpy).toHaveBeenCalledTimes(4);
-        });
-
-        it('beforeunload alone (the unload race: error lands before pagehide) pins the mature streak to debug', async () => {
-            // Rig for the CDP-navigation race: on programmatic reloads the final
-            // EventSource error can fire BEFORE pagehide is observed. The code
-            // guards this by stamping pageUnloading on beforeunload too (the
-            // earlier unload signal), so the rig dispatches ONLY beforeunload —
-            // pagehide is never fired — and a mature streak stays debug.
-            const { subscribeToSSE } = await freshImport();
-            subscribeToSSE('test-campaign', vi.fn());
-            const source = MockEventSource.instances[0];
-            source.readyState = MockEventSource.CONNECTING;
-
-            window.dispatchEvent(new Event('beforeunload'));
+            window.dispatchEvent(new Event(signal));
 
             source.fireError();
             source.fireError();

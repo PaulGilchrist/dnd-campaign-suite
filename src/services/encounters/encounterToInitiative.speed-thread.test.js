@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-09
+// @maintained-by-ai 2026-12-13
 // Lane: EB join → combatSummary `speed` threading
 // (bug-movement-budget-caps-all-movers-at-30, monster face).
 //
@@ -7,9 +7,16 @@
 // the universal 30 ft while the bestiary authored Wolf = 40 ft. Both row
 // builders (new-combat expand + mid-round join add) now stamp the numeric
 // walk speed in feet — the same numeric shape executeAttackRider's
-// `ally?.speed || 30` reader already expected on cs rows. Blocks that author
-// no usable speed keep `speed: null` (honest unknown → 30 ft display), same
-// idiom as size/monsterIndex.
+// `ally?.speed || 30` reader already expected on cs rows.
+//
+// Ownership split (do NOT re-add here):
+//   • fold SHAPES (dict modes, fly/burrow fallback, plain string/number,
+//     junk → null) — owned by turnState.speed-resolution.test.js, which
+//     unit-tests monsterSpeedToFeet directly and more thoroughly;
+//   • `speed: null` rows (unauthored speed) — pinned byte-exact for BOTH
+//     row builders in encounterToInitiative.test.js.
+// This file owns ONLY the positive threading: each call site stamps a
+// numeric feet value from the authored dict.
 //
 // Mock block mirrored from encounterToInitiative.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -62,20 +69,5 @@ describe('EB join threads the bestiary walk speed onto combatSummary rows', () =
     loadCombatSummary.mockResolvedValue({ round: 1, creatures: [] });
     const result = await addMonstersToInitiative([WOLF], [], 'TestCampaign');
     expect(result.creatures[0].speed).toBe(40);
-  });
-
-  it('plain-string and number speed shapes fold to feet; an unauthored block keeps null (never a fabricated 0)', async () => {
-    const { creatures } = await expandMonstersToCreatures([
-      { ...WOLF, name: 'Goblin', speed: '30 ft.' },
-      { ...WOLF, name: 'Ogre', speed: 40 },
-      { ...WOLF, name: 'Shadow', speed: undefined },
-    ], [], 'TestCampaign');
-    expect(creatures.map((c) => c.speed)).toEqual([30, 40, null]);
-  });
-
-  it('a fly-only block folds to its fly speed (no walk authored)', async () => {
-    const { creatures } = await expandMonstersToCreatures(
-      [{ ...WOLF, name: 'Bat', speed: { fly: '60 ft.', walk: '' } }], [], 'TestCampaign');
-    expect(creatures[0].speed).toBe(60);
   });
 });

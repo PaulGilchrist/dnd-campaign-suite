@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-05
+// @maintained-by-ai 2026-12-12
 // SavePromptModal — producer abandonment notice (divine-spark dismiss-softlock,
 // 2026-11-05). Dismissing an UN-ROLLED prompt never dispatched any outcome, so
 // producers parked on a raw `save-result` window listener stranded their modals
@@ -157,11 +157,11 @@ describe('SavePromptModal — save-dismissed broadcast', () => {
 
     await waitFor(() => {
       expect(dismissedEvents.seen).toHaveLength(1);
+      // The abandonment notice is NOT a save-result — a dispatched outcome
+      // here would read as a resolved (failed) save to `.promise` consumers.
+      expect(resultEvents.seen).toHaveLength(0);
     });
     expect(dismissedEvents.seen[0]).toEqual({ promptId: 'p-1', targetName: 'testTarget' });
-    // The abandonment notice is NOT a save-result — a dispatched outcome here
-    // would read as a resolved (failed) save to `.promise` consumers.
-    expect(resultEvents.seen).toHaveLength(0);
     expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
   });
 
@@ -202,8 +202,10 @@ describe('SavePromptModal — save-dismissed broadcast', () => {
 
     await waitFor(() => {
       expect(resultEvents.seen).toHaveLength(1);
+      // Mutual exclusivity checked in the same tick the result landed: a
+      // resolved save never trails an abandonment notice.
+      expect(dismissedEvents.seen).toHaveLength(0);
     });
     expect(resultEvents.seen[0].promptId).toBe('p-1');
-    expect(dismissedEvents.seen).toHaveLength(0);
   });
 });

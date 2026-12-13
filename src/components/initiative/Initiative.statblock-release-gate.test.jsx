@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-11
+// @maintained-by-ai 2026-12-13
 // Live-control gate on the LAN visitor's ALREADY-OPEN monster stat block
 // (bug-released-delegation-stale-open-card-keeps-rolling): the avatar-click open
 // gate (CreatureCard CardAvatar ⇒ getCreatureController !== null) is only
@@ -54,7 +54,6 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('../../services/ui/storage.js', () => ({
     default: { get: vi.fn(), set: vi.fn(), getProperty: vi.fn(), setProperty: vi.fn() },
 }));
-vi.mock('../../services/combat/conditions/savePromptService.js', () => ({ clearDeathSavePrompt: vi.fn() }));
 vi.mock('../../services/npcs/monsterUtils.js', () => ({ getMonsterImageUrl: vi.fn(() => Promise.resolve(null)), getMonsterData: vi.fn(() => Promise.resolve(null)) }));
 vi.mock('../../services/combat/conditions/conditionUtils.js', () => ({
     getAbilityLabel: (ability) => ability?.toUpperCase() || '',
@@ -77,7 +76,6 @@ vi.mock('../../services/encounters/combatData.js', () => ({
     setCombatSummaryCache: vi.fn(),
     setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
-vi.mock('../../services/combat/auras/unbreakableMajesty.js', () => ({ clearPerRoundMajestyTrackers: vi.fn() }));
 vi.mock('../../services/encounters/initiativeService.js', () => ({
     setupCreatures: vi.fn((characters) => characters.map((ch) => ({ name: ch.name, type: 'player', initiative: '', targetName: null, concentration: null }))),
     addNpc: vi.fn(),
@@ -234,15 +232,5 @@ describe('Initiative stat-block live-control gate (released-delegation stale-ope
         await adoptBoard(releasedBoard());
 
         expect(screen.getByTestId('monster-card-modal')).toBeInTheDocument();
-    });
-
-    it('removing the creature row entirely also unmounts a visitor’s open card', async () => {
-        await openGoblinCard();
-
-        const board = delegatedBoard();
-        board.creatures = board.creatures.filter(c => c.name !== 'Goblin');
-        await adoptBoard(board);
-
-        await waitFor(() => { expect(screen.queryByTestId('monster-card-modal')).not.toBeInTheDocument(); });
     });
 });

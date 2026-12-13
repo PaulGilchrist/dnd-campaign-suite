@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-22
+// @maintained-by-ai 2026-12-13
 //
 // .ct-* design-kit convergence (tranche 2): the character-sheet view rides the
 // shared App.css kit. OWNED HERE (unique): the class-contract layer —
@@ -7,7 +7,9 @@
 //     CharSheet.css re-anchors its own gutters as two-class compounds;
 //   - the sheet toolbar (Edit / Delete / Upload / Download) and the rest
 //     buttons ride .ct-btn tiers (Delete = .ct-btn-danger) ALONGSIDE the
-//     pinned .char-btn locator token (titles/aria-labels untouched);
+//     pinned .char-btn locator token (titles untouched; the named aria-label
+//     contract is owned by CharSummary.VisitorButtonFace + -Display via
+//     accessible-name role queries — not re-pinned here);
 //   - the bespoke global .char-btn skin was retired from App.css (its rule
 //     absence is pinned in App.css.test.jsx).
 // Behaviour lanes (delete confirm counting, popup wiring, display) stay in
@@ -124,26 +126,16 @@ describe('character-sheet .ct-* kit classes (tranche 2 convergence)', () => {
         expect(css).toMatch(/\.char-sheet\.ct-container\s*{\s*max-width:\s*7\.75in;\s*padding:\s*0;/);
     });
 
-    it('sheet toolbar buttons ride the kit hierarchy alongside the pinned char-btn token', () => {
+    it('every sheet button rides the kit hierarchy alongside the pinned char-btn token', () => {
         mountSummary();
-        const edit = screen.getByTitle('Edit Character');
-        expect(edit).toHaveClass('char-btn', 'ct-btn');
-        const del = screen.getByTitle('Delete Character');
-        expect(del).toHaveClass('char-btn', 'ct-btn', 'ct-btn-danger');
-        const upload = screen.getByTitle('Upload Character — imports character JSON files; you can select more than one');
-        expect(upload).toHaveClass('char-btn', 'ct-btn');
-        const download = screen.getByTitle('Download Character');
-        expect(download).toHaveClass('char-btn', 'ct-btn');
-        // Pinned DOM contract: aria-labels survive the class convergence.
-        expect(edit).toHaveAttribute('aria-label', `Edit "${mockPlayerStats.name}"`);
-        expect(del).toHaveAttribute('aria-label', `Delete "${mockPlayerStats.name}"`);
-    });
-
-    it('rest buttons ride the plain kit tier', () => {
-        mountSummary();
-        const short = screen.getByTitle(/Short Rest: spend Hit Dice/);
-        expect(short).toHaveClass('char-btn', 'ct-btn');
-        const long = screen.getByTitle(/Long Rest/);
-        expect(long).toHaveClass('char-btn', 'ct-btn');
+        // Authoring toolbar (CharSummary.jsx) — Delete escalates to the
+        // danger tier; the rest buttons are the REAL ShortRestButton /
+        // LongRestButton and ride the plain tier.
+        expect(screen.getByTitle('Edit Character')).toHaveClass('char-btn', 'ct-btn');
+        expect(screen.getByTitle('Delete Character')).toHaveClass('char-btn', 'ct-btn', 'ct-btn-danger');
+        expect(screen.getByTitle('Upload Character — imports character JSON files; you can select more than one')).toHaveClass('char-btn', 'ct-btn');
+        expect(screen.getByTitle('Download Character')).toHaveClass('char-btn', 'ct-btn');
+        expect(screen.getByTitle(/Short Rest: spend Hit Dice/)).toHaveClass('char-btn', 'ct-btn');
+        expect(screen.getByTitle(/Long Rest/)).toHaveClass('char-btn', 'ct-btn');
     });
 });

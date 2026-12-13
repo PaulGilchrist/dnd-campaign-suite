@@ -1,13 +1,14 @@
-// @maintained-by-ai 2026-11-09
-// FW 2026-11-09 improve — mount-time turn-pointer resolution. A fresh campaign-select +
-// Initiative mount used to (a) let mergeCombatSummaryWithCharacters DISCARD the seeded
-// combatSummary.activeCreatureName (the mount POST then wiped it from the server mirror)
-// and (b) resolve the highlight from the per-client cached fallback (getActiveCreatureName)
-// BEFORE any cs-derived value. Law pinned here: the mount prefers the MERGED summary's own
-// surviving pointer; the cached fallback → first-creature chain stays intact when the
-// pointer is absent or dangles. The REAL merge is used (initiativeService is deliberately
-// NOT mocked) so the eviction legs are exercised end-to-end. Mock block mirrors
-// Initiative.zero-creature-mount.test.jsx.
+// @maintained-by-ai 2026-12-13
+// FW 2026-11-09 improve (trimmed 2026-12-13) — mount-time turn-pointer resolution.
+// Law pinned here: the Initiative mount prefers the MERGED summary's surviving
+// activeCreatureName over the per-client cached fallback (getActiveCreatureName),
+// which in turn beats the first creature; the server mirror write carries the
+// surviving pointer (or none when it dangles). The REAL merge is used
+// (initiativeService is deliberately NOT mocked) so the eviction legs are exercised
+// end-to-end. Merge-side pointer retention/eviction (incl. Second Turn twins) is
+// pinned at the service level in
+// src/services/encounters/initiativeService.active-creature-pointer.test.js.
+// Mock block mirrors Initiative.zero-creature-mount.test.jsx.
 import { render, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
@@ -99,7 +100,7 @@ vi.mock('./CreatureCard.jsx', () => ({
 }));
 vi.mock('./EffectAdder.jsx', () => ({ default: () => <div data-testid="effect-adder" /> }));
 
-const characters = [{ name: 'Ann' }, { name: 'Bob' }, { name: 'Zoe' }];
+const characters = [{ name: 'Ann' }, { name: 'Bob' }];
 
 const playerByte = (name, init) => ({
     name,
@@ -155,20 +156,6 @@ describe('Initiative mount turn-pointer resolution', () => {
         expect(boardWrites[boardWrites.length - 1][1]).toMatchObject({ activeCreatureName: 'Bob' });
     });
 
-    it('keeps a surviving (Second Turn) pointer row highlighted through the mount merge', async () => {
-        vi.mocked(getActiveCreatureName).mockReturnValue('Ann');
-        await mountWith({
-            round: 1,
-            activeCreatureName: 'Ann (Second Turn)',
-            creatures: [
-                playerByte('Ann', 20),
-                { ...playerByte('Ann (Second Turn)', 10), secondTurn: true, holderName: 'Ann' },
-            ],
-        });
-
-        expect(activeCards()).toEqual(['Ann (Second Turn)']);
-    });
-
     it('falls back to the cached getActiveCreatureName when the merged pointer is absent', async () => {
         // Current behavior preserved: no baked pointer on the cs → the per-client value wins.
         vi.mocked(getActiveCreatureName).mockReturnValue('Bob');
@@ -180,7 +167,7 @@ describe('Initiative mount turn-pointer resolution', () => {
         expect(activeCards()).toEqual(['Bob']);
     });
 
-    it('falls back to the cached value (then first creature) when the pointer dangles (row evicted)', async () => {
+    it('evicts a dangling pointer through the REAL merge and falls back to the first creature', async () => {
         // 'OldPlayer' names a ghost row the REAL merge evicts; the chain continues.
         await mountWith({
             round: 1,
@@ -190,18 +177,8 @@ describe('Initiative mount turn-pointer resolution', () => {
 
         // No cached fallback (mock returns null) → first surviving creature wins.
         expect(activeCards()).toEqual(['Ann']);
+        // The evicted pointer must NOT be re-posted to the server mirror.
         const boardWrites = storage.set.mock.calls.filter(([key]) => key === 'combatSummary');
         expect(boardWrites[boardWrites.length - 1][1]).not.toHaveProperty('activeCreatureName');
-    });
-
-    it('evicted dangling pointer with a cached fallback highlights the cached name', async () => {
-        vi.mocked(getActiveCreatureName).mockReturnValue('Zoe');
-        await mountWith({
-            round: 1,
-            activeCreatureName: 'OldPlayer',
-            creatures: [playerByte('Ann', 20), playerByte('OldPlayer', 8)],
-        });
-
-        expect(activeCards()).toEqual(['Zoe']);
     });
 });

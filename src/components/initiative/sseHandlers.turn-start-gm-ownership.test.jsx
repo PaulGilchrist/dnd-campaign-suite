@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-08
+// @maintained-by-ai 2026-12-13
 // bug-turn-start-automation-double-fires-with-second-client — GM-ownership guard
 // on the SSE-mirrored turn START pass. With a GM (localhost) tab and a LAN visitor
 // tab both on Initiative, every Next click POSTs the new activeCreatureName BEFORE
@@ -6,8 +6,13 @@
 // (stale) round gate and ran applyTurnStartPass: duplicate automation rows 6 ms
 // apart and the visitor POSTing GM-authority keys (__initiative__ gate stamps,
 // character buckets, log rows). The pass must execute ONLY on the GM-authoritative
-// (localhost) client; visitors keep every mirror/adopt read. Structure mirrors
-// sseHandlers-main.test.jsx (same mocks).
+// (localhost) client; visitors keep every mirror/adopt read.
+// Lanes owned here (structure mirrors sseHandlers-main.test.jsx, same mocks):
+//   visitor leg — zero GM-authority writes, mirrors NOT over-gated · GM self-echo
+//   fires-once-not-twice · fail-closed default (isLocalhost omitted ⇒ visitor leg).
+// Owned elsewhere (do NOT restate): GM fresh-boundary exact-bytes stamp + gate-match
+//   skip on a moved boundary — sseHandlers-main.test.jsx; zone-sweep dedupe —
+//   sseHandlers.zone-expiry-dedupe.test.jsx; malformed echoes — …malformed-active-echo.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createSseEventHandler } from './sseHandlers.js';
 import * as combatData from '../../services/encounters/combatData.js';
@@ -82,47 +87,37 @@ describe('turn-start SSE pass — GM-ownership guard', () => {
         };
     });
 
-    describe('visitor client (isLocalhost:false)', () => {
-        it('runs ZERO GM-authority writes on a fresh turn boundary: no effects, no gate POST, no stamped-summary write', async () => {
-            await build(false)(activeEvent('Bob')); // fresh seam — the executor's stamped cs has NOT arrived
-            // The whole broken lane: effects + __initiative__ gate stamp + cs stamp.
-            expect(expirations.applyTurnStartEffects).not.toHaveBeenCalled();
-            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-            expect(mocks.setCombatSummary).not.toHaveBeenCalled();
-            expect(refs.lastAppliedTurnStartCreatureRef.current).toBeNull();
-            expect(mocks.setRuntimeStateTick).not.toHaveBeenCalled();
-        });
-
-        it('keeps every mirror/adopt read: name state, boundary cache write, expiry, CLA-307/MN-003 skipSync turn-end mirrors', async () => {
-            await build(false)(activeEvent('Bob'));
-            expect(refs.activeCreatureNameRef.current).toBe('Bob');
-            expect(mocks.setActiveCreatureNameG).toHaveBeenCalledWith('Bob');
-            expect(combatData.setCombatSummaryCache).toHaveBeenCalledWith(
-                { round: 1, creatures: [{ name: 'Alice', type: 'player' }], activeCreatureName: 'Bob' }, campaignName,
-            );
-            expect(expirations.expireStaleEffects).toHaveBeenCalledWith(campaignName, 'Bob', CHARACTERS);
-            expect(expirations.applyTurnEndConditionRemoval).toHaveBeenCalledWith('Alice', { hitPoints: 20 }, campaignName, true);
-            expect(combatSuperiority.applyCommanderStrikeTurnEnd).toHaveBeenCalledWith(campaignName, 'Alice', true);
-        });
+    // One contract, two faces of the SAME fresh-seam execution: the guard is minimally
+    // scoped — the visitor loses ONLY the GM-authority pass and keeps every mirror/adopt
+    // read (the positive assertions also prove the event was processed, not dropped).
+    it('visitor (isLocalhost:false): zero GM-authority writes on a fresh turn boundary, all mirror reads intact', async () => {
+        await build(false)(activeEvent('Bob')); // fresh seam — the executor's stamped cs has NOT arrived
+        // GM-authority lane stays dark: no effects, no gate POST, no stamped-summary write, no tick.
+        expect(expirations.applyTurnStartEffects).not.toHaveBeenCalled();
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(mocks.setCombatSummary).not.toHaveBeenCalled();
+        expect(refs.lastAppliedTurnStartCreatureRef.current).toBeNull();
+        expect(mocks.setRuntimeStateTick).not.toHaveBeenCalled();
+        // Mirror/adopt lane NOT over-gated: name ref, state setter, boundary cache write,
+        // expiry sweep, CLA-307/MN-003 skipSync turn-end mirrors.
+        expect(refs.activeCreatureNameRef.current).toBe('Bob');
+        expect(mocks.setActiveCreatureNameG).toHaveBeenCalledWith('Bob');
+        expect(combatData.setCombatSummaryCache).toHaveBeenCalledWith(
+            { round: 1, creatures: [{ name: 'Alice', type: 'player' }], activeCreatureName: 'Bob' }, campaignName,
+        );
+        expect(expirations.expireStaleEffects).toHaveBeenCalledWith(campaignName, 'Bob', CHARACTERS);
+        expect(expirations.applyTurnEndConditionRemoval).toHaveBeenCalledWith('Alice', { hitPoints: 20 }, campaignName, true);
+        expect(combatSuperiority.applyCommanderStrikeTurnEnd).toHaveBeenCalledWith(campaignName, 'Alice', true);
     });
 
-    describe('GM client (isLocalhost:true)', () => {
-        it('still fires the turn-start pass exactly once on a fresh boundary', async () => {
-            await build(true)(activeEvent('Bob'));
-            expect(expirations.applyTurnStartEffects).toHaveBeenCalledTimes(1);
-            expect(expirations.applyTurnStartEffects).toHaveBeenCalledWith('Bob', { hitPoints: 15 }, campaignName, CHARACTERS);
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('__initiative__', 'lastAppliedTurnStartCreature', '1:Bob', campaignName);
-            expect(refs.lastAppliedTurnStartCreatureRef.current).toBe('1:Bob');
-        });
-
-        it('self-echo of the seam it just applied stays gated (fires-once-not-twice)', async () => {
-            const handler = build(true);
-            await handler(activeEvent('Bob'));
-            await handler(activeEvent('Bob')); // echo of the GM's own POST
-            expect(expirations.applyTurnStartEffects).toHaveBeenCalledTimes(1);
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-        });
+    // GM fresh-boundary exact-bytes stamp is owned by sseHandlers-main.test.jsx; what stays
+    // here is the once-only face: the GM's own echo of the seam it just applied adds nothing.
+    it('GM (isLocalhost:true): self-echo of an already-applied seam stays gated (fires-once-not-twice)', async () => {
+        const handler = build(true);
+        await handler(activeEvent('Bob'));
+        await handler(activeEvent('Bob')); // echo of the GM's own POST
+        expect(expirations.applyTurnStartEffects).toHaveBeenCalledTimes(1);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
     });
 
     it('fail-closed: an omitted isLocalhost option never executes the GM-authority pass', async () => {
@@ -142,6 +137,6 @@ describe('turn-start SSE pass — GM-ownership guard', () => {
         await handler(activeEvent('Bob'));
         expect(expirations.applyTurnStartEffects).not.toHaveBeenCalled();
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-        expect(mocks.setActiveCreatureNameG).toHaveBeenCalledWith('Bob');
+        expect(mocks.setActiveCreatureNameG).toHaveBeenCalledWith('Bob'); // lane ran — the zeros above are not vacuous
     });
 });

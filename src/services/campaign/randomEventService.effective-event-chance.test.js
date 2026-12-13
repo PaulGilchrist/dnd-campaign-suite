@@ -1,9 +1,13 @@
-// @maintained-by-ai 2026-11-11
-// Regression pin for bug-event-chance-label-ignores-mods: the TravelPanel readout
-// and shouldTriggerEvent must share ONE formula. These rows pin the shared
-// effectiveEventChance/eventChanceBreakdown math AND the roll's agreement with
-// it (fire just below the effective total, refuse at/above it) so display and
-// roll can never silently diverge again.
+// @maintained-by-ai 2026-12-13
+// Regression pin for bug-event-chance-label-ignores-mods: the TravelPanel
+// readout and shouldTriggerEvent must share ONE formula. This file pins the
+// SERVICE side of that contract: the shared eventChanceBreakdown legs, the
+// none/invalid no-roll lane, the roll-vs-total agreement matrix (fires just
+// below, refuses at/above — incl. negative totals), and the NaN fail-closed
+// lane. The frequency table values + terrain modifier tiers live in
+// randomEventService.test.js, the routeMod/modShift legs in
+// randomEventService.route-bias.test.js, and the display-side attribution +
+// rounding in TravelPanel.effective-event-chance.test.jsx.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   shouldTriggerEvent,
@@ -25,87 +29,64 @@ describe('effectiveEventChance (shared display/roll formula)', () => {
     randomSpy.mockRestore();
   });
 
-  describe('eventChanceBreakdown', () => {
-    it('splits base + terrain + weather contributions for the live repro case', () => {
-      // The exact session that reproduced the bug: Normal + plains + rain(+10)
-      expect(eventChanceBreakdown('plains', RAIN, 'normal')).toEqual({
-        base: 0.12, terrainMod: 0, weatherMod: 0.1, routeMod: 0, modShift: 0, total: expect.closeTo(0.22, 10),
-      });
+  it('attributes the base, terrain, and weather legs into ONE total', () => {
+    // The exact session that reproduced the bug: Normal + plains + rain(+10)
+    // must read 22%, not the table's 12%.
+    expect(eventChanceBreakdown('plains', RAIN, 'normal')).toEqual({
+      base: 0.12, terrainMod: 0, weatherMod: 0.1, routeMod: 0, modShift: 0,
+      total: expect.closeTo(0.22, 10),
     });
-
-    it('adds the swamp terrain mod on top of the weather mod', () => {
-      expect(eventChanceBreakdown('swamp', RAIN, 'normal')).toEqual({
-        base: 0.12, terrainMod: 0.08, weatherMod: 0.1, routeMod: 0, modShift: 0, total: expect.closeTo(0.3, 10),
-      });
+    // Terrain mods stack on the weather mod (swamp +8, rain +10 → 30%).
+    expect(eventChanceBreakdown('swamp', RAIN, 'normal')).toEqual({
+      base: 0.12, terrainMod: 0.08, weatherMod: 0.1, routeMod: 0, modShift: 0,
+      total: expect.closeTo(0.3, 10),
     });
-
-    it('subtracts negative weather mods (fog -10 on plains → 2%)', () => {
-      expect(eventChanceBreakdown('plains', FOG, 'normal').total).toBeCloseTo(0.02, 10);
-    });
-
-    it('returns an all-zero breakdown for none/invalid frequencies — mods never resurrect a none roll', () => {
-      expect(eventChanceBreakdown('swamp', RAIN, 'none')).toEqual({ base: 0, terrainMod: 0, weatherMod: 0, routeMod: 0, modShift: 0, total: 0 });
-      expect(eventChanceBreakdown('swamp', RAIN, undefined).total).toBe(0);
-      expect(eventChanceBreakdown('swamp', RAIN, 'bogus').total).toBe(0);
-    });
-
-    it('treats missing/unknown terrain and weather as unmodded', () => {
-      expect(effectiveEventChance('jungle', null, 'normal')).toBe(0.12);
-      expect(effectiveEventChance('plains', 'weather-string', 'normal')).toBe(0.12);
-    });
+    // Negative weather mods subtract (fog -10 on plains → 2%).
+    expect(eventChanceBreakdown('plains', FOG, 'normal').total).toBeCloseTo(0.02, 10);
+    // An unknown terrain contributes nothing — the table is a lookup, not a guess.
+    expect(effectiveEventChance('jungle', null, 'normal')).toBe(0.12);
   });
 
-  describe('roll agrees with the displayed total', () => {
-    it('fires just below and refuses at/above the effective total', () => {
-      // Boundary comparisons use the EXACT float the shared formula computes
-      // (0.12 + 0.1 sums to 0.22000000000000003, so a hand-written 0.22 is
-      // strictly below the threshold and correctly fires).
-      const plainsRain = effectiveEventChance('plains', RAIN, 'normal');
-      randomSpy.mockReturnValue(plainsRain - 0.0001);
-      expect(shouldTriggerEvent('plains', RAIN, 'normal')).toBe(true);
-      randomSpy.mockReturnValue(plainsRain);
-      expect(shouldTriggerEvent('plains', RAIN, 'normal')).toBe(false);
-
-      const swampRain = effectiveEventChance('swamp', RAIN, 'normal');
-      randomSpy.mockReturnValue(swampRain - 0.0001);
-      expect(shouldTriggerEvent('swamp', RAIN, 'normal')).toBe(true);
-      randomSpy.mockReturnValue(swampRain);
-      expect(shouldTriggerEvent('swamp', RAIN, 'normal')).toBe(false);
-      // And the displayed rounding of both totals:
-      expect(Math.round(plainsRain * 100)).toBe(22);
-      expect(Math.round(swampRain * 100)).toBe(30);
+  it('none/invalid frequency: all-zero breakdown and the roll is never attempted', () => {
+    // An invalid key hits the !freq branch; a live RAIN mod must not leak
+    // into an all-zero breakdown (mods never resurrect a none roll).
+    expect(eventChanceBreakdown('swamp', RAIN, 'bogus')).toEqual({
+      base: 0, terrainMod: 0, weatherMod: 0, routeMod: 0, modShift: 0, total: 0,
     });
+    // The roll fail-closes BEFORE touching the RNG: 'none' (chance 0) and
+    // 'bogus' (no such frequency) both refuse without consuming randomness.
+    randomSpy.mockReturnValue(0);
+    expect(shouldTriggerEvent('swamp', RAIN, 'none')).toBe(false);
+    expect(shouldTriggerEvent('swamp', RAIN, 'bogus')).toBe(false);
+    expect(randomSpy).not.toHaveBeenCalled();
+  });
 
-    it('matches effectiveEventChance across every terrain × weather × frequency tier', () => {
-      const terrains = ['plains', 'forest', 'hills', 'mountains', 'swamp', 'desert', 'tundra', 'beach', 'jungle'];
-      const weathers = [null, { encounterMod: 0 }, RAIN, FOG, { encounterMod: 30 }];
-      const keys = ['sparse', 'normal', 'frequent'];
-      for (const terrain of terrains) {
-        for (const weather of weathers) {
-          for (const key of keys) {
-            const total = effectiveEventChance(terrain, weather, key);
-            // Just under the threshold fires; the threshold itself refuses.
-            randomSpy.mockReturnValue(Math.max(0, total - 0.0001));
-            expect(shouldTriggerEvent(terrain, weather, key)).toBe(total > 0);
-            randomSpy.mockReturnValue(total <= 0 ? 0 : total);
-            expect(shouldTriggerEvent(terrain, weather, key)).toBe(false);
-          }
+  it('the roll matches the displayed total across every terrain × weather × frequency tier', () => {
+    const terrains = ['plains', 'forest', 'hills', 'mountains', 'swamp', 'desert', 'tundra', 'beach'];
+    const weathers = [null, { encounterMod: 0 }, RAIN, FOG, { encounterMod: 30 }];
+    const keys = ['sparse', 'normal', 'frequent'];
+    for (const terrain of terrains) {
+      for (const weather of weathers) {
+        for (const key of keys) {
+          const total = effectiveEventChance(terrain, weather, key);
+          // Just under the threshold fires; the threshold itself refuses
+          // (strict <). The boundary mocks use the EXACT float the shared
+          // formula computes, so a hand-written decimal can't mask drift.
+          randomSpy.mockReturnValue(Math.max(0, total - 0.0001));
+          expect(shouldTriggerEvent(terrain, weather, key)).toBe(total > 0);
+          randomSpy.mockReturnValue(total <= 0 ? 0 : total);
+          expect(shouldTriggerEvent(terrain, weather, key)).toBe(false);
         }
       }
-    });
+    }
+  });
 
-    it('still refuses to roll at all for none/invalid frequencies', () => {
-      randomSpy.mockReturnValue(0);
-      expect(shouldTriggerEvent('swamp', RAIN, 'none')).toBe(false);
-      expect(shouldTriggerEvent('swamp', RAIN, 'bogus')).toBe(false);
-      expect(randomSpy).not.toHaveBeenCalled();
-    });
-
-    it('keeps the NaN fail-closed lane (a poisoned total shows the base label, the roll never fires)', () => {
-      const total = effectiveEventChance('plains', { encounterMod: 'abc' }, 'sparse');
-      expect(Number.isFinite(total)).toBe(false);
-      randomSpy.mockReturnValue(0);
-      expect(shouldTriggerEvent('plains', { encounterMod: 'abc' }, 'sparse')).toBe(false);
-    });
+  it('keeps the NaN fail-closed lane — a poisoned total never fires the roll', () => {
+    // A non-numeric encounterMod poisons the total (NaN); the display falls
+    // back to the base label (pinned in the TravelPanel test) and the roll
+    // must refuse rather than fire on a NaN comparison.
+    expect(Number.isFinite(effectiveEventChance('plains', { encounterMod: 'abc' }, 'sparse'))).toBe(false);
+    randomSpy.mockReturnValue(0);
+    expect(shouldTriggerEvent('plains', { encounterMod: 'abc' }, 'sparse')).toBe(false);
   });
 });

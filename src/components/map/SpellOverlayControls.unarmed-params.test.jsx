@@ -1,13 +1,16 @@
-// @maintained-by-ai 2026-11-14
-// Pins the unarmed param face (backlog 2026-11-09 ER): with zones on the board
-// the controls panel mounts in manage-only mode, but with the spell tool NOT
-// armed (isActive=false) nothing may invite a placement click — the shape
-// picker and param inputs render disabled and both placement-inviting hints
-// are absent. Arming the tool re-enables the param controls.
+// @maintained-by-ai 2026-12-13
+// Pins the manage-only vs placement face contract (backlog 2026-11-09 ER) in
+// ONE unarmed→armed flip: with the spell tool NOT armed (isActive=false)
+// nothing may invite a placement click — the shape picker and param inputs
+// render DISABLED (visible, not hidden) and both placement-inviting hints are
+// absent; arming the tool re-enables the same controls. DOM-state assertions
+// only: fireEvent dispatches even on disabled elements, so interaction-based
+// "does nothing while disabled" checks would be unsound.
 // Complementary coverage lives in the sibling files: active-mode hints, the
 // Cancel button, and remove/Clear-All wiring on the active list are pinned in
 // SpellOverlayControls.test.jsx; chip identity and per-chip id binding in
-// SpellOverlayControls.chip-label.test.jsx.
+// SpellOverlayControls.chip-label.test.jsx. The enabled/disabled face is
+// unique to this file — no sibling asserts it.
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import SpellOverlayControls from './SpellOverlayControls.jsx';
@@ -37,19 +40,19 @@ const renderControls = (props = {}) => render(<SpellOverlayControls
 />);
 
 describe('SpellOverlayControls unarmed param face', () => {
-    it('with zones present but the tool unarmed, param controls are disabled and no placement copy shows', () => {
-        const { getByRole, getAllByRole, queryByText } = renderControls();
-        expect(getByRole('combobox')).toBeDisabled();
-        const inputs = getAllByRole('spinbutton');
-        expect(inputs).toHaveLength(1); // sphere → radiusFt only
+    it('unarmed shows a disabled manage-only face with no placement copy; arming re-enables the same controls', () => {
+        const unarmed = renderControls();
+        expect(unarmed.getByRole('combobox')).toBeDisabled();
+        const inputs = unarmed.getAllByRole('spinbutton');
+        expect(inputs).toHaveLength(1); // sphere → radiusFt only; disabled, not hidden
         inputs.forEach((input) => expect(input).toBeDisabled());
-        expect(queryByText(/Click map to place/)).not.toBeInTheDocument();
-        expect(queryByText('Params apply to the next placement only')).not.toBeInTheDocument();
-    });
+        expect(unarmed.queryByText(/Click map to place/)).not.toBeInTheDocument();
+        expect(unarmed.queryByText('Params apply to the next placement only')).not.toBeInTheDocument();
+        unarmed.unmount();
 
-    it('arming the tool re-enables the shape picker and param inputs', () => {
-        const { getByRole, getAllByRole } = renderControls({ isActive: true });
-        expect(getByRole('combobox')).toBeEnabled();
-        getAllByRole('spinbutton').forEach((input) => expect(input).toBeEnabled());
+        const armed = renderControls({ isActive: true });
+        expect(armed.getByRole('combobox')).toBeEnabled();
+        expect(armed.getAllByRole('spinbutton')).toHaveLength(1);
+        armed.getAllByRole('spinbutton').forEach((input) => expect(input).toBeEnabled());
     });
 });

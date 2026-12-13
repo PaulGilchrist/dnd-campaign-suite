@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-18
+// @maintained-by-ai 2026-12-13
 // Consumerless save-prompt resolution (bug-shieldbash-save-resolved-after-reload-is-a-dead-end).
 // A save prompt REPLAYS after a tab reload by design (SSE snapshot law), but the
 // createSaveListener continuation that consumes the modal's local `save-result`
@@ -12,7 +12,9 @@
 //    save_lapsed audit row, and the dangling FT-082 stash is restored
 //    store-side (campaign lastAttack ← stash, stash evicted);
 //  • a LIVE same-page createSaveListener consumer suppresses the lane entirely
-//    (live chain byte-unchanged — one roll, one row pair, no lapse copy);
+//    (live chain byte-unchanged — one roll, one row pair, no lapse copy) —
+//    pinned once, on the richest prompt shape, in the lapsed-gate-advisory
+//    describe below;
 //  • modal-family prompts (never listed in pendingSaveListenerPrompts) are
 //    byte-inert;
 //  • suppressOutcomeLog (turn-END repeat-save lanes that stamp their own
@@ -20,7 +22,8 @@
 //  • the un-rolled Dismiss variant (detail null) writes no save_result, an
 //    honest dismissed-lapse row, and still restores the stash;
 //  • no stash ⇒ no lastAttack write (self-guarded restore is byte-inert for
-//    every non-Shield-Bash lane).
+//    every non-Shield-Bash lane; the unit face of that guard lives in
+//    shieldBash.test.js).
 // Lapsed-copy liveness branch (backlog 2026-11-18 NB): the reload-worded copy
 // must only claim a reload when the producer page is actually gone. The
 // truthful signal: createSaveListener stamps an owner-tab token on its armed
@@ -112,7 +115,7 @@ beforeEach(() => {
 });
 
 describe('resolveConsumerlessSavePrompt — replayed rider prompt, chain dead with the previous page', () => {
-    it('writes the generic save_result row + a save_lapsed audit row and restores the dangling FT-082 stash', async () => {
+    it('rolled: writes the generic save_result row + a save_lapsed audit row (byte-exact reload copy) and restores the dangling FT-082 stash', async () => {
         const promptId = 'orphan-1';
         seedReplay(promptId, { stashHolder: 'EvasiveFighter', stash: { ...GLAIVE_STASH } });
 
@@ -146,20 +149,6 @@ describe('resolveConsumerlessSavePrompt — replayed rider prompt, chain dead wi
         expect(getRuntimeValue('EvasiveFighter', '_shieldBashBaseAttack', CAMPAIGN)).toBeNull();
     });
 
-    it('suppresses entirely while a same-page createSaveListener consumer is live (live chain unchanged)', async () => {
-        const { promptId } = createSaveListener(CAMPAIGN, {
-            targetName: 'Goblin', attackerName: 'EvasiveFighter', saveType: 'STR', saveDc: 17, sourceName: 'Shield Bash',
-        });
-        seedReplay(promptId, { stashHolder: 'EvasiveFighter', stash: { ...GLAIVE_STASH } });
-
-        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId), { ...FAILED_DETAIL, promptId });
-        await flush();
-
-        expect(addEntry).not.toHaveBeenCalled();
-        expect(getRuntimeValue('campaign', 'lastAttack', CAMPAIGN)).toBeNull();
-        expect(getRuntimeValue('EvasiveFighter', '_shieldBashBaseAttack', CAMPAIGN)).toMatchObject({ attackName: 'Glaive' });
-    });
-
     it('is byte-inert for modal-family prompts (no pendingSaveListenerPrompts row)', async () => {
         seedReplay('family-1');
         setRuntimeValue('campaign', 'pendingSaveListenerPrompts', ['someone-else'], CAMPAIGN);
@@ -184,7 +173,7 @@ describe('resolveConsumerlessSavePrompt — replayed rider prompt, chain dead wi
         expect(rows.filter(e => e.automationType === 'save_lapsed')).toHaveLength(1);
     });
 
-    it('un-rolled Dismiss (null detail): no save_result row, an honest dismissed-lapse row, stash still restored', async () => {
+    it('un-rolled Dismiss (null detail): no save_result row, an honest dismissed-lapse row (byte-exact reload copy), stash still restored', async () => {
         const promptId = 'orphan-2';
         seedReplay(promptId, { stashHolder: 'EvasiveFighter', stash: { ...GLAIVE_STASH } });
 
@@ -206,13 +195,35 @@ describe('resolveConsumerlessSavePrompt — replayed rider prompt, chain dead wi
         resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId, { sourceName: 'Poison' }), { ...FAILED_DETAIL, promptId });
         await flush();
 
+        // The rescue lane still ran (the honest rows above pin that), but the
+        // restore self-guard keeps a non-bash save from touching lastAttack.
         expect(getRuntimeValue('campaign', 'lastAttack', CAMPAIGN)).toBeNull();
-        const lastAttackPosts = fetchSpy.mock.calls.filter(([u, opts]) => String(u).endsWith('/lastAttack') && opts?.method === 'POST');
-        expect(lastAttackPosts).toHaveLength(0);
-        // but the outcome itself is still logged honestly, not a silent void
+    });
+
+    // Live-peer lapse copy (backlog 2026-11-18 NB): the two-tab face — the
+    // armed row still carries a FOREIGN owner-tab marker, so the producer is
+    // parked on a live peer and the copy must not claim anything reloaded.
+    it.each([
+        ['rolled', { ...FAILED_DETAIL }, LIVE_ROLLED_COPY, true],
+        ['dismissed', null, LIVE_DISMISSED_COPY, false],
+    ])('producer parked on a LIVE peer page — %s: copy claims neither a reload nor a lost page, the rest of the rescue lane unchanged', async (_label, detail, expectedCopy, expectSaveResult) => {
+        const promptId = `live-peer-${_label}`;
+        seedReplay(promptId, { stashHolder: 'EvasiveFighter', stash: { ...GLAIVE_STASH }, ownerTab: 'tab-some-other-page' });
+
+        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId), detail && { ...detail, promptId });
+        await flush();
+
         const rows = addEntry.mock.calls.map(([, entry]) => entry);
-        expect(rows.some(e => e.type === 'save_result')).toBe(true);
-        expect(rows.some(e => e.automationType === 'save_lapsed')).toBe(true);
+        expect(rows.some(e => e.type === 'save_result')).toBe(expectSaveResult);
+        const lapseRows = rows.filter(e => e.automationType === 'save_lapsed');
+        expect(lapseRows).toHaveLength(1);
+        expect(lapseRows[0].description).toBe(expectedCopy);
+        expect(lapseRows[0].description).not.toContain('after a page reload');
+        expect(lapseRows[0].description).not.toContain('with the lost page');
+        expect(lapseRows[0].reason).toContain('from another live window');
+        // the FT-082 stash is restored in both branches.
+        expect(getRuntimeValue('campaign', 'lastAttack', CAMPAIGN)).toMatchObject({ attackName: 'Glaive' });
+        expect(getRuntimeValue('EvasiveFighter', '_shieldBashBaseAttack', CAMPAIGN)).toBeNull();
     });
 });
 
@@ -220,19 +231,23 @@ describe('resolveConsumerlessSavePrompt — replayed rider prompt, chain dead wi
 // rides the armed pendingSavePrompts row (arm-time write) and the owning page
 // strips its markers on `pagehide` via a keepalive POST — the EVENT-DRIVEN
 // seam that makes "producer dead" and "producer parked on a live peer"
-// distinguishable cross-tab without any wall-clock wait.
+// distinguishable cross-tab without any wall-clock wait. The same arm-time
+// write persists the gateEffect linkage so a REPLAYED prompt keeps the
+// address the lapsed-gate advisory needs.
 describe('save-listener liveness marker — arm-time stamp + pagehide strip', () => {
     const SAVES_URL = `/api/campaigns/${CAMPAIGN}/pendingSavePrompts`;
 
-    it('createSaveListener stamps its owner-tab marker onto the armed pendingSavePrompts row', () => {
+    it('createSaveListener stamps its owner-tab token AND persists the gateEffect linkage onto the armed pendingSavePrompts row', () => {
+        const gateEffect = { effect: 'forcecage', target: 'DustWisp', source: 'ElderPaladin' };
         const { promptId } = createSaveListener(CAMPAIGN, {
-            targetName: 'Goblin', saveType: 'STR', saveDc: 17, sourceName: 'Shield Bash',
+            targetName: 'DustWisp', saveType: 'CHA', saveDc: 19, sourceName: 'Forcecage (ElderPaladin)', gateEffect,
         });
 
         const posts = fetchSpy.mock.calls.filter(([u, opts]) => u === SAVES_URL && opts?.method === 'POST');
         const armedRow = JSON.parse(posts.at(-1)[1].body).value[promptId];
         expect(typeof armedRow.ownerTab).toBe('string');
         expect(armedRow.ownerTab.length).toBeGreaterThan(0);
+        expect(armedRow.gateEffect).toEqual(gateEffect);
     });
 
     it('pagehide strips ONLY this page\'s markers via a keepalive POST (peer markers ride untouched)', () => {
@@ -255,65 +270,6 @@ describe('save-listener liveness marker — arm-time stamp + pagehide strip', ()
         expect(strippedRow.ownerTab).toBeUndefined();
         expect(strippedRow.targetName).toBe('Goblin'); // prompt payload fields ride untouched
         expect(next['peer-1'].ownerTab).toBe('tab-some-other-page'); // foreign marker untouched
-    });
-});
-
-// Live-peer lapse copy (backlog 2026-11-18 NB): the two-tab face — tab A
-// parks the armed chain (foreign owner-tab marker still live on the row),
-// tab B answers the replay. The lapse row must NOT claim anything reloaded.
-describe('resolveConsumerlessSavePrompt — producer parked on a LIVE peer page (two-tab face)', () => {
-    it('rolled: live-peer copy replaces the reload assertion (both forbidden phrases absent)', async () => {
-        const promptId = 'live-peer-1';
-        seedReplay(promptId, { stashHolder: 'EvasiveFighter', stash: { ...GLAIVE_STASH }, ownerTab: 'tab-some-other-page' });
-
-        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId), { ...FAILED_DETAIL, promptId });
-        await flush();
-
-        const rows = addEntry.mock.calls.map(([, entry]) => entry);
-        const lapseRows = rows.filter(e => e.automationType === 'save_lapsed');
-        expect(lapseRows).toHaveLength(1);
-        expect(lapseRows[0].description).toBe(LIVE_ROLLED_COPY);
-        expect(lapseRows[0].description).not.toContain('after a page reload');
-        expect(lapseRows[0].description).not.toContain('with the lost page');
-        expect(lapseRows[0].reason).toContain('from another live window');
-        // the rest of the rescue lane is unchanged: generic save_result row
-        // still rides above and the FT-082 stash is still restored.
-        expect(rows.some(e => e.type === 'save_result')).toBe(true);
-        expect(getRuntimeValue('campaign', 'lastAttack', CAMPAIGN)).toMatchObject({ attackName: 'Glaive' });
-        expect(getRuntimeValue('EvasiveFighter', '_shieldBashBaseAttack', CAMPAIGN)).toBeNull();
-    });
-
-    it('dismissed (null detail): live-peer copy, no save_result row, stash still restored', async () => {
-        const promptId = 'live-peer-2';
-        seedReplay(promptId, { stashHolder: 'EvasiveFighter', stash: { ...GLAIVE_STASH }, ownerTab: 'tab-some-other-page' });
-
-        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId), null);
-        await flush();
-
-        const rows = addEntry.mock.calls.map(([, entry]) => entry);
-        expect(rows.some(e => e.type === 'save_result')).toBe(false);
-        const lapseRows = rows.filter(e => e.automationType === 'save_lapsed');
-        expect(lapseRows).toHaveLength(1);
-        expect(lapseRows[0].description).toBe(LIVE_DISMISSED_COPY);
-        expect(lapseRows[0].description).not.toContain('after a page reload');
-        expect(lapseRows[0].description).not.toContain('with the lost page');
-        expect(lapseRows[0].reason).toContain('from another live window');
-        expect(getRuntimeValue('campaign', 'lastAttack', CAMPAIGN)).toMatchObject({ attackName: 'Glaive' });
-        expect(getRuntimeValue('EvasiveFighter', '_shieldBashBaseAttack', CAMPAIGN)).toBeNull();
-    });
-
-    it('the armed row was already swept (no marker visible at write time) ⇒ honest reload copy fallback', async () => {
-        const promptId = 'live-peer-3';
-        seedReplay(promptId, { ownerTab: undefined });
-        setRuntimeValue('campaign', 'pendingSavePrompts', {}, CAMPAIGN);
-        setRuntimeValue('campaign', 'pendingSaveListenerPrompts', [promptId], CAMPAIGN);
-        addEntry.mockClear();
-
-        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId), { ...FAILED_DETAIL, promptId });
-        await flush();
-
-        const lapseRow = addEntry.mock.calls.map(([, e]) => e).find(e => e.automationType === 'save_lapsed');
-        expect(lapseRow.description).toBe(RELOAD_ROLLED_COPY);
     });
 });
 
@@ -369,26 +325,17 @@ describe('resolveConsumerlessSavePrompt — lapsed-gate advisory on the owning t
         expect(rows.filter(e => e.automationType === 'save_lapsed')).toHaveLength(1);
     });
 
-    it('rolled FAIL on a linked gate (save lost, effect correctly continues): no advisory, no te write', async () => {
-        const promptId = 'gate-2';
+    it.each([
+        { label: 'rolled FAIL on a linked gate (save lost — the effect correctly continues)', promptExtra: GATE_PROMPT_EXTRA, detail: { ...GATE_DETAIL, success: false, roll: 3, total: 2 } },
+        { label: 'un-rolled Dismiss (null detail — still awaiting adjudication)', promptExtra: GATE_PROMPT_EXTRA, detail: null },
+        { label: 'rolled SUCCESS with no gateEffect linkage (a non-gate lane)', promptExtra: null, detail: GATE_DETAIL },
+    ])('$label: the owning te row stays byte-untouched, no write', async ({ promptExtra, detail }) => {
+        const promptId = 'gate-neg';
         seedReplay(promptId);
         const own = gateCage();
         seedGate(own);
 
-        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId, GATE_PROMPT_EXTRA), { ...GATE_DETAIL, success: false, roll: 3, total: 2, promptId });
-        await flush();
-
-        expect(getRuntimeValue('campaign', 'targetEffects', CAMPAIGN)[0]).toEqual(own);
-        expect(tePosts()).toHaveLength(0);
-    });
-
-    it('un-rolled Dismiss (null detail): still awaiting adjudication — no advisory, no te write', async () => {
-        const promptId = 'gate-3';
-        seedReplay(promptId);
-        const own = gateCage();
-        seedGate(own);
-
-        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId, GATE_PROMPT_EXTRA), null);
+        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId, promptExtra || {}), detail && { ...detail, promptId });
         await flush();
 
         expect(getRuntimeValue('campaign', 'targetEffects', CAMPAIGN)[0]).toEqual(own);
@@ -410,35 +357,6 @@ describe('resolveConsumerlessSavePrompt — lapsed-gate advisory on the owning t
         expect(rows.filter(e => e.automationType === 'save_lapsed')).toHaveLength(1);
     });
 
-    it('a lane with no gateEffect linkage (Shield Bash family) stays byte-inert on targetEffects', async () => {
-        const promptId = 'gate-5';
-        seedReplay(promptId, { stashHolder: 'EvasiveFighter', stash: { ...GLAIVE_STASH } });
-        seedGate(gateCage());
-
-        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId), { ...GATE_DETAIL, promptId });
-        await flush();
-
-        expect(getRuntimeValue('campaign', 'targetEffects', CAMPAIGN)[0]).toEqual(gateCage());
-        expect(tePosts()).toHaveLength(0);
-    });
-
-    it('a LIVE same-page createSaveListener chain (gate-linked) suppresses the lane entirely — no advisory, no rows', async () => {
-        const { promptId } = createSaveListener(CAMPAIGN, {
-            targetName: 'DustWisp', saveType: 'CHA', saveDc: 19, sourceName: 'Forcecage (ElderPaladin)',
-            resolveOnDismiss: true, gateEffect: { effect: 'forcecage', target: 'DustWisp', source: 'ElderPaladin' },
-        });
-        seedReplay(promptId);
-        const own = gateCage();
-        seedGate(own);
-
-        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId, GATE_PROMPT_EXTRA), { ...GATE_DETAIL, promptId });
-        await flush();
-
-        expect(addEntry).not.toHaveBeenCalled();
-        expect(getRuntimeValue('campaign', 'targetEffects', CAMPAIGN)[0]).toEqual(own);
-        expect(tePosts()).toHaveLength(0);
-    });
-
     it('idempotent: an already-stamped row re-resolved writes nothing new', async () => {
         const promptId = 'gate-6';
         seedReplay(promptId);
@@ -450,14 +368,26 @@ describe('resolveConsumerlessSavePrompt — lapsed-gate advisory on the owning t
         expect(tePosts()).toHaveLength(0);
     });
 
-    it('createSaveListener persists the linkage: the armed pendingSavePrompts row and the broadcast payload both carry gateEffect (replay keeps the address)', () => {
-        const gateEffect = { effect: 'forcecage', target: 'DustWisp', source: 'ElderPaladin' };
+    // The live-chain suppression lock for the WHOLE FILE, pinned once on the
+    // richest prompt shape (gate-linked + attacker + stash): the registry
+    // early-return precedes every rescue-lane write — rows, advisory and
+    // stash restore alike.
+    it('a LIVE same-page createSaveListener chain suppresses the lane entirely — no rows, no advisory, stash untouched', async () => {
         const { promptId } = createSaveListener(CAMPAIGN, {
-            targetName: 'DustWisp', saveType: 'CHA', saveDc: 19, sourceName: 'Forcecage (ElderPaladin)', gateEffect,
+            targetName: 'DustWisp', attackerName: 'EvasiveFighter', saveType: 'CHA', saveDc: 19, sourceName: 'Forcecage (ElderPaladin)',
+            resolveOnDismiss: true, gateEffect: { effect: 'forcecage', target: 'DustWisp', source: 'ElderPaladin' },
         });
+        seedReplay(promptId, { stashHolder: 'EvasiveFighter', stash: { ...GLAIVE_STASH } });
+        const own = gateCage();
+        seedGate(own);
 
-        const posts = fetchSpy.mock.calls.filter(([u, opts]) => String(u).includes('pendingSavePrompts') && opts?.method === 'POST');
-        const armedRow = JSON.parse(posts.at(-1)[1].body).value[promptId];
-        expect(armedRow.gateEffect).toEqual(gateEffect);
+        resolveConsumerlessSavePrompt(CAMPAIGN, replayedPrompt(promptId, GATE_PROMPT_EXTRA), { ...GATE_DETAIL, promptId });
+        await flush();
+
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(getRuntimeValue('campaign', 'targetEffects', CAMPAIGN)[0]).toEqual(own);
+        expect(tePosts()).toHaveLength(0);
+        expect(getRuntimeValue('campaign', 'lastAttack', CAMPAIGN)).toBeNull();
+        expect(getRuntimeValue('EvasiveFighter', '_shieldBashBaseAttack', CAMPAIGN)).toMatchObject({ attackName: 'Glaive' });
     });
 });

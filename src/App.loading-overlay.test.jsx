@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-12
+// @maintained-by-ai 2026-12-13
 /**
  * App-level pins for the blocking loading overlay (2026-11-12 OP backlog:
  * `.loading-overlay` had ZERO CSS, so the "Loading party stats" enrichment
@@ -13,6 +13,11 @@
  *  - the full-page rules-data face renders through a real App mount: the
  *    overlay replaces the shell while useAppData reports isLoading, and
  *    still carries the accessibility attributes.
+ *
+ * The campaign face's busy lifecycle (mount while the enter seam is in
+ * flight, swap to the failure face on stall) is pinned behaviourally by
+ * App.enter-retry.test.jsx; this file owns the a11y-attribute contract and
+ * the rules-data mount. The CSS blocking contract lives in App.css.test.jsx.
  *
  * The in-tree enrichment face (processingCharacters) is driven by internal
  * enrichment state that cannot be set from the test surface, so it is
@@ -262,6 +267,9 @@ describe('App loading overlay (blocking busy faces)', () => {
 
     const overlay = document.querySelector('.loading-overlay');
     expect(overlay, 'loading face should mount the styled overlay element').not.toBeNull();
+    // Exactly ONE blocking face: the overlay REPLACES the shell, it never
+    // stacks on top of a partially-mounted app.
+    expect(document.querySelectorAll('.loading-overlay')).toHaveLength(1);
     expect(overlay).toHaveAttribute('role', 'status');
     expect(overlay).toHaveAttribute('aria-busy', 'true');
     const spinner = overlay.querySelector('.loading-spinner');

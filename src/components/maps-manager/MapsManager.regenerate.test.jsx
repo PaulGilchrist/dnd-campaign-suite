@@ -1,16 +1,16 @@
-// @maintained-by-ai 2026-11-12: 2026-11-23
+// @maintained-by-ai 2026-12-13
 // Row-level Regenerate-from-stamped-opts lane (VG backlog 2026-11-12; list-envelope
 // data VX 2026-11-12; render-only-when-stamped doctrine owner-ratified 2026-11-23):
 // rows whose LIST envelope carries generationOpts get an ENABLED
-// `Regenerate "<label>"` button whose title is the read-only "Generated with: …" stamp
-// tooltip; docs WITHOUT the stamp (seeded dungeons, hand-authored maps) render NO
-// Regenerate button at all — the old permanently-disabled face whose only message was
-// "No generation options recorded for this map" is retired (ZB backlog 2026-11-23).
-// The face is known at list-render time: mounting fires ZERO whole-doc loadMapData
-// calls (the old lazy per-row stamp-probe is retired). Confirm rides the shared
-// DeleteConfirmModal role="dialog" tier with the starter lane's "Yes, Regenerate"
-// label; Cancel closes with zero writes. The generator-dispatch / PUT-preservation /
-// audit-row legs live beside the service in ../services/maps/regenerateMap.test.js.
+// `Regenerate "<label>"` button whose title is the read-only "Generated with: …"
+// stamp tooltip; docs WITHOUT the stamp (seeded dungeons, hand-authored maps)
+// render NO Regenerate button at all. The face is known at list-render time:
+// mounting fires ZERO whole-doc loadMapData calls (the old lazy per-row stamp-probe
+// is retired). Confirm rides the shared DeleteConfirmModal role="dialog" tier with
+// the starter lane's "Yes, Regenerate" label; Cancel closes with zero writes.
+// The generator-dispatch / PUT-preservation / audit-row / tooltip-copy legs live
+// beside the service in ../services/maps/regenerateMap.test.js — this file pins
+// only the row faces and the dialog wiring.
 
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -33,7 +33,7 @@ vi.mock('../../services/ui/logService.js', () => ({
     addEntry: vi.fn(),
 }));
 
-// Keep the real describeGenerationOpts (tooltip copy is pinned here); stub the write lane.
+// Keep the real describeGenerationOpts (the row tooltip rides it); stub the write lane.
 vi.mock('../../services/maps/regenerateMap.js', async (importOriginal) => {
     const actual = await importOriginal();
     return { ...actual, regenerateMapDocument: vi.fn() };
@@ -94,40 +94,21 @@ async function renderManager() {
 }
 
 describe('MapsManager row Regenerate faces', () => {
-    it('stamped row: enabled Regenerate with the read-only "Generated with: …" tooltip', async () => {
+    it('stamped rows render an enabled Regenerate with its stamp tooltip; unstamped rows render none; the list mount probes ZERO docs', async () => {
         await renderManager();
-        const button = regenButton('Gen Cave');
-        await waitFor(() => expect(button).toHaveAttribute('title', ADJACENT_TOOLTIP));
-        expect(button).toBeEnabled();
-    });
-
-    it('unstamped row: renders NO Regenerate button at all', async () => {
-        await renderManager();
-        // The row itself is present — only the Regenerate control is absent.
-        expect(screen.getByText('Battle Arena')).toBeInTheDocument();
-        await waitFor(() => expect(queryRegenButton('Battle Arena')).not.toBeInTheDocument());
-        expect(screen.queryByText('No generation options recorded for this map')).not.toBeInTheDocument();
-    });
-
-    it('the face is known at list-render time — no "Checking…" transient and no per-row probe', async () => {
-        // Regression pin for the retired N+1 stamp-probe (VX backlog 2026-11-12):
-        // mounting the view must fire ZERO whole-doc loadMapData calls and every
-        // row must render its final face on the first paint after the list lands.
-        await renderManager();
-        expect(mapsService.loadMapData).not.toHaveBeenCalled();
+        // Stamped row: enabled control carrying the read-only stamp tooltip.
         expect(regenButton('Gen Cave')).toBeEnabled();
         expect(regenButton('Gen Cave')).toHaveAttribute('title', ADJACENT_TOOLTIP);
+        // Unstamped row: the row itself is present — only the Regenerate control
+        // is absent, and the retired dead-button copy never renders.
+        expect(screen.getByText('Battle Arena')).toBeInTheDocument();
         expect(queryRegenButton('Battle Arena')).not.toBeInTheDocument();
+        expect(screen.queryByText('No generation options recorded for this map')).not.toBeInTheDocument();
+        // Regression pin for the retired N+1 stamp-probe (VX backlog 2026-11-12):
+        // every row shows its final face on the first paint after the list lands,
+        // with zero whole-doc loadMapData calls and no "Checking…" transient.
+        expect(mapsService.loadMapData).not.toHaveBeenCalled();
         expect(screen.queryByText('Checking generation options…')).not.toBeInTheDocument();
-    });
-
-    it('an unstamped row offers nothing to click — no button, no dialog, ZERO writes', async () => {
-        await renderManager();
-        expect(queryRegenButton('Battle Arena')).not.toBeInTheDocument();
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-        expect(regenerateMapDocument).not.toHaveBeenCalled();
-        expect(mapsService.saveMapData).not.toHaveBeenCalled();
-        expect(mapsService.createMap).not.toHaveBeenCalled();
     });
 });
 
@@ -139,13 +120,19 @@ describe('MapsManager Regenerate confirm dialog', () => {
         return screen.getByRole('dialog', { name: 'Regenerate Map' });
     }
 
-    it('confirming runs the regenerate service with the STAMPED opts verbatim', async () => {
+    it('the dialog promises tokens stay and names the recorded opts; confirming re-runs the service with the STAMPED opts verbatim', async () => {
         const dialog = await openRegenerateDialog();
         expect(dialog).toHaveAttribute('aria-modal', 'true');
         expect(dialog).toHaveTextContent(ADJACENT_TOOLTIP);
         // 2026-11-24 QD: adjacent mode has no density knob — the confirm copy
         // must never print a ghost "Density" line.
         expect(dialog.textContent).not.toContain('Density');
+        // bug-map-regenerate-wrecks-placed-tokens (2026-11-23): this promise once
+        // lied about placedItems. The copy is law — regenerateMap.test.js pins the
+        // matching behaviour (foreign tokens survive, generator-authored entries
+        // replaced). If either face changes, BOTH tests move together.
+        expect(dialog).toHaveTextContent('Names, description and tokens stay');
+        expect(dialog).toHaveTextContent('the generated layout (and any hand-edits to it) is replaced');
 
         fireEvent.click(screen.getByRole('button', { name: 'Yes, Regenerate' }));
         await waitFor(() => {
@@ -162,16 +149,6 @@ describe('MapsManager Regenerate confirm dialog', () => {
         expect(screen.queryByRole('dialog', { name: 'Regenerate Map' })).not.toBeInTheDocument();
         expect(regenerateMapDocument).not.toHaveBeenCalled();
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
-    });
-
-    it('the confirm copy promises tokens stay — pinned verbatim (the service merge honours it)', async () => {
-        // bug-map-regenerate-wrecks-placed-tokens (2026-11-23): this promise once lied
-        // about placedItems. The copy is now law — regenerateMap.test.js pins the
-        // matching behaviour (foreign tokens survive, generator-authored entries
-        // replaced). If either face changes, BOTH tests move together.
-        const dialog = await openRegenerateDialog();
-        expect(dialog).toHaveTextContent('Names, description and tokens stay');
-        expect(dialog).toHaveTextContent('the generated layout (and any hand-edits to it) is replaced');
     });
 
     it('a failed regenerate surfaces the inline banner and never re-opens', async () => {

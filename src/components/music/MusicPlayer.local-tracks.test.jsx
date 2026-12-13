@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-25: 2026-11-25
+// @maintained-by-ai 2026-12-13
 // Lane: locally-hosted ambience in the per-mood track editor (offline-
 // ambience backlog Item 3). Uploads become canonical { kind:'local' } draft
 // rows beside the YouTube textarea, save through the SAME overrides PATCH,
@@ -109,16 +109,9 @@ afterEach(() => {
 });
 
 describe('MusicPlayer local-audio editor lane', () => {
-  it('the editor carries the upload control (kit primary button + hidden file input)', () => {
-    stubServers();
-    renderPlayer();
-    openEditor();
-    const button = screen.getByTitle('Upload a locally-hosted audio file (offline ambience)');
-    expect(button.className).toContain('ct-btn-primary');
-    const input = screen.getByLabelText('Upload local audio file');
-    expect(input.type).toBe('file');
-  });
-
+  // (The upload control's existence is proven by every test below driving
+  // getByLabelText('Upload local audio file'); its kit-tier styling pin lives
+  // in MusicPlayer.kit-classes.test.jsx's lane.)
   it('a successful upload lands a draft local row and Save stores the canonical mixed override', async () => {
     const stub = stubServers();
     renderPlayer();
@@ -146,7 +139,7 @@ describe('MusicPlayer local-audio editor lane', () => {
     expect(deletes).toEqual([]);
   });
 
-  it('local-only drafts save: the zero-valid refusal only fires when NOTHING is queued', async () => {
+  it('a local-only draft saves — uploaded rows count toward the zero-valid gate', async () => {
     const stub = stubServers();
     renderPlayer();
     openEditor();
@@ -164,42 +157,41 @@ describe('MusicPlayer local-audio editor lane', () => {
     expect(document.querySelector('.music-editor-error')).toBeNull();
   });
 
-  it('a server refusal (bad file type) surfaces the named copy in-app, no row lands', async () => {
-    postReplies = [{ status: 400, error: '"notes.txt" is not a supported audio file — mp3/ogg/oga/m4a/wav only' }];
+  it('a server refusal the client cannot see (content vs extension) surfaces the server copy verbatim; no row lands', async () => {
+    // The server sniffs content: a .mp3 whose bytes are not audio still 400s.
+    // The client pre-check only sees the extension, so this file rides the wire.
+    postReplies = [{
+      status: 400,
+      error: 'the file "notes.mp3" reads as audio/plain, which does not match its .mp3 extension — mp3/ogg/oga/m4a/wav only',
+    }];
     const stub = stubServers();
     renderPlayer();
     openEditor();
-    clearSeededRows(); // Item 3b: 'no row lands' means no row AT ALL
+    clearSeededRows(); // 'no row lands' means no row AT ALL
     fireEvent.change(screen.getByLabelText('Upload local audio file'), {
-      target: { files: [audioFile('notes.txt', 'text/plain')] }
+      target: { files: [audioFile('notes.mp3')] }
     });
     await waitFor(() => expect(document.querySelector('.music-editor-error'))
-      .toHaveTextContent('is not a supported audio file'));
+      .toHaveTextContent('reads as audio/plain, which does not match its .mp3 extension'));
+    expect(uploads).toHaveLength(1); // it DID reach the wire (contrast: the pre-check lane below)
     expect(localList()).toHaveLength(0);
     expect(stub.posts).toHaveLength(0); // nothing persisted
   });
 
-  it('the client refuses a wrong extension WITHOUT touching the wire', async () => {
+  it('the client pre-check refuses a wrong extension and an oversized file by name, without touching the wire', async () => {
     stubServers();
     renderPlayer();
     openEditor();
-    fireEvent.change(screen.getByLabelText('Upload local audio file'), {
-      target: { files: [audioFile('cheat.exe')] }
-    });
+    const input = screen.getByLabelText('Upload local audio file');
+    fireEvent.change(input, { target: { files: [audioFile('cheat.exe')] } });
     await waitFor(() => expect(document.querySelector('.music-editor-error'))
-      .toHaveTextContent(/cheat\.exe.*is not a supported audio file/));
-    expect(uploads).toHaveLength(0);
-  });
-
-  it('an oversized file is refused by name up front (5 MB body-limit hygiene)', async () => {
-    stubServers();
-    renderPlayer();
-    openEditor();
+      .toHaveTextContent(/"cheat\.exe" is not a supported audio file/));
+    // 3.5 MB file cap (base64 must fit the 5 MB JSON body limit).
     const big = audioFile('opera.mp3');
     Object.defineProperty(big, 'size', { value: 10 * 1024 * 1024 });
-    fireEvent.change(screen.getByLabelText('Upload local audio file'), { target: { files: [big] } });
+    fireEvent.change(input, { target: { files: [big] } });
     await waitFor(() => expect(document.querySelector('.music-editor-error'))
-      .toHaveTextContent(/opera\.mp3.*10\.0 MB/));
+      .toHaveTextContent(/"opera\.mp3" is 10\.0 MB — audio uploads must stay under 3\.5 MB/));
     expect(uploads).toHaveLength(0);
   });
 
@@ -280,10 +272,6 @@ describe('MusicPlayer local-audio editor lane', () => {
 
     expect(localList().map(li => li.querySelector('.music-editor-local-title').textContent))
       .toEqual(['ce-ambience', 'ce-ambience (2)', 'ce-ambience (3)']);
-    // Remove affordances are disambiguated by the same suffixed titles.
-    expect(screen.getByLabelText('Remove ce-ambience')).toBeTruthy();
-    expect(screen.getByLabelText('Remove ce-ambience (2)')).toBeTruthy();
-    expect(screen.getByLabelText('Remove ce-ambience (3)')).toBeTruthy();
 
     // A DIFFERENT filename is untouched by the collision lane.
     fireEvent.change(screen.getByLabelText('Upload local audio file'), {

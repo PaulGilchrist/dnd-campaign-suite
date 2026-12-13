@@ -1,20 +1,23 @@
-// @maintained-by-ai 2026-11-12
+// @maintained-by-ai 2026-12-13
 // Regression (bug-race-arm-patch-beats-swap-clear-post): the scoped arm PATCH is
 // coalesced ~120 ms client-side, so cross-tab it could land AFTER a concurrent
 // control swap's full-board POST (which deletes targetName on the same write, per
 // the owner law) and the server's by-name merge re-armed the already-swapped row.
 // Fix contract owned here: a DELEGATED row's arm write declares its controller
 // context (seenController — wire-only; campaigns-changedata.js dropStaleArmWrites
-// drops the targetName when the row's controller has moved). GM/PC rows (no
-// delegated controller at issue time) keep the exact legacy payload bytes — the
-// blessed first-time-assign face (an existing arm survives the assign) stays
-// merge-permissive. Swap/release write semantics + audits stay pinned in
-// createCreatureHandlers.control.test.js; the friendly-fire gate in
-// createCreatureHandlers.friendly-fire.test.js.
+// drops the targetName when the row's controller has moved — the server side is
+// pinned by campaigns-changedata.combatsummary-stale-arm.test.js). Rows with NO
+// delegated controller keep the exact legacy payload bytes — the blessed first-
+// time-assign face (an existing arm survives the assign) stays merge-permissive.
+// Scope split: the player-row legacy-bytes face (arm/clear/overlay exact patch
+// bytes) is pinned by createCreatureHandlers.test.jsx, unknown-row inertness by
+// createCreatureHandlers.target-ownership.test.js, swap/release write semantics +
+// audits by createCreatureHandlers.control.test.js, the friendly-fire gate itself
+// by createCreatureHandlers.friendly-fire.test.js, and the container-level modal
+// arm wiring by Initiative.modal-target-arm.test.jsx.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createCreatureHandlers } from './createCreatureHandlers.js';
 import storage from '../../services/ui/storage.js';
-import { setTarget } from '../../services/encounters/initiativeService.js';
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(() => null),
@@ -27,11 +30,7 @@ vi.mock('../../services/combat/conditions/savePromptService.js', () => ({
     clearDeathSavePrompt: vi.fn(), sendDeathSavePrompt: vi.fn(),
 }));
 vi.mock('../../services/encounters/initiativeService.js', () => ({
-    clearCombat: vi.fn(), setInitiative: vi.fn(), renameNpc: vi.fn(),
-    setTarget: vi.fn((summary, name, target) => {
-        const row = summary.creatures.find(c => c.name === name);
-        if (row) row.targetName = target;
-    }),
+    clearCombat: vi.fn(), setInitiative: vi.fn(), renameNpc: vi.fn(), setTarget: vi.fn(),
     removeNpc: vi.fn(), addNpc: vi.fn(), mergeCombatSummaryWithCharacters: vi.fn(),
 }));
 vi.mock('../../services/encounters/combatData.js', () => ({
@@ -55,7 +54,7 @@ function makeHandlers(creatureOverrides = {}) {
             { name: 'Zombie', type: 'npc', currentHp: 10, ...creatureOverrides },
         ],
     };
-    const handlers = createCreatureHandlers({
+    return createCreatureHandlers({
         combatSummary,
         campaignName,
         campaignNpcs: [],
@@ -67,68 +66,38 @@ function makeHandlers(creatureOverrides = {}) {
         isLocalhost: true,
         showToast: vi.fn(),
     });
-    return { handlers, combatSummary };
 }
-
-const patchedRecord = () => storage.patch.mock.calls[0][1].creatures[0];
 
 beforeEach(() => {
     vi.clearAllMocks();
 });
 
 describe('arm lane — declared controller context on the scoped PATCH', () => {
-    it('delegated row: the arm record carries seenController (the swap-race witness)', () => {
-        const { handlers } = makeHandlers({ controller: 'Bob' });
+    // The shared write tail (applyTargetSelection) serves BOTH entry lanes — the
+    // plain select and the friendly-fire confirm host — so every delegated-row
+    // face must ship the witness stamp, arm AND unarm alike.
+    it.each([
+        { desc: 'arm', act: (h) => h.handleTargetChange('Zombie', 'Alice'), targetName: 'Alice' },
+        { desc: 'unarm (empty select)', act: (h) => h.handleTargetChange('Zombie', ''), targetName: null },
+        { desc: 'friendly-fire confirm lane', act: (h) => h.confirmFriendlyFireTarget('Zombie', 'Alice'), targetName: 'Alice' },
+    ])('delegated row — $desc: the record carries seenController (the swap-race witness)', ({ act, targetName }) => {
+        const handlers = makeHandlers({ controller: 'Bob' });
 
-        handlers.handleTargetChange('Zombie', 'Alice');
+        act(handlers);
 
         expect(storage.patch).toHaveBeenCalledWith('combatSummary', {
-            creatures: [{ name: 'Zombie', targetName: 'Alice', seenController: 'Bob' }],
+            creatures: [{ name: 'Zombie', targetName, seenController: 'Bob' }],
         }, campaignName);
     });
 
-    it('delegated row unarm (empty select) also carries the context stamp', () => {
-        const { handlers } = makeHandlers({ controller: 'Bob' });
-
-        handlers.handleTargetChange('Zombie', '');
-
-        expect(patchedRecord()).toEqual({ name: 'Zombie', targetName: null, seenController: 'Bob' });
-    });
-
-    it('GM-controlled monster keeps the legacy bytes — no stamp (first-time-assign face stays permissive)', () => {
-        const { handlers } = makeHandlers();
+    it('GM-controlled monster (no delegated controller) keeps the legacy bytes — no stamp', () => {
+        const handlers = makeHandlers();
 
         handlers.handleTargetChange('Zombie', 'Alice');
 
+        // Exact deep-equal bytes: an extra seenController key would fail this.
         expect(storage.patch).toHaveBeenCalledWith('combatSummary', {
             creatures: [{ name: 'Zombie', targetName: 'Alice' }],
         }, campaignName);
-        expect('seenController' in patchedRecord()).toBe(false);
-    });
-
-    it('player rows never stamp (no delegated controller lane exists)', () => {
-        const { handlers } = makeHandlers();
-
-        handlers.handleTargetChange('Alice', 'Zombie');
-
-        expect(patchedRecord()).toEqual({ name: 'Alice', targetName: 'Zombie' });
-    });
-
-    it('the friendly-fire confirm lane shares the same stamped payload', () => {
-        const { handlers } = makeHandlers({ controller: 'Bob' });
-
-        handlers.confirmFriendlyFireTarget('Zombie', 'Alice');
-
-        expect(patchedRecord().seenController).toBe('Bob');
-        expect(patchedRecord().targetName).toBe('Alice');
-    });
-
-    it('unknown creature stays fully inert (no record to stamp)', () => {
-        const { handlers } = makeHandlers({ controller: 'Bob' });
-
-        handlers.handleTargetChange('Ghost', 'Alice');
-
-        expect(setTarget).toHaveBeenCalled(); // service stays inert for unknown names itself
-        expect(storage.patch).not.toHaveBeenCalled();
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-13
 /**
  * quickBuildService — Quick Build draft legality against the REAL rules data.
  *
@@ -6,6 +6,14 @@
  * costs from rules-validation.json, getSkillLimits/getToolLimitsByCategory/
  * getLanguageLimits/getSpellLimits/validateSpellSelection/validateStep), so
  * a fabricated default that the wizard would reject can never pass here.
+ *
+ * Scope notes:
+ *  - The ability-advice TABLE (priority order, owner rulings) is pinned in
+ *    src/config/abilityAdvice.test.js; here only the table → score mapping
+ *    and the draft's legality through the wizard gates are.
+ *  - The 5e SUBRACE racial-increase path is deliberately NOT pinned: this
+ *    service and src/config/utils.js both double-count race+subrace bonuses
+ *    (reported 2026-12-13, unfixed). Only the race-only Human path is.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { generateQuickBuildDraft, deriveQuickBackground } from './quickBuildService.js';
@@ -16,7 +24,7 @@ import { validateTools } from './toolValidation.js';
 import { getLanguageLimits, getFightingStyleLimits } from './languagesFightingstylesValidation.js';
 import { getSpellLimits, validateSpellSelection } from '../rules/spells/spellLimits.js';
 import { getPreSelectedSpells } from './getPreSelectedSpells.js';
-import { ABILITY_ADVICE } from '../../config/abilityAdvice.js';
+import { ABILITY_ADVICE, QUICK_BUILD_SCORE_LADDER, getAbilityAdvice } from '../../config/abilityAdvice.js';
 
 import classes5e from '../../../public/data/classes.json';
 import classes2024 from '../../../public/data/2024/classes.json';
@@ -113,17 +121,23 @@ const dataFor = (ruleset) => ({
 describe('quickBuildService', () => {
   describe('ability templates — point-buy legality (12 classes x 2 rulesets)', () => {
     it.each(classNames.flatMap(className => ['5e', '2024'].map(ruleset => ({ className, ruleset }))))(
-      '$ruleset $className draft stays inside the wizard point-buy validator',
+      '$ruleset $className draft maps the advice priority onto the ladder and stays inside the wizard validators',
       async ({ className, ruleset }) => {
         const draft = await generateQuickBuildDraft(seedForm({ ruleset, className }));
         const costs = await getPointBuyCosts(ruleset);
         const rules = await loadValidationRules(ruleset);
+        const advice = getAbilityAdvice(className);
+        const byName = Object.fromEntries(draft.abilities.map(a => [a.name, a]));
         const spent = draft.abilities.reduce((sum, a) => sum + (costs[a.baseScore] || 0), 0);
 
         expect(spent, 'point-buy spend').toBeLessThanOrEqual(rules.point_buy.total_points);
-        draft.abilities.forEach(a => {
-          expect(a.baseScore).toBeGreaterThanOrEqual(rules.point_buy.min_base_score);
-          expect(a.baseScore).toBeLessThanOrEqual(rules.point_buy.max_base_score);
+        // The documented contract: priority rank r lands on ladder slot r.
+        // A reversed or mis-slotted mapping fails here even though the spend
+        // and bounds checks below would still hold.
+        advice.priority.forEach((name, rank) => {
+          expect(byName[name].baseScore, `${name} at rank ${rank}`).toBe(QUICK_BUILD_SCORE_LADDER[rank]);
+          expect(byName[name].baseScore).toBeGreaterThanOrEqual(rules.point_buy.min_base_score);
+          expect(byName[name].baseScore).toBeLessThanOrEqual(rules.point_buy.max_base_score);
         });
         // The same cap gate the wizard runs before Save/Next:
         const { racesData, feats } = dataFor(ruleset);
@@ -131,25 +145,12 @@ describe('quickBuildService', () => {
       }
     );
 
-    it('raises the class primary ability to the highest base score', async () => {
+    // Race-only path: the 5e SUBRACE path is deliberately not pinned here —
+    // the service and src/config/utils.js both double-count race+subrace
+    // bonuses (reported 2026-12-13, unfixed); see the file header.
+    it('5e: folds the race ability bonuses into racialIncrease (Human: +1 everywhere)', async () => {
       const draft = await generateQuickBuildDraft(seedForm({ ruleset: '5e', className: 'Wizard' }));
-      const byName = Object.fromEntries(draft.abilities.map(a => [a.name, a.baseScore]));
-      const max = Math.max(...Object.values(byName));
-      expect(byName.Intelligence).toBe(max);
-    });
-
-    it('derives base scores from the owner-ruled advice order (Cleric Str second, Rogue Dex/Con top)', async () => {
-      const cleric = await generateQuickBuildDraft(seedForm({ ruleset: '2024', className: 'Cleric' }));
-      const clericBy = Object.fromEntries(cleric.abilities.map(a => [a.name, a.baseScore]));
-      expect(clericBy.Wisdom).toBe(15);
-      expect(clericBy.Strength).toBe(14);
-      expect(clericBy.Dexterity).toBe(8);
-
-      const rogue = await generateQuickBuildDraft(seedForm({ ruleset: '5e', className: 'Rogue' }));
-      const rogueBy = Object.fromEntries(rogue.abilities.map(a => [a.name, a.baseScore]));
-      expect(rogueBy.Dexterity).toBe(15);
-      expect(rogueBy.Constitution).toBe(14);
-      expect(rogueBy.Strength).toBe(8);
+      draft.abilities.forEach(a => expect(a.racialIncrease, a.name).toBe(1));
     });
   });
 
@@ -233,7 +234,25 @@ describe('quickBuildService', () => {
     it('2024: respects a hand-picked background over the class default', async () => {
       const draft = await generateQuickBuildDraft(seedForm({ ruleset: '2024', className: 'Cleric', background: 'Soldier' }));
       expect(draft.background).toBe('Soldier');
-      expect(draft.feats).toEqual(['Savage Attacker']);
+      const soldier = backgrounds2024.find(b => b.name === 'Soldier');
+      expect(draft.feats).toEqual([soldier.feat]);
+      // The background's ASI lane: +1 on each ability the disk row lists
+      // (Soldier: Strength, Dexterity, Constitution), nothing elsewhere —
+      // proving the background row was really fetched and parsed.
+      const byName = Object.fromEntries(draft.abilities.map(a => [a.name, a.backgroundIncrease]));
+      expect(byName.Strength).toBe(1);
+      expect(byName.Dexterity).toBe(1);
+      expect(byName.Constitution).toBe(1);
+      expect([byName.Intelligence, byName.Wisdom, byName.Charisma]).toEqual([0, 0, 0]);
+    });
+
+    it('2024: never overwrites ability increases the user already made', async () => {
+      const seed = seedForm({ ruleset: '2024', className: 'Cleric' });
+      seed.abilities.find(a => a.name === 'Charisma').backgroundIncrease = 2;
+      const draft = await generateQuickBuildDraft(seed);
+      // Cleric's derived default background (Hermit) lists Charisma — a
+      // re-application would flatten the user's +2 back down to +1.
+      expect(draft.abilities.find(a => a.name === 'Charisma').backgroundIncrease).toBe(2);
     });
 
     it('5e: no level-1 feats, magic items or special actions', async () => {
@@ -309,24 +328,16 @@ describe('quickBuildService', () => {
     });
 
     // RF 2026-11-19: the step-5 prefill and the step-7 draft must agree —
-    // walk both lanes from the same seed and pin the observed values equal.
+    // an empty Background step in the draft resolves through the SAME
+    // derivation the prefill lane shows, so the two lanes can never
+    // disagree. (An explicit background surviving into the draft is pinned
+    // by the Soldier test above; the class-less 'Guard' prefill by the
+    // deriveQuickBackground test above.)
     it.each([
       { className: 'Rogue', classDefault: 'Criminal' },
       { className: 'Cleric', classDefault: 'Hermit' },
-    ])('2024 quick-build $className: prefilled background equals the applied draft background',
+    ])('2024 quick-build $className: an empty background resolves through the shared derivation',
       async ({ className, classDefault }) => {
-        // Lane 1 — Background step (5) prefill: class not yet chosen.
-        const prefill = deriveQuickBackground({ ruleset: '2024' });
-        expect(prefill).toBe('Guard');
-
-        // Lane 2 — the user walks past the prefill; step-7 draft applies.
-        const walked = await generateQuickBuildDraft(
-          seedForm({ ruleset: '2024', className, background: prefill })
-        );
-        expect(walked.background).toBe(prefill);
-
-        // Same class with a skipped (empty) Background step resolves through
-        // the same function to the class default — one derivation, one table.
         const skipped = await generateQuickBuildDraft(
           seedForm({ ruleset: '2024', className, background: '' })
         );
@@ -336,12 +347,6 @@ describe('quickBuildService', () => {
         );
       });
 
-    it('the derivation is deterministic: same inputs, same background', () => {
-      const runs = Array.from({ length: 5 }, () =>
-        deriveQuickBackground({ ruleset: '2024', className: 'Rogue' }));
-      runs.forEach(bg => expect(bg).toBe(runs[0]));
-    });
-
     it('produces the identical draft on repeated runs', async () => {
       const seed = seedForm({ ruleset: '2024', className: 'Wizard' });
       const first = await generateQuickBuildDraft(seed);
@@ -349,12 +354,20 @@ describe('quickBuildService', () => {
       expect(JSON.stringify(first)).toBe(JSON.stringify(second));
     });
 
-    it('returns the input untouched (loudly) when race or class is missing', async () => {
+    it.each([
+      { tag: 'race' },
+      { tag: 'class' },
+    ])('returns the input untouched (loudly) when the $tag is missing', async ({ tag }) => {
       const incomplete = seedForm({ ruleset: '5e', className: 'Wizard' });
-      incomplete.race = { name: '', subrace: { name: '' } };
+      if (tag === 'race') {
+        incomplete.race = { name: '', subrace: { name: '' } };
+      } else {
+        incomplete.class = { name: '', subclass: { name: '' }, divineOrder: '', primalOrder: '' };
+      }
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const out = await generateQuickBuildDraft(incomplete);
       expect(out).toEqual(incomplete);
+      expect(out).not.toBe(incomplete); // pure: a clone, never the caller's object
       expect(spy).toHaveBeenCalled();
       spy.mockRestore();
     });

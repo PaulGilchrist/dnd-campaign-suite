@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-05
+// @maintained-by-ai 2026-12-12
 // ClairvoyantCombatantModal — dismiss-softlock regression (save-dismissed
 // sweep family, 2026-11-05). handleConfirm parks the modal at
 // step==='result' with result===null (renders NOTHING — the cast silently
@@ -10,6 +10,16 @@
 // save_result), and renders the dismissed result view with a working Done.
 // Harness mirrors ClairvoyantCombatantModal.confirm.test.jsx; unique promptId
 // per mint (playbook §66 test doctrine).
+//
+// This pass (2026-12-12): the dismiss-revoke targetEffects assertion was
+// VACUOUS — with a null store the revoke filters to [] and rides the
+// drain-to-evict deleteRuntimeKey path, so the old `setRuntimeValue` pin was
+// satisfied by the ARM write, not the revoke. It now runs against a LIVE te
+// store seeded with a foreign row: arm appends the grant after it, the revoke
+// must strip exactly the grant (foreign row survives, bucket stays non-empty
+// so the strip is a real setRuntimeValue broadcast — no evict coupling).
+// Phantom mock keys getCombatSummary/loadCombatSummary/clearRuntimeState purged
+// (component + unmocked graph import none of them; sibling-lane house rule).
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import ClairvoyantCombatantModal from './ClairvoyantCombatantModal.jsx';
@@ -31,15 +41,12 @@ vi.mock('../../../services/rules/effects/expirations.js', () => ({
 
 vi.mock('../../../services/encounters/combatData.js', () => ({
   getCurrentCombatRound: vi.fn(() => 1),
-  getCombatSummary: vi.fn(() => null),
-  loadCombatSummary: vi.fn(async () => null),
 }));
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(() => Promise.resolve()),
-  clearRuntimeState: vi.fn(),
   setRuntimeObject: vi.fn(),
 }));
 
@@ -99,17 +106,37 @@ const dispatchDismissed = (promptId) => act(async () => {
 });
 
 describe('ClairvoyantCombatantModal — dismissed save prompt', () => {
+  // House rule: restore spies, clear call history, then re-arm the two runtime
+  // mocks. Test 1 installs a LIVE targetEffects store via mockImplementation;
+  // clearAllMocks keeps implementations, so these two resets are what stop it
+  // leaking into the guard tests below (which expect the null-store default).
   afterEach(() => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
+    runtime.getRuntimeValue.mockReset().mockReturnValue(null);
+    runtime.setRuntimeValue.mockReset().mockResolvedValue(undefined);
   });
 
-  it('a matching save-dismissed un-strands the modal: dismissed result view + working Done, grant revoked, save_dismissed row, both listeners detached', async () => {
+  it('a matching save-dismissed un-strands the modal: dismissed result view + working Done, grant revoked from the live te bucket, save_dismissed row, both listeners detached', async () => {
     const ledger = trackSaveLedger();
     const onClose = vi.fn();
+    // Live te channel (anti-vacuous): arm appends the grant AFTER a foreign row;
+    // the dismiss revoke must strip exactly the grant. The foreign row keeps the
+    // post-revoke bucket non-empty, so the strip rides a real setRuntimeValue
+    // broadcast (the empty-bucket drain-to-evict path is never exercised here).
+    const foreignTe = { target: 'Ogre2', source: 'Hex Curse', effect: 'clairvoyant_combatant' };
+    let teStore = [foreignTe];
+    runtime.getRuntimeValue.mockImplementation((key, prop) =>
+      (key === 'campaign' && prop === 'targetEffects') ? teStore : null);
+    runtime.setRuntimeValue.mockImplementation((key, prop, value) => {
+      if (key === 'campaign' && prop === 'targetEffects') teStore = value;
+      return Promise.resolve();
+    });
+
     render(<ClairvoyantCombatantModal {...makeProps({ onClose })} />);
     const promptId = await armPrompt();
     expect(ledger.open).toBe(2); // ONE save-result + ONE save-dismissed
+    expect(teStore).toHaveLength(2); // arm granted after the foreign row
     expect(screen.queryByText(/dismissed/i)).not.toBeInTheDocument();
 
     await dispatchDismissed(promptId);
@@ -119,7 +146,7 @@ describe('ClairvoyantCombatantModal — dismissed save prompt', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    // Neutral cleanup: the pre-granted buff is revoked (same path as a save
+    // Neutral cleanup: the pre-granted grant is revoked (same path as a save
     // success) — no save_result row is fabricated, only the save_dismissed one.
     expect(logSaveDismissed).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
       casterName: PLAYER,
@@ -128,9 +155,11 @@ describe('ClairvoyantCombatantModal — dismissed save prompt', () => {
       saveDc: 13,
       saveType: 'Wisdom',
     }));
-    expect(addEntry.mock.calls.map(c => c[1]).every(e => e.type !== 'save_result')).toBe(true);
+    expect(addEntry.mock.calls.filter(([, e]) => e.type === 'save_result')).toHaveLength(0);
+    // The grant is stripped from the live bucket (foreign row survives) and the
+    // active target is cleared.
+    expect(teStore).toEqual([foreignTe]);
     expect(runtime.setRuntimeObject).toHaveBeenCalledWith(PLAYER, expect.objectContaining({ clairvoyantCombatantTarget: null }), CAMPAIGN);
-    expect(runtime.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', expect.any(Array), CAMPAIGN);
     expect(ledger.open).toBe(0); // BOTH listeners detached on arrival
   });
 

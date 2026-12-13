@@ -1,12 +1,14 @@
-// @maintained-by-ai 2026-11-08
+// @maintained-by-ai 2026-12-13
 // Split-party handler lane (plan initiative-split-party): handleToggleAway /
 // handlePartyPresenceChange — localhost gate, the single board write, and the
-// per-change party_split / party_rejoined audit rows. Mutation semantics
-// (initiative wipe / end-of-round landing / back-parking) are pinned in
-// creaturePresence.test.js — this file proves the HANDLER wiring only, plus
-// the away-refusal of the initiative-stamp lane (bug-away-card-initiative-
-// input-resurrects-slot; the real initiativeService is unmocked here).
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// per-change party_split / party_rejoined audit rows (all three description
+// faces: end-of-round, holder-anchored second turn, awaiting-initiative).
+// Mutation semantics (initiative wipe / end-of-round landing / back-parking /
+// holder−10 anchor math) are pinned in creaturePresence.test.js — this file
+// proves the HANDLER wiring only, plus the away-refusal of the initiative-
+// stamp lane (bug-away-card-initiative-input-resurrects-slot; the real
+// initiativeService is unmocked here, so the board sort law is end-to-end).
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(() => null),
@@ -87,22 +89,13 @@ describe('handlePartyPresenceChange', () => {
         expect(addEntry.mock.calls[0][1].description).toContain('removed from the initiative tracker');
     });
 
-    it('rejoin logs party_rejoined naming the end-of-round slot', () => {
-        const { handlers } = wire();
-        handlers.handlePartyPresenceChange({ Bo: false });
-        expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry.mock.calls[0][1]).toMatchObject({
-            type: 'automation', automationType: 'party_rejoined', characterName: 'Bo',
-        });
-        // Only present rolled row is Goblin 6 → Bo lands there.
-        expect(addEntry.mock.calls[0][1].description).toContain('initiative set to 6');
-    });
-
     it('rejoin before anyone rolled logs the awaiting-initiative face', () => {
         const { handlers } = wire({
             combatSummary: { round: 1, creatures: [{ name: 'Bo', type: 'player', initiative: '', away: true }] },
         });
         handlers.handlePartyPresenceChange({ Bo: false });
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry.mock.calls[0][1].automationType).toBe('party_rejoined');
         expect(addEntry.mock.calls[0][1].description).toContain('initiative not yet rolled');
     });
 
@@ -138,22 +131,27 @@ describe('handlePartyPresenceChange', () => {
 });
 
 describe('handleToggleAway', () => {
-    it('flips a player row away and back through the shared write lane', () => {
+    it('toggles a player row away and back through the shared write lane', () => {
         const { handlers, combatSummary } = wire();
         handlers.handleToggleAway('Ann');
-        expect(combatSummary.creatures.find(c => c.name === 'Ann').away).toBe(true);
+        expect(combatSummary.creatures.find(c => c.name === 'Ann')).toMatchObject({ away: true, initiative: '' });
         handlers.handleToggleAway('Ann');
-        // Rejoins at the lowest present roll (Goblin 6).
+        // Rejoins at the lowest present roll (Goblin 6) — end-to-end through the
+        // real presence service, same lane the bulk modal drives.
         expect(combatSummary.creatures.find(c => c.name === 'Ann').away).toBeUndefined();
         expect(combatSummary.creatures.find(c => c.name === 'Ann').initiative).toBe('6');
-        expect(addEntry).toHaveBeenCalledTimes(2);
+        expect(addEntry.mock.calls.map(c => c[1].automationType)).toEqual(['party_split', 'party_rejoined']);
     });
 
     it('never targets NPC rows', () => {
         const { handlers, combatSummary } = wire();
         handlers.handleToggleAway('Goblin');
+        // The player-type filter refuses before any presence math: the NPC row
+        // is byte-untouched and the write/log lanes never fire.
+        expect(combatSummary.creatures.find(c => c.name === 'Goblin')).toMatchObject({ initiative: '6' });
+        expect(combatSummary.creatures.find(c => c.name === 'Goblin').away).toBeUndefined();
         expect(storage.set).not.toHaveBeenCalled();
-        expect(combatSummary.creatures).toHaveLength(3);
+        expect(addEntry).not.toHaveBeenCalled();
     });
 });
 
@@ -165,6 +163,7 @@ describe('handleToggleAway', () => {
 describe('initiative stamp on an away row (presence gate)', () => {
     let errorSpy;
     beforeEach(() => { errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {}); });
+    afterEach(() => errorSpy.mockRestore());
 
     it('away player: refused — no initiative write, no board write, no phase flip', () => {
         const { handlers, combatSummary, setCombatSummary } = wire();

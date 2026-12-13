@@ -1,14 +1,20 @@
-// @maintained-by-ai 2026-11-05
+// @maintained-by-ai 2026-12-13
 // ElementalAttunementModal — dismiss-softlock regression (save-dismissed sweep
-// family, 2026-11-05). The 'processing' view (Resolving saves… / Waiting for
-// save roll…) renders NO BUTTONS AT ALL, and the modal only advances when
-// every pendingPrompts row resolves via save-result. The GM's un-rolled
-// Dismiss dispatches a dedicated `save-dismissed` (dismiss doctrine — a
-// dismissed save never resolves), which used to leave this view frozen
+// family, 2026-11-05; re-maintained 2026-12-13: trimmed the two unused
+// computeDamage* mocks and the vacuous .abjure-result-pending class queries —
+// at summary the pending row cannot exist, and the waiting-copy text already
+// proves row presence/absence). The 'processing' view (Resolving saves… /
+// Waiting for save roll…) renders NO BUTTONS AT ALL, and the modal only
+// advances when every pendingPrompts row resolves via save-result. The GM's
+// un-rolled Dismiss dispatches a dedicated `save-dismissed` (dismiss doctrine
+// — a dismissed save never resolves), which used to leave this view frozen
 // forever. The lane now drains the dismissed prompt with an honest
 // "Save dismissed — unaffected" row + a save_dismissed log row; a dismissed
 // target takes NO damage / suffers no effect, and the drain reaches the
-// summary view whose Close button works.
+// summary view whose Close button works. This file is the ONLY owner of the
+// save-dismissed lane for this component (siblings reference it, none test it;
+// AreaEffectTargetModalBase.save-dismissed.test.jsx covers the shared base,
+// which this standalone modal does not use).
 // Harness mirrors ElementalAttunementModal.player-save.test.jsx (live stores,
 // frozen promptIds: Math.random 0.5 → `${FROZEN_TS}-i`).
 import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react';
@@ -30,13 +36,12 @@ vi.mock('../../../services/dice/diceRoller.js', () => ({
     rollExpression: vi.fn(() => ({ total: 5, rolls: [5], modifier: 0 })),
 }));
 
+// Only applyDamageToTarget is mocked: it is the negative-assertion spy for
+// the dismiss lane (a dismissed save must inflict zero damage). The damage
+// math helpers are never reached on this path, so the real implementations
+// stand in via importOriginal (no over-mocking).
 vi.mock('../../../services/rules/combat/applyDamage.js', async (importOriginal) => ({
     ...await importOriginal(),
-    computeDamageAfterSave: vi.fn((damage, success, dcSuccess) => {
-        if (dcSuccess === 'half') return success ? Math.floor(damage / 2) : damage;
-        return damage;
-    }),
-    computeDamageAfterResistancesWithDetails: vi.fn(({ rawDamage }) => ({ finalDamage: rawDamage })),
     applyDamageToTarget: vi.fn((summary, targetName, damage) => {
         const creature = summary?.creatures?.find(c => c.name === targetName);
         if (creature) creature.currentHp = Math.max(0, creature.currentHp - damage);
@@ -183,9 +188,8 @@ describe('ElementalAttunementModal — dismissed save prompt', () => {
 
         await dispatchDismissed(PROMPT_ID_1);
 
-        // Pending row gone; honest neutral row appears.
-        expect(document.querySelectorAll('.abjure-result-pending')).toHaveLength(0);
-        // Drain-to-empty flips the phase to the summary view — Close works.
+        // Drain-to-empty flips the phase to the summary view — Close works,
+        // the pending row is gone, and the honest neutral row appeared.
         const close = await screen.findByRole('button', { name: /Close/ });
         expect(document.body.textContent).toMatch(/Save dismissed — unaffected/);
         expect(document.body.textContent).not.toMatch(/Waiting for save roll/);
@@ -214,7 +218,8 @@ describe('ElementalAttunementModal — dismissed save prompt', () => {
 
         await dispatchDismissed('1999-x-not-mine');
 
-        expect(document.querySelectorAll('.abjure-result-pending')).toHaveLength(1);
+        // The modal is still waiting for THIS prompt's roll, and nothing was
+        // logged against the dismissed lane.
         expect(document.body.textContent).toMatch(/Waiting for save roll/);
         expect(logService.addEntry.mock.calls.map(c => c[1]).some(e => e.automationDetail === 'save_dismissed')).toBe(false);
     });

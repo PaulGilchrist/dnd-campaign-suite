@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-06
+// @maintained-by-ai 2026-12-13
 /**
  * App-level contract: the shared change-key SSE lane keeps the module-level
  * combatData cache (getCombatSummary readers) in sync with server board
@@ -14,11 +14,12 @@
  * via the captured Subscriber handler, sheet view only — the Initiative
  * component is mocked out, so nothing else can refresh the cache):
  *  - a combatSummary echo carrying a board is ADOPTED into the combatData cache
- *    (campaign-keyed) and still REPLACES the runtime bucket (prior behavior);
+ *    (campaign-keyed), reaches the CAMPAIGN store ('combatSummary' is a
+ *    CAMPAIGN_KEYS member — never a ghost character bucket) and wakes consumers;
  *  - a null (cleared-key) echo EVICTS the cache;
- *  - non-board object payloads leave the cache untouched (Initiative-lane
- *    guard precedent: only echoes with creatures are boards);
- *  - foreign-campaign echoes are ignored.
+ *  - anything else — a non-board object payload (Initiative-lane guard
+ *    precedent: only echoes with creatures are boards) or a foreign-campaign
+ *    key — leaves the cache untouched.
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -190,7 +191,8 @@ async function flushEffects() {
 }
 
 // Render the app, select the campaign, and clear call history so the
-// selection-time combatSummary seed never pollutes the cache assertions.
+// selection-time seeds (combatSummary preload, enter-seam bucket adoption)
+// never pollute the mid-session echo assertions.
 async function renderOnSheetLane(characters = PARTY) {
   mockState.characters = characters;
   render(<App />);
@@ -205,6 +207,7 @@ async function renderOnSheetLane(characters = PARTY) {
   });
   await flushEffects();
   setCombatSummaryCache.mockClear();
+  replaceRuntimeObject.mockClear();
 }
 
 // Push an SSE event through the captured App handler.
@@ -282,15 +285,12 @@ describe('App - combatSummary echo keeps the combatData cache live on every lane
 
     // The aura guard's source of truth is refreshed…
     expect(setCombatSummaryCache).toHaveBeenCalledWith(board, 'test-campaign');
-    // …and the echo adopts through the CAMPAIGN store: 'combatSummary' joined
-    // CAMPAIGN_KEYS on 2026-12-10 (player-experience-polish P7 — the board's
-    // first campaign-level reader, CharSummary's useOwnActiveTurn), so the
-    // ghost-bucket REPLACE lane this test used to pin is DEAD for the key:
-    // applyStoreUpdate takes the campaign branch (getStore('campaign') +
-    // notify), never replaceRuntimeObject.
-    expect(getStore).toHaveBeenCalledWith('campaign');
+    // …and the echo adopts through the CAMPAIGN store ('combatSummary' joined
+    // CAMPAIGN_KEYS 2026-12-10 — the board's first campaign-level reader is
+    // CharSummary's useOwnActiveTurn): notify wakes those consumers, and the
+    // echo NEVER rides the ghost character-bucket replace lane.
     expect(notify).toHaveBeenCalledWith('campaign');
-    expect(replaceRuntimeObject).not.toHaveBeenCalledWith('combatSummary', board);
+    expect(replaceRuntimeObject).not.toHaveBeenCalled();
   });
 
   it('evicts the combatData cache on a null (cleared-key) echo', async () => {
@@ -301,19 +301,13 @@ describe('App - combatSummary echo keeps the combatData cache live on every lane
     expect(setCombatSummaryCache).toHaveBeenCalledWith(null, 'test-campaign');
   });
 
-  it('leaves the cache untouched on an object echo that carries no board', async () => {
+  it('ignores echoes that are not this campaign\'s board write', async () => {
     await renderOnSheetLane();
 
     // Initiative-lane guard precedent (handleCombatSummaryChange requires
     // data.creatures): a non-board payload is never a board write.
     await dispatch({ key: 'change-test-campaign-combatSummary', data: { action: 'clear' } });
-
-    expect(setCombatSummaryCache).not.toHaveBeenCalled();
-  });
-
-  it('ignores combatSummary echoes from other campaigns', async () => {
-    await renderOnSheetLane();
-
+    // Foreign-campaign keys never ride this campaign's dispatch table.
     await dispatch({
       key: 'change-other-campaign-combatSummary',
       data: { round: 1, creatures: [{ name: 'ElderPaladin', type: 'player' }] },

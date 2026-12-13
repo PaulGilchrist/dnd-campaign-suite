@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-24
+// @maintained-by-ai 2026-12-13
 /**
  * App-level contract: the character sheet is KEYED on the active character's
  * identity (App.jsx <CharSheet key={activeCharacter.name}>).
@@ -300,18 +300,21 @@ describe('App - sheet-swap keying (CharSheet remounts on character switch)', () 
     expect(charSheetLifecycle.unmounts).toEqual(['Aragorn']);
     expect(charSheetLifecycle.mounts).toEqual(['Aragorn', 'Legolas']);
 
-    // And the header Delete dispatched from the freshly mounted sheet targets
-    // the intended character — never the previous sheet's owner.
+    // And the header Delete dispatched from the freshly mounted sheet issues
+    // exactly ONE DELETE that names the INTENDED character — never the
+    // previous sheet's owner: no request anywhere in the whole run (before OR
+    // after the swap) may name Aragorn. The pre-fix stale instance would have
+    // dispatched handlers bound to the previous owner.
     fireEvent.click(screen.getByTitle('Delete Character'));
     await flushEffects();
-    const deleteCalls = global.fetch.mock.calls.filter(([url, options]) =>
-      String(options?.method) === 'DELETE' || String(url).includes('Legolas'),
+    const deletesToLegolas = global.fetch.mock.calls.filter(([url, options]) =>
+      String(options?.method) === 'DELETE' && String(url).includes('Legolas'),
     );
-    expect(deleteCalls.length).toBeGreaterThan(0);
-    const staleDeletes = global.fetch.mock.calls.filter(([url]) =>
+    expect(deletesToLegolas).toHaveLength(1);
+    const staleAragornRequests = global.fetch.mock.calls.filter(([url]) =>
       String(url).includes('Aragorn'),
     );
-    expect(staleDeletes).toHaveLength(0);
+    expect(staleAragornRequests).toHaveLength(0);
   });
 
   it('re-clicking the SAME character keeps the mounted sheet instance (no remount, in-sheet state survives)', async () => {

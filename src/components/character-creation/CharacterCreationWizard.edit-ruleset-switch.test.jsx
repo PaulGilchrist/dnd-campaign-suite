@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-20
+// @maintained-by-ai 2026-12-13
 /**
  * Edit-mode ruleset-switch lane (RG 2026-11-19 backlog, owner ruling
  * 2026-11-19): a SAVED character reaches the Ruleset step through the sidebar
@@ -6,19 +6,26 @@
  * index for both flows) and switches through the SAME keep/remove ledger as
  * fresh builds, computed from the saved character's rows.
  *
- * Pins here (mirror of CharacterCreationWizard.ruleset-switch.test.jsx for
- * fresh builds):
- *  (a) edit-mode Ruleset-step visibility + arrival on Basic Information with
- *      the character's current `rules` pre-selected + step navigable;
- *  (b) the ledger modal is built from the SAVED-character shape (string
- *      spells/feats + background exactly as the char files store them),
- *      classified over the real public/data JSON; Cancel stays fully inert;
- *  (c) the apply/swap seam: after Confirm, the existing edit-save lane
- *      (✓ Save → onComplete) writes the flipped `rules` field plus exactly
- *      the ledger's kept rows — dropped spells/feats/background are gone
- *      from the payload the PUT persists.
+ * Boundaries of the family: the keep/drop CLASSIFICATION matrix is pinned in
+ * services/character/rulesetSwitchPreview.test.js, the modal's capped-row fold
+ * in RulesetSwitchConfirmModal.capped-rows.test.jsx, step numbering (incl.
+ * edit==create equality) in WizardStepNumbering.test.jsx, the sidebar's
+ * cause-title component contract in WizardSidebar.test.jsx, and the
+ * CREATE-mode wizard seam in CharacterCreationWizard.ruleset-switch.test.jsx.
  *
- * Harness mirrors the fresh-build lane exactly (real classifier + data files
+ * Pinned here is only the EDIT-mode wizard seam:
+ *  (a) Ruleset-step visibility + arrival on Basic Information with the
+ *      character's current `rules` pre-selected, navigable, and the
+ *      create-only build-mode cards hidden;
+ *  (b) the ledger is built from the SAVED-character shape (string
+ *      spells/feats + plain background, as char files store them) over the
+ *      real public/data JSON, and Cancel stays fully inert;
+ *  (c) after Confirm, the edit-save lane (✓ Save → onComplete) writes the
+ *      flipped `rules` field plus exactly the ledger's kept rows;
+ *  (d) the silent 5e→2024 face: nothing removable ⇒ no modal, the inserted
+ *      Background step gates the ladder, and every disabled control NAMES it.
+ *
+ * Harness mirrors the create-mode lane exactly (real classifier + data files
  * through the fetch stub; useWizardData fixture). Everything below the click
  * stays real.
  */
@@ -133,12 +140,14 @@ function renderEditWizard({ character = SAVED_CHARACTER, ...props } = {}) {
 const rulesetTab = () => screen.getByRole('button', { name: /Ruleset/ });
 const saveButton = () => document.querySelector('.sidebar-save');
 
-async function walkToRulesetStep() {
-  renderEditWizard();
-  // Arrival is the edit reference: Basic Information, Ruleset visible as tab 1.
+// Render an edit wizard and walk to the Ruleset step. Arrival is the edit
+// reference: Basic Information, with the Ruleset tab in the sidebar.
+async function walkToRulesetStep({ character } = {}) {
+  const utils = renderEditWizard({ character });
   await screen.findByText('Step 2: Basic Information');
   fireEvent.click(rulesetTab());
   await screen.findByText('Select Rules System');
+  return utils;
 }
 
 describe('CharacterCreationWizard — edit-mode ruleset switch (saved characters)', () => {
@@ -146,14 +155,13 @@ describe('CharacterCreationWizard — edit-mode ruleset switch (saved characters
     renderEditWizard();
 
     // Arrives on Basic Information; the Ruleset tab is part of the sidebar
-    // (it carried the old isEditing hide — dead now), numbered 1.
+    // (it carried the old isEditing hide — dead now).
     await screen.findByText('Step 2: Basic Information');
-    expect(screen.getByText('Step 2: Basic Information')).toBeInTheDocument();
     const tab = rulesetTab();
     expect(tab).toBeEnabled();
-    expect(tab.textContent).toMatch(/^1Ruleset/);
 
-    // Navigable like fresh builds: click lands on the ruleset step.
+    // Navigable like fresh builds: click lands on the ruleset step with the
+    // SAVED ruleset pre-selected (2024 only — not both, not neither).
     fireEvent.click(tab);
     await screen.findByText('Select Rules System');
     expect(screen.getByTestId('rules-option-2024')).toHaveClass('selected');
@@ -163,66 +171,48 @@ describe('CharacterCreationWizard — edit-mode ruleset switch (saved characters
     expect(screen.queryByTestId('build-mode-custom')).not.toBeInTheDocument();
   });
 
-  it('switching away arms the SAME ledger modal, computed from the SAVED rows over the target data', async () => {
-    await walkToRulesetStep();
+  it('switching away arms the ledger from the SAVED rows over the real target data; Cancel leaves everything inert', async () => {
+    const { onComplete } = await walkToRulesetStep();
 
     fireEvent.click(screen.getByTestId('rules-option-5e'));
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Switch to 5th Edition (5e)?');
-    // The feat SLOTS are part of the ledger now: a 5e level-1 build grants
-    // zero feats, so even the name-legal Alert/Savage Attacker rows are
-    // removed (over-cap) — the switch can no longer persist "1 of 0 allowed".
+    // Built from the saved rows: the string spell/feat rows and the plain
+    // background name all reach the classifier over the shipped 5e data.
+    // The feat SLOTS are part of the ledger: a 5e level-1 build grants zero
+    // feats, so even the name-legal rows are removed (over-cap) — the switch
+    // can no longer persist "1 of 0 allowed".
     expect(dialog).toHaveTextContent('2 kept, 5 removed');
-    // Byte-honest classification over the real shipped 5e data: the two
-    // Wizard-list spells survive; Elementalism is 2024-only; both no-prereq
-    // feats are over-cap; the 2024 boon is retired from 5e; Background is
-    // 2024-only.
     expect(dialog).toHaveTextContent('Spells — 2 kept, 1 removed');
     expect(dialog).toHaveTextContent('Feats — 0 kept, 3 removed');
     expect(dialog).toHaveTextContent('Background — 0 kept, 1 removed');
     const text = dialog.textContent;
+    // Representative saved rows + their honest drop causes (the full
+    // classification matrix lives in rulesetSwitchPreview.test.js): a
+    // surviving spell is named, the 2024-only spell and the over-cap feat
+    // slots are named with their reasons, and the saved background too.
     expect(text).toContain('Fire Bolt');
-    expect(text).toContain('Magic Missile');
-    expect(text).toContain('Alert');
-    expect(text).toContain('the 5th Edition (5e) grants no feats at level 1');
-    expect(text).toContain('Savage Attacker');
     expect(text).toContain('Elementalism');
     expect(text).toContain('not in the 5th Edition (5e) spell data');
-    expect(text).toContain('Boon Of Combat Prowess');
-    expect(text).toContain('not in the 5th Edition (5e) feat data');
+    expect(text).toContain('the 5th Edition (5e) grants no feats at level 1');
     expect(text).toContain('Soldier');
     expect(text).toContain('the Background step only exists under 2024 Rules');
     // Nothing has mutated underneath: still parked on the ruleset step with
     // the saved ruleset highlighted.
     expect(screen.getByText('Select Rules System')).toBeInTheDocument();
     expect(screen.getByTestId('rules-option-2024')).toHaveClass('selected');
-  });
 
-  it('Cancel closes the ledger inertly: saved ruleset untouched, zero writes', async () => {
-    const { onComplete } = renderEditWizard();
-    await screen.findByText('Step 2: Basic Information');
-    fireEvent.click(rulesetTab());
-    await screen.findByText('Select Rules System');
-
-    fireEvent.click(screen.getByTestId('rules-option-5e'));
-    const dialog = await screen.findByRole('dialog');
+    // Cancel closes the ledger inertly: the switch never landed.
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    // The switch never landed: ruleset stays 2024 (Background tab present),
-    // the ruleset card still highlights 2024, and no save was requested.
     expect(screen.getByTestId('rules-option-2024')).toHaveClass('selected');
     expect(screen.getByRole('button', { name: /Background/ })).toBeInTheDocument();
-    expect(screen.queryByText('Step 2: Basic Information')).not.toBeInTheDocument();
     expect(onComplete).not.toHaveBeenCalled();
   });
 
-  it('Confirm applies the ledger and the existing edit-save lane writes the flipped rules + kept rows only', async () => {
-    const { onComplete } = renderEditWizard();
-    await screen.findByText('Step 2: Basic Information');
-    fireEvent.click(rulesetTab());
-    await screen.findByText('Select Rules System');
+  it('Confirm applies the ledger and the edit-save lane writes the flipped rules + kept rows only', async () => {
+    const { onComplete } = await walkToRulesetStep();
 
     fireEvent.click(screen.getByTestId('rules-option-5e'));
     await screen.findByRole('dialog');
@@ -254,12 +244,10 @@ describe('CharacterCreationWizard — edit-mode ruleset switch (saved characters
   // RH 2026-11-24 improvement: the 5e→2024 switch has NOTHING removable, so
   // it commits silently and a never-seen Background step joins the walk —
   // the moment the monotonic ladder blindsides the rider. Every control the
-  // ladder disables must NAME the cause instead.
-  it('silent 5e→2024 switch: ladder-disabled sidebar steps and Save name the new Background step as the cause', async () => {
-    renderEditWizard({ character: SAVED_5E_CHARACTER });
-    await screen.findByText('Step 2: Basic Information');
-    fireEvent.click(rulesetTab());
-    await screen.findByText('Select Rules System');
+  // ladder disables must NAME the cause (the title mechanism itself is pinned
+  // in WizardSidebar.test.jsx; the WIRING from a silent switch is here).
+  it('silent 5e→2024 switch: the inserted Background step gates the ladder with a cause-naming title until picked', async () => {
+    await walkToRulesetStep({ character: SAVED_5E_CHARACTER });
 
     fireEvent.click(screen.getByTestId('rules-option-2024'));
 
@@ -272,17 +260,13 @@ describe('CharacterCreationWizard — edit-mode ruleset switch (saved characters
     expect(backgroundTab).toBeEnabled();
     expect(backgroundTab).not.toHaveAttribute('title');
 
-    // Every step AFTER it, and Save, wait on Background — and say so.
+    // Steps AFTER it, and Save, wait on Background — and say so.
     const cause = 'Complete "Background" first';
     await waitFor(() => expect(saveButton()).toHaveAttribute('title', cause));
     expect(screen.getByRole('button', { name: /Class/ })).toHaveAttribute('title', cause);
-    expect(screen.getByRole('button', { name: /Spells/ })).toHaveAttribute('title', cause);
-    expect(screen.getByRole('button', { name: /Special Actions/ })).toHaveAttribute('title', cause);
-    // Earlier valid-prefix steps carry no misleading title.
-    expect(screen.getByRole('button', { name: /Basic Information/ })).not.toHaveAttribute('title');
 
-    // Picking a background re-arms the ladder: the steps unlock and every
-    // cause title is gone.
+    // Picking a background re-arms the ladder: Save unlocks and its cause
+    // title is gone.
     fireEvent.click(backgroundTab);
     await screen.findByText('Step 5: Background');
     // The step's `<label>Background *</label>` is a sibling (not a wrapper),
@@ -291,7 +275,5 @@ describe('CharacterCreationWizard — edit-mode ruleset switch (saved characters
 
     await waitFor(() => expect(saveButton()).toBeEnabled());
     expect(saveButton()).not.toHaveAttribute('title');
-    expect(screen.getByRole('button', { name: /Spells/ })).not.toHaveAttribute('title');
-    expect(screen.getByRole('button', { name: /Special Actions/ })).not.toHaveAttribute('title');
   });
 });

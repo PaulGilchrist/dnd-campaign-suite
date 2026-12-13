@@ -1,15 +1,17 @@
-// @maintained-by-ai 2026-11-12: 2026-11-12
+// @maintained-by-ai 2026-12-13
 // Regenerate-from-stamped-opts service (VG backlog 2026-11-12): the stamped
 // generationOpts must reach the correct CLIENT generator VERBATIM (Room Adjacent →
-// generateAdjacentDungeon, BSP → generateDungeon, Terrain → generateHexTerrain), the
-// PUT must land on the SAME doc preserving every identity field (name, displayName,
-// createdAt, description, players, generationOpts, seed) while replacing only the
-// mode's generated layout fields — `placedItems` merged BY ID (generator-authored
-// entries replaced, foreign GM tokens preserved — the "tokens stay" confirm-copy law,
-// bug-map-regenerate-wrecks-placed-tokens 2026-11-23), and exactly ONE campaign-log
-// audit row names the map
-// on success (none on a failed GET/PUT). The generators are mocked here — seeded
-// byte-determinism of the real trio is engine law (rng.js), proven live.
+// generateAdjacentDungeon, BSP → generateDungeon, Terrain → generateHexTerrain), and
+// NO sibling generator may run. The PUT must land on the SAME doc preserving every
+// identity field (name, displayName, createdAt, description, players, generationOpts,
+// seed) plus view state, while replacing only the mode's generated layout fields —
+// `placedItems` merged BY ID (generator-authored entries replaced, foreign GM tokens
+// preserved — the "tokens stay" confirm-copy law, bug-map-regenerate-wrecks-placed-
+// tokens 2026-11-23), the stored doc never mutated, and exactly ONE campaign-log
+// audit row names the map on success (none on a failed GET/PUT). The generators are
+// mocked here — seeded byte-determinism of the real trio is engine law (rng.js),
+// proven live. The UI faces (row button, tooltip, confirm dialog) are pinned in
+// src/components/maps-manager/MapsManager.regenerate.test.jsx.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -58,11 +60,7 @@ import * as mapsService from './mapsService.js';
 import { addEntry } from '../ui/logService.js';
 import { generateDungeon, generateAdjacentDungeon } from './dungeonGenerator.js';
 import { generateHexTerrain } from './hexTerrainGenerator.js';
-import {
-    describeGenerationOpts,
-    buildRegeneratedDocument,
-    regenerateMapDocument,
-} from './regenerateMap.js';
+import { describeGenerationOpts, regenerateMapDocument } from './regenerateMap.js';
 
 const CAMPAIGN = 'test-campaign';
 const ADJACENT_OPTS = {
@@ -78,6 +76,13 @@ const ADJACENT_OPTS = {
 };
 const BSP_OPTS = { mode: 'bsp', gridSize: 30, density: 0.5, seed: 42 };
 const TERRAIN_OPTS = { mode: 'terrain', gridSize: 30, seed: 7 };
+
+// Mode → the mocked generator it must dispatch to (mirrors GENERATORS in the source).
+const GENERATOR_MOCKS = {
+    adjacent: generateAdjacentDungeon,
+    bsp: generateDungeon,
+    terrain: generateHexTerrain,
+};
 
 const storedDoc = (overrides) => ({
     displayName: 'Gen Cave',
@@ -125,29 +130,20 @@ beforeEach(() => {
 });
 
 describe('regenerateMapDocument — generator dispatch with stamped opts verbatim', () => {
-    it('Room Adjacent stamp re-runs generateAdjacentDungeon with the whole stamped object', async () => {
-        mapsService.loadMapData.mockResolvedValue(storedDoc());
-        await regenerateMapDocument(CAMPAIGN, 'gen-cave.json', ADJACENT_OPTS);
-        expect(generateAdjacentDungeon).toHaveBeenCalledTimes(1);
-        expect(generateAdjacentDungeon).toHaveBeenCalledWith(ADJACENT_OPTS);
-        expect(generateDungeon).not.toHaveBeenCalled();
-        expect(generateHexTerrain).not.toHaveBeenCalled();
-    });
+    it.each([
+        ['adjacent', ADJACENT_OPTS, () => storedDoc()],
+        ['bsp', BSP_OPTS, () => storedDoc({ generationOpts: BSP_OPTS })],
+        ['terrain', TERRAIN_OPTS, storedOutdoorDoc],
+    ])('%s stamp re-runs its generator with the whole stamped object, verbatim', async (mode, opts, makeDoc) => {
+        mapsService.loadMapData.mockResolvedValue(makeDoc());
+        await regenerateMapDocument(CAMPAIGN, 'gen-map.json', opts);
 
-    it('BSP stamp re-runs generateDungeon with the whole stamped object', async () => {
-        mapsService.loadMapData.mockResolvedValue(storedDoc({ generationOpts: BSP_OPTS }));
-        await regenerateMapDocument(CAMPAIGN, 'gen-cave.json', BSP_OPTS);
-        expect(generateDungeon).toHaveBeenCalledTimes(1);
-        expect(generateDungeon).toHaveBeenCalledWith(BSP_OPTS);
-        expect(generateAdjacentDungeon).not.toHaveBeenCalled();
-    });
-
-    it('Terrain stamp re-runs generateHexTerrain with the whole stamped object', async () => {
-        mapsService.loadMapData.mockResolvedValue(storedOutdoorDoc());
-        await regenerateMapDocument(CAMPAIGN, 'gen-field.json', TERRAIN_OPTS);
-        expect(generateHexTerrain).toHaveBeenCalledTimes(1);
-        expect(generateHexTerrain).toHaveBeenCalledWith(TERRAIN_OPTS);
-        expect(generateDungeon).not.toHaveBeenCalled();
+        expect(GENERATOR_MOCKS[mode]).toHaveBeenCalledTimes(1);
+        expect(GENERATOR_MOCKS[mode]).toHaveBeenCalledWith(opts);
+        // No sibling generator may run for a stamped mode.
+        for (const [otherMode, fn] of Object.entries(GENERATOR_MOCKS)) {
+            if (otherMode !== mode) expect(fn).not.toHaveBeenCalled();
+        }
     });
 
     it('unknown mode fails loudly with zero writes and zero log rows', async () => {
@@ -191,7 +187,7 @@ describe('regenerateMapDocument — PUT preserves identity, replaces layout', ()
         expect(body.description).not.toBe('A dank generated den.');
     });
 
-    it('honours the “tokens stay” promise: foreign placedItems tokens survive, generator-authored entries are replaced', async () => {
+    it('honours the “tokens stay” promise: foreign placedItems tokens survive, generator-authored entries are replaced, stored doc never mutated', async () => {
         // bug-map-regenerate-wrecks-placed-tokens (2026-11-23): the confirm copy says
         // "Names, description and tokens stay" and placedItems is the GM token layer
         // (Quick-Spawn stamps quick-spawn-*, hand-drops take guid ids). Replace only
@@ -223,10 +219,13 @@ describe('regenerateMapDocument — PUT preserves identity, replaces layout', ()
         expect(body.placedItems).toHaveLength(4);
         // The players[] party token still survives (unchanged law, pinned alongside).
         expect(body.players).toEqual(doc.players);
+        // The merge builds a fresh object/array — the stored doc is NEVER mutated
+        // (a hand-moved door and the old walls must read back untouched).
+        expect(doc.walls).toEqual(['9,9']);
+        expect(doc.placedItems[0]).toEqual({ id: 'door-1', gridX: 9, gridY: 9, type: 'door' });
     });
 
     it('terrain PUT replaces terrain/rivers and keeps pois/partyPosition', async () => {
-
         mapsService.loadMapData.mockResolvedValue(storedOutdoorDoc());
         await regenerateMapDocument(CAMPAIGN, 'gen-field.json', TERRAIN_OPTS);
 
@@ -274,74 +273,35 @@ describe('regenerateMapDocument — PUT preserves identity, replaces layout', ()
     });
 });
 
-describe('buildRegeneratedDocument', () => {
-    it('returns a new object and leaves the stored doc untouched', () => {
-        const doc = storedDoc({
-            placedItems: [{ id: 'zzz-token-1', type: 'npc', name: 'ZZZ Carrier', gridX: 3, gridY: 3 }],
-        });
-        const next = buildRegeneratedDocument(doc, ADJACENT_OPTS);
-        expect(next).not.toBe(doc);
-        expect(doc.walls).toEqual(['9,9']);
-        expect(doc.placedItems).toHaveLength(1); // current array never mutated by the merge
-        expect(next.walls).toEqual(['0,0', '1,0']);
-        expect(next.placedItems).toEqual([
-            { id: 'door-1', gridX: 3, gridY: 4, type: 'door' },
-            { id: 'zzz-token-1', type: 'npc', name: 'ZZZ Carrier', gridX: 3, gridY: 3 },
-        ]);
-    });
-});
-
 describe('describeGenerationOpts — read-only tooltip copy', () => {
-    it('adjacent stamp reads human-readably with every mode-specific key', () => {
-        expect(describeGenerationOpts(ADJACENT_OPTS)).toBe(
+    // Each case pins the EXACT per-mode copy AND the 2026-11-24 QD ghost-knob law:
+    // a stamp may still carry another mode's default (stamps written before the
+    // assembly fix did); the copy must name ONLY knobs the stamped mode HAS, so
+    // foreign keys are injected and must not change a single character.
+    it.each([
+        [
+            'adjacent',
+            ADJACENT_OPTS,
+            { density: 0.5 },
             'Generated with: Mode: Room Adjacent · Seed: 42 · Grid size: 20 · '
             + 'Room size: Standard · Rooms: 8 · Room bounds: 4-9 · '
             + 'Corridors: Compact · Layout: Balanced',
-        );
-    });
-
-    it('bsp stamp covers mode/seed/grid/density', () => {
-        expect(describeGenerationOpts(BSP_OPTS)).toBe(
+        ],
+        [
+            'bsp',
+            BSP_OPTS,
+            { roomCount: 8, corridorLength: 'compact' },
             'Generated with: Mode: BSP Dungeon · Seed: 42 · Grid size: 30 · Density: 50%',
-        );
-    });
-
-    it('terrain stamp covers mode/seed/grid and nothing invented', () => {
-        expect(describeGenerationOpts(TERRAIN_OPTS)).toBe(
+        ],
+        [
+            'terrain',
+            TERRAIN_OPTS,
+            { density: 0.5, roomSize: 'standard', roomCount: 8, minRoom: 4, maxRoom: 9, corridorLength: 'compact', layoutStyle: 'balanced' },
             'Generated with: Mode: Terrain · Seed: 7 · Grid size: 30',
-        );
-    });
-
-    // 2026-11-24 QD ghost-Density fix: the copy names ONLY knobs the stamped
-    // mode has. Adjacent mode swaps the density slider for Rooms/Corridors and
-    // terrain has no knobs beyond grid+seed — yet stamps written before the
-    // assembly fix still carried the BSP density default. Rendering any of that
-    // advertises a knob that never steered the map.
-    it('adjacent copy suppresses a foreign density key', () => {
-        const line = describeGenerationOpts({ ...ADJACENT_OPTS, density: 0.5 });
-        expect(line).not.toContain('Density');
-        expect(line).toBe(describeGenerationOpts(ADJACENT_OPTS));
-    });
-
-    it('terrain copy suppresses density and every adjacent-only knob', () => {
-        const line = describeGenerationOpts({
-            ...TERRAIN_OPTS,
-            density: 0.5,
-            roomSize: 'standard',
-            roomCount: 8,
-            minRoom: 4,
-            maxRoom: 9,
-            corridorLength: 'compact',
-            layoutStyle: 'balanced',
-        });
-        expect(line).toBe('Generated with: Mode: Terrain · Seed: 7 · Grid size: 30');
-    });
-
-    it('bsp copy suppresses the adjacent-only knobs', () => {
-        const line = describeGenerationOpts({ ...BSP_OPTS, roomCount: 8, corridorLength: 'compact' });
-        expect(line).toBe(
-            'Generated with: Mode: BSP Dungeon · Seed: 42 · Grid size: 30 · Density: 50%',
-        );
+        ],
+    ])('%s copy names only the stamped mode\'s knobs — foreign keys never leak', (_mode, plain, foreign, expected) => {
+        expect(describeGenerationOpts(plain)).toBe(expected);
+        expect(describeGenerationOpts({ ...plain, ...foreign })).toBe(expected);
     });
 
     it('absent stamp yields null (no stamp, no "Generated with:" line to render)', () => {

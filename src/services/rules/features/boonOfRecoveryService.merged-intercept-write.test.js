@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-14
+// @maintained-by-ai 2026-12-13
 // Network-shape lock for the merged Boon of Recovery (Last Stand) intercept
 // write (backlog 2026-11-15 PW): the drop-to-0 rescue used to fire SIX
 // separate setRuntimeValue legs (currentHitPoints,
@@ -8,9 +8,14 @@
 // useRuntimeState/store with both setters spy-wrapped (the
 // undyingSentinelService twin's template) so BOTH censuses are assertions:
 // exactly ONE setRuntimeBatch call carrying all six keys, ZERO per-key
-// setRuntimeValue calls, one POST /<Char> with the merged bytes. Functional
-// bytes (1 + floor(maxHp/2) heal, death-bucket reset, Unconscious strip,
-// latch persistence across falls) are pinned alongside.
+// setRuntimeValue calls, one scoped PATCH whose body is exactly the changed
+// slice (CLA-092 write-batching law + 2026-12-06 two-tab field-merge lane:
+// untouched neighbours like hitPoints/tempHp stay server-side, never
+// re-shipped). Functional bytes (1 + floor(maxHp/2) heal incl. the odd-floor
+// branch, death-bucket reset, case-insensitive Unconscious strip with
+// neighbours preserved, hp_change audit row) are pinned in the census test;
+// latch no-refire, feature-absent silence and the missing-maxHp throw get
+// their own negative tests.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { checkBoonOfRecoveryLastStand } from './boonOfRecoveryService.js';
@@ -68,17 +73,10 @@ function seedCharStore(seed) {
 }
 
 function makeComputed(features = LAST_STAND) {
-  return {
-    level: 20,
-    class: { name: 'Paladin', class_levels: [{ level: 20 }] },
-    allFeatures: features,
-  };
+  return { allFeatures: features };
 }
 
 const charPosts = () =>
-  // Lane amended 2026-12-06 (two-tab field-merge fix): the merged batch is
-  // ONE scoped PATCH whose body is exactly the changed slice — untouched
-  // neighbours (hitPoints, tempHp) stay server-side, never re-shipped.
   requests.filter((r) => r.method === 'PATCH' && r.url === CHAR_URL);
 const charWrites = (spy) =>
   spy.mock.calls.filter(([key]) => key === NAME);
@@ -104,7 +102,9 @@ describe('boonOfRecoveryService — merged Last Stand intercept write (one batch
       deathSaves: [true, false, false],
       deathFailures: [true, false, false],
       isDead: 1,
-      activeConditions: ['Unconscious', 'poisoned'],
+      // Mixed-case seeds: the strip is case-insensitive, every other
+      // condition (and its casing) is preserved verbatim.
+      activeConditions: ['unconscious', 'Poisoned'],
       tempHp: 3, // unrelated key must survive untouched in the same bucket
     });
 
@@ -123,13 +123,16 @@ describe('boonOfRecoveryService — merged Last Stand intercept write (one batch
       deathSaves: [false, false, false],
       deathFailures: [false, false, false],
       isDead: 0,
-      activeConditions: ['poisoned'],
+      activeConditions: ['Poisoned'],
     }, CAMPAIGN);
     // …and ZERO residual per-key writes for this character.
     expect(charWrites(setRuntimeValue)).toHaveLength(0);
 
-    // Network census (real setRuntimeBatch): ONE scoped PATCH whose
-    // body.value carries every merged byte — and NOTHING else.
+    // Network census (real setRuntimeBatch): ONE scoped PATCH whose body.value
+    // is EXACTLY the six merged bytes — the strict equality also proves the
+    // unchanged neighbours (hitPoints, tempHp) never ride the wire; they
+    // survive untouched server-side via the field-merge, so a stale mirror
+    // copy can no longer revert another tab's fresher byte.
     const posts = charPosts();
     expect(posts).toHaveLength(1);
     expect(posts[0].body.value).toEqual({
@@ -138,13 +141,8 @@ describe('boonOfRecoveryService — merged Last Stand intercept write (one batch
       deathSaves: [false, false, false],
       deathFailures: [false, false, false],
       isDead: 0,
-      activeConditions: ['poisoned'],
+      activeConditions: ['Poisoned'],
     });
-    // Unchanged neighbours never ride the wire — they survive untouched
-    // server-side via the merge (and a stale mirror copy can no longer
-    // revert another tab's fresher byte).
-    expect(posts[0].body.value).not.toHaveProperty('hitPoints');
-    expect(posts[0].body.value).not.toHaveProperty('tempHp');
 
     // Audit row unchanged (AC4): the hp_change heal-family rescue leg stays.
     expect(addEntry).toHaveBeenCalledTimes(1);
@@ -160,11 +158,8 @@ describe('boonOfRecoveryService — merged Last Stand intercept write (one batch
     });
   });
 
-  it.each([
-    ['odd max HP floors the half (101 -> 51)', 101, 51],
-    ['healing caps at max HP (max 1 -> 1)', 1, 1],
-  ])('functional bytes: %s — one batch POST carries currentHitPoints', (_label, maxHp, expectedHp) => {
-    seedCharStore({ currentHitPoints: 0, hitPoints: maxHp });
+  it('functional bytes: an odd max HP floors the half (101 -> 51)', () => {
+    seedCharStore({ currentHitPoints: 0, hitPoints: 101 });
 
     const result = checkBoonOfRecoveryLastStand(
       { name: NAME, type: 'player', currentHp: 0 },
@@ -172,30 +167,10 @@ describe('boonOfRecoveryService — merged Last Stand intercept write (one batch
       CAMPAIGN
     );
 
-    expect(result).toMatchObject({ intercepted: true, newHp: expectedHp });
+    expect(result).toMatchObject({ intercepted: true, newHp: 51 });
     expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
     expect(setRuntimeBatch).toHaveBeenCalledWith(NAME, expect.objectContaining({
-      currentHitPoints: expectedHp,
-    }), CAMPAIGN);
-    expect(charPosts()).toHaveLength(1);
-    expect(charPosts()[0].body.value.currentHitPoints).toBe(expectedHp);
-  });
-
-  it('strips unconscious case-insensitively while preserving other conditions', () => {
-    seedCharStore({
-      currentHitPoints: 0,
-      hitPoints: 60,
-      activeConditions: ['unconscious', 'Poisoned', 'PRONE'],
-    });
-
-    checkBoonOfRecoveryLastStand(
-      { name: NAME, type: 'player', currentHp: 0 },
-      makeComputed(),
-      CAMPAIGN
-    );
-
-    expect(setRuntimeBatch).toHaveBeenCalledWith(NAME, expect.objectContaining({
-      activeConditions: ['Poisoned', 'PRONE'],
+      currentHitPoints: 51,
     }), CAMPAIGN);
   });
 

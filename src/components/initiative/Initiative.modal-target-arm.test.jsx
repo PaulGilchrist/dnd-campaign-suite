@@ -1,14 +1,15 @@
-// @maintained-by-ai 2026-11-16
-// XD-1116 improvement (2026-11-16): the .mc-overlay stat modal mirrors the card's
-// target-arm select into its header so the full GM attack flow completes inside
-// the modal. Host wiring pin: Initiative hands GmStatBlockModal (and through it
-// MonsterCardModal) the SAME handleTargetChange instance the card's select uses,
-// the modal-armed change rides the card's scoped combatSummary PATCH lane
-// byte-identically, the delegation picker handler (onControllerChange) stays
-// card-only, and isLocalhost/isPlayerSummoned propagate for the shared
-// TargetSelect visitor gate. Component-level face (aria-label, option parity,
-// picker absence) is pinned by MonsterCardModal.target-arm.test.jsx.
-// Boundary mocks copied from Initiative.statblock-release-gate.test.jsx.
+// @maintained-by-ai 2026-12-13
+// Host-wiring pins for the .mc-overlay stat modal's target-arm mirror (XD-1116):
+// Initiative hands GmStatBlockModal (and through it MonsterCardModal) the SAME
+// handleTargetChange instance the card's select uses (no drift by construction),
+// a modal-side arm rides the card's scoped combatSummary PATCH lane
+// byte-identically (incl. the seenController race-guard), the delegation picker
+// handler (onControllerChange) stays card-only, and isLocalhost/isPlayerSummoned
+// propagate for the shared TargetSelect visitor gate. The released-overlay
+// unmount regression lives in Initiative.statblock-release-gate.test.jsx.
+// Component-level face (aria-label, option parity, picker absence) is pinned by
+// MonsterCardModal.target-arm.test.jsx. Boundary mocks mirror
+// Initiative.statblock-release-gate.test.jsx.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { cloneDeep } from 'lodash';
@@ -227,34 +228,18 @@ describe('Initiative modal target-arm wiring (XD-1116 improve)', () => {
         }, 'test-campaign');
     });
 
-    it('GM host propagates isLocalhost + derived isPlayerSummoned for the shared TargetSelect gate', async () => {
+    it.each([
+        ['GM tab', true],
+        ['LAN visitor tab', false],
+    ])('the %s mirrors isLocalhost=%s into the modal and derives isPlayerSummoned=true from the delegated row', async (_face, isLocalhost) => {
+        props.isLocalhost = isLocalhost;
         await openGoblinCard();
 
-        expect(modalProps.isLocalhost).toBe(true);
-        // Delegated row (controller Alice) — getCreatureController resolves, so
-        // the visitor-parity flag is derived with the SAME predicate as the card.
+        expect(modalProps.isLocalhost).toBe(isLocalhost);
+        // Delegated row (controller Alice) — getCreatureController resolves on
+        // BOTH faces, so the visitor-parity flag is derived with the SAME
+        // predicate as the card (GmStatBlockModal: controller !== null).
         expect(modalProps.isPlayerSummoned).toBe(true);
         expect(modalProps.creatureName).toBe('Goblin');
-    });
-
-    it('visitor controller lane keeps the mirrored arm (delegated open card → isPlayerSummoned true)', async () => {
-        props.isLocalhost = false;
-        await openGoblinCard();
-
-        expect(modalProps.isLocalhost).toBe(false);
-        expect(modalProps.isPlayerSummoned).toBe(true);
-    });
-
-    it('REGRESSION: the released visitor still loses the overlay (hoisted controller computation gates identically)', async () => {
-        props.isLocalhost = false;
-        await openGoblinCard();
-
-        const board = cloneDeep(delegatedBoard());
-        delete board.creatures[2].controller;
-        board.creatures[2].targetName = undefined;
-        vi.mocked(combatData.getCombatSummary).mockReturnValue(board);
-        await act(async () => { window.dispatchEvent(new Event('combat-summary-updated')); });
-
-        await waitFor(() => { expect(screen.queryByTestId('monster-card-modal')).not.toBeInTheDocument(); });
     });
 });

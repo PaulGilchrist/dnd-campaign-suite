@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-10
+// @maintained-by-ai 2026-12-13
 /**
  * Write-batch pin for the rest/initiative seam (bug-sheet-initiative-seam-
  * resurrects-rider-conditions, MA-0809 / playbook §5 family).
@@ -11,16 +11,25 @@
  * records the removal (live-proved 2026-11-10: sheet-lane initiative re-roll
  * left ['poisoned','paralyzed'] settled after "10-round clock expired" rows).
  *
- * This harness reproduces the snapshot semantics: every mutation records the
- * full store as ISSUED at that moment. The pinned law:
- *   1. NO snapshot ever issued for the victim's own bucket may carry the
- *      pre-strip condition pair — the clock strips run FIRST, so every later
- *      snapshot already carries the stripped state;
- *   2. the FINAL settled write of the victim's bucket (last issued) carries
- *      the complete truth: conditions [], meta purged, buffs 8-hour-preserved,
- *      outgoing queue stamped empty;
- *   3. the victim's own bucket receives exactly ONE post-strip full-store
- *      snapshot (the merged self write) — siblings never re-POST stale state.
+ * This harness reproduces the snapshot semantics (valuesEqual-gated mutations,
+ * full-store capture at call time — useRuntimeState.js:85-97/:409-462). The
+ * pinned laws:
+ *   1. every issued snapshot of the victim's bucket is ALREADY stripped — the
+ *      clock strip runs first, so even a full reverse-order arrival of every
+ *      snapshot settles condition-free; the resurrection fingerprint
+ *      ['poisoned','paralyzed'] never reaches the wire;
+ *   2. the FINAL settled write carries the complete truth: stripped
+ *      conditions/meta, 8-hour buffs preserved, owned flags nulled, outgoing
+ *      queue stamped empty;
+ *   3. a second seam run over the settled store issues ZERO writes — the
+ *      equality gate suppresses every no-op, so nothing stale can re-POST.
+ *
+ * Neighbouring lanes are pinned elsewhere and NOT re-pinned here: the merged
+ * self write's call count (clearAllExpirationEffects_additional.test.js),
+ * the incoming-queue trim write incl. full-drain (same file), the condition-
+ * removal log rows (clearExpirationEffects.condition-expiry-log.test.js),
+ * the summon sweep and 8-hour preservation (clearAllExpirationEffects_rest_
+ * cleanup.test.js).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -91,14 +100,12 @@ vi.mock('../../ui/logService.js', () => ({
 
 // Stub the summon sweep (rest-lane semantics owned by
 // clearAllExpirationEffects_rest_cleanup.test.js) so the seam's snapshot
-// count reflects this file's lane only.
+// ledger reflects this file's race lane only.
 vi.mock('../../combat/summons/summonedCreatureService.js', () => ({
     removeSummonedCreatures: vi.fn(),
 }));
 
 import { clearAllExpirationEffects } from './expirations.js';
-import { addEntry } from '../../ui/logService.js';
-import { removeSummonedCreatures } from '../../combat/summons/summonedCreatureService.js';
 
 const VICTIM = 'AberrantSorcerer';
 const ATTACKER = 'Thri-Kreen';
@@ -135,27 +142,29 @@ describe('clearAllExpirationEffects — same-endpoint snapshot race (§5 MA-0809
     beforeEach(() => {
         harness.reset();
         vi.clearAllMocks();
-        addEntry.mockResolvedValue(undefined);
     });
 
-    it('never issues a victim-bucket snapshot carrying the pre-strip condition pair', () => {
+    it('every issued victim-bucket snapshot is already stripped — no arrival order can resurrect the pair', () => {
         seedReproState();
 
         clearAllExpirationEffects(VICTIM, CAMPAIGN);
 
         const victimPosts = harness.postsFor(VICTIM);
+        // Sanity: the seam really wrote to the victim bucket, so the loop
+        // below cannot pass vacuously.
         expect(victimPosts.length).toBeGreaterThan(0);
+        // The atomic per-entry strip + merged self write mean EVERY snapshot
+        // of the victim bucket already carries the stripped state — asserting
+        // every element covers every arrival order, including the pathological
+        // full-REVERSE permutation: no wire frame can carry the
+        // ['poisoned','paralyzed'] fingerprint or its meta.
         for (const post of victimPosts) {
-            const conds = post.snapshot.activeConditions || [];
-            // The exact resurrection fingerprint must never reach the wire.
-            expect(conds).not.toEqual(expect.arrayContaining(['poisoned', 'paralyzed']));
+            expect(post.snapshot.activeConditions).toEqual([]);
+            expect(post.snapshot.activeConditionMeta).toEqual({});
         }
-        // The FIRST victim-bucket write is already a strip: poisoned gone from
-        // the moment the bucket starts mutating (siblings run after the sweep).
-        expect(victimPosts[0].snapshot.activeConditions).not.toContain('poisoned');
     });
 
-    it('settles: final write strips conditions AND meta, preserves 8-hour buffs, empties the queue', () => {
+    it('settles: final write strips conditions AND meta, preserves 8-hour buffs, nulls owned flags, empties the queue', () => {
         harness.seed(VICTIM, {
             activeConditions: ['poisoned', 'paralyzed', 'blinded'],
             activeConditionMeta: { poisoned: { dc: 11 }, paralyzed: { dc: 11 } },
@@ -168,87 +177,38 @@ describe('clearAllExpirationEffects — same-endpoint snapshot race (§5 MA-0809
                 effects: [{ type: 'condition', condition: 'poisoned' }, { type: 'condition', condition: 'paralyzed' }],
                 appliedRound: 1,
                 expiryRounds: 10,
+                expireOnCreatureName: null,
                 until: 'combat',
             }],
         });
 
         clearAllExpirationEffects(VICTIM, CAMPAIGN);
 
+        // The complete truth in the bucket's LAST wire frame: the unrelated
+        // condition survives, the drained pair and its meta are gone, the
+        // 8-hour buff is preserved while the dial buff drops, the owned flag
+        // is null-stamped, and the outgoing queue is stamped empty.
         const settled = harness.postsFor(VICTIM).at(-1).snapshot;
         expect(settled.activeConditions).toEqual(['blinded']);
         expect(settled.activeConditionMeta).toEqual({});
         expect(settled.activeBuffs).toEqual([{ name: 'Mage Armor' }]);
         expect(settled.mantleOfMajestyActive).toBeNull();
         expect(settled[KEY]).toEqual([]);
-        // Honest provenance rows survive the batching (every clock leg logs).
-        const removed = addEntry.mock.calls.filter(([, e]) => e.type === 'condition' && e.action === 'removed');
-        expect(removed.length).toBe(2);
-        expect(removed.map(([, e]) => e.condition)).toEqual(['Poisoned', 'Paralyzed']);
     });
 
-    it('issues exactly ONE post-strip full-store snapshot of the victim bucket (merged self write)', () => {
-        seedReproState();
-        removeSummonedCreatures.mockClear();
-
-        clearAllExpirationEffects(VICTIM, CAMPAIGN);
-
-        expect(removeSummonedCreatures).toHaveBeenCalledWith(VICTIM, CAMPAIGN);
-        // The twin-condition clock strips as ONE atomic snapshot plus
-        // exactly ONE merged self write — the pre-fix seam issued a dozen
-        // stale clearSelfBuffs/outgoing-stamp snapshots of this endpoint,
-        // any of which could arrive last and resurrect the pair.
-        const victimPosts = harness.postsFor(VICTIM);
-        expect(victimPosts.length).toBe(2);
-        expect(victimPosts.at(-1).snapshot.activeConditions).toEqual([]);
-        expect(victimPosts.at(-1).snapshot.activeConditionMeta).toEqual({});
-        expect(victimPosts.at(-1).snapshot.activeBuffs).toEqual([]);
-    });
-
-    it('trims the attacker queue in one write so the fired clock cannot resurrect', () => {
+    it('second seam run over the settled store issues zero writes (valuesEqual no-op gate)', () => {
         seedReproState();
 
         clearAllExpirationEffects(VICTIM, CAMPAIGN);
-
-        const attackerPosts = harness.postsFor(ATTACKER);
-        expect(attackerPosts.length).toBe(1);
-        expect(attackerPosts[0].snapshot[KEY]).toEqual([]);
-        // Last-write-wins on a single snapshot: any arrival order settles trimmed.
-        expect(attackerPosts.at(-1).snapshot[KEY]).toEqual([]);
-    });
-
-    it('adversarial arrival order: any permutation of the issued victim snapshots settles condition-free', () => {
-        seedReproState();
-
-        clearAllExpirationEffects(VICTIM, CAMPAIGN);
-
-        // The atomic per-entry strip + merged self write mean EVERY snapshot
-        // of the victim bucket already carries the stripped state — even a
-        // full REVERSE-order arrival (the pathological permutation) cannot
-        // resurrect the pair.
-        const victimPosts = harness.postsFor(VICTIM);
-        const reversed = [...victimPosts].reverse();
-        for (const post of reversed) {
-            expect(post.snapshot.activeConditions).toEqual([]);
-            expect(post.snapshot.activeConditionMeta).toEqual({});
-        }
-        const lastArrival = reversed[0];
-        expect(lastArrival.snapshot.activeConditions).toEqual([]);
-        expect(lastArrival.snapshot.activeConditionMeta).toEqual({});
-    });
-
-    it('short-rest idiom preserved: a second seam run over the settled store issues no stale writes', () => {
-        seedReproState();
-        clearAllExpirationEffects(VICTIM, CAMPAIGN);
-        const firstRun = harness.issued.length;
+        expect(harness.issued.length).toBeGreaterThan(0); // run 1 really wrote
         harness.issued.length = 0;
 
         clearAllExpirationEffects(VICTIM, CAMPAIGN);
 
-        // Everything is already at rest: only the coverRefresh + queue/stamp
-        // bookkeeping may re-issue, never a condition-carrying snapshot.
-        for (const post of harness.postsFor(VICTIM)) {
-            expect(post.snapshot.activeConditions || []).toEqual([]);
-        }
-        expect(firstRun).toBeGreaterThan(0);
+        // Everything is already at rest: the strip finds nothing, the incoming
+        // queue is empty, the merged self write is byte-identical, and the
+        // coverRefresh gate stays closed — the equality gate suppresses every
+        // no-op, so not one stale frame can re-POST.
+        expect(harness.issued).toHaveLength(0);
     });
 });

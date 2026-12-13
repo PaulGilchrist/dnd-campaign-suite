@@ -1,19 +1,19 @@
-// @maintained-by-ai 2026-11-17: 2026-11-24
-// Improve (backlog 2026-11-17 CD): every From Players `To Party` button was an
-// undifferentiated `.pi-move-btn` (row identified only by ancestor text) and the item
-// stepper pair was UNTITLED while sharing its class with the currency chips, so
-// `.pi-container .pi-step-btn` hit disabled chips first and a "Copper row" click took
-// three tries. Now each To Party button carries title/aria-label equal to the exact
-// copy its native confirm computes (minus "?"), each stepper is labelled
-// `Decrease/Increase quantity of <item>`, and the currency chips mirror their existing
-// titles as accessible names too — so an exact-name query resolves ONE row's control
-// screen-wide. Confirm copy itself is unchanged.
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+// @maintained-by-ai 2026-12-13
+// Row-scoped accessible-name laws (backlog 2026-11-17 CD/CE): every From Players `To Party`
+// button, every currency-card chip, and every row action button (Edit / Move-to-player /
+// Delete / Increase / Decrease) carries title + mirrored aria-label naming its own row, so an
+// exact-name query resolves ONE row's control screen-wide — never a shared `.pi-step-btn`
+// class, a bare "+/−" glyph, or the historic "Give" ×4 fallback. Delete's label IS its confirm
+// sentence minus "?", and a rename re-derives every label from the row's live name.
+// Trim 2026-12-13: the currency `To Party` amount/confirm legs are pinned (strictly stronger)
+// in currency-move-amount.test.jsx; the row-stepper click → setQty leg in item-intent-lane.
+// test.jsx; the Move-to-Player modal stepper leg in move-confirmation.test.jsx (all three
+// render the shared, item-named QuantityStepper).
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
 
 const mockLoadInventory = vi.fn();
-const mockTransferInventory = vi.fn();
 const mockApplyItemIntent = vi.fn();
 let confirmSpy = null;
 
@@ -22,7 +22,7 @@ vi.mock('../../services/campaign/inventoryService.js', async (importOriginal) =>
   loadInventory: (...args) => mockLoadInventory(...args),
   applyItemIntent: (...args) => mockApplyItemIntent(...args),
   adjustCurrency: vi.fn(),
-  transferInventory: (...args) => mockTransferInventory(...args),
+  transferInventory: vi.fn(),
 }));
 
 vi.mock('../../services/ui/sseClient.js', () => ({
@@ -76,11 +76,11 @@ async function selectPlayer(name) {
 beforeEach(() => {
   mockLoadInventory.mockReset().mockResolvedValue(baseInventory());
   mockApplyItemIntent.mockReset().mockImplementation(async () => baseInventory());
-  mockTransferInventory.mockReset().mockResolvedValue({
-    inventory: baseInventory(),
-    character: { name: 'War Cleric', inventory: {} },
+  // A native confirm that FIRES on these lanes is a regression (every row action
+  // confirms through the shared in-app dialog) — make it loud, sibling idiom.
+  confirmSpy = vi.spyOn(window, 'confirm').mockImplementation(() => {
+    throw new Error('native window.confirm fired on a row-label lane');
   });
-  confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
 });
 
 afterEach(() => {
@@ -105,81 +105,22 @@ describe('PartyInventory row-scoped accessible names', () => {
     }
   });
 
-  it('the currency confirm names the ENTERED sum and moves only that amount', async () => {
-    // QA backlog 2026-11-24: the native confirm retired — the copy rides the
-    // shared role="dialog" tier before the single POST. 2026-12-05 run BD: that
-    // copy now names the modal-entered amount (2 of 10 gp), never the whole purse.
-    confirmSpy.mockImplementation(() => {
-      throw new Error('native window.confirm fired on the To Party path');
-    });
-    await selectPlayer('War Cleric');
-    fireEvent.click(screen.getByRole('button', {
-      name: 'Move Gold from War Cleric to party inventory', exact: true,
-    }));
-    const modal = screen.getByText('Move Currency to Party').closest('.pi-modal');
-    const gpInput = modal.querySelectorAll('.pi-currency-give-row input')[1];
-    fireEvent.change(gpInput, { target: { value: '2' } });
-    fireEvent.click(within(modal).getByRole('button', { name: /Move to Party/ }));
-    const dialog = await screen.findByRole('dialog', { name: 'Move to Party' });
-    expect(dialog).toHaveTextContent('Move 2 gp from War Cleric to party inventory?');
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Move' }));
-    expect(confirmSpy).not.toHaveBeenCalled();
-    await waitFor(() => {
-      expect(mockTransferInventory).toHaveBeenCalledWith('test-campaign', {
-        direction: 'player-to-party',
-        playerName: 'War Cleric',
-        currency: { gp: 2 },
-      });
-    });
-  });
-
-  it('item steppers carry item-named titles/labels and an exact-name query resolves ONE row beside the chips', async () => {
+  it('currency chips and Give buttons mirror their titles as accessible names — intent phrases, never bare glyphs or "Give" ×4', async () => {
+    // Backlog 2026-11-17 CD/CE: the amount chips' accessible names were the bare "+/−"
+    // glyphs and the four Give chips were a bare "Give" ×4 — name queries had to guess.
+    // Every chip now mirrors its title as an intent-phrase accessible name (dc1bf7b29 idiom).
     await renderReady();
-    const increase = screen.getByRole('button', { name: 'Increase quantity of QA Lantern', exact: true });
-    expect(increase).toHaveAttribute('aria-label', 'Increase quantity of QA Lantern');
-    expect(increase).toHaveAttribute('title', 'Increase quantity of QA Lantern');
-    const decrease = screen.getByRole('button', { name: 'Decrease quantity of Goblin Idol', exact: true });
-    expect(decrease).toHaveAttribute('aria-label', 'Decrease quantity of Goblin Idol');
-    // Clicking the name-resolved stepper still posts exactly that row's setQty intent.
-    fireEvent.click(increase);
-    await waitFor(() => {
-      expect(mockApplyItemIntent).toHaveBeenCalledWith('test-campaign', {
-        action: 'setQty', id: 'a1', quantity: 2, name: 'QA Lantern',
-      });
-    });
-  });
-
-  it('currency chips mirror their titles as accessible names (no bare +/− glyph names)', async () => {
-    await renderReady();
-    for (const copy of ['Add 1 cp', 'Remove 10 gp', 'Add 100 sp', 'Remove 1 pp']) {
+    for (const copy of [
+      'Add 1 cp', 'Remove 10 gp', 'Add 100 sp', 'Remove 1 pp',
+      'Give Platinum to a player', 'Give Gold to a player',
+      'Give Silver to a player', 'Give Copper to a player',
+    ]) {
       const chip = screen.getByRole('button', { name: copy, exact: true });
       expect(chip).toHaveAttribute('aria-label', copy);
       expect(chip).toHaveAttribute('title', copy);
     }
-  });
-
-  // Backlog 2026-11-17 CE: the four Give chips were the last CurrencyCard buttons still
-  // relying on title alone, so their accessible name was a bare "Give" ×4. They now
-  // mirror their titles like every sibling chip (dc1bf7b29 idiom).
-  it('Give chips mirror their titles as accessible names (no bare "Give" ×4)', async () => {
-    await renderReady();
-    for (const coin of ['Platinum', 'Gold', 'Silver', 'Copper']) {
-      const copy = `Give ${coin} to a player`;
-      const give = screen.getByRole('button', { name: copy, exact: true });
-      expect(give).toHaveAttribute('aria-label', copy);
-      expect(give).toHaveAttribute('title', copy);
-    }
-    // Distinct names per coin: the bare "Give" name no longer resolves anywhere.
+    // The ambiguous bare names resolve nowhere.
     expect(screen.queryAllByRole('button', { name: 'Give', exact: true })).toHaveLength(0);
-  });
-
-  it('the Move-to-Player modal stepper is labelled with its item name too', async () => {
-    await renderReady();
-    const row = screen.getByText('Goblin Idol').closest('tr');
-    fireEvent.click(within(row).getByTitle('Move "Goblin Idol" to player'));
-    const modal = (await screen.findByText('Move “Goblin Idol” to Player')).closest('.pi-modal');
-    expect(within(modal).getByRole('button', { name: 'Increase quantity of Goblin Idol', exact: true })).toBeTruthy();
-    expect(within(modal).getByRole('button', { name: 'Decrease quantity of Goblin Idol', exact: true })).toBeTruthy();
   });
 
   // QA backlog 2026-11-24 (QF): the row Edit/Move/Delete buttons used the generic
@@ -188,7 +129,7 @@ describe('PartyInventory row-scoped accessible names', () => {
   // Move-to-player, Delete, Increase/Decrease steppers) now mirrors its title as an
   // item-named aria-label, delete's copy IS the confirm sentence minus "?" — and a
   // rename re-derives every label from the row's current name.
-  it('every row action button carries intent + its item name in aria-label, mirroring title', async () => {
+  it('every row action button resolves screen-wide by intent + item name (mirroring title), and delete confirm = label + "?"', async () => {
     await renderReady();
     for (const name of ['QA Lantern', 'Goblin Idol']) {
       const row = screen.getByText(name).closest('tr');
@@ -199,7 +140,11 @@ describe('PartyInventory row-scoped accessible names', () => {
         `Increase quantity of ${name}`,
         `Decrease quantity of ${name}`,
       ]) {
-        const button = within(row).getByRole('button', { name: copy, exact: true });
+        // The file's core law: an exact-name query resolves ONE control screen-wide
+        // (never a same-named button in another row or the chips) — and it lands in
+        // this row.
+        const button = screen.getByRole('button', { name: copy, exact: true });
+        expect(row).toContainElement(button);
         expect(button).toHaveAttribute('aria-label', copy);
         expect(button).toHaveAttribute('title', copy);
       }
@@ -209,8 +154,9 @@ describe('PartyInventory row-scoped accessible names', () => {
       expect(screen.queryAllByRole('button', { name: generic, exact: true })).toHaveLength(0);
     }
     // The Delete label never drifts from its dialog: confirm copy = label + "?".
-    fireEvent.click(within(screen.getByText('QA Lantern').closest('tr'))
-      .getByRole('button', { name: 'Delete "QA Lantern" from party inventory', exact: true }));
+    fireEvent.click(screen.getByRole('button', {
+      name: 'Delete "QA Lantern" from party inventory', exact: true,
+    }));
     const dialog = screen.getByRole('dialog', { name: 'Delete Party Item' });
     expect(dialog).toHaveTextContent('Delete "QA Lantern" from party inventory?');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));

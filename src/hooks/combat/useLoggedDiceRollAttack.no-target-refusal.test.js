@@ -1,13 +1,17 @@
-// @maintained-by-ai 2026-11-18: 2026-11-18
+// @maintained-by-ai 2026-12-13
 // Sheet-attack no-target refusal at the createLogAndShow seam (monster-chip
 // TA-1116 parity): an in-combat attack press whose attacker initiative row
 // carries NO targetName refuses LOUD — one `.mc-no-target-refusal` popup
-// string + one `<weapon>_refused` automation row, and NOTHING else: no d20,
-// no roll row, no dice popup, no blocker/sanctuary pre-phase, no runtime
-// writes. The armed press, the explicit-targetName presses (chips, OA
-// marked-movers, automation), the board-less presses and every non-attack
-// roll (check/skill/save/damage) must stay byte-unchanged. Mock family is
-// the base lane harness (useLoggedDiceRollAttack.test.js) verbatim.
+// ({ html, armTargetName }) + one `<weapon>_refused` automation row, and
+// NOTHING else: no d20, no roll row, no dice popup, no blocker/sanctuary
+// pre-phase, no runtime writes. The armed press, the explicit-targetName
+// presses (chips, OA marked-movers, automation), the row-less/board-less
+// presses and every non-attack input rollType (check/skill/save/initiative)
+// must stay byte-unchanged. The refusal COPY is byte-pinned in
+// services/combat/noTargetRefusal.test.js (owner of the builders/predicate) —
+// this seam owns only the wiring: which press reaches the gate, and what the
+// gate aborts. Mock family is the base lane harness
+// (useLoggedDiceRollAttack.test.js) verbatim.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
@@ -175,13 +179,13 @@ describe('no-target attack refusal at the createLogAndShow seam (sheet-lane TA-1
     const refusalPopupShown = () => deps.setPopupHtml.mock.calls.some(
         ([p]) => (typeof p === 'string' ? p : p?.html || '').includes('mc-no-target-refusal'));
 
+    const ATTACKER_ROW = { name: CHARACTER, type: 'player' };
+    const GOBLIN_ROW = { name: 'Goblin', type: 'npc', ac: 12 };
+
     /** Attacker + Goblin on the board; `armed` arms TestFighter's row. */
     function mockBoard({ armed }) {
         loadCombatSummary.mockResolvedValue({
-            creatures: [
-                { name: CHARACTER, type: 'player', ...(armed ? { targetName: 'Goblin' } : {}) },
-                { name: 'Goblin', type: 'npc', ac: 12 },
-            ],
+            creatures: [armed ? { ...ATTACKER_ROW, targetName: 'Goblin' } : ATTACKER_ROW, GOBLIN_ROW],
         });
     }
 
@@ -204,28 +208,23 @@ describe('no-target attack refusal at the createLogAndShow seam (sheet-lane TA-1
     it('unarmed in-combat attack press → loud refusal, zero roll, zero spend', async () => {
         await fn('Glaive', 5, 'attack', {});
 
-        // ONE popup: the shared `.mc-no-target-refusal` lane carried as
-        // { html, armTargetName } — same copy, plus the sheet host's
-        // "Arm a target" deep-link affordance.
+        // ONE popup on the shared `.mc-no-target-refusal` lane, carried as
+        // { html, armTargetName } so the sheet host can render the
+        // "Arm a target" deep-link affordance. The copy itself is
+        // byte-pinned in noTargetRefusal.test.js — the seam owns the wiring.
         expect(deps.setPopupHtml).toHaveBeenCalledTimes(1);
         const popup = deps.setPopupHtml.mock.calls[0][0];
-        const html = popup.html;
-        expect(html).toContain('mc-no-target-refusal');
-        expect(html).toContain('TestFighter cannot use Glaive');
-        expect(html).toContain('no target is armed');
-        expect(html).toContain('Arm a target with the Target select on the initiative card.');
-        expect(html).toContain('No attack rolled, nothing spent.');
-        expect(html).not.toContain('AoE rows');
+        expect(popup.html).toContain('mc-no-target-refusal');
         expect(popup.armTargetName).toBe(CHARACTER);
 
-        // ONE log row: the <weapon-slug>_refused zero-spend truth…
+        // ONE log row: the <weapon-slug>_refused zero-spend truth (description
+        // copy pinned in noTargetRefusal.test.js)…
         expect(entries()).toHaveLength(1);
         expect(entries()[0]).toEqual(expect.objectContaining({
             type: 'automation',
             automationType: 'glaive_refused',
             characterName: CHARACTER,
             abilityName: 'Glaive',
-            description: 'TestFighter Glaive refused (no target) — no armed target on the initiative card, no self-resolve. Zero spend, no attack rolled.',
         }));
         // …and NO roll row ever appears.
         expect(rollRow()).toBeUndefined();
@@ -258,27 +257,17 @@ describe('no-target attack refusal at the createLogAndShow seam (sheet-lane TA-1
         expect(entries().some(e => e.automationType === 'glaive_refused')).toBe(false);
     });
 
-    it('press carries an explicit targetName on an unarmed row → inert (chip/OA/automation lanes unchanged)', async () => {
-        await fn('Scimitar', 4, 'attack', { targetName: 'Goblin' });
+    it.each([
+        // [label, combatSummary, press context]
+        ['explicit targetName on the press (chip/OA/automation lane)', { creatures: [ATTACKER_ROW, GOBLIN_ROW] }, { targetName: 'Goblin' }],
+        ['attacker has no initiative row (pre-board roll lane)', { creatures: [GOBLIN_ROW] }, {}],
+        ['no board at all (out-of-combat roll)', null, {}],
+    ])('inert gate: %s → the roll lane is unchanged', async (_label, summary, ctx) => {
+        loadCombatSummary.mockResolvedValue(summary);
+        await fn('Glaive', 5, 'attack', ctx);
 
         expect(rollD20).toHaveBeenCalled();
-        expect(deps.setPopupHtml.mock.calls.every(c => typeof c[0] !== 'string')).toBe(true);
-        expect(entries().some(e => e.automationType === 'scimitar_refused')).toBe(false);
-    });
-
-    it('attacker has no initiative row → the gate is inert (pre-board roll lane unchanged)', async () => {
-        loadCombatSummary.mockResolvedValue({ creatures: [{ name: 'Goblin', type: 'npc', ac: 12 }] });
-        await fn('Glaive', 5, 'attack', {});
-
-        expect(rollD20).toHaveBeenCalled();
-        expect(entries().some(e => e.automationType === 'glaive_refused')).toBe(false);
-    });
-
-    it('no board at all → the gate is inert (out-of-combat rolls unchanged)', async () => {
-        loadCombatSummary.mockResolvedValue(null);
-        await fn('Glaive', 5, 'attack', {});
-
-        expect(rollD20).toHaveBeenCalled();
+        expect(refusalPopupShown()).toBe(false);
         expect(entries().some(e => e.automationType === 'glaive_refused')).toBe(false);
     });
 

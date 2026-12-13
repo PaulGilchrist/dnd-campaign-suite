@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-02
+// @maintained-by-ai 2026-12-12
 // Lane: useAllyEditor (Phase 3.2 tracker ally editor). Owned here: GM-only open
 // gate, roster creature list (self INCLUDED — self-only = "trusts no one", but
 // synthetic secondTurn rows are never candidates), the CLA-360 (Second Turn)
@@ -115,12 +115,15 @@ describe('useAllyEditor', () => {
         expect(result.current.allyEditorOpen).toBe(false);
     });
 
-    it('no log-failure escape: addEntry rejection is swallowed with console.error', async () => {
+    it('a rejected audit log is swallowed: the write and close survive, console.error reports it', async () => {
         const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
         vi.mocked(addEntry).mockRejectedValueOnce(new Error('network'));
         const { result } = renderHook(() => useAllyEditor({ campaignName: 'test-campaign', isLocalhost: true }));
         act(() => result.current.openAllyEditor({ name: 'Grim' }));
         await act(async () => { result.current.confirmAllyEditor(['Grim', 'Sera']); });
+        // A logging failure must not cost the allegiance write or leave the modal stuck open.
+        expect(setAllyList).toHaveBeenCalledWith('Grim', ['Grim', 'Sera'], 'test-campaign');
+        expect(result.current.allyEditorOpen).toBe(false);
         expect(spy).toHaveBeenCalledWith(expect.stringContaining('ally-selection log failed'), expect.any(Error));
         spy.mockRestore();
     });

@@ -1,13 +1,17 @@
-// @maintained-by-ai 2026-11-17
+// @maintained-by-ai 2026-12-13
 // Unit tier for useOverlayEntranceFocus (backlog 2026-11-17: sp-overlay choosers
 // left document.activeElement on BODY while open). Locks the composed house
 // idioms: DeleteConfirmModal first-focusable entrance pull (disabled skipped,
-// focus already inside never fought), useMenuRoving open-capture/close-restore
-// (usable anchor wins, otherwise the tabindex="-1"-stamped parent fallback),
-// and the deferred restore check so a surface that pulled focus while closing
-// is never fought. Shape mirrors the app lane: a persistent .sheet parent that
-// keeps living while closing UNMOUNTS the chooser child entirely (the state-
-// flip close where CharSheet stops rendering renderPopup's output).
+// focus already inside never fought), ready gating for the loading face,
+// useMenuRoving open-capture/close-restore (usable anchor wins, otherwise the
+// tabindex="-1"-stamped parent fallback), and the deferred stranded-only
+// restore check so a surface that pulled focus while closing is never fought.
+// Shape mirrors the app lanes: a persistent .sheet parent that keeps living
+// while closing UNMOUNTS the chooser child entirely (state-flip close) and an
+// always-mounted owner that unmounts the overlay inside its own render
+// (ready-fall close, the SSE-listener shape). Modal-level focus behavior is
+// owned by component tests (e.g. PolymorphSelectionModal.focus.test.jsx) —
+// this file owns the hook mechanics.
 import React, { useRef } from 'react';
 import { describe, it, expect } from 'vitest';
 import { render, act } from '@testing-library/react';
@@ -32,7 +36,8 @@ function ChooserHost({ ready = true, withFocusables = true }) {
 }
 
 // Toggle-shaped owner: permanently mounted, overlay div mounts/unmounts
-// INSIDE its render with the flag — exactly the SSE listener shape.
+// INSIDE its render with the flag — exactly the SSE listener shape
+// (InlineChoiceModals).
 function ListenerHost({ open }) {
     const overlayRef = useRef(null);
     useOverlayEntranceFocus(overlayRef, open);
@@ -99,18 +104,6 @@ describe('useOverlayEntranceFocus', () => {
         expect(document.activeElement).toBe(document.body);
     });
 
-    it('restores to the usable pre-open anchor on close', async () => {
-        clearFocus();
-        const opener = document.createElement('button');
-        document.body.appendChild(opener);
-        opener.focus();
-        const { rerender } = render(<Sheet />);
-        expect(document.activeElement.tagName).toBe('INPUT'); // entrance pulled inside
-        rerender(<Sheet open={false} />);
-        await flush();
-        expect(document.activeElement).toBe(opener);
-    });
-
     it('falls back to the tabindex-stamped parent sheet when no anchor exists (pointer open)', async () => {
         clearFocus(); // pointer open: focus lives on BODY
         const { container, rerender } = render(<Sheet />);
@@ -121,26 +114,9 @@ describe('useOverlayEntranceFocus', () => {
         expect(document.activeElement).toBe(sheet);
     });
 
-    it('toggle-shaped listener: pull on ready-flip, restore on ready-fall WITHOUT owner unmount', async () => {
-        // The toggle-shaped always-mounted SSE listener lane (InlineChoiceModals):
-        // the overlay renders INSIDE a permanently mounted
-        // owner only while its prompt flag is set, so the tier must key its
-        // lifecycle to `ready` — never BODY at arrival, never BODY at dismissal.
+    it('never fights a surface that claims focus during the close deferral window', async () => {
         clearFocus();
-        const opener = document.createElement('button');
-        document.body.appendChild(opener);
-        opener.focus();
-        const { rerender } = render(<ListenerHost open={false} />);
-        rerender(<ListenerHost open={true} />);
-        expect(document.activeElement).toBe(document.querySelector('[aria-label="first"]'));
-        rerender(<ListenerHost open={false} />); // dismissal inside the STILL-mounted owner
-        await flush();
-        expect(document.activeElement).toBe(opener);
-    });
-
-    it('a ready-fall close is still never fought by a surface that claimed focus', async () => {
-        clearFocus();
-        const { rerender } = render(<ListenerHost open={true} />);
+        const { rerender } = render(<ListenerHost open />);
         rerender(<ListenerHost open={false} />);
         const popupBtn = document.createElement('button');
         document.body.appendChild(popupBtn);
@@ -149,14 +125,24 @@ describe('useOverlayEntranceFocus', () => {
         expect(document.activeElement).toBe(popupBtn);
     });
 
-    it('never fights a surface that pulled focus on close', async () => {
-        clearFocus();
-        const { rerender } = render(<Sheet />);
-        const popupBtn = document.createElement('button');
-        document.body.appendChild(popupBtn);
-        popupBtn.focus();
-        rerender(<Sheet open={false} />);
-        await flush();
-        expect(document.activeElement).toBe(popupBtn);
+    // Both close triggers run the SAME stranded-only restore cleanup — the
+    // trigger (owner unmount vs ready true→false with the owner still
+    // mounted) is the only difference — so both documented lanes pin the
+    // identical contract in one parameterized test.
+    describe.each([
+        { lane: 'state-flip close (chooser unmounts)', Host: Sheet },
+        { lane: 'ready-fall close (owner stays mounted, SSE listener lane)', Host: ListenerHost },
+    ])('close restore — $lane', ({ Host }) => {
+        it('restores focus to the usable pre-open anchor', async () => {
+            clearFocus();
+            const opener = document.createElement('button');
+            document.body.appendChild(opener);
+            opener.focus();
+            const { rerender } = render(<Host open />);
+            expect(document.activeElement.tagName).toBe('INPUT'); // entrance pulled inside
+            rerender(<Host open={false} />);
+            await flush();
+            expect(document.activeElement).toBe(opener);
+        });
     });
 });

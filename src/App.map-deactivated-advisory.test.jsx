@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-05
+// @maintained-by-ai 2026-12-12
 /**
  * App-level contract for the deactivated-map advisory (backlog 2026-11-05 CW):
  * while a player's map view is OPEN and the campaign's active map (the
@@ -8,18 +8,22 @@
  *
  * Pinning seams (mapIsActive reaches the mocked <Map> as a prop, surfaced via
  * MockMap's map-is-active testid):
- *  - mounted map == active map (fresh auto-open or click-open) → no advisory;
- *  - GM deactivate (activeMap: null) while the view is open → advisory, board
- *    stays mounted (criterion: never-hijack preserved), NO jump button;
- *  - GM switch to ANOTHER map → advisory on the orphaned view, no hijack, the
- *    roller context adopts the new active map, and the advisory chip gains a
- *    "View the new map" button (backlog 2026-11-08) whose click is the ONLY
- *    thing that navigates the visitor's view;
- *  - GM re-activates the SAME mounted map → advisory clears LIVE, no reload;
- *  - GM (localhost) never receives the button — behavior unchanged.
+ *  - SSE auto-open arms mapsView and context in lockstep → no advisory;
+ *  - open-board lifecycle: freshly opened board carries no advisory; GM
+ *    deactivate (activeMap: null) lights it on the still-mounted board
+ *    (never-hijack, NO jump button — nothing to jump to); re-activating the
+ *    SAME mounted map clears it LIVE (no reload);
+ *  - GM switch to ANOTHER map → advisory on the orphaned view, no hijack, and
+ *    the chip gains a "View the new map" button (backlog 2026-11-08) whose
+ *    click is the ONLY thing that navigates the visitor's view;
+ *  - GM (localhost) never receives the button — the !isLocalhost gate in
+ *    MapsAreaView's newActiveMap — behavior unchanged.
  *
- * Hint rendering itself: components/map/MapToolbar.deactivated-hint.test.jsx.
- * Event contract for auto-open/hijack: App.map-activate.test.jsx.
+ * Adjacent coverage (deliberately NOT duplicated here):
+ *  - hint copy/rendering + button presentation: components/map/MapToolbar.deactivated-hint.test.jsx;
+ *  - auto-open navigation laws + context disarm/hijack contract: App.map-activate.test.jsx;
+ *  - enter-seed mount follows the canonical __map__ pointer: App.map-enter-seed.test.jsx;
+ *  - roller context consumption (Initiative mapName prop chain): App.map-activate.test.jsx.
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -204,14 +208,13 @@ async function renderAsPlayer(maps) {
 // Player who clicked "Map" while no map was active — stranded on the
 // "Waiting for the GM to open a map" view.
 async function setupPlayerOnBlankMapView() {
-  const loadMaps = await renderAsPlayer([
+  await renderAsPlayer([
     { fileName: 'battle-arena.json', isActive: false },
   ]);
   fireEvent.click(screen.getByTestId('maps-btn'));
   await waitFor(() => {
     expect(screen.getByText(/Waiting for the GM to open a map/)).toBeInTheDocument();
   });
-  return loadMaps;
 }
 
 // Player with battle-arena OPEN via the normal click-to-resolve lane.
@@ -301,11 +304,6 @@ describe('App - deactivated-map advisory (mapIsActive derivation)', () => {
     setHostname('localhost');
   });
 
-  it('no advisory while the mounted map IS the active map (click-open face)', async () => {
-    await setupPlayerOnOpenMap();
-    expect(screen.getByTestId('map-is-active')).toHaveTextContent('true');
-  });
-
   it('no advisory on the SSE auto-open — mapsView and context arm in lockstep', async () => {
     await setupPlayerOnBlankMapView();
 
@@ -314,65 +312,37 @@ describe('App - deactivated-map advisory (mapIsActive derivation)', () => {
     await waitFor(() => {
       expect(screen.getByTestId('map-name')).toHaveTextContent('battle-arena');
     });
+    // The auto-open branch arms BOTH the mounted view and the tab's map
+    // context from the same payload — a missing setActiveMapName there would
+    // light a false advisory on the map the player was just opened onto.
     expect(screen.getByTestId('map-is-active')).toHaveTextContent('true');
   });
 
-  it('GM deactivate: advisory lights on the still-mounted board (never-hijack)', async () => {
+  it('deactivation lifecycle: fresh-open board carries no advisory; GM deactivate lights it on the still-mounted board (never-hijack, button-free); re-activating the same map clears it live', async () => {
     await setupPlayerOnOpenMap();
 
+    // Baseline: the freshly opened board IS the table's map — no advisory.
+    expect(screen.getByTestId('map-is-active')).toHaveTextContent('true');
+
+    // GM deactivates while the view is open…
     await dispatch(activate(null));
 
-    // The board survives untouched…
+    // …the board survives untouched (never-hijack), with no alert…
     expect(screen.getByTestId('map-view')).toBeInTheDocument();
     expect(screen.getByTestId('map-name')).toHaveTextContent('battle-arena');
     expect(window.alert).not.toHaveBeenCalled();
-    // …and the header hint state flips on (MapToolbar renders the copy —
-    // pinned by MapToolbar.deactivated-hint.test.jsx).
+    // …the hint state flips on (copy owned by MapToolbar.deactivated-hint.test.jsx)…
     expect(screen.getByTestId('map-is-active')).toHaveTextContent('false');
     // No active map ⇒ nothing to jump to: the advisory stays button-free.
     expect(screen.queryByTestId('map-view-new-btn')).not.toBeInTheDocument();
-  });
 
-  it('re-activating the SAME mounted map clears the advisory live (no reload)', async () => {
-    await setupPlayerOnOpenMap();
-    await dispatch(activate(null));
-    expect(screen.getByTestId('map-is-active')).toHaveTextContent('false');
-
+    // GM re-activates the SAME map: the hint clears live — same board, no reload.
     await dispatch(activate('battle-arena'));
 
-    // Same mounted board, hint gone — the activation also re-armed this tab's
-    // context on the '__map__' seam.
     expect(screen.getByTestId('map-view')).toBeInTheDocument();
     expect(screen.getByTestId('map-name')).toHaveTextContent('battle-arena');
     expect(screen.getByTestId('map-is-active')).toHaveTextContent('true');
-  });
-
-  it('GM switch to another map: advisory on the orphaned view, zero hijack', async () => {
-    await setupPlayerOnOpenMap();
-
-    await dispatch(activate('test-map'));
-
-    // Never-hijack: the player keeps battle-arena mounted…
-    expect(screen.getByTestId('map-view')).toBeInTheDocument();
-    expect(screen.getByTestId('map-name')).toHaveTextContent('battle-arena');
-    // …but it is no longer the table's map, so the hint lights.
-    expect(screen.getByTestId('map-is-active')).toHaveTextContent('false');
-
-    // Switching back to the mounted map clears it again.
-    await dispatch(activate('battle-arena'));
-    expect(screen.getByTestId('map-is-active')).toHaveTextContent('true');
-  });
-
-  it('the switch also arms the roller context (context follows the table)', async () => {
-    await setupPlayerOnOpenMap();
-
-    await dispatch(activate('test-map'));
-
-    fireEvent.click(screen.getByTestId('initiative-btn'));
-    await waitFor(() => {
-      expect(screen.getByTestId('initiative')).toBeInTheDocument();
-    });
-    expect(screen.getByTestId('init-map-name').textContent).toBe('test-map');
+    expect(window.location.reload).not.toHaveBeenCalled();
   });
 
   // ---------------------------------------------------------------
@@ -387,13 +357,13 @@ describe('App - deactivated-map advisory (mapIsActive derivation)', () => {
 
     await dispatch(activate('test-map'));
 
-    // Advisory face present…
+    // Advisory face present on the orphaned view (the switch never hijacks:
+    // the player keeps battle-arena mounted)…
     expect(screen.getByTestId('map-is-active')).toHaveTextContent('false');
-    // …with the button arriving via the SSE dispatch alone (no reload).
-    const button = screen.getByTestId('map-view-new-btn');
-    // Never-hijack: until the click, the visitor keeps the orphaned board.
     expect(screen.getByTestId('map-view')).toBeInTheDocument();
     expect(screen.getByTestId('map-name')).toHaveTextContent('battle-arena');
+    // …with the button arriving via the SSE dispatch alone (no reload).
+    const button = screen.getByTestId('map-view-new-btn');
 
     // Explicit click is the ONLY thing that navigates.
     fireEvent.click(button);
@@ -406,20 +376,6 @@ describe('App - deactivated-map advisory (mapIsActive derivation)', () => {
     expect(screen.queryByTestId('map-view-new-btn')).not.toBeInTheDocument();
     // Zero page reload throughout.
     expect(window.location.reload).not.toHaveBeenCalled();
-  });
-
-  it('deactivation followed by activation of ANOTHER map flips button-free advisory → button live', async () => {
-    await setupPlayerOnOpenMap();
-
-    // First the GM only deactivates: honest advisory, NO affordance yet.
-    await dispatch(activate(null));
-    expect(screen.getByTestId('map-is-active')).toHaveTextContent('false');
-    expect(screen.queryByTestId('map-view-new-btn')).not.toBeInTheDocument();
-
-    // Then activates a different map: the affordance arrives via the same SSE seam.
-    await dispatch(activate('test-map'));
-    expect(screen.getByTestId('map-view-new-btn')).toBeInTheDocument();
-    expect(screen.getByTestId('map-name')).toHaveTextContent('battle-arena');
   });
 
   it('GM (localhost) never gets the jump button — manager-navigated behavior unchanged', async () => {

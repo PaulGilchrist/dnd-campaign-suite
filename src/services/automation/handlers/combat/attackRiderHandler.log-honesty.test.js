@@ -1,24 +1,22 @@
-// @maintained-by-ai 2026-11-08
+// @maintained-by-ai 2026-12-13
 // attackRiderHandler LOG-HONESTY lane (bug-attack-rider-log-claims-applied-on-
-// declined-or-saved): rider-save log rows must state what actually happened.
-//  - Shield Bash pre-chooser outcome row stays OUTCOME-NEUTRAL on the fail leg
-//    ("Choose an effect.") — the Push/Prone/Skip chooser resolves AFTER the row
-//    is written, so it must never claim "effect applied" before the player may
-//    still Skip; the chooser's own commit/decline rows (applyShieldBashEffect,
-//    pinned by services/combat/steps/features/shieldBash.test.js) are the only
-//    effect-outcome claims.
-//  - handleRiderSave ability_use row branches its LEAD on the save outcome:
-//    "attempted on" on save SUCCESS (descriptor row evicted, nothing landed —
-//    mirrors the honest 8d818b3bc buildVersatileTricksterDescription branch),
-//    "applied to" only on save FAILURE. The VT secondary twin row is pinned in
-//    versatileTricksterHandler.test.js. Routing/eviction internals stay owned
-//    by attackRiderHandler.test.js / .save-flow.test.js /
-//    .save-success-eviction.test.js.
+// declined-or-saved): handleRiderSave's ability_use row branches its LEAD on
+// the save outcome — "attempted on" on save SUCCESS (descriptor row evicted,
+// nothing landed — mirrors the honest 8d818b3bc buildVersatileTricksterDescription
+// branch), "applied to" only on save FAILURE. This file owns those two
+// primary-path descriptions (cross-ref: save-success-eviction.test.js delegates
+// them here and owns the descriptor row lifecycle instead). Owned elsewhere:
+// the VT secondary twin row by versatileTricksterHandler.test.js (its own log
+// template); Shield Bash save-outcome rows ("Choose an effect." / "succeeded")
+// by the full-shape addEntry census in attackRiderHandler.save-flow.test.js;
+// the chooser commit/decline rows by services/combat/steps/features/
+// shieldBash.test.js; routing/eviction internals by attackRiderHandler.test.js
+// / .save-flow.test.js / .save-success-eviction.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { handle, applyRiderOption } from './attackRiderHandler.js';
+import { applyRiderOption } from './attackRiderHandler.js';
 
-// ── Mocks (superset of the sibling save-flow/eviction harnesses) ──
+// ── Mocks (same set as the sibling save-success-eviction harness) ──
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     deleteRuntimeKey: vi.fn(),
@@ -78,7 +76,51 @@ import { createSaveListener } from '../../../automation/common/savePrompt.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
-const LAST_ATTACK = { hit: true, attackerName: 'TestHero', weaponType: 'melee', targetName: 'Goblin' };
+// Exact canonical 2024 Cunning Strike Trip option (public/data/2024/classes.json).
+const TRIP_OPTION = {
+    name: 'Trip',
+    cost: '1d6',
+    effect: 'prone',
+    saveType: 'DEX',
+    saveDc: 'ability',
+    saveAbility: 'DEX',
+    condition: 'prone',
+    sizeLimit: 'large_or_smaller',
+};
+
+function makeTripAction() {
+    return {
+        name: 'Cunning Strike',
+        description: 'Apply a rider effect on a hit.',
+        automation: { type: 'attack_rider', options: [TRIP_OPTION] },
+    };
+}
+
+function makePlayerStats() {
+    return {
+        name: 'TestHero',
+        proficiency: 3,
+        abilities: [{ name: 'Dexterity', bonus: 2 }],
+        toolProficiencies: [],
+        automation: { passives: [] },
+    };
+}
+
+// Store-backed runtime mirror so the append → save → evict sequence behaves
+// like the real in-memory store (same pattern as the eviction harness).
+function installTargetEffectStore() {
+    const store = { targetEffects: [], activeConditions: null };
+    getRuntimeValue.mockImplementation((scope, key) => {
+        if (scope === 'campaign' && key === 'targetEffects') return store.targetEffects;
+        if (key === 'activeConditions') return store.activeConditions;
+        return null;
+    });
+    setRuntimeValue.mockImplementation(async (scope, key, value) => {
+        if (scope === 'campaign' && key === 'targetEffects') store.targetEffects = value;
+        if (key === 'activeConditions') store.activeConditions = value;
+    });
+    return store;
+}
 
 function stubSave(saveResult) {
     createSaveListener.mockReturnValue({
@@ -87,152 +129,38 @@ function stubSave(saveResult) {
     });
 }
 
-function logRows() {
-    return addEntry.mock.calls.map(c => c[1]);
+function riderAudit() {
+    return addEntry.mock.calls.map(c => c[1]).find(r =>
+        r.type === 'ability_use' && r.abilityName === 'Cunning Strike' && /save \(DC/.test(r.description || '')
+    );
 }
 
-// ── Face 1: Shield Bash pre-chooser row ────────────────────────
+// ── Tests ──────────────────────────────────────────────────────
 
-function makeShieldBashAction() {
-    return {
-        name: 'Shield Bash',
-        description: 'Push or knock prone on hit.',
-        automation: {
-            type: 'attack_rider',
-            effect: 'push_or_prone',
-            oncePerTurn: true,
-            trigger: 'hit',
-            saveDc: 15,
-            saveType: 'STR',
-            saveAbility: 'STR',
-            options: [],
-        },
-    };
-}
-
-function shieldStats() {
-    return {
-        name: 'TestHero',
-        proficiency: 3,
-        abilities: [{ name: 'Strength', bonus: 2 }],
-        inventory: { equipped: ['Shield'], backpack: [] },
-        equipment: [{ name: 'Shield', armor_category: 'Shield' }],
-    };
-}
-
-describe('attackRiderHandler — log honesty (declined/saved faces)', () => {
+describe('handleRiderSave ability_use row branches its lead on the save outcome', () => {
     beforeEach(() => {
         vi.clearAllMocks();
     });
 
-    describe('Shield Bash save-outcome row (handler lane)', () => {
-        it('failed-save row stays outcome-neutral — never claims the effect was applied (Skip may follow)', async () => {
-            getRuntimeValue.mockImplementation((_scope, key) =>
-                key === 'lastAttack' ? LAST_ATTACK : null
-            );
-            stubSave({ success: false, roll: 7, total: -2, saveBonus: -9 });
+    it.each([
+        {
+            face: 'save SUCCESS reads "attempted on … succeeded — no effect" — never "applied to"',
+            save: { success: true, roll: 9, total: 11, saveBonus: 2 },
+            expected: 'Trip attempted on Goblin — Goblin rolled 9 on DEX save (DC 15), succeeded — no effect',
+        },
+        {
+            face: 'save FAILURE keeps the "applied to … condition applied" bytes (nothing declined here)',
+            save: { success: false, roll: 5, total: 7, saveBonus: 2 },
+            expected: 'Trip applied to Goblin — Goblin rolled 5 on DEX save (DC 15), failed — prone condition applied',
+        },
+    ])('$face', async ({ save, expected }) => {
+        installTargetEffectStore();
+        stubSave(save);
 
-            const result = await handle(makeShieldBashAction(), shieldStats(), 'test-campaign', 'map');
+        await applyRiderOption(makeTripAction(), makePlayerStats(), 'test-campaign', 'Goblin', ['Trip']);
 
-            // The Push/Prone chooser only opens AFTER this row is written.
-            expect(result).toMatchObject({ type: 'modal', modalName: 'shieldBash' });
-
-            const outcome = logRows().find(r => r.saveResult === 'failure');
-            expect(outcome).toBeDefined();
-            expect(outcome.description).toBe('Goblin failed the STR save (DC 15). Choose an effect.');
-            expect(outcome.description).not.toMatch(/applied/i);
-        });
-
-        it('successful-save row keeps its already-honest copy (adjacent-behavior pin)', async () => {
-            getRuntimeValue.mockImplementation((_scope, key) =>
-                key === 'lastAttack' ? LAST_ATTACK : null
-            );
-            stubSave({ success: true, roll: 18, total: 18, saveBonus: 3 });
-
-            await handle(makeShieldBashAction(), shieldStats(), 'test-campaign', 'map');
-
-            const outcome = logRows().find(r => r.saveResult === 'success');
-            expect(outcome.description).toBe('Goblin succeeded the STR save (DC 15).');
-        });
-    });
-
-    // ── Face 2: Cunning Strike rider-save ability_use row ──────
-
-    // Exact canonical 2024 Cunning Strike Trip option (public/data/2024/classes.json).
-    const TRIP_OPTION = {
-        name: 'Trip',
-        cost: '1d6',
-        effect: 'prone',
-        saveType: 'DEX',
-        saveDc: 'ability',
-        saveAbility: 'DEX',
-        condition: 'prone',
-        sizeLimit: 'large_or_smaller',
-    };
-
-    function makeTripAction() {
-        return {
-            name: 'Cunning Strike',
-            description: 'Apply a rider effect on a hit.',
-            automation: { type: 'attack_rider', options: [TRIP_OPTION] },
-        };
-    }
-
-    function makePlayerStats() {
-        return {
-            name: 'TestHero',
-            proficiency: 3,
-            abilities: [{ name: 'Dexterity', bonus: 2 }],
-            toolProficiencies: [],
-            automation: { passives: [] },
-        };
-    }
-
-    function installTargetEffectStore() {
-        const store = { targetEffects: [], activeConditions: null };
-        getRuntimeValue.mockImplementation((scope, key) => {
-            if (scope === 'campaign' && key === 'targetEffects') return store.targetEffects;
-            if (key === 'activeConditions') return store.activeConditions;
-            return null;
-        });
-        setRuntimeValue.mockImplementation(async (scope, key, value) => {
-            if (scope === 'campaign' && key === 'targetEffects') store.targetEffects = value;
-            if (key === 'activeConditions') store.activeConditions = value;
-        });
-        return store;
-    }
-
-    function riderAudit() {
-        return logRows().find(r =>
-            r.type === 'ability_use' && r.abilityName === 'Cunning Strike' && /save \(DC/.test(r.description || '')
-        );
-    }
-
-    describe('handleRiderSave ability_use row branches its lead on the save outcome', () => {
-        it('save SUCCESS reads "attempted on … succeeded — no effect" — never "applied to"', async () => {
-            installTargetEffectStore();
-            stubSave({ success: true, roll: 9, total: 11, saveBonus: 2 });
-
-            await applyRiderOption(makeTripAction(), makePlayerStats(), 'test-campaign', 'Goblin', ['Trip']);
-
-            const audit = riderAudit();
-            expect(audit).toBeDefined();
-            expect(audit.description).toBe(
-                'Trip attempted on Goblin — Goblin rolled 9 on DEX save (DC 15), succeeded — no effect'
-            );
-            expect(audit.description).not.toMatch(/applied to/);
-        });
-
-        it('save FAILURE keeps the "applied to … condition applied" bytes (nothing declined here)', async () => {
-            installTargetEffectStore();
-            stubSave({ success: false, roll: 5, total: 7, saveBonus: 2 });
-
-            await applyRiderOption(makeTripAction(), makePlayerStats(), 'test-campaign', 'Goblin', ['Trip']);
-
-            const audit = riderAudit();
-            expect(audit.description).toBe(
-                'Trip applied to Goblin — Goblin rolled 5 on DEX save (DC 15), failed — prone condition applied'
-            );
-        });
+        const audit = riderAudit();
+        expect(audit).toBeDefined();
+        expect(audit.description).toBe(expected);
     });
 });

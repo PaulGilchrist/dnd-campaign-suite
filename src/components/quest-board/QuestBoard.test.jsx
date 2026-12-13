@@ -1,19 +1,24 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-13
 // Player quest board contract: reads ONLY the two whitelisted board lanes via
-// plain GETs (zero POST/PUT/DELETE on mount — the board is presentation, not
-// new access), groups Active → Completed → Failed, never renders GM `notes`
-// even if a row carried them (defense-in-depth behind the server whitelist),
-// and re-groups / repaints LIVE on the shared-SSE quests-list-* /
-// factions-list-* broadcasts — one subscription through subscribeToSSE,
-// never a raw EventSource. Mirrors Quests.sse-sync.test.jsx idiom, but with
-// the REAL campaign services over a fetch spy for the write census.
+// plain GETs (zero writes on mount — the board is presentation, not new
+// access), groups Active → Completed → Failed (the pure derivation is pinned
+// by questBoardData.test.js; here only the rendered wiring), never renders GM
+// `notes` even if a row carried them (defense-in-depth behind the server
+// whitelist), and re-groups / repaints LIVE on the shared-SSE
+// quests-list-* / factions-list-* broadcasts — ONE subscription through
+// subscribeToSSE, never a raw EventSource. The influence tier-class canon
+// lives in InfluenceBadge.test.jsx; the Print verb lives in
+// QuestBoard.print.test.jsx. Real campaign services over a fetch spy for the
+// write census.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import QuestBoard from './QuestBoard';
 
 let capturedHandler = null;
+let subscribeCount = 0;
 vi.mock('../../services/ui/sseClient.js', () => ({
   subscribeToSSE: (campaignName, handler) => {
+    subscribeCount += 1;
     capturedHandler = handler;
     return () => { capturedHandler = null; };
   },
@@ -48,6 +53,7 @@ const renderBoard = () => render(<QuestBoard campaignName="test-campaign" />);
 describe('QuestBoard', () => {
   beforeEach(() => {
     capturedHandler = null;
+    subscribeCount = 0;
     boardFailure = null;
     questsFixture = [
       { id: 'q1', name: 'The Lost Artifact', status: 'active', description: 'Find it.', rewards: '500 gp' },
@@ -60,8 +66,8 @@ describe('QuestBoard', () => {
     installFetchSpy();
   });
 
-  it('mount reads both board lanes by GET only — zero writes ever leave', async () => {
-    const { findByText } = renderBoard();
+  it('mount reads ONLY the two whitelisted board lanes by GET — zero writes — and rides ONE shared SSE subscription, cleaning up on unmount', async () => {
+    const { findByText, unmount } = renderBoard();
     await findByText('The Lost Artifact');
 
     expect(fetchCalls).toHaveLength(2);
@@ -72,17 +78,14 @@ describe('QuestBoard', () => {
       const method = options?.method || 'GET';
       expect(method, `write method ${method} against ${url}`).toBe('GET');
     });
-  });
 
-  it('subscribes through the ONE shared SSE client and unsubscribes on unmount', async () => {
-    const { findByText, unmount } = renderBoard();
-    await findByText('The Lost Artifact');
+    expect(subscribeCount).toBe(1);
     expect(capturedHandler).toBeTypeOf('function');
     unmount();
     expect(capturedHandler).toBeNull();
   });
 
-  it('groups cards Active → Completed → Failed, each section labeled', async () => {
+  it('groups cards Active → Completed → Failed, each section labeled, rewards rendered', async () => {
     questsFixture = [
       ...questsFixture,
       { id: 'q3', name: 'The Hollow Crown', status: 'failed', description: 'Lost it.', rewards: '' },
@@ -94,6 +97,7 @@ describe('QuestBoard', () => {
     const completed = container.querySelector('.quest-board-group--completed');
     const failed = container.querySelector('.quest-board-group--failed');
     expect(active).toHaveTextContent('The Lost Artifact');
+    expect(active).toHaveTextContent('500 gp');
     expect(completed).toHaveTextContent('The Sunken Shrine');
     expect(failed).toHaveTextContent('The Hollow Crown');
     expect(screen.getByRole('heading', { name: /Active/ })).toBeInTheDocument();
@@ -119,7 +123,9 @@ describe('QuestBoard', () => {
   it('live re-groups when a GM flips a quest to Completed (quests-list SSE, no reload)', async () => {
     const { findByText, container } = renderBoard();
     await findByText('The Lost Artifact');
-    expect(container.querySelector('.quest-board-group--completed')).not.toHaveTextContent('The Lost Artifact');
+    // Empty groups are hidden, not rendered as theatre: the default fixture
+    // (active + completed, no failed) paints exactly two sections.
+    expect(container.querySelectorAll('.quest-board-group')).toHaveLength(2);
 
     questsFixture = questsFixture.map(q =>
       q.id === 'q1' ? { ...q, status: 'completed' } : q
@@ -135,13 +141,9 @@ describe('QuestBoard', () => {
   it('live-repaints the standing strip on factions-list SSE and ignores other keys/campaigns', async () => {
     const { findByText, container } = renderBoard();
     await findByText('Iron Consortium');
-    const cultBadge = screen.getByTitle('Influence: 9');
-    expect(cultBadge).toHaveClass('influence-badge', 'influence-tier--extreme');
-    const consortiumBadge = screen.getByTitle('Influence: 2');
-    expect(consortiumBadge).toHaveClass('influence-tier--low');
-    // 10-segment meter per faction row, filled per influence point.
-    const filled = container.querySelectorAll('.quest-board-influence-seg--filled');
-    expect(filled).toHaveLength(11);
+    // 10-segment meter per faction row, filled per influence point:
+    // 2 (Consortium) + 9 (Cult) = 11 filled segments.
+    expect(container.querySelectorAll('.quest-board-influence-seg--filled')).toHaveLength(11);
 
     const callsBefore = fetchCalls.length;
     capturedHandler({ key: 'quests-list-other-campaign', data: { action: 'replaced' } });
@@ -153,44 +155,38 @@ describe('QuestBoard', () => {
     capturedHandler({ key: 'factions-list-test-campaign', data: { action: 'replaced' } });
     await waitFor(() => {
       expect(screen.queryByTitle('Influence: 9')).not.toBeInTheDocument();
-      expect(screen.getByTitle('Influence: 4')).toHaveClass('influence-tier--medium');
+      expect(screen.getByTitle('Influence: 4')).toBeInTheDocument();
       expect(screen.queryByText('Iron Consortium')).not.toBeInTheDocument();
     });
   });
 
-  it('collapses a long description behind Show more / Show less', async () => {
+  it('long descriptions earn a Show more / Show less toggle; short ones earn none', async () => {
     const long = 'Stanza. '.repeat(40);
-    questsFixture = [{ id: 'q1', name: 'Epic Lead', status: 'active', description: long, rewards: '' }];
+    questsFixture = [
+      { id: 'q1', name: 'Epic Lead', status: 'active', description: long, rewards: '' },
+      { id: 'q2', name: 'Quick Favor', status: 'completed', description: 'Brief.', rewards: '' },
+    ];
     const { findByText, container } = renderBoard();
     await findByText('Epic Lead');
 
-    const preview = container.querySelector('.quest-board-description');
-    expect(preview).toHaveClass('quest-board-description--clamped');
+    // The clamp class marks the collapsed long preview; the short card earns
+    // no toggle at all — exactly one toggle exists on the board.
+    expect(container.querySelector('.quest-board-description--clamped')).toHaveTextContent('Stanza.');
+    expect(screen.getAllByRole('button', { name: /Show (more|less)/ })).toHaveLength(1);
     const toggle = screen.getByRole('button', { name: 'Show more' });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
 
     fireEvent.click(toggle);
-    expect(container.querySelector('.quest-board-description')).not.toHaveClass('quest-board-description--clamped');
     expect(screen.getByRole('button', { name: 'Show less' })).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('short descriptions earn no toggle; a faction-less campaign shows no strip; empty board says so', async () => {
-    questsFixture = [{ id: 'q1', name: 'Quick Favor', status: 'active', description: 'Brief.', rewards: 'A thank-you' }];
+  it('an empty board says so — no group theatre, no standings strip', async () => {
+    questsFixture = [];
     standingsFixture = [];
     const { findByText, container } = renderBoard();
-    await findByText('Quick Favor');
-
-    expect(screen.queryByRole('button', { name: /Show more/ })).not.toBeInTheDocument();
+    await findByText(/No quests on the board yet/);
+    expect(container.querySelectorAll('.quest-board-group')).toHaveLength(0);
     expect(container.querySelector('.quest-board-standings')).toBeNull();
-    // rewards section renders through the shared markdown preview
-    expect(container.querySelector('.quest-board-card-rewards')).toHaveTextContent('A thank-you');
-  });
-
-  it('hides empty groups — a board with only active quests renders one section', async () => {
-    questsFixture = [questsFixture[0]];
-    const { findByText, container } = renderBoard();
-    await findByText('The Lost Artifact');
-    expect(container.querySelectorAll('.quest-board-group')).toHaveLength(1);
   });
 
   it('a failed board load SAYS SO: .quest-board-error strip carries the server message, then clears on the next good reload', async () => {

@@ -1,20 +1,20 @@
-// @maintained-by-ai 2026-11-17: 2026-11-17
-// Regression (bug-inventory-item-save-concurrent-snapshot-last-writer-wins): every item
-// write (modal Save / qty stepper / qty-set / Delete) used to POST the tab's CURRENT FULL
-// item list, and the server replaced inventory.items verbatim — so with two GM windows
-// open, an add/edit/step/delete made in window A after window B last synced silently
-// vanished when B's stale snapshot landed (live-forced twice 2026-11-17, once with a
-// genuinely hot SSE echo; zero console errors, zero toast either way). Item writes are
-// now per-row intents on the atomic /inventory/item lane (the /adjust model): each POST
-// carries ONE add/update/setQty/delete and the server merges it onto ITS ledger, so a
-// stale view can neither erase a concurrent row nor resurrect a deleted one (409 +
-// merged-doc adoption with dedicated 409 copy — no "reload"/"Save failed:" advice once
-// adoption is live). Server-side merge/409 law pinned in
-// server/routes/inventory.item-intent.test.js; this file locks the CLIENT wire shape.
+// @maintained-by-ai 2026-12-13
+// Regression (bug-inventory-item-save-concurrent-snapshot-last-writer-wins): item writes
+// used to POST the tab's CURRENT FULL item list and the server replaced inventory.items
+// verbatim — a stale window's snapshot silently erased concurrent rows. Writes are now
+// per-row intents on the atomic /inventory/item lane: each POST carries ONE
+// add/update/setQty/delete that the server merges onto ITS ledger. OWNED HERE: the
+// CLIENT wire shape of all four intents (no item list ever rides a payload), FIFO
+// serialization (a queued intent resolves the locally minted id), and the setQty-409
+// root-strip face. Owned elsewhere: server merge/409 law
+// (server/routes/inventory.item-intent.test.js), the applyItemIntent HTTP body
+// (inventoryService.test.js), delete audit ordering + no-native-confirm + delete-409
+// (PartyInventory.delete-item-log), the edit-409 in-modal banner
+// (PartyInventory.stale-save-banner), failed-save reconcile
+// (PartyInventory.failed-save-reconcile).
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
-import { addEntry } from '../../services/ui/logService.js';
 
 const mockLoadInventory = vi.fn();
 const mockApplyItemIntent = vi.fn();
@@ -108,7 +108,6 @@ beforeEach(() => {
   serverItems = [{ ...lantern }];
   mockLoadInventory.mockReset().mockResolvedValue({ currency: { ...CURRENCY }, items: [{ ...lantern }] });
   mockApplyItemIntent.mockReset().mockImplementation(async (_c, intent) => applyIntent(intent));
-  addEntry.mockReset().mockResolvedValue(undefined);
 });
 
 describe('PartyInventory item-intent lane (snapshot-clobber regression)', () => {
@@ -138,11 +137,11 @@ describe('PartyInventory item-intent lane (snapshot-clobber regression)', () => 
     fireEvent.click(rowOf('QA Lantern').getByLabelText('Increase quantity of QA Lantern'));
     await waitFor(() => expect(mockApplyItemIntent).toHaveBeenCalledTimes(1));
 
-    // The wire carries only the single-row intent — no item list can clobber anything.
+    // The wire carries only the single-row intent — exact equality forbids any
+    // item-list key, so no snapshot can clobber anything.
     expect(mockApplyItemIntent).toHaveBeenCalledWith('test-campaign', {
       action: 'setQty', id: 'a1', quantity: 2, name: 'QA Lantern',
     });
-    expect(JSON.stringify(mockApplyItemIntent.mock.calls[0][1])).not.toContain('items');
     // The server merged additively: A's concurrent add is STILL on the ledger…
     expect(serverItems.map(i => i.name)).toEqual(['QA Concurrent Coin', 'QA Lantern']);
     // …and the ack this window adopts shows it instead of the stale view.
@@ -194,29 +193,23 @@ describe('PartyInventory item-intent lane (snapshot-clobber regression)', () => 
     expect(serverItems[0]).toEqual({ id: 'a1', name: 'QA Lantern', quantity: 4, description: '' });
   });
 
-  it('a delete posts ONE row-delete intent and its audit row lands post-ack', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockImplementation(() => {
-      throw new Error('native window.confirm fired on the intent-lane delete path');
-    });
+  it('a delete posts ONE row-delete intent carrying its rollback snapshot — a concurrent row survives', async () => {
     await renderReady();
     serverItems.push({ id: 'coin1', name: 'QA Concurrent Coin', quantity: 1, description: '' });
 
-    // The row button arms the shared in-app confirm; Yes, Delete is the only writer.
+    // The row button arms the shared in-app confirm; Yes, Delete is the only writer
+    // (dialog copy, audit-row ordering and the no-native-confirm law are owned by
+    // PartyInventory.delete-item-log).
     fireEvent.click(rowOf('QA Lantern').getByTitle('Delete "QA Lantern" from party inventory'));
     const dialog = screen.getByRole('dialog', { name: 'Delete Party Item' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete' }));
-    expect(confirmSpy).not.toHaveBeenCalled();
+    // The wire names ONE target plus the pre-delete snapshot the reject-leg rollback
+    // restores — never a full item list.
     await waitFor(() => expect(mockApplyItemIntent).toHaveBeenCalledWith('test-campaign', {
       action: 'delete', id: 'a1', name: 'QA Lantern', previous: expect.anything(),
     }));
-    await waitFor(() => expect(addEntry).toHaveBeenCalledTimes(1));
-    expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-      type: 'inventory_transfer',
-      message: 'Removed "QA Lantern" from party inventory',
-    }));
-    // The concurrent window's row survived the delete (intent named only its target).
+    // The intent named only its target: the concurrent window's row survived.
     expect(serverItems.map(i => i.name)).toEqual(['QA Concurrent Coin']);
-    confirmSpy.mockRestore();
   });
 
   it('a setQty racing a concurrent delete 409s loudly and adopts the merged truth — no resurrection', async () => {
@@ -236,7 +229,6 @@ describe('PartyInventory item-intent lane (snapshot-clobber regression)', () => 
     // Stale view replaced by the merged doc: the ghost row is gone, nothing re-POSTed.
     expect(screen.queryByText('QA Lantern')).toBeNull();
     expect(mockApplyItemIntent).toHaveBeenCalledTimes(1);
-    expect(addEntry).not.toHaveBeenCalled();
   });
 
   it('intents serialize FIFO — a held add is followed by the queued setQty, in click order', async () => {

@@ -1,11 +1,17 @@
-// @maintained-by-ai 2026-11-14
+// @maintained-by-ai 2026-12-13
 // Network-shape lock for the merged sheet-revive write (backlog 2026-11-14 MM):
 // a value>0 HP commit used to fire FOUR full-bucket POSTs per action
 // (currentHitPoints, deathSaves, deathFailures, isDead — one SSE echo each).
 // This test rides the REAL useRuntimeState/store + savePromptService modules
 // against a capture-only fetch so the request census is the assertion, not a
-// mock-call census: exactly ONE POST /<Char> whose body.value carries all
-// four keys, plus the unchanged mirror-gated deathSavePrompt DELETE lanes.
+// mock-call census: exactly ONE PATCH /<Char> carrying only the CHANGED keys
+// (the two-tab field-merge slice, lane amended 2026-12-06), plus the unchanged
+// mirror-gated deathSavePrompt DELETE lane.
+// Lane split: the component-side commit faces (which keys enter the batch,
+// hp_change ledger bytes, empty-edit cancel) are pinned in CharHitPoints.test.jsx;
+// the store-level slice/self-skip law in useRuntimeState.charBucketWrites.test.js;
+// the prompt mirror gate + eviction in savePromptService.death-save-evict-mirror.test.js.
+// This file owns the component → real store → real savePromptService → wire face.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import CharHitPoints from './CharHitPoints.jsx';
@@ -33,6 +39,7 @@ const NAME = 'TestCharacter';
 const CAMPAIGN = 'test-campaign';
 const CHAR_URL = `/api/campaigns/${CAMPAIGN}/${NAME}`;
 const PROMPT_KEY = `deathSavePrompt-${NAME}`;
+const PROMPT_URL = `/api/campaigns/${CAMPAIGN}/${PROMPT_KEY}`;
 
 let requests;
 
@@ -77,7 +84,7 @@ function commitHp(newValue) {
   fireEvent.blur(input);
 }
 
-const charPosts = () =>
+const charPatches = () =>
   // Lane amended 2026-12-06 (two-tab field-merge fix): a char-bucket commit
   // ships ONE scoped PATCH with just the changed keys — unchanged mirror
   // siblings (tempHp, clean death tracks) are never re-shipped, so they can
@@ -85,9 +92,9 @@ const charPosts = () =>
   // "absent from the slice"; the server merge keeps it.
   requests.filter((r) => r.method === 'PATCH' && r.url === CHAR_URL);
 const promptRequests = () =>
-  requests.filter((r) => r.url.endsWith(`/${PROMPT_KEY}`));
+  requests.filter((r) => r.url === PROMPT_URL);
 
-describe('CharHitPoints — merged revive write (one POST per commit)', () => {
+describe('CharHitPoints — merged revive write (one PATCH per commit)', () => {
   beforeEach(() => {
     mockFetch();
     addEntry.mockClear();
@@ -99,30 +106,29 @@ describe('CharHitPoints — merged revive write (one POST per commit)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('revive (0→25 with armed death buckets) POSTs the char bucket exactly once with all four keys', () => {
+  it('revive (0→25 with armed death buckets) PATCHes the char bucket exactly once with all four changed keys', () => {
     seedCharStore({
       currentHitPoints: 0,
       deathSaves: [true, true, false],
       deathFailures: [true, false, false],
       isDead: 1,
-      tempHp: 3, // unrelated key must survive untouched in the same bucket
+      tempHp: 3, // unchanged sibling: absent from the slice AND alive in the mirror
     });
     renderSheet();
     commitHp(25);
 
-    const posts = charPosts();
-    expect(posts).toHaveLength(1);
-    expect(posts[0].body.value).toEqual({
+    const patches = charPatches();
+    expect(patches).toHaveLength(1);
+    expect(patches[0].body.value).toEqual({
       currentHitPoints: 25,
       deathSaves: [false, false, false],
       deathFailures: [false, false, false],
       isDead: 0,
     });
-    // tempHp survives server-side untouched — unchanged, so never re-shipped.
 
-    // One POST → one echo: the ONLY requests this commit makes are the
-    // single char-bucket POST (no prompt mirror ⇒ zero deathSavePrompt
-    // traffic, the 3a99fd08a evict law).
+    // One PATCH → the ONLY requests this commit makes are the single
+    // char-bucket PATCH (no prompt mirror ⇒ zero deathSavePrompt traffic,
+    // the 3a99fd08a evict law).
     expect(requests).toHaveLength(1);
 
     // Audit row unchanged (AC5 unit face): exactly one hp_change, sheet stamp.
@@ -137,11 +143,13 @@ describe('CharHitPoints — merged revive write (one POST per commit)', () => {
       isHealing: true,
     }));
 
-    // Store updated immediately (UI reflects the merge without a reload).
+    // Store updated immediately (UI reflects the merge without a reload),
+    // and the untouched sibling survives the merge lane in the mirror too.
     expect(screen.getByText(/Hit Points:/).parentElement).toHaveTextContent('25/50');
+    expect(screen.getByText(/Temp HP:/)).toHaveTextContent('Temp HP: 3');
   });
 
-  it('revive with an armed prompt mirror still DELETEs the prompt key (still one char POST)', () => {
+  it('revive with an armed prompt mirror still DELETEs the prompt key (still one char PATCH)', () => {
     seedCharStore({
       currentHitPoints: 0,
       deathSaves: [true, false, false],
@@ -153,54 +161,50 @@ describe('CharHitPoints — merged revive write (one POST per commit)', () => {
     renderSheet();
     commitHp(12);
 
-    const posts = charPosts();
-    expect(posts).toHaveLength(1);
-    expect(posts[0].body.value).toMatchObject({
+    // Only the CHANGED keys ride the slice: the already-clean failure track
+    // and isDead:0 are unchanged — self-skipped, absent, untouched
+    // server-side (two-tab field-merge law).
+    const patches = charPatches();
+    expect(patches).toHaveLength(1);
+    expect(patches[0].body.value).toEqual({
       currentHitPoints: 12,
       deathSaves: [false, false, false],
     });
-    // The already-clean failure track and isDead:0 are unchanged — absent from
-    // the slice, untouched server-side.
-    expect(posts[0].body.value).not.toHaveProperty('deathFailures');
-    expect(posts[0].body.value).not.toHaveProperty('isDead');
 
+    // The armed mirror still evicts: exactly one DELETE on the exact key.
     const promptReqs = promptRequests();
     expect(promptReqs).toHaveLength(1);
     expect(promptReqs[0].method).toBe('DELETE');
+    expect(promptReqs[0].url).toBe(PROMPT_URL);
+
+    // Full census for the commit: char PATCH + prompt DELETE, nothing else.
+    expect(requests).toHaveLength(2);
   });
 
-  it('non-revive >0→0 commit sends one char POST and NO death-bucket keys', () => {
-    seedCharStore({ currentHitPoints: 30 });
-    renderSheet();
-    commitHp(0);
-
-    const posts = charPosts();
-    expect(posts).toHaveLength(1);
-    // Single-key slice: HP is the only changed field, so it is the only byte
-    // on the wire — and no death properties are written where the old code
-    // wrote none.
-    expect(posts[0].body.value).toEqual({ currentHitPoints: 0 });
-    expect(requests).toHaveLength(1);
-    expect(promptRequests()).toHaveLength(0);
-  });
-
-  it('non-revive heal 30→50 with clean death buckets still sends exactly one POST', () => {
-    seedCharStore({
+  it.each([
+    // [label, seed, commitTo] — the two non-revive faces that must still be
+    // a single HP-only PATCH. The down face seeds NO death tracks, so a stray
+    // death-bucket write could not hide behind the self-skip; the clean-track
+    // heal seeds them already-clean, proving the store's valuesEqual trim
+    // drops the component's unchanged reset keys from the slice.
+    ['the down face (>0→0) writes no death-bucket keys', { currentHitPoints: 30 }, 0],
+    ['the clean-track heal (30→50) self-skips the unchanged death keys', {
       currentHitPoints: 30,
       deathSaves: [false, false, false],
       deathFailures: [false, false, false],
       isDead: 0,
-    });
-    renderSheet();
-    commitHp(50);
+    }, 50],
+  ])('non-revive commit — %s — ships exactly one PATCH with an HP-only slice and zero prompt traffic',
+    (_label, seed, newValue) => {
+      seedCharStore(seed);
+      renderSheet();
+      commitHp(newValue);
 
-    // Old code: 1 real POST (HP) + 3 self-skips; the merge lane: 1 PATCH whose
-    // slice is JUST the HP byte (clean tracks unchanged ⇒ not re-shipped).
-    // What the server ends up holding is identical.
-    const posts = charPosts();
-    expect(posts).toHaveLength(1);
-    expect(posts[0].body.value).toEqual({ currentHitPoints: 50 });
-    expect(requests).toHaveLength(1);
-    expect(promptRequests()).toHaveLength(0);
-  });
+      // HP is the only changed field on the wire — one request, one PATCH.
+      const patches = charPatches();
+      expect(patches).toHaveLength(1);
+      expect(patches[0].body.value).toEqual({ currentHitPoints: newValue });
+      expect(requests).toHaveLength(1);
+      expect(promptRequests()).toHaveLength(0);
+    });
 });

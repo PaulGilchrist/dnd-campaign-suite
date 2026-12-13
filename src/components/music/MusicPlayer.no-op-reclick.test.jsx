@@ -1,21 +1,21 @@
-// @maintained-by-ai 2026-11-20: 2026-11-20
+// @maintained-by-ai 2026-12-13
 /* Lane: no-op re-click guard (improve 2026-11-20 backlog). Clicking the chip
  * of an ALREADY-PLAYING mood used to re-run selectMood wholesale — a second
  * POST /music with identical bytes, a second byte-identical `Set ambience: …`
  * log row, and a playTracks restart from track 1 (observed live as two
  * identical Dungeon rows from two clicks on one visitor tab). selectMood now
- * returns early while `music.mood === moodKey && music.playing`. These pins
- * lock the guard and its regressions:
+ * returns early while `music.mood === moodKey && music.playing`, reading
+ * localMusicRef (stamped SYNCHRONOUSLY by commitMusic) rather than the `music`
+ * closure. These pins lock the guard and its regressions:
  *   1. active-chip re-click while PLAYING → zero writes, zero rows, no
  *      playTracks (the playlist is never restarted);
  *   2. clicking a DIFFERENT chip while something plays still arms it —
  *      exactly one write + one `Set ambience:` row;
  *   3. clicking the SAME chip while PAUSED is still a real restart — state
  *      genuinely flips playing:false→true, one write + one row;
- *   4. rapid double-click on an UNARMED mood: first click writes + logs,
- *      second is inert — including back-to-back clicks in ONE tick, where
- *      React has not re-rendered yet and the guard must read the ref that
- *      commitMusic stamps synchronously (zero extra writes/rows). */
+ *   4. back-to-back clicks in ONE tick (no React flush between them) arm
+ *      exactly once — the guard reads the ref that commitMusic stamps
+ *      synchronously, so a stale `music` closure can never double-arm. */
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import MusicPlayer from './MusicPlayer.jsx';
@@ -83,9 +83,7 @@ describe('MusicPlayer no-op re-click guard', () => {
     expect(setAmbienceRows()).toHaveLength(1);
     expect(ambiencePlayer.playTracks).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(townButton());
-    expect(ambiencePlayer.playTracks).toHaveBeenCalledTimes(1);
-    fireEvent.click(townButton());
+    fireEvent.click(townButton()); // re-click the already-active, playing chip
 
     expect(server.musicPosts()).toHaveLength(1); // no second POST — the arm write stays the only one
     expect(setAmbienceRows()).toHaveLength(1);   // no duplicate `Set ambience: …` row
@@ -124,24 +122,14 @@ describe('MusicPlayer no-op re-click guard', () => {
     expect(getStore('campaign').get('music')).toMatchObject({ mood: 'town', playing: true });
   });
 
-  it('rapid double-click on an UNARMED mood: first click arms, second is inert', () => {
-    const server = stubMusicServer();
-    render(<MusicPlayer campaignName="test-campaign" isLocalhost />);
-
-    fireEvent.click(townButton());
-    fireEvent.click(townButton());
-
-    expect(server.musicPosts()).toHaveLength(1);
-    expect(setAmbienceRows()).toHaveLength(1);
-    expect(ambiencePlayer.playTracks).toHaveBeenCalledTimes(1);
-  });
-
   it('back-to-back clicks in ONE tick (no React flush between them) still arm exactly once', () => {
     // Live 2026-11-20 improve: two el.click() dispatches in the same task run
     // their handlers before React re-renders — the second handler's `music`
-    // closure is stale, so a byte-only guard double-logs (this exact shape
-    // produced the two identical Dungeon rows). The guard reads localMusicRef,
-    // which commitMusic stamps synchronously, and must stay inert.
+    // closure is stale, so a byte-only/closure guard double-logs (this exact
+    // shape produced the two identical Dungeon rows). The guard reads
+    // localMusicRef, which commitMusic stamps synchronously, and must stay
+    // inert. A flushed double-click would pass even a closure-only guard, so
+    // this single-tick shape is the one that pins the ref mechanism.
     const server = stubMusicServer();
     render(<MusicPlayer campaignName="test-campaign" isLocalhost />);
 
@@ -154,5 +142,6 @@ describe('MusicPlayer no-op re-click guard', () => {
     expect(server.musicPosts()).toHaveLength(1);
     expect(setAmbienceRows()).toHaveLength(1);
     expect(ambiencePlayer.playTracks).toHaveBeenCalledTimes(1);
+    expect(getStore('campaign').get('music')).toMatchObject({ mood: 'town', playing: true });
   });
 });

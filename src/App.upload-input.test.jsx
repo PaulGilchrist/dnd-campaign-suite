@@ -1,27 +1,29 @@
-// @maintained-by-ai 2026-11-03
+// @maintained-by-ai 2026-12-12
 /**
- * App-level pin for the hidden multi-file JSON import input (2026-11-03 QA
- * backlog, filed against "CampaignSelection": the upload
- * `input[type=file][multiple]` is the FIRST `input` in the app DOM, so
- * `input.first()`-style probes/automation hit an invisible element with no
- * accessible name).
+ * App-level pins for the hidden multi-file JSON import input that lives in
+ * App.jsx's `.app` shell (the character sheet's "Upload" button drives it
+ * through `inputRef` from useCharacterManagement).
  *
- * Investigation note: the input actually lives in App.jsx's `.app` shell
- * return (CharSummary's "Upload" button drives it through `inputRef` in
- * useCharacterManagement). The CampaignSelection screen itself renders ZERO
- * inputs until the create modal opens (live-verified: 5 campaign rows,
- * querySelectorAll('input').length === 0), so the pin rides the sibling
- * App.<aspect>.test.* convention next to its source instead of the
- * campaign-selection folder.
+ * Origin: 2026-11-03 QA backlog — the input was the FIRST `input` in the app
+ * DOM with no accessible name, so naive `input.first()`-style probes hit an
+ * invisible element. The fix was the aria-label; DOM ordering was
+ * deliberately left alone and is NOT pinned here (ordering carries no
+ * behavior — label-based locators work wherever the input sits).
  *
- * Pinned contract:
- *  - renders with aria-label="Upload character JSON files (multiple allowed)"
- *    (getByLabelText AND the
- *    raw [aria-label="…"] selector resolve to it),
- *  - remains a hidden, multiple, type=file input and the FIRST `input` in
- *    the DOM — the fix was the label; ordering/removal were off-limits.
+ * Pinned contracts:
+ *  - the input resolves by accessible name and stays a hidden, multiple,
+ *    type=file input,
+ *  - the SAME DOM node survives App re-renders (regression pin: the retired
+ *    key={Date.now()} remounted it on every render, so a pick made against
+ *    a detached node — SSE ticks are routine while the OS chooser is open —
+ *    could be silently dropped; improve run BR 2026-12-07),
+ *  - the sheet's Upload button actually reaches this input (prop + ref
+ *    wiring) — the integration seam the hook-level tests stub out.
+ *
+ * Upload BEHAVIOR (parsing, persistence, dialogs, error paths) is covered in
+ * hooks/management/useCharacterManagement.test.js — not re-tested here.
  */
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import App from './App.jsx';
 
@@ -156,6 +158,8 @@ vi.mock('./components/common/Subscriber.jsx', () => ({
 
 // --- Helpers (mirrored from App.state-transitions.test.jsx) ---
 
+const UPLOAD_INPUT_LABEL = 'Upload character JSON files (multiple allowed)';
+
 function setLocalhost(hostname) {
   Object.defineProperty(window, 'location', {
     value: { hostname, reload: vi.fn() },
@@ -243,43 +247,32 @@ describe('App hidden import input (aria-label pin)', () => {
     document.title = '';
   });
 
-  it('names the hidden multi-file import input and keeps it the first input', async () => {
+  it('exposes the hidden multi-file import input by accessible name', async () => {
     render(<App />);
     await selectCampaign();
-    expect(screen.getByTestId('char-sheet')).toBeInTheDocument();
 
-    // testing-library resolves it by its accessible name…
-    const LABEL = 'Upload character JSON files (multiple allowed)';
-    const input = screen.getByLabelText(LABEL);
-    // …and so does the raw attribute selector automation should use.
-    expect(document.querySelector(`input[aria-label="${LABEL}"]`)).toBe(input);
-
-    expect(input.tagName).toBe('INPUT');
+    // The 2026-11-03 QA fix: locators resolve the input by its accessible
+    // name instead of landing on an unnamed invisible element. The input
+    // only exists in the app shell's return, so resolving it also proves
+    // the shell mounted. It stays a hidden, multiple, type=file input.
+    const input = screen.getByLabelText(UPLOAD_INPUT_LABEL);
     expect(input).toHaveAttribute('type', 'file');
     expect(input).toHaveAttribute('multiple');
     expect(input).toHaveAttribute('hidden');
-
-    // The naive-locator hazard is unchanged and deliberate: the input is
-    // still mounted FIRST in the DOM — only its accessible name is new.
-    expect(document.querySelectorAll('input')[0]).toBe(input);
   });
 
   // Stable-node pin (improve run BR 2026-12-07): the retired key={Date.now()}
   // remounted this input on EVERY App render, so a pick made against the
   // detached node (SSE ticks are routine while the OS chooser is open) could
-  // be silently dropped. The node must now survive re-renders — proven by an
-  // expando on the DOM element that a rerender cannot wash off.
+  // be silently dropped. A remount detaches the old node, so the query below
+  // answers with a different reference — the spy's distinct timestamps make
+  // the pre-fix failure mode deterministic instead of same-millisecond-flaky.
   it('keeps the SAME upload input node across App re-renders', async () => {
     const { rerender } = render(<App />);
     await selectCampaign();
 
-    const LABEL = 'Upload character JSON files (multiple allowed)';
-    const input = screen.getByLabelText(LABEL);
-    input.dataset.stabilityProbe = 'same-node';
+    const input = screen.getByLabelText(UPLOAD_INPUT_LABEL);
 
-    // Distinct render timestamps: pre-fix these two renders produced two
-    // different keys and React replaced the node; post-fix the key prop is
-    // gone and the identical DOM element answers both queries.
     let stamp = 1_000_000;
     const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => (stamp += 1000));
     await act(async () => {
@@ -287,8 +280,25 @@ describe('App hidden import input (aria-label pin)', () => {
     });
     nowSpy.mockRestore();
 
-    expect(document.querySelectorAll(`input[aria-label="${LABEL}"]`)).toHaveLength(1);
-    expect(screen.getByLabelText(LABEL)).toBe(input);
-    expect(input.dataset.stabilityProbe).toBe('same-node');
+    expect(screen.getByLabelText(UPLOAD_INPUT_LABEL)).toBe(input);
+  });
+
+  // The seam the hook-level tests stub out: useCharacterManagement.test.js
+  // proves handleUploadClick calls inputRef.current.click() against a FAKE
+  // ref. This proves the REAL wiring — the sheet's Upload button prop and
+  // the input's ref — so the button can never silently die while both
+  // endpoint tests still pass.
+  it('opens the hidden import input when the sheet Upload button is clicked', async () => {
+    render(<App />);
+    await selectCampaign();
+
+    const input = screen.getByLabelText(UPLOAD_INPUT_LABEL);
+    const clickSpy = vi.spyOn(input, 'click');
+
+    fireEvent.click(
+      within(screen.getByTestId('char-sheet')).getByRole('button', { name: 'Upload' }),
+    );
+
+    expect(clickSpy).toHaveBeenCalledTimes(1);
   });
 });

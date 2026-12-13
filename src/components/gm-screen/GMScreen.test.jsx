@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-13
 // GMScreen container: composes the three sections over the shared store
 // (zero WRITES — a fetch spy proves no POST/PUT/DELETE ever leaves the
 // view; the GETs are the two quick-reference JSONs + the spell-overlay
@@ -12,7 +12,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import GMScreen from './GMScreen.jsx';
 import { subscribeToSSE } from '../../services/ui/sseClient.js';
 import { clearDataCache } from '../../services/ui/dataLoader.js';
-import { makePartyMember, seedCharStore, clearGMScreenStores, CAMPAIGN } from './gm-test-utils.jsx';
+import { makePartyMember, clearGMScreenStores, CAMPAIGN } from './gm-test-utils.jsx';
 
 vi.mock('../../services/ui/sseClient.js', () => ({
     subscribeToSSE: vi.fn(() => vi.fn()),
@@ -65,9 +65,8 @@ afterEach(() => {
 });
 
 describe('GMScreen', () => {
-    it('renders the three sections and only computedStats party members', async () => {
+    it('composes the three sections and filters the roster to computedStats members', async () => {
         const spy = stubReferenceFetch();
-        seedCharStore('Aragorn', { currentHitPoints: 12, activeConditions: ['poisoned'] });
         render(
             <GMScreen
                 characters={[
@@ -77,14 +76,15 @@ describe('GMScreen', () => {
                 campaignName={CAMPAIGN}
             />
         );
+        // All three sections render (container composition).
         expect(screen.getByRole('heading', { name: /GM Screen/ })).toBeInTheDocument();
-        expect(screen.getByRole('row', { name: /Aragorn/ })).toHaveTextContent('12 / 30');
-        expect(screen.queryByText('GhostSheet')).not.toBeInTheDocument();
-        await waitFor(() => expect(screen.getByText('Blinded')).toBeInTheDocument());
         expect(screen.getByRole('heading', { name: /In Play/ })).toBeInTheDocument();
-        // The view is pure presentation: nothing it renders is a control that
-        // writes, and every request is a GET (two /data JSONs + the overlay
-        // mount fetch) — zero POST/PUT/DELETE ever leaves the panel.
+        await waitFor(() => expect(screen.getByText('Blinded')).toBeInTheDocument());
+        // Roster filter: a computedStats member renders; a raw entry is skipped.
+        expect(screen.getByRole('row', { name: /Aragorn/ })).toBeInTheDocument();
+        expect(screen.queryByText('GhostSheet')).not.toBeInTheDocument();
+        // Pure presentation: every request is a GET (two /data JSONs + the
+        // overlay mount fetch) — zero POST/PUT/DELETE ever leaves the panel.
         await waitFor(() => expect(spy).toHaveBeenCalledTimes(3));
         const writes = spy.mock.calls.filter(([, init]) => init && init.method && init.method !== 'GET');
         expect(writes).toHaveLength(0);
@@ -125,7 +125,12 @@ describe('GMScreen', () => {
     it('rides the ONE shared SSE lane per campaign and unsubscribes on unmount', () => {
         stubReferenceFetch();
         const { unmount } = render(<GMScreen characters={[makePartyMember()]} campaignName={CAMPAIGN} />);
+        // ONE shared lane: exactly one subscription, keyed by the campaign name.
+        expect(subscribeToSSE).toHaveBeenCalledTimes(1);
         expect(subscribeToSSE).toHaveBeenCalledWith(CAMPAIGN, expect.any(Function));
+        const unsubscribe = subscribeToSSE.mock.results[0].value;
         unmount();
+        // No SSE leak: the teardown the lane handed back fires on unmount.
+        expect(unsubscribe).toHaveBeenCalledTimes(1);
     });
 });

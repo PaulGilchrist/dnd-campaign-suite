@@ -1,71 +1,78 @@
-// @maintained-by-ai 2026-11-02
-// Campaign-type lane on the sidebar: an arena battle strips campaign-only
-// planning views out of the nav (fight sandbox), while starter and standard
-// campaigns keep the full nav. Header chips name the non-standard types so
-// every tab sees what kind of campaign it opened; standard shows no chip.
-import { render } from '@testing-library/react';
+// @maintained-by-ai 2026-12-12
+// Campaign-type lane on the sidebar: an arena battle strips the campaign-only
+// planning views out of the nav (fight sandbox) while keeping the in-combat
+// surfaces, and the header chip names the type. Non-arena types keep the full
+// nav; only types with a badge entry (starter) get a chip — standard shows none.
+import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import Sidebar from './Sidebar.jsx';
 
-const ARENA_HIDDEN = ['Drafts', 'Factions', 'Inventory', 'Notes', 'Quest Board', 'Quests', 'Sessions', 'Settlements'];
-const ARENA_KEPT = ['Encounters', 'Initiative', 'Log', 'Maps', 'Music', 'NPCs', 'Rules', 'Admin'];
+// Every arenaHidden entry of sidebarNav.js NAV_ITEMS — the planning views an
+// arena battle must strip. Role-based exact-name queries keep 'Quests' and
+// 'Quest Board' distinct (a nav text scan could not).
+const ARENA_HIDDEN = ['Chronicle', 'Drafts', 'Factions', 'Inventory', 'Notes', 'Quest Board', 'Quests', 'Sessions', 'Settlements'];
+// The surfaces an arena keeps — gmScreen is the deliberate in-combat lookup
+// (party saves/status, not campaign planning); Rules/Help are openers and
+// Admin the GM footer row.
+const ARENA_KEPT = ['Encounters', 'GM Screen', 'Initiative', 'Log', 'Maps', 'Music', 'NPCs', 'Rules', 'Admin'];
 
 function createProps(overrides = {}) {
-  const handler = () => vi.fn();
   return {
-    campaignName: 'qa-arena',
+    campaignName: 'Test Campaign',
     characters: [],
     activeCharacter: null,
     isLocalhost: true,
-    onBackToCampaigns: handler(),
-    onAddCharacter: handler(),
-    onCharacterClick: handler(),
-    onEncounterClick: handler(),
-    onFactionsClick: handler(),
-    onInitiativeClick: handler(),
-    onMapsClick: handler(),
-    onMusicClick: handler(),
-    onNotesClick: handler(),
-    onQuestsClick: handler(),
-    onQuestBoardClick: handler(),
-    onNPCsClick: handler(),
-    onSessionsClick: handler(),
-    onInventoryClick: handler(),
-    onSettlementsClick: handler(),
-    onCampaignBuilderClick: handler(),
-    onLogClick: handler(),
-    onRepairClick: handler(),
+    onBackToCampaigns: vi.fn(),
+    onAddCharacter: vi.fn(),
+    onCharacterClick: vi.fn(),
+    onEncounterClick: vi.fn(),
+    onFactionsClick: vi.fn(),
+    onGMScreenClick: vi.fn(),
+    onInitiativeClick: vi.fn(),
+    onMapsClick: vi.fn(),
+    onMusicClick: vi.fn(),
+    onNotesClick: vi.fn(),
+    onNPCsClick: vi.fn(),
+    onQuestsClick: vi.fn(),
+    onQuestBoardClick: vi.fn(),
+    onSessionsClick: vi.fn(),
+    onInventoryClick: vi.fn(),
+    onSettlementsClick: vi.fn(),
+    onCampaignBuilderClick: vi.fn(),
+    onChronicleClick: vi.fn(),
+    onLogClick: vi.fn(),
+    onHelpClick: vi.fn(),
+    onRepairClick: vi.fn(),
     ...overrides,
   };
 }
 
 describe('Sidebar campaign-type gating', () => {
-  it('hides campaign-only views and shows the Arena chip when campaignType is arena', () => {
-    const { container } = render(<Sidebar {...createProps({ campaignType: 'arena' })} />);
+  it('arena strips campaign-only planning views, keeps the in-combat surfaces, and shows the Arena chip', () => {
+    render(<Sidebar {...createProps({ campaignType: 'arena' })} />);
     for (const label of ARENA_HIDDEN) {
-      expect(container.querySelector('nav')?.textContent).not.toContain(label);
+      expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument();
     }
     for (const label of ARENA_KEPT) {
-      expect(container.querySelector('nav')?.textContent).toContain(label);
+      expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
     }
-    const badge = container.querySelector('.sidebar-campaign-badge--arena');
-    expect(badge).toHaveTextContent('Arena Battle');
+    // The chip label is unique to the arena badge entry, so the text pins the
+    // variant the modifier class would otherwise have to.
+    expect(screen.getByText('Arena Battle')).toBeInTheDocument();
   });
 
-  it('keeps the full nav and shows the Starter chip when campaignType is starter', () => {
-    const { container } = render(<Sidebar {...createProps({ campaignName: 'qa-starter', campaignType: 'starter' })} />);
+  it.each([
+    ['starter', 'Starter Adventure'],
+    ['standard', null],
+  ])('non-arena (%s): keeps the full nav, chips only when the type has one', (campaignType, chipLabel) => {
+    const { container } = render(<Sidebar {...createProps({ campaignType })} />);
     for (const label of ARENA_HIDDEN) {
-      expect(container.querySelector('nav')?.textContent).toContain(label);
+      expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
     }
-    const badge = container.querySelector('.sidebar-campaign-badge--starter');
-    expect(badge).toHaveTextContent('Starter Adventure');
-  });
-
-  it('renders the full nav with no type chip for standard (default) campaigns', () => {
-    const { container } = render(<Sidebar {...createProps()} />);
-    expect(container.querySelector('.sidebar-campaign-badge')).not.toBeInTheDocument();
-    for (const label of ARENA_HIDDEN) {
-      expect(container.querySelector('nav')?.textContent).toContain(label);
+    if (chipLabel) {
+      expect(screen.getByText(chipLabel)).toBeInTheDocument();
+    } else {
+      expect(container.querySelector('.sidebar-campaign-badge')).not.toBeInTheDocument();
     }
   });
 });

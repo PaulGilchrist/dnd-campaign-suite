@@ -1,10 +1,23 @@
-// @maintained-by-ai 2026-11-10
-// Regression tests for the 2026-11-10 improvement: buildRuntimeConditions must
-// never crash on a malformed activeConditions row. GB incident: one object
-// entry (key.charAt is not a function) froze the ENTIRE Initiative view to
-// zero cards in every tab with no error-boundary message. The label path now
-// defends via String() (mirroring the cs.key idiom), so a stray object/number
-// entry renders a sanitized label and the board keeps rendering.
+// @maintained-by-ai 2026-12-13
+// Behavioral coverage for displayCreatureUtils.js:
+//  1. buildRuntimeConditions — maps the runtime activeConditions bucket to
+//     badge rows, merging activeConditionMeta dc/ability and combatSummary-row
+//     labels; crash-proof against malformed rows (2026-11-10 GB incident: one
+//     object entry — key.charAt is not a function — froze the ENTIRE
+//     Initiative view to zero cards in every tab; the label path now defends
+//     via String(), so a stray entry renders a sanitized label and the board
+//     keeps rendering).
+//  2. buildPlayerDisplayFields hpPending settle gate (2026-11-16 XB) — while
+//     BOTH the runtime hitPoints bucket and the roster character's own
+//     hitPoints are absent (an SSE-replayed board paints before the
+//     rules-engine enrichment resolves) the `?? 0` fallback is fabricated, so
+//     the row is flagged hpPending and CreatureHp can disable the HP input
+//     instead of showing a misleading live 0. Data-derived flip, never a
+//     timer. Adjacent coverage lives elsewhere and is NOT duplicated here:
+//     CreatureHp.test.jsx owns the component's consumption of the flag, and
+//     createCreatureHandlers.hp-zero-fresh-bucket.test.js owns the
+//     fresh-bucket AT-MAX face of resolvePlayerHpTruth ({hitPoints:max}, no
+//     currentHitPoints → hpPending false).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
@@ -24,54 +37,41 @@ beforeEach(() => {
     getRuntimeValue.mockReset();
 });
 
-describe('buildRuntimeConditions — well-formed rows (byte-unchanged face)', () => {
-    it('maps bare string keys to capitalized labels with stable ids', () => {
-        stubRuntime({ activeConditions: ['poisoned', 'prone'] });
+describe('buildRuntimeConditions — well-formed rows', () => {
+    it('maps bare string keys to capitalized labels with stable ids; speed_zero keeps its special label', () => {
+        stubRuntime({ activeConditions: ['poisoned', 'prone', 'speed_zero'] });
         const result = buildRuntimeConditions({ name: LOOKUP }, LOOKUP);
         expect(result).toEqual([
             { id: 'runtime-poisoned-0', key: 'poisoned', label: 'Poisoned', dc: 0, ability: 'con' },
             { id: 'runtime-prone-1', key: 'prone', label: 'Prone', dc: 0, ability: 'con' },
+            { id: 'runtime-speed_zero-2', key: 'speed_zero', label: 'Speed 0', dc: 0, ability: 'con' },
         ]);
     });
 
-    it('keeps the speed_zero special-case label', () => {
-        stubRuntime({ activeConditions: ['speed_zero'] });
-        const [entry] = buildRuntimeConditions({ name: LOOKUP }, LOOKUP);
-        expect(entry.label).toBe('Speed 0');
-    });
-
-    it('merges activeConditionMeta dc/ability and CS-row labels', () => {
+    it('meta dc/ability rides the row; a matching combatSummary condition supplies label/dc/ability', () => {
         stubRuntime({
             activeConditions: ['poisoned', 'frightened'],
             activeConditionMeta: { poisoned: { dc: 13, ability: 'con' } },
         });
         const creature = { name: LOOKUP, conditions: [{ key: 'FRIGHTENED', label: 'Frightened (source)', dc: 11, ability: 'wis' }] };
         const [poisoned, frightened] = buildRuntimeConditions(creature, LOOKUP);
-        expect(poisoned.dc).toBe(13);
-        expect(frightened.label).toBe('Frightened (source)');
-        expect(frightened.dc).toBe(11);
-        expect(frightened.ability).toBe('wis');
+        expect(poisoned).toMatchObject({ label: 'Poisoned', dc: 13, ability: 'con' });
+        expect(frightened).toMatchObject({ label: 'Frightened (source)', dc: 11, ability: 'wis' });
     });
 });
 
 describe('buildRuntimeConditions — malformed rows (crash-proof face)', () => {
-    it('does not throw on an object entry and still maps every other entry', () => {
-        stubRuntime({ activeConditions: ['poisoned', { key: 'x', name: 'Prone' }, 'stunned'] });
+    it('renders sanitized labels for non-string entries (number, object) and keeps mapping the rest', () => {
+        stubRuntime({ activeConditions: ['poisoned', 7, { key: 'x', name: 'Prone' }, 'stunned'] });
         let result;
         expect(() => { result = buildRuntimeConditions({ name: LOOKUP }, LOOKUP); }).not.toThrow();
-        expect(result).toHaveLength(3);
+        expect(result).toHaveLength(4);
         expect(result[0].label).toBe('Poisoned');
-        expect(result[2].label).toBe('Stunned');
-        // Sanitized label for the object entry — a string, never a crash.
-        expect(typeof result[1].label).toBe('string');
-        expect(result[1].label.length).toBeGreaterThan(0);
-    });
-
-    it('does not throw on number entries', () => {
-        stubRuntime({ activeConditions: [7, 'prone'] });
-        const result = buildRuntimeConditions({ name: LOOKUP }, LOOKUP);
-        expect(result[0].label).toBe('7');
-        expect(result[1].label).toBe('Prone');
+        expect(result[1].label).toBe('7');
+        // The GB incident entry: a sanitized non-empty string, never a crash.
+        expect(typeof result[2].label).toBe('string');
+        expect(result[2].label.length).toBeGreaterThan(0);
+        expect(result[3].label).toBe('Stunned');
     });
 
     it('treats a non-array activeConditions value as empty (never throws)', () => {
@@ -81,30 +81,20 @@ describe('buildRuntimeConditions — malformed rows (crash-proof face)', () => {
 
     it('buildDisplayCreature keeps non-player cards rendering past a malformed row', () => {
         stubRuntime({ activeConditions: [{ key: 'x' }] });
-        const creature = { name: 'Goblin', type: 'monster' };
         let displayed;
-        expect(() => { displayed = buildDisplayCreature(creature, []); }).not.toThrow();
+        expect(() => { displayed = buildDisplayCreature({ name: 'Goblin', type: 'monster' }, []); }).not.toThrow();
         expect(displayed.conditions).toHaveLength(1);
         expect(typeof displayed.conditions[0].label).toBe('string');
     });
 });
 
-// Improvement 2026-11-16 XB: the fresh-mount settle gate. A player row's HP
-// truth is the runtime hitPoints bucket or the roster character's own
-// hitPoints — while BOTH are absent (SSE-replayed board paints before the
-// rules-engine enrichment resolves) the `?? 0` fallback is fabricated and
-// buildPlayerDisplayFields must flag the row hpPending so CreatureHp can
-// disable the HP input instead of showing a misleading live 0. Data-derived
-// flip, never a timer; a baked 1/1 creation bucket is real data (pitfall 37)
-// and settles enabled.
 describe('buildPlayerDisplayFields — hpPending fresh-mount settle flag', () => {
     const row = { name: LOOKUP, type: 'player' };
 
     it('pending while neither the runtime hitPoints bucket nor roster stats carry a max', () => {
         stubRuntime({});
         const fields = buildPlayerDisplayFields(row, LOOKUP, []);
-        expect(fields.hpPending).toBe(true);
-        // The fabricated fallback still rides the object — the gate consumes
+        // The fabricated 0 fallback still rides the object — the gate consumes
         // the flag, not the number.
         expect(fields).toMatchObject({ currentHp: 0, maxHp: 0, hpPending: true });
     });
@@ -113,18 +103,16 @@ describe('buildPlayerDisplayFields — hpPending fresh-mount settle flag', () =>
         stubRuntime({});
         const characters = [{ name: LOOKUP, hitPoints: 143 }];
         const fields = buildPlayerDisplayFields(row, LOOKUP, characters);
-        expect(fields.hpPending).toBe(false);
-        expect(fields).toMatchObject({ maxHp: 143, currentHp: 143 });
+        expect(fields).toMatchObject({ currentHp: 143, maxHp: 143, hpPending: false });
     });
 
-    it('settles on the runtime bucket alone (1/1 creation-bake placeholder stays enabled)', () => {
-        stubRuntime({ hitPoints: 1, currentHitPoints: 1 });
-        const fields = buildPlayerDisplayFields(row, LOOKUP, []);
-        expect(fields.hpPending).toBe(false);
-        expect(fields).toMatchObject({ currentHp: 1, maxHp: 1 });
-    });
-
-    it('a real 0-valued runtime max is data, not a pending gap', () => {
+    it('settles on the runtime bucket — the currentHitPoints mirror flows, and a 0-valued max is data, not a gap', () => {
+        // Mirror-distinct values: currentHp must come from currentHitPoints (15),
+        // not the bucket max (20). The 1/1 creation-bake placeholder (pitfall 37)
+        // is the same lane with equal values.
+        stubRuntime({ hitPoints: 20, currentHitPoints: 15 });
+        expect(buildPlayerDisplayFields(row, LOOKUP, [])).toMatchObject({ currentHp: 15, maxHp: 20, hpPending: false });
+        // A baked 0 max settles enabled — the gate tests `== null`, never falsy.
         stubRuntime({ hitPoints: 0 });
         expect(buildPlayerDisplayFields(row, LOOKUP, []).hpPending).toBe(false);
     });

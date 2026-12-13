@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-10
+// @maintained-by-ai 2026-12-13
 // Regression: bug-combat-seam-clears-board-wide-violate-per-creature-ruling —
 // owner ruling (Paul, 2026-11-10, verbatim): "EB join is not a board wide new
 // initiative roll. EB join can be used in the middle of combat and frequently
@@ -8,24 +8,26 @@
 // roll, short rest, or long rest signals old combat ending and new combat
 // beginning for the character making the initiative roll, not for everyone."
 //
-// Consequence proven here (join seams clear NOTHING):
-//   - addMonstersToInitiative (EB "Join Encounter"), on BOTH the live-board
-//     and the fresh-board branch, must leave every already-present creature's
-//     pendingExpirations (until:'combat' clocks, dominated queues, finite
-//     rider clocks) UNTOUCHED. Joiners are fresh, so even per-joiner sweeps
-//     would be no-ops — the lane sweeps nobody.
-//   - loadEncounterToInitiative (saved-encounter load / auto-encounter) — the
-//     pre-fix unconditional board-wide sweepNewCombatClocks call is gone.
-//   - Non-vacuous red: with the SAME seeded store, the real
-//     sweepNewCombatClocks DOES evict the until:'combat' entries (a
-//     reintroduced join-seam sweep would visibly wipe them), while
-//     sweepRestClocks (rest seam) now sweeps ONLY the resting creature's own
-//     store — the offender for the rest lane was the unscoped all-stores call.
+// Laws pinned here:
+//   1. Join (BOTH branches) and whole-board load sweep NOBODY: every
+//      already-present creature's pendingExpirations / activeConditions /
+//      activeBuffs stay byte-untouched, clearExpirationEffects is never
+//      called, and no combat-scoped sweep row is logged. (The pre-fix
+//      unconditional board-wide sweepNewCombatClocks calls on these seams
+//      are gone from encounterToInitiative.js.)
+//   2. Non-vacuous red: the SAME seeded bytes DO vanish under the real
+//      board-wide sweepNewCombatClocks, while sweepRestClocks sweeps ONLY
+//      the resting creature's store — a reintroduced join-seam sweep cannot
+//      hide behind dead fixtures. Per zoneDurationClock.test.js's ownership
+//      split, real-sweeper eviction + store scoping are owned HERE (that
+//      file owns the wrappers' gates / delegation args / log copy against a
+//      mocked queue).
 //
-// Mock doctrine mirrors sibling encounterToInitiative.test.js (which loaded
-// zoneDurationClock + expirationQueue UNMOCKED against a runtime-store stub).
-// clearExpirationEffects is stubbed as the eviction spy so "was this entry
-// swept" is observable as a call, not just a byte diff.
+// Mock doctrine mirrors sibling encounterToInitiative.test.js: the runtime
+// store is a live Map (sweeps evict exactly like the real client store),
+// zoneDurationClock + expirationQueue load UNMOCKED, and clearExpirationEffects
+// is stubbed as the eviction spy so "was this entry swept" is observable as a
+// call, not just a byte diff.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -84,10 +86,10 @@ import { sweepNewCombatClocks, sweepRestClocks } from '../rules/effects/zoneDura
 const CAMPAIGN = 'TestCampaign';
 const WOLF = [{ name: 'Wolf', qty: 1, armor_class: 13, hit_points: 11 }];
 
-// Creature A (already on the board / off-board party) seeded state:
-// a combat-scoped clock, a finite rider clock, and a dominated queue entry
-// living in a THIRD creature's store. These are the bytes the ruling says a
-// join must never touch.
+// Victim state already on the board / off-board party: a combat-scoped clock,
+// a finite rider clock, and a dominated queue entry living in a THIRD
+// creature's store. These are the bytes the ruling says a join must never
+// touch — and the bytes the real sweeper proofs below prove CAN be evicted.
 const COMBAT_CLOCK = { target: 'Thorin', effects: [{ type: 'condition', condition: 'poisoned' }], appliedRound: 1, expiryRounds: null, expireOnCreatureName: null, until: 'combat' };
 const RIDER_CLOCK = { target: 'Thorin', effects: [{ type: 'condition', condition: 'dazed' }], appliedRound: 1, expiryRounds: 2, expireOnCreatureName: null };
 const DOMINATED_QUEUE = { target: 'Thorin', effects: [{ type: 'dominated', effect: 'dominated', duration: '1 minute' }], appliedRound: 1, expiryRounds: null, expireOnCreatureName: null, until: 'combat' };
@@ -109,6 +111,16 @@ const victimsUntouched = () => {
   expect(addEntry.mock.calls.filter(([, e]) => (e?.description || '').includes('combat-scoped'))).toEqual([]);
 };
 
+// The board a mid-combat join lands onto. The join lane cloneDeeps it before
+// mutating, so this const is never written through.
+const LIVE_BOARD = {
+  round: 3,
+  creatures: [
+    { name: 'Thorin', type: 'player', initiative: '18' },
+    { name: 'Goblin', type: 'npc', initiative: '12' },
+  ],
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
   store.clear();
@@ -117,53 +129,61 @@ beforeEach(() => {
   loadCombatSummary.mockResolvedValue(null);
 });
 
-describe('EB Join is never a board-wide clear seam (owner ruling 2026-11-10)', () => {
-  it('addMonstersToInitiative onto a LIVE board preserves every present creature until the joiner rows land', async () => {
+describe('EB Join / encounter load is never a board-wide clear seam (owner ruling 2026-11-10)', () => {
+  // One parameterized law across the three production entry points. Each case
+  // first proves the seam itself LANDED (the no-sweep assertion below is then
+  // non-vacuous), then that every present creature's state is untouched.
+  it.each([
+    {
+      lane: 'join onto a LIVE board (mid-combat reinforcements)',
+      run: async () => {
+        loadCombatSummary.mockResolvedValue(LIVE_BOARD);
+        return addMonstersToInitiative(WOLF, [], CAMPAIGN);
+      },
+      expectSeamLanded: (board) => {
+        expect(board.creatures.map((c) => c.name)).toContain('Wolf');
+        expect(board.round).toBe(3); // the round the live board was already on
+      },
+    },
+    {
+      lane: 'join onto a FRESH board (no combat yet — joiners are fresh)',
+      run: async () => {
+        loadCombatSummary.mockResolvedValue(null);
+        return addMonstersToInitiative(WOLF, [], CAMPAIGN);
+      },
+      expectSeamLanded: (board) => {
+        expect(board.creatures.map((c) => c.name)).toContain('Wolf');
+        expect(board.round).toBe(1);
+      },
+    },
+    {
+      lane: 'loadEncounterToInitiative (saved-encounter load / auto-encounter)',
+      run: () => loadEncounterToInitiative(WOLF, [], CAMPAIGN),
+      expectSeamLanded: ({ combatSummary }) => {
+        expect(combatSummary.creatures.map((c) => c.name)).toContain('Wolf');
+        expect(combatSummary.round).toBe(1);
+      },
+    },
+  ])('$lane leaves every present creature untouched', async ({ run, expectSeamLanded }) => {
     seedVictims();
-    loadCombatSummary.mockResolvedValue({
-      round: 3,
-      creatures: [
-        { name: 'Thorin', type: 'player', initiative: '18' },
-        { name: 'Goblin', type: 'npc', initiative: '12' },
-      ],
-    });
 
-    const board = await addMonstersToInitiative(WOLF, [], CAMPAIGN);
+    const result = await run();
 
-    // The join itself landed (mid-combat reinforcement semantics)…
-    expect(board.creatures.map((c) => c.name)).toContain('Wolf');
-    expect(board.round).toBe(3);
-    // …while victim state is byte-untouched.
+    expectSeamLanded(result);
     victimsUntouched();
   });
 
-  it('addMonstersToInitiative on the fresh-board branch also sweeps nobody (joiners are fresh)', async () => {
-    seedVictims();
-    loadCombatSummary.mockResolvedValue(null);
-
-    await addMonstersToInitiative(WOLF, [], CAMPAIGN);
-
-    victimsUntouched();
-  });
-
-  it('loadEncounterToInitiative (saved-encounter load / auto-encounter) clears nothing of the party', async () => {
-    seedVictims();
-
-    await loadEncounterToInitiative(WOLF, [], CAMPAIGN);
-
-    victimsUntouched();
-  });
-
-  // Non-vacuous red: the same seeded bytes DO vanish when a board-wide sweep
-  // runs — a reintroduced join-seam sweep cannot hide behind dead fixtures.
-  it('the real sweepNewCombatClocks would evict these entries if a join seam called it', async () => {
+  // Non-vacuous red #1: the same seeded bytes DO vanish when the real
+  // board-wide sweep runs — a reintroduced join-seam sweep cannot hide behind
+  // dead fixtures. Finite rider clocks survive any sweep seam.
+  it('the real board-wide sweepNewCombatClocks evicts these until:combat entries', async () => {
     seedVictims();
 
     const swept = await sweepNewCombatClocks(CAMPAIGN);
 
     expect(swept).toBe(2); // Thorin's until:combat clock + MindFlayer's dominated queue
     expect(clearExpirationEffects).toHaveBeenCalledTimes(2);
-    expect(store.get('Thorin|pendingExpirations')).toEqual([RIDER_CLOCK]); // finite rider clock survives any way
+    expect(store.get('Thorin|pendingExpirations')).toEqual([RIDER_CLOCK]);
     expect(store.get('MindFlayer|pendingExpirations')).toEqual([]);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
       automationType: 'enforcement_clock_expired',
@@ -171,7 +191,10 @@ describe('EB Join is never a board-wide clear seam (owner ruling 2026-11-10)', (
     }));
   });
 
-  it('sweepRestClocks (rest seam) sweeps ONLY the resting creature store — foreign queues survive', async () => {
+  // Non-vacuous red #2: the rest seam is scoped to the resting creature's own
+  // store — the pre-fix offender for the rest lane was the unscoped all-stores
+  // call; foreign queues must survive a rest sweep untouched.
+  it('sweepRestClocks sweeps ONLY the resting creature store — foreign queues survive', async () => {
     seedVictims();
 
     const swept = await sweepRestClocks(CAMPAIGN, 'short', 'Thorin');

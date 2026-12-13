@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-07
+// @maintained-by-ai 2026-12-13
 // attackRiderHandler.buildRiderEffect REPEAT-SAVE DESCRIPTOR lane
 // (bug-devious-strikes-poison-repeat-save-never-fires): options authored
 // `repeatingSave: true` (Devious Strikes Poison/Knock Out, Cunning Strike
@@ -6,12 +6,16 @@
 // but previously stamped only the BOOLEAN — the generic turn-END roller
 // (repeatSaveService.applyRepeatSaveTurnEnd) filters `te.repeatSave` OBJECTS,
 // so the advertised repeat save never fired and the condition never ended on
-// a success. This file pins (1) the exact descriptor bytes buildRiderEffect
-// now emits, (2) eviction on save success, (3) inertness for non-repeating
-// options, and (4) the live integration: the rider-shaped te, walked through
-// the REAL applyRepeatSaveTurnEnd, rolls the repeat save at the holder's turn
-// end and evicts te + condition on success. Mocking mirrors the sibling
-// daze-expiry / repeatSaveService ledgers. Deterministic, no RNG.
+// a success. This file pins the writer→consumer contract: (1) a failed save
+// on a repeatingSave option stamps the exact consumer descriptor beside the
+// authored boolean, and (2) that handler-produced te, walked through the REAL
+// applyRepeatSaveTurnEnd, fires the repeat save at the holder's turn end and
+// strips te + condition on success. Owned elsewhere: the non-repeating
+// negative face and the primary-save SUCCESS eviction by
+// attackRiderHandler.save-success-eviction.test.js (its full-shape toEqual
+// pins `repeatingSave: false` with the repeatSave key absent, and eviction is
+// content-agnostic); the repeat-save FAIL leg and exact log-envelope bytes by
+// repeatSaveService.test.js. Deterministic, no RNG.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { applyRiderOption } from './attackRiderHandler.js';
@@ -20,11 +24,9 @@ import { applyRiderOption } from './attackRiderHandler.js';
 
 const CAMPAIGN = 'campaign';
 const SAVE_DC = 15; // canonical live Devious Strikes DC (8 + DEX mod + PB)
-const STAMP_MS = 1761000000000;
 
 const store = {};
 const logs = [];
-const prompts = [];
 const pcQueue = [];
 const diceQueue = [];
 
@@ -55,8 +57,7 @@ vi.mock('../../../ui/logService.js', () => ({
 // the live-resolved ability DC the primary save already used.
 vi.mock('../../../automation/common/savePrompt.js', () => ({
     buildSaveDc: vi.fn(() => SAVE_DC),
-    createSaveListener: vi.fn((campaignName, cfg) => {
-        prompts.push(cfg);
+    createSaveListener: vi.fn(() => {
         const next = pcQueue.shift();
         if (!next) throw new Error('repeat-save descriptor test: unstubbed save prompt resolution');
         return { promise: Promise.resolve(next) };
@@ -134,17 +135,6 @@ const KNOCK_OUT_OPTION = {
     repeatingSave: true,
 };
 
-const TRIP_OPTION = {
-    name: 'Trip',
-    cost: '1d6',
-    effect: 'prone',
-    saveType: 'DEX',
-    saveDc: 'ability',
-    saveAbility: 'DEX',
-    condition: 'prone',
-    sizeLimit: 'large_or_smaller',
-};
-
 function makeAction(option) {
     return {
         name: 'Devious Strikes',
@@ -167,89 +157,55 @@ function makePlayerStats() {
     };
 }
 
-function installStore() {
-    store['campaign.targetEffects'] = [];
-    store['Goblin.activeConditions'] = [];
-}
-
 const FAILED = { success: false, roll: 5, total: 7, saveBonus: 2 };
-const SUCCEEDED = { success: true, roll: 18, total: 20, saveBonus: 2 };
 
 function poisonTe() {
     return store['campaign.targetEffects'].find(te => te.option === 'Poison');
 }
 
 let dice;
-let nowSpy;
 let consoleSpy;
 
 beforeEach(() => {
     for (const k of Object.keys(store)) delete store[k];
     logs.length = 0;
-    prompts.length = 0;
     pcQueue.length = 0;
     diceQueue.length = 0;
-    installStore();
+    store['campaign.targetEffects'] = [];
+    store['Goblin.activeConditions'] = [];
     dice = vi.spyOn(Math, 'random').mockImplementation(() => {
         const n = diceQueue.shift();
         if (n == null) throw new Error('repeat-save descriptor test: unstubbed d20 roll');
         return (n - 1) / 20;
     });
-    nowSpy = vi.spyOn(Date, 'now').mockReturnValue(STAMP_MS);
     consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 
 afterEach(() => {
     dice.mockRestore();
-    nowSpy.mockRestore();
     consoleSpy.mockRestore();
 });
 
 describe('attackRiderHandler — repeatingSave options stamp the turn-END consumer descriptor', () => {
     beforeEach(() => {
-        pcQueue.push(FAILED); // rider's primary save FAILS (canonical -19 dial face)
+        pcQueue.push(FAILED); // rider's primary save FAILS (canonical -19 dial face) → grant stands
     });
 
-    it('Poison failed save stamps repeatSave OBJECT (saveType CON, resolved DC, lowercase condition) beside the authored boolean', async () => {
+    it.each([
+        { label: 'Poison', option: POISON_OPTION, condition: 'poisoned' },
+        { label: 'Knock Out', option: KNOCK_OUT_OPTION, condition: 'unconscious' },
+    ])('$label failed save stamps the repeatSave OBJECT (saveType CON, resolved DC, lowercase condition) beside the authored boolean', async ({ option, condition }) => {
+        await applyRiderOption(makeAction(option), makePlayerStats(), CAMPAIGN, 'Goblin', [option.name]);
+
+        expect(store['Goblin.activeConditions']).toEqual([condition]);
+        const te = store['campaign.targetEffects'].find(t => t.option === option.name);
+        expect(te.repeatingSave).toBe(true); // authored boolean kept
+        expect(te.repeatSave).toEqual({ saveType: 'CON', dc: SAVE_DC, condition });
+    });
+
+    it('the handler-stamped te, consumed by the REAL applyRepeatSaveTurnEnd at the holder turn-END, rolls the repeat CON save and strips te + poisoned on success', async () => {
         await applyRiderOption(makeAction(POISON_OPTION), makePlayerStats(), CAMPAIGN, 'Goblin', ['Poison']);
-
-        expect(store['Goblin.activeConditions']).toEqual(['poisoned']);
-        expect(poisonTe().repeatingSave).toBe(true); // authored boolean kept
-        expect(poisonTe().repeatSave).toEqual({ saveType: 'CON', dc: SAVE_DC, condition: 'poisoned' });
-    });
-
-    it('Knock Out failed save stamps the repeatSave OBJECT for unconscious (its copy says "repeats save at end of each turn")', async () => {
-        pcQueue[0] = FAILED;
-        await applyRiderOption(makeAction(KNOCK_OUT_OPTION), makePlayerStats(), CAMPAIGN, 'Goblin', ['Knock Out']);
-
-        expect(store['Goblin.activeConditions']).toEqual(['unconscious']);
-        const te = store['campaign.targetEffects'].find(t => t.option === 'Knock Out');
-        expect(te.repeatSave).toEqual({ saveType: 'CON', dc: SAVE_DC, condition: 'unconscious' });
-    });
-
-    it('Trip (no repeatingSave) stamps no repeatSave key at all', async () => {
-        pcQueue[0] = FAILED;
-        await applyRiderOption(makeAction(TRIP_OPTION), makePlayerStats(), CAMPAIGN, 'Goblin', ['Trip']);
-
-        const te = store['campaign.targetEffects'].find(t => t.option === 'Trip');
-        expect(te.repeatingSave).toBe(false);
-        expect('repeatSave' in te).toBe(false);
-    });
-
-    it('Poison save SUCCESS evicts the row — no descriptor residue to re-roll', async () => {
-        pcQueue[0] = SUCCEEDED;
-        await applyRiderOption(makeAction(POISON_OPTION), makePlayerStats(), CAMPAIGN, 'Goblin', ['Poison']);
-
-        expect(store['campaign.targetEffects']).toBeUndefined(); // drain-to-evict
-        expect(store['Goblin.activeConditions']).toEqual([]);
-    });
-});
-
-describe('integration — rider-shaped te consumed by applyRepeatSaveTurnEnd at the holder turn-END', () => {
-    it('repeat CON save success strips te + poisoned and logs the eviction', async () => {
-        pcQueue.push(FAILED); // primary rider save fails → grant stands
-        await applyRiderOption(makeAction(POISON_OPTION), makePlayerStats(), CAMPAIGN, 'Goblin', ['Poison']);
-        expect(poisonTe().repeatSave).toBeTruthy();
+        expect(poisonTe().repeatSave).toBeTruthy(); // precondition: descriptor armed
 
         // Holder repeats the save on its own turn-END (NPC inline lane).
         store.__cs__ = { creatures: [{ name: 'Goblin', type: 'npc', saveBonuses: { con: 3 } }] };
@@ -258,29 +214,11 @@ describe('integration — rider-shaped te consumed by applyRepeatSaveTurnEnd at 
         const out = await applyRepeatSaveTurnEnd(CAMPAIGN, 'Goblin');
 
         expect(out).toEqual({ handled: true, results: [{ effect: 'poisoned', success: true, roll: 14, total: 17 }] });
-        expect(store['campaign.targetEffects']).toBeUndefined(); // drain-to-evict
-        expect(store['Goblin.activeConditions']).toEqual([]);
+        expect(store['campaign.targetEffects']).toBeUndefined(); // drain-to-evict — no residue to re-roll
+        expect(store['Goblin.activeConditions']).toEqual([]); // condition ended on success — the bug's symptom
+        // Exact log-envelope bytes are owned by repeatSaveService.test.js; here
+        // only the descriptor-derived fields prove the handler's te fed the seam.
         const saveRow = logs.find(l => l.rollType === 'save-repeat');
-        expect(saveRow).toMatchObject({ type: 'save_result', targetName: 'Goblin', saveDc: SAVE_DC, success: true });
-        expect(saveRow.description).toContain('Goblin succeeded its repeat CON save (DC 15, rolled 14 + 3 = 17)');
-        expect(logs.some(l => l.type === 'condition' && l.action === 'removed' && l.condition === 'Poisoned')).toBe(true);
-    });
-
-    it('repeat save FAIL keeps te + condition byte-identical (save still owed next turn)', async () => {
-        pcQueue.push(FAILED);
-        await applyRiderOption(makeAction(POISON_OPTION), makePlayerStats(), CAMPAIGN, 'Goblin', ['Poison']);
-        const armedTe = poisonTe();
-        logs.length = 0;
-
-        store.__cs__ = { creatures: [{ name: 'Goblin', type: 'npc', saveBonuses: { con: 3 } }] };
-        diceQueue.push(5); // 5 + 3 = 8 < DC 15 → fail
-
-        const out = await applyRepeatSaveTurnEnd(CAMPAIGN, 'Goblin');
-
-        expect(out).toEqual({ handled: true, results: [{ effect: 'poisoned', success: false, roll: 5, total: 8 }] });
-        expect(store['campaign.targetEffects'][0]).toBe(armedTe); // survivor te identity untouched
-        expect(store['Goblin.activeConditions']).toEqual(['poisoned']);
-        expect(logs.length).toBe(1);
-        expect(logs[0].description).toContain('failed its repeat CON save (DC 15');
+        expect(saveRow).toMatchObject({ targetName: 'Goblin', saveDc: SAVE_DC, saveType: 'CON', success: true });
     });
 });

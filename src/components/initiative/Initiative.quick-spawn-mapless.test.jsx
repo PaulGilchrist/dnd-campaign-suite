@@ -1,24 +1,26 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-13
 // Mapless quick-spawn end-to-end at the Initiative CONTAINER face (roadmap
 // Item 4): mounts with mapName={null} — no active map anywhere — and walks
 // "5 goblins at the door": + Monster → real QuickMonsterSpawn picker (only the
 // bestiary loader is mocked) → search → row → qty → Spawn. The join lane is
-// mocked at the quickMonsterSpawn boundary (its board bytes are owned by
-// quickMonsterSpawn.test.js); this file proves the CONTAINER completes the
-// whole flow with zero errors and no map: the accepted cards re-render, the
-// freshly joined monster is armable through the card's Target select (the
-// mapless fallback-target lane — scoped combatSummary PATCH, no token, no
-// overlay, no navigation), and a Spawn press closes the picker with the press
-// itself — one press = one join = closed dialog (owner ruling 2026-12-07,
-// run BN). One threading
-// leg mounts WITH a mapName to pin the 2026-11-20 CCC token opt-in reaching
-// the service. Boundary mocks mirror initiative.test.jsx.
+// mocked at the quickMonsterSpawn boundary; every leg this file does NOT own
+// is pinned by a stronger sibling: the picker's close-on-press posture (owner
+// ruling 2026-12-07 run BN) by QuickMonsterSpawn.test.jsx, the handler's
+// success/failure branches by createCreatureHandlers.quick-spawn.test.js, and
+// the card Target-select arm lane (map-independent — createCreatureHandlers
+// never reads mapName) by Initiative.modal-target-arm/friendly-fire tests.
+// What remains HERE is the container integration itself: the whole flow
+// completes with zero errors and zero map requests, the accepted cards
+// re-render, and the service receives the exact row/qty/roster with
+// placeToken:false. One threading leg mounts WITH a mapName to pin the
+// container→picker prop thread (Initiative.jsx passes mapName down) so the
+// 2026-11-20 CCC token opt-in reaches the service as placeToken:true.
+// Boundary mocks mirror initiative.test.jsx.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
 import * as combatData from '../../services/encounters/combatData.js';
 import * as mapsService from '../../services/maps/mapsService.js';
-import storage from '../../services/ui/storage.js';
 import { quickSpawnMonster } from '../../services/encounters/quickMonsterSpawn.js';
 import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
 
@@ -216,10 +218,10 @@ describe('Initiative — quick monster spawn (mapless law + token opt-in threadi
 
         // The lane ran through the shared spawn service with the full bestiary
         // row + the exact typed quantity + the roster for the party fan-out.
-        // No active map ⇒ no token affordance ever rendered ⇒ placeToken false.
+        // No active map ⇒ no token affordance ever rendered (checked in the
+        // helper before the press) ⇒ placeToken false.
         expect(quickSpawnMonster).toHaveBeenCalledWith(
             expect.objectContaining({ index: 'goblin', name: 'Goblin' }), 5, props.characters, 'test-campaign', { placeToken: false });
-        expect(screen.queryByLabelText('Place a token near the party on the map')).not.toBeInTheDocument();
         // Accepted board mirrored: all five cards render beside the party.
         for (let n = 1; n <= 5; n++) {
             expect(screen.getByTestId(`creature-card-Goblin ${n}`)).toBeInTheDocument();
@@ -231,40 +233,6 @@ describe('Initiative — quick monster spawn (mapless law + token opt-in threadi
         // picker's type probe) and nothing errored.
         expect(mapsService.loadMaps).not.toHaveBeenCalled();
         expect(errorSpy).not.toHaveBeenCalled();
-    });
-
-    it('a freshly spawned monster arms its target through the card Target select — no token, no map (scoped PATCH lane)', async () => {
-        quickSpawnMonster.mockResolvedValue({ round: 1, creatures: [
-            goblinRow(1, 16), playerRow('Alice', '12'), playerRow('Bob', '9'),
-        ] });
-        await mountTracker();
-        await spawnFiveGoblins();
-        await waitFor(() => expect(screen.getByTestId('target-select-Goblin 1')).toBeInTheDocument());
-
-        fireEvent.change(screen.getByTestId('target-select-Goblin 1'), { target: { value: 'Alice' } });
-
-        // The same scoped combatSummary PATCH lane an established board uses —
-        // arming works with mapName null.
-        expect(storage.patch).toHaveBeenCalledWith('combatSummary',
-            { creatures: [{ name: 'Goblin 1', targetName: 'Alice' }] }, 'test-campaign');
-        expect(errorSpy).not.toHaveBeenCalled();
-    });
-
-    // Owner ruling 2026-12-07 (run BN): a press = one join = CLOSED picker —
-    // the overlay unmounts with the press itself, before the join's network
-    // chain. A rejected join therefore reports through the handler's failure
-    // toast only; the picker never lingers with inline retry copy.
-    it('a rejected spawn still closes the picker at the press, reports via the failure toast, and never mutates the board', async () => {
-        quickSpawnMonster.mockRejectedValue(new Error('combatSummary board write failed'));
-        await mountTracker();
-
-        await spawnFiveGoblins();
-
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-        expect(document.querySelector('.qms-overlay')).toBeNull();
-        expect(quickSpawnMonster).toHaveBeenCalledTimes(1);
-        expect(screen.queryByTestId('creature-card-Goblin 1')).not.toBeInTheDocument();
-        await waitFor(() => expect(screen.getByText('Failed to spawn 5× Goblin')).toBeInTheDocument());
     });
 
     it('with an ACTIVE map the container threads mapName into the picker: the opt-in renders unchecked and a tick rides { placeToken: true }', async () => {

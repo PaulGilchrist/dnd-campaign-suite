@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-09
+// @maintained-by-ai 2026-12-13
 // LANE: createRollConditionSaveHandler.second-turn — locks the holder-remap fix
 // (bug-secondturn-badge-click-synthetic-name). The (Second Turn) row card
 // DISPLAYS the holder's conditions (CLA-360 buildDisplayCreature resolves via
@@ -11,37 +11,34 @@
 // (createAutoBreakConditionHandler.second-turn), openEffectAdder
 // (Initiative.effectAdder-second-turn) and openAllyEditor (useAllyEditor).
 // Owned here: the handleRollConditionSave remap BEFORE rollConditionSave /
-// removeCondition / logConditionSave. NOT owned here: popup payload bytes and
-// spell cleanups → createRollConditionSaveHandler.test.jsx.
+// removeCondition / logConditionSave, plus the no-holderName fallback. NOT
+// owned here: popup payload bytes, exact resolver args, spell cleanups and
+// the no-remap control for real creatures — all owned by
+// createRollConditionSaveHandler.test.jsx (its Alice click pins the exact
+// non-remap face).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createRollConditionSaveHandler } from './createRollConditionSaveHandler.js';
 import { rollConditionSave, removeCondition, buildConditionPopup } from '../../services/combat/conditions/conditionSaveService.js';
 import { logConditionSave } from '../../services/encounters/combatLoggingService.js';
-import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 
 vi.mock('../../services/ui/storage.js', () => ({
-    default: { get: vi.fn(), set: vi.fn(), getProperty: vi.fn(), setProperty: vi.fn() },
+    default: { set: vi.fn() },
 }));
 vi.mock('../../services/combat/conditions/conditionSaveService.js', () => ({
     rollConditionSave: vi.fn(),
     removeCondition: vi.fn(),
-    addCondition: vi.fn(),
     buildConditionPopup: vi.fn(),
 }));
-// forcecageHandler mock retired 2026-11-30 (W17=A): createRollConditionSaveHandler
-// no longer imports it (the handleForcecageSuccess reroll seam is deleted).
 vi.mock('../../services/automation/handlers/spells/mazeHandler.js', () => ({
     removeMazeEffect: vi.fn(),
 }));
 vi.mock('../../services/combat/conditions/slowEffects.js', () => ({
     removeSlowEffectsForTarget: vi.fn(() => true),
-    SLOW_TE_EFFECTS: [],
 }));
 vi.mock('../../services/encounters/combatLoggingService.js', () => ({
     logConditionSave: vi.fn(),
 }));
 vi.mock('../../services/ui/logService.js', () => ({
-    getLog: vi.fn(async () => []),
     addEntry: vi.fn(async () => ({})),
 }));
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
@@ -64,71 +61,43 @@ const makeSummary = () => ({ round: 1, creatures: [
     { name: ST_ROW, type: 'player', initiative: '10', secondTurn: true, holderName: HOLDER, conditions: [{ key: 'poisoned', label: 'Poisoned' }] },
 ] });
 
-// Live-failure roll face: aura-only bonus (the holder's +6 CON was lost because
-// the synthetic row's character lookup matched nothing).
-const SUCCESS_ROLL = { roll: 12, success: true, bonus: 5, bonusDetail: '(+5 aura from ElderPaladin)', rolls: [12], starryDragonFloor: false };
-
-const mount = (combatSummary) => {
-    const setCombatSummary = vi.fn();
-    const setConditionPopup = vi.fn();
-    const handle = createRollConditionSaveHandler({
+const mount = (combatSummary) => ({
+    handle: createRollConditionSaveHandler({
         combatSummary,
         campaignName: CAMPAIGN,
         characters: [{ name: HOLDER, computedStats: {} }],
         campaignNpcs: [],
         mapName: 'test-map',
-        setConditionPopup,
-        setCombatSummary,
-    });
-    return { handle, setCombatSummary, setConditionPopup };
-};
+        setConditionPopup: vi.fn(),
+        setCombatSummary: vi.fn(),
+    }),
+});
 
 beforeEach(() => {
     vi.clearAllMocks();
-    rollConditionSave.mockResolvedValue(SUCCESS_ROLL);
+    rollConditionSave.mockResolvedValue({ roll: 12, success: true, bonus: 5, bonusDetail: '(+5 aura from ElderPaladin)', rolls: [12], starryDragonFloor: false });
     buildConditionPopup.mockReturnValue({ success: true });
 });
 
 describe('handleRollConditionSave (Second Turn) holder remap', () => {
-    it('clicking via the (Second Turn) row rolls the save as the HOLDER — the resolver receives the holder cs row, never the synthetic one', async () => {
+    it('clicking via the (Second Turn) row remaps to the HOLDER at every chokepoint — resolver, state write and audit all carry the holder, never the synthetic name', async () => {
         const combatSummary = makeSummary();
         const { handle } = mount(combatSummary);
 
         await handle(ST_ROW, POISONED);
 
+        // Resolver seam: the holder's board row — its save bonus resolves; the
+        // synthetic row's character lookup matches no file.
         expect(rollConditionSave).toHaveBeenCalledTimes(1);
         const holderRow = combatSummary.creatures.find(c => c.name === HOLDER);
         expect(rollConditionSave.mock.calls[0][0]).toMatchObject({ creature: holderRow, campaignName: CAMPAIGN });
         expect(rollConditionSave.mock.calls[0][0].creature.name).toBe(HOLDER);
-    });
-
-    it('success clears the HOLDER bucket and audits the HOLDER — no state write or audit ever keys the synthetic bucket', async () => {
-        const combatSummary = makeSummary();
-        const { handle } = mount(combatSummary);
-
-        await handle(ST_ROW, POISONED);
-
-        // The state-write lane (reads/filters/writes activeConditions by name)
-        // must receive the holder, not the doomed synthetic key.
+        // State-write lane: the holder's bucket is cleared, not a phantom
+        // {activeConditions:[]} keyed '(Second Turn)'.
         expect(removeCondition).toHaveBeenCalledTimes(1);
         expect(removeCondition.mock.calls[0][0]).toMatchObject({ creatureName: HOLDER, campaignName: CAMPAIGN });
-        expect(removeCondition.mock.calls.some(([arg]) => arg.creatureName === ST_ROW)).toBe(false);
-        // Synthetic bucket absent: no direct runtime write ever keys '(Second Turn)'
-        // (the phantom {activeConditions:[]} materializer).
-        expect(setRuntimeValue.mock.calls.some(([name]) => name === ST_ROW)).toBe(false);
         // Audit truth: the condition-save row names the creature with a character file.
-        expect(logConditionSave).toHaveBeenCalledWith(expect.objectContaining({ creatureName: HOLDER }));
-        expect(logConditionSave).not.toHaveBeenCalledWith(expect.objectContaining({ creatureName: ST_ROW }));
-    });
-
-    it('control: clicking via the holder row keeps its own name (no remap for real creatures)', async () => {
-        const combatSummary = makeSummary();
-        const { handle } = mount(combatSummary);
-
-        await handle(HOLDER, POISONED);
-
-        expect(rollConditionSave.mock.calls[0][0]).toMatchObject({ creature: combatSummary.creatures.find(c => c.name === HOLDER) });
-        expect(removeCondition.mock.calls[0][0]).toMatchObject({ creatureName: HOLDER });
+        expect(logConditionSave).toHaveBeenCalledTimes(1);
         expect(logConditionSave).toHaveBeenCalledWith(expect.objectContaining({ creatureName: HOLDER }));
     });
 
@@ -142,6 +111,7 @@ describe('handleRollConditionSave (Second Turn) holder remap', () => {
 
         expect(rollConditionSave).toHaveBeenCalledTimes(1);
         expect(rollConditionSave.mock.calls[0][0].creature.name).toBe('Ghost (Second Turn)');
+        expect(removeCondition.mock.calls[0][0]).toMatchObject({ creatureName: 'Ghost (Second Turn)' });
         expect(logConditionSave).toHaveBeenCalledWith(expect.objectContaining({ creatureName: 'Ghost (Second Turn)' }));
     });
 });

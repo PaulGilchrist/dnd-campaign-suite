@@ -1,7 +1,12 @@
-// @maintained-by-ai 2026-11-02
+// @maintained-by-ai 2026-12-12
 // First-session checklist: visibility keyed on the starter seed document,
-// steps name the GENERATED entities and deep-link real views, dismiss and
-// completion write NOTHING (pure onboarding).
+// steps name the GENERATED entities and deep-link real views, origin gating
+// hides the GM rows, and dismiss writes NOTHING (pure onboarding).
+// Quest-count live-sync (SSE lanes) is pinned in
+// FirstSessionChecklist.sse-sync.test.jsx; the Admin regenerate step's
+// accessible-name disambiguation lives in
+// campaign-admin/CampaignAdmin.regenerate.test.jsx (stronger: it renders the
+// real two-element context the disambiguation exists for).
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import FirstSessionChecklist from './FirstSessionChecklist.jsx';
@@ -50,24 +55,19 @@ beforeEach(() => {
   loadQuestBoard.mockResolvedValue(BOARD_ROWS);
 });
 
-async function renderChecklist(props = {}) {
-  render(<FirstSessionChecklist campaignName="qa-starter" {...props} />);
-  return null;
-}
-
 describe('FirstSessionChecklist', () => {
   it('renders nothing when the campaign has no starter seed', async () => {
     loadStarterSeed.mockResolvedValue(null);
-    const { container } = render(<FirstSessionChecklist campaignName="test-campaign" />);
+    render(<FirstSessionChecklist campaignName="test-campaign" />);
     await waitFor(() => expect(loadStarterSeed).toHaveBeenCalled());
-    expect(container.querySelector('.campaign-starter-checklist')).toBeNull();
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
   });
 
   it('names the generated entities and deep-links each step into a real view', async () => {
     loadStarterSeed.mockResolvedValue(SEED);
     const onNavigate = vi.fn();
     const onBuildHeroes = vi.fn();
-    await renderChecklist({ onNavigate, onBuildHeroes, isLocalhost: true });
+    render(<FirstSessionChecklist campaignName="qa-starter" onNavigate={onNavigate} onBuildHeroes={onBuildHeroes} isLocalhost />);
 
     await waitFor(() => expect(screen.getByText(/See who lives in Thornhollow/)).toBeInTheDocument());
     expect(screen.getByText(/the portal of Crypt of X through the fog/)).toBeInTheDocument();
@@ -75,7 +75,7 @@ describe('FirstSessionChecklist', () => {
 
     fireEvent.click(screen.getByText('Build your heroes (+ Character)'));
     expect(onBuildHeroes).toHaveBeenCalled();
-    fireEvent.click(screen.getByText('See who lives in Thornhollow'));
+    fireEvent.click(screen.getByText(/See who lives in Thornhollow/));
     expect(onNavigate).toHaveBeenCalledWith('settlements');
     fireEvent.click(screen.getByText(/the portal of Crypt of X through the fog/));
     expect(onNavigate).toHaveBeenCalledWith('mapsManager');
@@ -91,69 +91,28 @@ describe('FirstSessionChecklist', () => {
     expect(onNavigate).toHaveBeenCalledWith('campaignLog');
   });
 
-  // Backlog 2026-11-04 CU: the Admin deep-link step must NOT be findable via a
-  // /Regenerate/i (or /Regenerate Adventure/i) accessible-name query — that
-  // token belongs to the primary Admin ct-btn alone (see the disambiguation
-  // pin in campaign-admin/CampaignAdmin.regenerate.test.jsx).
-  it('the Admin regenerate step disambiguates its accessible name but keeps its visible label', async () => {
-    loadStarterSeed.mockResolvedValue(SEED);
-    const onNavigate = vi.fn();
-    render(<FirstSessionChecklist campaignName="qa-starter" onNavigate={onNavigate} isLocalhost />);
-
-    const step = await screen.findByTestId('starter-step-regenerate');
-    expect(step).toHaveAccessibleName('Open Campaign Admin to re-roll the adventure (keeps Thornhollow)');
-    expect(step.getAttribute('aria-label')).not.toMatch(/Regenerate/i);
-    expect(screen.queryByRole('button', { name: /Regenerate Adventure/i })).not.toBeInTheDocument();
-    // Sighted users still read the original copy.
-    expect(step).toHaveTextContent('Re-roll the adventure anytime — Admin → Regenerate (keeps Thornhollow)');
-    // And the deep link is untouched (criterion: still lands on Admin).
-    fireEvent.click(step);
-    expect(onNavigate).toHaveBeenCalledWith('campaignRepair');
-  });
-
-  it('shows the GM-only betrayal + regenerate rows only on localhost', async () => {
-    loadStarterSeed.mockResolvedValue(SEED);
-    render(<FirstSessionChecklist campaignName="qa-starter" isLocalhost={false} />);
-    await waitFor(() => expect(screen.getByText(/See who lives in Thornhollow/)).toBeInTheDocument());
-    expect(screen.queryByText(/Regenerate/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/🤝 Allies/)).not.toBeInTheDocument();
-
-    render(<FirstSessionChecklist campaignName="qa-starter" isLocalhost />);
-    await waitFor(() => expect(screen.getAllByText(/Admin → Regenerate/).length).toBeGreaterThan(0));
-    expect(screen.getAllByText(/🤝 Allies/).length).toBeGreaterThan(0);
-  });
-
   // The Build-heroes row is a GM-runbook row, kept on the localhost screen by
   // owner choice 2026-12-07. It is NOT a creation gate: a player creates their
   // own character through the sidebar `+ Add Character` door or the
   // zero-character card (both origin-open, and the POST/PUT lanes answer every
   // client). App always passes onBuildHeroes, so this row must still self-gate
-  // or it would show players a runbook step they don't run from here.
-  it('hides the Build-heroes row from a visitor origin even when onBuildHeroes is provided', async () => {
+  // or it would show players a runbook step they don't run from here. The
+  // Allies and Regenerate rows are GM-only on the same gate.
+  it('hides the GM-only rows (Build-heroes, Allies, Regenerate) from a visitor origin even when onBuildHeroes is provided', async () => {
     loadStarterSeed.mockResolvedValue(SEED);
-    const onBuildHeroes = vi.fn();
-    render(
-      <FirstSessionChecklist
-        campaignName="qa-starter"
-        onNavigate={vi.fn()}
-        onBuildHeroes={onBuildHeroes}
-        isLocalhost={false}
-      />
-    );
+    const visitorProps = { campaignName: 'qa-starter', onNavigate: vi.fn(), onBuildHeroes: vi.fn() };
+    render(<FirstSessionChecklist {...visitorProps} isLocalhost={false} />);
     await waitFor(() => expect(screen.getByText(/See who lives in Thornhollow/)).toBeInTheDocument());
     expect(screen.queryByText('Build your heroes (+ Character)')).not.toBeInTheDocument();
-    // Shared steps still render for the visitor (only the dead-end door is gone).
+    expect(screen.queryByText(/🤝 Allies/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Regenerate/)).not.toBeInTheDocument();
+    // Shared steps still render for the visitor (only the dead-end doors are gone).
     expect(screen.getByText(/Review the starter quests/)).toBeInTheDocument();
 
-    render(
-      <FirstSessionChecklist
-        campaignName="qa-starter"
-        onNavigate={vi.fn()}
-        onBuildHeroes={onBuildHeroes}
-        isLocalhost
-      />
-    );
+    render(<FirstSessionChecklist {...visitorProps} isLocalhost />);
     await waitFor(() => expect(screen.getAllByText('Build your heroes (+ Character)').length).toBeGreaterThan(0));
+    expect(screen.getAllByText(/Admin → Regenerate/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/🤝 Allies/).length).toBeGreaterThan(0);
   });
 
   // Backlog 2026-11-20 VN: the quest step must count the LIVE board, never
@@ -206,18 +165,13 @@ describe('FirstSessionChecklist', () => {
 
   it('dismiss hides the panel and writes nothing', async () => {
     loadStarterSeed.mockResolvedValue(SEED);
-    const { container } = render(<FirstSessionChecklist campaignName="qa-starter" />);
+    render(<FirstSessionChecklist campaignName="qa-starter" />);
     await waitFor(() => expect(screen.getByText(/See who lives in Thornhollow/)).toBeInTheDocument());
 
-    fireEvent.click(container.querySelector('.campaign-starter-checklist-dismiss'));
-    expect(container.querySelector('.campaign-starter-checklist')).toBeNull();
+    fireEvent.click(screen.getByTitle('Dismiss checklist'));
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
     // Pure onboarding: the ONLY server traffic is the seed GET itself.
     expect(loadStarterSeed).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(loadStarterSeed).mock.calls.every(c => c[0] === 'qa-starter')).toBe(true);
+    expect(loadStarterSeed).toHaveBeenCalledWith('qa-starter');
   });
 });
-
-// Regenerate live-refresh moved to FirstSessionChecklist.sse-sync.test.jsx
-// (2026-11-02): the same-tab starter-seed-changed window event was replaced
-// by the server's starter-seed-<campaign> SSE broadcast so ALL open tabs
-// refresh, not just the one that issued the PUT.

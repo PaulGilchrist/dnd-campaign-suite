@@ -1,16 +1,19 @@
-// @maintained-by-ai 2026-11-02: 2026-11-20
+// @maintained-by-ai 2026-12-12
 // Live-sync contract for the first-session checklist (improve starter-seed-
 // no-list-sse): every successful PUT /starter-seed (Regenerate in ANY tab,
 // create-time seed write) publishes `starter-seed-<campaign>` carrying the
 // updated document (server/routes/campaigns-starter-seed.js). The checklist
 // applies that payload directly — no reload, and NO re-GET/re-POST of the
-// echo (skipSync doctrine) — while events for other keys/campaigns and
-// malformed payloads are ignored. Quest add/delete/status flips broadcast
-// `quests-list-<campaign>` (server/routes/quests.js publish()) and re-fetch
-// ONLY the live board count via loadQuestBoard (the QuestBoard twin's
-// read-only refresh lane — a GET after a server-side mutation is not an
-// echo re-POST). Connects through the ONE shared SSE client (subscribeToSSE),
-// never a raw EventSource. Mirrors Settlements.sse-sync.test.jsx.
+// echo (skipSync doctrine) — while events for other keys/campaigns, payloads
+// without a usable seed, and falsy events are ignored. Quest add/delete/
+// status flips broadcast `quests-list-<campaign>` (server/routes/quests.js
+// publish()) and re-fetch ONLY the live board count via loadQuestBoard (the
+// QuestBoard twin's read-only refresh lane — a GET after a server-side
+// mutation is not an echo re-POST). Subscription rides the ONE shared SSE
+// client (subscribeToSSE), never a raw EventSource; the real client's
+// connection lifecycle (shared connection, close-on-last-unmount) is pinned
+// against it in common/subscriber.test.jsx — here only the component's
+// wiring and cleanup are pinned. Mirrors Settlements.sse-sync.test.jsx.
 import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import FirstSessionChecklist from './FirstSessionChecklist.jsx';
@@ -48,10 +51,6 @@ vi.mock('../../services/campaign/starterSeedService.js', () => ({
   loadStarterSeed: vi.fn(async () => SEED),
 }));
 
-const BOARD_ROWS = [
-  { id: 'q1', name: 'Starter — Into the Ruins', status: 'active' },
-];
-
 vi.mock('../../services/campaign/questsService.js', () => ({
   loadQuestBoard: vi.fn(),
 }));
@@ -70,26 +69,21 @@ describe('FirstSessionChecklist live SSE sync', () => {
     vi.mocked(loadStarterSeed).mockClear();
     vi.mocked(loadStarterSeed).mockResolvedValue(SEED);
     vi.mocked(loadQuestBoard).mockClear();
-    vi.mocked(loadQuestBoard).mockResolvedValue(BOARD_ROWS);
+    // Inert default: no test here asserts the pending/mount quest face (that
+    // lives in FirstSessionChecklist.test.jsx); the quests-list test re-mocks.
+    vi.mocked(loadQuestBoard).mockResolvedValue([]);
   });
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('subscribes through the shared SSE client on mount and unsubscribes on unmount', async () => {
+  it('subscribes once through the shared client, applies a regenerated seed straight from the payload — no reload, no re-fetch — and releases the subscription on unmount', async () => {
     const { unmount } = render(<FirstSessionChecklist campaignName="qa-starter" />);
     await waitFor(() => expect(screen.getByText(/See who lives in Thornhollow/)).toBeInTheDocument());
+    // Wiring: exactly ONE subscription through the shared SSE client for THIS
+    // campaign — never a raw EventSource.
     expect(mockSubscribe).toHaveBeenCalledTimes(1);
     expect(mockSubscribe).toHaveBeenCalledWith('qa-starter', expect.any(Function));
-
-    unmount();
-    expect(unsubscribeCalls).toBe(1);
-    expect(capturedHandler).toBeNull();
-  });
-
-  it('applies a regenerated seed straight from the SSE payload — no reload, no re-fetch', async () => {
-    render(<FirstSessionChecklist campaignName="qa-starter" />);
-    await waitFor(() => expect(screen.getByText(/See who lives in Thornhollow/)).toBeInTheDocument());
     expect(loadStarterSeed).toHaveBeenCalledTimes(1);
 
     capturedHandler({ key: 'starter-seed-qa-starter', data: { action: 'updated', seed: REGENERATED } });
@@ -99,6 +93,10 @@ describe('FirstSessionChecklist live SSE sync', () => {
     // The echo carries the whole document — applying it must never re-GET
     // (or re-POST) the seed lane.
     expect(loadStarterSeed).toHaveBeenCalledTimes(1);
+
+    // Unmount hands the shared client's unsubscribe back — no leaked listener.
+    unmount();
+    expect(unsubscribeCalls).toBe(1);
   });
 
   // Backlog 2026-11-20 VN: quest add/delete/status flip publish
@@ -126,7 +124,7 @@ describe('FirstSessionChecklist live SSE sync', () => {
     expect(loadStarterSeed).toHaveBeenCalledTimes(1);
   });
 
-  it('ignores events from other campaigns/keys and payloads without a seed', async () => {
+  it('ignores events from other campaigns/keys, seedless or corrupt seed payloads, and falsy events', async () => {
     render(<FirstSessionChecklist campaignName="qa-starter" />);
     await waitFor(() => expect(screen.getByText(/See who lives in Thornhollow/)).toBeInTheDocument());
     const boardCalls = vi.mocked(loadQuestBoard).mock.calls.length;
@@ -134,6 +132,10 @@ describe('FirstSessionChecklist live SSE sync', () => {
     capturedHandler({ key: 'starter-seed-other-campaign', data: { action: 'updated', seed: REGENERATED } });
     capturedHandler({ key: 'settlements-list-qa-starter', data: { action: 'updated' } });
     capturedHandler({ key: 'starter-seed-qa-starter', data: { action: 'updated' } });
+    // This campaign's key, but the seed is not an object: adopting it raw
+    // would fail `seed?.entities` and blank the WHOLE panel — the type guard
+    // must reject it and leave the current document on screen.
+    capturedHandler({ key: 'starter-seed-qa-starter', data: { action: 'updated', seed: 'corrupt' } });
     capturedHandler({ key: 'quests-list-other-campaign', data: { action: 'deleted' } });
     capturedHandler(null);
     await new Promise(r => setTimeout(r, 20));

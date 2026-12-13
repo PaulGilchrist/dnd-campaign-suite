@@ -1,18 +1,21 @@
-// @maintained-by-ai 2026-11-11
+// @maintained-by-ai 2026-12-13
 /* global HTMLCanvasElement */
-// Creature-token art lane (backlog 2026-11-11 IE): 3D _buildNpcs must follow
-// the SAME precedence law as 2D PlacedItems.jsx:215 —
-//   npcImages[item.name] (name-keyed bestiary lane) > item.imageUrl (inline
-//   off-catalog art) > plain disc.
-// The name map only hydrates type:'npc' rows (useNpcImageCache.js filter), so
-// monster tokens and off-catalog npc rows reach art ONLY through the inline
-// fallback — before this fix they rendered plain discs in 3D while 2D showed
-// the image. Pins: inline-URL texture lands on the disc (criteria 1), name-map
-// precedence survives a conflicting inline URL (criteria 2), and neither/
-// broken-URL tokens keep the plain-disc + census semantics (criteria 3).
-// Built on the sibling census-test posture: REAL three.js objects, headless
-// scene, _loadTexture stubbed so each disc's material.map.image.src records
-// the URL that was requested.
+// Creature-token art lane (backlog 2026-11-11 IE; docs/test-setup-playbook.md
+// "Creature art"): 3D _buildNpcs resolves token art as
+//   npcImages[item.name] (name-keyed bestiary lane — useNpcImageCache
+//   hydrates type:'npc' rows only) > item.imageUrl (inline off-catalog art)
+//   > plain disc.
+// item.imageUrl is a 3D-only field: the 2D board's precedence chain reads
+// item.imagePath (GM token uploads) instead — pinned in
+// PlacedItems-localhost-rendering.test.jsx — so parity with 2D is
+// behavioral (art lands on the token), not field-identical.
+// Sibling lanes (no overlap here): map3dScene.census.test.js owns the
+// player-avatar discs + the textured-bucket distinction;
+// map3dScene.last-known.test.js owns the fog-cull gate in _buildNpcs
+// (isItemVisible continue — type-agnostic, so it culls inline-art tokens too).
+// Posture (sibling census test): REAL three.js objects, headless scene,
+// _loadTexture stubbed so each disc's material.map.image.src records the
+// URL that was requested.
 import * as THREE from 'three';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Map3DScene } from './map3dScene.js';
@@ -51,8 +54,10 @@ const tokenAt = (scene, kind, gridX, gridY) =>
         return Math.abs(o.position.x - x) < 0.01 && Math.abs(o.position.z - z) < 0.01;
     });
 
-const avatarDisc = (token) =>
-    token ? token.children.find((c) => c.userData.census?.kind === 'avatar') : undefined;
+// Avatar discs are token CHILDREN. An array (not .find) so tests can pin the
+// EXACT disc count: precedence must yield one disc, never one per lane.
+const avatarDiscs = (token) =>
+    token ? token.children.filter((c) => c.userData.census?.kind === 'avatar') : [];
 
 const CANVAS_CTX = {
     font: '', textAlign: '', textBaseline: '', lineWidth: 0, strokeStyle: '', fillStyle: '',
@@ -60,7 +65,7 @@ const CANVAS_CTX = {
     measureText: (t) => ({ width: t.length * 40 }), // snug-canvas sizing (40px/char mock)
 };
 
-describe('Map3DScene._buildNpcs inline imageUrl parity with 2D (backlog 2026-11-11 IE)', () => {
+describe('Map3DScene._buildNpcs creature-token art precedence (name map > inline imageUrl > plain)', () => {
     let ctxSpy;
 
     beforeEach(() => {
@@ -72,41 +77,33 @@ describe('Map3DScene._buildNpcs inline imageUrl parity with 2D (backlog 2026-11-
         ctxSpy.mockRestore();
     });
 
-    // Criterion 1: off-catalog art — name does NOT resolve via npcImages but
-    // the item carries an inline imageUrl → textured disc.
-    it('textures a monster token from item.imageUrl when the name map has no entry (the useNpcImageCache npc-only filter never hydrates monsters)', async () => {
+    // Both flavours of the inline fallback: the name map hydrates npc rows
+    // only, so a monster row (and an npc row whose name misses the cache)
+    // reaches art solely through item.imageUrl — one disc each, census counts
+    // the art.
+    it('textures creature tokens from item.imageUrl on a name-map miss (npc and monster flavours)', async () => {
         const scene = builtScene();
         scene._buildNpcs([
+            { id: 'n1', type: 'npc', name: 'Custom Vendor', gridX: 6, gridY: 2, visible: true, imageUrl: '/images/vendor.png' },
             { id: 'm1', type: 'monster', name: 'Mossback Troll', gridX: 5, gridY: 1, visible: true, imageUrl: '/campaigns/test-campaign/troll.jpg' },
         ], new Set(), true, { SomeNpc: 'npc.png' }, scene.buildGen);
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        const disc = avatarDisc(tokenAt(scene, 'monsters', 5, 1));
-        expect(disc).toBeTruthy();
-        expect(disc.material.map.image.src).toBe('/campaigns/test-campaign/troll.jpg');
+        const npcDiscs = avatarDiscs(tokenAt(scene, 'npcs', 6, 2));
+        expect(npcDiscs).toHaveLength(1);
+        expect(npcDiscs[0].material.map.image.src).toBe('/images/vendor.png');
+        const monsterDiscs = avatarDiscs(tokenAt(scene, 'monsters', 5, 1));
+        expect(monsterDiscs).toHaveLength(1);
+        expect(monsterDiscs[0].material.map.image.src).toBe('/campaigns/test-campaign/troll.jpg');
         const census = scene.getCensus();
+        expect(census.npcs).toBe(1);
         expect(census.monsters).toBe(1);
-        expect(census.avatars).toBe(1);
-        expect(census.textured).toBe(1);
+        expect(census.avatars).toBe(2);
+        expect(census.textured).toBe(2);
     });
 
-    // Criterion 1 (npc flavour): an npc row whose name misses the cache still
-    // shows its inline art, exactly like 2D.
-    it('textures an npc token from item.imageUrl on a name-map miss', async () => {
-        const scene = builtScene();
-        scene._buildNpcs([
-            { id: 'n1', type: 'npc', name: 'Custom Vendor', gridX: 6, gridY: 2, visible: true, imageUrl: '/images/vendor.png' },
-        ], new Set(), true, { Goblin: 'dnd-tools/images/goblin.jpg' }, scene.buildGen);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-
-        const disc = avatarDisc(tokenAt(scene, 'npcs', 6, 2));
-        expect(disc).toBeTruthy();
-        expect(disc.material.map.image.src).toBe('/images/vendor.png');
-    });
-
-    // Criterion 2: name-keyed bestiary lane keeps precedence over a
-    // CONFLICTING inline URL (same law as PlacedItems.jsx:215 and its
-    // "npcImages cache beats item.imageUrl" pin).
+    // The name-keyed bestiary lane keeps precedence over a CONFLICTING inline
+    // URL: exactly ONE disc, carrying the bestiary art — not one per lane.
     it('name-map texture beats a conflicting inline imageUrl', async () => {
         const scene = builtScene();
         scene._buildNpcs([
@@ -114,14 +111,14 @@ describe('Map3DScene._buildNpcs inline imageUrl parity with 2D (backlog 2026-11-
         ], new Set(), true, { Orc: 'dnd-tools/images/orc.jpg' }, scene.buildGen);
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        const disc = avatarDisc(tokenAt(scene, 'npcs', 5, 1));
-        expect(disc).toBeTruthy();
-        expect(disc.material.map.image.src).toBe('dnd-tools/images/orc.jpg');
+        const discs = avatarDiscs(tokenAt(scene, 'npcs', 5, 1));
+        expect(discs).toHaveLength(1);
+        expect(discs[0].material.map.image.src).toBe('dnd-tools/images/orc.jpg');
     });
 
-    // Criterion 3: neither lane resolves → plain disc, no avatar child, and
-    // the census buckets keep their semantics.
-    it('renders a plain token when neither the name map nor an inline URL resolve', async () => {
+    // Neither lane present → plain token: no avatar child, census buckets keep
+    // their semantics (token counted, no art).
+    it('renders plain tokens when neither the name map nor an inline URL is present', async () => {
         const scene = builtScene();
         scene._buildNpcs([
             { id: 'n1', type: 'npc', name: 'Nobody', gridX: 5, gridY: 1, visible: true },
@@ -129,8 +126,8 @@ describe('Map3DScene._buildNpcs inline imageUrl parity with 2D (backlog 2026-11-
         ], new Set(), true, { Goblin: 'dnd-tools/images/goblin.jpg' }, scene.buildGen);
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        expect(avatarDisc(tokenAt(scene, 'npcs', 5, 1))).toBeUndefined();
-        expect(avatarDisc(tokenAt(scene, 'monsters', 5, 2))).toBeUndefined();
+        expect(avatarDiscs(tokenAt(scene, 'npcs', 5, 1))).toHaveLength(0);
+        expect(avatarDiscs(tokenAt(scene, 'monsters', 5, 2))).toHaveLength(0);
         const census = scene.getCensus();
         expect(census.npcs).toBe(1);
         expect(census.monsters).toBe(1);
@@ -138,8 +135,8 @@ describe('Map3DScene._buildNpcs inline imageUrl parity with 2D (backlog 2026-11-
         expect(census.textured).toBe(0);
     });
 
-    // Criterion 3: a broken inline URL behaves like a name-map miss — the
-    // _loadTexture null exit adds no disc (no half-textured ghost).
+    // A broken inline URL behaves like a name-map miss — the _loadTexture
+    // null exit adds no disc (no half-textured ghost), token still counts.
     it('adds no avatar disc when the inline URL fails to load', async () => {
         const scene = builtScene();
         scene._buildNpcs([
@@ -147,21 +144,10 @@ describe('Map3DScene._buildNpcs inline imageUrl parity with 2D (backlog 2026-11-
         ], new Set(), true, null, scene.buildGen);
         await new Promise((resolve) => setTimeout(resolve, 0));
 
-        expect(avatarDisc(tokenAt(scene, 'npcs', 7, 3))).toBeUndefined();
-        expect(scene.getCensus().avatars).toBe(0);
-    });
-
-    // Regression guard: the fog/occlusion lane is untouched — a fogged,
-    // non-GM token never builds, inline art or not.
-    it('fog occlusion still gates tokens with inline art (isItemVisible unchanged)', async () => {
-        const scene = builtScene();
-        scene._buildNpcs([
-            { id: 'n1', type: 'npc', name: 'Hidden', gridX: 8, gridY: 8, visible: true, imageUrl: '/art.png' },
-        ], new Set(['8,8']), false, null, scene.buildGen);
-        await new Promise((resolve) => setTimeout(resolve, 0));
-
+        expect(avatarDiscs(tokenAt(scene, 'npcs', 7, 3))).toHaveLength(0);
         const census = scene.getCensus();
-        expect(census.npcs).toBe(0);
+        expect(census.npcs).toBe(1);
         expect(census.avatars).toBe(0);
+        expect(census.textured).toBe(0);
     });
 });

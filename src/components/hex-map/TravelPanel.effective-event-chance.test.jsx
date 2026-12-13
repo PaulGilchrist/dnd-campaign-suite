@@ -1,12 +1,14 @@
-// @maintained-by-ai 2026-11-11
-// Regression pin for bug-event-chance-label-ignores-mods: the active Events row
-// used to print the raw EVENT_FREQUENCIES table ("12% chance per hex") while
-// shouldTriggerEvent rolled freq + terrain + weather mods (Rain +10 ⇒ the live
-// per-hex chance was 22%). The row now renders the shared effectiveEventChance
-// total with the modifiers attributed, the chip tooltips keep the per-frequency
-// BASE, and none/no-route/poisoned-weather fall back to the honest base label.
-// Equality: every displayed number is re-derived from the REAL service in the
-// same test — display and roll reading different math fails here.
+// @maintained-by-ai 2026-12-13
+// Display side of bug-event-chance-label-ignores-mods: the active Events row
+// must render the SHARED effectiveEventChance total (roll reads the same
+// formula) with every non-zero modifier attributed, the chip tooltips keep the
+// per-frequency BASE, and the undetermined/no-mod/poisoned lanes fall back to
+// the honest base label. The roll-vs-total contract itself lives in
+// randomEventService.effective-event-chance.test.js; the base label + active
+// value in TravelPanel.test.jsx ("active event-frequency readout"); the
+// committed-route archetype attribution in TravelPanel.route-picker.test.jsx.
+// Equality: the matrix test re-derives every displayed number from the REAL
+// service — display and roll reading different math fails there.
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import TravelPanel from './TravelPanel.jsx';
@@ -51,73 +53,64 @@ const makeProps = (overrides = {}) => ({
   ...overrides,
 });
 
-const renderPanel = (overrides = {}) => {
-  const props = makeProps(overrides);
-  const utils = render(<TravelPanel {...props} />);
-  return { props, ...utils };
-};
-
 const descText = () => document.querySelector('.travel-frequency-desc').textContent;
 
 describe('TravelPanel effective event chance', () => {
-  it('shows the live repro face: plains + Rain + Normal reads the rolled 22%, not the table 12%', () => {
-    renderPanel({ weather: RAIN });
-    expect(descText()).toBe('22% chance per hex (base 12%, +10 rain)');
+  it.each([
+    {
+      name: 'plains + Rain + Normal reads the rolled 22%, not the raw table 12%',
+      overrides: { weather: RAIN },
+      expected: '22% chance per hex (base 12%, +10 rain)',
+    },
+    {
+      name: 'attributes the terrain mod alongside weather (swamp + Rain → 30%)',
+      overrides: { weather: RAIN, terrain: { '0,0': 'swamp' } },
+      expected: '30% chance per hex (base 12%, +8 swamp, +10 rain)',
+    },
+    {
+      name: 'renders negative weather mods (plains + Fog → 2%)',
+      overrides: { weather: FOG },
+      expected: '2% chance per hex (base 12%, -10 fog)',
+    },
+    {
+      name: 'reads the CURRENT hex while travelling mid-route (pathIndex 1, forest)',
+      overrides: { weather: RAIN, pathIndex: 1, terrain: { '0,0': 'plains', '1,0': 'forest' } },
+      expected: '27% chance per hex (base 12%, +5 forest, +10 rain)',
+    },
+    {
+      name: 'attributes a live journey-challenge shift like every other leg',
+      overrides: { eventModShift: { shift: 0.05, hexes: 2 } },
+      expected: '17% chance per hex (base 12%, +5 challenge)',
+    },
+  ])('$name', ({ overrides, expected }) => {
+    render(<TravelPanel {...makeProps(overrides)} />);
+    expect(descText()).toBe(expected);
   });
 
-  it('attributes the terrain mod as well (swamp + Rain + Normal)', () => {
-    renderPanel({ weather: RAIN, terrain: { '0,0': 'swamp' } });
-    expect(descText()).toBe('30% chance per hex (base 12%, +8 swamp, +10 rain)');
+  it.each([
+    { name: 'None frequency', frequency: 'none' },
+    { name: 'unknown frequency key', frequency: 'bogus' },
+  ])('$name is never resurrected by live mods', ({ frequency }) => {
+    render(<TravelPanel {...makeProps({ weather: RAIN, terrain: { '0,0': 'swamp' }, eventFrequency: frequency })} />);
+    expect(descText()).toBe('0% chance per hex');
   });
 
-  it('renders negative weather mods (plains + Fog + Normal → 2%)', () => {
-    renderPanel({ weather: FOG });
-    expect(descText()).toBe('2% chance per hex (base 12%, -10 fog)');
-  });
-
-  it('matches the current hex while travelling mid-route (pathIndex 1 on a forest hex)', () => {
-    renderPanel({
-      weather: RAIN,
-      pathIndex: 1,
-      terrain: { '0,0': 'plains', '1,0': 'forest' },
-    });
-    expect(descText()).toBe('27% chance per hex (base 12%, +5 forest, +10 rain)');
-  });
-
-  describe('fallbacks keep the honest base label', () => {
-    it('no modifiers at all (unmodded weather row absent)', () => {
-      renderPanel();
-      expect(descText()).toBe('12% chance per hex');
-    });
-
-    it('zero-mod weather (Clear)', () => {
-      renderPanel({ weather: { condition: 'clear', label: 'Clear', encounterMod: 0 } });
-      expect(descText()).toBe('12% chance per hex');
-    });
-
-    it('None frequency is never resurrected by mods', () => {
-      renderPanel({ weather: RAIN, eventFrequency: 'none', terrain: { '0,0': 'swamp' } });
-      expect(descText()).toBe('0% chance per hex');
-    });
-
-    it('no route planned yet — the roll terrain is undetermined', () => {
-      renderPanel({ weather: RAIN, path: [], pathIndex: 0, hexesRemaining: 0 });
-      expect(descText()).toBe('12% chance per hex');
-    });
-
-    it('non-numeric encounterMod poisons the roll, so the panel declines to invent a number', () => {
-      renderPanel({ weather: { condition: 'rain', label: 'Rain', encounterMod: 'abc' } });
-      expect(descText()).toBe('12% chance per hex');
-    });
-
-    it('unknown frequency key falls back to the None label', () => {
-      renderPanel({ weather: RAIN, eventFrequency: 'bogus' });
-      expect(descText()).toBe('0% chance per hex');
-    });
+  it.each([
+    {
+      name: 'no route planned yet (the roll terrain is undetermined)',
+      overrides: { weather: RAIN, path: [], pathIndex: 0, hexesRemaining: 0 },
+    },
+    {
+      name: 'non-numeric encounterMod poisons the roll, so the panel declines to invent a number',
+      overrides: { weather: { condition: 'rain', label: 'Rain', encounterMod: 'abc' } },
+    },
+  ])('$name falls back to the honest base label', ({ overrides }) => {
+    render(<TravelPanel {...makeProps(overrides)} />);
+    expect(descText()).toBe('12% chance per hex');
   });
 
   it('chip tooltips stay per-frequency BASE while the active row shows the effective total', () => {
-    renderPanel({ weather: RAIN });
+    render(<TravelPanel {...makeProps({ weather: RAIN })} />);
     const chips = [...document.querySelectorAll('.travel-frequency-btn')];
     expect(chips.map((b) => b.getAttribute('title'))).toEqual([
       'None: 0% chance per hex',
@@ -134,14 +127,13 @@ describe('TravelPanel effective event chance', () => {
     for (const terrainType of terrains) {
       for (const weather of weathers) {
         for (const eventFrequency of keys) {
-          const { unmount } = renderPanel({
+          const { unmount } = render(<TravelPanel {...makeProps({
             terrain: { '0,0': terrainType },
             weather,
             eventFrequency,
-          });
+          })} />);
           const shown = Number(descText().match(/^(-?\d+)%/)[1]);
-          const total = effectiveEventChance(terrainType, weather, eventFrequency);
-          const rolled = Math.max(0, Math.round(total * 100));
+          const rolled = Math.max(0, Math.round(effectiveEventChance(terrainType, weather, eventFrequency) * 100));
           expect(shown, `${terrainType}/${weather?.label}/${eventFrequency}`).toBe(rolled);
           unmount();
         }
@@ -150,7 +142,7 @@ describe('TravelPanel effective event chance', () => {
   });
 
   it('keeps the active frequency label span intact', () => {
-    renderPanel({ weather: RAIN, eventFrequency: 'frequent' });
+    render(<TravelPanel {...makeProps({ weather: RAIN, eventFrequency: 'frequent' })} />);
     expect(document.querySelector('.travel-frequency-active')).toHaveTextContent('Frequent');
     expect(screen.getByRole('button', { name: 'Frequent' })).toHaveClass('active');
   });

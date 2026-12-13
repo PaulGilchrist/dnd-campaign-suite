@@ -1,11 +1,18 @@
-// @maintained-by-ai 2026-11-02
+// @maintained-by-ai 2026-12-12
 // Phase 1 TV-mode lane (Initiative CONTAINER): proves the presentation toggle
-// (per-client localStorage display setting), the derived up-next strip, the
-// HP-diff floater events (emit on damage, retire via the feedback-done callback
-// — jsdom has no CSS animations; live animationend proven via Playwright),
-// and the victory banner (shows the stamped result, dismiss persists, hidden
-// while foes are on the board, honest defeat copy). Boundary mocks mirror
-// initiative.test.jsx (REC #837 + zero-network guard #841 doctrine).
+// (per-client localStorage display setting + the app-shell sidebar-gate
+// broadcast), the wired up-next strip, the HP-diff floater events (emit on
+// damage, retire via the feedback-done callback — jsdom has no CSS animations;
+// live animationend proven via Playwright), and the victory/defeat banner
+// (shows the stamped result, dismiss persists, hidden while foes are on the
+// board, honest defeat theme). Lanes owned by siblings — do NOT re-pin here:
+// strip derivation/wraparound → useTvPresentation.test.js; victory gate
+// (foes/celebrated:false/dismissal pref) → useTvPresentation.victory-gate
+// .test.js; banner copy → victoryLines.test.js + VictoryBanner.no-capture
+// .test.jsx; the roll panel's TV-only gate → TvRollPanel.test.jsx (real
+// component); toolbar kit census → Initiative.toolbar-kit.test.jsx.
+// Boundary mocks mirror initiative.test.jsx (REC #837 + zero-network guard
+// #841 doctrine).
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { cloneDeep } from 'lodash';
@@ -52,7 +59,6 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('../../services/ui/storage.js', () => ({
     default: { get: vi.fn(), set: vi.fn(), getProperty: vi.fn(), setProperty: vi.fn() },
 }));
-vi.mock('../../services/combat/conditions/savePromptService.js', () => ({ clearDeathSavePrompt: vi.fn() }));
 vi.mock('../../services/npcs/monsterUtils.js', () => ({ getMonsterImageUrl: vi.fn(() => Promise.resolve(null)), getMonsterData: vi.fn(() => Promise.resolve(null)) }));
 vi.mock('../../services/combat/conditions/conditionUtils.js', () => ({
     getAbilityLabel: (ability) => ability?.toUpperCase() || '',
@@ -61,7 +67,6 @@ vi.mock('../../services/combat/conditions/conditionUtils.js', () => ({
 vi.mock('../../services/npcs/npcsService.js', () => ({ loadNPCs: vi.fn(() => Promise.resolve({ npcs: [] })) }));
 vi.mock('../../services/encounters/npcStatBlockUtils.js', () => ({ npcToMonsterFormat: vi.fn(() => null), npcHasStatBlock: vi.fn(() => true) }));
 vi.mock('../../services/rules/effects/expirations.js', () => ({ expireStaleEffects: vi.fn(), applyTurnStartEffects: vi.fn(), applyTurnEndConditionRemoval: vi.fn(() => Promise.resolve()), clearExpirationEffects: vi.fn() }));
-vi.mock('../../services/combat/sessionService.js', () => ({ setSessionPhase: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../services/items/autoRewardService.js', () => ({ autoAwardCombatRewards: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../services/rules/effects/zoneDurationClock.js', () => ({ sweepNewCombatClocks: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../services/maps/spellOverlayService.js', () => ({
@@ -75,7 +80,6 @@ vi.mock('../../services/encounters/combatData.js', () => ({
     setCombatSummaryCache: vi.fn(),
     setCombatSummaryCacheIfCurrent: vi.fn(() => true),
 }));
-vi.mock('../../services/combat/auras/unbreakableMajesty.js', () => ({ clearPerRoundMajestyTrackers: vi.fn() }));
 vi.mock('../../services/encounters/initiativeService.js', () => ({
     setupCreatures: vi.fn((characters) => characters.map((ch) => ({ name: ch.name, type: 'player', initiative: '', targetName: null, concentration: null }))),
     addNpc: vi.fn(),
@@ -153,10 +157,10 @@ vi.mock('./CreatureCard.jsx', () => ({
     ),
 }));
 vi.mock('./EffectAdder.jsx', () => ({ default: ({ targetName }) => <div data-testid="effect-adder"><span>{targetName}</span></div> }));
-// Shared dice panel (roadmap Item 5): its own file tests the decode/replacement
-// lanes; the container lanes here pin only the TV-only mount gating, and keep
-// the real useLog (log GET) off the container tests.
-vi.mock('./TvRollPanel.jsx', () => ({ default: ({ tvMode }) => (tvMode ? <div data-testid="tv-roll-panel" /> : null) }));
+// Shared dice panel (roadmap Item 5): TvRollPanel.test.jsx pins its TV-only
+// gate and decode/replacement lanes against the REAL component; here it is a
+// plain stub solely to keep the real useLog (log GET) off the container tests.
+vi.mock('./TvRollPanel.jsx', () => ({ default: () => <div data-testid="tv-roll-panel" /> }));
 
 const ROSTER_WITH_FOE = { round: 3, creatures: [
     { name: 'Alice', type: 'player', initiative: '18', targetName: null, concentration: null },
@@ -192,7 +196,7 @@ describe('Initiative TV mode', () => {
         };
     });
 
-    it('TV toggle switches presentation mode and persists the per-client preference', async () => {
+    it('TV toggle switches presentation mode, persists the per-client preference, and broadcasts to the shell gate', async () => {
         await act(async () => { render(<Initiative {...props} />); });
         await waitFor(() => { expect(screen.getByText('Initiative (round 3)')).toBeInTheDocument(); });
 
@@ -206,11 +210,15 @@ describe('Initiative TV mode', () => {
         expect(document.querySelector('.initiative').className).toContain('initiative--tv');
         expect(button).toHaveAttribute('aria-pressed', 'true');
         expect(localStorage.getItem('initiative-tv')).toBe('1');
+        // The shell-wide sidebar gate follows the toggle (unmount clears it —
+        // pinned in the restore test below).
+        expect(getTvModeActive()).toBe(true);
 
         // Toggle back off — the display setting, not game state, must follow.
         fireEvent.click(button);
         expect(document.querySelector('.initiative').className).not.toContain('initiative--tv');
         expect(localStorage.getItem('initiative-tv')).toBe('0');
+        expect(getTvModeActive()).toBe(false);
     });
 
     it('restores TV mode from the saved per-client preference on mount', async () => {
@@ -225,20 +233,6 @@ describe('Initiative TV mode', () => {
         expect(getTvModeActive()).toBe(true);
         // Leaving the tracker view clears the broadcast (navigation returns).
         act(() => { view.unmount(); });
-        expect(getTvModeActive()).toBe(false);
-    });
-
-    it('broadcasts TV mode to the app shell sidebar gate on toggle', async () => {
-        expect(getTvModeActive()).toBe(false);
-        await act(async () => { render(<Initiative {...props} />); });
-        await waitFor(() => { expect(screen.getByText('Initiative (round 3)')).toBeInTheDocument(); });
-        expect(getTvModeActive()).toBe(false);
-
-        const button = screen.getByRole('button', { name: /TV/i });
-        fireEvent.click(button);
-        expect(getTvModeActive()).toBe(true);
-
-        fireEvent.click(button);
         expect(getTvModeActive()).toBe(false);
     });
 
@@ -272,20 +266,6 @@ describe('Initiative TV mode', () => {
         expect(document.querySelector('.initiative').className).toContain('initiative--tv');
         expect(localStorage.getItem('initiative-tv')).toBe('1');
         expect(screen.getByRole('button', { name: 'Exit TV mode' })).toBeInTheDocument();
-    });
-
-    it('shared dice panel mounts only on the TV presentation screen', async () => {
-        await act(async () => { render(<Initiative {...props} />); });
-        await waitFor(() => { expect(screen.getByText('Initiative (round 3)')).toBeInTheDocument(); });
-        expect(screen.queryByTestId('tv-roll-panel')).not.toBeInTheDocument();
-
-        const button = screen.getByRole('button', { name: /TV/i });
-        fireEvent.click(button);
-        expect(screen.getByTestId('tv-roll-panel')).toBeInTheDocument();
-
-        // Leaving TV mode retires the panel (non-TV screens keep floaters only).
-        fireEvent.click(button);
-        expect(screen.queryByTestId('tv-roll-panel')).not.toBeInTheDocument();
     });
 
     // TV display-only tier (ZA 2026-11-23 backlog, owner decision 2026-11-23 —
@@ -327,7 +307,11 @@ describe('Initiative TV mode', () => {
         expect(document.querySelector('.initiative-loot-section')).toBeInTheDocument();
     });
 
-    it('up-next strip lists the following creatures in turn order (wraparound), never the active one', async () => {
+    // Container wiring lane: the derivation itself (wraparound, 4-cap,
+    // second-turn/away skips) is pinned upstream in useTvPresentation.test.js —
+    // here the container must feed the mount-resolved active creature and the
+    // roster through to the strip.
+    it('up-next strip is wired to the tracker: rows after the active creature in order, never the active one', async () => {
         await act(async () => { render(<Initiative {...props} />); });
         await waitFor(() => { expect(screen.getByText('Initiative (round 3)')).toBeInTheDocument(); });
 
@@ -351,7 +335,7 @@ describe('Initiative TV mode', () => {
         ] });
         await act(async () => { window.dispatchEvent(new Event('combat-summary-updated')); });
 
-        await waitFor(() => { expect(screen.getByTestId('floater-Goblin')).toHaveTextContent('-3'); });
+        await waitFor(() => { expect(screen.getByTestId('floater-Goblin')).toHaveTextContent(/^-3$/); });
 
         // Retirement contract (onHpFeedbackDone ⇒ event dropped): exercised via
         // the stand-in button because jsdom never fires real CSS animationend.
@@ -360,14 +344,16 @@ describe('Initiative TV mode', () => {
         act(() => { fireEvent.click(screen.getByTestId('retire-Goblin')); });
         await waitFor(() => { expect(screen.queryByTestId('floater-Goblin')).not.toBeInTheDocument(); });
 
-        // A further HP change re-arms a fresh event (heal lane — raw delta 2;
-        // the real HpFeedback renders the "+2" glyph, asserted live via Playwright).
+        // A further HP change re-arms a fresh event (heal lane — raw delta 2,
+        // anchored exact so a sign flip to -2 cannot pass the substring '2';
+        // the real HpFeedback renders the "+2" glyph, asserted live via
+        // Playwright).
         vi.mocked(combatData.getCombatSummary).mockReturnValue({ round: 3, creatures: [
             ...ROSTER_WITH_FOE.creatures.slice(0, 2),
             { ...ROSTER_WITH_FOE.creatures[2], currentHp: 6 },
         ] });
         await act(async () => { window.dispatchEvent(new Event('combat-summary-updated')); });
-        await waitFor(() => { expect(screen.getByTestId('floater-Goblin')).toHaveTextContent('2'); });
+        await waitFor(() => { expect(screen.getByTestId('floater-Goblin')).toHaveTextContent(/^2$/); });
     });
 
     it('victory banner shows the stamped result, dismiss persists, foes on the board outrank it', async () => {
@@ -392,7 +378,10 @@ describe('Initiative TV mode', () => {
         await waitFor(() => { expect(screen.queryByText('Victory!')).not.toBeInTheDocument(); });
     });
 
-    it('defeat copy honors the wipe outcome', async () => {
+    // The defeat THEME ("The Party Falls") is wired here — the only coverage
+    // of VictoryBanner's wipe face; the line copy itself is pinned
+    // byte-for-byte in victoryLines.test.js.
+    it('wipe stamp renders the defeat theme with the honest wipe lines', async () => {
         lastCombatResult = { stamp: 43, rounds: 2, foes: 4, defeated: 1, survivors: 0, partySize: 3, wipe: true, celebrated: true, attackEvidence: '{"attackerName":"Goblin"}' };
         vi.mocked(combatData.loadCombatSummary).mockResolvedValue(cloneDeep(ROSTER_PARTY_ONLY));
         await act(async () => { render(<Initiative {...props} />); });
@@ -402,15 +391,6 @@ describe('Initiative TV mode', () => {
         expect(screen.getByText('1 foe defeated · 3 foes still standing')).toBeInTheDocument();
         expect(screen.queryByText(/drove off/)).not.toBeInTheDocument();
         expect(screen.getByText('0 of 3 heroes standing')).toBeInTheDocument();
-    });
-
-    it('IMP-1: a celebrated:false stamp (prep-time zero-attack clear) never mounts the banner', async () => {
-        lastCombatResult = { stamp: 44, rounds: 1, foes: 0, defeated: 0, survivors: 13, partySize: 13, wipe: false, celebrated: false, attackEvidence: null };
-        vi.mocked(combatData.loadCombatSummary).mockResolvedValue(cloneDeep(ROSTER_PARTY_ONLY));
-        await act(async () => { render(<Initiative {...props} />); });
-        await waitFor(() => { expect(screen.getByText(/^Initiative \(round \d+\)$/)).toBeInTheDocument(); });
-        expect(screen.queryByText('Victory!')).not.toBeInTheDocument();
-        expect(document.querySelector('.victory-banner')).toBeNull();
     });
 
     describe('MonsterCardModal privacy — GM-private stat block', () => {

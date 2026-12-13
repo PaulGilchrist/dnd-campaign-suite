@@ -1,8 +1,12 @@
-// @maintained-by-ai 2026-11-01: 2026-11-01
-// Accessibility pin for the Delete-map confirm (backlog 2026-11-01 AY):
-// role="dialog" + aria-modal + labelled-by the "Delete Map" heading, discoverable
-// by standard [role=dialog] probes, with a working focus trap. Mirrors the
-// AiInstructionModal semantics; delete-lane behavior pinned in MapsManager.test.jsx.
+// @maintained-by-ai 2026-12-12
+// MapsManager delete-map LANE wiring (improve 2026-12-12): the row's Delete
+// button opens the shared DeleteConfirmModal as a labelled "Delete Map" dialog
+// naming the map, and confirming deletes through mapsService and unmounts it.
+// The inherited dialog a11y tier (role/aria-modal/labelledby, initial focus,
+// two-way Tab trap, Escape/backdrop dismiss) is OWNED by
+// src/components/common/DeleteConfirmModal.test.jsx — rendering the shared
+// component directly is the stronger probe for it. The open/cancel/backdrop and
+// failed-delete faces are pinned by MapsManager.test.jsx ("Delete Flow").
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MapsManager from './MapsManager.jsx';
@@ -34,7 +38,7 @@ const MAP = {
     isActive: false,
 };
 
-describe('MapsManager Delete-map modal accessibility', () => {
+describe('MapsManager Delete-map modal lane', () => {
     beforeEach(() => {
         vi.resetAllMocks();
         mapsService.loadMaps.mockResolvedValue({ maps: [MAP] });
@@ -44,50 +48,19 @@ describe('MapsManager Delete-map modal accessibility', () => {
         render(<MapsManager campaignName="test-campaign" onOpenMap={vi.fn()} />);
         await waitFor(() => expect(screen.getByText(MAP.name)).toBeInTheDocument());
         fireEvent.click(screen.getByRole('button', { name: `Delete "${MAP.name}"` }));
+        // The role+accessible-name query only resolves when MapsManager wires
+        // the shared dialog's aria-labelledby to its "Delete Map" heading.
         return screen.getByRole('dialog', { name: 'Delete Map' });
     }
 
-    // Criterion 1 — role/aria semantics + accessible name from the heading.
-    it('exposes the confirm as a labelled modal dialog', async () => {
+    it('opens the row delete as a labelled modal dialog naming the map', async () => {
         const dialog = await openDeleteModal();
         expect(dialog).toHaveAttribute('aria-modal', 'true');
-        const headingId = dialog.getAttribute('aria-labelledby');
-        expect(headingId).toBeTruthy();
-        const heading = document.getElementById(headingId);
-        expect(heading).toHaveTextContent('Delete Map');
+        expect(dialog).toHaveTextContent(MAP.name);
     });
 
-    // Criterion 2 — standard [role=dialog] probe finds it while open.
-    it('is found by a plain [role=dialog] query while the confirm is open', async () => {
+    it('confirming deletes through mapsService and unmounts the dialog', async () => {
         await openDeleteModal();
-        const dialogs = document.querySelectorAll('[role="dialog"]');
-        expect(dialogs.length).toBeGreaterThanOrEqual(1);
-        expect(dialogs[0].classList).toContain('modal-shell');
-    });
-
-    // Criterion 3 — focus management: entry + two-way Tab wrap.
-    it('moves focus into the dialog on open and traps Tab at both ends', async () => {
-        const dialog = await openDeleteModal();
-        const cancel = screen.getByRole('button', { name: 'Cancel' });
-        const confirm = screen.getByRole('button', { name: /Yes, Delete Permanently/i });
-
-        // Open → focus lands on the dialog's first focusable element.
-        expect(cancel).toHaveFocus();
-        expect(dialog.contains(document.activeElement)).toBe(true);
-
-        // Tab from the LAST focusable element wraps to the FIRST.
-        confirm.focus();
-        fireEvent.keyDown(confirm, { key: 'Tab' });
-        expect(cancel).toHaveFocus();
-
-        // Shift+Tab from the FIRST focusable element wraps to the LAST.
-        fireEvent.keyDown(cancel, { key: 'Tab', shiftKey: true });
-        expect(confirm).toHaveFocus();
-    });
-
-    it('keeps the delete lane intact: confirm still deletes through the service', async () => {
-        const dialog = await openDeleteModal();
-        expect(dialog).toBeInTheDocument();
         fireEvent.click(screen.getByRole('button', { name: /Yes, Delete Permanently/i }));
         await waitFor(() => {
             expect(mapsService.deleteMap).toHaveBeenCalledWith('test-campaign', MAP.fileName);

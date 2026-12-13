@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-20: 2026-11-20
+// @maintained-by-ai 2026-12-13
 /* Lane: owner-teardown release (bug-music-owner-window-gone-claims-playing-elsewhere).
  * When the ONLY tab holding the .yt-music-frame reloads or closes, React's
  * unmount lane never runs, so the shared 'music' key used to keep
@@ -13,7 +13,9 @@
  *   2. a stand-down tab (no frame) never releases a foreign owner's claim;
  *   3. a paused owner (playing:false) writes nothing on unload;
  *   4. after a normal SPA unmount the listener is gone — pagehide adds no
- *      second release (the unmount lane already wrote one). */
+ *      second release (the unmount lane already wrote one).
+ * Each negative pin asserts its premise (foreign claim seen / frame still
+ * owned / live owner at teardown) so the silence can never pass vacuously. */
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import MusicPlayer from './MusicPlayer.jsx';
@@ -102,11 +104,15 @@ describe('MusicPlayer owner pagehide release', () => {
 
   it('a stand-down tab (no local frame) never releases another window\'s live claim', () => {
     const server = stubMusicServer();
-    render(<MusicPlayer campaignName="test-campaign" isLocalhost />);
+    const { container } = render(<MusicPlayer campaignName="test-campaign" isLocalhost />);
     // foreign play (SSE-echo path): store says playing, this tab holds no frame
     act(() => {
       setRuntimeObject('campaign', { music: { mood: 'town', playing: true, volume: 0.6, overrides: {}, customCategories: {} } }, 'test-campaign', true);
     });
+    // premise: the component SEES the foreign claim (remote note) and owns no
+    // frame — silence below must come from the guard, not a missed injection
+    expect(container.querySelector('.yt-music-frame')).toBeNull();
+    expect(screen.getByText('Playing in another window')).toBeTruthy();
 
     pagehide();
 
@@ -115,9 +121,13 @@ describe('MusicPlayer owner pagehide release', () => {
 
   it('a PAUSED owner (claim already false) writes nothing on unload', () => {
     const server = stubMusicServer();
-    render(<MusicPlayer campaignName="test-campaign" isLocalhost />);
+    const { container } = render(<MusicPlayer campaignName="test-campaign" isLocalhost />);
     fireEvent.click(townButton());
     fireEvent.click(screen.getByTitle('Pause'));
+    // premise: STILL the frame owner (pause keeps the frame) with the claim
+    // released — silence must come from playing:false, not a missing frame
+    expect(container.querySelector('.yt-music-frame')).not.toBeNull();
+    expect(server.server()).toMatchObject({ playing: false });
 
     pagehide();
 
@@ -126,8 +136,12 @@ describe('MusicPlayer owner pagehide release', () => {
 
   it('after a normal SPA unmount the listener is gone — pagehide never double-releases', () => {
     const server = stubMusicServer();
-    const { unmount } = render(<MusicPlayer campaignName="test-campaign" isLocalhost />);
+    const { container, unmount } = render(<MusicPlayer campaignName="test-campaign" isLocalhost />);
     fireEvent.click(townButton());
+    // premise: this tab was a LIVE owner at teardown — a leaked listener would
+    // still see playerMounted && playing and double-write the release
+    expect(container.querySelector('.yt-music-frame')).not.toBeNull();
+    expect(server.server()).toMatchObject({ mood: 'town', playing: true });
 
     unmount(); // unmount lane already commits the stop + row via the normal lanes
     pagehide();

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-10
+// @maintained-by-ai 2026-12-13
 // Regression: bug-new-initiative-roll-pendingoa-drop-never-fires — the pendingOAs
 // drop law ("a new initiative roll retires every pending trigger marker",
 // pendingOpportunityAttacks.js header) was implemented ONLY inside Initiative.jsx's
@@ -9,16 +9,18 @@
 // the brand-new combat where no provocation happened. Fix: the drop runs at the
 // PRODUCER (clearAllPendingOas) at the join seam itself — a shared runtime-store
 // key DELETE whose null echo evicts the bucket in every tab, mounted or not.
-// (The per-creature ruling 2026-11-10 later removed the clock sweep that used to
-// sit beside it; the OA drop law stays owner-ratified.)
 //
 // Mock setup mirrors sibling encounterToInitiative.test.js /
 // encounterToInitiative.join-write-failure.test.js. The pendingOAs module rides the
 // REAL implementation (the pendingOpportunityAttacks.test.js mocking doctrine:
-// stub the runtime-store transport, never the lane under proof), so these tests pin
-// the actual eviction write bytes. NO `initiative-rolled` listener is registered
-// anywhere in this file — that absence IS the regression condition, so every
-// assertion below measures the PRODUCER's own write.
+// stub the runtime-store transport, never the lane under proof), so the eviction
+// tests pin the actual DELETE bytes with NO `initiative-rolled` listener registered
+// — that absence IS the regression condition. The final test deliberately probes
+// the event to pin it still fires for mounted tabs.
+// Scope notes (not re-pinned here): the empty-bucket zero-write guard is unit-
+// pinned in services/combat/pendingOpportunityAttacks.test.js; the fresh-board
+// join branch is pinned in encounterToInitiative.empty-summary.test.js — the
+// producer drop call site is unconditional, so board-branch shape adds nothing.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -91,7 +93,7 @@ afterEach(() => {
 });
 
 describe('new initiative roll — pendingOAs drop law at the PRODUCER (Initiative unmounted)', () => {
-  it('loadEncounterToInitiative (saved-encounter load) evicts the bucket with one key DELETE', async () => {
+  it('loadEncounterToInitiative (saved-encounter load) evicts the armed bucket with one key DELETE', async () => {
     await loadEncounterToInitiative(WOLF, [], CAMPAIGN);
 
     expect(deleteRuntimeKey).toHaveBeenCalledTimes(1);
@@ -100,7 +102,7 @@ describe('new initiative roll — pendingOAs drop law at the PRODUCER (Initiativ
     expect(oaWrites()).toHaveLength(0);
   });
 
-  it('addMonstersToInitiative (EB "Join Encounter") evicts the bucket joining onto a LIVE board', async () => {
+  it('addMonstersToInitiative (EB "Join Encounter") evicts the armed bucket joining onto a LIVE board', async () => {
     loadCombatSummary.mockResolvedValue(liveBoard());
 
     const result = await addMonstersToInitiative(WOLF, [], CAMPAIGN);
@@ -111,32 +113,17 @@ describe('new initiative roll — pendingOAs drop law at the PRODUCER (Initiativ
     expect(oaWrites()).toHaveLength(0);
   });
 
-  it('addMonstersToInitiative evicts on the fresh-board branch too (no prior initiative)', async () => {
-    loadCombatSummary.mockResolvedValue(null);
-
-    await addMonstersToInitiative(WOLF, [], CAMPAIGN);
-
-    expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', PENDING_OA_KEY, CAMPAIGN);
-  });
-
-  it('nothing pending ⇒ zero writes (the seam stays a cheap no-op, no honest-404 churn)', async () => {
-    primeBucket(null);
-
-    await loadEncounterToInitiative(WOLF, [], CAMPAIGN);
-    await addMonstersToInitiative(WOLF, [], CAMPAIGN);
-
-    expect(deleteRuntimeKey).not.toHaveBeenCalled();
-    expect(oaWrites()).toHaveLength(0);
-  });
-
-  it('a REJECTED board write drops nothing — the pre-ack throw still outranks the seam', async () => {
-    loadCombatSummary.mockResolvedValue(liveBoard());
+  it.each([
+    ['load lane', () => loadEncounterToInitiative(WOLF, [], CAMPAIGN)],
+    ['join lane', () => addMonstersToInitiative(WOLF, [], CAMPAIGN)],
+  ])('a REJECTED board write on the %s drops nothing — the pre-ack throw still outranks the seam', async (_desc, run) => {
     storage.set.mockResolvedValue(false); // storage.js honest status after network failure
 
-    await expect(addMonstersToInitiative(WOLF, [], CAMPAIGN))
-      .rejects.toThrow('combatSummary board write failed');
+    await expect(run()).rejects.toThrow('combatSummary board write failed');
 
+    // The armed marker must SURVIVE a board write the server never accepted.
     expect(deleteRuntimeKey).not.toHaveBeenCalled();
+    expect(oaWrites()).toHaveLength(0);
   });
 
   it('the initiative-rolled event still dispatches (mounted tabs keep their round-flag/HM/Vex clears)', async () => {

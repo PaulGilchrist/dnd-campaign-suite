@@ -1,15 +1,17 @@
-// @maintained-by-ai 2026-11-10
-// Dialog-semantics pin for HealingPoolModal (backlog 2026-11-10 HD follow-on):
-// every top-level shell borrows .short-rest-modal for a NON-rest flow, so each
-// one now carries the ShortRestModal tier (bc409413d): role="dialog" +
-// aria-modal="true" + aria-labelledby → its visible heading. This keeps a
-// [role=dialog]-by-class probe honest on the .short-rest-modal lane. Button
-// behavior is pinned unchanged (Done → onClose only, zero writes/log rows).
+// @maintained-by-ai 2026-12-13
+// Dialog-semantics pin for HealingPoolModal: both top-level shells borrow
+// .short-rest-modal for a NON-rest flow, so each must carry the ShortRestModal
+// tier (bc409413d): role="dialog" + aria-modal="true" + aria-labelledby → its
+// visible heading. This keeps a [role=dialog]-by-class probe honest on the
+// .short-rest-modal lane. Button behavior (Done/Escape → onClose, zero writes)
+// and picker Skip navigation are owned by the stronger close-plumbing /
+// target-selection suites in HealingPoolModal.test.jsx — not re-pinned here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import HealingPoolModal from './HealingPoolModal.jsx';
 
-// Mock set mirrors HealingPoolModal.test.jsx (BASE lane) exactly.
+// Mock set mirrors HealingPoolModal.test.jsx (BASE lane) for the loaded
+// render graph (HealingPoolModal.jsx + the real SecondaryTargetModal).
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
@@ -26,7 +28,6 @@ vi.mock('../../../../services/ui/logService.js', () => ({
 }));
 
 vi.mock('../../../../services/rules/combat/damageUtils.js', () => ({
-  getTargetFromAttacker: vi.fn(() => null),
   getCombatContext: vi.fn(() => Promise.resolve(null)),
 }));
 
@@ -42,11 +43,7 @@ vi.mock('../../../../services/combat/conditions/conditionUtils.js', () => ({
   CONDITIONS: [{ key: 'blinded', label: 'Blinded' }],
 }));
 
-import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import useTrackedResource from '../../../../hooks/runtime/useTrackedResource.js';
-import * as logService from '../../../../services/ui/logService.js';
-
-const basePlayerStats = { name: 'Paladin1', level: 3, hitPoints: 40, abilities: { CHA: 14 } };
 
 function setupPool(current = 15, max = 20) {
   useTrackedResource.mockReturnValue({
@@ -58,17 +55,17 @@ function setupPool(current = 15, max = 20) {
 
 function makeProps(overrides = {}) {
   return {
-    playerStats: basePlayerStats,
+    playerStats: { name: 'Paladin1', level: 3, hitPoints: 40, abilities: { CHA: 14 } },
     campaignName: 'test-campaign',
-    alsoCures: ['Blinded'],
-    cureCost: 3,
     onClose: vi.fn(),
     ...overrides,
   };
 }
 
 // Exactly one dialog root exists, it IS the borrowed .short-rest-modal shell,
-// and its accessible name resolves via aria-labelledby → visible heading.
+// and its accessible name resolves via aria-labelledby → a VISIBLE heading
+// inside the shell (never a hidden or foreign node). Returns the heading so
+// callers can pin what text labels the dialog.
 function expectDialogTier(nameMatcher) {
   const dialogs = document.querySelectorAll('[role="dialog"]');
   expect(dialogs).toHaveLength(1);
@@ -80,28 +77,27 @@ function expectDialogTier(nameMatcher) {
   const heading = document.getElementById(labelledBy);
   expect(heading).not.toBeNull();
   expect(shell.contains(heading)).toBe(true);
+  expect(heading).toBeVisible();
   expect(screen.getByRole('dialog', { name: nameMatcher })).toBe(shell);
-  return shell;
+  return heading;
 }
 
 describe('HealingPoolModal dialog semantics', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    useRuntimeState.getRuntimeValue.mockReturnValue(null);
     setupPool();
   });
 
-  it('main surface: shell is the live [role="dialog"] labelled by the feature <h3>', async () => {
+  it('main surface: the borrowed shell is the live [role="dialog"] labelled by the visible feature heading', () => {
     render(<HealingPoolModal {...makeProps()} />);
-    await waitFor(() => {
-      expect(screen.queryByText(/Loading/)).not.toBeInTheDocument();
-    });
-    const shell = expectDialogTier(/Lay On Hands/);
-    const heading = document.getElementById(shell.getAttribute('aria-labelledby'));
-    expect(heading.tagName).toBe('H3');
+    // No await needed: the shell + aria-labelledby heading render
+    // unconditionally on first paint (the loading row swaps only the body),
+    // so the tier contract is synchronous and deterministic.
+    const heading = expectDialogTier(/Lay On Hands/);
+    expect(heading).toHaveTextContent('Lay On Hands');
   });
 
-  it('target-picker surface: shell is the live [role="dialog"] labelled by the picker title', () => {
+  it('target-picker surface: the borrowed shell is the live [role="dialog"] labelled by the visible picker title', () => {
     render(
       <HealingPoolModal
         {...makeProps({
@@ -112,25 +108,7 @@ describe('HealingPoolModal dialog semantics', () => {
         })}
       />
     );
-    const shell = expectDialogTier(/Choose target for Lay On Hands/);
-    const heading = document.getElementById(shell.getAttribute('aria-labelledby'));
-    expect(heading.classList.contains('sp-header')).toBe(true);
-    // Picker buttons behave: Skip self-targets and swaps to the main dialog.
-    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-    expectDialogTier(/Lay On Hands/);
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-  });
-
-  it('button behavior is unchanged by the semantics migration (Done → onClose, zero writes)', async () => {
-    const onClose = vi.fn();
-    render(<HealingPoolModal {...makeProps({ onClose })} />);
-    await waitFor(() => {
-      expect(screen.queryByText(/Loading/)).not.toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
+    const heading = expectDialogTier(/Choose target for Lay On Hands/);
+    expect(heading).toHaveTextContent('Choose target for Lay On Hands');
   });
 });

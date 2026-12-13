@@ -1,12 +1,16 @@
-// @maintained-by-ai 2026-11-13
+// @maintained-by-ai 2026-12-13
 //
 // ── liveTargetHp.js — chooser HP precedence (bucket-first / row-fallback) ──
-// Locks the EH 2026-11-13 cs-row-staleness fix face: heal writes commit to the
-// bucket `currentHitPoints` and never move the combatSummary row, so the heal
-// target-choosers (collectTouchTargets + healingPoolHandler scan) must display
-// the BUCKET value whenever available, with the cs row used ONLY as fallback.
-// Monster rows have no runtime HP keys at all (playbook §80) — their fallback
-// leg IS the canonical display.
+// Canonical DIRECT coverage of this leaf (healingPoolHandler.test.js delegates
+// precedence semantics here). Heal writes commit to the bucket
+// `currentHitPoints` and never move the combatSummary row, so the heal target-
+// choosers must display the BUCKET value whenever available, with the cs row
+// used ONLY as fallback. Monster rows have no runtime HP keys at all
+// (playbook §80) — their fallback leg IS the canonical display.
+// Owned elsewhere, NOT re-pinned here: healTargetIsDead verdicts
+// (services/shared/hpModifier.test.js), the consumer render face of the
+// interleave law (SecondaryTargetModal.interleaved-hp-pair.test.jsx), revive
+// lane HP truth (services/shared/reviveTargetHp.test.js).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -22,6 +26,8 @@ import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 
 const staleRow = { name: 'Fighting_Rogue', type: 'player', currentHp: 100, maxHp: 100 };
+// The mount-baked 1/1 skeleton row the picker re-anchors onto (interleave bug).
+const skeletonRow = { name: 'AasimarTest', type: 'player', currentHp: 1, maxHp: 1 };
 
 describe('resolveLiveTargetHp — bucket-first / row-fallback precedence', () => {
   beforeEach(() => {
@@ -46,62 +52,50 @@ describe('resolveLiveTargetHp — bucket-first / row-fallback precedence', () =>
     expect(resolveLiveTargetHp(staleRow)).toEqual({ currentHp: 100, maxHp: 100 });
   });
 
-  it('empty-string bucket is treated as no data (row fallback, never NaN)', () => {
+  it('degenerate bucket values degrade honestly: ""/non-numeric → row fallback, numeric strings coerce', () => {
+    // '' is the app's "no data" fingerprint, never a rendered NaN.
     getRuntimeValue.mockImplementation((name, key) => (key === 'currentHitPoints' ? '' : null));
-
-    expect(resolveLiveTargetHp(staleRow)).toEqual({ currentHp: 100, maxHp: 100 });
-  });
-
-  it('non-numeric current with NO bucket max coerces the row fallback; numeric strings coerce', () => {
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (key === 'currentHitPoints') return 'not-hp';
-      return null;
-    });
-
     expect(resolveLiveTargetHp(staleRow)).toEqual({ currentHp: 100, maxHp: 100 });
 
+    // Non-numeric garbage coerces to null → row fallback.
+    getRuntimeValue.mockImplementation((name, key) => (key === 'currentHitPoints' ? 'not-hp' : null));
+    expect(resolveLiveTargetHp(staleRow)).toEqual({ currentHp: 100, maxHp: 100 });
+
+    // Numeric strings ARE data — coerced, not discarded.
     getRuntimeValue.mockImplementation((name, key) => {
       if (key === 'currentHitPoints') return '90';
       if (key === 'hitPoints') return '143';
       return null;
     });
-
     expect(resolveLiveTargetHp(staleRow)).toEqual({ currentHp: 90, maxHp: 143 });
   });
 
-  it('resolves per-field: bucket current with row max when only the current key exists', () => {
+  it('thin {currentHitPoints}-only bucket resolves per-field: bucket current + row max', () => {
+    // Mirror law: a thin current-only bucket must tolerate a missing max —
+    // the honest `60 of 112` dwell face rides this leg.
     getRuntimeValue.mockImplementation((name, key) => (key === 'currentHitPoints' ? 90 : null));
 
     expect(resolveLiveTargetHp(staleRow)).toEqual({ currentHp: 90, maxHp: 100 });
   });
 
-  // bug-heal-picker-interleaved-hp-pair-fakes-wound-row (2026-12-04): the
-  // max-only interleave direction. A bucket holding ONLY `hitPoints` (the
-  // CharSheet mount seed / a thinned whole-bucket POST) over a stale 1/1
-  // skeleton cs row must NOT paint `1 of 143 HP (1%)` on a full-HP character
-  // — no HP fact renders (both halves null → hasHpValues/cue skip to bare
-  // `Select <Name>`).
-  it('max-only bucket (hitPoints without currentHitPoints) suppresses the whole pair', () => {
+  // bug-heal-picker-interleaved-hp-pair-fakes-wound-row (2026-12-04): a bucket
+  // carrying `hitPoints` WITHOUT a usable `currentHitPoints` over a stale 1/1
+  // skeleton row must NOT paint `1 of 143 HP (1%)` on a full-HP character —
+  // ANY non-data current (absent, '', non-numeric) suppresses the WHOLE pair
+  // (both halves null → consumers degrade to the bare `Select <Name>` face).
+  it('max-only interleave suppresses the whole pair for every non-data current', () => {
     getRuntimeValue.mockImplementation((name, key) => (key === 'hitPoints' ? 143 : null));
-    const skeletonRow = { name: 'AasimarTest', type: 'player', currentHp: 1, maxHp: 1 };
-
     expect(resolveLiveTargetHp(skeletonRow)).toEqual({ currentHp: null, maxHp: null });
-  });
 
-  it('empty-string current over a real bucket max also suppresses (same no-truth class)', () => {
     getRuntimeValue.mockImplementation((name, key) => (key === 'currentHitPoints' ? '' : 143));
+    expect(resolveLiveTargetHp(skeletonRow)).toEqual({ currentHp: null, maxHp: null });
 
-    expect(resolveLiveTargetHp(staleRow)).toEqual({ currentHp: null, maxHp: null });
-  });
-
-  it('non-numeric current over a real bucket max suppresses rather than mixing in the stale row', () => {
     getRuntimeValue.mockImplementation((name, key) => {
       if (key === 'currentHitPoints') return 'not-hp';
       if (key === 'hitPoints') return '143';
       return null;
     });
-
-    expect(resolveLiveTargetHp(staleRow)).toEqual({ currentHp: null, maxHp: null });
+    expect(resolveLiveTargetHp(skeletonRow)).toEqual({ currentHp: null, maxHp: null });
   });
 
   it('monster row (no runtime HP keys ever) keeps the combatSummary truth', () => {
@@ -112,26 +106,12 @@ describe('resolveLiveTargetHp — bucket-first / row-fallback precedence', () =>
   });
 });
 
-describe('reanchorTargetsToLiveBoard — max-only interleave degrades to the bare-name face', () => {
+describe('reanchorTargetsToLiveBoard — bucket-first HP re-anchor', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('name-only candidate over a skeleton row with a thin max-only bucket gains NO HP pair', () => {
-    getCombatSummary.mockReturnValue({
-      creatures: [{ name: 'AasimarTest', type: 'player', currentHp: 1, maxHp: 1 }],
-    });
-    getRuntimeValue.mockImplementation((name, key) => (key === 'hitPoints' ? 143 : null));
-
-    expect(reanchorTargetsToLiveBoard([{ name: 'AasimarTest', type: 'creature' }], 'test-campaign'))
-      .toEqual([expect.objectContaining({
-        name: 'AasimarTest',
-        currentHp: undefined,
-        maxHp: undefined,
-      })]);
-  });
-
-  it('control — honest bucket pair still re-anchors the candidate HP', () => {
+  it('honest bucket pair re-anchors the candidate HP over the stale row', () => {
     getCombatSummary.mockReturnValue({
       creatures: [{ name: 'AasimarTest', type: 'player', currentHp: 1, maxHp: 1 }],
     });
@@ -146,10 +126,16 @@ describe('reanchorTargetsToLiveBoard — max-only interleave degrades to the bar
   });
 });
 
-describe('markDeadHealTargets / reanchorTargetsToLiveBoard — dead-row stamp (bug-heal-lanes-revive-dead-creatures)', () => {
+describe('markDeadHealTargets — dead-row stamp (bug-heal-lanes-revive-dead-creatures)', () => {
   // Heal producers get the picker cue from this leaf: candidates whose LIVE
-  // row is dead-to-healing gain `dead: true` (the modal renders them
-  // disabled); living and row-less candidates stay byte-identical.
+  // row is dead-to-healing gain `dead: true` (the modal renders them disabled);
+  // living and row-less candidates stay byte-identical. The verdict itself
+  // (healTargetIsDead) is owned by hpModifier.test.js — pinned here only as
+  // the stamp lane wires it (monster + player legs).
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it('stamps ONLY dead candidates; living/row-less candidates stay byte-identical', () => {
     getCombatSummary.mockReturnValue({
       creatures: [
@@ -170,28 +156,26 @@ describe('markDeadHealTargets / reanchorTargetsToLiveBoard — dead-row stamp (b
     ]);
   });
 
-  it('dying 0-HP PC (no isDead latch) is NOT stamped — Healing Word must still wake them', () => {
+  it('player leg: a dying 0-HP PC is NOT stamped (Healing Word wakes them); an isDead-latched PC is', () => {
     getCombatSummary.mockReturnValue({
-      creatures: [{ name: 'AasimarTest', type: 'player', maxHp: 143 }],
-    });
-    getRuntimeValue.mockImplementation((name, key) => (key === 'currentHitPoints' ? 0 : null));
-
-    expect(markDeadHealTargets([{ name: 'AasimarTest', type: 'creature' }], 'test-campaign'))
-      .toEqual([{ name: 'AasimarTest', type: 'creature' }]);
-  });
-
-  it('isDead-latched PC is stamped dead-to-healing', () => {
-    getCombatSummary.mockReturnValue({
-      creatures: [{ name: 'AasimarTest', type: 'player', maxHp: 143 }],
+      creatures: [
+        { name: 'DyingPC', type: 'player', maxHp: 143 },
+        { name: 'LatchedPC', type: 'player', maxHp: 143 },
+      ],
     });
     getRuntimeValue.mockImplementation((name, key) => {
-      if (key === 'isDead') return 1;
       if (key === 'currentHitPoints') return 0;
+      if (key === 'isDead' && name === 'LatchedPC') return 1;
       return null;
     });
 
-    expect(markDeadHealTargets([{ name: 'AasimarTest', type: 'creature' }], 'test-campaign'))
-      .toEqual([{ name: 'AasimarTest', type: 'creature', dead: true }]);
+    expect(markDeadHealTargets([
+      { name: 'DyingPC', type: 'creature' },
+      { name: 'LatchedPC', type: 'creature' },
+    ], 'test-campaign')).toEqual([
+      { name: 'DyingPC', type: 'creature' },
+      { name: 'LatchedPC', type: 'creature', dead: true },
+    ]);
   });
 
   it('no cached board → list stands unchanged (honest name-only face)', () => {

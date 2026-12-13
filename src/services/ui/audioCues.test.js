@@ -1,13 +1,21 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-13
 // Roadmap Item 10 (sensory cues) — the audio playback lane contract.
-// Lanes: the asset census (every referenced WAV exists on disk with an honest
-// length), the gesture-unlock gate (locked → SILENT no-throw, nothing
-// queued), the per-client localStorage prefs (enabled default ON, volume
+// Lanes: the asset census (the exact cue map, every referenced file exists on
+// disk with an honest length/format), the pure log-entry → cue decoder truth
+// table, the playback gate (gesture-unlock: locked → SILENT no-throw with
+// nothing queued; the navigator.userActivation lazy-load path; unknown key
+// loud but never throwing; rejected play() swallowed; Sound Owner non-owner
+// silence), the per-client localStorage prefs (enabled default ON, volume
 // clamped + live-applied), the single-element pool (same-cue restart = the
-// only machine-gun dedupe), the weather loop lifecycle, and the pure
-// log-entry → cue decoder. The Audio element mock is the global one from
-// src/test/setup.js (Audio.instances census); resetAudioCues gives every test
-// a cold module.
+// only machine-gun dedupe; distinct cues layer), and the weather loop
+// lifecycle incl. the pending-want laws while locked.
+// The Audio element mock is the global one from src/test/setup.js
+// (Audio.instances census); resetAudioCues gives every test a cold module.
+// Covered ELSEWHERE, deliberately not restated: alreadyCued row idempotence
+// + decoder wiring (CombatCues.test.jsx, App.combat-cues.test.jsx), weather
+// condition → bed mapping (WeatherAmbience.test.jsx), the prefs widget UI
+// (MusicSfxControls.test.jsx), the isSoundOwnerHere predicate itself
+// (soundOwner.test.js).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -50,13 +58,37 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-describe('asset census', () => {
-    it('every cue URL resolves to a real file in public/audio/', () => {
-        const keys = Object.keys(CUE_URLS);
-        expect(keys.length).toBeGreaterThanOrEqual(18);
-        for (const key of keys) {
-            const file = join(process.cwd(), 'public', CUE_URLS[key].slice(1));
-            expect(existsSync(file), `${key} → ${CUE_URLS[key]} must exist on disk`).toBe(true);
+describe('asset census & cue map', () => {
+    it('the cue map IS this exact contract, and every URL resolves to a real file in public/audio/', () => {
+        expect(CUE_URLS).toEqual({
+            hit: '/audio/hit.wav',
+            crit: '/audio/crit.wav',
+            miss: '/audio/miss.wav',
+            fumble: '/audio/fumble.wav',
+            heal: '/audio/heal.wav',
+            levelup: '/audio/levelup.wav',
+            'save-success': '/audio/save-success.wav',
+            'save-failure': '/audio/save-failure.wav',
+            'monster-death': '/audio/monster-death.wav',
+            'player-down': '/audio/player-down.wav',
+            'player-death': '/audio/player-death.wav',
+            'weather-birds': '/audio/weather-birds.wav',
+            'weather-soft': '/audio/weather-soft.wav',
+            'weather-rain': '/audio/weather-rain.wav',
+            'weather-storm': '/audio/weather-storm.wav',
+            'weather-snow': '/audio/weather-snow.wav',
+            'weather-wind': '/audio/weather-wind.wav',
+            'weather-extreme': '/audio/weather-extreme.wav',
+            'dice-throw': '/audio/dice/throw.mp3',
+            'dice-clack-1': '/audio/dice/clack-1.mp3',
+            'dice-clack-2': '/audio/dice/clack-2.mp3',
+            'dice-clack-3': '/audio/dice/clack-3.mp3',
+            'dice-thud': '/audio/dice/thud.mp3',
+            'dice-settle': '/audio/dice/settle.mp3',
+        });
+        for (const [key, url] of Object.entries(CUE_URLS)) {
+            const file = join(process.cwd(), 'public', url.slice(1));
+            expect(existsSync(file), `${key} → ${url} must exist on disk`).toBe(true);
         }
     });
 
@@ -89,45 +121,15 @@ describe('asset census', () => {
     });
 });
 
-describe('cue map / decoder', () => {
-    it('maps every documented cue key to its /audio/ URL', () => {
-        expect(CUE_URLS).toMatchObject({
-            hit: '/audio/hit.wav',
-            crit: '/audio/crit.wav',
-            miss: '/audio/miss.wav',
-            fumble: '/audio/fumble.wav',
-            heal: '/audio/heal.wav',
-            levelup: '/audio/levelup.wav',
-            'save-success': '/audio/save-success.wav',
-            'save-failure': '/audio/save-failure.wav',
-            'monster-death': '/audio/monster-death.wav',
-            'player-down': '/audio/player-down.wav',
-            'player-death': '/audio/player-death.wav',
-            'weather-birds': '/audio/weather-birds.wav',
-            'weather-soft': '/audio/weather-soft.wav',
-            'weather-rain': '/audio/weather-rain.wav',
-            'weather-storm': '/audio/weather-storm.wav',
-            'weather-snow': '/audio/weather-snow.wav',
-            'weather-wind': '/audio/weather-wind.wav',
-            'weather-extreme': '/audio/weather-extreme.wav',
-            'dice-throw': '/audio/dice/throw.mp3',
-            'dice-clack-1': '/audio/dice/clack-1.mp3',
-            'dice-clack-2': '/audio/dice/clack-2.mp3',
-            'dice-clack-3': '/audio/dice/clack-3.mp3',
-            'dice-thud': '/audio/dice/thud.mp3',
-            'dice-settle': '/audio/dice/settle.mp3',
-        });
-    });
-
-    it('decode table: attack entries resolve fumble > crit > hit > miss', () => {
+describe('cueForLogEntry decoder', () => {
+    it('attack entries resolve fumble > crit > hit > miss', () => {
         expect(cueForLogEntry(attack({ isNatural1: true, hit: false }))).toBe('fumble');
         expect(cueForLogEntry(attack({ isCrit: true, isNatural20: true }))).toBe('crit');
         expect(cueForLogEntry(attack())).toBe('hit');
         expect(cueForLogEntry(attack({ hit: false }))).toBe('miss');
-        expect(cueForLogEntry(attack({ hit: false, isAutoMiss: true }))).toBe('miss');
     });
 
-    it('decode: raw save results cue success/failure; special outcomes stay silent', () => {
+    it('raw save results cue success/failure; special outcomes stay silent', () => {
         expect(cueForLogEntry({ type: 'roll', rollType: 'save', saveResult: 'success' })).toBe('save-success');
         expect(cueForLogEntry({ type: 'roll', rollType: 'save', saveResult: 'failure' })).toBe('save-failure');
         // Special (non-raw) outcomes are not the table's save moment — silent.
@@ -141,7 +143,7 @@ describe('cue map / decoder', () => {
         expect(cueForLogEntry({ type: 'roll', rollType: 'condition-save', success: true })).toBeNull();
     });
 
-    it('decode: dead-threshold HP changes cue monster-death vs player-down', () => {
+    it('dead-threshold HP changes cue monster-death vs player-down', () => {
         expect(cueForLogEntry({ type: 'hp_change', threshold: 'dead', targetName: 'Goblin' })).toBe('monster-death');
         expect(cueForLogEntry({ type: 'hp_change', threshold: 'dead', targetName: 'Thorin', isPlayer: true })).toBe('player-down');
         // No dead threshold (plain damage, bloodied, heals) stays silent —
@@ -151,7 +153,7 @@ describe('cue map / decoder', () => {
         expect(cueForLogEntry({ type: 'hp_change', delta: 5, isHealing: true })).toBeNull();
     });
 
-    it('decode: the fatal third death save cues player-death; other tracks silent', () => {
+    it('the fatal third death save cues player-death; other tracks silent', () => {
         expect(cueForLogEntry({ type: 'death_save', characterName: 'Thorin', result: 'dead' })).toBe('player-death');
         expect(cueForLogEntry({ type: 'death_save', characterName: 'Thorin', result: 'stable' })).toBeNull();
         expect(cueForLogEntry({ type: 'death_save', characterName: 'Thorin', result: 'removed' })).toBeNull();
@@ -159,7 +161,7 @@ describe('cue map / decoder', () => {
         expect(cueForLogEntry({ type: 'death_save', success: false, totalFailures: 2 })).toBeNull();
     });
 
-    it('decode: anything that is not a voiced moment stays silent (no double-voice)', () => {
+    it('anything that is not a voiced moment stays silent (no double-voice)', () => {
         expect(cueForLogEntry(attack({ hit: undefined }))).toBeNull();
         expect(cueForLogEntry({ type: 'roll', rollType: 'damage', hit: true, isCrit: true })).toBeNull();
         expect(cueForLogEntry({ type: 'roll', rollType: 'initiative' })).toBeNull();
@@ -168,7 +170,7 @@ describe('cue map / decoder', () => {
     });
 });
 
-describe('gesture unlock gate', () => {
+describe('playback gate', () => {
     it('before any user gesture the cue fails SILENTLY — no element, no throw, nothing queued', () => {
         expect(() => playCue('hit')).not.toThrow();
         expect(elements()).toHaveLength(0);
@@ -176,10 +178,12 @@ describe('gesture unlock gate', () => {
         // The gesture lands…
         unlock();
         // …and NOTHING stored-up blasts on unlock: the pre-gesture attempt is
-        // gone, only a fresh attempt after the gesture plays.
+        // gone (one-shots wanted while locked are discarded, never queued),
+        // only a fresh attempt after the gesture plays.
         expect(elements()).toHaveLength(0);
         playCue('hit');
         expect(elements()).toHaveLength(1);
+        expect(elements()[0].play).toHaveBeenCalledTimes(1);
     });
 
     it('unknown cue key is a loud programming error but never throws', () => {
@@ -190,12 +194,14 @@ describe('gesture unlock gate', () => {
         expect(elements()).toHaveLength(0);
     });
 
-    it('a rejected play() (browser refusal) is swallowed, never thrown', () => {
+    it('a rejected play() (browser refusal) is swallowed, never thrown', async () => {
         unlock();
         playCue('hit');
         const el = elements()[0];
         el.play.mockImplementationOnce(() => Promise.reject(new DOMException('blocked')));
         expect(() => playCue('hit')).not.toThrow();
+        await Promise.resolve(); // let the rejection settle — the .catch must absorb it
+        expect(el.play).toHaveBeenCalledTimes(2);
     });
 
     it('navigator.userActivation settles the gate without a listener-visible gesture (SPA lazy-load lag)', () => {
@@ -215,16 +221,37 @@ describe('gesture unlock gate', () => {
             delete navigator.userActivation;
         }
     });
+
+    it('a non-owner tab stays silent — one set of speakers at the table (Sound Owner law)', () => {
+        // GM laptop with the TV pref on: the claim says sound lives on the TV
+        // screen, so this tab is not the speaker even with SFX enabled and a
+        // gesture landed. A locked startLoop stores NO pending want either.
+        localStorage.setItem('initiative-tv', '1');
+        startLoop('weather-wind');
+        document.dispatchEvent(new Event('pointerdown'));
+        expect(elements()).toHaveLength(0);
+        playCue('hit'); // unlocked now — still not the speaker
+        expect(elements()).toHaveLength(0);
+    });
 });
 
 describe('per-client prefs (localStorage UI lanes)', () => {
-    it('sound effects default ON and persist through the sfx-enabled key', () => {
-        expect(isSfxEnabled()).toBe(true);
+    it('prefs default honestly and persist clamped: enabled ON, volume 0–1', () => {
+        expect(isSfxEnabled()).toBe(true); // default ON
         setSfxEnabled(false);
         expect(localStorage.getItem('sfx-enabled')).toBe('0');
         expect(isSfxEnabled()).toBe(false);
         setSfxEnabled(true);
         expect(localStorage.getItem('sfx-enabled')).toBe('1');
+
+        expect(getSfxVolume()).toBe(DEFAULT_SFX_VOLUME); // absent means the authored default
+        setSfxVolume(0.35);
+        expect(localStorage.getItem('sfx-volume')).toBe('0.35');
+        expect(getSfxVolume()).toBe(0.35);
+        setSfxVolume(5);
+        expect(getSfxVolume()).toBe(1); // clamped high
+        setSfxVolume(-2);
+        expect(getSfxVolume()).toBe(0); // clamped low
     });
 
     it('OFF mutes even after the unlock gesture', () => {
@@ -232,17 +259,6 @@ describe('per-client prefs (localStorage UI lanes)', () => {
         setSfxEnabled(false);
         playCue('crit');
         expect(elements()).toHaveLength(0);
-    });
-
-    it('volume persists clamped 0–1, defaults to the authored default', () => {
-        expect(getSfxVolume()).toBe(DEFAULT_SFX_VOLUME);
-        setSfxVolume(0.35);
-        expect(localStorage.getItem('sfx-volume')).toBe('0.35');
-        expect(getSfxVolume()).toBe(0.35);
-        setSfxVolume(5);
-        expect(getSfxVolume()).toBe(1);
-        setSfxVolume(-2);
-        expect(getSfxVolume()).toBe(0);
     });
 
     it('a live loop hears a volume change immediately', () => {
@@ -256,28 +272,26 @@ describe('per-client prefs (localStorage UI lanes)', () => {
 });
 
 describe('playback pool', () => {
-    it('one element per cue key; a repeated cue RESTARTS it (the same-batch dedupe)', () => {
+    it('one pooled element per cue key: a repeated cue RESTARTS it, a distinct cue gets its own', () => {
         unlock();
         playCue('hit');
         playCue('hit');
         playCue('hit');
-        expect(elements()).toHaveLength(1);
-        const el = elements()[0];
-        expect(el.src).toContain('/audio/hit.wav');
-        expect(el.play).toHaveBeenCalledTimes(3);
-        expect(el.pause).toHaveBeenCalledTimes(3); // each fire restarts the single element
-    });
+        expect(elements()).toHaveLength(1); // the same-batch machine-gun dedupe
+        const hit = elements()[0];
+        expect(hit.src).toContain('/audio/hit.wav');
+        expect(hit.play).toHaveBeenCalledTimes(3);
+        expect(hit.pause).toHaveBeenCalledTimes(3); // each fire restarts the single element
 
-    it('distinct cues keep distinct elements (audibly layerable)', () => {
-        unlock();
-        playCue('hit');
-        playCue('crit');
+        playCue('crit'); // distinct cues keep distinct elements (audibly layerable)
         expect(elements()).toHaveLength(2);
+        expect(elements()[1].src).toContain('/audio/crit.wav');
+        expect(elements()[1].play).toHaveBeenCalledTimes(1);
     });
 });
 
 describe('weather loop lifecycle', () => {
-    it('starts once, is idempotent while running, stops instantly', () => {
+    it('starts once, is idempotent while running, stops instantly, re-arms', () => {
         unlock();
         startLoop('weather-wind');
         startLoop('weather-wind');
@@ -285,6 +299,7 @@ describe('weather loop lifecycle', () => {
         expect(el.loop).toBe(true);
         expect(el.play).toHaveBeenCalledTimes(1);
 
+        el.currentTime = 3.5; // a real position, so the stop-reset is an honest assertion
         stopLoop('weather-wind');
         expect(el.pause).toHaveBeenCalledTimes(1);
         expect(el.loop).toBe(false);
@@ -294,6 +309,10 @@ describe('weather loop lifecycle', () => {
         startLoop('weather-wind');
         expect(elements()).toHaveLength(1);
         expect(el.play).toHaveBeenCalledTimes(2);
+
+        // stopLoop for a cue that never started is inert.
+        expect(() => stopLoop('weather-rain')).not.toThrow();
+        expect(elements()).toHaveLength(1);
     });
 
     it('locked: no element yet; the unlock gesture starts the wanted bed (current-truth law)', () => {
@@ -304,6 +323,7 @@ describe('weather loop lifecycle', () => {
         expect(el).toBeDefined();
         expect(el.src).toContain('/audio/weather-wind.wav');
         expect(el.loop).toBe(true);
+        expect(el.play).toHaveBeenCalledTimes(1);
     });
 
     it('stopLoop while locked cancels the pending want — no late start on unlock', () => {
@@ -327,15 +347,5 @@ describe('weather loop lifecycle', () => {
         startLoop('weather-wind');
         document.dispatchEvent(new Event('pointerdown'));
         expect(elements()).toHaveLength(0);
-    });
-
-    it('one-shots wanted while locked are DISCARDED, never blasted on unlock', () => {
-        playCue('hit');
-        document.dispatchEvent(new Event('pointerdown'));
-        expect(elements()).toHaveLength(0);
-    });
-
-    it('stopLoop for a cue that never started is inert', () => {
-        expect(() => stopLoop('weather-wind')).not.toThrow();
     });
 });

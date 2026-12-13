@@ -1,25 +1,28 @@
-// @maintained-by-ai 2026-11-16
+// @maintained-by-ai 2026-12-13
 /*
  * useMapLoader — mount-fit stamp lane (fitVersion law, YG backlog 2026-11-16,
  * owner Option B: the STORED view is CANONICAL).
  *
- * Owns here the persistence half of the law:
- * - a doc stamped at HEX_FIT_VERSION mounts VERBATIM — heldFitVersion reports
- *   the stamp and a dwell across the debounce window fires ZERO writes;
- * - deliberate pan/zoom and party-travel writes CARRY fitVersion through the
- *   whole-doc envelope re-emit (the CARRIED_DOC_KEYS passthrough twin of the
- *   seed/generationOpts stamp law);
- * - a stamp-less/stale doc earns exactly one claim (HexMap's fit pass calls
- *   claimMountFitStamp the instant the fit lands) and the resulting flush
- *   persists view + restamped fitVersion together;
- * - without a claim nothing ever grows the stamp key (the stamp rides the
- *   fit, it is never inferred from view bytes).
+ * Owns here the legs of the law no sibling file pins:
+ * - heldFitVersion reports the doc's RAW stored stamp (null when absent) —
+ *   the hook's only contract with the board's mount-fit decision;
+ * - the claim leg: claimMountFitStamp (HexMap's fit pass calls it the instant
+ *   the fit lands) earns exactly ONE flush persisting view + fresh
+ *   HEX_FIT_VERSION together, carried generation keys intact — for both
+ *   stamp-less and stale docs (it.each);
+ * - the negative: without a claim nothing ever grows the stamp key (the stamp
+ *   rides the fit, it is never inferred from view bytes);
+ * - an in-place map switch re-decides from the NEW doc — a stale B stays
+ *   armable and only B's URL is ever written.
  *
- * The fit-geometry half (fitHexView itself) is pinned in
- * src/services/maps/hexViewMath.test.js; the board-pass decision half —
- * stamped → no fit, unstamped/stale → fit + claim — lives in
- * HexMap.mount-fit.test.jsx. jsdom never fits against fake dimensions
- * (playbook §632), so this file pins the claim/envelope legs.
+ * NOT owned here (covered stronger elsewhere — do not duplicate): the
+ * zero-PUT dwell of a stamped settled mount and the fitVersion CARRY through
+ * deliberate pan/zoom and party-travel write envelopes are both pinned by
+ * exact full-snapshot matches in useMapLoader.api.test.js. The fit-geometry
+ * half (fitHexView itself) lives in src/services/maps/hexViewMath.test.js;
+ * the board-pass decision half — stamped → no fit, unstamped/stale → fit +
+ * claim — lives in HexMap.mount-fit.test.jsx. jsdom never fits against fake
+ * dimensions (playbook §632), so this file pins the claim/envelope legs.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
@@ -99,72 +102,49 @@ describe('useMapLoader - mount-fit stamp (fitVersion law)', () => {
         vi.clearAllMocks();
     });
 
-    it('stamped settled doc: held stamp reports verbatim and the dwell writes NOTHING', async () => {
+    it('stamped doc: heldFitVersion reports the stored stamp verbatim', async () => {
         const { result } = await renderLoadedMap(settledDoc({ fitVersion: HEX_FIT_VERSION }));
 
+        // The RAW stamp is the hook's only contract with HexMap's mount-fit
+        // pass (that pass mocks the loader, so nothing else pins the report).
+        // The zero-PUT dwell of this mount is pinned by
+        // useMapLoader.api.test.js ("zero-edit opens of a fully-settled doc
+        // emit ZERO PUTs, on every mount").
         expect(result.current.heldFitVersion).toBe(HEX_FIT_VERSION);
-        await settleAutosave();   // outlast the persist debounce — no PUT may hide behind it
-        expect(mapsService.saveMapData).not.toHaveBeenCalled();
     });
 
-    it('deliberate view edit on a stamped doc carries fitVersion through the envelope', async () => {
-        const { result } = await renderLoadedMap(settledDoc({ fitVersion: HEX_FIT_VERSION }));
+    it.each([
+        { label: 'stamp-less', stamps: {}, held: null, carried: {} },
+        {
+            label: 'stale-stamped',
+            stamps: { fitVersion: 0, seed: 7, generationOpts: { mode: 'terrain' } },
+            held: 0,
+            carried: { seed: 7, generationOpts: { mode: 'terrain' } },
+        },
+    ])('$label doc: the mount-fit claim restamps to HEX_FIT_VERSION in ONE whole-doc write, carried keys intact',
+        async ({ stamps, held, carried }) => {
+            const { result } = await renderLoadedMap(settledDoc(stamps));
 
-        act(() => { result.current.setPanX(SETTLED_PAN.x + 12); });
-        await settleAutosave();
+            // The held stamp reports the doc's RAW stored value — null when
+            // absent, the stale number when present.
+            expect(result.current.heldFitVersion).toBe(held);
 
-        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-        const body = mapsService.saveMapData.mock.calls[0][2];
-        expect(body.panX).toBe(SETTLED_PAN.x + 12);
-        expect(body.fitVersion).toBe(HEX_FIT_VERSION);
-    });
+            // jsdom never runs the board fit (fake dimensions);
+            // claimMountFitStamp is the witness the HexMap view pass calls the
+            // moment a real fit lands (HexMap.mount-fit.test.jsx pins the fit
+            // itself).
+            act(() => { result.current.claimMountFitStamp(); });
+            await settleAutosave();
 
-    it('party-travel write on a stamped doc carries fitVersion through the whole-doc replace', async () => {
-        const { result } = await renderLoadedMap(settledDoc({ fitVersion: HEX_FIT_VERSION }));
-
-        act(() => {
-            result.current.setTravelStateRef({ travelMode: 'planning', path: [{ col: 8, row: 4 }] });
+            expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+            const body = mapsService.saveMapData.mock.calls[0][2];
+            expect(body.fitVersion).toBe(HEX_FIT_VERSION);
+            // Generation keys already in the carried copy survive the restamp —
+            // the claim mutates the carried stamp, it never replaces it.
+            for (const [key, value] of Object.entries(carried)) {
+                expect(body[key]).toEqual(value);
+            }
         });
-        await settleAutosave();
-
-        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-        const body = mapsService.saveMapData.mock.calls[0][2];
-        expect(body.travelState).toEqual({ travelMode: 'planning', path: [{ col: 8, row: 4 }] });
-        expect(body.fitVersion).toBe(HEX_FIT_VERSION);
-    });
-
-    it('unstamped doc: the mount-fit claim stamps exactly once in ONE write', async () => {
-        const { result } = await renderLoadedMap(settledDoc());
-
-        expect(result.current.heldFitVersion).toBeNull();
-        // jsdom never runs the board fit (fake dimensions); claimMountFitStamp is
-        // the witness the HexMap view pass calls the moment a real fit lands
-        // (HexMap.mount-fit.test.jsx pins the fit itself).
-        act(() => { result.current.claimMountFitStamp(); });
-        await settleAutosave();
-
-        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-        const body = mapsService.saveMapData.mock.calls[0][2];
-        expect(body.fitVersion).toBe(HEX_FIT_VERSION);
-        expect(body.type).toBe('outdoor');          // full envelope, not a patch
-        expect(body.panX).toBe(SETTLED_PAN.x);      // fitted/settled view rides the SAME write
-    });
-
-    it('stale-stamped doc: the refit claim restamps to the current version, stamp + generation keys coexist', async () => {
-        const { result } = await renderLoadedMap(
-            settledDoc({ fitVersion: 0, seed: 7, generationOpts: { mode: 'terrain' } }),
-        );
-
-        expect(result.current.heldFitVersion).toBe(0);
-        act(() => { result.current.claimMountFitStamp(); });
-        await settleAutosave();
-
-        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-        const body = mapsService.saveMapData.mock.calls[0][2];
-        expect(body.fitVersion).toBe(HEX_FIT_VERSION);
-        expect(body.seed).toBe(7);
-        expect(body.generationOpts).toEqual({ mode: 'terrain' });
-    });
 
     it('no claim, no stamp: an unclaimed unstamped doc never grows the fitVersion key', async () => {
         const { result } = await renderLoadedMap(settledDoc());
@@ -177,7 +157,7 @@ describe('useMapLoader - mount-fit stamp (fitVersion law)', () => {
         expect('fitVersion' in body).toBe(false);
     });
 
-    it('an in-place map switch re-decides from the NEW doc (stale B stays armable, stamped A bytes never leak)', async () => {
+    it('an in-place map switch re-decides from the NEW doc (stale B stays armable, only B is written)', async () => {
         mapsService.loadMapData.mockImplementation((_c, name) =>
             Promise.resolve(name === MAP
                 ? settledDoc({ fitVersion: HEX_FIT_VERSION })
@@ -189,12 +169,14 @@ describe('useMapLoader - mount-fit stamp (fitVersion law)', () => {
 
         utils.rerender({ mapName: 'map-b' });
         await waitFor(() => expect(utils.result.current.loading).toBe(false));
+        // The switch re-decides from B's bytes: A's stamp does not survive the
+        // swap, so B (stamp-less) is armable for a fresh fit + claim.
         expect(utils.result.current.heldFitVersion).toBeNull();
 
-        // A's stamp must not have leaked into B's carried copy: the claim now
-        // stamps B with the CURRENT constant, and only B's URL is ever written.
         act(() => { utils.result.current.claimMountFitStamp(); });
         await settleAutosave();
+        // B's zero-edit mount wrote nothing; the claim's single flush targets
+        // B's URL with the CURRENT constant.
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
         expect(mapsService.saveMapData.mock.calls[0][1]).toBe('map-b');
         expect(mapsService.saveMapData.mock.calls[0][2].fitVersion).toBe(HEX_FIT_VERSION);

@@ -1,15 +1,16 @@
-// @maintained-by-ai 2026-11-02
+// @maintained-by-ai 2026-12-12
 // LANE: useSpellOverlay null-row fail-soft (bug-overlay-viewer-null-row-crashes-map-view).
 // Legacy pre-guard disk docs (public/campaigns/<c>/data/spell-overlays.json) can carry
 // null rows. GET /spell-overlay passes them through unfiltered, and the merge lanes
 // dereferenced `.id` on them BEFORE SpellOverlayRenderer's isValidOverlay skip could
 // fire — a render-phase TypeError that took the whole indoor map view to the
 // ErrorBoundary (even the valid sphere never rendered). These tests pin that:
-//   · the mount-load merge drops null/undefined rows with a console.error skip log,
-//   · the SSE add/update lanes carry the identical guard,
+//   · the mount-load merge drops null/undefined rows with a console.error skip log
+//     (an unguarded load would also crash the view filter's `null.mapName` deref),
+//   · the SSE add/update lanes carry the identical guard — an all-null payload
+//     merges nothing (no phantom rows, no throw),
 //   · valid + non-null junk rows still merge VERBATIM (the shipped fail-soft design —
-//     renderer/Controls own the junk skip; see useSpellOverlay.test.js verbatim pin),
-//   · an all-null payload skips the merge entirely (state/equality guard untouched).
+//     renderer/Controls own the junk skip; see useSpellOverlay.test.js verbatim pin).
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import useSpellOverlay from './useSpellOverlay.js';
@@ -68,17 +69,6 @@ describe('useSpellOverlay null-row fail-soft', () => {
     // while the bare string names NO map and so can never surface on any
     // board (the per-map filter is its screen now).
     expect(result.current.overlays).toEqual([valid, junkObj, coneJunk]);
-    expect(consoleSpy).toHaveBeenCalledWith(
-      'useSpellOverlay: skipping 2 null overlay row(s) (load)'
-    );
-  });
-
-  it('an all-null loaded doc skips the merge entirely (no state write)', async () => {
-    fetchSpellOverlays.mockResolvedValue([null, undefined]);
-    const { result } = renderHook(() => useSpellOverlay(campaignName, 'test-map'));
-    await act(async () => {});
-
-    expect(result.current.overlays).toEqual([]);
     expect(consoleSpy).toHaveBeenCalledWith(
       'useSpellOverlay: skipping 2 null overlay row(s) (load)'
     );

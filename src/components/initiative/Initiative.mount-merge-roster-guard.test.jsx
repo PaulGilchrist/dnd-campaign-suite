@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-12
+// @maintained-by-ai 2026-12-13
 // bug-initiative-mount-merge-empty-roster-clobbers-board — roster-settled mount guard.
 // A second GM tab that opened Initiative before its character-roster prop settled
 // (async rules-engine enrichment still in flight, `characters` = []) ran the mount
@@ -8,11 +8,13 @@
 // — table-wide data loss, 2/2 live repro at human click speed). Law pinned here:
 // while the roster is UNSETTLED, a stored board that carries player rows is neither
 // authored (no storage.set) nor mirrored locally; the merge fires once the roster
-// settles (rosterEmpty dep flip), preserving every row. Boards with zero stored
-// player rows (Arena/Starter quick-join, pure monster boards) merge normally.
+// settles (rosterEmpty dep flip), preserving every row, and stable props afterwards
+// never re-POST. Boards with zero stored player rows (Arena/Starter quick-join,
+// pure monster boards) merge normally.
 // The REAL merge is used (initiativeService is deliberately NOT mocked) so the
-// eviction leg is exercised end-to-end. Mock block mirrors
-// Initiative.mount-active-creature.test.jsx.
+// eviction leg is exercised end-to-end. The settled-roster-at-mount merge itself is
+// asserted in Initiative.mount-active-creature.test.jsx — not duplicated here.
+// Mock block mirrors that sibling file.
 import { render, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
@@ -160,29 +162,21 @@ describe('Initiative mount-merge roster-settled guard', () => {
         vi.mocked(getActiveCreatureName).mockReturnValue(null);
     });
 
-    it('authors NOTHING while an unsettled (empty) roster meets a stored board with player rows', async () => {
+    it('defers authoring while the roster is unsettled, merges the FULL board when it settles, and never re-POSTs on stable props', async () => {
         vi.mocked(loadCombatSummary).mockResolvedValue(liveBoard());
 
-        await act(async () => { render(<Initiative {...mountProps([])} />); });
+        const { rerender } = render(<Initiative {...mountProps([])} />);
+
+        // --- Unsettled (empty) roster: the clobber face must author NOTHING.
         await waitFor(() => { expect(loadCombatSummary).toHaveBeenCalledWith('test-campaign'); });
         await flush();
-
         // The clobber fingerprint: a POST carrying only the non-player rows.
         expect(boardWrites()).toHaveLength(0);
         expect(storage.set).not.toHaveBeenCalled();
         // And no evicted board is mirrored locally either.
         expect(cardNames()).toHaveLength(0);
-    });
 
-    it('merges and POSTs the FULL board once the roster settles', async () => {
-        vi.mocked(loadCombatSummary).mockResolvedValue(liveBoard());
-
-        const { rerender } = render(<Initiative {...mountProps([])} />);
-        await waitFor(() => { expect(loadCombatSummary).toHaveBeenCalledWith('test-campaign'); });
-        await flush();
-        expect(boardWrites()).toHaveLength(0);
-
-        // Rules-engine enrichment resolves — the settled roster re-runs the mount merge.
+        // --- Rules-engine enrichment resolves: the settled roster re-runs the merge.
         await act(async () => {
             rerender(<Initiative {...mountProps([{ name: 'Ann' }, { name: 'Bob' }, { name: 'Zoe' }])} />);
         });
@@ -199,6 +193,15 @@ describe('Initiative mount-merge roster-settled guard', () => {
         expect(byName['BUG-Goblin']).toMatchObject({ type: 'npc', initiative: '12' });
         expect(board.activeCreatureName).toBe('Ann');
         expect(cardNames().sort()).toEqual(['Ann', 'Bob', 'BUG-Goblin', 'Zoe'].sort());
+
+        // --- Write-storm guard: a re-render that does not flip roster readiness
+        // (fresh array identity, same non-empty roster) must NOT re-run the mount
+        // merge / re-POST.
+        await act(async () => {
+            rerender(<Initiative {...mountProps([{ name: 'Ann' }, { name: 'Bob' }, { name: 'Zoe' }])} />);
+        });
+        await flush();
+        expect(boardWrites()).toHaveLength(1);
     });
 
     it('merges immediately (no defer) for a stored board with zero player rows and an empty roster', async () => {
@@ -216,21 +219,5 @@ describe('Initiative mount-merge roster-settled guard', () => {
 
         const board = boardWrites()[0][1];
         expect(board.creatures.map(c => c.name)).toEqual(['Goblin']);
-    });
-
-    it('settled roster at mount authors the merge exactly once (no write storm on stable props)', async () => {
-        vi.mocked(loadCombatSummary).mockResolvedValue(liveBoard());
-
-        const settled = [{ name: 'Ann' }, { name: 'Bob' }, { name: 'Zoe' }];
-        const { rerender } = render(<Initiative {...mountProps(settled)} />);
-        await waitFor(() => { expect(boardWrites()).toHaveLength(1); });
-
-        // A re-render that does not flip readiness (fresh array identity, same
-        // non-empty roster) must not re-run the mount merge / re-POST.
-        await act(async () => {
-            rerender(<Initiative {...mountProps([{ name: 'Ann' }, { name: 'Bob' }, { name: 'Zoe' }])} />);
-        });
-        await flush();
-        expect(boardWrites()).toHaveLength(1);
     });
 });

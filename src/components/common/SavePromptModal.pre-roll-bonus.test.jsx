@@ -1,14 +1,16 @@
-// @maintained-by-ai 2026-11-03
-// SavePromptModal — pre-roll save-bonus breakdown (backlog 2026-11-03)
-// Locks the panel's pre-Roll chip lane: base ability-save bonus, an
-// "Aura of Protection" pad shown separately via computeAuraBonus (the SAME
-// seam the resolve lane uses), the summed total, agreement with the
-// post-Roll bonus line, and staleness eviction across prompt swaps.
-// Roll math, rerolls, and dismissal live in the sibling .rolling/.bonuses/
-// .rerolls/.actions lanes — not re-tested here.
+// @maintained-by-ai 2026-12-12
+// SavePromptModal — pre-roll save-bonus breakdown display honesty.
+// Locks what the pre-Roll chip lane must NOT get wrong beyond the face text
+// (owned by .live-breakdown / .replay-header-hydration): the aura chip's
+// bearer tooltip, the shared computeAuraBonus seam the pad reads through,
+// the phantom-bearer ("assumed co-present") caveat, the unmeasured-bearer
+// note that explains a dropped aura without paying it (pre- AND post-Roll),
+// and staleness eviction across prompt swaps.
+// Roll math, mid-prompt buff reactivity, rerolls, and dismissal live in the
+// sibling lanes — not re-tested here.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import React from 'react';
 import SavePromptModal from './SavePromptModal.jsx';
 
@@ -128,11 +130,11 @@ async function openPrompt(testId) {
 }
 
 async function openBreakdown(testId) {
-  const modal = await openPrompt(testId);
+  await openPrompt(testId);
   await waitFor(() => {
-    expect(modal.getByTestId('sp-preroll-bonus')).toBeInTheDocument();
+    expect(screen.getByTestId('sp-preroll-bonus')).toBeInTheDocument();
   });
-  return modal.getByTestId('sp-preroll-bonus');
+  return screen.getByTestId('sp-preroll-bonus');
 }
 
 describe('SavePromptModal — pre-roll save-bonus breakdown', () => {
@@ -142,7 +144,7 @@ describe('SavePromptModal — pre-roll save-bonus breakdown', () => {
   });
   afterEach(cleanupDefaults);
 
-  it('shows base-only breakdown (no aura chip) before Roll when no aura applies', async () => {
+  it('shows the base-only face when no aura applies — no aura chip, no unmeasured note', async () => {
     computeAuraBonus.mockResolvedValue({ bonus: 0, sourceName: null });
     renderModal();
 
@@ -150,21 +152,20 @@ describe('SavePromptModal — pre-roll save-bonus breakdown', () => {
     expect(within(breakdown).getByText('DEX +2')).toBeInTheDocument();
     expect(within(breakdown).getByText('= +2')).toBeInTheDocument();
     expect(within(breakdown).queryByText(/Aura of Protection/)).not.toBeInTheDocument();
-    // Breakdown renders while the Roll button is still the action (pre-commit).
-    expect(screen.getByRole('button', { name: /Roll Save/ })).toBeInTheDocument();
+    // The unmeasured note is a SIBLING of the chip row, so the scoped query
+    // above cannot see it — check the note lane directly.
+    expect(screen.queryByTestId('sp-aura-unmeasured')).not.toBeInTheDocument();
   });
 
-  it('shows base + separately-labeled Aura of Protection pad summing to the live total', async () => {
+  it('names the aura bearer in the chip tooltip and reads the pad through the shared computeAuraBonus seam', async () => {
     computeAuraBonus.mockResolvedValue({ bonus: 5, sourceName: 'ElderPaladin' });
     renderModal();
 
     const breakdown = await openBreakdown('trigger-aura-target');
-    expect(within(breakdown).getByText('DEX +2')).toBeInTheDocument();
-    expect(within(breakdown).getByText('+5 (Aura of Protection)')).toBeInTheDocument();
-    expect(within(breakdown).getByText('= +7')).toBeInTheDocument();
     const chip = within(breakdown).getByTestId('creature-badge');
     expect(chip).toHaveAttribute('title', 'Aura of Protection from ElderPaladin');
-    // Same seam the resolve lane commits through — not a re-derivation.
+    // Same seam the resolve lane commits through — not a re-derivation. The
+    // face text itself is owned by .live-breakdown's stable case.
     expect(computeAuraBonus).toHaveBeenCalledWith(expect.objectContaining({
       targetName: 'FeyRanger',
       campaignName: 'test-campaign',
@@ -175,87 +176,49 @@ describe('SavePromptModal — pre-roll save-bonus breakdown', () => {
   // Backlog 2026-11-06 (DA): phantom-bearer display honesty. When
   // computeAuraBonus reports assumedCoPresent (active map exists, bearer has
   // no token on it, not a board member) the tooltip caveats the assumption.
-  // The pad value/labels are IDENTICAL to the flag-absent face above.
   it('caveats a phantom bearer\'s tooltip with "assumed co-present (no token)"', async () => {
     computeAuraBonus.mockResolvedValue({ bonus: 5, sourceName: 'ElderPaladin', assumedCoPresent: true });
     renderModal();
 
     const breakdown = await openBreakdown('trigger-aura-target');
+    // The caveat is display-only: pad label and total stay byte-identical to
+    // the flag-absent face.
     expect(within(breakdown).getByText('+5 (Aura of Protection)')).toBeInTheDocument();
     expect(within(breakdown).getByText('= +7')).toBeInTheDocument();
     const chip = within(breakdown).getByTestId('creature-badge');
     expect(chip).toHaveAttribute('title', 'Aura of Protection from ElderPaladin — assumed co-present (no token)');
   });
 
-  // Backlog 2026-11-06 (DB): tokened-bearer vs unpositioned-target display lane.
-  // The aura bonus is NOT applied (total byte-identical to the no-aura face) —
-  // the breakdown gains an explicit note naming the bearer/aura so the dropped
-  // chip is explained instead of silently vanishing.
-  it('notes an unmeasured aura instead of a chip when the target has no token', async () => {
+  // Backlog 2026-11-06 (DB): tokened-bearer vs unpositioned-target display
+  // lane. The aura bonus is NOT applied (total identical to the no-aura face)
+  // — the breakdown gains an explicit note naming the bearer/aura so the
+  // dropped chip is explained instead of silently vanishing, before AND after
+  // the Roll commits the bonus.
+  it('explains an unmeasured aura with a note instead of a chip — pre-roll and post-Roll alike', async () => {
     computeAuraBonus.mockResolvedValue({ bonus: 0, sourceName: null, targetUnpositionedBearer: 'ElderPaladin' });
+    rollD20.mockReturnValue(15);
     renderModal();
 
-    const breakdown = await openBreakdown('trigger-aura-target');
-    expect(within(breakdown).getByText('DEX +2')).toBeInTheDocument();
+    const modal = await openPrompt('trigger-aura-target');
+    await waitFor(() => {
+      expect(screen.getByTestId('sp-preroll-bonus')).toBeInTheDocument();
+    });
+
+    // Pre-roll: base-only total — the note explains the dropped chip, never pays it.
+    const breakdown = screen.getByTestId('sp-preroll-bonus');
     expect(within(breakdown).getByText('= +2')).toBeInTheDocument();
     expect(within(breakdown).queryByTestId('creature-badge')).not.toBeInTheDocument();
     expect(screen.getByTestId('sp-aura-unmeasured')).toHaveTextContent(
       'Aura of Protection from ElderPaladin — target not positioned, unmeasured'
     );
-  });
 
-  it('keeps the unmeasured note visible post-Roll with unchanged bonus math', async () => {
-    computeAuraBonus.mockResolvedValue({ bonus: 0, sourceName: null, targetUnpositionedBearer: 'ElderPaladin' });
-    rollD20.mockReturnValue(15);
-    renderModal();
-
-    const modal = await openPrompt('trigger-aura-target');
-    await openBreakdown('trigger-aura-target');
+    // Post-Roll: the committed bonus is still base-only, and the note stays visible.
     fireEvent.click(screen.getByRole('button', { name: /Roll Save/ }));
     await waitFor(() => {
       expect(modal.getByText(/SAVE (SUCCESS|FAILURE)/)).toBeInTheDocument();
     });
-    // Bonus is exactly the base (+2, no aura pad) — the note explains, never pays.
     expect(modal.getByText('d20 (15) + 2')).toBeInTheDocument();
     expect(screen.getByTestId('sp-aura-unmeasured')).toBeInTheDocument();
-  });
-
-  it('shows no unmeasured note on the plain zero-bonus face (no flag)', async () => {
-    computeAuraBonus.mockResolvedValue({ bonus: 0, sourceName: null });
-    renderModal();
-
-    await openBreakdown('trigger-aura-target');
-    expect(screen.queryByTestId('sp-aura-unmeasured')).not.toBeInTheDocument();
-  });
-
-  it('shows zero-bonus breakdown (= +0) without an aura chip', async () => {
-    computeAuraBonus.mockResolvedValue({ bonus: 0, sourceName: null });
-    getAbilitySaveBonus.mockReturnValue(0);
-    renderModal();
-
-    const breakdown = await openBreakdown('trigger-zero-target');
-    expect(within(breakdown).getByText('DEX +0')).toBeInTheDocument();
-    expect(within(breakdown).getByText('= +0')).toBeInTheDocument();
-    expect(within(breakdown).queryByText(/Aura of Protection/)).not.toBeInTheDocument();
-  });
-
-  it('pre-roll total agrees with the post-Roll bonus line (both visible after rolling)', async () => {
-    computeAuraBonus.mockResolvedValue({ bonus: 5, sourceName: 'ElderPaladin' });
-    rollD20.mockReturnValue(15);
-    renderModal();
-
-    const modal = await openPrompt('trigger-aura-target');
-    const breakdown = await openBreakdown('trigger-aura-target');
-    expect(within(breakdown).getByText('= +7')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Roll Save/ }));
-    await waitFor(() => {
-      expect(modal.getByText(/SAVE (SUCCESS|FAILURE)/)).toBeInTheDocument();
-    });
-    // Post-roll breakdown: d20 (15) + 7 (+5 aura from ElderPaladin) — the
-    // committed bonus matches the pre-roll = +7, still displayed.
-    expect(modal.getByText('d20 (15) + 7 (+5 aura from ElderPaladin)')).toBeInTheDocument();
-    expect(within(document.querySelector('[data-testid="sp-preroll-bonus"]')).getByText('= +7')).toBeInTheDocument();
   });
 
   it('evicts a pending aura pad that resolves after the prompt was replaced (never stale)', async () => {
@@ -278,10 +241,11 @@ describe('SavePromptModal — pre-roll save-bonus breakdown', () => {
     await waitFor(() => {
       expect(screen.getByTestId('sp-preroll-bonus')).toBeInTheDocument();
     });
-    resolveAura({ bonus: 5, sourceName: 'ElderPaladin' });
-    // Flush the discarded read's continuations deterministically (microtasks
-    // after `await computeAuraBonus(...)` in the effect).
-    await Promise.resolve(); await Promise.resolve(); await Promise.resolve();
+    // The discarded read's late resolution must not land on the new prompt.
+    // Async act drains the effect's microtask continuations deterministically.
+    await act(async () => {
+      resolveAura({ bonus: 5, sourceName: 'ElderPaladin' });
+    });
     expect(screen.queryByText('+5 (Aura of Protection)')).not.toBeInTheDocument();
     expect(within(screen.getByTestId('sp-preroll-bonus')).getByText('= +2')).toBeInTheDocument();
   });

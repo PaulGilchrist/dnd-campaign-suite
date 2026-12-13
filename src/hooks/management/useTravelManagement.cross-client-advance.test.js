@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-11
+// @maintained-by-ai 2026-12-13
 /*
  * useTravelManagement — cross-client shared-trip adoption keeps the advance
  * refs in lockstep with the SYNCED path/pathIndex (bug-travel-cross-client-
@@ -13,16 +13,20 @@
  * stuck, self-healing only on the press after. A 2-hex trip cost 3 advances.
  *
  * Pinned contract (adoption-only backfill effect):
- * - an external (echo-simulated) pathIndex bump moves the refs: the next
- *   advance walks the NEXT hex exactly once, charges exactly once, and the
- *   synced index advances — no replay;
- * - an external path replacement is adopted too (advance walks the new route);
- * - a LOCAL advance remains idempotent through the echo (same refs, one
- *   charge per press).
+ * - an external (echo-simulated) progress bump moves the refs: each following
+ *   press walks the NEXT hex exactly once (no replay, one charge per press)
+ *   and the trip ARRIVES with its keys cleared — the live repro end-to-end;
+ * - an external path REPLACEMENT is adopted too (advance walks the new route,
+ *   never the stale one).
+ *
+ * Local idempotency needs no dedicated test: every press's own write echoes
+ * back through the store rig below (setRuntimeValue's same-byte skip mirrors
+ * useSyncedState's short-circuit), so the adoption effect's no-op-on-echo leg
+ * is exercised by every advance in this file.
  *
  * Lane map: mount/resume ref-seeding is owned by navigation-restore.test.js
- * (Leg 5) and the map-file adoption by map-writeback.test.js; this file owns
- * the SSE-echo adoption lane.
+ * (Leg 5), the map-file adoption by map-writeback.test.js, cleared-key null
+ * echoes by null-echo.test.js; this file owns the SSE-echo adoption lane.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -153,7 +157,7 @@ describe('useTravelManagement — cross-client echo adoption re-seeds the advanc
     calculatePath.mockReturnValue([...PATH]);
   });
 
-  it('advance after an external pathIndex echo walks the NEXT hex once (no replay)', () => {
+  it('external progress echo is adopted: following presses walk the remaining hexes once each — no replay — and arrive with the trip cleared', () => {
     const args = baseArgs({ q: 0, r: 0 });
     const { result } = renderHook(() => useTravelManagement(args));
 
@@ -168,39 +172,32 @@ describe('useTravelManagement — cross-client echo adoption re-seeds the advanc
     expect(result.current.pathIndex).toBe(1); // display mirrors honestly…
 
     // Tab A presses Advance: PRE-fix it re-walked path[1] (charge +2 with
-    // pathIndex stuck at 1 and a duplicate log row). Post-fix it moves ONCE.
+    // pathIndex stuck at 1 and a duplicate log row). Post-fix it moves ONCE,
+    // onto the hex Tab B had NOT yet traversed…
     let res;
     act(() => { res = result.current.advanceOneHex(); });
 
     expect(res.moved).toBe(true);
     expect(res.arrived).toBeUndefined();
-    // The party moves to the hex Tab B had NOT yet traversed…
     expect(args.onPartyMove).toHaveBeenCalledTimes(1);
     expect(args.onPartyMove).toHaveBeenCalledWith({ q: 2, r: 0 });
     // …exactly one budget charge on top of the visitor's…
     expect(getStore('campaign').get('travel-accruedCost')).toBe(2);
     // …and the shared index advances 1→2 (stuck-at-1 was the fingerprint).
     expect(getStore('campaign').get('travel-pathIndex')).toBe(2);
-  });
 
-  it('external echo at the penultimate hex: next local advance ARRIVES (2-hex trip = 2 advances)', () => {
-    // The live repro was a 3-hex route: visitor's 1 advance + the buggy
-    // replay + a second press to arrive = 3 charges. Post-fix the GM's single
-    // press on the echoing index lands the arrival.
-    const args = baseArgs({ q: 0, r: 0 });
-    const { result } = renderHook(() => useTravelManagement(args));
-    act(() => { result.current.setDestinationAndPath(DEST); });
+    // The second press completes the live repro's two-hex remainder: the
+    // hook's own write from press one already echoed back through the rig
+    // (same bytes → refs untouched), so this press walks the LAST hex once.
+    let res2;
+    act(() => { res2 = result.current.advanceOneHex(); });
 
-    // Visitor walked two of the three route hexes (index now penultimate).
-    externalWrite('travel-pathIndex', 2);
-    externalWrite('travel-accruedCost', 2);
-
-    let res;
-    act(() => { res = result.current.advanceOneHex(); });
-
-    expect(res).toEqual({ moved: true, arrived: true });
-    expect(args.onPartyMove).toHaveBeenCalledWith({ q: 3, r: 0 });
-    expect(getStore('campaign').get('travel-accruedCost')).toBe(3); // not 4
+    expect(res2).toEqual({ moved: true, arrived: true });
+    expect(args.onPartyMove).toHaveBeenCalledTimes(2);
+    expect(args.onPartyMove).toHaveBeenLastCalledWith({ q: 3, r: 0 });
+    // The whole trip cost exactly 3 advances (the visitor's + these two) —
+    // not 4 (the phantom replay was the fourth charge).
+    expect(getStore('campaign').get('travel-accruedCost')).toBe(3);
     expect(result.current.travelMode).toBe('inactive');
     // Arrival clears the completed trip keys.
     expect(getStore('campaign').get('travel-pathIndex')).toBe(0);
@@ -221,28 +218,10 @@ describe('useTravelManagement — cross-client echo adoption re-seeds the advanc
 
     expect(res.moved).toBe(true);
     // Pre-fix this replayed the OLD path[1] ({q:1,r:0}); post-fix it walks
-    // the echoed route's next hex.
+    // the echoed route's next hex — exactly once, one charge.
+    expect(args.onPartyMove).toHaveBeenCalledTimes(1);
     expect(args.onPartyMove).toHaveBeenCalledWith({ q: 0, r: 2 });
+    expect(getStore('campaign').get('travel-accruedCost')).toBe(1);
     expect(getStore('campaign').get('travel-pathIndex')).toBe(2);
-  });
-
-  it('local advance stays idempotent through its own echo (one charge per press)', () => {
-    const args = baseArgs({ q: 0, r: 0 });
-    const { result } = renderHook(() => useTravelManagement(args));
-    act(() => { result.current.setDestinationAndPath(DEST); });
-
-    let res;
-    act(() => { res = result.current.advanceOneHex(); });
-    expect(res.moved).toBe(true);
-    // The store echo of our own write lands the same bytes — refs unchanged.
-    externalWrite('travel-pathIndex', getStore('campaign').get('travel-pathIndex'));
-    externalWrite('travel-accruedCost', getStore('campaign').get('travel-accruedCost'));
-
-    let res2;
-    act(() => { res2 = result.current.advanceOneHex(); });
-    expect(res2.moved).toBe(true);
-    expect(args.onPartyMove).toHaveBeenLastCalledWith({ q: 2, r: 0 });
-    expect(getStore('campaign').get('travel-pathIndex')).toBe(2);
-    expect(getStore('campaign').get('travel-accruedCost')).toBe(2);
   });
 });

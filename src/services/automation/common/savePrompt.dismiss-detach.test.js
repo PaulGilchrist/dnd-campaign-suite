@@ -1,15 +1,15 @@
-// @maintained-by-ai 2026-11-05
-// savePrompt.js — createSaveListener dismissal detach (divine-spark
-// dismiss-softlock family, 2026-11-05). The un-rolled Dismiss branch of
-// SavePromptModal broadcasts `save-dismissed` carrying the promptId. Doctrine
-// is unchanged — a DISMISSED save NEVER resolves the `.promise` (the ~40
+// @maintained-by-ai 2026-12-13
+// savePrompt.js — createSaveListener dismissal lanes (divine-spark
+// dismiss-softlock family 2026-11-05 + GT-d=B opt-in channel 2026-11-30).
+// Doctrine: a DISMISSED save NEVER resolves the `.promise` (~40
 // fire-and-forget consumers read a falsy `success` as "save failed → apply
-// damage") — but the listener hygiene is: the dismissed event must DETACH the
-// internal `save-result` handler so it no longer leaks on window and a stray
-// late echo for the swept promptId cannot resurrect a phantom resolution.
-// Locks: dismissed → no resolve, no save_result log, late save-result echo
-// inert; a non-matching dismissed id leaves the listener armed; no dismissal
-// → normal resolution untouched.
+// damage"), but the dismissal must DETACH the internal `save-result` handler
+// so a stray late echo can never resurrect a phantom resolution. The single
+// exception: config.resolveOnDismiss === true (Forcecage teleport-attempt
+// gate) resolves explicitly with { dismissed: true, promptId } and NEVER
+// writes a fabricated roll byte. Normal save-result resolution is pinned by
+// savePrompt.test.js; save_result row attribution by
+// savePrompt.save-result-attribution.test.js — not re-pinned here.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -42,17 +42,9 @@ const { createSaveListener } = await import('./savePrompt.js');
 
 const CAMPAIGN = 'test-campaign';
 
-function mockBuckets(promptId) {
-    getRuntimeValue.mockImplementation((characterKey, prop) => {
-        if (prop === 'pendingSavePrompts') return { [promptId]: { promptId, campaignName: CAMPAIGN } };
-        if (prop === 'pendingSaveListenerPrompts') return [promptId];
-        return null;
-    });
-}
-
-// Microtask flush only (No Game Timers doctrine for production code applies
-// to test observation too — a resolving `.then` chain settles within a few
-// microtask turns, no wall-clock wait).
+// Microtask flush only — a resolving `.then` chain settles within a few
+// microtask turns, no wall-clock wait (No Game Timers doctrine applies to
+// test observation too).
 async function flush(microtasks = 6) {
     for (let i = 0; i < microtasks; i++) await Promise.resolve();
 }
@@ -63,7 +55,11 @@ function dispatch(name, detail) {
 
 function armListener(opts = {}) {
     utils.guid.mockReturnValue('p-1');
-    mockBuckets('p-1');
+    getRuntimeValue.mockImplementation((characterKey, prop) => {
+        if (prop === 'pendingSavePrompts') return { 'p-1': { promptId: 'p-1', campaignName: CAMPAIGN } };
+        if (prop === 'pendingSaveListenerPrompts') return ['p-1'];
+        return null;
+    });
     const { promptId, promise } = createSaveListener(CAMPAIGN, {
         targetName: 'Goblin',
         saveType: 'CON',
@@ -71,8 +67,10 @@ function armListener(opts = {}) {
         ...opts,
     });
     let settled;
+    // Attached BEFORE any test await, so `settled` is visible when the
+    // awaited continuation resumes.
     promise.then((detail) => { settled = detail; });
-    return { promptId, isSettled: () => settled !== undefined, settled: () => settled };
+    return { promptId, promise, isSettled: () => settled !== undefined, settled: () => settled };
 }
 
 describe('createSaveListener — save-dismissed detach', () => {
@@ -80,90 +78,49 @@ describe('createSaveListener — save-dismissed detach', () => {
         vi.clearAllMocks();
     });
 
-    it('a matching save-dismissed never resolves the promise but detaches the save-result handler', async () => {
+    it('a matching save-dismissed never resolves the promise and a late save-result echo is inert', async () => {
         const { promptId, isSettled } = armListener();
 
         dispatch('save-dismissed', { promptId, targetName: 'Goblin' });
         await flush();
         expect(isSettled()).toBe(false);
+        expect(addEntry).not.toHaveBeenCalled();
 
-        // Late echo for the swept promptId must be inert: no resolution,
-        // no save_result log row.
+        // The dismissal detached the save-result handler: a stray late echo
+        // for the swept promptId cannot resurrect a phantom resolution or a
+        // save_result log row.
         dispatch('save-result', { promptId, success: false, roll: 3, total: 5, saveBonus: 2 });
         await flush();
         expect(isSettled()).toBe(false);
         expect(addEntry).not.toHaveBeenCalled();
     });
 
-    it('a save-dismissed for a different promptId leaves the listener armed (normal resolution untouched)', async () => {
-        const { promptId, isSettled } = armListener();
+    it('a save-dismissed for a different promptId leaves the listener armed — a matching save-result still resolves and logs once', async () => {
+        const { promptId, promise } = armListener();
 
         dispatch('save-dismissed', { promptId: 'someone-else' });
         await flush();
-        expect(isSettled()).toBe(false);
 
         dispatch('save-result', { promptId, success: true, roll: 18, total: 20, saveBonus: 2 });
-        await vi.waitFor(() => {
-            expect(isSettled()).toBe(true);
-        }, { timeout: 2000 });
+        await promise;
         expect(addEntry).toHaveBeenCalledTimes(1);
     });
 
-    it('without any dismissal the promise still resolves once and logs the save outcome', async () => {
-        const { promptId, isSettled } = armListener();
-
-        dispatch('save-result', { promptId, success: false, roll: 4, total: 6, saveBonus: 2 });
-        await vi.waitFor(() => {
-            expect(isSettled()).toBe(true);
-        }, { timeout: 2000 });
-        expect(addEntry).toHaveBeenCalledTimes(1);
-    });
-});
-
-// GT-d=B (lane GY, owner ruling 2026-11-30) — the OPT-IN dismissal channel.
-// createSaveListener(config.resolveOnDismiss === true) arms an explicit
-// { dismissed: true } resolution for the one lane that ruled dismissal IS
-// the answer (Forcecage teleport-attempt gate). Every other consumer keeps
-// the never-resolves doctrine byte-identical — the three legs above are that
-// pin (no flag ⇒ dismiss still never resolves). The dismissed resolution
-// writes NO generic save_result row (an un-rolled save must never fabricate
-// a roll byte; the lane stamps its own refusal row).
-describe('createSaveListener — resolveOnDismiss opt-in channel (GT-d=B)', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('opt-in: a matching save-dismissed resolves { dismissed: true, promptId } and logs NO save_result row', async () => {
-        const { promptId, settled } = armListener({ resolveOnDismiss: true });
+    it('opt-in resolveOnDismiss: a matching save-dismissed resolves { dismissed: true, promptId } with NO save_result row, and a late rolled echo stays inert', async () => {
+        const { promptId, promise, settled } = armListener({ resolveOnDismiss: true });
 
         dispatch('save-dismissed', { promptId, targetName: 'Goblin' });
-        await vi.waitFor(() => {
-            expect(settled()).toBeTruthy();
-        }, { timeout: 2000 });
+        await promise;
         expect(settled()).toEqual({ dismissed: true, promptId });
         expect(addEntry).not.toHaveBeenCalled();
-    });
 
-    it('opt-in: after a dismissal resolves, a late save-result echo is inert (one settlement only, no rolled row ever)', async () => {
-        const { promptId, settled } = armListener({ resolveOnDismiss: true });
-
-        dispatch('save-dismissed', { promptId });
-        await flush();
-        const dismissedDetail = settled();
-        expect(dismissedDetail?.dismissed).toBe(true);
-
+        // Detached on dismissal: a late rolled echo must never overwrite the
+        // dismissal outcome nor fabricate a roll byte row (GT-d=B — an
+        // un-rolled save writes ZERO generic save_result rows; the lane
+        // stamps its own refusal row).
         dispatch('save-result', { promptId, success: true, roll: 20, total: 24, saveBonus: 4 });
         await flush();
-        expect(settled()).toBe(dismissedDetail);
+        expect(settled()).toEqual({ dismissed: true, promptId });
         expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('unresolved-vs-dismissed distinction: WITHOUT the flag the same dismissal never settles the frame (doctrine legs above) and NO dismissed detail is ever delivered', async () => {
-        const { promptId, isSettled, settled } = armListener();
-
-        dispatch('save-dismissed', { promptId });
-        await flush();
-        expect(isSettled()).toBe(false);
-        expect(settled()).toBeUndefined();
     });
 });

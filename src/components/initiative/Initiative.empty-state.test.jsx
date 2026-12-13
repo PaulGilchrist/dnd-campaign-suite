@@ -1,12 +1,19 @@
-// @maintained-by-ai 2026-11-12
-// [2026-11-12 QR backlog] Zero-subject Initiative empty state: the boardHasSubjects
-// false branch (no combatSummary, or a board with zero subjects and zero characters)
-// used to render a bare void. It now renders a guidance panel (add characters /
-// join via the Encounter Builder) with a GM-only deep-link wired through the
-// established App.jsx callback-prop pattern (onOpenEncounters — like the
-// onViewInitiative props on NPCs/Sessions). The subjects-present face must stay
-// byte-unchanged (header + TV toggle + cards). Mock block mirrors
-// Initiative.zero-creature-mount.test.jsx (write-capture style).
+// @maintained-by-ai 2026-12-13
+// Initiative zero-subject empty state (boardHasSubjects false branch: no
+// combatSummary, or an empty-skeleton board): the guidance panel that replaced
+// the former bare void. Covered here: guidance copy + absent board chrome, the
+// subjects-present negative face, and both doors firing their App.jsx callback
+// props — Encounter Builder deep-link (GM-only isLocalhost gate) and Add
+// Character (every device, owner ruling 2026-12-07).
+//
+// Button queries are scoped to .ct-empty-state ON PURPOSE: on a GM tab the
+// InitiativeEmptyBranch also renders a GMCopilot card whose action button is
+// labelled "Open Encounter Builder" — a container-wide find() hits the
+// copilot's button (it renders first, and it calls onOpenEncounters too), so
+// the empty state's own deep-link could be deleted and the test would still
+// pass. The copilot face is owned by GMCopilot.test.jsx; the SEED-path mount
+// WRITE lane by Initiative.zero-creature-mount.test.jsx.
+// Mock block mirrors Initiative.zero-creature-mount.test.jsx (write-capture style).
 import { render, waitFor, act, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
@@ -135,10 +142,16 @@ describe('Initiative zero-subject empty state', () => {
         vi.mocked(loadCombatSummary).mockResolvedValue(null);
     });
 
-    it('renders guidance copy (and no board) when the board has no subjects and no characters', async () => {
+    const emptyState = (container) => container.querySelector('.ct-empty-state');
+    // Scoped to the empty state — see header note on the GMCopilot action
+    // button label collision.
+    const emptyButton = (container, label) => [...(emptyState(container)?.querySelectorAll('button') ?? [])]
+        .find((b) => label.test(b.textContent));
+
+    it('renders guidance copy with no board chrome when the board has no subjects', async () => {
         const { container } = await mount(mountProps());
 
-        const empty = container.querySelector('.ct-empty-state');
+        const empty = emptyState(container);
         expect(empty).not.toBeNull();
         expect(empty.textContent).toMatch(/add characters/i);
         expect(empty.textContent).toMatch(/Encounter Builder/i);
@@ -146,109 +159,52 @@ describe('Initiative zero-subject empty state', () => {
         expect(container.querySelector('.combat-header')).toBeNull();
     });
 
-    it('renders the same guidance for a mount-authored empty-skeleton board (zero-characters GM tab)', async () => {
-        // GM mount stores {round:1,creatures:[]} locally — boardHasSubjects stays
-        // false (qa-arena face), so the empty state survives the settle write.
-        const { container } = await mount(mountProps({ isLocalhost: true }));
-        await waitFor(() => {
-            expect(container.querySelector('.ct-empty-state')).not.toBeNull();
-        });
-        expect(container.querySelector('.combat-header')).toBeNull();
-    });
-
-    it('does NOT render the empty state when subjects exist (normal board face)', async () => {
+    it('renders the normal board face when subjects exist — no empty state, no Add Character door', async () => {
         const { container } = await mount(mountProps({
             characters: [{ name: 'Alice' }, { name: 'Zed' }],
         }));
 
-        expect(container.querySelector('.ct-empty-state')).toBeNull();
-        // Zero-regression lock: the normal face keeps its header + TV toggle + cards.
+        expect(emptyState(container)).toBeNull();
+        // Zero-regression lock: the normal face keeps its header + cards.
         expect(container.querySelector('.combat-header')).not.toBeNull();
         expect(container.querySelectorAll('[data-testid^="creature-card-"]').length).toBe(2);
-    });
-
-    it('offers the Encounter Builder deep-link on a GM tab', async () => {
-        const { container } = await mount(mountProps({ isLocalhost: true }));
-        const button = [...container.querySelectorAll('button')]
-            .find((b) => /Encounter Builder/i.test(b.textContent));
-        expect(button).toBeDefined();
-    });
-
-    it('shows the copy but no deep-link button on a non-GM (player) tab', async () => {
-        const { container } = await mount(mountProps({ isLocalhost: false }));
-
-        const empty = container.querySelector('.ct-empty-state');
-        expect(empty).not.toBeNull();
-        expect(empty.textContent).toMatch(/Encounter Builder/i);
-        const button = [...container.querySelectorAll('button')]
-            .find((b) => /Encounter Builder/i.test(b.textContent));
-        expect(button).toBeUndefined();
-    });
-
-    it('invokes onOpenEncounters when the GM presses the deep-link button', async () => {
-        const onOpenEncounters = vi.fn();
-        const { container } = await mount(mountProps({ isLocalhost: true, onOpenEncounters }));
-        const button = [...container.querySelectorAll('button')]
-            .find((b) => /Encounter Builder/i.test(b.textContent));
-
-        await act(async () => { fireEvent.click(button); });
-        expect(onOpenEncounters).toHaveBeenCalledTimes(1);
-    });
-
-    // [TT 2026-11-22 backlog] The copy's first verb ("add characters") must
-    // have a matching button riding the sidebar lane (handleAddCharacter →
-    // creation wizard) under the exact sidebar permission
-    // (characterPermissions canCreateCharacter — every device at the table,
-    // owner ruling 2026-12-07).
-    const findAddCharacter = (container) => [...container.querySelectorAll('button')]
-        .find((b) => /Add Character/i.test(b.textContent));
-
-    it('offers the Add Character button beside the deep-link on a zero-character GM tab', async () => {
-        const { container } = await mount(mountProps({ isLocalhost: true, onAddCharacter: vi.fn() }));
-        const add = findAddCharacter(container);
-        expect(add).toBeDefined();
-        expect(add.className).toMatch(/(^|\s)ct-btn(\s|$)/);
-        // The EB deep-link stays alongside it.
+        // The Add door lives inside the empty state — a populated board never shows it.
         expect([...container.querySelectorAll('button')]
-            .some((b) => /Encounter Builder/i.test(b.textContent))).toBe(true);
+            .some((b) => /Add Character/i.test(b.textContent))).toBe(false);
     });
 
-    it('offers the Add Character button on a zero-character PLAYER tab too, and keeps the Encounter Builder deep-link GM-only', async () => {
+    it('GM tab: the empty state offers both doors and each fires its callback', async () => {
+        const onOpenEncounters = vi.fn();
+        const onAddCharacter = vi.fn();
+        const { container } = await mount(mountProps({ isLocalhost: true, onOpenEncounters, onAddCharacter }));
+
+        const eb = emptyButton(container, /Encounter Builder/i);
+        const add = emptyButton(container, /Add Character/i);
+        expect(eb).toBeDefined();
+        expect(add).toBeDefined();
+
+        await act(async () => { fireEvent.click(eb); });
+        expect(onOpenEncounters).toHaveBeenCalledTimes(1);
+
+        await act(async () => { fireEvent.click(add); });
+        expect(onAddCharacter).toHaveBeenCalledTimes(1);
+    });
+
+    it('player tab: guidance copy and a working Add Character door, but no Encounter Builder deep-link', async () => {
         const onAddCharacter = vi.fn();
         const { container } = await mount(mountProps({ isLocalhost: false, onAddCharacter }));
-        expect(container.querySelector('.ct-empty-state')).not.toBeNull();
-        const add = findAddCharacter(container);
-        expect(add).toBeDefined();
 
+        const empty = emptyState(container);
+        expect(empty).not.toBeNull();
+        expect(empty.textContent).toMatch(/Encounter Builder/i);
+
+        const add = emptyButton(container, /Add Character/i);
+        expect(add).toBeDefined();
         await act(async () => { fireEvent.click(add); });
         expect(onAddCharacter).toHaveBeenCalledTimes(1);
 
         // The Encounters view is not in the visitor sidebar, so its deep-link
         // (and the POST /maps lane behind it) stays a localhost door.
-        expect([...container.querySelectorAll('button')]
-            .some((b) => /Encounter Builder/i.test(b.textContent))).toBe(false);
-    });
-
-    it('does NOT render the Add Character button when the roster is non-empty', async () => {
-        // characters.length > 0 opens boardHasSubjects once the mount settles
-        // its summary — the normal board face renders and the empty state (with
-        // its add door) never shows.
-        const { container } = await mount(mountProps({
-            isLocalhost: true,
-            characters: [{ name: 'Alice' }],
-        }));
-        // Subjects present → normal board face, no empty state at all.
-        expect(container.querySelector('.ct-empty-state')).toBeNull();
-        expect(findAddCharacter(container)).toBeUndefined();
-    });
-
-    it('invokes onAddCharacter when the GM presses the Add Character button', async () => {
-        const onAddCharacter = vi.fn();
-        const { container } = await mount(mountProps({ isLocalhost: true, onAddCharacter }));
-        const button = findAddCharacter(container);
-        expect(button).toBeDefined();
-
-        await act(async () => { fireEvent.click(button); });
-        expect(onAddCharacter).toHaveBeenCalledTimes(1);
+        expect(emptyButton(container, /Encounter Builder/i)).toBeUndefined();
     });
 });

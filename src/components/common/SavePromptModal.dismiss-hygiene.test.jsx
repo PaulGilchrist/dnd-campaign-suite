@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-03
+// @maintained-by-ai 2026-12-12
 // SavePromptModal — dismiss hygiene (backlog 2026-11-03 save-prompt-queue-
 // dismiss-orphan). Locks the drained-queue contract mirroring the
 // concentration/death-save lanes:
@@ -6,15 +6,17 @@
 //    (per-promptId `savePrompt-<Target>-<promptId>` or legacy bare
 //    `savePrompt-<Target>`) and clearing targets exactly that key — never a
 //    guessed sibling shape (the dead-route 404 class);
-//  • dismissing an un-rolled prompt also drops its pendingSavePrompts/
+//  • dismissing also drops the prompt's pendingSavePrompts/
 //    pendingSaveListenerPrompts bucket rows via dropPendingSavePrompt;
 //  • a key already DELETEd this session is never re-DELETEd while a sibling
-//    still shares it (reroll→Done double-clear), and a fresh value echo
-//    revives the key (re-POST is a legitimately new prompt);
+//    still shares it, and a fresh value echo revives the key (re-POST is a
+//    legitimately new prompt);
 //  • cleared-key (null) echoes evict exactly the matching un-adjudicated
 //    prompt (per-prompt suffix) or the target's whole un-adjudicated set
 //    (legacy bare-target clear) — an adjudicated head survives until Done.
-// Queue copy/rendering lives in .rendering/.actions — not re-tested here.
+// Owned elsewhere, not re-tested here: the save-dismissed producer notice
+// (.save-dismissed), the full Done result payload (.actions), queue counter
+// copy (.resolved-header), queue copy/rendering (.rendering).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
@@ -160,27 +162,7 @@ describe('SavePromptModal — dismiss hygiene', () => {
   beforeEach(() => setupDefaults(rollD20, computeAuraBonus, getRuntimeValue));
   afterEach(cleanupDefaults);
 
-  it('dismisses a per-promptId prompt by its arrival key and drops its bucket rows', async () => {
-    renderModal();
-    await openPrompt('trigger-p1');
-
-    await dismiss();
-
-    await waitFor(() => {
-      expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
-    });
-    // Exactly the key this prompt arrived on — not the bare target (which a
-    // sibling owns) and not a guessed shape (the 404 class).
-    expect(savePromptService.clearSavePrompt).toHaveBeenCalledTimes(1);
-    expect(savePromptService.clearSavePrompt).toHaveBeenCalledWith('test-campaign', 'testTarget-p-1');
-    // Server-truth bucket hygiene: the dismissed prompt's pendingSavePrompts
-    // /pendingSaveListenerPrompts rows are swept by the dropper.
-    expect(dropPendingSavePrompt).toHaveBeenCalledTimes(1);
-    expect(dropPendingSavePrompt).toHaveBeenCalledWith('test-campaign', 'p-1');
-    expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
-  });
-
-  it('mid-queue dismissal advances to the sibling and clears each arrival key exactly once', async () => {
+  it('dismisses a queue head by head, clearing each per-promptId arrival key exactly once', async () => {
     renderModal();
     await openPrompt('trigger-p1');
     await clickTestId('trigger-p2');
@@ -190,42 +172,30 @@ describe('SavePromptModal — dismiss hygiene', () => {
 
     await dismiss();
 
-    // Next prompt shows; only the dismissed prompt's key was cleared.
+    // Head gone, sibling revealed; ONLY the dismissed prompt's arrival key
+    // cleared — not the bare target the sibling shares, not a guessed shape.
     await waitFor(() => {
       expect(screen.getByText(/Source: Second Hit/)).toBeInTheDocument();
     });
     expect(screen.getByText(/must make a/i)).toBeInTheDocument();
     expect(savePromptService.clearSavePrompt).toHaveBeenCalledTimes(1);
     expect(savePromptService.clearSavePrompt).toHaveBeenCalledWith('test-campaign', 'testTarget-p-1');
+    // Server-truth bucket hygiene: the dismissed prompt's pendingSavePrompts
+    // /pendingSaveListenerPrompts rows are swept by the dropper.
+    expect(dropPendingSavePrompt).toHaveBeenCalledTimes(1);
     expect(dropPendingSavePrompt).toHaveBeenCalledWith('test-campaign', 'p-1');
 
     await dismiss();
 
+    // Drained queue: two distinct keys, each cleared exactly once, every
+    // dismissed promptId dropped from the buckets.
     await waitFor(() => {
       expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
     });
-    // Drained queue: two distinct clears, no re-DELETE of a swept key,
-    // every dismissed promptId dropped from the buckets.
     expect(savePromptService.clearSavePrompt).toHaveBeenCalledTimes(2);
     expect(savePromptService.clearSavePrompt).toHaveBeenNthCalledWith(2, 'test-campaign', 'testTarget-p-2');
     expect(dropPendingSavePrompt).toHaveBeenCalledTimes(2);
     expect(dropPendingSavePrompt).toHaveBeenNthCalledWith(2, 'test-campaign', 'p-2');
-  });
-
-  it('dismisses a legacy bare-key (staged) prompt by the bare target key, never a per-prompt guess', async () => {
-    renderModal();
-    await openPrompt('trigger-bare');
-
-    await dismiss();
-
-    await waitFor(() => {
-      expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
-    });
-    // The rig POSTed `savePrompt-<Target>`; that is the only key that exists
-    // — clearing `savePrompt-<Target>-<promptId>` here would be the 404.
-    expect(savePromptService.clearSavePrompt).toHaveBeenCalledTimes(1);
-    expect(savePromptService.clearSavePrompt).toHaveBeenCalledWith('test-campaign', 'testTarget');
-    expect(dropPendingSavePrompt).toHaveBeenCalledWith('test-campaign', 'p-1');
   });
 
   it('never re-DELETEs an already-swept key while a prompt sharing it is still queued', async () => {
@@ -237,9 +207,9 @@ describe('SavePromptModal — dismiss hygiene', () => {
     });
 
     await dismiss();
-    // Queue advanced to the sibling (indicator drops, modal still open).
+    // Queue advanced to the sibling: counter drops, modal still open.
     await waitFor(() => {
-      expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
+      expect(screen.queryByText('(1 remaining)')).not.toBeInTheDocument();
     });
     expect(screen.getByText(/must make a/i)).toBeInTheDocument();
     expect(savePromptService.clearSavePrompt).toHaveBeenCalledWith('test-campaign', 'dupeTarget');
@@ -256,23 +226,31 @@ describe('SavePromptModal — dismiss hygiene', () => {
     expect(dropPendingSavePrompt).toHaveBeenNthCalledWith(2, 'test-campaign', 'dupe-b');
   });
 
-  it('revives a cleared key when a fresh value echo re-POSTs it (new prompt may clear again)', async () => {
+  it('dismisses a legacy bare-key (staged) prompt by the bare target key, and a fresh value echo revives it', async () => {
     renderModal();
     await openPrompt('trigger-bare');
+
     await dismiss();
+
     await waitFor(() => {
       expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
     });
+    // The rig POSTed `savePrompt-<Target>`; that is the only key that exists
+    // — clearing `savePrompt-<Target>-<promptId>` here would be the 404.
     expect(savePromptService.clearSavePrompt).toHaveBeenCalledTimes(1);
+    expect(savePromptService.clearSavePrompt).toHaveBeenCalledWith('test-campaign', 'testTarget');
+    expect(dropPendingSavePrompt).toHaveBeenCalledWith('test-campaign', 'p-1');
 
     // Producer re-arms the same bare key (e.g. a new radiance pulse) — the
-    // next dismissal must clear it again, guard notwithstanding.
+    // value echo revives the key, so the next dismissal must clear it again,
+    // swept-guard notwithstanding.
     await openPrompt('trigger-bare');
     await dismiss();
     await waitFor(() => {
       expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
     });
     expect(savePromptService.clearSavePrompt).toHaveBeenCalledTimes(2);
+    expect(savePromptService.clearSavePrompt).toHaveBeenNthCalledWith(2, 'test-campaign', 'testTarget');
   });
 
   it('null echo on a per-prompt key evicts exactly that un-adjudicated prompt', async () => {
@@ -285,12 +263,13 @@ describe('SavePromptModal — dismiss hygiene', () => {
 
     await clickTestId('trigger-null-p1');
 
-    // p-1 was answered elsewhere — its exact key's null echo drops only it.
+    // p-1 was answered elsewhere — its exact key's null echo drops only it;
+    // the un-adjudicated sibling survives and becomes the single head.
     await waitFor(() => {
       expect(screen.getByText(/Source: Second Hit/)).toBeInTheDocument();
     });
     expect(screen.queryByText(/Source: Shield Bash/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
+    expect(screen.queryByText('(1 remaining)')).not.toBeInTheDocument();
     // An echo is informational: nothing is cleared or submitted locally.
     expect(savePromptService.clearSavePrompt).not.toHaveBeenCalled();
     expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
@@ -301,7 +280,7 @@ describe('SavePromptModal — dismiss hygiene', () => {
     await openPrompt('trigger-bare');
 
     await rollAndWaitForResult();
-    fireEvent.click(screen.getByTestId('trigger-p2'));
+    await clickTestId('trigger-p2');
     // The rolled head is answered, so the resolved-face counter counts only
     // the still-pending sibling (resolved-face counter honesty, QE 2026-11-19).
     await waitFor(() => {
@@ -319,7 +298,8 @@ describe('SavePromptModal — dismiss hygiene', () => {
     expect(screen.getByText(/Total:/i)).toBeInTheDocument();
     expect(screen.queryByText(/Source: Second Hit/)).not.toBeInTheDocument();
 
-    // Done submits the head and clears the bare key it arrived on.
+    // Done submits the head and clears the bare key it arrived on — the null
+    // echo did NOT mark the key swept, or the guard would swallow this clear.
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => {
       expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
@@ -330,7 +310,7 @@ describe('SavePromptModal — dismiss hygiene', () => {
     expect(savePromptService.clearSavePrompt).toHaveBeenCalledWith('test-campaign', 'testTarget');
   });
 
-  it('Done on a per-promptId prompt clears its own arrival key (Roll Save → Done leaves no key residue)', async () => {
+  it('Done on a per-promptId prompt posts the failed result and clears its own arrival key (no residue)', async () => {
     renderModal();
     await openPrompt('trigger-p1');
     await rollAndWaitForResult();
@@ -340,17 +320,17 @@ describe('SavePromptModal — dismiss hygiene', () => {
     await waitFor(() => {
       expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
     });
+    // Full payload shape is pinned by .actions; here the failure face is the
+    // pin (a failed save is submitted as failed) and the contract is the KEY:
+    // the adjudicated prompt clears exactly its arrival key, and its bucket
+    // row is swept even on a tab without the creating listener (valuesEqual
+    // makes it a no-op when the listener already wrote the removal).
     expect(savePromptService.sendSaveResult).toHaveBeenCalledWith('test-campaign', 'testTarget', expect.objectContaining({
       promptId: 'p-1',
       success: false,
-      roll: 15,
-      total: 15,
     }));
     expect(savePromptService.clearSavePrompt).toHaveBeenCalledTimes(1);
     expect(savePromptService.clearSavePrompt).toHaveBeenCalledWith('test-campaign', 'testTarget-p-1');
-    // The adjudicated save's own bucket row is swept even on a tab without
-    // the creating listener (valuesEqual makes it a no-op when the listener
-    // already wrote the removal).
     expect(dropPendingSavePrompt).toHaveBeenCalledWith('test-campaign', 'p-1');
   });
 });

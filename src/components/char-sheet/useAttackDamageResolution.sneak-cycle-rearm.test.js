@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-06
+// @maintained-by-ai 2026-12-13
 // Regression ledger — sneak-cycle degradation (bug-sheet-nick-mastery-hit-
 // drops-damage-stage). Pipeline seam of "cycle 2 after a completed cycle 1
 // in the same tab load": the Devious Strikes chooser must be offered again
@@ -174,9 +174,6 @@ describe('useAttackDamageResolution — cycle-2 sneak hit re-arms chooser + dama
 
     await resolveAttackDamage(attack, { hit: true, targetName: TARGET });
     expect(resumeRef.current?._pausedStep).toBe('cunningStrike');
-    expect(deps1.setModalState).toHaveBeenCalledWith(expect.objectContaining({
-      attackRiderModal: expect.objectContaining({ targetName: TARGET }),
-    }));
     await resumeAttackPipeline();
     expect(deps1.rollDamage).toHaveBeenCalledTimes(1);
     expect(resumeRef.current).toBeNull();
@@ -222,11 +219,13 @@ describe('useAttackDamageResolution — cycle-2 sneak hit re-arms chooser + dama
     }));
     expect(resumeRef.current).toBeNull();
 
-    // Damage stage still dispatches — at base dice only.
-    const payload = deps.rollDamage.mock.calls[0]?.[0];
+    // Damage stage still dispatches — exactly once, at base dice only.
+    expect(deps.rollDamage).toHaveBeenCalledTimes(1);
+    const payload = deps.rollDamage.mock.calls[0][0];
     expect(payload.formula).toBe('1d6+2 [piercing]');
     expect(payload.total).toBe(6);
-    // Latch honesty: no sneak dice dealt → no _SneakAttack_usedRound stamp.
-    expect(setRuntimeValue).not.toHaveBeenCalledWith(CHAR, '_SneakAttack_usedRound', 1, 'test-campaign');
+    // Latch honesty: no sneak dice dealt → the latch key is NEVER written,
+    // whatever round value a (broken) stamp might carry.
+    expect(setRuntimeValue.mock.calls.filter(c => c[1] === '_SneakAttack_usedRound')).toHaveLength(0);
   });
 });

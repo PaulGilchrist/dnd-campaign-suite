@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-21
+// @maintained-by-ai 2026-12-13
 /**
  * Regression: bug-campaign-store-ghost-keys-survive-campaign-switch.
  *
@@ -19,13 +19,16 @@
  * Pins (harness mirrors App.campaign-switch-wizards.test.jsx):
  *  - A→B no-reload switch evicts A's keys absent from B's snapshot and
  *    adopts B's own keys — on the ZERO-character face (the witnessed ghost);
- *  - a mounted campaign-store consumer is WOKEN by the rescope (notify);
+ *    the same switch also WAKES mounted campaign-store consumers (notify) and
+ *    never stores null-valued snapshot entries (null-echo REMOVE doctrine);
  *  - re-selecting the SAME campaign re-reads server truth (a key the server
  *    no longer holds is evicted — the admin-clear select-rehydrate pass
  *    becomes a single pass, no resurrection);
- *  - null-valued snapshot entries are never stored (null-echo REMOVE doctrine);
  *  - a FAILED change-data fetch never evicts (null snapshot = "unknown",
  *    not "empty").
+ * The single-GET enter-seam law is owned by App.enter-seam-bucket-adopt.test.jsx
+ * (same seam, real store); replaceRuntimeObject's notify contract lives in
+ * hooks/runtime/useRuntimeState.replaceRuntimeObject.test.js — not re-pinned here.
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -271,37 +274,17 @@ describe('App — campaign-store rescope on select (ghost-key eviction)', () => 
     vi.restoreAllMocks();
   });
 
-  it('a clean entry seam issues exactly ONE change-data GET (shared enter-seam snapshot)', async () => {
-    // Backlog 2026-11-22 SV: the mount seam used to fire one GET per consumer
-    // (select-callback preload, rescope hydrate, character seed, sheet mount).
-    // The select callback now BEGINS one shared read and every seam lane adopts
-    // it — this harness's mocked loadCombatSummary consumes the slot too.
-    mockState.characters = [];
-    render(<App />);
-    await waitFor(() => {
-      expect(screen.getByTestId('campaign-selection')).toBeInTheDocument();
-    });
-    const baseFetch = global.fetch;
-    let changeDataGets = 0;
-    global.fetch = vi.fn((url) => {
-      if (String(url).includes('/change-data')) changeDataGets += 1;
-      return baseFetch(url);
-    });
-    await selectCampaign();
-
-    expect(changeDataGets).toBe(1);
-    // The one shared snapshot still hydrates the store (adopt-and-evict law
-    // unchanged — hydration content, not just count, is intact).
-    expect(getStore('campaign').get('aiConfig')).toEqual(GHOST_AI_CONFIG);
-  });
-
-  it('A→B switch WITHOUT reload evicts A\'s keys and adopts B\'s own snapshot (zero-character face)', async () => {
+  it('A→B switch WITHOUT reload evicts A\'s keys, adopts B\'s own snapshot (null entries never stored) and wakes mounted consumers', async () => {
     mockState.characters = [];
     render(<App />);
     await selectCampaign();
 
     // Campaign A hydrated its own truth.
     expect(getStore('campaign').get('aiConfig')).toEqual(GHOST_AI_CONFIG);
+
+    // A consumer mounted across the switch must be WOKEN by the rescope.
+    const woke = vi.fn();
+    addStorageChangeListener('campaign', woke);
 
     // Same tab, no reload: back to the picker, into the fresh throwaway.
     leaveCampaign();
@@ -310,6 +293,9 @@ describe('App — campaign-store rescope on select (ghost-key eviction)', () => 
     });
     mockState.campaignName = 'qa-starter';
     mockState.characters = [];
+    // B's snapshot carries a parked null (POST-null lanes park nulls
+    // server-side): null entries must never become stored values.
+    SNAPSHOTS['qa-starter'] = { 'travel-mode': 'planning', 'parked-null': null };
     await selectCampaign();
 
     // The ghost is GONE: A's aiConfig/enforcement evicted (absent from B's
@@ -318,25 +304,11 @@ describe('App — campaign-store rescope on select (ghost-key eviction)', () => 
     expect(getStore('campaign').has('aiConfig')).toBe(false);
     expect(getStore('campaign').has('enforcement')).toBe(false);
     expect(getStore('campaign').get('travel-mode')).toBe('planning');
-  });
-
-  it('the rescope WAKES a mounted campaign-store consumer (notify on evict)', async () => {
-    mockState.characters = [];
-    render(<App />);
-    await selectCampaign();
-
-    const woke = vi.fn();
-    addStorageChangeListener('campaign', woke);
-
-    leaveCampaign();
-    await waitFor(() => {
-      expect(screen.getByTestId('campaign-selection')).toBeInTheDocument();
-    });
-    mockState.campaignName = 'qa-starter';
-    await selectCampaign();
-
-    // Consumers registered on the stable store Map are notified, so a panel
-    // mounted across the switch re-reads (declared defaults win) — no reload.
+    // Null-echo REMOVE doctrine: a null snapshot entry stays absent, never a
+    // stored null (hex-arrival-null-echo crash precedent).
+    expect(getStore('campaign').has('parked-null')).toBe(false);
+    // Consumers registered on the stable store Map are notified, so the panel
+    // re-reads (declared defaults win) — no reload.
     expect(woke).toHaveBeenCalled();
   });
 
@@ -360,17 +332,6 @@ describe('App — campaign-store rescope on select (ghost-key eviction)', () => 
     expect(getStore('campaign').has('aiConfig')).toBe(false);
     expect(getStore('campaign').has('enforcement')).toBe(false);
     expect(getStore('campaign').size).toBe(0);
-  });
-
-  it('null-valued snapshot entries are never stored (null-echo REMOVE doctrine)', async () => {
-    mockState.characters = [];
-    SNAPSHOTS['test-campaign'] = { 'travel-started-by': null };
-    render(<App />);
-    await selectCampaign();
-
-    // A POST-null lane parks null server-side; the client store stays clean —
-    // absent, never a stored null (hex-arrival-null-echo precedent).
-    expect(getStore('campaign').has('travel-started-by')).toBe(false);
   });
 
   it('a FAILED change-data fetch keeps the store intact (unknown ≠ empty)', async () => {

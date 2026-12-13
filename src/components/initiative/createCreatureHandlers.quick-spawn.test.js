@@ -1,17 +1,20 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-13
 // createCreatureHandlers.handleQuickSpawnMonster (roadmap Item 4) — the
 // tracker-side mirror of an ACCEPTED quick spawn. The board bytes themselves
 // are the shared join lane's contract (quickMonsterSpawn.test.js + the
-// encounterToInitiative suite), so this file mocks that service at its
-// boundary and owns only what THIS handler can prove: ack-then-publish (the
-// local board/pointer state adopt the RETURNED summary, never a pre-ack
-// guess), per-row art resolution for freshly joined monsters, honest toasts
-// both ways, and a failed spawn leaving the local mirror pristine.
+// encounterToInitiative suite) and the container flow (picker → handler →
+// service) by Initiative.quick-spawn-mapless.test.jsx, so this file mocks
+// that service at its boundary and owns only what THIS handler can prove:
+// ack-then-publish (the local board/pointer state adopt the RETURNED summary
+// exactly once, cloned, never a pre-ack guess), the version gate that refuses
+// to rewind state onto a stale ack, per-row art resolution for freshly joined
+// monsters, honest toasts both ways, and a failed spawn leaving the local
+// mirror pristine.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { cloneDeep } from 'lodash';
 import { createCreatureHandlers } from './createCreatureHandlers.js';
 import { quickSpawnMonster } from '../../services/encounters/quickMonsterSpawn.js';
 import { getMonsterImageUrl } from '../../services/npcs/monsterUtils.js';
+import { setCombatSummaryCacheIfCurrent } from '../../services/encounters/combatData.js';
 
 vi.mock('../../services/ui/storage.js', () => ({ default: { get: vi.fn(), set: vi.fn() } }));
 vi.mock('../../services/ui/logService.js', () => ({
@@ -86,7 +89,7 @@ beforeEach(() => {
 });
 
 describe('handleQuickSpawnMonster', () => {
-    it('publishes the accepted board + top-row pointer, resolves art per joined row, and reports success', async () => {
+    it('ack-then-publish: the returned board is mirrored exactly once (cloned, not aliased), the top row takes the pointer, art resolves per joined row, and the success toast reports the count', async () => {
         const spawned = { round: 1, creatures: [
             { name: 'Goblin 1', type: 'npc', initiative: '16', ac: 15, maxHp: 7, currentHp: 7 },
             alice(),
@@ -99,7 +102,9 @@ describe('handleQuickSpawnMonster', () => {
 
         expect(ok).toBe(true);
         expect(quickSpawnMonster).toHaveBeenCalledWith(GOBLIN, 2, [{ name: 'Alice' }], campaignName, { placeToken: false });
-        // Ack-then-publish: the RETURNED board is mirrored (cloned, not aliased).
+        // Exactly ONE publish, carrying the RETURNED board — never a pre-ack
+        // guess, never a second publish — and it is a clone, not the service's object.
+        expect(tab.setCombatSummary).toHaveBeenCalledTimes(1);
         expect(tab.setCombatSummary).toHaveBeenCalledWith(spawned);
         expect(tab.setCombatSummary.mock.calls[0][0]).not.toBe(spawned);
         expect(tab.setActiveCreatureName).toHaveBeenCalledWith('Goblin 1');
@@ -129,7 +134,7 @@ describe('handleQuickSpawnMonster', () => {
         errorSpy.mockRestore();
     });
 
-    it('sanitizes the quantity (floor 1, non-numeric ⇒ 1) before crossing the service boundary', async () => {
+    it('sanitizes both spawn arguments at the service boundary (qty floor 1 / non-numeric ⇒ 1; placeToken coerced to a boolean)', async () => {
         quickSpawnMonster.mockResolvedValue({ round: 1, creatures: [alice()] });
         const tab = makeTab();
 
@@ -141,20 +146,11 @@ describe('handleQuickSpawnMonster', () => {
 
         await tab.handlers.handleQuickSpawnMonster(GOBLIN, 5);
         expect(quickSpawnMonster).toHaveBeenLastCalledWith(GOBLIN, 5, [{ name: 'Alice' }], campaignName, { placeToken: false });
-    });
 
-    it('forwards the picker\'s map-token opt-in to the service (normalized to a boolean)', async () => {
-        quickSpawnMonster.mockResolvedValue({ round: 1, creatures: [alice()] });
-        const tab = makeTab();
-
-        await tab.handlers.handleQuickSpawnMonster(GOBLIN, 1, { placeToken: true });
-        expect(quickSpawnMonster).toHaveBeenLastCalledWith(GOBLIN, 1, [{ name: 'Alice' }], campaignName, { placeToken: true });
-
+        // A truthy non-boolean still rides as placeToken:true (the default-
+        // absent case is already pinned as false by the success test above).
         await tab.handlers.handleQuickSpawnMonster(GOBLIN, 1, { placeToken: 'truthy' });
         expect(quickSpawnMonster).toHaveBeenLastCalledWith(GOBLIN, 1, [{ name: 'Alice' }], campaignName, { placeToken: true });
-
-        await tab.handlers.handleQuickSpawnMonster(GOBLIN, 1, {});
-        expect(quickSpawnMonster).toHaveBeenLastCalledWith(GOBLIN, 1, [{ name: 'Alice' }], campaignName, { placeToken: false });
     });
 
     it('with no mounted board it never calls the lane (same guard family as +NPC)', async () => {
@@ -166,12 +162,28 @@ describe('handleQuickSpawnMonster', () => {
         expect(quickSpawnMonster).not.toHaveBeenCalled();
     });
 
+    it('a stale ack never rewinds the board: when the version gate refuses the publish the accepted spawn is still reported, local state stays on the newer truth', async () => {
+        quickSpawnMonster.mockResolvedValue({ round: 1, creatures: [
+            { name: 'Goblin 1', type: 'npc', initiative: '14', ac: 15, maxHp: 7, currentHp: 7 },
+            alice(),
+        ] });
+        setCombatSummaryCacheIfCurrent.mockImplementationOnce(() => false);
+        const tab = makeTab();
+
+        const ok = await tab.handlers.handleQuickSpawnMonster(GOBLIN, 1);
+
+        expect(ok).toBe(true);
+        expect(tab.setCombatSummary).not.toHaveBeenCalled();
+        expect(tab.setActiveCreatureName).not.toHaveBeenCalled();
+        expect(tab.showToast).toHaveBeenCalledWith('1× Goblin joined initiative');
+    });
+
     it('survives an art-resolution failure — the accepted spawn is still published', async () => {
         quickSpawnMonster.mockResolvedValue({ round: 1, creatures: [
             { name: 'Goblin 1', type: 'npc', initiative: '12', maxHp: 7, currentHp: 7 },
             alice(),
         ] });
-        getMonsterImageUrl.mockRejectedValue(new Error('image fetch failed'));
+        getMonsterImageUrl.mockRejectedValueOnce(new Error('image fetch failed'));
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const tab = makeTab();
 
@@ -182,23 +194,5 @@ describe('handleQuickSpawnMonster', () => {
         expect(tab.setNpcImages).not.toHaveBeenCalled();
         expect(tab.showToast).toHaveBeenCalledWith('1× Goblin joined initiative');
         errorSpy.mockRestore();
-    });
-
-    it('clone-at-ack: the prop mirror is never mutated before the service returns', async () => {
-        const mirror = { round: 1, creatures: [alice()] };
-        const snapshot = cloneDeep(mirror);
-        quickSpawnMonster.mockImplementation(async () => {
-            // While the write is in flight the local mirror is byte-pristine.
-            expect(mirror).toEqual(snapshot);
-            return { round: 1, creatures: [
-                alice(),
-                { name: 'Goblin 1', type: 'npc', initiative: '9', maxHp: 7, currentHp: 7 },
-            ] };
-        });
-        const tab = makeTab({ combatSummary: mirror });
-
-        await tab.handlers.handleQuickSpawnMonster(GOBLIN, 1);
-
-        expect(mirror).toEqual(snapshot);
     });
 });

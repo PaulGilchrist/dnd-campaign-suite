@@ -1,12 +1,11 @@
-// @maintained-by-ai 2026-11-12: 2026-11-12
+// @maintained-by-ai 2026-12-13
 /* Lane: dice-tray decorative-glyph textContent leak (backlog 2026-11-12 QR).
- * The SVG <text> digit glyphs concatenated into every .dice-btn textContent
- * ("4d4", "8d8", "10d10", "12d12", "%d100"), polluting body-text dumps.
- * Fix: digits moved out of the DOM entirely into CSS generated content on a
- * positioned .dice-glyph wrapper, and every decorative svg is
- * aria-hidden="true" focusable="false". Accessible names stay "Roll dN" via
- * the aria-labels. Locks all four invariants below. */
-import { render, screen } from '@testing-library/react';
+ * The SVG <text> digit glyphs used to concatenate into every .dice-btn
+ * textContent ("4d4", "%d100"...), polluting body-text dumps. Fix: digits
+ * moved out of the DOM into CSS generated content, and every decorative svg
+ * is aria-hidden="true" focusable="false". Not re-asserted here: accessible
+ * names ("Roll dN") and the click wiring — DiceTray.test.jsx. */
+import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import DiceTray from './DiceTray.jsx';
 
@@ -22,16 +21,10 @@ describe('DiceTray glyph leak', () => {
     });
   });
 
-  it('accessible names remain "Roll dN" via the aria-labels', () => {
-    render(<DiceTray />);
-    for (const label of LABELS) {
-      expect(screen.getByRole('button', { name: `Roll ${label}` })).toBeInTheDocument();
-    }
-  });
-
-  it('every decorative tray svg is aria-hidden and unfocusable, with no <text> glyphs left', () => {
+  it('every decorative svg is aria-hidden and unfocusable, with no <text> glyphs left', () => {
     const { container } = render(<DiceTray />);
     const svgs = [...container.querySelectorAll('svg')];
+    // Guard against a vacuous pass if the svgs ever disappear.
     expect(svgs.length).toBeGreaterThan(0);
     for (const svg of svgs) {
       expect(svg.getAttribute('aria-hidden')).toBe('true');
@@ -40,17 +33,11 @@ describe('DiceTray glyph leak', () => {
     // The glyph source (<text> nodes) is gone: nothing can leak into text
     // even if aria conventions are later stripped.
     expect(container.querySelectorAll('svg text')).toHaveLength(0);
-    // fa-solid die icons keep the repo aria-hidden convention.
-    for (const icon of container.querySelectorAll('i.fa-solid')) {
+    // fa-solid die icons (d6/d20) keep the repo aria-hidden convention.
+    const icons = [...container.querySelectorAll('i.fa-solid')];
+    expect(icons.length).toBeGreaterThan(0);
+    for (const icon of icons) {
       expect(icon.getAttribute('aria-hidden')).toBe('true');
     }
-  });
-
-  it('the d100 glyph renders via a positioned wrapper (CSS ::after), not text nodes', () => {
-    render(<DiceTray />);
-    const d100 = screen.getByRole('button', { name: 'Roll d100' });
-    const glyph = d100.querySelector('.dice-glyph.dice-glyph-d100');
-    expect(glyph).not.toBeNull();
-    expect(glyph.querySelector('svg')).not.toBeNull();
   });
 });

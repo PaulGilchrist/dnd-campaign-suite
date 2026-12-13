@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-09
+// @maintained-by-ai 2026-12-13
 // bug-speedy-oa-disadvantage-inert — monster-card lane: the pending-trigger
 // OA press consulted NOTHING about the marked mover's passives, so an OA
 // against a 2024 Speedy holder (Agile Movement: "Opportunity Attacks have
@@ -8,12 +8,17 @@
 // mover's DERIVED stats through the characters list (cs rows carry no
 // `automation`) and folds +1 target-side disadvantage — which the REAL
 // combineAttackModes nets into mode:'disadvantage' on the roll options.
-// Pins: the OA press carries forcedMode + the Agile Movement attribution
-// (single-string chip channel AND reasons list) and writes a
-// speedy_opportunity_disadvantage ledger row; a NORMAL chip press and an
-// OA press vs a non-holder stay byte-identical (no fold, no reason, no row).
-// Marker math / consume / pin legs live in
-// MonsterCardModal.opportunityAttack.test.jsx (untouched).
+// Pins — 3 equivalence classes, one press each:
+//   • OA vs a holder ⇒ forced Disadvantage + attribution on BOTH chip
+//     channels (single-string advantageReason AND reasons list) AND the
+//     speedy_opportunity_disadvantage ledger row (one press, both faces).
+//   • OA vs a NON-holder ⇒ byte-identical options: no fold, no reason, no row.
+//   • NORMAL chip vs the same holder ⇒ byte-identical (Speedy bites OA only).
+// Trim applied (4 → 3): the ledger-row test shared the holder-press setup
+// byte-for-byte with the attribution test — consolidated into one press
+// asserting both surfaces. Marker math / consume / pin legs live in
+// MonsterCardModal.opportunityAttack.test.jsx; the PC-lane twin lives in
+// char-sheet/CharReactions.opportunityAttackSpeedy.test.jsx (untouched).
 import { render, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -154,6 +159,11 @@ const SPEEDY_CHARACTER = {
   },
 };
 
+// The ONE attribution copy (buildSpeedyOaDisadvantageReason) — pinned exact on
+// every surface it rides: the single-string chip channel, the reasons list and
+// the ledger row description.
+const SPEEDY_REASON = 'Player A has Agile Movement (Speedy) — opportunity attacks against them have Disadvantage';
+
 function armMarker() {
   useRuntimeState.__setPendingOas({
     Goblin: { defender: 'Goblin', mover: 'Player A', promptId: 'p-speedy-1' },
@@ -191,7 +201,7 @@ beforeEach(() => {
 });
 
 describe('Pending-OA press vs a Speedy mover (monster card)', () => {
-  it('folds Agile Movement into forced Disadvantage with attribution on chip + reasons list (was: silent mode:normal)', async () => {
+  it('OA vs a holder ⇒ forced Disadvantage with attribution on chip + reasons list, and the ledger row (was: silent mode:normal)', async () => {
     armMarker();
     renderCard();
     await flush();
@@ -203,22 +213,15 @@ describe('Pending-OA press vs a Speedy mover (monster card)', () => {
     const options = rollAttack.mock.calls[0][2];
     expect(options.targetName).toBe('Player A');
     expect(options.forcedMode).toBe('disadvantage');
-    expect(options.advantageReason).toContain('Player A has Agile Movement (Speedy)');
-    expect(options.disadvantageReasons).toEqual([
-      'Player A has Agile Movement (Speedy) — opportunity attacks against them have Disadvantage',
-    ]);
-    // Reaction-lane + one-charge law untouched.
+    // ONE attribution copy rides BOTH chip channels — the popup never prints
+    // a bare `Disadv (conditions)` for this rule.
+    expect(options.advantageReason).toBe(SPEEDY_REASON);
+    expect(options.disadvantageReasons).toEqual([SPEEDY_REASON]);
+    // Reaction-lane + one-charge law untouched by the fold.
     expect(options.isOpportunityAttack).toBe(true);
-  });
 
-  it('writes the speedy_opportunity_disadvantage ledger row naming the monster, action and mover', async () => {
-    armMarker();
-    renderCard();
-    await flush();
-
-    clickByDataKind('oa');
-    await flush();
-
+    // The applied fold is never a silent roll: one marked ledger row names
+    // monster, action and mover.
     const rows = speedyRows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toEqual(expect.objectContaining({
@@ -229,8 +232,7 @@ describe('Pending-OA press vs a Speedy mover (monster card)', () => {
       name: 'Scimitar',
       targetName: 'Player A',
     }));
-    expect(rows[0].description).toContain('Goblin has Disadvantage on Scimitar');
-    expect(rows[0].description).toContain('Player A has Agile Movement (Speedy)');
+    expect(rows[0].description).toBe(`Goblin has Disadvantage on Scimitar: ${SPEEDY_REASON}.`);
   });
 
   it('OA press vs a NON-holder ⇒ options byte-identical: no forcedMode, no reasons, no row', async () => {

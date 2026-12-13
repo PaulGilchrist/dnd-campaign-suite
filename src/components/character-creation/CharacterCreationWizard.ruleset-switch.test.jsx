@@ -1,14 +1,18 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-13
 /**
- * Ruleset-switch guard wiring (roadmap Item 2) through the REAL wizard tree.
+ * Ruleset-switch guard wiring (roadmap Item 2) through the REAL wizard tree —
+ * CREATE mode. Boundaries of the family: the keep/drop CLASSIFICATION matrix
+ * is pinned in services/character/rulesetSwitchPreview.test.js, the modal's
+ * capped-row fold in RulesetSwitchConfirmModal.capped-rows.test.jsx, and the
+ * EDIT-mode lane in CharacterCreationWizard.edit-ruleset-switch.test.jsx.
  *
- * The keep/drop CLASSIFICATION matrix is pinned in
- * services/character/rulesetSwitchPreview.test.js; here we pin only the
- * wizard seam: the click on a ruleset card arms the confirm modal naming live
- * rows (built by the real classifier over real public/data JSON served
- * through the fetch stub), Cancel mutates nothing, and Confirm applies the
- * previewed keep/drop ledger — verified where the data actually surfaces:
- * the Feats step shows the kept feat ticked and the dropped ones gone.
+ * Pinned here is only the wizard seam: the ruleset card applies straight
+ * through on a fresh draft and is a no-op when already selected; a switch
+ * with selections arms the confirm modal naming live rows (built by the real
+ * classifier over real public/data JSON served through the fetch stub);
+ * Cancel mutates nothing; Confirm applies the previewed keep/drop ledger —
+ * verified where the data actually surfaces: the Feats step shows the kept
+ * feat ticked and the level-gated drop unchecked.
  *
  * Boundaries mocked exactly like CharacterCreationWizard.integration.test.jsx
  * (useWizardData fixture); everything below the click stays real.
@@ -77,7 +81,7 @@ beforeEach(() => {
 });
 
 function renderWizard() {
-  const utils = render(
+  render(
     <CharacterCreationWizard
       onComplete={vi.fn()}
       onCancel={vi.fn()}
@@ -88,7 +92,6 @@ function renderWizard() {
       existingCharacters={[]}
     />
   );
-  return utils;
 }
 
 const next = () => screen.getByRole('button', { name: 'Next' });
@@ -100,8 +103,8 @@ async function clickNextWhenEnabled() {
 }
 
 // 5e create flow: nothing selected yet — the ruleset card applies directly
-// (no choices can vanish, no modal arms — the byte-identical old lane for a
-// fresh draft), then a name unlocks the walk to the Feats step (canonical 8).
+// (no choices can vanish, no modal arms), then a name unlocks the walk to
+// the Feats step (canonical 7 on the 5e ladder).
 async function walkToFeats5e() {
   renderWizard();
   fireEvent.click(screen.getByTestId('rules-option-5e'));
@@ -117,6 +120,14 @@ async function walkToFeats5e() {
   await screen.findByText('Step 7: Feats');
 }
 
+// Feats→Subclass→Class→Subrace→Race→Basic→Ruleset: six Previous clicks land
+// back on the ruleset step from either Feats step.
+function backToRulesetStep() {
+  for (let i = 0; i < 6; i += 1) {
+    fireEvent.click(previous());
+  }
+}
+
 function featItem(name) {
   return Array.from(document.querySelectorAll('.feat-item'))
     .find(el => el.querySelector('.list-item-name')?.textContent.includes(name));
@@ -128,77 +139,52 @@ function tickFeat(name) {
 
 const featIsTicked = (name) => Boolean(featItem(name)?.querySelector('.list-item-checkbox.checked'));
 
-describe('CharacterCreationWizard — ruleset-switch confirm guard', () => {
-  it('fresh draft with no selections: the card switches straight through, no modal', async () => {
+describe('CharacterCreationWizard — ruleset-switch confirm guard (create mode)', () => {
+  it('ruleset card lanes: a fresh draft commits straight through (no modal), re-clicking the already-selected card is a no-op', async () => {
     renderWizard();
+    // Fresh draft: no choice can vanish, so the card applies directly.
     fireEvent.click(screen.getByTestId('rules-option-5e'));
     await screen.findByText('Step 2: Basic Information');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
 
-  it('clicking the already-selected ruleset card changes nothing (no wipe, no jump)', async () => {
-    renderWizard();
-    fireEvent.click(screen.getByTestId('rules-option-5e'));
-    await screen.findByText('Step 2: Basic Information');
+    // Already-selected card: no modal, no wipe, no silent jump.
     fireEvent.click(previous());
     await screen.findByText('Select Rules System');
-
     fireEvent.click(screen.getByTestId('rules-option-5e'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    // Still parked on the ruleset step — no silent reset to Basic.
     expect(screen.getByText('Select Rules System')).toBeInTheDocument();
   });
 
-  it('switching with selected feats arms a confirm modal naming exactly what is kept vs dropped and why', async () => {
+  it('switching with selected feats arms a data-derived ledger modal; Cancel leaves ruleset and selections untouched', async () => {
     await walkToFeats5e();
     tickFeat('Actor');
     tickFeat('Mobile');
     tickFeat('Alert');
-    expect(featIsTicked('Actor')).toBe(true);
 
-    // Back to the ruleset step (5e walk: Feats→Subclass→Class→Subrace→Race→Basic→Ruleset).
-    for (let i = 0; i < 6; i += 1) {
-      fireEvent.click(previous());
-    }
+    backToRulesetStep();
     await screen.findByText('Select Rules System');
-
     fireEvent.click(screen.getByTestId('rules-option-2024'));
 
+    // Byte-honest, data-derived copy over the shipped 2024 data: Alert has
+    // no prerequisite → kept; Actor is level-4 gated on a level-1 draft and
+    // Mobile was retired from the 2024 data → both named as removed.
     const dialog = await screen.findByRole('dialog');
-    // Byte-honest, data-derived copy: Alert has no 2024 prerequisite → kept;
-    // Actor is a 4th-level feat on a level-1 draft → dropped with its reason;
-    // Mobile was retired from the 2024 data → dropped as missing.
     expect(dialog).toHaveTextContent('Switch to 2024 Rules?');
     expect(dialog).toHaveTextContent('1 kept, 2 removed');
-    expect(dialog.querySelector('.ruleset-switch-group')).toBeTruthy();
-    const dialogText = dialog.textContent;
-    expect(dialogText).toContain('Alert');
-    expect(dialogText).toContain('kept');
-    expect(dialogText).toContain('not in the 2024 Rules feat data');
-    // Cancel stays inert; confirm carries the house action label.
+    expect(dialog.textContent).toContain('Alert');
+    expect(dialog.textContent).toContain('Actor');
+    expect(dialog.textContent).toContain('not in the 2024 Rules feat data');
     expect(screen.getByRole('button', { name: 'Yes, switch ruleset' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     // Still on the ruleset step underneath: nothing has mutated yet.
     expect(screen.getByText('Select Rules System')).toBeInTheDocument();
-  });
 
-  it('Cancel closes the dialog inertly: old ruleset, wizard parked on the ruleset step', async () => {
-    await walkToFeats5e();
-    tickFeat('Actor');
-    for (let i = 0; i < 6; i += 1) {
-      fireEvent.click(previous());
-    }
-    await screen.findByText('Select Rules System');
-
-    fireEvent.click(screen.getByTestId('rules-option-2024'));
-    await screen.findByRole('dialog');
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
-
+    // Cancel closes inertly: ruleset is still 5e (the Background sidebar tab
+    // only exists under 2024) and the ticked feat survived the aborted switch.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByText('Select Rules System')).toBeInTheDocument();
-    // Ruleset is still 5e: the Background sidebar tab only exists under 2024.
     expect(screen.queryByRole('button', { name: /Background/ })).not.toBeInTheDocument();
-    // And the selection survived the aborted switch.
     for (let i = 0; i < 6; i += 1) {
       await clickNextWhenEnabled();
     }
@@ -206,23 +192,20 @@ describe('CharacterCreationWizard — ruleset-switch confirm guard', () => {
     expect(featIsTicked('Actor')).toBe(true);
   });
 
-  it('Confirm re-validates the whole draft: kept feat stays ticked, dropped feats are gone, wizard restarts at Basic', async () => {
+  it('Confirm applies exactly the previewed ledger: kept feat stays ticked, dropped feat unchecked, wizard restarts at Basic', async () => {
     await walkToFeats5e();
     tickFeat('Actor');
     tickFeat('Mobile');
     tickFeat('Alert');
-    for (let i = 0; i < 6; i += 1) {
-      fireEvent.click(previous());
-    }
-    await screen.findByText('Select Rules System');
 
+    backToRulesetStep();
+    await screen.findByText('Select Rules System');
     fireEvent.click(screen.getByTestId('rules-option-2024'));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog.textContent).toContain('kept');
-    fireEvent.click(screen.getByRole('button', { name: 'Yes, switch ruleset' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, switch ruleset' }));
 
     // Lands on Basic Information with the ruleset flipped (Background tab now
-    // part of the 2024 walk) and no dialog behind.
+    // part of the 2024 walk), the pre-existing draft name preserved, no dialog.
     await screen.findByText('Step 2: Basic Information');
     expect(screen.getByDisplayValue('Aragorn')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -238,11 +221,11 @@ describe('CharacterCreationWizard — ruleset-switch confirm guard', () => {
     await clickNextWhenEnabled(); // → Feats
     await screen.findByText('Step 8: Feats');
 
-    // The confirmed ledger is the state: exactly the classified rows survive
-    // (the pre-existing draft name was preserved — asserted on the Basic
-    // step above, where it lives).
+    // The confirmed ledger is the state: Alert (no prereq) survived ticked;
+    // Actor exists in the 2024 list but its level-4 gate dropped it, so it
+    // renders UNticked. Mobile cannot render at all — it is absent from the
+    // 2024 feat data, which is exactly why the ledger named it removed.
     expect(featIsTicked('Alert')).toBe(true);
     expect(featIsTicked('Actor')).toBe(false);
-    expect(featIsTicked('Mobile')).toBe(false);
   });
 });

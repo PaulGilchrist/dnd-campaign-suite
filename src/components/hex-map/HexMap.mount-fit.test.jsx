@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-16
+// @maintained-by-ai 2026-12-13
 // ─── Lane: board mount auto-fit decision (fitVersion law, YG backlog 2026-11-16) ─
 // The full-mount seam for the ONE canonical branch: consumeMountFit fits ONLY
 // when the loader-held fitVersion differs from HEX_FIT_VERSION. A stamped doc
@@ -13,6 +13,13 @@
 // `rect.width <= 2 * HEX_FIT_INSET_PX` is what kept every legacy container
 // mock inert — those mocks omit heldFitVersion/claimMountFitStamp entirely and
 // stay byte-identical because the fit only ever fires behind that rect gate).
+//
+// Fixture law: HexMap reads the board's hexCols from the DOCUMENT (loader),
+// never from gridSize (offset-board law, HexMap.jsx §hexCols comment) — the
+// loader fixture therefore carries hexCols and the expected fit is computed
+// from the SAME value. (A previous `GRID_COLS_MULTIPLIER` import no longer
+// existed in outdoorConfig.js, so both sides silently degraded to NaN and the
+// fit assertions compared NaN === NaN — vacuous. Pinned fixed 2026-12-13.)
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -75,14 +82,16 @@ import useTravelManagement from '../../hooks/management/useTravelManagement.js';
 import useLog from '../../hooks/runtime/useLog.js';
 import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
 import HexMap from './HexMap.jsx';
-import { GRID_COLS_MULTIPLIER } from '../../config/outdoorConfig.js';
+import { hexColsForSquare } from '../../config/outdoorConfig.js';
 import { HEX_FIT_VERSION, fitHexView } from '../../services/maps/hexViewMath.js';
 
 // The svg's painted box the fit must solve against (any value > 2× inset;
 // matches the sibling container harnesses' svgWidth/svgHeight).
 const RECT = { width: 1039, height: 519 };
 const GRID_SIZE = 8;
-const HEX_COLS = GRID_SIZE * GRID_COLS_MULTIPLIER;
+// The document's own column count (square-board column law) — the value the
+// loader fixture hands HexMap, so expected and actual fit share one input.
+const HEX_COLS = hexColsForSquare(GRID_SIZE);
 // Stale stored view — deliberately NOT the fit output, so a fit leg is visible.
 const STORED = { zoom: 3, panX: 40, panY: 60 };
 
@@ -90,6 +99,7 @@ function makeMapLoader(overrides = {}) {
     return {
         loading: false, setMapData: vi.fn(),
         gridSize: GRID_SIZE, setGridSize: vi.fn(),
+        hexCols: HEX_COLS,
         terrain: {}, setTerrain: vi.fn(),
         rivers: [], setRivers: vi.fn(),
         roads: [], setRoads: vi.fn(),
@@ -186,11 +196,18 @@ describe('HexMap mount auto-fit decision (fitVersion law)', () => {
         expect(loader.setPanY).not.toHaveBeenCalled();
     });
 
-    it('stamp-less doc: exactly one whole-board fit, claimed in the same commit', () => {
-        const { loader } = setupMocks({ heldFitVersion: null });
+    // One decision branch — heldFitVersion !== HEX_FIT_VERSION earns the fit —
+    // pinned for both non-current stamp shapes: absent (null) and stale
+    // (0, which also proves the gate is strict equality, not truthiness).
+    it.each([
+        ['stamp-less', null],
+        ['stale-stamped', 0],
+    ])('%s doc: exactly one whole-board fit, claimed in the same commit', (_label, heldFitVersion) => {
+        const { loader } = setupMocks({ heldFitVersion });
         render(<HexMap campaignName="test" mapName="mount-fit-map" />);
 
         const fit = fitHexView(HEX_COLS, GRID_SIZE, RECT.width, RECT.height);
+        expect(fit.zoom).not.toBe(NaN);   // fixture inputs are real, not dead-import NaN
         expect(loader.claimMountFitStamp).toHaveBeenCalledTimes(1);
         expect(loader.setZoom).toHaveBeenCalledWith(fit.zoom);
         expect(loader.setPanX).toHaveBeenCalledWith(fit.panX);
@@ -202,24 +219,17 @@ describe('HexMap mount auto-fit decision (fitVersion law)', () => {
         expect(loader.storedViewRef.current).toEqual(fit);
     });
 
-    it('stale-stamped doc (older fitVersion): refits and restamps via the same single claim', () => {
-        const { loader } = setupMocks({ heldFitVersion: 0 });
-        render(<HexMap campaignName="test" mapName="mount-fit-map" />);
-
-        const fit = fitHexView(HEX_COLS, GRID_SIZE, RECT.width, RECT.height);
-        expect(loader.claimMountFitStamp).toHaveBeenCalledTimes(1);
-        expect(loader.setZoom).toHaveBeenCalledWith(fit.zoom);
-        expect(loader.storedViewRef.current).toEqual(fit);
-    });
-
-    it('the fit is one-shot per board-open: a later pass (interaction re-render) never re-fits', () => {
+    it('the fit is one-shot per board-open: a committed pan re-render never re-fits', () => {
         const { loader } = setupMocks({ heldFitVersion: null });
         const { rerender } = render(<HexMap campaignName="test" mapName="mount-fit-map" />);
         expect(loader.claimMountFitStamp).toHaveBeenCalledTimes(1);
 
-        // Re-render with fresh callback identities but an unchanged loading flip:
-        // the armed one-shot is spent, pan/zoom interactions must not re-fit.
-        rerender(<HexMap campaignName="test" mapName="mount-fit-map" backMapTarget="maps" />);
+        // Simulate a committed pan interaction: the loader's view bytes change,
+        // so the view-normalize layout effect genuinely re-runs — but the armed
+        // one-shot is spent, and claimMountFitStamp (which fires ONLY inside
+        // the fit branch) must stay at one call: no re-fit, no restamp.
+        useMapLoader.mockReturnValue({ ...loader, zoom: 4, panX: 90 });
+        rerender(<HexMap campaignName="test" mapName="mount-fit-map" />);
         expect(loader.claimMountFitStamp).toHaveBeenCalledTimes(1);
     });
 

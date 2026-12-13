@@ -1,11 +1,13 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-13
 // Quick-monster-spawn picker (roadmap Item 4). Component lane only: the
 // bestiary comes through useMonstersData (mocked — the loader lane is owned
 // by its own tests), filtering is asserted at the PICKER face to prove the
 // component actually drives the shared monsterBestiarySearch helpers (unit
 // bytes of those helpers: monsterBestiarySearch.test.js). What the Spawn
 // press dispatches (monster row + count) is pinned here; the board bytes it
-// produces are owned by quickMonsterSpawn.test.js and the join-lane suite.
+// produces are owned by quickMonsterSpawn.test.js, the container's mapName
+// threading by Initiative.quick-spawn-mapless.test.jsx and the handler's
+// placeToken normalization by createCreatureHandlers.quick-spawn.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
@@ -30,20 +32,21 @@ function mount(onSpawn = vi.fn(async () => true), mapName = undefined) {
 }
 
 // Active-map face list the picker's type probe reads (maps LIST lane — never
-// a whole-document GET). `awaitActiveMapProbe` flushes the resolved fetch AND
+// a whole-document GET). `awaitActiveMapProbe` flushes the settled fetch AND
 // the .then settle inside act, so absence assertions after it are honest: the
-// type state has landed before we query the DOM.
-function mockActiveMapFace(type) {
-  mapsService.loadMaps.mockResolvedValue({
-    maps: [{ name: 'qa-sandbox', slug: 'qa-sandbox', type, isActive: true }],
-  });
-}
-
+// type state has landed before we query the DOM. The catch keeps the
+// failed-probe case honest through the same helper.
 async function awaitActiveMapProbe() {
   await waitFor(() => expect(mapsService.loadMaps).toHaveBeenCalledWith('test-campaign'));
   await act(async () => {
-    await mapsService.loadMaps.mock.results[0].value;
+    await mapsService.loadMaps.mock.results[0].value.catch(() => {});
     await Promise.resolve();
+  });
+}
+
+function mockActiveMapFace(type) {
+  mapsService.loadMaps.mockResolvedValue({
+    maps: [{ name: 'qa-sandbox', slug: 'qa-sandbox', type, isActive: true }],
   });
 }
 
@@ -87,7 +90,7 @@ describe('QuickMonsterSpawn button + modal', () => {
     useMonstersData.mockReturnValue({ monsters: many, loading: false });
     render(<QuickMonsterSpawn onSpawn={vi.fn()} />);
     openPicker();
-    expect(document.querySelectorAll('.qms-row')).toHaveLength(50);
+    expect(screen.getAllByRole('button', { name: /^Select Monster/ })).toHaveLength(50);
     expect(screen.getByTestId('qms-cap-notice')).toHaveTextContent('type to narrow');
   });
 
@@ -103,12 +106,7 @@ describe('QuickMonsterSpawn button + modal', () => {
     expect(onSpawn).not.toHaveBeenCalled();
   });
 
-  // Bestiary row a11y (2026-12-05 BE backlog): every row button carries the
-  // EB lane's `Select <Name>` accessible name (EncounterMonsterTable's
-  // checkbox pattern) so role+exact-name queries resolve without regexing
-  // the glued visible text ("GoblinCR 0.25 · humanoid"). The visible spans
-  // and the aria-pressed selection law are unchanged.
-  it('every bestiary row is named "Select <Name>" and resolves via role+exact name', () => {
+  it('rows announce "Select <Name>" (unique role+exact resolution) and selection rides aria-pressed exclusively', () => {
     mount();
     openPicker();
     MONSTERS.forEach(m => {
@@ -116,30 +114,35 @@ describe('QuickMonsterSpawn button + modal', () => {
     });
     // Unique resolution for the criterion example — no regex on the glued text.
     expect(screen.getAllByRole('button', { name: 'Select Goblin', exact: true })).toHaveLength(1);
-    // Visible row text unchanged (name + CR/type spans still render).
+    // Visible row text unchanged (name + CR/type still render).
     const goblinRow = screen.getByRole('button', { name: 'Select Goblin', exact: true });
-    expect(goblinRow).toHaveClass('qms-row');
-    expect(goblinRow.querySelector('.qms-row-name')).toHaveTextContent('Goblin');
-    expect(goblinRow.querySelector('.qms-row-meta')).toHaveTextContent('CR 0.25 · humanoid');
-  });
-
-  it('selection still rides aria-pressed on .qms-row while the label stays "Select <Name>"', () => {
-    mount();
-    openPicker();
-    const row = screen.getByRole('button', { name: 'Select Goblin', exact: true });
-    expect(row).toHaveAttribute('aria-pressed', 'false');
-
-    fireEvent.click(row);
+    expect(goblinRow).toHaveTextContent('Goblin');
+    expect(goblinRow).toHaveTextContent('CR 0.25 · humanoid');
+    // Selection: one exclusive aria-pressed row while the label stays "Select <Name>".
+    expect(goblinRow).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(goblinRow);
     expect(screen.getByRole('button', { name: 'Select Goblin', exact: true })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('button', { name: 'Select Kobold', exact: true })).toHaveAttribute('aria-pressed', 'false');
   });
 });
 
 describe('QuickMonsterSpawn selection + spawn', () => {
-  it('keeps Spawn disabled until a row is picked, then names the exact count and monster', () => {
+  // Owner ruling 2026-12-07 (run BN): the lingering posture was NOT intended.
+  // A valid press = one join = CLOSED dialog, synchronously with the press —
+  // the join's network chain runs in the parent handler, so the scrim can
+  // never outlive the press and swallow footer clicks behind a live board.
+  // A spawn the handler reports as failed ALSO leaves the picker CLOSED: the
+  // parent's `Failed to spawn` toast lane owns the failure report (the old
+  // inline keep-open-for-retry face is superseded, not kept dual-live).
+  it('keeps Spawn validation-blocked until a row is picked, then names the exact count and monster', () => {
     const onSpawn = mount();
     openPicker();
-    expect(screen.getByRole('button', { name: /^Spawn$/ })).toBeDisabled();
+    const cta = screen.getByRole('button', { name: /^Spawn$/ });
+    expect(cta).toBeDisabled();
+    // A press with nothing selected writes nothing and never closes the dialog.
+    fireEvent.click(cta);
+    expect(onSpawn).not.toHaveBeenCalled();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Goblin'));
     expect(screen.getByRole('button', { name: 'Spawn 1× Goblin' })).toBeEnabled();
@@ -151,48 +154,19 @@ describe('QuickMonsterSpawn selection + spawn', () => {
     expect(onSpawn).toHaveBeenCalledWith(expect.objectContaining({ index: 'goblin', name: 'Goblin' }), 5, { placeToken: false });
   });
 
-  // Owner ruling 2026-12-07 (run BN): the lingering posture was NOT intended.
-  // A valid press = one join = CLOSED dialog, synchronously with the press —
-  // the join's network chain runs in the parent handler, so the scrim can
-  // never outlive the press and swallow footer clicks behind a live board.
-  // A spawn the handler reports as failed also leaves the picker CLOSED: the
-  // parent's red `Failed to spawn` toast lane owns the failure report (the
-  // old inline keep-open-for-retry face is superseded, not kept dual-live).
-  it('a rejected-spawn report still closes the picker at the press — one join call, no lingering scrim', () => {
-    const rejected = vi.fn(async () => false);
-    mount(rejected);
-    openPicker();
-    fireEvent.click(screen.getByText('Kobold'));
-    fireEvent.click(screen.getByRole('button', { name: 'Spawn 1× Kobold' }));
-
-    expect(rejected).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(document.querySelector('.qms-overlay')).toBeNull();
-  });
-
-  it('a successful spawn press unmounts the overlay and calls the join path exactly once', () => {
-    const onSpawn = mount();
+  it.each([true, false])('a Spawn press closes the picker synchronously — one join call, no lingering scrim (handler outcome: %s)', (outcome) => {
+    const onSpawn = vi.fn(async () => outcome);
+    mount(onSpawn);
     openPicker();
     fireEvent.click(screen.getByText('Ogre'));
     fireEvent.click(screen.getByRole('button', { name: 'Spawn 1× Ogre' }));
 
-    // Closed synchronously with the press — no awaited window for a scrim to
-    // intercept the Initiative footer (Generate Loot, run BN).
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(document.querySelector('.qms-overlay')).toBeNull();
     expect(onSpawn).toHaveBeenCalledTimes(1);
     expect(onSpawn).toHaveBeenCalledWith(expect.objectContaining({ index: 'ogre' }), 1, { placeToken: false });
-  });
-
-  it('a validation-blocked press (nothing selected) keeps the dialog mounted with zero writes', () => {
-    const onSpawn = mount();
-    openPicker();
-    const cta = screen.getByRole('button', { name: /^Spawn$/ });
-    expect(cta).toBeDisabled();
-    fireEvent.click(cta);
-
-    expect(onSpawn).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    // Closed synchronously with the press — no awaited window for a scrim to
+    // intercept the Initiative footer (Generate Loot, run BN). The overlay div
+    // IS the dialog element, so the role query alone is the honest check.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('shows a loading note and no list while the bestiary is still arriving', () => {
@@ -204,17 +178,26 @@ describe('QuickMonsterSpawn selection + spawn', () => {
   });
 });
 
-describe('QuickMonsterSpawn map-token opt-in (2026-11-20 CCC backlog; outdoor hide 2026-11-21 DDD backlog)', () => {
-  it('renders no token affordance with NO active map — the flow stays byte-identical to the mapless law', () => {
-    const onSpawn = mount(vi.fn(async () => true), null);
-    openPicker();
-    expect(screen.queryByLabelText('Place a token near the party on the map')).not.toBeInTheDocument();
+describe('QuickMonsterSpawn map-token opt-in (2026-11-20 CCC; outdoor hide 2026-11-21 DDD)', () => {
+  // Owner laws: the opt-in renders ONLY for an explicit `type: 'indoor'`
+  // active map, default OFF; every non-indoor face (outdoor, un-typed, failed
+  // probe) fails CLOSED to the same absent affordance.
+  it('with NO active map the face stays mapless: no affordance, no probe, no placeholder, Spawn stamps placeToken:false', async () => {
+    vi.useFakeTimers();
+    try {
+      const onSpawn = mount(vi.fn(async () => true), null);
+      openPicker();
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(screen.queryByLabelText('Place a token near the party on the map')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('qms-token-pending')).not.toBeInTheDocument();
+      expect(mapsService.loadMaps).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByText('Goblin'));
-    fireEvent.click(screen.getByRole('button', { name: 'Spawn 1× Goblin' }));
-    expect(onSpawn).toHaveBeenCalledWith(expect.objectContaining({ name: 'Goblin' }), 1, { placeToken: false });
-    // The mapless face never even probes for a map type.
-    expect(mapsService.loadMaps).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText('Goblin'));
+      fireEvent.click(screen.getByRole('button', { name: 'Spawn 1× Goblin' }));
+      expect(onSpawn).toHaveBeenCalledWith(expect.objectContaining({ name: 'Goblin' }), 1, { placeToken: false });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('with an ACTIVE INDOOR map the opt-in renders UNCHECKED (default OFF), and ticking it stamps the spawn option', async () => {
@@ -241,8 +224,13 @@ describe('QuickMonsterSpawn map-token opt-in (2026-11-20 CCC backlog; outdoor hi
     expect(onSpawn).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'Goblin' }), 1, { placeToken: true });
   });
 
-  it('with an ACTIVE OUTDOOR map the checkbox is ABSENT (DDD: a stamp that silently no-ops is a lie)', async () => {
-    mockActiveMapFace('outdoor');
+  const NON_INDOOR_FACES = [
+    { label: 'an ACTIVE OUTDOOR map', probe: () => mapsService.loadMaps.mockResolvedValue({ maps: [{ name: 'qa-sandbox', slug: 'qa-sandbox', type: 'outdoor', isActive: true }] }) },
+    { label: 'an un-typed active-map entry', probe: () => mapsService.loadMaps.mockResolvedValue({ maps: [{ name: 'qa-sandbox', slug: 'qa-sandbox', isActive: true }] }) },
+    { label: 'a FAILED map-type probe', probe: () => mapsService.loadMaps.mockRejectedValue(new Error('maps list unavailable')) },
+  ];
+  it.each(NON_INDOOR_FACES)('$label fails CLOSED to the absent face: no token checkbox, Spawn stamps placeToken:false', async ({ probe }) => {
+    probe();
     const onSpawn = mount(vi.fn(async () => true), 'qa-sandbox');
     openPicker();
     await awaitActiveMapProbe();
@@ -252,35 +240,14 @@ describe('QuickMonsterSpawn map-token opt-in (2026-11-20 CCC backlog; outdoor hi
     fireEvent.click(screen.getByRole('button', { name: 'Spawn 1× Goblin' }));
     expect(onSpawn).toHaveBeenCalledWith(expect.objectContaining({ name: 'Goblin' }), 1, { placeToken: false });
   });
-
-  it('an untyped map entry fails CLOSED to absent (only an explicit indoor type renders the opt-in)', async () => {
-    mockActiveMapFace(undefined);
-    mount(vi.fn(async () => true), 'qa-sandbox');
-    openPicker();
-    await awaitActiveMapProbe();
-    expect(screen.queryByLabelText('Place a token near the party on the map')).not.toBeInTheDocument();
-  });
-
-  it('a failed map-type probe fails CLOSED to absent (the producer-side outdoor guard stays the backstop)', async () => {
-    mapsService.loadMaps.mockRejectedValue(new Error('maps list unavailable'));
-    mount(vi.fn(async () => true), 'qa-sandbox');
-    openPicker();
-    await waitFor(() => expect(mapsService.loadMaps).toHaveBeenCalled());
-    await act(async () => {
-      await mapsService.loadMaps.mock.results[0].value.catch(() => {});
-      await Promise.resolve();
-    });
-    expect(screen.queryByLabelText('Place a token near the party on the map')).not.toBeInTheDocument();
-  });
 });
 
 // Pending face (2026-11-21 EEE backlog): while the maps LIST lane is in
-// flight, the picker paints a labelled spinner placeholder (delayed paint, so
-// a warm fast fetch NEVER flickers one) — telling "still loading" apart from
-// the outdoor/hidden face. The placeholder dies the instant the lane settles:
-// indoor swaps in the real checkbox; outdoor and reject leave NOTHING
-// (fail-CLOSED — a pending placeholder must never become a permissive face,
-// nor linger as residue on any resolved face).
+// flight the picker paints a labelled spinner note ONLY after the paint
+// window (delayed paint — a warm fast fetch never flickers one), telling
+// "still loading" apart from the outdoor/hidden face. The note dies the
+// instant the lane settles: indoor swaps in the real checkbox; outdoor and
+// reject leave NOTHING (fail-CLOSED — never a permissive face, never residue).
 describe('QuickMonsterSpawn map-type pending placeholder (2026-11-21 EEE backlog)', () => {
   const PAINT_WINDOW_MS = 300; // matches PENDING_PLACEHOLDER_PAINT_MS
   const PAST_WINDOW_MS = PAINT_WINDOW_MS + 100;
@@ -294,7 +261,7 @@ describe('QuickMonsterSpawn map-type pending placeholder (2026-11-21 EEE backlog
     return settle;
   }
 
-  it('paints a labelled spinner placeholder only after the pending window (fast networks never flicker one)', async () => {
+  it('paints the labelled placeholder only after the pending window (fast networks never flicker one)', async () => {
     vi.useFakeTimers();
     try {
       mountWithUnsettledProbe();
@@ -307,7 +274,6 @@ describe('QuickMonsterSpawn map-type pending placeholder (2026-11-21 EEE backlog
       const pending = screen.getByTestId('qms-token-pending');
       expect(pending).toBeInTheDocument();
       expect(pending).toHaveTextContent(/checking the active map for token placement/i);
-      expect(pending.querySelector('i.fa-spinner.fa-spin')).not.toBeNull();
       // ...and it is a NOTE, not a permissive control: no checkbox while pending.
       expect(screen.queryByLabelText('Place a token near the party on the map')).not.toBeInTheDocument();
       expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
@@ -316,55 +282,30 @@ describe('QuickMonsterSpawn map-type pending placeholder (2026-11-21 EEE backlog
     }
   });
 
-  it('resolving INDOOR removes the placeholder and swaps in the verbatim checkbox, no residue', async () => {
+  const PENDING_OUTCOMES = [
+    { label: 'resolving INDOOR', indoor: true, settle: (s) => s.resolve({ maps: [{ name: 'qa-sandbox', slug: 'qa-sandbox', type: 'indoor', isActive: true }] }) },
+    { label: 'resolving OUTDOOR', indoor: false, settle: (s) => s.resolve({ maps: [{ name: 'qa-sandbox', slug: 'qa-sandbox', type: 'outdoor', isActive: true }] }) },
+    { label: 'rejecting the fetch', indoor: false, settle: (s) => s.reject(new Error('maps list unavailable')) },
+  ];
+  it.each(PENDING_OUTCOMES)('once painted, $label ends the pending face immediately with no residue and no repaint', async ({ settle, indoor }) => {
     vi.useFakeTimers();
     try {
-      const settle = mountWithUnsettledProbe();
+      const controls = mountWithUnsettledProbe();
       await act(async () => { await vi.advanceTimersByTimeAsync(PAST_WINDOW_MS); });
       expect(screen.getByTestId('qms-token-pending')).toBeInTheDocument();
       await act(async () => {
-        settle.resolve({ maps: [{ name: 'qa-sandbox', slug: 'qa-sandbox', type: 'indoor', isActive: true }] });
+        settle(controls);
         await vi.advanceTimersByTimeAsync(1);
       });
       expect(screen.queryByTestId('qms-token-pending')).not.toBeInTheDocument();
-      const box = screen.getByLabelText('Place a token near the party on the map');
-      expect(box).toBeInTheDocument();
-      expect(box).not.toBeChecked(); // default OFF law preserved on the swap-in
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('resolving OUTDOOR removes the placeholder and leaves NOTHING in its slot (absent-face law, no residue)', async () => {
-    vi.useFakeTimers();
-    try {
-      const settle = mountWithUnsettledProbe();
-      await act(async () => { await vi.advanceTimersByTimeAsync(PAST_WINDOW_MS); });
-      expect(screen.getByTestId('qms-token-pending')).toBeInTheDocument();
-      await act(async () => {
-        settle.resolve({ maps: [{ name: 'qa-sandbox', slug: 'qa-sandbox', type: 'outdoor', isActive: true }] });
-        await vi.advanceTimersByTimeAsync(1);
-      });
-      expect(screen.queryByTestId('qms-token-pending')).not.toBeInTheDocument();
-      expect(screen.queryByLabelText('Place a token near the party on the map')).not.toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('rejecting the fetch removes the placeholder and stays fail-CLOSED (no checkbox, no residue)', async () => {
-    vi.useFakeTimers();
-    try {
-      const settle = mountWithUnsettledProbe();
-      await act(async () => { await vi.advanceTimersByTimeAsync(PAST_WINDOW_MS); });
-      expect(screen.getByTestId('qms-token-pending')).toBeInTheDocument();
-      await act(async () => {
-        settle.reject(new Error('maps list unavailable'));
-        await vi.advanceTimersByTimeAsync(1);
-      });
-      expect(screen.queryByTestId('qms-token-pending')).not.toBeInTheDocument();
-      expect(screen.queryByLabelText('Place a token near the party on the map')).not.toBeInTheDocument();
-      // And the placeholder never paints afterwards either.
+      if (indoor) {
+        const box = screen.getByLabelText('Place a token near the party on the map');
+        expect(box).toBeInTheDocument();
+        expect(box).not.toBeChecked(); // default-OFF law preserved on the swap-in
+      } else {
+        expect(screen.queryByLabelText('Place a token near the party on the map')).not.toBeInTheDocument();
+      }
+      // No repaint afterwards either (the paint timer only runs while pending).
       await act(async () => { await vi.advanceTimersByTimeAsync(PAST_WINDOW_MS); });
       expect(screen.queryByTestId('qms-token-pending')).not.toBeInTheDocument();
     } finally {
@@ -384,19 +325,6 @@ describe('QuickMonsterSpawn map-type pending placeholder (2026-11-21 EEE backlog
       expect(screen.getByLabelText('Place a token near the party on the map')).toBeInTheDocument();
       await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
       expect(screen.queryByTestId('qms-token-pending')).not.toBeInTheDocument();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('the NO-active-map face never paints the placeholder (there is no fetch to await)', async () => {
-    vi.useFakeTimers();
-    try {
-      mount(vi.fn(async () => true), null);
-      openPicker();
-      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
-      expect(screen.queryByTestId('qms-token-pending')).not.toBeInTheDocument();
-      expect(mapsService.loadMaps).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

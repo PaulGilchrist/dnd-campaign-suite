@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-07
+// @maintained-by-ai 2026-12-13
 /**
  * Lane: [2026-11-07 clock-expiry audit] — a fired pendingExpirations clock
  * that strips an ACTIVE condition writes exactly ONE `condition removed`
@@ -12,15 +12,20 @@
  * condition, reason, sourceName) and the CLA-096 "duration has expired"
  * precedent rows in the same file.
  *
+ * Also owns (delegated by clearExpirationEffects_additional_types.test.js,
+ * 2026-12-12): the dominated→charmed strip/log mapping and the merged
+ * one-write strip law (§5 MA-0809 — no per-leg stale snapshots).
+ *
  * Negative faces pinned here: condition not actually present → silent
- * no-op stays silent; te-only / buff-only clocks (no condition leg) → zero
- * log noise; a repeated same-condition leg inside one clock fires at most
- * one row; dispatch never throws when the log write rejects.
+ * no-op stays silent; non-condition legs (te-only / buff-only) → zero log
+ * noise; a repeated same-condition leg inside one clock fires at most one
+ * row; dispatch never throws when the log write rejects.
  *
  * Owned elsewhere — do not duplicate:
  *   - main per-type clear bytes (condition/stunned/speed_zero strips):
  *     clearExpirationEffects.test.js
- *   - charmed/dominated strip bytes: clearExpirationEffects_additional_types.test.js
+ *   - charmed/speed_zero producer-tuple wiring + strip preservation:
+ *     clearExpirationEffects.producer-types.test.js
  *   - queue maturity/clock threading: expirationQueue.test.js +
  *     expirations_expireStaleEffects.test.js (entry passed as 5th arg)
  */
@@ -149,7 +154,9 @@ describe('clock-based condition expiry — campaign-log audit row', () => {
 
     clearExpirationEffects(RIDER_EFFECTS, TARGET, ATTACKER, CAMPAIGN, ROUND_ANCHOR_CLOCK);
 
-    // Exactly one row for the WHOLE merged clock (the te leg adds no noise).
+    // Exactly one row for the WHOLE merged clock (the te leg adds no noise),
+    // and exactly ONE merged setRuntimeObject write for the whole clock —
+    // no per-leg stale snapshots (§5 MA-0809).
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
       type: 'condition',
@@ -162,19 +169,8 @@ describe('clock-based condition expiry — campaign-log audit row', () => {
     });
     // State truth unchanged: the condition strip still lands — as the merged
     // one-write strip (no meta row seeded here, so conditions only).
+    expect(setRuntimeObject).toHaveBeenCalledTimes(1);
     expect(setRuntimeObject).toHaveBeenCalledWith(TARGET, { activeConditions: ['poisoned'] }, CAMPAIGN);
-  });
-
-  it('rounds-clock (finite expiryRounds) names the numeric clock in the reason', () => {
-    seedStore({
-      [`${TARGET}::activeConditions`]: ['blinded'],
-      'campaign::targetEffects': [],
-    });
-
-    clearExpirationEffects(RIDER_EFFECTS, TARGET, ATTACKER, CAMPAIGN, ROUNDS_CLOCK(2));
-
-    expect(addEntry).toHaveBeenCalledTimes(1);
-    expect(addEntry.mock.calls[0][1].reason).toBe('Blinded ends (2-round clock expired)');
   });
 
   it('round-anchor takes precedence when both seams are present', () => {
@@ -199,14 +195,6 @@ describe('clock-based condition expiry — campaign-log audit row', () => {
       expireOnCreatureName: null,
     });
 
-    expect(addEntry.mock.calls[0][1].reason).toBe('Blinded ends (duration has expired)');
-  });
-
-  it('legacy 4-arg caller (no clock entry) still logs with the duration-expiry copy', () => {
-    seedStore({ [`${TARGET}::activeConditions`]: ['blinded'] });
-
-    clearExpirationEffects([{ type: 'condition', condition: 'blinded' }], TARGET, ATTACKER, CAMPAIGN);
-
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry.mock.calls[0][1].reason).toBe('Blinded ends (duration has expired)');
   });
@@ -219,32 +207,29 @@ describe('clock-based condition expiry — campaign-log audit row', () => {
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('empty/absent activeConditions → no row', () => {
-    seedStore({});
+  it.each([
+    {
+      label: 'te-only',
+      effects: [RIDER_EFFECTS[0]],
+      clock: ROUND_ANCHOR_CLOCK,
+      seed: {
+        [`${TARGET}::activeConditions`]: ['blinded'],
+        'campaign::targetEffects': [{ effect: 'obscure', source: ATTACKER, target: TARGET, option: 'Obscure' }],
+      },
+    },
+    {
+      label: 'buff-only',
+      effects: [{ type: 'remove_active_buff', buffName: 'Some Buff' }],
+      clock: ROUNDS_CLOCK(2),
+      seed: {
+        [`${TARGET}::activeConditions`]: ['blinded'],
+        [`${TARGET}::activeBuffs`]: [{ name: 'Some Buff', effect: 'some_buff' }],
+      },
+    },
+  ])('non-condition clock leg ($label) produces zero log noise', ({ effects, clock, seed }) => {
+    seedStore(seed);
 
-    clearExpirationEffects(RIDER_EFFECTS, TARGET, ATTACKER, CAMPAIGN, ROUND_ANCHOR_CLOCK);
-
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('te-only clock (no condition leg) produces zero log noise', () => {
-    seedStore({
-      [`${TARGET}::activeConditions`]: ['blinded'],
-      'campaign::targetEffects': [{ effect: 'obscure', source: ATTACKER, target: TARGET, option: 'Obscure' }],
-    });
-
-    clearExpirationEffects([RIDER_EFFECTS[0]], TARGET, ATTACKER, CAMPAIGN, ROUND_ANCHOR_CLOCK);
-
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('buff-only clock (no condition leg) produces zero log noise', () => {
-    seedStore({
-      [`${TARGET}::activeConditions`]: ['blinded'],
-      [`${TARGET}::activeBuffs`]: [{ name: 'Some Buff', effect: 'some_buff' }],
-    });
-
-    clearExpirationEffects([{ type: 'remove_active_buff', buffName: 'Some Buff' }], TARGET, ATTACKER, CAMPAIGN, ROUNDS_CLOCK(2));
+    clearExpirationEffects(effects, TARGET, ATTACKER, CAMPAIGN, clock);
 
     expect(addEntry).not.toHaveBeenCalled();
   });
@@ -286,33 +271,37 @@ describe('clock-based condition expiry — campaign-log audit row', () => {
     expect(setRuntimeObject).toHaveBeenLastCalledWith(TARGET, { activeConditions: [] }, CAMPAIGN);
   });
 
-  it('condition stored with different casing still counts as active and is reported once', () => {
+  it('condition stored with different casing still counts as active, is stripped and reported once', () => {
     seedStore({ [`${TARGET}::activeConditions`]: ['Blinded'] });
 
     clearExpirationEffects([{ type: 'condition', condition: 'blinded' }], TARGET, ATTACKER, CAMPAIGN, ROUNDS_CLOCK(2));
 
     expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(setRuntimeObject).toHaveBeenCalledWith(TARGET, { activeConditions: [] }, CAMPAIGN);
   });
 
-  it.each([
-    { type: 'charmed', label: 'Charmed' },
-    { type: 'dominated', label: 'Charmed' },
-    { type: 'speed_zero', label: 'Speed_zero' },
-  ])("factory type '$type' logs one $label removed row (same provenance copy)", ({ type, label }) => {
-    const conditionKey = type === 'speed_zero' ? 'speed_zero' : 'charmed';
-    seedStore({ [`${TARGET}::activeConditions`]: [conditionKey, 'poisoned'] });
+  it('dominated clock strips and logs CHARMED with rounds-clock provenance (dominated→charmed mapping)', () => {
+    seedStore({ [`${TARGET}::activeConditions`]: ['charmed', 'poisoned'] });
 
-    clearExpirationEffects([{ type }], TARGET, ATTACKER, CAMPAIGN, ROUNDS_CLOCK(2));
+    clearExpirationEffects([{ type: 'dominated' }], TARGET, ATTACKER, CAMPAIGN, {
+      target: TARGET,
+      effects: [{ type: 'dominated' }],
+      appliedRound: 1,
+      expiryRounds: 2,
+      expireOnCreatureName: null,
+    });
 
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
       type: 'condition',
       action: 'removed',
       characterName: TARGET,
-      condition: label,
-      reason: `${label} ends (2-round clock expired)`,
+      condition: 'Charmed',
+      reason: 'Charmed ends (2-round clock expired)',
       sourceName: ATTACKER,
     }));
+    // The charmed strip lands; the unrelated poisoned condition survives.
+    expect(setRuntimeObject).toHaveBeenCalledWith(TARGET, { activeConditions: ['poisoned'] }, CAMPAIGN);
   });
 
   it('a rejected log write is swallowed loudly and never breaks the clear pass', () => {

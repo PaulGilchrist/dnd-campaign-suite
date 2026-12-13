@@ -1,43 +1,42 @@
-// @maintained-by-ai 2026-11-07
+// @maintained-by-ai 2026-12-13
 // tvModeStore contract: idempotent set, listener notification on change only,
 // unsubscribe stops delivery. The app shell reads this via useSyncExternalStore
 // to hide the sidebar while the Initiative tracker is in TV mode. Plus the
-// persisted pref slot (TvExitButton/App-level escape lane): localStorage is
-// the single source of truth, saveTvPref writes + notifies on flips, and
-// exitTvPresentation persists OFF (the shared exit seam).
+// persisted pref slot (localStorage `initiative-tv`): getTvPref is a pure
+// facade (no stale cached copy) and saveTvPref writes + notifies on flips only.
+// The shared exit seam (exitTvPresentation → persist OFF) is pinned in
+// TvExitButton.test.jsx — its only production caller.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
     setTvModeActive, subscribeTvModeActive, getTvModeActive,
-    getTvPref, subscribeTvPref, saveTvPref, exitTvPresentation,
+    getTvPref, subscribeTvPref, saveTvPref,
 } from './tvModeStore.js';
 
-describe('tvModeStore', () => {
+describe('tvModeStore active flag', () => {
     afterEach(() => {
         setTvModeActive(false);
     });
 
-    it('defaults to inactive and tracks set/clear', () => {
+    it('defaults inactive; set/clear tracks and notifies listeners only on actual changes', () => {
         expect(getTvModeActive()).toBe(false);
-        setTvModeActive(true);
-        expect(getTvModeActive()).toBe(true);
-        setTvModeActive(false);
-        expect(getTvModeActive()).toBe(false);
-    });
-
-    it('notifies subscribers only on actual changes', () => {
         const listener = vi.fn();
         const unsubscribe = subscribeTvModeActive(listener);
 
         setTvModeActive(true);
+        expect(getTvModeActive()).toBe(true);
         expect(listener).toHaveBeenCalledTimes(1);
+
         setTvModeActive(true); // no-op repeat must not re-notify
         expect(listener).toHaveBeenCalledTimes(1);
+
         setTvModeActive(false);
+        expect(getTvModeActive()).toBe(false);
         expect(listener).toHaveBeenCalledTimes(2);
 
         unsubscribe();
         setTvModeActive(true);
-        expect(listener).toHaveBeenCalledTimes(2);
+        expect(getTvModeActive()).toBe(true);
+        expect(listener).toHaveBeenCalledTimes(2); // delivery stopped
         setTvModeActive(false);
     });
 });
@@ -74,17 +73,7 @@ describe('tvModeStore pref slot', () => {
 
         unsubscribe();
         saveTvPref(true);
-        expect(listener).toHaveBeenCalledTimes(2);
+        expect(listener).toHaveBeenCalledTimes(2); // delivery stopped
         saveTvPref(false);
-    });
-
-    it('exitTvPresentation persists OFF (the shared corner-button exit seam)', () => {
-        saveTvPref(true);
-        // jsdom never holds fullscreen — the exit branch is guarded, the
-        // pref write is the contract asserted here (live fullscreen face is
-        // verified via Playwright).
-        exitTvPresentation();
-        expect(localStorage.getItem('initiative-tv')).toBe('0');
-        expect(getTvPref()).toBe(false);
     });
 });

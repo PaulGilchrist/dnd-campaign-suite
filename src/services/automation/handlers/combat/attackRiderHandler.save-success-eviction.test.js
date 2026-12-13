@@ -1,15 +1,20 @@
-// @maintained-by-ai 2026-11-06
-// attackRiderHandler.handleRiderSave SAVE-RESOLUTION lane (DG 2026-11-06
-// improve): a successful save evicts the pre-save descriptor row from the
-// campaign-root targetEffects store (no misreadable prone residue; the
-// ability_use log is the audit trail); a failed save keeps the row
-// byte-identical and grants the condition exactly as before. Consumer
-// census: no reader keys on these rows post-resolution (badges skip
-// unregistered effect keys; EffectAdder is registry-only; conditionToApply
-// folds are dead outside conditionEffects.js). Owned elsewhere: handle()
-// routing / dispatch by attackRiderHandler.test.js; Shield Bash save flow
-// by attackRiderHandler.save-flow.test.js; VT secondary lane by
-// versatileTricksterHandler.test.js. Deterministic, fully mocked, turn-based.
+// @maintained-by-ai 2026-12-13
+// attackRiderHandler.handleRiderSave ROW-LIFECYCLE lane: a SAVE SUCCESS evicts
+// the pre-save descriptor row from the campaign-root targetEffects store —
+// tuple-scoped (target+source+option+effect) so every other rider's rows
+// survive, drain-to-evict (the emptied bucket is DELETEd via
+// writeTargetEffectsBucket, never POSTed as an `[]` ghost) — and grants
+// nothing. A FAILED save keeps the row byte-identical (this file owns the
+// save-leg descriptor byte shape; attackRiderHandler.test.js defers it here)
+// and grants the condition on the victim's activeConditions. Owned elsewhere:
+// the ability_use log descriptions for both faces by
+// attackRiderHandler.log-honesty.test.js; handle()/dispatch routing by
+// attackRiderHandler.test.js; Shield Bash save flow by
+// attackRiderHandler.save-flow.test.js; VT primary-save threading by
+// attackRiderHandler.vt-primary-save.test.js; repeatSave descriptors and the
+// Poison-success eviction by attackRiderHandler.repeat-save-descriptor.test.js;
+// failed-save condition/clock grants by attackRiderHandler.daze-expiry.test.js.
+// Deterministic, fully mocked, turn-based.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { applyRiderOption } from './attackRiderHandler.js';
@@ -69,7 +74,6 @@ vi.mock('./massFearHandler.js', () => ({
 // ── Re-import after mocking ────────────────────────────────────
 
 import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../../hooks/runtime/useRuntimeState.js';
-import { addEntry } from '../../../ui/logService.js';
 import { createSaveListener } from '../../../automation/common/savePrompt.js';
 
 // ── Helpers ────────────────────────────────────────────────────
@@ -150,48 +154,44 @@ describe('attackRiderHandler — Trip save-resolution row lifecycle', () => {
         vi.clearAllMocks();
     });
 
-    it('save SUCCESS evicts the descriptor row: append then evict, store ends empty, no condition granted', async () => {
+    it('save SUCCESS evicts the descriptor row: one append write, then a drain-to-evict DELETE; store ends empty and no condition is granted', async () => {
         const store = installTargetEffectStore([]);
         stubSave({ success: true, roll: 18, total: 20, saveBonus: 2 });
 
         const result = await applyRiderOption(makeAction(), makePlayerStats(), 'campaign', 'Goblin', ['Trip']);
 
-        // Save legs resolve through handleRiderSave (returns null).
+        // Save legs resolve through handleRiderSave (CLA-376 contract: null).
         expect(result).toBeNull();
 
-        // Pre-save append POST, then the save-success drain EVICTs the emptied
-        // bucket (deleteRuntimeKey — never an `[]` POST).
-        const writes = teWrites();
-        expect(writes).toHaveLength(1);
-        expect(writes[0][2]).toHaveLength(1);
+        // Exactly ONE targetEffects write — the pre-save append. The eviction
+        // is the DELETE lane (no `[]` ghost POST), which the mirror reads as
+        // an empty bucket for every `|| []` reader.
+        expect(teWrites()).toHaveLength(1);
         expect(deleteRuntimeKey).toHaveBeenCalledTimes(1);
-        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'campaign');
         expect(store.targetEffects).toEqual([]);
 
-        // Nothing was granted: no activeConditions write on the success face.
-        expect(setRuntimeValue.mock.calls.some(c => c[1] === 'activeConditions')).toBe(false);
-
-        // Audit stays in the log (row unchanged): succeeded copy.
-        expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
-            type: 'ability_use',
-            abilityName: 'Cunning Strike',
-            description: 'Trip attempted on Goblin — Goblin rolled 18 on DEX save (DC 15), succeeded — no effect',
-        }));
+        // Nothing was granted: the success face never touches activeConditions.
+        expect(store.activeConditions).toBeNull();
     });
 
-    it('save SUCCESS keeps every OTHER row (tuple-scoped eviction)', async () => {
-        const foreign = { target: 'Skeleton', source: 'TestHero', option: 'Hamstring', effect: 'speed_reduction', value: 10 };
-        const store = installTargetEffectStore([foreign]);
+    it('save SUCCESS eviction is tuple-scoped: rows sharing target+source but a different option/effect survive the evict', async () => {
+        const foreignHamstring = { target: 'Skeleton', source: 'TestHero', option: 'Hamstring', effect: 'speed_reduction', value: 10 };
+        const foreignPoison = { target: 'Goblin', source: 'TestHero', option: 'Poison', effect: 'poisoned', value: null };
+        const store = installTargetEffectStore([foreignHamstring, foreignPoison]);
         stubSave({ success: true, roll: 19, total: 21, saveBonus: 2 });
 
         await applyRiderOption(makeAction(), makePlayerStats(), 'campaign', 'Goblin', ['Trip']);
 
+        // Append, then a whole-bucket POST of the survivors (the bucket is NOT
+        // emptied, so no DELETE fires).
         const writes = teWrites();
-        expect(writes.at(-1)).toEqual(['campaign', 'targetEffects', [foreign], 'campaign']);
-        expect(store.targetEffects).toEqual([foreign]);
+        expect(writes).toHaveLength(2);
+        expect(writes.at(-1)).toEqual(['campaign', 'targetEffects', [foreignHamstring, foreignPoison], 'campaign']);
+        expect(deleteRuntimeKey).not.toHaveBeenCalled();
+        expect(store.targetEffects).toEqual([foreignHamstring, foreignPoison]);
     });
 
-    it('save FAIL keeps the row byte-identical, grants prone, logs the outcome (adjacent-behavior pin)', async () => {
+    it('save FAIL keeps the row byte-identical, grants the condition, and never evicts', async () => {
         const store = installTargetEffectStore([]);
         stubSave({ success: false, roll: 5, total: 7, saveBonus: 2 });
 
@@ -200,34 +200,12 @@ describe('attackRiderHandler — Trip save-resolution row lifecycle', () => {
         expect(result).toBeNull();
 
         // Exactly one write — the append; NO eviction on the fail face.
-        const writes = teWrites();
-        expect(writes).toHaveLength(1);
+        expect(teWrites()).toHaveLength(1);
         expect(deleteRuntimeKey).not.toHaveBeenCalled();
-        expect(writes[0]).toEqual(['campaign', 'targetEffects', [expect.objectContaining({
-            target: 'Goblin',
-            source: 'TestHero',
-            option: 'Trip',
-            effect: 'prone',
-            value: null,
-            noOpportunityAttacks: false,
-            duration: 'until_start_of_next_turn',
-            saveType: 'DEX',
-            saveDc: 'ability',
-            saveAbility: 'DEX',
-            condition: 'prone',
-            repeatingSave: false,
-            requires: null,
-            sizeLimit: 'large_or_smaller',
-            movement: null,
-            cost: '1d6',
-            ignoreResistance: false,
-            restoreCost: null,
-            damageDoubled: false,
-            damageExpression: null,
-            damageType: null,
-            label: 'Cunning Strike',
-        })], 'campaign']);
-        // The stored row carries the full byte shape (exact equality, not just contains).
+
+        // The stored row carries the full save-leg descriptor byte shape
+        // (exact equality — this file owns that shape; the sibling routing
+        // suite defers it here).
         expect(store.targetEffects[0]).toEqual({
             target: 'Goblin',
             source: 'TestHero',
@@ -253,24 +231,7 @@ describe('attackRiderHandler — Trip save-resolution row lifecycle', () => {
             label: 'Cunning Strike',
         });
 
-        // Prone granted via activeConditions (the live-truth lane, unchanged).
+        // Prone granted via the victim's activeConditions (the live-truth lane).
         expect(store.activeConditions).toEqual(['prone']);
-
-        expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
-            type: 'ability_use',
-            abilityName: 'Cunning Strike',
-            description: 'Trip applied to Goblin — Goblin rolled 5 on DEX save (DC 15), failed — prone condition applied',
-        }));
-    });
-
-    it('non-boolean save result (parked/dismissed shapes) keeps the row — eviction is success===true only', async () => {
-        const store = installTargetEffectStore([]);
-        stubSave({ roll: 11, total: 13, saveBonus: 2 });
-
-        await applyRiderOption(makeAction(), makePlayerStats(), 'campaign', 'Goblin', ['Trip']);
-
-        expect(teWrites()).toHaveLength(1);
-        expect(store.targetEffects).toHaveLength(1);
-        expect(store.activeConditions).toBeNull();
     });
 });

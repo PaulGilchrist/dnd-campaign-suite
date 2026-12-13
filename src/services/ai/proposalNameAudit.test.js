@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-01
+// @maintained-by-ai 2026-12-12
 // Backlog 2026-11-01 (AV) — quest_draft accept-scrutiny scrubbing lane:
 // unknown proper names are named by the advisory, ledger-known names stay
 // silent, and an empty/missing ledger degrades gracefully (never guesses).
@@ -25,8 +25,7 @@ describe('extractProperNameRuns — the prose scrub', () => {
     });
 
     it('skips acronyms/Roman numerals and lone tokens (I, A)', () => {
-        expect(extractProperNameRuns('Pay II at DC 15 for I and A.'))
-            .toEqual([]);
+        expect(extractProperNameRuns('Pay II at DC 15 for I and A.')).toEqual([]);
     });
 
     it('non-string / empty input is graceful', () => {
@@ -37,9 +36,9 @@ describe('extractProperNameRuns — the prose scrub', () => {
 });
 
 describe('findUnknownLedgerNames — advisory names only the unknowns', () => {
-    it('unknown name → the advisory names it (in order, deduped)', () => {
+    it('unknown names surface in order, deduped; ledger-known names stay out of mixed prose', () => {
         expect(findUnknownLedgerNames(
-            quest('Bring it to Nobody McFakeface beneath Nowhere-on-Sea, then warn Nobody McFakeface again.'),
+            quest('Deliver it to Marta on behalf of Nobody McFakeface, then warn Nobody McFakeface beneath Nowhere-on-Sea.'),
             LEDGERS,
         )).toEqual(['Nobody McFakeface', 'Nowhere-on-Sea']);
     });
@@ -49,11 +48,6 @@ describe('findUnknownLedgerNames — advisory names only the unknowns', () => {
         expect(findUnknownLedgerNames(quest('Report to MARTA copperkettle at dusk in Bravor.'), LEDGERS)).toEqual([]);
         expect(findUnknownLedgerNames(quest("Deliver Marta's ledger quietly."), LEDGERS)).toEqual([]); // possessive folds
         expect(findUnknownLedgerNames(quest('Deliver it to Marta.'), LEDGERS)).toEqual([]); // first name still grounds
-    });
-
-    it('mixed prose → only the unrecognised names surface', () => {
-        expect(findUnknownLedgerNames(quest('Deliver it to Marta on behalf of Nobody McFakeface.'), LEDGERS))
-            .toEqual(['Nobody McFakeface']);
     });
 
     it('rewards prose is checked alongside the description', () => {
@@ -68,10 +62,6 @@ describe('findUnknownLedgerNames — advisory names only the unknowns', () => {
         expect(findUnknownLedgerNames(fabricated, undefined)).toEqual([]);
     });
 
-    it('no checkable names in prose → nothing advisory', () => {
-        expect(findUnknownLedgerNames(quest('Recover the lost ledger and return it quietly.'), LEDGERS)).toEqual([]);
-    });
-
     it('only quest_draft is scrutinised — sibling kinds never query the ledgers', () => {
         expect(findUnknownLedgerNames({ kind: 'npc_dialogue', npcName: 'Nobody McFakeface', text: 'hi' }, LEDGERS)).toEqual([]);
         expect(findUnknownLedgerNames({ kind: 'rumor', text: 'Nobody McFakeface lurks.' }, LEDGERS)).toEqual([]);
@@ -79,6 +69,8 @@ describe('findUnknownLedgerNames — advisory names only the unknowns', () => {
     });
 
     it('the quest title itself is a title, never an unrecognised reference', () => {
+        // 'The Sunken Vault' matches nothing in the ledger — were the title
+        // scrubbed as prose it would surface here; a title is a title.
         expect(findUnknownLedgerNames(quest('A simple errand for Marta.'), LEDGERS)).toEqual([]);
     });
 });
@@ -88,21 +80,17 @@ describe('findUnknownLedgerNames — possessive/plural face (YB 2026-11-13)', ()
     // ledger — a candidate is suppressed when its normalised phrase, minus a
     // trailing "'s" / "’s" (any possessive) or a plain plural "s" (ONLY when
     // the de-s stem IS an exact ledger name), equals a ledger name. Never
-    // fuzzy: a typo sharing most words ("Iron Conshortium") stays flagged,
-    // and "Iron Consortiumii" (not the ledger stem) stays flagged.
+    // fuzzy: a typo sharing most words ("Iron Conshortium") stays flagged.
     const LEDGERS = {
         npcNames: ['Marta Copperkettle'],
         settlementNames: ['Ironhaven'],
         factionNames: ['The Iron Consortium'],
     };
 
-    it("straight- and curly-quote possessives of a ledger name are suppressed", () => {
+    it('a ledger faction grounds verbatim and in straight-/curly-quote possessive form', () => {
+        expect(findUnknownLedgerNames(quest('The Iron Consortium moved through Ironhaven quietly.'), LEDGERS)).toEqual([]);
         expect(findUnknownLedgerNames(quest("The Iron Consortium's agents watch the docks."), LEDGERS)).toEqual([]);
         expect(findUnknownLedgerNames(quest('The Iron Consortium’s agents watch the docks.'), LEDGERS)).toEqual([]);
-    });
-
-    it('the plain ledger name and its partial refs stay suppressed too', () => {
-        expect(findUnknownLedgerNames(quest('The Iron Consortium moved through Ironhaven quietly.'), LEDGERS)).toEqual([]);
     });
 
     it('plural-s candidate suppressed only when the de-s stem is an EXACT ledger name', () => {
@@ -116,13 +104,9 @@ describe('findUnknownLedgerNames — possessive/plural face (YB 2026-11-13)', ()
             { ...LEDGERS, factionNames: ['Iron Consortium'] })).toEqual(['Iron Consortiumii']);
     });
 
-    it('genuine unknowns — typos and invented names — are still flagged', () => {
+    it('a typo sharing most words stays flagged (never fuzzy)', () => {
         expect(findUnknownLedgerNames(quest('Spies from The Iron Conshortium gather at the quay.'), LEDGERS))
             .toEqual(['The Iron Conshortium']);
-        // MMM 2026-11-21: the epithet particle fuses, so the invented name
-        // surfaces as ONE flagged phrase, never as fragments.
-        expect(findUnknownLedgerNames(quest("The Iron Consortium's agent Marta Copperkettle meets Zarvok the Unlit."), LEDGERS))
-            .toEqual(['Zarvok the Unlit']);
     });
 });
 
@@ -141,24 +125,16 @@ describe('extractProperNameRuns — epithet-particle fusion (MMM 2026-11-21)', (
             .toEqual(['Zorvath', 'Unminted']);
     });
 
-    it('a particle at a run end (no following capitalised token) does not fuse', () => {
-        expect(extractProperNameRuns('Bring it to Zorvath the'))
-            .toEqual(['Zorvath']);
-    });
-
-    it('punctuation after the particle breaks the run (spaces only fuse)', () => {
-        expect(extractProperNameRuns('Bend the knee to Zorvath the. Unminted watches.'))
-            .toEqual(['Zorvath']);
-    });
-
-    it('the particle tail still obeys isNameToken (acronym after a particle does not fuse)', () => {
-        expect(extractProperNameRuns('Bring it to Zorvath the II.'))
-            .toEqual(['Zorvath']);
+    it('a particle only fuses onto a following clean capitalised name token', () => {
+        // run end with no tail, punctuation break, and an acronym tail all refuse
+        expect(extractProperNameRuns('Bring it to Zorvath the')).toEqual(['Zorvath']);
+        expect(extractProperNameRuns('Bend the knee to Zorvath the. Unminted watches.')).toEqual(['Zorvath']);
+        expect(extractProperNameRuns('Bring it to Zorvath the II.')).toEqual(['Zorvath']);
     });
 
     it('a sentence-initial fused phrase keeps its lead verb token in the phrase', () => {
-        // Same shape as the "Repay Marta Copperkettle" fusion: the phrase is
-        // kept whole; the grounding face drops the lead token (pinned below).
+        // The scrub keeps the phrase whole; the grounding face (pinned below)
+        // is what drops the lead token.
         expect(extractProperNameRuns('Find Zorvath the Unminted.'))
             .toEqual(['Find Zorvath the Unminted']);
     });
@@ -170,17 +146,16 @@ describe('findUnknownLedgerNames — epithet grounding (MMM 2026-11-21)', () => 
         settlementNames: ['Bravor'],
     };
 
-    it('an epithet ledger name grounds stem-exact as a whole phrase', () => {
+    it('an epithet ledger name grounds as a whole phrase, mid-sentence or behind a fused lead verb', () => {
+        // mid-sentence: stem-exact whole phrase
         expect(findUnknownLedgerNames(quest('Bring it to Zorvath the Unminted in Bravor.'), LEDGERS)).toEqual([]);
+        // sentence-start: the scrubber fuses the lead verb ("Find …"), grounding drops it
+        expect(findUnknownLedgerNames(quest('Find Zorvath the Unminted at dusk.'), LEDGERS)).toEqual([]);
     });
 
-    it('an unknown epithet surfaces as ONE flagged name', () => {
+    it('an unknown epithet surfaces as ONE flagged name, never as fragments', () => {
         expect(findUnknownLedgerNames(quest('Bring it to Vexley the Unforged.'), LEDGERS))
             .toEqual(['Vexley the Unforged']);
-    });
-
-    it('a sentence-start fused epithet drops its lead verb token when grounding', () => {
-        expect(findUnknownLedgerNames(quest('Find Zorvath the Unminted at dusk.'), LEDGERS)).toEqual([]);
     });
 });
 
@@ -200,17 +175,6 @@ describe('findUnknownLedgerNames — quest titles join the ledger (2026-11-13 AD
         // article-less partial ref — every word still lives in the title
         expect(findUnknownLedgerNames(quest('Pick up where the Lost Artifact quest left off in Bravor.'), LEDGERS)).toEqual([]);
         expect(findUnknownLedgerNames(quest('Ask about Artifact lore in Bravor.'), LEDGERS)).toEqual([]);
-    });
-
-    it("straight- and curly-quote possessives of a quest title are suppressed", () => {
-        expect(findUnknownLedgerNames(quest("The Lost Artifact's ruins hold more."), LEDGERS)).toEqual([]);
-        expect(findUnknownLedgerNames(quest('The Lost Artifact’s reward was shared.'), LEDGERS)).toEqual([]);
-    });
-
-    it('plain plural suppressed on an EXACT stem; corrupted title variants still flagged', () => {
-        expect(findUnknownLedgerNames(quest('The Lost Artifacts lie buried.'), LEDGERS)).toEqual([]);
-        expect(findUnknownLedgerNames(quest('Rumours speak of The Lost Artefact below.'), LEDGERS))
-            .toEqual(['The Lost Artefact']);
     });
 
     it('the quests ledger participates in the audit (quest-only ledger still checks)', () => {

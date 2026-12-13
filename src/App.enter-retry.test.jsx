@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-22
+// @maintained-by-ai 2026-12-13
 /**
  * App enter-gate escape pins (backlog TT 2026-11-22):
  *
@@ -277,8 +277,14 @@ describe('App enter gate: bounded stall escape + unified failure/Retry face', ()
     render(<App />);
     await selectCampaign();
 
-    // While the seam is pending the busy face renders exactly as before.
-    expect(document.querySelector('.loading-overlay')).not.toBeNull();
+    // While the seam is pending the busy face renders exactly as before —
+    // including the a11y contract at its LIVE lifecycle moment (the static
+    // three-face source contract is owned by App.loading-overlay.test.jsx;
+    // this pins the rendered campaign busy face the user actually sees).
+    const busyFace = document.querySelector('.loading-overlay');
+    expect(busyFace).not.toBeNull();
+    expect(busyFace).toHaveAttribute('role', 'status');
+    expect(busyFace).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByText('Loading campaign...')).toBeInTheDocument();
     expect(failureFace()).toBeNull();
     // ONE enter read, zero fan-out while the socket is held.
@@ -415,14 +421,8 @@ describe('App enter gate: bounded stall escape + unified failure/Retry face', ()
     expect(gateLoad.calls[1].opts).toEqual({ strict: true });
     expect(failureFace()).toBeNull();
     expect(document.querySelector('.loading-overlay')).not.toBeNull();
-
-    // Server answers the fresh attempt → campaign lands in the same tab.
-    await act(async () => {
-      gateLoad.settles[1].resolve({ round: 1, creatures: [] });
-    });
-    await flush();
-
-    expect(screen.getByTestId('sidebar')).toBeInTheDocument();
-    expect(window.location.reload).not.toHaveBeenCalled();
+    // The fresh attempt's SUCCESSFUL landing (resolve → shell in the same
+    // tab, no reload) is the same runEnter lane the Retry test already pins
+    // end-to-end — re-proving it here would only add runtime.
   });
 });

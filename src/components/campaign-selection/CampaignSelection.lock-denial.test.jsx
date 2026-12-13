@@ -1,12 +1,20 @@
-// @maintained-by-ai 2026-11-11
+// @maintained-by-ai 2026-12-13
 // Backlog 2026-11-11 LZ — quick-create lock denial is INLINE, not a full-page
-// dead end. A POST /api/campaigns 403 (CAMPAIGN_LOCK refusing an off-allowlist
-// name) must keep the create modal open, PRESERVE the typed name, and render
-// the server's plain-English refusal inside the modal — the full-page
-// "Campaign locked to … / Reload Page" screen stays reserved for genuine
-// load/select failures. Both quick-create lanes are pinned: the standard
-// New Campaign modal (direct fetch) and the seeded Arena/Starter modals
-// (createSeededCampaign surfaces the server error verbatim).
+// dead end. A refused CREATE (the CAMPAIGN_LOCK 403 for an off-allowlist name)
+// must keep the modal open, PRESERVE the typed name, and render the server's
+// plain-English refusal inside the dialog — the full-page "Campaign locked to
+// … / Reload Page" screen stays reserved for genuine load/select failures.
+// Pinned here: the standard New Campaign modal (direct fetch 403) and the
+// seeded lane (createSeededCampaign surfaces the server error verbatim),
+// including the retry-after-refusal success that closes the dialog with no
+// error residue. Owned by siblings, NOT re-pinned here: empty/whitespace name
+// validation and the success+reload path (CampaignSelection.test.jsx), preset
+// routing and default names (CampaignSelection.seeded-campaign.test.jsx),
+// focus restoration after a refusal (CampaignSelection.seeded-refocus.test.
+// jsx), lock disclosure/prefill (CampaignSelection.lock-hint.test.jsx), the
+// dialog a11y tiers (standard-modal-a11y / seed-modal-a11y), dismissal
+// (CampaignSelection.create-modal-dismiss.test.jsx) and the modal singleton
+// (CampaignSelection.modal-singleton.test.jsx).
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import CampaignSelection from './CampaignSelection.jsx';
@@ -44,18 +52,14 @@ const httpResponse = ({ ok = true, body = {} } = {}) => ({
   json: () => Promise.resolve(body),
 });
 
-// Backlog 2026-11-22 QQ: the picker now mirrors CampaignAdmin's mount-time
-// GET /api/server-config (pre-commit lock disclosure), so every fetch spy
-// ignores that lane — these tests pin the CREATE lanes only.
-function isConfigFetch(url) {
-  return String(url).includes('/api/server-config');
-}
-
+// The picker mirrors CampaignAdmin's mount-time GET /api/server-config
+// (pre-commit lock disclosure, backlog 2026-11-22 QQ); the stub answers that
+// lane inertly-unlocked so the create-POST spy sees only the lane under test.
 function stubFetch(...responses) {
   const fetchMock = vi.fn();
   responses.forEach((response) => fetchMock.mockResolvedValue(response));
   vi.stubGlobal('fetch', (url, ...rest) =>
-    (isConfigFetch(url)
+    (String(url).includes('/api/server-config')
       ? Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ campaignLocked: false }) })
       : fetchMock(url, ...rest)));
   return fetchMock;
@@ -84,16 +88,12 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  vi.useRealTimers();
 });
 
 describe('standard New Campaign modal — lock denial stays inline', () => {
-  it('403 from POST /api/campaigns: modal stays open, name preserved, denial renders inside the modal', async () => {
+  it('403 from POST /api/campaigns: modal stays open, name preserved, denial renders inside the dialog', async () => {
     const reloadSpy = stubReload();
-    stubFetch(httpResponse({
-      ok: false,
-      body: { error: LOCK_DENIED },
-    }));
+    stubFetch(httpResponse({ ok: false, body: { error: LOCK_DENIED } }));
     await renderCampaigns();
 
     fireEvent.click(screen.getByRole('button', { name: 'New Campaign' }));
@@ -102,84 +102,23 @@ describe('standard New Campaign modal — lock denial stays inline', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     });
 
-    // The denial renders as an inline alert INSIDE the open modal…
+    // The denial renders as an inline alert INSIDE the still-open dialog…
     await waitFor(() => {
-      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(screen.getByRole('alert')).toHaveTextContent(LOCK_DENIED);
     });
-    const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent(LOCK_DENIED);
-    expect(alert.closest('.modal-content')).not.toBeNull();
-    // …the modal is still mounted with the typed name preserved…
-    expect(screen.getByRole('heading', { level: 2, name: 'New Campaign' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toContainElement(screen.getByRole('alert'));
+    // …the typed name is preserved and the app never dropped to the full-page
+    // lock/Reload screen.
     expect(nameInput()).toHaveValue('Frostfall II');
-    // …and the app never dropped to the full-page lock/Reload screen.
     expect(screen.queryByRole('button', { name: 'Reload Page' })).not.toBeInTheDocument();
     expect(reloadSpy).not.toHaveBeenCalled();
     expect(screen.queryByText(/Campaign created successfully/)).not.toBeInTheDocument();
   });
-
-  it('the empty-name validation also renders inline (no full-page swap)', async () => {
-    const fetchSpy = stubFetch(httpResponse());
-    await renderCampaigns();
-
-    fireEvent.click(screen.getByRole('button', { name: 'New Campaign' }));
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-    });
-
-    expect(screen.getByRole('alert')).toHaveTextContent('Please enter a campaign name');
-    expect(screen.getByRole('heading', { level: 2, name: 'New Campaign' })).toBeInTheDocument();
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it('a successful create shows no inline error (unchanged success path)', async () => {
-    const reloadSpy = stubReload();
-    stubFetch(httpResponse());
-    await renderCampaigns();
-
-    vi.useFakeTimers();
-    fireEvent.click(screen.getByRole('button', { name: 'New Campaign' }));
-    fireEvent.change(nameInput(), { target: { value: 'Allowed Name' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-
-    await act(async () => {});
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText(/Campaign created successfully/)).toBeInTheDocument();
-    act(() => {
-      vi.advanceTimersByTime(2000);
-    });
-    expect(reloadSpy).toHaveBeenCalledTimes(1);
-  });
 });
 
-describe('seeded Arena/Starter modals — lock denial stays inline', () => {
-  // The default dated name is never lock-allowed — the exact QA-rig trip the
-  // backlog calls out — so the arena lane is probed with its own default.
-  it('arena create rejection renders inside the dialog with the name preserved, no full-page swap', async () => {
+describe('seeded quick-create modal — denial stays inline, retry clears it', () => {
+  it('a createSeededCampaign refusal renders inside the dialog with the typed name preserved; a later success closes it with no error residue', async () => {
     const reloadSpy = stubReload();
-    createSeededCampaign.mockRejectedValue(new Error(LOCK_DENIED));
-    await renderCampaigns();
-
-    fireEvent.click(screen.getByRole('button', { name: /New Arena Battle/ }));
-    const dialog = screen.getByRole('dialog');
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Create' }));
-    });
-
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toBeInTheDocument();
-    });
-    const alert = screen.getByRole('alert');
-    expect(alert).toHaveTextContent(LOCK_DENIED);
-    // The denial lives inside the still-open seed dialog; typed name kept.
-    expect(dialog.contains(alert)).toBe(true);
-    expect(screen.getByRole('heading', { level: 2, name: 'New Arena Battle' })).toBeInTheDocument();
-    expect(nameInput().value).toMatch(/^Arena-/);
-    expect(screen.queryByRole('button', { name: 'Reload Page' })).not.toBeInTheDocument();
-    expect(reloadSpy).not.toHaveBeenCalled();
-  });
-
-  it('starter create rejection renders inline too, and a later success closes the modal with no error', async () => {
     createSeededCampaign.mockRejectedValue(new Error(LOCK_DENIED));
     await renderCampaigns();
 
@@ -188,13 +127,19 @@ describe('seeded Arena/Starter modals — lock denial stays inline', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Create' }));
     });
+
+    // Refusal face: inline alert inside the still-open dialog, typed name
+    // preserved, no full-page swap.
     await waitFor(() => {
       expect(screen.getByRole('alert')).toHaveTextContent(LOCK_DENIED);
     });
+    expect(screen.getByRole('dialog')).toContainElement(screen.getByRole('alert'));
     expect(nameInput()).toHaveValue('My Starter');
+    expect(screen.queryByRole('button', { name: 'Reload Page' })).not.toBeInTheDocument();
+    expect(reloadSpy).not.toHaveBeenCalled();
 
-    // Retry lane after clearing the denial (createSeededCampaign now succeeds):
-    // modal closes, no alert residue, campaign selection proceeds.
+    // Retry lane after clearing the refusal (createSeededCampaign now
+    // succeeds): modal closes, no alert residue, never a reload screen.
     createSeededCampaign.mockResolvedValue({ name: 'My Starter', seed: 1, seeded: {} });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Create' }));
@@ -204,5 +149,6 @@ describe('seeded Arena/Starter modals — lock denial stays inline', () => {
     });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reload Page' })).not.toBeInTheDocument();
+    expect(reloadSpy).not.toHaveBeenCalled();
   });
 });

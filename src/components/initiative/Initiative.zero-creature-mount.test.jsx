@@ -1,11 +1,19 @@
-// @maintained-by-ai 2026-11-02
-// Zero-creature Initiative mount (bug-zero-creature-initiative-null-name): a freshly
+// @maintained-by-ai 2026-12-12
+// Initiative SEED-path mount writes (bug-zero-creature-initiative-null-name): a freshly
 // quick-created campaign (Arena/Starter — zero characters, no server combatSummary)
-// mounts the Initiative board with an EMPTY roster. The no-server-cs branch used to
-// store `creatures[0]?.name` — undefined for [] — which collapses JSON.stringify({value})
+// mounts the Initiative board with an EMPTY roster. The no-server-cs (SEED) branch used
+// to store `creatures[0]?.name` — undefined for [] — which collapses JSON.stringify({value})
 // to a bare {} POST, persisting a malformed activeCreatureName key whose SSE echo then
 // crashes expireStaleEffects and poisons the round gate with "1:[object Object]".
 // Fix mirrors the createCreatureHandlers CLEAR-path guard (2036625ff): ?? null.
+//
+// Family map — adjacent lanes owned ELSEWHERE, deliberately not re-tested here:
+//   MERGE-path mount pointer resolution      → Initiative.mount-active-creature.test.jsx
+//   non-localhost MERGE-path zero-write,
+//     render + keydown gates                 → initiative.localhost-gate.test.jsx
+//     (whose header delegates the SEED-path player-side zero-write to test 2 below)
+//   malformed activeCreatureName SSE echo    → sseHandlers.malformed-active-echo.test.jsx
+//   empty-state RENDER face (no write pins)  → Initiative.empty-state.test.jsx
 // Mock block mirrors initiative.localhost-gate.test.jsx (write-capture style).
 import { render, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -108,13 +116,13 @@ vi.mock('../char-sheet/DiceRollResult.jsx', () => ({ default: () => <div data-te
 vi.mock('./CreatureCard.jsx', () => ({ default: ({ creature }) => <div data-testid={`creature-card-${creature.name}`} /> }));
 vi.mock('./EffectAdder.jsx', () => ({ default: () => <div data-testid="effect-adder" /> }));
 
-describe('Initiative zero-creature mount (no server combatSummary)', () => {
-    const mountProps = (characters) => ({
+describe('Initiative SEED-path mount writes (no server combatSummary)', () => {
+    const mountProps = (characters, isLocalhost = true) => ({
         characters,
         campaignName: 'test-campaign',
         onNpcsChange: vi.fn(),
         mapName: null,
-        isLocalhost: true,
+        isLocalhost,
     });
 
     beforeEach(() => {
@@ -130,31 +138,42 @@ describe('Initiative zero-creature mount (no server combatSummary)', () => {
         });
     };
 
-    it('stores null (never undefined) for activeCreatureName on a zero-character mount', async () => {
-        await act(async () => { render(<Initiative {...mountProps([])} />); });
+    // The setupCreatures mock's player-byte shape — the seeded combatSummary rows.
+    const playerByte = (name) => ({ name, type: 'player', initiative: '', targetName: null, concentration: null });
+
+    // Both sides of the ?? null guard, one SEED-path execution:
+    it.each([
+        {
+            label: 'a zero-character roster stores the null sentinel, never undefined',
+            characters: [],
+            activeName: null,
+            creatures: [],
+        },
+        {
+            label: 'a normal roster still arms the first creature',
+            characters: [{ name: 'Alice' }, { name: 'Zed' }],
+            activeName: 'Alice',
+            creatures: [playerByte('Alice'), playerByte('Zed')],
+        },
+    ])('GM seed mount: $label', async ({ characters, activeName, creatures }) => {
+        await act(async () => { render(<Initiative {...mountProps(characters)} />); });
         await waitForMountWrites();
 
-        // The fingerprint: undefined would collapse the POST body to a bare {}.
+        // Exactly ONE activeCreatureName write carrying the resolved sentinel. undefined
+        // would collapse the {value} POST body to a bare {} — the bug's fingerprint.
         const activeWrites = storage.set.mock.calls.filter(([key]) => key === 'activeCreatureName');
-        expect(activeWrites).toEqual([['activeCreatureName', null, 'test-campaign']]);
-        expect(storage.set).not.toHaveBeenCalledWith('activeCreatureName', undefined, 'test-campaign');
-        expect(storage.set).toHaveBeenCalledWith('combatSummary', { round: 1, creatures: [] }, 'test-campaign');
+        expect(activeWrites).toEqual([['activeCreatureName', activeName, 'test-campaign']]);
+        // The seed summary itself: round 1 + the setupCreatures rows ([] for a fresh arena).
+        expect(storage.set).toHaveBeenCalledWith('combatSummary', { round: 1, creatures }, 'test-campaign');
     });
 
-    it('still arms the first creature on a normal (characters present) mount', async () => {
-        await act(async () => {
-            render(<Initiative {...mountProps([{ name: 'Alice' }, { name: 'Zed' }])} />);
-        });
-        await waitForMountWrites();
-
-        const activeWrites = storage.set.mock.calls.filter(([key]) => key === 'activeCreatureName');
-        expect(activeWrites).toEqual([['activeCreatureName', 'Alice', 'test-campaign']]);
-    });
-
-    it('authors no activeCreatureName write from a non-localhost zero-creature tab', async () => {
-        await act(async () => { render(<Initiative {...mountProps([])} isLocalhost={false} />); });
+    it('visitor (non-localhost) SEED mount authors ZERO server writes', async () => {
+        await act(async () => { render(<Initiative {...mountProps([], false)} />); });
         await waitFor(() => { expect(loadCombatSummary).toHaveBeenCalledWith('test-campaign'); });
 
+        // act() has drained the effect's resolved-promise continuation, so the SEED
+        // branch's `if (isLocalhost)` gate (Initiative.jsx, seed branch) has run —
+        // a visitor mirror must not seed the board or stamp the turn pointer.
         expect(storage.set).not.toHaveBeenCalled();
     });
 });

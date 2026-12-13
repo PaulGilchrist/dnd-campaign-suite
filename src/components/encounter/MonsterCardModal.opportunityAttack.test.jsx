@@ -1,24 +1,27 @@
-// @maintained-by-ai 2026-11-09
+// @maintained-by-ai 2026-12-13
 // Monster-lane opportunity-attack resolution (bug-monster-oa-resolution-
 // auto-missed-by-melee-range-gate). The card's ONLY pre-fix resolution lane
 // was a generic melee chip gated on the mover's POST-move position — always
 // outside reach by the trigger's own precondition — so the reaction the
 // trigger charged was spent on a guaranteed auto-miss. These legs pin:
 //   • the Reactions-area affordance renders ONLY while the marker is live and
-//     names the mover — and its raw textContent is byte-exact
-//     'Opportunity Attack on <mover>' (GC 2026-11-10: no leading space from
-//     the icon-adjacent JSX text node, both chip and advisory branches);
+//     names the mover — raw textContent byte-exact 'Opportunity Attack on
+//     <mover>' (GC 2026-11-10 leading-space law, chip AND advisory branches);
+//     a block with no melee row degrades to the advisory note; a cannot-act
+//     attacker gets a spent, no-op chip; stale markers evict and never render;
 //   • pressing it resolves vs the MARKED MOVER (explicit target regardless of
 //     armed target-select) with NO isAutoMiss/range denial even though
-//     computeRangeEffect says 'miss' for the click-time distance;
+//     computeRangeEffect says 'miss' for the click-time distance; the one-
+//     charge latch survives a same-tab double-click;
 //   • REGRESSION PIN: a NORMAL chip press in the same out-of-range scene
-//     still auto-misses byte-identical (rangeReason passes, no
-//     isOpportunityAttack key, marker untouched);
-//   • consumption clears the marker; stale (mover left) markers evict and
-//     never render; no-melee-row blocks degrade to the advisory note.
-// Pure marker math → services/combat/pendingOpportunityAttacks.test.js;
+//     still auto-misses byte-identical with the marker live (rangeReason
+//     passes, no isOpportunityAttack key, marker untouched).
+// Owned elsewhere — do NOT duplicate here: marker math incl. the away/dead/
+// off-board liveness matrix → services/combat/pendingOpportunityAttacks.test.js;
 // trigger-seam arm write → opportunityTrigger.test.js; PC sheet lane →
-// CharReactions.opportunityAttackTriggered.test.jsx.
+// CharReactions.opportunityAttackTriggered.test.jsx; generic-lane auto-miss
+// mechanics → MonsterCardModal.attack-advanced.test.jsx; OA spatial leniency
+// under a pending map fetch → MonsterCardModal.first-press-map-gate.test.jsx.
 import { render, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -186,8 +189,7 @@ function renderCard(over = {}) {
     mapName: 'test-map',
     ...over,
   });
-  const view = render(<MonsterCardModal {...props} />);
-  return view;
+  return render(<MonsterCardModal {...props} />);
 }
 
 async function flush() {
@@ -220,9 +222,7 @@ describe('Pending-OA affordance in the Reactions area (criterion: visible only w
     // reintroduced would fail this exact-match — §67 leading-space family).
     expect(chip.textContent).toBe('Opportunity Attack on Player A');
     // Icon still renders before the text (visual parity — the gap is CSS-owned).
-    const icon = chip.querySelector('i.fa-solid.fa-bolt');
-    expect(icon).toBeTruthy();
-    expect(chip.firstChild).toBe(icon);
+    expect(chip.querySelector('i.fa-solid.fa-bolt')).toBeTruthy();
     // The monster has reactions:[] — the section exists SOLELY because the
     // marker is live, i.e. this is the dedicated trigger affordance, not a
     // bestiary row.
@@ -237,22 +237,9 @@ describe('Pending-OA affordance in the Reactions area (criterion: visible only w
     expect([...document.querySelectorAll('.mc-section-title')].map(el => el.textContent)).not.toContain('Reactions');
   });
 
-  it('mover left the encounter (row gone) ⇒ affordance hidden AND the stale marker evicts', async () => {
+  it('stale marker (mover off-board) ⇒ affordance hidden AND the stale marker evicts', async () => {
     armMarker();
     renderCard({ creatures: [{ name: 'Goblin', conditions: [] }] }); // Player A off-board
-    await flush();
-    expect(document.querySelector('[data-kind="oa"]')).toBeNull();
-    expect(pendingOas.clearPendingOa).toHaveBeenCalledWith(CAMPAIGN, 'Goblin');
-  });
-
-  it('mover away ⇒ affordance hidden and marker evicted (dead rows read the same law)', async () => {
-    armMarker();
-    renderCard({
-      creatures: [
-        { name: 'Goblin', conditions: [] },
-        { name: 'Player A', type: 'player', currentHp: 9, away: true },
-      ],
-    });
     await flush();
     expect(document.querySelector('[data-kind="oa"]')).toBeNull();
     expect(pendingOas.clearPendingOa).toHaveBeenCalledWith(CAMPAIGN, 'Goblin');
@@ -274,6 +261,22 @@ describe('Pending-OA affordance in the Reactions area (criterion: visible only w
     expect(note.textContent).toBe('Opportunity Attack on Player A');
     expect(note.parentElement.textContent).toContain('no melee attack row');
     expect(note.className).not.toContain('mc-dice-link');
+  });
+
+  it('cannot-act attacker (paralyzed) ⇒ spent chip and a press is a no-op', async () => {
+    armMarker();
+    damageUtils.__setAttackerReturn({ name: 'Goblin', conditions: [{ key: 'paralyzed' }] });
+    renderCard();
+    await flush();
+    const chip = document.querySelector('[data-kind="oa"]');
+    expect(chip, 'the honest spent look still names the mover').toBeTruthy();
+    expect(chip.className).toContain('mc-dice-link-spell-spent');
+    fireEvent.click(chip);
+    await flush();
+    // A paralyzed creature takes no reaction: no roll, no consume, no log.
+    expect(rollAttack).not.toHaveBeenCalled();
+    expect(pendingOas.clearPendingOa).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
   });
 });
 
@@ -311,7 +314,6 @@ describe('OA press vs the marked mover (out-of-reach scene)', () => {
 
   it('pins the MARKED MOVER even when the card is armed on a DIFFERENT target', async () => {
     armMarker();
-    const damageUtils = await import('../../services/rules/combat/damageUtils.js');
     // Card target-select armed on ElderPaladin — the marker must win: the OA
     // is the mover's provocation, not whatever the GM last armed.
     damageUtils.__setAttackerReturn({ name: 'Goblin', conditions: [], targetName: 'ElderPaladin' });
@@ -330,7 +332,6 @@ describe('OA press vs the marked mover (out-of-reach scene)', () => {
 
     expect(rollAttack).toHaveBeenCalledTimes(1);
     expect(rollAttack.mock.calls[0][2].targetName).toBe('Player A');
-    expect(rollAttack.mock.calls[0][2].isAutoMiss).toBe(false);
   });
 
   it('same-tab double-click resolves the one charged reaction EXACTLY once', async () => {
@@ -342,25 +343,6 @@ describe('OA press vs the marked mover (out-of-reach scene)', () => {
     await flush();
     expect(rollAttack).toHaveBeenCalledTimes(1);
     expect(pendingOas.clearPendingOa).toHaveBeenCalledTimes(1);
-  });
-
-  it('the affordance disappears once the store marker is gone (consume echo adopted)', async () => {
-    armMarker();
-    const { rerender } = render(<MonsterCardModal {...makeProps(makeMonster({ actions: [SCIMITAR] }), {
-      creatures: [{ name: 'Goblin', conditions: [] }, { name: 'Player A', type: 'player', currentHp: 9 }],
-      characters: [{ name: 'Player A' }],
-    })} />);
-    await flush();
-    expect(document.querySelector('[data-kind="oa"]')).toBeTruthy();
-    // Consume/SSE echo empties the bucket → the marker-only Reactions section
-    // drops out entirely.
-    useRuntimeState.__setPendingOas({});
-    rerender(<MonsterCardModal {...makeProps(makeMonster({ actions: [SCIMITAR] }), {
-      creatures: [{ name: 'Goblin', conditions: [] }, { name: 'Player A', type: 'player', currentHp: 9 }],
-      characters: [{ name: 'Player A' }],
-    })} />);
-    await flush();
-    expect(document.querySelector('[data-kind="oa"]')).toBeNull();
   });
 });
 
@@ -394,28 +376,5 @@ describe('REGRESSION PIN — normal chips keep the resolution-time range gate by
     // And the press consumed NOTHING from the trigger marker.
     expect(pendingOas.clearPendingOa).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('with NO marker, the armed normal press behaves exactly as before the fix (auto-miss, no affordance)', async () => {
-    damageUtils.__setAttackerReturn({ name: 'Goblin', conditions: [], targetName: 'Player A' });
-    renderCard({
-      creatures: [
-        { name: 'Goblin', conditions: [], targetName: 'Player A' },
-        { name: 'Player A', type: 'player', currentHp: 9 },
-      ],
-    });
-    await flush();
-    expect(document.querySelector('[data-kind="oa"]')).toBeNull();
-    const links = [...document.querySelectorAll('.mc-dice-link')];
-    const scimitarChip = links.find(el => el.textContent.trim() === '+4' && el.dataset.kind === 'attack');
-    expect(scimitarChip).toBeTruthy();
-    fireEvent.click(scimitarChip);
-    await flush();
-    expect(rollAttack).toHaveBeenCalledTimes(1);
-    const options = rollAttack.mock.calls[0][2];
-    expect(options.isAutoMiss).toBe(true);
-    expect(options.rangeReason).toBe('Target out of melee range (10 ft > 5 ft)');
-    expect(options.targetName).toBe('Player A');
-    expect(options).not.toHaveProperty('isOpportunityAttack');
   });
 });

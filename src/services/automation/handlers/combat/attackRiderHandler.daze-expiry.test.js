@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-07
+// @maintained-by-ai 2026-12-13
 // attackRiderHandler.handleRiderSave SAVE-GATED EXPIRY lane
 // (bug-devious-strikes-daze-never-expires): a FAILED save that grants a
 // round-scoped condition (Daze dazed / Obscure blinded) must register ONE
@@ -8,11 +8,14 @@
 // "Adv (conditions)". Duration-anchor shapes mirror the verified patterns:
 // until_start_of_next_turn → attacker-anchored (FT-082 Hamstring / CLA-148),
 // until_end_of_next_turn → rounds:2 target-axis backstop (CLA-169).
-// Poison/Knock Out (1_minute repeatingSave) stay clockless — their repeat-save
-// lane owns termination (separate filed bug); Trip stays clockless per the
-// documented persistent-prone standard. Row lifecycle ledgers live in
-// attackRiderHandler.save-success-eviction.test.js; shield-bash save flow in
-// attackRiderHandler.save-flow.test.js. Deterministic, fully mocked, turn-based.
+// Clockless by design: Poison/Knock Out (1_minute repeatingSave — the
+// repeat-save lane owns termination; separate filed bug) and Trip (documented
+// persistent-prone standard — prone only ends by spending movement). The
+// save-SUCCESS face arms no clock here; the success lane's row eviction and
+// zero-grant lives in attackRiderHandler.save-success-eviction.test.js, the
+// Shield Bash save flow in attackRiderHandler.save-flow.test.js, and the
+// repeatSave descriptors in attackRiderHandler.repeat-save-descriptor.test.js.
+// Deterministic, fully mocked, turn-based.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { applyRiderOption } from './attackRiderHandler.js';
@@ -181,17 +184,18 @@ describe('attackRiderHandler — save-gated rider expiry registration (Daze/Obsc
         stubSave(FAILED);
     });
 
-    it('Daze failed save grants dazed AND registers one attacker-anchored clock (te tuple-evict + condition strip)', async () => {
-        const store = installStore([]);
+    it('Daze failed save appends dazed beside existing conditions AND registers ONE attacker-anchored clock carrying exactly that condition', async () => {
+        const store = installStore(['poisoned']);
 
         await applyRiderOption(makeAction(DAZE_OPTION), makePlayerStats(), 'campaign', 'Goblin', ['Daze']);
 
-        // Condition granted on the victim (live-truth lane, unchanged).
-        expect(store.activeConditions).toEqual(['dazed']);
+        // The grant appends dazed without disturbing a condition already on the victim.
+        expect(store.activeConditions).toEqual(['poisoned', 'dazed']);
 
         // ONE clock, FT-082 shape: stored under the ATTACKER, anchored to the
         // attacker's next turn-start (rounds: undefined → Infinity, anchor leg
-        // fires at currentRound > appliedRound).
+        // fires at currentRound > appliedRound). The clock strips exactly the
+        // granted condition — the pre-existing poisoned is NOT swept at expiry.
         expect(addExpiration).toHaveBeenCalledTimes(1);
         expect(addExpiration).toHaveBeenCalledWith({
             attackerName: 'TestHero',
@@ -204,17 +208,6 @@ describe('attackRiderHandler — save-gated rider expiry registration (Daze/Obsc
             rounds: undefined,
             expireOnCreatureName: 'TestHero',
         });
-    });
-
-    it('Daze failed save pre-seeded with another condition strips only dazed at expiry (clock carries the exact condition)', async () => {
-        const store = installStore(['poisoned']);
-
-        await applyRiderOption(makeAction(DAZE_OPTION), makePlayerStats(), 'campaign', 'Goblin', ['Daze']);
-
-        expect(store.activeConditions).toEqual(['poisoned', 'dazed']);
-        const clock = addExpiration.mock.calls[0][0];
-        const conditionEffects = clock.effects.filter(e => e.type === 'condition');
-        expect(conditionEffects).toEqual([{ type: 'condition', condition: 'dazed' }]);
     });
 
     it('Obscure failed save registers the CLA-169 rounds:2 target-axis clock (no creature anchor)', async () => {
@@ -235,31 +228,24 @@ describe('attackRiderHandler — save-gated rider expiry registration (Daze/Obsc
         });
     });
 
-    it('Trip failed save stays CLOCKLESS — persistent-prone standard (prone only ends by spending movement)', async () => {
+    it.each([
+        { label: 'Trip', option: TRIP_OPTION, condition: 'prone', why: 'persistent-prone standard — prone only ends by spending movement' },
+        { label: 'Poison', option: POISON_OPTION, condition: 'poisoned', why: '1_minute repeatingSave — the repeat-save lane owns termination' },
+    ])('$label failed save stays CLOCKLESS ($why)', async ({ option, condition }) => {
         const store = installStore([]);
 
-        await applyRiderOption(makeAction(TRIP_OPTION), makePlayerStats(), 'campaign', 'Goblin', ['Trip']);
+        await applyRiderOption(makeAction(option), makePlayerStats(), 'campaign', 'Goblin', [option.name]);
 
-        expect(store.activeConditions).toEqual(['prone']);
+        expect(store.activeConditions).toEqual([condition]);
         expect(addExpiration).not.toHaveBeenCalled();
     });
 
-    it('Poison failed save stays CLOCKLESS — 1_minute repeatingSave is combat-scoped; the repeat-save lane owns termination', async () => {
-        const store = installStore([]);
-
-        await applyRiderOption(makeAction(POISON_OPTION), makePlayerStats(), 'campaign', 'Goblin', ['Poison']);
-
-        expect(store.activeConditions).toEqual(['poisoned']);
-        expect(addExpiration).not.toHaveBeenCalled();
-    });
-
-    it('Daze save SUCCESS registers no clock (saved legs evict via the success lane)', async () => {
+    it('Daze save SUCCESS registers no clock (the saved leg grants nothing; row eviction is the save-success-eviction lane)', async () => {
         stubSave({ success: true, roll: 18, total: 20, saveBonus: 2 });
-        const store = installStore([]);
+        installStore([]);
 
         await applyRiderOption(makeAction(DAZE_OPTION), makePlayerStats(), 'campaign', 'Goblin', ['Daze']);
 
         expect(addExpiration).not.toHaveBeenCalled();
-        expect(store.activeConditions).toEqual([]);
     });
 });

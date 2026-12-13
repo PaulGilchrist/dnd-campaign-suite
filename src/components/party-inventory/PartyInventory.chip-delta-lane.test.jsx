@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-17: 2026-11-17
+// @maintained-by-ai 2026-12-13
 // Regression (bug-inventory-chip-cross-tab-full-doc-clobber): currency-chip writes used
 // to POST the tab's WHOLE inventory snapshot through the 400ms trailing debounce, so two
 // GM windows pressing within the debounce window each carried only their own view and
@@ -7,6 +7,10 @@
 // additive signed-delta flush on the atomic server /adjust route: every press lands on
 // the SERVER's current ledger, and every accepted batch writes an audit row.
 // The server-side additive/clamp law is pinned in server/routes/inventory.test.js.
+// Trimmed 2026-12-13: the gp-only mixed-sign burst-coalescing leg is a strict subset of
+// currency-debounce's multi-coin burst test — removed here, kept once in that superset.
+// Added 2026-12-13 (queued from the modal-background pass, run2#3235): the Give CTA's
+// OWN per-coin zero-balance gate, untested anywhere until now.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
@@ -111,20 +115,6 @@ describe('PartyInventory chip delta lane (cross-tab clobber regression)', () => 
     expect(mockApplyItemIntent).not.toHaveBeenCalled();
   });
 
-  it('merges a mixed-sign burst into ONE net signed delta', async () => {
-    await renderReady();
-    act(() => {
-      screen.getByTitle('Add 10 gp').click();
-      screen.getByTitle('Remove 1 gp').click();
-    });
-    expect(coinAmount('Gold')).toBe('59');
-    await waitFor(() => {
-      expect(mockAdjustCurrency).toHaveBeenCalledTimes(1);
-      expect(mockAdjustCurrency.mock.calls[0][1]).toEqual({ pp: 0, gp: 9, sp: 0, cp: 0 });
-    });
-    expect(serverCurrency.gp).toBe(59);
-  });
-
   it('a removal chip above the balance is honestly gated — zero POSTs, zero rows', async () => {
     mockLoadInventory.mockResolvedValueOnce({ currency: { pp: 0, gp: 0, sp: 0, cp: 5 }, items: [] });
     serverCurrency.cp = 5;
@@ -136,6 +126,17 @@ describe('PartyInventory chip delta lane (cross-tab clobber regression)', () => 
     expect(mockAdjustCurrency).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
     expect(coinAmount('Copper')).toBe('5');
+  });
+
+  it('the Give CTA gates per-coin at the zero balance — the dead face opens no transfer modal', async () => {
+    await renderReady(); // ledger: gp 50, every other coin 0
+    // Zero-balance coins are dead faces; the funded coin stays armed — a blanket
+    // disable would fail the Gold leg.
+    expect(screen.getByTitle('Give Copper to a player').disabled).toBe(true);
+    expect(screen.getByTitle('Give Gold to a player').disabled).toBe(false);
+    // The dead face is functionally dead: no modal, no transfer lane entered.
+    fireEvent.click(screen.getByTitle('Give Copper to a player'));
+    expect(screen.queryByText('Give Currency to Player')).toBeNull();
   });
 
   it('every accepted batch writes exactly one audit row naming the signed per-coin deltas', async () => {

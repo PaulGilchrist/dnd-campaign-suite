@@ -1,29 +1,34 @@
-// @maintained-by-ai 2026-11-14
-// DeathSavePromptModal — GM-only pre-roll Cancel (improve 2026-11-14
-// death-save-dismiss-for-accidental-arms)
+// @maintained-by-ai 2026-12-13
+// DeathSavePromptModal — GM-only pre-roll Cancel (backlog 2026-11-14
+// death-save-dismiss-for-accidental-arms; improved-and-trimmed 2026-12-13).
 //
 // Locks the dismiss face against a GM card mistype to 0 HP (pre-roll census
 // was [Roll Death Save] only — the sole exits were spending a real save or
 // the restore-then-Roll void-guard dance):
 // 1. Cancel renders ONLY to GM/localhost clients (isGmHost, the established
 //    client-side mirror of the server's refuseUnlessGm law) and ONLY in the
-//    pre-roll census; non-GM census stays byte-identical ([Roll Death Save]).
+//    pre-roll census; the non-GM census stays byte-identical ([Roll Death
+//    Save]), and Cancel vanishes the moment a result is shown — it can never
+//    undo a rolled save.
 // 2. Cancel rides the EXISTING zero-write void lane: the real
 //    savePromptService.clearDeathSavePrompt DELETEs deathSavePrompt-<Target>
-//    (mirror-gated) and a server-confirmed answer (2xx/404) evicts BOTH
-//    mirror lanes (ghost-key-404-sweep law) — with ZERO death_save log rows,
-//    no deathSaveResult POST, no counter/HP/isDead writes.
-// 3. A refused clear (403) keeps the mirror — a real evict is never silently
-//    skipped (existing law, mirrored here at the button seam).
-// 4. Result stage: Cancel is absent — it can never undo a rolled save; the
-//    roll → Done lifecycle (the POST→DELETE→DELETE trio) is byte-identical.
+//    (mirror-gated) and a server-confirmed answer evicts BOTH mirror lanes
+//    (ghost-key-404-sweep law) — with ZERO death_save log rows, no
+//    deathSaveResult POST, no counter/HP/isDead writes. On a multi-target arm
+//    it advances the queue and clears ONLY the head target key.
 //
 // This file runs the REAL savePromptService + REAL runtime store against a
 // mocked fetch (the sibling savePromptService.death-save-evict-mirror.test.js
 // shape) so "routes to the clear lane with zero writes" is proven on the
-// actual wire bytes, not a vi.fn() proxy. Queue/roll mechanics stay owned by
-// DeathSavePromptModal.test.jsx; cross-tab null-echo retirement by
-// DeathSavePromptModal.cross-tab.test.jsx — not repeated here.
+// actual wire bytes, not a vi.fn() proxy. Owned elsewhere, NOT repeated here:
+// - queue/roll mechanics + result payload: DeathSavePromptModal.test.jsx
+// - cross-tab null-echo retirement: DeathSavePromptModal.cross-tab.test.jsx
+// - refused-clear (403) / network-failure mirror retention: the component has
+//   no response branch (handleCancel never inspects the reply) — the law is
+//   pinned service-side in savePromptService.death-save-evict-mirror.test.js
+// - the roll→Done trio (result POST → prompt DELETE → result self-sweep):
+//   DeathSavePromptModal.test.jsx + .roll-single-write.test.jsx +
+//   savePromptService.test.js
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import DeathSavePromptModal from './DeathSavePromptModal.jsx';
@@ -52,8 +57,7 @@ vi.mock('../../services/ui/logService.js', () => ({
 
 // The mount-time reload-replay adopt lane (readCampaignChangeData) is not the
 // seam under test here — resolve it to an empty snapshot so the fetch census
-// stays byte-exact (no adopt GET pollutes "exactly one request" pins or the
-// once-mock queues on the 403/offline legs).
+// stays byte-exact (no adopt GET pollutes the "exactly one request" pin).
 vi.mock('../../services/campaign/changeDataSnapshot.js', () => ({
   readCampaignChangeData: vi.fn(() => Promise.resolve({})),
   // Empty snapshot ⇒ never reached; export present so the fenced adopt lane
@@ -171,7 +175,7 @@ describe('DeathSavePromptModal GM-only Cancel', () => {
   });
 
   describe('Cancel rides the zero-write void lane', () => {
-    it('sends exactly one DELETE for the prompt key and zero POSTs — no result key, no log row, no roll', async () => {
+    it('a single-target Cancel is exactly one DELETE on the armed key (zero POSTs/log/roll), unmounts the modal, and evicts BOTH mirror lanes', async () => {
       await openPrompt();
 
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -185,17 +189,11 @@ describe('DeathSavePromptModal GM-only Cancel', () => {
       expect(fetchCalls('POST')).toHaveLength(0);
       expect(addEntry).not.toHaveBeenCalled();
       expect(deathSaveRules.rollDeathSave).not.toHaveBeenCalled();
-    });
 
-    it('unmounts the modal for a single-target arm and evicts BOTH mirror lanes on the confirmed DELETE', async () => {
-      getStore('campaign').set(KEY, { promptId: `prompt-${TARGET}`, targetName: TARGET });
-      await openPrompt();
-
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
+      // UI + store: the modal unmounts, and the server-confirmed answer
+      // (ghost-key-404-sweep law) drops the seed lane AND the key-named echo
+      // bucket so no clear-leg re-probes.
       expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
-      // ghost-key-404-sweep law: any server-confirmed answer (ok here) drops
-      // the seed lane AND the key-named echo bucket so no clear-leg re-probes.
       await vi.waitFor(() => expect(getAllStoreKeys()).not.toContain(KEY));
       expect(getStore('campaign').has(KEY)).toBe(false);
     });
@@ -216,53 +214,7 @@ describe('DeathSavePromptModal GM-only Cancel', () => {
       await vi.waitFor(() => expect(fetchCalls('DELETE')).toHaveLength(1));
       expect(fetchCalls('DELETE')[0][0]).toBe(`/api/campaigns/${CAMPAIGN}/${KEY}`);
       expect(fetchCalls('POST')).toHaveLength(0);
-    });
-
-    it('a refused clear (403) keeps the mirror — a real evict is never silently skipped', async () => {
-      globalThis.fetch.mockResolvedValueOnce({ ok: false, status: 403 });
-      await openPrompt();
-
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
-      expect(fetchCalls('DELETE')).toHaveLength(1);
-      await Promise.resolve();
-      await Promise.resolve(); // let the (non-evicting) response leg settle
-      expect(getAllStoreKeys()).toContain(KEY);
-    });
-
-    it('a network-failed clear keeps the mirror and writes nothing else', async () => {
-      const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      globalThis.fetch.mockRejectedValueOnce(new Error('offline'));
-      await openPrompt();
-
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
-      await vi.waitFor(() => expect(errSpy).toHaveBeenCalled());
-      expect(getAllStoreKeys()).toContain(KEY);
-      expect(fetchCalls('POST')).toHaveLength(0);
-      expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('non-GM clients keep exactly the old exits — Roll commits the normal trio (lifecycle unchanged)', async () => {
-      mocks.isGmHost.mockReturnValue(false);
-      await openPrompt();
-
-      fireEvent.click(screen.getByRole('button', { name: 'Roll Death Save' }));
-      await screen.findByText('DEATH SAVE SUCCESS');
-
-      // The pre-existing roll trio lands unchanged: result POST → prompt
-      // DELETE (both mirror lanes evicted) → hygiene result DELETE.
-      await vi.waitFor(() =>
-        expect(fetchCalls('POST').some(
-          ([url]) => url === `/api/campaigns/${CAMPAIGN}/deathSaveResult-${TARGET}`
-        )).toBe(true));
-      await vi.waitFor(() =>
-        expect(fetchCalls('DELETE').some(
-          ([url]) => url === `/api/campaigns/${CAMPAIGN}/deathSaveResult-${TARGET}`
-        )).toBe(true));
-      await vi.waitFor(() => expect(getAllStoreKeys()).not.toContain(KEY));
-      expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+      expect(getAllStoreKeys()).toContain(OTHER_KEY);
     });
   });
 });

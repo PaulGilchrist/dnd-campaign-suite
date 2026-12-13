@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-20
+// @maintained-by-ai 2026-12-13
 /**
  * Regression: bug-character-bucket-delete-echo-never-self-heals.
  *
@@ -13,18 +13,24 @@
  * Rides the App.runtime-events.test.jsx harness with the REAL runtime-state
  * module (importActual), so eviction is proven through the production
  * echo-adoption lane (applyStoreUpdate → replaceRuntimeObject), not a double:
- *  - bystander tab: bucket primed by another client's full-bucket POST echo →
- *    the null DELETE echo evicts every local key and wakes the store listeners
- *    (declared defaults win) without ever re-POSTing (memory-only skipSync law);
- *  - actor tab: bucket primed by this tab's own setRuntimeObject write → the
- *    same echo self-heals it (there is no local character-bucket DELETE API
- *    lane, so the echo path IS the actor's only heal route);
+ *  - bucket eviction: however the local bucket was primed — another client's
+ *    full-bucket POST echo or this tab's own write (both converge on the same
+ *    null-echo branch, so one leg pins both) — the null DELETE echo evicts
+ *    every local key and wakes the store listeners (declared defaults win)
+ *    without ever re-POSTing (memory-only skipSync law);
+ *  - echo-maintained serverBucketPresence: an adopted object echo arms the
+ *    scoped-PATCH merge lane; the null echo flips the bucket to known-absent,
+ *    so the next commit skips the doomed probe and goes straight to the
+ *    creation POST (benign-404-noise law, 2026-12-06);
  *  - missing-key DELETE (404 leg still publishes null): an inert remove — no
  *    crash, nothing stored, no notify;
  *  - never a stored null in a character bucket (hex-arrival-null-echo crash
- *    precedent) and non-null scalar character echoes stay dropped as corrupt
- *    noise;
- *  - the campaign-key null-echo lane is byte-unchanged (key REMOVE + notify).
+ *    precedent); non-null scalar character echoes stay dropped as corrupt
+ *    noise against the real store.
+ *
+ * The campaign-key null-echo REMOVE lane (key REMOVE + notify) is pinned —
+ * stronger, parameterized over every key family — in App.runtime-events.test.jsx;
+ * not duplicated here.
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -37,7 +43,6 @@ import {
   getRuntimeValue,
   hasRuntimeValue,
   replaceRuntimeObject,
-  setRuntimeObject,
   setRuntimeValue,
   addStorageChangeListener,
   listeners,
@@ -327,20 +332,6 @@ describe('App — character-bucket cleared-key (null) echo self-heal', () => {
     ]);
   });
 
-  it('actor tab: the same echo self-heals a bucket this tab wrote locally (no local DELETE lane)', async () => {    await renderInCampaign();
-
-    // This tab's own store write (setRuntimeValue/setRuntimeObject lane) —
-    // exactly how the acting tab's mirror holds the bucket before a DELETE
-    // issued outside the store API (e.g. curl / another tooling lane).
-    setRuntimeObject('ElderPaladin', { activeConditions: ['Poisoned'] }, 'test-campaign');
-    expect(hasRuntimeValue('ElderPaladin', 'activeConditions')).toBe(true);
-
-    await dispatch({ key: 'change-test-campaign-ElderPaladin', data: null });
-
-    expect(hasRuntimeValue('ElderPaladin', 'activeConditions')).toBe(false);
-    expect(getRuntimeValue('ElderPaladin', 'activeConditions')).toBeNull();
-  });
-
   it('missing-key DELETE (404 leg, echo still fires) is an inert remove — no crash, nothing stored', async () => {
     await renderInCampaign();
 
@@ -365,25 +356,5 @@ describe('App — character-bucket cleared-key (null) echo self-heal', () => {
     await dispatch({ key: 'change-test-campaign-ElderPaladin', data: 'corrupt' });
 
     expect(getRuntimeValue('ElderPaladin', 'activeConditions')).toEqual(['Poisoned']);
-  });
-
-  it('campaign-key null-echo lane is unchanged: null echo REMOVES the key and wakes the campaign store', async () => {
-    await renderInCampaign();
-
-    // Mirror an armed top-level targetEffects row set through its object echo.
-    await dispatch({
-      key: 'change-test-campaign-targetEffects',
-      data: [{ targetName: 'ElderPaladin', effect: 'poisoned' }],
-    });
-    expect(getStore('campaign').has('targetEffects')).toBe(true);
-
-    const woke = vi.fn();
-    addStorageChangeListener('campaign', woke);
-
-    await dispatch({ key: 'change-test-campaign-targetEffects', data: null });
-
-    // Removed, never stored as null (the campaign branch's byte-unchanged law).
-    expect(getStore('campaign').has('targetEffects')).toBe(false);
-    expect(woke).toHaveBeenCalled();
   });
 });

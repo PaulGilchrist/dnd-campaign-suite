@@ -1,10 +1,10 @@
-// @maintained-by-ai 2026-11-02
+// @maintained-by-ai 2026-12-12
 // Lane: createCreatureHandlers.js control delegation (Phase 2).
 // Owned here: the assign/release write to the combatSummary row, the campaign-log
 // audit entry (repo "every automation must log"), the GM-only guard, the player-row
 // refusal, and the unknown-name validation refusal. Controller RESOLUTION
 // precedence is creatureControl.test.js; card gating is CreatureCard.control.test.jsx.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createCreatureHandlers } from './createCreatureHandlers.js';
 import storage from '../../services/ui/storage.js';
 import { addEntry } from '../../services/ui/logService.js';
@@ -24,7 +24,7 @@ vi.mock('../../services/encounters/initiativeService.js', () => ({
     removeNpc: vi.fn(), addNpc: vi.fn(), mergeCombatSummaryWithCharacters: vi.fn(),
 }));
 vi.mock('../../services/encounters/combatData.js', () => ({
-    loadCombatSummary: vi.fn(), setCombatSummaryCache: vi.fn(),
+    loadCombatSummary: vi.fn(), setCombatSummaryCacheIfCurrent: vi.fn(),
 }));
 vi.mock('../../services/combat/sessionService.js', () => ({ setSessionPhase: vi.fn(() => Promise.resolve()) }));
 vi.mock('../../services/items/autoRewardService.js', () => ({ autoAwardCombatRewards: vi.fn(() => Promise.resolve()) }));
@@ -66,6 +66,10 @@ beforeEach(() => {
     vi.clearAllMocks();
 });
 
+afterEach(() => {
+    vi.restoreAllMocks();
+});
+
 describe('handleControllerChange', () => {
     it('GM assigns an NPC to a player: row stamped, board persisted, audit logged', () => {
         const { handlers, combatSummary, setCombatSummary } = makeHandlers();
@@ -86,53 +90,26 @@ describe('handleControllerChange', () => {
         }));
     });
 
-    it('release drops the stamp and names the derived fallback (summon stays with its caster)', () => {
+    // Owner law (2026-11-11): release NEVER leaves an armed target behind —
+    // targetName drops on the SAME write that removes the stamp, so the GM or a
+    // later re-delegation always starts unarmed. The audit row names the derived
+    // fallback (a summon stays with its caster).
+    it('release drops the stamp, clears the armed target, and names the derived fallback', () => {
         const { handlers, combatSummary } = makeHandlers();
+        const fairy = combatSummary.creatures.find(c => c.name === 'Fairy');
         handlers.handleControllerChange('Fairy', 'Bob');
-        expect(combatSummary.creatures.find(c => c.name === 'Fairy').controller).toBe('Bob');
+        expect(fairy.controller).toBe('Bob');
+        fairy.targetName = 'Alice';
 
         handlers.handleControllerChange('Fairy', null);
 
-        const fairy = combatSummary.creatures.find(c => c.name === 'Fairy');
         expect(fairy.controller).toBeUndefined();
+        expect(fairy.targetName).toBeUndefined();
+        expect(storage.set).toHaveBeenLastCalledWith('combatSummary', combatSummary, campaignName);
         expect(addEntry).toHaveBeenLastCalledWith(campaignName, expect.objectContaining({
             automationType: 'control_released',
             description: 'Fairy returned to the GM (auto-controlled by Alice).',
         }));
-    });
-
-    // Owner law (2026-11-11): release clears the armed target on the SAME write —
-    // a re-delegation or the GM never inherits a stale ally-targeted arm.
-    it('release clears the armed targetName alongside the controller stamp (one write)', () => {
-        const { handlers, combatSummary, setCombatSummary } = makeHandlers();
-        handlers.handleControllerChange('Zombie', 'Bob');
-        combatSummary.creatures.find(c => c.name === 'Zombie').targetName = 'Alice';
-
-        handlers.handleControllerChange('Zombie', null);
-
-        const zombie = combatSummary.creatures.find(c => c.name === 'Zombie');
-        expect(zombie.controller).toBeUndefined();
-        expect(zombie.targetName).toBeUndefined();
-        // Both halves land on the single persisted + echoed board.
-        expect(storage.set).toHaveBeenLastCalledWith('combatSummary', combatSummary, campaignName);
-        expect(setCombatSummary).toHaveBeenLastCalledWith(expect.objectContaining({
-            creatures: expect.arrayContaining([
-                expect.not.objectContaining({ name: 'Zombie', targetName: 'Alice' }),
-            ]),
-        }));
-        const released = setCombatSummary.mock.calls.at(-1)[0].creatures.find(c => c.name === 'Zombie');
-        expect(released.targetName).toBeUndefined();
-    });
-
-    it('assign keeps an already-armed targetName untouched', () => {
-        const { handlers, combatSummary } = makeHandlers();
-        combatSummary.creatures.find(c => c.name === 'Zombie').targetName = 'Fairy';
-
-        handlers.handleControllerChange('Zombie', 'Bob');
-
-        const zombie = combatSummary.creatures.find(c => c.name === 'Zombie');
-        expect(zombie.controller).toBe('Bob');
-        expect(zombie.targetName).toBe('Fairy');
     });
 
     // Owner law (2026-11-11, MB-2 ruling extending the release law): a DIRECT
@@ -168,27 +145,23 @@ describe('handleControllerChange', () => {
         }));
     });
 
-    it('first-time assign (no prior controller) keeps the arm and logs no swap-clear row', () => {
+    // Owner law (2026-11-11, MB-2): only a DIRECT controller→controller swap
+    // clears the arm. A first-time assign (no prior controller) and a
+    // same-controller re-stamp are NOT swaps — the arm survives and no
+    // control_arm_cleared row is printed.
+    it('assigning over an armed target is not a swap: first-time assign and same-controller re-stamp keep the arm, no clear row', () => {
         const { handlers, combatSummary } = makeHandlers();
-        combatSummary.creatures.find(c => c.name === 'Zombie').targetName = 'Fairy';
+        const zombie = combatSummary.creatures.find(c => c.name === 'Zombie');
+        zombie.targetName = 'Fairy';
 
         handlers.handleControllerChange('Zombie', 'Bob');
 
-        const zombie = combatSummary.creatures.find(c => c.name === 'Zombie');
         expect(zombie.controller).toBe('Bob');
         expect(zombie.targetName).toBe('Fairy');
         expect(addEntry).toHaveBeenCalledTimes(1);
-        expect(addEntry.mock.calls.every(([, e]) => e.automationType !== 'control_arm_cleared')).toBe(true);
-    });
-
-    it('same-controller re-stamp is not a swap — the arm survives, no clear row', () => {
-        const { handlers, combatSummary } = makeHandlers();
-        handlers.handleControllerChange('Zombie', 'Bob');
-        combatSummary.creatures.find(c => c.name === 'Zombie').targetName = 'Fairy';
 
         handlers.handleControllerChange('Zombie', 'Bob');
 
-        const zombie = combatSummary.creatures.find(c => c.name === 'Zombie');
         expect(zombie.controller).toBe('Bob');
         expect(zombie.targetName).toBe('Fairy');
         expect(addEntry).toHaveBeenCalledTimes(2);
@@ -206,15 +179,16 @@ describe('handleControllerChange', () => {
         expect(setCombatSummary).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
         expect(spy).toHaveBeenCalledWith(expect.stringContaining('not a player on the tracker'));
-        spy.mockRestore();
     });
 
     it('player rows never take a controller stamp', () => {
-        const { handlers, combatSummary } = makeHandlers();
+        const { handlers, combatSummary, setCombatSummary } = makeHandlers();
 
         handlers.handleControllerChange('Alice', 'Bob');
 
         expect(combatSummary.creatures.find(c => c.name === 'Alice').controller).toBeUndefined();
+        expect(storage.set).not.toHaveBeenCalled();
+        expect(setCombatSummary).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
     });
 
@@ -226,14 +200,11 @@ describe('handleControllerChange', () => {
         expect(combatSummary.creatures.find(c => c.name === 'Zombie').controller).toBeUndefined();
         expect(storage.set).not.toHaveBeenCalled();
         expect(setCombatSummary).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
     });
 
     it('no combat summary → inert', () => {
-        const handlers = createCreatureHandlers({
-            combatSummary: null, campaignName, campaignNpcs: [], setNpcImages: vi.fn(),
-            overlays: [], setCombatSummary: vi.fn(), setActiveCreatureName: vi.fn(),
-            characters: [], isLocalhost: true, showToast: vi.fn(),
-        });
+        const { handlers } = makeHandlers({ combatSummary: null });
         expect(() => handlers.handleControllerChange('Zombie', 'Alice')).not.toThrow();
         expect(addEntry).not.toHaveBeenCalled();
     });

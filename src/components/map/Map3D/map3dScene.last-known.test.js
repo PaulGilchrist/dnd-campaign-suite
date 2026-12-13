@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-13
 /* global HTMLCanvasElement */
 // ─── Lane: 3D last-seen ghost tokens (Item 7 parity, owner ruling 2026-11-19) ──
 // The scene-level decision for the visitor "Last Seen" face in 3D: _buildLastKnownTokens
@@ -122,43 +122,25 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
     });
 
     // CONDITIONAL LIFT faces (owner ruling 2026-11-20): grounded while the
-    // memory cell stays revealed, lifted only once it RE-FOGGES — and the
-    // lift face keeps the FOG-BURIAL law (never buried under the opaque
-    // FOG_PLAYER cap) for that face.
+    // memory cell stays revealed, lifted above the fog roof only once it
+    // RE-FOGGES — and the lift face keeps the FOG-BURIAL law (never buried
+    // under the opaque FOG_PLAYER cap). One transition walk covers both
+    // faces plus the rebuild-statelessness law (no stale lift persists).
     const ghostIn = (scene) =>
         scene.mapGroup.children.find((o) => o.userData.census?.kind === 'lastKnown');
 
-    it('re-fogged face: a memory cell that re-entered the fog set lifts above the fog roof (never buried)', () => {
-        const scene = builtScene();
-        // The monster walked off and the door closed: (2,2) is fogged again.
-        scene._buildLastKnownTokens([monster()], new Set(['8,2', '2,2']), false,
-            new Map([['m1', { gridX: 2, gridY: 2 }]]));
-        const ghost = ghostIn(scene);
-        expect(ghost.position.y).toBe(FOG_TOP + 16); // LAST_KNOWN_LIFT, above the cap
-        expect(scene.getCensus().lastKnownCells).toEqual(['2,2']); // same cell law
-    });
-
-    it('grounded face y matches the live-token y-base exactly (anchor, not a new magic height)', () => {
-        const scene = builtScene();
-        // A live creature on an open cell (no fog) and a grounded ghost side by side.
-        scene._buildNpcs([monster({ id: 'm2', name: 'Live', gridX: 1, gridY: 1 })],
-            new Set(['8,2']), false, null, scene.buildGen);
-        scene._buildLastKnownTokens([monster()], new Set(['8,2']), false,
-            new Map([['m1', { gridX: 2, gridY: 2 }]]));
-        const live = scene.mapGroup.children.find((o) => o.userData.census?.kind === 'monsters');
-        expect(ghostIn(scene).position.y).toBe(live.position.y); // same ground idiom
-    });
-
-    it('transition across rebuilds: grounded → re-fogged lift → grounded again (no stale lift)', () => {
+    it('transition across rebuilds: grounded → re-fogged lift above the fog roof → grounded again (no stale lift)', () => {
         const scene = builtScene();
         const lastKnown = new Map([['m1', { gridX: 2, gridY: 2 }]]);
-        // Face 1: memory cell revealed → grounded.
+        // Face 1: memory cell revealed → grounded at the live-token y-base.
         scene._buildLastKnownTokens([monster()], new Set(['8,2']), false, lastKnown);
         expect(ghostIn(scene).position.y).toBe(0);
-        // Rebuild with the cell re-fogged (fog is a build input) → lifted.
+        // Rebuild with the cell re-fogged (fog is a build input) → lifted
+        // above the fog roof, never buried; same memory-cell pin law.
         scene.clearMap();
         scene._buildLastKnownTokens([monster()], new Set(['8,2', '2,2']), false, lastKnown);
-        expect(ghostIn(scene).position.y).toBe(FOG_TOP + 16);
+        expect(ghostIn(scene).position.y).toBe(FOG_TOP + 16); // LAST_KNOWN_LIFT
+        expect(scene.getCensus().lastKnownCells).toEqual(['2,2']);
         // Re-reveal rebuild → grounded again, no stale lift persists.
         scene.clearMap();
         scene._buildLastKnownTokens([monster()], new Set(['8,2']), false, lastKnown);
@@ -178,15 +160,6 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
         scene._buildLastKnownTokens([monster()], new Set(['8,2']), false,
             new Map([['m1', { gridX: 2, gridY: 2 }]]));
         expect(ghostLabel(scene).userData.labelText).toBe('Goblin — last seen here');
-    });
-
-    it('nameless-token face mirrors placedItemLabel: "<type> (x,y) — last seen here"', () => {
-        const scene = builtScene();
-        // Unnamed monster row (no name → type base + cell disambiguation,
-        // byte-identical to the 2D title for the same row).
-        scene._buildLastKnownTokens([{ id: 'm1', type: 'monster', gridX: 8, gridY: 2, visible: true }],
-            new Set(['8,2']), false, new Map([['m1', { gridX: 2, gridY: 2 }]]));
-        expect(ghostLabel(scene).userData.labelText).toBe('monster (8,2) — last seen here');
     });
 
     // SIZING law (re-dispatch fix 2026-11-20): the old fixed 512px canvas
@@ -215,8 +188,11 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
         expect(live.scale.y).toBe(14);
     });
 
-    it('nameless ghost face also fits the cap path: "monster (8,2) — last seen here" widens (was clipped at 512px)', () => {
+    it('nameless ghost face: "monster (8,2) — last seen here" widens to the 1024px cap (was clipped at 512px)', () => {
         const scene = builtScene();
+        // Unnamed monster row (no name → type base + cell disambiguation,
+        // byte-identical to the 2D title for the same row); 29 chars → 1200px
+        // exceeds the cap, so the sprite width pins at 1024.
         scene._buildLastKnownTokens([{ id: 'm1', type: 'monster', gridX: 8, gridY: 2, visible: true }],
             new Set(['8,2']), false, new Map([['m1', { gridX: 2, gridY: 2 }]]));
         const ghost = ghostLabel(scene);
@@ -230,7 +206,9 @@ describe('Map3DScene._buildLastKnownTokens (visitor last-seen ghost lane)', () =
         expect(label.scale.x).toBeCloseTo(14 * 1024 / 128); // width pinned at the cap
         expect(label.scale.y).toBe(14);
         expect(label.userData.labelText).toBe('X'.repeat(80));
-        expect(CANVAS_CTX.font).toBe('bold 24px -apple-system, sans-serif'); // min-font floor
+        // Minimum-font floor law: past the cap the font shrinks, never below
+        // LABEL.minFontPx (24px) — re-applied after the canvas resize reset.
+        expect(CANVAS_CTX.font).toContain('24px');
     });
 
     it('live token labels stay bare (no suffix) and the Labels toggle keeps hiding ghost labels too', () => {

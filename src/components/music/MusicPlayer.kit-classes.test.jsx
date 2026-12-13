@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-22
+// @maintained-by-ai 2026-12-13
 //
 // .ct-* design-kit convergence (tranche 4, FINAL): the Music view arrived as
 // DEAD KIT — .ct-header/.ct-title on the root with no .ct-container ancestor
@@ -112,13 +112,18 @@ describe('Music .ct-* kit classes (tranche 4 convergence)', () => {
     // Built-in face (Town): Save + Reset + Cancel.
     fireEvent.change(moodSelect, { target: { value: 'town' } });
     expect(screen.getByText('Save')).toHaveClass('ct-btn', 'ct-btn-primary');
+    // Plain tier = ct-btn with NO primary/danger modifier (toHaveClass alone
+    // would still pass if a modifier were wrongly added).
     expect(screen.getByTitle('Restore starter tracks')).toHaveClass('ct-btn');
+    expect(screen.getByTitle('Restore starter tracks')).not.toHaveClass('ct-btn-primary', 'ct-btn-danger');
     expect(screen.getByText('Cancel')).toHaveClass('ct-btn');
-    // Custom face (Crypt): Delete replaces Reset on the danger tier.
+    expect(screen.getByText('Cancel')).not.toHaveClass('ct-btn-primary', 'ct-btn-danger');
+    // Custom face (Crypt): Delete REPLACES Reset on the danger tier.
     fireEvent.change(moodSelect, { target: { value: 'custom-crypt' } });
     const del = document.querySelector('.music-editor-actions [title="Delete Crypt category"]');
     expect(del).not.toBeNull();
     expect(del).toHaveClass('ct-btn', 'ct-btn-danger');
+    expect(screen.queryByTitle('Restore starter tracks')).toBeNull();
   });
 
   it('create-category form actions ride the kit tiers; the icon-picker internals keep their pinned lane skin', () => {
@@ -126,6 +131,7 @@ describe('Music .ct-* kit classes (tranche 4 convergence)', () => {
     fireEvent.click(screen.getByTitle('Add music category'));
     expect(screen.getByText('Create')).toHaveClass('ct-btn', 'ct-btn-primary');
     expect(screen.getByText('Cancel')).toHaveClass('ct-btn');
+    expect(screen.getByText('Cancel')).not.toHaveClass('ct-btn-primary', 'ct-btn-danger');
     const picker = document.querySelector('.music-category-form .music-icon-btn');
     expect(picker).toHaveClass('music-btn');
     expect(picker).not.toHaveClass('ct-btn');

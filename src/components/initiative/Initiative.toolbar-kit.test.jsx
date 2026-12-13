@@ -1,20 +1,22 @@
-// @maintained-by-ai 2026-11-22
+// @maintained-by-ai 2026-12-13
 /* Lane — .ct-* design-kit convergence (QA backlog tranche 1, Initiative view):
  * the Initiative root carries .ct-container so the App.css kit (every rule
  * .ct-container-scoped) styles the GM control row and the loot panel. Pins the
  * button hierarchy: Clear on .ct-btn .ct-btn-danger (aria/title untouched),
- * + NPC / + Monster / Split Party / ← Prev on .ct-btn, Next → and End-Turn-era
- * primaries on .ct-btn-primary, Generate Loot on .ct-generate-btn; the Split
- * Party behavioral classes (.split-party-button[-active]) survive ALONGSIDE
- * the kit tier; the TV toggle keeps its pinned .tv-toggle-button contract
- * untouched; and the retired bespoke tokens (.clear-button, .end-turn-button,
- * the loot-button family) render zero. The empty-state twin stays kit-native
- * under the root scope (no inner .ct-container wrapper).
- * Mock block copied from Initiative.board-order.test.jsx (same seam). */
+ * + NPC / + Monster / Split Party / ← Prev on .ct-btn, Next → primary on
+ * .ct-btn-primary; the loot panel rides .ct-generate-btn for Generate, and a
+ * hydrated draft adds Clear-loot on .ct-btn-sm .ct-btn-danger + Award on
+ * .ct-btn-primary (absent draft ⇒ only the generate affordance shows). The
+ * retired bespoke tokens (.clear-button, .end-turn-button, the loot-button
+ * family) render zero. The empty-state twin stays kit-native under the root
+ * scope (no inner .ct-container wrapper). The .tv-toggle-button contract is
+ * pinned in TvToggleButton.test.jsx / Initiative.tv.test.jsx — not re-asserted
+ * here. Mock block copied from Initiative.board-order.test.jsx (same seam). */
 import { render, waitFor, act, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
 import { loadCombatSummary } from '../../services/encounters/combatData.js';
+import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 
 vi.mock('../../hooks/runtime/useSSEEqualityGuard.js', () => ({ default: (setter) => setter }));
 vi.mock('../../services/ui/utils.js', () => ({ default: { getName: (name) => name } }));
@@ -131,20 +133,27 @@ const mount = async (props = {}) => {
 
 const btn = (name, options = {}) => screen.getByRole('button', { name, ...options });
 
+// useLootHandlers hydrates a persisted draft from the campaign bucket via
+// getRuntimeValue('campaign', 'loot-draft') at mount — seed it to reach the
+// draft-dependent loot tiers (Clear-loot / Award).
+const seedLootDraft = () => getRuntimeValue.mockImplementation((bucket, key) => (
+    bucket === 'campaign' && key === 'loot-draft'
+        ? { text: 'a pouch of 25 gp', lootEntries: ['a pouch of 25 gp'], totalEncounterXp: 100 }
+        : null
+));
+
 beforeEach(() => {
     vi.clearAllMocks();
+    // clearAllMocks keeps implementations — restore the default so a seeded
+    // draft in one test never leaks into the next.
+    getRuntimeValue.mockImplementation(() => null);
     Element.prototype.scrollIntoView = vi.fn();
 });
 
 describe('Initiative — kit button hierarchy on the GM control row (tranche 1)', () => {
-    it('root carries the kit scope (.ct-container) alongside .initiative', async () => {
+    it('root rides the kit scope and the GM control row renders the pinned kit hierarchy', async () => {
         const { container } = await mount();
-        const root = container.querySelector('.initiative');
-        expect(root).toHaveClass('ct-container');
-    });
-
-    it('toolbar buttons render the correct kit variants with every label/aria/title intact', async () => {
-        await mount();
+        expect(container.querySelector('.initiative')).toHaveClass('ct-container');
         const clear = btn('Clear Initiative Board');
         expect(clear).toHaveClass('ct-btn', 'ct-btn-danger');
         expect(clear).toHaveAttribute('title', 'Clear Initiative Board');
@@ -156,20 +165,25 @@ describe('Initiative — kit button hierarchy on the GM control row (tranche 1)'
         expect(btn('Next →')).toHaveClass('ct-btn', 'ct-btn-primary');
     });
 
-    it('loot actions ride the kit tiers (generate / primary / plain / danger-sm)', async () => {
+    it('loot panel: absent draft shows only Generate; a hydrated draft rides the generate / danger-sm / primary tiers', async () => {
+        // No draft yet: the generate affordance only — there is nothing to award.
+        const first = await mount();
+        expect(btn(/Generate Loot/i)).toHaveClass('ct-generate-btn');
+        expect(screen.queryByRole('button', { name: 'Award Loot' })).toBeNull();
+        first.unmount();
+
+        seedLootDraft();
         await mount();
         expect(btn(/Generate Loot/i)).toHaveClass('ct-generate-btn');
-        // No loot drafted yet: only the generate affordance shows.
-        expect(screen.queryByRole('button', { name: 'Award Loot' })).toBeNull();
+        expect(screen.getByTitle('Clear loot suggestions')).toHaveClass('ct-btn', 'ct-btn-sm', 'ct-btn-danger');
+        expect(btn('Award Loot')).toHaveClass('ct-btn', 'ct-btn-primary');
     });
 
-    it('retired bespoke tokens render zero, and the pinned TV toggle contract survives', async () => {
+    it('retired bespoke tokens render zero on the converged kit', async () => {
         const { container } = await mount();
         expect(container.querySelector('.clear-button')).toBeNull();
         expect(container.querySelector('.end-turn-button')).toBeNull();
         expect(container.querySelectorAll('[class*="initiative-btn"]').length).toBe(0);
-        // .tv-toggle-button is a pinned behavior/DOM contract — untouched.
-        expect(container.querySelector('.tv-toggle-button')).toBeInTheDocument();
     });
 
     it('zero-subject board: the empty state rides the root kit scope (no inner .ct-container wrapper)', async () => {
@@ -181,6 +195,5 @@ describe('Initiative — kit button hierarchy on the GM control row (tranche 1)'
             expect(container.querySelector('.ct-empty-state')).toBeInTheDocument();
         });
         expect(container.querySelector('.ct-empty-state .ct-container')).toBeNull();
-        expect(container.querySelector('.initiative')).toHaveClass('ct-container');
     });
 });

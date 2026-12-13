@@ -1,18 +1,23 @@
-// @maintained-by-ai 2026-11-11
-// @improved-by-ai
+// @maintained-by-ai 2026-12-13
 // Staged-damage guard seam (hit-popup-backdrop-void-guard, 2026-11-11; the
-// shared-Popup dismissal law of 2026-11-16 routes dismissable={false} exactly
-// at this face). While a HIT popup stages Done-gated damage, the backdrop AND
-// Escape must never dismiss it and the staged damage must never void silently.
-// Pins:
-//   • backdrop click with staged damage → popup stays open, onClose NOT called,
-//     zero dice-roll-done dispatches; a later Done applies normally.
-//   • Escape with staged damage → equally inert (no plain-onClose void).
-//   • the explicit "Cancel attack" row logs an honest attack_cancelled row
-//     (naming the attack) and closes with ZERO dice-roll-done dispatches.
-//   • nothing staged → footer Done, no Cancel row, "click to dismiss" hint —
-//     and the hint is now TRUE: Escape/pure backdrop route to the same
-//     close-only handler Done already uses (zero dispatch, zero log rows).
+// shared-Popup dismissal law of 2026-11-16 routes dismissable={!showsOwnDone}
+// exactly at this face). While a HIT popup stages Done-gated damage, the shared
+// Popup is marked dismissable={false}: backdrop AND Escape stay inert, the
+// footer Done is suppressed, and Done (apply) + Cancel attack (honest
+// attack_cancelled row, zero damage, plus the attack-staged-cancelled chain
+// signal) are the ONLY exits — a stray click or key can never silently void the
+// staged damage. Every OTHER face (plain hits, auto-misses, string refusals)
+// rides the modal-family law: Escape/pure-backdrop route to the same
+// close-only handler Done already uses, and the "click to dismiss" hint is TRUE.
+//
+// Coverage split — do NOT duplicate here:
+//   • popup.test.jsx — shared Popup dismissal mechanics (drag guard, both
+//     Escape lanes, guarded-face inertness) with the hook driven directly.
+//   • close-behavior — Done dispatch payloads and damage-type choices.
+//   • footer-button-names — byte-exact footer labels via exact-name locators.
+// This file pins only the AttackResultPopup WIRING: which faces are guarded,
+// the honest Cancel row + its chain event, dismiss-hint honesty, and the
+// pure-close routing of every dismiss-safe face.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import AttackResultPopup from './AttackResultPopup.jsx';
@@ -32,6 +37,7 @@ vi.mock('../../services/ui/logService.js', () => ({
 }));
 
 const AUTO_DAMAGE = { name: 'Scimitar', formula: '1d6 + 2', damageType: 'Slashing', source: 'Goblin 1', targetName: 'Wild_Sage_Druid' };
+const STRING_REFUSAL = '<div class="mc-no-target-refusal"><h3>No Target</h3><p>No attack rolled, nothing spent.</p></div>';
 
 function attackPopup(overrides = {}) {
   return {
@@ -61,15 +67,32 @@ function renderPopup(popupHtml, props = {}) {
   );
 }
 
+const overlayEl = () => screen.getByTestId('popup-overlay');
+const panelEl = () => overlayEl().querySelector('.popup-modal');
+
+// Real-browser gestures: a backdrop dismissal is mousedown+click on the overlay;
+// Escape is a keydown inside the panel (where the shared handler listens).
+const dismissVia = {
+  backdrop: () => { fireEvent.mouseDown(overlayEl()); fireEvent.click(overlayEl()); },
+  escape: () => { fireEvent.keyDown(panelEl(), { key: 'Escape' }); },
+};
+
 let captured = [];
+let chainCancelled = [];
 let removeCapture = null;
 
 beforeEach(() => {
   vi.clearAllMocks();
   captured = [];
-  const handler = (e) => captured.push(e.detail);
-  window.addEventListener('dice-roll-done', handler);
-  removeCapture = () => window.removeEventListener('dice-roll-done', handler);
+  chainCancelled = [];
+  const onRollDone = (e) => captured.push(e.detail);
+  const onChainCancel = (e) => chainCancelled.push(e.detail);
+  window.addEventListener('dice-roll-done', onRollDone);
+  window.addEventListener('attack-staged-cancelled', onChainCancel);
+  removeCapture = () => {
+    window.removeEventListener('dice-roll-done', onRollDone);
+    window.removeEventListener('attack-staged-cancelled', onChainCancel);
+  };
 });
 
 afterEach(() => {
@@ -78,165 +101,86 @@ afterEach(() => {
 });
 
 describe('AttackResultPopup staged-damage guard', () => {
-  describe('backdrop with staged damage', () => {
-    it('does NOT dismiss: backdrop click leaves the popup open, closes nothing, dispatches nothing', () => {
-      renderPopup(attackPopup({ autoDamage: AUTO_DAMAGE }));
+  it.each([
+    { via: 'backdrop', label: 'a backdrop click' },
+    { via: 'escape', label: 'an Escape press' },
+  ])('staged face stays inert on $label: popup stays open with both exits, nothing dispatched or logged — and Done still commits afterwards', ({ via }) => {
+    renderPopup(attackPopup({ autoDamage: AUTO_DAMAGE }));
 
-      fireEvent.click(screen.getByTestId('popup-overlay'));
+    dismissVia[via]();
 
-      expect(onClose).not.toHaveBeenCalled();
-      expect(captured).toHaveLength(0);
-      expect(addEntry).not.toHaveBeenCalled();
-      // The staged popup is still fully mounted with both exits.
-      expect(screen.getByRole('button', { name: /Done/i })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Cancel attack/i })).toBeInTheDocument();
-    });
+    // Inert: no close, no dispatch, no log row — the staged damage was not voided.
+    expect(onClose).not.toHaveBeenCalled();
+    expect(captured).toHaveLength(0);
+    expect(addEntry).not.toHaveBeenCalled();
+    // The popup is still fully mounted with both honest exits.
+    expect(screen.getByRole('button', { name: /Done/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Cancel attack/i })).toBeInTheDocument();
 
-    it('pressing Done after a backdrop click still applies the damage (one dispatch, then close)', () => {
-      renderPopup(attackPopup({ autoDamage: AUTO_DAMAGE }));
-
-      fireEvent.click(screen.getByTestId('popup-overlay'));
-      fireEvent.click(screen.getByRole('button', { name: /Done/i }));
-
-      expect(captured).toHaveLength(1);
-      expect(captured[0]).toEqual({ autoDamage: AUTO_DAMAGE, isCrit: undefined, hit: true });
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
-
-    it('pressing Escape is equally inert: no silent void of the staged damage', () => {
-      renderPopup(attackPopup({ autoDamage: AUTO_DAMAGE }));
-
-      fireEvent.keyDown(screen.getByTestId('popup-overlay').querySelector('.popup-modal'), { key: 'Escape' });
-
-      expect(onClose).not.toHaveBeenCalled();
-      expect(captured).toHaveLength(0);
-      expect(addEntry).not.toHaveBeenCalled();
-      // Both honest exits still mounted, and a later Done still applies.
-      expect(screen.getByRole('button', { name: /Cancel attack/i })).toBeInTheDocument();
-      fireEvent.click(screen.getByRole('button', { name: /Done/i }));
-      expect(captured).toHaveLength(1);
-      expect(onClose).toHaveBeenCalledTimes(1);
-    });
-
-    it('a full mousedown+click on the backdrop is inert too (useModalDismiss drag law cannot fire)', () => {
-      renderPopup(attackPopup({ autoDamage: AUTO_DAMAGE }));
-
-      const overlay = screen.getByTestId('popup-overlay');
-      fireEvent.mouseDown(overlay);
-      fireEvent.click(overlay);
-
-      expect(onClose).not.toHaveBeenCalled();
-      expect(captured).toHaveLength(0);
-      expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('shows no "click to dismiss" hint on the staged face (the hint would lie)', () => {
-      renderPopup(attackPopup({ autoDamage: AUTO_DAMAGE }));
-      expect(screen.queryByText('click to dismiss')).not.toBeInTheDocument();
-    });
+    // Recovery: Done still applies the staged damage exactly once, then closes.
+    fireEvent.click(screen.getByRole('button', { name: /Done/i }));
+    expect(captured).toHaveLength(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  describe('explicit Cancel attack', () => {
-    it('logs an honest attack_cancelled row naming the attack and closes with zero damage dispatch', () => {
-      renderPopup(attackPopup({ autoDamage: AUTO_DAMAGE }));
+  it('Cancel attack logs the honest attack_cancelled row (naming attack + target), fires the chain-cancel signal, and closes with zero damage dispatch', () => {
+    renderPopup(attackPopup({ autoDamage: AUTO_DAMAGE }));
 
-      fireEvent.click(screen.getByRole('button', { name: /Cancel attack/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Cancel attack/i }));
 
-      expect(addEntry).toHaveBeenCalledTimes(1);
-      const [campaign, entry] = addEntry.mock.calls[0];
-      expect(campaign).toBe('test-campaign');
-      expect(entry).toMatchObject({
-        type: 'automation',
-        automationType: 'attack_cancelled',
-        reason: 'staged_damage_cancelled',
-        characterName: 'Goblin 1',
-        abilityName: 'Scimitar',
-      });
-      expect(entry.description).toContain('Scimitar');
-      expect(entry.description).toContain('Wild_Sage_Druid');
-      // Zero damage applied — nothing rides the dice-roll-done lane.
-      expect(captured).toHaveLength(0);
-      expect(onClose).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    const [campaign, entry] = addEntry.mock.calls[0];
+    expect(campaign).toBe('test-campaign');
+    expect(entry).toMatchObject({
+      type: 'automation',
+      automationType: 'attack_cancelled',
+      reason: 'staged_damage_cancelled',
+      characterName: 'Goblin 1',
+      abilityName: 'Scimitar',
     });
+    expect(entry.description).toContain('Scimitar');
+    expect(entry.description).toContain('Wild_Sage_Druid');
+    // The Extra Attack chain watcher's cancel signal rides the honest names —
+    // this is the emitter half of the contract (the watcher half is pinned in
+    // useExtraAttackChain.test.jsx, which dispatches the event synthetically).
+    expect(chainCancelled).toEqual([{ characterName: 'Goblin 1', attackName: 'Scimitar' }]);
+    // Zero damage applied — nothing rides the dice-roll-done lane.
+    expect(captured).toHaveLength(0);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  describe('nothing staged (dismissal-safe face)', () => {
-    it('plain hit popup: no Cancel row, footer Done present, dismiss hint stays and is TRUE', () => {
-      renderPopup(attackPopup());
+  it('the "click to dismiss" hint mirrors the guard: absent on the staged face (it would lie), present on a dismiss-safe face', () => {
+    const { unmount } = renderPopup(attackPopup({ autoDamage: AUTO_DAMAGE }));
+    expect(screen.queryByText('click to dismiss')).not.toBeInTheDocument();
+    unmount();
 
-      expect(screen.queryByRole('button', { name: /Cancel attack/i })).not.toBeInTheDocument();
-      expect(screen.getByText('click to dismiss')).toBeInTheDocument();
+    renderPopup(attackPopup());
+    expect(screen.getByText('click to dismiss')).toBeInTheDocument();
+  });
 
-      // Pure backdrop click closes via the SAME close-only handler the footer
-      // Done uses — zero dice-roll-done dispatch, zero attack_cancelled rows.
-      const overlay = screen.getByTestId('popup-overlay');
-      fireEvent.mouseDown(overlay);
-      fireEvent.click(overlay);
-      expect(onClose).toHaveBeenCalledTimes(1);
-      expect(captured).toHaveLength(0);
-      expect(addEntry).not.toHaveBeenCalled();
+  // Every face with nothing pending shows the Cancel-free, dismissable chrome:
+  // all three exits route to the SAME close-only handler Done uses — one close,
+  // zero dispatches, zero log rows, and no Cancel row anywhere.
+  const DISMISS_FACES = [
+    { face: 'plain hit', popup: () => attackPopup() },
+    { face: 'auto-miss carrying autoDamage', popup: () => attackPopup({ rolls: [1], hit: false, isAutoMiss: true, autoDamage: AUTO_DAMAGE }) },
+    { face: 'string refusal', popup: () => STRING_REFUSAL },
+  ];
+  const DISMISS_EXITS = [
+    { exit: 'footer Done', run: () => fireEvent.click(screen.getByRole('button', { name: /Done/i })) },
+    { exit: 'Escape', run: dismissVia.escape },
+    { exit: 'backdrop click', run: dismissVia.backdrop },
+  ];
 
-      // Footer Done likewise closes without dispatch or a cancel row.
-      onClose.mockClear();
-      fireEvent.click(screen.getByRole('button', { name: /Done/i }));
-      expect(onClose).toHaveBeenCalledTimes(1);
-      expect(captured).toHaveLength(0);
-      expect(addEntry).not.toHaveBeenCalled();
-    });
+  describe.each(DISMISS_FACES)('dismiss-safe face: $face', ({ popup }) => {
+    it.each(DISMISS_EXITS)('$exit closes exactly once with zero dispatch, zero log rows, no Cancel row', ({ run }) => {
+      renderPopup(popup());
 
-    it('plain hit popup: Escape closes with zero dispatch and zero log rows', () => {
-      renderPopup(attackPopup());
-
-      fireEvent.keyDown(screen.getByTestId('popup-overlay').querySelector('.popup-modal'), { key: 'Escape' });
-
-      expect(onClose).toHaveBeenCalledTimes(1);
-      expect(captured).toHaveLength(0);
-      expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('a drag that started inside the panel never dismisses', () => {
-      renderPopup(attackPopup());
-
-      fireEvent.mouseDown(screen.getByTestId('popup-overlay').querySelector('.popup-modal'));
-      fireEvent.click(screen.getByTestId('popup-overlay'));
-
-      expect(onClose).not.toHaveBeenCalled();
-      expect(captured).toHaveLength(0);
-    });
-
-    it('string refusal face (no pending apply): Done still exits (no regression)', () => {
-      renderPopup('<div class="mc-no-target-refusal"><h3>No Target</h3><p>No attack rolled, nothing spent.</p></div>');
-
-      fireEvent.click(screen.getByRole('button', { name: /Done/i }));
-      expect(onClose).toHaveBeenCalledTimes(1);
-      expect(captured).toHaveLength(0);
-      expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('string refusal face: Escape closes with zero dispatch and zero log rows', () => {
-      renderPopup('<div class="mc-no-target-refusal"><h3>No Target</h3></div>');
-
-      fireEvent.keyDown(screen.getByTestId('popup-overlay').querySelector('.popup-modal'), { key: 'Escape' });
+      run();
 
       expect(onClose).toHaveBeenCalledTimes(1);
       expect(captured).toHaveLength(0);
       expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('string refusal face: pure backdrop click closes with zero dispatch and zero log rows', () => {
-      renderPopup('<div class="mc-no-target-refusal"><h3>No Target</h3></div>');
-
-      const overlay = screen.getByTestId('popup-overlay');
-      fireEvent.mouseDown(overlay);
-      fireEvent.click(overlay);
-
-      expect(onClose).toHaveBeenCalledTimes(1);
-      expect(captured).toHaveLength(0);
-      expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('auto-miss carrying autoDamage stages nothing: no Cancel row', () => {
-      renderPopup(attackPopup({ rolls: [1], hit: false, isAutoMiss: true, autoDamage: AUTO_DAMAGE }));
       expect(screen.queryByRole('button', { name: /Cancel attack/i })).not.toBeInTheDocument();
     });
   });

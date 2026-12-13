@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-09
+// @maintained-by-ai 2026-12-13
 // FW 2026-11-09 improve — BOARD ORDER LAW at the mount seam (component face of
 // sseHandlers.board-order.test.js): a fresh mount hydration must RENDER the card
 // row in the exact array order the Next-walk steps through (sortCreaturesForBoard:
@@ -155,10 +155,13 @@ describe('Initiative mount — rendered row == walker order', () => {
         expect(drawnCards()).toEqual(RENDER_ORDER);
 
         // 2. The mirror POSTed to the server is the SAME array order (the adoption-
-        //    side echo and every later walker read see one order, not two).
+        //    side echo and every later walker read see one order, not two), and the
+        //    away flag travels with the row — park-last is only durable for later
+        //    re-sorts/sweeps if Bo stays marked away in the stored bytes.
         const boardWrites = storage.set.mock.calls.filter(([key]) => key === 'combatSummary');
         const mirror = boardWrites[boardWrites.length - 1][1];
         expect(mirror.creatures.map(c => c.name)).toEqual(RENDER_ORDER);
+        expect(mirror.creatures.at(-1)).toMatchObject({ away: true });
 
         // 3. The REAL Next-walk over that mirror visits exactly the drawn order,
         //    left-to-right, wrap included (away Bo never visited).

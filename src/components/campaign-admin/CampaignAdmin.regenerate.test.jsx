@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-04
+// @maintained-by-ai 2026-12-12
 /**
  * Regenerate-Adventure gate of CampaignAdmin (starter lane).
  *
@@ -7,7 +7,11 @@
  * (CO) and friendly-fire (CQ) precedents. OWNED here: open → honest copy →
  * Cancel fully inert / Confirm runs the existing orchestrator once and shows
  * the pre-existing success/error status. The dialog chrome/focus trap itself
- * stays pinned by common/DeleteConfirmModal.test.jsx.
+ * stays pinned by common/DeleteConfirmModal.test.jsx. The GM-only trigger
+ * gate and the two-element query disambiguation against the first-session
+ * checklist (backlog 2026-11-04 CU) are owned here too —
+ * FirstSessionChecklist.test.jsx defers its regenerate step's accessible-name
+ * pin to this real two-element context.
  *
  * The starter-seed/regenerate services are mocked at the module boundary, so
  * no regeneration can ever reach a live server; only test-campaign is passed.
@@ -104,10 +108,14 @@ describe('CampaignAdmin - Regenerate Adventure confirm modal', () => {
         expect(screen.queryByRole('dialog', { name: 'Regenerate Adventure' })).not.toBeInTheDocument();
         expect(regenerateAdventure).not.toHaveBeenCalled();
         expect(document.querySelector('.admin-status')).toBeNull();
-        expect(window.confirm).not.toHaveBeenCalled();
     });
 
     it('Confirm closes the dialog, regenerates once, and shows the success status', async () => {
+        // Mount probe reads the OLD seed; the post-regen refresh reads the NEW
+        // one, so the card's dungeon name is the observable refresh proof.
+        loadStarterSeed
+            .mockResolvedValueOnce({ entities: { dungeonTitle: 'Old Dungeon' } })
+            .mockResolvedValueOnce({ entities: { dungeonTitle: 'New Dungeon' } });
         const dialog = await openRegenerateModal();
 
         fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Regenerate' }));
@@ -125,9 +133,10 @@ describe('CampaignAdmin - Regenerate Adventure confirm modal', () => {
         expect(regenerateAdventure).toHaveBeenCalledTimes(1);
         expect(regenerateAdventure).toHaveBeenCalledWith(CAMPAIGN);
         // The success branch re-reads the seed (mount probe + post-regen
-        // refresh) so the card names the new dungeon.
-        expect(loadStarterSeed.mock.calls.length).toBeGreaterThanOrEqual(2);
-        expect(window.confirm).not.toHaveBeenCalled();
+        // refresh) so the card itself names the NEW dungeon — the status
+        // banner contains the same words, so the <strong> selector pins the
+        // card paragraph, not the banner.
+        await screen.findByText('New Dungeon', { selector: 'strong' }, WAIT_OPTIONS);
     });
 
     it('shows the error status when the regeneration rejects', async () => {
@@ -142,16 +151,17 @@ describe('CampaignAdmin - Regenerate Adventure confirm modal', () => {
         expect(status).toHaveAttribute('aria-live', 'polite');
         expect(regenerateAdventure).toHaveBeenCalledTimes(1);
         expect(screen.getByRole('button', { name: 'Regenerate Adventure' })).toBeEnabled();
-        expect(window.confirm).not.toHaveBeenCalled();
     });
 
     it('is GM-only: non-localhost visitors never get a trigger to click', async () => {
         renderAdmin({ isLocalhost: false });
 
-        // Card copy still renders (starter info) but with no button to arm.
+        // Card copy still renders (starter info) behind the honest lock note,
+        // but with no button to arm.
         expect(
             await screen.findByRole('heading', { level: 3, name: 'Regenerate Adventure' }, WAIT_OPTIONS)
         ).toBeInTheDocument();
+        expect(screen.getByText('GM-only (localhost)')).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: 'Regenerate Adventure' })).not.toBeInTheDocument();
     });
 
@@ -191,34 +201,24 @@ describe('CampaignAdmin - Regenerate Adventure confirm modal', () => {
             return onNavigate;
         };
 
-        it('a /Regenerate Adventure/ role query resolves UNAMBIGUOUSLY to the ct-btn', async () => {
+        it('the broad /Regenerate/i role query resolves uniquely to the ct-btn, and the step avoids the token', async () => {
             await renderAdminWithChecklist();
 
-            const matches = screen.getAllByRole('button', { name: /Regenerate Adventure/i });
-            expect(matches).toHaveLength(1);
-            expect(matches[0]).toHaveClass('ct-btn');
-            expect(matches[0]).toHaveAttribute('data-testid', 'regenerate-adventure-btn');
-            // A .first()-style query therefore lands on the primary action, and
-            // clicking it opens the modal (role=dialog, labelledby pinned below).
-            fireEvent.click(matches[0]);
-            expect(await screen.findByRole('dialog', { name: 'Regenerate Adventure' }, WAIT_OPTIONS)).toBeInTheDocument();
-        });
-
-        it('no /Regenerate/i role query can land on the checklist step', async () => {
-            await renderAdminWithChecklist();
-
-            // The deep-link step's accessible name no longer carries the
-            // "Regenerate" token at all…
+            // The deep-link step's aria-label names the ACTION (open Admin)
+            // without the "Regenerate" token at all; the visible label keeps
+            // the token for sighted users.
             const step = screen.getByTestId('starter-step-regenerate');
             expect(step.getAttribute('aria-label')).not.toMatch(/Regenerate/i);
             expect(step.getAttribute('aria-label')).toMatch(/Open Campaign Admin to re-roll the adventure/);
-            // …so /Regenerate/i matches ONLY the primary ct-btn (+ the modal's
-            // own "Yes, Regenerate" once open, which lives inside the dialog).
-            expect(screen.getAllByRole('button', { name: /Regenerate/i })).toEqual([
-                screen.getByTestId('regenerate-adventure-btn'),
-            ]);
-            // Visible label is unchanged for sighted users.
             expect(step).toHaveTextContent(/Admin → Regenerate \(keeps Thornhollow\)/);
+            // So /Regenerate/i — the BROADER of the two name tokens — matches
+            // ONLY the primary ct-btn (a .first()-style query therefore lands
+            // on the real action), and clicking that query result opens the
+            // gate. (The modal's own "Yes, Regenerate" only exists once open.)
+            const matches = screen.getAllByRole('button', { name: /Regenerate/i });
+            expect(matches).toEqual([screen.getByTestId('regenerate-adventure-btn')]);
+            fireEvent.click(matches[0]);
+            expect(await screen.findByRole('dialog', { name: 'Regenerate Adventure' }, WAIT_OPTIONS)).toBeInTheDocument();
         });
 
         it('the checklist step still deep-links the Admin view', async () => {

@@ -1,8 +1,10 @@
-// @maintained-by-ai 2026-11-21
+// @maintained-by-ai 2026-12-13
 // Contract tests for the browser tab title derivation in ./config.js
 // (backlog KKK 2026-11-21): the tab must always answer "which campaign is
 // this?" with a "<campaign> — <view>" pattern while a campaign is mounted,
-// and stay neutral (app name) on the campaign-select screen.
+// and stay neutral (app name) on the campaign-select screen. Each test pins
+// one distinct branch of getDocumentTitle; the all-views loop below is the
+// only place view titles are enumerated (property-based, no duplicated list).
 import { describe, it, expect } from 'vitest';
 import { APP_TITLE, VIEWS, getDocumentTitle } from './config.js';
 import { VIEW_LABELS } from '../services/ui/sidebarNav.js';
@@ -26,13 +28,18 @@ describe('getDocumentTitle', () => {
     })).toBe(APP_TITLE);
   });
 
-  it('should prefix the campaign name to the sidebar label of the active view', () => {
-    expect(getDocumentTitle({ campaignName: CAMPAIGN, activeView: 'initiative' }))
-      .toBe('test-campaign — Initiative');
-    expect(getDocumentTitle({ campaignName: CAMPAIGN, activeView: 'mapsManager' }))
-      .toBe('test-campaign — Maps');
-    expect(getDocumentTitle({ campaignName: CAMPAIGN, activeView: 'campaignLog' }))
-      .toBe('test-campaign — Log');
+  it('should give every sidebar view a "<campaign> — <label>" title derived from VIEW_LABELS (F13: one label per view)', () => {
+    // No characterName passed: even the sheet view falls back to its label.
+    // The label law: the tab title is DERIVED FROM THE SIDEBAR config — the
+    // old duplicated list (SIDEBAR_BUTTONS) drifted ("Encounter" vs the
+    // sidebar's "Encounters") and was deleted; the hard-coded pin below
+    // guards against that class of regression (a second, divergent list).
+    Object.entries(VIEW_LABELS).forEach(([view, { label }]) => {
+      expect(getDocumentTitle({ campaignName: CAMPAIGN, activeView: view }))
+        .toBe(`${CAMPAIGN} — ${label}`);
+    });
+    expect(getDocumentTitle({ campaignName: CAMPAIGN, activeView: 'encounter' }))
+      .toBe('test-campaign — Encounters');
   });
 
   it('should name the open character on the sheet view and fall back to its label without one', () => {
@@ -49,32 +56,6 @@ describe('getDocumentTitle', () => {
     // handleCampaignSelect drops activeView before the new roster re-arms it.
     expect(getDocumentTitle({ campaignName: CAMPAIGN, activeView: null }))
       .toBe('test-campaign');
-  });
-
-  it('should never render a bare character name or CharSheets-alone while a campaign is mounted', () => {
-    const views = Object.keys(VIEW_LABELS);
-    const titles = views.map(view => getDocumentTitle({
-      campaignName: CAMPAIGN,
-      activeView: view,
-      characterName: 'Aragorn',
-    }));
-    titles.forEach(title => {
-      expect(title.startsWith(`${CAMPAIGN} — `)).toBe(true);
-    });
-    expect(titles).not.toContain(APP_TITLE);
-  });
-
-  it('should give every sidebar view a "<campaign> — <label>" title (F13: one label per view)', () => {
-    // No characterName passed: even the sheet view falls back to its label.
-    // The label law: the tab title is DERIVED FROM THE SIDEBAR config — the
-    // old duplicated list (SIDEBAR_BUTTONS) drifted ("Encounter" vs the
-    // sidebar's "Encounters") and was deleted.
-    Object.entries(VIEW_LABELS).forEach(([view, { label }]) => {
-      expect(getDocumentTitle({ campaignName: CAMPAIGN, activeView: view }))
-        .toBe(`${CAMPAIGN} — ${label}`);
-    });
-    expect(getDocumentTitle({ campaignName: CAMPAIGN, activeView: 'encounter' }))
-      .toBe('test-campaign — Encounters');
   });
 
   it('should follow the visitor nav label where one exists (F13: visitor "Map")', () => {

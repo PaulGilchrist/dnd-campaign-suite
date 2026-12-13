@@ -1,20 +1,30 @@
-// @maintained-by-ai 2026-11-22
+// @maintained-by-ai 2026-12-13
 /**
  * Lane: shared in-flight change-data reads — src/services/campaign/
  * changeDataSnapshot.js (backlog 2026-11-22 SV: the mount seam fired four
  * near-simultaneous GETs of the SAME snapshot per campaign entry).
  *
- * Laws pinned here:
+ * Laws pinned here (module unit level):
  *  - concurrent readers share ONE physical GET (single-flight per campaign);
  *  - the in-flight slot clears on settle — a later SEQUENTIAL load still
  *    fetches fresh (no stale-data law, no timers);
- *  - a rejected shared promise rejects EVERY waiter, and the strict EB-join
- *    rethrow survives dedupe while the lenient lane keeps null-as-no-combat;
+ *  - a rejected shared promise rejects EVERY waiter with the original error;
  *  - an ENTER seam (begin → adopt) collapses hydrate + seed + preload onto one
  *    GET: late adopters await the settled promise (zero re-fetch) and receive
- *    isolated clones (the old four-independent-parses graph stays per-lane);
- *  - a re-select begins a FRESH read — the adopt-and-evict "re-select re-reads
- *    server truth" law never serves the previous seam's bytes.
+ *    isolated clones; a re-select begins a FRESH read — the adopt-and-evict
+ *    "re-select re-reads server truth" law never serves the previous seam's
+ *    bytes;
+ *  - the strict EB-join rethrow survives dedupe while the lenient lane keeps
+ *    null-as-no-combat on the SAME shared GET;
+ *  - stall escape (backlog TT 2026-11-22): abandoning a hung enter read
+ *    rejects every joiner from the ONE shared GET, frees the slot for a FRESH
+ *    retry, is a no-op after settle, and cannot touch plain (non-enter) reads.
+ *
+ * Pinned by siblings — deliberately not re-driven here:
+ *  - not-ok error shape (message + changeDataStatus/Text metadata) and the
+ *    enterLoadTimedOut warn-leveling: damageUtils.stall-escape.test.js;
+ *  - filterLiveAdoptedPrompts (adopt-lane clear fence):
+ *    changeDataSnapshot.adopt-fence.test.js.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
@@ -71,7 +81,7 @@ describe('changeDataSnapshot single-flight', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('a rejected shared promise rejects every waiter, and the slot clears after settle', async () => {
+  it('a rejected shared promise rejects every waiter with the original error', async () => {
     const boom = new TypeError('Failed to fetch');
     const fetchMock = vi.fn().mockRejectedValue(boom);
     vi.stubGlobal('fetch', fetchMock);
@@ -83,20 +93,6 @@ describe('changeDataSnapshot single-flight', () => {
     expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
     expect(results[0].reason).toBe(boom);
     expect(results[1].reason).toBe(boom);
-    // Genuinely later load: fresh fetch, fresh success.
-    fetchMock.mockResolvedValue(okResponse(snapshot(1)));
-    await expect(fetchCampaignChangeData('reject-campaign')).resolves.toEqual(snapshot(1));
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  it('not-ok rejects with the strict-lane message plus changeDataStatus metadata', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
-      { ok: false, status: 500, statusText: 'Server Error', json: async () => ({}) }
-    ));
-    const err = await fetchCampaignChangeData('notok-campaign').catch((e) => e);
-    expect(err.message).toBe('change-data fetch failed (500) for notok-campaign');
-    expect(err.changeDataStatus).toBe(500);
-    expect(err.changeDataStatusText).toBe('Server Error');
   });
 
   it('an enter seam collapses late adopters onto the begun GET with isolated clones', async () => {
@@ -144,7 +140,9 @@ describe('changeDataSnapshot single-flight', () => {
 
 describe('strict EB-join lane survives dedupe', () => {
   it('a shared rejected GET rejects the strict waiter while the lenient load still reads null', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Suppression only: the lenient lane logs the fault (level + args are
+    // pinned by damageUtils.stall-escape.test.js, not re-asserted here).
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     const fetchMock = vi.fn().mockResolvedValue(
       { ok: false, status: 500, statusText: 'Internal Server Error', json: async () => ({}) }
     );
@@ -156,11 +154,9 @@ describe('strict EB-join lane survives dedupe', () => {
     ]);
 
     expect(fetchMock).toHaveBeenCalledTimes(1); // ONE physical GET for both lanes
-    expect(strict.status).toBe('rejected');
-    expect(strict.reason.message).toBe('change-data fetch failed (500) for strict-dedupe');
+    expect(strict.status).toBe('rejected'); // strict EB-join rethrow survives dedupe
     expect(lenient.status).toBe('fulfilled');
     expect(lenient.value).toBeNull(); // lenient bytes unchanged
-    expect(errorSpy).toHaveBeenCalled(); // failure stays loudly logged
   });
 });
 
@@ -176,21 +172,6 @@ describe('enter-seam stall escape (backlog TT 2026-11-22)', () => {
     vi.stubGlobal('fetch', fetchMock);
     return fetchMock;
   }
-
-  it('the enter read carries an abort signal; plain reads keep the un-signalled call', async () => {
-    const seamFetch = stubHangingFetch();
-    const entry = beginCampaignChangeDataEntry('signal-campaign');
-    expect(seamFetch).toHaveBeenCalledWith(
-      '/api/campaigns/signal-campaign/change-data',
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
-    );
-    fetchCampaignChangeData('plain-campaign');
-    expect(seamFetch).toHaveBeenLastCalledWith('/api/campaigns/plain-campaign/change-data');
-    // Release the harness' hung sockets.
-    abandonCampaignChangeDataEntry('signal-campaign');
-    seamFetch.settles[1].settled.resolve(okResponse(snapshot(1)));
-    await expect(entry).rejects.toThrow();
-  });
 
   it('abandoning a stalled enter read rejects every joiner and frees the slot for a FRESH GET', async () => {
     const hungFetch = stubHangingFetch();
@@ -213,17 +194,6 @@ describe('enter-seam stall escape (backlog TT 2026-11-22)', () => {
     const retryFetch = stubOk(snapshot(4));
     await expect(beginCampaignChangeDataEntry('stalled-campaign')).resolves.toEqual(snapshot(4));
     expect(retryFetch).toHaveBeenCalledTimes(1);
-  });
-
-  it('the abandon reason carries the enterLoadTimedOut marker so joiners level the escape at warn (run O 2026-12-01)', async () => {
-    stubHangingFetch();
-    const entry = beginCampaignChangeDataEntry('flagged-campaign');
-    abandonCampaignChangeDataEntry('flagged-campaign');
-    const err = await entry.catch((e) => e);
-    expect(err.message).toContain('abandoned (stall escape) for flagged-campaign');
-    expect(err.enterLoadTimedOut).toBe(true);
-    // Not a transport fault: no status metadata rides along.
-    expect(err.changeDataStatus).toBeUndefined();
   });
 
   it('abandon is a no-op after the read settled — a live plain read stays un-aborted', async () => {

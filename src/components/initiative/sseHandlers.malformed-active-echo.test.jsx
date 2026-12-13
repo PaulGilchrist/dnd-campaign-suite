@@ -1,11 +1,14 @@
-// @maintained-by-ai 2026-11-02
+// @maintained-by-ai 2026-12-12
 // Malformed activeCreatureName echo guard (bug-zero-creature-initiative-null-name):
 // the pre-fix zero-creature mount POSTed an unwrapped {} body, so the server stored
 // {} under activeCreatureName and its SSE echo reached handleActiveCreatureNameChange
 // as an OBJECT — poisoning the round gate with "1:[object Object]" and crashing
-// expireStaleEffects (targetName.toLowerCase is not a function). The handler must now
+// expireStaleEffects (targetName.toLowerCase is not a function). The handler must
 // drop truthy non-string echoes; null/undefined remain legitimate sentinels already
-// dropped at dispatch (event.data == null). Structure mirrors sseHandlers-main.test.jsx.
+// dropped at dispatch (event.data == null).
+// Scope note: the legitimate-string positive path is pinned (more strongly) in
+// sseHandlers-main.test.jsx, and the nullish-at-dispatch-door drop is pinned in
+// sseHandlers.cleared-board-retire.test.js — do not re-add them here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createSseEventHandler } from './sseHandlers.js';
 import * as combatData from '../../services/encounters/combatData.js';
@@ -44,6 +47,7 @@ describe('handleActiveCreatureNameChange malformed echo guard', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        // Explicit per-test defaults (determinism — mirrors sseHandlers-main.test.jsx).
         combatData.getActiveCreatureName.mockReturnValue(null);
         combatData.getCombatSummary.mockReturnValue(null);
         expirations.applyTurnStartEffects.mockResolvedValue(undefined);
@@ -83,6 +87,7 @@ describe('handleActiveCreatureNameChange malformed echo guard', () => {
             await handler(activeEvent({}));
             expect(refs.activeCreatureNameRef.current).toBe('Alice');
             expect(mocks.setActiveCreatureNameG).not.toHaveBeenCalled();
+            expect(combatData.setCombatSummaryCache).not.toHaveBeenCalled();
             expect(expirations.expireStaleEffects).not.toHaveBeenCalled();
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
             expect(refs.lastAppliedTurnStartCreatureRef.current).toBeNull();
@@ -92,23 +97,5 @@ describe('handleActiveCreatureNameChange malformed echo guard', () => {
         } finally {
             errSpy.mockRestore();
         }
-    });
-
-    it('still mirrors a legitimate string name through the turn seam', async () => {
-        refs.lastAppliedTurnStartCreatureRef.current = '1:Bob'; // isolate: gate off
-        await handler(activeEvent('Bob'));
-        expect(refs.activeCreatureNameRef.current).toBe('Bob');
-        expect(mocks.setActiveCreatureNameG).toHaveBeenCalledWith('Bob');
-        expect(expirations.expireStaleEffects).toHaveBeenCalledWith(campaignName, 'Bob', CHARACTERS);
-    });
-
-    it('nullish echoes stay dropped at the dispatch door (null = legitimate sentinel)', async () => {
-        for (const data of [null, undefined]) {
-            await handler(activeEvent(data));
-        }
-        expect(refs.activeCreatureNameRef.current).toBe('Alice');
-        expect(mocks.setActiveCreatureNameG).not.toHaveBeenCalled();
-        expect(expirations.expireStaleEffects).not.toHaveBeenCalled();
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 });

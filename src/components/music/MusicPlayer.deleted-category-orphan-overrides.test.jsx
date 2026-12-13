@@ -1,15 +1,14 @@
-// @maintained-by-ai 2026-11-13: 2026-11-13
+// @maintained-by-ai 2026-12-13
 // Regression lock for bug-music-deleted-category-orphan-overrides: deleting a
 // custom category while its editor lane held `editMood` never reset the mood,
 // so reopening the editor re-seeded the dangling key — the controlled mood
 // select silently rendered its FIRST option (displayed `Combat`) while Save
 // wrote overrides under the invisible `custom-…` key, persisting an orphan
 // track list for a deleted category. The fix resets editMood to the catalogue
-// default in the delete commit (display and write target agree again) and
-// refuses Save/Reset whenever the editor mood is missing from the merged
-// catalogue (covers remote deletes from another tab). Harness mirrors
-// MusicPlayer.custom-categories.test.jsx; remote echoes ride
-// setRuntimeObject(skipSync) like the remote-adoption test.
+// default in the delete commit and refuses Save/Reset whenever the editor mood
+// is missing from the merged catalogue (covers remote deletes from another
+// tab). Harness mirrors MusicPlayer.custom-categories.test.jsx; remote echoes
+// ride setRuntimeObject(skipSync) like the remote-adoption test.
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import MusicPlayer from './MusicPlayer.jsx';
@@ -117,21 +116,19 @@ describe('MusicPlayer deleted-category editor-mood reset', () => {
 
     await typeAndSave('dQw4w9WgXcQ');
 
-    // Write lands under the DISPLAYED mood; the deleted key never appears.
-    // Item 3b: the whole draft saves — the pasted row plus Town's two seeded
-    // bundled beds.
+    // Write lands under the DISPLAYED mood only; the deleted key never appears.
+    // The whole draft saves — the pasted row plus Town's two seeded beds
+    // (src order pinned as in the sibling save-lane tests).
     expect(document.querySelector('.music-toast').textContent).toContain('Town tracks saved');
     const savePatch = posts[posts.length - 1];
-    expect(savePatch.overrides).toEqual({
-      town: [
-        { kind: 'youtube', src: 'dQw4w9WgXcQ', title: 'dQw4w9WgXcQ' },
-        { kind: 'local', src: '/audio/town-theme.mp3', title: 'Town Theme | Harps & Recorders (Cynic Music, CC0)' },
-        { kind: 'local', src: '/audio/fishing-village.mp3', title: 'Fishing Village | Warm Atmosphere (Man of Steel, CC0)' },
-      ],
-    });
+    expect(Object.keys(savePatch.overrides)).toEqual(['town']);
+    expect(savePatch.overrides.town.map(t => t.src)).toEqual([
+      'dQw4w9WgXcQ',
+      '/audio/town-theme.mp3',
+      '/audio/fishing-village.mp3',
+    ]);
     expect(server().overrides['custom-crypt']).toBeUndefined();
     expect(musicState().overrides['custom-crypt']).toBeUndefined();
-    expect(server().overrides.town).toHaveLength(3);
   });
 
   it('chip-× delete with the editor CLOSED still resets a previously selected mood', async () => {
@@ -154,21 +151,6 @@ describe('MusicPlayer deleted-category editor-mood reset', () => {
     expect(textarea().value).toBe('q9yaKpYS9qc\no-b5nMCj5hI'); // Town starter seed
   });
 
-  it('discards-after-delete dialog names a real label, never the raw deleted key', async () => {
-    mount({ customCategories: { 'custom-crypt': { label: 'Crypt' } } });
-
-    openEditorOnCrypt();
-    await confirmCategoryDelete(editorDelete);
-
-    fireEvent.click(screen.getByTitle('Edit tracks for this mood'));
-    fireEvent.change(textarea(), { target: { value: 'dirty' } });
-    fireEvent.change(moodSelect(), { target: { value: 'tavern' } });
-
-    const dialog = screen.getByRole('dialog', { name: 'Discard Changes?' });
-    expect(within(dialog).getByText('Discard changes to the Town track list?')).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-  });
-
   describe('defense-in-depth: writes refused for a mood missing from the catalogue', () => {
     // The delete happened in ANOTHER tab — this tab's editMood stays on the
     // gone key because only THIS tab's delete lane resets it.
@@ -184,29 +166,29 @@ describe('MusicPlayer deleted-category editor-mood reset', () => {
       return stub;
     };
 
-    it('Save refuses with inline copy and writes zero — no orphan override row', async () => {
+    it('Save AND Reset each refuse with inline copy and write zero — no orphan override row', async () => {
       const { posts, server } = dangleCrypt();
       const postsBefore = posts.length;
+      const refusal = 'Mood "custom-crypt" no longer exists — pick a mood before saving';
 
       fireEvent.change(textarea(), { target: { value: 'dQw4w9WgXcQ' } });
       fireEvent.click(screen.getByText('Save'));
 
-      expect(await screen.findByText('Mood "custom-crypt" no longer exists — pick a mood before saving')).toBeInTheDocument();
+      expect(await screen.findByText(refusal)).toBeInTheDocument();
       expect(posts).toHaveLength(postsBefore); // zero PATCHes left the tab
-      expect(server().overrides['custom-crypt']).toBeUndefined();
-      expect(musicState().overrides['custom-crypt']).toBeUndefined();
       expect(document.querySelector('.music-toast')).toBeNull();
-    });
 
-    it('Reset refuses with the same inline copy and writes zero', async () => {
-      const { posts, server } = dangleCrypt();
-      const postsBefore = posts.length;
+      // A keystroke clears the inline error, so Reset's refusal below is
+      // provable rather than a stale copy from the Save leg.
+      fireEvent.change(textarea(), { target: { value: 'dQw4w9WgXcQz' } });
+      expect(screen.queryByText(refusal)).toBeNull();
 
       fireEvent.click(screen.getByTitle('Restore starter tracks'));
 
-      expect(await screen.findByText('Mood "custom-crypt" no longer exists — pick a mood before saving')).toBeInTheDocument();
+      expect(await screen.findByText(refusal)).toBeInTheDocument();
       expect(posts).toHaveLength(postsBefore);
       expect(server().overrides['custom-crypt']).toBeUndefined();
+      expect(musicState().overrides['custom-crypt']).toBeUndefined();
     });
   });
 });

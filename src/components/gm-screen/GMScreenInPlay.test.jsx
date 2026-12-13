@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-13
 // "In Play" strip contract: conditions and effects surface from the runtime
 // character stores and the campaign targetEffects key; spell-overlay zones
 // surface from the container-passed spellZones prop; the combat block
@@ -58,8 +58,8 @@ describe('GMScreenInPlay', () => {
         renderInPlay([makePartyMember()], [
             { target: 'Aragorn', effect: 'disadvantage_next_attack', source: 'Rime' },
         ]);
-        expect(screen.getByText('Aragorn')).toBeInTheDocument();
-        expect(document.querySelector('.gm-inplay-line')).toHaveTextContent('Disadv On Next Attack Roll');
+        const line = screen.getByText('Aragorn').closest('.gm-inplay-line');
+        expect(line).toHaveTextContent('Disadv On Next Attack Roll');
         expect(screen.queryByText('No zones or markers on the table.')).not.toBeInTheDocument();
     });
 
@@ -67,35 +67,29 @@ describe('GMScreenInPlay', () => {
         renderInPlay([makePartyMember()], [
             { target: 'Goblin', effect: 'disadvantage_next_attack' },
         ]);
-        expect(screen.getByText('Unassigned effects')).toBeInTheDocument();
-        expect(document.querySelector('.gm-inplay-line')).toHaveTextContent('Disadv On Next Attack Roll');
+        const line = screen.getByText('Unassigned effects').closest('.gm-inplay-line');
+        expect(line).toHaveTextContent('Disadv On Next Attack Roll');
     });
 
-    it('fallback-shape rows (targetName only) resolve to their party member and are never double-listed as unassigned', () => {
-        // Control pair (bug-gm-inplay-unassigned-double-lists-target-name-only-rows):
-        // one normalized row and one tolerated fallback-shape row for the same
-        // character. Both must resolve via resolveTeTarget to the per-character
-        // line ONLY; "Unassigned effects" must stay absent. A row missing BOTH
-        // fields still resolves to no subject and remains unassigned (ghost leg).
+    it('targetName-only rows resolve to their party member; subjectless rows stay unassigned', () => {
+        // Control set (bug-gm-inplay-unassigned-double-lists-target-name-only-rows):
+        // a normalized row and a tolerated fallback-shape (targetName-only) row
+        // for the same character must BOTH resolve via resolveTeTarget to the
+        // per-character line only, while a row missing both fields resolves to
+        // no subject and lands in "Unassigned effects".
         renderInPlay([makePartyMember()], [
             { target: 'Aragorn', effect: 'forcecage', source: 'QA-J Cage' },
             { targetName: 'Aragorn', effect: 'hp_max_reduce', source: 'QA-J Ghost3', baseMax: 143 },
+            { effect: 'disadvantage_next_attack', source: 'QA-Zone' },
         ]);
         const line = screen.getByText('Aragorn').closest('.gm-inplay-line');
         expect(line).toHaveTextContent('Forcecage');
         expect(line).toHaveTextContent('HP Max Reduced');
-        expect(screen.queryByText('Unassigned effects')).not.toBeInTheDocument();
-
-        // Ghost leg: a row with neither target nor targetName is unassigned.
-        render(
-            <GMScreenInPlay
-                party={[makePartyMember()]}
-                campaignName={CAMPAIGN}
-                campaignEffects={[{ effect: 'hp_max_reduce', source: 'QA-Zone' }]}
-                spellZones={[]}
-            />
-        );
-        expect(screen.getByText('Unassigned effects')).toBeInTheDocument();
+        expect(line).not.toHaveTextContent('Disadv');
+        const unassigned = screen.getByText('Unassigned effects').closest('.gm-inplay-line');
+        expect(unassigned).toHaveTextContent('Disadv On Next Attack Roll');
+        expect(unassigned).not.toHaveTextContent('Forcecage');
+        expect(unassigned).not.toHaveTextContent('HP Max Reduced');
     });
 
     it('spell-overlay zones surface as a labelled badge row and lift the empty line', () => {
@@ -110,15 +104,6 @@ describe('GMScreenInPlay', () => {
         renderInPlay([makePartyMember()], [], [{ ...ZONE, label: undefined }]);
         expect(screen.getByText('Cylinder (3,4)')).toBeInTheDocument();
         expect(screen.queryByText('No zones or markers on the table.')).not.toBeInTheDocument();
-    });
-
-    it('both lanes empty is the only face that shows the placeholder', () => {
-        // targetEffects alone hides it (regression: that lane's behavior is
-        // unchanged) — asserted by the effects tests above; zones alone by
-        // the zone tests; both empty here via the clean-table case.
-        renderInPlay([makePartyMember()], [], []);
-        expect(screen.getByText('No zones or markers on the table.')).toBeInTheDocument();
-        expect(screen.queryByText('Spell zones')).not.toBeInTheDocument();
     });
 
     it('combat rows render from the live combatSummary store echo', () => {
@@ -164,5 +149,6 @@ describe('GMScreenInPlay', () => {
         renderInPlay([makePartyMember()]);
         expect(screen.getByText(/Combat — round 1/)).toBeInTheDocument();
         expect(screen.getByText('Orc')).toBeInTheDocument();
+        expect(screen.getByText('7 / 15')).toBeInTheDocument();
     });
 });

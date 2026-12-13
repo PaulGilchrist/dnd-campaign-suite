@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-20: 2026-11-20
+// @maintained-by-ai 2026-12-13
 /* Lane: local-stop frame unmount (improve 2026-11-20 backlog).
  * The remote-adoption lane has always torn the frame down on a FOREIGN stop
  * (ambiencePlayer.stop + setPlayerMounted(false) → mount-effect cleanup
@@ -7,14 +7,20 @@
  * frame-count lied about ownership on the last actor tab and a dead embed
  * lived until the next remote arm. These pins lock the mirrored unmount:
  *   1. local Stop unmounts + disposes while the shared bytes and the single
- *      `Stopped ambience` row land EXACTLY as before;
+ *      `Stopped ambience` row land EXACTLY as before — and a re-arm after
+ *      the release freshly re-mounts exactly one frame (lazy-mount path,
+ *      no stale second frame, fresh set_ambience row);
  *   2. delete-while-playing keeps the evict chain byte-identical (stopCommit
  *      POST, single PATCH evicting both maps, delete row) AND unmounts;
- *   3. a re-arm after a local stop freshly re-mounts exactly one frame
- *      (lazy-mount path after unmount, no stale second frame);
- *   4. the pagehide guard (playerMounted && playing) writes NOTHING after a
- *      local stop — the claim was already released by the Stop click. */
-import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
+ *   3. the evict chain stays SERIALIZED: the stop POST resolves before the
+ *      PATCH dispatches (concurrent writes resurrected the category live);
+ *   4. deleting an INACTIVE category never touches the frame of the mood
+ *      still playing.
+ * Coverage boundary: pagehide silence after a local stop is pinned by
+ * MusicPlayer.pagehide-release.test.jsx (a released/paused tab writes
+ * nothing on unload) — the guard's false branch is the same lane, so the
+ * stop-click teardown is not re-proven here. */
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import MusicPlayer from './MusicPlayer.jsx';
 import { getStore } from '../../hooks/runtime/useRuntimeState.js';
@@ -76,7 +82,6 @@ const townButton = () => screen.getByTitle('Play Town ambience');
 const stopButton = () => screen.getByTitle('Stop');
 const frameCount = (container) => container.querySelectorAll('.yt-music-frame').length;
 const loggedActions = () => mockAddEntry.mock.calls.map(([, entry]) => entry.action);
-const pagehide = () => act(() => window.dispatchEvent(new Event('pagehide')));
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -87,8 +92,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('MusicPlayer local Stop unmounts the frame', () => {
-  it('Stop releases this tab\'s frame exactly like the remote lane, bytes and row unchanged', () => {
+describe('MusicPlayer local Stop lifecycle', () => {
+  it('Stop releases the frame with unchanged bytes and row; a re-arm re-mounts exactly one fresh frame', () => {
     const { container, posts, server } = mount();
     fireEvent.click(townButton());
     expect(frameCount(container)).toBe(1);
@@ -111,37 +116,16 @@ describe('MusicPlayer local Stop unmounts the frame', () => {
     expect(mockAddEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
       type: 'music', action: 'stop', message: 'Stopped ambience'
     }));
-  });
 
-  it('re-arming a mood chip after a local stop freshly mounts exactly one frame', () => {
-    const { container, server } = mount();
+    // re-arm after the release: the lazy-mount path works from the unmounted
+    // state — a fresh embed, no stale second frame, one honest write per arm
     fireEvent.click(townButton());
-    fireEvent.click(stopButton());
-    expect(frameCount(container)).toBe(0);
-
-    fireEvent.click(townButton()); // lazy-mount path works after unmount
-
-    expect(frameCount(container)).toBe(1); // no stale second frame
+    expect(frameCount(container)).toBe(1);
     expect(ambiencePlayer.ensurePlayer).toHaveBeenCalledTimes(2); // fresh embed
     expect(ambiencePlayer.playTracks).toHaveBeenLastCalledWith(expect.any(Array), 'test-campaign');
+    expect(posts).toHaveLength(3); // the re-arm commits exactly once
     expect(server()).toMatchObject({ mood: 'town', playing: true });
     expect(loggedActions()).toEqual(['set_ambience', 'stop', 'set_ambience']);
-  });
-
-  it('a reload after a local stop writes nothing — the claim was already released', () => {
-    const stub = stubMusicServer();
-    render(<MusicPlayer campaignName="test-campaign" isLocalhost />);
-    fireEvent.click(townButton());
-    fireEvent.click(stopButton());
-
-    pagehide(); // guard reads playerMounted && playing — both false now
-
-    const fetchCalls = globalThis.fetch.mock.calls.filter(
-      ([, opts]) => opts?.method === 'POST' && opts.keepalive === true
-    );
-    expect(fetchCalls).toEqual([]);
-    // the only POSTs remain the arm + stop commits from the click lane
-    expect(stub.posts).toHaveLength(2);
   });
 });
 

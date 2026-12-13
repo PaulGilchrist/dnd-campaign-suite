@@ -1,9 +1,15 @@
-// @maintained-by-ai 2026-11-01
+// @maintained-by-ai 2026-12-12
 // Backlog 2026-11-01 (AV) — quest_draft accept-scrutiny CHIP on the world
-// card: unknown ledger names get a non-blocking advisory naming them,
-// ledger-grounded cards stay chip-free, and the "Add quest to ledger" apply
-// path is byte-identical (the advisory never blocks or mutates the write).
-// The scrubbing heuristics themselves are pinned by proposalNameAudit.test.js.
+// card, wiring face: unknown ledger names get a non-blocking advisory naming
+// them, ledger-grounded names (npc/settlement prose, possessive factions,
+// quest titles) stay out, an EMPTY ledger settles to quiet silence (never
+// the incomplete face), and the "Add quest to ledger" apply path is
+// unchanged — the advisory never blocks or mutates the write and keeps
+// riding the applied receipt. The scrubbing heuristics themselves are pinned
+// by proposalNameAudit.test.js; the pending/incomplete faces by
+// .ledger-pending / .ledger-incomplete.test.jsx; a fully-grounded card's
+// settle-to-silence by .ledger-pending (resolve test); recap cards never
+// fetching by .ledger-pending / .ledger-incomplete (sibling-kind tests).
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
@@ -28,19 +34,18 @@ import AiWorldConsole from './AiWorldConsole.jsx';
 const CN = 'test-campaign';
 
 const generateBtn = () => screen.getByRole('button', { name: /Generate|Writing…/ });
+const pending = () => screen.queryByText(/Checking ledger names…/);
 const advisory = () => screen.queryByText(/names not in the ledger/);
+const incomplete = () => screen.queryByText(/ledger check incomplete/i);
 
+// The prose mixes two ledger-grounded names (Marta Copperkettle, Bravor)
+// with two fabrications, so the advisory's exclusions prove the npc AND
+// settlement lanes are wired — not merely that unknowns surface.
 const fabricatedQuest = {
     kind: 'quest_draft',
     name: 'The Drowned Ledger',
-    description: 'Bring the seal to Nobody McFakeface beneath Nowhere-on-Sea.',
+    description: 'Bring the seal to Nobody McFakeface beneath Nowhere-on-Sea, past Marta Copperkettle in Bravor.',
     rewards: '200 gp',
-};
-const groundedQuest = {
-    kind: 'quest_draft',
-    name: 'The Cellar Debt',
-    description: 'Repay Marta Copperkettle before the fair in Bravor.',
-    rewards: 'A warm meal',
 };
 
 beforeEach(() => {
@@ -62,89 +67,47 @@ const askQuest = async (proposal) => {
 };
 
 describe('AiWorldConsole — quest_draft accept-scrutiny chip', () => {
-    it('fabricated names → non-blocking advisory chip names each unknown, ledger names stay out', async () => {
+    it('fabricated names → non-blocking advisory names each unknown; ledger-grounded names stay out', async () => {
         await askQuest(fabricatedQuest);
+        // The advisory only exists once all four lanes have settled, so its
+        // arrival is the settle signal for the negative assertions below.
         await waitFor(() => expect(advisory()).not.toBeNull());
         expect(advisory().textContent).toContain('Nobody McFakeface');
         expect(advisory().textContent).toContain('Nowhere-on-Sea');
-        expect(advisory().textContent).not.toContain('Marta'); // only unknowns are named
+        expect(advisory().textContent).not.toContain('Marta'); // npc lane grounds
+        expect(advisory().textContent).not.toContain('Bravor'); // settlement lane grounds
         // non-blocking: the apply affordance is still there, enabled
         expect(screen.getByRole('button', { name: 'Add quest to ledger' })).toBeEnabled();
     });
 
-    it('every name ledger-known → no advisory chip renders', async () => {
-        await askQuest(groundedQuest);
-        await waitFor(() => expect(loadNPCs).toHaveBeenCalledWith(CN));
-        expect(advisory()).toBeNull();
-    });
-
-    // YB 2026-11-13 — possessive-noise fix, component wiring face: faction
-    // ledger names count, and POSSESSIVE forms of ledger names stay out of
-    // the advisory while an invented name still surfaces.
-    it('possessive of a ledger faction stays out of the advisory; an invented name is named', async () => {
-        await askQuest({
-            kind: 'quest_draft',
-            name: 'Parley at the Quay',
-            description: "The Iron Consortium's agent Marta Copperkettle meets Zarvok on the quay.",
-            rewards: '',
-        });
-        await waitFor(() => expect(loadFactions).toHaveBeenCalledWith(CN));
-        await waitFor(() => expect(advisory()).not.toBeNull());
-        expect(advisory().textContent).toContain('Zarvok');
-        expect(advisory().textContent).not.toContain('Iron Consortium');
-        expect(advisory().textContent).not.toContain('Marta');
-    });
-
-    it('empty ledgers → graceful silence (nothing to check against, no crash)', async () => {
+    it('empty ledgers → quiet VERDICT: no advisory and no incomplete pill (empty ≠ unreadable)', async () => {
         loadNPCs.mockResolvedValue({ npcs: [] });
         loadSettlements.mockResolvedValue({ settlements: [] });
         loadFactions.mockResolvedValue({ factions: [] });
         loadQuests.mockResolvedValue([]);
         await askQuest(fabricatedQuest);
-        await waitFor(() => expect(loadNPCs).toHaveBeenCalled());
+        // Pending retiring proves the verdict face rendered; an empty ledger
+        // must settle to silence, never to the unreadable-lane face.
+        await waitFor(() => expect(pending()).toBeNull());
         expect(advisory()).toBeNull();
+        expect(incomplete()).toBeNull();
     });
 
-    it('ledger fetch death → the card still renders un-adorned and stays applyable', async () => {
-        loadNPCs.mockRejectedValue(new Error('offline'));
-        loadSettlements.mockRejectedValue(new Error('offline'));
-        loadFactions.mockRejectedValue(new Error('offline'));
-        loadQuests.mockRejectedValue(new Error('offline'));
-        await askQuest(fabricatedQuest);
-        await waitFor(() => expect(loadNPCs).toHaveBeenCalled());
-        expect(advisory()).toBeNull();
-        expect(screen.getByRole('button', { name: 'Add quest to ledger' })).toBeEnabled();
-    });
-
-    it('sibling kinds never query the ledgers — a recap card stays chip- and fetch-free', async () => {
-        askWorldKeeper.mockResolvedValue({ ok: true, proposal: { kind: 'recap', text: 'Ash and ember.' } });
-        render(<AiWorldConsole campaignName={CN} />);
-        fireEvent.click(generateBtn());
-        await waitFor(() => expect(screen.getByText('Ash and ember.')).toBeInTheDocument());
-        expect(loadNPCs).not.toHaveBeenCalled();
-        expect(loadSettlements).not.toHaveBeenCalled();
-        expect(loadFactions).not.toHaveBeenCalled();
-        expect(loadQuests).not.toHaveBeenCalled();
-        expect(advisory()).toBeNull();
-    });
-
-    // 2026-11-13 AD — quest-title cross-references: a card that cites an
-    // existing ledger quest stays grounded while a genuinely invented name
-    // still surfaces.
-    it('a quest title cited by a new card is grounded; an invented name is still named', async () => {
-        await askQuest({
-            kind: 'quest_draft',
-            name: 'Echoes in the Ruins',
-            description: "A follow-up to The Lost Artifact: the temple's second vault calls to Zarvok.",
-            rewards: '',
-        });
-        await waitFor(() => expect(loadQuests).toHaveBeenCalledWith(CN));
+    // Ledger-entity wiring: the factions and quests lanes feed the audit the
+    // same way the npc/settlement lanes do — a possessive faction reference
+    // and a quest-title cross-reference stay grounded while an invented name
+    // still surfaces. (Scrubbing heuristics: proposalNameAudit.test.js.)
+    it.each([
+        ['a possessive faction reference', "The Iron Consortium's agent Marta Copperkettle meets Zarvok on the quay.", ['Iron Consortium', 'Marta']],
+        ['a quest-title cross-reference', "A follow-up to The Lost Artifact: the temple's second vault calls to Zarvok.", ['Lost Artifact']],
+    ])('%s grounds while an invented name is still named', async (_label, description, grounded) => {
+        await askQuest({ kind: 'quest_draft', name: 'Parley at the Quay', description, rewards: '' });
         await waitFor(() => expect(advisory()).not.toBeNull());
         expect(advisory().textContent).toContain('Zarvok');
-        expect(advisory().textContent).not.toContain('Lost Artifact');
+        grounded.forEach(name => expect(advisory().textContent).not.toContain(name));
     });
 
-    it('apply path is unchanged: the chip notwithstanding, Add quest writes with the same proposal', async () => {
+    it('apply path is unchanged: the chip notwithstanding, Add quest writes with the same proposal and the advisory rides the receipt', async () => {
         await askQuest(fabricatedQuest);
         await waitFor(() => expect(advisory()).not.toBeNull());
 

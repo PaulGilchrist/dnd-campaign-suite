@@ -1,12 +1,13 @@
-// @maintained-by-ai 2026-11-14
+// @maintained-by-ai 2026-12-13
 //
 // LC 2026-11-14 improve — HoH PICKER-stage combatSummary HP echo. The chooser
 // used to be a mount snapshot: mid-dwell writes to combatSummary.creatures
 // (scoped PATCH / full-store POST — the board lanes) never refreshed the target
 // radios' `N of M HP` text or the aria-label, and the stale cs-row max fed the
 // honest commit-time full-HP gate into refusing a legitimate heal. The fix
-// subscribes HandOfHealingPickerStage to useRuntimeValue('combatSummary',
-// 'creatures') and re-anchors each row's HP pair on the LIVE board via
+// subscribes HandOfHealingPickerStage to the campaign store's 'combatSummary'
+// board object (PEP P7, 2026-12-10 — useRuntimeValue('campaign',
+// 'combatSummary')) and re-anchors each row's HP pair on the LIVE board via
 // resolveLiveTargetHp — bucket (currentHitPoints) stays canonical for `N`, the
 // live cs row supplies the fallbacks (max). Wake order mirrors
 // HandOfHealingModal.live-cs-conditions-echo.test.jsx: the combatData cache
@@ -14,11 +15,19 @@
 // replace+notify, byte-for-byte the App.jsx handleChangeKeyEvent order
 // (syncCombatSummaryCache → applyStoreUpdate). Display echoes must never POST.
 //
-// Bucket-side picker echo stays pinned in HandOfHealingModal.live-hp-echo.test
-// .jsx (untouched); the real commit-time gate leg rides in
+// 2026-12-13 trim (audit): the "mid-dwell cs heal-to-full refusal" leg removed
+// as redundant — its faces live elsewhere: aria refresh on a cs write (first
+// test below), echo-triggered refusal rendering with zero writes
+// (live-hp-echo.test.jsx bucket-side twin + refusal-note.test.jsx both commit
+// doors), and the gate's verbatim full-HP refusal copy (handler-level
+// healingHandler.handOfHealing.live-cs-hp-echo.test.js). Cleanup fixed: the rig
+// writes the CAMPAIGN store's combatSummary key, so teardown evicts
+// 'campaign', not a ghost 'combatSummary' bucket of that name. Bucket-side
+// picker echo stays pinned in HandOfHealingModal.live-hp-echo.test.jsx; the
+// real commit-time gate leg rides in
 // healingHandler.handOfHealing.live-cs-hp-echo.test.js.
 
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act } from 'react';
 import HandOfHealingModal from './HandOfHealingModal.jsx';
@@ -115,7 +124,9 @@ describe('HandOfHealingModal picker - mid-dwell combatSummary HP echo (display-o
     vi.unstubAllGlobals();
     clearRuntimeState(MONK);
     clearRuntimeState(FIGHTER);
-    clearRuntimeState('combatSummary');
+    // The rig writes the CAMPAIGN store's combatSummary key (PEP P7) — evict
+    // that store so boards never leak between tests.
+    clearRuntimeState('campaign');
   });
 
   it('cs-row write mid-dwell refreshes the radio aria-label AND visible HP text within one echo', () => {
@@ -137,8 +148,8 @@ describe('HandOfHealingModal picker - mid-dwell combatSummary HP echo (display-o
 
   it('bucket stays canonical for `N`: a cs-row currentHp edit under a live bucket moves only the row-supplied max', () => {
     // setRuntimeObject MERGES store keys — rebuild the monk bucket from scratch
-    // so it carries currentHitPoints ONLY (the PT#3 live face: picker aria reads
-    // bucket-current + cs-row-max).
+    // so it carries currentHitPoints ONLY (the thin-bucket face: picker aria
+    // reads bucket-current + row-max fallback).
     clearRuntimeState(MONK);
     seedBucket(MONK, { currentHitPoints: 90, activeConditions: [] });
     render(<HandOfHealingModal {...makePendingProps(vi.fn())} />);
@@ -147,7 +158,8 @@ describe('HandOfHealingModal picker - mid-dwell combatSummary HP echo (display-o
     expect(ariaOf(MONK)).toBe(`Select ${MONK}, 90 of 112 HP`);
 
     // cs write: lower the row's currentHp, raise the max. The bucket current
-    // stays canonical (90, not the row's 30); the live row supplies the new max.
+    // stays canonical (90, not the row's 30 — the row-first trap); the live
+    // row supplies the new max.
     externalCsWrite({
       creatures: [
         { name: MONK, type: 'player', currentHp: 30, maxHp: 140 },
@@ -159,7 +171,7 @@ describe('HandOfHealingModal picker - mid-dwell combatSummary HP echo (display-o
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('full at mount + mid-dwell cs damage = healable legible and the heal commits (stale gate no longer refuses)', async () => {
+  it('full at mount + mid-dwell cs damage = the echo-refreshed row is actionable and the heal commits (stale gate no longer refuses)', async () => {
     const confirmHeal = vi.fn().mockResolvedValue({
       targetName: FIGHTER, formula: '1d12 + 7', rolls: [5], bonus: 7,
       actualHeal: 12, targetCurrentHp: 52, targetMaxHp: 112,
@@ -172,36 +184,17 @@ describe('HandOfHealingModal picker - mid-dwell combatSummary HP echo (display-o
     externalCsWrite(board(40));
     expect(ariaOf(FIGHTER)).toBe(`Select ${FIGHTER}, 40 of 112 HP`);
 
-    // The echo-legitimated row heals honestly: picker → result, no refusal.
+    // The echo-refreshed row is selectable by its NEW label and the commit
+    // proceeds: picker swaps for the result, no refusal anywhere.
     fireEvent.click(screen.getByRole('radio', { name: `Select ${FIGHTER}, 40 of 112 HP` }));
     fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
 
-    await waitFor(() => {
-      expect(confirmHeal).toHaveBeenCalledWith(FIGHTER);
-    });
+    expect(confirmHeal).toHaveBeenCalledTimes(1);
+    expect(confirmHeal).toHaveBeenCalledWith(FIGHTER);
     expect(await screen.findByText(/HP restored/)).toBeInTheDocument();
+    expect(screen.queryByText('Choose target for Hand of Healing')).not.toBeInTheDocument();
     expect(screen.queryByText(/already at full HP/)).not.toBeInTheDocument();
-  });
-
-  it('mid-dwell cs heal-to-full makes the target ineligible: aria refreshes and the commit refusal rides inline', async () => {
-    const confirmHeal = vi.fn().mockResolvedValue({
-      refusal: `${FIGHTER} is already at full HP. No focus spent.`,
-    });
-    render(<HandOfHealingModal {...makePendingProps(confirmHeal)} />);
-    expect(ariaOf(FIGHTER)).toBe(`Select ${FIGHTER}, 60 of 112 HP`);
-
-    // Foreign board write heals the wounded target to full mid-dwell.
-    externalCsWrite(board(112));
-    expect(ariaOf(FIGHTER)).toBe(`Select ${FIGHTER}, 112 of 112 HP`);
-
-    fireEvent.click(screen.getByRole('radio', { name: `Select ${FIGHTER}, 112 of 112 HP` }));
-    fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
-
-    const note = await screen.findByText(`${FIGHTER} is already at full HP. No focus spent.`);
-    expect(note).toHaveClass('healing-restriction-note');
-    // Picker stays open for another choice; no result stage.
-    expect(screen.getByText('Choose target for Hand of Healing')).toBeInTheDocument();
-    expect(screen.queryByText(/HP restored/)).not.toBeInTheDocument();
+    // The commit rides the confirmHeal prop only — zero direct store writes.
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

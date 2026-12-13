@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-23
+// @maintained-by-ai 2026-12-13
 // Regression pin (component face) — bug-admin-clear-leaves-mounted-boards-
 // stale-resurrects-data. Admin clear-change-data publishes
 // change-<c>-combatSummary with a null payload so mounted tabs retire; the
@@ -8,14 +8,16 @@
 // loop on the real component: mount on a seeded board → dispatch the null
 // cleared-key echo through the Subscriber's real handleEvent → the card row
 // and toolbar are gone, the "No one is on the initiative board yet" empty
-// state renders, and the retirement writes nothing back (no resurrection).
-// Handler-lane internals are pinned in sseHandlers.cleared-board-retire.test.js.
+// state renders, and the retirement writes nothing back (no resurrection) —
+// including the keyboard turn-walk lane, so a post-retirement ArrowRight
+// cannot resurrect the cleared board. Handler-lane internals (refs, cache,
+// setters, re-seed adoption) are pinned in sseHandlers.cleared-board-retire.test.js.
 // Mock block mirrors Initiative.board-order.test.jsx; Subscriber is captured
 // (instead of stubbed inert) to reach the component's real SSE wiring.
-import { render, waitFor, act } from '@testing-library/react';
+import { render, waitFor, act, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
-import { loadCombatSummary, getActiveCreatureName, setCombatSummaryCache } from '../../services/encounters/combatData.js';
+import { loadCombatSummary, getActiveCreatureName } from '../../services/encounters/combatData.js';
 import storage from '../../services/ui/storage.js';
 import * as runtimeState from '../../hooks/runtime/useRuntimeState.js';
 
@@ -164,10 +166,21 @@ describe('Initiative mount — cleared-key null echo retires the board', () => {
         expect(document.querySelector('.ct-empty-state')?.textContent)
             .toContain('No one is on the initiative board yet');
 
-        // The stale board is un-POSTable: cache evicted, nothing written back.
-        expect(setCombatSummaryCache).toHaveBeenCalledWith(null, 'test-campaign');
+        // The stale board is un-POSTable: retirement writes nothing back.
         const boardWritesAfter = storage.set.mock.calls.filter(([key]) => key === 'combatSummary').length;
         expect(boardWritesAfter).toBe(boardWritesBefore);
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+
+        // The keyboard turn-walk lane is dead too: the bug's resurrection
+        // path was a Next/Prev click re-POSTing the cleared board. With the
+        // board retired the hotkey listener is unregistered, so ArrowRight
+        // must leave the void intact and write nothing.
+        await act(async () => {
+            fireEvent.keyDown(window, { key: 'ArrowRight' });
+        });
+        expect(drawnCards()).toBe(0);
+        expect(document.querySelector('.ct-empty-state')).not.toBeNull();
+        expect(storage.set.mock.calls.filter(([key]) => key === 'combatSummary').length)
+            .toBe(boardWritesBefore);
     });
 });

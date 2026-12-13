@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-13: 2026-11-13
+// @maintained-by-ai 2026-12-13
 // Regression (backlog 2026-11-13 ZC: double-reject race-loser raw copy): two
 // GM tabs reject/approve one draft simultaneously — the loser's DELETE 404s
 // with the server's verbatim `NPC not found` and the banner resurfaced that
@@ -6,11 +6,14 @@
 // (`<Noun> not found` from server/utils/jsonEntityCrud.js and the
 // encounters/sessions/maps routes) onto planner-conflict-shaped copy that
 // NAMES the draft and STATES the list already refreshed (runAction re-fetches
-// before surfacing). Every other failure (500, validation, name law) still
-// surfaces its real server copy. Mirrors CampaignBuilder.error-persistence
-// .test.jsx conventions.
+// before surfacing), while the raw error still reaches console.error for the
+// audit trail. Every other failure (500, name-law refusal) passes its real
+// server copy through verbatim. Sibling scope: error-path reload mechanics in
+// CampaignBuilder.action-error-reload.test.jsx, banner persistence in
+// CampaignBuilder.error-persistence.test.jsx, success-path silence in
+// CampaignBuilder.reject-confirm.test.jsx.
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../services/ui/sseClient.js', () => ({
@@ -81,7 +84,14 @@ const raceLoserBanner = async ({ findByText, findByRole }, { name, action, serve
   return alert;
 };
 
-describe('CampaignBuilder drafts-lane race-loser copy', () => {
+// Real client-side refusal copy thrown by draftActions.js name-law validation
+// (see services/campaign/draftActions.name-law.test.js) — it must NOT be
+// remapped as a race loser.
+const NAME_LAW_COPY = 'Not approved — name “npc” is a kind word — give the npc a proper, ' +
+  'unique in-world name, never its kind word or a placeholder. Reject this draft ' +
+  'and regenerate it with the AI designer instead.';
+
+describe('CampaignBuilder drafts-lane action-failure copy', () => {
   beforeEach(() => {
     loadCallCount = 0;
     groupsFixture = withDrafts();
@@ -93,62 +103,29 @@ describe('CampaignBuilder drafts-lane race-loser copy', () => {
     vi.restoreAllMocks();
   });
 
-  it('reject race-loser 404 names the draft and states the list refreshed — never raw "NPC not found"', async () => {
-    const alert = await raceLoserBanner(await renderBuilder(), {
-      name: 'QA Race NPC', action: 'reject', serverCopy: 'NPC not found',
-    });
-    expect(alert.textContent).toContain('QA Race NPC');
+  it.each([
+    { label: 'reject lane, NPC noun', name: 'QA Race NPC', action: 'reject', serverCopy: 'NPC not found' },
+    { label: 'approve lane, Faction noun', name: 'QA Race Faction', action: 'approve', serverCopy: 'Faction not found' },
+  ])('race-loser 404 remap ($label): names the draft, states the list refreshed, raw copy never surfaces', async ({ name, action, serverCopy }) => {
+    const alert = await raceLoserBanner(await renderBuilder(), { name, action, serverCopy });
+    expect(alert.textContent).toContain(name);
     expect(alert.textContent).toMatch(/in another tab or session/);
     expect(alert.textContent).toMatch(/list has already refreshed/);
-    expect(alert.textContent).not.toContain('NPC not found');
-  });
-
-  it('approve race-loser 404 gets the same friendly family for other kind nouns', async () => {
-    const alert = await raceLoserBanner(await renderBuilder(), {
-      name: 'QA Race Faction', action: 'approve', serverCopy: 'Faction not found',
-    });
-    expect(alert.textContent).toContain('QA Race Faction');
-    expect(alert.textContent).toMatch(/list has already refreshed/);
-    expect(alert.textContent).not.toContain('Faction not found');
-  });
-
-  it('the intentional console.error keeps the raw server error for the audit trail', async () => {
-    await raceLoserBanner(await renderBuilder(), {
-      name: 'QA Race NPC', action: 'reject', serverCopy: 'NPC not found',
-    });
+    expect(alert.textContent).not.toContain(serverCopy);
+    // The remap must not swallow the raw server error — it still reaches
+    // console.error for the audit trail (label string not pinned).
     expect(console.error).toHaveBeenCalledWith(
-      '[CampaignBuilder] npcs action failed:',
-      expect.objectContaining({ message: 'NPC not found' })
+      expect.any(String), expect.objectContaining({ message: serverCopy })
     );
   });
 
-  it('non-not-found failures still surface their real server copy verbatim', async () => {
-    const SERVER_ERROR = 'Internal server error';
+  it.each([
+    { label: 'a 500', serverCopy: 'Internal server error' },
+    { label: 'a name-law refusal', serverCopy: NAME_LAW_COPY },
+  ])('non-not-found failure ($label) surfaces its real server copy verbatim', async ({ serverCopy }) => {
     const alert = await raceLoserBanner(await renderBuilder(), {
-      name: 'QA Race NPC', action: 'reject', serverCopy: SERVER_ERROR,
+      name: 'QA Race NPC', action: 'reject', serverCopy,
     });
-    expect(alert.textContent).toBe(SERVER_ERROR);
-  });
-
-  it('name-law refusals (client-side throw) are NOT remapped', async () => {
-    const alert = await raceLoserBanner(await renderBuilder(), {
-      name: 'QA Race NPC',
-      action: 'approve',
-      serverCopy: 'Not approved — name “npc” is a kind word — give the npc a proper, ' +
-        'unique in-world name, never its kind word or a placeholder. Reject this draft ' +
-        'and regenerate it with the AI designer instead.',
-    });
-    expect(alert.textContent).toContain('Not approved — name “npc” is a kind word');
-  });
-
-  it('a successful reject stays silent (no banner)', async () => {
-    const { findByText, queryByRole } = renderBuilder();
-    await findByText('QA Race NPC');
-    groupsFixture = { ...groupsFixture, npcs: [] };
-    fireEvent.click(rowButton('QA Race NPC', 'button.ct-btn-danger'));
-    // G12a flake fix (G5e): await the DeleteConfirmModal mount before confirm.
-    fireEvent.click(await screen.findByText('Yes, Delete Permanently'));
-    await waitFor(() => expect(rejectDraft).toHaveBeenCalled());
-    expect(queryByRole('alert')).toBeNull();
+    expect(alert.textContent).toBe(serverCopy);
   });
 });

@@ -1,20 +1,25 @@
-// @maintained-by-ai 2026-11-04
+// @maintained-by-ai 2026-12-12
 // Lane: Initiative CONTAINER friendly-fire overlay wiring (backlog 2026-11-04
-// CQ). Proves the end-to-end bridge WITHOUT any native dialog: an ally-target
-// select change opens the FriendlyFireConfirmModal (role=dialog, verbatim copy)
-// with zero writes; Cancel closes it and the controlled select RESTORES the
-// previous target (React restores the DOM value when the change event ends
-// with the combatedSummary untouched — no combatSummary write happens);
-// Confirm arms through the factory with exactly ONE friendlyFire:true audit
-// row; a newer ally selection REPLACES the pending pair (one prompt at a
-// time); exempt faces (non-ally) arm silently. Handler byte-contract:
-// createCreatureHandlers.friendly-fire.test.js; modal copy/chrome/convention:
-// FriendlyFireConfirmModal.test.jsx. Boundary mocks mirror createCreatureHandlers.test.jsx.
+// CQ). End-to-end bridge WITHOUT any native dialog: an ally-target select
+// change opens the FriendlyFireConfirmModal (role=dialog) with zero writes;
+// Cancel closes it and the controlled select RESTORES the previous target;
+// Confirm routes through the factory (exactly ONE friendlyFire:true audit
+// row); a newer ally selection REPLACES the pending pair (one prompt at a
+// time). OWNED here: container state wiring + the Cancel select revert ONLY.
+// Verbatim copy / a11y / chrome: FriendlyFireConfirmModal.test.jsx; handler
+// bridge, audit-row bytes, scoped PATCH bytes and the exempt-face matrix
+// (non-ally/self/unedited/overlay arm straight through):
+// createCreatureHandlers.friendly-fire.test.js; generic arming audit row:
+// createCreatureHandlers.target-ownership.test.js. Board-write bytes are
+// NOT re-asserted here — the confirmed arm ships the scoped PATCH pinned by
+// the handler lane (a whole-board storage.set observed at mount comes from
+// the characters-merge lane and shares creature references with the live
+// summary, so it would alias-mutate into a false "armed board" reading).
+// Boundary mocks mirror createCreatureHandlers.test.jsx.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Initiative from './Initiative.jsx';
 import * as combatData from '../../services/encounters/combatData.js';
-import storage from '../../services/ui/storage.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { setTarget } from '../../services/encounters/initiativeService.js';
 
@@ -163,7 +168,6 @@ vi.mock('./CreatureCard.jsx', () => ({
 }));
 
 let confirmSpy;
-let loadedSummary;
 
 async function mountInitiative() {
     await act(async () => {
@@ -181,43 +185,38 @@ async function mountInitiative() {
     await waitFor(() => { expect(screen.getByTestId('target-select-Grim')).toBeInTheDocument(); });
 }
 
-const FRIENDLY_COPY = "Friendly fire: Sera is on Grim's ally list. Arm them as the target anyway?";
 const friendlyEntries = () => addEntry.mock.calls.filter(c => c[1]?.friendlyFire);
 
 beforeEach(() => {
     vi.clearAllMocks();
     // The lane must never touch a native dialog — the spy returns TRUE so an
     // accidental confirm would also silently arm, making the not-called
-    // assertion the decisive one (criterion 1).
+    // assertion the decisive one.
     confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    loadedSummary = { round: 1, creatures: [
+    vi.mocked(combatData.loadCombatSummary).mockResolvedValue({ round: 1, creatures: [
         { name: 'Grim', type: 'player', initiative: '18', targetName: null, concentration: null },
         { name: 'Sera', type: 'player', initiative: '12', targetName: null, concentration: null },
         { name: 'Zombie', type: 'npc', initiative: '8', targetName: null, concentration: null, maxHp: 15, currentHp: 9 },
-    ] };
-    vi.mocked(combatData.loadCombatSummary).mockResolvedValue(loadedSummary);
+    ] });
 });
 afterEach(() => {
     vi.restoreAllMocks();
 });
 
 describe('Initiative friendly-fire overlay (container wiring)', () => {
-    it('ally select opens the role=dialog overlay with the verbatim copy; native confirm never fires; zero writes', async () => {
+    it('ally select opens the friendly-fire dialog — native confirm never fires, nothing arms pre-decision', async () => {
         await mountInitiative();
 
         fireEvent.change(screen.getByTestId('target-select-Grim'), { target: { value: 'Sera' } });
 
-        const dialog = screen.getByRole('dialog', { name: 'Friendly Fire' });
-        expect(dialog).toHaveAttribute('aria-modal', 'true');
-        expect(document.querySelector('.modal-shell p').textContent).toBe(FRIENDLY_COPY);
+        expect(screen.getByRole('dialog', { name: 'Friendly Fire' })).toBeInTheDocument();
         expect(confirmSpy).not.toHaveBeenCalled();
-        // Fully inert pre-decision: no arm, no friendly log row.
+        // Fully inert pre-decision: no arm.
         expect(setTarget).not.toHaveBeenCalled();
-        expect(friendlyEntries()).toHaveLength(0);
     });
 
-    it('Cancel closes the prompt and the controlled select restores the PREVIOUS target — no log, summary unchanged', async () => {
+    it('Cancel closes the prompt and the controlled select restores the PREVIOUS target — zero writes, no board reload', async () => {
         await mountInitiative();
         const select = screen.getByTestId('target-select-Grim');
 
@@ -234,12 +233,9 @@ describe('Initiative friendly-fire overlay (container wiring)', () => {
         expect(setTarget).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
         expect(combatData.loadCombatSummary).toHaveBeenCalledTimes(1);
-        const summary = await vi.mocked(combatData.loadCombatSummary).mock.results[0].value;
-        expect(summary.targetName ?? null).toBeUndefined;
-        expect(summary.creatures.find(c => c.name === 'Grim').targetName).toBeNull();
     });
 
-    it('Confirm arms the ally (setTarget + board POST) and lands exactly ONE friendlyFire:true audit row', async () => {
+    it('Confirm routes through the factory: the ally arms (one setTarget pair) and lands exactly ONE friendlyFire:true audit row', async () => {
         await mountInitiative();
         const select = screen.getByTestId('target-select-Grim');
 
@@ -250,54 +246,23 @@ describe('Initiative friendly-fire overlay (container wiring)', () => {
         expect(select.value).toBe('Sera');
         expect(setTarget).toHaveBeenCalledTimes(1);
         expect(setTarget.mock.calls[0].slice(1)).toEqual(['Grim', 'Sera']);
-        expect(storage.set).toHaveBeenCalledWith('combatSummary', expect.objectContaining({
-            creatures: expect.arrayContaining([
-                expect.objectContaining({ name: 'Grim', targetName: 'Sera' }),
-            ]),
-        }), 'test-campaign');
         expect(friendlyEntries()).toHaveLength(1);
-        expect(friendlyEntries()[0][1]).toMatchObject({
-            type: 'ability_use',
-            characterName: 'Grim',
-            abilityName: 'Target Selection',
-            friendlyFire: true,
-            description: 'Grim armed Sera as a target — Sera is on Grim\'s ally list (friendly fire confirmed).',
-        });
+        expect(friendlyEntries()[0][1]).toMatchObject({ characterName: 'Grim', friendlyFire: true });
     });
 
     it('one prompt at a time: a newer ally-target selection replaces the pending pair', async () => {
         await mountInitiative();
 
         fireEvent.change(screen.getByTestId('target-select-Grim'), { target: { value: 'Sera' } });
-        expect(document.querySelector('.modal-shell p').textContent).toBe(FRIENDLY_COPY);
 
         // Second attacker's ally selection replaces the pair (single dialog).
         fireEvent.change(screen.getByTestId('target-select-Sera'), { target: { value: 'Grim' } });
-        const dialogs = screen.getAllByRole('dialog', { name: 'Friendly Fire' });
-        expect(dialogs).toHaveLength(1);
-        expect(document.querySelector('.modal-shell p').textContent)
-            .toBe("Friendly fire: Grim is on Sera's ally list. Arm them as the target anyway?");
+        expect(screen.getAllByRole('dialog', { name: 'Friendly Fire' })).toHaveLength(1);
 
         fireEvent.click(screen.getByRole('button', { name: 'Yes, Arm Target' }));
         // Only the REPLACED pair arms — the superseded Grim→Sera prompt is gone.
         expect(setTarget).toHaveBeenCalledTimes(1);
         expect(setTarget.mock.calls[0].slice(1)).toEqual(['Sera', 'Grim']);
         expect(friendlyEntries()).toHaveLength(1);
-    });
-
-    it('exempt face: a non-ally target arms with zero prompt — no confirm dialog, no friendlyFire row; the generic arming audit row lands (bug-visitor-arms-any-pc-target-cross-player-write)', async () => {
-        await mountInitiative();
-        const select = screen.getByTestId('target-select-Grim');
-
-        fireEvent.change(select, { target: { value: 'Zombie' } });
-
-        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-        expect(confirmSpy).not.toHaveBeenCalled();
-        expect(friendlyEntries()).toHaveLength(0);
-        const generic = addEntry.mock.calls.filter(c => c[1]?.abilityName === 'Target Selection');
-        expect(generic).toHaveLength(1);
-        expect(generic[0][1].description).toBe('Grim armed Zombie as a target.');
-        expect(select.value).toBe('Zombie');
-        expect(setTarget).toHaveBeenCalledWith(expect.anything(), 'Grim', 'Zombie');
     });
 });

@@ -1,15 +1,16 @@
-// @maintained-by-ai 2026-11-10
+// @maintained-by-ai 2026-12-13
 // LANE: Initiative.effectAdder-away-gate — owner ruling 2026-11-10
 // (improve gate-away-condition-add): the GM manual door never opens for an
 // AWAY row. The card itself hides the Add affordance (pinned by
-// CreatureCard.away.test.jsx); this file pins the container backstops —
-// openEffectAdder refuses away creatures (no open-flag state, no modal) and a
-// PRESENT card opens exactly once with zero store traffic (the open flag is
-// per-client local state since the 2026-11-19 demotion). The Apply-time away
-// refusal for the stale-modal race (opened present, then Split Party parked
-// the creature away) is exercised directly on the handler by
-// createEffectAdderHandlers.test.jsx 'away target refusal'. Boundary mocks
-// mirror Initiative.effectAdder-second-turn.test.jsx.
+// CreatureCard.away.test.jsx) and the Apply-time away refusal for the
+// stale-modal race lives in createEffectAdderHandlers.test.jsx
+// ('away target refusal (presence gate)'). This file pins the ONE remaining
+// lane: the container backstop — openEffectAdder refuses away creatures (no
+// modal, no effectAdder-shaped store traffic, which was the orphan open-flag
+// bug) and still admits PRESENT creatures (the gate is not a blanket refuse).
+// Zero-store-traffic on the PRESENT open leg is pinned exhaustively by
+// Initiative.effectAdder-local.test.jsx, so it is not re-asserted here.
+// Boundary mocks mirror Initiative.effectAdder-second-turn.test.jsx.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { cloneDeep } from 'lodash';
@@ -130,14 +131,12 @@ vi.mock('./CreatureCard.jsx', () => ({
         </div>
     ),
 }));
-// EffectAdder stand-in echoes the targetName and rides it on Apply (the real
-// modal dispatches every tab through data.target = targetName).
+// EffectAdder stand-in echoes the targetName (the real modal renders its target).
 vi.mock('./EffectAdder.jsx', () => ({
-    default: ({ targetName, onCancel, onApply }) => (
+    default: ({ targetName, onCancel }) => (
         <div data-testid="effect-adder">
             <span data-testid="ea-target-name">{targetName}</span>
             <button data-testid="ea-cancel" onClick={onCancel}>Cancel</button>
-            <button data-testid="ea-apply" onClick={() => onApply('effects', { target: targetName, effectKey: 'marked' })}>Apply</button>
         </div>
     ),
 }));
@@ -146,8 +145,6 @@ const ROSTER = { round: 1, creatures: [
     { name: PRESENT, type: 'player', initiative: '20', targetName: null, concentration: null },
     { name: AWAY, type: 'player', initiative: '', away: true, targetName: null, concentration: null },
 ] };
-
-const keyWrites = () => adderStoreWrites();
 
 describe('Initiative effectAdder away gate (owner ruling 2026-11-10)', () => {
     let props;
@@ -172,27 +169,16 @@ describe('Initiative effectAdder away gate (owner ruling 2026-11-10)', () => {
         await waitFor(() => { expect(screen.getByText('Initiative (round 1)')).toBeInTheDocument(); });
     };
 
-    it('opening from an AWAY card is refused: no open-flag state, no modal, zero store traffic', async () => {
+    it('refuses an AWAY open (no modal, zero store traffic) and still admits a PRESENT open', async () => {
         await mount();
+        // Away leg: the container backstop refuses the open — no modal renders
+        // and no effectAdder-shaped key is ever written (the orphan open-flag bug).
         await act(async () => { fireEvent.click(screen.getByTestId(`open-adder-${AWAY}`)); });
-        expect(keyWrites()).toHaveLength(0);
         expect(screen.queryByTestId('effect-adder')).toBeNull();
-    });
-
-    it('control: a PRESENT card still opens the modal exactly once, with zero store traffic', async () => {
-        await mount();
+        expect(adderStoreWrites()).toHaveLength(0);
+        // Present leg: the same gate admits a present creature — the refusal is
+        // targeted, not a blanket block, and the modal carries the right target.
         await act(async () => { fireEvent.click(screen.getByTestId(`open-adder-${PRESENT}`)); });
-        // 2026-11-19 demotion: the open flag is per-client local state — the
-        // modal renders from React state alone, never a synced key write.
-        expect(keyWrites()).toHaveLength(0);
         expect(screen.getByTestId('ea-target-name')).toHaveTextContent(PRESENT);
     });
-
-    // The third leg of the original gate — the stale-modal Apply race (opened
-    // present, Split Party parks the creature away before Apply, handler
-    // refuses every write lane and closes) — no longer has a rehydrated synced
-    // flag to ride: the flag is local, so the race can only come from THIS
-    // client's own open modal. The handler-side presence guard is exercised
-    // directly, for all three tabs, by createEffectAdderHandlers.test.jsx
-    // ('away target refusal (presence gate)').
 });

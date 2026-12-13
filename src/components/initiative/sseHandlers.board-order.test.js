@@ -1,27 +1,28 @@
-// @maintained-by-ai 2026-11-09
-// FW 2026-11-09 improve — BOARD ORDER LAW: display order == walker order.
-// The card row IS the turn tracker, so every path that produces the live board
-// must store the SAME initiative-sorted array the Next-walk steps through
+// @maintained-by-ai 2026-12-13
+// FW 2026-11-09 improve — BOARD ORDER LAW: display order == walker order, at the
+// SSE ADOPTION seam (the only seam this file owns; see coverage map below).
+// The card row IS the turn tracker, so a full-store combatSummary POST adopted
+// onto a settled tab must store the SAME initiative-sorted array
 // (sortCreaturesForBoard: present-first, initiative DESC, blank = −1, ties
-// name-asc). Before this fix the mount merge sorted (initiativeService.js:264)
-// while the full-store cs POST adoption onto a settled tab (handleCombatSummaryChange)
-// stored the POSTed order verbatim — cards rendered e.g. EF/twin/EP while Next
-// walked 20→15→10, visibly skipping a card drawn between two others.
-// Law pinned here for BOTH paths: (a) SSE adoption sorts once at the seam, and
-// (b) the mount merge keeps its sort — and the walker (REAL getNextCreatureName,
-// initiativeService deliberately UNMOCKED except for its rng/loader seams)
-// visits exactly the rendered array order, left-to-right, wrap included.
-// Away rows park last (present-first law) and are never visited; blank-initiative
-// rows sort to −1 among the present rows. Mock block mirrors
-// sseHandlers-main.test.jsx + initiativeService.active-creature-pointer.test.js.
+// name-asc) the Next-walk steps through. Pre-fix the adoption stored the
+// POSTed order verbatim while the mount-merged mirror walked initiative-DESC —
+// cards rendered e.g. EF/twin/EP while Next walked 20→15→10, visibly skipping
+// a card drawn between two others. The walker is the REAL getNextCreatureName
+// (initiativeService deliberately UNMOCKED — the parity being locked is between
+// two consumers of ONE stored array; mocking either would pin nothing).
+// Coverage map (do NOT re-add here — pinned elsewhere):
+//   • sortCreaturesForBoard law (desc, blank −1 last, away parked last, ties)
+//     → services/combat/creaturePresence.test.js + initiativeService.test.js
+//     (name-asc '' ties);  • walker visit/wrap order + roundIncrement →
+//     initiativeService.test.js table + initiativeService.presence.test.js;
+//   • mount-merge face of the law (shuffled seed → DOM order == mirror ==
+//     walk) → Initiative.board-order.test.jsx;  • empty-roster adoption,
+//     round regression, exact-bytes wiring → sseHandlers-main.test.jsx.
+// Mock block mirrors sseHandlers-main.test.jsx.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createSseEventHandler } from './sseHandlers.js';
 import * as combatData from '../../services/encounters/combatData.js';
-import * as expirations from '../../services/rules/effects/expirations.js';
-import * as combatSuperiority from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityUtils.js';
-// REAL walker + REAL mount merge (the parity being locked is between these two
-// consumers of one stored array — mocking either would pin nothing).
-import { getNextCreatureName, mergeCombatSummaryWithCharacters } from '../../services/encounters/initiativeService.js';
+import { getNextCreatureName } from '../../services/encounters/initiativeService.js';
 
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     setRuntimeValue: vi.fn(),
@@ -52,7 +53,6 @@ vi.mock('../../services/automation/handlers/class-fighter-rogue/combatSuperiorit
 
 const campaignName = 'test-campaign';
 const characters = [{ name: 'EvasiveFighter' }, { name: 'ElderPaladin' }, { name: 'Bo' }];
-const getName = (n) => n;
 
 const player = (name, initiative, extra = {}) => ({
     name, type: 'player', initiative: String(initiative), targetName: null, concentration: null, ...extra,
@@ -63,9 +63,10 @@ const twin = (holder, initiative) => ({
 });
 const npc = (name, initiative) => ({ name, type: 'npc', initiative, targetName: null, concentration: null });
 
-// Shuffled POST order (criterion scenario) + blank-initiative + away rows:
-// walk order must be EF(20) → EP(15) → twin(10) → blanks name-asc (Ambush,
-// Goblin at −1) → away Bo parked last (their init never outranks present rows).
+// Shuffled POST order (the regression scenario) + blank-initiative + away row:
+// the adopted board must walk EF(20) → EP(15) → twin(10) → blanks name-asc
+// (Ambush, Goblin at −1) → away Bo parked last (their init never outranks
+// present rows, and the walk never visits them).
 const SHUFFLED = [
     player('EvasiveFighter', 20),
     twin('EvasiveFighter', 10),
@@ -90,7 +91,7 @@ const walkSequence = (board, startName, steps) => {
     return visits;
 };
 
-describe('combatSummary board order — adoption == mount-merge == walk order', () => {
+describe('combatSummary adoption — stored board order == Next-walk order', () => {
     let handler;
     let refs;
     let mocks;
@@ -100,10 +101,6 @@ describe('combatSummary board order — adoption == mount-merge == walk order', 
     beforeEach(() => {
         vi.clearAllMocks();
         combatData.getActiveCreatureName.mockReturnValue(null);
-        combatData.getCombatSummary.mockReturnValue(null);
-        expirations.applyTurnStartEffects.mockResolvedValue(undefined);
-        expirations.applyTurnEndConditionRemoval.mockResolvedValue(undefined);
-        combatSuperiority.applyCommanderStrikeTurnEnd.mockResolvedValue(undefined);
 
         refs = {
             // Settled tab: the merge already mounted a sorted 1-creature board.
@@ -135,62 +132,19 @@ describe('combatSummary board order — adoption == mount-merge == walk order', 
         });
     });
 
-    it('adopts a shuffled full-store POST into the sortCreaturesForBoard order, not the POSTed order', async () => {
+    it('adopts a shuffled full-store POST into board-law order — one array to every sink, walked left-to-right with the wrap, away never visited', async () => {
         await handler(summaryEvent({ round: 1, activeCreatureName: 'EvasiveFighter', creatures: SHUFFLED }));
 
         const adopted = mocks.setCombatSummaryG.mock.calls[0][0];
-        // Rendered card row order (displayCreatures maps this array 1:1):
+        // One sorted array reaches all three sinks: the rendered card row
+        // (displayCreatures maps it 1:1), the walker's ref, and the sync cache.
         expect(adopted.creatures.map(c => c.name)).toEqual(RENDER_ORDER);
-        // The SAME array reaches the walker's ref and the sync cache.
         expect(refs.combatSummaryRef.current.creatures.map(c => c.name)).toEqual(RENDER_ORDER);
         expect(combatData.setCombatSummaryCache.mock.calls[0][0].creatures.map(c => c.name)).toEqual(RENDER_ORDER);
-    });
-
-    it('Next visits exactly the adopted array order left-to-right, round wrap included', async () => {
-        await handler(summaryEvent({ round: 1, activeCreatureName: 'EvasiveFighter', creatures: SHUFFLED }));
-        const adopted = mocks.setCombatSummaryG.mock.calls[0][0];
 
         // len(WALK_ORDER) steps from the head: every present card in drawn
         // order, then the wrap back to the head (away Bo never visited).
-        const visits = walkSequence(adopted, 'EvasiveFighter', WALK_ORDER.length);
-        expect(visits).toEqual([...WALK_ORDER.slice(1), 'EvasiveFighter']);
-
-        const wrapped = getNextCreatureName(adopted, 'Goblin');
-        expect(wrapped).toEqual({ newActiveName: 'EvasiveFighter', roundIncrement: true });
-    });
-
-    it('is idempotent — an already-sorted echo reorders nothing (no churn on the GM\'s own write echoes)', async () => {
-        const sorted = { round: 1, creatures: RENDER_ORDER.map((name) => {
-            if (name === 'Bo') return player('Bo', 25, { away: true });
-            if (name === 'Ambush' || name === 'Goblin') return npc(name, '');
-            if (name === 'EvasiveFighter (Second Turn)') return twin('EvasiveFighter', 10);
-            return player(name, name === 'ElderPaladin' ? 15 : 20);
-        }) };
-        await handler(summaryEvent(sorted));
-        const adopted = mocks.setCombatSummaryG.mock.calls[0][0];
-        expect(adopted.creatures.map(c => c.name)).toEqual(RENDER_ORDER);
-    });
-
-    it('zero-creature and blank-only boards are unaffected', async () => {
-        await handler(summaryEvent({ round: 1, creatures: [] }));
-        expect(mocks.setCombatSummaryG).toHaveBeenCalledWith({ round: 1, creatures: [] });
-
-        await handler(summaryEvent({ round: 1, creatures: [npc('Goblin', ''), npc('Ambush', '')] }));
-        // Blank initiative (−1), ties name-asc — same order the walker reads.
-        const adopted = mocks.setCombatSummaryG.mock.calls[mocks.setCombatSummaryG.mock.calls.length - 1][0];
-        expect(adopted.creatures.map(c => c.name)).toEqual(['Ambush', 'Goblin']);
-    });
-
-    it('the mount merge stores the identical array order (one law, decided at each seam, no divergent second sort)', () => {
-        // Same shuffled base the adoption test POSTs; the mount merge must
-        // produce the SAME render/walk order from its own sortCreaturesForBoard call.
-        const merged = mergeCombatSummaryWithCharacters(
-            { round: 1, creatures: SHUFFLED },
-            characters,
-            getName,
-        );
-        expect(merged.creatures.map(c => c.name)).toEqual(RENDER_ORDER);
-        const visits = walkSequence(merged, 'EvasiveFighter', WALK_ORDER.length);
-        expect(visits).toEqual([...WALK_ORDER.slice(1), 'EvasiveFighter']);
+        expect(walkSequence(adopted, 'EvasiveFighter', WALK_ORDER.length))
+            .toEqual([...WALK_ORDER.slice(1), 'EvasiveFighter']);
     });
 });

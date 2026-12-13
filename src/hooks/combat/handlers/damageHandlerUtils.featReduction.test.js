@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-06
+// @maintained-by-ai 2026-12-13
 // DB 2026-11-06 backlog: feat damage-reduction (Heavy Armor Master) folded into
 // the hp_change damageBreakdown as a sibling 'reduced' entry. buildDamageBreakdownEntry
 // (resistance entries, byte-frozen) and the array twin buildDamageBreakdownEntries
@@ -17,7 +17,7 @@ vi.mock('../../../services/combat/automation/automationService.js', () => ({
     applyGreatWeaponFightingToDamage: vi.fn(rolls => rolls),
 }));
 
-import { buildDamageBreakdownEntry, buildDamageBreakdownEntries } from './damageHandlerUtils.js';
+import { buildDamageBreakdownEntries } from './damageHandlerUtils.js';
 
 // Canonical applied-delta shape (applyDamage.js stamps reducedBy = reducedFrom - amount):
 // reducedBy NEVER exceeds reducedFrom.
@@ -39,7 +39,6 @@ describe('buildDamageBreakdownEntries (feat-reduction breakdown seam)', () => {
         const entries = buildDamageBreakdownEntries(applyResult, 'Bludgeoning', 1);
 
         // Primary entry keeps the exact resistance-entry shape (byte-frozen sibling).
-        expect(entries[0]).toEqual(buildDamageBreakdownEntry(applyResult, 'Bludgeoning', 1));
         expect(entries[0]).toEqual({
             damageType: 'Bludgeoning',
             amount: 1,

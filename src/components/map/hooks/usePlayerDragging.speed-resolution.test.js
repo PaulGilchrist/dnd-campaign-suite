@@ -1,19 +1,27 @@
-// @maintained-by-ai 2026-11-09
+// @maintained-by-ai 2026-12-13
 // Lane: usePlayerDragging — movement-budget SPEED SOURCE
 // (bug-movement-budget-caps-all-movers-at-30).
 //
 // Regression pin: the budget resolved speed from `player.speedFeet` on the map
 // token, but tokens only ever carry {id,name,gridX,gridY} — NO producer stamps
-// speedFeet — so the ternary always fell to DEFAULT_SPEED_FEET and every mover
-// faster than 30 ft (Speedy feat, mounts, 40-ft monsters) had legal movement
-// refused/clamped while the Initiative header strip beside the board honestly
-// showed the real sheet speed. The fix threads the campaign `characters` lane
-// (Map.jsx already owns it) into the hook; resolveSpeedFeet reads
-// token speedFeet → computedStats.speed → authored speed → 30 default.
+// speedFeet — so every mover faster than 30 ft (Speedy feat, mounts, 40-ft
+// monsters) had legal movement refused/clamped while the Initiative header
+// strip beside the board honestly showed the real sheet speed. The fix threads
+// the campaign `characters` lane (Map.jsx already owns it) into BOTH budget
+// seams: the press-time pinned ghost region (pressBudgetRegion) and the
+// drop-time clamp/billing authority (resolveMovementBudgetDrop). These rows
+// pin the sheet ceiling (40-ft EvasiveFighter) at both seams with exact-fit
+// region edges, raw exact-fit landings, and exact billing.
 //
-// Do NOT duplicate: usePlayerDragging.movement-budget.test.js — the 30-ft
-// clamp/persistence-race mechanics (this file only changes the CEILING source);
-// usePlayerDragging.test.js — enforcement-absent passthrough.
+// Do NOT duplicate:
+//   - turnState.speed-resolution.test.js — the resolver precedence chain ITSELF
+//     (token speedFeet > computedStats.speed > authored speed > 30 default,
+//     id fallback, junk values): the hook has no per-shape branches, so the
+//     wiring rows below only need one known-sheet mover;
+//   - usePlayerDragging.movement-budget.test.js — the 30-ft DEFAULT clamp
+//     integration (snap + denied row + toast copy), persistence-race
+//     mechanics, off-switches, GM Shift bypass;
+//   - usePlayerDragging.test.js — enforcement-absent passthrough.
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import usePlayerDragging from './usePlayerDragging.js';
@@ -30,7 +38,7 @@ vi.mock('../../../services/ui/logService.js', () => ({ addEntry: mocks.addEntry 
 
 globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true }));
 
-describe('usePlayerDragging — budget ceiling resolves real sheet speed', () => {
+describe('usePlayerDragging — budget ceiling resolves the real sheet speed', () => {
     // Stateful harness mirrored from usePlayerDragging.movement-budget.test.js:
     // setMapData behaves like React setState; svg CTM is the identity
     // passthrough (client px == svg px), so cell = floor(px / CELL_SIZE).
@@ -43,13 +51,9 @@ describe('usePlayerDragging — budget ceiling resolves real sheet speed', () =>
     const gridCenterX = (v) => v * CELL_SIZE + CELL_SIZE / 2;
     const gridCenterY = (v) => v * CELL_SIZE + CELL_SIZE / 2;
 
-    // p1 starts (1,2). Sheet truth: EvasiveFighter is 40 ft
-    // (Speedy +10 derived into computedStats.speed — the number the header
-    // strip already shows); Player2 has only an authored `speed`.
-    const characters = [
-        { name: 'Player1', computedStats: { speed: 40 } },
-        { name: 'Player2', speed: 35 },
-    ];
+    // Sheet truth for p1: EvasiveFighter is 40 ft (Speedy +10 derived into
+    // computedStats.speed — the number the header strip already shows).
+    const characters = [{ name: 'Player1', computedStats: { speed: 40 } }];
 
     const svgAt = (x, y) => ({
         setPointerCapture: vi.fn(),
@@ -180,39 +184,6 @@ describe('usePlayerDragging — budget ceiling resolves real sheet speed', () =>
         expect(cellOf(mapDataHolder.current, 'p1')).toEqual({ gridX: 3, gridY: 2 });
         expect(mocks.addEntry).not.toHaveBeenCalled();
         expect(helpers.result.current.snapToast).toBeNull();
-        expect(campaignStore().get('turnState').Player1.movementUsedFeet).toBe(40);
-    });
-
-    it('authored `speed` (no computedStats) also feeds the ceiling — Player2: 35 ft', () => {
-        enforce({ Player2: { movementUsedFeet: 0 } });
-        const helpers = press('p2', { x: 220, y: 220 }); // p2 starts (5,5): center 220
-        const region = helpers.result.current.dragging.budgetReachable;
-        expect(region.has('12,5')).toBe(true);  // 7 cells = 35 ft — exact fit lands
-        expect(region.has('13,5')).toBe(false); // 8 cells = 40 ft — over a 35 ft sheet
-    });
-
-    it('unknown mover (no characters match) keeps the honest 30 ft default clamp', () => {
-        enforce({ Player3: { movementUsedFeet: 0 } });
-        const helpers = press('p3', { x: 420, y: 420 }); // p3 starts (10,10): center 420
-        // 35 ft drop at (17,10) — unknown mover ⇒ ceiling 30 ⇒ snaps to the
-        // 30 ft edge (16,10) with the unchanged denied row + bill.
-        dropAt(helpers, 700, 420);
-        expect(cellOf(mapDataHolder.current, 'p3')).toEqual({ gridX: 16, gridY: 10 });
-        expect(mocks.addEntry).toHaveBeenCalledTimes(1);
-        expect(campaignStore().get('turnState').Player3.movementUsedFeet).toBe(30);
-    });
-
-    it('an explicit token speedFeet still wins over the sheet (mount-merged tokens)', () => {
-        mapDataHolder.current = {
-            ...mapDataHolder.current,
-            players: [playerBytes('p1', 'Player1', 1, 2, { speedFeet: 50 }), ...mapDataHolder.current.players.slice(1)],
-        };
-        enforce({ Player1: { movementUsedFeet: 0 } });
-        const helpers = press();
-        // 50 ft budget ⇒ the 40 ft drop at (9,2) fits with room to spare.
-        expect(helpers.result.current.dragging.budgetReachable.has('11,2')).toBe(true); // 50 ft
-        dropAt(helpers, 380, 80);
-        expect(mocks.addEntry).not.toHaveBeenCalled();
         expect(campaignStore().get('turnState').Player1.movementUsedFeet).toBe(40);
     });
 });

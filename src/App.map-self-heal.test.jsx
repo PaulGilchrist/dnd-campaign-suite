@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-05
+// @maintained-by-ai 2026-12-12
 /**
  * App-level contract for the player mapsView self-heal (backlog 2026-11-05
  * CV — App.jsx handleBackFromMap blank-state branch):
@@ -16,8 +16,9 @@
  *    auto-opens.
  *  - Never-hijack contract preserved: an activation while a map view is OPEN
  *    neither swaps the open view nor is the still-open view re-switched by
- *    the self-heal (it runs only on the Back transition); Back then follows
- *    the CURRENT server-active map, mirroring the re-entry Maps-click.
+ *    the self-heal (it runs only on the Back transition — an activation push
+ *    never re-fetches the listing); Back then follows the CURRENT
+ *    server-active map, mirroring the re-entry Maps-click.
  *
  * SSE auto-open from the blank state and null-echo disarm live in
  * App.map-activate.test.jsx; click-driven routing/stack in
@@ -277,30 +278,42 @@ describe('App - player mapsView self-heal (blank state with an active map)', () 
     setHostname('localhost');
   });
 
-  it('Back from an open map self-heals: instant seed from the armed context + one server-truth auto-check', async () => {
+  it('Back from an open map self-heals instantly from the armed context, then runs exactly one campaign-scoped server-truth check', async () => {
     const loads = await renderAsPlayer([
       { fileName: 'battle-arena.json', isActive: true },
     ]);
     await openActiveMap();
     expect(screen.getByTestId('map-name').textContent).toBe('battle-arena');
 
+    // Defer the auto-check's server round-trip: from here on, ONLY the instant
+    // seed from the armed context can keep the board on screen.
+    let resolveAutoCheck;
+    loads.mockImplementation(() => new Promise((resolve) => { resolveAutoCheck = resolve; }));
+
     const loadCallsBefore = loads.mock.calls.length;
     backFromMap();
 
     // The blank sub-state never renders the placeholder: the Back-transition
-    // self-heal seed swaps straight back to the armed active map…
-    await waitFor(() => {
-      expect(screen.getByTestId('map-name').textContent).toBe('battle-arena');
-    });
+    // seed swaps straight back to the armed active map — synchronously, while
+    // the server check is still in flight…
+    expect(screen.getByTestId('map-name').textContent).toBe('battle-arena');
     expect(screen.queryByText(/Waiting for the GM to open a map/)).not.toBeInTheDocument();
     expect(screen.queryByTestId('maps-manager')).not.toBeInTheDocument();
+
     // …and exactly one campaign-scoped auto-check (the "Check Again" lane)
     // follows, so a disarmed/stale tab context still re-joins server truth.
     await waitFor(() => {
       expect(loads.mock.calls.length).toBe(loadCallsBefore + 1);
       expect(loads).toHaveBeenLastCalledWith('test-campaign');
     });
-    expect(screen.queryByText(/Waiting for the GM to open a map/)).not.toBeInTheDocument();
+
+    // The check lands on server truth (the map is still the active one): the
+    // view stays put — no placeholder flicker, no alert.
+    await act(async () => {
+      resolveAutoCheck({ maps: [{ fileName: 'battle-arena.json', isActive: true }] });
+      await flushEffects();
+    });
+    expect(screen.getByTestId('map-name').textContent).toBe('battle-arena');
     expect(window.alert).not.toHaveBeenCalled();
   });
 
@@ -338,7 +351,7 @@ describe('App - player mapsView self-heal (blank state with an active map)', () 
   });
 
   it('activation while a map view is open never re-switches it; Back follows the CURRENT active map', async () => {
-    await renderAsPlayer([
+    const loads = await renderAsPlayer([
       { fileName: 'battle-arena.json', isActive: true },
       { fileName: 'test-map.json', isActive: false },
     ]);
@@ -346,12 +359,15 @@ describe('App - player mapsView self-heal (blank state with an active map)', () 
 
     // GM activates a DIFFERENT map while the player's view is open —
     // never-hijack: the open view keeps rendering battle-arena, and the
-    // self-heal stays inert (it only runs on the Back transition).
+    // self-heal stays inert (its server check only runs on the Back
+    // transition — an activation push never re-fetches the listing).
+    const loadCallsBefore = loads.mock.calls.length;
     await dispatch({
       key: 'map-activate-test-campaign',
       data: { activeMap: 'test-map' },
     });
     expect(screen.getByTestId('map-name').textContent).toBe('battle-arena');
+    expect(loads.mock.calls.length).toBe(loadCallsBefore);
     expect(screen.queryByText(/Waiting for the GM to open a map/)).not.toBeInTheDocument();
 
     // Back self-heals onto the CURRENT active map (the auto-check follows

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-08
+// @maintained-by-ai 2026-12-13
 // LANE: Initiative.effectAdder-second-turn — locks the phantom-bucket fix
 // (bug-effectadder-secondturn-phantom-bucket). A Thief's-Reflexes `(Second Turn)`
 // row is synthetic transport: it is retired at the round wrap and no component ever
@@ -174,25 +174,21 @@ describe('Initiative effectAdder target remap for (Second Turn) rows (phantom-bu
         return view;
     };
 
-    it('opening from the (Second Turn) card routes the target to the HOLDER — the modal never carries the synthetic name and the store is untouched', async () => {
+    it('(Second Turn) row → holder remap across the open→apply lifecycle: the modal never carries the synthetic name, writes land on the holder, and no effectAdder-shaped key touches the store', async () => {
         await mount();
         await act(async () => { fireEvent.click(screen.getByTestId(`open-adder-${ST_ROW}`)); });
-        // The write seam EffectAdder/addCondition/audit rows all key off the
-        // targetName the modal was handed: it must be the holder, never the
-        // doomed suffixed row. The open flag itself is local state — zero
-        // effectAdder-key store traffic on the open leg (2026-11-19 demotion).
-        expect(keyWrites()).toHaveLength(0);
-        expect(adderEvicts()).toHaveLength(0);
+        // OPEN leg — the write seam EffectAdder/addCondition/audit rows all key
+        // off the targetName the modal was handed: it must be the holder, never
+        // the doomed suffixed row. The open flag itself is local state, so zero
+        // effectAdder-key store traffic on this leg (2026-11-19 demotion).
         expect(screen.getByTestId('ea-target-name')).toHaveTextContent(HOLDER);
         expect(screen.getByTestId('ea-target-name')).not.toHaveTextContent(ST_ROW);
         // Header provenance (FV 2026-11-09 backlog): names the HOLDER but visibly
         // marks that the modal was opened from the twin's card.
         expect(screen.getByTestId('ea-header').textContent).toBe(`${HOLDER} (second turn)`);
-    });
-
-    it('Apply from the (Second Turn)-opened modal writes state under the holder, leaving no row keyed by the synthetic name', async () => {
-        await mount();
-        await act(async () => { fireEvent.click(screen.getByTestId(`open-adder-${ST_ROW}`)); });
+        expect(keyWrites()).toHaveLength(0);
+        expect(adderEvicts()).toHaveLength(0);
+        // APPLY leg — isolated from the open leg's (zero) traffic.
         vi.mocked(runtime.setRuntimeValue).mockClear();
         await act(async () => {
             fireEvent.click(screen.getByTestId('ea-apply'));
@@ -200,9 +196,9 @@ describe('Initiative effectAdder target remap for (Second Turn) rows (phantom-bu
         const teWrites = vi.mocked(runtime.setRuntimeValue).mock.calls.filter(([, key]) => key === 'targetEffects');
         expect(teWrites).toHaveLength(1);
         expect(teWrites[0][2]).toEqual([{ target: HOLDER, effect: 'marked' }]);
-        // Audit truth: the applied row names the real creature, not the phantom key.
+        // Audit truth: no row keyed by the synthetic name survives the lifecycle,
+        // and the close leg is a pure local-flag clear — no write, no evict.
         expect(vi.mocked(runtime.setRuntimeValue).mock.calls.some(([, key]) => key === ST_ROW)).toBe(false);
-        // Close leg is a pure local-flag clear: no effectAdder-key write, no evict.
         expect(keyWrites()).toHaveLength(0);
         expect(adderEvicts()).toHaveLength(0);
     });

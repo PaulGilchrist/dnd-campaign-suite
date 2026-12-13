@@ -1,16 +1,28 @@
-// @maintained-by-ai 2026-11-20
+// @maintained-by-ai 2026-12-13
 /**
  * App-shell contract for the log-decoded audio cue lane (roadmap Item 10,
  * owner ruling 2026-11-20): CombatCues mounts ONCE at App level, so every
  * view — Character sheet, Maps, Log, Initiative — hears save/death/attack
- * cues, and the Initiative view can never double the lane.
+ * cues, and no view can double the lane.
+ *
+ * This file pins ONLY the App-shell laws:
+ *  - the campaign-select screen is cue-silent (the lane exists only on the
+ *    campaign-selected shell);
+ *  - selecting the campaign mounts exactly ONE cue-lane subscription — the
+ *    shell count may only be 2 (cue lane + campaign-meta live lane), never 3;
+ *  - navigating to the Initiative view never re-subscribes the lane (the
+ *    historical regression target: the lane once lived inside Initiative);
+ *  - live log appends voice end-to-end through the shell seam.
+ * Deliberately NOT restated here: the decoder truth table (audioCues.test.js)
+ * and the component wiring — per-row idempotence, key/data guards, silence
+ * paths incl. log-clears, Nat flourish (CombatCues.test.jsx).
  *
  * Rides the App.level-up-celebration.test.jsx harness: REAL CombatCues and
  * the REAL cueForLogEntry decoder; only the browser boundaries are doubled —
  * subscribeToSSE (shared-singleton lane, its own suite's job) and playCue
- * (media playback). Subscriber and CampaignReloadNotice are mocked so the
- * capture below proves CombatCues is the only cue-lane subscriber on the
- * shell, and the one-instance law is an exact count.
+ * (media playback). Subscriber, CampaignReloadNotice and FirstSessionChecklist
+ * are mocked to null so the count below measures the cue lane against the
+ * meta lane ONLY, and the one-instance law is an exact count.
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -147,7 +159,7 @@ vi.mock('./components/music/MusicPlayer.jsx', async () => {
 
 // Subscriber/CampaignReloadNotice/FirstSessionChecklist also ride
 // subscribeToSSE — mocked so the one-instance count below measures ONLY the
-// cue lane.
+// cue lane against the meta lane.
 vi.mock('./components/common/Subscriber.jsx', () => ({ default: () => null }));
 vi.mock('./components/common/CampaignReloadNotice/CampaignReloadNotice.jsx', () => ({
   default: () => null,
@@ -174,10 +186,14 @@ async function settle() {
   for (let i = 0; i < 5; i++) await flushEffects();
 }
 
-async function selectCampaign() {
+async function renderApp() {
+  render(<App />);
   await waitFor(() => {
     expect(screen.getByTestId('campaign-selection')).toBeInTheDocument();
   });
+}
+
+async function selectCampaign() {
   await act(async () => {
     fireEvent.click(screen.getByTestId('select-campaign-btn'));
   });
@@ -189,7 +205,7 @@ async function selectCampaign() {
 
 async function renderInCampaign(characters = PARTY) {
   mockState.characters = characters;
-  render(<App />);
+  await renderApp();
   await selectCampaign();
 }
 
@@ -246,24 +262,22 @@ describe('App - combat cue lane (App-level mount, owner ruling 2026-11-20)', () 
     vi.restoreAllMocks();
   });
 
-  it('never subscribes the cue lane on the campaign-select screen', async () => {
-    render(<App />);
-    await waitFor(() => {
-      expect(screen.getByTestId('campaign-selection')).toBeInTheDocument();
-    });
+  it('the select screen is cue-silent; selecting mounts exactly ONE cue lane that voices in the sheet view', async () => {
+    mockState.characters = PARTY;
+    await renderApp();
+    // Mount law: the lane exists only on the campaign-selected shell — the
+    // select screen subscribes nothing at all (cue lane AND meta lane idle).
     expect(subscribeToSSE).not.toHaveBeenCalled();
-  });
 
-  it('mounts exactly one cue lane per campaign session and cues in the sheet view', async () => {
-    await renderInCampaign();
+    await selectCampaign();
     // Two campaign-level subscribers share the ONE sseClient singleton: the
     // cue lane (this suite's subject) and the campaign-meta/toolbelt live
     // lane (Item 1). The cue law is that the CUE subscriber is singular —
-    // the count may only be 2, never 3.
+    // the count may only be 2, never 3. Both name the selected campaign.
     expect(subscribeToSSE).toHaveBeenCalledTimes(2);
-    const [cueCall, metaCall] = subscribeToSSE.mock.calls;
-    expect(cueCall[0]).toBe('test-campaign');
-    expect(metaCall[0]).toBe('test-campaign');
+    for (const [campaign] of subscribeToSSE.mock.calls) {
+      expect(campaign).toBe('test-campaign');
+    }
 
     await emitLogAppend({ id: 'app-1', type: 'roll', rollType: 'save', saveResult: 'success', message: 'probe' });
     expect(cuesPlayed()).toEqual(['save-success']);
@@ -275,31 +289,12 @@ describe('App - combat cue lane (App-level mount, owner ruling 2026-11-20)', () 
     await waitFor(() => {
       expect(screen.getByTestId('initiative')).toBeInTheDocument();
     });
-    // The tracker mounted, yet the lane was NOT re-subscribed by it
-    // (still exactly the cue + meta pair from the shell — Item 1 law).
+    // The tracker mounted, yet the lane was NOT re-subscribed by it (still
+    // exactly the cue + meta pair from the shell — the historical bug was
+    // the lane living inside Initiative itself).
     expect(subscribeToSSE).toHaveBeenCalledTimes(2);
 
     await emitLogAppend({ id: 'app-2', type: 'hp_change', threshold: 'dead', targetName: 'Goblin', message: 'probe' });
     expect(cuesPlayed()).toEqual(['monster-death']);
-  });
-
-  it('cues every legal append with exactly one cue per row in any view', async () => {
-    await renderInCampaign();
-    fireEvent.click(screen.getByTestId('log-btn'));
-    await waitFor(() => {
-      expect(screen.getByTestId('campaign-log-view')).toBeInTheDocument();
-    });
-    await emitLogAppend({ id: 'app-3', type: 'roll', rollType: 'attack', hit: true, isCrit: true, message: 'probe' });
-    expect(cuesPlayed()).toEqual(['crit']);
-
-    // Silent faces stay silent through the App seam too.
-    playCue.mockClear();
-    await emitLogAppend({ id: 'app-4', type: 'roll', rollType: 'save', name: 'Concentration Save', saveResult: 'success' });
-    await emitLogAppend({ id: 'app-5', type: 'note', noteText: 'quiet' });
-    await act(async () => {
-      cueHandlers().forEach((handler) => handler({ key: 'log-test-campaign', data: null }));
-      await flushEffects();
-    });
-    expect(playCue).not.toHaveBeenCalled();
   });
 });

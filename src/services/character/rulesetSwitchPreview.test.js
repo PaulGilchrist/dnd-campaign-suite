@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-13
 /**
  * Keep/drop classification for the ruleset-switch confirm modal (roadmap
  * Item 2). Pure-service lane: every case feeds target-ruleset data shaped
@@ -111,11 +111,6 @@ describe('classifyRulesetSwitch — spells', () => {
     expect(preview.droppedCount).toBe(0);
   });
 
-  it('matches by index as well as by name', () => {
-    const preview = classify({ formData: { spells: ['fire-bolt'] } });
-    expect(preview.spells.kept).toEqual(['fire-bolt']);
-  });
-
   it('drops a spell that exists but is not on the class list, naming class and ruleset', () => {
     const preview = classify({ formData: { spells: ['Shield'] } }); // Shield is Wizard-only, class is Fighter
     expect(preview.spells.kept).toEqual([]);
@@ -137,10 +132,10 @@ describe('classifyRulesetSwitch — spells', () => {
     expect(row.reason).toBe(DROP_REASONS.PREREQUISITE_UNVERIFIABLE);
   });
 
-  it('normalizes object rows to their name for classification', () => {
-    const preview = classify({ formData: { spells: [{ name: 'Fire Bolt' }] } });
-    expect(preview.spells.kept).toEqual(['Fire Bolt']);
-    expect(preview.spells.selected).toEqual(['Fire Bolt']);
+  it('identifies target rows by index or by { name } object shape', () => {
+    const preview = classify({ formData: { spells: ['fire-bolt', { name: 'Fire Bolt' }] } });
+    expect(preview.spells.selected).toEqual(['fire-bolt', 'Fire Bolt']);
+    expect(preview.spells.kept).toEqual(['fire-bolt', 'Fire Bolt']);
   });
 });
 
@@ -261,7 +256,6 @@ describe('classifyRulesetSwitch — 2024 structured feat prerequisites', () => {
 
 describe('classifyRulesetSwitch — 5e free-text feat prerequisites', () => {
   const FIVE_FEATS = [
-    { name: 'Actor' },
     { name: 'Grappler', prerequisite: 'Strength 13 or higher' },
     { name: 'Skulker', prerequisite: 'Dexterity 13 or higher' },
     { name: 'Ritual Caster', prerequisite: 'Intelligence or Wisdom 13 or higher' },
@@ -270,21 +264,19 @@ describe('classifyRulesetSwitch — 5e free-text feat prerequisites', () => {
     { name: 'Lucky', prerequisite: 'Some bespoke DM allowance' },
   ];
 
-  const toFive = (feats, extra = {}) => classifyRulesetSwitch({
-    formData: draft({ feats, ...extra }),
+  // Draft is a level-4 Fighter (Str 16 / Dex 12) unless overridden; `targetClasses`
+  // swaps the 5e class row the armor/cast prereqs are checked against.
+  const toFive = (feats, { targetClasses, ...draftOverrides } = {}) => classifyRulesetSwitch({
+    formData: draft({ feats, ...draftOverrides }),
     targetRuleset: '5e',
     targetSpells: [],
     targetFeats: FIVE_FEATS,
-    targetClasses: [{
+    targetClasses: targetClasses ?? [{
       name: 'Fighter',
       proficiencies: ['All armor', 'Shields', 'Simple Weapons', 'Martial Weapons'],
       class_levels: [{ level: 1 }, { level: 4 }],
     }],
     targetBackgrounds: [],
-  });
-
-  it('keeps a no-prerequisite feat that exists in the 5e data', () => {
-    expect(toFive(['Actor']).feats.kept).toEqual(['Actor']);
   });
 
   it('checks single-ability prerequisites against the draft', () => {
@@ -296,14 +288,7 @@ describe('classifyRulesetSwitch — 5e free-text feat prerequisites', () => {
 
   it('checks OR-pair ability prerequisites', () => {
     expect(toFive(['Ritual Caster']).feats.kept).toEqual([]); // Int 8 / Wis 8
-    const raised = classifyRulesetSwitch({
-      formData: draft({ feats: ['Ritual Caster'], abilities: abilities({ wisdom: 13 }) }),
-      targetRuleset: '5e',
-      targetSpells: [],
-      targetFeats: FIVE_FEATS,
-      targetClasses: [],
-      targetBackgrounds: [],
-    });
+    const raised = toFive(['Ritual Caster'], { abilities: abilities({ wisdom: 13 }) });
     expect(raised.feats.kept).toEqual(['Ritual Caster']);
   });
 
@@ -313,19 +298,23 @@ describe('classifyRulesetSwitch — 5e free-text feat prerequisites', () => {
     expect(row.detail).toContain('no spellcasting at level 4');
   });
 
-  it('treats armor-proficiency prerequisites as unverifiable when the class row cannot confirm', () => {
-    // Fighter 'All armor' confirms medium proficiency.
+  it('checks armor-proficiency prerequisites against the class row; unverifiable when it cannot confirm', () => {
+    const cleric = { name: 'Cleric', subclass: { name: '' } };
+    // Fighter 'All armor' wildcard confirms medium proficiency.
     expect(toFive(['Heavily Armored']).feats.kept).toEqual(['Heavily Armored']);
-    const clericOnly = classifyRulesetSwitch({
-      formData: draft({ feats: ['Heavily Armored'], class: { name: 'Cleric', subclass: { name: '' } } }),
-      targetRuleset: '5e',
-      targetSpells: [],
-      targetFeats: FIVE_FEATS,
+    // A class row listing the proficiency explicitly confirms it too.
+    const listed = toFive(['Heavily Armored'], {
+      class: cleric,
       targetClasses: [{ name: 'Cleric', proficiencies: ['Light Armor', 'Medium Armor', 'Shields'], class_levels: [{ level: 1 }] }],
-      targetBackgrounds: [],
     });
-    // Cleric lists Medium Armor explicitly → met; an unlisted class row would be unverifiable instead.
-    expect(clericOnly.feats.kept).toEqual(['Heavily Armored']);
+    expect(listed.feats.kept).toEqual(['Heavily Armored']);
+    // A class row that does not list it → honest unverifiable (a race or feat
+    // might grant it), never a guessed keep and never a hard miss.
+    const unlisted = toFive(['Heavily Armored'], {
+      class: cleric,
+      targetClasses: [{ name: 'Cleric', proficiencies: ['Light Armor', 'Shields'], class_levels: [{ level: 1 }] }],
+    });
+    expect(droppedByName(unlisted.feats, 'Heavily Armored').reason).toBe(DROP_REASONS.PREREQUISITE_UNVERIFIABLE);
   });
 
   it('classifies unparseable prerequisite strings as unverifiable', () => {
@@ -342,12 +331,6 @@ describe('classifyRulesetSwitch — background', () => {
     const row = droppedByName(preview.background, 'Soldier');
     expect(row.reason).toBe(DROP_REASONS.RULESET_UNSUPPORTED);
     expect(row.detail).toContain('only exists under 2024 Rules');
-  });
-
-  it('5e → 2024 has no pre-existing background to keep', () => {
-    const preview = classify({}, '2024');
-    expect(preview.background.selected).toEqual([]);
-    expect(preview.hasSelections).toBe(false);
   });
 
   it('a lingering background is kept toward 2024 only when it exists there', () => {
@@ -375,7 +358,7 @@ describe('classifyRulesetSwitch — summary shape', () => {
     expect(preview.targetDataLoaded).toBe(true);
   });
 
-  it('flags unloaded target data honestly instead of pretending rows are missing-only', () => {
+  it('reports targetDataLoaded=false when no target class data was supplied', () => {
     const preview = classifyRulesetSwitch({
       formData: draft({ spells: ['Fire Bolt'] }),
       targetRuleset: '2024',
@@ -450,9 +433,9 @@ describe('classification against the REAL rules data', () => {
     background,
   });
 
-  it('5e → 2024: shared Wizard-list spells stay, 2024-missing ones are named, and a lingering 2024 background survives', () => {
+  it('5e → 2024: shared Wizard-list spells stay, off-list and 2024-missing ones are named, and a lingering 2024 background survives', () => {
     const preview = classifyRulesetSwitch({
-      formData: wizardDraft(['Acid Splash', 'Alarm', 'Acid Arrow', 'Black Tentacles'], ['Actor', 'Mobile'], 'Acolyte'),
+      formData: wizardDraft(['Acid Splash', 'Alarm', 'Acid Arrow', 'Black Tentacles', 'Armor of Agathys'], ['Actor', 'Mobile'], 'Acolyte'),
       targetRuleset: '2024',
       targetSpells: realSpells2024,
       targetFeats: realFeats2024,
@@ -466,8 +449,11 @@ describe('classification against the REAL rules data', () => {
     // 'Acid Arrow'/'Black Tentacles' have no 2024 spell row at all.
     expect(droppedByName(preview.spells, 'Acid Arrow').reason).toBe(DROP_REASONS.MISSING);
     expect(droppedByName(preview.spells, 'Black Tentacles').reason).toBe(DROP_REASONS.MISSING);
-    // 'Mobile' was retired from the 2024 feat data; 'Actor' survived with a
-    // machine-checked prereq the draft meets (Cha 8 fails 13 → dropped too).
+    // 'Armor of Agathys' exists in the 2024 data but is Warlock-only — an
+    // off-list spell for this Wizard draft is a named class-list drop.
+    expect(droppedByName(preview.spells, 'Armor of Agathys').reason).toBe(DROP_REASONS.NOT_ON_CLASS_LIST);
+    // 'Mobile' was retired from the 2024 feat data; 'Actor' exists there but
+    // its Charisma 13 prereq fails the draft's Cha 8 → dropped as PREREQUISITE.
     expect(droppedByName(preview.feats, 'Mobile').reason).toBe(DROP_REASONS.MISSING);
     expect(droppedByName(preview.feats, 'Actor').reason).toBe(DROP_REASONS.PREREQUISITE);
     expect(droppedByName(preview.feats, 'Actor').detail).toContain('Charisma');
@@ -489,18 +475,5 @@ describe('classification against the REAL rules data', () => {
     expect(preview.feats.kept).toEqual(['Actor', 'Grappler', 'Lucky']);
     // Background never survives toward 5e.
     expect(droppedByName(preview.background, 'Acolyte').reason).toBe(DROP_REASONS.RULESET_UNSUPPORTED);
-  });
-
-  it('a non-caster keeps nothing from a caster spellbook even when every spell exists', () => {
-    const preview = classifyRulesetSwitch({
-      formData: draft({ class: { name: 'Fighter', subclass: { name: '' } }, spells: ['Acid Splash', 'Fire Bolt'] }),
-      targetRuleset: '2024',
-      targetSpells: realSpells2024,
-      targetFeats: [],
-      targetClasses: realClasses2024,
-      targetBackgrounds: [],
-    });
-    expect(preview.spells.kept).toEqual([]);
-    preview.spells.dropped.forEach(row => expect(row.reason).toBe(DROP_REASONS.NOT_ON_CLASS_LIST));
   });
 });

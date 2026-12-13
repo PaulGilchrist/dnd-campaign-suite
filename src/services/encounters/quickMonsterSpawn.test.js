@@ -1,13 +1,18 @@
-// @maintained-by-ai 2026-11-19
+// @maintained-by-ai 2026-12-13
 // Quick mob spawn service (roadmap Item 4). The heart of the acceptance is
 // REUSE: quickSpawnMonster runs the REAL encounterToInitiative join lane
 // (only its network/dice/log boundaries are mocked — same harness shape as
 // encounterToInitiative.test.js), proving the "+ Monster" picker's cards get
-// the exact join-lane bytes: quantity expansion, numbering continuation and
-// series renumber, real HP/AC/IRV/save stats, initiative roll + sort, the
-// ack-gated board write, and the EB-shaped `encounter/joined` log row.
-// It also pins the npcs.json invariant by wire census: the ONLY keys written
-// are combatSummary + activeCreatureName — no NPC row is ever created.
+// the exact join-lane bytes: quantity expansion, numbering continuation, real
+// HP/AC/IRV/save stats, initiative roll + sort and the turn-pointer re-anchor.
+// Division of labor with the join-lane suite (do NOT re-pin their laws here):
+// the joined-row shape, per-instance roll rows, the no-per-row-POST law and
+// the post-ack throw live in encounterToInitiative.joined-row-ack-window.
+// test.js (which drives this same service); the plain-row renumber law lives
+// in encounterToInitiative.series-renumber.test.js. This file pins only what
+// quickSpawnMonster ITSELF adds: the encounter-seam opener link, the
+// npcs.json wire census (the ONLY keys written are combatSummary +
+// activeCreatureName — no NPC row is ever created) and the opt-in stamp lane.
 // The 2026-11-20 CCC opt-in leg pins the map-token stamp law: OFF = zero map
 // traffic and zero pre-reads; ON = one full-doc PUT on the GM map lane whose
 // token names EXACTLY equal the board names the join mints (suffix + renumber
@@ -51,7 +56,6 @@ vi.mock('../maps/mapsService.js', () => ({
 import { quickSpawnMonster, predictSpawnedNames, QUICK_SPAWN_ENCOUNTER_NAME } from './quickMonsterSpawn.js';
 import { rollD20 } from '../dice/diceRoller.js';
 import storage from '../ui/storage.js';
-import { addEntry } from '../ui/logService.js';
 import { loadCombatSummary } from './combatData.js';
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import * as mapsService from '../maps/mapsService.js';
@@ -71,7 +75,6 @@ beforeEach(() => {
   mapsService.loadMapData.mockReset();
   mapsService.saveMapData.mockReset();
   rollD20.mockReturnValue(10);
-  addEntry.mockResolvedValue(undefined);
   loadCombatSummary.mockResolvedValue(null);
   // Legacy success semantics (undefined === acked), same as the sibling lane.
   storage.set.mockResolvedValue(undefined);
@@ -79,12 +82,6 @@ beforeEach(() => {
 
 const boardRows = () =>
   storage.set.mock.calls.filter(([key]) => key === 'combatSummary').at(-1)[1].creatures;
-// Join rows ride the board POST's { logEntries } companion (torn-window law,
-// bug-quick-spawn-preack-tear-board-commits-with-zero-log-rows) — the census
-// reads the companion of the last combatSummary write, never a per-row POST.
-const loggedEntry = (pred) =>
-  (storage.set.mock.calls.filter(([key]) => key === 'combatSummary').at(-1)?.[3]?.logEntries || [])
-    .find(pred);
 
 describe('quickSpawnMonster — spawn through the shared encounter-join lane', () => {
   it('spawns 3 numbered cards with REAL bestiary stats, sorted by initiative', async () => {
@@ -125,53 +122,19 @@ describe('quickSpawnMonster — spawn through the shared encounter-join lane', (
       .toEqual(['Goblin 1', 'Goblin 2', 'Goblin 3', 'Goblin 4']);
   });
 
-  it('renumbers a colliding plain row honestly (series law): Goblin → Goblin 1 + new Goblin 2', async () => {
-    loadCombatSummary.mockResolvedValue({ round: 1, creatures: [
-      { name: 'Goblin', type: 'npc', initiative: '5', currentHp: 7, maxHp: 7 },
-    ] });
-
-    await quickSpawnMonster(GOBLIN, 1, [], 'test-campaign');
-
-    expect(boardRows().map(c => c.name).sort()).toEqual(['Goblin 1', 'Goblin 2']);
-  });
-
-  it('logs one EB-shaped encounter/joined row (N× Name roster) after per-creature initiative rows', async () => {
+  // Owner ruling 2026-12-08: a foes-free pre-read board means this spawn
+  // OPENS the encounter seam. The seam's lane law + the joined-row shape are
+  // pinned in the sibling suite; the quick-spawn INTEGRATION link is here —
+  // started rides the companion immediately before joined, same disclosure.
+  it('a foes-free quick spawn opens the seam: started rides the companion just before joined, same disclosure shape', async () => {
     await quickSpawnMonster(GOBLIN, 5, [], 'test-campaign');
 
-    const joined = loggedEntry(e => e.action === 'joined');
-    expect(joined).toEqual({
-      type: 'encounter',
-      action: 'joined',
-      encounterName: QUICK_SPAWN_ENCOUNTER_NAME,
-      monsters: ['5x Goblin'],
-    });
-    // Encounter-seam opener (owner ruling 2026-12-08): the foes-free pre-read
-    // board means this spawn OPENS the seam — a started row with the same
-    // disclosure shape rides the companion just before the joined row.
-    const started = loggedEntry(e => e.action === 'started');
-    expect(started).toEqual({
-      type: 'encounter',
-      action: 'started',
-      encounterName: QUICK_SPAWN_ENCOUNTER_NAME,
-      monsters: ['5x Goblin'],
-    });
-    expect(loggedEntry(e => e.type === 'encounter')).toBe(started);
-    // Initiative disclosure: exactly one roll row per spawned instance — all
-    // trio rows ride the ONE board POST companion (no per-row POSTs exist).
     const companion = storage.set.mock.calls.filter(([key]) => key === 'combatSummary').at(-1)[3].logEntries;
-    expect(companion.filter((e) => e.rollType === 'initiative')).toHaveLength(5);
-    expect(companion.at(-1)).toBe(joined);
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('a rejected board write THROWS before any log row lands (post-ack honesty)', async () => {
-    storage.set.mockResolvedValue(false);
-
-    await expect(quickSpawnMonster(GOBLIN, 2, [], 'test-campaign')).rejects.toThrow();
-
-    // The trio rode the single request the server never accepted, and no
-    // separate per-row POST exists to land on its own.
-    expect(addEntry).not.toHaveBeenCalled();
+    expect(companion.filter((e) => e.type === 'encounter').map((e) => [e.action, e.encounterName, e.monsters]))
+      .toEqual([
+        ['started', QUICK_SPAWN_ENCOUNTER_NAME, ['5x Goblin']],
+        ['joined', QUICK_SPAWN_ENCOUNTER_NAME, ['5x Goblin']],
+      ]);
   });
 
   it('writes ZERO NPC rows — only combatSummary + activeCreatureName hit the store', async () => {
@@ -204,12 +167,13 @@ describe('quickSpawnMonster — opt-in map-token stamp', () => {
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
-  it('OFF (explicit or default) performs byte-identical historical traffic: one board read, ZERO map requests', async () => {
-    const off = await quickSpawnMonster(GOBLIN, 2, [], 'test-campaign', { placeToken: false });
-    await quickSpawnMonster(GOBLIN, 1, [], 'test-campaign');
+  it('OFF/default performs byte-identical historical traffic: the join\'s own strict read only, ZERO map requests', async () => {
+    // The legacy 4-arg call shape (no options) — Boolean(undefined) is the
+    // same OFF branch the component's normalized { placeToken: false } rides.
+    const off = await quickSpawnMonster(GOBLIN, 2, [], 'test-campaign');
 
     expect(off.creatures.map(c => c.name).sort()).toEqual(['Goblin 1', 'Goblin 2']);
-    expect(loadCombatSummary).toHaveBeenCalledTimes(2); // each join's own strict read only
+    expect(loadCombatSummary).toHaveBeenCalledTimes(1); // no stamp pre-read
     expect(mapsService.loadMapData).not.toHaveBeenCalled();
     expect(mapsService.saveMapData).not.toHaveBeenCalled();
   });
@@ -307,18 +271,19 @@ describe('quickSpawnMonster — opt-in map-token stamp', () => {
 });
 
 describe('predictSpawnedNames — mirrors the join lane numbering law exactly', () => {
-  it('fresh series: one keeps the plain name, N fans out 1..N', () => {
+  it('token names equal the board names the join will mint: plain, fan-out, continuation, renumber, player guard', () => {
+    // Fresh series: one keeps the plain name, N fans out 1..N.
     expect(predictSpawnedNames('Goblin', 1, [])).toEqual(['Goblin']);
     expect(predictSpawnedNames('Goblin', 3, [])).toEqual(['Goblin 1', 'Goblin 2', 'Goblin 3']);
-  });
-
-  it('continues and renumbers through the shared helpers (plain row → 1 first)', () => {
+    // Continuation past an existing numbered series.
     expect(predictSpawnedNames('Goblin', 2, [{ name: 'Goblin 1', type: 'npc' }]))
       .toEqual(['Goblin 2', 'Goblin 3']);
+    // A colliding plain row renumbers first (plain → 1), the join takes 2.
     expect(predictSpawnedNames('Goblin', 1, [
       { name: 'Alice', type: 'player' }, { name: 'Goblin', type: 'npc' },
     ])).toEqual(['Goblin 2']);
-    // A PLAYER named Goblin never renumbers (the plain-row probe skips players).
+    // A PLAYER named Goblin is never renamed (the plain-row probe skips
+    // players) — but the draw still avoids the collision.
     expect(predictSpawnedNames('Goblin', 1, [{ name: 'Goblin', type: 'player' }]))
       .toEqual(['Goblin 1']);
   });

@@ -1,13 +1,16 @@
-// @maintained-by-ai 2026-11-11
+// @maintained-by-ai 2026-12-13
 // Panel chrome-click → .travel-toast wiring (backlog 2026-11-11 JU): the
 // floating TravelPanel occupies the grid's lower-left and silently absorbed
-// destination clicks. HexMap derives `awaitingDestination` (panel open +
-// planning mode + no armed destination) and wires onNoDestinationClick to the
-// SAME showMapToast lane the arrival toast uses. Guards against the failures
-// a leaf test cannot see: the flag deriving from the wrong mode/destination
-// bytes, and the callback bypassing the shared toast slot. The panel-side
-// chrome-vs-control discrimination is owned by
-// TravelPanel.chrome-click.test.jsx — not re-pinned here.
+// destination clicks. HexMap derives `awaitingDestination` (committed travel
+// face open + planning mode + no armed destination + no open route picker)
+// and wires onNoDestinationClick to the SAME showMapToast lane the arrival
+// toast uses. This file pins what a leaf test cannot see: the flag deriving
+// from the wrong mode/destination/candidate bytes, the callback bypassing the
+// shared toast slot, and the shared auto-hide timer itself (delegated here by
+// HexMap.arrival-toast.test.jsx). The panel-side chrome-vs-control
+// discrimination is owned by TravelPanel.chrome-click.test.jsx — not re-pinned
+// here; the planning-hook candidate lifecycle is unit-owned by
+// hooks/useTravelRoutePlanning.test.js.
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -58,6 +61,9 @@ vi.mock('./hooks/usePoiManagement.js', () => ({ default: vi.fn() }));
 vi.mock('./hooks/useTravelToolSync.js', () => ({ default: vi.fn() }));
 vi.mock('./hooks/useEncounterGeneration.js', () => ({ default: vi.fn() }));
 vi.mock('./hooks/useHexMapSSESync.js', () => ({ default: vi.fn() }));
+// Armed per-render: the picker-open face arms routeCandidates directly (the
+// real hook needs a data-pool destination click to produce candidates).
+vi.mock('./hooks/useTravelRoutePlanning.js', () => ({ default: vi.fn() }));
 vi.mock('../../hooks/management/useTravelManagement.js', () => ({ default: vi.fn() }));
 vi.mock('../../hooks/ui/useMonstersData.js', () => ({ useMonstersData: vi.fn() }));
 vi.mock('../../hooks/runtime/useLog.js', () => ({ default: vi.fn() }));
@@ -77,6 +83,7 @@ import useTerrainPainting from './hooks/useTerrainPainting.js';
 import usePoiManagement from './hooks/usePoiManagement.js';
 import useEncounterGeneration from './hooks/useEncounterGeneration.js';
 import useHexMapSSESync from './hooks/useHexMapSSESync.js';
+import useTravelRoutePlanning from './hooks/useTravelRoutePlanning.js';
 import useTravelManagement from '../../hooks/management/useTravelManagement.js';
 import useLog from '../../hooks/runtime/useLog.js';
 import { useMonstersData } from '../../hooks/ui/useMonstersData.js';
@@ -97,9 +104,10 @@ function makeMapLoader(overrides = {}) {
         weather: null, setWeather: vi.fn(),
         travelInit: null, setTravelInit: vi.fn(),
         setTravelStateRef: vi.fn(),
-        // Journey-trail contract fields (map-campaign-weave §4): the advance seam
-        // appends through appendJourneyTrail — the fixture must model the loader's
-        // real return shape or handleAdvance throws on a mocked hook.
+        // Journey-trail contract fields (map-campaign-weave §4): the render
+        // reads journeyTrail (JourneyTrailSummary) and the advance seam appends
+        // through appendJourneyTrail — the fixture must model the loader's
+        // real return shape or the render/handleAdvance throws on a mocked hook.
         journeyTrail: { visitedHexes: [], visitedPois: [] },
         appendJourneyTrail: vi.fn(),
         resetJourneyTrail: vi.fn(),
@@ -134,8 +142,23 @@ function makeTravelMgmt(overrides = {}) {
     };
 }
 
-/** Renders HexMap with a live (mounted-panel) travel session. */
-function renderHexMap(mgmtOverrides = {}) {
+// Compact picker candidates — TravelRouteCard's faces are undefined-safe
+// (archetype/hexes/knowledge each guarded) and the picker's card rendering
+// itself is owned by TravelPanel.route-picker.test.jsx with full fixtures.
+const makeRouteCandidate = (id, name) => ({
+    id, kind: id, name, danger: 3,
+    archetype: { id: 'environmental', label: 'Environmental Hazard', description: 'Raw country.' },
+    hexes: [{ col: 10, row: 5 }, { col: 11, row: 5 }, { col: 12, row: 5 }],
+    estHours: 9,
+    knowledge: [],
+});
+
+/**
+ * Renders HexMap with a live (mounted-panel) travel session. `route` arms the
+ * mocked route-planning hook's return (the open-picker face); the candidate
+ * lifecycle itself is unit-owned by hooks/useTravelRoutePlanning.test.js.
+ */
+function renderHexMap(mgmtOverrides = {}, { routeCandidates = [], isLocalhost = false } = {}) {
     const tm = makeTravelMgmt(mgmtOverrides);
     useTravelManagement.mockReturnValue(tm);
     useMapLoader.mockReturnValue(makeMapLoader());
@@ -145,10 +168,15 @@ function renderHexMap(mgmtOverrides = {}) {
     usePoiManagement.mockReturnValue({ selectedPoiMenu: null, setSelectedPoiMenu: vi.fn(), showRename: null, setShowRename: vi.fn(), poiDragging: null, roadStartPoiId: null, setRoadStartPoiId: vi.fn(), handlePoiPointerDown: vi.fn(), handlePoiPointerMove: vi.fn(), handlePoiPointerUp: vi.fn(), handlePoiContextMenu: vi.fn(), handleTogglePoiVisibility: vi.fn(), handleDeletePoi: vi.fn(), handleRenamePoi: vi.fn(), handleLinkMap: vi.fn(), handleUnlinkMap: vi.fn(), handleRemoveRoads: vi.fn(), handlePOIDrop: vi.fn() });
     useEncounterGeneration.mockReturnValue({ generateMonsterPlacements: vi.fn(), handleStartEncounter: vi.fn() });
     useHexMapSSESync.mockReturnValue({ handleSSEEvent: vi.fn() });
+    useTravelRoutePlanning.mockReturnValue({
+        routeCandidates,
+        planRouteChoice: vi.fn(), commitRoute: vi.fn(),
+        rollCandidateKnowledge: vi.fn(), rollCommittedKnowledge: vi.fn(),
+    });
     useMonstersData.mockReturnValue({ monsters: [], loading: false, error: null });
     const addEntry = vi.fn();
     useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
-    const utils = render(<HexMap campaignName="test" mapName="test-map" />);
+    const utils = render(<HexMap campaignName="test" mapName="test-map" isLocalhost={isLocalhost} />);
     return { tm, addEntry, ...utils };
 }
 
@@ -165,7 +193,7 @@ describe('HexMap panel chrome-click toast', () => {
         vi.useRealTimers();
     });
 
-    it('surfaces the awaiting-destination notice on the shared .travel-toast lane', () => {
+    it('surfaces the awaiting-destination notice on the shared .travel-toast lane, then auto-hides it display-only', () => {
         const { addEntry } = renderHexMap();
         expect(toastNode()).toBeNull(); // nothing before the dead click
         chromeClick();
@@ -174,34 +202,27 @@ describe('HexMap panel chrome-click toast', () => {
         expect(toastNode()).toHaveTextContent(TOAST_COPY);
         // Display-only feedback: zero game writes (no log row, no store POST).
         expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('auto-hides on the shared toast timer, like the arrival sibling', () => {
-        renderHexMap();
-        chromeClick();
-        expect(toastNode()).toBeTruthy();
+        // The shared benign hide timer (default 2500ms) — this file owns the
+        // timer pin (HexMap.arrival-toast.test.jsx delegates it here).
         act(() => { vi.advanceTimersByTime(2600); });
         expect(toastNode()).toBeNull();
-    });
-
-    it('a control press acts WITHOUT the toast (pace chip → changePace)', () => {
-        const { tm } = renderHexMap();
-        const chip = document.querySelector('.travel-pace-btn');
-        fireEvent.pointerUp(chip);
-        fireEvent.click(chip);
-        expect(tm.changePace).toHaveBeenCalledWith('slow');
-        expect(toastNode()).toBeNull();
+        expect(addEntry).not.toHaveBeenCalled();
     });
 
     it.each([
-        { label: 'traveling', overrides: { travelMode: 'traveling', destination: { q: 12, r: 5 }, path: [{ q: 10, r: 5 }, { q: 12, r: 5 }], pathIndex: 1 } },
-        { label: 'paused', overrides: { travelMode: 'paused', destination: { q: 12, r: 5 }, path: [{ q: 10, r: 5 }, { q: 12, r: 5 }], pathIndex: 1 } },
-        { label: 'planning with an armed destination', overrides: { destination: { q: 12, r: 5 }, path: [{ q: 10, r: 5 }, { q: 12, r: 5 }] } },
-    ])('stays silent while $label', ({ overrides }) => {
-        renderHexMap(overrides);
+        { label: 'traveling', mgmt: { travelMode: 'traveling', destination: { q: 12, r: 5 }, path: [{ q: 10, r: 5 }, { q: 12, r: 5 }], pathIndex: 1 }, route: {} },
+        { label: 'paused', mgmt: { travelMode: 'paused', destination: { q: 12, r: 5 }, path: [{ q: 10, r: 5 }, { q: 12, r: 5 }], pathIndex: 1 }, route: {} },
+        { label: 'planning with an armed destination', mgmt: { destination: { q: 12, r: 5 }, path: [{ q: 10, r: 5 }, { q: 12, r: 5 }] }, route: {} },
+        // travel-route-choices plan §3: an OPEN route picker is not "awaiting a
+        // destination" — the GM is choosing a road, not staring at a dead grid.
+        { label: 'the route picker is open (GM is choosing a road)', mgmt: {}, route: { routeCandidates: [makeRouteCandidate('direct', 'Bleak Expanse'), makeRouteCandidate('wary', 'Open Verge')], isLocalhost: true } },
+    ])('stays silent while $label', ({ mgmt, route }) => {
+        renderHexMap(mgmt, route);
+        if (route.routeCandidates?.length) {
+            // Premise: the GM road-choosing face is actually open.
+            expect(screen.getByTestId('travel-route-picker')).toBeInTheDocument();
+        }
         chromeClick();
-        expect(toastNode()).toBeNull();
-        act(() => { vi.advanceTimersByTime(3000); });
         expect(toastNode()).toBeNull();
     });
 });

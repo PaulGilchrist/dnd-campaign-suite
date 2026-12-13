@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-05
+// @maintained-by-ai 2026-12-13
 // DivineSparkModal — dismiss-softlock regression (bug 2026-11-05). The Harm
 // branch parks the modal on the `save-result` window event; a GM Dismiss on
 // the un-rolled save prompt never dispatches one (dismiss doctrine — a
@@ -11,7 +11,7 @@
 // Harness mirrors DivineSparkModal.test.jsx (same mocked seams, unique
 // per-arming promptIds keep leaked listeners inert).
 
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import DivineSparkModal from './DivineSparkModal.jsx';
 
@@ -189,9 +189,13 @@ describe('DivineSparkModal — dismissed save prompt', () => {
     renderModal();
     await armHarmPrompt();
 
-    window.dispatchEvent(new CustomEvent('save-dismissed', {
-      detail: { promptId: 'not-my-prompt' },
-    }));
+    // Flush inside act: a bare dispatchEvent leaves the refusal re-render
+    // unflushed, so "still Rolling" would pass even with the guard removed.
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('save-dismissed', {
+        detail: { promptId: 'not-my-prompt' },
+      }));
+    });
 
     expect(screen.getByText(/Rolling/i)).toBeInTheDocument();
     expect(refusalCalls()).toHaveLength(0);
@@ -206,7 +210,12 @@ describe('DivineSparkModal — dismissed save prompt', () => {
       expect(screen.getByText('save was dismissed — no damage dealt')).toBeInTheDocument();
     });
 
-    dispatch('save-result', { success: false, total: 5, roll: 3, saveBonus: 2 });
+    // Drain inside act: if the dismissal failed to detach the save-result
+    // listener, the async damage chain (getCombatContext → applyDamageToTarget)
+    // would complete within the flush — a bare dispatch never reaches it.
+    await act(async () => {
+      dispatch('save-result', { success: false, total: 5, roll: 3, saveBonus: 2 });
+    });
 
     expect(applyDamage.applyDamageToTarget).not.toHaveBeenCalled();
     expect(rollCalls()).toHaveLength(0);

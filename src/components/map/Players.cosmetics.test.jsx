@@ -1,13 +1,26 @@
-// @maintained-by-ai 2026-11-25
-// ─── Lane: Players — Item 5 token cosmetics on the indoor 2D face ─────────────
+// @maintained-by-ai 2026-12-13
+// ─── Lane: Players — Item 5 token cosmetics + the visitor opener gate ────────
 // OWNED here: the render consumption of the canonical character-bucket row
 // (config/tokenCosmetics.js) — personal RING COLOR applied via the palette
-// CSS class on the disc (never an inline style), LABEL visibility (hideLabel
-// removes the .creature-name element), the UNSET default keeping the token
-// bytes today's shape, live SSE-echo adoption (replaceRuntimeObject is the
-// exact mirror App.jsx applyStoreUpdate runs for `change-<campaign>-<name>`),
-// and the visitor opener law (own token opens the menu, foreign tokens stay
-// opener-less — the menu's own section gating is PlayerContextMenu's lane).
+// CSS class on the disc (never an inline style), off-palette garbage
+// normalizing away at render, LABEL visibility (hideLabel removes the
+// .creature-name element), the UNSET default keeping the token bytes today's
+// shape, and live SSE-echo adoption (the 2-arg replaceRuntimeObject is the
+// exact call App.jsx applyStoreUpdate runs for `change-<campaign>-<name>`).
+// OWNED here: the DERIVED class ring (audit item 16, config/tokenClassRings.js
+// — that module has no dedicated unit test; these renders are its coverage):
+// cosmetics win, unknown/absent class wears nothing.
+// SOLE OWNER of the visitor opener gate (batch #334 deleted
+// Players.context-menu-gate.test.jsx into these tests). The gate was born
+// from bug-visitor-map-token-menu-phantom-authoring — a visitor could open
+// the full authoring menu on ANY token and every edit was a phantom (the
+// flushSave lane drops non-GM writes, the server 403s them); the Item 5
+// amendment (rationale preserved at Players.jsx:128-137) lets a visitor
+// open the cosmetics-only menu for THEIR OWN token (isTokenOwnedHere law),
+// while foreign / no-identity tokens stay fully opener-less. The menu's own
+// section gating is PlayerContextMenu's lane; the GM opener is pinned in
+// Players.test.jsx, the ownership ring in Players.token-status.test.jsx,
+// and fog cull in Players.test.jsx — none of those re-pinned here.
 import { render, act } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import Players from './Players.jsx';
@@ -56,7 +69,7 @@ describe('Players — ring color from the palette class', () => {
 
     it('unset carries no token-ring class and keeps the label (default face)', () => {
         const { container } = renderPlayers();
-        expect(disc(container).className.baseVal).not.toContain('token-ring-');
+        expect(disc(container).getAttribute('class')).not.toContain('token-ring');
         expect(container.querySelector('text.creature-name')).toBeInTheDocument();
     });
 
@@ -67,17 +80,20 @@ describe('Players — ring color from the palette class', () => {
         expect(disc(container)).not.toHaveAttribute('style');
     });
 
-    it('an off-palette stored id renders no ring class (normalize, not a second law)', () => {
+    it('an off-palette stored id renders no ring class (the render normalizes the row)', () => {
         seedCosmetics('Thorin', { ringColor: 'neon', hideLabel: false });
         const { container } = renderPlayers();
-        expect(disc(container).className.baseVal).not.toContain('token-ring-');
+        expect(disc(container).getAttribute('class')).not.toContain('token-ring');
     });
 
     it('live echo adoption: replaceRuntimeObject (the SSE lane) repaints the open board', () => {
         const { container } = renderPlayers();
         expect(disc(container)).not.toHaveClass('token-ring-leaf');
+        expect(container.querySelector('text.creature-name')).toBeInTheDocument();
+        // The 2-arg full-bucket replace is the exact mirror of App.jsx
+        // applyStoreUpdate's `change-<campaign>-<name>` echo arm.
         act(() => replaceRuntimeObject('Thorin',
-            { [TOKEN_COSMETICS_KEY]: { ringColor: 'leaf', hideLabel: true } }, CAMPAIGN, true));
+            { [TOKEN_COSMETICS_KEY]: { ringColor: 'leaf', hideLabel: true } }));
         expect(disc(container)).toHaveClass('token-ring-leaf');
         expect(container.querySelector('text.creature-name')).toBeNull();
     });
@@ -114,15 +130,11 @@ describe('Players — derived class ring', () => {
         expect(cls).not.toContain('token-ring-class-');
     });
 
-    it('an unknown class wears no ring (neutral face, no invented palette)', () => {
-        const { container } = renderPlayers({ characters: ROSTER }, [
-            { id: 'player-3', name: 'Gimli', gridX: 4, gridY: 4 },
-        ]);
-        expect(disc(container).getAttribute('class')).not.toContain('token-ring');
-    });
-
-    it('a roster-less token wears no ring (name absent from the campaign)', () => {
-        const { container } = renderPlayers({ characters: [] });
+    it.each([
+        ['an unknown class name (the palette IS the domain)', { characters: ROSTER }, [FOREIGN]],
+        ['a roster-less token (name absent from the campaign)', { characters: [] }, [PLAYER]],
+    ])('no known class wears no ring: %s', (_label, props, players) => {
+        const { container } = renderPlayers(props, players);
         expect(disc(container).getAttribute('class')).not.toContain('token-ring');
     });
 });
@@ -132,7 +144,7 @@ describe('Players — label visibility', () => {
         getStore('Thorin').clear();
     });
 
-    it('hideLabel true removes the name element (portrait face keeps art)', () => {
+    it('hideLabel true removes the name element but keeps the art (initial)', () => {
         seedCosmetics('Thorin', { ringColor: null, hideLabel: true });
         const { container } = renderPlayers();
         expect(container.querySelector('text.creature-name')).toBeNull();
@@ -168,29 +180,17 @@ describe('Players — visitor opener gate for the cosmetics menu', () => {
         expect(setSelectedPlayer).toHaveBeenCalledWith(PLAYER);
     });
 
-    it('a visitor right-clicking a FOREIGN token stays opener-less (honest read-only)', () => {
-        const setSelectedPlayer = vi.fn();
-        const { container } = renderPlayers(
-            { isLocalhost: false, localCharacterName: 'Thorin', setSelectedPlayer },
-            [FOREIGN],
-        );
-        rightClick(container, 0);
-        expect(setSelectedPlayer).not.toHaveBeenCalled();
-    });
-
-    it('a visitor with no sidebar identity gets no opener on any token', () => {
-        const setSelectedPlayer = vi.fn();
-        const { container } = renderPlayers(
-            { isLocalhost: false, localCharacterName: undefined, setSelectedPlayer },
-        );
-        rightClick(container, 0);
-        expect(setSelectedPlayer).not.toHaveBeenCalled();
-    });
-
-    it('fogged tokens stay invisible to visitors even when owned', () => {
-        const { container } = renderPlayers(
-            { isLocalhost: false, localCharacterName: 'Thorin', fog: new Set(['2,3']) },
-        );
-        expect(container.querySelectorAll('g.creature-group')).toHaveLength(0);
-    });
+    it.each([
+        ['a FOREIGN token (sidebar identity names another character)',
+            { localCharacterName: 'Thorin' }, [FOREIGN]],
+        ['any token with NO sidebar identity',
+            { localCharacterName: undefined }, [PLAYER]],
+    ])('a visitor right-clicking %s stays opener-less (honest read-only)',
+        (_label, props, players) => {
+            const setSelectedPlayer = vi.fn();
+            const { container } = renderPlayers(
+                { isLocalhost: false, ...props, setSelectedPlayer }, players);
+            rightClick(container, 0);
+            expect(setSelectedPlayer).not.toHaveBeenCalled();
+        });
 });

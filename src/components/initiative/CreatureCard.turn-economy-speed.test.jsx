@@ -1,16 +1,28 @@
-// @maintained-by-ai 2026-11-09
-// Lane: CreatureCard → TurnEconomyStrip movement DENOMINATOR
-// (bug-movement-budget-caps-all-movers-at-30, display face).
+// @maintained-by-ai 2026-12-13
+// Lane: CreatureCard → TurnEconomyStrip WIRING (speed denominator + gmMovement
+// derivation). (bug-movement-budget-caps-all-movers-at-30, display face.)
 //
 // Regression pin: the per-card strip received speedFeet={creature.speed}, but
 // combatSummary rows carried NO speed key for players (mount-merged minimal
 // rows) NOR for EB-joined monsters, so every card readout fell to the 30 ft
 // default — witnessed live as Wolf "0/30 ft" (authored 40) and a Speedy-buffed
 // EF card "30/30 ft" beside the honest header strip "30/40 ft". The card now
-// resolves through the shared resolveSpeedFeet: row-stamped speed (EB join
-// stamps the bestiary walk speed) → the effectSubjectName-resolved character's
-// computedStats.speed (holder remap included) → authored speed → 30 default,
-// so the card denominator equals the header denominator for the same creature.
+// resolves through the shared resolveSpeedFeet, so the card denominator equals
+// the header denominator for the same creature.
+//
+// Owned HERE (card-side glue only):
+//   - row speed → holder sheet → 30 default resolution reaching the strip
+//   - effectSubjectName (holder) remap for (Second Turn) twins
+//   - gmMovement derivation: non-player rows get the GM advisory, player rows
+//     stay plain (the visible "(GM-driven)" hint renders only when the card
+//     passed gmMovement — TurnEconomyStrip.jsx gate `gmMovement && showGmHint`)
+// NOT owned (cited, covered elsewhere):
+//   - resolveSpeedFeet / monsterSpeedToFeet priority logic →
+//     src/services/combat/turnState.speed-resolution.test.js
+//   - strip render contract (gating, speedFeet forwarding, 30-default byte) →
+//     TurnEconomyStrip.test.jsx
+//   - advisory title/aria-label/hint bytes → TurnEconomyStrip.gm-advisory.test.jsx
+//   - holder turnState key remap (strip side) → TurnEconomyStrip.second-turn.test.jsx
 //
 // Mock block mirrored from CreatureCard.conditions.test.jsx (TurnEconomyStrip
 // stays REAL — it is the lane under test).
@@ -93,30 +105,41 @@ const efRow = {
     concentration: null,
 };
 
-const movementLabel = () => {
-    const strip = screen.getByLabelText('Turn economy for EvasiveFighter');
-    const badge = Array.from(strip.querySelectorAll('.creature-badge')).find((b) => /\d+\/\d+ ft/.test(b.textContent));
-    return badge.textContent.trim();
+// The movement-segment badge inside a named creature's economy strip.
+const movementBadge = (name) => {
+    const strip = screen.getByLabelText(`Turn economy for ${name}`);
+    return Array.from(strip.querySelectorAll('.creature-badge')).find((b) => /\d+\/\d+ ft/.test(b.textContent));
 };
 
-describe('CreatureCard — economy-strip movement denominator (sheet-speed parity)', () => {
+describe('CreatureCard — economy-strip wiring (movement denominator + GM advisory)', () => {
     beforeEach(() => vi.clearAllMocks());
 
-    it('player row: card denominator = the sheet computedStats.speed the header strip shows (40, not 30)', () => {
+    it('player card: denominator = the sheet computedStats.speed the header strip shows (40, not 30); player face carries no GM advisory', () => {
         render(<CreatureCard {...baseProps(efRow, {
             characters: [{ name: 'EvasiveFighter', computedStats: { speed: 40 } }],
         })} />);
-        expect(movementLabel()).toBe('0/40 ft');
+        const badge = movementBadge('EvasiveFighter');
+        expect(badge.textContent.trim()).toBe('0/40 ft');
+        // gmMovement stays false for player rows: no advisory aria-label and
+        // no visible hint on the player face (the remaining-ft copy lanes are
+        // byte-pinned in TurnEconomyStrip.gm-advisory.test.jsx).
+        expect(badge.getAttribute('aria-label')).toBeNull();
+        expect(badge.querySelector('.turn-economy-gm-hint')).toBeNull();
     });
 
-    it('EB-joined monster row: the join-stamped `speed` byte feeds the denominator', () => {
-        const wolf = { ...efRow, name: 'Wolf', type: 'npc', speed: 40 };
+    it.each`
+        reason                                              | speed       | expected
+        ${'EB-joined monster: join-stamped row speed flows'} | ${40}       | ${'0/40 ft (GM-driven)'}
+        ${'bare +NPC placeholder: honest 30 ft default'}     | ${undefined} | ${'0/30 ft (GM-driven)'}
+    `('NPC card, $reason → $expected', ({ speed, expected }) => {
+        const wolf = { ...efRow, name: 'Wolf', type: 'npc', speed };
         render(<CreatureCard {...baseProps(wolf, { allCreatures: [wolf] })} />);
-        const strip = screen.getByLabelText('Turn economy for Wolf');
-        const badge = Array.from(strip.querySelectorAll('.creature-badge')).find((b) => /\d+\/\d+ ft/.test(b.textContent));
-        // Card face carries the visible "(GM-driven)" hint after the honest
-        // used/ft label (accessibility mirror of the title-only advisory).
-        expect(badge.textContent.trim()).toBe('0/40 ft (GM-driven)');
+        const badge = movementBadge('Wolf');
+        expect(badge.textContent.trim()).toBe(expected);
+        // The "(GM-driven)" hint renders only when the card passed gmMovement
+        // (non-player rows derive it; player rows do not) — same gate covers
+        // the title/aria advisory bytes pinned in the strip's own lane.
+        expect(badge.querySelector('.turn-economy-gm-hint')?.textContent).toBe('(GM-driven)');
     });
 
     it('(Second Turn) twin: display keeps the twin name, denominator resolves through the HOLDER sheet', () => {
@@ -125,48 +148,7 @@ describe('CreatureCard — economy-strip movement denominator (sheet-speed parit
             allCreatures: [efRow, twin],
             characters: [{ name: 'EvasiveFighter', computedStats: { speed: 40 } }],
         })} />);
-        const strip = screen.getByLabelText('Turn economy for EvasiveFighter (Second Turn)');
-        const badge = Array.from(strip.querySelectorAll('.creature-badge')).find((b) => /\d+\/\d+ ft/.test(b.textContent));
+        const badge = movementBadge('EvasiveFighter (Second Turn)');
         expect(badge.textContent.trim()).toBe('0/40 ft');
-    });
-
-    it('unknown speed stays honest at the 30 ft default (bare +NPC placeholder)', () => {
-        const bare = { ...efRow, name: 'NPC 1', type: 'npc' };
-        render(<CreatureCard {...baseProps(bare, { allCreatures: [bare] })} />);
-        const strip = screen.getByLabelText('Turn economy for NPC 1');
-        const badge = Array.from(strip.querySelectorAll('.creature-badge')).find((b) => /\d+\/\d+ ft/.test(b.textContent));
-        expect(badge.textContent.trim()).toBe('0/30 ft (GM-driven)');
-    });
-
-    // GM-movement advisory wiring (owner decision 2026-11-10, advisory only):
-    // non-player rows pass gmMovement so the movement segment explains that
-    // GM-driven token moves are never charged (design law in
-    // useItemDragging.js); player rows keep the plain remaining-ft title.
-    it('monster row: movement badge title carries the GM-moves-are-free advisory', () => {
-        const wolf = { ...efRow, name: 'Wolf', type: 'npc', speed: 40 };
-        render(<CreatureCard {...baseProps(wolf, { allCreatures: [wolf] })} />);
-        const strip = screen.getByLabelText('Turn economy for Wolf');
-        const badge = Array.from(strip.querySelectorAll('.creature-badge')).find((b) => /\d+\/\d+ ft/.test(b.textContent));
-        expect(badge.getAttribute('title')).toBe(
-            'GM-driven moves are not charged against this budget — monster movement is GM-adjudicated, so the drag clamp is player-token-only by design (these moves still provoke opportunity reactions).'
-        );
-        // Card face: the advisory is ALSO an accessible name + visible hint
-        // (title is invisible on touch + unreliable for screen readers).
-        expect(badge.getAttribute('aria-label')).toBe(
-            '0/40 ft — GM-driven moves are not charged against this budget — monster movement is GM-adjudicated, so the drag clamp is player-token-only by design (these moves still provoke opportunity reactions).'
-        );
-        const hint = badge.querySelector('.turn-economy-gm-hint');
-        expect(hint).not.toBeNull();
-        expect(hint.textContent).toBe('(GM-driven)');
-    });
-
-    it('player row: movement badge title keeps the plain remaining-ft copy (byte-unchanged)', () => {
-        render(<CreatureCard {...baseProps(efRow)} />);
-        const strip = screen.getByLabelText('Turn economy for EvasiveFighter');
-        const badge = Array.from(strip.querySelectorAll('.creature-badge')).find((b) => /\d+\/\d+ ft/.test(b.textContent));
-        expect(badge.getAttribute('title')).toBe('30 ft of movement remaining this turn');
-        // No advisory aria-label and no visible hint on player faces.
-        expect(badge.getAttribute('aria-label')).toBeNull();
-        expect(badge.querySelector('.turn-economy-gm-hint')).toBeNull();
     });
 });

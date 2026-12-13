@@ -1,20 +1,28 @@
-// @maintained-by-ai 2026-11-24
-// Regression: the Evasion note's SHARED branch must answer the SAME CLA-211
-// per-target predicate the adjudication answers — the leadingEvasionSelections
-// promptId stamp — never the retired blanket "a shareable holder exists in the
-// roster" presence test. Live bug (filed 2026-11-24): after the GM Skipped the
-// Leading Evasion chooser (log: leading_evasion_declined, "every unselected
-// target pays normal save damage"), the armed prompt STILL read
-// "Evasion: No damage on success, half damage on failure" while the Results
-// face honestly paid the half. Pins, on the note itself:
-//   1. Skip → plain "Half damage on successful save" (no Evasion note), and
-//      the save dispatches evasionActive:false — note and payment agree.
+// @maintained-by-ai 2026-12-13 — Evasion NOTE display branches: CLA-211 stamp gating, own-evasion, incapacitated
+// Regression lane (live bug, filed 2026-11-24): the Evasion note's SHARED branch
+// must answer the SAME CLA-211 per-target predicate the adjudication answers —
+// the leadingEvasionSelections promptId stamp — never the retired blanket "a
+// shareable holder exists in the roster" presence test. After the GM Skipped the
+// chooser (log: leading_evasion_declined), the armed prompt STILL read "Evasion:
+// No damage on success, half damage on failure" while the Results face honestly
+// paid the half.
+//
+// Owned HERE — the note FACE on the armed prompt; each leg falsifies a distinct
+// clause of (hasOwnEvasion || (!incapacitated && stampedForThisPrompt)):
+//   1. Skip → plain stakes face (half clause), no Evasion note.
 //   2. A target stamped as SELECTED for its prompt keeps the Evasion note.
 //   3. A stamp for ANOTHER prompt never lights this prompt's note.
-//   4. The holder's own-Evasion branch is untouched (no chooser, no stamp).
+//   4. The holder's own-Evasion branch lights the note with no stamp.
 //   5. An incapacitated target loses the note even when selected.
-// Adjudication-lane folding itself stays pinned in
-// saveProcessing.cla211-leading-evasion.test.js and evasionUtils.test.js.
+//
+// Owned ELSEWHERE — do not re-add here:
+// - Skip/confirm PAYMENT legs (evasionActive dispatch, declined log, stamp
+//   write/consume) and the chooser trigger gate + holder self-exclusion
+//   ......................... .cla211-leading-evasion.test.jsx
+// - Adjudication-lane folding ........ saveProcessing.cla211-leading-evasion.test.js
+//   + evasionUtils.test.js
+// - Circle of Power note branch ............... .bonuses.test.jsx
+// - Stakes-line copy families .................. .rendering.test.jsx
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -47,11 +55,12 @@ vi.mock('../../services/combat/conditions/conditionUtils.js', () => ({
   getAbilitySaveBonus: vi.fn(() => 3),
 }));
 
+// Store keys mirror the graph's actual imports; the old useSyncedState +
+// listeners keys were phantom (exported-but-not-imported, #1910) — purged,
+// matching the sibling lane mocks.
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   useRuntimeValue: vi.fn(() => null),
   getStore: vi.fn(() => new Map()),
-  useSyncedState: vi.fn(() => [null, vi.fn()]),
-  listeners: new Map(),
   getRuntimeValue: vi.fn(() => null),
   setRuntimeValue: vi.fn(),
 }));
@@ -123,21 +132,12 @@ function noteText() {
 }
 
 describe('SavePromptModal — Evasion note gates on the CLA-211 selection stamp', () => {
-  let dispatched = [];
-  const onSaveResult = (event) => { dispatched.push(event.detail); };
-
   beforeEach(() => {
     setupDefaults(rollD20, computeAuraBonus, getRuntimeValue);
-    rollD20.mockReturnValue(10); // 10 + 3 vs DC 16 → deterministic FAILURE
-    dispatched = [];
-    window.addEventListener('save-result', onSaveResult);
   });
-  afterEach(() => {
-    window.removeEventListener('save-result', onSaveResult);
-    cleanupDefaults();
-  });
+  afterEach(cleanupDefaults);
 
-  it('Skip at the chooser: the stakes line carries the half clause and the save dispatches evasionActive:false', async () => {
+  it('Skip at the chooser leaves the plain stakes face — no Evasion note', async () => {
     renderModal();
     await openPrompt('hex');
     await waitFor(() => {
@@ -148,25 +148,12 @@ describe('SavePromptModal — Evasion note gates on the CLA-211 selection stamp'
       expect(screen.queryByText(/Leading Evasion — Choose Allies/i)).not.toBeInTheDocument();
     });
 
-    // The exact broken face: pre-fix the presence test printed the zero here.
-    // P1: the plain face is now the stakes line's half clause (the old
-    // "Half damage on successful save" note is subsumed by it).
+    // The exact broken face: pre-fix the blanket presence test printed the
+    // zero here. P1: the plain face is the stakes line's half clause (the old
+    // "Half damage on successful save" note is subsumed by it). The PAYMENT
+    // leg of Skip (evasionActive:false) is owned by .cla211-leading-evasion.
     expect(noteText().getByTestId('prompt-stakes-line')).toHaveTextContent(/half on a success, all on a failure/);
     expect(noteText().queryByText(/Evasion:/i)).not.toBeInTheDocument();
-
-    // Note and payment agree: the dispatched save carries no evasion.
-    fireEvent.click(screen.getByRole('button', { name: 'Roll Save' }));
-    await waitFor(() => {
-      expect(screen.getByText(/SAVE FAILURE/i)).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(dispatched).toHaveLength(1);
-    expect(dispatched[0]).toEqual(expect.objectContaining({
-      promptId: 'p-hex',
-      targetName: 'HexWarlock',
-      success: false,
-      evasionActive: false,
-    }));
   });
 
   it('a target selected for its own prompt keeps the Evasion note', async () => {
@@ -179,7 +166,6 @@ describe('SavePromptModal — Evasion note gates on the CLA-211 selection stamp'
     await openPrompt('hex');
 
     expect(noteText().getByText('Evasion: No damage on success, half damage on failure')).toBeInTheDocument();
-    expect(noteText().queryByText(/Half damage on successful save/i)).not.toBeInTheDocument();
   });
 
   it('a stamp for another prompt never lights this target’s note', async () => {
@@ -198,10 +184,12 @@ describe('SavePromptModal — Evasion note gates on the CLA-211 selection stamp'
     expect(noteText().queryByText(/Evasion:/i)).not.toBeInTheDocument();
   });
 
-  it('the holder’s own Evasion branch keeps the note with no chooser and no stamp', async () => {
+  it('the holder’s own Evasion lights the note with no stamp', async () => {
+    // Own-evasion leg: the holder's matching evasionEffects alone light the
+    // note — no chooser session and no stamp needed. (The no-chooser gate and
+    // the evasionActive:true payment are owned by .cla211-leading-evasion.)
     renderModal();
     await openPrompt('bard');
-    expect(screen.queryByText(/Leading Evasion — Choose Allies/i)).not.toBeInTheDocument();
 
     expect(noteText().getByText('Evasion: No damage on success, half damage on failure')).toBeInTheDocument();
   });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-09
+// @maintained-by-ai 2026-12-13
 /**
  * PAIR CORE — assertCanAct ST-seam read (bug-turnlock-denies-holder-on-own-second-turn,
  * owner ruling 2026-11-09: the `(Second Turn)` twin is the HOLDER's extra turn).
@@ -6,8 +6,10 @@
  * isSecondTurnEntry → holderName ONCE at the shared read, so the holder and
  * their companions pass the turn-lock while the twin is active while a
  * DIFFERENT creature still denies with copy naming the acting twin row.
- * The pure allow/deny matrix lives in canTakeAction.second-turn.test.js;
- * this file pins the impure store-read seam (mirror lookup + passthrough).
+ * Lane split: the pure allow/deny matrix lives in canTakeAction.second-turn.test.js;
+ * the enforcement-off fast path and the audit-envelope shape live in
+ * assertCanAct.test.js — this file pins ONLY the impure store-read seam
+ * (board lookup + holderName passthrough + no-fabrication guard).
  * Harness mirrors assertCanAct.test.js. Locked-down campaign: test-campaign.
  */
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
@@ -65,32 +67,22 @@ const twinBoard = [
 ];
 
 describe('assertCanAct — active-creature ST-seam read (CLA-360)', () => {
-    it('twin active ⇒ holder allowed on BOTH action and bonus buckets, zero audit', () => {
-        mockStore({ 'campaign.enforcement': ON, 'campaign.turnState': {} });
-        storeMirror.activeCreatureName = TWIN;
-        storeMirror.creatures = twinBoard;
+    it.each([
+        ['the holder on the action bucket', HOLDER, 'action', {}],
+        ['the holder on the bonusAction bucket', HOLDER, 'bonusAction', {}],
+        ["a companion owned by the holder", 'Wolf 1', 'action', registerCompanion({}, 'Wolf 1', HOLDER)],
+    ])('twin active ⇒ %s passes the turn-lock via the seam, zero popup/audit',
+        (_label, creatureName, bucket, turnState) => {
+            mockStore({ 'campaign.enforcement': ON, 'campaign.turnState': turnState });
+            storeMirror.activeCreatureName = TWIN;
+            storeMirror.creatures = twinBoard;
 
-        const popup = vi.fn();
-        expect(assertCanAct({ campaignName: 'test-campaign', creatureName: HOLDER, bucket: 'action', setPopupHtml: popup }))
-            .toEqual({ allowed: true, reason: null });
-        expect(assertCanAct({ campaignName: 'test-campaign', creatureName: HOLDER, bucket: 'bonusAction', setPopupHtml: popup }))
-            .toEqual({ allowed: true, reason: null });
-        expect(popup).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-    });
-
-    it('twin active ⇒ companion whose companionOf is the HOLDER is allowed', () => {
-        mockStore({
-            'campaign.enforcement': ON,
-            'campaign.turnState': registerCompanion({}, 'Wolf 1', HOLDER),
+            const popup = vi.fn();
+            expect(assertCanAct({ campaignName: 'test-campaign', creatureName, bucket, setPopupHtml: popup }))
+                .toEqual({ allowed: true, reason: null });
+            expect(popup).not.toHaveBeenCalled();
+            expect(addEntry).not.toHaveBeenCalled();
         });
-        storeMirror.activeCreatureName = TWIN;
-        storeMirror.creatures = twinBoard;
-
-        expect(assertCanAct({ campaignName: 'test-campaign', creatureName: 'Wolf 1', bucket: 'action' }))
-            .toEqual({ allowed: true, reason: null });
-        expect(addEntry).not.toHaveBeenCalled();
-    });
 
     it('twin active ⇒ a DIFFERENT creature still denies; copy names the twin row; audit rides through', () => {
         mockStore({ 'campaign.enforcement': ON, 'campaign.turnState': {} });
@@ -117,32 +109,12 @@ describe('assertCanAct — active-creature ST-seam read (CLA-360)', () => {
         });
     });
 
-    it('non-ST face byte-unchanged: plain active name resolves no holder (deny stands)', () => {
-        mockStore({ 'campaign.enforcement': ON, 'campaign.turnState': {} });
-        storeMirror.activeCreatureName = 'ElderPaladin';
-        storeMirror.creatures = twinBoard;
-
-        expect(assertCanAct({ campaignName: 'test-campaign', creatureName: HOLDER, bucket: 'action' }))
-            .toEqual({ allowed: false, rule: 'turnLock', reason: `It is ElderPaladin's turn — ${HOLDER} cannot act now.` });
-    });
-
-    it('active row without holderName (malformed twin) ⇒ no invented holder pass', () => {
+    it('active row is a twin WITHOUT holderName (malformed board) ⇒ no invented holder — holder still denied', () => {
         mockStore({ 'campaign.enforcement': ON, 'campaign.turnState': {} });
         storeMirror.activeCreatureName = TWIN;
         storeMirror.creatures = [{ name: TWIN, type: 'player', initiative: '10', secondTurn: true }];
 
         expect(assertCanAct({ campaignName: 'test-campaign', creatureName: HOLDER, bucket: 'action' }))
             .toEqual({ allowed: false, rule: 'turnLock', reason: `It is ${TWIN}'s turn — ${HOLDER} cannot act now.` });
-    });
-
-    it('enforcement OFF ⇒ fast path untouched even with a twin board (no store seam read)', () => {
-        mockStore({ 'campaign.enforcement': { mode: 'off' } });
-        storeMirror.activeCreatureName = TWIN;
-        storeMirror.creatures = twinBoard;
-
-        expect(assertCanAct({ campaignName: 'test-campaign', creatureName: 'Anyone', bucket: 'action' }))
-            .toEqual({ allowed: true, reason: null });
-        expect(getRuntimeValue).toHaveBeenCalledTimes(1); // enforcement flag only
-        expect(addEntry).not.toHaveBeenCalled();
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-03
+// @maintained-by-ai 2026-12-12
 // Canonical home for replaceRuntimeObject contract tests (useRuntimeState.js) —
 // the SSE-echo adoption lane for full-bucket (character) stores.
 // Regression for bug-changedata-key-removal-stale-on-mounted-tab: the server's
@@ -6,10 +6,14 @@
 // missing a key means the key is GONE server-side. The old merge-only adoption
 // (setRuntimeObject skipSync) left the ghost key in a mounted tab's store, and
 // allegiance gates reading getRuntimeValue(...,'selectedAllies') kept enforcing
-// the deleted list until reload. These tests lock the eviction + the
-// memory-only (never-POSTs) guarantee.
-// Sibling merge-semantics contract lives in useRuntimeState.setRuntimeObject.test.js.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// the deleted list until reload. These tests lock the eviction, the notify
+// contract, and the memory-only (never-POSTs) guarantee.
+// Scope split: setRuntimeObject merge semantics live in
+// useRuntimeState.setRuntimeObject.test.js (which also pins per-key store
+// isolation — not re-tested here); the App-level echo wiring (null echo → {}
+// snapshot, scalar echo dropped before reaching this function) lives in
+// App.bucket-null-echo.test.jsx.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   getRuntimeValue,
   hasRuntimeValue,
@@ -35,7 +39,13 @@ describe('useRuntimeState — replaceRuntimeObject (full-bucket SSE echo adoptio
     global.fetch.mockClear();
   });
 
-  it('evicts a key absent from the echoed bucket (the exact bug: removed selectedAllies)', () => {
+  // Spy leakage guard: fetch/console spies are restored after every test so a
+  // leaked spy cannot fail (or falsely pass) the next test's assertions.
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('evicts a key absent from the echoed bucket (the exact bug: removed selectedAllies) and never POSTs', () => {
     // Mounted tab holds the Lion-buff bearer bucket WITH the defector ally list.
     replaceRuntimeObject('DraconicDragon', {
       activeBuffs: [{ optionName: 'Lion', range: '5 ft' }],
@@ -52,11 +62,7 @@ describe('useRuntimeState — replaceRuntimeObject (full-bucket SSE echo adoptio
     expect(getRuntimeValue('DraconicDragon', 'activeBuffs')).toEqual([
       { optionName: 'Lion', range: '5 ft' },
     ]);
-  });
-
-  it('never POSTs — the echo is memory-only adoption (skipSync law)', () => {
-    replaceRuntimeObject('test-char', { hp: 15 }, 'test-campaign');
-    replaceRuntimeObject('test-char', { maxHp: 20 });
+    // Memory-only adoption (skipSync law): the echo is never re-POSTed.
     expect(global.fetch).not.toHaveBeenCalled();
   });
 
@@ -67,19 +73,27 @@ describe('useRuntimeState — replaceRuntimeObject (full-bucket SSE echo adoptio
     expect(getRuntimeValue('test-char', 'tempHp')).toBe(0);
     expect(getRuntimeValue('test-char', 'active')).toBe(false);
     expect(getRuntimeValue('test-char', 'flag')).toBeNull();
+    // Falsy-but-present keys exist in the store (null/0/false are values, not absence).
     expect(hasRuntimeValue('test-char', 'tempHp')).toBe(true);
     expect(hasRuntimeValue('test-char', 'flag')).toBe(true);
     expect(getRuntimeValue('test-char', 'fresh')).toBe('new');
   });
 
-  it('notifies store listeners exactly once when anything changed (eviction alone counts)', () => {
+  it('notifies exactly when the bucket changed — writes, eviction-only — and stays silent on identical/coercion-equal no-ops', () => {
     const listener = vi.fn();
     addStorageChangeListener('test-char', listener);
-    replaceRuntimeObject('test-char', { hp: 15, ghost: 'gone-next-echo' });
+    replaceRuntimeObject('test-char', { hp: 15, sp: '15', ghost: 'gone-next-echo' });
     expect(listener).toHaveBeenCalledTimes(1);
     // Pure eviction (no value writes) must still wake consumers.
-    replaceRuntimeObject('test-char', { hp: 15 });
+    replaceRuntimeObject('test-char', { hp: 15, sp: '15' });
     expect(listener).toHaveBeenCalledTimes(2);
+    expect(hasRuntimeValue('test-char', 'ghost')).toBe(false);
+    // Identical and coercion-equal re-echoes are silent no-ops that keep the
+    // stored originals (shared valuesEqual law with setRuntimeObject).
+    replaceRuntimeObject('test-char', { hp: '15', sp: 15 });
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(getRuntimeValue('test-char', 'hp')).toBe(15);
+    expect(getRuntimeValue('test-char', 'sp')).toBe('15');
   });
 
   // Cleared-bucket echo lane (bug-character-bucket-delete-echo-never-self-heals):
@@ -98,7 +112,6 @@ describe('useRuntimeState — replaceRuntimeObject (full-bucket SSE echo adoptio
     expect(hasRuntimeValue('ElderPaladin', 'currentHitPoints')).toBe(false);
     expect(getRuntimeValue('ElderPaladin', 'activeConditions')).toBeNull();
     expect(listener).toHaveBeenCalledTimes(1);
-    expect(global.fetch).not.toHaveBeenCalled();
 
     // Inert remove on an already-empty bucket: zero notify, nothing stored.
     replaceRuntimeObject('ElderPaladin', {});
@@ -106,46 +119,22 @@ describe('useRuntimeState — replaceRuntimeObject (full-bucket SSE echo adoptio
     expect(hasRuntimeValue('ElderPaladin', 'activeConditions')).toBe(false);
   });
 
-  it('does not notify when the echoed bucket equals the current store', () => {
-    replaceRuntimeObject('test-char', { hp: 15, sp: '15' });
-    const listener = vi.fn();
-    addStorageChangeListener('test-char', listener);
-    replaceRuntimeObject('test-char', { hp: '15', sp: 15 });
-    expect(listener).not.toHaveBeenCalled();
-    // Coercion-equal values keep the stored originals (shared valuesEqual law).
-    expect(getRuntimeValue('test-char', 'hp')).toBe(15);
-    expect(getRuntimeValue('test-char', 'sp')).toBe('15');
-  });
-
-  it('leaves the store untouched on null/undefined/non-object payloads', () => {
+  it('ignores null/undefined/non-object payloads and drops an array payload with a console error', () => {
     replaceRuntimeObject('test-char', { hp: 15 });
     replaceRuntimeObject('test-char', null);
     replaceRuntimeObject('test-char', undefined);
     replaceRuntimeObject('test-char', 'corrupt');
     replaceRuntimeObject('test-char', 42);
     expect(getRuntimeValue('test-char', 'hp')).toBe(15);
-    expect(global.fetch).not.toHaveBeenCalled();
-  });
 
-  it('drops an array payload with a console error instead of evicting the live bucket', () => {
+    // An array is typeof 'object' but is not a bucket snapshot — it must be
+    // dropped with an error, never treated as an empty replace that evicts.
     const consoleErrorSpy = vi.spyOn(console, 'error');
-    replaceRuntimeObject('test-char', { hp: 15 });
     replaceRuntimeObject('test-char', [1, 2]);
     expect(consoleErrorSpy).toHaveBeenCalledWith(
       expect.stringContaining('[replaceRuntimeObject]'),
       expect.objectContaining({ characterKey: 'test-char' })
     );
     expect(getRuntimeValue('test-char', 'hp')).toBe(15);
-    consoleErrorSpy.mockRestore();
-  });
-
-  it('is isolated per character key', () => {
-    replaceRuntimeObject('char-a', { hp: 15, ghost: 'x' });
-    replaceRuntimeObject('char-b', { hp: 25 });
-    replaceRuntimeObject('char-a', { hp: 16 });
-    expect(getRuntimeValue('char-a', 'hp')).toBe(16);
-    expect(hasRuntimeValue('char-a', 'ghost')).toBe(false);
-    expect(getRuntimeValue('char-b', 'hp')).toBe(25);
-    expect(getRuntimeValue('test-char', 'hp')).toBeNull();
   });
 });

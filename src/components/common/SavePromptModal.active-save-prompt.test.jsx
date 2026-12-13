@@ -1,15 +1,17 @@
-// @maintained-by-ai 2026-11-11
+// @maintained-by-ai 2026-12-13
 // SavePromptModal — active-save-prompt testid contract (backlog 2026-11-11 IE).
 // The ACTIVE save prompt's `.sp-modal` carries data-testid="active-save-prompt"
 // across BOTH stages (Roll Save → Done) so harnesses never play `.sp-modal`
 // class-order archaeology: after a monster AoE confirm the dispatched picker
 // (CreatureSelectionModal) stays mounted DISABLED ahead of the prompt in DOM
 // order, and a first-match `.sp-modal` probe reads its dead confirm button.
-// Face pinned here: SINGLE-ACTIVE — SavePromptModal renders only the queue
-// front (prompts[0]), so the testid appears EXACTLY ONCE per document, on the
-// live prompt lane only; the picker never carries it, and it matches nothing
-// while no prompt is mounted (pre-mount and post-evict). Roll math, bonus
-// routing, dismissal hygiene, evasion flows stay owned by the sibling lanes.
+// This file pins ONLY the picker-shadowed compositions: the testid finds the
+// live prompt exactly once while the dead picker shadows the first match, the
+// match is the SAME element through the Done stage, and a two-prompt queue
+// stays single-active across Next Save. Owned by siblings, not repeated here:
+// pre-mount/post-evict absence (.rendering, .actions), Done submission
+// semantics (.actions), queue counter copy (.resolved-header), roll math,
+// bonus routing, dismissal hygiene, evasion flows.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -160,21 +162,7 @@ describe('SavePromptModal — active-save-prompt testid', () => {
   });
   afterEach(cleanupDefaults);
 
-  // ── Criterion 3: no prompt mounted → no testid match ──
-
-  it('matches nothing while no prompt is mounted, even beside a dispatched picker', () => {
-    renderModal();
-    expect(activePromptMatches()).toHaveLength(0);
-
-    const pickerHost = mountDispatchedPicker();
-    // The picker overlay exists and is a .sp-modal… but never carries the
-    // active-prompt testid (no stale attr on the picker lane).
-    expect(pickerHost.querySelector('.sp-modal')).not.toBeNull();
-    expect(pickerHost.querySelector(TESTID)).toBeNull();
-    expect(activePromptMatches()).toHaveLength(0);
-  });
-
-  // ── Criteria 1 + 2 + 5: adversarial stacked face ──
+  // ── Adversarial stacked face: dead picker shadows the first .sp-modal ──
 
   it('exposes the live prompt via the testid while the dead picker owns the first .sp-modal match', async () => {
     const pickerHost = mountDispatchedPicker();
@@ -189,19 +177,18 @@ describe('SavePromptModal — active-save-prompt testid', () => {
     expect(within(firstModal).queryByRole('button', { name: 'Done' })).toBeNull();
     expect(firstModal.hasAttribute('data-testid')).toBe(false);
 
-    // The testid query IS the live prompt — exactly one match, single-active
-    // face (the queue front renders; the picker never carries the attr).
+    // The testid query IS the live prompt — exactly one match on the modal
+    // face (single-active: the queue front renders; the picker never carries
+    // the attr), with the live leaves reachable inside it.
     const matches = activePromptMatches();
     expect(matches).toHaveLength(1);
     const prompt = matches[0];
-    expect(prompt).not.toBe(firstModal);
     expect(prompt.classList.contains('sp-modal')).toBe(true);
-    expect(prompt.classList.contains('sp-overlay')).toBe(false);
     expect(within(prompt).getByText('StackTarget')).toBeInTheDocument();
     expect(within(prompt).getByRole('button', { name: 'Roll Save' })).toBeInTheDocument();
   });
 
-  it('keeps the testid on the prompt through the post-roll Done stage and drops it on evict', async () => {
+  it('keeps the same testid element through the Done stage and drops it on evict, picker never gaining it', async () => {
     const pickerHost = mountDispatchedPicker();
     renderModal();
     await openPrompt();
@@ -212,14 +199,10 @@ describe('SavePromptModal — active-save-prompt testid', () => {
       expect(within(prompt).getByText('SAVE SUCCESS')).toBeInTheDocument();
     });
 
-    // Done stage: same element, same single match, live leaf reachable.
+    // Done stage: the SAME element still carries the single match — a harness
+    // holding the reference never loses it across the stage swap.
     expect(activePromptMatches()).toEqual([prompt]);
     expect(within(prompt).getByRole('button', { name: 'Done' })).toBeInTheDocument();
-    // The dead picker still shadows the first `.sp-modal` match — the trap
-    // never un-arms; only the testid query stays honest.
-    const firstModal = document.querySelector('.sp-modal');
-    expect(pickerHost.contains(firstModal)).toBe(true);
-    expect(within(firstModal).queryByRole('button', { name: 'Done' })).toBeNull();
 
     // Drain: Done clears the queue → the testid matches nothing again, and
     // the lingering picker never gains the attribute.
@@ -230,28 +213,26 @@ describe('SavePromptModal — active-save-prompt testid', () => {
     expect(pickerHost.querySelector(TESTID)).toBeNull();
   });
 
-  // ── Criterion 2: queue face stays single-active ──
+  // ── Queue face stays single-active ──
 
-  it('moves the single testid match to the next queued prompt after Next Save', async () => {
+  it('keeps exactly one testid match across a two-prompt queue and moves it to the next prompt on Next Save', async () => {
     renderModal();
     await openPrompt('trigger-stack');
     fireEvent.click(screen.getByTestId('trigger-queue'));
 
-    // Two queued prompts, one rendered face: exactly one match showing "1 remaining".
+    // Two queued prompts, one rendered face: single-active.
     expect(activePromptMatches()).toHaveLength(1);
-    let prompt = activePromptMatches()[0];
-    expect(within(prompt).getByText('(1 remaining)')).toBeInTheDocument();
+    const prompt = activePromptMatches()[0];
 
     fireEvent.click(within(prompt).getByRole('button', { name: 'Roll Save' }));
     await waitFor(() => {
       expect(within(prompt).getByText('SAVE SUCCESS')).toBeInTheDocument();
     });
-    const next = within(prompt).getByRole('button', { name: 'Next Save' });
 
-    fireEvent.click(next);
+    fireEvent.click(within(prompt).getByRole('button', { name: 'Next Save' }));
     await waitFor(() => {
-      prompt = activePromptMatches()[0];
-      expect(within(prompt).getByText('QueueTarget')).toBeInTheDocument();
+      const next = activePromptMatches()[0];
+      expect(within(next).getByText('QueueTarget')).toBeInTheDocument();
     });
     // Still single-active on the second front — and only the second prompt's
     // identity remains queryable.

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-10
+// @maintained-by-ai 2026-12-13
 /* global HTMLCanvasElement */
 // Lane: the dev-only hex census (Hex3DScene.getCensus) — twin of
 // ./map3dScene.census.test.js for the outdoor diorama (backlog 2026-11-10 HD).
@@ -84,44 +84,26 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
         });
     });
 
-    it('is LIVE: party/travel-path/weather patch lanes show through with no rebuild', async () => {
+    // Patch-lane liveness (party + travel; the weather lane lives in the
+    // condition test below). Backlog 2026-11-11 improve
+    // hex3d-census-travel-segments: harnesses need per-segment progress, not
+    // just the 0/1 presence flag — an N+1-point axial path renders N segments;
+    // travel-pathIndex counts the ones already travelled. The stamp re-derives
+    // on every patch tick (echo lane, NO rebuild) and clears to 0/0 on
+    // arrival/cancel beside travelPath:0.
+    it('patch ticks are LIVE: party and travel-path show through with no rebuild', async () => {
         const scene = await builtScene();
         const buildSpy = vi.spyOn(scene, 'buildMap');
-        expect(scene.getCensus()).toEqual(
-            expect.objectContaining({ party: 0, travelPath: 0, weather: null }));
 
+        // Party lane: the disc set/clear reads through as the party flag.
         scene.updateParty({ col: 1, row: 1 });
-        scene.updateTravelPath([{ col: 0, row: 0 }, { col: 1, row: 1 }], 0);
-        scene.setWeather({ icon: 'cloud-rain' });
-        expect(scene.getCensus()).toEqual(
-            expect.objectContaining({
-                party: 1, travelPath: 1, weather: 'rain',
-                travelPathSegments: 1, travelPathTravelled: 0,
-            }));
-
+        expect(scene.getCensus().party).toBe(1);
         scene.updateParty(null);
-        scene.updateTravelPath([], 0);
-        scene.setWeather(null);
-        expect(scene.getCensus()).toEqual(
-            expect.objectContaining({
-                party: 0, travelPath: 0, weather: null,
-                travelPathSegments: 0, travelPathTravelled: 0,
-            }));
-        expect(buildSpy).not.toHaveBeenCalled();
-    });
+        expect(scene.getCensus().party).toBe(0);
 
-    // Backlog 2026-11-11 improve hex3d-census-travel-segments: harnesses need
-    // per-segment progress, not just the 0/1 presence flag — an N+1-point
-    // axial path renders N segments; travel-pathIndex counts the ones already
-    // travelled. The stamp re-derives on every patch tick (echo lane, NO
-    // rebuild) and clears to 0/0 on arrival/cancel beside travelPath:0.
-    it('travel-path reports segment counts and travelled progress live across patch ticks', async () => {
-        const scene = await builtScene();
-        const buildSpy = vi.spyOn(scene, 'buildMap');
         const trip = [
             { col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }, { col: 2, row: 1 }, { col: 3, row: 1 },
         ]; // 5 points → 4 segments
-
         const progress = (idx) => {
             scene.updateTravelPath(trip, idx);
             const { travelPath, travelPathSegments, travelPathTravelled } = scene.getCensus();
@@ -137,6 +119,7 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
         scene.updateTravelPath([], 4);
         expect(scene.getCensus()).toEqual(expect.objectContaining(
             { travelPath: 0, travelPathSegments: 0, travelPathTravelled: 0 }));
+
         expect(buildSpy).not.toHaveBeenCalled();
     });
 
@@ -186,13 +169,13 @@ describe('Hex3DScene.getCensus (dev handle, backlog 2026-11-10 HD)', () => {
         expect(census.riverHexes).toBe(7); // every hex built — none dropped
     });
 
-    it('is safe to read before any build (empty census, no throw)', () => {
+    it('reads as an honest zero census before any build (no throw)', () => {
         const fresh = new Hex3DScene({ clientWidth: 1, clientHeight: 1 });
-        expect(() => fresh.getCensus()).not.toThrow();
-        expect(fresh.getCensus()).toEqual(
-            expect.objectContaining({
-                hexes: 0, terrain: 0, pois: {}, weather: null,
-                travelPathSegments: 0, travelPathTravelled: 0,
-            }));
+        expect(fresh.getCensus()).toEqual({
+            hexes: 0, ground: 0, terrain: 0, trees: 0, peaks: 0,
+            rivers: 0, riverHexes: 0, roads: 0, pois: {},
+            party: 0, travelPath: 0, travelPathSegments: 0, travelPathTravelled: 0,
+            weather: null,
+        });
     });
 });

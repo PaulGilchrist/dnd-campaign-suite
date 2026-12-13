@@ -1,9 +1,26 @@
-// @maintained-by-ai 2026-11-08
-// CreatureCard split-party render faces (plan initiative-split-party):
-// away card chrome (creature-away class + Away badge), the GM-only
-// away/rejoin toggle button (absent for LAN clients and NPC cards), and the
-// TargetSelect exclusion of away creatures. Badge census / interactions /
-// removal lanes stay in their sibling files.
+// @maintained-by-ai 2026-12-13
+// Split-party render faces (plan initiative-split-party). Owned here:
+//   away card chrome (creature-away class composes with the dying face + Away badge)
+//   GM-only away/rejoin toggle button — absent for LAN clients and NPC cards
+//   TargetSelect option-list exclusion of away creatures
+//   card-level Add-condition door gated on away (owner ruling 2026-11-10) with
+//     badge-× removal staying open on away cards
+//   rejoin tooltip honesty — the second-turn anchor copy branches on the SAME
+//     secondTurnAnchorInitiative computation the rejoin handler uses
+//   initiative input presence faces: away disabled-input + rejoin hint (this
+//     file is the designated owner — see initiativeVisitorFace header) and the
+//     presence-keyed remount (split wipes the displayed slot, rejoin lands it —
+//     bug-away-card-initiative-input-resurrects-slot)
+// NOT owned here (do not duplicate):
+//   visitor plain-text initiative face + the away exception predicate →
+//     CreatureCard.initiativeVisitorFace.test.jsx
+//   TV-mode GM census (rides the visitor path verbatim) →
+//     CreatureCard.tv-tier.test.jsx
+//   target-select self/secondTurn exclusion → CreatureCard.rendering.test.jsx
+//   badge census / interactions / removal lanes → CreatureCard.badges.test.jsx,
+//     CreatureCard.badgeRemoval.test.jsx, CreatureCard.interactions.test.jsx
+//   container backstops for the away add-door → Initiative.effectAdder-away-gate
+//     .test.jsx (open/apply refusal), EffectAdder.creatures.test.jsx (candidates)
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CreatureCard from './CreatureCard.jsx';
@@ -85,12 +102,12 @@ beforeEach(() => {
 });
 
 describe('away card chrome', () => {
-    it('away player: creature-away class + Away badge, no unconscious class bleed', () => {
-        props.creature = base({ away: true });
+    it('away player: creature-away class + Away badge compose with the dying face', () => {
+        props.creature = base({ away: true, currentHp: 0 });
         const { container } = render(<CreatureCard {...props} />);
         const card = container.querySelector('.creature-card');
         expect(card.className).toContain('creature-away');
-        expect(card.className).not.toContain('creature-unconscious');
+        expect(card.className).toContain('creature-unconscious');
         expect(screen.getByText('Away')).toBeTruthy();
     });
     it('present player: no away chrome', () => {
@@ -103,15 +120,8 @@ describe('away card chrome', () => {
 describe('away toggle button', () => {
     it('localhost player card renders the toggle and dispatches by name', () => {
         render(<CreatureCard {...props} />);
-        const btn = screen.getByLabelText('Mark Alice away from initiative');
-        btn.click && null; // fireEvent alternative: click via dispatchEvent below
-        btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        fireEvent.click(screen.getByLabelText('Mark Alice away from initiative'));
         expect(props.onToggleAway).toHaveBeenCalledWith('Alice');
-    });
-    it('away row flips the affordance to Rejoin', () => {
-        props.creature = base({ away: true });
-        render(<CreatureCard {...props} />);
-        expect(screen.getByLabelText('Rejoin Alice to initiative')).toBeTruthy();
     });
     it('LAN clients and NPC cards get no toggle (tracker authorship is GM-only)', () => {
         props.isLocalhost = false;
@@ -179,7 +189,7 @@ describe('manual add door gated on away (owner ruling 2026-11-10)', () => {
     });
 });
 
-describe('rejoin button title faces', () => {
+describe('rejoin tooltip honesty (second-turn anchor law)', () => {
     // FV 2026-11-09 backlog: since 09ff6ef97 second-turn twins rejoin by
     // re-anchoring to the holder's second-turn slot (holder initiative − 10,
     // secondTurnAnchorInitiative in creaturePresence.js), so the Rejoin
@@ -197,32 +207,25 @@ describe('rejoin button title faces', () => {
         ...over,
     });
     const holder = (initiative) => base({ name: 'EvasiveFighter', initiative });
+    const ANCHORED = "Rejoin EvasiveFighter (Second Turn) to the encounter (initiative re-anchors to EvasiveFighter's second-turn slot)";
+    const END_OF_ROUND = 'Rejoin EvasiveFighter (Second Turn) to the encounter (initiative lands at the end of the round)';
 
-    it('second-turn twin with holder rolled: title names the holder re-anchor, no end-of-round claim', () => {
-        props.creature = twin();
-        props.allCreatures = [holder(15), twin()];
+    // One table, one assertion shape: the tooltip promises the re-anchor ONLY
+    // while the anchor resolves; every unresolvable shape (blank/absent/non-
+    // numeric holder slot, missing holderName, plain non-twin row) honestly
+    // promises the end-of-round law. The plain-row query also pins the
+    // away→Rejoin aria-label flip for a normal card.
+    it.each([
+        ['holder rolled: re-anchor to the second-turn slot', twin(), [holder(15), twin()], ANCHORED],
+        ['holder initiative blank: end-of-round law', twin(), [holder(''), twin()], END_OF_ROUND],
+        ['holder row absent from the board: end-of-round law', twin(), [base({ name: 'Bob' }), twin()], END_OF_ROUND],
+        ['twin without holderName: unresolvable even with a rolled holder', twin({ holderName: undefined }), [holder(15)], END_OF_ROUND],
+        ['plain away row (not a twin): end-of-round law', base({ away: true, initiative: '' }), [base({ name: 'Bob', initiative: 8 })], 'Rejoin Alice to the encounter (initiative lands at the end of the round)'],
+    ])('away rejoin tooltip — %s', (_label, creature, board, title) => {
+        props.creature = creature;
+        props.allCreatures = board;
         render(<CreatureCard {...props} />);
-        const btn = screen.getByLabelText('Rejoin EvasiveFighter (Second Turn) to initiative');
-        expect(btn.title).not.toContain('end of the round');
-        expect(btn.title).toBe(
-            "Rejoin EvasiveFighter (Second Turn) to the encounter (initiative re-anchors to EvasiveFighter's second-turn slot)"
-        );
-    });
-
-    it('second-turn twin, holder initiative blank: title honestly promises end of the round', () => {
-        props.creature = twin();
-        props.allCreatures = [holder(''), twin()];
-        render(<CreatureCard {...props} />);
-        expect(screen.getByLabelText('Rejoin EvasiveFighter (Second Turn) to initiative').title)
-            .toBe('Rejoin EvasiveFighter (Second Turn) to the encounter (initiative lands at the end of the round)');
-    });
-
-    it('second-turn twin, holder row absent from the board: end-of-round copy', () => {
-        props.creature = twin();
-        props.allCreatures = [base({ name: 'Bob' }), twin()];
-        render(<CreatureCard {...props} />);
-        expect(screen.getByLabelText('Rejoin EvasiveFighter (Second Turn) to initiative').title)
-            .toBe('Rejoin EvasiveFighter (Second Turn) to the encounter (initiative lands at the end of the round)');
+        expect(screen.getByLabelText(`Rejoin ${creature.name} to initiative`).title).toBe(title);
     });
 
     it('title flips live as the holder rolls (SSE-adopted board re-render)', () => {
@@ -235,30 +238,10 @@ describe('rejoin button title faces', () => {
         props.allCreatures = [holder(12), twin()];
         rerender(<CreatureCard {...props} />);
         expect(screen.getByLabelText('Rejoin EvasiveFighter (Second Turn) to initiative').title)
-            .toBe("Rejoin EvasiveFighter (Second Turn) to the encounter (initiative re-anchors to EvasiveFighter's second-turn slot)");
+            .toBe(ANCHORED);
     });
 
-    it('normal away row: title byte-identical to the end-of-round copy', () => {
-        props.creature = base({ away: true, initiative: '' });
-        props.allCreatures = [base({ name: 'Bob', initiative: 8 })];
-        render(<CreatureCard {...props} />);
-        expect(screen.getByLabelText('Rejoin Alice to initiative').title)
-            .toBe('Rejoin Alice to the encounter (initiative lands at the end of the round)');
-    });
-
-    it('twin without holderName: anchor unresolvable, end-of-round copy stays', () => {
-        props.creature = base({
-            name: 'Ghost (Second Turn)',
-            away: true,
-            initiative: '',
-            secondTurn: true,
-        });
-        render(<CreatureCard {...props} />);
-        expect(screen.getByLabelText('Rejoin Ghost (Second Turn) to initiative').title)
-            .toBe('Rejoin Ghost (Second Turn) to the encounter (initiative lands at the end of the round)');
-    });
-
-    it('away twin face only: present twin and non-player rows keep their faces', () => {
+    it('away twin face only: present twin keeps the Mark-away face', () => {
         // The re-anchor branch is the away face; the Mark-away face is unchanged.
         props.creature = twin({ away: false, initiative: '5' });
         props.allCreatures = [holder(15), props.creature];
@@ -279,28 +262,20 @@ describe('initiative input presence faces', () => {
     it('away player: disabled for the localhost GM with a rejoin hint', () => {
         props.creature = base({ away: true, initiative: '' });
         const { container } = render(<CreatureCard {...props} />);
-        const inp = input(container);
-        expect(inp.disabled).toBe(true);
-        expect(inp.title).toContain('away from the party');
+        expect(input(container).disabled).toBe(true);
+        expect(input(container).title).toContain('away from the party');
     });
 
-    it('present player: input stays enabled for the GM', () => {
-        const { container } = render(<CreatureCard {...props} />);
-        expect(input(container).disabled).toBe(false);
-    });
-
-    it('split re-syncs the displayed value to the wiped store value', () => {
+    it('presence flips remount the input: split wipes the displayed slot, rejoin lands it', () => {
         props.creature = base({ initiative: '10' });
         const { container, rerender } = render(<CreatureCard {...props} />);
         expect(input(container).value).toBe('10');
-        props.creature = base({ initiative: '', away: true }); // applyPresenceChanges wiped it
+        // applyPresenceChanges wiped the slot on split — the remount must show
+        // '' instead of the stale '10' until a page reload.
+        props.creature = base({ initiative: '', away: true });
         rerender(<CreatureCard {...props} />);
         expect(input(container).value).toBe('');
-    });
-
-    it('rejoin re-syncs the displayed value to the landed end-of-round slot', () => {
-        props.creature = base({ initiative: '10', away: true }); // stale display face
-        const { container, rerender } = render(<CreatureCard {...props} />);
+        // Rejoin lands the end-of-round slot on the same remount face.
         props.creature = base({ initiative: '15' });
         rerender(<CreatureCard {...props} />);
         expect(input(container).value).toBe('15');

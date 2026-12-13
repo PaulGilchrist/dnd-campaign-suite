@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-09
+// @maintained-by-ai 2026-12-13
 // LANE: CreatureCard.noDcBadgeClick — locks the click-gate fix
 // (bug-condition-badge-no-dc-auto-success-removal). The EffectAdder Conditions
 // tab promises "No saving throw — the badge shows no DC unless you type one."
@@ -11,9 +11,15 @@
 // as the existing inert (span) badge face; removal stays the × / consumer
 // lanes. Owned here: the ConditionBadgeRow dc-gate THROUGH the real
 // handleRollConditionSave chokepoint (dc-less click leaves roll/remove/audit/
-// popup lanes untouched). NOT owned here: the ST holder-remap face →
-// createRollConditionSaveHandler.second-turn.test.js (dc-bearing click must
-// stay byte-identical, control case below).
+// popup lanes untouched) + the DC-bearing control proving the gate did not
+// kill the live lane (delegated from CreatureCard.conditions.test.jsx).
+// NOT owned here: the ST holder-remap face →
+// createRollConditionSaveHandler.second-turn.test.js (handler-level remap
+// laws; the badge's name-passing wiring is the same one expression the
+// control pins for ordinary cards, with no ST-specific branch). 2026-12-13
+// trim: the two "(Second Turn) interaction" tests were removed as duplicates
+// — the gate is one `!!cond.dc` branch ahead of any ST logic (the inert
+// player-card test owns it), and the remap itself is owned by the sibling.
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CreatureCard from './CreatureCard.jsx';
@@ -83,7 +89,10 @@ vi.mock('../../services/combat/conditions/conditionSaveService.js', () => ({
     buildConditionPopup: vi.fn(),
 }));
 // forcecageHandler mock retired 2026-11-30 (W17=A): the real chokepoint no
-// longer imports it (handleForcecageSuccess reroll seam deleted).
+// longer imports it (handleForcecageSuccess reroll seam deleted). The
+// importOriginal spread is LOAD-BEARING for the component graph, not the
+// handler: CreatureCard's transitive imports reach the automation registry,
+// which destructures the real `handle` export from mazeHandler.
 vi.mock('../../services/automation/handlers/spells/mazeHandler.js', async (importOriginal) => ({
     ...(await importOriginal()),
     removeMazeEffect: vi.fn(),
@@ -107,7 +116,6 @@ vi.mock('../../services/combat/thiefsReflexesService.js', () => ({
 
 const CAMPAIGN = 'test-campaign';
 const HOLDER = 'Alice';
-const ST_ROW = 'Alice (Second Turn)';
 
 // The exact shape buildRuntimeConditions produces for a blank-DC EffectAdder
 // apply (meta has no dc → `|| 0` coercion).
@@ -117,11 +125,10 @@ const DC_COND = { id: 'runtime-poisoned-0', key: 'poisoned', label: 'Poisoned', 
 
 const SUCCESS_ROLL = { roll: 12, success: true, bonus: 5, bonusDetail: '(+5 aura from ElderPaladin)', rolls: [12], starryDragonFloor: false };
 
-const makeSummary = (withStRow = false) => ({
+const makeSummary = () => ({
     round: 1,
     creatures: [
         { name: HOLDER, type: 'player', initiative: '20', currentHp: 20, maxHp: 20, conditions: [] },
-        ...(withStRow ? [{ name: ST_ROW, type: 'player', initiative: '10', secondTurn: true, holderName: HOLDER, currentHp: 20, maxHp: 20, conditions: [] }] : []),
     ],
 });
 
@@ -143,8 +150,9 @@ const mount = (creature, combatSummary) => {
         onHpChange: vi.fn(),
         onInitiativeChange: vi.fn(),
         onTargetChange: vi.fn(),
-        // REAL chokepoint handler (d55d4160a remap inside) — the click lane
-        // under test, not a stubbed prop.
+        // REAL chokepoint handler — the click lane under test, not a stubbed
+        // prop (its internal laws are owned by createRollConditionSaveHandler
+        // .test.jsx / .second-turn.test.js; here only the badge wiring matters).
         onRollConditionSave: createRollConditionSaveHandler({
             combatSummary,
             campaignName: CAMPAIGN,
@@ -160,7 +168,7 @@ const mount = (creature, combatSummary) => {
         onBreakConcentration: vi.fn(),
     };
     render(<CreatureCard {...props} />);
-    return { props, setCombatSummary, setConditionPopup };
+    return { props, setConditionPopup };
 };
 
 beforeEach(() => {
@@ -222,28 +230,5 @@ describe('CreatureCard condition badge — no DC, no roll offer', () => {
         expect(removeCondition.mock.calls[0][0]).toMatchObject({ creatureName: HOLDER, campaignName: CAMPAIGN });
         expect(logConditionSave).toHaveBeenCalledWith(expect.objectContaining({ creatureName: HOLDER, dc: 12, success: true }));
         expect(setConditionPopup).toHaveBeenCalledTimes(1);
-    });
-
-    it('interaction with d55d4160a: DC-bearing badge on a (Second Turn) card still remaps the roll to the HOLDER', async () => {
-        const summary = makeSummary(true);
-        mount({ ...summary.creatures[1], conditions: [DC_COND] }, summary);
-        fireEvent.click(screen.getByText('Poisoned DC 12', { selector: 'button.creature-badge' }));
-        await flush();
-
-        expect(rollConditionSave).toHaveBeenCalledTimes(1);
-        expect(rollConditionSave.mock.calls[0][0].creature.name).toBe(HOLDER);
-        expect(logConditionSave).toHaveBeenCalledWith(expect.objectContaining({ creatureName: HOLDER }));
-    });
-
-    it('interaction with d55d4160a: blank-DC badge on a (Second Turn) card is equally inert (no holder roll)', async () => {
-        const summary = makeSummary(true);
-        const { setConditionPopup } = mount({ ...summary.creatures[1], conditions: [NO_DC_COND] }, summary);
-        fireEvent.click(screen.getByText('Poisoned', { selector: 'span.creature-badge' }));
-        await flush();
-
-        expect(rollConditionSave).not.toHaveBeenCalled();
-        expect(removeCondition).not.toHaveBeenCalled();
-        expect(logConditionSave).not.toHaveBeenCalled();
-        expect(setConditionPopup).not.toHaveBeenCalled();
     });
 });

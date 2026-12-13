@@ -1,16 +1,19 @@
-// @maintained-by-ai 2026-11-23
-// Regression pin — bug-admin-clear-leaves-mounted-boards-stale-resurrects-data.
-// POST /api/campaigns/:c/admin/clear-change-data (and full-reset) wipe the
-// server store and publish change-<c>-combatSummary with a NULL payload
-// specifically so mounted tabs retire (server/routes/campaigns-admin.js). The
-// Initiative SSE dispatcher used to drop every null-data event, so the mounted
-// board kept rendering the cleared board verbatim and its next Next/Prev
-// turn-walk click re-POSTed the whole cleared combatSummary back to disk.
-// Pinned here (handler lane): the cleared-key echo nulls the refs + evicts the
-// combatData cache + nulls both guarded setters, with ZERO store/board writes;
-// every other null echo (activeCreatureName sentinel, foreign campaign,
-// character buckets) stays dropped. The component face (mounted board renders
-// the empty state) is pinned in Initiative.cleared-board-retire.test.jsx.
+// @maintained-by-ai 2026-12-13
+// Regression pin (handler lane) — bug-admin-clear-leaves-mounted-boards-stale-resurrects-data.
+// POST /api/campaigns/:c/admin/clear-change-data (and full-reset) wipe the server
+// store and publish change-<c>-combatSummary with a NULL payload specifically so
+// mounted tabs retire (server/routes/campaigns-admin.js). The Initiative SSE
+// dispatcher used to drop every null-data event, so the mounted board kept
+// rendering the cleared board verbatim and its next Next/Prev turn-walk click
+// re-POSTed the whole cleared combatSummary back to disk. Pinned here: the
+// cleared-key echo nulls the refs + evicts the combatData cache + nulls both
+// guarded setters, with ZERO store/rule-engine writes; every OTHER null echo
+// stays dropped at the dispatch door (the cleared-key exception is
+// campaign-scoped); and a re-seeded board is still adopted after retirement.
+// Component face (mounted board renders the empty state) —
+// Initiative.cleared-board-retire.test.jsx. Nullish-KEY drops, foreign-campaign
+// non-null drops, lastAttack noop — sseHandlers-main.test.jsx; malformed
+// non-string activeCreatureName echo — sseHandlers.malformed-active-echo.test.jsx.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createSseEventHandler } from './sseHandlers.js';
 import * as combatData from '../../services/encounters/combatData.js';
@@ -69,6 +72,7 @@ describe('cleared-key combatSummary null echo retires the mounted board', () => 
         handler = createSseEventHandler({
             campaignName,
             characters: [{ name: 'EvasiveFighter', computedStats: {} }],
+            // GM lane: the zero-write claim must hold on the authority path too.
             isLocalhost: true,
             combatSummaryRef: refs.combatSummaryRef,
             activeCreatureNameRef: refs.activeCreatureNameRef,
@@ -83,7 +87,7 @@ describe('cleared-key combatSummary null echo retires the mounted board', () => 
         });
     });
 
-    it('nulls refs + cache + board state and resets the active-creature/round gates', async () => {
+    it('nulls every board read lane, retires state to the empty board, and writes nothing back', async () => {
         await handler(CLEARED_EVENT);
 
         // Stale board is un-POSTable: every read lane the walk/handlers consult is nulled.
@@ -99,11 +103,9 @@ describe('cleared-key combatSummary null echo retires the mounted board', () => 
         expect(mocks.setCombatSummary).toHaveBeenCalledWith(null);
         expect(mocks.setCombatSummaryG).toHaveBeenCalledWith(null);
         expect(mocks.setActiveCreatureNameG).toHaveBeenCalledWith(null);
-    });
 
-    it('retirement performs ZERO store writes — it must not re-create cleared keys', async () => {
-        await handler(CLEARED_EVENT);
-
+        // A retirement must not re-create any cleared key: zero store writes and
+        // zero rule-engine passes — even on the GM-authority lane.
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(expirations.expireStaleEffects).not.toHaveBeenCalled();
         expect(expirations.applyTurnStartEffects).not.toHaveBeenCalled();
@@ -111,10 +113,13 @@ describe('cleared-key combatSummary null echo retires the mounted board', () => 
         expect(combatSuperiority.applyCommanderStrikeTurnEnd).not.toHaveBeenCalled();
     });
 
-    it('a live board echoed after the clear is still adopted (round gate reset to the default floor)', async () => {
+    it('a live board echoed after the retirement is still adopted (round gate reset to the default floor)', async () => {
         await handler(CLEARED_EVENT);
         vi.clearAllMocks();
 
+        // Round 1 < the retired board's round 3: adoption proves the round gate
+        // fell back to its default floor — a ref that survived retirement would
+        // reject this echo as a round regression and park the tab on the void.
         const reseeded = { round: 1, creatures: [{ name: 'Goblin', type: 'npc' }] };
         await handler({ key: `change-${campaignName}-combatSummary`, data: reseeded });
 
@@ -123,11 +128,15 @@ describe('cleared-key combatSummary null echo retires the mounted board', () => 
         expect(combatData.setCombatSummaryCache).toHaveBeenCalledWith(reseeded, campaignName);
     });
 
-    it('every OTHER null echo stays dropped (activeCreatureName sentinel, char buckets, foreign campaign)', async () => {
+    it('every OTHER null echo stays dropped at the dispatch door', async () => {
+        // The cleared-key exception is campaign-scoped: only THIS campaign's
+        // combatSummary null reaches the retirement lane — an activeCreatureName
+        // sentinel, a character-bucket null, or a FOREIGN campaign's cleared
+        // combatSummary must all die at the door. (Nullish-KEY drops are owned
+        // by sseHandlers-main.test.jsx.)
         await handler({ key: `change-${campaignName}-activeCreatureName`, data: null });
         await handler({ key: `change-${campaignName}-EvasiveFighter`, data: null });
         await handler({ key: 'change-other-campaign-combatSummary', data: null });
-        await handler({ key: null, data: null });
 
         expect(refs.combatSummaryRef.current).toBe(BOARD);
         expect(mocks.setCombatSummary).not.toHaveBeenCalled();

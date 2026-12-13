@@ -1,10 +1,15 @@
-// @maintained-by-ai 2026-11-02
+// @maintained-by-ai 2026-12-12
 // Lane: CreatureCard control-delegation presentation (Phase 2).
 // Owned here: the GM-only control picker (NPC rows only, player options, dispatch
-// of assign/release), the auto-note for derived summon control, the LAN card-opening
-// gate driven by the controller resolver (explicit AND derived lanes), and the
-// device-side "Your turn!" cue. Write + audit contract: createCreatureHandlers.control.test.js;
-// precedence table: creatureControl.test.js.
+// of assign/release), the auto-note for derived summon control, the LAN
+// card-opening gate driven by the controller resolver (explicit AND derived
+// lanes), and the device-side "Your turn!" cue wiring. Not owned here (covered
+// elsewhere, do not re-add): resolver precedence table → creatureControl.test.js;
+// write + audit contract → createCreatureHandlers.control.test.js; YourTurnCue
+// gate law → common/YourTurnCue.test.jsx; TargetSelect gate internals →
+// TargetSelect.visitor-ownership.test.jsx; card-prop threading of
+// isPlayerSummoned via form source + uncontrolled-NPC target lane hiding →
+// CreatureCard.interactions.test.jsx.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import CreatureCard from './CreatureCard.jsx';
@@ -61,6 +66,8 @@ const alice = { name: 'Alice', type: 'player', currentHp: 20, maxHp: 20, conditi
 const bob = { name: 'Bob', type: 'player', currentHp: 15, maxHp: 15, conditions: [], concentration: null };
 const uncontrolledZombie = { name: 'Zombie', type: 'npc', currentHp: 10, maxHp: 10, initiative: 8, targetName: '', conditions: [], concentration: null };
 
+const SUMMONED_TE = [{ effect: 'summoned', source: 'Alice', target: 'Zombie' }];
+
 function renderCard(overrides = {}) {
     const props = {
         creature: overrides.creature || uncontrolledZombie,
@@ -82,29 +89,28 @@ function renderCard(overrides = {}) {
     return props;
 }
 
+function mockSummonedTe() {
+    runtimeState.useRuntimeValue.mockImplementation((key, prop) =>
+        prop === 'targetEffects' ? SUMMONED_TE : null);
+}
+
 beforeEach(() => {
     vi.clearAllMocks();
     runtimeState.useRuntimeValue.mockReturnValue(null);
 });
 
 describe('GM control picker (ControlRow)', () => {
-    it('localhost NPC card offers the picker with GM default and player options', () => {
+    it('localhost NPC card offers the picker: GM default, player options, accessible name + title', () => {
         renderCard();
-        const select = screen.getByTestId('control-select');
+        const select = screen.getByLabelText('Assign who controls Zombie');
+        expect(select).toBe(screen.getByTestId('control-select'));
         expect(select).toHaveValue('');
         expect(select).toHaveDisplayValue('— GM —');
-        const options = [...select.querySelectorAll('option')].map(o => o.value);
-        expect(options).toEqual(['', 'Alice', 'Bob']);
-    });
-
-    it('control picker carries a stable aria-label and title (a11y + test anchors)', () => {
-        renderCard();
-        const byLabel = screen.getByLabelText('Assign who controls Zombie');
-        expect(byLabel).toBe(screen.getByTestId('control-select'));
-        expect(byLabel).toHaveAttribute(
+        expect(select).toHaveAttribute(
             'title',
             'Assign who controls Zombie (their device can roll from its card)'
         );
+        expect([...select.querySelectorAll('option')].map(o => o.value)).toEqual(['', 'Alice', 'Bob']);
     });
 
     it('assigning dispatches (name, player); choosing GM dispatches null (release)', () => {
@@ -122,8 +128,7 @@ describe('GM control picker (ControlRow)', () => {
     });
 
     it('derived summon control shows the auto-note without stealing the select value', () => {
-        runtimeState.useRuntimeValue.mockImplementation((key, prop) =>
-            prop === 'targetEffects' ? [{ effect: 'summoned', source: 'Alice', target: 'Zombie' }] : null);
+        mockSummonedTe();
         renderCard();
         expect(screen.getByTestId('control-select')).toHaveValue('');
         expect(screen.getByText('auto: Alice')).toBeInTheDocument();
@@ -139,21 +144,18 @@ describe('GM control picker (ControlRow)', () => {
 });
 
 describe('LAN card opening via controller resolution', () => {
-    it('explicit controller opens the stat card on the controlling device', () => {
-        const props = renderCard({
-            isLocalhost: false,
-            creature: { ...uncontrolledZombie, controller: 'Alice' },
-        });
+    it.each([
+        { label: 'an explicit controller', setup: () => ({ creature: { ...uncontrolledZombie, controller: 'Alice' } }) },
+        // Derived lane: no creature.controller — the resolver reads the summoned
+        // te instead (historical lane, must keep opening the card).
+        { label: 'a derived summoned-te control', setup: () => { mockSummonedTe(); return {}; } },
+    ])('clicking the avatar opens the stat card through $label', ({ setup }) => {
+        const props = renderCard({ isLocalhost: false, ...setup() });
         fireEvent.click(screen.getByTestId('npc-avatar-Zombie'));
-        expect(props.onNpcClick).toHaveBeenCalledWith(expect.objectContaining({ name: 'Zombie' }), { allowNonLocalhost: true });
-    });
-
-    it('derived summoned te control keeps opening the card (historical lane)', () => {
-        runtimeState.useRuntimeValue.mockImplementation((key, prop) =>
-            prop === 'targetEffects' ? [{ effect: 'summoned', source: 'Alice', target: 'Zombie' }] : null);
-        const props = renderCard({ isLocalhost: false });
-        fireEvent.click(screen.getByTestId('npc-avatar-Zombie'));
-        expect(props.onNpcClick).toHaveBeenCalled();
+        expect(props.onNpcClick).toHaveBeenCalledWith(
+            expect.objectContaining({ name: 'Zombie' }),
+            { allowNonLocalhost: true }
+        );
     });
 
     it('uncontrolled NPCs stay closed on LAN devices', () => {
@@ -167,44 +169,19 @@ describe('LAN card opening via controller resolution', () => {
         expect(screen.getByText('Your turn!')).toBeInTheDocument();
     });
 
-    it('LAN controlled-monster card keeps the target picker with sibling testid + accessible name', () => {
+    // LAN-trust model (owner decision D2): control is per-party, not
+    // per-device — a delegated row's target select stays live on EVERY visitor
+    // tab (anyone at the table may run the monster); only an ABSENT controller
+    // hides the select (covered in CreatureCard.interactions.test.jsx).
+    it('delegated visitor monster row keeps the live target picker with accessible name', () => {
         renderCard({ isLocalhost: false, creature: { ...uncontrolledZombie, controller: 'Alice' } });
         const select = screen.getByLabelText('Zombie target');
         expect(select).toBe(screen.getByTestId('target-select'));
-        // isPlayerSummoned exception keeps the controlled monster's picker live for the visitor.
         expect(select).toBeEnabled();
     });
 
-    // Backlog 2026-11-16 TA: after delegation release (controller deleted on the
-    // release write) the visitor card must fall back to the PLAIN pre-delegation
-    // face — the old permanently-disabled, value-cleared select made the arm lane
-    // look like every visitor's. Same law as the visitor initiative-value span.
-    it('LAN uncontrolled-monster card renders no target-select (plain face, post-release)', () => {
-        renderCard({ isLocalhost: false });
-        expect(screen.queryByTestId('target-select')).not.toBeInTheDocument();
-        expect(screen.queryByLabelText('Zombie target')).not.toBeInTheDocument();
-    });
-
-    it('a visitor who is NOT the controller still sees no target-select on a delegated row (LAN-trust: any device may run it)', () => {
-        // creatureControl LAN-trust model: control is per-party, not per-device —
-        // the row is enabled on every visitor tab while controlled; only the
-        // controller ABSENT entirely hides the select.
-        renderCard({ isLocalhost: false, creature: { ...uncontrolledZombie, controller: 'Bob' } });
+    it('GM row keeps the live target-select on NPC rows (control state is irrelevant to the GM lane)', () => {
+        renderCard();
         expect(screen.getByTestId('target-select')).toBeEnabled();
-    });
-
-    it('GM row keeps the target-select when uncontrolled', () => {
-        renderCard({ isLocalhost: true });
-        expect(screen.getByTestId('target-select')).toBeEnabled();
-    });
-
-    it('GM row keeps the target-select when controlled', () => {
-        renderCard({ isLocalhost: true, creature: { ...uncontrolledZombie, controller: 'Alice' } });
-        expect(screen.getByTestId('target-select')).toBeEnabled();
-    });
-
-    it('no turn cue for the GM view, inactive cards, or uncontrolled creatures', () => {
-        renderCard({ isActive: true, creature: { ...uncontrolledZombie, controller: 'Alice' } });
-        expect(screen.queryByText('Your turn!')).not.toBeInTheDocument();
     });
 });

@@ -1,33 +1,39 @@
-// @maintained-by-ai 2026-11-19
-// Regression (fix-run 2026-11-19, sibling of the sheet-lane pin
-// DeathSavingThrows.roll-single-write.test.jsx — bug-death-save-prompt-modal-
-// roll-lane-sequential-bucket-posts): handleRoll used to fire up to FOUR
-// sequential setRuntimeValue calls (both tracks, isDead when fatal,
-// currentHitPoints on a NAT 20 AFTER the prompt clear), each POSTing a whole-
-// bucket snapshot of the character store. HTTP/1.1 socket fan-out gives same-
-// origin POSTs no arrival-order guarantee, so a stale intermediate — isDead:0
-// beside third-failure tracks, or restored HP wearing pre-roll tracks — could
-// land LAST and leave the server bucket divergent via the SSE echo (both
-// shapes live-witnessed on the wire pre-fix). The NAT 20 leg additionally had
-// a SECOND HP producer: the death-save-result window listeners in
-// CharHitPoints.jsx and Initiative.jsx each POSTing their own independently-
-// ordered snapshot. The fix mirrors the sheet lane: ONE setRuntimeBatch per
-// roll (modal = sole char-bucket writer) and an hpWritten flag on the event
-// detail so the listeners skip their own currentHitPoints POST. These pins run
-// the REAL useRuntimeState + REAL savePromptService modules against a fetch
-// spy — a terminal roll is exactly ONE char-bucket request whose single body
-// carries EVERY mutated field, and with the CharHitPoints listener mounted
-// live the NAT 20 still lands exactly ONE char-bucket write (HP written once).
-// Lane amended 2026-12-06 by the two-tab field-merge fix (bug-two-tab-char-
-// bucket-post-reverts-acked-field-edit): the merged batch rides the scoped
-// PATCH lane as a changed-field slice — still ONE request per roll.
+// @maintained-by-ai 2026-12-13
+// Wire-shape lock for the DeathSavePromptModal ROLL lane, run against the REAL
+// useRuntimeState store + REAL savePromptService behind a fetch spy. Lane
+// split — the modal's component-level faces (outcome display, dispatched-event
+// payload, service calls, queue management) live in DeathSavePromptModal.test.jsx
+// and the cas-loss/cross-tab siblings; the result-POST and prompt-DELETE
+// transport rows in the savePromptService tests; the store-level changed-slice
+// / self-skip law in hooks/runtime/useRuntimeState.charBucketWrites.test.js;
+// the sheet component's twin roll lane in
+// char-summary/DeathSavingThrows.roll-single-write.test.jsx; the CharHitPoints
+// listener's hpWritten skip logic in CharHitPoints.death-save-chip.test.jsx.
+// This file owns the modal roll lane's WIRE face only.
+//
+// Regression (fix-run 2026-11-19, bug-death-save-prompt-modal-roll-lane-
+// sequential-bucket-posts): handleRoll used to fire up to FOUR sequential
+// setRuntimeValue calls (both tracks, isDead when fatal, currentHitPoints on a
+// NAT 20 AFTER the prompt clear), each POSTing a whole-bucket snapshot.
+// HTTP/1.1 socket fan-out gives same-origin POSTs no arrival-order guarantee,
+// so a stale intermediate — isDead:0 beside third-failure tracks, or restored
+// HP wearing pre-roll tracks — could land LAST and leave the server bucket
+// divergent via the SSE echo (both shapes live-witnessed on the wire pre-fix).
+// The NAT 20 leg additionally had a SECOND HP producer: the death-save-result
+// window listeners in CharHitPoints.jsx and Initiative.jsx each POSTing their
+// own independently-ordered snapshot. The fix mirrors the sheet lane: ONE
+// setRuntimeBatch per roll (modal = sole char-bucket writer) and an hpWritten
+// flag on the event detail so the listeners skip their own currentHitPoints
+// POST. Lane amended 2026-12-06 by the two-tab field-merge fix
+// (bug-two-tab-char-bucket-post-reverts-acked-field-edit): the merged batch
+// rides the scoped PATCH lane as a changed-field slice — still ONE request per
+// roll, unchanged mirror siblings never re-shipped.
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import DeathSavePromptModal from './DeathSavePromptModal.jsx';
 import CharHitPoints from '../char-sheet/char-summary/CharHitPoints.jsx';
 import * as deathSaveRules from '../../services/combat/conditions/deathSaveRules.js';
 import {
-  getAllStoreKeys,
   getStore,
   setRuntimeObject,
   clearRuntimeState,
@@ -85,11 +91,12 @@ let dispatchedResults;
 const collectResults = (e) => dispatchedResults.push(e.detail);
 
 function charBucketPosts() {
-  // Two-tab field-merge lane (bug-two-tab-char-bucket-post-reverts-acked-field-edit):
-  // char-bucket commits are scoped PATCHes carrying only the changed slice. The
-  // ONE-REQUEST-PER-ROLL law below is unchanged — the old stomp vector was the
-  // whole-mirror REPLACE POST, this lane re-ships no stale siblings at all.
-  return fetchCalls.filter((c) => c.url === BUCKET_URL && c.method === 'PATCH');
+  // Method-blind on purpose (mirrors the sheet-lane census): a whole-mirror
+  // POST riding alongside the scoped PATCH IS the divergent-snapshot shape the
+  // single-write law exists to kill, so it must fail the count too. Since the
+  // two-tab field-merge fix the legitimate commit is a scoped PATCH carrying
+  // only the changed slice — no stale sibling can ride along and stomp.
+  return fetchCalls.filter((c) => c.url === BUCKET_URL);
 }
 
 function setupEventSource() {
@@ -151,43 +158,57 @@ afterEach(() => {
 });
 
 describe('DeathSavePromptModal roll lane — one merged batch per roll', () => {
-  it('a fatal roll lands isDead + both tracks in exactly ONE whole-outcome PATCH (no isDead:0 intermediate)', async () => {
-    seedBucket({ currentHitPoints: 0, deathSaves: EMPTY_TRACK, deathFailures: [true, true, false], isDead: 0 });
-    deathSaveRules.rollDeathSave.mockReturnValue({
-      roll: 5, result: 'dead', isNat20: false, isNat1: false,
-      newSaves: EMPTY_TRACK, newFailures: [true, true, true], restoredToHp: null,
-    });
+  // Non-restore legs: the whole outcome must ride ONE PATCH — pre-fix the
+  // fatal leg shipped TWO snapshots (failures-first with isDead still 0, then
+  // isDead:1) — reordered, a 3/3-failure corpse stayed alive on the server.
+  it.each([
+    {
+      label: 'a fatal roll',
+      seed: { currentHitPoints: 0, deathSaves: EMPTY_TRACK, deathFailures: [true, true, false], isDead: 0 },
+      roll: {
+        roll: 5, result: 'dead', isNat20: false, isNat1: false,
+        newSaves: EMPTY_TRACK, newFailures: [true, true, true], restoredToHp: null,
+      },
+      face: 'DEAD',
+      // Exact changed slice: isDead + the mutated failure track. The unchanged
+      // save track self-skips; death never heals, so HP never enters the body.
+      slice: { isDead: 1, deathFailures: [true, true, true] },
+    },
+    {
+      label: 'a non-terminal roll',
+      seed: { currentHitPoints: 0, deathSaves: EMPTY_TRACK, deathFailures: [true, false, false], isDead: 0 },
+      roll: {
+        roll: 14, result: 'success', isNat20: false, isNat1: false,
+        newSaves: [true, false, false], newFailures: [true, false, false], restoredToHp: null,
+      },
+      face: 'DEATH SAVE SUCCESS',
+      // Literally "mutated tracks only": the unchanged failure track, isDead
+      // and HP never enter the slice.
+      slice: { deathSaves: [true, false, false] },
+    },
+  ])('$label lands exactly ONE char-bucket PATCH carrying the whole outcome slice', async ({ seed, roll, face, slice }) => {
+    seedBucket(seed);
+    deathSaveRules.rollDeathSave.mockReturnValue(roll);
     await openPrompt();
     clickRoll();
-    await screen.findByText('DEAD');
+    await screen.findByText(face);
 
-    // THE pin: pre-fix this leg shipped TWO bucket snapshots (failures-first
-    // with isDead still 0, then isDead:1) — reordered, a 3/3-failure corpse
-    // stayed alive on the server. Now one PATCH body carries the whole outcome.
+    // THE pin: one request to the char bucket, scoped PATCH, one body carrying
+    // EVERY mutated field and NOTHING else (exact match — unchanged mirror
+    // siblings are absent, so no stale byte can ride along and revert).
     const rollPosts = charBucketPosts();
     expect(rollPosts).toHaveLength(1);
-    const value = JSON.parse(rollPosts[0].body).value;
-    expect(value.isDead).toBe(1);
-    expect(value.deathFailures).toEqual([true, true, true]);
-    // Other bucket fields stay server-side byte-untouched (RAW: death never
-    // heals) — on the merge lane "untouched" means ABSENT from the slice, not
-    // re-shipped from the mirror: nothing stale can ride along and stomp.
-    expect(value).not.toHaveProperty('currentHitPoints');
-    expect(value).not.toHaveProperty('deathSaves'); // track unchanged → not re-shipped
+    expect(rollPosts[0].method).toBe('PATCH');
+    expect(JSON.parse(rollPosts[0].body).value).toEqual(slice);
 
-    // Roll row (page-singleton listener, outside this file) aside, the modal's
-    // own lanes keep their shape: result POST then the mirror-gated prompt
-    // DELETE — and a NON-restoring roll's event detail stays byte-identical to
-    // the pre-fix payload (no hpWritten stamp) so other consumers are blind to
-    // the change.
-    expect(fetchCalls.some((c) => c.url === `/api/campaigns/${CAMPAIGN}/${RESULT_KEY}` && c.method === 'POST')).toBe(true);
-    await vi.waitFor(() => expect(getAllStoreKeys()).not.toContain(PROMPT_KEY));
+    // Exactly ONE result event, and a NON-restoring roll's detail carries NO
+    // hpWritten stamp (byte-identical to the pre-fix payload) so other
+    // consumers stay blind to the merge-lane change.
     expect(dispatchedResults).toHaveLength(1);
     expect(dispatchedResults[0]).not.toHaveProperty('hpWritten');
-    expect(dispatchedResults[0]).toMatchObject({ targetName: TARGET, roll: 5, result: 'dead', restoredToHp: null });
   });
 
-  it('a NAT 20 lands currentHitPoints + both reset tracks in ONE PATCH, and the CharHitPoints listener does NOT write HP a second time', async () => {
+  it('a NAT 20 lands HP + both reset tracks in ONE PATCH while the live CharHitPoints listener skips its own HP write', async () => {
     seedBucket({ currentHitPoints: 0, deathSaves: [true, false, false], deathFailures: [true, false, false], isDead: 0 });
     deathSaveRules.rollDeathSave.mockReturnValue({
       roll: 20, result: 'nat20', isNat20: true, isNat1: false,
@@ -204,16 +225,17 @@ describe('DeathSavePromptModal roll lane — one merged batch per roll', () => {
     clickRoll();
     await screen.findByText('NATURAL 20 — STABILIZED!');
 
-    const rollPosts = charBucketPosts();
     // HP written EXACTLY ONCE — the modal's merged batch is the sole writer
-    // (listener skipped via the hpWritten declaration).
+    // (listener skipped via the hpWritten declaration), and isDead stays an
+    // unchanged server-side byte, absent from the slice.
+    const rollPosts = charBucketPosts();
     expect(rollPosts).toHaveLength(1);
-    const value = JSON.parse(rollPosts[0].body).value;
-    expect(value.currentHitPoints).toBe(1);
-    expect(value.deathSaves).toEqual(EMPTY_TRACK);
-    expect(value.deathFailures).toEqual(EMPTY_TRACK);
-    // isDead stays 0 server-side — unchanged byte, absent from the slice.
-    expect(value).not.toHaveProperty('isDead');
+    expect(rollPosts[0].method).toBe('PATCH');
+    expect(JSON.parse(rollPosts[0].body).value).toEqual({
+      currentHitPoints: 1,
+      deathSaves: EMPTY_TRACK,
+      deathFailures: EMPTY_TRACK,
+    });
 
     // The event still carries the restore fields for every other consumer,
     // and declares hpWritten so the listeners stay out of the char bucket.
@@ -222,30 +244,9 @@ describe('DeathSavePromptModal roll lane — one merged batch per roll', () => {
       targetName: TARGET, roll: 20, isNat20: true, restoredToHp: 1, hpWritten: true,
     });
 
-    // The chip face still paints from the same event (display lane intact).
-    const chip = document.querySelector('.death-saves-result');
-    expect(chip).not.toBeNull();
-    expect(chip).toHaveTextContent('(20)');
-  });
-
-  it('a non-terminal roll is exactly ONE char-bucket PATCH carrying the mutated tracks only', async () => {
-    seedBucket({ currentHitPoints: 0, deathSaves: EMPTY_TRACK, deathFailures: [true, false, false], isDead: 0 });
-    deathSaveRules.rollDeathSave.mockReturnValue({
-      roll: 14, result: 'success', isNat20: false, isNat1: false,
-      newSaves: [true, false, false], newFailures: [true, false, false], restoredToHp: null,
-    });
-    await openPrompt();
-    clickRoll();
-    await screen.findByText('DEATH SAVE SUCCESS');
-
-    const rollPosts = charBucketPosts();
-    expect(rollPosts).toHaveLength(1);
-    const value = JSON.parse(rollPosts[0].body).value;
-    expect(value.deathSaves).toEqual([true, false, false]);
-    // Literally "mutated tracks only": the unchanged failure track, isDead and
-    // HP never enter the slice — a stale mirror byte cannot ride along.
-    expect(value).not.toHaveProperty('deathFailures');
-    expect(value).not.toHaveProperty('isDead');
-    expect(value).not.toHaveProperty('currentHitPoints');
+    // E2E listener seam: the REAL event the modal dispatched still paints the
+    // chip in the mounted listener (a dead listener would pass the write
+    // census — this proves the listener ran and honored the event).
+    expect(document.querySelector('.death-saves-result')).toHaveTextContent('(20)');
   });
 });

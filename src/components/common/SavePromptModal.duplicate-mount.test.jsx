@@ -1,22 +1,23 @@
-// @maintained-by-ai 2026-11-07
+// @maintained-by-ai 2026-12-13
 // SavePromptModal — duplicate same-kind overlay mounts (backlog 2026-11-07 DJ).
 // A single dispatch must mount exactly ONE save-prompt overlay in the
-// dispatching tab. Locks the identity gate in appendSavePrompt:
+// dispatching tab. Locks the identity gate (isSamePrompt / appendSavePrompt):
 //  • the same promptId delivered twice (local write echo racing the SSE echo
 //    of the same savePrompt-<Target>-<promptId> key) appends ONE queue entry —
-//    no '(1 remaining)' face, and one Dismiss/Roll+Done drains the queue (no
-//    stranded stale twin over an already-DELETEd server key);
+//    no "(1 remaining)" stacked-queue face — and ONE Dismiss drains the queue
+//    with exactly one clear of the arrival key (no stranded stale twin over
+//    an already-DELETEd server key);
 //  • an echo on an ARRIVAL KEY already in the queue whose payload lacks the
 //    queued promptId (identity drift) is suppressed by arrival-key identity —
 //    the server key holds exactly one live prompt;
 //  • with promptId unknown on both sides, DIFFERENT arrival keys still stack
 //    (the old `undefined === undefined` equality cross-suppressed distinct
-//    legacy bare-target prompts);
-//  • genuine multi-prompt behavior unchanged: two DIFFERENT promptIds for the
-//    same target still stack as "Saving Throw Required (1 remaining)";
-//  • a cleared-key (null) echo still evicts the un-adjudicated prompt.
-// Key-shape memory of the queue (arrival suffixes, drain-to-evict, re-DELETE
-// hygiene) is owned by .dismiss-hygiene — not repeated here.
+//    legacy bare-target prompts).
+// Owned by .dismiss-hygiene, not repeated here: genuine multi-prompt stacking
+// (two different promptIds for one target, shared bare-key producer collapse),
+// cleared-key (null) echo eviction, arrival-key drain/revive hygiene, bucket
+// drops. Counter assertions use the live " (N remaining)" copy (2026-12-01
+// run J) — the retired "(x of N)" face never renders and must not be asserted.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
@@ -110,7 +111,6 @@ vi.mock('./Subscriber.jsx', () => {
       });
     const p1 = { promptId: 'dup-1', targetName: 'testTarget', saveType: 'str', saveDc: 17, disadvantage: false, sourceName: 'Shield Bash' };
     const p1Echo = { ...p1 };
-    const p2 = { promptId: 'dup-2', targetName: 'testTarget', saveType: 'dex', saveDc: 12, disadvantage: false, sourceName: 'Second Hit' };
     // Identity drift: same arrival key, payload without the queued promptId
     // (e.g. a legacy/staged re-POST overwriting the same server slot).
     const p1NoPid = { targetName: 'testTarget', saveType: 'str', saveDc: 17, disadvantage: false, sourceName: 'Shield Bash' };
@@ -124,11 +124,6 @@ vi.mock('./Subscriber.jsx', () => {
       fire('trigger-pid-then-keyed-echo', ['testTarget-dup-1', 'testTarget-dup-1'], [p1, p1NoPid]),
       // pid-unknown on both sides, DIFFERENT bare arrival keys → must stack.
       fire('trigger-bare-alpha-beta', ['alphaTarget', 'betaTarget'], [bareA, bareB]),
-      // Genuine multi-prompt: two different promptIds for one target.
-      fire('trigger-p1', ['testTarget-dup-1'], [p1]),
-      fire('trigger-p2', ['testTarget-dup-2'], [p2]),
-      // Cleared-key (null) echo for the first prompt's arrival key.
-      fire('trigger-null-p1', ['testTarget-dup-1'], [null]),
     );
   }
   return { default: MockSubscriber };
@@ -153,27 +148,23 @@ describe('SavePromptModal — duplicate same-kind overlay mounts', () => {
   beforeEach(() => setupDefaults(rollD20, computeAuraBonus, getRuntimeValue));
   afterEach(cleanupDefaults);
 
-  it('a same-promptId double delivery mounts exactly ONE overlay (no queue twin)', async () => {
+  it('a same-promptId double delivery mounts ONE overlay and drains with ONE Dismiss', async () => {
     renderModal();
     await openPrompt('trigger-double-pid');
 
     // Both append passes ran through the real handleEvent; the queue holds
-    // one entry: no stacking indicator, one overlay in the DOM.
-    expect(screen.queryByText(/\(\d+ of \d+\)/)).not.toBeInTheDocument();
+    // one entry: no stacked-queue counter face, one overlay in the DOM.
+    expect(screen.queryByText(/\(\d+ (of \d+|remaining)\)/)).not.toBeInTheDocument();
     expect(document.querySelectorAll('.sp-overlay')).toHaveLength(1);
-  });
 
-  it('a same-promptId double delivery drains with ONE Dismiss (stale twin cannot strand)', async () => {
-    renderModal();
-    await openPrompt('trigger-double-pid');
-
+    // One real dispatch → one Dismiss drains the queue with exactly one
+    // clear of the arrival key; a stranded twin would have left a second
+    // overlay open (or re-DELETEd the key) here.
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
 
     await waitFor(() => {
       expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
     });
-    // Exactly one prompt was popped for one real dispatch — a drained twin
-    // would have left a second overlay open here.
     expect(savePromptService.clearSavePrompt).toHaveBeenCalledTimes(1);
     expect(savePromptService.clearSavePrompt).toHaveBeenCalledWith('test-campaign', 'testTarget-dup-1');
   });
@@ -198,31 +189,5 @@ describe('SavePromptModal — duplicate same-kind overlay mounts', () => {
     await waitFor(() => {
       expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
     });
-  });
-
-  it('two DIFFERENT promptIds for the same target still stack "(1 remaining)"', async () => {
-    renderModal();
-    await openPrompt('trigger-p1');
-    fireEvent.click(screen.getByTestId('trigger-p2'));
-
-    await waitFor(() => {
-      expect(screen.getByText('(1 remaining)')).toBeInTheDocument();
-    });
-    expect(document.querySelectorAll('.sp-overlay')).toHaveLength(1);
-  });
-
-  it('a cleared-key (null) echo still evicts the queued prompt', async () => {
-    renderModal();
-    await openPrompt('trigger-p1');
-
-    fireEvent.click(screen.getByTestId('trigger-null-p1'));
-
-    // Answered on another client — the null echo drops the un-adjudicated
-    // prompt; nothing is cleared or submitted locally.
-    await waitFor(() => {
-      expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
-    });
-    expect(savePromptService.clearSavePrompt).not.toHaveBeenCalled();
-    expect(savePromptService.sendSaveResult).not.toHaveBeenCalled();
   });
 });

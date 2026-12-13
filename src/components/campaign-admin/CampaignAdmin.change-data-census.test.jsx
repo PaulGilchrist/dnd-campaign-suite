@@ -1,16 +1,19 @@
-// @maintained-by-ai 2026-11-17
+// @maintained-by-ai 2026-12-13
 /**
  * Change-Data Census section of CampaignAdmin (backlog 2026-11-17 CD): the
  * Admin panel surfaces top-level change-data keys the server does NOT
  * recognize (phantom buckets from the blindly-accepting wildcard lane).
- * Locks the three rendered faces: honest "none" (empty store and
- * all-known store), the phantom list (key name + type/summary, siblings not
- * listed), the fetch-error face, the re-census after Clear Change Data, and
- * the section's own Refresh control (backlog 2026-11-17 EG: the census only
- * fetched on mount, so a phantom landing while the view stayed mounted left
- * the face silently stale).
+ * Locks the rendered faces: the mount fetch contract + honest "none" (empty
+ * store), the all-known key-count face, the phantom list (key name +
+ * type/summary + flagged-face count copy), every fail-visible error trigger
+ * (transport reject, declined response, OK-but-unusable body), the re-census
+ * after Clear Change Data, and the section's own Refresh control (backlog
+ * 2026-11-17 EG: the census only fetched on mount, so a phantom landing
+ * while the view stayed mounted left the face silently stale).
  * Classification itself is server-side and pinned in
- * server/routes/campaigns-admin-change-data-census.test.js.
+ * server/routes/campaigns-admin-change-data-census.test.js — the known-key
+ * filtering is structurally unbreakable client-side (the response only ever
+ * carries unknownKeys), so it is not re-proven here.
  */
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -19,28 +22,24 @@ import CampaignAdmin from './CampaignAdmin.jsx';
 const CAMPAIGN = 'test-campaign';
 const CENSUS_URL = `/api/campaigns/${encodeURIComponent(CAMPAIGN)}/admin/change-data-census`;
 
-const jsonResponse = (body, ok = true) => ({ ok, json: () => Promise.resolve(body) });
+const jsonResponse = (body, ok = true) => ({
+    ok,
+    status: ok ? 200 : 500,
+    json: () => Promise.resolve(body),
+});
 
-// Confirm-button labels of the shared wipe dialog per toolbar trigger.
-const WIPE_YES = {
-    'Clear Change Data': 'Yes, Clear Change Data',
-    'Clear Campaign Log': 'Yes, Clear Log',
-    'Full Reset': 'Yes, Full Reset',
-};
-
+// `census` is either a fetch response object or an Error (transport reject).
+// Everything else the component fetches on mount (snapshots list, starter-seed
+// probe) gets neutral OK JSON.
 function stubFetchWithCensus(census) {
     const fetchMock = vi.fn((url) => {
-        let result;
         if (url.endsWith('/admin/snapshots')) {
-            result = jsonResponse({ snapshots: [] });
-        } else if (url.endsWith('/admin/change-data-census')) {
-            result = census instanceof Error
-                ? Promise.reject(census)
-                : Promise.resolve(census);
-        } else {
-            result = jsonResponse({});
+            return Promise.resolve(jsonResponse({ snapshots: [] }));
         }
-        return result instanceof Error ? Promise.reject(result) : result;
+        if (url.endsWith('/admin/change-data-census')) {
+            return census instanceof Error ? Promise.reject(census) : Promise.resolve(census);
+        }
+        return Promise.resolve(jsonResponse({}));
     });
     vi.stubGlobal('fetch', fetchMock);
     return fetchMock;
@@ -70,20 +69,15 @@ afterEach(() => {
 });
 
 describe('CampaignAdmin - change-data census', () => {
-    it('fetches the census from the admin lane on mount', async () => {
+    it('fetches the census lane on mount and renders the empty-store none face', async () => {
         const fetchMock = stubFetchWithCensus(jsonResponse({ totalKeys: 0, unknownKeys: [] }));
-        render(<CampaignAdmin {...createDefaultProps()} />);
-
-        await screen.findByText('No unknown top-level keys — change data is empty.');
-        expect(fetchMock).toHaveBeenCalledWith(CENSUS_URL);
-    });
-
-    it('empty store renders the honest none face with no error', async () => {
-        stubFetchWithCensus(jsonResponse({ totalKeys: 0, unknownKeys: [] }));
         const { container } = render(<CampaignAdmin {...createDefaultProps()} />);
 
         const none = await screen.findByText('No unknown top-level keys — change data is empty.');
+        expect(fetchMock).toHaveBeenCalledWith(CENSUS_URL);
         expect(none).toHaveAttribute('role', 'status');
+        // The census error face never leaks into the panel's status strip,
+        // and the none face renders zero phantom rows.
         expect(container.querySelector('.campaign-admin .admin-status--error')).toBeNull();
         expect(container.querySelectorAll('.admin-snapshot-row')).toHaveLength(0);
     });
@@ -95,7 +89,7 @@ describe('CampaignAdmin - change-data census', () => {
         expect(await screen.findByText('No unknown top-level keys — all 3 keys recognized.')).toBeInTheDocument();
     });
 
-    it('lists exactly the unknown keys with type and summary; known siblings are not listed', async () => {
+    it('lists each unknown key with type, summary, and the flagged-face count copy', async () => {
         stubFetchWithCensus(jsonResponse({
             totalKeys: 3,
             unknownKeys: [
@@ -111,40 +105,46 @@ describe('CampaignAdmin - change-data census', () => {
         });
         expect(row.querySelector('.admin-snapshot-name').textContent).toContain('inventory');
         expect(row.querySelector('.admin-snapshot-meta').textContent).toBe('object · 2 keys: campaign, items');
+        // Exactly one row per unknown key — no duplicates, no filler rows.
         expect(container.querySelectorAll('.admin-snapshot-row')).toHaveLength(1);
         expect(screen.getByText(/1 of 3 top-level keys not recognized/)).toBeInTheDocument();
-        // Recognized siblings (character bucket + specials) never appear.
-        expect(container.textContent).not.toContain('AasimarTest');
-        expect(container.textContent).not.toContain('combatSummary');
     });
 
-    it('renders the fetch-error face without throwing when the lane fails', async () => {
-        stubFetchWithCensus(new Error('boom'));
+    // Fail-visible law (mirrors the snapshots lane): every census failure —
+    // transport reject, declined response, or well-OK-but-unusable body —
+    // must land on the error face with one console.error diagnostic, never
+    // a crash or a silently blank section.
+    it.each([
+        ['a transport reject', new Error('boom'), 'boom'],
+        ['a non-OK response', jsonResponse({ error: 'Server declined' }, false), 'Server declined'],
+        ['an OK response with an unusable body', jsonResponse({ surprise: 'shape' }), 200],
+    ])('renders the error face without throwing on %s', async (_label, census, logged) => {
+        stubFetchWithCensus(census);
         render(<CampaignAdmin {...createDefaultProps()} />);
 
-        expect(await screen.findByText('Could not load the change-data census from the server.')).toBeInTheDocument();
-        expect(console.error).toHaveBeenCalledWith('Failed to load change-data census:', 'boom');
+        const face = await screen.findByText('Could not load the change-data census from the server.');
+        expect(face).toHaveAttribute('role', 'status');
+        expect(console.error).toHaveBeenCalledWith('Failed to load change-data census:', logged);
     });
 
     it('re-censuses after Clear Change Data succeeds (phantom swept -> none face)', async () => {
         const phantom = { totalKeys: 1, unknownKeys: [{ key: 'inventory', type: 'object', summary: '2 keys: campaign, items' }] };
         let censusCall = 0;
-        const fetchMock = vi.fn((url) => {
+        vi.stubGlobal('fetch', vi.fn((url) => {
             if (url.endsWith('/admin/snapshots')) return Promise.resolve(jsonResponse({ snapshots: [] }));
             if (url.endsWith('/admin/change-data-census')) {
                 censusCall += 1;
                 return Promise.resolve(jsonResponse(censusCall === 1 ? phantom : { totalKeys: 0, unknownKeys: [] }));
             }
             return Promise.resolve(jsonResponse({ message: 'Change data cleared' }));
-        });
-        vi.stubGlobal('fetch', fetchMock);
+        }));
         render(<CampaignAdmin {...createDefaultProps()} />);
 
         await screen.findByText('inventory');
 
         fireEvent.click(screen.getByRole('button', { name: 'Clear Change Data' }));
         const wipeDialog = screen.getByRole('dialog', { name: 'Clear Change Data' });
-        fireEvent.click(within(wipeDialog).getByRole('button', { name: WIPE_YES['Clear Change Data'] }));
+        fireEvent.click(within(wipeDialog).getByRole('button', { name: 'Yes, Clear Change Data' }));
         await screen.findByText('Change data cleared');
 
         expect(await screen.findByText('No unknown top-level keys — change data is empty.')).toBeInTheDocument();
@@ -161,15 +161,14 @@ describe('CampaignAdmin - change-data census', () => {
             unknownKeys: [{ key: 'eg-census-probe', type: 'object', summary: '1 key: leaked' }],
         };
         let censusCall = 0;
-        const fetchMock = vi.fn((url) => {
+        vi.stubGlobal('fetch', vi.fn((url) => {
             if (url.endsWith('/admin/snapshots')) return Promise.resolve(jsonResponse({ snapshots: [] }));
             if (url.endsWith('/admin/change-data-census')) {
                 censusCall += 1;
                 return Promise.resolve(jsonResponse(censusCall === 2 ? phantom : clean));
             }
             return Promise.resolve(jsonResponse({}));
-        });
-        vi.stubGlobal('fetch', fetchMock);
+        }));
         const { container } = render(<CampaignAdmin {...createDefaultProps()} />);
 
         const section = screen.getByRole('heading', { level: 3, name: 'Change-Data Census' }).closest('.admin-section');

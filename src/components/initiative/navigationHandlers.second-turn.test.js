@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-09
+// @maintained-by-ai 2026-12-13
 // LANE: navigationHandlers.second-turn — locks the turn-economy ST-seam fix
 // (bug-secondturn-seam-starves-holder-economy-phantom-turnstate). A (Second Turn)
 // row IS the holder's extra turn (owner ruling 2026-11-09; the gate lane c076dfdf1
@@ -18,6 +18,13 @@
 //   enforcement-OFF zero-write parity (getRuntimeValue ⇒ null) → navigationHandlers.test.jsx (L5-001 legacy parity)
 //   ST badge × / click / EffectAdder / allies remaps         → the *.second-turn.test.* siblings
 //   pure turnState math (spend/refund/reset/close/open)     → services/combat/turnState.test.js
+//
+// 2026-12-13 trim (4 → 3): the standalone expiry-seam test is deleted — its
+// twin-skip negative folds onto the holder→twin Next test (same seam, same
+// guard), and its "sweep fires for normal rows with the roster arg" positive
+// is already pinned byte-exact in navigationHandlers.test.jsx (expireStaleEffects
+// calledWith (campaign, name, roster)). Test 2's trailing assertions were
+// redundant with its strict toEqual (extra keys fail toEqual regardless).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createNextCreatureHandler, createPreviousCreatureHandler } from './navigationHandlers.js';
 import * as initiativeService from '../../services/encounters/initiativeService.js';
@@ -155,6 +162,10 @@ describe('navigationHandlers second-turn economy seam', () => {
                 companionOf: null,
             },
         });
+        // Expiry seam (folded from the deleted standalone test): a twin target never
+        // receives a sweep under ANY arg shape — its expireForCreature mirror read
+        // would seed a phantom `<Holder> (Second Turn)` char bucket.
+        expect(expirations.expireStaleEffects.mock.calls.some(call => call[1] === ST_ROW)).toBe(false);
     });
 
     it('twin→X seam CLOSES the holder and opens the next creature — still zero synthetic keys', async () => {
@@ -168,33 +179,12 @@ describe('navigationHandlers second-turn economy seam', () => {
         await createNextCreatureHandler(nextArgs(ST_ROW))();
 
         // Outgoing twin resolves to the holder → closeTurn(holder); Bob re-armed.
+        // The strict toEqual IS the zero-synthetic-keys pin (an extra ST_ROW key
+        // fails toEqual even with objectContaining values).
         expect(persistedTurnState()).toEqual({
             [HOLDER]: expect.objectContaining({ turnActive: false }),
             [OTHER]: expect.objectContaining({ turnActive: true, actionsUsed: 0 }),
         });
-        expect(persistedTurnState()[HOLDER].turnActive).toBe(false);
-        expect(persistedTurnState()).not.toHaveProperty(ST_ROW);
-    });
-
-    it('the expiry seam skips a twin row (no phantom char bucket) but still fires for normal rows', async () => {
-        mountRuntime({});
-        initiativeService.getNextCreatureName.mockReturnValue({
-            newActiveName: ST_ROW,
-            roundIncrement: false,
-        });
-        await createNextCreatureHandler(nextArgs(HOLDER))();
-        // Shape-proof: no sweep call may target the twin under ANY arg shape.
-        expect(expirations.expireStaleEffects.mock.calls.some(call => call[1] === ST_ROW)).toBe(false);
-
-        initiativeService.getNextCreatureName.mockReturnValue({
-            newActiveName: OTHER,
-            roundIncrement: false,
-        });
-        await createNextCreatureHandler(nextArgs(ST_ROW))();
-        // Option A thread: the sweep now receives the roster as its 3rd arg.
-        expect(expirations.expireStaleEffects).toHaveBeenCalledWith(CAMPAIGN, OTHER, expect.arrayContaining([
-            expect.objectContaining({ name: OTHER }),
-        ]));
     });
 
     it('rewind INTO a twin row re-opens the HOLDER economy — openTurn never keys the synthetic label, expiry skipped', async () => {

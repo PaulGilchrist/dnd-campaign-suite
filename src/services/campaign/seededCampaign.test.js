@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-11-02
+// @maintained-by-ai 2026-12-12
 // ─── Lane: seeded-campaign orchestrator (arena-starter plan §2/§3/§6) ───────
 // The orchestrator must RE-USE the existing generators/services, so every
 // collaborator here is spied: assertions cover WHICH lane each seeded entity
 // rides (maps → createMap/saveMapData/activateMap, encounters →
 // saveEncounter with bestiary-resolved rows, quests/settlement/seed → their
 // CRUD services) plus the arena carve geometry and the regenerate re-pointing.
+// Narrow sibling lanes live in their own files: seededCampaign.erasure-guard /
+// .local-date / .rumorArticles / .seed-prefill.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import {
@@ -74,7 +76,6 @@ const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ({ message: '
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal('fetch', fetchMock);
-  fetchMock.mockImplementation(async () => ({ ok: true, json: async () => ({ message: 'created' }) }));
   mapsService.createMap.mockResolvedValue({ name: 'm', fileName: 'm.json', slug: 'm' });
   mapsService.loadMapData.mockResolvedValue({ name: 'wilds', type: 'outdoor', pois: [] });
 });
@@ -83,30 +84,29 @@ beforeEach(() => {
 // carveArena geometry
 // ---------------------------------------------------------------------------
 describe('carveArena', () => {
-  const arena = carveArena({
-    gridSize: 24,
-    walls: ['3,3', '8,10', '12,12', '5,5', '0,11', '0,12', '23,11', '23,12'],
-    placedItems: [
-      { id: 'chest-1', gridX: 10, gridY: 10, type: 'chest' },   // hall → dropped
-      { id: 'torch-1', gridX: 2, gridY: 2, type: 'torch' },     // ring → kept
-    ],
-  });
-  const wallSet = new Set(arena.walls);
+  it('empties the central hall of walls and props, re-stamps a solid perimeter ring, and opens exactly the two side entrances', () => {
+    const arena = carveArena({
+      gridSize: 24,
+      walls: ['3,3', '8,10', '12,12', '5,5', '0,11', '0,12', '23,11', '23,12'],
+      placedItems: [
+        { id: 'chest-1', gridX: 10, gridY: 10, type: 'chest' },   // hall → dropped
+        { id: 'torch-1', gridX: 2, gridY: 2, type: 'torch' },     // ring → kept
+      ],
+    });
+    const wallSet = new Set(arena.walls);
 
-  it('empties the central hall of walls and props', () => {
+    // Central hall (x ∈ [6, 17], y ∈ [7, 17]) emptied.
     expect(wallSet.has('8,10')).toBe(false);
     expect(wallSet.has('12,12')).toBe(false);
     expect(arena.placedItems.map(i => i.id)).toEqual(['torch-1']);
-  });
 
-  it('re-stamps a solid perimeter ring', () => {
+    // Perimeter ring re-stamped solid…
     expect(wallSet.has('11,0')).toBe(true);
     expect(wallSet.has('11,23')).toBe(true);
     expect(wallSet.has('0,5')).toBe(true);
     expect(wallSet.has('23,18')).toBe(true);
-  });
 
-  it('opens exactly the two side entrances', () => {
+    // …except the two side entrances at y ∈ {midY-1, midY} = {11, 12}.
     expect(wallSet.has('0,11')).toBe(false);
     expect(wallSet.has('0,12')).toBe(false);
     expect(wallSet.has('23,11')).toBe(false);
@@ -125,56 +125,42 @@ describe('createSeededCampaign', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('surfaces the server 403 lock message verbatim and seeds nothing', async () => {
+  it.each([
+    [403, 'Campaign creation is locked to test-campaign'],
+    [400, 'campaign type must be one of standard, arena, starter'],
+  ])('surfaces the server refusal (HTTP %i) verbatim and seeds nothing', async (status, message) => {
     fetchMock.mockResolvedValueOnce({
       ok: false,
-      status: 403,
-      statusText: 'Forbidden',
-      json: async () => ({ error: 'Campaign creation is locked to test-campaign' }),
+      status,
+      statusText: 'Error',
+      json: async () => ({ error: message }),
     });
-    await expect(createSeededCampaign('arena', { name: 'Frostfall' }))
-      .rejects.toThrow('Campaign creation is locked to test-campaign');
+    await expect(createSeededCampaign('arena', { name: 'qa-arena' }))
+      .rejects.toThrow(message);
     expect(mapsService.createMap).not.toHaveBeenCalled();
   });
 
-  it('POSTs /api/campaigns with the trimmed name + preset type and returns {name, seed, seeded}', async () => {
+  it('POSTs /api/campaigns with the trimmed name + preset type — no separate /meta write (backlog SS 2026-11-22) — and returns {name, seed, seeded}', async () => {
     const result = await createSeededCampaign('arena', { name: ' qa-arena ', seed: 7 });
     expect(fetchMock).toHaveBeenCalledWith('/api/campaigns', expect.objectContaining({ method: 'POST' }));
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ campaignName: 'qa-arena', type: 'arena' });
+    expect(fetchMock.mock.calls.every(([url]) => !url.includes('/meta'))).toBe(true);
     expect(result.name).toBe('qa-arena');
     expect(result.seed).toBe(7);
-    expect(result.seeded.maps.length).toBe(2);
+    expect(result.seeded.maps).toHaveLength(2);
     expect(result.seeded.encounters).toHaveLength(3);
-  });
 
-  it('carries the preset type on the create POST — no separate /meta write (backlog SS 2026-11-22)', async () => {
-    await createSeededCampaign('arena', { name: 'qa-arena', seed: 7 });
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ campaignName: 'qa-arena', type: 'arena' });
-    expect(fetchMock.mock.calls.every(([url]) => !url.includes('/meta'))).toBe(true);
-
+    // Both presets ride the create POST — the starter type lands the same way.
     fetchMock.mockClear();
     await createSeededCampaign('starter', { name: 'qa-starter', seed: 7 });
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ campaignName: 'qa-starter', type: 'starter' });
     expect(fetchMock.mock.calls.every(([url]) => !url.includes('/meta'))).toBe(true);
   });
 
-  it('aborts before seeding when the create POST fails (meta now rides the create, so a refused create is total)', async () => {
-    fetchMock.mockResolvedValueOnce({
-      ok: false,
-      status: 400,
-      statusText: 'Bad Request',
-      json: async () => ({ error: 'campaign type must be one of standard, arena, starter' }),
-    });
-    await expect(createSeededCampaign('arena', { name: 'qa-arena', seed: 7 }))
-      .rejects.toThrow('campaign type must be one of standard, arena, starter');
-    expect(mapsService.createMap).not.toHaveBeenCalled();
-  });
-
   it('reproduces the same roll from the same seed', async () => {
     const a = await createSeededCampaign('arena', { name: 'qa-arena', seed: 11 });
     const firstDocs = mapsService.saveMapData.mock.calls.map(c => JSON.stringify(c[2].walls));
     vi.clearAllMocks();
-    fetchMock.mockImplementation(async () => ({ ok: true, json: async () => ({ message: 'created' }) }));
     const b = await createSeededCampaign('arena', { name: 'qa-arena2', seed: 11 });
     const secondDocs = mapsService.saveMapData.mock.calls.map(c => JSON.stringify(c[2].walls));
     expect(secondDocs).toEqual(firstDocs);
@@ -190,7 +176,7 @@ describe('arena preset', () => {
     await createSeededCampaign('arena', { name: 'qa-arena', seed: 3 });
   });
 
-  it('creates two carved indoor maps and activates the first', () => {
+  it('creates two carved indoor maps with sparring-pit flavor (never dungeon-decay prose) and activates the first', () => {
     const created = mapsService.createMap.mock.calls.map(c => c[1]);
     expect(created).toEqual(['The Sparring Hall', 'The Colosseum Pit']);
     expect(mapsService.createMap).toHaveBeenCalledWith('qa-arena', 'The Sparring Hall',
@@ -200,9 +186,8 @@ describe('arena preset', () => {
     const doc = mapsService.saveMapData.mock.calls[0][2];
     expect(doc.walls.length).toBeGreaterThan(0);
     expect(doc.players).toEqual([]);
-  });
-
-  it('pins sparring-pit flavor on both arena maps — never dungeon-decay prose', () => {
+    // generateDungeon's shared namegen draws dungeon-decay prose — the arena
+    // preset must overwrite it on BOTH maps.
     for (const call of mapsService.saveMapData.mock.calls) {
       expect(call[2].description.toLowerCase()).not.toMatch(/dungeon|traps and guardians|ancient evil/);
     }
@@ -248,12 +233,11 @@ describe('starter preset', () => {
     result = await createSeededCampaign('starter', { name: 'qa-starter', seed: 5 });
   });
 
-  it('seeds a village settlement whose rumors reference the current adventure layer', async () => {
-    const roll = await createSeededCampaign('starter', { name: 'qa-starter', seed: 5 });
+  it('seeds a village settlement whose rumors reference the current adventure layer', () => {
     expect(generateSettlement).toHaveBeenCalledWith([], expect.objectContaining({ size: 'village' }));
     const saved = saveSettlement.mock.calls[0][1];
     expect(saved.name).toBe('Thornhollow');
-    expect(saved.rumors.join(' ')).toContain(roll.seeded.seed.entities.dungeonTitle);
+    expect(saved.rumors.join(' ')).toContain(result.seeded.seed.entities.dungeonTitle);
   });
 
   it('creates the dungeon map and an outdoor hex map with settlement + dungeon POIs', () => {

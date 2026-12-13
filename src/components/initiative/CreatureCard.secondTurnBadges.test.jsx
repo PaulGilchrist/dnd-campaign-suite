@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-09
+// @maintained-by-ai 2026-12-13
 // CLA-360 ST-row display parity (FU 2026-11-09): a structural second-turn row
 // DISPLAYS the holder's targetEffects and concentration (the Add modal remaps
 // writes to the holder — c5883e4a4 — so the old self-name filter left the row
@@ -7,8 +7,13 @@
 // Owned here (display derivations in CreatureCard.jsx):
 //   te filter + ConditionEffectBadges creatureName → effectSubjectName
 //   concentration badge → holder row lookup for ST rows only
+//   the "regression: a normal (non-ST) row…" test is the charter anchor
+//   CreatureCard.conditions.test.jsx delegates its own-name concentration-×
+//   dispatch law to — do not rename or delete that test.
 // NOT owned here:
 //   REMOVE_HANDLERS payload shapes → ConditionEffectBadges.target-effect-removal
+//   (2026-12-13 trim: test 1 now asserts only the holder-NAME audit law, the
+//   shared payload shape stays owned there)
 //   condition-badge × holder routing → createAutoBreakConditionHandler.second-turn
 //   Add-modal remap → Initiative.effectAdder-second-turn
 import { render, screen, fireEvent } from '@testing-library/react';
@@ -167,13 +172,13 @@ describe('CreatureCard - second-turn badge display parity (CLA-360)', () => {
         expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledTimes(1);
         expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // Audit law owned here: the row names the HOLDER, never the synthetic
+        // name. The full payload shape is owned by
+        // ConditionEffectBadges.target-effect-removal (same lane, same law).
         expect(combatLogging.logConditionEvent).toHaveBeenCalledTimes(1);
-        expect(combatLogging.logConditionEvent).toHaveBeenCalledWith({
-            campaignName: CAMPAIGN,
-            action: 'target-effect-removed',
-            creatureName: 'Alice',
-            conditionLabel: SLASHER_LABEL,
-        });
+        expect(combatLogging.logConditionEvent).toHaveBeenCalledWith(
+            expect.objectContaining({ creatureName: 'Alice' })
+        );
     });
 
     it('renders the holder cs row concentration badge on the ST card and breaks the HOLDER on ×', () => {
@@ -210,7 +215,13 @@ describe('CreatureCard - second-turn badge display parity (CLA-360)', () => {
 
         const removeBtns = screen.getAllByTitle('Remove effect');
         expect(removeBtns).toHaveLength(2);
-        fireEvent.click(removeBtns[1]);
+        // Click the concentration badge's OWN × (wrapper-scoped, so DOM-order
+        // changes can't retarget it at the te badge).
+        const concRemove = screen
+            .getByText('Fly DC 12', { selector: '.creature-badge' })
+            .closest('.creature-badge-wrapper')
+            .querySelector('button.creature-badge-remove');
+        fireEvent.click(concRemove);
         expect(props.onBreakConcentration).toHaveBeenCalledWith('Alice');
     });
 });
