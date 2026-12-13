@@ -1,12 +1,12 @@
-// @maintained-by-ai 2026-11-26
-// Per-target re-arm breadth seam for Death Strike (see hitResolution.death-strike
-// and useLoggedDiceRollDamage.death-strike headers, which point here for it):
-// consumption must evict ONLY this target's death_strike row — a sibling effect
-// on the same target and a death_strike armed on another target both survive for
-// later hits. The save-face happy paths (CON prompt → CLA-080 delta leg, log,
-// popup, base-only success, incomplete-te) run the identical createLogDamageAndShow
-// entry and live authoritatively in useLoggedDiceRollDamage.death-strike.test.js.
-// This file adds the success-verdict audit row, which that suite does not assert.
+// @maintained-by-ai 2026-12-13
+// Two seams unique to this file (siblings point here): the save-success audit
+// row — exactly one save_result verdict line naming its producer (the
+// useLoggedDiceRollDamage.death-strike suite asserts the failure delta legs and
+// same-target eviction only) — and the OTHER-TARGET leg of the eviction filter:
+// consuming this target's death_strike must leave a death_strike armed on a
+// DIFFERENT target intact for later hits. The attack-side producer lives in
+// hitResolution.death-strike; the save-dismissed lane lives in
+// handlePlainDamage.save-dismissed.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
@@ -150,13 +150,24 @@ describe('Plain damage death strike', () => {
         }
         expect(sendSavePrompt).toHaveBeenCalled();
         window.dispatchEvent(new CustomEvent('save-result', {
-            detail: { promptId: PROMPT_ID, rawRolls: [saveResult.roll], ...saveResult },
+            detail: {
+                promptId: PROMPT_ID,
+                success: saveResult.success,
+                roll: saveResult.roll,
+                total: saveResult.total,
+                saveBonus: saveResult.saveBonus,
+                rawRolls: [saveResult.roll],
+            },
         }));
         await promise;
     }
 
-    it('save success logs its verdict: prompt names its producer and exactly one save_result row lands (no silent eviction)', async () => {
-        armCampaignEffects({ effect: 'death_strike', target: 'Goblin', saveDc: 15, saveType: 'CON' });
+    it('save success logs exactly one verdict row and evicts only this target: sibling effect and other-target death_strike both re-arm', async () => {
+        armCampaignEffects(
+            { effect: 'death_strike', target: 'Goblin', saveDc: 15, saveType: 'CON' },
+            { effect: 'no_healing', target: 'Goblin', source: 'Slaad' },
+            { effect: 'death_strike', target: 'Other', saveDc: 15, saveType: 'CON' },
+        );
 
         await hitThenSave({ success: true, roll: 18, total: 21, saveBonus: 3 });
 
@@ -167,6 +178,8 @@ describe('Plain damage death strike', () => {
             sourceName: 'Death Strike',
         }));
 
+        // Success-verdict audit row: one and only one save_result lands, with
+        // the modal's saveBonus field (the lane reads saveBonus ?? bonus).
         const saveRows = deps.logEntry.mock.calls
             .map((call) => call[0])
             .filter((entry) => entry?.type === 'save_result');
@@ -183,17 +196,10 @@ describe('Plain damage death strike', () => {
             description: expect.stringContaining('Death Strike'),
         });
         expect(saveRows[0].description).toContain('not doubled');
-    });
 
-    it('re-arms for the next hit: consumes only this target death_strike, keeps sibling effects and other-target strikes', async () => {
-        armCampaignEffects(
-            { effect: 'death_strike', target: 'Goblin', saveDc: 15, saveType: 'CON' },
-            { effect: 'no_healing', target: 'Goblin', source: 'Slaad' },
-            { effect: 'death_strike', target: 'Other', saveDc: 15, saveType: 'CON' },
-        );
-
-        await hitThenSave({ success: false, roll: 5, total: 7, saveBonus: 2 });
-
+        // Eviction filter breadth: this target's death_strike is consumed;
+        // the sibling effect on the SAME target and the death_strike on a
+        // DIFFERENT target both survive for later hits.
         expect(cleanedTargetEffects()).toEqual([
             { effect: 'no_healing', target: 'Goblin', source: 'Slaad' },
             { effect: 'death_strike', target: 'Other', saveDc: 15, saveType: 'CON' },

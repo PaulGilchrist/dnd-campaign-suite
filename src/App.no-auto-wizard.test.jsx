@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 /**
  * App-level contract for the ZERO-CHARACTER FIRST-RUN doctrine (owner
  * decision 2026-11-23, improvement seeded-campaign-onboarding-asymmetry).
@@ -13,21 +13,23 @@
  *
  * Pinned here (and ONLY here at App level):
  *  - first select of a zero-character preset (qa-arena) mounts NO wizard,
- *    writes NO `character-wizard-offered:*` key, and the sidebar
- *    "Add Character" lane from that first-run view still opens the wizard;
+ *    writes NO `character-wizard-offered:*` key, and the explicit doors stay
+ *    shut until pressed — parameterized over GM (localhost) and LAN-visitor
+ *    origins: the auto-open law is origin-neutral, and since owner ruling
+ *    2026-12-07 the create lane IS origin-neutral too (a player writes their
+ *    own first character), so one code path serves both origins and the
+ *    visitor case proves no origin branch resurrects an auto-open or a
+ *    visitor-only face;
  *  - a SEEDED zero-character starter (qa-starter) also never auto-opens: its
- *    checklist mounts instead, and its GM-only "Build your heroes" step is the
- *    explicit wizard door;
- *  - a NON-localhost (LAN visitor) origin gets no auto-open, burns no key, and
- *    honestly receives the card's static GM hint instead of the add door
- *    (hostname -> isLocalhost -> EmptyCampaignState wiring; bug-zero-char-
- *    auto-wizard-traps-lan-visitor-creation-is-gm-only).
+ *    checklist mounts instead, and its "Build your heroes" step is the
+ *    explicit wizard door.
  *
  * NOT re-pinned here (covered where it lives):
+ *  - the card's own markup, seed-gated affordances, and the retired
+ *    visitor-only "Ask the GM" hint (pinned ×3 there) —
+ *    components/campaign-empty-state/EmptyCampaignState.test.jsx;
  *  - card button opens the wizard / card yields while mounted, and the
  *    dismissed-checklist epoch-remount lane — App.empty-campaign-state.test.jsx;
- *  - the card's own markup, seed-gated affordances, and visitor hint —
- *    components/campaign-empty-state/EmptyCampaignState.test.jsx;
  *  - zero-character no-auto-open for a PLAIN campaign —
  *    App.runtime-events.test.jsx; sidebar add-character -> wizard cancel /
  *    create lifecycle and switch-teardown — App.runtime-events.test.jsx and
@@ -208,6 +210,8 @@ async function selectCampaign() {
   await flushEffects();
 }
 
+// The doctrine net: NEITHER the mocked wizard (testid) NOR the real wizard
+// markup (its root classes all contain "wizard") may ever be on the page.
 function expectNoWizard() {
   expect(screen.queryByTestId('character-wizard')).not.toBeInTheDocument();
   expect(document.querySelectorAll('[class*=wizard]').length).toBe(0);
@@ -243,6 +247,7 @@ describe('App - zero-character entry never auto-opens the wizard', () => {
     window.alert = vi.fn();
     window.confirm = vi.fn(() => true);
 
+    // Default GM origin; the parameterized arena case overrides it per case.
     Object.defineProperty(window, 'location', {
       value: { hostname: 'localhost', reload: vi.fn() },
       writable: true,
@@ -256,26 +261,44 @@ describe('App - zero-character entry never auto-opens the wizard', () => {
     vi.restoreAllMocks();
   });
 
-  it('a fresh zero-character ARENA select mounts NO wizard and burns no key, and the sidebar Add Character stays the explicit door', async () => {
-    mockState.campaignName = 'qa-arena';
-    render(<App />);
-    await selectCampaign();
+  it.each([
+    ['GM (localhost)', 'localhost'],
+    ['LAN visitor (192.168.0.44)', '192.168.0.44'],
+  ])(
+    'a fresh zero-character ARENA select from %s mounts NO wizard, burns no key, and hero building stays an explicit press',
+    async (_label, hostname) => {
+      // The auto-open law is origin-neutral: nobody, GM or player, ever gets
+      // an unrequested wizard. Creation itself is a player lane (owner ruling
+      // 2026-12-07), so the visitor's blank stage carries the SAME add door
+      // the GM has — it just stays shut until someone presses it.
+      Object.defineProperty(window, 'location', {
+        value: { hostname, reload: vi.fn() },
+        writable: true,
+        configurable: true,
+      });
+      mockState.campaignName = 'qa-arena';
+      render(<App />);
+      await selectCampaign();
 
-    // Normal first-run view owns the stage: no wizard, no sheet, and the
-    // empty-state card's explicit add door is present.
-    expectNoWizard();
-    expect(screen.queryByTestId('char-sheet')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Add your first character/ })).toBeInTheDocument();
-    // The removed pref facade wrote nothing anywhere.
-    expect(offeredKeys()).toHaveLength(0);
+      // The normal first-run view settles and owns the stage: the card's
+      // explicit add door is present…
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: /Add your first character/ })).toBeInTheDocument();
+      });
+      // …and even once the stage is fully up, NO wizard, NO sheet, and the
+      // removed pref facade wrote nothing anywhere.
+      expectNoWizard();
+      expect(screen.queryByTestId('char-sheet')).not.toBeInTheDocument();
+      expect(offeredKeys()).toHaveLength(0);
 
-    // Hero building stays an EXPLICIT click: the sidebar lane opens the
-    // SAME wizard from that first-run view.
-    fireEvent.click(screen.getByTestId('add-character-btn'));
-    await waitFor(() => {
-      expect(screen.getByTestId('character-wizard')).toBeInTheDocument();
-    });
-  });
+      // Hero building stays an EXPLICIT click: the sidebar lane opens the
+      // SAME wizard from that first-run view.
+      fireEvent.click(screen.getByTestId('add-character-btn'));
+      await waitFor(() => {
+        expect(screen.getByTestId('character-wizard')).toBeInTheDocument();
+      });
+    },
+  );
 
   it('a fresh zero-character STARTER select shows the checklist, not a wizard', async () => {
     const { loadStarterSeed } = await import('./services/campaign/starterSeedService.js');
@@ -284,44 +307,19 @@ describe('App - zero-character entry never auto-opens the wizard', () => {
     render(<App />);
     await selectCampaign();
 
-    // Checklist lands on the stage (unchanged preset behavior) with its
-    // GM-only Build-heroes step…
-    expectNoWizard();
+    // The checklist lands on the stage (unchanged preset behavior)…
     await waitFor(() => {
       expect(screen.getByText('First session — Thornhollow')).toBeInTheDocument();
     });
-    expect(screen.getByRole('button', { name: /Build your heroes/ })).toBeInTheDocument();
+    // …and even once it is up, NO wizard and NO offer key.
+    expectNoWizard();
     expect(offeredKeys()).toHaveLength(0);
 
-    // …and that step is the explicit wizard door.
-    fireEvent.click(screen.getByRole('button', { name: /Build your heroes/ }));
+    // Its GM-only Build-heroes step is the explicit wizard door.
+    const buildHeroes = screen.getByRole('button', { name: /Build your heroes/ });
+    fireEvent.click(buildHeroes);
     await waitFor(() => {
       expect(screen.getByTestId('character-wizard')).toBeInTheDocument();
     });
-  });
-
-  it('visitor origin (non-localhost): zero-character select mounts no wizard and writes no key', async () => {
-    // The auto-open law is origin-neutral: nobody, GM or player, ever gets an
-    // unrequested wizard. Creation itself is a player lane now (owner ruling
-    // 2026-12-07), so the visitor's blank stage carries the SAME add door the
-    // GM has — it just stays shut until someone presses it.
-    Object.defineProperty(window, 'location', {
-      value: { hostname: '192.168.0.44', reload: vi.fn() },
-      writable: true,
-      configurable: true,
-    });
-    mockState.campaignName = 'qa-arena';
-    render(<App />);
-    await selectCampaign();
-
-    expectNoWizard();
-    expect(offeredKeys()).toHaveLength(0);
-    expect(screen.getByTestId('sidebar')).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Add your first character/ })).toBeInTheDocument();
-    });
-    // The retired visitor-only hint is gone (its copy told a player to ask the
-    // GM for something they can now do themselves).
-    expect(screen.queryByText(/Ask the GM to add the first character/)).not.toBeInTheDocument();
   });
 });

@@ -1,22 +1,29 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // CLA-086: the gated confirm lane pays the upcast slot but the heal seams (runCureWounds /
 // runHealingWord in useSimpleSpellHandlers.js SIMPLE_SPELL_SPECS) historically resolved at
-// the base makePending spellLevel. This file pins ONLY the upcast seam: the canonical
-// stampPaidSlotLevel backfill (useConfirmableFlow.js, with its cantrip / base / pre-set
-// guards), the upcast-level heal metaCtx reaching onExecute / triggerHealingWord via the
-// live healSlotLevel reader, the upcast cast-log spellLevel stamp, and a gate-armed upcast
-// pending whose paid skip refunds the level actually consumed (lv3, not lv1).
+// the base makePending spellLevel. This file pins the upcast seam end-to-end: the gated lv3
+// confirm pays at upcastLevel and the upcast heal metaCtx reaches onExecute /
+// triggerHealingWord via the live healSlotLevel reader, the cast-row spellLevel per lane
+// ownership, and a gate-armed upcast pending whose paid skip refunds the level actually
+// consumed (lv3, not lv1) — the gate-armed integration half skip.test.js delegates here.
+// The stampPaidSlotLevel helper (useConfirmableFlow.js) is NOT unit-pinned here: its
+// behavior is fully lane-pinned — the upcast stamp by this file's lv3 lanes and
+// useConfirmableFlow.cla033-rider.test.js (rider metaCtx slotLevel 3), the base fallback
+// by complex-handlers.spells (CW slotLevel 1) and complex-handlers.charm-heal (HW
+// slotLevel 1), and the pre-set slotLevel guard by its byte-twin in
+// useSpellMetamagicGates.sp007-paid-slot-thread.test.js; the cantrip no-carrier guard is
+// unobservable hygiene (every reader falls back via metaCtx?.slotLevel ||).
 // Owned elsewhere: base lv1 confirm payloads / pending clears / gate opens
 // (complex-handlers.spells, gate), unpaid-skip zero-write (skip), the byte-identical paid
 // refund pairs at unit level incl. the base lv1 refund and the slotConsumed producer
 // (useConfirmableFlow.skip-paid-gate). NOTE: the raw handleHealingWordConfirm/
-// handleCureWoundsConfirm factories in useComplexSpellHandlers.js:31-66 are dead shadowed
-// code (already filed) — these pins exercise the live SIMPLE_SPELL_SPECS lane.
+// handleCureWoundsConfirm factories in useComplexSpellHandlers.js:48-83 are dead shadowed
+// code (index.js takes the SIMPLE_SPELL_SPECS versions; already filed) — these pins
+// exercise the live SIMPLE_SPELL_SPECS lane.
 // Spell fixtures mirror spells.json.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useSpellMetamagicFlow } from './useSpellMetamagicFlow.js';
-import { stampPaidSlotLevel } from './useConfirmableFlow.js';
 import { addEntry } from '../../services/ui/logService.js';
 import { prepareSpellCast } from '../../services/rules/spells/spellPreparationService.js';
 import { triggerHealingWord } from '../../services/rules/features/healingWordService.js';
@@ -179,24 +186,6 @@ function renderFlow(onExecute) {
     setPopupHtml: vi.fn(),
   }));
 }
-
-describe('stampPaidSlotLevel (CLA-086 canonical stamp)', () => {
-  it('stamps only the paid upcast level onto the pending metaCtx carrier', () => {
-    const cases = [
-      { name: 'upcast lv3', pending: { spell: { level: 1, upcastLevel: 3 }, spellLevel: 1 }, want: 3 },
-      { name: 'base lv1 stays unstamped', pending: { spell: { level: 1 }, spellLevel: 1 }, want: undefined },
-      { name: 'pre-set slotLevel preserved (byte-twin guard)', pending: { spell: { level: 1, upcastLevel: 3 }, spellLevel: 1, metaCtx: { slotLevel: 2 } }, want: 2 },
-    ];
-    for (const tc of cases) {
-      stampPaidSlotLevel(tc.pending);
-      expect(tc.pending.metaCtx?.slotLevel, tc.name).toBe(tc.want);
-    }
-    // The cantrip guard is stronger than "unstamped": the carrier is never created.
-    const cantrip = { spell: { level: 0 }, spellLevel: 0 };
-    stampPaidSlotLevel(cantrip);
-    expect(cantrip.metaCtx).toBeUndefined();
-  });
-});
 
 describe('useSpellMetamagicFlow — gated upcast heals resolve at the paid slot (CLA-086)', () => {
   beforeEach(() => {

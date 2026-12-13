@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // SP-125 attack-lane AC-fold authority: createLogAndShow queries the ward by
 // DEFENDER name + campaign via the mocked getWardingBondAcBonus (wardee's
 // warding_bond acBonus, +1 AC per public/data/spells.json), stamps
@@ -89,7 +89,7 @@ vi.mock('./loggedDiceRollUtils.js', () => ({
     getBaitAndSwitchAcBonus: vi.fn(() => 0),
     getGuardianProtectionAcBonus: vi.fn(() => 0),
     getParryAcBonus: vi.fn(() => 0),
-  getSlowAcPenalty: () => 0,
+    getSlowAcPenalty: () => 0,
     dispatchUnbreakableMajestySave: vi.fn(),
     hasPotentCantrip: vi.fn(),
     getShieldAcBonus: vi.fn(),
@@ -216,8 +216,6 @@ describe('useLoggedDiceRollAttack — SP-125 Warding Bond AC fold', () => {
     it('queries the ward by defender, folds +1 AC across the hit boundary both ways, forwards to popup and log', async () => {
         // Control: no ward → channel reads 0, effectiveAc stays at base 10.
         await fn('Mace', 3, 'attack', { targetName: 'EvasiveFighter' });
-        // Defender-scoped lookup: ward is the wardee's buff, never the attacker's.
-        expect(getWardingBondAcBonus).toHaveBeenCalledWith('EvasiveFighter', 'test-campaign');
         const control = deps.setPopupHtml.mock.calls[0][0];
         expect(control.targetAc).toBe(10);
         expect(control.effectiveAc).toBe(10);
@@ -250,9 +248,23 @@ describe('useLoggedDiceRollAttack — SP-125 Warding Bond AC fold', () => {
         expect(miss.effectiveAc).toBe(11);
         expect(miss.wardingBondAcBonus).toBe(1);
         expect(miss.hit).toBe(false);
+        // The MISS verdict must reach the log too, not just the popup.
+        expect(deps.logEntry).toHaveBeenLastCalledWith(expect.objectContaining({
+            type: 'roll',
+            rollType: 'attack',
+            effectiveAc: 11,
+            wardingBondAcBonus: 1,
+            hit: false,
+        }));
 
-        // Census: one ward lookup and one log row per roll, no doubles.
-        expect(getWardingBondAcBonus).toHaveBeenCalledTimes(3);
+        // Census: exactly one lookup per roll, always defender-scoped (the
+        // ward is the wardee's buff, never the attacker's) — no doubles, no
+        // attacker-scoped queries. One log row per roll.
+        expect(getWardingBondAcBonus.mock.calls).toEqual([
+            ['EvasiveFighter', 'test-campaign'],
+            ['EvasiveFighter', 'test-campaign'],
+            ['EvasiveFighter', 'test-campaign'],
+        ]);
         expect(deps.logEntry).toHaveBeenCalledTimes(3);
     });
 });

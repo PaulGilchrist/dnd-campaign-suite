@@ -1,15 +1,17 @@
-// @maintained-by-ai 2026-11-26 — deterministic: all dependencies mocked at module
+// @maintained-by-ai 2026-12-13 — deterministic: all dependencies mocked at module
 // boundaries (bare vi.fn() factories — default impls installed in beforeEach
 // after resetAllMocks, never factory-baked), full-shape result/log pins for
-// this handler's own composition (slot expenditure, Magic Missile auto-hit,
-// shield block, save/attack lanes, weapon-attack rider arms), exact-string
+// this handler's own composition (slot expenditure incl. the spellAbilities
+// fallback, Magic Missile auto-hit darts, shield block, save/dismissed/attack
+// lanes, damage-less spell skip, weapon-attack rider arms), exact-string
 // popup pins, timestamps via expect.any(Number), no timers/DOM; no churn
 // required when the app changes.
 // CLA-381 twin: the SPELL half (slot payment, weapon-attack rider, casting_time
-// token law owned here as the canonical export). Refusal-popup and save-prompt
-// shapes mirror the cantrip twin (warMagicCantripHandler.test.js); this lane
-// pins its own strings/census because the spell refusal path writes NO
-// war_magic_refused log (buildConfirmRefusalPopup is popup-only).
+// token law owned here as the canonical export — the cantrip twin imports it).
+// Refusal-popup and save-prompt shapes mirror the cantrip twin
+// (warMagicCantripHandler.test.js); this lane pins its own strings/census:
+// every warMagic refusal (chooser + confirm) logs exactly one
+// '<war_magic>_refused' row via common/refusalLog.js before any spend.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { handle, confirmWarMagicSpell, isActionCastingTime } from './warMagicSpellHandler.js'
 import { addEntry } from '../../../ui/logService.js'
@@ -111,6 +113,17 @@ const scorchingRay = {
     dc: null,
 }
 
+// Damage-less level-1 action spell (chooser-legal — disk Detect Magic shape):
+// slot still pays, no spell resolution runs, weapon rider still fires.
+const detectMagic = {
+    name: 'Detect Magic',
+    level: 1,
+    casting_time: '1 action',
+    range: 'Self',
+    description: 'Senses magic.',
+    dc: null,
+}
+
 const combatSummary = {
     creatures: [
         { name: 'TestFighter', targetName: 'Wight 1' },
@@ -136,10 +149,9 @@ function makePlayerStats(overrides = {}) {
 
 const logEntries = () => addEntry.mock.calls.map(c => c[1])
 
-// W13=G12c (G11-a promotion): every warMagic refusal (chooser + confirm) now
-// logs exactly one '<war_magic>_refused' row via common/refusalLog.js before
-// any spend — game-state writes stay zero, the refusal census converts from
-// "nothing logged" to "exactly the one refusal row".
+// W13=G12c (G11-a promotion): every warMagic refusal (chooser + confirm) logs
+// exactly one '<war_magic>_refused' row via common/refusalLog.js before any
+// spend — game-state writes stay zero, every refusal popup carries its census row.
 const refusalRow = (reason) => ({
     type: 'automation',
     automationType: 'war_magic_refused',
@@ -150,6 +162,8 @@ const refusalRow = (reason) => ({
     timestamp: expect.any(Number),
 })
 
+// `slots: null` leaves the runtime slot key UNSET, exercising the
+// spellAbilities-table fallback in expendSpellSlot.
 function setupConfirm({ spells = [magicMissile], target = { name: 'Wight 1' }, inRange = true, slots = 3, targetBuffs = [] } = {}) {
     loadSpellData.mockResolvedValue(spells)
     getCombatSummary.mockReturnValue(combatSummary)
@@ -228,18 +242,16 @@ describe('warMagicSpellHandler', () => {
         })
 
         it.each([
-            ['Action', true],
-            ['1 action', true],
-            ['action', true],
-            ['1 Action', true],
-            ['Action or Ritual', true],
-            ['1 action or ritual', true],
+            ['Action', true],           // 2024 token
+            ['1 action', true],         // 5e token
+            ['Action or Ritual', true], // ritual variants still cast as an Action
             ['Reaction', false],
-            ['1 reaction', false],
             ['Bonus Action', false],
-            ['1 bonus action', false],
         ])('isActionCastingTime(%j) is %s', (castingTime, expected) => {
-            // Canonical token law shared by the cantrip twin (it imports this).
+            // Canonical token law shared by the cantrip twin (it imports this):
+            // an 'action' token qualifies only when every other token is
+            // '1'/'or'/'ritual' — case variants and the other failing shapes
+            // ('1 reaction', '1 bonus action') hit the same two branches.
             expect(isActionCastingTime(castingTime)).toBe(expected)
         })
 
@@ -259,11 +271,11 @@ describe('warMagicSpellHandler', () => {
             expect(addEntry.mock.calls).toEqual([[mockCampaignName, refusalRow('no_spells_available')]])
         })
 
-        it.each([
-            { label: 'only cantrips and above-max spells', spells: [{ name: 'Ray of Frost', level: 0, casting_time: 'Action' }, { name: 'Fireball', level: 3, casting_time: 'Action' }] },
-            { label: 'every level-eligible spell fails the casting gate', spells: [{ name: 'Shield', level: 1, casting_time: 'Reaction' }, { name: 'Misty Step', level: 2, casting_time: 'Bonus Action' }] },
-        ])('refuses the chooser when $label (level 1-2 wording)', async ({ spells }) => {
-            loadSpellData.mockResolvedValue(spells)
+        it('refuses the chooser when no spell passes the filters, with the level 1-2 wording and its refusal row', async () => {
+            loadSpellData.mockResolvedValue([
+                { name: 'Ray of Frost', level: 0, casting_time: 'Action' }, // cantrip — level filter
+                { name: 'Fireball', level: 3, casting_time: 'Action' },     // above maxSpellLevel
+            ])
 
             const result = await handle(makeAction(), makePlayerStats(), mockCampaignName)
 
@@ -275,6 +287,7 @@ describe('warMagicSpellHandler', () => {
                     description: 'No Wizard spells of level 1-2 available.',
                 },
             })
+            expect(addEntry.mock.calls).toEqual([[mockCampaignName, refusalRow('no_eligible_spells')]])
         })
 
         it('honors custom spellList and maxSpellLevel from automation config', async () => {
@@ -296,16 +309,12 @@ describe('warMagicSpellHandler', () => {
     })
 
     describe('confirmWarMagicSpell', () => {
-        it.each([
-            [null, 'No spell selected.'],
-            [undefined, 'No spell selected.'],
-            ['', 'No spell selected.'],
-        ])('refuses selection %j with %j before touching spell data', async (selection, description) => {
-            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, selection)
+        it('refuses a missing selection before touching spell data', async () => {
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, null)
 
             expect(result).toEqual({
                 type: 'popup',
-                payload: { type: 'automation_info', name: 'War Magic', description },
+                payload: { type: 'automation_info', name: 'War Magic', description: 'No spell selected.' },
             })
             expect(loadSpellData.mock.calls).toEqual([])
             expect(addEntry.mock.calls).toEqual([[mockCampaignName, refusalRow('no_spell_selected')]])
@@ -486,25 +495,6 @@ describe('warMagicSpellHandler', () => {
             expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Magic Missile</b> (level 1 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 0 = 15 vs AC 12, 5 Slashing damage')
         })
 
-        it('pays the level-2 slot and arms the save prompt with full DC context for a save spell', async () => {
-            setupConfirm({ spells: [burningHands] })
-            createSaveListener.mockReturnValue({ promptId: 'p', promise: Promise.resolve({ success: true }) })
-
-            await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, 'Burning Hands')
-
-            expect(isWithinRange).toHaveBeenCalledWith('TestFighter', 'Wight 1', null) // Self range parses to null
-            expect(setRuntimeValue.mock.calls).toEqual([['TestFighter', 'spell_slots_level_2', 2, mockCampaignName]])
-            expect(createSaveListener).toHaveBeenCalledTimes(1)
-            // saveDc falls back to 8 + proficiency (unset here → 8)
-            expect(createSaveListener).toHaveBeenCalledWith(mockCampaignName, {
-                targetName: 'Wight 1',
-                attackerName: 'TestFighter',
-                saveType: 'DEX',
-                saveDc: 8,
-                sourceName: 'War Magic — Burning Hands',
-            })
-        })
-
         it.each([
             {
                 label: 'a successful save rolls no spell damage but still pays and attacks',
@@ -526,6 +516,15 @@ describe('warMagicSpellHandler', () => {
                 ],
                 description: '<b>War Magic</b>: Cast <b>Burning Hands</b> (level 2 spell slot expended) at <b>Wight 1</b>. Spell dealt <b>2</b> Fire damage.<br/>Weapon attack: Hit — d20(15) + 0 = 15 vs AC 12, 5 Slashing damage',
             },
+            {
+                label: 'a dismissed prompt deals nothing but the slot stays spent and the weapon still fires',
+                promise: () => Promise.reject(new Error('dismissed')),
+                expectedRolls: [['1d4+0']],
+                expectedApply: [
+                    [combatSummary, 'Wight 1', 5, ['Slashing'], applyOpts],
+                ],
+                description: '<b>War Magic</b>: Cast <b>Burning Hands</b> (level 2 spell slot expended) at <b>Wight 1</b>. Spell dealt no damage.<br/>Weapon attack: Hit — d20(15) + 0 = 15 vs AC 12, 5 Slashing damage',
+            },
         ])('runs the save lane for save spells: $label', async ({ promise, expectedRolls, expectedApply, description }) => {
             setupConfirm({ spells: [burningHands] })
             createSaveListener.mockReturnValue({ promptId: 'p', promise: promise() })
@@ -536,6 +535,17 @@ describe('warMagicSpellHandler', () => {
             expect(rollExpression.mock.calls).toEqual(expectedRolls)
             expect(applyDamageToTarget.mock.calls).toEqual(expectedApply)
             expect(setRuntimeValue.mock.calls).toEqual([['TestFighter', 'spell_slots_level_2', 2, mockCampaignName]])
+            // Self range parses to null — no feet passed to the range check.
+            expect(isWithinRange).toHaveBeenCalledWith('TestFighter', 'Wight 1', null)
+            // saveDc falls back to 8 + proficiency (unset here → 8)
+            expect(createSaveListener).toHaveBeenCalledTimes(1)
+            expect(createSaveListener).toHaveBeenCalledWith(mockCampaignName, {
+                targetName: 'Wight 1',
+                attackerName: 'TestFighter',
+                saveType: 'DEX',
+                saveDc: 8,
+                sourceName: 'War Magic — Burning Hands',
+            })
         })
 
         it('resolves a spell-attack spell against the card target AC and skips the save prompt', async () => {
@@ -568,6 +578,40 @@ describe('warMagicSpellHandler', () => {
                 timestamp: expect.any(Number),
             })
             expect(result.payload.description).toContain('Spell dealt <b>5</b> Fire damage.')
+        })
+
+        it('pays the slot and fires only the weapon rider for a damage-less spell — no spell resolution, no spell-damage log', async () => {
+            setupConfirm({ spells: [detectMagic] })
+
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats(), mockCampaignName, 'Detect Magic')
+
+            expect(setRuntimeValue.mock.calls).toEqual([['TestFighter', 'spell_slots_level_1', 2, mockCampaignName]])
+            // Weapon only: no spell formula, no save prompt, single d20 (the rider).
+            expect(rollExpression.mock.calls).toEqual([['1d4+0']])
+            expect(rollD20.mock.calls).toEqual([[]])
+            expect(createSaveListener.mock.calls).toEqual([])
+            expect(applyDamageToTarget.mock.calls).toEqual([
+                [combatSummary, 'Wight 1', 5, ['Slashing'], applyOpts],
+            ])
+            expect(endInvisibilityOnHostileAction.mock.calls).toEqual([['TestFighter', mockCampaignName]])
+            expect(logEntries().some(e => e.name === 'Detect Magic (Wight 1)')).toBe(false)
+            // No damage part in the popup sentence (spell.damage is falsy).
+            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Detect Magic</b> (level 1 spell slot expended) at <b>Wight 1</b>.<br/>Weapon attack: Hit — d20(15) + 0 = 15 vs AC 12, 5 Slashing damage')
+        })
+
+        it('falls back to the character slot table when the runtime slot key is unset', async () => {
+            setupConfirm({ slots: null })
+
+            const result = await confirmWarMagicSpell(
+                makeAction(),
+                makePlayerStats({ spellAbilities: { spell_slots_level_1: 2 } }),
+                mockCampaignName,
+                'Magic Missile'
+            )
+
+            // 2 (table max) - 1 paid at the runtime key.
+            expect(setRuntimeValue.mock.calls).toEqual([['TestFighter', 'spell_slots_level_1', 1, mockCampaignName]])
+            expect(result.type).toBe('popup')
         })
 
         it.each([

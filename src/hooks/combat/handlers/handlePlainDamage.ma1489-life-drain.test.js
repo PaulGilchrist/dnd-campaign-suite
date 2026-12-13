@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // MA-1489: Specter "Life Drain" HP-max-drain lane — the fix that made the
 // HIT clause "its Hit Point maximum decreases by an amount equal to the damage
 // taken" LAND (was FAIL(a) zero-state, §947: hpMaxReduction consumers
@@ -22,13 +22,13 @@
 //     greaterRestorationHandler consumes, never storage.set; (6) max
 //     reaching 0 clamps lethal via the canonical applyDamageToTarget choke
 //     point with the pre-clamp currentHp; (7) zero-damage rider hits and
-//     unauthored rows are zero-write (zero logs honestly);
-//     (8) W22=A (owner ruling 2026-11-30): NO long-rest seam restores or
-//     clears the drain — class 5, manual GM only (the former LR-restore
-//     order pin flipped to the survives-the-seam leg below; the refund
-//     lives in hpMaxReduceManualEnd.js manualEndHpMaxReduce).
+//     unauthored rows are zero-write (zero logs honestly).
+// The W22=A class-5 law (owner ruling 2026-11-30: NO long-rest seam restores
+// or clears the drain; refund lives in hpMaxReduceManualEnd.js) is NOT
+// re-pinned here — the survives-the-long-rest leg is behaviorally owned by
+// restRules-longRest-special.test.js ("campaign targetEffects rows") and the
+// manual refund lane by hpMaxReduceManualEnd.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { readFileSync } from 'fs';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
     rollExpression: vi.fn((_formula) => ({ rolls: [3, 4], total: 7 })),
@@ -147,13 +147,18 @@ describe('MA-1489 Specter Life Drain hp_max_reduce producer', () => {
 
     const grantLog = () => deps.logEntry.mock.calls.map(c => c[0]).find(e => e.type === 'condition' && e.action === 'applied' && e.condition === 'Max HP Reduced');
 
-    it('DATA: specter.actions[0] authors the structured HP-max rider — bytes byte-pinned, clause arms hpMaxReduce', () => {
-        expect(LIFE_DRAIN.hit_hp_max_reduce).toEqual({ equal_to: 'damage' });
-        expect(LIFE_DRAIN.attack_bonus).toBe(4);
-        expect(LIFE_DRAIN.reach).toBe('5 ft.');
-        expect(LIFE_DRAIN.damage_dice_primary).toBe('2d6');
-        expect(LIFE_DRAIN.damage_type_primary).toBe('Necrotic');
-        expect(LIFE_DRAIN.description).toBe('Melee Attack Roll: +4, reach 5 ft. Hit: 7 (2d6) Necrotic damage. If the target is a creature, its Hit Point maximum decreases by an amount equal to the damage taken.');
+    it('DATA: specter.actions[0] authors the structured HP-max rider — full row verbatim, clause arms hpMaxReduce', () => {
+        // Verbatim full-row pin (MA-1728 wraith precedent): subsumes the
+        // rider key, attack stats and the rule copy that arms the clause.
+        expect(LIFE_DRAIN).toEqual({
+            name: 'Life Drain',
+            description: 'Melee Attack Roll: +4, reach 5 ft. Hit: 7 (2d6) Necrotic damage. If the target is a creature, its Hit Point maximum decreases by an amount equal to the damage taken.',
+            attack_bonus: 4,
+            reach: '5 ft.',
+            damage_dice_primary: '2d6',
+            damage_type_primary: 'Necrotic',
+            hit_hp_max_reduce: { equal_to: 'damage' },
+        });
 
         expect(buildHitConditionClause(LIFE_DRAIN)).toEqual({
             conditions: [],
@@ -263,9 +268,9 @@ describe('MA-1489 Specter Life Drain hp_max_reduce producer', () => {
 
         vi.clearAllMocks();
         getRuntimeValue.mockReturnValue(null);
-        const clause = buildHitConditionClause({ name: 'Scimitar', attack_bonus: 5, damage_dice_primary: '1d6 + 1' });
-        expect(clause).toBeNull();
-
+        // Unauthored row, no hitClause in context — the handler's zero-write
+        // leg. (Parser null for clauseless rows is owned by
+        // handlePlainDamage.hitClause.test.js; not re-litigated here.)
         await createPlainDamageHandler(deps)({
             name: 'Scimitar', formula: '1d6 + 1', total: 6, rolls: [5], modifier: 1,
             adjustedTotal: 6, combatSummary: freshCs(),
@@ -275,22 +280,5 @@ describe('MA-1489 Specter Life Drain hp_max_reduce producer', () => {
         expect(registerTargetEffect).not.toHaveBeenCalled();
         expect(storage.set).not.toHaveBeenCalled();
         expect(deps.logEntry.mock.calls.map(c => c[0]).some(e => (e.automationType || '').startsWith('hp_max_reduce') || e.condition === 'Max HP Reduced')).toBe(false);
-    });
-
-    it('W22=A: the long-rest seam never restores or clears hp_max_reduce — refund lives ONLY in the manual lane', () => {
-        // FLIPPED pre-W22 'LR ORDER' pin 2026-11-30 (owner ruling W22=A):
-        // the RAW row states no end ⇒ indeterminate ⇒ class 5 (manual GM
-        // only, AGENTS.md duration law) — the superseded MA-1489 te
-        // convention ("long-rest restore") is gone. restRules-longRest.js
-        // must carry neither the key, the old restore function, nor its
-        // call site; the refund lives in hpMaxReduceManualEnd.js's
-        // manualEndHpMaxReduce (badge-✕ lane, behavior-pinned by
-        // hpMaxReduceManualEnd.test.js).
-        const src = readFileSync('src/services/rules/effects/restRules-longRest.js', 'utf8');
-        const clearArray = src.match(/const LONG_REST_TARGET_EFFECT_CLEAR_KEYS = \[[\s\S]*?\n\]/)[0];
-        expect(clearArray).not.toContain("'hp_max_reduce'");
-        expect(src).not.toMatch(/restoreHpMaxDrainsOnLongRest/);
-        const manual = readFileSync('src/services/rules/features/hpMaxReduceManualEnd.js', 'utf8');
-        expect(manual).toMatch(/export function manualEndHpMaxReduce/);
     });
 });

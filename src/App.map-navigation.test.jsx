@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 /**
  * App-level contract for map view navigation (App.jsx → handleMapsClick /
  * handleEnterMap / handleBackFromMap):
@@ -9,7 +9,10 @@
  *    which stays open until another sidebar view replaces it (the manager
  *    has no Back button — the sidebar is the exit).
  *  - Entering a POI pushes the current map onto a navigation stack: back
- *    walks the stack (inner map → original map → manager).
+ *    walks the stack (inner map → original map → manager). Manager-open
+ *    threads the row display name into the editor; POI-entered maps fall
+ *    back to the slug — pushed entries carry the name ONLY for the dynamic
+ *    Back label.
  *  - Clicking "Maps" while viewing a map exits the stack to the manager and
  *    clears the stack (re-clicking the manager listing is a no-op), so a
  *    fresh open starts on a clean stack.
@@ -286,11 +289,18 @@ describe('App - Map Navigation & View Management', () => {
       await renderInCampaign('localhost');
     });
 
-    it('Maps opens the manager, the manager opens a map, and map-back returns to the listing', async () => {
+    // Core happy path: sheet → manager listing → map → back to the listing.
+    // The manager has no Back button (the sidebar is the exit), and
+    // re-clicking Maps while the listing is open must be a no-op — the
+    // 2026-10-28 blank-pane regression let the first re-entry click be
+    // swallowed by handleMapsClick's "already on mapsManager" early return,
+    // stranding the pane blank until a second click populated it.
+    it('Maps opens the manager, the manager opens a map, map-back returns to the listing, and re-clicking Maps is a no-op', async () => {
       clickMaps();
       await waitFor(() => {
         expect(screen.getByTestId('maps-manager')).toBeInTheDocument();
       });
+      expect(screen.getByTestId('sidebar-active-indicator')).toHaveTextContent('Maps');
 
       openMapFromManager();
       await expectMapShowing('dungeon-1');
@@ -306,60 +316,75 @@ describe('App - Map Navigation & View Management', () => {
       expect(screen.queryByTestId('mm-back-btn')).not.toBeInTheDocument();
       expect(screen.getByTestId('sidebar-active-indicator')).toHaveTextContent('Maps');
       expect(screen.queryByText(/Waiting for the GM to open a map/)).not.toBeInTheDocument();
-      expect(screen.getByTestId('sidebar')).toBeInTheDocument();
       expect(window.alert).not.toHaveBeenCalled();
-    });
 
-    // Backlog map-load-notice-slug-naming: the manager row's display name must
-    // reach the editor's mapsView so a rejected document load can name the
-    // map by what the user clicked, not its kebab slug. POI-entered maps
-    // carry no row — the notice falls back to the slug there.
-    it('manager-open threads the row display name into the editor; POI-enter drops it to the slug fallback', async () => {
-      clickMaps();
-      openMapFromManager();
-      await expectMapShowing('dungeon-1');
-      expect(screen.getByTestId('map-display-name').textContent).toBe('Dungeon 1');
-
-      fireEvent.click(screen.getByTestId('map-enter-poi-btn'));
-      await expectMapShowing('inner-cave');
-      expect(screen.getByTestId('map-display-name').textContent).toBe('');
-      // The pushed history entry carries the row display name so the armed
-      // back button can honestly read "Back to Dungeon 1" (JV label fix).
-      expect(screen.getByTestId('map-back-target').textContent).toBe('Dungeon 1');
-
-      // Popping the stack restores the map, but the popped mapsView still
-      // drops the display name — the board keeps the slug-fallback contract;
-      // history entries carry the name ONLY for the dynamic Back label.
-      backFromMap();
-      await expectMapShowing('dungeon-1');
-      expect(screen.getByTestId('map-display-name').textContent).toBe('');
-      // Stack drained: the label mirror reverts without a remount.
-      expect(screen.getByTestId('map-back-target').textContent).toBe('');
-    });
-
-    // Regression (2026-10-28 improve run, QA 2026-10-27 run F): the Maps pane
-    // could strand in the blank `activeView === 'mapsManager'` +
-    // `mapsView.type === 'none'` sub-state — MapsAreaView renders null there
-    // while the sidebar still read "Maps", and the first re-entry click was
-    // swallowed by handleMapsClick's "already on mapsManager" early return
-    // (hence the observed "second sidebar click to populate"). The
-    // handleMapsClick self-heal below guards any path that still reaches the
-    // blank sub-state; the campaign-switch path itself now resets activeView
-    // on select (bug-stale-character-sheet-cross-campaign-writes).
-    it('re-clicking Maps while the listing is open is a no-op (sidebar stays on Maps)', async () => {
-      clickMaps();
-      await waitFor(() => {
-        expect(screen.getByTestId('maps-manager')).toBeInTheDocument();
-      });
-      expect(screen.getByTestId('sidebar-active-indicator')).toHaveTextContent('Maps');
-
-      // Second click must not blank the pane or reset the stack.
+      // Second Maps click on the open listing must not blank the pane.
       clickMaps();
       await flushEffects();
       expect(screen.getByTestId('maps-manager')).toBeInTheDocument();
       expect(screen.getByTestId('sidebar-active-indicator')).toHaveTextContent('Maps');
     });
 
+    // POI history stack, end to end. Backlog map-load-notice-slug-naming: the
+    // manager row's display name must reach the editor's mapsView so a
+    // rejected document load can name the map by what the user clicked, not
+    // its kebab slug — POI-entered maps carry no row and fall back to the
+    // slug; pushed history entries carry the name ONLY for the dynamic Back
+    // label (map-back-target mirror), and the mirror re-renders on ref
+    // mutation (backlog 2026-11-11 JV criterion 4).
+    it('POI stack: display-name threading, Back-label mirror, and backing through inner map, original map, to the manager', async () => {
+      clickMaps();
+      openMapFromManager();
+      await expectMapShowing('dungeon-1');
+      // Manager-open threads the row display name into the editor.
+      expect(screen.getByTestId('map-display-name').textContent).toBe('Dungeon 1');
+
+      // POI enter pushes dungeon-1 (with display name) and opens inner-cave
+      // with no display name — the slug fallback there.
+      fireEvent.click(screen.getByTestId('map-enter-poi-btn'));
+      await expectMapShowing('inner-cave');
+      expect(screen.getByTestId('map-display-name').textContent).toBe('');
+      // Mirror armed with the stack top; the row display name wins so the
+      // back button can honestly read "Back to Dungeon 1" (JV label fix).
+      expect(screen.getByTestId('map-back-target').textContent).toBe('Dungeon 1');
+
+      // A second POI enter pushes inner-cave (no display name — slug-only
+      // entry): the mirror tracks the NEW top.
+      fireEvent.click(screen.getByTestId('map-enter-poi-btn'));
+      await expectMapShowing('inner-cave');
+      expect(screen.getByTestId('map-back-target').textContent).toBe('inner-cave');
+
+      // First back pops the inner-cave entry — the board stays on inner-cave
+      // (the popped entry IS the map it was entered from) and the mirror
+      // drops to the entry below, not to empty.
+      backFromMap();
+      await expectMapShowing('inner-cave');
+      expect(screen.getByTestId('map-back-target').textContent).toBe('Dungeon 1');
+
+      // Second back pops dungeon-1: the original map, not the manager. The
+      // popped mapsView still drops the display name — the board keeps the
+      // slug-fallback contract. The stack is now empty, so the label mirror
+      // reverts without a remount.
+      backFromMap();
+      await expectMapShowing('dungeon-1');
+      expect(screen.getByTestId('map-display-name').textContent).toBe('');
+      expect(screen.getByTestId('map-back-target').textContent).toBe('');
+
+      // Stack empty: back exits to the manager listing.
+      backFromMap();
+      await waitFor(() => {
+        expect(screen.getByTestId('maps-manager')).toBeInTheDocument();
+        expect(screen.queryByTestId('map-view')).not.toBeInTheDocument();
+      });
+      expect(window.alert).not.toHaveBeenCalled();
+    });
+
+    // Regression (2026-10-28 improve run, QA 2026-10-27 run F): the Maps pane
+    // could strand in the blank `activeView === 'mapsManager'` +
+    // `mapsView.type === 'none'` sub-state — MapsAreaView renders null there
+    // while the sidebar still read "Maps". The campaign-switch path itself now
+    // resets activeView on select (bug-stale-character-sheet-cross-campaign-
+    // writes); the re-entry-click self-heal is pinned by the happy-path test.
     it('a campaign switch to a characterless campaign cannot strand a blank Maps pane', async () => {
       clickMaps();
       await waitFor(() => {
@@ -400,47 +425,6 @@ describe('App - Map Navigation & View Management', () => {
         expect(screen.getByTestId('maps-manager')).toBeInTheDocument();
       });
       expect(screen.getByTestId('mm-campaign')).toHaveTextContent('test-campaign-two');
-    });
-
-    it('backs through the POI map history stack: inner map, original map, manager', async () => {
-      clickMaps();
-      openMapFromManager();
-      await expectMapShowing('dungeon-1');
-
-      // Entering a POI opens the inner map with the original on the stack
-      fireEvent.click(screen.getByTestId('map-enter-poi-btn'));
-      await expectMapShowing('inner-cave');
-      // Label mirror armed with the stack top (the row display name wins).
-      expect(screen.getByTestId('map-back-target').textContent).toBe('Dungeon 1');
-
-      // A second POI enter pushes inner-cave (no display name — slug-only
-      // entry): the mirror tracks the NEW top, proving ref-mutation shadowing
-      // re-renders (backlog 2026-11-11 JV criterion 4).
-      fireEvent.click(screen.getByTestId('map-enter-poi-btn'));
-      await expectMapShowing('inner-cave');
-      expect(screen.getByTestId('map-back-target').textContent).toBe('inner-cave');
-
-      // First back pops the inner-cave entry — the board stays on inner-cave
-      // (the popped entry IS the map it was entered from) and the mirror
-      // drops to the entry below, not to empty.
-      backFromMap();
-      await expectMapShowing('inner-cave');
-      expect(screen.getByTestId('map-back-target').textContent).toBe('Dungeon 1');
-
-      // Second back pops dungeon-1: the original map, not the manager, and
-      // the stack is now empty.
-      backFromMap();
-      await expectMapShowing('dungeon-1');
-      expect(screen.getByTestId('map-back-target').textContent).toBe('');
-
-      // Stack is empty: back exits to the manager listing — the label
-      // reverted to static without a remount.
-      backFromMap();
-      await waitFor(() => {
-        expect(screen.getByTestId('maps-manager')).toBeInTheDocument();
-        expect(screen.queryByTestId('map-view')).not.toBeInTheDocument();
-      });
-      expect(window.alert).not.toHaveBeenCalled();
     });
 
     // Regression (2026-11-03 QA backlog, GM twin of
@@ -485,7 +469,7 @@ describe('App - Map Navigation & View Management', () => {
       await expectMapShowing('inner-cave');
 
       // "Maps" exits the stack to the manager — history must not survive
-      // (re-clicking the open listing itself is its own regression test).
+      // (re-clicking the open listing itself is pinned by the happy-path test).
       clickMaps();
       await waitFor(() => {
         expect(screen.getByTestId('maps-manager')).toBeInTheDocument();
@@ -507,7 +491,7 @@ describe('App - Map Navigation & View Management', () => {
   });
 
   describe('Player (non-localhost) navigation', () => {
-    it('opens the active map directly, skipping the manager listing', async () => {
+    it('opens the active map directly, and re-clicking Maps while it is open triggers no reload', async () => {
       loadMaps.mockResolvedValue({
         maps: [{ fileName: 'dungeon-1.json', isActive: true }],
       });
@@ -516,21 +500,13 @@ describe('App - Map Navigation & View Management', () => {
       clickMaps();
       await expectMapShowing('dungeon-1');
       expect(window.alert).not.toHaveBeenCalled();
-    });
 
-    it('does nothing when Maps is clicked while a map is already open', async () => {
-      loadMaps.mockResolvedValue({
-        maps: [{ fileName: 'dungeon-1.json', isActive: true }],
-      });
-      await renderInCampaign('example.com');
-      clickMaps();
-      await expectMapShowing('dungeon-1');
-
+      // Re-click while the map is open: still on the same map — no reload,
+      // no detour to the manager, no waiting placeholder.
       const loadCallsBefore = loadMaps.mock.calls.length;
       clickMaps();
       await flushEffects();
 
-      // Still on the same map — no reload, no detour to the manager
       expect(screen.getByTestId('map-name').textContent).toBe('dungeon-1');
       expect(screen.queryByTestId('maps-manager')).not.toBeInTheDocument();
       expect(screen.queryByText(/Waiting for the GM to open a map/)).not.toBeInTheDocument();

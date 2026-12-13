@@ -1,11 +1,14 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import Settlements from './Settlements.jsx';
 
-// Lane: form-field rendering/values — size auto-population, missing-data
-// fallbacks, user-input preservation, save-button enablement.
-// Threat-field edits -> formChanges lane; save/delete -> saveDelete lane.
+// Lane: NEW-DRAFT form fields — the size auto-population matrix (all four
+// population ranges + every missing-data branch), the typed name surviving the
+// procedural refill, and blank/whitespace-name save gating.
+// Intentionally NOT duplicated here:
+//   - size-change preserve/refill of EDITED prose -> size-change-preserves-prose
+//   - threat-field edits -> formChanges; save/delete -> saveDelete
 
 // Module-level mock store captured by vi.mock closure.
 const settlementMockStore = {
@@ -114,6 +117,9 @@ describe('Settlements - form fields (behavioral)', () => {
         await openNewModal(data);
         changeSize(size);
 
+        // The size selection itself commits to the draft (controlled select),
+        // not just the refill it triggers.
+        expect(screen.getByRole('combobox', { name: /size/i })).toHaveValue(size);
         expect(screen.getByLabelText('Population')).toHaveValue(population);
         expect(screen.getByPlaceholderText(/describe what the settlement looks/i)).toHaveValue(description);
         expect(screen.getByPlaceholderText(/mood and ambiance/i)).toHaveValue(atmosphere);
@@ -127,34 +133,18 @@ describe('Settlements - form fields (behavioral)', () => {
       },
     );
 
-    it('preserves the user-typed name and non-empty values on size change, re-fills blanks on re-select', async () => {
+    it('keeps the typed name out of the procedural refill when the size changes', async () => {
       await openNewModal();
 
-      // Threat field is hidden while empty (default village form).
-      expect(screen.queryByPlaceholderText(THREAT_PLACEHOLDER)).not.toBeInTheDocument();
-
       fireEvent.change(screen.getByLabelText(/name/i), { target: { value: 'My Village' } });
-      changeSize('village');
-      expect(screen.getByPlaceholderText(/describe what the settlement looks/i)).toHaveValue('A quiet village');
+      changeSize('town');
 
-      // Re-selecting the same size re-fills even a user-cleared field.
-      fireEvent.change(screen.getByPlaceholderText(/describe what the settlement looks/i), { target: { value: '' } });
-      changeSize('village');
-      expect(screen.getByPlaceholderText(/describe what the settlement looks/i)).toHaveValue('A quiet village');
-      expect(screen.getByLabelText('Population')).toHaveValue('50-100 souls');
-
-      // Switching size KEEPS every non-empty value byte-identical (run AV
-      // 2026-12-05 law: procedural refill only touches blank fields) but
-      // still fills a field the user cleared first.
-      fireEvent.change(screen.getByPlaceholderText(/mood and ambiance/i), { target: { value: '' } });
-      changeSize('metropolis');
+      // The refill ran for the blank draft fields (town population proves it),
+      // and the name the GM typed is untouched — the size branch only ever
+      // writes the five procedural keys. Preservation of hand-written prose in
+      // the OTHER fields is pinned in size-change-preserves-prose.test.jsx.
+      expect(screen.getByLabelText('Population')).toHaveValue('800-1,500 souls');
       expect(screen.getByLabelText(/name/i)).toHaveValue('My Village');
-      expect(screen.getByRole('combobox', { name: /size/i })).toHaveValue('metropolis');
-      expect(screen.getByLabelText('Population')).toHaveValue('50-100 souls');
-      expect(screen.getByPlaceholderText(/describe what the settlement looks/i)).toHaveValue('A quiet village');
-      expect(screen.getByPlaceholderText(/mood and ambiance/i)).toHaveValue('Diverse');
-      expect(screen.getByPlaceholderText(/how is this settlement governed/i)).toHaveValue('Village council');
-      expect(screen.getByPlaceholderText(THREAT_PLACEHOLDER)).toHaveValue('Wild animals');
     });
   });
 

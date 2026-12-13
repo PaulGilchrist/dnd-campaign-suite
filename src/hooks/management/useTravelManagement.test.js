@@ -1,12 +1,14 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // Deterministic state-machine contract tests for useTravelManagement. All services
 // and the runtime store are fully mocked, so this suite stays green across app churn
-// unless the hook's own observable contract changes. Bug-lane siblings own the deep
-// seams (session phase, trip owner, write-back, budget seeds, weather copy, null
-// echoes); THIS file owns the core travel state machine: mount defaults/resume,
-// plan/cancel/destination, advance transitions, day reset (camp), forced march,
-// event lifecycle, and the max-EX display gate.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// unless the hook's own observable contract changes. THIS file owns the core travel
+// state machine: mount defaults/resume, plan/destination guards, pace economics,
+// advance transitions (move / arrive / budget-reject / event-pause), day reset
+// (camp), forced march, event lifecycle (resolve / reroll / enrich seams), and the
+// max-EX display gate. Bug-lane siblings own the deep seams: trip-EXIT disk census
+// (quiet-cancel / quiet-arming / travel-route), session phase, trip owner, map-file
+// write-back, budget seeds / weather, combat-event prose, and null echoes.
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
@@ -136,7 +138,7 @@ const { calculatePath, getDailyHexBudget, getHexMoveCostWithRoad, applyExhaustio
 const { shouldTriggerEvent } = await import('../../services/campaign/randomEventService.js');
 const { pickTravelEvent } = await import('../../services/campaign/travelEventPool.js');
 const { generateEncounterSuggestions } = await import('../../services/encounters/encounterGenerator.js');
-const { getRuntimeValue, setRuntimeValue, setRuntimeObject, getStore } = await import('../runtime/useRuntimeState.js');
+const { getRuntimeValue, setRuntimeValue, getStore } = await import('../runtime/useRuntimeState.js');
 const { hasSelfRestoration } = await import('../../services/combat/automation/automationService.js');
 // REAL module import: pins arrival prose against the producer/consumer shared
 // constant instead of a locally duplicated string.
@@ -163,6 +165,9 @@ describe('useTravelManagement', () => {
     vi.clearAllMocks();
     _stores.clear();
     _listeners.clear();
+    // Arrival's trip-key removals DELETE through fetch; the mock keeps the
+    // suite offline (the disk-face CENSUS itself is quiet-cancel's lane).
+    global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
     calculatePath.mockReturnValue([...defaultPath]);
     getDailyHexBudget.mockReturnValue(6);
     getHexMoveCostWithRoad.mockReturnValue(1);
@@ -175,6 +180,10 @@ describe('useTravelManagement', () => {
     getRuntimeValue.mockReturnValue(null);
     setRuntimeValue.mockReturnValue(undefined);
     hasSelfRestoration.mockReturnValue(false);
+  });
+
+  afterEach(() => {
+    delete global.fetch;
   });
 
   // Shared setup for event tests: plan a route, arm the event trigger, advance once.
@@ -242,44 +251,6 @@ describe('useTravelManagement', () => {
     });
   });
 
-  // cancelTravel is the trip-exit reset: it parks an in-progress plan on
-  // idle bytes (claim/release provenance is owned by the trip-owner sibling).
-  // The trip-ENTRY side changed with quiet arming (improve 2026-12-05
-  // run-AY): startPlanning no longer resets anything — the sibling
-  // useTravelManagement.quiet-arming.test.js pins that contract.
-  it('cancelTravel parks an in-progress plan on idle bytes with mode inactive', () => {
-    const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
-    act(() => { result.current.cancelTravel(); });
-
-    expect(result.current.travelMode).toBe('inactive');
-    expect(result.current.destination).toBeNull();
-    expect(result.current.path).toEqual([]);
-    expect(result.current.pathIndex).toBe(0);
-    expect(result.current.lastMessage).toBeNull();
-  });
-
-  it('startPlanning is quiet: it never touches an existing route (the tool-sync guards live trips in production)', () => {
-    // Legacy pin retired: startPlanning used to null destination/path/
-    // pathIndex/lastMessage; the deferred-reset law keeps those bytes owned
-    // by the plan commit and the trip exits alone.
-    const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
-    setRuntimeObject.mockClear();
-    act(() => { result.current.startPlanning(); });
-
-    expect(result.current.travelMode).toBe('planning');
-    expect(result.current.destination).toEqual({ q: 2, r: 0 });
-    expect(result.current.path).toEqual(defaultPath);
-    expect(result.current.lastMessage).toBeNull();
-    setRuntimeObject.mock.calls.forEach(([, properties]) => {
-      expect(properties).not.toHaveProperty('travel-destination');
-      expect(properties).not.toHaveProperty('travel-path');
-      expect(properties).not.toHaveProperty('travel-pathIndex');
-      expect(properties).not.toHaveProperty('travel-lastMessage');
-    });
-  });
-
   describe('setDestinationAndPath', () => {
     it('sets destination and path when path is non-empty', () => {
       const to = { q: 2, r: 0 };
@@ -343,24 +314,16 @@ describe('useTravelManagement', () => {
   });
 
   describe('horseback', () => {
-    it('toggleHorseback flips the flag both ways', () => {
-      const { result } = renderHook(() => useTravelManagement(baseArgs));
-      expect(result.current.horseback).toBe(false);
-
-      act(() => { result.current.toggleHorseback(); });
-      expect(result.current.horseback).toBe(true);
-
-      act(() => { result.current.toggleHorseback(); });
-      expect(result.current.horseback).toBe(false);
-    });
-
     it('mounted advances accrue at 1/HORSEBACK_SPEED_MULTIPLIER of the footed cost', () => {
       // Family gap: every lane toggles economics around the multiplier; this
-      // pins the only producer that applies it to advance accrual.
+      // pins the only producer that applies it to advance accrual — and the
+      // toggle's both-ways flip along the way.
       const { result } = renderHook(() => useTravelManagement(baseArgs));
+      expect(result.current.horseback).toBe(false);
       act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
 
       act(() => { result.current.toggleHorseback(); });
+      expect(result.current.horseback).toBe(true);
       let res;
       act(() => { res = result.current.advanceOneHex(); });
 
@@ -369,6 +332,7 @@ describe('useTravelManagement', () => {
 
       // On foot the same base cost accrues in full.
       act(() => { result.current.toggleHorseback(); });
+      expect(result.current.horseback).toBe(false);
       act(() => { result.current.advanceOneHex(); });
       expect(result.current.accruedCost).toBe(1.5);
     });
@@ -396,89 +360,25 @@ describe('useTravelManagement', () => {
       expect(baseArgs.onPartyMove).toHaveBeenCalledWith({ q: 1, r: 0 });
     });
 
-    it('arrival deactivates the trip, echoes the shared prose, and clears the completed-trip keys (improve 2026-10-26-D)', async () => {
-      // Pre-fix fingerprint: completing a trip left travel-destination/-path/
-      // -pathIndex in the campaign bucket beside travel-mode:inactive.
-      // Post-fix: the three trip keys are parked on idle bytes locally AND
-      // DELETEd from change-data (null-POSTs would leave `key: null` behind).
-      const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    it('arrival deactivates the trip, echoes the shared prose, and clears the route from hook state', async () => {
+      // The arrival EXIT's disk face (merged skipSync park + the DELETE trio +
+      // owner release) is owned by the quiet-cancel converge test and
+      // travel-route.test.js; THIS pin is the behavioral arrival contract: the
+      // return shape, the mode, the shared prose constant, and the trip keys
+      // leaving the hook's own render state.
       calculatePath.mockReturnValue([{ q: 0, r: 0 }, { q: 1, r: 0 }]);
       const { result } = renderHook(() => useTravelManagement(baseArgs));
       act(() => { result.current.setDestinationAndPath({ q: 1, r: 0 }); });
-      setRuntimeValue.mockClear();
 
       let res;
       await act(async () => { res = result.current.advanceOneHex(); });
 
-      // Full return contract + self-consistent arrived state: mode inactive
-      // next to the arrival prose (pinned against the shared constant).
       expect(res).toEqual({ moved: true, arrived: true });
       expect(result.current.travelMode).toBe('inactive');
       expect(result.current.lastMessage).toBe(TRIP_ARRIVAL_MESSAGE);
-      // Trip keys cleared from hook state and the campaign store…
       expect(result.current.destination).toBeNull();
       expect(result.current.path).toEqual([]);
       expect(result.current.pathIndex).toBe(0);
-      const store = getStore('campaign');
-      expect(store.get('travel-destination')).toBeNull();
-      expect(store.get('travel-path')).toEqual([]);
-      expect(store.get('travel-pathIndex')).toBe(0);
-      // …via ONE merged skipSync object write (no resurrecting POST)… the
-      // probe-first trip-scoped keys (route identity + the open challenge +
-      // the encounter-mod shift) park on null alongside the trip trio.
-      expect(setRuntimeObject).toHaveBeenCalledWith('campaign', {
-        'travel-destination': null,
-        'travel-path': [],
-        'travel-pathIndex': 0,
-        'travel-route': null,
-        'travel-activeChallenge': null,
-        'travel-eventModShift': null,
-      }, 'test-campaign', true);
-      expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'travel-destination', expect.anything(), expect.anything());
-      expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'travel-path', expect.anything(), expect.anything());
-      expect(setRuntimeValue).not.toHaveBeenCalledWith('campaign', 'travel-pathIndex', expect.anything(), expect.anything());
-      // …plus one key-removal DELETE per completed-trip key.
-      const deleteUrls = fetchSpy.mock.calls
-        .filter(([, opts]) => opts?.method === 'DELETE')
-        .map(([url]) => url);
-      expect(deleteUrls).toEqual([
-        '/api/campaigns/test-campaign/travel-destination',
-        '/api/campaigns/test-campaign/travel-path',
-        '/api/campaigns/test-campaign/travel-pathIndex',
-      ]);
-      fetchSpy.mockRestore();
-    });
-
-    it('mid-trip cancel removes the route keys through arrival\'s DELETE trio (converged exits)', () => {
-      // Contract flipped by the run-AZ quiet-cancel improve: Cancel used to
-      // null-POST the trio (leaving `key: null` ghosts), arrival DELETEd.
-      // Both exits now share the removal lane, so the post-exit travel-*
-      // key set on disk matches (useTravelManagement.quiet-cancel.test.js
-      // owns the full census).
-      const fetchSpy = vi.spyOn(globalThis, 'fetch');
-      const { result } = renderHook(() => useTravelManagement(baseArgs));
-      act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
-      act(() => { result.current.advanceOneHex(); });
-      fetchSpy.mockClear();
-
-      act(() => { result.current.cancelTravel(); });
-
-      const deleteUrls = fetchSpy.mock.calls
-        .filter(([, opts]) => opts?.method === 'DELETE')
-        .map(([url]) => decodeURIComponent(url));
-      expect(deleteUrls).toEqual([
-        '/api/campaigns/test-campaign/travel-destination',
-        '/api/campaigns/test-campaign/travel-path',
-        '/api/campaigns/test-campaign/travel-pathIndex',
-      ]);
-      // No per-key travel-* POSTs ride the cancel exit anymore (the mode/
-      // prose/owner retirement is the ONE batched bucket write).
-      const perKeyPosts = fetchSpy.mock.calls
-        .filter(([, opts]) => opts?.method === 'POST')
-        .map(([url]) => decodeURIComponent(url));
-      expect(perKeyPosts).toEqual([]);
-      expect(result.current.destination).toBeNull();
-      fetchSpy.mockRestore();
     });
 
     it('rejects an advance over budget, flags the day, and moves nothing', () => {
@@ -518,10 +418,14 @@ describe('useTravelManagement', () => {
 
   describe('forceCamp', () => {
     it('resets accruedCost, exhaustion, forcedMarchHours, and rerolls', () => {
+      // A SPENT reroll pool rides the store (initialTravelState carries no
+      // rerolls field), so the camp reset below is a real 1 → 3 transition.
+      getStore('campaign').set('travel-rerollsRemaining', 1);
       const { result } = renderHook(() => useTravelManagement({
         ...baseArgs,
         initialTravelState: { accruedCost: 5, dayExhausted: true, forcedMarchHours: 2 },
       }));
+      expect(result.current.rerollsRemaining).toBe(1);
 
       act(() => { result.current.forceCamp(); });
 
@@ -533,9 +437,8 @@ describe('useTravelManagement', () => {
     });
 
     it('camping from a spawned event dismisses it and resumes planning', () => {
-      // Pre-fix this test seeded `initialTravelState: { pendingEvent }`, which
-      // the hook never reads — vacuous. Real lane: advance into an event
-      // (paused + pendingEvent live), then camp.
+      // Real lane: advance into an event (paused + pendingEvent live), then
+      // camp — the day refresh doubles as the legacy-event dismissal.
       const { result } = renderHook(() => useTravelManagement(baseArgs));
       advanceIntoEvent(result);
 
@@ -612,54 +515,41 @@ describe('useTravelManagement', () => {
   // success copy even after the party hits max EX — while the FM button is
   // natively disabled. The hook's returned lastMessage swaps ONLY that copy
   // (prefix-matched) while maxed; every other message passes through. The
-  // three cells below are the swap truth table (max × prefix).
+  // rows below are the swap truth table (max × message).
   describe('stale-march copy display gate (backlog 2026-10-30-AN)', () => {
     const SUCCESS_COPY = 'Forced march — 1 exhaustion added to all party members. Daily budget reduced from 1 to 0 hexes.';
     const REFUSAL_COPY = 'Cannot forced march — a party member has reached maximum exhaustion.';
-    const seedMessage = (text) => getStore('campaign').set('travel-lastMessage', text);
-    const seedLevel = (level) =>
+    const CAMP_COPY = 'A new day dawns. Travel budget refreshed.';
+
+    it.each([
+      ['replaces the success copy with the refusal wording while a member is maxed', 6, SUCCESS_COPY, REFUSAL_COPY, true],
+      ['passes the success copy through byte-identical below max (no regression)', 5, SUCCESS_COPY, SUCCESS_COPY, false],
+      ['leaves unrelated messages untouched even at max (camp copy passes)', 6, CAMP_COPY, CAMP_COPY, true],
+    ])('%s', (_label, level, message, expectedMessage, expectedMaxFlag) => {
       getRuntimeValue.mockImplementation((key, prop) =>
         (key === 'Hero' && prop === 'exhaustionLevel' ? level : null));
+      getStore('campaign').set('travel-lastMessage', message);
 
-    it('replaces the success copy with the refusal wording while a member is maxed', () => {
-      seedLevel(6);
-      seedMessage(SUCCESS_COPY);
       const { result } = renderHook(() => useTravelManagement(baseArgs));
-      expect(result.current.partyHasMaxExhaustion).toBe(true);
-      expect(result.current.lastMessage).toBe(REFUSAL_COPY);
-    });
 
-    it('passes the success copy through byte-identical below max (no regression)', () => {
-      seedLevel(5);
-      seedMessage(SUCCESS_COPY);
-      const { result } = renderHook(() => useTravelManagement(baseArgs));
-      expect(result.current.partyHasMaxExhaustion).toBe(false);
-      expect(result.current.lastMessage).toBe(SUCCESS_COPY);
-    });
-
-    it('leaves unrelated messages untouched even at max (camp/arrival/event copy passes)', () => {
-      seedLevel(6);
-      seedMessage('A new day dawns. Travel budget refreshed.');
-      const { result } = renderHook(() => useTravelManagement(baseArgs));
-      expect(result.current.lastMessage).toBe('A new day dawns. Travel budget refreshed.');
+      expect(result.current.partyHasMaxExhaustion).toBe(expectedMaxFlag);
+      expect(result.current.lastMessage).toBe(expectedMessage);
     });
   });
 
   describe('event handling', () => {
-    // accept navigates away (PLANNING restore); skip re-joins the route. From
-    // this first-advance pause both legs park on planning — the mid-route
-    // skip-restores-traveling resume is the traveling-phase sibling's lane.
-    it.each([
-      ['acceptEvent', { type: 'encounter', title: 'Random Event' }],
-      ['skipEvent', undefined],
-    ])('%s clears the pending event and returns %s', (method, expected) => {
+    // accept/skip MODE-restore legs are owned by useTravelManagement.traveling-
+    // phase.test.js (first-advance + mid-route + accept census) and
+    // combat-event-prose.test.js (acceptEvent's return bytes). The unowned
+    // contract here is clearEvent's prose lane: resolving an event retires
+    // BOTH the pending event and its header line.
+    it('resolving an event clears the pending event and its header prose', () => {
       const { result } = renderHook(() => useTravelManagement(baseArgs));
       advanceIntoEvent(result);
+      expect(result.current.lastMessage).toContain('Random Event');
 
-      let out;
-      act(() => { out = result.current[method](); });
+      act(() => { result.current.skipEvent(); });
 
-      expect(out).toEqual(expected);
       expect(result.current.pendingEvent).toBeNull();
       expect(result.current.travelMode).toBe('planning');
       expect(result.current.lastMessage).toBeNull();
@@ -684,7 +574,11 @@ describe('useTravelManagement', () => {
       expect(pickTravelEvent).toHaveBeenCalledTimes(4);
     });
 
-    it('enriches combat events with encounter suggestions and rewrites the prose from the chosen roster', () => {
+    it('maps the hex terrain to generator environments and attaches the chosen roster', () => {
+      // The roster-driven prose rewrite itself is owned by
+      // combat-event-prose.test.js; the unowned seams here are the
+      // terrain→environment mapping handed to the suggestion generator and
+      // the encounter payload riding the returned event.
       shouldTriggerEvent.mockReturnValue(true);
       pickTravelEvent.mockReturnValue({ instance: { type: 'combat', title: 'Hill Giant', description: 'A lone hill giant lumbers over a ridge.' }, reskinned: false });
       generateEncounterSuggestions.mockReturnValue([{
@@ -698,19 +592,6 @@ describe('useTravelManagement', () => {
       }));
       const res = advanceIntoEvent(result);
 
-      expect(res.event.encounter).toEqual({
-        monsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }],
-        difficultyLabel: 'Easy',
-        totalXP: 50,
-      });
-      // Owner ruling 2026-12-06: prose is GENERATED from the roster — the
-      // seeded "lone hill giant" caption must never survive over a 2× goblin
-      // substitution (bug-travel-wander-event-roster-ignores-description).
-      expect(res.event.title).toBe('Pack of Goblins');
-      expect(res.event.description).toBe(
-        "Two goblins emerge from the tall grass, cutting off the party's path.");
-      expect(res.event.title).not.toMatch(/hill giant/i);
-      expect(res.event.description).not.toMatch(/hill giant/i);
       // Seam contract: plains terrain at { q: 1, r: 0 } maps to
       // grassland/desert environments for the generator.
       expect(generateEncounterSuggestions).toHaveBeenCalledWith(expect.objectContaining({
@@ -718,6 +599,11 @@ describe('useTravelManagement', () => {
         playerLevels: baseArgs.playerLevels,
         environments: ['grassland', 'desert'],
       }));
+      expect(res.event.encounter).toEqual({
+        monsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }],
+        difficultyLabel: 'Easy',
+        totalXP: 50,
+      });
     });
   });
 

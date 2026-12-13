@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // LANE: Initiative.effectAdder-local — locks the 2026-11-19 owner demotion of
 // the EffectAdder open-modal target from the shared campaign change-data store
 // to per-client React state (local-vs-synced law, ephemeral-UI-flag category).
@@ -6,10 +6,13 @@
 // a fresh top-level open-flag key on EVERY open — retired entirely. Every
 // lifecycle leg must touch the runtime store ZERO times with any
 // effectAdder-shaped key: no setRuntimeValue, no setRuntimeObject, no
-// deleteRuntimeKey, no useSyncedState hydration. The legs are pinned as three
-// lifecycles — (1) mount→open→Cancel, (2) Apply-close (adjacent targetEffects
-// lane must still land), (3) unmount-while-open→remount (no evict, no restore).
-// Boundary mocks mirror the retired Initiative.effectAdder-evict.test.jsx
+// deleteRuntimeKey, no useSyncedState hydration. The legs are pinned as two
+// lifecycles — (1) mount→open→close through BOTH doors (Cancel, then
+// reopen→Apply; the adjacent campaign targetEffects write must still land on
+// Apply — exact te entry BYTES are owned by createEffectAdderHandlers.test.jsx
+// and the end-to-end apply wiring by Initiative.effectAdder-second-turn.test.jsx,
+// neither re-pinned here), (2) unmount-while-open→remount (no evict, no
+// restore). Boundary mocks mirror the retired Initiative.effectAdder-evict.test.jsx
 // (REC #837 + zero-network guard).
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -181,7 +184,7 @@ describe('Initiative effectAdderTarget local state (2026-11-19 store demotion)',
         expect(screen.getByTestId('effect-adder')).toBeInTheDocument();
     };
 
-    it('mount→open→Cancel lifecycle stays fully local: the flag never touches the store', async () => {
+    it('open→close stays fully local through BOTH doors — Cancel and Apply — while Apply still lands the te bucket', async () => {
         await mount();
         // Mount hydrates the open flag from NOTHING (no synced-key read).
         expectZeroAdderTraffic();
@@ -193,20 +196,18 @@ describe('Initiative effectAdderTarget local state (2026-11-19 store demotion)',
         await act(async () => { fireEvent.click(screen.getByTestId('ea-cancel')); });
         expect(screen.queryByTestId('effect-adder')).toBeNull();
         expectZeroAdderTraffic();
-    });
-
-    it('Apply-close leg: honest effect write lands on campaign targetEffects, open flag writes nothing', async () => {
-        await mount();
+        // Re-open and drive the Apply door: the real handleApplyEffect must close
+        // the modal and land the adjacent Effects-tab write on the campaign
+        // bucket (the handler factory itself is unit-tested in
+        // createEffectAdderHandlers.test.jsx — here only the wiring is proven).
         await openAdder();
-        vi.mocked(runtime.setRuntimeValue).mockClear();
         await act(async () => { fireEvent.click(screen.getByTestId('ea-apply')); });
         expect(screen.queryByTestId('effect-adder')).toBeNull();
-        // Adjacent lane intact: the Effects-tab apply writes the real entry…
         const teWrites = vi.mocked(runtime.setRuntimeValue).mock.calls.filter(([, key]) => key === 'targetEffects');
         expect(teWrites).toHaveLength(1);
         expect(teWrites[0][0]).toBe('campaign');
-        expect(teWrites[0][2]).toEqual([{ target: 'Alice', effect: 'marked' }]);
-        // …while the open flag stays fully out of the store.
+        // …while NEITHER close door wrote any effectAdder-shaped key — the open
+        // flag AND both closes are per-client local state.
         expectZeroAdderTraffic();
     });
 

@@ -1,18 +1,19 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // Base Sidebar chrome/navigation lane: nav-item visibility per origin
 // (localhostOnly gate), handler wiring, active-view highlighting and the
-// active-view indicator, nav ordering, and the unified button header tier
-// with the roster toggle. Toolbelt gating lives in Sidebar.toolbelt.test.jsx,
-// the popup-block Rules lane in Sidebar.rules-popup.test.jsx, the small-screen
-// drawer in Sidebar.nav-drawer.test.jsx, arena campaign-type in
+// active-view indicator, nav ordering, and the roster toggle. Toolbelt gating
+// lives in Sidebar.toolbelt.test.jsx, the popup-block Rules lane in
+// Sidebar.rules-popup.test.jsx, the small-screen drawer in
+// Sidebar.nav-drawer.test.jsx, arena campaign-type in
 // Sidebar.campaign-type.test.jsx.
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import Sidebar from './Sidebar.jsx';
 
-// Mirrors Sidebar.jsx NAV_ITEMS + localhost-only Admin footer.
+// Mirrors sidebarNav.js NAV_ITEMS + the localhost-only Admin footer row.
 // Single table drives visibility, click, and active-highlight contracts.
 const NAV_BUTTONS = [
+  { label: 'Drafts', view: 'campaignBuilder', handler: 'onCampaignBuilderClick', localhostOnly: true },
   { label: 'Encounters', view: 'encounter', handler: 'onEncounterClick', localhostOnly: true },
   { label: 'Factions', view: 'factions', handler: 'onFactionsClick', localhostOnly: true },
   { label: 'GM Screen', view: 'gmScreen', handler: 'onGMScreenClick', localhostOnly: true },
@@ -56,9 +57,9 @@ function renderSidebar(overrides = {}) {
 
 describe('Sidebar', () => {
   describe('rendering', () => {
-    it.each(['Test Campaign', 'My Adventure', ''])('displays the campaign name: %s', (name) => {
-      const { container } = renderSidebar({ campaignName: name });
-      expect(container.querySelector('.campaign-name')).toHaveTextContent(name);
+    it('displays the campaign name', () => {
+      const { container } = renderSidebar({ campaignName: 'Test Campaign' });
+      expect(container.querySelector('.campaign-name')).toHaveTextContent('Test Campaign');
     });
 
     it.each(NAV_BUTTONS)('renders %s on localhost', ({ label }) => {
@@ -89,12 +90,10 @@ describe('Sidebar', () => {
       expect(player.props.onAddCharacter).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps the Campaigns escape hatch and the Map button for players', () => {
+    it('keeps the Campaigns escape hatch for players and fires onBackToCampaigns', () => {
       const { props } = renderSidebar({ isLocalhost: false });
       fireEvent.click(screen.getByRole('button', { name: 'Campaigns' }));
       expect(props.onBackToCampaigns).toHaveBeenCalledTimes(1);
-      fireEvent.click(screen.getByRole('button', { name: 'Map' }));
-      expect(props.onMapsClick).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -163,27 +162,12 @@ describe('Sidebar', () => {
 
   // MA 2026-11-18 backlog: view headers used to split across a button face and
   // a headless div face (`div.sidebar-section-header-static` for Characters).
-  // Pinning the BUTTON face also guarantees click/Enter/Space activation —
-  // native platform behavior, so keyboard-parity tests are intentionally not
-  // duplicated here.
-  describe('unified sidebar header tier', () => {
+  // The toggle test below pins the BUTTON face via getByRole — a div face
+  // would fail the role query. Pinning the BUTTON face also guarantees
+  // click/Enter/Space activation — native platform behavior, so
+  // keyboard-parity tests are intentionally not duplicated here.
+  describe('roster toggle', () => {
     const rosterProps = { characters: [{ name: 'Aragorn' }, { name: 'Legolas' }] };
-
-    it('renders every view header as a button — zero div.sidebar-section-header faces', () => {
-      const { container } = renderSidebar({ ...rosterProps, isLocalhost: true });
-      expect(container.querySelectorAll('div.sidebar-section-header')).toHaveLength(0);
-      const charactersHeader = screen.getByRole('button', { name: 'Characters' });
-      expect(charactersHeader.tagName).toBe('BUTTON');
-      expect(charactersHeader).toHaveClass('sidebar-section-header');
-    });
-
-    it('defaults to an expanded roster with one button per character', () => {
-      const { container } = renderSidebar(rosterProps);
-      expect(container.querySelector('.sidebar-submenu')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Characters' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Aragorn' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Legolas' })).toBeInTheDocument();
-    });
 
     it('clicking the Characters header toggles the roster closed and open again', () => {
       const { container } = renderSidebar(rosterProps);

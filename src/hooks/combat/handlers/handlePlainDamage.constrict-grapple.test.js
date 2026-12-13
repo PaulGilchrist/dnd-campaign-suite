@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // MA-1842: Apep Constrict ongoing grapple-damage producer — the hit-clause
 // leg registers the registered constrict_grapple te + ONE rounds:100 backstop
 // clock ONLY while Grappled stands on the victim, and logs every grant and
@@ -9,6 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../../services/dice/diceRoller.js', () => ({
     rollExpression: vi.fn(),
     rollExpressionDoubled: vi.fn(),
+    parseConstant: vi.fn(() => null),
     formatDamageFormula: vi.fn((formula) => formula),
 }));
 
@@ -27,6 +28,7 @@ vi.mock('../../runtime/useRuntimeState.js', () => ({
 vi.mock('../../../services/encounters/combatData.js', () => ({
     loadCombatSummary: vi.fn(),
     getCombatSummary: vi.fn(),
+    getCurrentCombatRound: vi.fn(() => 1),
 }));
 
 vi.mock('../../../services/combat/automation/automationService.js', () => ({
@@ -44,7 +46,7 @@ vi.mock('../../../services/combat/conditions/savePromptService.js', () => ({
     sendSavePrompt: vi.fn(),
 }));
 
-vi.mock('../../../services/combat/aoeService.js', () => ({
+vi.mock('../../../services/rules/combat/aoeService.js', () => ({
     getAffectedCreatures: vi.fn(),
     processAoeNpcs: vi.fn(),
     sendAoePlayerSaves: vi.fn(),
@@ -90,17 +92,23 @@ import { playerIsImmuneToCondition } from '../../../services/combat/automation/a
 import { addExpiration } from '../../../services/rules/effects/expirationQueue.js';
 import monsters from '../../../../public/data/monsters.json';
 
-// rec #511 / fix#279(b) import-disk recipe: disk BY-name lookup replaces the
-// hand-transcribed Apep Constrict mirror — the lane now drives the REAL
+// rec #511 / fix#279(b) import-disk recipe: disk BY-name lookups replace the
+// hand-transcribed mirrors — every lane fixture drives the REAL
 // public/data/monsters.json bytes (owner lane MonsterCardHelpers.grapple-
 // ongoing-damage.test.js:14 + chilling-gaze :83 same BY-name shape).
 // Drift check 2026-10-23: all eight former mirror fields byte-identical vs
 // disk (fix#279 CON-vs-Constitution class — none found); disk-only keys
 // description/save_effect are not buildHitConditionClause inputs, so the
 // clause bytes the consumer reads are unchanged; conversion inert.
+// 2026-12-13: the key-absent sibling fixture (test 3) also moves onto the
+// disk Vine Blight row — the hand-built mirror could drift silently from
+// the data it claims to represent.
 const APEP_CONSTRICT_ACTION = monsters
     .find((m) => m.name === 'Apep')
     .actions.find((a) => a.name === 'Constrict');
+const VINE_BLIGHT_CONSTRICT_ACTION = monsters
+    .find((m) => m.name === 'Vine Blight')
+    .actions.find((a) => a.name === 'Constricting Vine');
 
 const deps = {
     characterName: 'Apep 1',
@@ -217,9 +225,12 @@ describe('MA-1842 ongoing grapple-damage producer', () => {
         expect(deps.logEntry).not.toHaveBeenCalledWith(expect.objectContaining({ automationType: 'constrict_grapple_granted' }));
     });
 
-    it('is byte-inert for sibling grapple rows without the structured key (Vine Blight)', async () => {
+    it('is byte-inert for sibling grapple rows without the structured key (disk Vine Blight row)', async () => {
         mockGrappledStanding(true);
-        const clause = buildHitConditionClause({ name: 'Constricting Vine', attack_bonus: 4, hit_conditions: ['grappled'], escape_dc: 12 });
+        // Disk BY-name row: grappled + escapeDc 12 but NO grapple_ongoing_damage
+        // (its prose "takes 4 (1d8) Bludgeoning damage at the start of each of
+        // its turns" never arms — the structured key is the ONLY trigger).
+        const clause = buildHitConditionClause(VINE_BLIGHT_CONSTRICT_ACTION);
         const fn = createLogDamageAndShow(deps);
         await fn(constrictRoll({ targetName: 'ElderPaladin', damageType: 'Bludgeoning', attackerName: 'Apep 1', hitClause: clause }));
 

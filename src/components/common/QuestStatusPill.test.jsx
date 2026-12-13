@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,11 +11,10 @@ import QuestStatusPill from './QuestStatusPill.jsx';
 // parsing the stylesheet's rule structure directly.
 
 const STATUS_TIERS = ['active', 'completed', 'failed'];
+const COMPONENT_DIR = dirname(fileURLToPath(import.meta.url));
 
-const css = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), 'QuestStatusPill.css'),
-  'utf-8'
-).replace(/\/\*[\s\S]*?\*\//g, '');
+const css = readFileSync(join(COMPONENT_DIR, 'QuestStatusPill.css'), 'utf-8')
+  .replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** Declarations of every rule whose selector list contains `selector`. */
 function declsFor(selector) {
@@ -77,44 +76,32 @@ describe('QuestStatusPill.css dark-first cascade', () => {
     failed: ['#fee2e2', '#991b1b'],
   };
 
-  it.each(STATUS_TIERS)('default %s chip is a low-alpha rgba tint, never a pastel hex', tier => {
-    const blocks = declsFor(`.quest-status-pill--${tier}`);
-    expect(blocks.length).toBe(1);
-    const [decls] = blocks;
-    const bg = decls.match(/background-color:\s*([^;]+)/)[1].trim();
+  const LIGHT_SCOPES = ['[data-theme="light"]', '.handout-page'];
+
+  it.each(STATUS_TIERS)('%s chip: rgba dark-first default, pastel in both light contexts', tier => {
+    // Default (dark) face: exactly one rule, low-alpha rgba tint, no pastes.
+    const defaults = declsFor(`.quest-status-pill--${tier}`);
+    expect(defaults).toHaveLength(1);
+    const bg = defaults[0].match(/background-color:\s*([^;]+)/)[1].trim();
     expect(bg, `${tier} default background must be rgba(...)`).toMatch(/^rgba\(/);
     for (const hex of PASTES_BANNED_ON_DARK[tier]) {
-      expect(decls.includes(hex), `${tier} default face must not paste ${hex}`).toBe(false);
+      expect(defaults[0].includes(hex), `${tier} default face must not paste ${hex}`).toBe(false);
+    }
+
+    // Each light context carries the full pastel face in exactly one rule.
+    for (const scope of LIGHT_SCOPES) {
+      const blocks = declsFor(`${scope} .quest-status-pill--${tier}`);
+      expect(blocks, `one ${scope} rule must exist for ${tier}`).toHaveLength(1);
+      for (const hex of LIGHT_PASTES[tier]) {
+        expect(blocks[0].includes(hex), `${scope} ${tier} face must keep ${hex}`).toBe(true);
+      }
     }
   });
 
-  it.each(STATUS_TIERS)('%s pastel face is scoped to the light theme', tier => {
-    const blocks = declsFor(`[data-theme="light"] .quest-status-pill--${tier}`);
-    expect(blocks.length, `one [data-theme="light"] rule must exist for ${tier}`).toBe(1);
-    for (const hex of LIGHT_PASTES[tier]) {
-      expect(blocks[0].includes(hex), `light ${tier} face must keep ${hex}`).toBe(true);
-    }
-  });
-
-  it.each(STATUS_TIERS)('%s pastel face is scoped to the handout paper', tier => {
-    const blocks = declsFor(`.handout-page .quest-status-pill--${tier}`);
-    expect(blocks.length, `.handout-page rule must exist for ${tier}`).toBe(1);
-    for (const hex of LIGHT_PASTES[tier]) {
-      expect(blocks[0].includes(hex), `paper ${tier} face must keep ${hex}`).toBe(true);
-    }
-  });
-
-  it('keeps the pastel selectors paired so paper and light theme share one rule', () => {
-    for (const tier of STATUS_TIERS) {
-      // Comma-grouped: both contexts live in a single rule (no duplicated pastes).
-      expect(declsFor(`[data-theme="light"] .quest-status-pill--${tier}`).length).toBe(1);
-      expect(declsFor(`.handout-page .quest-status-pill--${tier}`).length).toBe(1);
-    }
-  });
-
-  it('styles live in the component sheet with no inline-style or !important escape hatches', () => {
-    expect(css.includes('!important')).toBe(false);
-    expect(readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'QuestStatusPill.jsx'), 'utf-8')
-      .includes('style=')).toBe(false);
+  it('keeps the styles in the component sheet: no inline-style or !important escape hatches', () => {
+    // The pastes used to live as an inline STATUS_COLORS map in the GM
+    // planner; the 2026-12-02 audit moved them into this sheet — stay there.
+    expect(css).not.toContain('!important');
+    expect(readFileSync(join(COMPONENT_DIR, 'QuestStatusPill.jsx'), 'utf-8')).not.toContain('style=');
   });
 });

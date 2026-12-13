@@ -1,18 +1,28 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // MA-1547: Succubus "Draining Kiss" SAVE-SEAM consumer — the §1096 save-path
-// twin of MA-1489's attack-lane hp_max_reduce seam; the authoritative save-path
-// HP-max-drain service integration (service-internals unit rides along here
-// until the queued hpMaxReduceService.test.js adopts it). processNpcSave →
-// applySaveOutcome → applySaveDamage consumes the structured
-// save_hp_max_reduce:{equal_to:"damage"} clause (monsters.json Succubus row,
-// parseSaveHpMaxReduce shape {equalTo:'damage'}): on BOTH RAW faces the
-// victim's max HP drops by the damage TAKEN — failure pays FULL 3d8, a save
-// SUCCESS pays dc_success:"half" (floored). cs maxHp / maxHitPoints drop +
-// currentHp clamp via the canonical storage.set('combatSummary') channel; the
-// te ledger carries {baseMax, reduced, max}; NO addExpiration clock (RAW ends
-// at greater restoration; LR restore rides the ledger). Every legacy save row
-// (no key, saveHpMaxReduce null) stays byte-inert. saveProcessing.exhaustion
-// .test.js harness twin.
+// twin of MA-1489's attack-lane hp_max_reduce seam. processSaveRoll →
+// applySaveDamage → applySaveHpMaxReduceLeg consumes the structured
+// save_hp_max_reduce:{equal_to:"damage"} clause (monsters.json Succubus row →
+// parseSaveHpMaxReduce {equalTo:'damage'}): on BOTH RAW faces the victim's max
+// HP drops by the damage TAKEN — failure pays FULL, a save SUCCESS pays
+// dc_success:"half" (floored). cs maxHp/maxHitPoints drop + currentHp clamps
+// via the canonical storage.set('combatSummary') channel; the te ledger
+// carries {baseMax, reduced, max}; NO addExpiration clock (RAW ends at
+// Greater Restoration — W22=A class 5, the ledger rides the manual-cure
+// lanes). Owned here: (1) both RAW faces end-to-end (damage passthrough,
+// ledger, face + condition logs, no clock); (2) legacy rows (saveHpMaxReduce
+// null) byte-inert on this lane; (3) provisional drain-core riders (until a
+// dedicated hpMaxReduceService.test.js adopts them): the PC victim stamp
+// (greaterRestorationHandler shape — currentHp never RISES, hpMaxReduction
+// accumulates) and the overshoot clamp (accumulated drain past base max
+// writes 0, ledger keeps the negative total, lethal log fires).
+// Delegate coverage (sibling-grep verified, NOT re-pinned here): parser truth
+// table + context threading — MonsterCardHelpers.ma1547-draining-kiss.test.js;
+// zero face + 'zero' return, standing-ledger accumulation and the lethal
+// applyDamageToTarget call shape — hpMaxReduceService.aura-of-life.test.js +
+// handlePlainDamage.ma1489-life-drain.test.js; fail-only dispatcher double-pay
+// refusal — saveProcessing.ma1877-demogorgon-tentacle.test.js.
+// saveProcessing.exhaustion.test.js harness twin.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import monsters from '../../../public/data/monsters.json';
 import { parseSaveHpMaxReduce, extractConditionsFromSaveEffect } from '../../components/encounter/MonsterCardHelpers.js';
@@ -48,9 +58,7 @@ vi.mock('../../services/ui/logService.js', () => ({
     addEntry: (campaignName, entry) => { addEntryLogs.push(entry); return Promise.resolve(); },
 }));
 
-const cs = {
-    creatures: [{ name: 'Bandit', type: 'npc', currentHp: 200, maxHp: 200, currentHitPoints: 200, maxHitPoints: 200 }],
-};
+const cs = { creatures: [] };
 vi.mock('../../services/encounters/combatData.js', () => ({
     loadCombatSummary: async () => cs,
     getCurrentCombatRound: () => 1,
@@ -102,22 +110,14 @@ const campaignName = 'test-campaign';
 const SUCCUBUS = 'Succubus 1';
 const TARGET = 'Bandit';
 
-// Draining Kiss block-save context. fix#279(b) hand-mirror→disk conversion:
-// this context USED to hand-mirror the Succubus row; the diff found ONE live
-// drift — saveType was hand-typed 'CON' while disk carries "Constitution"
-// (the CON-vs-Constitution disease fix#279 caught live; the consumer reads
-// context.saveType only for log stamps + normalizeSaveType evasion/disadvantage
-// comparisons whose te fixtures carry no saveType key, so the fix is inert
-// across the live branch — yeti chilling-gaze precedent). Every disk-backed
-// field now derives BY-name from monsters.json, keyed exactly as the
-// production transport stamps: buildAbilitySaveRollContext saveDc :1818,
-// saveType full word :1819, autoDamage fields via resolveSaveLegDamageFields
-// :1827, saveConditions :1829 (extract = [] — no CONDITIONS word in this
-// row's save_effect, pinned live in the fail-face test), rider via
-// parseSaveHpMaxReduce (MonsterCardModal :1935). The saveHpMaxReduce PARAM
-// stays: armed callers pass the parsed disk truth; the byte-inert test passes
-// synthetic null (legacy-row probe — disk arms the key). attackerName/
-// _characters/_target are runtime scenario identities, not disk bytes.
+// Context derives BY-NAME from monsters.json keyed exactly as the production
+// transport stamps it (buildAbilitySaveRollContext: saveDc, full-word saveType,
+// autoDamage fields, saveConditions via extractConditionsFromSaveEffect → [] —
+// this row's save_effect carries no CONDITIONS word). saveHpMaxReduce stays a
+// param: armed callers pass parseSaveHpMaxReduce disk truth; the byte-inert
+// probe passes synthetic null (legacy-row shape — disk arms the key).
+// attackerName/_characters/_target are runtime scenario identities, not disk
+// bytes.
 const KISS = monsters.find((m) => m.name === 'Succubus').actions.find((a) => a.name === 'Draining Kiss');
 const kissContext = (saveHpMaxReduce) => ({
     saveDc: KISS.save_dc,
@@ -133,14 +133,14 @@ const kissContext = (saveHpMaxReduce) => ({
     _target: { name: TARGET, type: 'npc' },
 });
 
-async function resolveSave(context, { d20, bonus }) {
+async function resolveSave(context, d20) {
     return await processSaveRoll({
         rollType: 'save',
         target: { name: TARGET, type: 'npc' },
         characterName: SUCCUBUS,
         campaignName,
-        context: { ...context, effectiveD20: d20, effectiveBonus: bonus },
-        bonus,
+        context: { ...context, effectiveD20: d20, effectiveBonus: 0 },
+        bonus: 0,
         r1: d20,
         r2: d20,
         logEntry,
@@ -158,68 +158,42 @@ beforeEach(() => {
     for (const k of Object.keys(runtimeStore)) delete runtimeStore[k];
     addEntryLogs.length = 0;
     cs.creatures = [{ name: TARGET, type: 'npc', currentHp: 200, maxHp: 200, currentHitPoints: 200, maxHitPoints: 200 }];
-    rollExpression.mockReturnValue({ total: 20, rolls: [5, 8, 7], modifier: 0 });
 });
 
-describe('MA-1547 save seam — both RAW faces, ledger accumulation, legacy inert', () => {
-    it('fail face pays FULL: nat 5 vs DC 15 → finalDamage 20, maxHp 200→180, ledger + face log, no clock', async () => {
-        const out = await resolveSave(kissContext(parseSaveHpMaxReduce(KISS)), { d20: 5, bonus: 0 });
-        expect(out.saveSuccess).toBe(false);
-        expect(saveDamageLog().finalDamage).toBe(20);
-        // (saveConditions transport pin lives with the parser truth table in
-        // MonsterCardHelpers.ma1547-draining-kiss.test.js — disk save_effect
-        // carries no CONDITIONS word, so this row's extract is [] and inert.)
+describe('MA-1547 save seam — both RAW faces pay the drain; legacy rows byte-inert', () => {
+    // RAW "Failure or Success:" pays BOTH faces. The half-floor itself is the
+    // applyDamage module's contract (computeDamageAfterEvasion is mocked
+    // byte-mirror here); what THIS lane pins is that the drain consumes the
+    // POST-SAVE finalDamage — success drains floor(20/2)=10, never the raw 20.
+    // The exact condition-log array also pins saveConditions inertness: this
+    // row's save_effect carries no CONDITIONS word, so the ONLY condition log
+    // on either face is the drain ledger's 'Max HP Reduced'.
+    it.each([
+        { face: 'fail', d20: 5, saveSuccess: false, damage: 20, newMax: 180, word: 'failed the save' },
+        { face: 'success', d20: 20, saveSuccess: true, damage: 10, newMax: 190, word: 'succeeded the save' },
+    ])('$face face (d20 $d20 vs DC 15): pays $damage, max 200 → $newMax, ledger + face/condition logs, no clock', async ({ d20, saveSuccess, damage, newMax, word }) => {
+        const out = await resolveSave(kissContext(parseSaveHpMaxReduce(KISS)), d20);
+        expect(out.saveSuccess).toBe(saveSuccess);
+        expect(saveDamageLog().finalDamage).toBe(damage);
 
-        expect(csB().maxHp).toBe(180);
-        expect(csB().maxHitPoints).toBe(180);
-        expect(csB().currentHp).toBe(180);
+        expect(csB().maxHp).toBe(newMax);
+        expect(csB().maxHitPoints).toBe(newMax);
+        expect(csB().currentHp).toBe(newMax);
         expect(storageSet).toHaveBeenCalledWith('combatSummary', cs, campaignName);
 
         expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, TARGET, 'hp_max_reduce', SUCCUBUS, {
-            baseMax: 200, reduced: 20, max: 180, duration: 'until_cured',
+            baseMax: 200, reduced: damage, max: newMax, duration: 'until_cured',
         });
         const face = faceLogs();
         expect(face.length).toBe(1);
-        expect(face[0].description).toMatch(/failed the save/i);
-        expect(face[0].description).toMatch(/reduced by 20 \(equal to damage taken\): 200 → 180/);
-        expect(logsOfType('condition').some(e => e.condition === 'Max HP Reduced')).toBe(true);
+        expect(face[0].description).toMatch(new RegExp(word, 'i'));
+        expect(face[0].description).toMatch(new RegExp(`reduced by ${damage} \\(equal to damage taken\\): 200 → ${newMax}`));
+        expect(logsOfType('condition').map(e => e.condition)).toEqual(['Max HP Reduced']);
         expect(addExpiration).not.toHaveBeenCalled();
-    });
-
-    it('success face pays HALF: total 20 ≥ DC 15 → finalDamage floor(20/2)=10, maxHp drops by exactly 10', async () => {
-        const out = await resolveSave(kissContext(parseSaveHpMaxReduce(KISS)), { d20: 20, bonus: 0 });
-        expect(out.saveSuccess).toBe(true);
-        expect(saveDamageLog().finalDamage).toBe(10);
-
-        expect(csB().maxHp).toBe(190);
-        expect(csB().maxHitPoints).toBe(190);
-        expect(csB().currentHp).toBe(190);
-        expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, TARGET, 'hp_max_reduce', SUCCUBUS, {
-            baseMax: 200, reduced: 10, max: 190, duration: 'until_cured',
-        });
-        const face = faceLogs();
-        expect(face.length).toBe(1);
-        expect(face[0].description).toMatch(/succeeded the save/i);
-        expect(face[0].description).toMatch(/reduced by 10 \(equal to damage taken\): 200 → 190/);
-        expect(addExpiration).not.toHaveBeenCalled();
-    });
-
-    // (Odd-raw floor arithmetic retired: it exercised the local
-    // computeDamageAfterSave mock's own Math.floor, and the success-face test
-    // already pins drain == post-save finalDamage — raw would drain 20, not
-    // 10. Real half-flooring is the applyDamage module's contract.)
-
-    it('standing ledger {baseMax:200,reduced:10,max:190} + failed full 20 → reduced 30, max 170', async () => {
-        runtimeStore['campaign.targetEffects'] = [{ target: TARGET, effect: 'hp_max_reduce', source: SUCCUBUS, baseMax: 200, reduced: 10, max: 190 }];
-        await resolveSave(kissContext(parseSaveHpMaxReduce(KISS)), { d20: 5, bonus: 0 });
-        expect(csB().maxHp).toBe(170);
-        expect(registerTargetEffect).toHaveBeenCalledWith(campaignName, TARGET, 'hp_max_reduce', SUCCUBUS, {
-            baseMax: 200, reduced: 30, max: 170, duration: 'until_cured',
-        });
     });
 
     it('byte-inert legacy row (saveHpMaxReduce null): damage lands, max untouched, zero hp_max_reduce state/logs', async () => {
-        const out = await resolveSave(kissContext(null), { d20: 5, bonus: 0 });
+        const out = await resolveSave(kissContext(null), 5);
         expect(out.saveSuccess).toBe(false);
         expect(saveDamageLog().finalDamage).toBe(20);
         expect(csB().maxHp).toBe(200);
@@ -230,34 +204,25 @@ describe('MA-1547 save seam — both RAW faces, ledger accumulation, legacy iner
     });
 });
 
-describe('MA-1547 hpMaxReduceService via save lane — PC keys, zero face, lethal clamp', () => {
-    it('PC victim stamps hitPoints/currentHitPoints/hpMaxReduction (greaterRestorationHandler shape)', async () => {
+describe('MA-1547 drain core via save lane — PC stamp, overshoot clamp', () => {
+    it('PC victim stamps hitPoints/currentHitPoints/hpMaxReduction — currentHp never RISES, reduction accumulates (greaterRestorationHandler shape)', async () => {
         runtimeStore['Hero.hitPoints'] = 90;
-        runtimeStore['Hero.currentHitPoints'] = 60;
+        runtimeStore['Hero.currentHitPoints'] = 60; // below newMax 80 — a drain must never heal
+        runtimeStore['Hero.hpMaxReduction'] = 5;    // standing reduction — must accumulate
         const ledger = await applyHpMaxReduce({ attackName: 'Draining Kiss', target: { name: 'Hero', type: 'player' }, damage: 10, combatSummary: cs, characters: [], campaignName, attackerName: SUCCUBUS, logEntry, saveOutcome: 'success' });
         expect(ledger).toEqual({ baseMax: 90, reduced: 10, max: 80 });
         expect(runtimeStore['Hero.hitPoints']).toBe(80);
         expect(runtimeStore['Hero.currentHitPoints']).toBe(60);
-        expect(runtimeStore['Hero.hpMaxReduction']).toBe(10);
+        expect(runtimeStore['Hero.hpMaxReduction']).toBe(15);
     });
 
-    it('zero-damage success face still logs the equal-to-damage zero entry', async () => {
-        const ledger = await applyHpMaxReduce({ attackName: 'Draining Kiss', target: { name: TARGET, type: 'npc' }, damage: 0, combatSummary: cs, characters: [], campaignName, attackerName: SUCCUBUS, logEntry, saveOutcome: 'success' });
-        expect(ledger).toBe('zero');
-        const zero = faceLogs();
-        expect(zero.length).toBe(1);
-        expect(zero[0].description).toMatch(/dealt 0 damage/);
-        expect(csB().maxHp).toBe(200);
-    });
-
-    it('max reaching 0 rides the canonical lethal clamp', async () => {
+    it('accumulated drain overshoots base max: written max clamps to 0, ledger keeps the negative total, lethal log fires', async () => {
         runtimeStore['campaign.targetEffects'] = [{ target: TARGET, effect: 'hp_max_reduce', source: SUCCUBUS, baseMax: 200, reduced: 195, max: 5 }];
         cs.creatures[0].maxHp = 5;
         cs.creatures[0].currentHp = 5;
         const ledger = await applyHpMaxReduce({ attackName: 'Draining Kiss', target: { name: TARGET, type: 'npc' }, damage: 20, combatSummary: cs, characters: [], campaignName, attackerName: SUCCUBUS, logEntry, saveOutcome: 'failure' });
-        expect(ledger.max).toBe(-15);
+        expect(ledger).toEqual({ baseMax: 200, reduced: 215, max: -15 });
         expect(csB().maxHp).toBe(0);
         expect(logsOfType('automation', 'hp_max_reduce_lethal').length).toBe(1);
-        expect(applyDamageToTarget).toHaveBeenCalledWith(cs, TARGET, 5, ['Necrotic'], expect.objectContaining({ ignoreResistance: true, attackerName: SUCCUBUS }));
     });
 });

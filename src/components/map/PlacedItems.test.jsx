@@ -1,12 +1,15 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // PlacedItems structural contracts: the full non-NPC per-type census (sprite
 // href, hit-area shape, drag-highlight shape), rotation dispatch across every
-// type, door open/closed shapes, grid anchoring, empty input. Owned elsewhere:
-// fog visibility (PlacedItems-fog.test.jsx), shared `placed-hit-area` class +
-// contextmenu dispatch (PlacedItems.hit-area-classes.test.jsx), remote hiding
-// and NPC rendering details (PlacedItems-localhost-rendering {,-2}.test.jsx),
-// callback wiring (PlacedItems-event-handlers.test.jsx), token stacking
-// (PlacedItems.token-stacking.test.jsx).
+// census type, door open/closed shapes, grid anchoring, contact-shadow
+// grounding, empty input. Owned elsewhere: fog visibility (PlacedItems-fog),
+// shared `placed-hit-area` class + contextmenu dispatch
+// (PlacedItems.hit-area-classes), remote hiding + NPC rendering
+// (PlacedItems-localhost-rendering {,-2} — the -2 GM control also owns
+// "only the dragged item highlights"), hidden-tier dimming
+// (PlacedItems-hidden-vs-fog), callback wiring
+// (PlacedItems-event-handlers), token stacking
+// (PlacedItems.token-stacking).
 
 import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
@@ -37,6 +40,13 @@ const DRAG_SHAPES = [
     'web'].map((type) => [type, 'rect', 'rect']),
 ];
 
+// The registry's rotatable flag — the ONLY input to rotation dispatch
+// (`opts.rotatable ? (item.rotation || 0) : 0`), so one angle per type pins
+// the whole contract: rotatable types spin at any non-zero angle, the rest
+// never transform whatever the row carries.
+const ROTATABLE = new Set(['arrowSlitWall', 'bed', 'bookshelf', 'chair',
+  'door', 'secretDoor', 'skeleton', 'stairs', 'torch', 'altar', 'table']);
+
 describe('PlacedItems - contact shadows (grounding law, item 15)', () => {
   it('grounds every placed prop with a feathered pool over the shared gradient', () => {
     const { container } = renderItems([makeItem(), makeItem({ id: 'item-2', type: 'crate', gridX: 2, gridY: 2 })]);
@@ -44,13 +54,6 @@ describe('PlacedItems - contact shadows (grounding law, item 15)', () => {
     expect(defs).not.toBeNull();
     const pools = container.querySelectorAll('ellipse[fill="url(#item-contact-shadow)"]');
     expect(pools).toHaveLength(2);
-  });
-
-  it('dims with the item on the GM hidden tier (no bright halo under a hidden prop)', () => {
-    const { container } = renderItems([makeItem({ visible: false })]);
-    const pool = container.querySelector('ellipse[fill="url(#item-contact-shadow)"]');
-    expect(pool).not.toBeNull();
-    expect(pool.getAttribute('opacity')).toBeTruthy();
   });
 });
 
@@ -78,18 +81,6 @@ describe('PlacedItems - rendering', () => {
       expect(container.querySelector(`${otherHl}.reposition-highlight`)).toBeNull();
     },
   );
-
-  it('highlights only the dragged item', () => {
-    const items = [
-      makeItem({ id: 'item-1', type: 'barrel' }),
-      makeItem({ id: 'item-2', type: 'barrel', gridX: 1 }),
-    ];
-    const { container } = renderItems(items, { itemDragging: { itemId: 'item-2' } });
-    expect(container.querySelectorAll('.reposition-highlight')).toHaveLength(1);
-    // The one highlight must sit on item-2's group (unnamed props title as
-    // `type (x,y)`), not on the untouched neighbour.
-    expect(container.querySelector('g[title="barrel (1,0)"] .reposition-highlight')).toBeInTheDocument();
-  });
 });
 
 describe('PlacedItems - grid placement', () => {
@@ -110,46 +101,48 @@ describe('PlacedItems - grid placement', () => {
 });
 
 describe('PlacedItems - door open/closed state', () => {
-  it('renders a closed door as the door icon without pane rects', () => {
-    const { container } = renderItems([makeItem({ type: 'door' })]);
-    expect(container.querySelector('image[href="/images/items/door.png"]')).toBeInTheDocument();
-    expect(container.querySelectorAll('rect[fill="#8B5A2B"]')).toHaveLength(0);
-  });
-
   it.each([
-    ['horizontal panes', {}, '36', '5'],
-    ['vertical panes', { rotation: 90 }, '5', '36'],
-  ])('replaces the icon with %s when open', (_label, extra, w, h) => {
-    const { container } = renderItems([makeItem({ type: 'door', open: true, ...extra })]);
-    expect(container.querySelector('image[href="/images/items/door.png"]')).toBeNull();
-    const rects = container.querySelectorAll('rect[fill="#8B5A2B"]');
-    expect(rects).toHaveLength(2);
-    expect(rects[0]).toHaveAttribute('width', w);
-    expect(rects[0]).toHaveAttribute('height', h);
+    ['closed', {}, true, null, null],
+    ['open, horizontal', { open: true }, false, '36', '5'],
+    ['open, rotated 90°', { open: true, rotation: 90 }, false, '5', '36'],
+  ])('renders the %s door as icon or pane rects', (_label, extra, hasIcon, w, h) => {
+    const { container } = renderItems([makeItem({ type: 'door', ...extra })]);
+    const icon = container.querySelector('image[href="/images/items/door.png"]');
+    const panes = container.querySelectorAll('rect[fill="#8B5A2B"]');
+    if (hasIcon) {
+      expect(icon).toBeInTheDocument();
+      expect(panes).toHaveLength(0);
+    } else {
+      expect(icon).toBeNull();
+      expect(panes).toHaveLength(2);
+      expect(panes[0]).toHaveAttribute('width', w);
+      expect(panes[0]).toHaveAttribute('height', h);
+    }
   });
 });
 
 describe('PlacedItems - rotation', () => {
-  // Sprite lane: every rotatable type transforms at ANY non-zero angle (the
-  // art spins about the footprint centre). Wide types swap their anchor box
-  // only at 90/270. The full non-rotatable set is derived from the census so
-  // no type can silently change classes here.
-  const ROTATABLE = ['arrowSlitWall', 'bed', 'bookshelf', 'chair', 'door',
-    'secretDoor', 'skeleton', 'stairs', 'torch', 'altar', 'table'];
-  const NEVER = DRAG_SHAPES.map(([type]) => type).filter(t => !ROTATABLE.includes(t));
+  // One angle per census type: 45° must transform exactly the ROTATABLE set
+  // (art spins about the footprint centre; wide types swap their anchor box
+  // only at 90/270 — pinned under grid placement). The falsy-rotation path
+  // is shared by every type, so one representative row covers it.
+  it.each(DRAG_SHAPES.map(([type]) => [type, ROTATABLE.has(type)]))(
+    '%s at rotation 45 renders a rotation transform: %s',
+    (type, hasTransform) => {
+      const { container } = renderItems([makeItem({ type, rotation: 45 })]);
+      const artEl = container.querySelector(`image[href="/images/items/${type}.png"]`);
+      expect(artEl).toBeInTheDocument();
+      expect(artEl.hasAttribute('transform')).toBe(hasTransform);
+      if (hasTransform) {
+        expect(artEl.getAttribute('transform')).toMatch(/^rotate\(45,/);
+      }
+    },
+  );
 
-  it.each([
-    ...ROTATABLE.map((type) => [type, 45, true]),
-    ...ROTATABLE.map((type) => [type, undefined, false]),
-    ...ROTATABLE.filter(t => ['altar', 'table'].includes(t)).map((type) => [type, 180, true]),
-    ...NEVER.map((type) => [type, 90, false]),
-  ])('%s with rotation=%s expects a transform: %s', (type, rotation, hasTransform) => {
-    const { container } = renderItems([makeItem({ type, rotation })]);
-    const artEl = container.querySelector(`image[href="/images/items/${type}.png"]`);
+  it('omits the transform when no rotation is set', () => {
+    const { container } = renderItems([makeItem({ type: 'bed' })]);
+    const artEl = container.querySelector('image[href="/images/items/bed.png"]');
     expect(artEl).toBeInTheDocument();
-    expect(artEl.hasAttribute('transform')).toBe(hasTransform);
-    if (hasTransform) {
-      expect(artEl.getAttribute('transform')).toMatch(new RegExp(`rotate\\(${rotation},`));
-    }
+    expect(artEl.hasAttribute('transform')).toBe(false);
   });
 });

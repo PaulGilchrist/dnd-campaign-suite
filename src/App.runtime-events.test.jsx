@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 /**
  * App-level contract for SSE runtime events and the character lifecycle.
  *
@@ -32,16 +32,15 @@
  *       on character keys) are ignored — one parameterized test.
  *     - Character-key null cleared-bucket echoes and corrupt scalar noise
  *       are NOT re-pinned here: App.bucket-null-echo.test.jsx owns that
- *       lane against the real store (bystander/actor/404 legs).
+ *       lane against the real store (bystander/404 legs).
  *  2. Character CRUD through the App shell: landing after campaign
- *     selection, the trimmed plain-campaign no-auto-wizard pin (full
- *     doctrine in App.no-auto-wizard.test.jsx), wizard cancel-then-create
- *     lifecycle, edit-wizard seeding, and confirmed delete — asserted as
- *     observable UI outcomes (roster + active sheet), with campaignService
- *     stubbed at the network boundary.
+ *     selection, wizard cancel-then-create lifecycle, edit-wizard seeding,
+ *     and confirmed delete — asserted as observable UI outcomes (roster +
+ *     active sheet), with campaignService stubbed at the network boundary.
  *
  * Deliberately NOT re-tested here:
- *  - zero-character wizard doctrine → App.no-auto-wizard.test.jsx;
+ *  - zero-character wizard doctrine (presets AND plain campaigns — the
+ *    select seam is name-blind, App.jsx runEnter) → App.no-auto-wizard.test.jsx;
  *    empty-state card wiring → App.empty-campaign-state.test.jsx
  *  - character-bucket null-echo / scalar-noise self-heal →
  *    App.bucket-null-echo.test.jsx
@@ -355,24 +354,6 @@ describe('App - Runtime Events & State Management', () => {
         expect(screen.getByTestId('character-name')).toHaveTextContent('Gimli');
         expect(screen.getByTestId('character-level')).toHaveTextContent('3');
       });
-
-      fireEvent.click(screen.getByTestId('char-btn-Legolas'));
-      await waitFor(() => {
-        expect(screen.getByTestId('character-name')).toHaveTextContent('Legolas');
-      });
-    });
-
-    it('a plain zero-character campaign never auto-opens the wizard or stamps the retired offer key', async () => {
-      // Trimmed plain-campaign variant of the owner doctrine (2026-11-23);
-      // the full no-auto-open surface (arena/starter/visitor lanes) is owned
-      // by App.no-auto-wizard.test.jsx. Here only: a normal (non-starter)
-      // campaign with zero characters mounts no wizard, and the retired pref
-      // facade never stamps an offer key.
-      localStorage.removeItem('character-wizard-offered:test-campaign');
-      await renderInCampaign([]);
-
-      expect(screen.queryByTestId('character-wizard')).not.toBeInTheDocument();
-      expect(localStorage.getItem('character-wizard-offered:test-campaign')).toBeNull();
     });
   });
 

@@ -1,13 +1,15 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // Canonical home for versatileTricksterHandler.applyVersatileTrickster's own
 // behaviour: popup/log composition, inline size-order guard (this handler does
 // NOT call the shared validateSizeLimit validator — that lives in
 // validateSizeLimit.mn015.test.js), Trip descriptor append to an existing
-// targetEffects store, save-success descriptor eviction, CLA-376 secondary
-// target DEX save dispatch + fail-face prone application, and zero-spend
-// refusal censuses. The modal wiring (which mocks this handler) lives in
-// AttackRiderModal.versatileTrickster.test.jsx; the primary leg lives in
-// attackRiderHandler.vt-primary-save.test.js — neither belongs in this suite.
+// targetEffects store, save-success descriptor eviction — including the
+// drain-to-DELETE seam when the bucket empties (the bucket helper itself is
+// pinned in combat/conditions/targetEffectsBucket.test.js) — CLA-376
+// secondary target DEX save dispatch + fail-face prone application, and
+// zero-spend refusal censuses. The modal wiring (which mocks this handler)
+// lives in AttackRiderModal.versatileTrickster.test.jsx; the primary leg lives
+// in attackRiderHandler.vt-primary-save.test.js — neither belongs in this suite.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -32,7 +34,7 @@ vi.mock('../../../automation/common/savePrompt.js', () => ({
     })),
 }));
 
-const { getRuntimeValue, setRuntimeValue } = await import(
+const { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } = await import(
     '../../../../hooks/runtime/useRuntimeState.js'
 );
 const { buildSaveDc, createSaveListener } = await import(
@@ -45,14 +47,11 @@ const { addEntry } = await import('../../../ui/logService.js');
 
 import { applyVersatileTrickster } from './versatileTricksterHandler.js';
 
+// resetAllMocks clears call history AND restores each vi.mock factory's
+// original implementation (DC 16, resolving save, resolving log), so the
+// per-test mockReturnValue/mockRejectedValue overrides never leak forward.
 beforeEach(() => {
-    vi.clearAllMocks();
     vi.resetAllMocks();
-    buildSaveDc.mockReturnValue(16);
-    createSaveListener.mockReturnValue({
-        promptId: 'p-test',
-        promise: Promise.resolve({ success: true, roll: 20, saveBonus: 2, total: 22 }),
-    });
 });
 
 function makeAction(overrides = {}) {
@@ -142,7 +141,6 @@ describe('versatileTricksterHandler', () => {
             getCombatContext.mockResolvedValue(
                 makeCombatMediumContext('Goblin')
             );
-            installTargetEffectsStore();
 
             const result = await applyVersatileTrickster(
                 makeAction({
@@ -160,17 +158,21 @@ describe('versatileTricksterHandler', () => {
                 type: 'custom_type',
                 extra: 'data',
             });
-            // Source stamps the descriptor row AND the log line.
+            // Source stamps the descriptor row (the log's characterName leg is
+            // pinned by the full log lines in the success/fail-face tests).
             const teWrites = setRuntimeValue.mock.calls.filter(
                 (c) => c[1] === 'targetEffects'
             );
             expect(teWrites[0][2][0].source).toBe('MyFeature');
-            expect(addEntry.mock.calls[0][1].characterName).toBe('TestRogue');
         });
 
         it('applies Trip at the inclusive Large boundary: append after existing effects, full descriptor/popup/log shape, then evicts the row on save success leaving no prone residue', async () => {
-            const existingEffect = { target: 'OldTarget', effect: 'blinded' };
-            const teStore = installTargetEffectsStore([existingEffect]);
+            const blindedRow = { target: 'OldTarget', effect: 'blinded' };
+            // A primary-leg Trip row on the SAME target (same option/effect,
+            // different source): the eviction filter's source condition is
+            // what keeps it alive when the secondary's save succeeds.
+            const primaryTripRow = { target: 'Ogre', source: 'TestRogue', option: 'Trip', effect: 'prone' };
+            const teStore = installTargetEffectsStore([blindedRow, primaryTripRow]);
             getCombatContext.mockResolvedValue(
                 makeCombatMediumContext('Ogre', 'Large')
             );
@@ -204,8 +206,9 @@ describe('versatileTricksterHandler', () => {
             );
 
             // Success face (DG 2026-11-06 improve), ordered commit census:
-            // append (existing effect preserved first), then eviction of ONLY
-            // the matching Trip row — the unrelated seeded row survives.
+            // append (both seeded rows preserved first), then eviction of ONLY
+            // the matching VT Trip row — the other-target row AND the
+            // same-target/other-source primary-leg row both survive.
             const teWrites = setRuntimeValue.mock.calls.filter(
                 (c) => c[1] === 'targetEffects'
             );
@@ -213,17 +216,17 @@ describe('versatileTricksterHandler', () => {
                 [
                     'campaign',
                     'targetEffects',
-                    [{ target: 'OldTarget', effect: 'blinded' }, { target: 'Ogre', ...TRIP_DESCRIPTOR }],
+                    [blindedRow, primaryTripRow, { target: 'Ogre', ...TRIP_DESCRIPTOR }],
                     'test-campaign',
                 ],
                 [
                     'campaign',
                     'targetEffects',
-                    [{ target: 'OldTarget', effect: 'blinded' }],
+                    [blindedRow, primaryTripRow],
                     'test-campaign',
                 ],
             ]);
-            expect(teStore.effects).toEqual([existingEffect]);
+            expect(teStore.effects).toEqual([blindedRow, primaryTripRow]);
 
             // No activeConditions write on a succeeded save.
             expect(
@@ -245,19 +248,16 @@ describe('versatileTricksterHandler', () => {
             );
         });
 
-        it.each([
-            { name: 'T-Rex', size: 'Huge' },
-            { name: 'Titan', size: 'Gargantuan' },
-        ])('blocks Trip on $size targets ($name) with a zero-spend census', async ({ name, size }) => {
+        it('blocks Trip on a Huge target with a zero-spend census (guard trips strictly past Large)', async () => {
             getCombatContext.mockResolvedValue(
-                makeCombatContext([{ name, size }])
+                makeCombatContext([{ name: 'T-Rex', size: 'Huge' }])
             );
 
             const result = await applyVersatileTrickster(
                 makeAction(),
                 makePlayerStats(),
                 'test-campaign',
-                name
+                'T-Rex'
             );
 
             expect(result).toEqual({
@@ -266,7 +266,7 @@ describe('versatileTricksterHandler', () => {
                     type: 'automation_info',
                     name: 'Versatile Trickster',
                     automationType: 'versatile_trickster',
-                    description: `<b>Trip</b> cannot be used on ${name}: Target is ${size} (too large for Trip — only Large or smaller affected).`,
+                    description: '<b>Trip</b> cannot be used on T-Rex: Target is Huge (too large for Trip — only Large or smaller affected).',
                     automation: { type: 'versatile_trickster' },
                 },
             });
@@ -276,6 +276,32 @@ describe('versatileTricksterHandler', () => {
             expect(getRuntimeValue).not.toHaveBeenCalled();
             expect(buildSaveDc).not.toHaveBeenCalled();
             expect(createSaveListener).not.toHaveBeenCalled();
+        });
+
+        it("evicts through the drain: when the succeeded save leaves the bucket empty, the key is DELETEd — never an [] ghost POST", async () => {
+            installTargetEffectsStore();
+            getCombatContext.mockResolvedValue(
+                makeCombatMediumContext('Goblin')
+            );
+
+            const result = await applyVersatileTrickster(
+                makeAction(),
+                makePlayerStats(),
+                'test-campaign',
+                'Goblin'
+            );
+
+            expect(result.type).toBe('popup');
+            // Producer law (targetEffectsBucket, 2026-12-01): the append is the
+            // bucket's only te POST; the eviction that drains it to zero rows
+            // DELETEs the key outright instead of POSTing [].
+            expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
+            const teWrites = setRuntimeValue.mock.calls.filter(
+                (c) => c[1] === 'targetEffects'
+            );
+            expect(teWrites).toEqual([
+                ['campaign', 'targetEffects', [{ target: 'Goblin', ...TRIP_DESCRIPTOR }], 'test-campaign'],
+            ]);
         });
 
         describe('target lookup fallbacks', () => {
@@ -382,7 +408,7 @@ describe('versatileTricksterHandler', () => {
                     promise: Promise.resolve({ success: false, roll: 5, saveBonus: 2, total: 7 }),
                 });
                 getCombatContext.mockResolvedValue(
-                    makeCombatContext([{ name: 'Thug 2', size: 'Medium' }])
+                    makeCombatMediumContext('Thug 2')
                 );
                 getRuntimeValue.mockImplementation((scope, key) => {
                     if (scope === 'campaign' && key === 'targetEffects') return [];

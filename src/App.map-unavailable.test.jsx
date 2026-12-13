@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 /**
  * App-level contract for the player "map unavailable" waiting placeholder.
  *
@@ -10,12 +10,10 @@
  *    active, and opens the map the moment the GM has activated one.
  *  - A failed retry keeps the placeholder quietly (failure logged, no
  *    alert) and stays retryable — the next click recovers.
- *  - GM (localhost) always gets the maps manager listing, never the
- *    placeholder.
  *
- * SSE map-activate auto-open is owned by App.map-activate.test.jsx and
- * Maps-click routing / back navigation by App.map-navigation.test.jsx —
- * deliberately not re-tested here.
+ * SSE map-activate auto-open is owned by App.map-activate.test.jsx; Maps-click
+ * routing, back navigation, and the GM (localhost) manager listing (never the
+ * placeholder) by App.map-navigation.test.jsx — deliberately not re-tested here.
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -177,24 +175,18 @@ async function selectCampaign() {
   await flushEffects();
 }
 
-// Enter the campaign and click "Maps" with the given maps listing.
-async function renderOnMapsView({ hostname, maps }) {
-  setHostname(hostname);
+// Enter the campaign as a player (non-localhost) and click "Maps" with the
+// given maps listing; waits for the placeholder to be on screen.
+async function renderPlayerOnWaitingMapsView(maps = [{ fileName: 'battle-arena.json', isActive: false }]) {
+  setHostname('example.com');
   mockState.characters = [{ name: 'Aragorn', level: 1 }];
   loadMaps.mockResolvedValue({ maps });
   render(<App />);
   await selectCampaign();
   fireEvent.click(screen.getByTestId('maps-btn'));
-  await flushEffects();
-  return loadMaps;
-}
-
-async function renderPlayerOnWaitingMapsView(maps = [{ fileName: 'battle-arena.json', isActive: false }]) {
-  await renderOnMapsView({ hostname: 'example.com', maps });
   await waitFor(() => {
     expect(screen.getByText(/Waiting for the GM to open a map/)).toBeInTheDocument();
   });
-  return loadMaps;
 }
 
 function clickCheckAgain() {
@@ -323,20 +315,6 @@ describe('App - player map-unavailable waiting placeholder', () => {
       expect(screen.getByTestId('map-view')).toBeInTheDocument();
       expect(screen.getByTestId('map-name').textContent).toBe('battle-arena');
     });
-    expect(window.alert).not.toHaveBeenCalled();
-  });
-
-  it('GM (localhost) gets the maps manager listing, never the placeholder', async () => {
-    await renderOnMapsView({
-      hostname: 'localhost',
-      maps: [{ fileName: 'battle-arena.json', isActive: false }],
-    });
-
-    await waitFor(() => {
-      expect(screen.getByTestId('maps-manager')).toBeInTheDocument();
-    });
-    expect(screen.queryByText(/Waiting for the GM to open a map/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Check Again' })).not.toBeInTheDocument();
     expect(window.alert).not.toHaveBeenCalled();
   });
 });

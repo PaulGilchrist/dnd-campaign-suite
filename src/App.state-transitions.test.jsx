@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 /**
  * App-level contract for view/theme title state transitions (App.jsx).
  *
@@ -429,6 +429,11 @@ describe('App - State Transitions', () => {
       expect(screen.queryByTestId('sidebar-active-indicator')).not.toBeInTheDocument();
       expect(screen.queryByTestId('character-wizard')).not.toBeInTheDocument();
 
+      // Non-vacuity: the enter seam really did talk to the new campaign, so
+      // the URL shape in the filter below matches live traffic — "zero ghost
+      // POSTs" cannot pass merely because nothing was fetched at all.
+      expect(global.fetch.mock.calls.some(([url]) => String(url).includes('qa-arena'))).toBe(true);
+
       // Nothing carrying the old character's bucket was written to the new
       // campaign while it had no roster to seed from. (The one-time
       // '__campaign__' context stamp from MapContextSync is by-design noise —
@@ -501,11 +506,11 @@ describe('App - State Transitions', () => {
       expect(document.title).toBe('test-campaign — Aragorn');
 
       // Any other view swaps in its sidebar label, campaign still first.
+      // (Per-view label mapping itself is unit-covered by
+      // routes/config.document-title.test.js — one view transition here pins
+      // the App effect wiring, not every branch.)
       await openView('initiative-btn', 'initiative');
       expect(document.title).toBe('test-campaign — Initiative');
-
-      await openView('log-btn', 'campaign-log-view');
-      expect(document.title).toBe('test-campaign — Log');
 
       // "Campaigns" keeps campaignName/activeView mounted in state — the
       // title must drop them, never showing a stale campaign or character.

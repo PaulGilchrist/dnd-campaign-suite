@@ -1,21 +1,27 @@
-// @maintained-by-ai 2026-11-26
-// Regression for bug-visitor-edit-wizard-unguarded-character-file-put: the
-// sheet header's authoring button group rendered `Edit "<Name>"` /
-// `Delete "<Name>"` / Upload on EVERY client — a LAN visitor could open the
-// full character wizard pre-filled with any character (and, pre-server-gate,
-// save it through the unguarded PUT lane). CharSummary already computes
-// `isLocalhost` (:518) for the HP/conditions lanes; the button group must
-// consult it too, mirroring the sidebar CharacterList gate
-// (bug-player-view-can-create-characters). Visitor face: NO Edit, NO Delete,
-// NO Upload — Download stays (it exports the already-open read view; GET is
-// open to all), and the rest buttons are runtime lanes, not authoring.
+// @maintained-by-ai 2026-12-13
+// Sheet-header authoring button FACES per origin (regression:
+// bug-visitor-edit-wizard-unguarded-character-file-put — the group once
+// rendered every authoring door to a LAN visitor, pre-server-gate). Owner
+// ruling 2026-12-07 (mirrors the sidebar Add-Character door): Edit (the
+// wizard) and Upload render on EVERY device — the player's daily lanes, and
+// the PUT/POST save routes answer every origin. Delete is the ONE authoring
+// action the GM keeps: canDeleteCharacter({isLocalhost}) over CharSummary's
+// hostname read, and BOTH loopback spellings must count or the GM locks
+// himself out. Download and the rest buttons stay everywhere — read-side and
+// runtime lanes, not authoring.
 //
-// Harness: same minimal mock block as CharSummary-DeleteConfirm.test.jsx
-// (proven sufficient to mount CharSummary with no network/store), with
-// window.location.hostname flipped per origin face.
-import { render, screen } from '@testing-library/react';
+// Coverage ownership: the capability functions' unit law lives in
+// src/services/ui/characterPermissions.test.js; Upload/Download button
+// classes in CharSummary.kit-classes.test.jsx; the Delete click→confirm→
+// onDeleteCharacter contract in CharSummary-Display.test.jsx (DeleteConfirm
+// delegates faces here). This lane owns the origin faces plus the
+// Edit/Upload/Download handler identity, which no sibling covers.
+//
+// Harness: the family's minimal mock block (same as
+// CharSummary-DeleteConfirm.test.jsx — sufficient to mount CharSummary with
+// no network/store), with window.location.hostname flipped per face.
+import { render, fireEvent, screen } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import '@testing-library/jest-dom';
 import CharSummary from './CharSummary.jsx';
 import { mockPlayerStats, mockCampaignName } from './CharSummary.test-mocks.test.jsx';
 
@@ -121,37 +127,46 @@ afterEach(() => {
 });
 
 describe('CharSummary header buttons — origin faces (players author, the GM deletes)', () => {
-    function expectGmAuthoringFace() {
-        expect(screen.getByRole('button', { name: `Edit "${mockPlayerStats.name}"` })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: `Delete "${mockPlayerStats.name}"` })).toBeInTheDocument();
-        expect(screen.getByTitle('Upload Character — imports character JSON files; you can select more than one')).toBeInTheDocument();
-        expect(screen.getByTitle('Download Character')).toBeInTheDocument();
-    }
+    const EDIT_LABEL = `Edit "${mockPlayerStats.name}"`;
+    const DELETE_LABEL = `Delete "${mockPlayerStats.name}"`;
 
     // Both loopback spellings must open the GM face: dropping either half of
     // the `localhost || 127.0.0.1` pair would lock the GM out of authoring.
-    it.each(['localhost', '127.0.0.1'])('GM origin (%s): full authoring group renders (Edit/Delete/Upload + Download)', hostname => {
+    it.each(['localhost', '127.0.0.1'])('GM origin (%s): full authoring group renders (Edit/Delete/Upload + Download)', (hostname) => {
         setHostname(hostname);
         renderSummary();
-        expectGmAuthoringFace();
+        expect(screen.getByRole('button', { name: EDIT_LABEL })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: DELETE_LABEL })).toBeInTheDocument();
+        // Upload/Download carry no aria-label — their names come from the
+        // button text (the exact title copies are pinned by kit-classes).
+        expect(screen.getByRole('button', { name: 'Upload' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
     });
 
-    // Owner ruling 2026-12-07: Edit (the wizard: level-ups, prepared spells,
-    // buying and selling kit) and Upload are the player's daily lanes, and the
-    // PUT/POST save routes answer every origin. Deleting a character file is
-    // the ONE authoring action the GM keeps.
-    it('player origin (LAN IP): Edit and Upload doors render, Delete stays GM-only, Download stays everywhere', () => {
+    it('player origin (LAN IP): Edit and Upload doors render, Delete stays GM-only, read/runtime lanes stay', () => {
         setHostname('192.168.0.44');
         renderSummary();
 
-        expect(screen.getByRole('button', { name: `Edit "${mockPlayerStats.name}"` })).toBeInTheDocument();
-        expect(screen.getByTitle('Upload Character — imports character JSON files; you can select more than one')).toBeInTheDocument();
-        expect(screen.queryByRole('button', { name: `Delete "${mockPlayerStats.name}"` })).not.toBeInTheDocument();
-        // Read-side affordances stay for every client: exporting the
-        // already-open read view is harmless (GET is open to all), and the
-        // rest buttons ride the runtime store, not the authoring lanes.
-        expect(screen.getByTitle('Download Character')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: EDIT_LABEL })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Upload' })).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: DELETE_LABEL })).not.toBeInTheDocument();
+        // Read-side affordance stays for every client: exporting the
+        // already-open read view is harmless (GET is open to all).
+        expect(screen.getByRole('button', { name: 'Download' })).toBeInTheDocument();
+        // The rest buttons ride the runtime store, not the authoring lanes.
         expect(screen.getByTestId('long-rest-btn')).toBeInTheDocument();
         expect(screen.getByTitle(/Short Rest/)).toBeInTheDocument();
+    });
+
+    it('each authoring button fires its OWN handler (Delete wiring is owned by the Display lane)', () => {
+        setHostname('localhost');
+        const props = renderSummary();
+
+        fireEvent.click(screen.getByRole('button', { name: EDIT_LABEL }));
+        expect(props.onEditCharacter).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+        expect(props.onUploadClick).toHaveBeenCalledTimes(1);
+        fireEvent.click(screen.getByRole('button', { name: 'Download' }));
+        expect(props.onSaveClick).toHaveBeenCalledTimes(1);
     });
 });

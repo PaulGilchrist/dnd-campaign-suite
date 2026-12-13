@@ -1,18 +1,19 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // Behavior contract tests for the ally-selection helpers (useAllySelection.js),
 // exercised against the REAL runtime store (server-first pattern) with only the
 // network boundary (fetch) stubbed: get/set round trips through the
 // `selectedAllies` key, the self-target default, and the persist-to-server
 // delegation. Deterministic — no timers, no DOM, no mocking of the helpers.
 //
-// Scope split: the runtime store's own transport contract (POST URL shapes,
-// encoding, fetch counts, missing-campaign diagnostics, per-key store
-// isolation) is pinned by runtime/useRuntimeState.core.test.js — not re-
-// asserted here. AllySelectionModal.test.jsx tests the modal UI (props in,
-// callbacks out — it never touches the store); consumer suites
-// (savePromptUtils, handlers, auras) vi.mock() getAllyList for their own
-// isolation and never verify its real behavior, so this file is the only
-// direct coverage of the helper behaviour every production consumer relies on.
+// Scope split: the runtime store's own transport contract (URL/method/body wire
+// shape, encoding, missing-campaign diagnostics, per-key store isolation) is
+// pinned by runtime/useRuntimeState.core.test.js — the persistence test here
+// only asserts that the helper forwards ITS arguments into that lane.
+// AllySelectionModal.test.jsx tests the modal UI (props in, callbacks out — it
+// never touches the store); consumer suites (savePromptUtils, handlers, auras)
+// vi.mock() the helpers for their own isolation and never verify their real
+// behavior, so this file is the only direct coverage of the helper behaviour
+// every production consumer relies on.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { getAllyList, setAllyList, hasExplicitAllyList } from './useAllySelection.js';
 import {
@@ -37,11 +38,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('setAllyList → getAllyList round trip', () => {
-  it('reads back exactly the allies that were saved', () => {
+describe('selection state', () => {
+  it('reads back exactly the allies that were saved and marks them explicit', () => {
     setAllyList('Hero', ['Mia', 'Bran'], CAMPAIGN);
 
     expect(getAllyList('Hero')).toEqual(['Mia', 'Bran']);
+    // Any saved non-empty array is explicit — including the self-only DEFECTION
+    // shape the tracker ally editor confirms (the [self] fallback cannot express
+    // "trusts no one"); both take the same branch, one probe suffices.
+    expect(hasExplicitAllyList('Hero')).toBe(true);
   });
 
   it('falls back to the creature itself after the selection is cleared', () => {
@@ -54,19 +59,19 @@ describe('setAllyList → getAllyList round trip', () => {
     expect(getAllyList('Hero')).toEqual(['Hero']);
     expect(hasExplicitAllyList('Hero')).toBe(false);
   });
-});
 
-describe('getAllyList defaults', () => {
-  it('defaults to [creatureName] when nothing has ever been saved', () => {
+  it('falls back to the creature itself when nothing has ever been saved', () => {
     expect(getAllyList('Goblin')).toEqual(['Goblin']);
+    // Pristine is never explicit — override lanes keep type-based defaults.
+    expect(hasExplicitAllyList('Goblin')).toBe(false);
   });
 
-  it('defaults to [creatureName] for stored values that are not a usable array', () => {
+  it('treats stored values that are not a usable array as no selection', () => {
     // Seed the store directly: setAllyList would never write junk like this
     // (server-hydrated state could), and the store's value-equality guard
     // could skip some equal-value writes. The null / empty-array shapes are
     // deliberately not repeated here — they are covered by the never-saved
-    // default and the cleared-selection round trip above.
+    // default and the cleared-selection test above.
     const unusable = ['', 'not-an-array', 0, {}, false];
     for (const stored of unusable) {
       const name = `Creature_${typeof stored}_${String(stored)}`;
@@ -78,51 +83,31 @@ describe('getAllyList defaults', () => {
       expect(hasExplicitAllyList(name)).toBe(false);
     }
   });
+});
 
-  it('exposes selections under the selectedAllies key that consumers read', () => {
-    // savePromptUtils.js and auraOfLifeHandler.js read
-    // getRuntimeValue(name, 'selectedAllies') directly — the key name is a
-    // public contract between these modules.
+describe('selectedAllies key contract', () => {
+  it('exposes selections under the key direct store readers use', () => {
+    // auraOfLifeHandler.js reads getRuntimeValue(name, 'selectedAllies') and
+    // MonsterCardModal.jsx reads/writes the same key directly, bypassing the
+    // helpers — the key name is a public contract between these modules.
     setAllyList('Cleric', ['Mia'], CAMPAIGN);
 
     expect(getRuntimeValue('Cleric', 'selectedAllies')).toEqual(['Mia']);
   });
 });
 
-describe('hasExplicitAllyList (Phase 3.2 override lanes)', () => {
-  it('is false until any selection has been saved (legacy party-by-type default)', () => {
-    expect(hasExplicitAllyList('Goblin')).toBe(false);
-  });
-
-  // Assertion-identical pair: any saved non-empty array is explicit, whether
-  // it is the self-only DEFECTION shape the tracker ally editor confirms or
-  // a normal multi-name selection.
-  it.each([
-    ['the self-only DEFECTION list', ['Hero']],
-    ['a normal multi-name selection', ['Mia', 'Bran']],
-  ])('is true for %s', (_label, allies) => {
-    setAllyList('Hero', allies, CAMPAIGN);
-
-    expect(hasExplicitAllyList('Hero')).toBe(true);
-  });
-
-  // Non-array stored junk is asserted in the unusable-values loop above.
-});
-
 describe('server persistence', () => {
-  it('patches the saved selection to the creature endpoint under the campaign', () => {
+  it('forwards creature + campaign scope and the selection into the persist lane', () => {
     setAllyList('Hero', ['Mia', 'Bran'], CAMPAIGN);
 
-    // The only assertion here that the store suite cannot make: that this
-    // helper forwards creature + campaign scope and the selection value into
-    // the runtime store's persist lane (scoped PATCH field-merge slice since
-    // the two-tab fix 2026-12-06 — the array replaces wholesale server-side).
+    // The wire shape (URL/method/body envelope) is the store's transport
+    // contract, pinned by runtime/useRuntimeState.core.test.js. What only this
+    // suite can see: the helper hands its OWN arguments to that lane — campaign
+    // and creature in the URL, the selection under the selectedAllies key.
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, opts] = fetchMock.mock.calls[0];
-    expect(url).toBe(
-      `/api/campaigns/${encodeURIComponent(CAMPAIGN)}/${encodeURIComponent('Hero')}`
-    );
-    expect(opts.method).toBe('PATCH');
+    expect(url).toContain(encodeURIComponent(CAMPAIGN));
+    expect(url).toContain(encodeURIComponent('Hero'));
     expect(JSON.parse(opts.body).value.selectedAllies).toEqual(['Mia', 'Bran']);
   });
 });

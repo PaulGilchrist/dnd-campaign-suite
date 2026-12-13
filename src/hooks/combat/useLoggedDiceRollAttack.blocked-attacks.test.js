@@ -1,11 +1,15 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // Owns the blocked-attack lane of createLogAndShow: the real attackBlockers.js
 // unblockers (popup + log content, roll aborted), attacker-side Sanctuary end,
 // Compelled Duel expiry, Resilient Sphere auto-miss, and the starryDragon.js
-// re-exports. cannotAct / isWithinRange gates do NOT live in this lane —
-// they are owned by canTakeAction.js / rangeCheck.js and their own suites.
-// Sibling lane files neuter ./attackBlockers.js and ./handlers/sanctuarySave.js in
-// their mocks, so nothing else exercises these paths for real.
+// roll-matching logic (imported at the source module — starryDragon.js has no
+// suite of its own, and its re-export via useLoggedDiceRollAttack.js has no
+// production consumers). cannotAct / isWithinRange gates do NOT live in this
+// lane — they are owned by canTakeAction.js / rangeCheck.js and their own
+// suites. Sibling lane files neuter ./attackBlockers.js and
+// ./handlers/sanctuarySave.js in their mocks, so nothing else exercises these
+// paths for real. The sixth BLOCKERS entry (Wind Walk) is owned directly by
+// attackBlockers.wind-walk.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/dice/diceRoller.js', () => ({
@@ -162,10 +166,9 @@ import {
     applyMinDamageAdjustment,
 } from './loggedDiceRollUtils.js';
 import { isResilientSphereActive } from '../../services/combat/automation/automationPassives.js';
+import { hasStarryDragonActive, starryDragonAppliesToRoll } from './starryDragon.js';
 import {
     createLogAndShow,
-    hasStarryDragonActive,
-    starryDragonAppliesToRoll,
 } from './useLoggedDiceRollAttack.js';
 import { isForcecageBlocked } from '../../services/automation/handlers/spells/forcecageHandler.js';
 import { isMazeBlocked } from '../../services/automation/handlers/spells/mazeHandler.js';
@@ -333,9 +336,22 @@ describe('createLogAndShow - Compelled Duel attack expiry', () => {
         expect(deps.logEntry).toHaveBeenCalledTimes(1);
     });
 
-    it('is never consulted for non-attack roll types', async () => {
+    it('never runs for non-attack rolls: no duel consultation, no Sanctuary end', async () => {
+        // Arm Sanctuary on the attacker: the attack-only pre-phase gate
+        // (useLoggedDiceRollAttack.js runAttackPrePhase) must keep a check
+        // roll from ending it — and from consulting duel expiry either.
+        getRuntimeValue.mockImplementation((key, prop) => {
+            if (key === 'campaign' && prop === 'targetEffects') {
+                return [{ effect: 'sanctuary', target: 'TestFighter', source: 'Cleric' }];
+            }
+            return null;
+        });
         await createLogAndShow(deps)('Athletics', 3, 'check', {});
+
         expect(checkCompelledDuelAttackExpiry).not.toHaveBeenCalled();
+        expect(endSanctuary).not.toHaveBeenCalled();
+        // The check itself still resolves.
+        expect(rollD20).toHaveBeenCalled();
     });
 });
 

@@ -1,12 +1,16 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // Core Quests-planner behaviors: GM-only gate, header/search/loading/empty
-// states, new/edit modal lifecycle (clean-draft close, form reset), Save
-// gating (blank name, in-flight, failure), save payloads (create + update),
-// list rendering, and the in-flight delete button state.
+// states, clean-draft modal close (Cancel/×), Save gating (blank name,
+// in-flight), save payloads (create + update) with form reset, list
+// rendering + keyboard open, search filter/clear, and the in-flight delete
+// button face.
 // Owned by sibling files — do NOT duplicate here:
 //   duplicate-name guard (live banner + server-400 lane) → Quests.duplicate-name.test.jsx
-//   delete dialog confirm/cancel/failure + close-on-success → Quests.delete-close.test.jsx
+//   delete dialog confirm/cancel/failure + close-on-success + row removal → Quests.delete-close.test.jsx
+//   Escape + backdrop dismiss (clean and dirty draft) → Quests.escape-backdrop-dismiss.test.jsx
 //   409 conflict reload / reload-discard toll → Quests.conflict-reload.test.jsx, Quests.reload-discard-confirm.test.jsx
+//   save-failure face + console census (logError:false wiring, one line per
+//   failure, modal stays open, Save re-armed) → Quests.save-error-single-log.test.jsx, Quests.conflict-reload.test.jsx
 //   SSE list sync → Quests.sse-sync.test.jsx
 //   markdown row preview + 100-char truncation → Quests.preview-markdown.test.jsx
 //   row Show more / Show less toggle → Quests.row-preview-toggle.test.jsx
@@ -74,6 +78,7 @@ function expectFormValues(values) {
 
 const openNewModal = () => fireEvent.click(screen.getByRole('button', { name: /New Quest/ }));
 const openEditModal = (name) => fireEvent.click(screen.getByRole('button', { name: `Edit quest: ${name}` }));
+const searchInput = () => screen.getByRole('textbox', { name: /Search Quests/ });
 
 const DEFAULT_FORM = { name: '', status: 'active', description: '', rewards: '', notes: '' };
 
@@ -110,12 +115,12 @@ describe('Quests', () => {
     expect(screen.queryByRole('button', { name: /New Quest/ })).not.toBeInTheDocument();
   });
 
-  it('renders the header: title, New Quest button, and search input with a real-ellipsis placeholder', () => {
+  it('renders the header (title, New Quest button, search input) and the empty-state message', () => {
     renderWithQuests([]);
     expect(screen.getByRole('heading', { name: /Quests/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /New Quest/ })).toBeInTheDocument();
-    const search = screen.getByRole('textbox', { name: /Search Quests/ });
-    expect(search).toHaveAttribute('placeholder', 'Search Quests…');
+    expect(searchInput()).toHaveAttribute('placeholder', 'Search Quests…');
+    expect(screen.getByText(/No quests yet/)).toBeInTheDocument();
   });
 
   it('shows a loading state whose text carries a real ellipsis, not a literal \\u2026 escape', () => {
@@ -125,26 +130,58 @@ describe('Quests', () => {
     expect(loading.textContent).not.toContain('\\u2026');
   });
 
-  it('shows an empty state when there are no quests', () => {
-    renderWithQuests([]);
-    expect(screen.getByText(/No quests yet/)).toBeInTheDocument();
-  });
+  it('filters by name only (case-insensitive): description-only words match nothing, whitespace is not a query', () => {
+    renderWithQuests([
+      quest({ id: 'quest-1', name: 'Find the Lost Sword', description: 'Search for the sword' }),
+      quest({ id: 'quest-2', name: 'Defeat the Dragon', description: 'Slay the dragon' }),
+    ]);
 
-  it('shows the no-results message with the query, but not for whitespace-only searches', () => {
-    renderWithQuests([quest()]);
+    fireEvent.change(searchInput(), { target: { value: 'dragon' } });
+    expect(screen.getByText('Defeat the Dragon')).toBeInTheDocument();
+    expect(screen.queryByText('Find the Lost Sword')).not.toBeInTheDocument();
 
-    fireEvent.change(screen.getByRole('textbox', { name: /Search Quests/ }), { target: { value: 'dragons' } });
-    expect(screen.getByText(/No quests found matching/).textContent).toContain('dragons');
-
-    fireEvent.change(screen.getByRole('textbox', { name: /Search Quests/ }), { target: { value: '   ' } });
+    // Case-insensitive name match.
+    fireEvent.change(searchInput(), { target: { value: 'find the lost sword' } });
     expect(screen.getByText('Find the Lost Sword')).toBeInTheDocument();
+    expect(screen.queryByText('Defeat the Dragon')).not.toBeInTheDocument();
+
+    // "slay" exists ONLY in a description — if the filter searched
+    // descriptions it would match; the no-results message names the query.
+    fireEvent.change(searchInput(), { target: { value: 'slay' } });
+    expect(screen.getByText(/No quests found matching/).textContent).toContain('slay');
+    expect(screen.queryByText('Defeat the Dragon')).not.toBeInTheDocument();
+
+    // Whitespace-only is not a query: the full list returns.
+    fireEvent.change(searchInput(), { target: { value: '   ' } });
+    expect(screen.getByText('Find the Lost Sword')).toBeInTheDocument();
+    expect(screen.getByText('Defeat the Dragon')).toBeInTheDocument();
     expect(screen.queryByText(/No quests found matching/)).not.toBeInTheDocument();
   });
 
-  it('opens and closes the new-quest modal via Cancel, Close (X), or a pure backdrop click on a clean draft', async () => {
-    renderWithQuests([]);
+  it('shows a clear-search button only with a query and restores all quests when clicked', () => {
+    renderWithQuests([
+      quest({ id: 'quest-1', name: 'Quest One' }),
+      quest({ id: 'quest-2', name: 'Quest Two' }),
+    ]);
 
+    expect(screen.queryByLabelText('Clear search')).not.toBeInTheDocument();
+
+    fireEvent.change(searchInput(), { target: { value: 'one' } });
+    expect(screen.getByLabelText('Clear search')).toBeInTheDocument();
+    expect(screen.getByText('Quest One')).toBeInTheDocument();
+    expect(screen.queryByText('Quest Two')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Clear search'));
+    expect(searchInput().value).toBe('');
+    expect(screen.queryByLabelText('Clear search')).not.toBeInTheDocument();
+    expect(screen.getByText('Quest One')).toBeInTheDocument();
+    expect(screen.getByText('Quest Two')).toBeInTheDocument();
+  });
+
+  it('closes the new-quest modal from a clean draft via Cancel or ×, with no discard toll', async () => {
+    renderWithQuests([]);
     openNewModal();
+    // The Delete button exists only on an existing quest's editor.
     expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
 
     // Clean draft: the discard toll is skipped (resolves silently true); the
@@ -157,16 +194,6 @@ describe('Quests', () => {
 
     openNewModal();
     fireEvent.click(screen.getByLabelText('Close'));
-    await waitFor(() =>
-      expect(screen.queryByRole('heading', { name: 'New Quest' })).not.toBeInTheDocument()
-    );
-
-    // Backdrop close (2026-12-05 planner-dismiss backlog): a full
-    // mousedown+click outside the panel is the third pure alias of ×.
-    openNewModal();
-    const overlay = document.querySelector('.ct-modal-overlay');
-    fireEvent.mouseDown(overlay);
-    fireEvent.click(overlay);
     await waitFor(() =>
       expect(screen.queryByRole('heading', { name: 'New Quest' })).not.toBeInTheDocument()
     );
@@ -227,34 +254,6 @@ describe('Quests', () => {
     expectFormValues(DEFAULT_FORM);
   });
 
-  it('passes logError:false to the funnel — questsService owns the ONE console line per failed leg (improve 2026-12-05 run AS)', () => {
-    renderWithQuests([]);
-    // The shared funnel's own `Failed to save items:` line mislabeled the
-    // quests lane, so the lane silences it: the service logs once with
-    // lane-honest copy ("Error saving quests:", 409 → warn).
-    expect(mockUseQuestsManagement).toHaveBeenCalledWith(
-      'test-campaign',
-      expect.objectContaining({ load: expect.any(Function), save: expect.any(Function) }),
-      { logError: false }
-    );
-  });
-
-  it('keeps the modal open and re-enables save when saving fails, adding no component console line of its own', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    renderWithQuests([], { saveItems: vi.fn().mockRejectedValue(new Error('Save failed')) });
-
-    openNewModal();
-    fillQuestForm({ name: 'New Quest' });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'New Quest' })).toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
-    // The banner owns user feedback; questsService owns the single log line
-    // (pinned in questsService.test.js). The component adds nothing (improve
-    // 2026-12-05 run AS — the old third "Failed to save quest:" line is gone).
-    expect(errorSpy).not.toHaveBeenCalled();
-  });
-
   it('renders each quest row with its name and status pill', () => {
     renderWithQuests([
       quest({ id: 'quest-1', name: 'Find the Lost Sword', status: 'active' }),
@@ -288,44 +287,6 @@ describe('Quests', () => {
     expect(screen.getByRole('heading', { name: 'Edit Quest' })).toBeInTheDocument();
   });
 
-  it('filters quests by name (case-insensitive) and does not search descriptions', () => {
-    renderWithQuests([
-      quest({ id: 'quest-1', name: 'Find the Lost Sword', description: 'Search for the sword' }),
-      quest({ id: 'quest-2', name: 'Defeat the Dragon', description: 'Slay the dragon' }),
-    ]);
-
-    const searchInput = screen.getByRole('textbox', { name: /Search Quests/ });
-
-    fireEvent.change(searchInput, { target: { value: 'dragon' } });
-    expect(screen.getByText('Defeat the Dragon')).toBeInTheDocument();
-    expect(screen.queryByText('Find the Lost Sword')).not.toBeInTheDocument();
-
-    fireEvent.change(searchInput, { target: { value: 'find the lost sword' } });
-    expect(screen.getByText('Find the Lost Sword')).toBeInTheDocument();
-    expect(screen.queryByText('Defeat the Dragon')).not.toBeInTheDocument();
-  });
-
-  it('shows a clear-search button only with a query and restores all quests when clicked', () => {
-    renderWithQuests([
-      quest({ id: 'quest-1', name: 'Quest One' }),
-      quest({ id: 'quest-2', name: 'Quest Two' }),
-    ]);
-
-    const searchInput = screen.getByRole('textbox', { name: /Search Quests/ });
-    expect(screen.queryByLabelText('Clear search')).not.toBeInTheDocument();
-
-    fireEvent.change(searchInput, { target: { value: 'one' } });
-    expect(screen.getByLabelText('Clear search')).toBeInTheDocument();
-    expect(screen.getByText('Quest One')).toBeInTheDocument();
-    expect(screen.queryByText('Quest Two')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByLabelText('Clear search'));
-    expect(searchInput.value).toBe('');
-    expect(screen.queryByLabelText('Clear search')).not.toBeInTheDocument();
-    expect(screen.getByText('Quest One')).toBeInTheDocument();
-    expect(screen.getByText('Quest Two')).toBeInTheDocument();
-  });
-
   it('pre-populates the edit modal with the quest data, shows a Delete button, and uses real-ellipsis placeholders', () => {
     renderWithQuests([
       quest({
@@ -353,7 +314,7 @@ describe('Quests', () => {
     expect(document.body.textContent).not.toContain('\\u2026');
   });
 
-  it('disables the delete button while a delete is in progress and closes the modal after', async () => {
+  it('shows a disabled "Deleting…" face while the delete is in flight, then closes the modal on success', async () => {
     let deleteResolve;
     renderWithQuests([quest({ name: 'Delete Test Quest' })], {
       deleteItem: vi.fn().mockImplementation(() => new Promise((resolve) => { deleteResolve = resolve; })),
@@ -363,7 +324,9 @@ describe('Quests', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
 
     // The footer button arms the shared in-app dialog; the write happens ONLY
-    // after `Yes, Delete Permanently` (QA backlog 2026-11-24).
+    // after `Yes, Delete Permanently` (QA backlog 2026-11-24). The confirm/
+    // cancel/failure faces and row removal live in Quests.delete-close.test.jsx;
+    // this test owns the in-flight disabled face and its success endpoint.
     const dialog = await screen.findByRole('dialog', { name: 'Delete Quest' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete Permanently' }));
     await waitFor(() => expect(screen.getByRole('button', { name: /Deleting/ })).toBeDisabled());

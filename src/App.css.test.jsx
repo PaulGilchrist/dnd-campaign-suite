@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 /**
  * Contract tests for App.css.
  *
@@ -250,7 +250,7 @@ describe('App.css', () => {
     // Backlog 2026-11-12 OP: the class had zero CSS, so the enrichment
     // band never dimmed or blocked the shell and the sidebar stayed
     // clickable over an empty roster.
-    it('covers the whole viewport above every interactive surface', () => {
+    it('blocks the whole viewport above every surface and shows an animated spinner', () => {
       expectStyles('.loading-overlay', {
         position: 'fixed',
         top: '0',
@@ -276,9 +276,7 @@ describe('App.css', () => {
         parseInt(overlay['z-index'], 10),
         'overlay must outrank the 1000-tier modals while busy'
       ).toBeGreaterThanOrEqual(1100);
-    });
 
-    it('shows a centered spinner card with an animated ring', () => {
       expectStyles('.loading-spinner', {
         display: 'flex',
         'align-items': 'center',
@@ -648,7 +646,7 @@ describe('App.css', () => {
   });
 
   describe('campaign tool form fields', () => {
-    it('sizes every field type to its container and keeps field affordances usable', () => {
+    it('sizes every field to its container, keeps affordances usable, and lights focus feedback', () => {
       for (const selector of ['.ct-input', '.ct-textarea', '.ct-select']) {
         expectStyles(`.ct-container ${selector}`, {
           width: '100%',
@@ -662,9 +660,7 @@ describe('App.css', () => {
       expectStyles('.ct-container .ct-required', { color: 'var(--color-error)' });
       expectStyles('.ct-container .ct-textarea', { resize: 'vertical' });
       expectStyles('.ct-container .ct-select', { cursor: 'pointer' });
-    });
 
-    it('highlights focused fields with the primary color and a glow ring', () => {
       for (const selector of ['.ct-input:focus', '.ct-textarea:focus', '.ct-select:focus']) {
         const full = `.ct-container ${selector}`;
         expectStyles(full, { 'border-color': 'var(--color-primary)' });

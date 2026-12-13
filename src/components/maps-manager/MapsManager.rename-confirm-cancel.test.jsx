@@ -1,14 +1,21 @@
-// @maintained-by-ai 2026-11-25
+// @maintained-by-ai 2026-12-13
 // MapsManager.rename-confirm-cancel.test.jsx — backlog 2026-11-24 BA: the
 // toolbar create field (`New map name...`, Enter CREATES) and the row's armed
 // inline rename editor (Enter commits the rename) were two near-identical
 // name-entry affordances — a live self-trap where a rename attempt typed into
-// the toolbar silently created an extra map. The armed editor now carries TWO
-// distinguishing affordances: a distinct placeholder (`Rename to…`) and a
-// Confirm/Cancel button pair replacing the row's plain Rename button while
-// armed. Commit lanes are UNCHANGED: Enter still commits, Confirm rides the
-// same handleRenameSave, Cancel rides the Escape lane (zero writes), and the
-// toolbar Enter-creates semantics are pinned untouched.
+// the toolbar silently created an extra map. This file pins the two legs the
+// fix turned on: the armed editor's DISTINGUISHING affordances (its own
+// `Rename to…` placeholder coexisting with the toolbar's create field, and
+// the row's Rename button swapped for a Confirm/Cancel pair while armed) and
+// the Cancel button's revert-lane contract (Cancel = exactly the Escape/blur
+// lane: the live banner drops, the editor closes, the row's standard buttons
+// return, and NOTHING is written — not even a valid pending value).
+// Trimmed 2026-12-13 to the legs NO sibling pins: the toolbar create-Enter
+// lane and its placeholder are pinned by MapsManager.test.jsx (Create Map
+// Flow), the Enter/Confirm commit lanes by MapsManager.rename-blur-revert
+// .test.jsx (it.each) + MapsManager.rename-aria-label.test.jsx, and the
+// dup-refusal keep-open gate (which the Cancel test below only re-rides as
+// SETUP) by MapsManager.rename-refusal-keeps-open.test.jsx.
 // Harness mirrors MapsManager.rename-cancel-error.test.jsx.
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -30,6 +37,9 @@ vi.mock('../common/Subscriber.jsx', () => ({ default: () => null }));
 
 import * as mapsService from '../../services/maps/mapsService.js';
 
+// Byte-pinned dup copy (unified client+server in 8c9c8f6ca, playbook §46).
+const DUP_COPY = 'A map with that name already exists';
+
 const makeMap = (overrides) => ({
     fileName: 'map1.json',
     name: 'Test Map',
@@ -43,7 +53,7 @@ const twoMaps = () => [
     makeMap({ fileName: 'test-map.json', name: 'Test Map' }),
 ];
 
-describe('MapsManager — armed rename is distinguishable from the toolbar create field', () => {
+describe('MapsManager — armed rename affordances and the Cancel revert lane', () => {
     let props;
 
     beforeEach(() => {
@@ -64,11 +74,14 @@ describe('MapsManager — armed rename is distinguishable from the toolbar creat
         fireEvent.click(screen.getByRole('button', { name: `Rename "${name}"` }));
     };
 
-    it('arming the rename editor renders the distinct placeholder and a Confirm/Cancel pair in place of the row Rename button (criterion 1)', async () => {
+    it('arming the rename editor gives it a distinct placeholder beside the toolbar create field and swaps the row Rename button for Confirm/Cancel', async () => {
         await openRename();
 
+        // The armed input carries its OWN placeholder, coexisting with — and
+        // clearly distinct from — the toolbar's create field (the self-trap).
         const input = screen.getByRole('textbox', { name: 'New name for "Battle Arena"' });
-        expect(input.getAttribute('placeholder')).toBe('Rename to…');
+        expect(input).toHaveAttribute('placeholder', 'Rename to…');
+        expect(screen.getByPlaceholderText('New map name...')).toBeInTheDocument();
 
         // The armed row swaps Rename → Confirm/Cancel.
         expect(screen.getByRole('button', { name: 'Confirm rename for "Battle Arena"' })).toBeInTheDocument();
@@ -79,81 +92,30 @@ describe('MapsManager — armed rename is distinguishable from the toolbar creat
         expect(screen.getByRole('button', { name: 'Rename "Test Map"' })).toBeInTheDocument();
     });
 
-    it('toolbar create field is untouched: placeholder stays "New map name..." and Enter still creates (criterion 2)', async () => {
-        await openRename();
-
-        const createInput = screen.getByPlaceholderText('New map name...');
-        expect(createInput.getAttribute('placeholder')).toBe('New map name...');
-
-        fireEvent.change(createInput, { target: { value: 'Brand New Map' } });
-        fireEvent.keyDown(createInput, { key: 'Enter' });
-
-        await waitFor(() =>
-            expect(mapsService.createMap).toHaveBeenCalledWith('test-campaign', 'Brand New Map', { type: 'indoor' }));
-        // Creating from the toolbar never renames anything.
-        expect(mapsService.renameMap).not.toHaveBeenCalled();
-    });
-
-    it('Enter in the rename input still commits via the rename lane, unchanged (criterion 3)', async () => {
+    it('Cancel rides the revert lane: from a live dup refusal it drops the banner, closes the editor, restores the row buttons, and writes nothing', async () => {
         await openRename();
         const input = screen.getByRole('textbox', { name: 'New name for "Battle Arena"' });
 
-        fireEvent.change(input, { target: { value: 'Renamed Arena' } });
-        fireEvent.keyDown(input, { key: 'Enter' });
-
-        await waitFor(() =>
-            expect(mapsService.renameMap).toHaveBeenCalledWith('test-campaign', 'battle-arena.json', 'Renamed Arena'));
-        expect(mapsService.createMap).not.toHaveBeenCalled();
-    });
-
-    it('Confirm commits exactly like Enter and the row returns to its standard button set (criterion 4)', async () => {
-        await openRename();
-        const input = screen.getByRole('textbox', { name: 'New name for "Battle Arena"' });
-        fireEvent.change(input, { target: { value: 'Renamed Arena' } });
-
-        fireEvent.click(screen.getByRole('button', { name: 'Confirm rename for "Battle Arena"' }));
-
-        await waitFor(() =>
-            expect(mapsService.renameMap).toHaveBeenCalledWith('test-campaign', 'battle-arena.json', 'Renamed Arena'));
-        expect(mapsService.createMap).not.toHaveBeenCalled();
-
-        // Editor closed, plain Rename button back.
-        expect(screen.queryByRole('textbox', { name: 'New name for "Battle Arena"' })).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Rename "Battle Arena"' })).toBeInTheDocument();
-    });
-
-    it('Cancel performs zero writes, closes the editor, and restores the standard row buttons (criterion 4)', async () => {
-        await openRename();
-        const input = screen.getByRole('textbox', { name: 'New name for "Battle Arena"' });
-        fireEvent.change(input, { target: { value: 'Renamed Arena' } });
-
-        fireEvent.click(screen.getByRole('button', { name: 'Cancel rename for "Battle Arena"' }));
-
-        expect(screen.getByText('Battle Arena')).toBeInTheDocument();
-        expect(screen.queryByRole('textbox', { name: 'New name for "Battle Arena"' })).not.toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Rename "Battle Arena"' })).toBeInTheDocument();
-        await waitFor(() => {
-            expect(mapsService.renameMap).not.toHaveBeenCalled();
-            expect(mapsService.createMap).not.toHaveBeenCalled();
-        });
-    });
-
-    it('Cancel after a dup refusal clears the banner like the Escape lane (criterion 4)', async () => {
-        await openRename();
-        const input = screen.getByRole('textbox', { name: 'New name for "Battle Arena"' });
-
-        // Dup commit sets the banner and REFUSES: the editor stays armed with
-        // the pending value (backlog 2026-11-26 refused-keep-open)...
+        // SETUP (gate pinned by MapsManager.rename-refusal-keeps-open.test.jsx):
+        // a dup commit refuses with the banner and KEEPS the editor armed with
+        // the pending value.
         fireEvent.change(input, { target: { value: 'Test Map' } });
         fireEvent.keyDown(input, { key: 'Enter' });
-        await waitFor(() =>
-            expect(screen.getByText('A map with that name already exists')).toBeInTheDocument());
+        await waitFor(() => expect(screen.getByText(DUP_COPY)).toBeInTheDocument());
         expect(input).toHaveValue('Test Map');
 
-        // ...Cancel then closes it with no banner and zero writes.
+        // The pending value is replaced with a VALID one before Cancel: a
+        // Cancel miswired to the commit lane would PUT it here.
+        fireEvent.change(input, { target: { value: 'Renamed Arena' } });
         fireEvent.click(screen.getByRole('button', { name: 'Cancel rename for "Battle Arena"' }));
-        expect(screen.queryByText('A map with that name already exists')).not.toBeInTheDocument();
+
+        // Banner gone, editor closed, the row's standard button set restored...
+        expect(screen.queryByText(DUP_COPY)).not.toBeInTheDocument();
         expect(screen.queryByRole('textbox', { name: 'New name for "Battle Arena"' })).not.toBeInTheDocument();
-        await waitFor(() => expect(mapsService.renameMap).not.toHaveBeenCalled());
+        expect(screen.getByRole('button', { name: 'Rename "Battle Arena"' })).toBeInTheDocument();
+        expect(screen.getByText('Battle Arena')).toBeInTheDocument();
+        // ...and the valid pending value was dropped, not written: zero writes.
+        expect(mapsService.renameMap).not.toHaveBeenCalled();
+        expect(mapsService.createMap).not.toHaveBeenCalled();
     });
 });

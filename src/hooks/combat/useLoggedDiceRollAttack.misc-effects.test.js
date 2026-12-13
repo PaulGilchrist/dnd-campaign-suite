@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // Ownerless minor effects at the createLogAndShow roll seam: Sundering Blow,
 // target-SELF-applied bane branch, Bless attack fold, target-side + attacker-side
 // Lucky feat consumption, Sacred Weapon labelling, maneuver preload, Bardic
@@ -370,6 +370,11 @@ describe('createLogAndShow - Lucky feat consumption', () => {
         const fn = createFn();
         await fn('Longsword', 5, 'attack', { targetName: 'Goblin', forcedMode: 'disadvantage' });
 
+        // The forced press still resolves under its own mode — the "not
+        // consumed" assertion below must not pass vacuously on an aborted roll.
+        expect(defaultDeps.logEntry).toHaveBeenLastCalledWith(expect.objectContaining({
+            mode: 'disadvantage',
+        }));
         expect(setRuntimeValue).not.toHaveBeenCalledWith('Goblin', 'luckyDisadvantageActive', null, 'test-campaign');
     });
 
@@ -482,26 +487,19 @@ describe('createLogAndShow - Bardic Inspiration Defense context', () => {
         expect(setRuntimeValue.mock.calls.filter((call) => typeof call[1] === 'string' && (call[1] === 'biPrompt' || call[1].endsWith('-biPrompt')))).toHaveLength(0);
     });
 
-    it('leaves the defense keys unset when the attack misses (distinct from hit-without-feature => false)', async () => {
-        mockBardicInspiration(true, 'd6', 3);
-        getTargetFromAttacker.mockReturnValue({ name: 'Bard', ac: 25 });
+    it.each([
+        // miss => the on-hit lane never runs, keys stay unset
+        { label: 'unset on a miss', ac: 25, hasDefense: true, dieSize: 'd6', uses: 3, expected: undefined },
+        // hit, but the target has no defense feature => explicit false
+        { label: 'false on a hit with no defense feature', ac: 14, hasDefense: false, dieSize: null, uses: 0, expected: false },
+    ])('bardicInspirationDefense stays $label', async ({ ac, hasDefense, dieSize, uses, expected }) => {
+        mockBardicInspiration(hasDefense, dieSize, uses);
+        getTargetFromAttacker.mockReturnValue({ name: 'Bard', ac });
         const context = attackContext();
         const fn = createLogAndShow(wizardDeps);
         await fn('Fire Bolt', 3, 'attack', context);
 
-        expect(context.bardicInspirationDefense).toBe(undefined);
-    });
-
-    it('sets bardicInspirationDefense to false when the hit target has no defense feature', async () => {
-        mockBardicInspiration(false, null, 0);
-        const context = {
-            targetName: 'Bard',
-            playerStats: { automation: { features: [] } },
-        };
-        const fn = createLogAndShow(wizardDeps);
-        await fn('Fire Bolt', 3, 'attack', context);
-
-        expect(context.bardicInspirationDefense).toBe(false);
+        expect(context.bardicInspirationDefense).toBe(expected);
     });
 });
 

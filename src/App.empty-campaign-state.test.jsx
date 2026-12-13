@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 /**
  * App-level wiring contract for the zero-character empty-state card
  * (backlog UM 2026-11-20, owner doctrine 2026-11-23).
@@ -241,11 +241,12 @@ describe('App - zero-character empty-state card wiring', () => {
     render(<App />);
     await selectCampaign();
 
-    // The card owns the blank stage with NO wizard mounted until an
-    // EXPLICIT press (the full no-auto-open doctrine is pinned in
-    // App.no-auto-wizard.test.jsx).
+    // The stage settles on the card with NO wizard mounted until an EXPLICIT
+    // press (the full no-auto-open doctrine is pinned in
+    // App.no-auto-wizard.test.jsx). findByRole waits out the async character
+    // load instead of assuming one macrotask flush is enough.
+    const card = await screen.findByRole('button', { name: /Add your first character/ });
     expect(screen.queryByTestId('character-wizard')).not.toBeInTheDocument();
-    const card = screen.getByRole('button', { name: /Add your first character/ });
 
     // Pressing the card opens the SAME creation wizard as the sidebar
     // Add Character, and the card steps aside while it is mounted.
@@ -280,11 +281,12 @@ describe('App - zero-character empty-state card wiring', () => {
     render(<App />);
     await selectCampaign();
 
-    // The checklist panel itself is already visible for a seeded campaign…
+    // The checklist panel itself is already visible for a seeded campaign —
+    // both the card's door and the panel's own async seed read settle here…
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Open the starter checklist/ })).toBeInTheDocument();
+      expect(screen.getByText('First session — Thornhollow')).toBeInTheDocument();
     });
-    expect(screen.getByText('First session — Thornhollow')).toBeInTheDocument();
 
     // …dismiss it (per-client UI), and the card's affordance becomes the door.
     fireEvent.click(screen.getByTitle('Dismiss checklist'));

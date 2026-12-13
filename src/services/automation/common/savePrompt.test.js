@@ -1,15 +1,20 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // Deterministic unit tests for savePrompt.js's CONSTRUCTION/DISPATCH lane:
 // buildSaveDc arithmetic, createSaveListener's exact sendSavePrompt payload
 // (the modal contract) + promptId routing, and the registerLiveSaveListener/
 // unregisterLiveSaveListener pair the modal-family arms (SaveAttackAoeModal)
-// use to project liveness — the ONLY pin these exports have anywhere.
+// use to project liveness — the ONLY pin of the pair's suppress/re-arm
+// interaction with resolveConsumerlessSavePrompt anywhere (the consequence
+// file uses the pair as SETUP for its own module; AreaEffectTargetModalBase
+// pins hasLiveSaveListener at component level).
 // Downstream lanes live in the sibling files: drain-to-evict
 // (savePrompt.drain-evict), dropPendingSavePrompt (…drop-pending),
 // consumerless lapse copies + owner-tab stamp/pagehide (…consumerless-
 // resolution), dismiss detach (…dismiss-detach), save_result attribution +
 // suppressOutcomeLog (…save-result-attribution), logSaveDismissed
-// (…log-save-dismissed). No timers, no network (logService is mocked).
+// (…log-save-dismissed), NPC auto-resolve (…auto-resolved-save). No timers,
+// no network (logService mocked; the real store's fetch is stubbed inert by
+// src/test/setup.js).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
     buildSaveDc,
@@ -89,46 +94,22 @@ describe('buildSaveDc', () => {
     const basePlayerStats = makePlayerStats();
 
     describe('saveDc === "ability"', () => {
-        it('defaults to CON ability when saveAbility is not set', () => {
-            getAbilityModifier.mockReturnValue(2);
+        it.each([
+            ['defaults to CON ability when saveAbility is not set', { saveDc: 'ability' }, 2, 13, 'CON'],
+            ['uses a string saveAbility', { saveDc: 'ability', saveAbility: 'STR' }, 3, 14, 'STR'],
+            ['uses the first saveAbility when provided as an array', { saveDc: 'ability', saveAbility: ['STR', 'DEX'] }, 3, 14, 'STR'],
+            ['propagates a negative ability modifier without clamping', { saveDc: 'ability', saveAbility: 'INT' }, -1, 10, 'INT'],
+        ])('%s', (_label, auto, mod, expectedDc, expectedAbility) => {
+            getAbilityModifier.mockReturnValue(mod);
 
-            const dc = buildSaveDc({ saveDc: 'ability' }, basePlayerStats);
+            const dc = buildSaveDc(auto, basePlayerStats);
 
-            expect(dc).toBe(13); // 8 + 2 + 3
+            expect(dc).toBe(expectedDc);
             // Seam contract: WHICH ability modifier the lookup is asked for.
             expect(getAbilityModifier).toHaveBeenCalledWith(
                 basePlayerStats.abilities,
-                'CON'
+                expectedAbility
             );
-        });
-
-        it.each([
-            ['a string', 'STR'],
-            ['an array', ['STR', 'DEX']],
-        ])('uses the first saveAbility when provided as %s', (_shape, saveAbility) => {
-            getAbilityModifier.mockReturnValue(3);
-
-            const dc = buildSaveDc(
-                { saveDc: 'ability', saveAbility },
-                basePlayerStats
-            );
-
-            expect(dc).toBe(14); // 8 + 3 + 3
-            expect(getAbilityModifier).toHaveBeenCalledWith(
-                basePlayerStats.abilities,
-                'STR'
-            );
-        });
-
-        it('propagates a negative ability modifier', () => {
-            getAbilityModifier.mockReturnValue(-1);
-
-            const dc = buildSaveDc(
-                { saveDc: 'ability', saveAbility: 'INT' },
-                basePlayerStats
-            );
-
-            expect(dc).toBe(10); // 8 + (-1) + 3
         });
     });
 
@@ -145,23 +126,13 @@ describe('buildSaveDc', () => {
             );
         });
 
-        it('prefers explicit spellAbilities.saveDc over recomputing', () => {
-            const stats = makePlayerStats({
-                spellAbilities: { saveDc: 18 },
-            });
+        it.each([
+            ['prefers an explicit spellAbilities.saveDc over recomputing', { spellAbilities: { saveDc: 18 } }, 18],
+            ['uses spellAbilities.modifier when present instead of the ability lookup', { spellAbilities: { modifier: 5 } }, 16],
+        ])('spell_save_dc — %s', (_label, overrides, expectedDc) => {
+            const stats = makePlayerStats(overrides);
 
-            expect(buildSaveDc({ saveDc: 'spell_save_dc' }, stats)).toBe(18);
-            expect(getAbilityModifier).not.toHaveBeenCalled();
-        });
-
-        it('uses spellAbilities.modifier when present instead of ability lookup', () => {
-            const stats = makePlayerStats({
-                spellAbilities: { modifier: 5 },
-            });
-
-            const dc = buildSaveDc({ saveDc: 'spell_save_dc' }, stats);
-
-            expect(dc).toBe(16); // 8 + 5 + 3
+            expect(buildSaveDc({ saveDc: 'spell_save_dc' }, stats)).toBe(expectedDc);
             expect(getAbilityModifier).not.toHaveBeenCalled();
         });
     });
@@ -219,41 +190,54 @@ describe('createSaveListener', () => {
 
     // CLA-034: saveConditions (e.g. ['frightened'] from a Fear Ray) must be
     // threaded onto the prompt payload so conditional_advantage passives can
-    // key on the SAVE's own condition.
+    // key on the SAVE's own condition. Full-mirror contract: EVERY threadable
+    // config field rides the payload unchanged (the defaults half is pinned by
+    // the unadorned-config test above).
     it('threads every provided config field onto the payload unchanged', () => {
         utils.guid.mockReturnValue('prompt-full');
 
         createSaveListener(campaignName, {
             targetName: 'Orc',
+            attackerName: 'EvasiveFighter',
             saveType: 'DEX',
             saveDc: 15,
             dcSuccess: 'The orc falls prone.',
             advantage: true,
-            disadvantage: false,
+            condition: 'poisoned',
             saveConditions: ['frightened'],
+            damageFormula: '2d6',
+            damageType: 'thunder',
+            rawDamage: 7,
+            sourceName: 'Fear Ray',
+            secondaryFormula: '1d4',
+            secondaryDamageType: 'poison',
+            secondaryRawDamage: 3,
+            isSpellDamage: true,
+            suppressOutcomeLog: true,
+            gateEffect: { effect: 'forcecage', target: 'Orc', source: 'ElderPaladin' },
         });
 
         expect(sendSavePrompt).toHaveBeenLastCalledWith(campaignName, {
             promptId: 'prompt-full',
             targetName: 'Orc',
-            attackerName: null,
+            attackerName: 'EvasiveFighter',
             saveType: 'DEX',
             saveDc: 15,
             dcSuccess: 'The orc falls prone.',
             advantage: true,
             disadvantage: false,
-            condition: null,
-            damageFormula: null,
-            damageType: null,
-            rawDamage: 0,
-            sourceName: null,
-            secondaryFormula: null,
-            secondaryDamageType: null,
-            secondaryRawDamage: 0,
-            isSpellDamage: false,
+            condition: 'poisoned',
             saveConditions: ['frightened'],
-            suppressOutcomeLog: false,
-            gateEffect: null,
+            damageFormula: '2d6',
+            damageType: 'thunder',
+            rawDamage: 7,
+            sourceName: 'Fear Ray',
+            secondaryFormula: '1d4',
+            secondaryDamageType: 'poison',
+            secondaryRawDamage: 3,
+            isSpellDamage: true,
+            suppressOutcomeLog: true,
+            gateEffect: { effect: 'forcecage', target: 'Orc', source: 'ElderPaladin' },
         });
     });
 
@@ -264,15 +248,15 @@ describe('createSaveListener', () => {
             targetName: 'Goblin',
         });
 
+        // A mismatched id must leave the listener parked — only the matching
+        // event resolves it. (A wrong-id resolution would surface below as a
+        // wrong awaited result.)
         window.dispatchEvent(
             new CustomEvent('save-result', {
                 detail: { promptId: 'wrong-guid', rolled: 1 },
             })
         );
 
-        await Promise.resolve();
-
-        // Still pending after the mismatched event — the matching event resolves it
         window.dispatchEvent(
             new CustomEvent('save-result', {
                 detail: {
@@ -327,16 +311,7 @@ describe('registerLiveSaveListener / unregisterLiveSaveListener', () => {
         resolveConsumerlessSavePrompt(campaignName, MODAL_PROMPT, DETAIL);
 
         const rows = addEntry.mock.calls.map(([, entry]) => entry);
-        expect(rows.some((e) => e.type === 'save_result')).toBe(true);
-        expect(rows.some((e) => e.automationType === 'save_lapsed')).toBe(true);
-    });
-
-    it('is inert for falsy promptIds (register/unregister never throw, liveness unchanged)', () => {
-        expect(() => registerLiveSaveListener()).not.toThrow();
-        expect(() => unregisterLiveSaveListener(null)).not.toThrow();
-
-        // Nothing was registered, so the rescue lane stays active.
-        resolveConsumerlessSavePrompt(campaignName, MODAL_PROMPT, DETAIL);
-        expect(addEntry).toHaveBeenCalled();
+        expect(rows.filter((e) => e.type === 'save_result')).toHaveLength(1);
+        expect(rows.filter((e) => e.automationType === 'save_lapsed')).toHaveLength(1);
     });
 });

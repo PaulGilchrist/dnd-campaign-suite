@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // Deterministic contract test for divineSparkHandler: all seams (runtime store,
 // target resolver, log service) are mocked and Date.now is frozen. The handler
 // is READ-ONLY (pay-at-CONFIRM move, 2026-11-05): it never writes charges and
@@ -179,28 +179,14 @@ describe('divineSparkHandler.handle', () => {
 
   // Pay-at-CONFIRM (2026-11-05): the charge write + ability_use spend log live
   // in DivineSparkModal's branch-confirm. The happy-path handler commits
-  // NOTHING — exact zero censuses across every write/log seam.
-  it('happy path commits nothing: charges read once, target resolved once, zero writes, zero log rows', async () => {
-    useRuntimeState.getRuntimeValue.mockReturnValue(2);
-    targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Ally' } });
-
-    const ps = makePlayerStats();
-    const result = await handle(makeAction(), ps, campaignName, null);
-
-    expect(result.type).toBe('modal');
-    expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([['TestHero', 'channelDivinityCharges']]);
-    expect(targetResolver.resolveTarget.mock.calls).toEqual([[campaignName, 'TestHero']]);
-    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
-    expect(logService.addEntry.mock.calls).toEqual([]);
-  });
-
-  it('returns the full modal payload for default inputs', async () => {
+  // NOTHING — full modal payload plus exact zero censuses across every
+  // write/log seam.
+  it('happy path: full modal payload, charges read once, target resolved once, zero writes, zero log rows', async () => {
     useRuntimeState.getRuntimeValue.mockReturnValue(2);
     targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Ally' } });
 
     const ps = makePlayerStats();
     const action = makeAction();
-
     const result = await handle(action, ps, campaignName, null);
 
     expect(result).toEqual({
@@ -219,6 +205,13 @@ describe('divineSparkHandler.handle', () => {
         wisModifier: 2,
       },
     });
+    // Zero-spend census: the charge key is read exactly once, the target seam
+    // is consulted exactly once, and nothing is written or logged — the spend
+    // happens at DivineSparkModal's branch-confirm, not here.
+    expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([['TestHero', 'channelDivinityCharges']]);
+    expect(targetResolver.resolveTarget.mock.calls).toEqual([[campaignName, 'TestHero']]);
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+    expect(logService.addEntry.mock.calls).toEqual([]);
   });
 
   // resolveSparkCharges precedence: stored value (even above class max) wins;
@@ -270,7 +263,6 @@ describe('divineSparkHandler.handle', () => {
 
       expect(result.type).toBe('modal');
       expect(result.payload.channelDivinityCharges).toBe(expected);
-      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
     });
   });
 

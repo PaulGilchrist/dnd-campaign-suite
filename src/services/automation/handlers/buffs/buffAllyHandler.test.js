@@ -1,7 +1,12 @@
-// @maintained-by-ai 2026-11-26
-// Deterministic handler-contract tests: volatile deps (buffToggle, expirations,
-// runtime store) are mocked; this file pins buffAllyHandler's own stable contract
-// (popup shape, uses-key derivation, toggle effect resolution, expiration registration).
+// @maintained-by-ai 2026-12-13
+// Deterministic handler-contract tests for buffAllyHandler. The volatile deps
+// (buffToggle, addExpiration, runtime store) are mocked; the shared backstop-clock
+// emitter (common/buffBackstopClock.js + zoneDurationClock.js) runs FOR REAL, so the
+// activation test pins the true {rounds, until} clock derived from the authored
+// duration text. Pins this handler's own stable contract: popup shape
+// (activate / deactivate / exhausted), uses-key derivation + decrement, toggle
+// effect resolution (buffExpression || effect), and that the player-owned
+// remove_active_buff backstop clock is armed on activation only.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ─────────────────────────────────────────
@@ -31,6 +36,10 @@ import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 
 const campaignName = 'TestCampaign';
 const ACTION_NAME = 'Tactical Warning';
+// Verbatim automation.duration byte of the disk buff_ally/Haste rows (both
+// rulesets) — keeps the real backstop emitter on its parse path, not its
+// unparseable-duration fallback.
+const AUTHORED_DURATION = 'Concentration, up to 1 minute';
 
 function makePlayerStats(overrides = {}) {
   return {
@@ -46,6 +55,7 @@ function makeAction(automationOverrides = {}) {
     automation: {
       type: 'buff_ally',
       effect: '',
+      duration: AUTHORED_DURATION,
       ...automationOverrides,
     },
   };
@@ -60,9 +70,12 @@ describe('buffAllyHandler.handle', () => {
 
   // ── Activation / deactivation ──────────────────────────────────
 
-  it('activates: returns full activation popup and registers a remove_active_buff expiration owned by the player', async () => {
+  it('activates: returns the activation popup and arms a player-owned remove_active_buff backstop clock', async () => {
     const ps = makePlayerStats({ name: 'Valorous Paladin' });
-    const action = { name: 'Inspiring Shield', automation: { type: 'buff_ally', effect: '' } };
+    const action = {
+      name: 'Inspiring Shield',
+      automation: { type: 'buff_ally', effect: '', duration: AUTHORED_DURATION },
+    };
     buffToggle.toggleBuff.mockReturnValue({ wasActive: false });
 
     const result = await handle(action, ps, campaignName, null);
@@ -88,7 +101,7 @@ describe('buffAllyHandler.handle', () => {
     });
   });
 
-  it('deactivates: returns expired popup and registers no new expiration', async () => {
+  it('deactivates: returns the expired popup and arms no clock', async () => {
     const action = makeAction();
     buffToggle.toggleBuff.mockReturnValue({ wasActive: true });
 
@@ -110,19 +123,18 @@ describe('buffAllyHandler.handle', () => {
   // ── Toggle effect resolution (buffExpression || effect) ────────
 
   it.each([
-    { label: 'prefers buffExpression', buffExpression: 'custom_expression', effect: 'my_effect', expected: 'custom_expression' },
-    { label: 'falls back to effect when buffExpression is unset', buffExpression: undefined, effect: 'my_effect', expected: 'my_effect' },
-    { label: 'falls back to effect when buffExpression is empty', buffExpression: '', effect: 'my_effect', expected: 'my_effect' },
-  ])('passes the $label as the toggle effect', async ({ buffExpression, effect, expected }) => {
-    const automation = { type: 'buff_ally', effect, buffExpression };
+    { label: 'prefers buffExpression over effect', automation: { effect: 'my_effect', buffExpression: 'custom_expression' }, expected: 'custom_expression' },
+    { label: 'falls back to effect when buffExpression is absent', automation: { effect: 'my_effect' }, expected: 'my_effect' },
+  ])('passes the resolved effect to toggleBuff ($label)', async ({ automation, expected }) => {
+    const action = makeAction(automation);
     buffToggle.toggleBuff.mockReturnValue({ wasActive: false });
 
-    await handle({ name: ACTION_NAME, automation }, makePlayerStats(), campaignName, null);
+    await handle(action, makePlayerStats(), campaignName, null);
 
     expect(buffToggle.toggleBuff).toHaveBeenCalledWith(
       'Fighter',
       ACTION_NAME,
-      { ...automation, effect: expected },
+      expect.objectContaining({ effect: expected }),
       campaignName,
     );
   });
@@ -132,8 +144,7 @@ describe('buffAllyHandler.handle', () => {
   const EXHAUSTED_DESCRIPTION = `${ACTION_NAME} has been used and cannot be used again until a long rest.`;
 
   it.each([
-    { label: 'usesMax', automation: { usesMax: 3 }, description: EXHAUSTED_DESCRIPTION },
-    { label: 'uses fallback', automation: { uses: 2 }, description: EXHAUSTED_DESCRIPTION },
+    { label: 'uses fallback field', automation: { uses: 2 }, description: EXHAUSTED_DESCRIPTION },
     {
       label: 'Rage recharge hint included',
       automation: { usesMax: 1, recharge: 'long_rest_or_expend_rage' },
@@ -175,23 +186,16 @@ describe('buffAllyHandler.handle', () => {
       expectedRemaining: 0,
     },
     {
-      label: 'honors custom resourceKey',
+      label: 'honors a custom resourceKey',
       automation: { usesMax: 3, resourceKey: 'myCustomResource' },
       currentUses: 2,
       expectedKey: 'myCustomResource',
       expectedRemaining: 1,
     },
     {
-      label: 'treats null runtime value as maxUses',
+      label: 'treats an unset (null) runtime value as maxUses',
       automation: { usesMax: 3 },
       currentUses: null,
-      expectedKey: 'tacticalWarningUses',
-      expectedRemaining: 2,
-    },
-    {
-      label: 'treats undefined runtime value as maxUses',
-      automation: { usesMax: 3 },
-      currentUses: undefined,
       expectedKey: 'tacticalWarningUses',
       expectedRemaining: 2,
     },

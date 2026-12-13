@@ -1,12 +1,16 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // Live-sync contract for the NPCs manager: every npcs-list-<campaign> SSE
-// frame (per server/routes/npcs.js: created/updated/renamed/deleted/replaced)
-// carries the row mutation (listFrameAdoption contract, improve 2026-12-07)
-// and the mounted list MERGES it — no whole-list re-fetch. Events for other
-// keys are ignored, and merges are skipped while the edit modal is open so a
-// draft in progress is never disturbed — but the missed broadcast is applied
-// on close so a reopened editor never re-seeds a stale row. Connects through
-// the ONE shared SSE client (subscribeToSSE), never a raw EventSource.
+// frame (server/routes/npcs.js publishes created/updated/renamed/deleted/
+// replaced carrying the row mutation — listFrameAdoption contract) MERGES into
+// the mounted list with zero re-fetches, and frames from any other key or
+// campaign are ignored outright. Events are skipped while the edit modal is
+// open so a draft in progress is never disturbed — but the missed broadcast
+// is applied on close (even through the dirty-draft discard toll) so a
+// reopened editor never re-seeds a stale row. Connects through the ONE shared
+// SSE client (subscribeToSSE), never a raw EventSource. Frame-merge semantics
+// themselves are unit-pinned in services/ui/listFrameAdoption.test.js; the
+// skip/close recovery against a REJECTED SAVE lives in
+// NPCs.stale-list-recovery.test.jsx.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import NPCs from './NPCs';
@@ -92,11 +96,12 @@ describe('NPCs live SSE sync', () => {
     expect(capturedHandler).toBeNull();
   });
 
-  it('adopts npcs-list frames for this campaign live, surfacing created and deleted NPCs with zero re-fetches', async () => {
+  it('merges only this campaign\'s npcs-list frames live — created/deleted apply with zero re-fetches, foreign keys and campaigns are ignored', async () => {
     const { findByText } = renderNPCs();
     await findByText('Bardima');
     expect(loadCallCount).toBe(1);
 
+    // This campaign's created frame: the row merges into the mounted list.
     capturedHandler({
       key: 'npcs-list-test-campaign',
       data: { action: 'created', id: 'QA Sync NPC A', row: { name: 'QA Sync NPC A', race: 'Human' } },
@@ -104,23 +109,24 @@ describe('NPCs live SSE sync', () => {
     await findByText('QA Sync NPC A');
     expect(loadCallCount).toBe(1);
 
+    // Foreign frames — another campaign, another list kind, even carrying a
+    // full row payload — never touch this list. (A payload-rich intruder row
+    // is what makes the key guard observable: a rowless frame would be a
+    // no-op merge even if the guard were removed.)
+    capturedHandler({ key: 'npcs-list-other-campaign', data: { action: 'created', id: 'Intruder', row: { name: 'Intruder' } } });
+    capturedHandler({ key: 'maps-list-test-campaign', data: { action: 'created', id: 'Intruder', row: { name: 'Intruder' } } });
+    capturedHandler(null);
+    await findByText('QA Sync NPC A'); // flush any stray update before the absence check
+    expect(screen.queryByText('Intruder')).not.toBeInTheDocument();
+    expect(loadCallCount).toBe(1);
+
+    // The deleted frame retires exactly the addressed row.
     capturedHandler({ key: 'npcs-list-test-campaign', data: { action: 'deleted', id: 'Bardima' } });
     await waitFor(() =>
       expect(screen.queryByLabelText('Edit NPC: Bardima')).not.toBeInTheDocument()
     );
     // Bardima retired, the payload-created row still mounted.
     expect(screen.getByLabelText('Edit NPC: QA Sync NPC A')).toBeInTheDocument();
-    expect(loadCallCount).toBe(1);
-  });
-
-  it('ignores SSE events from other keys/campaigns', () => {
-    renderNPCs();
-    expect(capturedHandler).toBeTypeOf('function');
-
-    capturedHandler({ key: 'npcs-list-other-campaign', data: { action: 'created' } });
-    capturedHandler({ key: 'maps-list-test-campaign', data: { action: 'created' } });
-    capturedHandler(null);
-
     expect(loadCallCount).toBe(1);
   });
 
@@ -132,10 +138,16 @@ describe('NPCs live SSE sync', () => {
     const nameInput = await screen.findByTestId('npc-name-input');
     fireEvent.change(nameInput, { target: { value: 'Draft Name Mid-Edit' } });
 
+    // A broadcast arriving mid-edit is noted, not merged: the draft is
+    // untouched and the row does NOT land in the list behind the editor.
     npcsFixture = [...npcsFixture, { name: 'QA Sync NPC A', race: 'Human' }];
-    capturedHandler({ key: 'npcs-list-test-campaign', data: { action: 'created', name: 'QA Sync NPC A' } });
-
+    capturedHandler({
+      key: 'npcs-list-test-campaign',
+      data: { action: 'created', id: 'QA Sync NPC A', row: { name: 'QA Sync NPC A', race: 'Human' } },
+    });
+    await screen.findByText('Bardima'); // flush, then prove the skip is real
     expect(nameInput.value).toBe('Draft Name Mid-Edit');
+    expect(screen.queryByLabelText('Edit NPC: QA Sync NPC A')).not.toBeInTheDocument();
     expect(loadCallCount).toBe(1);
 
     // Closing consumes the skipped broadcast immediately — the list must never

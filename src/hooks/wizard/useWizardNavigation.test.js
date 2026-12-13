@@ -1,13 +1,19 @@
-// @maintained-by-ai 2026-11-26
-// Contract tests for useWizardNavigation. validateStep is mocked at the module
-// boundary — its own rules are covered in src/config/utils.test.js — and the
-// ruleset walk-skipping (5e skips Background) is covered in WizardStepNumbering.test.jsx.
-// Step enablement semantics: getStepEnabled(N) = every step BEFORE N is valid
-// (validPrefixes[N-1]); steps 8+ (and non-integer steps) fall back to the full
-// chain (isSaveEnabled). IsSaveEnabled has no separate describe: it is the
-// last link of the same prefix chain and is pinned inside these tests.
-// Negative assertions flush microtasks first so they cannot pass off the
-// initial `step2Valid=false` state as the scenario's outcome.
+// @maintained-by-ai 2026-12-13
+// Contract tests for useWizardNavigation: step navigation, isNextDisabled
+// revalidation triggers, and the getStepEnabled/firstInvalidStep/isSaveEnabled
+// prefix chain. validateStep is mocked at the module boundary — its own rules
+// are covered in src/config/utils.test.js — and the ruleset walk-skipping
+// (5e skips Background) is covered in WizardStepNumbering.test.jsx. The
+// blocked-step feedback lane (nextDisabledTitle, the isNextDisabled
+// transition on data fix, and navigateNext handing its errors back with the
+// refusal) is owned by useWizardNavigation.blocked-step-feedback.test.js —
+// not re-pinned here. Step enablement semantics: getStepEnabled(N) = every
+// step BEFORE N is valid (validPrefixes[N-1]); steps 8+ (and non-integer
+// steps) fall back to the full chain (isSaveEnabled). IsSaveEnabled has no
+// separate describe: it is the last link of the same prefix chain and is
+// pinned inside these tests. Negative assertions flush microtasks first so
+// they cannot pass off the initial `step2Valid=false` state as the
+// scenario's outcome.
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useWizardNavigation from './useWizardNavigation.js';
@@ -46,9 +52,6 @@ describe('useWizardNavigation', () => {
     );
   }
 
-  const rerenderWizard = (rerender, formData = formDataWith()) =>
-    rerender({ step: 1, formData, races: mockRacesData, classes: mockClassSubtypes, ruleset: '5e' });
-
   describe('step navigation', () => {
     it('navigateNext returns success and advances one visible step when validation passes', async () => {
       const { result } = renderWizard(1);
@@ -60,21 +63,6 @@ describe('useWizardNavigation', () => {
 
       expect(outcome).toEqual({ success: true, errors: {} });
       expect(result.current.currentStep).toBe(2);
-    });
-
-    it('navigateNext returns failure with the computed errors and stays put when the current step has errors', async () => {
-      validateStep.mockResolvedValue({ name: 'Required field' });
-      const { result } = renderWizard(1);
-
-      let outcome;
-      await act(async () => {
-        outcome = await result.current.navigateNext();
-      });
-
-      // The error object must travel back with the refusal — the wizard
-      // surfaces it inline instead of discarding it (silent-block bug).
-      expect(outcome).toEqual({ success: false, errors: { name: 'Required field' } });
-      expect(result.current.currentStep).toBe(1);
     });
 
     it('starts on the initial step and navigatePrevious walks back, clamping at the first step', () => {
@@ -96,21 +84,6 @@ describe('useWizardNavigation', () => {
   });
 
   describe('isNextDisabled', () => {
-    it('is true while the current step has errors and clears once the data is fixed', async () => {
-      // Data-driven mock: the fix is a formData change (new identity), which
-      // is also what revalidation must key off — no mock swap needed.
-      validateStep.mockImplementation((_step, formData) =>
-        Promise.resolve(formData.name === '' ? { name: 'Required' } : {})
-      );
-      const { result, rerender } = renderWizard(1, formDataWith({ name: '' }));
-      await flush();
-      expect(result.current.isNextDisabled).toBe(true);
-
-      rerenderWizard(rerender, formDataWith({ name: 'Fixed' }));
-      await flush();
-      expect(result.current.isNextDisabled).toBe(false);
-    });
-
     it('revalidates the current step after goToStep changes the step', async () => {
       validateStep.mockImplementation((step) =>
         Promise.resolve(step === 2 ? { alignment: 'Required' } : {})

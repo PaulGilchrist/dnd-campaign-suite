@@ -1,23 +1,30 @@
-// @maintained-by-ai 2026-11-25
+// @maintained-by-ai 2026-12-13
 // ─── Lane: PlayerContextMenu — Item 5 cosmetics section ───────────────────────
-// OWNED here: the ownership/origin GATING of the menu's cosmetics section
-// (GM any token: author rows + cosmetics; visitor own-token: cosmetics only,
-// authoring rows absent — those write the GM-only map doc and must never
-// appear on a visitor tab, bug-visitor-map-token-menu-phantom-authoring;
-// visitor misdirect: nothing renders), the campaignName requirement (writes
-// need the runtime lane — without it the legacy authoring-only face renders,
-// the shape the pre-Item-5 PlayerContextMenu tests pin), the canonical ROW
-// written to the character bucket (always the full { ringColor, hideLabel }
-// shape; active-swatch press clears to null; label toggles), and the
-// keyboard lane (Enter/Space activation, Escape dismiss-zero-write).
-// The Remove/Light/✕ dispatch contract stays in PlayerContextMenu.test.jsx
-// and PlayerContextMenu.light.test.jsx (unmodified — no campaignName ⇒ the
-// authoring-only census renders byte-identically).
+// OWNED here: the ownership/origin GATING of the menu's cosmetics section —
+// four faces of menuModelFor (GM any token: author rows + cosmetics; visitor
+// own-token: cosmetics only, authoring rows absent — those write the GM-only
+// map doc and must never appear on a visitor tab,
+// bug-visitor-map-token-menu-phantom-authoring; visitor foreign token
+// misdirected straight at the menu: nothing renders; no campaignName: the
+// legacy authoring-only face the sibling PlayerContextMenu tests pin) — the
+// canonical ROW written to the character bucket (always the full
+// { ringColor, hideLabel } shape; BOTH clear controls — the active swatch and
+// Default — are the one way home; the label toggles in place keeping the ring
+// field), and the keyboard lane (SwatchOption's LOCAL Enter/Space activation,
+// Escape dismiss-never-activates).
+// NOT OWNED — cited to owner lanes (do not re-cover here): MenuOption's
+// shared Enter/Space seam → ItemContextMenu.keyboard.test.jsx; the PATCH
+// transport itself → useSyncedState.test.js (only the component's lane
+// wiring — right character URL — is pinned here); palette shape +
+// normalizeTokenCosmetics → config/tokenCosmetics.test.js; render consumption
+// of the stored row → Players.cosmetics.test.jsx; Remove/Light/✕ dispatch →
+// PlayerContextMenu.test.jsx + PlayerContextMenu.light.test.jsx (their
+// no-campaignName census renders byte-identically — the authoring-only face).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import PlayerContextMenu from './PlayerContextMenu';
 import { getStore } from '../../hooks/runtime/useRuntimeState.js';
-import { TOKEN_COSMETICS_KEY, TOKEN_PALETTE } from '../../config/tokenCosmetics.js';
+import { TOKEN_COSMETICS_KEY } from '../../config/tokenCosmetics.js';
 
 const CAMPAIGN = 'test-campaign';
 const gridCenterX = (gx) => gx * 40 + 20;
@@ -95,27 +102,25 @@ describe('canonical row writes to the character bucket', () => {
         renderMenu({ isLocalhost: true });
         fireEvent.click(swatchFor('Ember'));
         expect(readRow()).toEqual({ ringColor: 'ember', hideLabel: false });
-        // The write rides the character runtime lane (one scoped PATCH of the
-        // changed field since the two-tab merge fix 2026-12-06).
+        // The write rides the character runtime lane with the campaign +
+        // character threaded (the transport itself is useSyncedState.test.js's
+        // lane — this pins THIS component's wiring onto it).
         expect(fetchMock).toHaveBeenCalledWith(
             `/api/campaigns/${CAMPAIGN}/Thorin`,
             expect.objectContaining({ method: 'PATCH' }),
         );
-        // The pressed swatch now reads active, and the Label row stayed honest.
+        // The pressed swatch now reads active (the row re-reads live truth in
+        // place — the menu stays open), and the Label row stayed honest.
         expect(swatchFor('Ember (selected — press to clear)')).toBeInTheDocument();
     });
 
-    it('pressing the ACTIVE swatch clears back to null (one way home)', () => {
-        getStore('Thorin').set(TOKEN_COSMETICS_KEY, { ringColor: 'violet', hideLabel: false });
+    it.each([
+        ['the active palette swatch', { ringColor: 'violet', hideLabel: false }, 'Violet (selected — press to clear)'],
+        ['the Default swatch', { ringColor: 'gold', hideLabel: false }, 'Default (clear)'],
+    ])('%s clears a stored ring back to null (one way home)', (_label, seed, pressName) => {
+        getStore('Thorin').set(TOKEN_COSMETICS_KEY, seed);
         renderMenu({ isLocalhost: true });
-        fireEvent.click(swatchFor('Violet (selected — press to clear)'));
-        expect(readRow()).toEqual({ ringColor: null, hideLabel: false });
-    });
-
-    it('the Default swatch clears a stored ring', () => {
-        getStore('Thorin').set(TOKEN_COSMETICS_KEY, { ringColor: 'gold', hideLabel: false });
-        renderMenu({ isLocalhost: true });
-        fireEvent.click(swatchFor('Default (clear)'));
+        fireEvent.click(swatchFor(pressName));
         expect(readRow()).toEqual({ ringColor: null, hideLabel: false });
     });
 
@@ -129,13 +134,6 @@ describe('canonical row writes to the character bucket', () => {
         fireEvent.click(screen.getByText('Label: hidden'));
         expect(readRow()).toEqual({ ringColor: 'leaf', hideLabel: false });
     });
-
-    it('every palette entry offers a swatch (single exported constant drives the row)', () => {
-        renderMenu({ isLocalhost: true });
-        for (const { label } of TOKEN_PALETTE) {
-            expect(swatchFor(label)).toBeInTheDocument();
-        }
-    });
 });
 
 describe('keyboard lane', () => {
@@ -145,26 +143,27 @@ describe('keyboard lane', () => {
     });
     afterEach(() => { vi.unstubAllGlobals(); getStore('Thorin').clear(); });
 
-    it('Enter on a focused swatch applies the ring color (same action as click)', () => {
+    // SwatchOption is LOCAL to PlayerContextMenu (a <circle> row is not a
+    // MenuOption), so both activation literals are pinned here — MenuOption's
+    // shared seam is ItemContextMenu.keyboard.test.jsx's lane.
+    it.each(['Enter', ' '])('pressing %s on a focused swatch applies the ring color (same action as click)', (key) => {
         renderMenu({ isLocalhost: true });
         const swatch = swatchFor('Azure');
         swatch.focus();
-        fireEvent.keyDown(swatch, { key: 'Enter' });
+        fireEvent.keyDown(swatch, { key });
         expect(getStore('Thorin').get(TOKEN_COSMETICS_KEY)).toEqual({ ringColor: 'azure', hideLabel: false });
     });
 
-    it('Space on the Label row toggles visibility (MenuOption contract)', () => {
-        renderMenu({ isLocalhost: true });
-        const row = screen.getByRole('menuitem', { name: 'Label: shown' });
-        row.focus();
-        fireEvent.keyDown(row, { key: ' ' });
-        expect(getStore('Thorin').get(TOKEN_COSMETICS_KEY)).toEqual({ ringColor: null, hideLabel: true });
-    });
-
-    it('Escape dismisses via setSelectedPlayer(null) with zero writes', () => {
+    it('Escape from a focused swatch dismisses via setSelectedPlayer(null) and never activates the focused option', () => {
         const setSelectedPlayer = vi.fn();
         renderMenu({ isLocalhost: true, setSelectedPlayer });
-        fireEvent.keyDown(window, { key: 'Escape' });
+        const swatch = swatchFor('Azure');
+        swatch.focus();
+        // The dismiss listener rides window, so a keydown from the focused
+        // row reaches it by bubbling — modal-family law of 3f41dc16b: Escape
+        // routes to the plain close seam, never the focused option (zero
+        // writes), unlike the Enter/Space activation lane above.
+        fireEvent.keyDown(swatch, { key: 'Escape' });
         expect(setSelectedPlayer).toHaveBeenCalledWith(null);
         expect(getStore('Thorin').has(TOKEN_COSMETICS_KEY)).toBe(false);
     });

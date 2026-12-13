@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // MA-0298 (event-bus save-result seam): Arcanaloth Banishing Claw — a failed
 // DC 17 CHA save grants the indefinite Soul Tome te + Incapacitated via
 // soulTomeTrapService; a success grants ZERO trap state yet still pays the
@@ -9,7 +9,11 @@
 // handlePlayerSaveDamage.ma0298-crit-trap.test.js and the pending-shape keys
 // by handlePlayerSaveDamage.pending-data.test.js; the service internals
 // (exact te bytes, logs, turn-END repeat-save escape) by
-// soulTomeTrapService.test.js — never mirrored on this lane.
+// soulTomeTrapService.test.js — never mirrored on this lane. Generic fail-side
+// full damage, non-crit base secondary dice, and the no-grant-on-generic-fail
+// negative live in the base lane (useLoggedDiceRollEventHandlers.test.js) —
+// this file tests trap-arm rows plus ONE byte-inert negative (non-trap row
+// keeps MA-0218 zero-on-success).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../services/rules/effects/expirations.js', () => ({ addExpiration: vi.fn() }));
@@ -172,28 +176,20 @@ describe('MA-0298 save-result seam — crit doubling + Soul Tome trap grant', ()
         expect(grantSoulTomeTrap).not.toHaveBeenCalled();
     });
 
-    it('non-trap row stays byte-inert: MA-0218 zero-on-success and non-crit half-fail base dice, both damage legs still land, no grant', async () => {
-        const pending = { ...clawPending(), soulTomeTrap: null };
-
-        // MA-0218 regression: dc_success none save-damage row stays ZERO on success.
-        getPendingSavePrompt.mockReturnValue(pending);
+    it('non-trap row stays byte-inert: MA-0218 zero-on-success preserved, no grant', async () => {
+        // The MA-0298 unconditional-damage bypass (soulTomeTrap arm) must never
+        // leak to non-trap rows: a dc_success 'none' row WITHOUT the arm still
+        // pays ZERO on success. Generic fail-side full damage, non-crit base
+        // secondary dice, and the no-grant-on-generic-fail negative live in the
+        // base lane (useLoggedDiceRollEventHandlers.test.js) — not re-tested here.
+        getPendingSavePrompt.mockReturnValue({ ...clawPending(), soulTomeTrap: null });
         await fire({ promptId: 'p3', targetName: TARGET, success: true, roll: 19, total: 18, saveBonus: -1, saveType: 'CHA', saveDc: 17, dcSuccess: 'none', rawRolls: [19] });
-
-        // non-crit fail: computeDamageAfterEvasion leg (full 15 on a fail) + base
-        // (undoubled) secondary. No mid-test clear — one ordered census proves
-        // each event dispatched exactly its own primary+secondary pair.
-        getPendingSavePrompt.mockReturnValue({ ...pending, isAutoCrit: false });
-        await fire({ promptId: 'p4', targetName: TARGET, success: false, roll: 5, total: 4, saveBonus: -1, saveType: 'CHA', saveDc: 17, dcSuccess: 'half', rawRolls: [5] });
 
         expect(appliedCensus()).toEqual([
             [TARGET, 0, ['Slashing']],       // MA-0218 zero-on-success preserved
-            [TARGET, 36, ['Psychic']],       // autoCrit row: doubled secondary
-            [TARGET, 15, ['Slashing']],      // non-crit fail: full via evasion leg
-            [TARGET, 18, ['Psychic']],       // base (undoubled) secondary
+            [TARGET, 36, ['Psychic']],       // attack-side crit flag still doubles the secondary
         ]);
         expect(rollExpressionDoubled).toHaveBeenCalledTimes(1);
-        expect(rollExpression).toHaveBeenCalledTimes(1);
-        expect(rollExpression).toHaveBeenCalledWith(SECONDARY);
         expect(grantSoulTomeTrap).not.toHaveBeenCalled();
     });
 });

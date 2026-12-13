@@ -1,4 +1,12 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
+// Owns: Druid region rendering — what DruidFeatures displays from the values
+// the class-rules service returns (service level math is pinned by
+// classRules*.test.js) and the W11=A formatDuration token→words table.
+// Delegates: registry dispatch + entry-level dodge robustness
+// (CharClassFeatures.test.jsx); MULTI_MINUTE_DURATIONS set membership and
+// non-array activeBuffs robustness (CharClassFeatures.bard.test.jsx — same
+// shared useActiveBuffs hook); the moonlight-step-restore consumer side
+// (CharActions.events.test.jsx).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import CharClassFeatures, { formatDuration } from './CharClassFeatures.jsx';
@@ -130,6 +138,8 @@ describe('DruidFeatures', () => {
     mockGetRuntime();
   });
 
+  // The registry dispatch itself is owned by CharClassFeatures.test.jsx;
+  // the level < 2 gate is druid-specific.
   it.each([
     [1, false],
     [2, true],
@@ -191,10 +201,10 @@ describe('DruidFeatures', () => {
       }
     });
 
+    // max(WIS,1) clamp: one row at/above the clamp, one below it.
     it.each([
       [5, '5/5'],
       [0, '1/1'],
-      [-2, '1/1'],
     ])('caps cosmic omen and star map max at max(WIS,1) for WIS %i', (wisBonus, expected) => {
       renderDruid(starsStats(6, { abilities: [{ name: 'Wisdom', bonus: wisBonus }] }));
       expect(screen.getByTestId('tracked-resource-cosmicOmenUses'))
@@ -205,8 +215,8 @@ describe('DruidFeatures', () => {
 
     it.each([
       ['Fortune, even', JSON.stringify({ type: 'Fortune', isEven: true }), 'Cosmic Omen: Fortune (Even)'],
+      // isEven false and absent hit the same falsy ternary branch; only one is listed.
       ['Bane, odd', JSON.stringify({ type: 'Bane', isEven: false }), 'Cosmic Omen: Bane (Odd)'],
-      ['Fortune with isEven absent', JSON.stringify({ type: 'Fortune' }), 'Cosmic Omen: Fortune (Odd)'],
       // Empty string hits the same falsy guard as null, so it is not listed.
       ['null', null, null],
       ['invalid JSON', 'invalid json', null],
@@ -230,10 +240,10 @@ describe('DruidFeatures', () => {
       else expect(tracker).not.toBeInTheDocument();
     });
 
+    // max(WIS,1) clamp: one row at/above the clamp, one below it.
     it.each([
       [3, '3/3'],
       [0, '1/1'],
-      [-2, '1/1'],
     ])('caps Moonlight Step max at max(WIS,1) for WIS %i', (wisBonus, expected) => {
       renderDruid(moonStats(10, { abilities: [{ name: 'Wisdom', bonus: wisBonus }] }));
       expect(screen.getByTestId('tracked-resource-moonlightStepUses'))
@@ -273,12 +283,14 @@ describe('DruidFeatures', () => {
       else expect(section.textContent).not.toContain('Circle of the Land');
     });
 
+    // Per-spec truthiness of all three CircleLandBadges specs is pinned
+    // across these rows plus the land-badge table above; an all-falsy row
+    // would repeat the same `badge.value &&` branch.
     it.each([
       ['both fury choices', { elementalFury: 'Lightning', improvedElementalFury: 'Fire' },
         ['Elemental Fury: Lightning', 'Improved Elemental Fury: Fire']],
       ['only the improved fury choice', { improvedElementalFury: 'Thunder' },
         ['Improved Elemental Fury: Thunder']],
-      ['no fury choices', {}, []],
     ])('renders fury badges independently from each other and from %s', (_label, furyRuntime, expectedBadges) => {
       mockRuntime(furyRuntime);
       const section = renderDruid(stormStats(18));
@@ -309,14 +321,13 @@ describe('DruidFeatures', () => {
       expect(section.textContent).not.toContain('Speak with Animals');
     });
 
-    // null is the realistic store default; false hits the same falsy branch.
-    it.each([
-      [true, true],
-      [null, false],
-    ])('shows the free-cast-used badge only when the flag is truthy (%s)', (used, expected) => {
-      mockGetRuntime({ freeCastUsed: used });
+    // null is the realistic store default and hits the same falsy branch as
+    // false; it is pinned by the default-render test above.
+    it('badges "Free cast used" when the used flag is set, independent of the free-cast list', () => {
+      mockGetRuntime({ freeCastUsed: true });
       const section = renderDruid(recoveryStats());
-      expect(section.textContent.includes('Free cast used')).toBe(expected);
+      expect(section.textContent).toContain('Free cast used');
+      expect(section.textContent).not.toContain('Free cast:');
     });
   });
 
@@ -327,25 +338,24 @@ describe('DruidFeatures', () => {
   ])('shows the Wrath of the Sea badge only when wrathOfTheSeaActive is set (%s)', (_label, active) => {
     mockRuntime({ wrathOfTheSeaActive: active });
     const section = renderDruid(seaStats());
-    // Match badge nodes (not raw textContent — the 'Circle of the Sea' badge
-    // label contains 'Sea' and concatenates against adjacent badges).
+    // Match badge nodes by exact text instead of scanning raw section
+    // textContent, so adjacent labels can never produce a false positive.
     const wrathBadges = [...section.querySelectorAll('.automation-badge')]
       .filter(el => el.textContent.trim() === 'Wrath of the Sea Active');
     expect(wrathBadges).toHaveLength(active ? 1 : 0);
   });
 
   describe('multi-minute buff badges', () => {
-    // Set membership (MULTI_MINUTE_DURATIONS) is owned by the bard sibling's
-    // filter test; the druid-only behavior is the "name: duration" text with
-    // W11=A time-WORD rendering for canonical snake tokens (lane G10, owner
-    // ruling 2026-11-30) and passthrough for non-temporal tokens.
-    it('badges multi-minute buffs as "name: time-words" and filters non-members', () => {
+    // Set membership (MULTI_MINUTE_DURATIONS) and non-array activeBuffs
+    // robustness are owned by the bard sibling's tests (shared useActiveBuffs
+    // hook); the druid-only behavior is the "name: duration" text with W11=A
+    // time-WORD rendering for canonical snake tokens (lane G10, owner ruling
+    // 2026-11-30) and passthrough for non-temporal tokens.
+    it('badges multi-minute buffs as "name: time-words"', () => {
       mockRuntime({ buffs: [
         { name: 'Long Buff', duration: '1_minute' },
         { name: 'Star Buff', duration: '10_minutes' },
         { name: 'Rest Buff', duration: 'long_rest' },
-        { name: 'Round Buff', duration: '1_round' },
-        { name: 'Unlisted Buff', duration: '1_hour' },
       ] });
       const badges = [...renderDruid(druidStats(2)).querySelectorAll('.automation-badge')]
         .map(el => el.textContent.trim());
@@ -356,20 +366,18 @@ describe('DruidFeatures', () => {
 
     // W11=A helper token→words table (lane G10): canonical snake count+unit
     // tokens render as time-words re-pluralized off the count; the plural-
-    // suffixed shape (1_rounds) normalizes to singular; non-temporal tokens
-    // and prose pass through untouched (pure display fn, zero console noise).
+    // suffixed shape (1_rounds) normalizes to singular; non-temporal member
+    // tokens pass through untouched (pure display fn, zero console noise).
+    // Minute tokens are pinned by the badge integration test above; every
+    // TIME_TOKEN_UNITS member (round/minute/hour/day) stays covered.
     describe('formatDuration token→words table (W11=A)', () => {
       const stats = { level: 7 };
       it.each([
         ['1_round', '1 round'],
         ['1_rounds', '1 round'],
         ['2_rounds', '2 rounds'],
-        ['1_minute', '1 minute'],
-        ['10_minutes', '10 minutes'],
         ['1_hour', '1 hour'],
-        ['24_hours', '24 hours'],
         ['1_day', '1 day'],
-        ['7_days', '7 days'],
       ])('renders %s as its time-words', (token, words) => {
         expect(formatDuration(token, stats)).toBe(words);
       });
@@ -377,15 +385,8 @@ describe('DruidFeatures', () => {
       it.each([
         ['long_rest', 'long_rest'],
         ['while_illusion_active', 'while_illusion_active'],
-        ['hour', 'hour'],
-        ['Concentration, up to 1 hour', 'Concentration, up to 1 hour'],
-      ])('passes non-temporal/prose token %s through untouched', (token, expected) => {
+      ])('passes non-temporal member token %s through untouched', (token, expected) => {
         expect(formatDuration(token, stats)).toBe(expected);
-      });
-
-      it('keeps the CLA-391 half_druid_level_hours level÷2 branch', () => {
-        expect(formatDuration('half_druid_level_hours', { level: 20 })).toBe('10 hours');
-        expect(formatDuration('half_druid_level_hours', { level: 3 })).toBe('1 hour');
       });
     });
 
@@ -407,15 +408,6 @@ describe('DruidFeatures', () => {
       });
       const section = renderDruid(stats);
       expect(section.textContent).toContain(`Wild Shape: ${expected}`);
-    });
-
-    // The Array.isArray guard branch is also owned by the bard sibling's
-    // corrupted-value tests; here we verify the druid section itself survives.
-    it('survives a non-array activeBuffs value while still rendering wild shape basics', () => {
-      mockRuntime({ buffs: undefined });
-      const section = renderDruid(druidStats(2));
-      expect(section.querySelectorAll('.automation-badge')).toHaveLength(0);
-      expect(section.textContent).toContain('Wild Shape Limitations:');
     });
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 /**
  * App-level contract for the `map-activate` SSE event (App.jsx →
  * handleMapActivateEvent):
@@ -22,8 +22,9 @@
  *  - Deleting the ACTIVE map from the manager clears the GM tab's armed map
  *    context; deleting a non-active map leaves it armed.
  *  - Events scoped to another campaign and payloads that carry nothing to
- *    arm (null data, empty/null activeMap) are ignored without navigating,
- *    alerting, or crashing.
+ *    arm (null data, empty activeMap) are ignored without navigating,
+ *    alerting, or crashing — and never DISARM an already-armed tab context
+ *    (only an explicit null activeMap is a deactivation).
  *
  * Click-driven map navigation lives in App.map-navigation.test.jsx;
  * waiting-placeholder rendering in App.map-unavailable.test.jsx.
@@ -366,6 +367,12 @@ describe('App - map-activate SSE auto-open', () => {
 
       // The GM tab's own roller context (Initiative → MonsterCardModal
       // mapName/mapData chain) adopted the activated map without any Open.
+      await expectRollerMap('battle-arena');
+
+      // A malformed payload is NOT a deactivation: an empty activeMap must
+      // not disarm the armed context — only an explicit null is one (the
+      // disarm branch gates on `activeMap === null`).
+      await dispatch(activate(''));
       await expectRollerMap('battle-arena');
 
       await dispatch(activate('test-map'));

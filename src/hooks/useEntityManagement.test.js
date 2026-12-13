@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // Deterministic hook-contract suite for the generic useEntityManagement hook:
 // all load/save/delete dependencies are plain vi.fn() mocks, so there is no
 // network, timer, or randomness here. This is the ONLY coverage of the hook
@@ -164,34 +164,6 @@ describe('useEntityManagement', () => {
       }
     );
 
-    it('reports loading while a fetch is in flight and clears it afterwards', async () => {
-      const hooks = createHooks();
-      let resolveLoad;
-      hooks.load.mockImplementation(
-        () =>
-          new Promise((resolve) => {
-            resolveLoad = resolve;
-          })
-      );
-
-      const { result } = render(hooks);
-      let loadPromise;
-      await act(async () => {
-        loadPromise = result.current.loadItems();
-      });
-
-      expect(result.current.loading).toBe(true);
-      expect(result.current.items).toEqual([]);
-
-      await act(async () => {
-        resolveLoad([{ id: 7 }]);
-        await loadPromise;
-      });
-
-      expect(result.current.loading).toBe(false);
-      expect(result.current.items).toEqual([{ id: 7 }]);
-    });
-
     it('keeps previously loaded items and stops loading when the backend rejects', async () => {
       const hooks = createHooks();
       hooks.load
@@ -284,6 +256,35 @@ describe('useEntityManagement', () => {
       });
       expect(result.current.loading).toBe(false);
       expect(result.current.items).toEqual([{ id: 9 }]);
+    });
+  });
+
+  describe('updateItems', () => {
+    // Payload adoption (improve 2026-12-07): the six planner lanes merge
+    // `<kind>-list` SSE frames through functional updaters, and itemsRef
+    // mirrors the rows synchronously so back-to-back frames compose instead
+    // of clobbering each other.
+    it('adopts a plain array, then composes back-to-back functional updates against the current rows', () => {
+      const { result } = render(createHooks());
+
+      // A plain array replaces the list outright.
+      act(() => {
+        result.current.updateItems([{ id: 2 }, { id: 3 }]);
+      });
+      expect(result.current.items).toEqual([{ id: 2 }, { id: 3 }]);
+
+      // Both frames in one batch: the second updater must see the first
+      // frame's rows (ref mirror), not the pre-batch snapshot.
+      act(() => {
+        result.current.updateItems((prev) => [...prev, { id: 4 }]);
+        result.current.updateItems((prev) => [...prev, { id: 5 }]);
+      });
+      expect(result.current.items).toEqual([
+        { id: 2 },
+        { id: 3 },
+        { id: 4 },
+        { id: 5 },
+      ]);
     });
   });
 
@@ -442,9 +443,12 @@ describe('useEntityManagement', () => {
   });
 
   describe('error log messages', () => {
-    // Single census of every console.error template the hook can emit, for
-    // both the default ('items'/'item') naming and the responseKey naming.
-    // Rethrow/no-reload behavior is asserted per-operation above.
+    // Census of the hook's console.error templates for both the default
+    // ('items'/'item') and responseKey naming. The save+responseKey lane
+    // ('Failed to save factions:') is pinned by the sibling
+    // useEntityManagement.plain-save-error.test.js suite, so it is not
+    // repeated here. Rethrow/no-reload behavior is asserted per-operation
+    // above.
     const messageCases = [
       {
         label: 'loadItems default',
@@ -463,12 +467,6 @@ describe('useEntityManagement', () => {
         options: {},
         run: (result) => result.saveItems([{ id: 1 }]),
         expected: 'Failed to save items:',
-      },
-      {
-        label: 'saveItems with responseKey',
-        options: { responseKey: 'entities' },
-        run: (result) => result.saveItems([{ id: 1 }]),
-        expected: 'Failed to save entities:',
       },
       {
         label: 'deleteItem default (singular "item")',

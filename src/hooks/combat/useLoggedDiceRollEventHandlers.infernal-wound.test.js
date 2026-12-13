@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // MA-0367 (PC-target combo save-result seam): Bearded Devil Infernal Glaive —
 // a failed DC 12 CON save inflicts the wound via infernalWoundService; the
 // dc_success:"full" arm keeps the attack damage FULL on BOTH outcomes (the save
@@ -73,6 +73,7 @@ vi.mock('./handlers/damageHandlerUtils.js', () => ({
 }));
 
 import { applyDamageToTarget } from '../../services/rules/combat/applyDamage.js';
+import { setRuntimeValue } from '../runtime/useRuntimeState.js';
 import { getPendingSavePrompt } from '../../services/combat/auras/pendingSaveRegistry.js';
 import { setupEventListeners } from './useLoggedDiceRollEventHandlers.js';
 import { parseInfernalWoundClause } from '../../components/encounter/MonsterCardHelpers.js';
@@ -139,6 +140,7 @@ describe('MA-0367 save-result seam — full damage both legs + wound grant', () 
             campaignName: CAMPAIGN,
             attackerName: DEVIL,
             targetName: TARGET,
+            actionName: GLAIVE_ROW.name,
             // BY-name anchor: 1d10 comes from the disk row through
             // parseInfernalWoundClause — never re-derive it here
             bleedDie: '1d10',
@@ -163,5 +165,11 @@ describe('MA-0367 save-result seam — full damage both legs + wound grant', () 
         expect(grantInfernalWound).not.toHaveBeenCalled();
         expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
         expect(applyDamageToTarget).toHaveBeenCalledWith(expect.anything(), TARGET, 7, ['Slashing'], expect.anything());
+        // tail completion: the null-arm guard must keep handleSaveResult alive
+        // PAST the wound seam. Without this pin the not-called assertion above
+        // passes vacuously if the guard is ever dropped — the TypeError on
+        // `pending.infernalWound.bleedDie` would fire BEFORE the grant call.
+        // lastAttack is the handler's final state write (post-grant).
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack', expect.anything(), CAMPAIGN);
     });
 });

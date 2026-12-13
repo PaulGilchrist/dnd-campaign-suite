@@ -1,18 +1,21 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act, within, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import Notes from './Notes.jsx';
 import { useEntityManagement } from '../../hooks/useEntityManagement.js';
 
 // Notes mounts <Subscriber> (live factions-style list sync). Mock the shared
 // SSE client so this file's afterEach `vi.unstubAllGlobals()` — which also
 // drops setup.js's global EventSource stub — cannot break later mounts.
-// Close/discard lanes live in Notes.close-discard-confirm.test.jsx, 409
-// recovery in Notes.concurrent-save.test.jsx, live sync in
-// Notes.sse-sync.test.jsx; the shared dialog's own focus/Escape/backdrop
-// contract is pinned by common/DeleteConfirmModal.test.jsx. This file owns:
-// list rendering + search, row/dialog title derivation, save gating/payload,
-// and the Notes-side delete wiring.
+// Sibling lanes: ×/Cancel discard toll in Notes.close-discard-confirm.test.jsx,
+// Escape/backdrop dismiss in Notes.escape-backdrop-dismiss.test.jsx, 409
+// surfacing + Reload-list recovery in Notes.concurrent-save.test.jsx and
+// Notes.reload-discard-confirm.test.jsx, save-failure console census in
+// Notes.save-error-single-log.test.jsx, live sync in Notes.sse-sync.test.jsx;
+// the shared dialog's own focus/Escape/backdrop contract is pinned by
+// common/DeleteConfirmModal.test.jsx. This file owns: list rendering + search,
+// row/dialog title derivation, save gating/payload, and the Notes-side delete
+// wiring.
 vi.mock('../../services/ui/sseClient.js', () => ({
   subscribeToSSE: () => () => {},
 }));
@@ -114,8 +117,9 @@ describe('Notes', () => {
 
   describe('row labels', () => {
     // Note rows have no name field: the aria-label (and the delete-confirm
-    // title, tested below) share ONE noteDisplayName derivation — party
-    // location wins, else a markdown-stripped excerpt of the description.
+    // title) share ONE noteDisplayName derivation — party location wins, else
+    // a markdown-stripped excerpt of the description. The row↔dialog
+    // equivalence half of that law is pinned in the "deleting notes" suite.
     it('labels every row "Edit note: <title>" — party location wins, else a markdown-stripped description', () => {
       mockHook({
         items: [
@@ -129,20 +133,6 @@ describe('Notes', () => {
       expect(rows[0]).toHaveAccessibleName('Edit note: Skull Creek Cave');
       // Markdown syntax never leaks into the label.
       expect(rows[1]).toHaveAccessibleName('Edit note: Bold italic strike quote');
-    });
-
-    it('row label title and delete dialog title are derived identically', () => {
-      mockHook({
-        items: [makeNote({
-          description: '## Important Plot Hook\nThe **baron** wants revenge on the guildmasters for the raid on the village',
-        })],
-      });
-      renderNotes();
-      const label = screen.getByRole('button', { name: /^Edit note: / }).getAttribute('aria-label');
-      const title = label.replace(/^Edit note: /, '');
-      openEditNote();
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-      expect(deleteDialog()).toHaveTextContent(title);
     });
   });
 
@@ -234,20 +224,6 @@ describe('Notes', () => {
       renderNotes({ characters });
       openNewNote();
       expect(screen.getByText(String(expectedLevel))).toBeInTheDocument();
-    });
-
-    // Backdrop close (2026-12-05 planner-dismiss backlog): a full
-    // mousedown+click outside the panel is a pure alias of × — a clean draft
-    // closes silently through the shared handleRequestClose await seam.
-    it('closes modal via a pure backdrop click on a clean draft', async () => {
-      renderNotes();
-      openNewNote();
-      const overlay = document.querySelector('.ct-modal-overlay');
-      fireEvent.mouseDown(overlay);
-      fireEvent.click(overlay);
-      await waitFor(() =>
-        expect(screen.queryByRole('heading', { name: 'New Note' })).not.toBeInTheDocument()
-      );
     });
 
     // Validation-by-disable harmonization (improve 2026-11-12 NN backlog):
@@ -357,12 +333,17 @@ describe('Notes', () => {
       expect(confirmSpy).not.toHaveBeenCalled();
     });
 
-    it('derives a plain-text shortened title from a markdown description when party location is empty', () => {
+    it('the dialog names the note with the SAME markdown-stripped, truncated title as the row label', () => {
       armDelete(makeNote({
         description: '## The **Baron** wants revenge on the Emerald Enclave guildmasters for the raid',
       }));
-      // Markdown syntax stripped, newlines collapsed, truncated at 40 chars + ellipsis
-      expect(deleteDialog()).toHaveTextContent('The Baron wants revenge on the Emerald E…');
+      // Shared-title law (noteDisplayName in Notes.jsx): markdown syntax
+      // stripped, newlines collapsed, truncated at 40 chars + ellipsis — and
+      // the row aria-label behind the dialog derives the name identically.
+      const title = 'The Baron wants revenge on the Emerald E…';
+      expect(screen.getByRole('button', { name: /^Edit note: / }))
+        .toHaveAccessibleName(`Edit note: ${title}`);
+      expect(deleteDialog()).toHaveTextContent(title);
     });
 
     it('the Cancel button dismisses the dialog and keeps the note — zero delete, editor intact', () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // App-level wiring tests for the post-rollback carry-over flow.
 //
 // CampaignAdmin's rollback handler writes a 'postRestoreNotice' to sessionStorage
@@ -6,16 +6,20 @@
 // the campaign, land the GM on the Admin view (NOT the character sheet), and
 // show a banner naming the restored snapshot.
 //
-// Unit-level behavior of the same feature is covered elsewhere and is
-// deliberately NOT re-tested here:
+// Unit-level and adjacent behavior of the same feature is covered elsewhere
+// and is deliberately NOT re-tested here:
 // - hooks/ui/usePostRestoreNotice.test.js               → notice parsing/consumption,
-//                                                          consumeRestore gating, banner drop
+//                                                          consumeRestore gating, banner drop,
+//                                                          no-notice-while-no-notice-exists
 // - components/campaign-selection/CampaignSelection.test.jsx → auto-select prop behavior
 // - components/campaign-admin/CampaignAdmin.rollback-upload.test.jsx → writing the notice,
 //                                                          rendering the success banner
+// - App.sheet-deeplink.test.jsx → the plain-boot flow (picker shown, manual
+//   select lands on the character sheet); since the view outlet renders one
+//   exclusive view, that file also pins "normal boot never lands on Admin".
 
-import { render, screen, waitFor, fireEvent, act } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import App from './App.jsx';
 
 import { mockState } from './test/appTestState.js';
@@ -134,8 +138,7 @@ vi.mock('./components/music/MusicPlayer.jsx', async () => {
 
 // CampaignSelection double: auto-selects without a click when App passes
 // autoSelectCampaign (mirrors the real component, verified in its own test
-// file), and still offers a manual select button so the no-notice flow can
-// be exercised end-to-end.
+// file). The plain-boot/manual-select flow is owned by App.sheet-deeplink.test.jsx.
 vi.mock('./components/campaign-selection/CampaignSelection.jsx', async () => {
   const React = await import('react');
   const { mockState } = await import('./test/appTestState.js');
@@ -146,16 +149,7 @@ vi.mock('./components/campaign-selection/CampaignSelection.jsx', async () => {
           onCampaignSelect(autoSelectCampaign, mockState.characters);
         }
       }, [autoSelectCampaign, onCampaignSelect]);
-      return (
-        <div data-testid="campaign-selection">
-          <button
-            data-testid="select-campaign-btn"
-            onClick={() => onCampaignSelect(mockState.campaignName, mockState.characters)}
-          >
-            Select Campaign
-          </button>
-        </div>
-      );
+      return <div data-testid="campaign-selection" />;
     },
   };
 });
@@ -219,10 +213,6 @@ describe('App - post-rollback carry-over', () => {
     sessionStorage.clear();
   });
 
-  afterEach(() => {
-    sessionStorage.clear();
-  });
-
   it('consumes the notice on boot: auto-selects the campaign and lands on the Admin view with the snapshot banner, without a click', async () => {
     writePostRestoreNotice();
 
@@ -246,26 +236,5 @@ describe('App - post-rollback carry-over', () => {
 
     // One-shot: the notice is consumed so a later reload cannot re-trigger it.
     expect(sessionStorage.getItem('postRestoreNotice')).toBeNull();
-  });
-
-  it('normal boot without a notice shows campaign selection; manual select lands on the character sheet, never the restore landing', async () => {
-    render(<App />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId('campaign-selection')).toBeInTheDocument();
-    });
-    expect(screen.queryByTestId('campaign-admin')).not.toBeInTheDocument();
-
-    // A normal manual campaign selection lands on the character sheet with
-    // no admin view and no restored banner.
-    await act(async () => {
-      fireEvent.click(screen.getByTestId('select-campaign-btn'));
-    });
-
-    await waitFor(() => {
-      expect(screen.getByTestId('char-sheet')).toBeInTheDocument();
-    });
-    expect(screen.queryByTestId('campaign-admin')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('admin-restored-banner')).not.toBeInTheDocument();
   });
 });

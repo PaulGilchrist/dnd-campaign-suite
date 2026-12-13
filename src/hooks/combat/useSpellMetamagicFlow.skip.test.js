@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 //
 // SKIP AUTHORITY — metamagic gate lane.
 // Owns the gate → pending (UNPAID) → skip contract for the gated spells below
@@ -12,7 +12,11 @@
 //    Animal Shapes): the handler-guards.test.js guard sweep;
 //  - upcast-level REFUND bytes (CLA-086) on the PAID lane: unit pairs in
 //    useConfirmableFlow.skip-paid-gate.test.js, gate-armed integration in
-//    useSpellMetamagicFlow.cla086-upcast-slot.test.js.
+//    useSpellMetamagicFlow.cla086-upcast-slot.test.js;
+//  - gate ARMING breadth (name → pending<Key> shape/targets/caps): the
+//    gate.test.js registry breadth (+ spellGates.host-audit.test.js for the
+//    Magic Missile producer probe). The per-row not-null check inside the sweep
+//    below is a NON-VACUITY guard for the skip census, not arm-shape coverage.
 //
 // 2026-11-15 INVERSION (bug-revivify-chooser-skip-rollback-inflates-unspent-slot):
 // the old 'refund'/'free' lanes (createSkipHandler logs + rolls back / credits the
@@ -29,8 +33,17 @@
 // unset) early-returns BEFORE addEntry/rollbackSpellSlot, and rollbackSpellSlot's
 // only write channels are setRuntimeValue (slot ledger) and
 // incrementFreeCastResource (free-cast), so these three spies are exhaustive.
-// The no-pending face was dropped from every row (duplicate of the
-// handler-guards.test.js guard sweep, which owns no-pending coverage).
+//
+// 2026-12-13 CONSOLIDATION + DISK AUTHORITY: the 18 per-spell rows shared ONE
+// execution path (createSkipHandler's unpaid branch), so they aggregate into a
+// single offenders-style sweep (the gate.test.js / handler-guards.test.js house
+// pattern — per-row `it`s add count, not confidence; the aggregated failure
+// message still names every offending spell). Spell bytes are now projected
+// from the canonical public/data/spells.json rows: the hand-typed table had
+// drifted from disk/RAW (True Polymorph level 7 vs 9, Magic Missile range
+// 150 ft. vs 120 feet, Pass Without Trace / Barkskin casting times, Hold
+// Monster / Prismatic Spray ranges). The no-pending face stays dropped from
+// every row — handler-guards.test.js owns it.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -235,67 +248,101 @@ function renderFlow() {
 }
 
 // ── Authority table ────────────────────────────────────────────────────────────
-// Levels are RAW, verified against public/data/spells.json (kept for row identity).
-// Every lane is 'clear': a pay-at-confirm chooser skip dismisses with zero writes
-// (2026-11-15 pay-state gate — see file header).
-// Hold Person / Charm Person / Animal Friendship / Animal Shapes are excluded:
-// their gates filter creatures by type and the mock summary carries only goblins.
+// Row identity only. The spell bytes are projected from the canonical disk rows
+// (see diskSpell): the gate lane consumes {name, level, casting_time, range}
+// plus Magic Missile's canonical damage row — deriveMagicMissileDarts THROWS
+// without it (the disk rows are the dart-count authority) — so a hand-typed
+// table could only drift. Hold Person / Charm Person / Animal Friendship /
+// Animal Shapes are excluded: their gates filter creatures by type / ally
+// membership and the mock summary carries only goblins (Animal Shapes' decline
+// face is pinned separately below).
 const skipCases = [
-  { spell: 'Magic Missile', level: 1, time: '1 Action', range: '150 ft.', damage: spells5e.find(s => s.name === 'Magic Missile').damage, pending: 'pendingMagicMissile', handler: 'handleMagicMissileSkip' },
-  { spell: 'Healing Word', level: 1, time: '1 Bonus Action', range: '60 ft.', pending: 'pendingHealingWord', handler: 'handleHealingWordSkip' },
-  { spell: 'Cure Wounds', level: 1, time: '1 Action', range: 'Touch', pending: 'pendingCureWounds', handler: 'handleCureWoundsSkip' },
-  { spell: 'Web', level: 2, time: '1 Action', range: '60 ft.', pending: 'pendingWeb', handler: 'handleWebSkip' },
-  { spell: 'Pass Without Trace', level: 2, time: '1 Bonus Action', range: 'Self', pending: 'pendingPassWithoutTrace', handler: 'handlePassWithoutTraceSkip' },
-  { spell: 'Barkskin', level: 2, time: '1 Bonus Action', range: 'Touch', pending: 'pendingBarkskin', handler: 'handleBarkskinSkip' },
-  { spell: 'Revivify', level: 3, time: '1 Action', range: 'Touch', pending: 'pendingRevivify', handler: 'handleRevivifySkip' },
-  { spell: 'Stinking Cloud', level: 3, time: '1 Action', range: '90 ft.', pending: 'pendingStinkingCloud', handler: 'handleStinkingCloudSkip' },
-  { spell: 'Polymorph', level: 4, time: '1 Action', range: '60 ft.', pending: 'pendingPolymorph', handler: 'handlePolymorphSkip' },
-  { spell: 'Charm Monster', level: 4, time: '1 Action', range: '30 ft.', pending: 'pendingCharmMonster', handler: 'handleCharmMonsterSkip' },
-  { spell: 'Confusion', level: 4, time: '1 Action', range: '90 ft.', pending: 'pendingConfusion', handler: 'handleConfusionSkip' },
-  { spell: 'Greater Restoration', level: 5, time: '1 Action', range: 'Touch', pending: 'pendingGreaterRestoration', handler: 'handleGreaterRestorationSkip' },
-  { spell: 'Hold Monster', level: 5, time: '1 Action', range: '60 ft.', pending: 'pendingHoldMonster', handler: 'handleHoldMonsterSkip' },
-  { spell: 'Globe of Invulnerability', level: 6, time: '1 Action', range: 'Self', pending: 'pendingGlobe', handler: 'handleGlobeSkip' },
-  { spell: 'Prismatic Spray', level: 7, time: '1 Action', range: '60 ft.', pending: 'pendingPrismaticSpray', handler: 'handlePrismaticSpraySkip' },
-  { spell: 'Forcecage', level: 7, time: '1 Action', range: '100 ft.', pending: 'pendingForcecage', handler: 'handleForcecageSkip' },
-  { spell: 'True Polymorph', level: 7, time: '1 Action', range: '30 ft.', pending: 'pendingTruePolymorph', handler: 'handleTruePolymorphSkip' },
-  { spell: 'Antimagic Field', level: 8, time: '1 Action', range: 'Self', pending: 'pendingAntimagicField', handler: 'handleAntimagicFieldSkip' },
+  { spell: 'Magic Missile', pending: 'pendingMagicMissile', handler: 'handleMagicMissileSkip' },
+  { spell: 'Healing Word', pending: 'pendingHealingWord', handler: 'handleHealingWordSkip' },
+  { spell: 'Cure Wounds', pending: 'pendingCureWounds', handler: 'handleCureWoundsSkip' },
+  { spell: 'Web', pending: 'pendingWeb', handler: 'handleWebSkip' },
+  { spell: 'Pass Without Trace', pending: 'pendingPassWithoutTrace', handler: 'handlePassWithoutTraceSkip' },
+  { spell: 'Barkskin', pending: 'pendingBarkskin', handler: 'handleBarkskinSkip' },
+  { spell: 'Revivify', pending: 'pendingRevivify', handler: 'handleRevivifySkip' },
+  { spell: 'Stinking Cloud', pending: 'pendingStinkingCloud', handler: 'handleStinkingCloudSkip' },
+  { spell: 'Polymorph', pending: 'pendingPolymorph', handler: 'handlePolymorphSkip' },
+  { spell: 'Charm Monster', pending: 'pendingCharmMonster', handler: 'handleCharmMonsterSkip' },
+  { spell: 'Confusion', pending: 'pendingConfusion', handler: 'handleConfusionSkip' },
+  { spell: 'Greater Restoration', pending: 'pendingGreaterRestoration', handler: 'handleGreaterRestorationSkip' },
+  { spell: 'Hold Monster', pending: 'pendingHoldMonster', handler: 'handleHoldMonsterSkip' },
+  { spell: 'Globe of Invulnerability', pending: 'pendingGlobe', handler: 'handleGlobeSkip' },
+  { spell: 'Prismatic Spray', pending: 'pendingPrismaticSpray', handler: 'handlePrismaticSpraySkip' },
+  { spell: 'Forcecage', pending: 'pendingForcecage', handler: 'handleForcecageSkip' },
+  { spell: 'True Polymorph', pending: 'pendingTruePolymorph', handler: 'handleTruePolymorphSkip' },
+  { spell: 'Antimagic Field', pending: 'pendingAntimagicField', handler: 'handleAntimagicFieldSkip' },
 ];
+
+// Canonical disk projection of the fields the gate lane consumes. A missing
+// row is a hard drift witness — thrown per row and surfaced by the sweep's
+// offenders list.
+function diskSpell(name) {
+  const row = spells5e.find(s => s.name === name);
+  if (!row) throw new Error(`skip-table drift: ${name} no longer exists in public/data/spells.json`);
+  return {
+    name: row.name,
+    level: row.level,
+    casting_time: row.casting_time,
+    range: row.range,
+    ...(row.damage ? { damage: row.damage } : {}),
+  };
+}
 
 describe('useSpellMetamagicFlow — skip lane authority', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  for (const tc of skipCases) {
-    it(`${tc.spell} skip — clears unpaid: no log, no refund (pay-at-confirm chooser)`, async () => {
-      const { result } = renderFlow();
-      const spell = { name: tc.spell, level: tc.level, casting_time: tc.time, range: tc.range, ...(tc.damage ? { damage: tc.damage } : {}) };
+  // One fresh render per spell: arm its gate, dismiss the armed chooser, census
+  // the writes. Aggregated offenders-style (house pattern) — a shared-factory
+  // regression lists EVERY affected spell in one failure message, while a
+  // per-spell wiring bug (a skip handler bound to the wrong pending type)
+  // leaves that spell's pending armed and fails its row.
+  it('every gated spell — armed unpaid skip clears pending with zero writes (no log, no refund)', async () => {
+    const failures = [];
+    for (const tc of skipCases) {
+      try {
+        vi.clearAllMocks();
+        const { result } = renderFlow();
 
-      // Gate arms pending for the sorcerer — UNPAID (makePending spends nothing).
-      // Non-vacuity: without this the skip census below could pass on never-armed
-      // pending (that face is owned by the handler-guards sweep, not this row).
-      await act(async () => { await result.current.gateMetamagic(spell); });
-      expect(result.current[tc.pending]).not.toBeNull();
+        // Gate arms pending for the sorcerer — UNPAID (makePending spends
+        // nothing). Non-vacuity: without this the skip census could pass on
+        // never-armed pending (arm-shape coverage is gate.test.js's; the
+        // no-pending face is handler-guards.test.js's).
+        await act(async () => { await result.current.gateMetamagic(diskSpell(tc.spell)); });
+        if (result.current[tc.pending] == null) {
+          failures.push(`${tc.spell}: gate did not arm ${tc.pending} — skip census would be vacuous`);
+          continue;
+        }
 
-      // Armed unpaid skip dismisses with a byte-empty write census — nothing was
-      // paid, so nothing is refunded and no cast row is stamped.
-      act(() => { result.current[tc.handler](); });
-      expect(result.current[tc.pending]).toBeNull();
-      expect(addEntry).not.toHaveBeenCalled();
-      expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(incrementFreeCastResource).not.toHaveBeenCalled();
-    });
-  }
+        // Armed unpaid skip dismisses with a byte-empty write census — nothing
+        // was paid, so nothing is refunded and no cast row is stamped.
+        act(() => { result.current[tc.handler](); });
+        if (result.current[tc.pending] != null) failures.push(`${tc.spell}: ${tc.handler} did not clear ${tc.pending}`);
+        if (addEntry.mock.calls.length > 0) failures.push(`${tc.spell}: skip logged ${addEntry.mock.calls.length} entr(ies)`);
+        if (setRuntimeValue.mock.calls.length > 0) failures.push(`${tc.spell}: skip wrote runtime state ${setRuntimeValue.mock.calls.length} time(s)`);
+        if (incrementFreeCastResource.mock.calls.length > 0) failures.push(`${tc.spell}: skip credited the free-cast resource`);
+      } catch (e) {
+        failures.push(`${tc.spell}: threw ${e?.message}`);
+      }
+    }
+    expect(failures, `skip-lane failures:\n${failures.join('\n')}`).toEqual([]);
+  });
 
-  // The flow-level skip census above cannot cover Animal Shapes: its gate filters
-  // by creature TYPE and the combat fixture carries only goblins (the mocked
-  // monsterUtils resolves no beast type), so the gate never arms. This pins that
-  // never-arm face; the un-armed skip no-op is the handler-guards sweep's.
-  it('Animal Shapes never arms without beast targets', async () => {
+  // gateAnimalShapes intersects the ALLY list with board creatures
+  // (spellGates.js) — no monster-type resolution is involved. This file's ally
+  // mock returns only the caster, who is not on the goblin-only board, so the
+  // intersection is empty and the gate declines: an empty beast picker never
+  // opens. The ARM face (ally on board → arms at the CR 4 cap) is
+  // gate.test.js's; the un-armed skip no-op is handler-guards.test.js's.
+  it('Animal Shapes never arms when no ally is on the board', async () => {
     const { result } = renderFlow();
 
-    await act(async () => { await result.current.gateMetamagic({ name: 'Animal Shapes', level: 8, casting_time: '1 Action', range: '30 ft.' }); });
-    // Goblin-only summary: the beast gate resolves zero targets, so nothing is armed.
+    await act(async () => { await result.current.gateMetamagic(diskSpell('Animal Shapes')); });
     expect(result.current.pendingAnimalShapes).toBeNull();
   });
 });

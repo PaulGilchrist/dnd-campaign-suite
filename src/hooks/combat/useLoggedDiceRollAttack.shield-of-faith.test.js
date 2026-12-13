@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // SP-105: the popup/log payload must forward the resolver's authoritative
 // effectiveAc (+2 Shield of Faith, +5 Shield — public/data/spells.json) so
 // computedHit can never flip a resolved MISS into a damage-applying HIT.
@@ -213,6 +213,8 @@ describe('useLoggedDiceRollAttack — SP-105 effective AC forwarding', () => {
         // d20 9 + 3 = 12 would hit base AC 12, but misses folded AC 14 —
         // the miss must be reported with effectiveAc so no HIT can be derived.
         await fn('Slam', 3, 'attack', { targetName: 'Divine_Cleric' });
+        // Defender-scoped lookup: the buff is the target's, never the attacker's.
+        expect(getShieldOfFaithAcBonus).toHaveBeenCalledWith('Divine_Cleric', 'test-campaign');
         const miss = deps.setPopupHtml.mock.calls[0][0];
         expect(miss.targetAc).toBe(12);
         expect(miss.effectiveAc).toBe(14);
@@ -264,7 +266,7 @@ describe('useLoggedDiceRollAttack — SP-105 effective AC forwarding', () => {
         expect(stacked.shieldOfFaithAcBonus).toBe(2);
         expect(stacked.hit).toBe(false);
         // effectiveAc 19 can only be the stacked row (the lone-shield row is 17).
-        expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
+        expect(deps.logEntry).toHaveBeenLastCalledWith(expect.objectContaining({
             type: 'roll',
             rollType: 'attack',
             effectiveAc: 19,
@@ -274,7 +276,7 @@ describe('useLoggedDiceRollAttack — SP-105 effective AC forwarding', () => {
         }));
     });
 
-    it('folds cover bonus into the forwarded effectiveAc', async () => {
+    it('folds cover bonus into the forwarded effectiveAc on popup and log', async () => {
         getShieldOfFaithAcBonus.mockReturnValue(2);
         await fn('Slam', 3, 'attack', { targetName: 'Divine_Cleric', coverAcBonus: 2, coverLevel: 'half' });
 
@@ -282,5 +284,16 @@ describe('useLoggedDiceRollAttack — SP-105 effective AC forwarding', () => {
         expect(popup.effectiveAc).toBe(16);
         expect(popup.coverAcBonus).toBe(2);
         expect(popup.hit).toBe(false);
+
+        // The cover channel rides the log row too — raw targetAc + stated
+        // cover bonus reconciles to the folded effectiveAc on both payloads.
+        expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
+            type: 'roll',
+            rollType: 'attack',
+            targetAc: 12,
+            effectiveAc: 16,
+            coverAcBonus: 2,
+            hit: false,
+        }));
     });
 });

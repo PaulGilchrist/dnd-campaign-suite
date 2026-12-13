@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // Toolbelt dialog (Item 1): checkbox-per-view list seeded from the stored
 // hidden set; optimistic draft behind a benign 600ms network debounce (a
 // click burst coalesces to ONE save carrying the final set; unmount flushes,
@@ -6,13 +6,16 @@
 // ACTIVE state is derived (a manual checkbox move reads Custom the instant
 // it happens); a pill click on the already-active preset is a true no-op
 // (zero save churn — batch-set idempotency); honest success/failure line
-// after the flush; × / Done / Escape / pure-backdrop-close per the kit law.
+// after the flush; kit close wiring (Escape / × / Done / backdrop) proves
+// THIS dialog's onClose + panelSelector hookup only — the dismiss hook's own
+// semantics are unit-tested in src/hooks/ui/useModalDismiss.escape-body-focus
+// .test.jsx.
 import { render, fireEvent, screen, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { TOOLBELT_VIEWS, TOOLBELT_PRESETS } from '../../services/ui/sidebarNav.js';
 import { ToolbeltSettings } from './ToolbeltSettings.jsx';
 
-const PILL_CLICK_WAIT = 650; // > TOOLBELT_PERSIST_DEBOUNCE_MS
+const DEBOUNCE_SETTLE = 650; // > TOOLBELT_PERSIST_DEBOUNCE_MS
 
 const preset = (id) => TOOLBELT_PRESETS.find((p) => p.id === id);
 const checkbox = (label) => screen.getByLabelText(new RegExp(`^${label}$`));
@@ -37,8 +40,7 @@ afterEach(() => vi.useRealTimers());
 describe('ToolbeltSettings — the checkbox list', () => {
   it('renders exactly one checkbox per sidebar view; a TICK means SHOWN, so stored-hidden boxes start unticked', () => {
     open({ hiddenViews: ['music', 'initiative'] });
-    const boxes = document.querySelectorAll('.toolbelt-views input[type="checkbox"]');
-    expect(boxes.length).toBe(TOOLBELT_VIEWS.length);
+    expect(screen.getAllByRole('checkbox').length).toBe(TOOLBELT_VIEWS.length);
     expect(checkbox('Music')).not.toBeChecked();
     expect(checkbox('Initiative')).not.toBeChecked();
     expect(checkbox('Log')).toBeChecked();
@@ -49,7 +51,7 @@ describe('ToolbeltSettings — the checkbox list', () => {
     open({ hiddenViews: [] });
     fireEvent.click(checkbox('Music'));
     expect(onSave).not.toHaveBeenCalled(); // optimistic draft first
-    await act(async () => { vi.advanceTimersByTime(PILL_CLICK_WAIT); });
+    await act(async () => { vi.advanceTimersByTime(DEBOUNCE_SETTLE); });
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledWith(['music']);
     expect(document.querySelector('.toolbelt-status--success')).toHaveTextContent('everyone at this table');
@@ -60,12 +62,12 @@ describe('ToolbeltSettings — the checkbox list', () => {
     fireEvent.click(checkbox('Music'));
     fireEvent.click(checkbox('Log'));
     fireEvent.click(checkbox('Music')); // re-show Music → only Log left hidden
-    await act(async () => { vi.advanceTimersByTime(PILL_CLICK_WAIT); });
+    await act(async () => { vi.advanceTimersByTime(DEBOUNCE_SETTLE); });
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledWith(['campaignLog']);
   });
 
-  it('closing mid-burst FLUSHES the pending write (clicks are deferred, never dropped)', async () => {
+  it('closing mid-burst FLUSHES the pending write (clicks are deferred, never dropped)', () => {
     const utils = open({ hiddenViews: [] });
     fireEvent.click(checkbox('Maps'));
     // The sidebar unmounts the dialog when the GM closes it — the unmount
@@ -83,7 +85,7 @@ describe('ToolbeltSettings — the checkbox list', () => {
       onSave: vi.fn().mockRejectedValue(new Error('Only the GM (localhost) can set the campaign meta')),
     });
     fireEvent.click(checkbox('Music'));
-    await act(async () => { vi.advanceTimersByTime(PILL_CLICK_WAIT); });
+    await act(async () => { vi.advanceTimersByTime(DEBOUNCE_SETTLE); });
     expect(document.querySelector('.toolbelt-status--error')).toHaveTextContent(
       'Save failed: Only the GM (localhost) can set the campaign meta',
     );
@@ -93,7 +95,7 @@ describe('ToolbeltSettings — the checkbox list', () => {
   it('opening and touching NOTHING writes NOTHING (an absent field stays an absent field)', async () => {
     open({ hiddenViews: ['music'] });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    await act(async () => { vi.advanceTimersByTime(PILL_CLICK_WAIT); });
+    await act(async () => { vi.advanceTimersByTime(DEBOUNCE_SETTLE); });
     expect(onSave).not.toHaveBeenCalled();
   });
 });
@@ -112,13 +114,13 @@ describe('ToolbeltSettings — starting-point pills (batch-set, never a mode)', 
         if (hidden.includes(view)) expect(checkbox(boxLabel)).not.toBeChecked();
         else expect(checkbox(boxLabel)).toBeChecked();
       }
-      await act(async () => { vi.advanceTimersByTime(PILL_CLICK_WAIT); });
+      await act(async () => { vi.advanceTimersByTime(DEBOUNCE_SETTLE); });
       expect(onSave).toHaveBeenCalledTimes(1);
       expect(onSave).toHaveBeenCalledWith(hidden);
     },
   );
 
-  it('presets are conveniences: after a pill, one checkbox move DERIVES Custom and keeps every box editable', async () => {
+  it('presets are conveniences: after a pill, one checkbox move DERIVES Custom and keeps every box editable', () => {
     open({ hiddenViews: [] });
     const theaterBtn = screen.getByRole('button', { name: 'Theater of the mind' });
     fireEvent.click(theaterBtn);
@@ -136,36 +138,44 @@ describe('ToolbeltSettings — starting-point pills (batch-set, never a mode)', 
     const pill = screen.getByRole('button', { name: 'Print & real dice' });
     expect(pill).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(pill); // already applied
-    await act(async () => { vi.advanceTimersByTime(PILL_CLICK_WAIT); });
+    await act(async () => { vi.advanceTimersByTime(DEBOUNCE_SETTLE); });
+    expect(onSave).not.toHaveBeenCalled();
+  });
+});
+
+describe('ToolbeltSettings — kit dialog wiring', () => {
+  // The shared useModalDismiss hook carries its own exhaustive unit tests;
+  // what is THIS dialog's to prove is that every close lane reaches ITS
+  // onClose and that its panelSelector ('.ct-modal') matches the rendered
+  // panel. onClose is a prop here (the host decides unmounting), so all
+  // lanes can fire against one mounted dialog.
+
+  it('Escape, the × button and Done all close with no extra write', async () => {
+    const utils = open({ hiddenViews: [] });
+    // Sequential counts pin WHICH lane broke if one stops answering.
+    fireEvent.keyDown(document.querySelector('.ct-modal'), { key: 'Escape' });
+    expect(utils.onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(document.querySelector('.ct-modal-close'));
+    expect(utils.onClose).toHaveBeenCalledTimes(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(utils.onClose).toHaveBeenCalledTimes(3);
+    await act(async () => { vi.advanceTimersByTime(DEBOUNCE_SETTLE); });
     expect(onSave).not.toHaveBeenCalled();
   });
 
-});
-
-describe('ToolbeltSettings — kit dialog behaviour', () => {
-  it.each([['close button', () => fireEvent.click(document.querySelector('.ct-modal-close'))],
-    ['Done', () => fireEvent.click(screen.getByRole('button', { name: 'Done' }))],
-    ['Escape', () => fireEvent.keyDown(document.querySelector('.ct-modal'), { key: 'Escape' })],
-    ['pure backdrop click', () => {
-      const overlay = document.querySelector('.ct-modal-overlay');
-      fireEvent.mouseDown(overlay);
-      fireEvent.click(overlay);
-    }]])(
-    'closes via the %s lane with no extra write',
-    async (_label, actClose) => {
-      const utils = open({ hiddenViews: [] });
-      actClose(utils);
-      expect(utils.onClose).toHaveBeenCalled();
-      expect(onSave).not.toHaveBeenCalled();
-    },
-  );
-
-  it('a click INSIDE the panel never dismisses', () => {
+  it('backdrop: a pure overlay click closes, a click INSIDE the panel never does — no extra write', async () => {
     const utils = open({ hiddenViews: [] });
     const overlay = document.querySelector('.ct-modal-overlay');
-    fireEvent.mouseDown(overlay);
+    // Inside-panel press+click bubbles to the overlay handler but must not
+    // dismiss (this also proves the hook's panel selector matches THIS panel).
+    fireEvent.mouseDown(document.querySelector('.toolbelt-intro'));
     fireEvent.click(document.querySelector('.toolbelt-intro'));
     expect(utils.onClose).not.toHaveBeenCalled();
+    fireEvent.mouseDown(overlay);
+    fireEvent.click(overlay);
+    expect(utils.onClose).toHaveBeenCalledTimes(1);
+    await act(async () => { vi.advanceTimersByTime(DEBOUNCE_SETTLE); });
+    expect(onSave).not.toHaveBeenCalled();
   });
 
   it('is a labelled modal the whole table can trust: dialog role + campaign-wide copy', () => {

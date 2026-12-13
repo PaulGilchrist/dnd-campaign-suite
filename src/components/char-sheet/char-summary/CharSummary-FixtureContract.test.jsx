@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 //
 // CharSummary-FixtureContract — render-lane counterpart of the contract suite
 // embedded in CharSummary.test-mocks.test.jsx. That fixture module must stay
@@ -13,12 +13,12 @@
 //     fixture unchanged hardcode this baseline.
 //     (Name header → CharSummary-Display.test.jsx; subtitle fallbacks and
 //     null-list guards → same file; both render this same fixture.)
-//   - Opening the XP modal via the clickable subtitle suffix + its "Current:"
-//     display, and the fact that the milestone checkbox mutates the
-//     PASSED-OBJECT in place (handleXpModeToggle): consumers must hand in a
-//     spread copy (CharSummary-XPModes.test.jsx delegates these pins here — its
-//     toggle coverage uses fresh copies, so fixture-poisoning is pinned only
-//     here; modal math and suffix-switching stay there).
+//   - The fact that the milestone checkbox mutates the PASSED-OBJECT in place
+//     (handleXpModeToggle): consumers must hand in a spread copy, so
+//     fixture-poisoning is pinned only here. The toggle's runtime-store write
+//     and the modal's "Current:" display are pinned in
+//     CharSummary-XPModes.test.jsx (its milestone→experience toggle row
+//     asserts the identical setRuntimeValue call) — not restated here.
 //
 // NOT owned here (delegated):
 //   - Calc lane + shape guards ......... CharSummary.test-mocks.test.jsx
@@ -32,7 +32,6 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import '@testing-library/jest-dom';
 import CharSummary from './CharSummary.jsx';
-import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { getActiveBuffs } from '../../../services/combat/buffs/buffService.js';
 import { mockPlayerStats, mockCampaignName } from './CharSummary.test-mocks.test.jsx';
 
@@ -172,20 +171,20 @@ describe('untouched fixture renders the default sheet', () => {
 // place, so passing the shared fixture directly would poison it for every
 // later consumer. Consumers (CharSummary-XPModes) spread a fresh copy; this
 // pin fails loudly if the mutate-in-place contract ever regresses.
-// (Modal math and suffix-switching on toggle → CharSummary-XPModes.)
+// (Modal open/contents, suffix-switching and the store write for the same
+// toggle → CharSummary-XPModes.)
 // ---------------------------------------------------------------------------
 describe('milestone checkbox mutation cannot poison the shared fixture', () => {
-    it('flips the spread copy in place and writes the mode to the store, leaving the shared fixture at milestone', () => {
+    it('the milestone toggle mutates the handed-in copy in place, leaving the shared fixture at milestone', () => {
         const copy = { ...mockPlayerStats };
         renderFixture(copy);
 
+        // Opening via the milestone suffix; the checkbox query below throws if
+        // the modal never opened, so no separate "Current:" pin is needed here.
         fireEvent.click(screen.getByText(XP_SUFFIX));
-        expect(screen.getByText(`Current: ${mockPlayerStats.xp.toLocaleString()} XP`)).toBeInTheDocument();
-
         fireEvent.click(screen.getByRole('checkbox', { name: /milestone leveling/i }));
 
         expect(copy.xpMode).toBe('experience');
         expect(mockPlayerStats.xpMode).toBe('milestone');
-        expect(setRuntimeValue).toHaveBeenCalledWith(mockPlayerStats.name, 'xpMode', 'experience', mockCampaignName);
     });
 });

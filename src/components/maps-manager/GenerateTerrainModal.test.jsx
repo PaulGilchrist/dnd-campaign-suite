@@ -1,14 +1,18 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-13
 // GenerateTerrainModal.test.jsx — modal-WIRING pins for the terrain twin.
-// Ownership lines (2026-11-26 maintenance, mirroring GenerateDungeonModal):
+// Ownership lines (2026-12-13 maintenance, mirroring GenerateDungeonModal):
 //  - grid/seed value-space is pinned in gridInput.test.js / seedInput.test.js;
-//    these tests only sample one out-of-range value plus the blank-field
-//    (Number('') === 0) nuance to prove the modal's block-and-recover wiring.
+//    these tests only sample the modal-level faces: the 30–150 bounds copy in
+//    the block banner, the blank-field (Number('') === 0) nuance, and one
+//    non-numeric-seed block-and-recover row — proving the modal's block wiring.
 //  - the body-targeted Escape rescue lane and once-only firing are pinned in
 //    useModalDismiss.escape-body-focus.test.jsx; here we only prove THIS modal
 //    attaches the handlers and feeds `disabled: generating` into them.
 //  - twin class/copy parity (seed placeholder, shared tokens) lives in
 //    generateModalParity.test.js.
+//  - the create-body row table is the single contract for the effective-
+//    options document: untouched defaults, typed grid+seed, name trimming, the
+//    maximum-boundary (150) unclamped pass, and seed "0" fidelity.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import GenerateTerrainModal from './GenerateTerrainModal.jsx';
@@ -76,14 +80,14 @@ describe('GenerateTerrainModal', () => {
   // Rendering
   // -------------------------------------------------------------------------
   describe('rendering', () => {
-    it('renders title, labelled fields, default grid size, hex count hint, note copy, and action buttons', () => {
+    // Smoke only: the hex-count hint has its own behavioural test below, and
+    // the static note copy is not a contract worth pinning.
+    it('renders title, labelled fields, default grid size, and action buttons', () => {
       render(<GenerateTerrainModal {...props} />);
       expect(screen.getByRole('heading', { name: 'Generate Terrain Map' })).toBeInTheDocument();
       expect(screen.getByLabelText(/Map Name/)).toBeInTheDocument();
       expect(screen.getByLabelText(/Seed/)).toBeInTheDocument();
       expect(screen.getByLabelText(/Grid Size/)).toHaveValue(30);
-      expect(screen.getByText(/30 hexes/)).toBeInTheDocument();
-      expect(screen.getByText(/fractal noise/)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
       expect(getGenerateButton()).toBeInTheDocument();
     });
@@ -93,7 +97,7 @@ describe('GenerateTerrainModal', () => {
       expect(screen.getByLabelText(/Map Name/)).toHaveValue('My Terrain');
     });
 
-    it('updates the hex count hint when the grid size changes', () => {
+    it('updates the hex count hint with the grid size (default 30 → 780 total)', () => {
       render(<GenerateTerrainModal {...props} />);
       expect(screen.getByText(/780 hexes/)).toBeInTheDocument();
       setGridSize('50');
@@ -107,28 +111,28 @@ describe('GenerateTerrainModal', () => {
   // these prove THIS modal wires the handlers.
   // -------------------------------------------------------------------------
   describe('dismissal wiring (useModalDismiss lane)', () => {
-    it('closes via Cancel and a pure backdrop click, not a panel click, without creating a map', () => {
+    it('Cancel, a pure backdrop click and Escape close; a panel click does not; nothing creates a map', () => {
       render(<GenerateTerrainModal {...props} />);
       const panel = document.querySelector('.maps-manager-modal');
       const overlay = panel.closest('.maps-manager-modal-overlay');
 
+      // A click that starts inside the panel must never dismiss.
       fireEvent.mouseDown(panel);
       fireEvent.click(panel);
       expect(props.onClose).not.toHaveBeenCalled();
 
+      // A mousedown+click fully on the backdrop dismisses.
       fireEvent.mouseDown(overlay);
       fireEvent.click(overlay);
       expect(props.onClose).toHaveBeenCalledTimes(1);
 
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
       expect(props.onClose).toHaveBeenCalledTimes(2);
-      expect(mapsServiceMocks.createMap).not.toHaveBeenCalled();
-    });
 
-    it('Escape on the overlay closes', () => {
-      render(<GenerateTerrainModal {...props} />);
-      fireEvent.keyDown(document.querySelector('.maps-manager-modal-overlay'), { key: 'Escape' });
-      expect(props.onClose).toHaveBeenCalledTimes(1);
+      fireEvent.keyDown(overlay, { key: 'Escape' });
+      expect(props.onClose).toHaveBeenCalledTimes(3);
+
+      expect(mapsServiceMocks.createMap).not.toHaveBeenCalled();
     });
 
     it('Escape is inert while a generation is in flight, then the map still closes cleanly', async () => {
@@ -151,10 +155,6 @@ describe('GenerateTerrainModal', () => {
   // Generation flow
   // -------------------------------------------------------------------------
   describe('generation flow', () => {
-    // docSeed = the seed the generator reports back, which must land in the
-    // created map document (criteria 4/5: reproducible from disk).
-    const untouched = { name: 'Test', gridSize: 30, seed: undefined, docSeed: 98765 };
-
     it('enables Generate only when the map name has non-whitespace content', () => {
       render(<GenerateTerrainModal {...props} />);
       expect(getGenerateButton()).toBeDisabled();
@@ -167,12 +167,18 @@ describe('GenerateTerrainModal', () => {
     // Full create-body contract (UF backlog 2026-11-12): the document carries
     // the EFFECTIVE options — mode + typed grid + the generator's effective
     // seed (the random draw when the field was blank, echoed as docSeed) —
-    // and success notifies onMapCreated before closing. The untouched case
-    // doubles as the minimum-boundary (30) unclamped pass.
+    // and success notifies onMapCreated before closing. The row table also
+    // owns the retired-clamp faces: the untouched case is the minimum-
+    // boundary (30) unclamped pass, the 150 row the maximum one (the old
+    // silent clamp landed a different size than the hint promised), and the
+    // seed "0" row proves a falsy typed seed is honoured verbatim (the old
+    // `parseInt(seed) || undefined` silently random-ized it).
     it.each([
-      ['untouched defaults', {}, untouched],
+      ['untouched defaults', {}, { name: 'Test', gridSize: 30, seed: undefined, docSeed: 98765 }],
       ['typed grid size and seed', { gridSize: '50', seed: '42' }, { name: 'Test', gridSize: 50, seed: 42, docSeed: 42 }],
-      ['whitespace trimmed from the name', { name: '  Trimmed  ' }, { ...untouched, name: 'Trimmed' }],
+      ['whitespace trimmed from the name', { name: '  Trimmed  ' }, { name: 'Trimmed', gridSize: 30, seed: undefined, docSeed: 98765 }],
+      ['maximum boundary 150 unclamped', { gridSize: '150' }, { name: 'Test', gridSize: 150, seed: undefined, docSeed: 98765 }],
+      ['seed "0" honoured, not dropped', { seed: '0' }, { name: 'Test', gridSize: 30, seed: 0, docSeed: 0 }],
     ])('passes %s through to terrain generation and createMap, then notifies and closes', async (_label, inputs, expected) => {
       generateWith(inputs);
       await waitFor(() => {
@@ -200,8 +206,9 @@ describe('GenerateTerrainModal', () => {
     // The silent clamp (Math.max(30, ...)) is retired (TE backlog 2026-11-12):
     // a bad grid BLOCKS with a persistent inline error, exactly like the
     // dungeon twin. The full value-space (101, 45.5, NaN) is pinned in
-    // gridInput.test.js; these two sample the modal wiring: out-of-range and
-    // the blank field (React-19: Number('') === 0) that used to slip past.
+    // gridInput.test.js; these two sample the modal wiring: out-of-range
+    // (whose banner copy also pins THIS modal's 30–150 bounds) and the blank
+    // field (React-19: Number('') === 0) that used to slip past.
     it.each(['20', ''])(
       'blocks grid size "%s" with an inline error and no map created, modal stays open',
       async (typed) => {
@@ -219,25 +226,6 @@ describe('GenerateTerrainModal', () => {
         expect(screen.getByLabelText(/Grid Size/)).toHaveValue(Number(typed));
       },
     );
-
-    // The maximum boundary passes through UNCLAMPED — the stored gridSize
-    // equals what was typed (no silent 30-grid surprise). The minimum (30)
-    // unclamped face is the untouched-defaults case above; the error→fix→
-    // success recovery face is pinned by the seed-gate test below.
-    it('passes the boundary grid size 150 through unclamped', async () => {
-      generateWith({ gridSize: '150' });
-      await waitFor(() => {
-        expect(terrainMocks.generateHexTerrain).toHaveBeenCalledWith(
-          expect.objectContaining({ gridSize: 150 }),
-        );
-        expect(mapsServiceMocks.createMap).toHaveBeenCalledWith('test-campaign', 'Test',
-          expect.objectContaining({
-            gridSize: 150,
-            generationOpts: expect.objectContaining({ gridSize: 150 }),
-          }));
-      });
-      expect(screen.queryByText(GRID_BANNER)).not.toBeInTheDocument();
-    });
 
     // TE backlog 2026-11-12: editing any of the three fields clears a stale
     // banner so it never lingers beside now-valid inputs mid-form.
@@ -257,45 +245,32 @@ describe('GenerateTerrainModal', () => {
       expect(screen.queryByText(GRID_BANNER)).not.toBeInTheDocument();
     });
 
-    // Criterion 3: seed "0" must drive the generator and be stored verbatim —
-    // the old `parseInt(seed) || undefined` silently random-ized it.
-    it('honours seed "0" through generation and into the map document', async () => {
-      generateWith({ seed: '0' });
+    // Criterion 2 (seedInput.test.js owns the value-space; this one row
+    // samples the modal wiring): a non-numeric seed blocks with a persistent
+    // inline error (no silent random fallback) and a fixed seed then
+    // generates, notifies and closes — the recovery face shared by both gates.
+    it('blocks a non-numeric seed with an inline error and recovers after a fix', async () => {
+      generateWith({ seed: 'abc' });
+
+      const error = await screen.findByText(SEED_BANNER);
+      expect(error).toHaveClass('maps-manager-error');
+      expect(terrainMocks.generateHexTerrain).not.toHaveBeenCalled();
+      expect(mapsServiceMocks.createMap).not.toHaveBeenCalled();
+      expect(props.onMapCreated).not.toHaveBeenCalled();
+      expect(props.onClose).not.toHaveBeenCalled();
+      expect(screen.getByDisplayValue('abc')).toBeInTheDocument();
+      expect(getGenerateButton()).toBeEnabled();
+
+      setSeed('7');
+      clickGenerate();
       await waitFor(() => {
-        expect(terrainMocks.generateHexTerrain).toHaveBeenCalledWith({ gridSize: 30, seed: 0 });
-        expect(mapsServiceMocks.createMap).toHaveBeenCalledWith('test-campaign', 'Test',
-          expect.objectContaining({ seed: 0 }));
+        expect(terrainMocks.generateHexTerrain).toHaveBeenCalledWith(
+          expect.objectContaining({ seed: 7 }),
+        );
+        expect(props.onMapCreated).toHaveBeenCalledTimes(1);
+        expect(props.onClose).toHaveBeenCalledTimes(1);
       });
     });
-
-    // Criterion 2 (seedInput.js owns the value-space; these two sample it):
-    // a non-numeric seed blocks with a persistent inline error (no silent
-    // random fallback) and a fixed seed then generates and closes — the
-    // recovery face shared by both gates.
-    it.each(['abc', '4.5'])(
-      'blocks seed "%s" with an inline error, no map created, and recovers after a fix',
-      async (typedSeed) => {
-        generateWith({ seed: typedSeed });
-
-        const error = await screen.findByText(SEED_BANNER);
-        expect(error).toHaveClass('maps-manager-error');
-        expect(terrainMocks.generateHexTerrain).not.toHaveBeenCalled();
-        expect(mapsServiceMocks.createMap).not.toHaveBeenCalled();
-        expect(props.onMapCreated).not.toHaveBeenCalled();
-        expect(props.onClose).not.toHaveBeenCalled();
-        expect(screen.getByDisplayValue(typedSeed)).toBeInTheDocument();
-        expect(getGenerateButton()).toBeEnabled();
-
-        setSeed('7');
-        clickGenerate();
-        await waitFor(() => {
-          expect(terrainMocks.generateHexTerrain).toHaveBeenCalledWith(
-            expect.objectContaining({ seed: 7 }),
-          );
-          expect(props.onClose).toHaveBeenCalledTimes(1);
-        });
-      },
-    );
 
     it('disables both buttons and shows Generating... while createMap is pending', async () => {
       let resolveCreate;
@@ -309,6 +284,7 @@ describe('GenerateTerrainModal', () => {
 
       resolveCreate({});
       await waitFor(() => {
+        expect(props.onMapCreated).toHaveBeenCalledTimes(1);
         expect(props.onClose).toHaveBeenCalledTimes(1);
       });
     });
@@ -318,6 +294,9 @@ describe('GenerateTerrainModal', () => {
   // Error handling
   // -------------------------------------------------------------------------
   describe('error handling', () => {
+    // Both failure sites live in ONE try/catch — one row per site proves the
+    // wiring: a generator throw (sync) and a createMap rejection (async) both
+    // surface inline, keep the modal open, and succeed on retry.
     it.each([
       ['terrain generation throws', () => terrainMocks.generateHexTerrain.mockImplementationOnce(() => { throw new Error('Boom'); }), 'Boom'],
       ['createMap rejects', () => mapsServiceMocks.createMap.mockRejectedValueOnce(new Error('Save failed')), 'Save failed'],
@@ -338,6 +317,8 @@ describe('GenerateTerrainModal', () => {
       });
     });
 
+    // Without the `|| 'Failed to generate terrain'` fallback, a message-less
+    // error would render NO banner at all (empty string is falsy in JSX).
     it('shows a default message when the error has no message', async () => {
       terrainMocks.generateHexTerrain.mockImplementationOnce(() => { throw new Error(); });
       generateWith();
