@@ -1,14 +1,18 @@
-// @maintained-by-ai 2026-10-24: 2026-11-17
-// Improve (party-currency chip burst coalescing) + clobber migration: +/- chip clicks
-// used to each fire one full-store snapshot POST (~30/session) and later a 400ms trailing
-// debounce merged bursts into ONE whole-document POST — which let two GM windows silently
-// clobber each other's presses (bug-inventory-chip-cross-tab-full-doc-clobber). The chip
-// lane now accumulates a signed per-coin DELTA behind the same 400ms trailing debounce and
-// flushes it to the atomic /inventory/adjust route (server clamps and adds onto ITS
-// ledger), so spaced clicks still flush individually, nothing is dropped, a net-zero
-// burst posts nothing, and an in-flight currency flush can neither block nor clobber an
-// item write (separate queues now). Fake timers; fetch mocked to the real route semantics
-// (GET doc · POST /inventory/item atomic single-row intent · POST /adjust signed deltas).
+// @maintained-by-ai 2026-12-12
+// Trimmed 2026-12-12 to the currency-debounce paths NO sibling pins, at fetch level
+// (fake ledger mirrors server/routes/inventory.js: clamp-and-add deltas, rows an intent
+// never mentions survive; the service URL/body wiring itself is pinned in
+// inventoryService.test.js). Same-coin burst coalescing, delta-not-snapshot after a
+// remote echo, and cross-lane independence (an in-flight currency flush can neither
+// block nor clobber an item edit) live in chip-delta-lane / rapid-currency — this file
+// keeps only what they don't:
+//  • a mixed-sign MULTI-COIN burst coalesces into exactly ONE signed per-coin delta
+//    POST — the gp+sp payload summed in one flush (the siblings' bursts are gp-only);
+//  • a stale ITEMS-lane ack never resurrects older coin values over a newer currency
+//    flush (the items lane's ack-leg revision guard — rapid-currency pins the currency
+//    lane's mirror, delete-item-log the items lane's reject leg);
+//  • a net-zero burst posts NOTHING, and −chips gate at the PROJECTED balance mid-burst;
+//  • unmount flushes a debounced burst so navigating away never loses the write.
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
@@ -53,11 +57,9 @@ const baseInventory = () => ({
 let server;
 let adjustments; // currency payloads of every POST to /inventory/adjust
 let itemIntents; // bodies of every POST to /inventory/item
-let holdAdjust;  // when true, the next adjust RESPONSE parks (server-side write is
-                 // already applied — only network delivery is delayed, the honest
-                 // out-of-order-delivery model for a single-threaded sync handler)
-let holdItem;    // same, for the items lane
-let releaseAdjust = null;
+let holdItem;    // when true, the next items-lane RESPONSE parks (the server-side
+                 // write is already applied — only network delivery is delayed, the
+                 // honest out-of-order-delivery model for a single-threaded sync handler)
 let releaseItem = null;
 
 function response(body) {
@@ -106,10 +108,6 @@ const fetchMock = vi.fn(async (url, options = {}) => {
     }
     const truth = clone(server);
     publishEvent();
-    if (holdAdjust) {
-      holdAdjust = false;
-      await new Promise(resolve => { releaseAdjust = resolve; });
-    }
     return response({ success: true, inventory: truth });
   }
   itemIntents.push(body);
@@ -156,9 +154,7 @@ beforeEach(() => {
   server = baseInventory();
   adjustments = [];
   itemIntents = [];
-  holdAdjust = false;
   holdItem = false;
-  releaseAdjust = null;
   releaseItem = null;
 });
 
@@ -169,7 +165,7 @@ afterEach(() => {
 });
 
 describe('PartyInventory currency chip burst debounce', () => {
-  it('merges a burst of five mixed chip clicks into exactly ONE signed delta POST', async () => {
+  it('merges a burst of five mixed-sign, multi-coin chip clicks into exactly ONE signed delta POST', async () => {
     await renderReady();
     await act(async () => {
       fireEvent.click(screen.getByTitle('Add 10 gp'));
@@ -184,7 +180,7 @@ describe('PartyInventory currency chip burst debounce', () => {
     expect(adjustments).toHaveLength(0); // nothing flushed while the burst is still clicking
 
     await pastDebounce();
-    // ONE flush carrying the summed signed deltas — not snapshots, not 5 POSTs.
+    // ONE flush carrying the summed signed deltas per coin — not snapshots, not 5 POSTs.
     expect(adjustments).toHaveLength(1);
     expect(adjustments[0]).toEqual({ pp: 0, gp: 29, sp: 100, cp: 0 });
     // The chips never touch the items lane.
@@ -194,66 +190,14 @@ describe('PartyInventory currency chip burst debounce', () => {
     expect(server.currency.sp).toBe(120);
   });
 
-  it('flushes clicks spaced beyond the debounce window individually as relative deltas', async () => {
-    await renderReady();
-    fireEvent.click(screen.getByTitle('Add 10 gp'));
-    await pastDebounce();
-    expect(adjustments).toHaveLength(1);
-    expect(adjustments[0].gp).toBe(10);
-
-    fireEvent.click(screen.getByTitle('Add 1 gp'));
-    await pastDebounce();
-    expect(adjustments).toHaveLength(2);
-    // The second flush posts the +1 DELTA, never a 61-gp snapshot.
-    expect(adjustments[1].gp).toBe(1);
-    expect(server.currency.gp).toBe(61);
-  });
-
-  it('lands a lone click on the server within ~1s of the click', async () => {
-    await renderReady();
-    fireEvent.click(screen.getByTitle('Add 1 cp'));
-    await pastDebounce(1000); // generous bound: 400ms debounce + flush
-    expect(adjustments).toHaveLength(1);
-    expect(adjustments[0].cp).toBe(1);
-    expect(server.currency.cp).toBe(11);
-  });
-
-  it('an in-flight currency flush never blocks or clobbered a newer item edit', async () => {
-    await renderReady();
-    fireEvent.click(screen.getByTitle('Add 10 gp'));
-    holdAdjust = true; // first adjust RESPONSE parks mid-flight (ledger already credited)
-    await pastDebounce();
-    expect(adjustments).toHaveLength(1);
-    expect(adjustments[0].gp).toBe(10);
-
-    // The queued currency POST disables the chips (one in-flight per lane) but the
-    // ITEM lane posts immediately on its own queue — the old shared full-doc queue
-    // used to park it behind the currency write.
-    fireEvent.click(screen.getByLabelText('Increase quantity of Rope, Hempen'));
-    await pastDebounce(50);
-    expect(itemIntents).toHaveLength(1);
-    expect(itemIntents[0]).toEqual({ action: 'setQty', id: 'i1', quantity: 2, name: 'Rope, Hempen' });
-    expect(goldAmount()).toBe('60');
-
-    const resolve = releaseAdjust;
-    await act(async () => {
-      resolve();
-    });
-    // Both lanes landed: gp 60 (currency delta) and qty 2 (items save), no lost update.
-    expect(server.currency.gp).toBe(60);
-    expect(server.items[0].quantity).toBe(2);
-    expect(goldAmount()).toBe('60');
-    expect(screen.getByLabelText('Quantity').value).toBe('2');
-  });
-
-  it('drops a stale items-lane response over newer local state (revision guard)', async () => {
+  it('drops a stale items-lane ack — it never resurrects older coin values over a newer currency flush', async () => {
     await renderReady();
     fireEvent.click(screen.getByTitle('Add 10 gp')); // optimistic gp 60 before any POST
     holdItem = true;
     fireEvent.click(screen.getByLabelText('Increase quantity of Rope, Hempen')); // item POST parks
     await pastDebounce();
-    // The parked items response was minted BEFORE the chip flush landed — an old
-    // whole-doc answer must never resurrect old coin values over newer truth.
+    // The parked items response was minted BEFORE the currency flush landed — an old
+    // whole-doc answer must never regress the coin display back to the pre-flush 50.
     expect(adjustments).toHaveLength(1);
     expect(server.currency.gp).toBe(60);
     expect(goldAmount()).toBe('60');
@@ -267,7 +211,7 @@ describe('PartyInventory currency chip burst debounce', () => {
     expect(screen.getByLabelText('Quantity').value).toBe('2');
   });
 
-  it('gates −chip at the PROJECTED balance mid-burst and posts nothing net-zero', async () => {
+  it('gates −chips at the PROJECTED balance mid-burst and posts nothing net-zero', async () => {
     server.currency.gp = 15;
     await renderReady();
     expect(goldAmount()).toBe('15');

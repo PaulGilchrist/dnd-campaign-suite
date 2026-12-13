@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-26
+// @maintained-by-ai 2026-12-12
 /*
  * useTravelManagement — trip survives view navigation (backlog 2026-10-26-E,
  * owner design decision: clicking away mid-trip stays FREE and must never
@@ -199,15 +199,15 @@ describe('useTravelManagement — trip survives view navigation (unmount → rem
       ([who, key]) => who === 'campaign' && String(key).startsWith('travel-'),
     );
     expect(restoreWrites).toEqual([]);
-    // The restored bytes are what the publisher would re-confirm against the
-    // file lane — byte-identical, so the loader dirty-gate emits zero PUTs.
-    const published = onTravelStateChange.mock.calls.map(([s]) => s);
-    published.forEach(s => { expect(s).toEqual(fileTripSnapshot()); });
+    // …and ZERO map-file publishes even across a re-render: the resume
+    // publish stays deferred until the file lane lands bytes or the user
+    // acts, so the restored trip writes NOTHING on its own.
+    second.rerender();
+    expect(onTravelStateChange).not.toHaveBeenCalled();
 
     // ── Leg 4: the async map-file load lands its travelState (useMapLoader
     // travelInit) — change-data stays the authority; nothing re-adopts. ──
     setRuntimeValue.mockClear();
-    second.rerender();
     const late = renderHook(({ t }) =>
       useTravelManagement({ ...baseArgs({ q: 1, r: 0 }), initialTravelState: t }),
       { initialProps: { t: null } },

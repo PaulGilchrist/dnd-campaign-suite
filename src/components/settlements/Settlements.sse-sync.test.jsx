@@ -1,26 +1,28 @@
-// @maintained-by-ai 2026-10-28: 2026-12-07
+// @maintained-by-ai 2026-12-12
 // Live-sync contract for the Settlements manager (improve settlements-
 // sessions-no-list-sse; payload adoption 2026-12-07): every
 // settlements-list-<campaign> SSE frame (per server/routes/settlements.js
 // broadcastSettlementsList: created/updated/renamed/deleted/replaced) carries
-// the row mutation (listFrameAdoption contract) and the mounted list MERGES
-// it — no whole-list re-fetch. Events for other keys are ignored, and merges
-// are skipped while the edit modal is open so a draft in progress is never
-// disturbed — but the missed broadcast is applied on close so a reopened
-// editor never re-seeds a stale row. Mirrors Notes.sse-sync.test.jsx /
-// NPCs.sse-sync.test.jsx. Connects through the ONE shared SSE client
-// (subscribeToSSE), never a raw EventSource.
-import { render, screen, fireEvent, within } from '@testing-library/react';
+// the row mutation ITSELF (listFrameAdoption contract) and the mounted list
+// MERGES it — no whole-list re-fetch. Events for other keys are ignored, and
+// merges are skipped while the edit modal is open so a draft in progress is
+// never disturbed — but the missed broadcast is consumed on close (one
+// re-fetch) so a reopened editor never re-seeds a stale row. The dirty-draft
+// close toll is pinned in Settlements.escape-dismiss.test.jsx /
+// Settlements.reload-discard-confirm.test.jsx, and the SSE lifecycle itself
+// (one shared connection, close-on-last-unmount, delivery stops after
+// unmount) is pinned against the REAL client in common/subscriber.test.jsx —
+// so only the campaign wiring is pinned here, at the adoption test.
+// Mirrors Notes.sse-sync.test.jsx.
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Settlements from './Settlements';
 
 let capturedHandler = null;
-let unsubscribeCalls = 0;
 const mockSubscribe = vi.fn((_campaignName, handler) => {
   capturedHandler = handler;
   return () => {
     capturedHandler = null;
-    unsubscribeCalls += 1;
   };
 });
 
@@ -63,7 +65,6 @@ describe('Settlements live SSE sync', () => {
   beforeEach(() => {
     mockSubscribe.mockClear();
     capturedHandler = null;
-    unsubscribeCalls = 0;
     loadCallCount = 0;
     settlementsFixture = [{ name: 'Ironhaven', size: 'town', description: 'Fortress town', updatedAt: 1 }];
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({
@@ -75,19 +76,16 @@ describe('Settlements live SSE sync', () => {
     vi.restoreAllMocks();
   });
 
-  it('subscribes through the shared SSE client on mount and unsubscribes on unmount', () => {
-    const { unmount } = renderSettlements();
-    expect(mockSubscribe).toHaveBeenCalledTimes(1);
-    expect(mockSubscribe).toHaveBeenCalledWith('test-campaign', expect.any(Function));
-
-    unmount();
-    expect(unsubscribeCalls).toBe(1);
-    expect(capturedHandler).toBeNull();
-  });
-
   it('adopts settlements-list frames for this campaign live, surfacing created and deleted settlements with zero re-fetches', async () => {
     const { findByText } = renderSettlements();
     await findByText('Ironhaven');
+
+    // Wired through the ONE shared SSE client for THIS campaign — never a raw
+    // EventSource (the connection lifecycle itself is pinned in
+    // common/subscriber.test.jsx against the real client).
+    expect(mockSubscribe).toHaveBeenCalledTimes(1);
+    expect(mockSubscribe).toHaveBeenCalledWith('test-campaign', expect.any(Function));
+
     expect(loadCallCount).toBe(1);
 
     capturedHandler({
@@ -107,45 +105,53 @@ describe('Settlements live SSE sync', () => {
     expect(loadCallCount).toBe(1);
   });
 
-  it('ignores SSE events from other keys/campaigns', async () => {
+  it('ignores SSE events from other keys/campaigns — a destructive payload never merges', async () => {
     const { findByText } = renderSettlements();
     await findByText('Ironhaven');
 
-    capturedHandler({ key: 'settlements-list-other-campaign', data: { action: 'replaced' } });
-    capturedHandler({ key: 'sessions-list-test-campaign', data: { action: 'replaced' } });
-    capturedHandler(null);
+    // Payload-bearing junk: were the key filter ever to break, these would
+    // wipe the list (a 'replaced' frame with an empty row set — the shape the
+    // whole-list POST lane publishes).
+    capturedHandler({ key: 'settlements-list-other-campaign', data: { action: 'replaced', rows: [] } });
+    capturedHandler({ key: 'sessions-list-test-campaign', data: { action: 'replaced', rows: [] } });
+    capturedHandler(null); // a falsy event must not crash the handler
 
+    expect(screen.getByText('Ironhaven')).toBeInTheDocument();
     expect(loadCallCount).toBe(1);
   });
 
-  it('skips adoptions while the edit form is open, then applies the missed event on close', async () => {
+  it('skips adoptions while the edit modal is open, then consumes the missed broadcast on close', async () => {
     const { findByText } = renderSettlements();
     await findByText('Ironhaven');
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit settlement: Ironhaven' }));
-    const notesField = screen.getByTestId('preview-toggle-settlement-notes');
-    fireEvent.change(notesField, { target: { value: 'Draft settlement notes' } });
 
+    // What another tab persisted, published in the server's real frame shape
+    // ({ action, id, row }): a payload-bearing frame lands while the editor is
+    // open — the merge must NOT run; the list behind the modal stays untouched.
     settlementsFixture = [{ name: 'Ironhaven', size: 'city', description: 'Remotely upgraded', updatedAt: 2 }];
-    capturedHandler({ key: 'settlements-list-test-campaign', data: { action: 'updated', name: 'Ironhaven' } });
-
-    // Open editor untouched (draft intact) and NO background re-fetch.
-    expect(notesField.value).toBe('Draft settlement notes');
+    capturedHandler({
+      key: 'settlements-list-test-campaign',
+      data: {
+        action: 'updated',
+        id: 'Ironhaven',
+        row: { name: 'Ironhaven', size: 'city', description: 'Remotely upgraded', updatedAt: 2 },
+      },
+    });
+    await findByText('Ironhaven'); // let any erroneous merge flush
+    expect(screen.queryByText('city')).not.toBeInTheDocument();
     expect(loadCallCount).toBe(1);
 
-    // Closing consumes the skipped broadcast immediately — the list must never
-    // stay stale so a reopened editor re-seeds a fresh row (409 recovery).
-    // The draft is dirty, so × now NAMES the discard (improve 2026-10-29-V):
-    // accept it to exercise the close path.
+    // Clean draft: × closes silently (the named dirty-draft toll is covered by
+    // Settlements.escape-dismiss.test.jsx). The skip is consumed on close —
+    // one refetch surfaces the fresh row so a reopened editor never re-seeds
+    // stale (409 recovery).
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    expect(toll).toHaveTextContent('Discard changes to "Ironhaven"?');
-    fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
     await findByText('city');
     expect(loadCallCount).toBe(2);
 
-    // Events arriving with the modal closed keep adopting live — with zero
-    // further loads.
+    // With the modal closed, events keep adopting live — zero further loads
+    // (proves the missed-broadcast state was consumed, not stuck on).
     capturedHandler({
       key: 'settlements-list-test-campaign',
       data: {

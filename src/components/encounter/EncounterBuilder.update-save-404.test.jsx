@@ -1,20 +1,21 @@
-// @maintained-by-ai 2026-10-28
+// @maintained-by-ai 2026-12-12
 /* Lane — update-save onto a deleted encounter row (404 recovery, QA backlog
  * 2026-10-28-S). Load arms the toolbar Update lane; if the disk row is deleted
  * elsewhere before Save, the PUT 404s. Old behavior: generic `Failed to save
  * encounter` toast + stale name stays attached (soft dead-end, recovery only
  * via toolbar `Reset`) + 3 console lines (1 service + 2 wrapper double-logs).
- * New behavior pinned here:
- *  - failure copy NAMES the encounter and says the row is gone;
- *  - the stale name detaches (toolbar Save flips back to create mode) AND the
- *    create-name modal opens automatically with the surviving draft;
- *  - saving through that modal lands via the CREATE lane (saveEncounter, not
- *    another PUT);
- *  - wrappers log NOTHING (c5d784d1f single-layer fingerprint: 1 service,
- *    0 wrappers) — service-level status/log stays owned by
+ * Behavior pinned here (one 404 journey + one negative):
+ *  - 404: failure copy NAMES the encounter and says the row is gone; the
+ *    stale name detaches (toolbar Save flips back to create mode) AND the
+ *    create-name modal opens automatically with the surviving draft; saving
+ *    through that modal lands via the CREATE lane (saveEncounter, not another
+ *    PUT) and re-attaches to the fresh name;
+ *  - wrappers log NOTHING on the 404 leg (c5d784d1f single-layer fingerprint:
+ *    1 service, 0 wrappers) — service-level status/log stays owned by
  *    encountersService.test.js;
  *  - non-404 failures keep the old generic copy and keep the armed name (the
- *    row may still exist — a wrong detach would lose the update link).
+ *    row may still exist — a wrong detach would lose the update link). The
+ *    create-save failure toast is owned by toast.test.jsx.
  * Seam mocks mirror update-save-confirm.test.jsx (management hook, heavy
  * modals, network services severed); encountersService is REAL so
  * formatEncounterName bytes are pinned for real. */
@@ -184,45 +185,38 @@ afterEach(() => {
 });
 
 describe('EncounterBuilder — update-save onto a deleted row (404 recovery)', () => {
-  it('404 leg: named copy + stale name detached + create-name modal opens automatically, zero wrapper console.error', async () => {
+  it('404 journey: named copy + stale name detached + auto create modal → modal save lands via the CREATE lane and re-attaches', async () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     const management = renderBuilder();
     await clickLoadRow();
 
     fireEvent.click(screen.getByTitle('Update encounter'));
 
-    // Exact byte-pinned named failure copy (criterion: names the encounter
-    // and conveys the row is gone).
+    // Exact byte-pinned named failure copy (names the encounter and conveys
+    // the row is gone); the failed PUT targeted the armed raw row name with
+    // the surviving draft.
     await waitFor(() => expect(toastNode()).toHaveTextContent(NAMED_404_COPY));
     expect(toastNode()).toHaveClass('encounter-toast-error');
-    expect(management.updateEncounter).toHaveBeenCalledTimes(1);
+    expect(management.updateEncounter).toHaveBeenCalledWith(
+      'qa-update-bug',
+      expect.objectContaining({ selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty: 1 }] })
+    );
 
     // Not stuck: create-name modal opened automatically with the draft…
     expect(screen.getByTestId('modal-save')).toBeInTheDocument();
     // …and the stale name detached (toolbar Save label flips back to create
-    // mode without a `Reset` click; Reset button gone because nothing is
-    // attached anymore).
+    // mode without a `Reset` click).
     expect(screen.getByTitle('Save encounter')).toBeInTheDocument();
     expect(screen.queryByTitle('Update encounter')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
     // Single-layer logging fingerprint (c5d784d1f): this component logged
     // NOTHING — the service owns the one console.error (pinned in
     // encountersService.test.js).
     expect(console.error).not.toHaveBeenCalled();
-  });
 
-  it('404 then modal save: lands through the CREATE lane (saveEncounter, fresh name) with "Encounter saved"', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const management = renderBuilder();
-    await clickLoadRow();
-
-    fireEvent.click(screen.getByTitle('Update encounter'));
-    await waitFor(() => expect(screen.getByTestId('modal-save')).toBeInTheDocument());
-
+    // Saving through the auto-opened modal lands via the CREATE lane — the
+    // vanished row is never PUT to again.
     fireEvent.click(screen.getByTestId('modal-save'));
-
-    // Create lane only — the vanished row is never PUT to again.
     await waitFor(() => expect(management.saveEncounter).toHaveBeenCalledTimes(1));
     expect(management.saveEncounter).toHaveBeenCalledWith('qa-resaved', expect.objectContaining({
       selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty: 1 }],

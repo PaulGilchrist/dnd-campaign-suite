@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-01: 2026-12-07
+// @maintained-by-ai 2026-12-12
 // Regression (backlog 2026-11-01 AT: approve-race banner self-erase): when an
 // approve 409s "was modified in another tab … it was NOT saved", runAction
 // surfaces the banner AFTER its error-path reload — but the other tab's
@@ -9,6 +9,19 @@
 // adoption they MERGE — no reload at all — which preserves the banner even
 // more strongly); only user-initiated Refresh or a subsequent action clears
 // it. Mirrors CampaignBuilder.action-error-reload.test.jsx conventions.
+//
+// Trimmed 2026-12-12 (test audit — faces move, coverage does not): the two
+// adoption tests consolidated into ONE repeated multi-lane adoption test —
+// the conflicted lane's OWN retirement frame (the row the banner names goes
+// live behind the banner) plus a second lane's arrival frame, under the same
+// zero-reload/banner-intact contract; per-kind adoption mechanics WITHOUT a
+// banner are pinned by CampaignBuilder.sse-narrowed-refresh.test.jsx and
+// .list-frame-adoption.test.jsx. The clean-slate "success shows no banner"
+// control is removed: it exercises the identical runAction success path as
+// the retry test, whose post-success alert-null check subsumes it (a success
+// that ever raised a banner would fail the retry test too). What stays is
+// what ONLY this file pins (scope note in approve-all-batch-errors):
+// single-row conflict banner persistence, Refresh clearing, retry clearing.
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -74,7 +87,6 @@ const failApproveWithConflict = async ({ findByText, findByRole }) => {
   expect(alert.textContent).toContain('was modified in another tab');
   // mount + error-path reload
   expect(loadCallCount).toBe(2);
-  return alert;
 };
 
 describe('CampaignBuilder action-error persistence across SSE reloads', () => {
@@ -88,34 +100,30 @@ describe('CampaignBuilder action-error persistence across SSE reloads', () => {
     vi.restoreAllMocks();
   });
 
-  it('conflict banner survives the other tab’s SSE frame adoption while rows keep syncing', async () => {
-    const { findByText, findByRole, queryByText } = renderBuilder();
-    const alert = await failApproveWithConflict({ findByText, findByRole });
-
-    // The winner tab's save broadcasts settlements-list ~200ms later with the
-    // promoted row: this tab (no longer busy) adopts it — rows live-update
-    // behind the banner…
-    capturedHandler({
-      key: 'settlements-list-test-campaign',
-      data: { action: 'updated', id: 'Mudport', row: { name: 'Mudport', size: 'village', updatedAt: 2 } },
-    });
-    await waitFor(() => expect(queryByText('Mudport')).toBeNull());
-    // …with ZERO loader calls (payload adoption, no row-sync reload to erase
-    // the "was NOT saved" message).
-    expect(loadCallCount).toBe(2);
-    expect(screen.getByRole('alert')).toBe(alert);
-    expect(alert.textContent).toContain('was modified in another tab');
-  });
-
-  it('banner stays across repeated SSE frame adoptions', async () => {
+  it('conflict banner survives repeated SSE frame adoptions while rows keep syncing', async () => {
     const { findByText, findByRole, queryByText } = renderBuilder();
     await failApproveWithConflict({ findByText, findByRole });
 
-    capturedHandler({ key: 'factions-list-test-campaign', data: { action: 'updated', id: 'f1', row: { id: 'f1', name: 'QA AT Race Faction', updatedAt: 2 } } });
+    // The winner tab's save broadcasts the factions lane ~200ms later: the
+    // promoted row for the VERY faction the banner names retires live — this
+    // tab (no longer busy) adopts it with ZERO loader calls, behind the
+    // banner…
+    capturedHandler({
+      key: 'factions-list-test-campaign',
+      data: { action: 'updated', id: 'f1', row: { id: 'f1', name: 'QA AT Race Faction', updatedAt: 2 } },
+    });
     await waitFor(() => expect(queryByText('QA AT Race Faction')).toBeNull());
-    capturedHandler({ key: 'npcs-list-test-campaign', data: { action: 'created', id: 'Probe', row: { name: 'Probe', draft: true } } });
+
+    // …and a later frame of ANOTHER lane lands a new draft row the same way —
+    // rows keep live-syncing across repeated adoptions…
+    capturedHandler({
+      key: 'npcs-list-test-campaign',
+      data: { action: 'created', id: 'Probe', row: { name: 'Probe', draft: true } },
+    });
     await findByText('Probe');
-    // Adoption never touches the loader; the banner is untouched too.
+
+    // …with the banner untouched: adoption never calls the loader, so no
+    // reload can erase the "was NOT saved" message.
     expect(loadCallCount).toBe(2);
     expect(screen.getByRole('alert').textContent).toContain('was modified in another tab');
   });
@@ -138,17 +146,8 @@ describe('CampaignBuilder action-error persistence across SSE reloads', () => {
     // GM retries; the stamp is fresh now — approve succeeds and the row goes.
     approveDraft.mockResolvedValue(undefined);
     groupsFixture = { ...withDrafts(), factions: [] };
-    fireEvent.click(screen.getByText('QA AT Race Faction')
-      .closest('.campaign-builder-row').querySelector('button.ct-btn-primary'));
-    await waitFor(() => expect(queryByText('QA AT Race Faction')).toBeNull());
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  it('successful actions show no banner at all', async () => {
-    const { findByText } = renderBuilder();
-    await findByText('QA AT Race Faction');
     fireEvent.click(factionApproveButton());
-    await waitFor(() => expect(approveDraft).toHaveBeenCalled());
+    await waitFor(() => expect(queryByText('QA AT Race Faction')).toBeNull());
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });

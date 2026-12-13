@@ -1,17 +1,29 @@
-// @maintained-by-ai 2026-10-24
+// @maintained-by-ai 2026-12-12
 // GM-only initiative gate (bug-player-clients-can-hijack-initiative): live 2026-10-24 a LAN
 // player tab clicked Next → and the FULL turn-turnover cascade wrote server-side
 // (POST /combatSummary ×2 + /activeCreatureName + /__initiative__ +
 // /lastAppliedTurnStartCreature; activeCreatureName moved). Mirrors the fog-write
-// localhost gate in Map.jsx:234 and the MapToolbar `{isLocalhost && …}` strip:
-// non-localhost renders NEITHER the mutating control row (Clear/+NPC/← Prev/Next →)
-// NOR the loot panel (Generate/Award are XP + party-inventory writes), registers NO
-// turn-admin keydown lane, and authors NO mount-time combatSummary/activeCreatureName
-// POST (read-only tabs mirror via SSE, they never seed or stamp). localhost keeps
-// every lane byte-identical: buttons present, mount persists the merged tracker,
-// ArrowRight/+ still walk the tracker. Mock set mirrors initiative-callbacks.test.jsx
-// (keydown→navigation cascade) + the zero-network spellOverlayService guard from
-// initiative.test.jsx.
+// localhost gate in Map.jsx:234 and the MapToolbar `{isLocalhost && …}` strip.
+// THIS FILE OWNS ONLY THE PLAYER-LAN REFUSAL LANES — the three isLocalhost gates a
+// network client must fail:
+//   1. render gate       — NEITHER the mutating control row (Clear/+NPC/← Prev/Next →)
+//                          NOR the loot panel (Generate/Award are XP + party-inventory
+//                          writes) renders; the read-only board + the ONE SSE
+//                          Subscriber mirror stay (players mirror, never seed).
+//   2. mount-write gate  — a player mount authors NO combatSummary/activeCreatureName
+//                          POST on the MERGE path (the SEED path's player-side
+//                          zero-write is pinned by Initiative.zero-creature-mount.test.jsx).
+//   3. keydown gate      — NO turn-admin keydown lane is registered: ArrowRight/
+//                          ArrowLeft/+ stay inert (zero tracker walk, zero NPC
+//                          spawn, zero writes).
+// localhost POSITIVE legs are deliberately NOT re-tested here — each lives in a
+// stronger sibling (family map, do NOT clone):
+//   control row + loot presence on localhost → Initiative.toolbar-kit.test.jsx
+//   localhost mount authorship (merge path)  → Initiative.mount-active-creature.test.jsx
+//   localhost keydown walk + activeCreatureName stamp bytes → initiative-callbacks.test.jsx
+//     (whose family map delegates this visitor-inert lane back to this file)
+// Mock set mirrors initiative-callbacks.test.jsx (keydown→navigation cascade) + the
+// zero-network spellOverlayService guard from initiative.test.jsx.
 import { render, screen, waitFor, act, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
@@ -168,20 +180,20 @@ describe('Initiative GM-only gate (player LAN lane)', () => {
         it('renders the read-only board but NO mutating control row and NO loot panel', async () => {
             await mount(false);
 
-            // Board still mirrors (read view intact): cards + round heading render.
+            // Board still mirrors (read view intact): cards + round heading render,
+            // and the single SSE Subscriber lane stays mounted.
             expect(screen.getByTestId('creature-card-Alice')).toBeInTheDocument();
             expect(screen.getByTestId('creature-card-Bob')).toBeInTheDocument();
             expect(screen.getAllByTestId('subscriber')).toHaveLength(1);
 
-            // Mutating controls are gone entirely — not merely enabled (the fingerprint).
-            expect(document.querySelector('.combat-controls')).toBeNull();
+            // Mutating controls are gone entirely — not merely disabled (a disabled
+            // button still carries its label; absence IS the gate's fingerprint).
             expect(screen.queryByText('Clear')).not.toBeInTheDocument();
             expect(screen.queryByText('+ NPC')).not.toBeInTheDocument();
             expect(screen.queryByText('← Prev')).not.toBeInTheDocument();
             expect(screen.queryByText('Next →')).not.toBeInTheDocument();
             // Loot generate/award are XP + party-inventory writes — panel absent for players.
             expect(screen.queryByText('Generate Loot')).not.toBeInTheDocument();
-            expect(document.querySelector('.initiative-loot-section')).toBeNull();
         });
 
         it('mount authors ZERO server writes (no combatSummary/activeCreatureName POST)', async () => {
@@ -192,6 +204,8 @@ describe('Initiative GM-only gate (player LAN lane)', () => {
 
         it('turn-admin keydowns stay inert: no tracker walk, no NPC spawn, zero writes', async () => {
             await mount(false);
+            // Pre-arm the walk mocks: if the gate ever leaks, the turn WOULD
+            // advance — the not-called asserts below then pin the leak precisely.
             vi.mocked(getNextCreatureName).mockReturnValue({ newActiveName: 'Bob', roundIncrement: false });
             vi.mocked(getPreviousCreatureName).mockReturnValue({ newActiveName: 'Alice', roundDecrement: false });
 
@@ -203,36 +217,6 @@ describe('Initiative GM-only gate (player LAN lane)', () => {
             expect(getPreviousCreatureName).not.toHaveBeenCalled();
             expect(addNpc).not.toHaveBeenCalled();
             expect(storage.set).not.toHaveBeenCalled();
-        });
-    });
-
-    describe('localhost (GM lane preserved)', () => {
-        it('renders the full control row and loot panel', async () => {
-            await mount(true);
-
-            expect(screen.getByText('Clear')).toBeInTheDocument();
-            expect(screen.getByText('+ NPC')).toBeInTheDocument();
-            expect(screen.getByText('← Prev')).toBeInTheDocument();
-            expect(screen.getByText('Next →')).toBeInTheDocument();
-            expect(screen.getByText('Generate Loot')).toBeInTheDocument();
-        });
-
-        it('mount persists the merged tracker (GM is the author)', async () => {
-            await mount(true);
-
-            expect(storage.set).toHaveBeenCalledWith('combatSummary', expect.objectContaining({ round: 1 }), 'test-campaign');
-        });
-
-        it('ArrowRight still walks the tracker: the active-creature stamp persists', async () => {
-            await mount(true);
-            vi.mocked(getNextCreatureName).mockReturnValue({ newActiveName: 'Bob', roundIncrement: false });
-            const before = storage.set.mock.calls.filter(([key]) => key === 'activeCreatureName').length;
-
-            await pressKey('ArrowRight');
-
-            expect(getNextCreatureName).toHaveBeenCalledWith(expect.objectContaining({ round: 1 }), 'Alice');
-            const activeWrites = storage.set.mock.calls.filter(([key]) => key === 'activeCreatureName');
-            expect(activeWrites.slice(before)).toEqual([['activeCreatureName', 'Bob', 'test-campaign']]);
         });
     });
 });

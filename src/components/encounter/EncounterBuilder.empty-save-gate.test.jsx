@@ -1,14 +1,15 @@
-// @maintained-by-ai 2026-10-24
+// @maintained-by-ai 2026-12-12
 /* Lane: empty-draft save gate (backlog 2026-10-24 — EB saved zero-monster
- * encounters with effectiveXP 0 and toast-confirmed them). Clicking
- * "Save encounter" (and the "Update encounter" leg) with zero drafted monsters
- * now shows a visible inline error on the existing .encounter-modal-error
- * class and never opens the name modal nor POSTs /encounters — the same
- * validate-with-error UX as EncounterModal's "Encounter name is required" and
- * MapsManager's "Map name cannot be empty". With ≥1 monster drafted the save
- * flow is byte-identical to before: header Save → name modal → onSave → toast.
- * Harness mirrors EncounterBuilder.toast.test.jsx (management-hook mock drives
- * modal visibility through getters; checkbox toggle forces the re-render). */
+ * encounters with effectiveXP 0 and toast-confirmed them). handleSaveEncounter
+ * gates BOTH legs (create Save, and Update once currentEncounterName is set):
+ * zero drafted monsters → visible inline .encounter-modal-error role="alert"
+ * banner, no name modal, no POST/PUT, no toast. The alert clears as soon as a
+ * monster is drafted (advisory, not a latch). The non-empty save flow itself
+ * (header Save → name modal → onSave → toast) is pinned in
+ * EncounterBuilder.toast.test.jsx; the named overwrite confirm in
+ * EncounterBuilder.update-save-confirm.test.jsx. Harness mirrors
+ * EncounterBuilder.toast.test.jsx (management-hook mock drives modal
+ * visibility through getters). */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import EncounterBuilder from './EncounterBuilder.jsx';
@@ -141,15 +142,6 @@ function renderBuilder(overrides) {
   return management;
 }
 
-// The management mock drives modal visibility via getters, so the open flag is
-// only re-read on the next render — the checkbox/description toggle forces one
-// (same trick as EncounterBuilder.toast.test.jsx).
-function forceRender() {
-  fireEvent.change(screen.getByTestId('description-textarea'), { target: { value: 'x' } });
-}
-
-const gateBanner = () => document.querySelector('.encounter-builder > .encounter-modal-error');
-
 describe('EncounterBuilder - empty-draft save gate', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -161,21 +153,24 @@ describe('EncounterBuilder - empty-draft save gate', () => {
     vi.restoreAllMocks();
   });
 
-  it('blocks Save on an empty draft with a specific visible message — no modal, no save call', () => {
+  it('blocks Save on an empty draft with a visible alert — no modal, no save/update call, no toast — and clears the alert when a monster is drafted', () => {
     const management = renderBuilder();
 
     fireEvent.click(screen.getByTitle('Save encounter'));
-    forceRender();
 
-    expect(gateBanner()).toHaveTextContent(GATE_MESSAGE);
-    expect(screen.queryByTestId('modal-save')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(GATE_MESSAGE);
+    expect(screen.queryByTestId('encounter-modal')).not.toBeInTheDocument();
     expect(management.openSaveModal).not.toHaveBeenCalled();
     expect(management.saveEncounter).not.toHaveBeenCalled();
     expect(management.updateEncounter).not.toHaveBeenCalled();
     expect(document.querySelector('.encounter-toast')).not.toBeInTheDocument();
+
+    // The gate is advisory, not a latch: drafting a monster clears the alert.
+    fireEvent.click(screen.getByTestId('monster-checkbox-goblin'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('blocks the Update leg once every drafted monster is removed — no extra PUT, message appears', async () => {
+  it('blocks the Update leg once every drafted monster is removed — gate alert instead of a PUT', async () => {
     const management = renderBuilder();
 
     // Draft + save so the header flips to Update (currentEncounterName set).
@@ -189,30 +184,7 @@ describe('EncounterBuilder - empty-draft save gate', () => {
     fireEvent.click(screen.getByTestId('monster-checkbox-goblin'));
     fireEvent.click(screen.getByTitle('Update encounter'));
 
-    expect(gateBanner()).toHaveTextContent(GATE_MESSAGE);
+    expect(screen.getByRole('alert')).toHaveTextContent(GATE_MESSAGE);
     expect(management.updateEncounter).not.toHaveBeenCalled();
-  });
-
-  it('clears the message when a monster is drafted and the normal save flow still works end-to-end', async () => {
-    const management = renderBuilder();
-
-    fireEvent.click(screen.getByTitle('Save encounter'));
-    forceRender();
-    expect(gateBanner()).toHaveTextContent(GATE_MESSAGE);
-
-    fireEvent.click(screen.getByTestId('monster-checkbox-goblin'));
-    expect(gateBanner()).not.toBeInTheDocument();
-
-    // Non-empty save flow unchanged: header Save → name modal → onSave → toast.
-    fireEvent.click(screen.getByTitle('Save encounter'));
-    await waitFor(() => expect(screen.getByTestId('modal-save')).toBeInTheDocument());
-    fireEvent.click(screen.getByTestId('modal-save'));
-
-    await waitFor(() => {
-      expect(document.querySelector('.encounter-toast')).toHaveTextContent('Encounter saved');
-    });
-    expect(management.saveEncounter).toHaveBeenCalledWith('new-encounter', expect.objectContaining({
-      selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty: 1 }],
-    }));
   });
 });

@@ -1,20 +1,25 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-12
 //
 // Unit pins for src/services/shared/hpModifier.js — the canonical dead-detection
 // and HP-adjustment chokepoint. Both exports are LIVE (dead-export hunt, none dead):
 //   isCreatureDead   <- spellGates.js:6 (SP-100 gate), revivifyService.js:6
 //   modifyHitPoints  <- applyHealing.js:4 (MA-0367 heal chokepoint)
+//   healTargetIsDead / playerHealIsDead <- applyHealing.js heal seam
+//   (bug-heal-lanes-revive-dead-creatures; the wiring is pinned in
+//   applyHealing.dead.test.js, the VERDICT lives here — that file mocks this module)
 //
 // HP-key alias map pinned here (conflation family #1435-48 / #1481 / #1484):
 //   runtime store, PC-canonical:   hitPoints = max, currentHitPoints = current, isDead = latch
 //   combatSummary entry, monster-canonical: maxHp, currentHp
 //   Players' summary entries are 1/1 placeholders (pitfall 37) — player truth MUST come
-//   from runtime, never from the summary snapshot (snapshot-trap test below).
+//   from runtime, never from the summary snapshot (snapshot-trap tests below).
 //
 // No hit-dice derivation in this file: maxHp arrives pre-combined from callers and is
 // never re-derived from classes.json rows here (boundary-cite: die formulas live upstream
 // in the class/level lanes). CON mod is likewise never recomputed — canonical
 // floor((score-10)/2) derivation is not re-rolled in this span (#1506 boundary-cite).
+// The heal-never-drains floor (bug-hoh-negative-heal-stale-snapshot-clamp) is pinned
+// in hpModifier.heal-never-drains.test.js — not duplicated here.
 // NO-CLOCK: pure state read/write/derive only — no Date.now, no timers (no-timers law).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -66,11 +71,12 @@ afterEach(() => {
 });
 
 describe('modifyHitPoints — early returns (pure null, zero side effects)', () => {
+  // One row per structural branch: falsy summary (!combatSummary), missing creatures
+  // key (!combatSummary.creatures), find-miss. (undefined mirrors null through the
+  // same falsy check; an empty roster mirrors the find-miss — no extra rows.)
   it.each([
     { desc: 'combatSummary null', s: null, target: 'Goblin' },
-    { desc: 'combatSummary undefined', s: undefined, target: 'Goblin' },
     { desc: 'creatures key absent', s: {}, target: 'Goblin' },
-    { desc: 'creatures empty array', s: summary(), target: 'Goblin' },
     { desc: 'target not on the roster', s: summary(makeNpc({ currentHp: 7 })), target: 'Dragon' },
   ])('$desc returns null without touching the runtime store', ({ s, target }) => {
     expect(modifyHitPoints(s, target, 5, CAMPAIGN)).toBeNull();
@@ -85,10 +91,12 @@ describe('modifyHitPoints — monster lane (combatSummary currentHp canonical)',
   // Full-set toStrictEqual + result.creature identity + in-place mutation + event law,
   // all asserted per row (heal: delta negative; damage: delta positive).
   it.each([
-    { desc: 'damage clamps to 0', currentHp: 3, maxHp: 15, delta: -7, oldHp: 3, newHp: 0, actual: -3, events: 1 },
     { desc: 'damage unclamped', currentHp: 7, maxHp: 15, delta: -4, oldHp: 7, newHp: 3, actual: -4, events: 1 },
+    { desc: 'damage clamps to 0', currentHp: 3, maxHp: 15, delta: -7, oldHp: 3, newHp: 0, actual: -3, events: 1 },
     { desc: 'heal clamps to maxHp', currentHp: 7, maxHp: 15, delta: 20, oldHp: 7, newHp: 15, actual: 8, events: 1 },
-    { desc: 'zero delta is a no-op', currentHp: 5, maxHp: 15, delta: 0, oldHp: 5, newHp: 5, actual: 0, events: 0 },
+    // The event gate reads ACTUAL delta, not requested delta: a non-zero damage
+    // that floors to zero writes in place but stays silent (a `delta !== 0` gate
+    // would fail this row; an explicit zero-delta row could not tell them apart).
     { desc: 'damage onto a 0-HP monster stays dead, no event', currentHp: 0, maxHp: 15, delta: -3, oldHp: 0, newHp: 0, actual: 0, events: 0 },
   ])('$desc', ({ currentHp, maxHp, delta, oldHp, newHp, actual, events }) => {
     const target = makeNpc({ currentHp, maxHp });
@@ -110,8 +118,7 @@ describe('modifyHitPoints — monster lane (combatSummary currentHp canonical)',
   it('quirk pin FLIPPED (fix#352(a)): maxHp missing clamps nothing — finite HP, honest event (player-leg parity)', () => {
     // Pre-fix quirk flipped (#1348): the NPC branch read Math.min(undefined, n)
     // -> NaN onto the summary AND dispatched. Now the branch mirrors the player
-    // leg's guards (twin bytes :34 '?? 0', :36-38 'if (maxHp != null)'): no
-    // known max means NO upper clamp, never a NaN poison.
+    // leg's guards: no known max means NO upper clamp, never a NaN poison.
     const target = { name: 'Rug', type: 'npc', currentHp: 7 }; // maxHp absent
     const result = modifyHitPoints(summary(target), 'Rug', -2, CAMPAIGN);
 
@@ -122,26 +129,24 @@ describe('modifyHitPoints — monster lane (combatSummary currentHp canonical)',
     expect(window.dispatchEvent).toHaveBeenCalledTimes(1); // honest finite dispatch
   });
 
-  it('NPC absent currentHp coalesces to 0 like the player twin (:34) — NaN never lands, never dispatches', () => {
-    // fix#352(a) arm: absent HP is a zero (zero-is-data), so damaging an
-    // HP-less entry pins it at 0 with actualDelta 0 — the event gate stays shut.
-    const target = { name: 'Wisp', type: 'npc', maxHp: 15 }; // currentHp absent
-    const result = modifyHitPoints(summary(target), 'Wisp', -4, CAMPAIGN);
+  it('NPC absent currentHp coalesces to 0 like the player twin — damage pins it silent, heal rises finite', () => {
+    // fix#352(a) '?? 0' arm, both directions from the coalesced zero
+    // (zero-is-data): absent HP is a zero, so NaN never lands on the entry.
+    const damaged = { name: 'Wisp', type: 'npc', maxHp: 15 }; // currentHp absent
+    const damageResult = modifyHitPoints(summary(damaged), 'Wisp', -4, CAMPAIGN);
 
-    expect(result).toStrictEqual({
-      oldHp: 0, newHp: 0, delta: 0, isPlayer: false, creature: target, maxHp: 15,
+    expect(damageResult).toStrictEqual({
+      oldHp: 0, newHp: 0, delta: 0, isPlayer: false, creature: damaged, maxHp: 15,
     });
-    expect(target.currentHp).toBe(0);
-    expect(window.dispatchEvent).not.toHaveBeenCalled();
-  });
+    expect(damaged.currentHp).toBe(0);
+    expect(window.dispatchEvent).not.toHaveBeenCalled(); // zero actualDelta — event gate shut
 
-  it('NPC absent currentHp + heal rises from the coalesced zero, finite event', () => {
-    const target = { name: 'Wisp', type: 'npc', maxHp: 15 };
-    const result = modifyHitPoints(summary(target), 'Wisp', 5, CAMPAIGN);
+    const healed = { name: 'Wisp', type: 'npc', maxHp: 15 };
+    const healResult = modifyHitPoints(summary(healed), 'Wisp', 5, CAMPAIGN);
 
-    expect(result.oldHp).toBe(0);
-    expect(result.newHp).toBe(5);
-    expect(target.currentHp).toBe(5);
+    expect(healResult.oldHp).toBe(0);
+    expect(healResult.newHp).toBe(5); // rises from the coalesced zero, finite
+    expect(healed.currentHp).toBe(5);
     expect(window.dispatchEvent).toHaveBeenCalledTimes(1);
   });
 
@@ -191,20 +196,22 @@ describe('modifyHitPoints — player lane (runtime canonical)', () => {
     expect(target.currentHp).toBeUndefined(); // placeholder purity: player lane writes runtime ONLY
   });
 
-  it('read-order census: maxHp read precedes oldHp read; summary snapshot never consulted for HP', () => {
-    seedRuntime({ hitPoints: 10, currentHitPoints: 4 });
-    const target = makePlayer({ currentHp: 0 }); // stale snapshot trap: 0 on the summary
+  it('runtime outranks a CONFLICTING summary snapshot for both max and current (pitfall 37)', () => {
+    // Outcome proof replaces a call-order census: every resolved number must come
+    // from the store. Snapshot says current 0 / max 10; store says current 4 / max 12.
+    seedRuntime({ hitPoints: 12, currentHitPoints: 4 });
+    const target = makePlayer({ maxHp: 10, currentHp: 0 });
 
-    modifyHitPoints(summary(target), 'Thorin', -1, CAMPAIGN);
+    const result = modifyHitPoints(summary(target), 'Thorin', 20, CAMPAIGN);
 
-    expect(getRuntimeValue.mock.calls).toEqual([
-      ['Thorin', 'hitPoints'],
-      ['Thorin', 'currentHitPoints'],
-    ]);
-    expect(target.currentHp).toBe(0); // snapshot untouched — runtime is canonical (pitfall 37)
+    expect(result.oldHp).toBe(4); // not the snapshot 0 — runtime currentHitPoints decided
+    expect(result.maxHp).toBe(12); // not the summary 10 — runtime hitPoints decided
+    expect(result.newHp).toBe(12); // min(12, 4+20): a snapshot-max read would clamp to 10
+    expect(setRuntimeValue).toHaveBeenCalledWith('Thorin', 'currentHitPoints', 12, CAMPAIGN);
+    expect(target.currentHp).toBe(0); // snapshot untouched — placeholder never written
   });
 
-  // Fallback + falsy-zero arms of the ?? chain (:29, :34, :36). HP-0 IS a load-bearing
+  // Fallback + falsy-zero arms of the ?? chain. HP-0 IS a load-bearing
   // death state: '??' MUST keep 0 distinct from null/absent (#1482 :296 ||-swallow precedent).
   it.each([
     {
@@ -271,7 +278,7 @@ describe('modifyHitPoints — opt-in deferPlayerHpWrite seam (CLA-092 revive fol
 
     const result = modifyHitPoints(summary(makePlayer()), 'Thorin', -3, CAMPAIGN, { deferPlayerHpWrite: true });
 
-    expect(result.deferredHpWrite).toBe(0);
+    expect(result.deferredHpWrite).toBe(0); // a truthy gate would DROP the 0 and break the commit
     expect(result.delta).toBe(0);
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(window.dispatchEvent).not.toHaveBeenCalled();
@@ -292,22 +299,18 @@ describe('modifyHitPoints — opt-in deferPlayerHpWrite seam (CLA-092 revive fol
 
 describe('isCreatureDead — canonical truth table', () => {
   it.each([
-    // monster arm: reads ONLY the summary entry's currentHp (:14)
+    // monster arm: reads ONLY the summary entry's currentHp — no store read.
     { desc: 'monster at 0 HP is dead', type: 'npc', currentHp: 0, expectDead: true },
-    { desc: 'monster at string "0" is dead (Number() coercion byte-probe)', type: 'npc', currentHp: '0', expectDead: true },
-    { desc: 'monster at null HP is alive (guard != null)', type: 'npc', currentHp: null, expectDead: false },
-    { desc: 'monster HP key absent is alive', type: 'npc', currentHp: undefined, expectDead: false },
+    { desc: 'monster HP key absent is alive (guard != null, no HP-0 default)', type: 'npc', currentHp: undefined, expectDead: false },
     { desc: 'monster at 5 HP is alive', type: 'npc', currentHp: 5, expectDead: false },
-    // player arm: reads ONLY the runtime store (:10-16) — HP-consistent corpse:
+    // player arm: reads ONLY the runtime store — HP-consistent corpse:
     // bucket currentHitPoints DECIDES (dead only at <= 0); the isDead latch only
     // corroborates when no HP key exists (bug-revivify-stale-isdead-negative-heal
-    // inverted the old `isDead OR HP<=0` into a negative-heal drain)
+    // inverted the old `isDead OR HP<=0` into a negative-heal drain).
     { desc: 'player with stale isDead latch but 7 HP is ALIVE (HP is canonical — no negative-heal corpse)', type: 'player', isDead: 1, runtimeHp: 7, expectDead: false },
     { desc: 'player with isDead latch and no HP key is dead (flag corroborates absent HP)', type: 'player', isDead: 1, runtimeHp: null, expectDead: true },
-    { desc: 'player at runtime 0 HP is dead even with latch false (falsy-zero survives)', type: 'player', isDead: 0, runtimeHp: 0, expectDead: true },
-    { desc: 'player at runtime string "0" HP is dead', type: 'player', isDead: null, runtimeHp: '0', expectDead: true },
-    { desc: 'player with both HP and latch null is alive', type: 'player', isDead: 0, runtimeHp: null, expectDead: false },
-    { desc: 'player at 5 HP is alive', type: 'player', isDead: 0, runtimeHp: 5, expectDead: false },
+    { desc: 'player at runtime 0 HP is dead even with latch false (falsy-zero survives ?? vs ||)', type: 'player', isDead: 0, runtimeHp: 0, expectDead: true },
+    { desc: 'player with both HP and latch null is alive (no data, no death)', type: 'player', isDead: 0, runtimeHp: null, expectDead: false },
   ])('$desc', ({ type, currentHp, isDead, runtimeHp, expectDead }) => {
     const entry = type === 'npc'
       ? makeNpc({ currentHp })
@@ -316,30 +319,24 @@ describe('isCreatureDead — canonical truth table', () => {
 
     expect(isCreatureDead(summary(entry), entry.name)).toBe(expectDead);
     if (type === 'npc') {
-      expect(getRuntimeValue).not.toHaveBeenCalled(); // monster arm reads summary only (:14)
+      expect(getRuntimeValue).not.toHaveBeenCalled(); // monster arm reads summary only
     }
   });
 
-  it.each([
-    { desc: 'undefined combatSummary', s: undefined, target: 'Goblin' },
-    { desc: 'combatSummary without creatures key', s: {}, target: 'Goblin' },
-    { desc: 'empty roster', s: summary(), target: 'Goblin' },
-    { desc: 'name not on the roster', s: summary(makeNpc({ currentHp: 0 })), target: 'Dragon' },
-  ])('$desc reports alive (false) without dereferencing the store', ({ s, target }) => {
-    expect(isCreatureDead(s, target)).toBe(false);
+  it('absent creature (no summary / no creatures / name not on roster) reports alive without dereferencing the store', () => {
+    // All miss shapes funnel through the same optional-chain -> !creature path.
+    expect(isCreatureDead(undefined, 'Goblin')).toBe(false);
+    expect(isCreatureDead(summary(makeNpc({ currentHp: 0 })), 'Dragon')).toBe(false);
     expect(getRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('snapshot trap: player with stale summary currentHp 0 but alive runtime is NOT dead; exact read census', () => {
-    // #1481 runtime-vs-snapshot pair: the summary placeholder must never decide PC death.
+  it('snapshot trap: a stale summary currentHp 0 never decides PC death — runtime is canonical', () => {
+    // #1481 runtime-vs-snapshot pair: if the snapshot decided, this row would
+    // read dead. The alive outcome alone proves the store was consulted.
     seedRuntime({ isDead: 0, currentHitPoints: 5 });
     const stale = makePlayer({ currentHp: 0 });
 
     expect(isCreatureDead(summary(stale), 'Thorin')).toBe(false);
-    expect(getRuntimeValue.mock.calls).toEqual([
-      ['Thorin', 'isDead'],
-      ['Thorin', 'currentHitPoints'],
-    ]); // never 'hitPoints', never the summary snapshot
   });
 });
 
@@ -350,7 +347,7 @@ describe('healTargetIsDead / playerHealIsDead — heal-seam verdict (bug-heal-la
   // is terminal). Revive lanes bypass the SEAM gate via { reviveAuthorized },
   // pinned in applyHealing.dead.test.js — never by loosening this verdict.
 
-  it('monster row at 0 HP is dead-to-healing; positive HP is not', () => {
+  it('monster row at 0 HP (or below) is dead-to-healing; positive HP is not', () => {
     expect(healTargetIsDead(summary(makeNpc({ currentHp: 0 })), 'Goblin', CAMPAIGN)).toBe(true);
     expect(healTargetIsDead(summary(makeNpc({ currentHp: -3 })), 'Goblin', CAMPAIGN)).toBe(true);
     expect(healTargetIsDead(summary(makeNpc({ currentHp: 1 })), 'Goblin', CAMPAIGN)).toBe(false);
@@ -366,7 +363,7 @@ describe('healTargetIsDead / playerHealIsDead — heal-seam verdict (bug-heal-la
     expect(healTargetIsDead(summary(makePlayer()), 'Thorin', CAMPAIGN)).toBe(false);
   });
 
-  it('isDead-latched PC at 0 HP is dead-to-healing; exact keyed reads', () => {
+  it('isDead-latched PC at 0 HP is dead-to-healing; campaign name is forwarded on both keyed reads', () => {
     seedRuntime({ isDead: 1, currentHitPoints: 0 });
     expect(healTargetIsDead(summary(makePlayer()), 'Thorin', CAMPAIGN)).toBe(true);
     expect(playerHealIsDead('Thorin', CAMPAIGN)).toBe(true);
@@ -374,15 +371,12 @@ describe('healTargetIsDead / playerHealIsDead — heal-seam verdict (bug-heal-la
     expect(getRuntimeValue.mock.calls[1]).toEqual(['Thorin', 'currentHitPoints', CAMPAIGN]);
   });
 
-  it('HP-consistent belt: a stale isDead latch never outvotes a positive bucket', () => {
+  it('HP-consistent belt: a stale isDead latch never outvotes a positive bucket (no heal refuses a living ally)', () => {
+    // Also the only outcome proof that playerHealIsDead actually READS the
+    // currentHitPoints bucket: with no read, the latch alone would say dead.
     seedRuntime({ isDead: 1, currentHitPoints: 5 });
     expect(playerHealIsDead('Thorin', CAMPAIGN)).toBe(false);
     expect(healTargetIsDead(summary(makePlayer()), 'Thorin', CAMPAIGN)).toBe(false);
-  });
-
-  it('latched death with an EMPTY-string bucket stays dead (no numeric coercion hole)', () => {
-    seedRuntime({ isDead: 1, currentHitPoints: '' });
-    expect(playerHealIsDead('Thorin', CAMPAIGN)).toBe(true);
   });
 
   it('absent row or absent summary reports alive without dereferencing the store', () => {

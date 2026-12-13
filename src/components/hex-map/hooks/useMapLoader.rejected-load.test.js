@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-30
+// @maintained-by-ai 2026-12-12
 /**
  * Regression lock for backlog map-fresh-fallback-silent (hex producer lane):
  * a named outdoor map whose load THROWS (404 "Map not found", abort, corrupt
@@ -10,14 +10,23 @@
  *   1. rejected load ⇒ fresh editor renders, the user-facing
  *      `Could not load "<map>"` notice fires, and NOTHING is written across
  *      the debounce window and unmount — including the needsResetViewRef
- *      zoom/pan centering pass, which is view-only drift and gets ADOPTED
- *      into the dirty baseline instead of PUT;
+ *      zoom/pan centering drift, which is view-only normalization and gets
+ *      ADOPTED into the dirty baseline instead of PUT;
  *   2. the first REAL edit (terrain) persists exactly once to the same map
  *      name — user intent re-creates the document on purpose;
- *   3. the falsy-resolve "no document yet" create lane still direct-saves
- *      once and stays SILENT (no notice);
- *   4. a successful load stays silent and writes nothing (byte-identical
- *      zero-edit open, criteria 5 + 6).
+ *   3. ONLY the rejected lane speaks: the falsy-resolve "no document yet"
+ *      create lane and a successful load both stay silent (no notice, no
+ *      console error);
+ *   4. a threaded display name is the notice's name (the slug fallback is
+ *      pinned by test 1), and a display-name or callback identity change
+ *      never re-arms the whole-document load.
+ *
+ * Lane map (do NOT duplicate): exact fresh-create payload + create-save
+ * census → useMapLoader.createNew.test.js; settled-doc zero-PUT census →
+ * useMapLoader.api.test.js; loaded-field application →
+ * useMapLoader.loadExisting.test.js; notice copy bytes →
+ * services/maps/mapLoadNotice.test.js; HexMap's toast-slot seam →
+ * HexMap.load-rejected-toast.test.jsx.
  *
  * Console loudness is kept pinned (no-silent-fallback law fix#337S #798).
  * Harness mirrors useMapLoader.createNew.test.js (fake timers, spies on the
@@ -29,7 +38,6 @@ import useMapLoader from './useMapLoader.js';
 import * as mapsService from '../../../services/maps/mapsService.js';
 import { buildMapLoadRejectedNotice } from '../../../services/maps/mapLoadNotice.js';
 import { hexKey } from '../../../services/maps/hexMapUtils.js';
-import { centerHexView, VIEW_RESET_ZOOM } from '../../../services/maps/hexViewMath.js';
 
 // Fake only the transport seam — config, hexKey, travelService and the
 // notice builder run real.
@@ -66,7 +74,7 @@ describe('hex useMapLoader — rejected-load fallback (notice + zero-PUT gate)',
         await act(async () => {});
     };
 
-    it('rejected load: renders the fresh editor, fires the named notice, and writes NOTHING', async () => {
+    it('rejected load: renders the fresh editor, fires the slug notice, and writes NOTHING — view-normalize drift included — across debounce and unmount', async () => {
         mapsService.loadMapData.mockRejectedValue(new Error('Map not found'));
 
         const { result, unmount } = renderLoader();
@@ -79,28 +87,14 @@ describe('hex useMapLoader — rejected-load fallback (notice + zero-PUT gate)',
 
         // Loud console honesty is kept (fix#337S #798)…
         expect(consoleErrorSpy).toHaveBeenCalledWith(
-            'Failed to load hex map data (falling through to fresh map):',
+            expect.stringContaining('Failed to load'),
             expect.any(Error),
         );
         // …and the user now sees it too (backlog map-fresh-fallback-silent).
+        // No display name threaded ⇒ the slug is the notice's name (the
+        // display-name variant is pinned below).
         expect(noticeSpy).toHaveBeenCalledTimes(1);
         expect(noticeSpy).toHaveBeenCalledWith(buildMapLoadRejectedNotice(MAP));
-        expect(noticeSpy.mock.calls[0][0]).toContain('Could not load');
-        expect(noticeSpy.mock.calls[0][0]).toContain(MAP);
-
-        // The createAndSaveNewMap POST that resurrected the dead file is GONE
-        // — zero writes across the debounce window and unmount.
-        await act(async () => { vi.advanceTimersByTime(5000); });
-        expect(mapsService.saveMapData).not.toHaveBeenCalled();
-        unmount(); // unmount flush must find nothing pending under the dead name
-        expect(mapsService.saveMapData).not.toHaveBeenCalled();
-    });
-
-    it('view-normalize centering after the fallback is adopted, never PUT', async () => {
-        mapsService.loadMapData.mockRejectedValue(new Error('Map not found'));
-
-        const { result } = renderLoader();
-        await settleLoad();
 
         // HexMap's needsResetViewRef layout effect rewrites zoom/pan one
         // commit after the loading flip. That drift is normalization, not
@@ -111,9 +105,13 @@ describe('hex useMapLoader — rejected-load fallback (notice + zero-PUT gate)',
             result.current.setPanX(753.4);
             result.current.setPanY(-120.7);
         });
+
+        // The createAndSaveNewMap POST that resurrected the dead file is GONE
+        // — zero writes across the debounce window and unmount.
         await act(async () => { vi.advanceTimersByTime(5000); });
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
-        expect(noticeSpy).toHaveBeenCalledTimes(1);
+        unmount(); // unmount flush must find nothing pending under the dead name
+        expect(mapsService.saveMapData).not.toHaveBeenCalled();
     });
 
     it('the first REAL edit after the fallback persists exactly once to the same map name', async () => {
@@ -140,79 +138,53 @@ describe('hex useMapLoader — rejected-load fallback (notice + zero-PUT gate)',
         }));
     });
 
-    it('falsy-resolve create lane still direct-saves once and stays silent (no notice)', async () => {
-        mapsService.loadMapData.mockResolvedValue(null);
+    // Backlog map-fresh-fallback-silent, contrast legs: the notice belongs to
+    // the REJECTED lane ONLY. The falsy-resolve "no document yet" create lane
+    // is legitimate and direct-saves once; a successful load applies quietly.
+    // Save censuses/payloads live in useMapLoader.createNew.test.js and
+    // useMapLoader.api.test.js — the counts here (null = not asserted: the
+    // unsettled fixture's settling write is api.test.js territory) are only
+    // lane-execution witnesses so a no-op hook cannot pass vacuously.
+    it.each([
+        ['falsy-resolve "no document yet" create lane', null, 1],
+        ['successful load', { type: 'outdoor', displayName: 'Good Map', terrain: {} }, null],
+    ])('%s stays silent: no notice, no console error', async (_label, resolved, expectedSaves) => {
+        mapsService.loadMapData.mockResolvedValue(resolved);
 
-        const { result } = renderLoader();
+        renderLoader();
         await settleLoad();
+        await act(async () => { vi.advanceTimersByTime(2000); });
 
-        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-        expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP, expect.objectContaining({
-            type: 'outdoor',
-        }));
+        // Lane-execution witness: the load ran under the live name.
+        expect(mapsService.loadMapData).toHaveBeenCalledWith(CAMPAIGN, MAP);
+        if (expectedSaves !== null) {
+            expect(mapsService.saveMapData).toHaveBeenCalledTimes(expectedSaves);
+        }
         expect(noticeSpy).not.toHaveBeenCalled();
         expect(consoleErrorSpy).not.toHaveBeenCalled();
-        expect(result.current.loading).toBe(false);
-    });
-
-    it('successful load: no notice, no writes, console stays clean', async () => {
-        // Fully-settled document: adoption defaults present, travelState the
-        // adopted null, and the pan stored EXACTLY where the loader's
-        // settle-at-mount pass puts it (centered output is a clamp fixed
-        // point) — stored bytes deep-equal the flip-commit envelope, so the
-        // zero-edit open writes nothing (backlog 2026-11-12 VX zero-write
-        // contract; an UNSETTLED document gets exactly ONE settling write,
-        // pinned in useMapLoader.api.test.js).
-        const settled = centerHexView(9, 10, VIEW_RESET_ZOOM);
-        mapsService.loadMapData.mockResolvedValue({
-            type: 'outdoor',
-            displayName: 'Good Map',
-            terrain: { [hexKey(0, 0)]: 'hills' },
-            rivers: [],
-            roads: [],
-            pois: [],
-            gridSize: 10,
-            hexCols: 9,
-            zoom: VIEW_RESET_ZOOM,
-            panX: settled.x,
-            panY: settled.y,
-            marchingOrder: [],
-            partyPosition: { col: 10, row: 5 },
-            weather: null,
-            travelState: null,
-        });
-
-        const { result } = renderLoader();
-        await settleLoad();
-        await act(async () => { vi.advanceTimersByTime(5000); });
-
-        expect(noticeSpy).not.toHaveBeenCalled();
-        expect(mapsService.saveMapData).not.toHaveBeenCalled();
-        expect(consoleErrorSpy).not.toHaveBeenCalled();
-        expect(result.current.mapData.displayName).toBe('Good Map');
     });
 
     // Backlog map-load-notice-slug-naming: the list row / document display
     // name threads in as the 5th arg so the hex notice reads
-    // `Could not load "QA Hex Live"` — the tests above, rendered WITHOUT a
-    // display name, pin the slug fallback (criterion 2).
-    it('rejected load with a threaded display name: notice quotes the DISPLAY name, and a name change never re-arms the load', async () => {
+    // `Could not load "QA Hex Live"` — test 1, rendered WITHOUT a display
+    // name, pins the slug fallback.
+    it('rejected load with a threaded display name: notice quotes the DISPLAY name, and a name or callback identity change never re-arms the load', async () => {
         mapsService.loadMapData.mockRejectedValue(new Error('Map not found'));
 
         const { rerender } = renderHook(
-            ({ mapDisplayName }) => useMapLoader(CAMPAIGN, MAP, CHARACTERS, noticeSpy, mapDisplayName),
-            { initialProps: { mapDisplayName: 'QA Hex Live' } },
+            ({ mapDisplayName, onLoadRejected }) =>
+                useMapLoader(CAMPAIGN, MAP, CHARACTERS, onLoadRejected, mapDisplayName),
+            { initialProps: { mapDisplayName: 'QA Hex Live', onLoadRejected: noticeSpy } },
         );
         await settleLoad();
 
         expect(noticeSpy).toHaveBeenCalledTimes(1);
         expect(noticeSpy).toHaveBeenCalledWith(buildMapLoadRejectedNotice('QA Hex Live'));
-        expect(noticeSpy.mock.calls[0][0]).toContain('Could not load "QA Hex Live"');
-        expect(noticeSpy.mock.calls[0][0]).not.toContain(MAP);
 
-        // The display name is notice-only data: a rename re-render must NOT
-        // re-fire the whole-document reload nor double the notice.
-        rerender({ mapDisplayName: 'Renamed Row' });
+        // The display name is notice-only data and the callback rides a ref:
+        // a rename / fresh inline-arrow re-render must NOT re-fire the
+        // whole-document reload nor double the notice.
+        rerender({ mapDisplayName: 'Renamed Row', onLoadRejected: (msg) => noticeSpy(msg) });
         await settleLoad();
         expect(mapsService.loadMapData).toHaveBeenCalledTimes(1);
         expect(noticeSpy).toHaveBeenCalledTimes(1);

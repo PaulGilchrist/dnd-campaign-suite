@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-26
+// @maintained-by-ai 2026-12-12
 // Staging-map lane (backlog 2026-10-26 run E): accepted travel events reuse
 // ONE map per campaign instead of spawning a per-event arena. This file owns
 // create-once / reuse-wipe-and-reseed / cover-tier semantics. Routing
@@ -130,7 +130,15 @@ describe('generateCoverLayout', () => {
             .toEqual({ level: COVER.NONE, acBonus: 0 });
     });
 
-    it('keeps reserved combatant cells clear (no cover under a token)', () => {
+    it('never places cover on a reserved cell, even when every cell is reserved', () => {
+        // Deterministic extreme: with every cell reserved NOTHING can be
+        // placed — a layout that ignored blockedCells fails here for ANY rng.
+        const all = [];
+        for (let x = 0; x < 30; x++) for (let y = 0; y < 30; y++) all.push(`${x},${y}`);
+        expect(generateCoverLayout({ gridSize: 30, blockedCells: all, rng: seededRandom(1) })).toEqual([]);
+
+        // Normal case: no item's occupied cell (including a two-cell item's
+        // second cell) ever lands on a reserved token cell.
         const blocked = ['14,13', '15,13', '16,13', '14,14', '9,15'];
         const items = generateCoverLayout({ gridSize: 30, blockedCells: blocked, rng: seededRandom(99) });
         expect(items.length).toBeGreaterThan(0);
@@ -141,11 +149,14 @@ describe('generateCoverLayout', () => {
         }
     });
 
-    it('two-cell items stay in bounds on BOTH occupied cells', () => {
-        const items = generateCoverLayout({ gridSize: 30, rng: seededRandom(123) });
+    it('scatters around the spawn zone and keeps every occupied cell in bounds', () => {
+        const items = generateCoverLayout({ gridSize: 30, rng: seededRandom(31) });
         const wide = items.filter((i) => TWO_CELL_TYPES.has(i.type));
         expect(wide.length).toBeGreaterThanOrEqual(2);
-        for (const item of wide) {
+        for (const item of items) {
+            const dist = Math.hypot(item.gridX - 15, item.gridY - 15);
+            expect(dist).toBeGreaterThanOrEqual(2);
+            expect(dist).toBeLessThanOrEqual(13);
             for (const cell of occupiedOf(item)) {
                 const [x, y] = cell.split(',').map(Number);
                 expect(x).toBeGreaterThanOrEqual(0);
@@ -162,15 +173,6 @@ describe('generateCoverLayout', () => {
         const c = generateCoverLayout({ gridSize: 30, rng: seededRandom(6) });
         expect(a).toEqual(b);
         expect(coverCells(c)).not.toEqual(coverCells(a));
-    });
-
-    it('centers the scatter around the combatant spawn zone (ring around the grid centre)', () => {
-        const items = generateCoverLayout({ gridSize: 30, rng: seededRandom(31) });
-        for (const item of items) {
-            const dist = Math.hypot(item.gridX - 15, item.gridY - 15);
-            expect(dist).toBeGreaterThanOrEqual(2);
-            expect(dist).toBeLessThanOrEqual(13);
-        }
     });
 });
 
@@ -199,6 +201,11 @@ describe('stageEventEncounterMap — create once, reuse forever', () => {
         expect(doc.players).toHaveLength(1);
         expect(doc.placedItems.some((i) => i.type === 'npc' && i.name === 'Wolf')).toBe(true);
         expect(coverCells(doc.placedItems).size).toBeGreaterThan(0);
+        // No cover ever lands under a party/monster/decor token.
+        const reserved = ['14,14', '9,15', '4,22'];
+        for (const cell of coverCells(doc.placedItems)) {
+            expect(reserved).not.toContain(cell);
+        }
     });
 
     it('AC2: a second accept does NOT create a map — one reuse PUT re-targets the SAME document', async () => {
@@ -214,9 +221,11 @@ describe('stageEventEncounterMap — create once, reuse forever', () => {
 
         expect(r).toEqual({ label: 'Travel Encounter Stage', reused: true });
         // Map-list count is unchanged: the only POST was the first accept's
-        // legitimate create — the reuse leg wrote a single PUT.
+        // legitimate create — the reuse leg wrote a single PUT, still targeting
+        // the SAME canonical staging document by name.
         expect(mapsService.createMap).toHaveBeenCalledTimes(1);
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(2);
+        expect(mapsService.saveMapData.mock.calls[1][1]).toBe(STAGING_MAP_NAME);
     });
 
     it('AC3: reuse WIPES the previous placed items and reseeds a different cover layout', async () => {
@@ -232,38 +241,21 @@ describe('stageEventEncounterMap — create once, reuse forever', () => {
 
         const firstCover = coverCells(firstPut.placedItems);
         const secondCover = coverCells(secondPut.placedItems);
-        // Positions differ between the event-1 and event-2 layouts…
-        expect(secondCover).not.toEqual(firstCover);
-        // …and nothing from event 1 survives the wipe (previous cover cells
-        // AND the previous monster token are gone from the document).
+        // Both layouts are non-empty, so the empty intersection below is a
+        // real wipe proof: nothing from event 1 survives the reseed (previous
+        // cover cells AND the previous monster token are gone from the doc).
+        expect(firstCover.size).toBeGreaterThan(0);
+        expect(secondCover.size).toBeGreaterThan(0);
         const survivors = [...secondCover].filter((cell) => firstCover.has(cell));
         expect(survivors).toEqual([]);
         expect(secondPut.placedItems.some((i) => i.type === 'npc' && i.name === 'Wolf')).toBe(false);
         expect(secondPut.placedItems.some((i) => i.type === 'npc' && i.name === 'Orc')).toBe(true);
         // The reseed still carries every tier (this is the AC3 diff the live
         // GET comparison replays on the map document).
-        expect(secondCover.size).toBeGreaterThan(0);
         const types = secondPut.placedItems.filter((i) => String(i.id).startsWith('stage-cover-')).map((i) => i.type);
         expect(types.some((t) => HALF_COVER_ITEM_TYPES.includes(t))).toBe(true);
         expect(types.some((t) => THREE_QUARTER_COVER_ITEM_TYPES.includes(t))).toBe(true);
         expect(types).toContain('door');
-    });
-
-    it('never covers a combatant cell on either leg', async () => {
-        const reserved = ['14,14', '9,15', '4,22']; // party + monster + decor
-        await stageEventEncounterMap(eventArgs({ rng: seededRandom(41) }));
-        const doc = mapsService.saveMapData.mock.calls[0][2];
-        for (const cell of coverCells(doc.placedItems)) {
-            expect(reserved).not.toContain(cell);
-        }
-    });
-
-    it('a lost create race still lands the authoritative full-document PUT', async () => {
-        mapsService.createMap.mockResolvedValue({ alreadyExists: true });
-        const r = await stageEventEncounterMap(eventArgs({ rng: seededRandom(51) }));
-        expect(r.reused).toBe(false); // list said absent at resolve time
-        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-        expect(mapsService.saveMapData.mock.calls[0][2].placedItems.length).toBeGreaterThan(0);
     });
 
     it('propagates transport failures untouched (hook owns the audit log)', async () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-01
+// @maintained-by-ai 2026-12-12
 // HexMap 2D ↔ 3D view-swap lane (indoor twin pinned in Map.test.jsx #924).
 // Owns ONLY the swap: the toolbar's onEnter3D handler mounts the read-only
 // HexMap3D with the exact structural props HexMap computes, unmounts the SVG
@@ -6,7 +6,7 @@
 // prop forwarding, pointer routing, and travel lanes belong to
 // HexMap.test.jsx / HexMap.travel.test.jsx — HexMap3D itself is stubbed
 // here; its contract is HexMap3D/HexMap3D.test.jsx.
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 if (!globalThis.PointerEvent) {
@@ -252,14 +252,22 @@ describe('HexMap 2D ↔ 3D swap', () => {
         expect(screen.queryByTestId('hex3d')).not.toBeInTheDocument();
     });
 
-    it('keeps the arrival-toast lane mounted while the diorama is up', () => {
-        const { rerender } = render(<HexMap campaignName="test" mapName="north-reach" isLocalhost />);
+    it('a toast armed in 2D is still displayed while the diorama is up (toast lane lives outside the swap)', () => {
+        render(<HexMap campaignName="test" mapName="north-reach" isLocalhost />);
+        // Arm the toast through the loader's rejection seam (capture pattern
+        // pinned in HexMap.load-rejected-toast.test.jsx: the notice callback
+        // is useMapLoader's 4th arg, HexMap.jsx wires it to showMapToast).
+        const loaderCall = vi.mocked(useMapLoader).mock.calls.at(-1);
+        act(() => { loaderCall[3]('map load refused'); });
+        expect(screen.getByTestId('travel-toast')).toHaveTextContent('map load refused');
+
         fireEvent.click(screen.getByTestId('enter-3d'));
-        // No toast armed → nothing rendered, but the swap never unmounts the
-        // toast sibling: a later arrival message still lands.
-        expect(screen.queryByTestId('travel-toast')).not.toBeInTheDocument();
-        expect(screen.getByTestId('subscriber')).toBeInTheDocument();
-        rerender(<HexMap campaignName="test" mapName="north-reach" isLocalhost />);
+
+        // The diorama is up, yet the arrival lane — mounted OUTSIDE HexMapStage
+        // — still shows the message: a trip completing while the GM watches
+        // the diorama still lands.
         expect(screen.getByTestId('hex3d')).toBeInTheDocument();
+        expect(screen.getByTestId('travel-toast')).toHaveTextContent('map load refused');
+        expect(screen.getByTestId('subscriber')).toBeInTheDocument();
     });
 });

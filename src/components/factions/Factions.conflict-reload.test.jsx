@@ -1,12 +1,16 @@
-// @maintained-by-ai 2026-10-27: 2026-10-27
+// @maintained-by-ai 2026-12-12
 // Conflict-banner contract for the Factions manager: when the server refuses a
 // save with a 409 concurrent-edit conflict (body { conflict: true } — the
 // service copies it onto the thrown error), the banner keeps its verbatim
-// conflict copy and adds a one-click "Reload list" recovery: the editor
-// closes and the list refetches through the sanctioned stale-close path
-// (fix 9cee7bfa2). Non-conflict failures keep the old copy-only banner.
+// conflict copy and offers the one-click "Reload list" recovery action —
+// silently (the service layer owns the single warn) and with no premature
+// refetch. Non-conflict failures keep the old copy-only banner. This file
+// owns the banner STATE (copy + action gating + console silence); the
+// one-click recovery ladder itself (editor closes, list refetches through the
+// sanctioned stale-close path) is owned by
+// Factions.reload-discard-confirm.test.jsx — do not duplicate it here.
 // Mirrors the mocked service/SSE rig of Factions.sse-sync.test.jsx.
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Factions from './Factions';
 
@@ -55,19 +59,19 @@ const openEditorAndSave = async (findByText) => {
   fireEvent.click(screen.getByRole('button', { name: /^save/i }));
 };
 
-describe('Factions 409 banner — Reload list recovery action', () => {
+describe('Factions 409 banner — conflict copy, action gating, silence', () => {
   beforeEach(() => {
     loadCallCount = 0;
     saveError = null;
     factionsFixture = [{ id: 'f1', name: 'The Iron Consortium', influence: 3 }];
   });
   afterEach(() => {
-    // Console warn/error spies are per-test: restore so flagged-409 (warn)
-    // and non-conflict (error) lanes never bleed across boundaries.
+    // Console warn/error spies are per-test: restore so the flagged-409
+    // (silent) and non-conflict (error) lanes never bleed across boundaries.
     vi.restoreAllMocks();
   });
 
-  it('a flagged 409 offers Reload list — one click closes the editor and refetches the fresh row', async () => {
+  it('a flagged 409 keeps the verbatim conflict copy and offers Reload list — no refetch, no console noise while the banner stands', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     saveError = conflictError();
@@ -76,8 +80,8 @@ describe('Factions 409 banner — Reload list recovery action', () => {
 
     const banner = await screen.findByText(/NOT saved/);
     expect(banner).toHaveTextContent(CONFLICT_MESSAGE);
-    const reloadButton = screen.getByRole('button', { name: 'Reload list' });
-    // Nothing re-fetched while the refusal banner is still up.
+    expect(screen.getByRole('button', { name: 'Reload list' })).toBeInTheDocument();
+    // The refusal does NOT silently refetch: recovery stays user-initiated.
     expect(loadCallCount).toBe(1);
     // improve 2026-10-27-J: rejected edit stays amber AND silent here — the
     // service layer owns the single "Concurrent-edit conflict saving …" warn
@@ -85,32 +89,21 @@ describe('Factions 409 banner — Reload list recovery action', () => {
     // duplicate it.
     expect(warnSpy).not.toHaveBeenCalled();
     expect(errorSpy).not.toHaveBeenCalled();
-
-    // What the other tab already persisted server-side.
-    factionsFixture = [{ id: 'f1', name: 'The Iron Consortium', influence: 7 }];
-    fireEvent.click(reloadButton);
-
-    // ONE click = the full sanctioned recovery: editor closed AND the stale
-    // list refresh consumed (handleCloseModal's 9cee7bfa2 path).
-    await waitFor(() =>
-      expect(screen.queryByTestId('faction-field-faction-description')).toBeNull()
-    );
-    await findByText('7');
-    expect(loadCallCount).toBe(2);
   });
 
   it('non-conflict save failures keep the old copy-only banner (no Reload list)', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     saveError = new Error('Failed to save Factions');
     const { findByText } = renderFactions();
     await openEditorAndSave(findByText);
 
-    await screen.findByText(/Failed to save Factions/);
+    // A non-transport server message rides the plainSaveError funnel
+    // untouched — the raw copy is what the user sees (transport failures
+    // swap for the plain strip; pinned in Factions.save-transport-error).
+    await screen.findByText('Failed to save Factions');
     expect(screen.queryByRole('button', { name: 'Reload list' })).not.toBeInTheDocument();
-    // Genuine failures still log red; warn channel untouched.
+    // Genuine failures still log red at the component lane.
     expect(errorSpy).toHaveBeenCalledWith('Failed to save faction:', saveError);
-    expect(warnSpy).not.toHaveBeenCalled();
   });
 
   it('the button vanishes once a live duplicate-name banner takes over the copy', async () => {
@@ -128,8 +121,10 @@ describe('Factions 409 banner — Reload list recovery action', () => {
       target: { value: 'Cult of the Deep' },
     });
 
-    // The dup copy wins the banner and the stale conflict's action is gone.
+    // The dup copy wins the banner — REPLACING, not stacking, the conflict
+    // copy — and the stale conflict's action is gone.
     expect(await screen.findByText('A faction with that name already exists')).toBeInTheDocument();
+    expect(screen.queryByText(/NOT saved/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reload list' })).not.toBeInTheDocument();
   });
 });

@@ -1,13 +1,20 @@
-// @maintained-by-ai 2026-10-28
+// @maintained-by-ai 2026-12-12
 /**
  * Regression lock for bug-admin-upload-cancel-keeps-file-selection: dismissing
  * the "Upload Campaign" confirmation modal (Cancel or the × close) must reset
- * the file input and clear the status line, so re-choosing the SAME file
- * fires a fresh change event (the native picker sends none while value/files
- * are unchanged) instead of looking like a dead button. The confirm path must
- * stay intact (File reference survives the reset), sibling modals (Rollback)
- * must not touch the input, and the non-zip rejection keeps clearing the
- * input on its own early-return path.
+ * the file input, so re-choosing the SAME file fires a fresh change event
+ * (the native picker sends none while value/files are unchanged) instead of
+ * looking like a dead button. The reset is scoped to the Upload gate by
+ * title: dismissing a DIFFERENT confirm modal (the per-row Rollback lane)
+ * must leave the status line untouched.
+ *
+ * Not repeated here (sibling coverage): the confirmed-upload face (the
+ * upload-inspect sibling's recognised lane + rollback-upload.test.jsx's
+ * OUTCOMES matrix), the non-zip/oversize rejection lanes, the pre-flight
+ * inspection lanes, and the shared modal's generic dismissal legs. The close
+ * handler's status clear gets no separate pin: the pre-flight check releases
+ * the status line before the modal opens, so a cancel-time clear is not
+ * observable through the UI.
  *
  * Reuses the mocking conventions of CampaignAdmin.rollback-upload.test.jsx
  * (routed fetch stub, neutral child-console responses).
@@ -17,6 +24,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import CampaignAdmin from './CampaignAdmin.jsx';
 
 const CAMPAIGN = 'test-campaign';
+const SNAPSHOT = {
+    filename: 'test-campaign-2026-10-10T12-34-56-789.zip',
+    size: 1024,
+    timestamp: '2026-10-10T12:34:56.789Z',
+};
 
 const adminPath = (campaignName, action) =>
     `/api/campaigns/${encodeURIComponent(campaignName)}/admin/${action}`;
@@ -28,7 +40,7 @@ const jsonResponse = (body, ok = true, { status = 200, contentType = 'applicatio
     json: () => Promise.resolve(body),
 });
 
-function stubFetch({ upload, inspect } = {}) {
+function stubFetch({ upload, inspect, snapshots } = {}) {
     const fetchMock = vi.fn((url) => {
         let result;
         if (url.endsWith('/admin/upload-inspect')) {
@@ -38,7 +50,7 @@ function stubFetch({ upload, inspect } = {}) {
         } else if (url.endsWith('/admin/upload')) {
             result = upload ?? jsonResponse({ message: 'Upload complete' });
         } else if (url.endsWith('/admin/snapshots')) {
-            result = jsonResponse({ snapshots: [] });
+            result = jsonResponse({ snapshots: snapshots ?? [] });
         } else {
             result = jsonResponse({});
         }
@@ -52,7 +64,6 @@ const renderAdmin = () =>
     render(
         <CampaignAdmin
             campaignName={CAMPAIGN}
-           
             theme="dark"
             toggleTheme={vi.fn()}
             onRenameCampaign={vi.fn()}
@@ -70,8 +81,6 @@ function selectFile(name, type = 'application/zip') {
 
 const clickModalButton = (name) =>
     fireEvent.click(screen.getByRole('button', { name }));
-
-const statusLine = () => document.querySelector('.campaign-admin > .admin-status');
 
 /**
  * Pick a zip the default inspect stub recognises and wait for the pre-flight
@@ -100,93 +109,53 @@ afterEach(() => {
 });
 
 describe('CampaignAdmin - Upload cancel resets the file selection', () => {
-    it('Cancel closes the modal, clears the input value/files, and sends nothing', async () => {
+    it.each([
+        { way: 'Cancel', dismiss: () => clickModalButton('Cancel') },
+        { way: 'the × close', dismiss: ({ container }) => fireEvent.click(container.querySelector('.ct-modal-header .ct-modal-close')) },
+    ])('dismissing via $way resets the input so re-picking the SAME file re-opens the modal, and nothing is uploaded', async ({ dismiss }) => {
         const fetchMock = stubFetch();
-        renderAdmin();
+        const { container } = renderAdmin();
 
         await selectRecognisedZip('garbage.zip');
         // jsdom's fireEvent.change populates files but not the fakepath value.
         expect(fileInput().files).toHaveLength(1);
 
-        clickModalButton('Cancel');
+        dismiss({ container });
 
         expect(screen.queryByRole('heading', { name: 'Upload Campaign' })).not.toBeInTheDocument();
-        // The whole bug: the cancelled file used to persist in the input.
+        // The whole bug: the cancelled file used to persist in the input, so
+        // re-choosing the SAME file fired no change event (dead button).
         expect(fileInput().value).toBe('');
         expect(fileInput().files).toHaveLength(0);
+
+        // The lane is re-runnable after a dismiss: the same pick re-opens the gate.
+        await selectRecognisedZip('garbage.zip');
+        expect(screen.getByRole('heading', { name: 'Upload Campaign' })).toBeInTheDocument();
+
+        // Dismissing never confirms: zero upload POSTs across the whole sequence.
         await waitFor(() => expect(postCount(fetchMock, adminPath(CAMPAIGN, 'upload'))).toBe(0));
     });
 
-    it('the × close button resets the input the same way Cancel does', async () => {
-        stubFetch();
-        const { container } = renderAdmin();
-
-        await selectRecognisedZip('garbage.zip');
-        fireEvent.click(container.querySelector('.ct-modal-header .ct-modal-close'));
-
-        expect(screen.queryByRole('heading', { name: 'Upload Campaign' })).not.toBeInTheDocument();
-        expect(fileInput().value).toBe('');
-        expect(fileInput().files).toHaveLength(0);
-    });
-
-    it('cancel clears a lingering error status so the line reflects the latest action', async () => {
-        stubFetch();
+    it('dismissing a DIFFERENT confirm modal (per-row Rollback) leaves the upload error status untouched — the input reset is scoped to the Upload gate by title', async () => {
+        stubFetch({ snapshots: [SNAPSHOT] });
         renderAdmin();
 
-        // Prior failed attempt leaves a red status line.
+        // A rejected non-zip pick leaves the error line up (the input clears
+        // itself on that early-return path).
         selectFile('notes.txt', 'text/plain');
         expect(screen.getByText('Please select a .zip file')).toBeInTheDocument();
 
-        // A valid pick runs the pre-flight sniff and opens the modal (the
-        // check clears the line itself as it succeeds); cancelling dismisses
-        // the modal and keeps the line clear either way.
-        await selectRecognisedZip('garbage.zip');
+        // The per-row Restore lane opens the SAME shared ConfirmModal under a
+        // different title; its dismiss must not run the Upload gate's reset.
+        const restoreBtn = await waitFor(() =>
+            screen.getByRole('button', { name: `Restore "${SNAPSHOT.filename}"` })
+        );
+        fireEvent.click(restoreBtn);
+        expect(screen.getByRole('heading', { name: 'Rollback Campaign' })).toBeInTheDocument();
+
         clickModalButton('Cancel');
 
-        expect(statusLine()).toBeNull();
-        expect(screen.queryByText('Please select a .zip file')).not.toBeInTheDocument();
-    });
-
-    it('re-selecting the SAME file after a cancel re-opens the confirmation modal', async () => {
-        stubFetch();
-        renderAdmin();
-
-        await selectRecognisedZip('garbage.zip');
-        clickModalButton('Cancel');
-        expect(screen.queryByRole('heading', { name: 'Upload Campaign' })).not.toBeInTheDocument();
-
-        // Native picker semantics: change only fires because the value was reset.
-        await selectRecognisedZip('garbage.zip');
-    });
-
-    it('the confirm path still uploads the chosen file despite the reset helper', async () => {
-        const fetchMock = stubFetch({ upload: jsonResponse({ message: 'Upload complete' }) });
-        renderAdmin();
-
-        const file = await selectRecognisedZip('backup.zip');
-        fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-
-        const status = await screen.findByText('Upload complete');
-        expect(status.closest('.admin-status')).toHaveClass('admin-status--success');
-        expect(postCount(fetchMock, adminPath(CAMPAIGN, 'upload'))).toBe(1);
-        const [, options] = fetchMock.mock.calls.find(([u]) => u.endsWith('/admin/upload'));
-        expect(options.body.get('file')).toBe(file);
-    });
-
-    it('dismissing the Rollback modal never touches the file input or the status', () => {
-        stubFetch();
-        renderAdmin();
-
-        // Selections on the non-zip error path clear their own files but keep
-        // the error status; that status must survive an UNRELATED modal's
-        // Cancel (the reset is scoped to the Upload confirm by title).
-        selectFile('notes.txt', 'text/plain');
-        expect(screen.getByText('Please select a .zip file')).toBeInTheDocument();
-        expect(fileInput().files).toHaveLength(0);
-
-        fireEvent.click(screen.getByRole('button', { name: 'Rollback to Snapshot' }));
-        clickModalButton('Cancel');
-
+        expect(screen.queryByRole('heading', { name: 'Rollback Campaign' })).not.toBeInTheDocument();
         expect(screen.getByText('Please select a .zip file')).toBeInTheDocument();
     });
 });

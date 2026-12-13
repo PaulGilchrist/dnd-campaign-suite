@@ -1,37 +1,39 @@
-// @maintained-by-ai 2026-10-28: 2026-10-29
+// @maintained-by-ai 2026-12-12
 // Regression lock for improve 2026-10-29-V (ct-lanes-close-x-unguarded): the
 // Sessions lane's ×/Cancel close path must NAME the discard through the
 // shared useReloadGuard when the draft is dirty — wizard precedent
-// `Discard changes to "X"?` (CharacterCreationWizard.jsx) — naming the
-// session the editor shows (typed name, else the row's original; unnamed new
-// draft → the wizard's generic new-draft copy). A clean draft keeps closing
-// silently, and clean-Cancel-after-a-rejected-save still performs the stale
-// refresh side effect. Dismiss is fully inert (editor, draft — zero network);
-// Discard closes via the same handleCloseModal path; save success stays
-// toll-free. QA backlog 2026-11-24: the toll rides the SHARED in-app
-// keep/discard dialog (role="dialog", Cancel = Keep) — a native window.confirm
-// firing on this path is a regression. Harness mirrors Sessions.reload-discard-confirm.test.jsx
-// (drafts driven via onFormChange(field, value) — no setFormData prop).
+// `Discard changes to "X"?` naming the session the editor shows (TYPED name
+// wins over the row's original; unnamed new draft → the wizard's generic
+// new-draft copy). A clean draft keeps closing silently, and internal closes
+// (save success) stay toll-free — the guard rides handleRequestClose only.
+// QA backlog 2026-11-24: the toll rides the SHARED in-app keep/discard
+// dialog (role="dialog", Cancel = Keep) — a native window.confirm firing on
+// this path is a regression.
+// Coverage map (trimmed 2026-12-12): the original-row naming and the
+// Escape/backdrop alias entries live in Sessions.escape-backdrop-dismiss.
+// test.jsx; the 409-banner clean-Cancel refresh side effect lives in
+// Sessions.conflict-reload.test.jsx (stronger there: fresh-row seed + reopen).
+// This file pins the Cancel-button entry lane end to end: clean silent close,
+// the typed-name toll copy, both toll legs (Keep inert / Discard closes with
+// no reload), the generic new-draft copy, and save-success toll-free.
+// Harness mirrors Sessions.reload-discard-confirm.test.jsx (drafts driven via
+// onFormChange(field, value) — no setFormData prop).
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Sessions from './Sessions';
 
 let loadCallCount = 0;
 let saveCallCount = 0;
-let saveSessionImpl = async () => ({ success: true });
 let sessionsFixture = [{ name: 'Session 7', date: '2026-10-27', summary: '', links: {}, updatedAt: 1 }];
-
-const CONFLICT_MESSAGE =
-  'Session "Session 7" was modified in another tab or session since you loaded it — reload the list and re-apply your edit — it was NOT saved.';
 
 vi.mock('../../services/campaign/sessionsService.js', () => ({
   loadSessions: vi.fn(async () => {
     loadCallCount += 1;
     return { sessions: sessionsFixture };
   }),
-  saveSession: vi.fn(async (...args) => {
+  saveSession: vi.fn(async () => {
     saveCallCount += 1;
-    return saveSessionImpl(...args);
+    return { success: true };
   }),
   saveSessions: vi.fn(async () => ({ success: true })),
   deleteSession: vi.fn(async () => ({ success: true })),
@@ -110,7 +112,6 @@ const renderSessions = () =>
       campaignName="test-campaign"
       characters={[]}
       isLocalhost={true}
-     
       onViewInitiative={vi.fn()}
     />
   );
@@ -128,12 +129,11 @@ const openToll = async (copy) => {
 const keepToll = (toll) => fireEvent.click(within(toll).getByRole('button', { name: 'Cancel' }));
 const discardToll = (toll) => fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
 
-describe('Sessions ×/Cancel close: dirty draft names the discard', () => {
+describe('Sessions ×/Cancel close lane: the dirty draft names the discard', () => {
   let confirmSpy;
   beforeEach(() => {
     loadCallCount = 0;
     saveCallCount = 0;
-    saveSessionImpl = async () => ({ success: true });
     sessionsFixture = [{ name: 'Session 7', date: '2026-10-27', summary: '', links: {}, updatedAt: 1 }];
     // A native confirm that FIRES on this path is a regression — make it loud.
     confirmSpy = vi.spyOn(window, 'confirm').mockImplementation(() => {
@@ -146,68 +146,41 @@ describe('Sessions ×/Cancel close: dirty draft names the discard', () => {
     vi.restoreAllMocks();
   });
 
-  it('dirty draft + Cancel: the in-app toll names the discard; Keep is fully inert (zero network)', async () => {
+  it('clean draft closes silently; a dirty draft pays the TYPED-NAME toll — Keep is inert, Discard closes with no reload', async () => {
     renderSessions();
     await screen.findByText(/2026-10-27/);
 
+    // Clean phase: untouched draft → silent close, no toll, no fetch.
     fireEvent.click(screen.getByText('Edit'));
-    fireEvent.change(screen.getByTestId('session-date-input'), { target: { value: '2026-12-25' } });
-
     fireEvent.click(cancelButton());
-
-    const toll = await openToll('Discard changes to "Session 7"?');
+    await waitFor(() => expect(editor()).not.toBeInTheDocument());
+    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).not.toBeInTheDocument();
     expect(confirmSpy).not.toHaveBeenCalled();
-    keepToll(toll);
-    // Nothing happened: editor open, draft intact, no fetch.
-    expect(editor()).toBeInTheDocument();
-    expect(screen.getByTestId('session-date-input').value).toBe('2026-12-25');
     expect(loadCallCount).toBe(1);
     expect(saveCallCount).toBe(0);
-  });
 
-  it('accept leg: closes via the same path — no reload, no residue', async () => {
-    renderSessions();
-    await screen.findByText(/2026-10-27/);
-
+    // Dirty phase: the TYPED name is what the editor shows → it names the toll.
     fireEvent.click(screen.getByText('Edit'));
     fireEvent.change(screen.getByTestId('session-name-input'), { target: { value: 'Session 7b' } });
-
     fireEvent.click(cancelButton());
 
-    // The typed name is what the editor shows → it names the toll.
     const toll = await openToll('Discard changes to "Session 7b"?');
     expect(confirmSpy).not.toHaveBeenCalled();
-    discardToll(toll);
+
+    // Keep leg: fully inert — editor, draft, and zero network survive.
+    keepToll(toll);
+    expect(editor()).toBeInTheDocument();
+    expect(screen.getByTestId('session-name-input').value).toBe('Session 7b');
+    expect(loadCallCount).toBe(1);
+    expect(saveCallCount).toBe(0);
+
+    // Discard leg: same close path — editor gone, no reload, no residue.
+    fireEvent.click(cancelButton());
+    const toll2 = await openToll('Discard changes to "Session 7b"?');
+    discardToll(toll2);
     await waitFor(() => expect(editor()).not.toBeInTheDocument());
     expect(loadCallCount).toBe(1);
     expect(screen.queryByText(/NOT saved/)).not.toBeInTheDocument();
-  });
-
-  it('clean draft: Cancel closes silently, and clean-Cancel after a 409 still refreshes', async () => {
-    renderSessions();
-    await screen.findByText(/2026-10-27/);
-
-    // Untouched draft → silent close, no fetch.
-    fireEvent.click(screen.getByText('Edit'));
-    fireEvent.click(cancelButton());
-    await waitFor(() => expect(editor()).not.toBeInTheDocument());
-    expect(confirmSpy).not.toHaveBeenCalled();
-    expect(loadCallCount).toBe(1);
-
-    // Rejected save with a clean draft → Cancel pays no toll but keeps the
-    // stale-list refresh side effect of handleCloseModal.
-    saveSessionImpl = async () => {
-      throw Object.assign(new Error(CONFLICT_MESSAGE), { conflict: true });
-    };
-    fireEvent.click(screen.getByText('Edit'));
-    fireEvent.click(screen.getByText('Save'));
-    await screen.findByText(/NOT saved/);
-    loadCallCount = 0;
-
-    fireEvent.click(cancelButton());
-    await waitFor(() => expect(editor()).not.toBeInTheDocument());
-    expect(confirmSpy).not.toHaveBeenCalled();
-    expect(loadCallCount).toBe(1);
   });
 
   it('unnamed new draft: toll rides the wizard generic new-draft copy', async () => {
@@ -222,9 +195,11 @@ describe('Sessions ×/Cancel close: dirty draft names the discard', () => {
     keepToll(toll);
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(editor()).toBeInTheDocument();
+    expect(loadCallCount).toBe(1);
+    expect(saveCallCount).toBe(0);
   });
 
-  it('save success still closes without double-confirm', async () => {
+  it('dirty draft + Save success: closes toll-free — the guard stays out of internal closes', async () => {
     renderSessions();
     await screen.findByText(/2026-10-27/);
 
@@ -232,6 +207,7 @@ describe('Sessions ×/Cancel close: dirty draft names the discard', () => {
     fireEvent.change(screen.getByTestId('session-date-input'), { target: { value: '2026-12-25' } });
     fireEvent.click(screen.getByText('Save'));
     await waitFor(() => expect(editor()).not.toBeInTheDocument());
+    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).not.toBeInTheDocument();
     expect(confirmSpy).not.toHaveBeenCalled();
     expect(saveCallCount).toBe(1);
   });

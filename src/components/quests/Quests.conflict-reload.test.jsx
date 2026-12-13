@@ -1,11 +1,17 @@
-// @maintained-by-ai 2026-10-27: 2026-10-27
+// @maintained-by-ai 2026-12-12
 // Conflict-banner contract for the Quests manager: when the server refuses a
 // save with a 409 concurrent-edit conflict (body { conflict: true } — the
 // service copies it onto the thrown error), the banner keeps its verbatim
 // conflict copy and adds a one-click "Reload list" recovery: the editor
 // closes and the list refetches through the sanctioned stale-close path
-// (fix 9cee7bfa2). Non-conflict failures keep the old copy-only banner.
-// Mirrors the mocked service/SSE rig of Quests.sse-sync.test.jsx.
+// (fix 9cee7bfa2). Non-conflict failures keep the old copy-only banner, and
+// a live duplicate-name banner layered over a stale error suppresses the
+// recovery action. Mirrors the mocked service/SSE rig of
+// Quests.sse-sync.test.jsx. Ownership split: dirty-draft reload toll →
+// Quests.reload-discard-confirm.test.jsx; end-to-end console census →
+// Quests.save-error-single-log.test.jsx; the dup-name guard itself →
+// Quests.duplicate-name.test.jsx (this file pins only its interaction with
+// the conflict banner, plus this layer's console silence).
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Quests from './Quests';
@@ -107,11 +113,15 @@ describe('Quests 409 banner — Reload list recovery action', () => {
   it('non-conflict save failures keep the old copy-only banner (no Reload list)', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    saveError = new Error('Failed to save quests');
+    // Mirrors the real service's non-409 shape (new Error(body.error),
+    // conflict: false) with a message DISTINCT from the component's
+    // fallback ('Failed to save quests') — proving the service's err.message
+    // reaches the banner verbatim instead of the fallback standing in.
+    saveError = Object.assign(new Error('Server refused: storage quota exceeded'), { conflict: false });
     const { findByText } = renderQuests();
     await openEditorAndSave(findByText);
 
-    await screen.findByText(/Failed to save quests/);
+    await screen.findByText('Server refused: storage quota exceeded');
     expect(screen.queryByRole('button', { name: 'Reload list' })).not.toBeInTheDocument();
     // improve 2026-12-05 run AS: the component and the (silenced,
     // logError:false) funnel add NO console lines — questsService owns the
@@ -136,8 +146,10 @@ describe('Quests 409 banner — Reload list recovery action', () => {
       target: { value: 'The Sunken Shrine' },
     });
 
-    // The dup copy wins the banner and the stale conflict's action is gone.
+    // The dup copy WINS the banner: the stale conflict copy and its stale
+    // recovery action are both gone.
     expect(await screen.findByText('A quest with that name already exists')).toBeInTheDocument();
+    expect(screen.queryByText(/NOT saved/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reload list' })).not.toBeInTheDocument();
   });
 });

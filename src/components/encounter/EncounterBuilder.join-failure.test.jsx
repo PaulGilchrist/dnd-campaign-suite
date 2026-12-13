@@ -1,12 +1,16 @@
-// @maintained-by-ai 2026-10-29
+// @maintained-by-ai 2026-12-12
 // Regression: bug-eb-join-empty-combatsummary-silent-fail — handleJoinEncounter
-// pre-wrote the `encounter/joined` campaign-log row BEFORE awaiting
-// addMonstersToInitiative and had no try/catch, so a rejected join died as an
+// once pre-wrote the `encounter/joined` campaign-log row BEFORE awaiting
+// addMonstersToInitiative with no try/catch, so a rejected join died as an
 // unhandled promise rejection with zero GM feedback while the durable log
 // claimed a join the board never received. Fix: await the join FIRST; on
 // failure log nothing, show the error toast, keep the draft; only on success
-// write the `joined` row and navigate. Mock setup mirrors sibling
-// EncounterBuilder.additional-interactions.test.jsx.
+// clear + navigate.
+// This file owns ONLY the failure lane. The success lane (exact joined-payload
+// dispatch, qty propagation, selection cleanup, navigation) is owned by
+// EncounterBuilder.additional-interactions.test.jsx; the board-write
+// { logEntries } ack window by encounterToInitiative.joined-row-ack-window.test.js.
+// Mock setup mirrors those siblings.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -67,6 +71,7 @@ const joinMonsters = [
 ];
 
 function mountBuilder() {
+  // Deep-copy so mutations never bleed between tests.
   useMonstersData.mockReturnValue({
     monsters: joinMonsters.map(m => ({ ...m, environments: [...(m.environments || [])] })),
     loading: false,
@@ -90,11 +95,6 @@ afterEach(() => {
   consoleErrorSpy.mockRestore();
 });
 
-async function checkGoblinAndJoin() {
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Select Goblin' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Join Encounter' }));
-}
-
 describe('EncounterBuilder — Join Encounter failure honesty', () => {
   it('rejected join shows an error toast, logs NO joined row, and never navigates', async () => {
     // The exact live failure shape: store poisoned to `{}` → the service
@@ -103,7 +103,8 @@ describe('EncounterBuilder — Join Encounter failure honesty', () => {
       new TypeError("Cannot read properties of undefined (reading 'some')"));
     const { onJoinEncounter } = mountBuilder();
 
-    await checkGoblinAndJoin();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Goblin' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Join Encounter' }));
 
     // Honest feedback: visible error toast + one console line (was a fully
     // silent unhandled rejection).
@@ -120,32 +121,5 @@ describe('EncounterBuilder — Join Encounter failure honesty', () => {
     // …the app is not told to navigate, and the draft survives for a retry.
     expect(onJoinEncounter).not.toHaveBeenCalled();
     expect(screen.getByRole('checkbox', { name: 'Select Goblin' })).toBeChecked();
-  });
-
-  it('successful join hands the joined row to the ack-gated join lane, then navigates', async () => {
-    const { onJoinEncounter } = mountBuilder();
-
-    await checkGoblinAndJoin();
-
-    // Row rides the join lane (the board-write { logEntries } companion
-    // commit is owned by encounterToInitiative.joined-row-ack-window.test.js;
-    // here pin the no-regression pair: the exact entry is handed to the join
-    // lane and the component never writes it itself).
-    expect(addMonstersToInitiative).toHaveBeenCalledWith(
-      expect.any(Array),
-      expect.any(Array),
-      CAMPAIGN,
-      expect.objectContaining({
-        type: 'encounter',
-        action: 'joined',
-        monsters: ['1x Goblin'],
-      }),
-      // Anonymous draft (never saved/loaded) → no loot-ledger stamp
-      // (backlog 2026-12-06 BK): awards over this board keep 'Combat'.
-      { savedEncounterName: null }
-    );
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(onJoinEncounter).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

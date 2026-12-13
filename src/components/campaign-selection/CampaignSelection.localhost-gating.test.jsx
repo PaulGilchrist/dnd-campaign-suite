@@ -1,9 +1,13 @@
-// @maintained-by-ai 2026-10-24
-// Campaign creation is a GM (localhost-only) affordance. App.jsx threads the
-// isLocalhost flag computed by useCampaignManagement into CampaignSelection;
-// these tests lock both branches: network (LAN) players never see "New
-// Campaign" or its create modal, localhost behavior is unchanged.
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+// @maintained-by-ai 2026-12-12
+// Lane: LAN (non-localhost) gating of the GM create affordances — the half
+// of the isLocalhost law no sibling file pins. The localhost face lives
+// elsewhere: CampaignSelection.test.jsx renders with the prop omitted and
+// asserts New Campaign appears (default-visible), and
+// CampaignSelection.seeded-campaign.test.jsx pins the explicit-isLocalhost
+// face plus Arena/Starter LAN absence; the modal open/Cancel lanes are owned
+// by CampaignSelection.create-modal-dismiss.test.jsx and
+// CampaignSelection.standard-modal-a11y.test.jsx.
+import { render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import CampaignSelection from './CampaignSelection.jsx';
 
@@ -12,8 +16,12 @@ vi.mock('../../services/campaign/campaignService.js', () => ({
   getCharacterFiles: vi.fn(),
   loadCharacters: vi.fn(),
 }));
+vi.mock('../../services/campaign/campaignMetaService.js', () => ({
+  getCampaignTypes: vi.fn(async () => ({})),
+  CAMPAIGN_TYPE_BADGES: {},
+}));
 // The component lives-refreshes via the ONE shared SSE client (app-level
-// channel); stub it so these tests never touch EventSource — afterEach's
+// channel); stub it so this test never touches EventSource — afterEach's
 // unstubAllGlobals removes the inert one setup.js installs.
 vi.mock('../../services/ui/sseClient.js', () => ({
   subscribeToSSE: vi.fn(() => () => {}),
@@ -39,40 +47,17 @@ afterEach(() => {
 });
 
 describe('CampaignSelection localhost gating', () => {
-  it('hides the New Campaign button and the create modal for non-localhost (LAN) clients', async () => {
+  it('hides the New Campaign button from non-localhost (LAN) clients while the campaign list stays usable', async () => {
     await renderCampaigns({ isLocalhost: false });
 
-    // Campaign list still renders for players.
+    // The campaign list still renders for players — the gate must not
+    // swallow the list region along with the create row.
     expect(screen.getByRole('button', { name: 'Campaign1' })).toBeInTheDocument();
 
-    // The GM-only creation affordance is absent from the DOM entirely.
-    expect(document.querySelector('.new-campaign-button')).toBeNull();
+    // The GM-only standard create affordance is absent from the DOM. The
+    // create modal needs no separate pin: its only opener is this hidden
+    // button, so it is unreachable for LAN clients. (Arena/Starter LAN
+    // absence is pinned by CampaignSelection.seeded-campaign.test.jsx.)
     expect(screen.queryByRole('button', { name: 'New Campaign' })).not.toBeInTheDocument();
-    expect(document.querySelector('.modal-overlay')).toBeNull();
-    expect(screen.queryByText('New Campaign')).not.toBeInTheDocument();
-  });
-
-  it('renders New Campaign, opens its create modal, and closes it on Cancel for localhost', async () => {
-    await renderCampaigns({ isLocalhost: true });
-
-    const addButton = screen.getByRole('button', { name: 'New Campaign' });
-    expect(addButton).toBeInTheDocument();
-    expect(document.querySelector('.new-campaign-button')).toBe(addButton);
-
-    fireEvent.click(addButton);
-    expect(screen.getByRole('heading', { level: 2, name: 'New Campaign' })).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Enter campaign name')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Create' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('heading', { name: 'New Campaign' })).not.toBeInTheDocument();
-    expect(screen.queryByPlaceholderText('Enter campaign name')).not.toBeInTheDocument();
-  });
-
-  it('defaults to localhost visibility when the prop is omitted (existing callers unchanged)', async () => {
-    await renderCampaigns();
-
-    expect(screen.getByRole('button', { name: 'New Campaign' })).toBeInTheDocument();
   });
 });

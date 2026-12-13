@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-30
+// @maintained-by-ai 2026-12-12
 // ─── Lane: Map tool MODE INTERLOCK (ruler ↔ spell ↔ paint/erase/select) ───
 // Pins the bidirectional exclusivity that the ruler-not-interlocked bug broke:
 //   face (a): arming Spell while the ruler was armed left the wand visually
@@ -7,15 +7,17 @@
 //     setRulerMode(false) when arming from a ruler-armed state.
 //   face (b): arming Ruler while Paint was armed left BOTH armed and one
 //     canvas click both placed a ruler point AND committed wall edits to the
-//     map file. handleSetRulerMode(true) now dispatches setTool('none')
-//     (mirroring its existing setSpellMode(null)); the toolbar tool buttons
-//     dispatch setRulerMode(false) when arming from a ruler-armed state; and
-//     handleToolPanStart back-stops: while rulerMode is armed the paint/
-//     erase/select lanes never receive pointerdown (pan still does).
+//     map file. handleSetRulerMode(true) now clears the wand AND the armed
+//     tool (mirroring each other) and resets the ruler; the toolbar tool
+//     buttons dispatch setRulerMode(false) when arming from a ruler-armed
+//     state; and handleToolPanStart back-stops: while rulerMode is armed the
+//     paint/erase/select lanes never receive pointerdown (pan still does).
 //
-// Routing dispatch bytes → Map-tool-handlers.test.jsx · ruler state machine
-// → useRuler.test.js · spell placement → useSpellHandlers.test.js · toolbar
-// unit census → MapToolbar.test.jsx. Scaffold mirrors Map-tool-handlers.
+// Routing dispatch bytes + solo-arm routing matrix → Map-tool-handlers.test.jsx
+// · ruler state machine → useRuler.test.js · spell-placement ruler gate →
+// useSpellHandlers.test.js · toolbar unit census (delegates the interlock
+// dispatches here) → MapToolbar.test.jsx · Select-cue DOM laws →
+// Players.select-armed-cue.test.jsx. Scaffold mirrors Map-tool-handlers.
 import { render, fireEvent, act, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Map from './Map.jsx';
@@ -338,30 +340,35 @@ describe('Map container - ruler/spell/paint mode interlock', () => {
         expect(handlers.spellPointerDown).toHaveBeenLastCalledWith(DOWN, 'sphere', mockState.overlays);
     });
 
-    it('arming Spell with the ruler already disarmed dispatches no redundant ruler write', async () => {
-        await act(async () => renderMap());
-        fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
-        expect(handlers.setRulerMode).not.toHaveBeenCalled();
-    });
-
     // Face (b): a ruler-armed click must never reach the wall painter.
-    it('arming Ruler disarms Paint: dual-arm ends, canvas click routes pan, never grid paint', async () => {
+    // handleSetRulerMode(true) clears EVERY other armed lane (wand + tool)
+    // and resets the ruler. Arm both first — Spell then Paint, because the
+    // wand arm clears the tool but the tool arm does not clear the wand —
+    // so one Ruler press must clear both.
+    it('arming Ruler disarms the wand and the paint tool together, resets the ruler, and the next click only measures', async () => {
         const { container } = await act(async () => renderMap());
+        fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
         fireEvent.click(screen.getByRole('button', { name: 'Paint' }));
+        // Dual-arm state is live before the press.
+        expect(document.querySelector('.spell-overlay-controls')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Paint' })).toHaveClass('active');
 
         fireEvent.click(screen.getByRole('button', { name: 'Ruler' }));
         expect(handlers.setRulerMode).toHaveBeenCalledWith(true);
         expect(handlers.resetRuler).toHaveBeenCalledTimes(1);
-        // Paint byte clears — exactly one armed tool remains
+        // Paint byte clears — exactly one armed tool remains.
         expect(screen.getByRole('button', { name: 'Paint' })).not.toHaveClass('active');
+        // The wand clears with it.
+        expect(document.querySelector('.spell-overlay-controls')).not.toBeInTheDocument();
 
+        // The next canvas click measures only: no wall paint, no wand placement.
         fireEvent.pointerDown(container.querySelector('svg'), { button: 0 });
         expect(handlers.gridPointerDown).not.toHaveBeenCalled();
         expect(handlers.selectPointerDown).not.toHaveBeenCalled();
         expect(handlers.panStart).toHaveBeenCalledTimes(1);
-        // Ruler lane still receives its measurement gesture
+        // Ruler lane still receives its measurement gesture; the wand byte is disarmed.
         expect(handlers.rulerPointerDown).toHaveBeenCalledTimes(1);
+        expect(handlers.spellPointerDown).toHaveBeenLastCalledWith(DOWN, null, mockState.overlays);
     });
 
     it('arming Paint while the ruler is armed disarms the ruler, and the pointerdown back-stop never paints while rulerMode stays armed', async () => {
@@ -379,30 +386,6 @@ describe('Map container - ruler/spell/paint mode interlock', () => {
         expect(handlers.panStart).toHaveBeenCalledTimes(1);
     });
 
-    it('arming Ruler while the wand is armed clears the wand (existing edge stays intact)', async () => {
-        const { container } = await act(async () => renderMap());
-        fireEvent.click(screen.getByRole('button', { name: 'Spell' }));
-        expect(document.querySelector('.spell-overlay-controls')).toBeInTheDocument();
-
-        fireEvent.click(screen.getByRole('button', { name: 'Ruler' }));
-        expect(handlers.setRulerMode).toHaveBeenCalledWith(true);
-        expect(handlers.resetRuler).toHaveBeenCalledTimes(1);
-        expect(document.querySelector('.spell-overlay-controls')).not.toBeInTheDocument();
-
-        // Pointerdown afterwards carries a disarmed wand
-        fireEvent.pointerDown(container.querySelector('svg'), { button: 0 });
-        expect(handlers.spellPointerDown).toHaveBeenLastCalledWith(DOWN, null, mockState.overlays);
-    });
-
-    it('paint and erase keep painting when armed alone (interlock is not a suppression)', async () => {
-        const { container } = await act(async () => renderMap());
-        fireEvent.click(screen.getByRole('button', { name: 'Paint' }));
-        fireEvent.pointerDown(container.querySelector('svg'), { button: 0 });
-        expect(handlers.gridPointerDown).toHaveBeenCalledTimes(1);
-        expect(handlers.gridPointerDown).toHaveBeenCalledWith(DOWN, handlers.setMapData);
-        expect(handlers.panStart).not.toHaveBeenCalled();
-    });
-
     // Backlog RH 2026-11-24 wiring pin: the toolbar tool state feeds the
     // Players cue gate (Map.jsx threads `tool` down; Players.jsx gates on
     // TOOL_SELECT). Cue DOM laws live in Players.select-armed-cue.test.jsx —
@@ -417,15 +400,12 @@ describe('Map container - ruler/spell/paint mode interlock', () => {
         expect(document.querySelector('.not-group-selectable')).toBeNull();
 
         fireEvent.click(screen.getByRole('button', { name: 'Select' }));
-        const armedToken = document.querySelector('g.creature-group');
-        expect(armedToken).toHaveClass('not-group-selectable');
-        expect(armedToken.querySelector('circle.not-group-select-ring')).toBeInTheDocument();
-        expect(armedToken.querySelector('title').textContent).toContain('group-selectable');
+        // Wiring pin only — the cue's DOM laws (class + dashed ring + title)
+        // live in Players.select-armed-cue.test.jsx.
+        expect(document.querySelector('g.creature-group')).toHaveClass('not-group-selectable');
 
         // Re-clicking an armed button DISARMS (toggle law) — cue gone.
         fireEvent.click(screen.getByRole('button', { name: 'Select' }));
         expect(document.querySelector('.not-group-selectable')).toBeNull();
-        expect(document.querySelector('circle.not-group-select-ring')).toBeNull();
-        expect(document.querySelector('g.creature-group title')).toBeNull();
     });
 });

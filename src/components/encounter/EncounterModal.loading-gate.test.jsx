@@ -1,20 +1,28 @@
-// @maintained-by-ai 2026-10-24
+// @maintained-by-ai 2026-12-12
 /* Lane — disabled-row-actions-while-loading gate in the Load modal
  * (QA 2026-10-24 night backlog: a synthetic pen click landing on a
  * just-reloaded row list could silently close the modal — the click hit a
  * stale node in the reload window and the queued onClose swallowed the
- * effect with zero feedback). EncounterModal now renders the row list DURING
- * a refresh with every row action natively `disabled` (native attribute: the
- * browser absorbs both synthetic and trusted clicks), and re-enables them the
- * moment loading clears. "Loading..."/empty placeholders still own the
- * zero-rows case. Hook side (useEncounterManagement.loadEncounterList /
- * openLoadModal) is pinned in ../../hooks/management/useEncounterManagement.test.js.
- * Owned here: disabled state during loading, click-absence during loading,
- * enabled + working actions after load resolves, placeholder when loading with
- * no rows. Action semantics (payload bytes, confirm copy, rename form,
- * close-on-success) stay in EncounterModal.test.jsx,
- * EncounterModal.delete-close.test.jsx and EncounterModal.rename-flow.test.jsx. */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+ * effect with zero feedback). EncounterModal renders the row list DURING
+ * a refresh with every row action `disabled`, and re-enables them the
+ * moment loading clears; "Loading..." still owns the zero-rows case.
+ * Hook side (useEncounterManagement.loadEncounterList / openLoadModal) is
+ * pinned in ../../hooks/management/useEncounterManagement.test.js.
+ * Owned here: disabled state during loading, click-absence during loading
+ * (the behavioral proof the disabled attribute absorbs both synthetic and
+ * trusted clicks), re-enable + working Load after the load resolves
+ * (raw-payload dispatch — SOLE owner per EncounterModal.test.jsx lane
+ * header), the loading placeholder face for zero rows, and the
+ * delete-commit reload-window interleave.
+ * NOT re-pinned here (2026-12-12 improve-and-trim — siblings own these):
+ *   Print-button disabled during loading — EncounterModal.print-sheet;
+ *   delete dialog naming/copy, Cancel/Escape/backdrop zero-write, raw
+ *     payload, no-native-confirm — EncounterModal.delete-confirm-modal;
+ *   pen seed-open of the rename form — EncounterModal.test.jsx +
+ *     rename-flow;
+ *   save/delete/rename close-on-success — name-gate / delete-confirm-modal /
+ *     rename-flow. */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import EncounterModal from './EncounterModal.jsx';
 
@@ -45,7 +53,8 @@ const createProps = (overrides = {}) => ({
     ...overrides,
 });
 
-// Every row action button across the list — Load + Rename + Delete per row.
+// Every row action button across the list — Load + Rename + Delete per row
+// (Print's loading-disable lives in the print-sheet sibling).
 const rowActionButtons = () =>
     encounters.flatMap((enc) => [
         screen.getByRole('button', { name: `Load "${enc.name}"` }),
@@ -56,25 +65,20 @@ const rowActionButtons = () =>
 describe('EncounterModal — row actions are disabled while the load list is loading', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        // The reload-window test swaps in a pending promise; reset so test
+        // ordering can never leak it into the next run.
+        mockOnDelete.mockImplementation(() => Promise.resolve());
     });
 
-    afterEach(() => {
-        vi.restoreAllMocks();
-    });
-
-    it('renders the rows during a refresh with ALL row actions natively disabled', () => {
+    it('renders the rows during a refresh with ALL row actions disabled', () => {
         render(<EncounterModal {...createProps({ loading: true })} />);
         expect(screen.getByRole('heading', { name: 'Load Encounter' })).toBeInTheDocument();
         const buttons = rowActionButtons();
         expect(buttons).toHaveLength(6);
-        buttons.forEach((btn) => {
-            expect(btn).toBeDisabled();
-            expect(btn).toHaveAttribute('disabled');
-        });
+        buttons.forEach((btn) => expect(btn).toBeDisabled());
     });
 
     it('clicks inside the loading window dispatch NOTHING and cannot close the modal', () => {
-        const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
         const { container } = render(<EncounterModal {...createProps({ loading: true })} />);
 
         fireEvent.click(screen.getByRole('button', { name: 'Load "goblin-ambush"' }));
@@ -84,10 +88,10 @@ describe('EncounterModal — row actions are disabled while the load list is loa
         expect(mockOnLoad).not.toHaveBeenCalled();
         expect(mockOnDelete).not.toHaveBeenCalled();
         expect(mockOnRename).not.toHaveBeenCalled();
-        expect(confirmSpy).not.toHaveBeenCalled();
-        // No rename form opened from the absorbed pen click…
+        // No rename form and no delete dialog opened from the absorbed clicks…
         expect(screen.getByRole('heading', { name: 'Load Encounter' })).toBeInTheDocument();
         expect(screen.queryByLabelText('New Name')).not.toBeInTheDocument();
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         // …and no silent close — the overlay survives every click.
         expect(mockOnClose).not.toHaveBeenCalled();
         expect(container.querySelector('.ct-modal-overlay')).toBeInTheDocument();
@@ -100,34 +104,20 @@ describe('EncounterModal — row actions are disabled while the load list is loa
         expect(screen.queryByText('No saved encounters yet.')).not.toBeInTheDocument();
     });
 
-    it('once loading resolves every row action becomes enabled and works', async () => {
+    it('once loading resolves the row actions re-enable and Load dispatches the raw name', () => {
         const { rerender } = render(<EncounterModal {...createProps({ loading: true })} />);
         rowActionButtons().forEach((btn) => expect(btn).toBeDisabled());
 
         rerender(<EncounterModal {...createProps({ loading: false })} />);
         rowActionButtons().forEach((btn) => expect(btn).not.toBeDisabled());
 
-        // Load dispatches with the raw name.
+        // The re-enabled Load action works — raw name payload (sole owner).
         fireEvent.click(screen.getByRole('button', { name: 'Load "goblin-ambush"' }));
         expect(mockOnLoad).toHaveBeenCalledTimes(1);
         expect(mockOnLoad).toHaveBeenCalledWith('goblin-ambush');
-
-        // Delete reaches the shared in-app confirm dialog (refused via Cancel —
-        // form/list must survive; native window.confirm retired 2026-11-24).
-        const confirmSpy = vi.spyOn(window, 'confirm');
-        fireEvent.click(screen.getByRole('button', { name: 'Delete "goblin-ambush"' }));
-        expect(screen.getByRole('dialog', { name: 'Delete Encounter' })).toHaveTextContent('Goblin Ambush');
-        expect(confirmSpy).not.toHaveBeenCalled();
-        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-        expect(mockOnDelete).not.toHaveBeenCalled();
-
-        // Pen opens the seeded rename form (last: the form replaces the list).
-        fireEvent.click(screen.getByRole('button', { name: 'Rename "dragon-lair"' }));
-        expect(screen.getByLabelText('New Name')).toHaveValue('dragon-lair');
     });
 
-    it('delete commit still self-closes (d4da4ebc1 intact) with reload-window re-render in between', async () => {
-        const confirmSpy = vi.spyOn(window, 'confirm');
+    it('a delete committed before the reload window survives the re-render: dialog and rows persist, success closes once', async () => {
         let resolveDelete;
         mockOnDelete.mockImplementation(
             () =>
@@ -138,21 +128,25 @@ describe('EncounterModal — row actions are disabled while the load list is loa
         const { container, rerender } = render(<EncounterModal {...createProps({})} />);
 
         // Commit: parent's onDelete (DELETE + list reload) is pending. The
-        // hook's reload sets loading=true — surviving rows re-render disabled.
+        // hook's reload sets loading=true — the open dialog and the surviving
+        // rows both ride through the re-render, rows now disabled.
         fireEvent.click(screen.getByRole('button', { name: 'Delete "goblin-ambush"' }));
         await act(async () => {
             fireEvent.click(screen.getByRole('button', { name: /Yes, Delete Permanently/i }));
         });
-        expect(confirmSpy).not.toHaveBeenCalled();
         rerender(<EncounterModal {...createProps({ loading: true })} />);
+        expect(screen.getByRole('dialog', { name: 'Delete Encounter' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Rename "dragon-lair"' })).toBeDisabled();
         expect(screen.getByRole('button', { name: 'Delete "dragon-lair"' })).toBeDisabled();
 
-        // Reload resolves → onClose fires once, overlay gone.
+        // Reload resolves → the pending delete still completes: dialog
+        // unmounts, onClose fires exactly once. (Uncontrolled host: isOpen
+        // stays true, so the Load overlay itself persists.)
         await act(async () => {
             resolveDelete();
         });
         expect(mockOnDelete).toHaveBeenCalledWith('goblin-ambush');
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(mockOnClose).toHaveBeenCalledTimes(1);
         expect(container.querySelector('.ct-modal-overlay')).toBeInTheDocument();
     });

@@ -1,21 +1,25 @@
-// @maintained-by-ai 2026-10-28: 2026-11-24
+// @maintained-by-ai 2026-12-12
 // Regression lock for improve 2026-10-28 (NPCs 409 recovery silently discards
 // the open draft): "Reload list" must NAME the discard before it acts. With
 // unsaved edits (deep-compare against the seed snapshot) it rides the SHARED
-// in-app keep/discard dialog (useReloadGuard toll, QA backlog 2026-11-24: the
-// native window.confirm retired onto the role="dialog" tier) — Keep
-// (Cancel/Escape) is fully inert (banner, editor, draft survive — zero
-// network) and Discard completes the existing recovery ladder. A clean editor
-// keeps the old one-click behavior — no prompt at all. Harness mirrors
-// NPCs.stale-list-recovery.test.jsx.
+// in-app keep/discard dialog (useReloadGuard toll; QA backlog 2026-11-24: the
+// native window.confirm retired onto the role="dialog" tier) — Keep (Cancel)
+// is fully inert (banner, editor, draft survive — zero network), the toll
+// RE-ARMS for the next ask, and Discard completes the existing recovery
+// ladder (close → refetch → reopen seeds fresh → re-apply saves clean). A
+// clean draft — untouched or reverted to the seed — keeps the old one-click
+// behavior: no toll dialog ever mounts. NOT re-pinned here: the toll
+// mechanics and the deep-equal verdict (useReloadGuard.test.jsx), the
+// stale-list consumption on close (NPCs.stale-list-recovery.test.jsx), the
+// modal's banner/button contract (NPCFormModal.test.jsx). Harness mirrors
+// NPCs.stale-list-recovery.test.jsx; legs mirror
+// Notes.reload-discard-confirm.test.jsx.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import NPCs from './NPCs';
 
-const mockSubscribe = vi.fn(() => () => {});
-
 vi.mock('../../services/ui/sseClient.js', () => ({
-  subscribeToSSE: (...args) => mockSubscribe(...args),
+  subscribeToSSE: () => () => {},
 }));
 
 let loadCallCount = 0;
@@ -96,7 +100,6 @@ const openConflictWithDraft = async (draftNotes) => {
 describe('NPCs 409 recovery: Reload list names the discard', () => {
   let confirmSpy;
   beforeEach(() => {
-    mockSubscribe.mockClear();
     loadCallCount = 0;
     saveCallCount = 0;
     saveNPCImpl = async () => {
@@ -123,42 +126,31 @@ describe('NPCs 409 recovery: Reload list names the discard', () => {
   const keepToll = (el) => fireEvent.click(within(el).getByRole('button', { name: 'Cancel' }));
   const discardToll = (el) => fireEvent.click(within(el).getByRole('button', { name: 'Yes, Discard' }));
 
-  it('dirty editor: Reload list opens the in-app toll naming the discard; Keep is inert (banner + draft survive, zero network)', async () => {
+  it('dirty editor: the toll names the discard — Keep is fully inert, Discard completes the recovery ladder', async () => {
     renderNPCs();
     await screen.findByText(/old notes/);
     expect(loadCallCount).toBe(1);
 
     await openConflictWithDraft('my unsaved draft');
 
+    // Phase 1 — Keep: the ask is NAMED, and Cancel leaves EVERYTHING inert:
+    // banner verbatim, editor open, draft intact, zero network.
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
     const toll = await openToll();
     expect(confirmSpy).not.toHaveBeenCalled();
-    // Focus starts on the inert default.
-    expect(within(toll).getByRole('button', { name: 'Cancel' })).toHaveFocus();
-
     keepToll(toll);
-    // Keep = nothing happened: banner verbatim, editor open, draft intact,
-    // no extra fetch.
     expect(screen.getByText(/NOT saved/)).toHaveTextContent(CONFLICT_MESSAGE);
     expect(screen.getByTestId('npc-form-modal')).toBeInTheDocument();
     expect(screen.getByTestId('npc-notes-input').value).toBe('my unsaved draft');
     expect(loadCallCount).toBe(1);
-  });
 
-  it('dirty editor: Discard completes the recovery ladder — reload, reopen seeds fresh, re-apply saves 200', async () => {
-    renderNPCs();
-    await screen.findByText(/old notes/);
-
-    await openConflictWithDraft('my unsaved draft');
-
-    // What the other tab persisted — the accept-leg refetch surfaces it.
+    // Phase 2 — Discard: what the other tab persisted surfaces on the refetch.
     npcsFixture = [{ name: 'Marta Copperkettle', notes: 'other-tab notes', updatedAt: 2 }];
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
-    const toll = await openToll();
-    discardToll(toll);
+    discardToll(await openToll());
 
-    // In-app toll answered, then the existing one-click recovery ran: editor
-    // closed AND the stale list refresh consumed.
+    // The sanctioned stale close ran: editor closed AND the stale list
+    // refresh consumed.
     await waitFor(() => expect(screen.queryByTestId('npc-form-modal')).not.toBeInTheDocument());
     await screen.findByText(/other-tab notes/);
     expect(loadCallCount).toBe(2);
@@ -176,12 +168,19 @@ describe('NPCs 409 recovery: Reload list names the discard', () => {
     expect(screen.queryByText(/NOT saved/)).not.toBeInTheDocument();
   });
 
-  it('clean editor: Reload list stays one click — no toll, closes + refetches', async () => {
+  it.each([
+    { label: 'untouched draft', edits: [] },
+    { label: 'draft reverted to the seed', edits: ['wip', 'old notes'] },
+  ])('clean editor ($label): Reload list stays one click — no toll, closes + refetches', async ({ edits }) => {
     renderNPCs();
     await screen.findByText(/old notes/);
 
-    // Conflict with an untouched draft (stale stamp, no local edits).
+    // Conflict with a draft that is deep-equal to the seed: either never
+    // touched, or typed and undone before the save.
     fireEvent.click(screen.getByText('Edit'));
+    for (const value of edits) {
+      fireEvent.change(screen.getByTestId('npc-notes-input'), { target: { value } });
+    }
     fireEvent.click(screen.getByText('Save'));
     await screen.findByText(/NOT saved/);
 
@@ -189,27 +188,11 @@ describe('NPCs 409 recovery: Reload list names the discard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
 
     expect(confirmSpy).not.toHaveBeenCalled();
+    // No toll dialog ever mounts for a seed-equal draft — the silent fast
+    // path, not a resolved-then-mounted toll.
+    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
     await waitFor(() => expect(screen.queryByTestId('npc-form-modal')).not.toBeInTheDocument());
     await screen.findByText(/other-tab notes/);
     expect(loadCallCount).toBe(2);
-    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
-  });
-
-  it('draft reverted to the seed counts as clean — no toll', async () => {
-    renderNPCs();
-    await screen.findByText(/old notes/);
-
-    // Type an edit, then undo it before saving: deep-equal to the seed again.
-    fireEvent.click(screen.getByText('Edit'));
-    fireEvent.change(screen.getByTestId('npc-notes-input'), { target: { value: 'wip' } });
-    fireEvent.change(screen.getByTestId('npc-notes-input'), { target: { value: 'old notes' } });
-    fireEvent.click(screen.getByText('Save'));
-    await screen.findByText(/NOT saved/);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
-    expect(confirmSpy).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByTestId('npc-form-modal')).not.toBeInTheDocument());
-    expect(loadCallCount).toBe(2);
-    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
   });
 });

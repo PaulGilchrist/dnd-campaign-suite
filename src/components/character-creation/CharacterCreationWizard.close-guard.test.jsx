@@ -1,18 +1,25 @@
-// @maintained-by-ai 2026-10-28
+// @maintained-by-ai 2026-12-12
 /**
  * Close-guard lane for CharacterCreationWizard — pins the unsaved-changes
- * toll on the three close paths (footer Cancel / header × / Escape, F11):
- *  - modified draft + close → the IN-APP named keep-progress toll
- *    (shared useReloadGuard + DiscardDraftDialog over DeleteConfirmModal —
- *    Item 7 F11 retired the wizard's surviving native window.confirm, whose
- *    unhandled dialog wedged every automated driver call): Keep (Cancel /
- *    Escape / backdrop) keeps the wizard open with the draft fully intact
- *    and zero writes; `Yes, Discard` answers the close.
- *  - unmodified draft + close → closes silently, NO toll (no friction).
+ * toll at the WIZARD level (the hook contracts live in
+ * hooks/management/useReloadGuard.test.jsx and
+ * hooks/wizard/useWizardEscape.dialog-origin.test.js; the × / Cancel button
+ * routing lives in WizardHeader/WizardFooter.test.jsx). Unique here:
+ *  - all three close entries (footer Cancel / header × / Escape) ride the
+ *    SAME lane: unmodified draft → silent close, no toll (parameterized);
+ *  - modified draft → the IN-APP named keep-progress toll
+ *    (useWizardCloseGuard → shared useReloadGuard + DiscardDraftDialog):
+ *    Keep (Cancel / Escape / backdrop) keeps the wizard open with the draft
+ *    fully intact and zero writes; `Yes, Discard` answers the close;
+ *  - the toll's NAMING branches in useWizardCloseGuard: named draft →
+ *    `Discard changes to "<name>"?`; unnamed new draft → the default copy;
+ *    edit mode → the DRAFT name wins, a cleared name falls back to the
+ *    captured character name;
  *  - deep dirty-check via the guard's lodash isEqual against the initial
- *    formData snapshot (edit reverted → clean → no toll).
- *  - edit mode: prefilled draft closes silently; an edit tolls naming the
- *    prefilled character even after the name field is cleared.
+ *    formData snapshot (edit reverted → clean → no toll);
+ *  - Escape integration: Escape arms the toll, Escape INSIDE the toll
+ *    answers KEEP (the wizard lane stays suppressed behind the dialog),
+ *    and the wizard's Escape re-arms the toll for the verdict.
  * Footer note: the Cancel label renders only on the FIRST visible step
  * (create = step 1 ruleset, edit = step 2 Basic Info); mid-wizard the left
  * button is Previous, so modified-create Cancel flows route the dirty-edit
@@ -104,26 +111,25 @@ const expectWizardOpen = (container) => expect(container.querySelector('.charact
 
 describe('CharacterCreationWizard - unsaved-changes toll', () => {
   describe('create flow', () => {
-    it('unmodified draft: Cancel closes instantly with no toll', async () => {
+    // All three close entries funnel into the same handleRequestClose lane,
+    // so the clean-draft fast path is one parameterized test.
+    const CLOSE_ENTRIES = [
+      ['footer Cancel', () => fireEvent.click(cancelBtn())],
+      ['header ×', () => fireEvent.click(closeX())],
+      ['Escape', () => fireEvent.keyDown(window, { key: 'Escape' })],
+    ];
+
+    it.each(CLOSE_ENTRIES)('unmodified draft: %s closes instantly with no toll', async (_label, close) => {
       const { onCancel } = renderWizard();
 
-      fireEvent.click(cancelBtn());
+      close();
 
       expectNoToll();
       await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
     });
 
-    it('unmodified draft: × closes instantly with no toll', async () => {
-      const { onCancel } = renderWizard();
-
-      fireEvent.click(closeX());
-
-      expectNoToll();
-      await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
-    });
-
-    it('modified draft: Cancel arms the NAMED toll and Yes-Discard closes', async () => {
-      const { onCancel } = renderWizard();
+    it('modified draft: Cancel arms the NAMED toll; Keep keeps the wizard open with the draft intact; the × re-ask + Discard closes', async () => {
+      const { onCancel, container } = renderWizard();
       await enterBasicStep();
       typeName('Aragorn');
       // Cancel renders only on the first step — walk back with Previous.
@@ -132,19 +138,6 @@ describe('CharacterCreationWizard - unsaved-changes toll', () => {
       fireEvent.click(cancelBtn());
       const dialog = await expectToll('Discard changes to "Aragorn"?');
       expect(onCancel).not.toHaveBeenCalled();
-
-      tollDiscard(dialog);
-      await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
-    });
-
-    it('modified draft: Keep dismisses the toll and the draft survives intact', async () => {
-      const { onCancel, container } = renderWizard();
-      await enterBasicStep();
-      typeName('Aragorn');
-      fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
-
-      fireEvent.click(cancelBtn());
-      const dialog = await expectToll('Discard changes to "Aragorn"?');
 
       tollKeep(dialog);
       await waitFor(() => expectNoToll());
@@ -155,20 +148,8 @@ describe('CharacterCreationWizard - unsaved-changes toll', () => {
       fireEvent.click(screen.getByRole('button', { name: /Basic Information/ }));
       await screen.findByText('Step 2: Basic Information');
       expect(screen.getByRole('textbox')).toHaveValue('Aragorn');
-    });
 
-    it('modified draft: × routes through the same toll (Keep stays open, Discard closes)', async () => {
-      const { onCancel } = renderWizard();
-      await enterBasicStep();
-      typeName('Aragorn');
-
-      fireEvent.click(closeX());
-      const dialog = await expectToll('Discard changes to "Aragorn"?');
-      tollKeep(dialog);
-      await waitFor(() => expectNoToll());
-      expect(onCancel).not.toHaveBeenCalled();
-      expect(screen.getByText('Step 2: Basic Information')).toBeInTheDocument();
-
+      // The × entry rides the SAME toll mid-wizard; Discard answers the close.
       fireEvent.click(closeX());
       tollDiscard(await expectToll('Discard changes to "Aragorn"?'));
       await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
@@ -189,15 +170,6 @@ describe('CharacterCreationWizard - unsaved-changes toll', () => {
 
     // F11 (visual audit 2026-11-25, Item 7): Escape rides the SAME close lane
     // as × / Cancel — the wizard was the only overlay that trapped it.
-    it('Escape on an unmodified draft closes silently, no toll', async () => {
-      const { onCancel } = renderWizard();
-
-      fireEvent.keyDown(window, { key: 'Escape' });
-
-      expectNoToll();
-      await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
-    });
-
     it('Escape on a modified draft arms the named toll; its own Escape answers KEEP', async () => {
       const { onCancel, container } = renderWizard();
       await enterBasicStep();
@@ -232,60 +204,40 @@ describe('CharacterCreationWizard - unsaved-changes toll', () => {
       rules: '5e',
     };
 
-    // The edit walk arrives at Basic Information, which is no longer the
-    // FIRST step (the Ruleset step is visible in edit mode too): one
-    // Previous reaches step 1, where the footer renders Cancel.
-    const backToFirstStep = () =>
-      fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
-
-    it('prefilled unmodified draft: Cancel closes with no toll', async () => {
+    it('prefilled draft: clean closes silently — untouched AND an edit reverted to the initial value', async () => {
       const { onCancel } = renderWizard({ characterData, isEditing: true });
 
-      backToFirstStep();
-      fireEvent.click(cancelBtn());
-
-      expectNoToll();
-      await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
-    });
-
-    it('prefilled unmodified draft: × closes with no toll', async () => {
-      const { onCancel } = renderWizard({ characterData, isEditing: true });
-
+      // Untouched seed: the guard's snapshot IS the prefilled draft.
       fireEvent.click(closeX());
-
       expectNoToll();
       await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
+
+      // Deep dirty-check (the guard's lodash isEqual): type and revert →
+      // clean again, still no toll.
+      typeName('Edgin the Wise');
+      typeName('Edgin');
+      fireEvent.click(closeX());
+      expectNoToll();
+      await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(2));
     });
 
-    it('edited draft: the toll names the character; Keep keeps it open', async () => {
+    it('edited draft: the toll names the DRAFT name; Keep keeps it open, the re-ask + Discard closes', async () => {
       const { onCancel, container } = renderWizard({ characterData, isEditing: true });
 
-      fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '3' } });
+      // Rename mid-edit: the toll must name the DRAFT name, not the captured
+      // character name (useWizardCloseGuard's trimmedName precedence).
+      typeName('Bobby');
+      fireEvent.click(closeX());
+      const dialog = await expectToll('Discard changes to "Bobby"?');
 
-      backToFirstStep();
-      fireEvent.click(cancelBtn());
-      const dialog = await expectToll('Discard changes to "Edgin"?');
       tollKeep(dialog);
       await waitFor(() => expectNoToll());
       expect(onCancel).not.toHaveBeenCalled();
       expectWizardOpen(container);
+      expect(screen.getByRole('textbox')).toHaveValue('Bobby');
 
-      // Still on step 1 (where Cancel renders) — re-ask and discard.
-      fireEvent.click(cancelBtn());
-      tollDiscard(await expectToll('Discard changes to "Edgin"?'));
-      await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
-    });
-
-    it('deep check: an edit reverted back to the initial value is clean — no toll', async () => {
-      const { onCancel } = renderWizard({ characterData, isEditing: true });
-
-      typeName('Edgin the Wise');
-      typeName('Edgin');
-
-      backToFirstStep();
-      fireEvent.click(cancelBtn());
-
-      expectNoToll();
+      fireEvent.click(closeX());
+      tollDiscard(await expectToll('Discard changes to "Bobby"?'));
       await waitFor(() => expect(onCancel).toHaveBeenCalledTimes(1));
     });
 

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-25
+// @maintained-by-ai 2026-12-12
 // L5-003 §8.1 token-move seam regression (bug-steps-of-the-fey-ignores-token-moving):
 // with enforcement + tokenMoving ON and the caster armed on a target token, EVERY
 // committing leg of StepsOfTheFeyTauntModal must call applyTeleportTokenMove
@@ -74,6 +74,7 @@ vi.mock('../../../services/combat/teleportService.js', () => ({
 }));
 
 const MOVED = { moved: true, from: { gridX: 4, gridY: 4 }, to: { gridX: 6, gridY: 4 }, distanceFeet: 20 };
+const MOVE_CLAUSE = 'Token moved (4,4) → (6,4) — 20 ft.';
 
 const baseProps = {
     mode: 'normal',
@@ -110,10 +111,68 @@ async function confirmSelection() {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /Taunt|Dreadful/ })); });
 }
 
-// The first createSaveListener mint belongs to the lone selected target.
-function firstPromptId() {
-    return createSaveListener.mock.results[0].value.promptId;
+async function resolveFirstSave(success) {
+    // The first createSaveListener mint belongs to the lone selected target.
+    const promptId = createSaveListener.mock.results[0].value.promptId;
+    await act(async () => {
+        window.dispatchEvent(new CustomEvent('save-result', { detail: { promptId, success } }));
+    });
 }
+
+// Every committing leg shares the applyMistyStepTokenMove seam + movedClause,
+// so one parameterized table covers them with a UNIFORM assertion set: full
+// seam shape, exactly one named teleport_token_move entry, and the moved
+// clause in the result copy. `logsAbilityUseWithClause` marks the legs whose
+// ability_use log embeds the prose; save legs additionally pin (inside their
+// driver) that the seam fires at CAST time, before the save resolves.
+const movedLegs = [
+    {
+        name: 'Refreshing Step',
+        open: 'refreshing',
+        drive: () => fireEvent.click(screen.getByRole('button', { name: 'Refresh' })),
+        logsAbilityUseWithClause: true,
+    },
+    {
+        name: 'Disappearing Step',
+        open: 'disappearing',
+        drive: () => fireEvent.click(screen.getByRole('button', { name: 'Disappear' })),
+        logsAbilityUseWithClause: true,
+    },
+    {
+        name: 'Taunting Step',
+        open: 'taunting',
+        drive: async () => {
+            await confirmSelection();
+            // Cast-time ordering: the teleport resolves before the save is rolled.
+            expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
+            await resolveFirstSave(true);
+        },
+    },
+    {
+        name: 'Dreadful Step',
+        open: 'dreadful',
+        drive: async () => {
+            await confirmSelection();
+            expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
+            await resolveFirstSave(true);
+        },
+    },
+    {
+        name: 'Bewitching Magic free cast',
+        props: { mode: 'bewitchingMagic', unlimited: true, featureName: 'Bewitching Magic' },
+        // logFreeCast falls back to featureName for the move-log label.
+        moveLogName: 'Bewitching Magic',
+        drive: () => fireEvent.click(screen.getByTestId('bewitching-free-cast-btn')),
+        logsAbilityUseWithClause: true,
+    },
+    {
+        name: 'Misty-Step-only skip',
+        // handleFreeCastSkip labels the move with the feature name.
+        moveLogName: 'Steps of the Fey',
+        drive: () => fireEvent.click(screen.getByRole('button', { name: 'Skip' })),
+        logsAbilityUseWithClause: true,
+    },
+];
 
 describe('StepsOfTheFeyTauntModal - §8.1 teleport token-move seam', () => {
     let randomSpy;
@@ -123,7 +182,7 @@ describe('StepsOfTheFeyTauntModal - §8.1 teleport token-move seam', () => {
         // Deterministic d10 → 1 so the off-branch log bytes are pin-able.
         randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0);
         anchorState.name = 'NPC 1';
-        teleportService.applyTeleportTokenMove.mockReset();
+        // Off/degrade default; moved legs re-pin per case.
         teleportService.applyTeleportTokenMove.mockResolvedValue({ moved: false, reason: 'token-moving-off' });
     });
 
@@ -131,120 +190,31 @@ describe('StepsOfTheFeyTauntModal - §8.1 teleport token-move seam', () => {
         randomSpy.mockRestore();
     });
 
-    describe('each committing leg calls the seam with the armed-target anchor', () => {
-        it('Refreshing Step: seam called with anchorName + 30 ft; moved ⇒ log + result carry the Token moved clause and a teleport_token_move entry fires', async () => {
-            teleportService.applyTeleportTokenMove.mockResolvedValue(MOVED);
-            render(<StepsOfTheFeyTauntModal {...makeProps()} />);
-            openStep('refreshing');
-            fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
-            await waitFor(() => { expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument(); });
+    it.each(movedLegs)('$name: seam called with armed-target anchor; moved ⇒ result clause + one teleport_token_move entry', async (leg) => {
+        teleportService.applyTeleportTokenMove.mockResolvedValue(MOVED);
+        render(<StepsOfTheFeyTauntModal {...makeProps(leg.props)} />);
+        if (leg.open) openStep(leg.open);
+        await leg.drive();
+        await waitFor(() => { expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument(); });
 
-            expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledWith(
-                expect.objectContaining({ campaignName: 'test-campaign', mapName: null, creatureName: 'FeyTrickster', anchorName: 'NPC 1', maxFeet: 30 }),
-            );
+        expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledTimes(1);
+        expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledWith(
+            expect.objectContaining({ campaignName: 'test-campaign', mapName: null, creatureName: 'FeyTrickster', anchorName: 'NPC 1', maxFeet: 30 }),
+        );
+        const moveLog = tokenMoveEntries();
+        expect(moveLog).toHaveLength(1);
+        expect(moveLog[0]).toMatchObject({ type: 'automation', characterName: 'FeyTrickster', automationType: 'teleport_token_move', name: leg.moveLogName || leg.name });
+        expect(moveLog[0].description).toContain('(4,4) → (6,4)');
+        expect(document.querySelector('.sp-body').textContent).toContain(MOVE_CLAUSE);
+        if (leg.logsAbilityUseWithClause) {
             const [abilityUse] = entryWhere((e) => e.type === 'ability_use');
-            expect(abilityUse.description).toContain('Token moved (4,4) → (6,4) — 20 ft.');
-            expect(abilityUse.description).not.toContain('(GM-positioned)');
-            const moveLog = tokenMoveEntries();
-            expect(moveLog).toHaveLength(1);
-            expect(moveLog[0]).toMatchObject({ type: 'automation', characterName: 'FeyTrickster', automationType: 'teleport_token_move', name: 'Refreshing Step' });
-            expect(moveLog[0].description).toContain('(4,4) → (6,4)');
-            expect(document.querySelector('.sp-body').textContent).toContain('Token moved (4,4) → (6,4) — 20 ft.');
-        });
-
-        it('Disappearing Step: moved ⇒ same seam shape and token-move clause', async () => {
-            teleportService.applyTeleportTokenMove.mockResolvedValue(MOVED);
-            render(<StepsOfTheFeyTauntModal {...makeProps()} />);
-            openStep('disappearing');
-            fireEvent.click(screen.getByRole('button', { name: 'Disappear' }));
-            await waitFor(() => { expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument(); });
-
-            expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledWith(
-                expect.objectContaining({ creatureName: 'FeyTrickster', anchorName: 'NPC 1', maxFeet: 30 }),
-            );
-            const [abilityUse] = entryWhere((e) => e.type === 'ability_use');
-            expect(abilityUse.description).toContain('Token moved (4,4) → (6,4) — 20 ft.');
-            expect(tokenMoveEntries()[0].name).toBe('Disappearing Step');
-            expect(document.querySelector('.sp-body').textContent).toContain('Token moved (4,4) → (6,4)');
-        });
-
-        it('Taunting Step: seam fires at cast time (before saves resolve); moved ⇒ result copy appends the clause', async () => {
-            teleportService.applyTeleportTokenMove.mockResolvedValue(MOVED);
-            render(<StepsOfTheFeyTauntModal {...makeProps()} />);
-            openStep('taunting');
-            await confirmSelection();
-
-            expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledWith(
-                expect.objectContaining({ creatureName: 'FeyTrickster', anchorName: 'NPC 1', maxFeet: 30 }),
-            );
-
-            // Resolve the lone save (success — effect lane stays inert, only the
-            // teleport moves) and pin the result copy.
-            const promptId = firstPromptId();
-            await act(async () => {
-                window.dispatchEvent(new CustomEvent('save-result', { detail: { promptId, success: true } }));
-            });
-            await waitFor(() => { expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument(); });
-
-            expect(document.querySelector('.sp-body').textContent).toContain('Token moved (4,4) → (6,4) — 20 ft.');
-            expect(tokenMoveEntries()[0].name).toBe('Taunting Step');
-        });
-
-        it('Dreadful Step: seam fires at cast time; moved ⇒ result copy carries the clause', async () => {
-            teleportService.applyTeleportTokenMove.mockResolvedValue(MOVED);
-            render(<StepsOfTheFeyTauntModal {...makeProps()} />);
-            openStep('dreadful');
-            await confirmSelection();
-
-            expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledWith(
-                expect.objectContaining({ creatureName: 'FeyTrickster', anchorName: 'NPC 1', maxFeet: 30 }),
-            );
-
-            const promptId = firstPromptId();
-            await act(async () => {
-                window.dispatchEvent(new CustomEvent('save-result', { detail: { promptId, success: true } }));
-            });
-            await waitFor(() => { expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument(); });
-
-            expect(document.querySelector('.sp-body').textContent).toContain('Token moved (4,4) → (6,4) — 20 ft.');
-            expect(tokenMoveEntries()[0].name).toBe('Dreadful Step');
-        });
-
-        it('Bewitching Magic free cast: moved ⇒ confirm-result replaces the GM-positions prose with the clause', async () => {
-            teleportService.applyTeleportTokenMove.mockResolvedValue(MOVED);
-            render(<StepsOfTheFeyTauntModal {...makeProps({ mode: 'bewitchingMagic', unlimited: true, featureName: 'Bewitching Magic' })} />);
-            fireEvent.click(screen.getByTestId('bewitching-free-cast-btn'));
-            await waitFor(() => { expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument(); });
-
-            expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledWith(
-                expect.objectContaining({ creatureName: 'FeyTrickster', anchorName: 'NPC 1', maxFeet: 30 }),
-            );
-            const body = document.querySelector('.sp-body').textContent;
-            expect(body).toContain('Token moved (4,4) → (6,4) — 20 ft.');
-            expect(body).not.toContain('GM positions the token');
-            const [abilityUse] = entryWhere((e) => e.type === 'ability_use');
-            expect(abilityUse.description).toContain('Token moved (4,4) → (6,4) — 20 ft.');
-            expect(tokenMoveEntries()).toHaveLength(1);
-        });
-
-        it('Misty-Step-only skip: moved ⇒ free-cast log carries the clause', async () => {
-            teleportService.applyTeleportTokenMove.mockResolvedValue(MOVED);
-            render(<StepsOfTheFeyTauntModal {...makeProps()} />);
-            fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
-            await waitFor(() => { expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument(); });
-
-            expect(teleportService.applyTeleportTokenMove).toHaveBeenCalledWith(
-                expect.objectContaining({ creatureName: 'FeyTrickster', anchorName: 'NPC 1', maxFeet: 30 }),
-            );
-            const [abilityUse] = entryWhere((e) => e.type === 'ability_use');
-            expect(abilityUse.description).toContain('Token moved (4,4) → (6,4) — 20 ft.');
-            expect(document.querySelector('.sp-body').textContent).toContain('Token moved (4,4) → (6,4)');
-        });
+            expect(abilityUse.description).toContain(MOVE_CLAUSE);
+        }
     });
 
     describe('OFF / degrade keeps pre-seam prose byte-identical', () => {
         it('Refreshing Step with moved:false ⇒ "(GM-positioned)" retained, no Token moved clause, no teleport_token_move entry', async () => {
-            render(<StepsOfTheFeyTauntModal {...makeProps({ newCount: 3, featureName: 'Steps of the Fey', freeCastCountKey: 'stepsRemaining' })} />);
+            render(<StepsOfTheFeyTauntModal {...makeProps()} />);
             openStep('refreshing');
             fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
             await waitFor(() => { expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument(); });

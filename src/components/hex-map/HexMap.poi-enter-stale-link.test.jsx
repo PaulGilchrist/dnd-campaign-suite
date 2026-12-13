@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-30
+// @maintained-by-ai 2026-12-12
 // Regression lock for bug-hex-poi-enter-deleted-map-phantom-resurrect: the golden
 // Enter chip rendered next to a POI whose linked indoor map was deleted under the
 // mounted editor stayed live (validLinkedMaps is a mount-time probe snapshot and
@@ -8,8 +8,9 @@
 // with a NAMED toast, self-heals the POI via handleUnlinkMap, retires the chip,
 // and logs a travel/enter_refused row — navigation never fires; (2) an
 // unreachable maps list is UNVERIFIED, not gone: refuse loudly but keep the
-// link; (3) a live target still enters; (4) a maps-list SSE event re-probes the
-// validity set so the chip retires proactively (no click needed).
+// link; (3) a live target still enters — silently, no refusal row; (4) a
+// maps-list SSE event re-probes the validity set so the chip retires
+// proactively (no click needed).
 // Container-harness twin of HexMap.additional.test.jsx (same mock surface).
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -178,11 +179,11 @@ function makeTravelMgmt() {
 
 /**
  * Renders HexMap with the linked POI, waits until the mount-time probe marks
- * the link valid (chip gate open), then rewires loadMaps to the POST-DELETE
- * list the caller supplies (`listAfterDelete` — default: the map is gone).
+ * the link valid (chip gate open), then rewires loadMaps to the list the
+ * click-seam re-check will see (`recheckList` — default: the map is gone).
  * Returns { onPoiEntered, handleUnlinkMap, addEntry }.
  */
-async function renderWithStaleGate({ listAfterDelete = { maps: [] }, loadMapsImpl } = {}) {
+async function renderWithStaleGate({ recheckList = { maps: [] }, loadMapsImpl } = {}) {
     const onPoiEntered = vi.fn();
     const handleUnlinkMap = vi.fn();
     const addEntry = vi.fn();
@@ -213,7 +214,7 @@ async function renderWithStaleGate({ listAfterDelete = { maps: [] }, loadMapsImp
     if (loadMapsImpl) {
         mapsService.loadMaps.mockImplementation(loadMapsImpl);
     } else {
-        mapsService.loadMaps.mockResolvedValue(listAfterDelete);
+        mapsService.loadMaps.mockResolvedValue(recheckList);
     }
     return { onPoiEntered, handleUnlinkMap, addEntry };
 }
@@ -274,9 +275,9 @@ describe('HexMap POI enter — stale linked-map gate', () => {
         }));
     });
 
-    it('still enters when the live list confirms the target (slug match on a display-named link)', async () => {
+    it('a live target still enters — and success stays silent (no toast, no refusal log, no unlink)', async () => {
         const { onPoiEntered, handleUnlinkMap, addEntry } = await renderWithStaleGate({
-            listAfterDelete: { maps: [LINKED_ROW] },
+            recheckList: { maps: [LINKED_ROW] },
         });
 
         poiLayerProps.current.onPoiEnter(POI);
@@ -288,8 +289,9 @@ describe('HexMap POI enter — stale linked-map gate', () => {
     });
 
     it('retires the chip proactively on a maps-list SSE event (no click needed)', async () => {
-        await renderWithStaleGate({ listAfterDelete: { maps: [LINKED_ROW] } });        // External DELETE: probe now 404s the target; the SSE event must
+        // External DELETE: probe now 404s the target; the SSE event must
         // re-run the probe so the chip drops without waiting for a click.
+        await renderWithStaleGate({ recheckList: { maps: [LINKED_ROW] } });
         mapsService.loadMapData.mockRejectedValue(new Error('Map not found'));
 
         subscriberProps.current.handleEvent({ key: 'maps-list-test', data: { action: 'deleted', map: 'qa-room' } });

@@ -1,16 +1,19 @@
-// @maintained-by-ai 2026-11-01
+// @maintained-by-ai 2026-12-12
 import { render, screen, fireEvent, act, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import HexMap3D from './HexMap3D.jsx';
 
 // HexMap3D container lane (outdoor twin of Map3D.test.jsx). Map3D.test owns
-// the INDOOR shell; this file owns what HexMap3D does ONCE MOUNTED: toolbar
-// title + counts + exit dispatch, the camera-hint placement, the a11y tier,
-// scene lifecycle (loading/error, dispose-once), the exact structural →
-// buildMap payload, and the party/travelPath/weather patch lanes — a change
-// to any of those must NEVER reach buildMap (the indoor camera-reset bug
-// class). hex3dScene.js is mocked with a full call-arg census surface;
-// three.js is never loaded in this file.
+// the INDOOR shell; the dev census handle (globalThis.__hexmap3d) is owned by
+// ./HexMap3D.dev-census.test.jsx and the scene class by ./hex3dScene*.test.js.
+// This file owns what HexMap3D does ONCE MOUNTED: toolbar title + exit
+// dispatch, the counts line (singular/plural + hidden-POI table), the
+// camera-hint placement, the a11y tier, scene lifecycle (loading/error,
+// dispose-once), the exact structural → buildMap payload, the patch lanes
+// (party/travelPath/weather/toggles) that must NEVER reach buildMap (the
+// indoor camera-reset bug class), and the ready-gated camera controls.
+// hex3dScene.js is mocked with a full call-arg census surface; three.js is
+// never loaded in this file.
 
 const buildMapMock = vi.fn();
 const setTogglesMock = vi.fn();
@@ -25,7 +28,8 @@ const constructedContainers = [];
 
 // Keyboard lane harness (indoor Map3D.test twin): mocked useHeldKeys captures
 // the live opts so wiring — ready-gating + stepCamera/topDown routing — is
-// asserted without real listeners or rAF pumps.
+// asserted without real listeners or rAF pumps. The hook's own guards are
+// pinned in src/hooks/ui/useHeldKeys.test.js.
 const keyLane = vi.hoisted(() => ({ opts: null }));
 vi.mock('../../../hooks/ui/useHeldKeys.js', () => ({
     default: (opts) => { keyLane.opts = opts; },
@@ -102,13 +106,13 @@ describe('HexMap3D', () => {
         constructedContainers.length = 0;
     });
 
-    it('renders toolbar name, exact counts, and fires onExit from the 2D button, falling back to "3D Map"', () => {
+    it('renders the toolbar name — falling back to "3D Map" when unnamed — and fires onExit from the 2D button', () => {
         const { props } = renderHex3D();
         expect(screen.getByText('North Reach')).toBeInTheDocument();
-        expect(screen.getByText('1800 hexes · 1 POI · 1 road · 2 river hexes')).toBeInTheDocument();
         fireEvent.click(screen.getByTitle('Back to 2D map'));
         expect(props.onExit).toHaveBeenCalledTimes(1);
 
+        cleanup();
         renderHex3D({ displayName: undefined });
         expect(screen.getByText('3D Map')).toBeInTheDocument();
     });
@@ -126,17 +130,7 @@ describe('HexMap3D', () => {
 
         const hiddenPoi = { id: 'p0', type: 'town', q: 0, r: 0, visible: false, label: 'Secret' };
 
-        it('renders every slot singular at exactly 1', () => {
-            expect(renderCounts({
-                hexCols: 1,
-                hexRows: 1,
-                pois: [pois[0]],
-                roads: [roads[0]],
-                rivers: ['5,5'],
-            })).toBe('1 hex · 1 POI · 1 road · 1 river hex');
-        });
-
-        it('renders every slot plural at 0, matching the legacy bytes', () => {
+        it('pluralizes every slot: singular at exactly 1, plural at 0 and ≥2 (byte-stable)', () => {
             expect(renderCounts({
                 hexCols: 0,
                 hexRows: 30,
@@ -144,9 +138,15 @@ describe('HexMap3D', () => {
                 roads: [],
                 rivers: [],
             })).toBe('0 hexes · 0 POIs · 0 roads · 0 river hexes');
-        });
 
-        it('renders every slot plural at ≥2, matching the legacy bytes', () => {
+            expect(renderCounts({
+                hexCols: 1,
+                hexRows: 1,
+                pois: [pois[0]],
+                roads: [roads[0]],
+                rivers: ['5,5'],
+            })).toBe('1 hex · 1 POI · 1 road · 1 river hex');
+
             expect(renderCounts({
                 hexCols: 2,
                 hexRows: 3,
@@ -156,7 +156,7 @@ describe('HexMap3D', () => {
             })).toBe('6 hexes · 2 POIs · 2 roads · 3 river hexes');
         });
 
-        it('GM face includes hidden POIs in the total and qualifies them', () => {
+        it('GM face counts hidden POIs in the total with a "(N hidden)" qualifier — and carries none when nothing is hidden', () => {
             expect(renderCounts({
                 hexCols: 1,
                 hexRows: 2,
@@ -172,9 +172,7 @@ describe('HexMap3D', () => {
                 rivers: [],
                 isLocalhost: true,
             })).toBe('1 hex · 1 POI (1 hidden) · 0 roads · 0 river hexes');
-        });
 
-        it('GM face with no hidden POIs carries no qualifier (legacy bytes)', () => {
             expect(renderCounts({ isLocalhost: true })).not.toMatch(/hidden/);
         });
 
@@ -207,29 +205,29 @@ describe('HexMap3D', () => {
         });
     });
 
-    it('renders the camera-control hint in the toolbar chrome with the exact copy, alongside the intact controls', () => {
+    it('toolbar chrome: exact camera-hint copy outside the viewport, every control by accessible name, toggles default on', () => {
         const { container } = renderHex3D();
         const hint = container.querySelector('.hex3d-hint');
         expect(hint).toBeTruthy();
         expect(hint.textContent).toBe('Left-drag to pan · Right-drag to orbit · Scroll to zoom · WASD/arrows rotate · +/- zoom · Shift+WASD pan · R top-down');
-        // Sibling of the viewport, never inside it.
+        // Sibling of the viewport, never inside it — the hint must not sit
+        // over the canvas and eat pointer events (indoor .map3d-hint idiom).
         expect(hint.closest('.hex3d-viewport')).toBeNull();
-        expect(screen.getByTitle('Top-down view')).toBeInTheDocument();
-        expect(screen.getByTitle('Back to 2D map')).toBeInTheDocument();
-        const toggles = [...document.querySelectorAll('.hex3d-toggle input')];
-        expect(toggles).toHaveLength(2);
-        expect(screen.getByRole('checkbox', { name: 'Labels' })).toBeChecked();
-        expect(screen.getByRole('checkbox', { name: 'Weather' })).toBeChecked();
-    });
 
-    it('exit and top-down buttons are discoverable by accessible name (aria-label parity)', () => {
-        renderHex3D();
+        // a11y tier mirrors Map3D.jsx (backlog 2026-11-01 AZ2): aria-label
+        // mirrors the title so icon-ish text buttons expose a meaningful
+        // accessible name; titles stay for hover tooltips.
         const exit = screen.getByRole('button', { name: 'Back to 2D map' });
         expect(exit).toHaveAttribute('aria-label', 'Back to 2D map');
         expect(exit).toHaveAttribute('title', 'Back to 2D map');
         const topDown = screen.getByRole('button', { name: 'Top-down view' });
         expect(topDown).toHaveAttribute('aria-label', 'Top-down view');
         expect(topDown).toHaveAttribute('title', 'Top-down view');
+
+        const toggles = [...document.querySelectorAll('.hex3d-toggle input')];
+        expect(toggles).toHaveLength(2);
+        expect(screen.getByRole('checkbox', { name: 'Labels' })).toBeChecked();
+        expect(screen.getByRole('checkbox', { name: 'Weather' })).toBeChecked();
     });
 
     it('holds the viewport loading state until init resolves, then builds the exact scene payload', async () => {
@@ -322,11 +320,24 @@ describe('HexMap3D', () => {
         expect(buildMapMock).not.toHaveBeenCalled();
     });
 
-    it('requests the top-down view from the scene once ready', async () => {
+    it('arms the camera lanes only once the scene is ready: the top-down button and R action reach the scene, held-key frames step the camera', async () => {
         renderHex3D();
+        // The keyboard lane is gated on readiness — nothing is hijacked
+        // before the scene is live.
+        expect(keyLane.opts.enabled).toBe(false);
+
         await act(async () => {});
-        fireEvent.click(screen.getByTitle('Top-down view'));
+        expect(keyLane.opts.enabled).toBe(true);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Top-down view' }));
         expect(topDownMock).toHaveBeenCalledTimes(1);
+
+        const input = { forward: 0, strafe: 1, zoom: 1, shift: false, dt: 0.04 };
+        act(() => keyLane.opts.onFrame(input));
+        expect(stepCameraMock).toHaveBeenCalledWith(input);
+
+        act(() => keyLane.opts.onAction('reset'));
+        expect(topDownMock).toHaveBeenCalledTimes(2);
     });
 
     it('disposes the scene exactly once on unmount', async () => {
@@ -335,17 +346,5 @@ describe('HexMap3D', () => {
         disposeMock.mockClear();
         unmount();
         expect(disposeMock).toHaveBeenCalledTimes(1);
-    });
-
-    it('arms the keyboard camera lane only once the scene is ready, routing frames to stepCamera and R to top-down', async () => {
-        renderHex3D();
-        expect(keyLane.opts.enabled).toBe(false);
-        await act(async () => {});
-        expect(keyLane.opts.enabled).toBe(true);
-        const input = { forward: 0, strafe: 1, zoom: 1, shift: false, dt: 0.04 };
-        act(() => keyLane.opts.onFrame(input));
-        expect(stepCameraMock).toHaveBeenCalledWith(input);
-        act(() => keyLane.opts.onAction('reset'));
-        expect(topDownMock).toHaveBeenCalledTimes(1);
     });
 });

@@ -1,8 +1,14 @@
-// @maintained-by-ai 2026-10-30
+// @maintained-by-ai 2026-12-12
 // Campaign-authoring plan Phase 3 — approve/reject must ride the EXISTING
 // per-kind services (approve = same-lane save minus the draft field; reject =
 // normal delete). These tests pin the service contract the Campaign Builder
-// depends on without touching fetch.
+// depends on without touching fetch: the loadDrafts grouping envelope and the
+// rejectDraft delete routing (all seven kinds). The approve-belt faces live in
+// the siblings — name-law refusal in draftActions.name-law.test.js, editor-
+// shape convergence + the canonical quests/factions/settlements/sessions/
+// encounters/maps re-read-and-save lanes in draftActions.editor-shape.test.js,
+// the pure collector in draftActions.shape-issues.test.js, audit rows in
+// draftActions.audit.test.js — so this file pins only what is NOT covered there.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('./questsService.js', () => ({
@@ -33,19 +39,19 @@ vi.mock('../ui/logService.js', () => ({
 
 import { loadQuests, saveQuests, deleteQuest } from './questsService.js';
 import { loadFactions, deleteFaction } from './factionsService.js';
-import { loadNPCs, saveNPC, deleteNPC } from '../npcs/npcsService.js';
-import { loadSettlements, saveSettlement } from './settlementsService.js';
-import { loadSessions, saveSession } from './sessionsService.js';
-import { loadEncounters, loadEncounter, updateEncounter, deleteEncounter } from '../encounters/encountersService.js';
-import { loadMaps, loadMapData, saveMapData, deleteMap } from '../maps/mapsService.js';
+import { loadNPCs, deleteNPC } from '../npcs/npcsService.js';
+import { loadSettlements, deleteSettlement } from './settlementsService.js';
+import { loadSessions, deleteSession } from './sessionsService.js';
+import { loadEncounters, deleteEncounter } from '../encounters/encountersService.js';
+import { loadMaps, deleteMap } from '../maps/mapsService.js';
 import { loadDrafts, approveDraft, rejectDraft } from './draftActions.js';
 
 beforeEach(() => vi.clearAllMocks());
 
-describe('loadDrafts — groups only draft:true rows per kind', () => {
-    it('filters every kind and tolerates envelope shapes', async () => {
+describe('loadDrafts — all seven kinds, only draft:true rows, tolerant envelopes', () => {
+    it('returns exactly the seven kind keys, each filtered to draft rows (wrapped or bare-array envelopes)', async () => {
         loadFactions.mockResolvedValue({ factions: [{ id: 'f1', name: 'Cult', draft: true }, { id: 'f2', name: 'Guild' }] });
-        loadSettlements.mockResolvedValue({ settlements: [] });
+        loadSettlements.mockResolvedValue({ settlements: [{ name: 'Mudport', draft: true }, { name: 'Aldermoor' }] });
         loadNPCs.mockResolvedValue({ npcs: [{ name: 'Oldhem', draft: true }] });
         loadQuests.mockResolvedValue([{ name: 'Q1', draft: true }, { name: 'Q2' }]); // unwrapped array
         loadEncounters.mockResolvedValue({ encounters: [{ name: 'E1', draft: true }] });
@@ -53,38 +59,21 @@ describe('loadDrafts — groups only draft:true rows per kind', () => {
         loadMaps.mockResolvedValue({ maps: [{ fileName: 'dungeon-x.json', slug: 'dungeon-x', draft: true }] });
 
         const drafts = await loadDrafts('C');
+        expect(Object.keys(drafts).sort()).toEqual(
+            ['encounters', 'factions', 'maps', 'npcs', 'quests', 'sessions', 'settlements']
+        );
         expect(drafts.factions.map(f => f.name)).toEqual(['Cult']);
+        expect(drafts.settlements.map(s => s.name)).toEqual(['Mudport']); // was unasserted before
         expect(drafts.npcs).toHaveLength(1);
         expect(drafts.quests.map(q => q.name)).toEqual(['Q1']);
         expect(drafts.encounters).toHaveLength(1);
-        expect(drafts.sessions).toEqual([]);
+        expect(drafts.sessions).toEqual([]); // non-draft rows filtered out
         expect(drafts.maps[0].slug).toBe('dungeon-x');
     });
 });
 
-describe('loadDrafts — full mount load (every kind lane exactly once)', () => {
-    it('a full load hits every kind lane exactly once', async () => {
-        [loadFactions, loadSettlements, loadNPCs, loadQuests, loadEncounters, loadSessions, loadMaps]
-            .forEach(m => m.mockResolvedValue([]));
-        await loadDrafts('C');
-        [loadFactions, loadSettlements, loadNPCs, loadQuests, loadEncounters, loadSessions, loadMaps]
-            .forEach(m => expect(m).toHaveBeenCalledTimes(1));
-    });
-    // 2026-12-07 payload adoption: the per-kind `kinds` narrowing (drafts-
-    // panel-fanout) is DEAD — the panel never re-fetches a lane on a frame;
-    // the `<kind>-list` payload carries the mutation (listFrameAdoption).
-    it('takes no kinds argument — the full seven-lane load is the ONLY fetch path', async () => {
-        [loadFactions, loadSettlements, loadNPCs, loadQuests, loadEncounters, loadSessions, loadMaps]
-            .forEach(m => m.mockResolvedValue([]));
-        const drafts = await loadDrafts('C');
-        expect(Object.keys(drafts).sort()).toEqual(
-            ['encounters', 'factions', 'maps', 'npcs', 'quests', 'sessions', 'settlements']
-        );
-    });
-});
-
-describe('approveDraft — the draft field is gone, every other byte rides the normal lane', () => {
-    it('uuid-array kind: re-reads the fresh list and clears the flag on the target only', async () => {
+describe('approveDraft — the whole-array quest lane (unique here; other kinds\' lanes are pinned in the siblings)', () => {
+    it('uuid-array kind: re-reads the fresh list and clears the flag on the target row only', async () => {
         loadQuests.mockResolvedValue([
             { id: 'q1', name: 'Draft Quest', draft: true, updatedAt: 5 },
             { id: 'q2', name: 'Other Draft', draft: true, updatedAt: 6 },
@@ -92,31 +81,7 @@ describe('approveDraft — the draft field is gone, every other byte rides the n
         await approveDraft('C', 'quests', { id: 'q1' });
         const saved = saveQuests.mock.calls[0][1];
         expect(saved.find(q => q.id === 'q1')).toEqual({ id: 'q1', name: 'Draft Quest', updatedAt: 5 }); // no draft residue
-        expect(saved.find(q => q.id === 'q2').draft).toBe(true); // untouched
-    });
-
-    it('name-keyed kinds: PUT-upsert by name with the flag stripped', async () => {
-        await approveDraft('C', 'npcs', { name: 'Oldhem', draft: true, personality: 'Gruff' });
-        expect(saveNPC).toHaveBeenCalledWith('C', { name: 'Oldhem', personality: 'Gruff' }, 'Oldhem');
-    });
-
-    it('encounters/maps: re-read the full document before clearing (list lanes are summaries)', async () => {
-        loadEncounter.mockResolvedValue({ name: 'E1', selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }], draft: true });
-        await approveDraft('C', 'encounters', { name: 'E1' });
-        expect(updateEncounter).toHaveBeenCalledWith('C', 'E1', {
-            name: 'E1', selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty: 2 }],
-        });
-
-        loadMapData.mockResolvedValue({ name: 'dungeon-x', gridSize: 30, draft: true });
-        await approveDraft('C', 'maps', { slug: 'dungeon-x' });
-        expect(saveMapData).toHaveBeenCalledWith('C', 'dungeon-x', { name: 'dungeon-x', gridSize: 30 });
-    });
-
-    it('sessions/settlements use their upsert lanes with oldName = name', async () => {
-        await approveDraft('C', 'sessions', { name: 'S4', draft: true });
-        expect(saveSession).toHaveBeenCalledWith('C', { name: 'S4' }, 'S4');
-        await approveDraft('C', 'settlements', { name: 'Mudport', draft: true });
-        expect(saveSettlement).toHaveBeenCalledWith('C', { name: 'Mudport' }, 'Mudport');
+        expect(saved.find(q => q.id === 'q2').draft).toBe(true); // other drafts untouched
     });
 
     it('unknown kind fails loudly (never a silent no-op)', async () => {
@@ -125,16 +90,25 @@ describe('approveDraft — the draft field is gone, every other byte rides the n
 });
 
 describe('rejectDraft — normal delete lanes', () => {
-    it('routes per kind identity (id for uuid kinds, name/slug otherwise)', async () => {
+    it('routes every kind to its delete lane with the right identity (id for uuid kinds, name/slug otherwise)', async () => {
         await rejectDraft('C', 'quests', { id: 'q1' });
         expect(deleteQuest).toHaveBeenCalledWith('C', 'q1');
         await rejectDraft('C', 'factions', { id: 'f1' });
         expect(deleteFaction).toHaveBeenCalledWith('C', 'f1');
         await rejectDraft('C', 'npcs', { name: 'Oldhem' });
         expect(deleteNPC).toHaveBeenCalledWith('C', 'Oldhem');
+        await rejectDraft('C', 'settlements', { name: 'Mudport' });
+        expect(deleteSettlement).toHaveBeenCalledWith('C', 'Mudport');
+        await rejectDraft('C', 'sessions', { name: 'S4' });
+        expect(deleteSession).toHaveBeenCalledWith('C', 'S4');
         await rejectDraft('C', 'encounters', { name: 'E1' });
         expect(deleteEncounter).toHaveBeenCalledWith('C', 'E1');
         await rejectDraft('C', 'maps', { fileName: 'dungeon-x.json', slug: 'dungeon-x' });
         expect(deleteMap).toHaveBeenCalledWith('C', 'dungeon-x');
+    });
+
+    it('maps reject falls back to the fileName stem when no slug is present', async () => {
+        await rejectDraft('C', 'maps', { fileName: 'ruined-keep.json' });
+        expect(deleteMap).toHaveBeenCalledWith('C', 'ruined-keep');
     });
 });

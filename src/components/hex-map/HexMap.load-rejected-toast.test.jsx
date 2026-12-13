@@ -1,12 +1,16 @@
-// @maintained-by-ai 2026-10-30
+// @maintained-by-ai 2026-12-12
 /**
  * Rejected-load notice wiring (backlog map-fresh-fallback-silent, hex view):
  * HexMap hands the loader a 4th-argument callback that rides the existing
  * display-only .travel-toast slot (arrival + POI-enter refusal + rejected-load
  * share one lane). Loader REJECT-vs-CREATE lane selection itself is owned by
  * hooks/useMapLoader.rejected-load.test.js — this file pins only the seam:
- * the callback is passed, invoking it renders the named notice, and the
- * auto-hide timer is display-only (zero log writes).
+ * the callback and the resolved notice name (manager row's display name wins,
+ * the document's own display name is the POI-entered fallback) are passed,
+ * invoking the callback renders the notice VERBATIM in the shared slot on the
+ * longer 4s read window, and the auto-hide timer is display-only (zero log
+ * writes). The .travel-toast role=status contract belongs to TravelToast and
+ * is pinned in HexMap.arrival-toast.test.jsx on this same slot.
  */
 import { render, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -153,29 +157,37 @@ describe('HexMap rejected-load notice wiring', () => {
         vi.useRealTimers();
     });
 
-    it('passes the loader a notice callback and renders its message in the shared toast slot, auto-hiding without game writes', () => {
+    it('hands the loader the notice callback and the resolved display name; the rejection rides the shared toast slot verbatim on a 4s window with zero log writes', () => {
         const addEntry = vi.fn();
         useLog.mockReturnValue({ logEntries: [], initialized: true, addEntry });
-        render(<HexMap campaignName="test-campaign" mapName="qa-hex-dead" mapDisplayName="QA Hex Live" parentDisplayName="QA Hex Doc" />);
+        const { rerender } = render(<HexMap campaignName="test-campaign" mapName="qa-hex-dead" mapDisplayName="QA Hex Live" parentDisplayName="QA Hex Doc" />);
 
         // Seam: the hex loader receives the notice callback as its 4th arg,
         // and the display name for the notice as its 5th (backlog
-        // map-load-notice-slug-naming) — row name first, document name next,
-        // slug fallback lives in the loader.
+        // map-load-notice-slug-naming) — the manager row's display name wins.
+        const firstCall = vi.mocked(useMapLoader).mock.calls.at(-1);
+        expect(typeof firstCall[3]).toBe('function');
+        expect(firstCall[4]).toBe('QA Hex Live');
+
+        // Fallback: a POI-entered hex carries no manager row, so the
+        // document's own display name is the notice's name (the slug
+        // fallback lives in the loader — pinned in useMapLoader.rejected-load.test.js).
+        rerender(<HexMap campaignName="test-campaign" mapName="qa-hex-dead" parentDisplayName="QA Hex Doc" />);
         const loaderCall = vi.mocked(useMapLoader).mock.calls.at(-1);
-        expect(typeof loaderCall[3]).toBe('function');
-        expect(loaderCall[4]).toBe('QA Hex Live');
+        expect(loaderCall[4]).toBe('QA Hex Doc');
 
         expect(toastNode()).toBeNull(); // nothing before the rejection lands
-        act(() => { loaderCall[3](buildMapLoadRejectedNotice('qa-hex-dead')); });
+        const notice = buildMapLoadRejectedNotice('qa-hex-dead');
+        act(() => { loaderCall[3](notice); });
 
+        // The slot shows the loader's message VERBATIM — no truncation or
+        // rewrite by HexMap (the copy itself is pinned loader-side).
         const toast = toastNode();
         expect(toast).toBeTruthy();
-        expect(toast).toHaveAttribute('role', 'status');
-        expect(toast).toHaveTextContent('Could not load "qa-hex-dead" — opened a fresh copy');
+        expect(toast).toHaveTextContent(notice);
 
-        // 4s read window (longer than the 2.5s arrival lane), then a
-        // display-only auto-hide: nothing logs, nothing persists.
+        // 4s read window (longer than the 2.5s arrival lane — still up at
+        // 2.6s), then a display-only auto-hide that logs nothing.
         act(() => { vi.advanceTimersByTime(2600); });
         expect(toastNode()).toBeTruthy();
         act(() => { vi.advanceTimersByTime(1500); });

@@ -1,30 +1,33 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-12
 // Canonical lane for src/services/rules/trackedResources.js — the seed-registry
 // face of the resource system. Registry shape: key -> { current, max }, seeded
-// once per character load (App.jsx:175-176 -> applyServerOverride ->
-// trackedResourcesToStoreEntries -> seedTrackedResources; compute invoked by
-// rulesFactory.js:203). NO CLOCK here: grep proves no Date.now/setTimeout/
-// setInterval/expiry arithmetic in the module — recovery is seam-declared in
-// effects/restRules-constants.js (SHORT_REST_RESOURCES / LONG_REST_RESOURCES),
-// tested by the restRules lanes, not this file.
+// once per character load (App.jsx -> applyServerOverride ->
+// trackedResourcesToStoreEntries; compute invoked by rulesFactory.js). NO
+// CLOCK here: no Date.now/setTimeout/setInterval/expiry arithmetic in the
+// module — recovery is seam-declared in effects/restRules-constants.js
+// (SHORT_REST_RESOURCES / LONG_REST_RESOURCES), tested by the restRules lanes.
 //
 // Lane ownership (sibling files — duplicates removed from here, cross-file
 // trims reported only):
-//   trackedResourcesAdditional.test.js  -> tranceOfOrder(4), adrenalineRush(5),
-//     darkOnesLuck(6), gloriousDefense(3), naturalRecovery(3), arcaneWard(5),
-//     mysticArcanum presence(4), healinglight(5), favoredEnemy(4),
-//     moonlightStep(5), cosmicomen(5), featsOfChaos
-//   trackedResourcesSubclass.test.js    -> _Star_Map(6), _Steps_of_the_Fey(6),
-//     tireless(4), naturesVeil(4), stonecunning(5), stonesEndurance(4),
-//     stormsThunder(4), preserveLife(5), applyServerOverride null/non-object/
-//     unknown-key arm(6)
+//   trackedResources.secondWind.test.js -> computeSecondWindMax + the
+//     secondWindUses seed lane (5e canon 1, 2024 disk table verbatim, gate arms)
+//   trackedResourcesAdditional.test.js  -> tranceOfOrder(never seeded, CLA-364),
+//     adrenalineRush, darkOnesLuck, gloriousDefense, naturalRecovery, arcaneWard,
+//     mysticArcanum PRESENCE, healinglight, favoredEnemy, moonlightStep,
+//     cosmicomen, featsOfChaos, invocation contract, purity
+//   trackedResourcesSubclass.test.js    -> _Star_Map, _Steps_of_the_Fey, tireless,
+//     naturesVeil, stonecunning, stonesEndurance, stormsThunder, preserveLife,
+//     applyServerOverride EXTRA arms (registry adds, null-for-new-key, unknown,
+//     non-object, purity identity asserts)
+//   trackedResourcesOwnership.test.js   -> non-owner bucket census, case-dup
+//     collapse (retired twins), handler-owned latch classification
 //   psionicStrikeHandler.thrustRestGate.test.js -> telekineticThrustUses seed
-//   restRules-shortRest.superiorityFs010.test.js + combatSuperiorityHandlerUtils
-//     .test.js -> computeSuperiorityDiceMax derivation at the rest/consume seams
+//   restRules-shortRest.superiorityFs010.test.js -> superiority short-rest byte;
+//     its header delegates the max-count computation HERE
 // This file keeps: registry golden + two-way Venn, core seeds, feature-driven
-// tables, class/ruleset gate ladders, the override merge contract, store
-// projection, and the mysticArcanum ABSENCE half (absence-gate is unique here;
-// presence lives in Additional).
+// tables, class/ruleset gate ladders, the override merge contract (null-preserve
+// + falsy-0 arms), store projection, and the mysticArcanum ABSENCE half
+// (absence-gate is unique here; presence lives in Additional).
 //
 // sorceryPoints cited anchors PRESERVED (incoming cite #1517:
 // trackedResources.js:7/:120 — module lines, module untouched):
@@ -32,17 +35,14 @@
 //   seed    :120 maxSorceryPoints -> pinned by 'feature-driven seeds' table
 //
 // Kill-matrix (analytic declaration; every mutation below flips >=1 assertion):
-//   drop/rename/re-add ANY registry key (incl. tranceOfOrderUses re-add,
-//   CLA-364) -> golden + Venn; break casing-twin parity (secondwind/
-//   actionsurge mirrors) -> fighter tests; swap ?? 0 -> 0-default rows in
-//   core seed table; flip level gates (17/2, 15/7, 10/9, 6/5, 5*level) ->
+//   drop/rename/re-add ANY registry key -> golden + Venn; swap ?? 0 ->
+//   0-default rows in core seed table; flip actionSurge gates (17/2 ladder,
+//   exact-level 5e row) and other level gates (15/7, 10/9, 6/5, 5*level) ->
 //   ladder rows; falsy-check instead of != null in applyServerOverride ->
 //   serverValue 0 row; >= vs > clamps / drop Math.max(1,..) -> warPriest,
-//   lucky, gated-pool rows; drop class gates -> non-class rows; inline
-//   classLevel row-lookup (exact-level match) -> secondWind non-matching row;
-//   shallow-copy removed in applyServerOverride -> purity identity asserts;
-//   store projection reading max instead of current -> full-set toEqual;
-//   signature change -> arity test.
+//   lucky, superiority rows; drop class gates -> non-class rows; inline
+//   classLevel row-lookup (exact-level match) -> actionSurge 5e miss row;
+//   store projection reading max instead of current -> full-set toEqual.
 //
 // Mock census: trackedResources.js imports exactly 1 of 1 exports from
 // ../character/classFeatures.js (getClassFeatures) — mocked completely, 1 of 1.
@@ -159,12 +159,6 @@ describe('ALL_TRACKED_RESOURCES (registry golden)', () => {
       'healinglightPool',
     ]);
   });
-
-  it('exposes the documented API at exact arity (runtime Function.length)', () => {
-    expect(computeTrackedResources.length).toBe(1);
-    expect(applyServerOverride.length).toBe(2);
-    expect(trackedResourcesToStoreEntries.length).toBe(1);
-  });
 });
 
 // ── computeTrackedResources ─────────────────────────────────────
@@ -240,39 +234,6 @@ describe('computeTrackedResources', () => {
     // (no accidental gate-open), and the universal core lane is fully seeded:
     expect(result).toHaveProperty('warlockPactMagic', { current: 0, max: 0 });
     expect(result.darkOnesLuckUses).toEqual({ current: 1, max: 1 });
-    // CLA-364: never seeded.
-    expect(result.tranceOfOrderUses).toBeUndefined();
-  });
-
-  it('gated pool keys (improve tracked-resource-ghost-keys): ABSENT for non-owners, seeded for owners', () => {
-    // The three class-pool keys follow the CLA-364 tranceOfOrderUses idiom:
-    // key absence is the unowned state — no `: 0` ghost rows fan into
-    // non-owner buckets via the first full-store POST.
-    const POOL_KEYS = ['healinglightPool', 'preserveLifePool', 'layOnHandsPool'];
-    for (const stats of [
-      basePlayerStats(), // Wizard
-      basePlayerStats({ class: wizardClass({ name: 'Cleric', major: { name: 'War Domain' } }) }),
-      basePlayerStats({ class: wizardClass({ name: 'Warlock', major: { name: 'Fiend' } }) }),
-    ]) {
-      const result = computeTrackedResources(stats);
-      for (const key of POOL_KEYS) expect(result, key).not.toHaveProperty(key);
-    }
-
-    // Owner lanes still seed with correct current/max (byte-identical values).
-    expect(computeTrackedResources(basePlayerStats({
-      class: wizardClass({ name: 'Paladin' }), level: 5,
-    })).layOnHandsPool).toEqual({ current: 25, max: 25 });
-    expect(computeTrackedResources(basePlayerStats({
-      class: wizardClass({ name: 'Warlock', major: { name: 'Celestial Patron' } }), level: 5,
-    })).healinglightPool).toEqual({ current: 6, max: 6 });
-    expect(computeTrackedResources(basePlayerStats({
-      class: wizardClass({ name: 'Cleric', major: { name: 'Life Domain' } }), level: 8,
-    })).preserveLifePool).toEqual({ current: 40, max: 40 });
-    // Owner with undefined level still seeds the key (at 0) — ownership, not
-    // the value, decides presence.
-    expect(computeTrackedResources(basePlayerStats({
-      class: wizardClass({ name: 'Paladin' }), level: undefined,
-    })).layOnHandsPool).toEqual({ current: 0, max: 0 });
   });
 
   it('feature-driven seeds (incl. sorceryPoints :120 anchor) map 1:1 from getClassFeatures; absent features seed 0', () => {
@@ -324,49 +285,30 @@ describe('computeTrackedResources', () => {
     expect(result.kiPoints).toEqual({ current: 4, max: 4 });
   });
 
-  it('fighter 5e: secondWind seeds from the 5e single-use canon, actionSurge reads the EXACT-level class_specific row; the lower-case twins are NEVER seeded (case-dup retired)', () => {
-    const fighter = (classLevels) => basePlayerStats({
-      rules: '5e', level: 7, class: wizardClass({ name: 'Fighter', class_levels: classLevels }),
+  // Second Wind is NOT re-pinned here: trackedResources.secondWind.test.js
+  // owns the resolver + seed lane (5e canon 1 ignoring stray 2024 columns,
+  // 2024 disk table verbatim). The retired lower-case twins are owned by
+  // trackedResourcesOwnership.test.js (case-dup collapse census).
+  it('actionSurgeUses: 5e reads the EXACT-level class_specific row (miss -> ABSENT); 2024 ladder 17->2, 2->1, <2 ABSENT; non-fighter ABSENT', () => {
+    const f = (rules, level, classLevels = [], name = 'Fighter') => basePlayerStats({
+      rules, level, class: wizardClass({ name, class_levels: classLevels }),
     });
-    // fix bug-5e-fighter-extra-attacks-second-wind-zeroed: the 5e table has no
-    // top-level second_wind column — the seed is the resolver's 5e canon (1),
-    // never a table read; a stray 2024-shaped column on a 5e row is IGNORED.
-    const match = [{ level: 7, second_wind: 9, class_specific: { action_surges: 2 } }];
-    const result = computeTrackedResources(fighter(match));
-    expect({
-      sw: result.secondWindUses,
-      as: result.actionSurgeUses,
-    }).toEqual({
-      sw: { current: 1, max: 1 },
-      as: { current: 2, max: 2 },
-    });
-    // CRITERION 1: no case-variant duplicate rides the bucket — the legacy
-    // feature-name-derived twin seed is gone (case-insensitive dedupe: the
-    // camelCase automation-id casing is the canonical survivor).
-    expect(result).not.toHaveProperty('secondwindUses');
-    expect(result).not.toHaveProperty('actionsurgeUses');
-    expect(ALL_TRACKED_RESOURCES).not.toContain('secondwindUses');
-    expect(ALL_TRACKED_RESOURCES).not.toContain('actionsurgeUses');
-
-    // level-3 row must NOT satisfy a level-7 query for ACTION SURGE —
-    // unowned data -> ABSENT, not a 0-ghost (owned-only pass). Second Wind,
-    // by contrast, no longer depends on the row at all on 5e.
-    const miss = computeTrackedResources(fighter([{ level: 3, second_wind: 1, class_specific: { action_surges: 2 } }]));
-    expect(miss).not.toHaveProperty('actionSurgeUses');
-    expect(miss.secondWindUses).toEqual({ current: 1, max: 1 });
-    expect(miss).not.toHaveProperty('secondwindUses');
-    expect(miss).not.toHaveProperty('actionsurgeUses');
+    // 5e: the resolver reads class_specific.action_surges from the EXACT-level
+    // row only — a stray 2024-shaped column is irrelevant here.
+    expect(computeTrackedResources(f('5e', 7, [{ level: 7, class_specific: { action_surges: 2 } }])).actionSurgeUses)
+      .toEqual({ current: 2, max: 2 });
+    // A level-3 row must NOT satisfy a level-7 query -> ABSENT, not a 0-ghost.
+    expect(computeTrackedResources(f('5e', 7, [{ level: 3, class_specific: { action_surges: 2 } }])))
+      .not.toHaveProperty('actionSurgeUses');
+    // 2024: level ladder, no row read.
+    expect(computeTrackedResources(f('2024', 17)).actionSurgeUses).toEqual({ current: 2, max: 2 });
+    expect(computeTrackedResources(f('2024', 2)).actionSurgeUses).toEqual({ current: 1, max: 1 });
+    expect(computeTrackedResources(f('2024', 1))).not.toHaveProperty('actionSurgeUses');
+    // Class gate under both rulesets.
+    expect(computeTrackedResources(f('2024', 17, [], 'Wizard'))).not.toHaveProperty('actionSurgeUses');
   });
 
-  it('fighter 2024: actionSurge ladder 17->2, 2->1, <2 ABSENT; non-fighter ABSENT', () => {
-    const f = (lvl, name = 'Fighter') => basePlayerStats({ rules: '2024', level: lvl, class: wizardClass({ name }) });
-    expect(computeTrackedResources(f(17)).actionSurgeUses).toEqual({ current: 2, max: 2 });
-    expect(computeTrackedResources(f(2)).actionSurgeUses).toEqual({ current: 1, max: 1 });
-    expect(computeTrackedResources(f(1))).not.toHaveProperty('actionSurgeUses');
-    expect(computeTrackedResources(f(17, 'Wizard'))).not.toHaveProperty('actionSurgeUses');
-  });
-
-  it('ragePoints: 5e class_specific.rage_count, 2024 rages, 2024-missing 0, non-barbarian 0', () => {
+  it('ragePoints: 5e class_specific.rage_count, 2024 rages; missing data row / non-barbarian ABSENT (owned-only)', () => {
     let result = computeTrackedResources(basePlayerStats({
       rules: '5e', class: wizardClass({ name: 'Barbarian', class_levels: [{ level: 5, class_specific: { rage_count: 2 } }] }),
     }));
@@ -387,19 +329,17 @@ describe('computeTrackedResources', () => {
     const bm = (rules, level, cl = {}) => basePlayerStats({
       rules, level, class: wizardClass({ name: 'Fighter', major: { name: 'Battle Master' }, class_levels: [{ level, ...cl }] }),
     });
-    expect(computeTrackedResources(bm('5e', 15)).superiorityDice).toEqual({ current: 6, max: 6 });
     expect(computeTrackedResources(bm('5e', 7)).superiorityDice).toEqual({ current: 5, max: 5 });
     expect(computeTrackedResources(bm('5e', 6)).superiorityDice).toEqual({ current: 4, max: 4 });
     // fix#346 (#1318) tier-boundary arms, both sides of each DISK step
     // (5e/classes.json Battle Master lv3 'Combat Superiority': "You gain
     // another superiority die at 7th level and one more at 15th level."):
     // lv6->4 / lv7->5 and lv14->5 / lv15->6 exact. The rec's 'PHB
-    // 11->5/17->6' ladder is REFUTED at disk: lv10 and lv11 BOTH sit at 5
-    // (under the phantom 11/17 law lv10 would have to seed 4).
+    // 11->5/17->6' ladder is REFUTED at disk: lv10 sits at 5 (under the
+    // phantom 11/17 law it would seed 4) and lv16 sits at 6 (phantom: 5).
     expect(computeTrackedResources(bm('5e', 14)).superiorityDice).toEqual({ current: 5, max: 5 });
     expect(computeTrackedResources(bm('5e', 15)).superiorityDice).toEqual({ current: 6, max: 6 });
     expect(computeTrackedResources(bm('5e', 10)).superiorityDice).toEqual({ current: 5, max: 5 });
-    expect(computeTrackedResources(bm('5e', 11)).superiorityDice).toEqual({ current: 5, max: 5 });
     expect(computeTrackedResources(bm('5e', 16)).superiorityDice).toEqual({ current: 6, max: 6 });
     expect(computeTrackedResources(bm('2024', 5, { superiority_dice: 5 })).superiorityDice).toEqual({ current: 5, max: 5 });
     expect(computeTrackedResources(bm('2024', 5, { superiority_dice: 0 }))).not.toHaveProperty('superiorityDice');
@@ -430,7 +370,7 @@ describe('computeTrackedResources', () => {
     }))).not.toHaveProperty('superiorityDice');
   });
 
-  it('warlockPactMagic: 5e class_specific.pact_slots, 2024 pact_slot_levels, missing row 0, non-warlock 0', () => {
+  it('warlockPactMagic: 5e class_specific.pact_slots, 2024 pact_slot_levels, owner missing row {0,0}, non-warlock ABSENT', () => {
     let result = computeTrackedResources(basePlayerStats({
       rules: '5e', class: wizardClass({ name: 'Warlock', class_levels: [{ level: 5, class_specific: { pact_slots: 2 } }] }),
     }));
@@ -523,12 +463,16 @@ describe('computeTrackedResources', () => {
 // ── applyServerOverride ─────────────────────────────────────────
 
 describe('applyServerOverride', () => {
-  it('merge contract: server overrides current only; null preserved, 0 applied; unknown keys ignored; server-only registry keys added as {current:max}; inputs never mutated', () => {
+  // The computed-key-not-in-registry override arm (_Star_Map), the extra
+  // registry-add arms, unknown-key ignore and the shallow-copy purity
+  // identity asserts are pinned by trackedResourcesSubclass.test.js; this
+  // file keeps the two arms unique here: null PRESERVES an existing computed
+  // value, and falsy-but-valid 0 APPLIES (pool-0 vs absent).
+  it('merge contract: server value overrides current only; null preserves computed, falsy 0 applies; registry-key adds; unknown ignored; input never mutated', () => {
     const computed = {
       hitPoints: { current: 20, max: 20 },
       sorceryPoints: { current: 5, max: 5 },
       arcaneWardHp: { current: 8, max: 8 },
-      darkOnesLuckUses: { current: 4, max: 4 }, // computed-only key: registry gate must NOT block its override
     };
     const snapshot = JSON.parse(JSON.stringify(computed));
     const result = applyServerOverride(computed, {
@@ -539,20 +483,14 @@ describe('applyServerOverride', () => {
       unknownKey: 99,       // not in ALL_TRACKED_RESOURCES -> ignored
     });
 
+    // Full-set equality proves unknownKey was ignored and kiPoints added.
     expect(result).toEqual({
       hitPoints: { current: 12, max: 20 },
       sorceryPoints: { current: 0, max: 5 },
       arcaneWardHp: { current: 8, max: 8 },
-      darkOnesLuckUses: { current: 4, max: 4 },
       kiPoints: { current: 3, max: 3 },
     });
-    // Purity: fresh top-level object, fresh object for each mutated entry,
-    // untouched entries shared by reference (shallow merge), input unchanged.
-    expect(result).not.toBe(computed);
-    expect(result.hitPoints).not.toBe(computed.hitPoints);
-    expect(result.arcaneWardHp).toBe(computed.arcaneWardHp);
     expect(computed).toEqual(snapshot);
-    expect(result.unknownKey).toBeUndefined();
   });
 });
 

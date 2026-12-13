@@ -1,13 +1,20 @@
-// @maintained-by-ai 2026-10-28: 2026-10-29
+// @maintained-by-ai 2026-12-12
 // Regression lock for improve 2026-10-29-V (Sessions dirty-Reload silently
 // discards the open draft): the 409 banner's one-click "Reload list" must
-// NAME the discard via the shared useReloadGuard like the five .ct-* sibling
-// lanes. With unsaved edits (deep-compare against the seed snapshot taken at
-// open) it fires the house NAMED-confirm; Cancel is fully inert (banner,
-// editor, draft survive — zero network) and Accept completes the existing
-// recovery ladder. A clean editor keeps the old one-click behavior — no extra
-// prompt. Harness mirrors NPCs.reload-discard-confirm.test.jsx and reuses the
-// mocked service/modal rig of Sessions.conflict-reload.test.jsx.
+// NAME the discard via the shared useReloadGuard like the other .ct-* lanes.
+// With unsaved edits (deep-compare against the seed snapshot taken at open)
+// it fires the house keep/discard toll; Keep is fully inert (banner, editor,
+// draft survive — zero network) and Discard completes the existing one-click
+// recovery ladder (close → refetch → reopen seeds fresh → re-apply saves
+// clean). A clean or reverted-to-seed draft keeps the silent one-click
+// behavior — no toll dialog ever mounts. NOT re-pinned here: the toll
+// mechanics (useReloadGuard.test.jsx), the ×/Cancel naming toll
+// (Sessions.close-discard-confirm.test.jsx), conflict surfacing/gating and
+// the close-consumes-stale refresh (Sessions.conflict-reload.test.jsx), the
+// console census (Sessions.save-error-single-log.test.jsx). Harness mirrors
+// Notes.reload-discard-confirm.test.jsx and reuses the mocked service/modal
+// rig of Sessions.conflict-reload.test.jsx (the real modal's own rendering
+// lives in SessionPlannerModal.test.jsx).
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Sessions from './Sessions';
@@ -102,7 +109,6 @@ const renderSessions = () =>
       campaignName="test-campaign"
       characters={[]}
       isLocalhost={true}
-     
       onViewInitiative={vi.fn()}
     />
   );
@@ -145,48 +151,30 @@ describe('Sessions 409 recovery: Reload list names the discard', () => {
   const keepToll = (toll) => fireEvent.click(within(toll).getByRole('button', { name: 'Cancel' }));
   const discardToll = (toll) => fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
 
-  it('dirty editor: Reload list opens exactly ONE in-app toll with verbatim copy', async () => {
+  it('dirty editor: the toll names the discard — Keep is fully inert, Discard completes the recovery ladder', async () => {
     renderSessions();
     await screen.findByText(/2026-10-27/);
     expect(loadCallCount).toBe(1);
 
     await openConflictWithDraft('2026-12-25');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
-    await openToll();
-  });
-
-  it('cancel leg: fully inert — banner, editor, and draft survive, zero network', async () => {
-    renderSessions();
-    await screen.findByText(/2026-10-27/);
-
-    await openConflictWithDraft('2026-12-25');
-
+    // Phase 1 — Keep: the ask NAMES the loss, and Cancel leaves EVERYTHING
+    // inert: banner verbatim, editor open, draft intact, zero network.
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
     const toll = await openToll();
     keepToll(toll);
-
-    // Nothing happened: banner verbatim, editor open, draft intact, no fetch.
     expect(screen.getByText(/NOT saved/)).toHaveTextContent(CONFLICT_MESSAGE);
     expect(screen.getByTestId('session-planner-modal')).toBeInTheDocument();
     expect(screen.getByTestId('session-date-input').value).toBe('2026-12-25');
     expect(loadCallCount).toBe(1);
-  });
 
-  it('accept leg: closes the editor + refetches, reopen seeds fresh, re-apply saves clean', async () => {
-    renderSessions();
-    await screen.findByText(/2026-10-27/);
-
-    await openConflictWithDraft('2026-12-25');
-
-    // What the other tab persisted — the accept-leg refetch surfaces it.
+    // Phase 2 — Discard: what the other tab persisted surfaces on the refetch.
     sessionsFixture = [{ name: 'Session 7', date: '2026-11-09', summary: '', links: {}, updatedAt: 2 }];
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
+    discardToll(await openToll());
 
-    // In-app toll answered Discard, then the existing one-click recovery ran:
-    // editor closed, banner cleared AND the stale list refresh consumed.
-    const toll = await openToll();
-    discardToll(toll);
+    // The sanctioned stale close ran: editor closed AND the stale list
+    // refresh consumed.
     await waitFor(() => expect(screen.queryByTestId('session-planner-modal')).not.toBeInTheDocument());
     expect(screen.queryByText(/NOT saved/)).not.toBeInTheDocument();
     await screen.findByText(/2026-11-09/);
@@ -205,12 +193,19 @@ describe('Sessions 409 recovery: Reload list names the discard', () => {
     expect(screen.queryByText(/NOT saved/)).not.toBeInTheDocument();
   });
 
-  it('clean editor: Reload list stays one click — no toll, closes + refetches', async () => {
+  it.each([
+    { label: 'untouched draft', edits: [] },
+    { label: 'draft reverted to the seed', edits: ['2026-12-25', '2026-10-27'] },
+  ])('clean editor ($label): Reload list stays one click — no toll, closes + refetches', async ({ edits }) => {
     renderSessions();
     await screen.findByText(/2026-10-27/);
 
-    // Conflict with an untouched draft (stale stamp, no local edits).
+    // Conflict with a draft that is deep-equal to the seed: either never
+    // touched, or typed and undone before the save.
     fireEvent.click(screen.getByText('Edit'));
+    for (const value of edits) {
+      fireEvent.change(screen.getByTestId('session-date-input'), { target: { value } });
+    }
     fireEvent.click(screen.getByText('Save'));
     await screen.findByText(/NOT saved/);
 
@@ -218,25 +213,11 @@ describe('Sessions 409 recovery: Reload list names the discard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
 
     expect(confirmSpy).not.toHaveBeenCalled();
+    // No toll dialog ever mounts for a seed-equal draft — the silent fast
+    // path, not a resolved-then-mounted toll.
+    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
     await waitFor(() => expect(screen.queryByTestId('session-planner-modal')).not.toBeInTheDocument());
     await screen.findByText(/2026-11-09/);
-    expect(loadCallCount).toBe(2);
-  });
-
-  it('draft reverted to the seed counts as clean — no toll', async () => {
-    renderSessions();
-    await screen.findByText(/2026-10-27/);
-
-    // Type an edit, then undo it before saving: deep-equal to the seed again.
-    fireEvent.click(screen.getByText('Edit'));
-    fireEvent.change(screen.getByTestId('session-date-input'), { target: { value: '2026-12-25' } });
-    fireEvent.change(screen.getByTestId('session-date-input'), { target: { value: '2026-10-27' } });
-    fireEvent.click(screen.getByText('Save'));
-    await screen.findByText(/NOT saved/);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
-    expect(confirmSpy).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByTestId('session-planner-modal')).not.toBeInTheDocument());
     expect(loadCallCount).toBe(2);
   });
 });

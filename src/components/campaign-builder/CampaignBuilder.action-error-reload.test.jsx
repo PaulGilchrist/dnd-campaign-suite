@@ -1,22 +1,23 @@
-// @maintained-by-ai 2026-10-31: 2026-10-31
-// Regression (bug-drafts-double-reject-ghost-row): when an approve/reject
-// FAILS, runAction must still re-fetch the drafts before surfacing the error
-// banner. The race: two GM tabs Reject one draft — the loser's DELETE 404s
+// @maintained-by-ai 2026-12-12
+// Regression (bug-drafts-double-reject-ghost-row): when an action FAILS,
+// runAction must still re-fetch the drafts before surfacing the error banner.
+// The race: two GM tabs Reject one draft — the loser's DELETE 404s
 // ("Faction not found") because the winner already removed the row
 // server-side, and the winner's `<kind>-list` broadcast lands inside the
 // loser's busy window so handleSSEEvent skips it. Without reload-on-error the
-// deleted row lingered as a stale, fully-actionable ghost. Mirrors
-// CampaignBuilder.sse-sync.test.jsx conventions.
+// deleted row lingered as a stale, fully-actionable ghost.
+// Scope note: banner copy is owned by CampaignBuilder.race-loser-copy
+// .test.jsx, post-error SSE arming by CampaignBuilder.error-persistence
+// .test.jsx — this file keeps only the two paths unique to it: the error-path
+// reload drops the ghost row AND releases busy, and the reload must NOT
+// over-drop a row that still exists server-side. Mirrors those files'
+// conventions.
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-let capturedHandler = null;
 vi.mock('../../services/ui/sseClient.js', () => ({
-  subscribeToSSE: (_campaignName, handler) => {
-    capturedHandler = handler;
-    return () => { capturedHandler = null; };
-  },
+  subscribeToSSE: () => () => {},
 }));
 
 let loadCallCount = 0;
@@ -56,30 +57,24 @@ import CampaignBuilder from './CampaignBuilder.jsx';
 
 const renderBuilder = () => render(<CampaignBuilder campaignName="test-campaign" />);
 
-const factionRejectButton = () => {
-  const name = screen.getByText('QA AS Draft One');
-  return name.closest('.campaign-builder-row').querySelector('button.ct-btn-danger');
-};
+const rowButton = (name, selector) =>
+  screen.getByText(name).closest('.campaign-builder-row').querySelector(selector);
 
 // Reject arms the shared DeleteConfirmModal gate first; the DELETE only fires
-// when the modal's confirm button is clicked (backlog 2026-11-13 ZC).
-// G12a flake fix (G5e sighting): AWAIT the modal mount before clicking the
-// confirm — the old sync getByText raced the dialog's commit under full-suite
-// load (the reject-confirm lane already rides this findBy idiom).
+// when the modal's confirm button is clicked (backlog 2026-11-13 ZC). G12a
+// flake fix (G5e sighting): AWAIT the modal mount before clicking the confirm —
+// the old sync getByText raced the dialog's commit under full-suite load.
+// `winnerDeletesFirst` runs after the modal is mounted but before this tab's
+// confirm, preserving the two-tab race ordering.
 const clickReject = async (winnerDeletesFirst) => {
-  fireEvent.click(factionRejectButton());
+  fireEvent.click(rowButton('QA AS Draft One', 'button.ct-btn-danger'));
   const confirm = await screen.findByText('Yes, Delete Permanently');
-  // The winner-tab delete lands AFTER the modal is mounted but BEFORE this
-  // tab's confirm — G12a: this hook preserves the old same-tick ordering
-  // where tests reassigned groupsFixture before the failed lane's error-path
-  // re-fetch microtask ran (the bare await moved it one tick too late).
   if (winnerDeletesFirst) winnerDeletesFirst();
   fireEvent.click(confirm);
 };
 
 describe('CampaignBuilder failed-action list sync', () => {
   beforeEach(() => {
-    capturedHandler = null;
     loadCallCount = 0;
     groupsFixture = withDraft();
     rejectDraft.mockReset().mockResolvedValue(undefined);
@@ -88,64 +83,41 @@ describe('CampaignBuilder failed-action list sync', () => {
     vi.restoreAllMocks();
   });
 
-  it('failed reject re-fetches and drops the ghost row while still showing the banner', async () => {
+  it('failed reject re-fetches, drops the ghost row and releases busy for the rest of the list', async () => {
     const { findByText, queryByText } = renderBuilder();
     await findByText('QA AS Draft One');
     expect(loadCallCount).toBe(1);
 
     // Winner tab deleted the row first: server truth no longer carries it,
-    // and this tab's DELETE 404s.
+    // and this tab's DELETE 404s. Its broadcast was skipped inside the busy
+    // window, so only the error-path reload can drop the row.
     rejectDraft.mockRejectedValue(new Error('Faction not found'));
     await clickReject(() => { groupsFixture = { ...withDraft(), factions: [] }; });
 
-    // Banner names the draft with the friendly race-loser copy (backlog
-    // 2026-11-13 ZC: the raw server string must never render)…
-    await waitFor(() => expect(screen.getByRole('alert').textContent)
-      .toContain('QA AS Draft One'));
-    expect(screen.getByRole('alert').textContent).toMatch(/list has already refreshed/);
-    expect(screen.getByRole('alert').textContent).not.toContain('Faction not found');
-    // …and the ghost row is gone via the error-path reload (mount + one
-    // re-fetch — the busy-skip in handleSSEEvent means no other load fires).
+    // Ghost row gone via the error-path reload — mount load + exactly one
+    // re-fetch (the busy-skip in handleSSEEvent means no other load fires).
     await waitFor(() => expect(queryByText('QA AS Draft One')).toBeNull());
     expect(loadCallCount).toBe(2);
-    // Unaffected kind still renders, and its buttons are actionable again
-    // (busy released after the failed action).
-    expect(screen.getByText('Mudport')).toBeInTheDocument();
-    const mudportRow = screen.getByText('Mudport').closest('.campaign-builder-row');
-    expect(mudportRow.querySelector('button.ct-btn-danger').disabled).toBe(false);
+    // Busy released: the unaffected kind still renders and its buttons are
+    // actionable again.
+    expect(rowButton('Mudport', 'button.ct-btn-danger').disabled).toBe(false);
   });
 
   it('error-path reload keeps a row that still exists server-side', async () => {
     const { findByText } = renderBuilder();
     await findByText('QA AS Draft One');
 
+    // Non-404 failure with the fixture UNCHANGED (the row is NOT deleted
+    // server-side) — the re-fetch must not over-drop: only the banner reports
+    // the failure, the row keeps rendering.
     rejectDraft.mockRejectedValue(new Error('Network hiccup'));
     await clickReject();
 
-    // Fixture unchanged (row is NOT deleted server-side) — the re-fetch must
-    // keep rendering it; only the banner reports the failure.
-    await waitFor(() => expect(screen.getByRole('alert').textContent)
-      .toContain('Network hiccup'));
-    expect(screen.getByText('QA AS Draft One')).toBeInTheDocument();
-    expect(loadCallCount).toBe(2);
-  });
-
-  it('failed reject still leaves SSE sync armed for later broadcasts', async () => {
-    const { findByText } = renderBuilder();
-    await findByText('QA AS Draft One');
-
-    rejectDraft.mockRejectedValue(new Error('Faction not found'));
-    await clickReject(() => { groupsFixture = { ...withDraft(), factions: [] }; });
+    // The banner is the sync point that the error path fully settled
+    // (reload landed, then the message was set — copy itself is owned by
+    // CampaignBuilder.race-loser-copy.test.jsx).
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-
-    // Not busy anymore — the next broadcast must still live-sync: with payload
-    // adoption it MERGES into the lane it names (the Mudport draft retires
-    // from the frame alone, zero further loads).
-    capturedHandler({
-      key: 'settlements-list-test-campaign',
-      data: { action: 'deleted', id: 'Mudport' },
-    });
-    await waitFor(() => expect(screen.queryByText('Mudport')).toBeNull());
     expect(loadCallCount).toBe(2);
+    expect(screen.getByText('QA AS Draft One')).toBeInTheDocument();
   });
 });

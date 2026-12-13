@@ -1,12 +1,12 @@
-// @maintained-by-ai 2026-10-24
+// @maintained-by-ai 2026-12-12
 /**
  * Level-change confirm seam for useCharacterWizard.handleEditWizardComplete:
  * an EDIT save whose level differs from the persisted level arms the IN-APP
  * DeleteConfirmModal toll (Item 7 native-dialog retirement — a native
  * window.confirm blocks automated drivers while open) naming the change
- * BEFORE the save PUT fires; Cancel aborts the save (no PUT, wizard stays
- * open). Same-level saves keep the fast path (no toll) and the create path
- * never confirms.
+ * BEFORE the save PUT fires; Cancel aborts the save (zero network, toll
+ * dismissed, wizard + edit session stay intact for retry). Same-level saves
+ * keep the fast path (no toll) and the create path never confirms.
  * Fetch-level contract lives in useCharacterWizard.test.js; the donning seam
  * lives in useCharacterWizard.donning.test.js — not restated here.
  */
@@ -80,15 +80,19 @@ describe('useCharacterWizard - level-change toll (in-app)', () => {
     expect(JSON.parse(putCalls()[0][1].body).level).toBe(19);
   });
 
-  it('Cancel on the toll aborts the save: no PUT, disk untouched, wizard stays open', async () => {
+  it('Cancel on the toll aborts the save: zero network, toll dismissed, wizard and edit session stay intact for retry', async () => {
     const { result } = renderHook(createWrapper('test-campaign'));
 
     await saveEdit(result, { name: 'TestChar', level: 20 }, { name: 'TestChar', level: 19 });
     answerToll(result, 'cancel');
     await act(async () => {});
 
-    expect(putCalls()).toHaveLength(0);
+    // Zero network: the abort lands before any PUT, so disk is untouched.
+    expect(global.fetch).not.toHaveBeenCalled();
+    // The toll is dismissed and the session stays fully bound for a retry.
+    expect(result.current.wizardDialog).toBeNull();
     expect(result.current.showEditCharacterWizard).toBe(true);
+    expect(result.current.editingCharacter).toEqual({ name: 'TestChar', level: 20 });
   });
 
   it('same-level edit save does not arm the toll (fast path unchanged)', async () => {
@@ -102,21 +106,30 @@ describe('useCharacterWizard - level-change toll (in-app)', () => {
     expect(result.current.showEditCharacterWizard).toBe(false);
   });
 
-  it('edit with no persisted level (legacy char) or cleared level input does not toll', async () => {
+  it('edit with no persisted level (legacy char) or a cleared level input (NaN) skips the toll and saves through', async () => {
     const { result } = renderHook(createWrapper('test-campaign'));
 
-    // No persisted level → nothing to name in a toll.
+    // No persisted level → nothing to name in a toll; the finite gate passes
+    // the save straight through.
     await saveEdit(result, { name: 'TestChar' }, { name: 'TestChar', level: 5 });
+    await act(async () => {});
     expect(result.current.wizardDialog).toBeNull();
-    // Cleared/invalid level input (NaN) → validation gate handles it, not the toll.
+    expect(putCalls()).toHaveLength(1);
+    expect(result.current.showEditCharacterWizard).toBe(false);
+
+    // Cleared/invalid level input (NaN) → the finite gate skips the toll (the
+    // wizard form's validation is the upstream gate); the save still proceeds.
     await saveEdit(result, { name: 'TestChar', level: 20 }, { name: 'TestChar', level: NaN });
+    await act(async () => {});
     expect(result.current.wizardDialog).toBeNull();
+    expect(putCalls()).toHaveLength(2);
+    expect(result.current.showEditCharacterWizard).toBe(false);
   });
 
   it('create flow never tolls a level', async () => {
     const { result } = renderHook(createWrapper('test-campaign'));
-    // Give create a clean run (POST + refresh list + one file) so the only
-    // way wizardDialog can be non-null is a level toll — the point of the test.
+    // Give create a clean run (POST + empty roster refresh) so the only way
+    // wizardDialog can be non-null is a level toll — the point of the test.
     global.fetch = vi.fn(async (url, opts) => ({
       ok: true,
       status: 200,

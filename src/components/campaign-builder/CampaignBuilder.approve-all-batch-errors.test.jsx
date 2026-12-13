@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-01: 2026-11-01
+// @maintained-by-ai 2026-12-12
 // Regression (backlog 2026-11-01 AU: approve-all mid-loop failures go
 // invisible): a batch "Approve all" that 409s on row k used to have its
 // honest banner erased by row k+1's runAction opening with setError(null) —
@@ -6,26 +6,31 @@
 // is ONE gesture, so approveAll now defers per-row errors (runAction
 // { deferError: true }), keeps attempting every row, and surfaces ALL
 // failures as one accumulated banner after the loop. Single-row lanes are
-// untouched (see CampaignBuilder.error-persistence.test.jsx). Mirrors that
-// file's render/mock setup.
+// untouched (see CampaignBuilder.error-persistence.test.jsx).
+//
+// Trimmed 2026-12-12 (test audit — faces move, coverage does not): the rest
+// of the batch family is pinned STRONGER in siblings — multi-failure
+// accumulation ("2 of 2 npcs" + both errors): approve-all-cross-kind-batch;
+// clean batch shows no banner + Refresh clears an accumulated one:
+// approve-all-success-disclosure (PURE SUCCESS / CLEARING); SSE-adoption
+// banner preservation: approve-all-success-disclosure (CLEARING SSE) +
+// error-persistence (single-row lane). What stays is what ONLY this file
+// pins: the sequential fail→success erasure regression inside ONE kind's
+// loop, and the verbatim wrapper+belt quote-convention composition over the
+// REAL belt. Mirrors the sibling files' render/mock setup.
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-let capturedHandler = null;
 vi.mock('../../services/ui/sseClient.js', () => ({
-  subscribeToSSE: (_campaignName, handler) => {
-    capturedHandler = handler;
-    return () => { capturedHandler = null; };
-  },
+  subscribeToSSE: () => () => {},
 }));
 
-let loadCallCount = 0;
 let groupsFixture = {};
 const emptyGroups = () => ({
   factions: [], settlements: [], npcs: [], quests: [], encounters: [], sessions: [], maps: [],
 });
-// Failing row FIRST: under the old code a later success/failure's
+// Failing row FIRST: under the old code the later success's runAction
 // setError(null) erased the mid-loop banner — this ordering is the regression.
 const withBatch = () => ({
   ...emptyGroups(),
@@ -36,17 +41,12 @@ const withBatch = () => ({
 });
 const CONFLICT = 'Faction "QA AU Batch Bad" was modified in another tab ' +
   'or session since you loaded it — reload the list and re-apply your edit — it was NOT saved.';
-const CONFLICT_2 = 'Faction "QA AU Batch Good" was modified in another tab ' +
-  'or session since you loaded it — reload the list and re-apply your edit — it was NOT saved.';
 
 vi.mock('../../services/campaign/draftActions.js', async () => {
   const actual = await vi.importActual('../../services/campaign/draftActions.js');
   return {
     ...actual,
-    loadDrafts: vi.fn(async () => {
-      loadCallCount += 1;
-      return JSON.parse(JSON.stringify(groupsFixture));
-    }),
+    loadDrafts: vi.fn(async () => JSON.parse(JSON.stringify(groupsFixture))),
     approveDraft: vi.fn(async () => {}),
     rejectDraft: vi.fn(async () => {}),
   };
@@ -69,7 +69,7 @@ const approveAllButton = () =>
   screen.getByRole('button', { name: /Approve all factions/ });
 
 /** Successful approves drop the row from the fixture (server truth). */
-const approveRemovesRow = async (_c, _kind, row) => {
+const approveRemovesRow = (row) => {
   groupsFixture = {
     ...groupsFixture,
     factions: groupsFixture.factions.filter(f => f.id !== row.id),
@@ -78,8 +78,6 @@ const approveRemovesRow = async (_c, _kind, row) => {
 
 describe('CampaignBuilder approve-all batch error accumulation', () => {
   beforeEach(() => {
-    capturedHandler = null;
-    loadCallCount = 0;
     groupsFixture = withBatch();
     approveDraft.mockReset().mockResolvedValue(undefined);
   });
@@ -93,7 +91,7 @@ describe('CampaignBuilder approve-all batch error accumulation', () => {
 
     approveDraft.mockImplementation(async (_c, _kind, row) => {
       if (row.id === 'bad') throw new Error(CONFLICT);
-      await approveRemovesRow(_c, _kind, row);
+      approveRemovesRow(row);
     });
     fireEvent.click(approveAllButton());
 
@@ -108,72 +106,6 @@ describe('CampaignBuilder approve-all batch error accumulation', () => {
     await waitFor(() => expect(screen.queryByText('QA AU Batch Good')).toBeNull());
     // The failed row lingers (it really is still a draft server-side).
     expect(screen.getByText('QA AU Batch Bad')).toBeInTheDocument();
-  });
-
-  it('multiple failures in one batch are ALL reported in the banner', async () => {
-    const { findByText } = renderBuilder();
-    await findByText('QA AU Batch Bad');
-
-    approveDraft.mockRejectedValueOnce(new Error(CONFLICT))
-      .mockRejectedValueOnce(new Error(CONFLICT_2));
-    fireEvent.click(approveAllButton());
-
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('2 of 2');
-    expect(alert.textContent).toContain('QA AU Batch Bad');
-    expect(alert.textContent).toContain('QA AU Batch Good');
-    expect(approveDraft).toHaveBeenCalledTimes(2);
-    // Both rows survive (neither saved).
-    expect(screen.getByText('QA AU Batch Bad')).toBeInTheDocument();
-    expect(screen.getByText('QA AU Batch Good')).toBeInTheDocument();
-  });
-
-  it('a clean batch shows no banner, and a later Refresh clears an accumulated one', async () => {
-    const { findByText } = renderBuilder();
-    await findByText('QA AU Batch Bad');
-
-    approveDraft.mockImplementation(approveRemovesRow);
-    fireEvent.click(approveAllButton());
-    await waitFor(() => expect(screen.queryByText('QA AU Batch Bad')).toBeNull());
-    expect(screen.queryByRole('alert')).toBeNull();
-
-    // Second batch re-seeded with a failure → banner appears…
-    groupsFixture = withBatch();
-    fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
-    await findByText('QA AU Batch Bad');
-    approveDraft.mockImplementation(async (_c, _kind, row) => {
-      if (row.id === 'bad') throw new Error(CONFLICT);
-      await approveRemovesRow(_c, _kind, row);
-    });
-    fireEvent.click(approveAllButton());
-    await screen.findByRole('alert');
-
-    // …and the next user-initiated Refresh clears it (e1f282a42 contract).
-    fireEvent.click(screen.getByRole('button', { name: /Refresh/ }));
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-  });
-
-  it('an SSE frame adoption never erases the accumulated batch banner', async () => {
-    const { findByText } = renderBuilder();
-    await findByText('QA AU Batch Bad');
-
-    approveDraft.mockImplementation(async (_c, _kind, row) => {
-      if (row.id === 'bad') throw new Error(CONFLICT);
-      await approveRemovesRow(_c, _kind, row);
-    });
-    fireEvent.click(approveAllButton());
-    await screen.findByRole('alert');
-    const loadsAfterBatch = loadCallCount;
-
-    // Another tab touches a different kind — the promoted-row frame merges in
-    // (payload adoption, zero follow-up loads), banner persists.
-    capturedHandler({
-      key: 'settlements-list-test-campaign',
-      data: { action: 'updated', id: 'Elsewhere', row: { name: 'Elsewhere', updatedAt: 2 } },
-    });
-    await waitFor(() => expect(screen.queryByText('Elsewhere')).toBeNull());
-    expect(loadCallCount).toBe(loadsAfterBatch);
-    expect(screen.getByRole('alert').textContent).toContain('was modified in another tab');
   });
 
   // Backlog 2026-12-02 run T (quote-convention law): the wrapper’s “name” and

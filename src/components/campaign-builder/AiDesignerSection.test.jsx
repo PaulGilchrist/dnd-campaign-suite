@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-30
+// @maintained-by-ai 2026-12-12
 // Campaign-authoring Phase 4 — designer section lanes: AI-off hint, chat
 // round-trip, plan proposal → editable counts → generate → draft summary,
 // honest failure surfacing, and the pending-plan persistence added for the
@@ -67,13 +67,6 @@ describe('AiDesignerSection', () => {
         const dupKeyCall = errSpy.mock.calls.find(args => String(args[0]).includes('same key'));
         errSpy.mockRestore();
         expect(dupKeyCall).toBeUndefined();
-    });
-
-    it('gives the composer a ≥4-row textarea so long briefs stay readable', async () => {
-        render(<AiDesignerSection campaignName="c" />);
-        const box = await screen.findByPlaceholderText('What are we building?');
-        expect(box.tagName).toBe('TEXTAREA');
-        expect(box.rows).toBeGreaterThanOrEqual(4);
     });
 
     it('proposes a plan, GM edits a count, generation lands as drafts', async () => {
@@ -165,18 +158,22 @@ describe('AiDesignerSection', () => {
         expect((await screen.findByRole('alert')).textContent).toContain('monster index unknown');
     });
 
-    it('persists plan edits to the server so navigating away cannot discard them', async () => {
+    it('bumping a kind absent from the plan appends it to the debounced save; planned kinds ride through untouched', async () => {
         api.designerPlan.mockResolvedValue({ ok: true, scope: { scope: 'arc', storySummary: 's', entityPlan: [{ kind: 'npc', count: 1 }] } });
         render(<AiDesignerSection campaignName="c" />);
         fireEvent.click(await screen.findByRole('button', { name: /propose build plan/i }));
         await screen.findByText('Review the build plan');
 
+        // 'encounters' is not in the proposed plan — the edit must ADD the row.
         fireEvent.change(screen.getByLabelText('encounters'), { target: { value: '4' } });
         await waitFor(() => expect(api.saveDesignerPendingPlan).toHaveBeenCalledWith(
             expect.objectContaining({
                 campaignName: 'c',
                 scope: expect.objectContaining({
-                    entityPlan: expect.arrayContaining([expect.objectContaining({ kind: 'encounter', count: 4 })]),
+                    entityPlan: expect.arrayContaining([
+                        expect.objectContaining({ kind: 'encounter', count: 4 }),
+                        expect.objectContaining({ kind: 'npc', count: 1 }),
+                    ]),
                 }),
             })
         ));

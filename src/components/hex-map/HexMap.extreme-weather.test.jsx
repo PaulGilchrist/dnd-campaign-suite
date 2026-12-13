@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-27
+// @maintained-by-ai 2026-12-12
 /*
  * HexMap — extreme-weather audit row + stale-prompt clear (bug 2026-10-27-G).
  *
@@ -11,17 +11,21 @@
  *    travel impossible. Camp and wait it out." — nothing cleared the prompt
  *    until some other message write happened.
  *
- * Pinned contract:
- * - blocked advance logs extreme_weather with the party's current hex +
- *   terrain (unknown in-bounds hex plays as 'plains', mirroring the engine);
- *   the row stays null-honest only when there is genuinely no party position;
+ * Pinned contract (this lane only):
+ * - a blocked advance under blocking weather (moveCostMod === null) logs an
+ *   extreme_weather row carrying the party's hex + terrain and the weather
+ *   label/icon;
  * - a manual re-roll whose PREVIOUS weather blocked travel and whose NEW roll
- *   travels again clears lastMessage (and re-derives pace/budget as before);
- * - re-rolls that do not lift a block (still extreme) or never had one
- *   (clear→clear, no prior weather) leave lastMessage untouched.
+ *   travels again clears lastMessage; re-rolls that do not lift a block
+ *   (still extreme, or no block existed) leave lastMessage untouched;
+ * - re-rolls while travel is inactive write nothing.
  *
- * Lane map: advance/day_exhausted log bytes by HexMap.travel.test.jsx; camp +
- * reroll dispatch basics by HexMap.additional.test.jsx; prompt copy by
+ * Lane map: the pos/terrain derivation twins (plains fallback, currentPosition
+ * priority, null honesty) and the blocked-advance silence branch are pinned for
+ * the day_exhausted twin by HexMap.travel.test.jsx's parameterized advance
+ * table (shared hexTerrainAt seam, HexMap.jsx); reroll dispatch + terrain-keyed
+ * roll by HexMap.additional.test.jsx; changePace/budget re-derivation on the
+ * fresh roll by HexMap.weather-mount.test.jsx; prompt copy by
  * useTravelManagement.extreme-weather-copy.test.jsx; panel affordance by
  * TravelPanel.extreme-weather-camp.test.jsx.
  */
@@ -93,8 +97,8 @@ vi.mock('../../services/maps/mapsService.js', () => ({
     loadMapData: vi.fn(() => Promise.resolve(null)),
     formatMapName: vi.fn((name) => name || ''),
 }));
-// Default NEW roll travels (Clear, moveCostMod 1); individual tests retarget
-// it to prove the still-blocked lane leaves the prompt alone.
+// Default NEW roll travels (Clear, moveCostMod 1); individual cases retarget
+// it to prove the not-lifted lane leaves the prompt alone.
 vi.mock('../../services/campaign/weatherService.js', () => ({
     generateWeather: vi.fn(() => ({ condition: 'clear', label: 'Clear', icon: 'sun', moveCostMod: 1, budgetMod: 1, encounterMod: 0, description: 'Clear skies' })),
 }));
@@ -116,6 +120,8 @@ const PARTY = { col: 15, row: 8 };
 
 // weatherService.js production "extreme" row (label/icon verbatim).
 const EXTREME = { condition: 'extreme', label: 'Extreme', icon: 'triangle-exclamation', moveCostMod: null, budgetMod: 0, encounterMod: 30 };
+// A non-blocking wet roll — previous weather that never blocked.
+const RAIN = { condition: 'rain', label: 'Rain', icon: 'cloud-rain', moveCostMod: 1.25, budgetMod: 1 };
 
 function makeMapLoader(overrides = {}) {
     return {
@@ -195,7 +201,11 @@ describe('HexMap — extreme-weather audit row + stale-prompt clear', () => {
     });
 
     describe('extreme_weather log row', () => {
-        it('carries the party hex and its terrain when the blocked advance rejects', () => {
+        // The pos/terrain derivation branches this row shares with its
+        // day_exhausted twin (plains fallback, currentPosition priority, null
+        // honesty) are pinned in HexMap.travel.test.jsx's advance table — the
+        // unique bytes here are the extreme_weather gate + label/icon.
+        it('logs the blocked advance as an extreme_weather row with the party hex and terrain', () => {
             const { addEntry } = renderActive({
                 mapOverrides: { partyPosition: PARTY, terrain: { '15,8': 'mountains' }, weather: EXTREME },
             });
@@ -207,70 +217,33 @@ describe('HexMap — extreme-weather audit row + stale-prompt clear', () => {
                 eventType: null, eventTitle: null,
             });
         });
-
-        it('plays an unknown in-bounds hex as plains (engine fallback, API-created maps)', () => {
-            const { addEntry } = renderActive({
-                mapOverrides: { partyPosition: PARTY, terrain: {}, weather: EXTREME },
-            });
-            fireEvent.click(screen.getByTestId('btn-advance'));
-            expect(addEntry).toHaveBeenCalledWith(expect.objectContaining({
-                action: 'extreme_weather', hex: PARTY, terrain: 'plains',
-            }));
-        });
-
-        it('stays null-honest when there is genuinely no party position', () => {
-            const { addEntry } = renderActive({
-                mapOverrides: { partyPosition: null, weather: EXTREME },
-            });
-            fireEvent.click(screen.getByTestId('btn-advance'));
-            expect(addEntry).toHaveBeenCalledWith(expect.objectContaining({
-                action: 'extreme_weather', hex: null, terrain: null,
-            }));
-        });
-
-        it('prefers the hook currentPosition over the raw party position', () => {
-            const { addEntry } = renderActive({
-                tmOverrides: { currentPosition: { col: 12, row: 6 } },
-                mapOverrides: { partyPosition: PARTY, terrain: { '12,6': 'forest' }, weather: EXTREME },
-            });
-            fireEvent.click(screen.getByTestId('btn-advance'));
-            expect(addEntry).toHaveBeenCalledWith(expect.objectContaining({
-                action: 'extreme_weather', hex: { col: 12, row: 6 }, terrain: 'forest',
-            }));
-        });
     });
 
     describe('manual weather re-roll clears the stale prompt', () => {
+        // changePace/budget re-derivation on the fresh roll is pinned
+        // end-to-end by HexMap.weather-mount.test.jsx; only the prompt-clear
+        // decision (HexMap.jsx handleReRollWeather) is asserted here.
         it('clears lastMessage when a blocking roll re-rolls into travel-able weather', () => {
             const { tm } = renderActive({
                 mapOverrides: { partyPosition: PARTY, weather: EXTREME },
             });
             fireEvent.click(screen.getByTestId('btn-reroll'));
-            // Pace/budget re-derivation from the NEW roll is unchanged (ff52b0907).
-            expect(tm.changePace).toHaveBeenCalledWith('normal', expect.objectContaining({ condition: 'clear' }));
             expect(tm.setLastMessage).toHaveBeenCalledTimes(1);
             expect(tm.setLastMessage).toHaveBeenCalledWith(null);
         });
 
-        it('leaves the prompt alone when the re-roll is STILL blocking', () => {
-            generateWeather.mockReturnValueOnce(EXTREME);
+        it.each([
+            { label: 'the re-roll is STILL blocking', previousWeather: EXTREME, roll: EXTREME },
+            { label: 'no block existed before the re-roll', previousWeather: RAIN, roll: { condition: 'clear', label: 'Clear', icon: 'sun', moveCostMod: 1, budgetMod: 1 } },
+        ])('leaves the prompt alone when $label', ({ previousWeather, roll }) => {
+            generateWeather.mockReturnValue(roll);
             const { tm } = renderActive({
-                mapOverrides: { partyPosition: PARTY, weather: EXTREME },
+                mapOverrides: { partyPosition: PARTY, weather: previousWeather },
             });
             fireEvent.click(screen.getByTestId('btn-reroll'));
-            expect(tm.changePace).toHaveBeenCalledTimes(1);
-            expect(tm.setLastMessage).not.toHaveBeenCalled();
-        });
-
-        it('leaves the prompt alone for a non-blocking re-roll (no block was lifted)', () => {
-            const { tm } = renderActive({
-                mapOverrides: {
-                    partyPosition: PARTY,
-                    weather: { condition: 'rain', label: 'Rain', icon: 'cloud-rain', moveCostMod: 1.25, budgetMod: 1 },
-                },
-            });
-            fireEvent.click(screen.getByTestId('btn-reroll'));
-            expect(tm.changePace).toHaveBeenCalledTimes(1);
+            // The re-roll itself ran (pace re-derived from the new roll) —
+            // only the prompt write is withheld.
+            expect(tm.changePace).toHaveBeenCalledWith('normal', expect.objectContaining({ condition: roll.condition }));
             expect(tm.setLastMessage).not.toHaveBeenCalled();
         });
 

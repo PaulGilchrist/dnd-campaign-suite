@@ -1,10 +1,4 @@
-// @maintained-by-ai 2026-10-30
-import { render, fireEvent } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import POILayer from './POILayer.jsx';
-import { hexToPixel } from '../../services/maps/hexMapUtils.js';
-import { HEX_SIZE } from '../../config/outdoorConfig';
-
+// @maintained-by-ai 2026-12-12
 // Regression pin for bug-hex-poi-enter-chip-dead-real-clicks (2026-10-30):
 // the hex <svg> root calls setPointerCapture in its onPointerDown (pan/paint
 // lanes), and pointer capture RETARGETS the ensuing click to the svg — the
@@ -14,6 +8,14 @@ import { HEX_SIZE } from '../../config/outdoorConfig';
 // handlePoiPointerDown) so the capture seam never fires for a chip press.
 // jsdom does not retarget clicks, so this file locks the CONTRACT the fix
 // relies on: chip presses never reach the svg root's pointerdown handler.
+// Lane split: bound/unbound click ROUTING lives in POILayer.story.test.jsx;
+// the non-enterable context-menu wiring in
+// components/map/PlacedItems.hit-area-classes.test.jsx; sprite/tier faces in
+// POILayer.test.jsx. Owned here: the capture seam, enter hit-rect badge
+// coverage, and the non-enterable drag dispatch wiring.
+import { render, fireEvent } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import POILayer from './POILayer.jsx';
 
 const POINTER = { pointerId: 1, button: 0, bubbles: true, clientX: 100, clientY: 100 };
 
@@ -91,33 +93,39 @@ describe('POILayer — enter chip vs svg pointer capture', () => {
         expect(props.onPoiEnter).toHaveBeenCalledTimes(1);
         expect(props.onPoiEnter).toHaveBeenCalledWith(expect.objectContaining({ id: 'enterable-poi' }));
         expect(props.onPoiPointerDown).not.toHaveBeenCalled();
-    });
 
-    it('a press on the canvas beneath still routes to the svg root and captures (pan/paint preserved)', () => {
-        const { container } = renderInSvg();
-        const svg = container.querySelector('[data-testid="hex-svg"]');
-
-        svg.dispatchEvent(new PointerEvent('pointerdown', POINTER));
-
+        // Liveness control (folded-in former standalone test): a pointerdown on
+        // bare canvas DOES reach the root and capture — proving the negative
+        // assertions above are meaningful and the pan/paint seam is preserved.
+        container.querySelector('[data-testid="hex-svg"]')
+            .dispatchEvent(new PointerEvent('pointerdown', POINTER));
         expect(rootDown).toHaveBeenCalledTimes(1);
         expect(captureSpy).toHaveBeenCalledWith(POINTER.pointerId);
     });
 
-    it('the enter hit rect covers the full golden badge — no inert pixels below the chip', () => {
+    it('the enter hit rect fully covers the golden badge — no inert pixels on the affordance', () => {
         const { container } = renderInSvg();
-        const { y } = hexToPixel(0, 1, HEX_SIZE);
-        const chip = container.querySelector('g.poi-item-enterable rect[fill="transparent"]');
-        // Golden badge bottom edge = y + 24 + 14 = y + 38 ("Enter" text baseline y + 35).
-        expect(Number(chip.getAttribute('y'))).toBeLessThanOrEqual(y - 18);
-        expect(Number(chip.getAttribute('y')) + Number(chip.getAttribute('height'))).toBeGreaterThanOrEqual(y + 38);
+        const group = container.querySelector('g.poi-item-enterable');
+        const chip = group.querySelector('rect[fill="transparent"]');
+        const badge = group.querySelector('rect[fill="#FFD700"]');
+        expect(badge).not.toBeNull();
+
+        // Coverage is asserted against the LIVE badge geometry (not hardcoded
+        // layout constants), so the contract survives a badge reposition: the
+        // transparent hit rect must contain every pixel of the visible badge.
+        const box = (el) => ['x', 'y', 'width', 'height'].map((a) => Number(el.getAttribute(a)));
+        const [chipX, chipY, chipW, chipH] = box(chip);
+        const [badgeX, badgeY, badgeW, badgeH] = box(badge);
+        expect(chipX).toBeLessThanOrEqual(badgeX);
+        expect(chipX + chipW).toBeGreaterThanOrEqual(badgeX + badgeW);
+        expect(chipY).toBeLessThanOrEqual(badgeY);
+        expect(chipY + chipH).toBeGreaterThanOrEqual(badgeY + badgeH);
     });
 
-    it('non-enterable POI drag lane unchanged: pointerdown dispatches the POI id, right-click the menu', () => {
+    it('a press on the non-enterable drag area dispatches its POI id to the drag handler', () => {
         const { container } = renderInSvg();
-        const plain = container.querySelectorAll('g.poi-item')[1].querySelector('rect[fill="transparent"]');
+        const plain = container.querySelector('g.poi-item:not(.poi-item-enterable) rect[fill="transparent"]');
         fireEvent.pointerDown(plain, { button: 0 });
-        fireEvent.contextMenu(plain, { button: 2 });
         expect(props.onPoiPointerDown).toHaveBeenCalledWith('plain-poi', expect.any(Object));
-        expect(props.onPoiContextMenu).toHaveBeenCalledWith('plain-poi', expect.any(Object));
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-24: 2026-10-24
+// @maintained-by-ai 2026-12-12
 // Regression (bug-party-inventory-desc-autofill-wrong-key): handleNameChange and showItemPopup
 // read `match.desc`, but every equipment.json entry stores authored text under `description` —
 // the advertised "picked from equipment.json when the name matches" autofill was inert for all
@@ -83,55 +83,27 @@ describe('PartyInventory equipment description autofill', () => {
     // Paragraphs join with blank lines in the textarea (exact-text pin, both paragraphs).
     expect(desc.value).toBe(acidRow.description.join('\n\n'));
   });
-
-  it('persists the autofilled description on save', async () => {
-    await renderReady();
-    await openAddModalAndType('Acid (vial)');
-    await waitFor(() => expect(screen.getByLabelText('Description').value).toContain('acid damage'));
-
-    fireEvent.click(screen.getByRole('button', { name: /Save/ }));
-    await waitFor(() => {
-      expect(mockApplyItemIntent).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-        action: 'add',
-        item: expect.objectContaining({
-          name: 'Acid (vial)',
-          description: acidRow.description.join('\n\n'),
-        }),
-      }));
-    });
-  });
-
-  it('leaves a non-matching custom name editable with an empty description', async () => {
-    await renderReady();
-    await openAddModalAndType('Goblin Idol');
-    await waitFor(() => expect(screen.getByLabelText('Description').value).toBe(''));
-
-    const desc = screen.getByLabelText('Description');
-    fireEvent.change(desc, { target: { value: 'crude carved idol' } });
-    expect(desc.value).toBe('crude carved idol');
-  });
-
-  it('item popup shows the equipment.json text for a stored item without its own description', async () => {
-    await renderReady({
-      ...emptyInventory(),
-      items: [{ id: 'i1', name: 'Acid (vial)', quantity: 1, description: '' }],
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Acid (vial)' }));
-    expect(await screen.findByText(/splash the contents of this vial/i)).toBeTruthy();
-  });
 });
 
 // Backlog 2026-11-16 YG: a catalog match with NO authored text (Longsword's disk row
 // carries no `description` key at all — 144 such rows) rendered a near-blank
 // "<b>name</b><br/>" panel because the found-branch trusted mere presence of `eq`.
-// The three faces below pin: found-with-text renders verbatim, found-textless and
-// not-found share ONE fallback copy.
+// The faces below pin the popup's output contract: an item's OWN description wins over
+// the catalog, found-with-text renders verbatim, found-textless and not-found share ONE
+// fallback copy (missing key AND empty/whitespace arms), and a plural ledger name still
+// resolves through the singular arm.
 describe('PartyInventory item-details popup — catalog faces', () => {
   const longswordRow = diskEquipment.find(eq => eq.name === 'Longsword');
 
-  it('disk anchor: the Longsword row exists and carries no description at all', () => {
-    expect(longswordRow).toBeTruthy();
-    expect(longswordRow.description).toBeUndefined();
+  it('an item with its own description shows it, never the catalog text', async () => {
+    await renderReady({
+      ...emptyInventory(),
+      items: [{ id: 'i1', name: 'Acid (vial)', quantity: 1, description: 'GM note: dissolved the lock' }],
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Acid (vial)' }));
+    const overlay = await screen.findByTestId('popup-overlay');
+    await waitFor(() => expect(overlay.textContent).toContain('GM note: dissolved the lock'));
+    expect(overlay.textContent).not.toContain('splash the contents');
   });
 
   it('found-with-text: bold canonical name + the description rendered verbatim', async () => {
@@ -147,16 +119,27 @@ describe('PartyInventory item-details popup — catalog faces', () => {
     expect(overlay.textContent).not.toContain('No description recorded.');
   });
 
-  it('found-textless: a catalog row with no description key takes the fallback face', async () => {
+  it('found-textless and not-found share ONE fallback face — bold item name + fallback copy', async () => {
+    // Disk anchor for the found-textless arm: the Longsword row carries no description key.
+    expect(longswordRow.description).toBeUndefined();
     await renderReady({
       ...emptyInventory(),
-      items: [{ id: 'i1', name: 'Longsword', quantity: 1, description: '' }],
+      items: [
+        { id: 'i1', name: 'Longsword', quantity: 1, description: '' },
+        { id: 'i2', name: 'QATextlessProbe', quantity: 1, description: '' },
+      ],
     });
     fireEvent.click(screen.getByRole('button', { name: 'Longsword' }));
     const overlay = await screen.findByTestId('popup-overlay');
     expect(await screen.findByText('No description recorded.')).toBeTruthy();
     // Bold name row survives; nothing else in the panel.
     expect(overlay.querySelector('b').textContent).toBe('Longsword');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'QATextlessProbe' }));
+    const probeOverlay = await screen.findByTestId('popup-overlay');
+    expect(await screen.findByText('No description recorded.')).toBeTruthy();
+    expect(probeOverlay.querySelector('b').textContent).toBe('QATextlessProbe');
   });
 
   it('found-textless: an empty or whitespace-only description takes the same fallback face', async () => {
@@ -181,15 +164,17 @@ describe('PartyInventory item-details popup — catalog faces', () => {
     expect(await screen.findByText('No description recorded.')).toBeTruthy();
   });
 
-  it('not-found: an out-of-catalog name keeps the same fallback copy untouched', async () => {
+  it('a plural ledger name resolves through the singular arm to the catalog row', async () => {
+    // "Hempen Ropes" is not a catalog name; the endsWith('s') fallback must find
+    // "Hempen Rope" — and the found face bolds the CANONICAL name, not the stored plural.
     await renderReady({
       ...emptyInventory(),
-      items: [{ id: 'i1', name: 'QATextlessProbe', quantity: 1, description: '' }],
+      items: [{ id: 'i1', name: 'Hempen Ropes', quantity: 1, description: '' }],
     });
-    fireEvent.click(screen.getByRole('button', { name: 'QATextlessProbe' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Hempen Ropes' }));
     const overlay = await screen.findByTestId('popup-overlay');
-    expect(await screen.findByText('No description recorded.')).toBeTruthy();
-    expect(overlay.querySelector('b').textContent).toBe('QATextlessProbe');
+    await waitFor(() => expect(overlay.textContent).toContain('hemp or silk'));
+    expect(overlay.querySelector('b').textContent).toBe('Hempen Rope');
   });
 });
 

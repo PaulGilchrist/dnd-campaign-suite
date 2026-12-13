@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-29
+// @maintained-by-ai 2026-12-12
 // ConcentrationPromptModal — same-target MULTI-HIT prompts (bug-concentration-multi-hit-prompt-collapse)
 //
 // RAW: multiple damage instances on a concentrating target = multiple CON
@@ -13,13 +13,17 @@
 // - prompts arrive under `concentrationPrompt-<Target>-<promptId>` keys, so
 //   two same-target hits queue TWO checks ((1 remaining) header);
 // - resolving A (Roll + Done) ADVANCES to B — B gets its own roll and its
-//   own sendConcentrationResult submission (one save per damage event);
-// - clears are promptId-scoped: answering A never DELETEs B's key;
-// - a passive tab's null echo for `<Target>-<promptIdA>` drops only A, so
-//   B stays live and rollable there too;
-// - legacy target-wide clears (key suffix = bare target name, e.g. staged
-//   rig writes) still drop that target's un-adjudicated checks
-//   (the 6b1800fa2 cross-tab contract).
+//   own sendConcentrationResult submission (one save per damage event), and
+//   each adjudication clears exactly its own promptId's key;
+// - head resolution is promptId-scoped on BOTH paths: a remote per-promptId
+//   null echo and a local Dismiss each drop only the head, so the
+//   same-target sibling stays live and rollable;
+// - a staged target-only null echo (key suffix = bare target name, e.g.
+//   admin/staged writes without a promptId) still drops that target's
+//   un-adjudicated checks (the 6b1800fa2 cross-tab contract).
+//
+// Queue/roll/outcome math and the single-prompt dismiss/clear pins live in
+// ConcentrationPromptModal.test.jsx / .cross-tab.test.jsx — not repeated here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import React from 'react';
@@ -121,71 +125,76 @@ describe('ConcentrationPromptModal same-target multi-hit queue', () => {
     await rollAndSeeResult();
     expect(sendConcentrationResult).toHaveBeenCalledTimes(1);
     expect(sendConcentrationResult.mock.calls[0][2].promptId).toBe(PROMPT_A);
-    // A's clear is promptId-scoped — it must not touch the target-wide key.
+    // A's clear is promptId-scoped — exactly one key leaves the store, never
+    // a target-wide or sibling key.
+    expect(clearConcentrationPrompt).toHaveBeenCalledTimes(1);
     expect(clearConcentrationPrompt).toHaveBeenCalledWith(CAMPAIGN, TARGET, PROMPT_A);
 
     fireEvent.click(screen.getByRole('button', { name: 'Next Check' }));
 
     // B survives A's resolution: its own prompt is up with a fresh Roll.
     await waitFor(() => { expect(screen.getByRole('button', { name: /roll con save/i })).toBeInTheDocument(); });
-    // The sentence names the ability; the P9 pre-roll row repeats it with the
-    // resolved bonus — assert both faces explicitly (the bare regex matches two).
-    expect(screen.getByText(/must make a/i)).toBeInTheDocument();
-    expect(screen.getByTestId('sp-preroll-bonus')).toHaveTextContent(/CONSTITUTION/);
 
     await rollAndSeeResult();
     expect(sendConcentrationResult).toHaveBeenCalledTimes(2);
     expect(sendConcentrationResult.mock.calls[1][2].promptId).toBe(PROMPT_B);
-    expect(clearConcentrationPrompt).toHaveBeenCalledWith(CAMPAIGN, TARGET, PROMPT_B);
+    expect(clearConcentrationPrompt).toHaveBeenCalledTimes(2);
+    expect(clearConcentrationPrompt).toHaveBeenNthCalledWith(2, CAMPAIGN, TARGET, PROMPT_B);
     // One roll per damage event — two saves for two hits.
     expect(rollD20).toHaveBeenCalledTimes(2);
   });
 
-  it('a per-promptId null echo drops only that prompt, keeping the sibling save live', async () => {
+  it.each([
+    {
+      label: 'a remote per-promptId null echo',
+      // Another client answered A: DELETE echo on A's key only. Reacting to a
+      // remote clear must never re-issue one.
+      resolveHead: () => fire(clearedEvent(`${TARGET}-${PROMPT_A}`)),
+      clearedWith: null,
+    },
+    {
+      label: 'a local Dismiss',
+      // Dismiss clears the HEAD's key, promptId-scoped — never the sibling's.
+      resolveHead: () => fireEvent.click(screen.getByRole('button', { name: 'Dismiss' })),
+      clearedWith: PROMPT_A,
+    },
+  ])('resolving the head via $label drops only the head — the same-target sibling stays live and spends exactly one save', async ({ resolveHead, clearedWith }) => {
     render(<ConcentrationPromptModal campaignName={CAMPAIGN} characters={[makeRoller()]} activeMapName={null} />);
 
     fire(promptEvent(PROMPT_A));
     fire(promptEvent(PROMPT_B));
     await waitFor(() => { expect(screen.getByText('(1 remaining)')).toBeInTheDocument(); });
 
-    // Another client answered A: DELETE echo on A's key only.
-    fire(clearedEvent(`${TARGET}-${PROMPT_A}`));
+    resolveHead();
 
-    // B advances and stays rollable — never silently voided.
+    // The head is gone; B is the live check — never silently voided.
     await waitFor(() => { expect(screen.getByRole('button', { name: /roll con save/i })).toBeInTheDocument(); });
+    // Resolving the head spent no save of its own.
     expect(sendConcentrationResult).not.toHaveBeenCalled();
     expect(rollD20).not.toHaveBeenCalled();
+    if (clearedWith) {
+      expect(clearConcentrationPrompt).toHaveBeenCalledTimes(1);
+      expect(clearConcentrationPrompt).toHaveBeenCalledWith(CAMPAIGN, TARGET, clearedWith);
+    } else {
+      expect(clearConcentrationPrompt).not.toHaveBeenCalled();
+    }
 
     await rollAndSeeResult();
     expect(sendConcentrationResult).toHaveBeenCalledTimes(1);
     expect(sendConcentrationResult.mock.calls[0][2].promptId).toBe(PROMPT_B);
   });
 
-  it('a legacy target-only null echo still drops every un-adjudicated check for that target', async () => {
+  it('a staged target-only null echo still drops every un-adjudicated check for that target', async () => {
     render(<ConcentrationPromptModal campaignName={CAMPAIGN} characters={[makeRoller()]} activeMapName={null} />);
 
     fire(promptEvent(PROMPT_A));
     fire(promptEvent(PROMPT_B));
     await waitFor(() => { expect(screen.getByText('(1 remaining)')).toBeInTheDocument(); });
 
-    // Staged/legacy clear lane: key without a promptId suffix.
+    // Staged/admin clear lane: key without a promptId suffix.
     fire(clearedEvent(TARGET));
     await waitFor(() => { expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument(); });
     expect(sendConcentrationResult).not.toHaveBeenCalled();
     expect(rollD20).not.toHaveBeenCalled();
-  });
-
-  it('dismisses A promptId-scoped and advances to B without spending a save', async () => {
-    render(<ConcentrationPromptModal campaignName={CAMPAIGN} characters={[makeRoller()]} activeMapName={null} />);
-
-    fire(promptEvent(PROMPT_A));
-    fire(promptEvent(PROMPT_B));
-    await waitFor(() => { expect(screen.getByText('(1 remaining)')).toBeInTheDocument(); });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-
-    await waitFor(() => { expect(screen.getByRole('button', { name: /roll con save/i })).toBeInTheDocument(); });
-    expect(clearConcentrationPrompt).toHaveBeenCalledWith(CAMPAIGN, TARGET, PROMPT_A);
-    expect(sendConcentrationResult).not.toHaveBeenCalled();
   });
 });

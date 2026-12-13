@@ -1,27 +1,33 @@
-// @maintained-by-ai 2026-10-25
+// @maintained-by-ai 2026-12-12
 // ─── Lane: placed-token DELETE via the item context menu ──────────────────────
-// OWNED here — the end-to-end removal affordance for a placedItems token:
+// OWNED here — the end-to-end removal affordance for a placedItems token.
+// Old→new (this pass): 4 tests → 2. The open + confirm legs consolidated into
+// ONE user journey (matching Map-handlers.test.jsx's player-lane shape); the
+// LAN-player test retired to its owners below; the dialog tier/copy assertions
+// it re-pinned moved to their owner lanes.
 //   - GM (localhost): right-click token → menu offers Delete → clicking Delete
 //     opens the IN-APP named modal (backlog 2026-11-01 AZ2: replaces the native
-//     window.confirm) — role="dialog" + aria-modal, heading "Delete from Map",
-//     copy naming the token verbatim (`Delete "QA Marta" from the map?`).
-//     Confirming removes it from the board immediately AND persists: the app's
-//     own PUT lane (useMapLoader autosave → mapsService.saveMapData →
-//     PUT /maps/:name) receives the filtered placedItems. The real useMapLoader
-//     is mounted here (only mapsService is mocked) so the persistence claim is
-//     pinned through the same code the running app uses — not a mocked setter.
-//   - Cancel/× is inert: the token stays on the board, every PUT payload the
+//     window.confirm) — STAGING IS INERT: the token stays on the board and no
+//     native confirm fires until a decision. Confirming removes the token AND
+//     persists: the app's own PUT lane (useMapLoader autosave →
+//     mapsService.saveMapData → PUT /maps/:name) receives the filtered
+//     placedItems. The real useMapLoader is mounted here (only mapsService is
+//     mocked) so the persistence claim is pinned through the same code the
+//     running app uses — not a mocked setter.
+//   - Cancel is inert: the token stays on the board, every PUT payload the
 //     lane emits still carries the token, and no native confirm ever fires.
-//   - LAN player (non-localhost): NO delete affordance renders at all —
-//     tokens carry no context hit-area, right-click opens no menu.
 //
 // NOT OWNED — cited to owner lanes:
-//   dialog a11y tier (focus-in/Tab-trap)             → common/DeleteConfirmModal.test.jsx
-//   descriptor→copy mapping + Remove verb           → DeleteFromMapModal.test.jsx
-//   label descriptor bytes at the hook seam         → hooks/usePlacedItems.test.js
-//   menu label census + per-entry dispatch          → ItemContextMenu.test.jsx
-//   right-click select payload + defaultPrevented   → PlacedItems-event-handlers.test.jsx
-//   container anchor/swap/close wiring              → Map-context-menus.test.jsx
+//   dialog a11y tier (aria-modal, focus-in/Tab-trap)  → common/DeleteConfirmModal.test.jsx
+//   descriptor→copy mapping + Remove verb            → DeleteFromMapModal.test.jsx
+//   label descriptor bytes at the hook seam          → hooks/usePlacedItems.test.js
+//   menu label census + per-entry dispatch           → ItemContextMenu.test.jsx
+//   LAN player: no hit-area/menu + read-only no PUT  → ItemDetailsDock.click-select.test.jsx
+//                                                      + hooks/useMapLoader.read-only.test.js
+//                                                      + PlacedItems-localhost-rendering.test.jsx
+//   confirm-exactly-once arm/cancel mechanics        → common/useDeleteRequest.test.js
+//   right-click select payload + defaultPrevented    → PlacedItems-event-handlers.test.jsx
+//   container anchor/swap/close wiring               → Map-context-menus.test.jsx
 //   autosave debounce mechanics (walls, load, clobber) → hooks/useMapLoader.test.js
 import { render, fireEvent, act, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -220,7 +226,9 @@ let confirmSpy;
 const openDeleteDialog = async (container) => {
     await act(async () => { fireEvent.contextMenu(npcHitAreas(container)[0]); });
     await act(async () => { fireEvent.click(screen.getByText('Delete')); });
-    return screen.getByRole('dialog', { name: 'Delete from Map' });
+    // The name query IS the "dialog opened" assertion — it throws when the
+    // menu's Delete never armed the modal.
+    screen.getByRole('dialog', { name: 'Delete from Map' });
 };
 
 describe('placed-token delete via context menu', () => {
@@ -247,26 +255,16 @@ describe('placed-token delete via context menu', () => {
         confirmSpy.mockRestore();
     });
 
-    it('GM: Delete menu option opens the named in-app dialog — no native confirm', async () => {
+    it('GM: Delete opens the named dialog inertly; confirming removes the token and the autosave PUT persists the filtered document', async () => {
         const { container } = await act(async () => renderMap());
         await settleAutosave();
 
-        const dialog = await openDeleteDialog(container);
-
-        expect(dialog).toHaveAttribute('aria-modal', 'true');
-        expect(dialog).toHaveTextContent('Delete "QA Marta" from the map?');
-        expect(confirmSpy).not.toHaveBeenCalled();
-        // Nothing written yet — the token is still on the board while the
-        // dialog is open, and focus started inside the dialog on Cancel.
-        expect(container.querySelectorAll('g.npc-group')).toHaveLength(1);
-        expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
-    });
-
-    it('GM: confirming the dialog filters placedItems exactly once and persists through the autosave PUT lane', async () => {
-        const { container } = await act(async () => renderMap());
-        await settleAutosave();
-
+        // Staging is inert: the dialog is up, but nothing has been written —
+        // the token is still on the board and no native confirm fired (AZ2).
         await openDeleteDialog(container);
+        expect(container.querySelectorAll('g.npc-group')).toHaveLength(1);
+        expect(confirmSpy).not.toHaveBeenCalled();
+
         await act(async () => {
             fireEvent.click(screen.getByRole('button', { name: 'Yes, Delete' }));
         });
@@ -276,8 +274,9 @@ describe('placed-token delete via context menu', () => {
         expect(screen.queryByRole('dialog', { name: 'Delete from Map' })).not.toBeInTheDocument();
         expect(container.querySelectorAll('.item-context-menu')).toHaveLength(0);
 
-        // The lane already has an autosave schedule (mount save carries the token);
-        // the delete write must produce a LATER save with placedItems filtered.
+        // The lane already has an autosave schedule (mount save carries the
+        // token); the delete write must produce a LATER save with placedItems
+        // filtered.
         await settleAutosave();
         expect(mapsService.saveMapData).toHaveBeenCalled();
         const lastPayload = mapsService.saveMapData.mock.calls.at(-1)[2];
@@ -303,20 +302,5 @@ describe('placed-token delete via context menu', () => {
         mapsService.saveMapData.mock.calls.forEach(([, , payload]) =>
             expect(payload.placedItems).toEqual([expect.objectContaining({ id: 'npc-qa' })])
         );
-    });
-
-    it('LAN player: no delete affordance renders — no hit-area, no menu on right-click', async () => {
-        const { container } = await act(async () => renderMap({ isLocalhost: false }));
-        await settleAutosave();
-
-        expect(container.querySelectorAll('g.npc-group')).toHaveLength(1);
-        // Tokens render for players but carry no context hit-area (GM-only chrome).
-        expect(npcHitAreas(container)).toHaveLength(0);
-        const npcGroup = container.querySelector('g.npc-group');
-        await act(async () => { fireEvent.contextMenu(npcGroup); });
-        expect(container.querySelectorAll('.item-context-menu')).toHaveLength(0);
-        expect(screen.queryByText('Delete')).not.toBeInTheDocument();
-        // And the read-only lane never PUTs.
-        expect(mapsService.saveMapData).not.toHaveBeenCalled();
     });
 });

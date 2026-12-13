@@ -1,25 +1,29 @@
-// @maintained-by-ai 2026-11-01: 2026-11-01
-// Shared hit-area class contract (backlog 2026-11-01 BB): every GM right-click
-// hit shape across the four placed-marker lanes carries the ONE shared class
-// `placed-hit-area` IN ADDITION TO its lane-specific anchor, so automation can
-// probe all lanes with a single selector instead of hardcoding per-lane anchors:
-//   creature token (PlacedItems rect)  | furniture (circle/rect .item-hit-area)
-//   indoor POI (IndoorPoiLayer .poi-hit-area) | hex POI (POILayer rects)
-// Additive only — this file also pins that the legacy per-lane selectors still
-// resolve and that contextmenu still dispatches through the classed shapes.
-// Owned elsewhere: PlacedItems-event-handlers.test.jsx (pointer wiring),
-// POILayer.test.jsx (hex dispatch), Map.indoor-pois.test.jsx (indoor menus).
+// @maintained-by-ai 2026-12-12
+// Shared hit-area class contract (backlog 2026-11-01 BB): every GM hit shape
+// across the placed-marker lanes carries the ONE shared class `placed-hit-area`
+// IN ADDITION TO its lane-specific anchor, so automation can probe all lanes
+// with a single selector instead of hardcoding per-lane anchors:
+//   furniture (circle/rect .item-hit-area)  | indoor POI (.poi-hit-area)
+//   hex POI (POILayer rects inside g.poi-item)
+// Each lane's DISPATCH is pinned at its strongest level elsewhere and is NOT
+// repeated here, except where this file was designated the owner:
+//   creature tokens (rect + stacked-circle class, contextmenu menu-arming)
+//     → PlacedItems-event-handlers / PlacedItems.token-stacking /
+//       PlacedItems.last-known / Map-context-menus
+//   furniture contextmenu payload bytes → PlacedItems-event-handlers
+//   indoor POI right-click menu → Map.indoor-pois (end-to-end)
+//   hex enter/click routing + pointer-capture seam → POILayer.story /
+//     POILayer.enter-click
+//   hex NON-ENTERABLE contextmenu wiring → HERE (POILayer.enter-click.test.jsx
+//   delegates it), asserted through the classed rect below.
 
 import { render, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
-import PlacedItems, { baseProps } from './PlacedItems.test-utils';
+import PlacedItems, { baseProps, mockGridCenterX, mockGridCenterY } from './PlacedItems.test-utils';
 import IndoorPoiLayer from './IndoorPoiLayer.jsx';
 import POILayer from '../hex-map/POILayer.jsx';
 
 const SHARED = 'placed-hit-area';
-
-const gridCenterX = (x) => x * 50 + 25;
-const gridCenterY = (y) => y * 50 + 25;
 
 const makeItem = (overrides) => ({
   id: 'item-1',
@@ -32,20 +36,17 @@ const makeItem = (overrides) => ({
 
 const renderItems = (items) => render(<PlacedItems {...baseProps} placedItems={items} />);
 
-const renderIndoorPois = (pois, handlePoiContextMenu = vi.fn()) => {
-  const result = render(
-    <IndoorPoiLayer
-      pois={pois}
-      isLocalhost
-      fog={new Map()}
-      gridCenterX={gridCenterX}
-      gridCenterY={gridCenterY}
-      handlePoiContextMenu={handlePoiContextMenu}
-      selectedPoi={null}
-    />
-  );
-  return { handlePoiContextMenu, ...result };
-};
+const renderIndoorPois = (pois) => render(
+  <IndoorPoiLayer
+    pois={pois}
+    isLocalhost
+    fog={new Map()}
+    gridCenterX={mockGridCenterX}
+    gridCenterY={mockGridCenterY}
+    handlePoiContextMenu={vi.fn()}
+    selectedPoi={null}
+  />
+);
 
 const makeHexPoi = (overrides = {}) => ({
   id: 'poi-1',
@@ -77,72 +78,40 @@ const renderHexPois = (pois, overrides = {}) => {
 };
 
 describe('placed-hit-area shared class (backlog 2026-11-01 BB)', () => {
-  describe('creature token lane (PlacedItems)', () => {
-    it('npc and monster token hit rects carry the shared class and still arm the menu', () => {
-      const { container, rerender } = renderItems([makeItem({ type: 'npc', name: 'Thug 1' })]);
-      let hit = container.querySelector('g[title="Thug 1"] rect.placed-hit-area');
-      expect(hit).toBeInTheDocument();
-
-      rerender(<PlacedItems {...baseProps} placedItems={[makeItem({ type: 'monster', name: 'Goblin' })]} />);
-      hit = container.querySelector('g[title="Goblin"] rect.placed-hit-area');
-      expect(hit).toBeInTheDocument();
-      fireEvent.contextMenu(hit);
-      expect(baseProps.setSelectedItem).toHaveBeenCalledWith(expect.objectContaining({ id: 'item-1' }));
-    });
+  it('furniture hit areas keep the .item-hit-area anchor AND gain the shared class (circle + rect builders)', () => {
+    const { container } = renderItems([
+      makeItem({ id: 'b1', type: 'barrel' }),
+      makeItem({ id: 'c1', type: 'chest', gridX: 1 }),
+    ]);
+    // The barrel's circle and the shared rectHitArea builder (20+ types,
+    // incl. the outdoor prop lane) each carry BOTH classes on the same
+    // element, so the single-selector probe sees the whole furniture lane.
+    expect(container.querySelector(`circle.item-hit-area.${SHARED}`)).toBeInTheDocument();
+    expect(container.querySelector(`rect.item-hit-area.${SHARED}`)).toBeInTheDocument();
   });
 
-  describe('furniture lane (PlacedItems)', () => {
-    it('barrel circle keeps .item-hit-area and gains the shared class', () => {
-      const { container } = renderItems([makeItem({ type: 'barrel' })]);
-      const legacy = container.querySelector('g[title="barrel (0,0)"] circle.item-hit-area');
-      expect(legacy).toBeInTheDocument(); // legacy selector still resolves
-      expect(legacy).toHaveClass(SHARED);
-    });
-
-    it('shared rectHitArea types keep .item-hit-area and gain the shared class', () => {
-      const { container } = renderItems([
-        makeItem({ id: 'c1', type: 'chest', name: 'Gold Chest' }),
-        makeItem({ id: 't1', type: 'tree', name: 'Old Oak' }), // outdoor prop branch
-      ]);
-      const rects = container.querySelectorAll(`rect.item-hit-area.${SHARED}`);
-      expect(rects).toHaveLength(2);
-    });
+  it('indoor POI hit rect keeps the .poi-hit-area anchor and gains the shared class', () => {
+    const { container } = renderIndoorPois([
+      { id: 'poi-a', label: 'Well', gridX: 3, gridY: 4, visible: true },
+    ]);
+    expect(container.querySelector(`rect.poi-hit-area.${SHARED}`)).toBeInTheDocument();
   });
 
-  describe('indoor POI lane (IndoorPoiLayer)', () => {
-    it('poi rect keeps .poi-hit-area, gains the shared class, and still arms the menu', () => {
-      const { container, handlePoiContextMenu } = renderIndoorPois([
-        { id: 'poi-a', label: 'Well', gridX: 3, gridY: 4, visible: true },
-      ]);
-      const legacy = container.querySelector('rect.poi-hit-area');
-      expect(legacy).toBeInTheDocument(); // legacy selector still resolves
-      expect(legacy).toHaveClass(SHARED);
-      fireEvent.contextMenu(container.querySelector(`rect.poi-hit-area.${SHARED}`));
-      expect(handlePoiContextMenu).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'poi-a' }),
-        expect.any(Object)
-      );
-    });
-  });
-
-  describe('hex POI lane (POILayer)', () => {
-    it('non-enterable hit rect carries the shared class inside the legacy g.poi-item selector', () => {
-      const { container, props } = renderHexPois([makeHexPoi()]);
-      const legacy = container.querySelector('g.poi-item rect[fill="transparent"]');
-      expect(legacy).toBeInTheDocument(); // legacy selector still resolves
-      expect(legacy).toHaveClass(SHARED);
-      fireEvent.contextMenu(legacy);
-      expect(props.onPoiContextMenu).toHaveBeenCalledWith('poi-1', expect.any(Object));
-    });
-
-    it('enterable hit rect carries the shared class too', () => {
-      // Adjacent to the party with a valid linked map => enterable branch.
-      const { container } = renderHexPois(
-        [makeHexPoi({ id: 'enter', type: 'dungeon', col: 0, row: 1, linkedMap: 'dungeon-map.json' })],
-        { partyPosition: { col: 0, row: 0 }, validLinkedMaps: new Set(['dungeon-map.json']) }
-      );
-      const hit = container.querySelector('g.poi-item-enterable rect.placed-hit-area');
-      expect(hit).toBeInTheDocument();
-    });
+  it('hex POI hit rects carry the shared class in both enterable and non-enterable branches, and the non-enterable rect still arms the menu', () => {
+    const { container, props } = renderHexPois(
+      [
+        makeHexPoi(), // non-enterable: no linked map
+        makeHexPoi({ id: 'enter', type: 'dungeon', col: 0, row: 1, linkedMap: 'dungeon-map.json' }),
+      ],
+      // Party adjacent to the dungeon with a valid target => enterable branch.
+      { partyPosition: { col: 0, row: 0 }, validLinkedMaps: new Set(['dungeon-map.json']) }
+    );
+    const plain = container.querySelector(`g.poi-item:not(.poi-item-enterable) rect.${SHARED}`);
+    const chip = container.querySelector(`g.poi-item-enterable rect.${SHARED}`);
+    expect(plain).toBeInTheDocument();
+    expect(chip).toBeInTheDocument();
+    // The one dispatch this file owns (delegated from POILayer.enter-click).
+    fireEvent.contextMenu(plain);
+    expect(props.onPoiContextMenu).toHaveBeenCalledWith('poi-1', expect.any(Object));
   });
 });

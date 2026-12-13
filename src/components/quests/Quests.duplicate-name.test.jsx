@@ -1,14 +1,17 @@
-// @maintained-by-ai 2026-10-24: 2026-10-25
+// @maintained-by-ai 2026-12-12
 // Duplicate-name banner lifecycle for the Quests modal (backlog 2026-10-13:
 // banner never cleared while typing; 2026-10-25: aligned to the Factions
 // LIVE-typing pattern). Contract: typing a duplicate name shows the inline
 // error banner LIVE (no Save press needed) and disables Save while it
 // persists; editing the name to a unique value clears the banner and
-// re-enables Save in the same tick; clicking the disabled Save never
-// persists; the save-press guard stays as backstop via the server-surfaced
-// error lane (stale-list race). Edit flow: renaming onto ANOTHER quest's
-// name blocks live; an edit keeping its OWN name never collides.
-// Save-disabled-on-empty-name semantics are owned by Quests.test.jsx.
+// re-enables Save in the same tick (derived state, never sticky); a disabled
+// Save never persists; the save-press guard stays as backstop via the server-
+// surfaced error lane (stale-list race). Edit flow: renaming onto ANOTHER
+// quest's name blocks live; an edit keeping its OWN name never self-collides.
+// Owned by siblings — do NOT duplicate here: save-disabled-on-empty, save
+// payloads and close-after-save → Quests.test.jsx; 409 conflict banner +
+// Reload list → Quests.conflict-reload.test.jsx; console-line census →
+// Quests.save-error-single-log.test.jsx.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Quests from './Quests.jsx';
@@ -72,23 +75,19 @@ describe('Quests live duplicate-name guard', () => {
     vi.clearAllMocks();
   });
 
-  it('shows the banner LIVE while typing a duplicate, disables Save, and clears both in the same tick on a unique name', async () => {
+  it('create flow: typing a duplicate blocks LIVE with banner + disabled Save; a unique name clears both same-tick and saves', async () => {
     const { mockSave } = renderWithQuests([quest()]);
 
     openNewModal();
-    expect(banner()).toBeNull();
-    expect(saveButton()).toBeDisabled(); // empty name (existing gate)
 
     // Typing a case-insensitive duplicate blocks WITHOUT any Save press.
     fireEvent.change(nameInput(), { target: { value: 'the lost artifact' } });
-    expect(banner()).not.toBeNull();
     expect(screen.getByText(DUPLICATE_ERROR)).toBeInTheDocument();
     expect(saveButton()).toBeDisabled();
 
     // A disabled Save never persists, banner or not.
     fireEvent.click(saveButton());
     expect(mockSave).not.toHaveBeenCalled();
-    expect(screen.getByText(DUPLICATE_ERROR)).toBeInTheDocument();
 
     // Editing to a unique value clears banner + re-enables Save same tick.
     fireEvent.change(nameInput(), { target: { value: 'the lost artifact II' } });
@@ -99,20 +98,15 @@ describe('Quests live duplicate-name guard', () => {
     fireEvent.change(nameInput(), { target: { value: 'THE LOST ARTIFACT' } });
     expect(screen.getByText(DUPLICATE_ERROR)).toBeInTheDocument();
     expect(saveButton()).toBeDisabled();
-    fireEvent.click(saveButton());
-    expect(mockSave).not.toHaveBeenCalled();
 
-    // A unique name then saves cleanly.
+    // A unique name then saves cleanly (no sticky guard state blocks it).
     fireEvent.change(nameInput(), { target: { value: 'Unique Rescue Quest' } });
-    expect(banner()).toBeNull();
     fireEvent.click(saveButton());
     await waitFor(() => expect(mockSave).toHaveBeenCalledTimes(1));
-    expect(screen.queryByText(DUPLICATE_ERROR)).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'New Quest' })).not.toBeInTheDocument();
   });
 
-  it('edit flow: renaming onto another quest blocks live; keeping its own name never collides', async () => {
-    const { mockSave } = renderWithQuests([
+  it('edit flow: renaming onto another quest blocks live; keeping its own name never self-collides', () => {
+    renderWithQuests([
       quest({ id: 'quest-1', name: 'The Lost Artifact' }),
       quest({ id: 'quest-2', name: 'QA Parity Quest' }),
     ]);
@@ -126,23 +120,14 @@ describe('Quests live duplicate-name guard', () => {
     fireEvent.change(nameInput(), { target: { value: 'the lost artifact' } });
     expect(screen.getByText(DUPLICATE_ERROR)).toBeInTheDocument();
     expect(saveButton()).toBeDisabled();
-    fireEvent.click(saveButton());
-    expect(mockSave).not.toHaveBeenCalled();
 
     // Renaming back to its own current name clears the guard (no false positive).
     fireEvent.change(nameInput(), { target: { value: 'QA Parity Quest' } });
     expect(banner()).toBeNull();
     expect(saveButton()).not.toBeDisabled();
-
-    // And a fresh unique rename saves normally.
-    fireEvent.change(nameInput(), { target: { value: 'QA Parity Quest Renamed' } });
-    expect(banner()).toBeNull();
-    fireEvent.click(saveButton());
-    await waitFor(() => expect(mockSave).toHaveBeenCalledTimes(1));
   });
 
-  it('clears a server-surfaced duplicate error on name change but keeps unrelated save failures visible', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('server lane: a stale-list duplicate error clears on name change; unrelated save failures stay visible', async () => {
     // Locally-loaded list has no collision (stale-list race), server 400s instead.
     const serverReject = vi.fn().mockRejectedValueOnce(new Error(DUPLICATE_ERROR));
     renderWithQuests([], { saveItems: serverReject });
@@ -154,6 +139,9 @@ describe('Quests live duplicate-name guard', () => {
     await waitFor(() => expect(screen.getByText(DUPLICATE_ERROR)).toBeInTheDocument());
     expect(serverReject).toHaveBeenCalledTimes(1);
 
+    // A name edit clears the STICKY duplicate copy (the component's identity
+    // check on the error message — the derived guard cannot re-fire here
+    // because the locally-loaded list has no collision).
     fireEvent.change(nameInput(), { target: { value: 'Race Condition Quest Fixed' } });
     expect(screen.queryByText(DUPLICATE_ERROR)).not.toBeInTheDocument();
 
@@ -164,6 +152,5 @@ describe('Quests live duplicate-name guard', () => {
 
     fireEvent.change(nameInput(), { target: { value: 'Still Broken Quest' } });
     expect(screen.getByText('Network unavailable')).toBeInTheDocument();
-    errorSpy.mockRestore();
   });
 });

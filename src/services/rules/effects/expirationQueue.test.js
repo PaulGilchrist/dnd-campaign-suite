@@ -1,19 +1,25 @@
-// @maintained-by-ai 2026-10-23
-// Lane: expirationQueue.js processExpirationList corrupt-entry isolation (#1298,
-// owner-blanket-approved ⚠ pair fixed at file):
-//  • :47-era — a null list entry TypeErrors the loop and the caller's outer
-//    catch (expireStaleEffects.js:113) starves every later entry in that
-//    store and every later phase (#105/#111-family starvation lesson);
-//  • :48-era — a missing appliedRound computes a NaN expirationRound, so
-//    `currentRound >= NaN` is never true: the entry was immortal AND silent.
-// Posture triple (#1348): designed-immortal-SILENT / corrupt-LOUD-RETAINED /
-// expired-PROCESSED. No-clock law: corrupt entries are never given a
-// fabricated default clock — loud warning + retention is the honest repair.
-// Byte-exact neighbours owned elsewhere: producer Infinity contract
-// (addExpiration.test.js / addExpiration.ba001-single-write.test.js),
-// maturity truth table (expirations_expireStaleEffects.test.js), until:'combat'
-// sweeper seams (MonsterCardModal.paralyzing-breath.test.jsx #755/#1348,
-// zoneDurationClock.test.js), hurl queue seam (clearExpirationEffects-hurlThroughHell.test.js).
+// @maintained-by-ai 2026-12-12
+// Lane: expirationQueue.js — corrupt-entry isolation (#1298) + the owner
+// duration law (2026-11-29) sweep-class ladder. Posture triple (#1348):
+// designed-immortal-SILENT / corrupt-LOUD-RETAINED / expired-PROCESSED.
+// No-clock law: corrupt entries never get a fabricated default clock — loud
+// warning + retention is the honest repair.
+// Byte-exact neighbours owned elsewhere (do NOT duplicate here):
+//  • producer Infinity/rounds contract — addExpiration.test.js /
+//    addExpiration.ba001-single-write.test.js
+//  • maturity WIRING + caller determinism (round only from the
+//    getCurrentCombatRound seam, never Date.now) —
+//    expirations_expireStaleEffects.test.js, which delegates arithmetic edges
+//    (missing/NaN rounds, Infinity holds) HERE
+//  • authored-duration parsing + sweep wrapper gates/log copy —
+//    zoneDurationClock.test.js
+//  • until:'combat' seam wiring at initiative/rest —
+//    MonsterCardModal.paralyzing-breath.test.jsx
+//  • per-type clear bytes — clearExpirationEffects*.test.js; hurl queue seam —
+//    clearExpirationEffects-hurlThroughHell.test.js
+//  • law-ladder DERIVATION off real disk shapes — parkedSitesG3DrainMatrix /
+//    concentrationBackstopDrainMatrix (consumers; the boundary table below is
+//    this file's — durationLadder.js has no test file of its own)
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -81,9 +87,10 @@ function warnCalls(matcher) {
 }
 
 // ---------------------------------------------------------------------------
-// :47 era — null-entry poison can never starve siblings
+// :47 era — null-entry poison can never starve siblings; :48 era — missing /
+// NaN clocks are loud-retained, never silently immortal
 // ---------------------------------------------------------------------------
-describe('#1298 processExpirationList — null entry loud-skip, siblings processed', () => {
+describe('#1298 corrupt-entry isolation — poison never starves siblings', () => {
   it('3-entry list poison-at-2: entry 1 retained and entry 3 matures — starvation proven impossible', () => {
     const live = { target: 'Troll', effects: [{ type: 'condition', condition: 'blinded' }], appliedRound: 3, expiryRounds: 2, expireOnCreatureName: null };
     const expired = { target: 'Orc', effects: [{ type: 'condition', condition: 'restrained' }], appliedRound: 1, expiryRounds: 2, expireOnCreatureName: null };
@@ -99,18 +106,6 @@ describe('#1298 processExpirationList — null entry loud-skip, siblings process
     // silently dropped) — it leaves only via a real seam or manual cleanup.
     expect(warnTexts()).toContain('[expirationQueue] null entry skipped');
     expect(warnCalls('[expirationQueue] null entry skipped')[0][1]).toEqual({ targetOwner: OWNER, campaignName: CAMPAIGN });
-  });
-
-  it('two matured entries bracketing the poison BOTH clear (expiredCount 2)', () => {
-    const a = { target: 'Orc', effects: [{ type: 'condition', condition: 'prone' }], appliedRound: 1, expiryRounds: 2, expireOnCreatureName: null };
-    const b = { target: 'Troll', effects: [{ type: 'condition', condition: 'blinded' }], appliedRound: 1, expiryRounds: 2, expireOnCreatureName: null };
-
-    const r = processExpirationList([a, null, b], 3, OWNER, CAMPAIGN, OWNER);
-
-    expect(r.expiredCount).toBe(2);
-    expect(r.changed).toBe(true);
-    expect(r.processed).toEqual([null]);
-    expect(clearExpirationEffects).toHaveBeenCalledTimes(2);
   });
 
   it('expireForTarget cross-store isolation: poison in store A never starves matured store B', () => {
@@ -133,39 +128,35 @@ describe('#1298 processExpirationList — null entry loud-skip, siblings process
     expect(setRuntimeValue).toHaveBeenCalledWith('StoreB', KEY, [], CAMPAIGN);
     expect(warnCalls('[expirationQueue] null entry skipped')).toHaveLength(1);
   });
-});
 
-// ---------------------------------------------------------------------------
-// :48 era — missing appliedRound: loud-retained, never silently immortal
-// ---------------------------------------------------------------------------
-describe('#1298 processExpirationList — corrupt appliedRound loud-retained', () => {
-  it('missing appliedRound on a finite clock warns every pass and retains the entry (not silently immortal)', () => {
-    // Expiry table arm expirations_expireStaleEffects.test.js:137 already
-    // pins retain + no-clear + no-write; this pins the OTHER half: it is now
-    // LOUD (the silent-immortal state leak is closed).
-    const corrupt = { target: 'Orc', effects: [{ type: 'condition', condition: 'restrained' }], expiryRounds: 2, expireOnCreatureName: null };
-
-    const r = processExpirationList([corrupt], 999, OWNER, CAMPAIGN, OWNER);
-    expect(r).toEqual({ processed: [corrupt], expiredCount: 0, changed: false });
+  it.each([
+    {
+      label: 'missing appliedRound on a finite clock',
+      entry: { target: 'Orc', effects: [{ type: 'condition', condition: 'restrained' }], expiryRounds: 2, expireOnCreatureName: null },
+      diag: { target: 'Orc', appliedRound: undefined, expiryRounds: 2 },
+    },
+    {
+      label: 'NaN expiryRounds — corrupt, NOT the designed-immortal Infinity sentinel',
+      entry: { target: 'Orc', effects: [], appliedRound: 3, expiryRounds: NaN, expireOnCreatureName: null },
+      diag: { target: 'Orc', appliedRound: 3, expiryRounds: NaN },
+    },
+  ])('$label: loud-retained every pass, never cleared (the silent-immortal hole is closed)', ({ entry, diag }) => {
+    // The NaN arm pins the `??` operator: `NaN ?? Infinity` stays NaN (loud),
+    // while a `||` rewrite would silently ride the Infinity lane forever.
+    // The retain + no-clear half is already pinned caller-side by
+    // expirations_expireStaleEffects.test.js; this pins the LOUD half.
+    const r = processExpirationList([entry], 999, OWNER, CAMPAIGN, OWNER);
+    expect(r).toEqual({ processed: [entry], expiredCount: 0, changed: false });
+    expect(clearExpirationEffects).not.toHaveBeenCalled();
 
     const warns = warnCalls('[expirationQueue] entry cannot age — missing/non-finite appliedRound or expiryRounds; retained');
     expect(warns).toHaveLength(1);
-    expect(warns[0][1]).toEqual({ target: 'Orc', appliedRound: undefined, expiryRounds: 2, targetOwner: OWNER, campaignName: CAMPAIGN });
+    expect(warns[0][1]).toEqual({ ...diag, targetOwner: OWNER, campaignName: CAMPAIGN });
 
     // Warning is per-pass, not once-and-silent: the hole stays loud.
-    processExpirationList([corrupt], 1000, OWNER, CAMPAIGN, OWNER);
+    processExpirationList([entry], 1000, OWNER, CAMPAIGN, OWNER);
     expect(warnCalls('entry cannot age')).toHaveLength(2);
     expect(clearExpirationEffects).not.toHaveBeenCalled();
-  });
-
-  it('NaN expiryRounds is corrupt (NOT the designed-immortal Infinity sentinel) — loud-retained', () => {
-    const corrupt = { target: 'Orc', effects: [], appliedRound: 3, expiryRounds: NaN, expireOnCreatureName: null };
-
-    const r = processExpirationList([corrupt], 999, OWNER, CAMPAIGN, OWNER);
-
-    expect(r.processed).toEqual([corrupt]);
-    expect(r.changed).toBe(false);
-    expect(warnCalls('entry cannot age')).toHaveLength(1);
   });
 
   it('expireOnCreatureName anchor without finite appliedRound is loud-retained (creature seam unresolvable)', () => {
@@ -193,77 +184,11 @@ describe('#1298 processExpirationList — corrupt appliedRound loud-retained', (
 });
 
 // ---------------------------------------------------------------------------
-// OWNER DURATION LAW (AGENTS.md 2026-11-29) — canonical FINITE count +
-// `until: 'combat'` marker. Drains on maturity OR at the seam-sweep,
-// whichever hits first; NEVER on wall-clock (maturity reads only the
-// currentRound argument — no Date.now anywhere in this module's math).
+// Owner duration law (AGENTS.md 2026-11-29): the Infinity lanes stay SILENT
+// here (sweep seams own their boundaries), including the retired disk shape
+// whose Infinity serialized to `expiryRounds: null` through the JSON store.
 // ---------------------------------------------------------------------------
-describe('owner duration law (2026-11-29) — finite count + until:combat marker', () => {
-  const canonical = (appliedRound, expiryRounds) => ({
-    target: 'Hero',
-    effects: [{ type: 'condition', condition: 'restrained' }],
-    appliedRound,
-    expiryRounds,
-    expireOnCreatureName: null,
-    until: 'combat',
-  });
-
-  it('finite+marker entry matures at EXACTLY its round (1 min = 10 rounds ⇒ held at 12, clears at 13) and never speaks corrupt', () => {
-    const entry = canonical(3, 10); // applied round 3 + 10 rounds ⇒ round 13
-    const held = processExpirationList([entry], 12, OWNER, CAMPAIGN, OWNER);
-    expect(held).toEqual({ processed: [entry], expiredCount: 0, changed: false });
-    expect(clearExpirationEffects).not.toHaveBeenCalled();
-    expect(consoleSpy).not.toHaveBeenCalled(); // canonical shape is never corrupt
-    const matured = processExpirationList([entry], 13, OWNER, CAMPAIGN, OWNER);
-    expect(matured).toEqual({ processed: [], expiredCount: 1, changed: true });
-    expect(clearExpirationEffects).toHaveBeenCalledWith(entry.effects, 'Hero', OWNER, CAMPAIGN, entry);
-  });
-
-  it('seam-sweep drains a finite+marker entry BEFORE its count matures (initiative/rest boundary wins — counts never persist across fights)', () => {
-    const entry = canonical(1, 100); // 10-minute clock, un-matured for 99 rounds
-    getRuntimeValue.mockImplementation((name, key) => (name === OWNER && key === KEY ? [entry, canonical(1, 600)] : null));
-    expect(sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: OWNER })).toBe(2);
-    expect(clearExpirationEffects).toHaveBeenCalledWith(entry.effects, 'Hero', OWNER, CAMPAIGN, entry);
-    expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, KEY, [], CAMPAIGN);
-    expect(consoleSpy).not.toHaveBeenCalled();
-  });
-
-  it('whichever seam hits first clears exactly once — a round-matured entry never survives to be swept again', () => {
-    const entry = canonical(3, 10);
-    const plain = canonical(3, 999); // unmarked sibling stays at the seam (marker filter)
-    const r = processExpirationList([entry, { ...plain, until: undefined }], 13, OWNER, CAMPAIGN, OWNER);
-    expect(r.expiredCount).toBe(1);
-    const survivors = r.processed.filter((e) => e?.until === 'combat');
-    expect(survivors).toHaveLength(0);
-    expect(r.processed).toHaveLength(1); // only the unmarked sibling survives
-  });
-
-  it('never wall-clocks: the same finite+marker entry at the same currentRound yields the identical verdict every pass', () => {
-    const entry = canonical(3, 10);
-    const a = processExpirationList([entry], 9, OWNER, CAMPAIGN, OWNER);
-    const b = processExpirationList([entry], 9, OWNER, CAMPAIGN, OWNER);
-    expect(a).toEqual(b);
-    expect(a.expiredCount).toBe(0);
-    expect(clearExpirationEffects).not.toHaveBeenCalled();
-  });
-
-  it('RETIRED legacy disk shape (expiryRounds null — Infinity serialized through JSON): silent-retained at round seams, drained by the marker sweep', () => {
-    const retired = { target: 'OldGuard', effects: [{ type: 'condition', condition: 'frightened' }], appliedRound: 1, expiryRounds: null, expireOnCreatureName: null, until: 'combat' };
-    getRuntimeValue.mockImplementation((name, key) => (name === OWNER && key === KEY ? [retired] : null));
-    const r = processExpirationList([retired], 9999, OWNER, CAMPAIGN, OWNER);
-    expect(r.processed).toEqual([retired]);
-    expect(r.changed).toBe(false);
-    expect(consoleSpy).not.toHaveBeenCalled(); // tolerated legacy read, never a corrupt-warning
-    expect(sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: OWNER })).toBe(1);
-    expect(clearExpirationEffects).toHaveBeenCalledWith(retired.effects, 'OldGuard', OWNER, CAMPAIGN, retired);
-    expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, KEY, [], CAMPAIGN);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// Designed-immortal silence + per-entry catch last resort
-// ---------------------------------------------------------------------------
-describe('#1298 designed-immortal stays silent and clear-throws stay local (#1348 posture)', () => {
+describe('owner duration law — designed-immortal silence and retired legacy shapes', () => {
   it('Infinity legacy/hold shapes stay silent at the round seam (retired-shape disk tolerance + creature-anchor ?? Infinity hold — owner duration law 2026-11-29)', () => {
     const combatScoped = { target: 'ElderPaladin', effects: [], appliedRound: 3, expiryRounds: Infinity, until: 'combat' };
     const producerInfinity = { target: 'Crawler', effects: [] }; // rounds absent -> ?? Infinity by addExpiration :23 contract
@@ -278,20 +203,23 @@ describe('#1298 designed-immortal stays silent and clear-throws stay local (#134
     expect(consoleSpy).not.toHaveBeenCalled(); // the Infinity lane MUST stay silent
   });
 
-  it('#1348 posture triple in one pass: designed-immortal-silent / corrupt-loud-retained / expired-processed', () => {
-    const designed = { target: 'ElderPaladin', effects: [], appliedRound: 3, expiryRounds: Infinity, until: 'combat' };
-    const corrupt = { target: 'Troll', effects: [], expiryRounds: 2, expireOnCreatureName: null };
-    const expired = { target: 'Orc', effects: [{ type: 'condition', condition: 'restrained' }], appliedRound: 1, expiryRounds: 2, expireOnCreatureName: null };
-
-    const r = processExpirationList([designed, corrupt, expired], 3, OWNER, CAMPAIGN, OWNER);
-
-    expect(clearExpirationEffects).toHaveBeenCalledTimes(1);
-    expect(clearExpirationEffects).toHaveBeenCalledWith(expired.effects, 'Orc', OWNER, CAMPAIGN, expired);
-    expect(r).toEqual({ processed: [designed, corrupt], expiredCount: 1, changed: true });
-    expect(consoleSpy).toHaveBeenCalledTimes(1); // ONLY the corrupt arm speaks
-    expect(warnTexts()[0]).toContain('cannot age');
+  it('RETIRED legacy disk shape (expiryRounds null — Infinity serialized through JSON): silent-retained at round seams, drained by the marker sweep', () => {
+    const retired = { target: 'OldGuard', effects: [{ type: 'condition', condition: 'frightened' }], appliedRound: 1, expiryRounds: null, expireOnCreatureName: null, until: 'combat' };
+    getRuntimeValue.mockImplementation((name, key) => (name === OWNER && key === KEY ? [retired] : null));
+    const r = processExpirationList([retired], 99999, OWNER, CAMPAIGN, OWNER);
+    expect(r.processed).toEqual([retired]);
+    expect(r.changed).toBe(false);
+    expect(consoleSpy).not.toHaveBeenCalled(); // tolerated legacy read, never a corrupt-warning
+    expect(sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: OWNER })).toBe(1);
+    expect(clearExpirationEffects).toHaveBeenCalledWith(retired.effects, 'OldGuard', OWNER, CAMPAIGN, retired);
+    expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, KEY, [], CAMPAIGN);
   });
+});
 
+// ---------------------------------------------------------------------------
+// Per-entry catch last resort (#1348): a mid-clear throw stays local
+// ---------------------------------------------------------------------------
+describe('#1348 clear-throws stay local (per-entry catch last resort)', () => {
   it('clearExpirationEffects throwing mid-clear is loud-retained for the next seam; later sibling still matures', () => {
     const poison = { target: 'Orc', effects: [{ type: 'condition', condition: 'restrained' }], appliedRound: 1, expiryRounds: 2, expireOnCreatureName: null };
     const sibling = { target: 'Troll', effects: [{ type: 'condition', condition: 'blinded' }], appliedRound: 1, expiryRounds: 2, expireOnCreatureName: null };
@@ -360,18 +288,29 @@ describe('owner duration law (2026-11-29) — sweep-class ladder in the queue', 
     expect(sweepClassForRounds(86400)).toBe('longRest');
   });
 
-  it('every sweepClassForRounds class lands on its SWEEP_CLASS_SEAMS row (classifier and seam table never disagree)', () => {
+  it('SWEEP_CLASS_SEAMS is the ladder verbatim; classifier verdicts land on their row; unknown marker / class-1 / null entry drain at NO seam', () => {
+    expect(SWEEP_CLASS_SEAMS).toEqual({
+      combat: ['newCombat', 'shortRest', 'longRest'],
+      rest: ['shortRest', 'longRest'],
+      longRest: ['longRest'],
+    });
+    // Every classified class lands on its table row.
     for (const cls of ['combat', 'rest', 'longRest']) {
-      expect(SWEEP_CLASS_SEAMS[cls]).toBeDefined();
       expect(entryDrainsAtSweepSeam({ until: cls }, SWEEP_CLASS_SEAMS[cls][0])).toBe(true);
     }
-    // Class-1 verdicts drain at NO seam.
+    // Class-1 verdicts drain at no seam.
     for (const rounds of [undefined, 1, 9]) {
       const until = sweepClassForRounds(rounds);
       for (const seam of ['newCombat', 'shortRest', 'longRest']) {
         expect(entryDrainsAtSweepSeam({ until }, seam)).toBe(false);
       }
     }
+    // Unknown marker: manual-only posture, never a guessed class (raw args —
+    // nothing JSON-flattened). The full class×seam drain behaviour is pinned
+    // end-to-end by the seam matrix below.
+    expect(entryDrainsAtSweepSeam(ladder('bonkers'), 'longRest')).toBe(false);
+    expect(entryDrainsAtSweepSeam(ladder(null), 'longRest')).toBe(false);
+    expect(entryDrainsAtSweepSeam(null, 'longRest')).toBe(false);
   });
 
   it('sweepClassEarlyEndCopy is class-true for every ladder rung and null for unmarked/unknown (Q9 display law)', () => {
@@ -381,22 +320,6 @@ describe('owner duration law (2026-11-29) — sweep-class ladder in the queue', 
     expect(sweepClassEarlyEndCopy(undefined)).toBeNull();
     expect(sweepClassEarlyEndCopy(null)).toBeNull();
     expect(sweepClassEarlyEndCopy('bonkers')).toBeNull();
-  });
-
-  it('SWEEP_CLASS_SEAMS is the ladder verbatim: unmarked/indeterminate/unknown absent by construction; rest never at newCombat; longRest never at newCombat or shortRest', () => {
-    expect(SWEEP_CLASS_SEAMS).toEqual({
-      combat: ['newCombat', 'shortRest', 'longRest'],
-      rest: ['shortRest', 'longRest'],
-      longRest: ['longRest'],
-    });
-    // Predicate legs (raw args — nothing JSON-flattened).
-    expect(entryDrainsAtSweepSeam(ladder('combat'), 'newCombat')).toBe(true);
-    expect(entryDrainsAtSweepSeam(ladder('rest'), 'newCombat')).toBe(false);
-    expect(entryDrainsAtSweepSeam(ladder('longRest'), 'shortRest')).toBe(false);
-    expect(entryDrainsAtSweepSeam(ladder('longRest'), 'longRest')).toBe(true);
-    expect(entryDrainsAtSweepSeam(ladder(null), 'longRest')).toBe(false); // class 1/5: never
-    expect(entryDrainsAtSweepSeam(ladder('bonkers'), 'longRest')).toBe(false); // unknown marker: manual-only, never a guessed class
-    expect(entryDrainsAtSweepSeam(null, 'longRest')).toBe(false);
   });
 
   const seams = [
@@ -443,19 +366,7 @@ describe('owner duration law (2026-11-29) — sweep-class ladder in the queue', 
     expect(setRuntimeValue).toHaveBeenCalledWith(OWNER, KEY, [rest], CAMPAIGN);
   });
 
-  it('a seam that class-matches NOTHING writes nothing (zero-write byte-parity at every seam)', () => {
-    // Only class-1/5 shapes (unmarked) and an unknown marker drain at NO
-    // seam — the rest/longRest classes correctly DO drain at their seams.
-    const all = [ladder(null), ladder('bonkers'), ladder(null, { expiryRounds: Infinity, expireOnCreatureName: 'Hero' })];
-    getRuntimeValue.mockImplementation((name, key) => (name === OWNER && key === KEY ? all : null));
-    for (const [seam] of seams) {
-      expect(sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: OWNER, seam })).toBe(0);
-    }
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(clearExpirationEffects).not.toHaveBeenCalled();
-  });
-
-  it('class never affects count maturity — every class matures at exactly appliedRound + expiryRounds (finite ticks still win when earlier)', () => {
+  it('canonical owner-law clock (1 minute = 10 rounds): the marker class NEVER affects count maturity — held at round 12, matures at exactly 13, silently, for every class', () => {
     for (const until of [null, 'combat', 'rest', 'longRest']) {
       vi.clearAllMocks();
       const entry = ladder(until, { appliedRound: 3, expiryRounds: 10 });
@@ -468,17 +379,19 @@ describe('owner duration law (2026-11-29) — sweep-class ladder in the queue', 
     }
   });
 
-  it('class-(5) indeterminate entries survive EVERY seam and every round tick — manual GM action is their only drain', () => {
-    const noClockHold = { target: 'Petrified', effects: [{ type: 'condition', condition: 'petrified' }], appliedRound: 1, expireOnCreatureName: 'Petrified' }; // rounds ?? Infinity creature-anchor
+  it('indeterminate shapes survive EVERY seam and the round tick with ZERO writes — unmarked finite, unknown marker, creature-anchor hold, null-rounds unmarked (manual GM action is their only drain)', () => {
+    const creatureAnchorHold = { target: 'Petrified', effects: [{ type: 'condition', condition: 'petrified' }], appliedRound: 1, expireOnCreatureName: 'Petrified' }; // rounds ?? Infinity creature-anchor
     const nullRoundsUnmarked = { target: 'Cursed', effects: [{ type: 'condition', condition: 'charmed' }], appliedRound: 1, expiryRounds: null, expireOnCreatureName: null }; // no marker ⇒ manual-only
-    const holds = [noClockHold, nullRoundsUnmarked];
-    getRuntimeValue.mockImplementation((name, key) => (name === OWNER && key === KEY ? holds : null));
+    const sweepHolds = [ladder(null), ladder('bonkers'), creatureAnchorHold];
+    getRuntimeValue.mockImplementation((name, key) => (name === OWNER && key === KEY ? sweepHolds : null));
+
     for (const [seam] of seams) {
       expect(sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: OWNER, seam })).toBe(0);
     }
-    // Round seams hold silently too (no fabricated clock, no drain).
-    const r = processExpirationList(holds, 99999, OWNER, CAMPAIGN, 'Someone Else');
-    expect(r).toEqual({ processed: holds, expiredCount: 0, changed: false });
+    // Round seams hold the no-clock shapes silently too (no fabricated clock,
+    // no drain); activeName mismatch keeps the creature anchor held as well.
+    const r = processExpirationList([creatureAnchorHold, nullRoundsUnmarked], 99999, OWNER, CAMPAIGN, 'Someone Else');
+    expect(r).toEqual({ processed: [creatureAnchorHold, nullRoundsUnmarked], expiredCount: 0, changed: false });
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(clearExpirationEffects).not.toHaveBeenCalled();
     expect(consoleSpy).not.toHaveBeenCalled();

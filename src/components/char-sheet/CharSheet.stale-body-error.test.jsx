@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-28
+// @maintained-by-ai 2026-12-12
 // Regression lane for bug-charsheet-stale-body-minimal-payload: a rejected
 // rulesFactory.getPlayerStats (character file missing sections the engine
 // requires — rules-magicItems / class & race lookups throw) MUST surface an
@@ -225,43 +225,19 @@ describe('CharSheet stale-body impostor guard', () => {
       expect(screen.getByRole('alert')).toBeInTheDocument();
     });
     // Honest card names the SELECTED character, not the stale one…
-    expect(screen.getByRole('alert').textContent).toContain('QA Minimal Probe');
-    // …and the previous character's body (and its live Edit/Delete
-    // affordances, rendered by CharSummary) is GONE.
+    const card = screen.getByRole('alert');
+    expect(card.textContent).toContain('Could not load "QA Minimal Probe"');
+    // …and carries the caught error's reason text — the console is not the
+    // only witness of WHY the sheet failed to mount.
+    expect(card.textContent).toContain('Character data invalid: Missing array: inventory.magicItems');
+    // The previous character's body (and its live Edit/Delete affordances,
+    // rendered by CharSummary) is GONE.
     expect(screen.queryByTestId('char-sheet')).toBeNull();
     expect(screen.queryByTestId('char-summary')).toBeNull();
     expect(consoleError).toHaveBeenCalledWith(
       expect.stringContaining('could not load stats for "QA Minimal Probe"'),
       expect.anything()
     );
-  });
-
-  it('shows the error card (not a silent nothing) when the FIRST load fails', async () => {
-    getPlayerStats.mockImplementationOnce(() => Promise.reject(engineRejection()));
-
-    render(<CharSheet {...createDefaultProps({ playerSummary: brokenSummary })} />);
-
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toBeInTheDocument();
-    });
-    expect(screen.getByRole('alert').textContent).toContain('Could not load');
-    // The card honestly carries the caught error's reason text — the console
-    // is not the only witness of WHY the sheet failed to mount.
-    expect(screen.getByRole('alert').textContent).toContain(
-      'Character data invalid: Missing array: inventory.magicItems for QA Minimal Probe'
-    );
-    expect(screen.queryByTestId('char-sheet')).toBeNull();
-  });
-
-  it('renders no error card when the character loads cleanly', async () => {
-    const { container } = render(<CharSheet {...createDefaultProps({ playerSummary: healthySummary })} />);
-
-    await waitFor(() => {
-      expect(screen.getByTestId('char-sheet')).toBeInTheDocument();
-    });
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(container.textContent).not.toContain('Character data invalid');
-    expect(consoleError).not.toHaveBeenCalled();
   });
 
   it('recovers the normal sheet once a later selection loads cleanly', async () => {

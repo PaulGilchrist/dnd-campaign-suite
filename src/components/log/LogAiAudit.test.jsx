@@ -1,8 +1,11 @@
-// @maintained-by-ai 2026-10-31
+// @maintained-by-ai 2026-12-12
 // AI AUDIT ROWS lane (backlog 2026-10-31 ai-audit-log-raw-json) — leaf content +
 // registry routing for the WHOLE ai_* audit family (family unification
 // 2026-11-22: director/ruling/draft-review joined the designer/refine/world/
 // authoring/dress rows — one attributed .log-ai-audit chrome everywhere).
+// This lane OWNS ai_* container routing (LogEntryRendering.test.jsx defers the
+// ai_* prefix here), so the registry-coverage law below fails when a new ai_*
+// key reaches ENTRY_COMPONENTS without a fixture in this file.
 // Payload shapes are copied from the real producers:
 //   ai_designer         → server/services/ai/authoring/designer.js audit() spread
 //   ai_refine           → server/services/ai/authoring/refine.js audit()
@@ -17,13 +20,20 @@
 //   ai_ruling_applied   → src/services/ai/applyRuling.js audit()
 //   ai_draft_approved/rejected → src/services/campaign/draftActions.js auditDraftDecision()
 // Regression guard included: unknown types keep their GenericEntry fallback
-// (LogGeneric.test.jsx owns those bytes).
+// (LogGeneric.test.jsx owns those bytes). Filter/search behavior over ai rows
+// is NOT re-pinned here — the facet mechanics live in LogFilters.test.jsx and
+// the audit one-liner search fold in log-utils.test.js.
+// 2026-12-12 trim: same-mechanism tests consolidated into multi-row batches
+// (Log.jsx renders the authored array reversed — pinned once per lane); it.each
+// labels are explicit bytes, never a re-derivation of formatEntryTypeLabel
+// (that function is pinned in log-utils.test.js).
 
-import { screen, fireEvent, within } from '@testing-library/react';
+import { within } from '@testing-library/react';
 import { beforeEach, describe, it, expect } from 'vitest';
-import { q, setup, note, beforeEachSetup } from './log-test-utils.jsx';
+import { q, setup, note, hp, narrative, beforeEachSetup } from './log-test-utils.jsx';
 
 import Log from './Log.jsx';
+import { ENTRY_COMPONENTS } from './entryComponents.js';
 
 const TS = 1700000000000; // fixed epoch — deterministic timestamps
 
@@ -41,36 +51,58 @@ const dress = (o = {}) => ({
   id: 'dr', type: 'ai_dress', characterName: 'AI dress', map: 'battle-arena',
   instruction: 'add a trapped chest guarding the entrance', ops: 4, attempts: 1, timestamp: TS, ...o,
 });
+const world = (o = {}) => ({
+  id: 'w', type: 'ai_world', characterName: 'AI world keeper', attempts: 1, timestamp: TS,
+  description: 'AI world keeper proposed rumor: the wards flicker',
+  proposal: { kind: 'rumor', text: 'the wards flicker' }, ...o,
+});
+const worldApplied = (o = {}) => ({
+  id: 'wa', type: 'ai_world_applied', characterName: 'AI world keeper', timestamp: TS,
+  description: 'AI world keeper applied: rumor — logged.', ...o,
+});
 
 const firstLine = () => q('.log-ai-audit .log-ai-audit-text').textContent;
+const allLines = () => [...document.querySelectorAll('.log-ai-audit-text')].map(el => el.textContent);
+
+// The routing census: one fixture per ai_* registry key, with the exact
+// category label formatEntryTypeLabel must render for it.
+const aiAuditCases = [
+  ['ai_designer', 'AI Designer', designer({ stage: 'plan', entityPlan: [{ kind: 'npc', count: 1 }] })],
+  ['ai_refine', 'AI Refine', refine()],
+  ['ai_world', 'AI World', world()],
+  ['ai_world_applied', 'AI World Applied', worldApplied()],
+  ['ai_authoring', 'AI Authoring', authoring({ scope: 'session', created: { encounters: 1 }, snapshot: 's.zip', summary: 'AI drafted 1 entity' })],
+  ['ai_dress', 'AI Dress', dress({ action: 'applied', ops: 4 })],
+  ['ai_director', 'AI Director', { id: 'dir', type: 'ai_director', characterName: 'Goblin', attempts: 1, timestamp: TS, intent: { intent: 'attack', actionName: 'Bite', targetName: 'Frodo' }, description: 'AI director proposed attack: Bite → Frodo' }],
+  ['ai_director_applied', 'AI Director Applied', { id: 'dira', type: 'ai_director_applied', characterName: 'Goblin', timestamp: TS, description: 'AI director confirmed: attack — Bite → Frodo: target set.' }],
+  ['ai_ruling', 'AI Ruling', { id: 'rul', type: 'ai_ruling', characterName: 'AasimarTest', attempts: 1, timestamp: TS, ruling: { type: 'dice', expression: '1d20+5' }, description: 'AI referee proposed dice: 1d20+5' }],
+  ['ai_ruling_applied', 'AI Ruling Applied', { id: 'rula', type: 'ai_ruling_applied', characterName: 'AI referee', timestamp: TS, ruling: { type: 'dice', expression: '1d20+5' }, description: 'AI ruling applied: dice — 1d20+5 rolled [17] → 22' }],
+  ['ai_draft_approved', 'AI Draft Approved', { id: 'drf-a', type: 'ai_draft_approved', characterName: 'AI draft review', timestamp: TS, description: 'Approved AI draft: npc "Zorvath"' }],
+  ['ai_draft_rejected', 'AI Draft Rejected', { id: 'drf-r', type: 'ai_draft_rejected', characterName: 'AI draft review', timestamp: TS, description: 'Rejected AI draft: npc "Zorvath"' }],
+];
 
 describe('AI audit rows render labeled one-line summaries', () => {
   beforeEach(beforeEachSetup);
 
   // ── registry routing ──────────────────────────────────────
 
-  it.each([
-    ['ai_designer', designer({ stage: 'plan', scope: {}, entityPlan: [{ kind: 'npc', count: 1 }] })],
-    ['ai_refine', refine()],
-    ['ai_world', { id: 'w', type: 'ai_world', characterName: 'AI world keeper', attempts: 1, timestamp: TS, description: 'AI world keeper proposed rumor: the wards flicker', proposal: { kind: 'rumor', text: 'the wards flicker' } }],
-    ['ai_world_applied', { id: 'wa', type: 'ai_world_applied', characterName: 'AI world keeper', timestamp: TS, description: 'AI world keeper applied: rumor — logged.' }],
-    ['ai_authoring', authoring({ scope: 'session', created: { encounters: 1 }, snapshot: 's.zip', summary: 'AI drafted 1 entity' })],
-    ['ai_dress', dress({ action: 'applied', ops: 4 })],
-    ['ai_director', { id: 'dir', type: 'ai_director', characterName: 'Goblin', attempts: 1, timestamp: TS, intent: { intent: 'attack', actionName: 'Bite', targetName: 'Frodo' }, description: 'AI director proposed attack: Bite → Frodo' }],
-    ['ai_director_applied', { id: 'dira', type: 'ai_director_applied', characterName: 'Goblin', timestamp: TS, description: 'AI director confirmed: attack — Bite → Frodo: target set.' }],
-    ['ai_ruling', { id: 'rul', type: 'ai_ruling', characterName: 'AasimarTest', attempts: 1, timestamp: TS, ruling: { type: 'dice', expression: '1d20+5' }, description: 'AI referee proposed dice: 1d20+5' }],
-    ['ai_ruling_applied', { id: 'rula', type: 'ai_ruling_applied', characterName: 'AI referee', timestamp: TS, ruling: { type: 'dice', expression: '1d20+5' }, description: 'AI ruling applied: dice — 1d20+5 rolled [17] → 22' }],
-    ['ai_draft_approved', { id: 'drf-a', type: 'ai_draft_approved', characterName: 'AI draft review', timestamp: TS, description: 'Approved AI draft: npc "Zorvath"' }],
-    ['ai_draft_rejected', { id: 'drf-r', type: 'ai_draft_rejected', characterName: 'AI draft review', timestamp: TS, description: 'Rejected AI draft: npc "Zorvath"' }],
-  ])('%s routes to the ai-audit row (never the raw-JSON generic fallback)', (type, entry) => {
+  it.each(aiAuditCases)('%s routes to the ai-audit row with label "%s" (never the generic fallback)', (type, label, entry) => {
     setup(Log, [entry]);
-    expect(q(`.log-entry.log-ai-audit`)).toBeInTheDocument();
+    expect(q('.log-entry.log-ai-audit')).toBeInTheDocument();
     expect(q('.log-entry.log-generic')).toBeNull();
     expect(q('.log-ai-audit .log-icon i.fa-robot')).toBeInTheDocument();
-    expect(q('.log-ai-audit-type').textContent)
-      .toBe(type.split('_').map(w => (w === 'ai' ? 'AI' : w[0].toUpperCase() + w.slice(1))).join(' '));
+    expect(q('.log-ai-audit-type').textContent).toBe(label);
     expect(firstLine()).not.toMatch(/[{}]/);
     expect(q('.log-ai-audit .log-time').textContent).toMatch(/\d{2}:\d{2}:\d{2}/);
+  });
+
+  // Registry-coverage law: this lane owns ai_* routing (LogEntryRendering
+  // defers the prefix), so every ai_* registry key needs a fixture here — a
+  // new producer type missing one would otherwise slip through unobserved.
+  it('the routing census covers every ai_* registry key', () => {
+    const routed = new Set(aiAuditCases.map(([type]) => type));
+    const registered = new Set(Object.keys(ENTRY_COMPONENTS).filter(type => type.startsWith('ai_')));
+    expect(routed).toEqual(registered);
   });
 
   // Backlog 2026-11-22 (two-chrome-styles): the director/ruling/draft-review
@@ -107,75 +139,75 @@ describe('AI audit rows render labeled one-line summaries', () => {
     });
   });
 
-  // Criterion 6 counterpart: non-family types keep their previous components.
-  it('unregistered and non-ai types are unaffected by the family routing', () => {
+  // Mixed batch: ai rows take the audit chrome, every other type keeps its own
+  // lane — the audit chrome must not bleed onto non-ai rows (and a mis-routed
+  // ai row must not masquerade as generic).
+  it('mixed batch: ai rows take the audit chrome; every other type keeps its own lane', () => {
     setup(Log, [
-      { id: 'h1', type: 'gm-note', message: 'GM note still generic', timestamp: TS },
       note({ id: 'n', noteText: 'Composer note' }),
-      { id: 'h2', type: 'hp_change', targetName: 'Frodo', delta: -5, currentHp: 25, maxHp: 30, sourceName: 'Goblin', timestamp: TS },
+      { id: 'gm', type: 'gm-note', message: 'GM note still generic', timestamp: TS },
+      hp(),
+      refine(),
     ]);
-    expect(q('.log-entry.log-generic')).toBeInTheDocument();
+    expect(document.querySelectorAll('.log-entry').length).toBe(4);
     expect(q('.log-entry.log-note')).toBeInTheDocument();
     expect(q('.log-entry.log-hp-change')).toBeInTheDocument();
-    expect(document.querySelector('.log-ai-audit')).toBeNull();
+    // Exactly one of each: the gm-note is the ONLY generic row, the refine the
+    // ONLY ai-audit row — no bleed in either direction.
+    expect(document.querySelectorAll('.log-generic').length).toBe(1);
+    const aiRows = document.querySelectorAll('.log-ai-audit');
+    expect(aiRows.length).toBe(1);
+    expect(aiRows[0].querySelector('.log-ai-audit-text').textContent).toContain('Refine npc');
   });
 
-  // Backlog 2026-11-21 (MMM): the whole AI audit family stamps characterName
-  // as its sole author field — designer/refine/authoring/dress rows (whose
-  // headers used to render empty) now show their producer label in
-  // .log-character, exactly like the world family always did.
-  it('designer/refine/authoring/dress rows render their stamped author in .log-character', () => {
+  // Backlogs 2026-11-21 MMM + LLL: the whole family stamps characterName as
+  // its sole author field — every producer lane's rows show their producer
+  // label in .log-character, and a narrative row alongside keeps its own author.
+  it('every producer family renders its stamped author in .log-character', () => {
     setup(Log, [
       designer({ stage: 'plan', entityPlan: [{ kind: 'npc', count: 1 }] }),
       refine(),
       authoring({ scope: 'bespoke', created: { npcs: 1 }, summary: 'AI drafted 1 entity' }),
       dress({ action: 'applied' }),
+      world(),
+      worldApplied(),
+      narrative(),
     ]);
+    expect(document.querySelectorAll('.log-entry').length).toBe(7);
     const rows = document.querySelectorAll('.log-ai-audit');
-    expect(rows.length).toBe(4);
-    // Newest-first render order: dress, authoring, refine, designer.
+    expect(rows.length).toBe(6);
+    // Newest-first render order: world-applied, world, dress, authoring,
+    // refine, designer (the narrative row is not an audit row).
     const authors = [...rows].map(row => row.querySelector('.log-character').textContent);
-    expect(authors).toEqual(['AI dress', 'AI designer', 'AI refine', 'AI designer']);
-  });
-
-  it('pre-existing row types are unaffected alongside ai rows', () => {
-    setup(Log, [
-      note({ id: 'n', noteText: 'Composer note' }),
-      { id: 'gm', type: 'gm-note', message: 'GM note still generic', timestamp: TS },
-      refine(),
+    expect(authors).toEqual([
+      'AI world keeper', 'AI world keeper', 'AI dress', 'AI designer', 'AI refine', 'AI designer',
     ]);
-    expect(document.querySelectorAll('.log-entry').length).toBe(3);
-    expect(q('.log-entry.log-note')).toBeInTheDocument();
-    expect(q('.log-entry.log-generic')).toBeInTheDocument();
-    expect(q('.log-entry.log-ai-audit')).toBeInTheDocument();
+    expect(q('.log-entry.log-narrative .log-character').textContent).toBe('GM');
   });
 
   // ── ai_refine outcomes ────────────────────────────────────
 
-  it('refine success: kind + instruction + proposed outcome', () => {
-    setup(Log, [refine()]);
-    const line = firstLine();
-    expect(line).toContain('Refine npc');
-    expect(line).toContain('make Marta grumpier');
-    expect(line).toContain('proposed a replacement after 1 attempt');
-  });
-
-  it('refine failure (attempts 0): refusal outcome, instruction still shown', () => {
-    setup(Log, [refine({ attempts: 0 })]);
-    const line = firstLine();
-    expect(line).toContain('Refine npc');
-    expect(line).toContain('refused — the proposed JSON failed validation');
-  });
-
-  // Backlog echo-no-op-audit: server marks echoed successes noOp — the row
-  // must NOT overstate model productivity with "proposed a replacement".
-  it('refine echo (noOp): honest no-change outcome, never "proposed a replacement"', () => {
-    setup(Log, [refine({ noOp: true })]);
-    const line = firstLine();
-    expect(line).toContain('Refine npc');
-    expect(line).toContain('make Marta grumpier');
-    expect(line).toContain('no change proposed — the model echoed the input (no-op)');
-    expect(line).not.toContain('proposed a replacement');
+  // The three outcome branches of describeRefine in one batch: a real proposal,
+  // the attempts-0 refusal, and the server-marked echo no-op (backlog
+  // echo-no-op-audit — the row must NOT overstate model productivity with
+  // "proposed a replacement").
+  it('refine outcomes: success proposes, attempts-0 refuses, noOp echoes honestly', () => {
+    setup(Log, [
+      refine({ id: 'r1' }),
+      refine({ id: 'r2', attempts: 0 }),
+      refine({ id: 'r3', noOp: true }),
+    ]);
+    const lines = allLines();
+    expect(lines).toHaveLength(3);
+    // All three keep kind + instruction; only the outcome phrase differs.
+    lines.forEach(line => {
+      expect(line).toContain('Refine npc');
+      expect(line).toContain('make Marta grumpier');
+    });
+    expect(lines[0]).toContain('no change proposed — the model echoed the input (no-op)');
+    expect(lines[0]).not.toContain('proposed a replacement');
+    expect(lines[1]).toContain('refused — the proposed JSON failed validation');
+    expect(lines[2]).toContain('proposed a replacement after 1 attempt');
   });
 
   it('refine survives missing kind/instruction without undefined text', () => {
@@ -188,80 +220,81 @@ describe('AI audit rows render labeled one-line summaries', () => {
 
   // ── ai_designer stages ────────────────────────────────────
 
-  it('designer plan success: stage + entity plan + attempts', () => {
-    setup(Log, [designer({
-      stage: 'plan',
-      scope: { setting: 'drowned coast', tone: 'grim' },
-      entityPlan: [{ kind: 'npc', count: 1 }, { kind: 'encounter', count: 1 }, { kind: 'mapPlan', count: 1 }],
-    })]);
-    const line = firstLine();
-    expect(line).toContain('Designer plan');
-    expect(line).toContain('npc 1, encounter 1, mapPlan 1');
-    expect(line).toContain('after 1 attempt');
-    expect(line).not.toContain('[object Object]');
+  // Success shapes: the plan stage folds the entity plan (a countless row
+  // degrades to the bare kind), the generate stage folds created counts +
+  // restore point + the attempts verdict.
+  it('designer success lines: plan folds the entity plan; generate folds created counts + restore point', () => {
+    setup(Log, [
+      designer({
+        id: 'pl', stage: 'plan',
+        entityPlan: [{ kind: 'npc', count: 1 }, { kind: 'encounter', count: 1 }, { kind: 'mapPlan', count: 1 }, { kind: 'quest' }],
+      }),
+      designer({
+        id: 'gn', stage: 'generate', attempts: 2,
+        created: { npcs: 1, encounters: 1, mapPlans: 0 },
+        snapshot: 'test-campaign-2026-10-31T20-15.zip',
+      }),
+    ]);
+    const lines = allLines();
+    expect(lines[0]).toContain('Designer generate');
+    expect(lines[0]).toContain('created npcs 1, encounters 1, mapPlans 0');
+    expect(lines[0]).toContain('restore point test-campaign-2026-10-31T20-15.zip');
+    expect(lines[0]).toContain('after 2 attempts');
+    expect(lines[1]).toContain('Designer plan');
+    expect(lines[1]).toContain('npc 1, encounter 1, mapPlan 1, quest');
+    expect(lines[1]).toContain('after 1 attempt');
+    expect(lines[1]).not.toContain('[object Object]');
   });
 
-  it('designer plan failure: stop reason from the error field', () => {
-    setup(Log, [designer({ stage: 'plan', error: 'AI_UNAVAILABLE: endpoint returned non-JSON', attempts: 0 })]);
-    const line = firstLine();
-    expect(line).toContain('Designer plan stopped');
-    expect(line).toContain('AI_UNAVAILABLE');
-    expect(line).toContain('gave up after retries');
+  // Failure shapes: a single `error` string and an `errors` array (the
+  // per-entity resume stop) both fold into the readable stopped verdict.
+  it('designer stopped lines: error string and errors array both fold readably', () => {
+    setup(Log, [
+      designer({ id: 'pf', stage: 'plan', error: 'AI_UNAVAILABLE: endpoint returned non-JSON', attempts: 0 }),
+      designer({
+        id: 'rs', stage: 'generate', fallback: 'per-entity resume', attempts: 0,
+        created: {}, errors: ['generation stopped at mapPlan #1/1 — model output kept failing validation'],
+      }),
+    ]);
+    const lines = allLines();
+    expect(lines[0]).toContain('Designer generate');
+    expect(lines[0]).toContain('per-entity resume');
+    expect(lines[0]).toContain('stopped at mapPlan #1/1');
+    expect(lines[0]).not.toContain('undefined');
+    expect(lines[1]).toContain('Designer plan stopped');
+    expect(lines[1]).toContain('AI_UNAVAILABLE');
+    expect(lines[1]).toContain('gave up after retries');
   });
 
-  it('designer generate success: created counts + restore point', () => {
-    setup(Log, [designer({
-      stage: 'generate', attempts: 2,
-      created: { npcs: 1, encounters: 1, mapPlans: 0 },
-      snapshot: 'test-campaign-2026-10-31T20-15.zip',
-    })]);
-    const line = firstLine();
-    expect(line).toContain('Designer generate');
-    expect(line).toContain('created npcs 1, encounters 1, mapPlans 0');
-    expect(line).toContain('restore point test-campaign-2026-10-31T20-15.zip');
+  // Regression (bug-designer-resume-success-says-gave-up): attempts-0
+  // successes must never claim the run gave up. The resumed marker credits the
+  // resume lane; a legacy un-marked success stays silent instead.
+  it('designer attempts-0 successes never claim "gave up": resumed credits the resume lane, legacy stays silent', () => {
+    setup(Log, [
+      designer({
+        id: 'lg', stage: 'generate', attempts: 0,
+        created: { encounters: 1 },
+        snapshot: 'test-campaign-2026-10-31T22-40-56-044.zip',
+      }),
+      designer({
+        id: 'rz', stage: 'generate', attempts: 0, resumed: true,
+        created: { factions: 0, settlements: 0, npcs: 0, quests: 0, sessions: 0, encounters: 1, maps: 0 },
+        snapshot: 'test-campaign-2026-10-31T22-40-56-044.zip',
+      }),
+    ]);
+    const lines = allLines();
+    expect(lines[0]).toContain('created factions 0, settlements 0, npcs 0, quests 0, sessions 0, encounters 1, maps 0');
+    expect(lines[0]).toContain('restore point test-campaign-2026-10-31T22-40-56-044.zip');
+    expect(lines[0]).toContain('(via per-entity resume)');
+    expect(lines[0]).not.toContain('gave up after retries');
+    expect(lines[0]).not.toMatch(/attempt/);
+    expect(lines[1]).toContain('created encounters 1');
+    expect(lines[1]).not.toContain('gave up after retries');
+    expect(lines[1]).not.toMatch(/attempt/);
   });
 
-  // Regression (bug-designer-resume-success-says-gave-up): the per-entity
-  // resume success audits attempts: 0 + resumed: true — the verdict line must
-  // credit the resume lane, never claim the run gave up.
-  it('designer resume success: via per-entity resume, never "gave up"', () => {
-    setup(Log, [designer({
-      stage: 'generate', attempts: 0, resumed: true,
-      created: { factions: 0, settlements: 0, npcs: 0, quests: 0, sessions: 0, encounters: 1, maps: 0 },
-      snapshot: 'test-campaign-2026-10-31T22-40-56-044.zip',
-    })]);
-    const line = firstLine();
-    expect(line).toContain('Designer generate');
-    expect(line).toContain('created factions 0, settlements 0, npcs 0, quests 0, sessions 0, encounters 1, maps 0');
-    expect(line).toContain('restore point test-campaign-2026-10-31T22-40-56-044.zip');
-    expect(line).toContain('(via per-entity resume)');
-    expect(line).not.toContain('gave up after retries');
-    expect(line).not.toMatch(/attempt/);
-  });
-
-  it('legacy resume success (attempts 0, un-marked): no contradictory verdict', () => {
-    setup(Log, [designer({
-      stage: 'generate', attempts: 0,
-      created: { encounters: 1 },
-      snapshot: 'test-campaign-2026-10-31T22-40-56-044.zip',
-    })]);
-    const line = firstLine();
-    expect(line).toContain('created encounters 1');
-    expect(line).not.toContain('gave up after retries');
-    expect(line).not.toMatch(/attempt/);
-  });
-
-  it('designer resume stop: errors array joined, honest "created nothing"', () => {
-    setup(Log, [designer({
-      stage: 'generate', fallback: 'per-entity resume', attempts: 0,
-      created: {}, errors: ['generation stopped at mapPlan #1/1 — model output kept failing validation'],
-    })]);
-    const line = firstLine();
-    expect(line).toContain('per-entity resume');
-    expect(line).toContain('stopped at mapPlan #1/1');
-    expect(line).not.toContain('undefined');
-  });
-
+  // Mid-resume stops carry partial { drafted, planned } — the drafted
+  // survivors must stay visible in the key line, never silently dropped.
   it('designer resume PARTIAL stop: drafted count rides the key line honestly', () => {
     setup(Log, [designer({
       stage: 'generate-resume', attempts: 0,
@@ -280,154 +313,106 @@ describe('AI audit rows render labeled one-line summaries', () => {
 
   // ── ai_world lanes ────────────────────────────────────────
 
-  // Backlog 2026-11-21 LLL: the world producers stamp the author on the ONE
-  // canonical author field (characterName) — the header span renders it, and
-  // a narrative row alongside still shows its own author.
-  it('world + world-applied rows render their stamped author in .log-character', () => {
-    setup(Log, [
-      { id: 'w', type: 'ai_world', characterName: 'AI world keeper', attempts: 1, timestamp: TS, description: 'AI world keeper proposed rumor: the wards flicker', proposal: { kind: 'rumor', text: 'the wards flicker' } },
-      { id: 'wa', type: 'ai_world_applied', characterName: 'AI world keeper', timestamp: TS, description: 'AI world keeper applied: rumor — logged.' },
-      { id: 'n', type: 'narrative', characterName: 'GM', description: 'The party rides north.', timestamp: TS },
-    ]);
-    const aiRows = document.querySelectorAll('.log-ai-audit');
-    expect(aiRows.length).toBe(2);
-    for (const row of aiRows) {
-      expect(within(row).getByText('AI world keeper')).toBeInTheDocument();
-    }
-    expect(document.querySelector('.log-entry.log-narrative .log-character').textContent).toBe('GM');
-  });
-
-  it('world audit with description: description is the readable line verbatim', () => {
-    setup(Log, [{
-      id: 'w', type: 'ai_world', characterName: 'AI world keeper', attempts: 1, timestamp: TS,
-      description: 'AI world keeper proposed rumor: the wards flicker over Ironhaven',
-      proposal: { kind: 'rumor', text: 'the wards flicker over Ironhaven' },
-    }]);
-    expect(firstLine()).toBe('AI world keeper proposed rumor: the wards flicker over Ironhaven');
-  });
-
   it('world audit WITHOUT description (needs_human): proposal kind + text, no JSON', () => {
-    setup(Log, [{
-      id: 'w', type: 'ai_world', characterName: 'AI world keeper', attempts: 0, timestamp: TS,
+    setup(Log, [world({
+      description: undefined, attempts: 0,
       proposal: { kind: 'needs_human', text: 'AI world keeper unavailable — the GM supplies this.' },
-    }]);
+    })]);
     const line = firstLine();
     expect(line).toContain('World keeper proposed needs_human');
     expect(line).toContain('the GM supplies this');
     expect(line).not.toMatch(/[{}]/);
   });
 
-  it('world applied row shows its stamped description', () => {
-    setup(Log, [{
-      id: 'wa', type: 'ai_world_applied', characterName: 'AI world keeper', timestamp: TS,
-      description: "AI world keeper applied: quest_draft — quest 'The Lost Relic' added directly to the ledger",
-    }]);
-    expect(firstLine()).toContain("quest 'The Lost Relic' added directly to the ledger");
-  });
-
   // ── ai_authoring rows (bug-log-ai-authoring-raw-json) ─────
 
-  it('authoring success: summary is the readable line verbatim', () => {
-    setup(Log, [authoring({
-      scope: 'session',
-      created: { factions: 0, settlements: 0, npcs: 0, quests: 0, sessions: 0, encounters: 1, maps: 0 },
-      snapshot: 'test-campaign-2026-10-31T22-40-56-044.zip',
-      summary: 'AI drafted 1 entity',
-    })]);
-    expect(firstLine()).toBe('AI drafted 1 entity');
+  // failMidBatch ({error, snapshot}) and legacy no-summary rows (scope +
+  // counts + restore point fold readably). Successes stamp `summary` and are
+  // pinned in the verbatim-description test below.
+  it('authoring lines: failMidBatch error + restore point; legacy rows fold scope + counts', () => {
+    setup(Log, [
+      authoring({
+        id: 'af', error: 'map plan itemIndex 42 out of bounds for 20x20 grid',
+        snapshot: 'test-campaign-2026-11-01T09-00-00-000.zip',
+      }),
+      authoring({
+        id: 'ag', scope: 'bespoke',
+        created: { npcs: 1, encounters: 1, maps: 0 },
+        snapshot: 'test-campaign-2026-11-01T09-00.zip',
+      }),
+    ]);
+    const lines = allLines();
+    expect(lines[0]).toContain('AI authoring — scope bespoke');
+    expect(lines[0]).toContain('created npcs 1, encounters 1, maps 0');
+    expect(lines[0]).toContain('restore point test-campaign-2026-11-01T09-00.zip');
+    expect(lines[0]).not.toMatch(/[{}]/);
+    expect(lines[1]).toContain('AI authoring stopped');
+    expect(lines[1]).toContain('itemIndex 42 out of bounds');
+    expect(lines[1]).toContain('restore point test-campaign-2026-11-01T09-00-00-000.zip');
+    expect(lines[1]).not.toMatch(/[{}]/);
   });
 
-  it('authoring failMidBatch: error + restore point readable, no JSON', () => {
-    setup(Log, [authoring({
-      error: 'map plan itemIndex 42 out of bounds for 20x20 grid',
-      snapshot: 'test-campaign-2026-11-01T09-00-00-000.zip',
-    })]);
-    const line = firstLine();
-    expect(line).toContain('AI authoring stopped');
-    expect(line).toContain('itemIndex 42 out of bounds');
-    expect(line).toContain('restore point test-campaign-2026-11-01T09-00-00-000.zip');
-    expect(line).not.toMatch(/[{}]/);
-  });
-
-  it('authoring legacy row without summary: scope + counts collapse readably', () => {
-    setup(Log, [authoring({
-      scope: 'bespoke',
-      created: { npcs: 1, encounters: 1, maps: 0 },
-      snapshot: 'test-campaign-2026-11-01T09-00.zip',
-    })]);
-    const line = firstLine();
-    expect(line).toContain('AI authoring — scope bespoke');
-    expect(line).toContain('created npcs 1, encounters 1, maps 0');
-    expect(line).toContain('restore point test-campaign-2026-11-01T09-00.zip');
-    expect(line).not.toMatch(/[{}]/);
+  // ── authored description/summary precedence ───────────────
+  // Backlogs 2026-11-12 (WY) + 2026-11-13 (XA): producers stamp a human
+  // description (or summary) on the row; formatAiAuditLine prefers it
+  // VERBATIM over the derived describer prose — one type-agnostic mechanism,
+  // pinned for every describer family in one batch (the authoring row uses
+  // `summary`, the other canonical field of the precedence chain).
+  it('authored description/summary renders verbatim over the derived prose', () => {
+    setup(Log, [
+      world({ id: 'v-w', description: 'AI world keeper proposed rumor: the wards flicker over Ironhaven' }),
+      worldApplied({ id: 'v-wa', description: "AI world keeper applied: quest_draft — quest 'The Lost Relic' added directly to the ledger" }),
+      authoring({ id: 'v-a', scope: 'session', created: { encounters: 1 }, snapshot: 's.zip', summary: 'AI drafted 1 entity' }),
+      dress({ id: 'v-dp', description: 'AI dressed "battle-arena" with 4 ops (preview)' }),
+      dress({ id: 'v-da', action: 'applied', instruction: undefined, attempts: undefined, description: 'AI dressed "battle-arena" with 4 ops (applied)' }),
+      designer({ id: 'v-d', stage: 'generate', attempts: 1, created: { npcs: 3 }, snapshot: 's.zip', description: 'AI designer drafted 3 entities (restore point s.zip)' }),
+    ]);
+    // Newest-first render order (authored array reversed); each line is the
+    // authored text byte-for-byte.
+    expect(allLines()).toEqual([
+      'AI designer drafted 3 entities (restore point s.zip)',
+      'AI dressed "battle-arena" with 4 ops (applied)',
+      'AI dressed "battle-arena" with 4 ops (preview)',
+      'AI drafted 1 entity',
+      "AI world keeper applied: quest_draft — quest 'The Lost Relic' added directly to the ledger",
+      'AI world keeper proposed rumor: the wards flicker over Ironhaven',
+    ]);
   });
 
   // ── ai_dress rows ─────────────────────────────────────────
 
-  it('dress proposal success: map + instruction + op count + attempts', () => {
-    setup(Log, [dress()]);
-    const line = firstLine();
-    expect(line).toContain('AI dress battle-arena');
-    expect(line).toContain('trapped chest');
-    expect(line).toContain('proposed 4 ops after 1 attempt');
-    expect(line).not.toMatch(/[{}]/);
+  // Proposal shapes: the success folds map + instruction + op count +
+  // attempts; the attempts-0 refusal admits it gave up.
+  it('dress proposal lines: success folds map + instruction + ops + attempts; attempts-0 admits giving up', () => {
+    setup(Log, [
+      dress({ id: 'dp' }),
+      dress({ id: 'dr', instruction: 'line the gallery with banners', ops: 0, attempts: 0 }),
+    ]);
+    const lines = allLines();
+    expect(lines[0]).toContain('AI dress battle-arena');
+    expect(lines[0]).toContain('line the gallery with banners');
+    expect(lines[0]).toContain('gave up — the model produced no valid ops');
+    expect(lines[0]).not.toMatch(/[{}]/);
+    expect(lines[1]).toContain('AI dress battle-arena');
+    expect(lines[1]).toContain('trapped chest');
+    expect(lines[1]).toContain('proposed 4 ops after 1 attempt');
+    expect(lines[1]).not.toMatch(/[{}]/);
   });
 
-  it('dress refusal (attempts 0): honest gave-up line, no JSON', () => {
-    setup(Log, [dress({ instruction: 'line the gallery with banners', ops: 0, attempts: 0 })]);
-    const line = firstLine();
-    expect(line).toContain('AI dress battle-arena');
-    expect(line).toContain('line the gallery with banners');
-    expect(line).toContain('gave up — the model produced no valid ops');
-    expect(line).not.toMatch(/[{}]/);
-  });
-
-  it('dress applied row (client AiDressButton shape): map + op count', () => {
-    setup(Log, [dress({ action: 'applied', instruction: undefined, attempts: undefined })]);
-    expect(firstLine()).toBe('AI dress applied to battle-arena — 4 ops');
-  });
-
-  it('dress applied row reads "1 op" singular', () => {
-    setup(Log, [dress({ action: 'applied', ops: 1, instruction: undefined, attempts: undefined })]);
-    expect(firstLine()).toBe('AI dress applied to battle-arena — 1 op');
-  });
-
-  it('dress applied row with no ops count: no doubled separator', () => {
-    setup(Log, [dress({ action: 'applied', ops: undefined, instruction: undefined, attempts: undefined })]);
-    expect(firstLine()).toBe('AI dress applied to battle-arena');
-  });
-
-  it('dress singular op count reads "1 op"', () => {
-    setup(Log, [dress({ ops: 1 })]);
-    expect(firstLine()).toContain('proposed 1 op after 1 attempt');
-  });
-
-  // WY backlog (2026-11-12): both producers now author a human `description`
-  // on the row (server preview audit + client applied addEntry) —
-  // formatAiAuditLine prefers it verbatim, so the row never renders through
-  // the derived describer/label fallback.
-  it('dress preview row with an authored description renders it verbatim', () => {
-    setup(Log, [dress({ description: 'AI dressed "battle-arena" with 4 ops (preview)' })]);
-    expect(firstLine()).toBe('AI dressed "battle-arena" with 4 ops (preview)');
-  });
-
-  it('dress applied row with an authored description renders it verbatim', () => {
-    setup(Log, [dress({
-      action: 'applied', instruction: undefined, attempts: undefined,
-      description: 'AI dressed "battle-arena" with 4 ops (applied)',
-    })]);
-    expect(firstLine()).toBe('AI dressed "battle-arena" with 4 ops (applied)');
-  });
-
-  // XA backlog (2026-11-13 improve): designer audit rows now stamp a human
-  // `description` too (the ai_dress pattern) — it renders verbatim, never
-  // through the derived describeDesigner fallback.
-  it('designer row with an authored description renders it verbatim', () => {
-    setup(Log, [designer({
-      stage: 'generate', attempts: 1, created: { npcs: 3 }, snapshot: 's.zip',
-      description: 'AI designer drafted 3 entities (restore point s.zip)',
-    })]);
-    expect(firstLine()).toBe('AI designer drafted 3 entities (restore point s.zip)');
+  // Applied-row shapes (client AiDressButton, pre-description): op count
+  // pluralizes, singular reads "1 op", and an absent count leaves no doubled
+  // separator.
+  it('dress applied lines: op count pluralizes; absent count omits the separator', () => {
+    setup(Log, [
+      dress({ id: 'da4', action: 'applied', instruction: undefined, attempts: undefined }),
+      dress({ id: 'da1', action: 'applied', ops: 1, instruction: undefined, attempts: undefined }),
+      dress({ id: 'da0', action: 'applied', ops: undefined, instruction: undefined, attempts: undefined }),
+    ]);
+    expect(allLines()).toEqual([
+      'AI dress applied to battle-arena',
+      'AI dress applied to battle-arena — 1 op',
+      'AI dress applied to battle-arena — 4 ops',
+    ]);
   });
 
   // ── robustness + sanitization ─────────────────────────────
@@ -453,31 +438,5 @@ describe('AI audit rows render labeled one-line summaries', () => {
     expect(row.innerHTML).not.toMatch(/<script/);
     expect(row.innerHTML).not.toMatch(/<img/);
     expect(firstLine()).toContain('grumpier <b>bold</b>');
-  });
-
-  // ── filters over ai rows (criterion 4) ────────────────────
-
-  it('type and text filters still work over ai audit rows', () => {
-    setup(Log, [
-      note({ id: 'n', noteText: 'a plain note' }),
-      refine({ id: 'rf', instruction: 'make Marta grumpier' }),
-      designer({ id: 'd', stage: 'plan', entityPlan: [{ kind: 'npc', count: 1 }] }),
-    ]);
-    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'ai_refine' } });
-    const rows = document.querySelectorAll('.log-entries .log-entry');
-    expect(rows).toHaveLength(1);
-    expect(rows[0].className).toContain('log-ai-audit');
-    expect(rows[0].textContent).toContain('make Marta grumpier');
-  });
-
-  it('text search matches inside the instruction payload', () => {
-    setup(Log, [
-      note({ id: 'n', noteText: 'a plain note' }),
-      refine({ id: 'rf', instruction: 'give her a mechanical parrot' }),
-    ]);
-    fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'parrot' } });
-    const rows = document.querySelectorAll('.log-entries .log-entry');
-    expect(rows).toHaveLength(1);
-    expect(within(rows[0]).getByText(/mechanical parrot/)).toBeInTheDocument();
   });
 });

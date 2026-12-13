@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-27: 2026-10-27
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi } from 'vitest';
 import { render, fireEvent } from '@testing-library/react';
 import SessionListItem from './SessionListItem.jsx';
@@ -23,63 +23,48 @@ function renderRow(session) {
 }
 
 describe('SessionListItem — notes indicator dot', () => {
-  it('renders the fa-note-sticky indicator when notes is non-empty', () => {
-    const { container } = renderRow(makeSession({ notes: 'Secret DM hints' }));
-    const dot = container.querySelector('.sessions-list-notes i');
-    expect(dot).not.toBeNull();
-    expect(dot.className).toContain('fa-note-sticky');
-  });
-
-  it('exposes an accessible "Has notes" affordance without adding a button', () => {
+  it('signals non-empty notes with an accessible, non-interactive dot', () => {
     const { container } = renderRow(makeSession({ notes: 'Secret DM hints' }));
     const dot = container.querySelector('.sessions-list-notes');
+    expect(dot).not.toBeNull();
+    expect(dot.querySelector('i').className).toContain('fa-note-sticky');
     expect(dot).toHaveAttribute('title', 'Has notes');
     expect(dot).toHaveAttribute('aria-label', 'Has notes');
-    expect(dot.tagName).not.toBe('BUTTON');
-    // The row itself remains the only interactive element
+    // The dot is a passive signal — the row stays the only interactive element.
     expect(container.querySelectorAll('button')).toHaveLength(0);
   });
 
-  it('renders no indicator for an empty notes string', () => {
-    const { container } = renderRow(makeSession({ notes: '' }));
-    expect(container.querySelector('.sessions-list-notes')).toBeNull();
-  });
-
-  it('renders no indicator for whitespace-only notes', () => {
-    const { container } = renderRow(makeSession({ notes: '   \n\t ' }));
-    expect(container.querySelector('.sessions-list-notes')).toBeNull();
-  });
-
-  it('renders no indicator for a legacy row missing the notes key', () => {
-    const session = makeSession();
-    delete session.notes;
+  it.each([
+    ['an empty notes string', ''],
+    ['whitespace-only notes', '   \n\t '],
+    ['a row missing the notes key', undefined],
+  ])('renders no indicator for %s', (_label, notes) => {
+    const session = makeSession({ notes });
+    if (notes === undefined) delete session.notes;
     const { container } = renderRow(session);
     expect(container.querySelector('.sessions-list-notes')).toBeNull();
   });
 
-  it('keeps the summary preview unchanged alongside the indicator', () => {
+  it('keeps notes private: the row shows the summary preview, never the notes text', () => {
     const { container } = renderRow(makeSession({
       summary: 'The party delves deep',
       notes: 'Secret DM hints',
     }));
     expect(container.querySelector('.ct-list-preview').textContent).toBe('The party delves deep');
     expect(container.textContent).not.toContain('Secret DM hints');
-    expect(container.querySelector('.sessions-list-notes')).not.toBeNull();
   });
 
-  it('clicking a dotted row still opens the editor', () => {
+  it('clicking the dot still opens the editor (click bubbles to the row)', () => {
     const { container, onEdit } = renderRow(makeSession({ notes: 'Secret DM hints' }));
     fireEvent.click(container.querySelector('.sessions-list-notes'));
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ name: 'Cave Raid' }));
   });
 });
 
-describe('SessionListItem — AI draft badge (campaign-authoring Phase 3)', () => {
-  it('badges draft rows for the GM and never badge approved ones', () => {
+describe('SessionListItem — AI draft badge wiring', () => {
+  it('badges draft rows and never badge approved ones', () => {
     const { container: drafted } = renderRow(makeSession({ draft: true }));
-    const flag = drafted.querySelector('.ct-draft-flag');
-    expect(flag).not.toBeNull();
-    expect(flag.textContent).toBe('draft');
+    expect(drafted.querySelector('.ct-draft-flag')).toHaveTextContent('draft');
 
     const { container: live } = renderRow(makeSession());
     expect(live.querySelector('.ct-draft-flag')).toBeNull();

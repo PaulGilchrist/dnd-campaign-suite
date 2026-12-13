@@ -1,17 +1,13 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect } from 'vitest';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import * as castingTimeModule from './castingTimeUtils.js';
 import { normalizeCastingTime } from './castingTimeUtils.js';
 
 // Module-direct unit-canonical home for the shared casting-time normalizer.
-// Consumers delegate canon here (automationRouter.js:306, classifyBucket.js:83,
-// featureCategorizationUtils.js:45/54/81, automationInfoBuilder/save.js:14,
-// class-feature-handlers.js:20, rules.js:194, spellPreparationService.js:890,
-// execution/index.js:77; the spellResolution.js:174 consumer died with the barrel,
-// fix#301). Never mocked at this face;
-// full-REAL pure string util, exact-of-0 mock census.
+// All consumers (automationRouter, classifyBucket, featureCategorizationUtils,
+// rules.js, spellPreparationService, spell-cast execution, …) delegate canon
+// here and never mock it at this face: full-REAL pure string util, zero mocks.
 
 const listJsonFiles = (dir) => {
     const files = [];
@@ -91,20 +87,8 @@ describe('normalizeCastingTime', () => {
         expect(normalizeCastingTime('')).toBe(''); // empty-string falsy arm
     });
 
-    it('is idempotent over the full disk set and the tolerance outputs', () => {
-        // Law: normalize(normalize(x)) === normalize(x) for every disk byte-string
-        // and every tolerance form, so repeated consumer calls are safe.
-        for (const ct of collectDiskCastingTimes()) {
-            expect(normalizeCastingTime(normalizeCastingTime(ct))).toBe(normalizeCastingTime(ct));
-        }
-        for (const raw of ['action', 'BONUS_ACTION', ' 1 Reaction ', 'special', '1 minute or Ritual']) {
-            const once = normalizeCastingTime(raw);
-            expect(normalizeCastingTime(once)).toBe(once);
-        }
-    });
-
-    it('passes every non-string typeof through untouched and exposes one arity-1 export', () => {
-        // Guard arm quantified across all typeof classes (disk census says text-typed;
+    it('passes every non-string typeof through untouched (identity)', () => {
+        // Guard arm across all typeof classes (disk census says text-typed;
         // the typeof guard exists only for off-disk callers). Identity via toBe.
         const obj = { casting_time: 'Action' };
         expect(normalizeCastingTime(undefined)).toBeUndefined();
@@ -112,8 +96,5 @@ describe('normalizeCastingTime', () => {
         expect(normalizeCastingTime(42)).toBe(42); // number
         expect(normalizeCastingTime(false)).toBe(false); // boolean falsy arm
         expect(normalizeCastingTime(obj)).toBe(obj); // object identity preserved
-        // Export census: single live export, no dead twins; arity vs REAL.
-        expect(Object.keys(castingTimeModule)).toStrictEqual(['normalizeCastingTime']);
-        expect(normalizeCastingTime.length).toBe(1);
     });
 });

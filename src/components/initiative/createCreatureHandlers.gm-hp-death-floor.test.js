@@ -1,19 +1,20 @@
-// @maintained-by-ai 2026-10-29
+// @maintained-by-ai 2026-12-12
 // Regression lane for bug-gm-hp-input-negative-player-hp: the GM HP input on a PLAYER
 // card used to (a) persist negative commits straight into the canonical runtime key
 // currentHitPoints (e.g. −50), (b) log a self-contradicting hp_change row — threshold
 // 'dead' but isUnconscious:false (the !isPlayer exclusion) — and (c) skip the death-save
 // adjudication the whole combat pipeline depends on (no prompt on a drop to 0).
-// Pins the fixed contract, mirroring the damage lane (applyDamage :473/:491 death floor,
-// logDamageApplication isUnconscious:isDead, handlePlayerZeroHpAndConcentration prompt):
-//   - player commits floor at 0 (the ceiling stays unclamped — temp-HP overshoot is
-//     legitimate sheet state; the ceiling pins live in hp-clamp.test.js)
-//   - player rows carry isUnconscious:true whenever currentHp <= 0
-//   - an alive→down GM override engages the death-save lane: fresh counter reset +
-//     sendDeathSavePrompt keyed to the target
+// Pins the fixed PLAYER-lane contract, mirroring the damage lane (applyDamage death
+// floor, logDamageApplication isUnconscious:isDead, handlePlayerZeroHpAndConcentration
+// prompt):
+//   - a negative commit floors at 0, and the flopped row is coherent: dead threshold
+//     AND isUnconscious:true, in one alive→down crossing that also arms the death-save
+//     lane (fresh counter reset + sendDeathSavePrompt keyed to the target)
 //   - down→down (floor no-op) never re-prompts; revival across 0 still clears the prompt
-//   - monster lane controls: clamp + dead row unchanged, and monsters never get a
-//     death-save prompt (currentHp <= 0 IS the monster death model)
+//   - the monster lane never pays a death-save prompt (currentHp <= 0 IS the monster
+//     death model). Sibling coverage kept out of this file: the monster clamp +
+//     dead-row bytes live in hp-clamp.test.js; the fresh-bucket HP ladder and the
+//     plain 0-commit arming live in hp-zero-fresh-bucket.test.js.
 // Mock set mirrors createCreatureHandlers.hp-clamp.test.js (+ sendDeathSavePrompt).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createCreatureHandlers } from './createCreatureHandlers.js';
@@ -98,20 +99,16 @@ beforeEach(() => {
 });
 
 describe('handleCreatureHpChange — player death floor (bug-gm-hp-input-negative-player-hp)', () => {
-    it('negative commit floors at 0 — the canonical key never sees a negative', () => {
+    it('negative commit floors at 0, logs the coherent dead row, and arms the death-save lane', () => {
         const { handlers } = makeHandlers([{ name: 'AasimarTest', type: 'player', currentHp: 143, maxHp: 143 }]);
 
         handlers.handleCreatureHpChange('AasimarTest', -50);
 
+        // The canonical key never sees the negative — exactly one write, at 0.
         expect(setRuntimeValue).toHaveBeenCalledWith('AasimarTest', 'currentHitPoints', 0, campaignName);
         expect(hpWrites()).toEqual([0]);
-    });
-
-    it('the flopped row is coherent: dead threshold AND isUnconscious:true (damage-lane byte)', () => {
-        const { handlers } = makeHandlers([{ name: 'AasimarTest', type: 'player', currentHp: 143, maxHp: 143 }]);
-
-        handlers.handleCreatureHpChange('AasimarTest', -50);
-
+        // The flopped row is coherent: dead threshold AND isUnconscious:true (the
+        // damage-lane byte the old !isPlayer exclusion contradicted).
         expect(hpEntry()).toMatchObject({
             type: 'hp_change',
             targetName: 'AasimarTest',
@@ -123,29 +120,14 @@ describe('handleCreatureHpChange — player death floor (bug-gm-hp-input-negativ
             isUnconscious: true,
             threshold: 'dead',
         });
-    });
-
-    it('alive→down override engages the death-save lane: counter reset + prompt', () => {
-        const { handlers } = makeHandlers([{ name: 'AasimarTest', type: 'player', currentHp: 143, maxHp: 143 }]);
-
-        handlers.handleCreatureHpChange('AasimarTest', 0);
-
+        // The alive→down crossing engages the death-save lane: fresh counter
+        // reset + prompt keyed to the target.
         expect(setRuntimeValue).toHaveBeenCalledWith('AasimarTest', 'deathSaves', CLEARED, campaignName);
         expect(setRuntimeValue).toHaveBeenCalledWith('AasimarTest', 'deathFailures', CLEARED, campaignName);
         expect(sendDeathSavePrompt).toHaveBeenCalledWith(campaignName, {
             promptId: expect.any(String),
             targetName: 'AasimarTest',
         });
-    });
-
-    it('exactly-0 commit from a healthy state behaves identically to the floored negative', () => {
-        const { handlers } = makeHandlers([{ name: 'AasimarTest', type: 'player', currentHp: 143, maxHp: 143 }]);
-
-        handlers.handleCreatureHpChange('AasimarTest', 0);
-
-        expect(hpWrites()).toEqual([0]);
-        expect(hpEntry()).toMatchObject({ delta: -143, currentHp: 0, threshold: 'dead', isUnconscious: true });
-        expect(sendDeathSavePrompt).toHaveBeenCalledTimes(1);
     });
 
     it('already-down PC: negative floors to a delta-0 silent no-op — never re-prompts', () => {
@@ -174,14 +156,15 @@ describe('handleCreatureHpChange — player death floor (bug-gm-hp-input-negativ
     });
 });
 
-describe('handleCreatureHpChange — monster lane controls (unchanged by this fix)', () => {
-    it('monster negative clamps to 0, logs the dead row, and never pays a death-save prompt', () => {
+describe('handleCreatureHpChange — monster lane control (clamp + dead-row bytes live in hp-clamp.test.js)', () => {
+    it('a monster dropped to 0 never pays a death-save prompt — currentHp <= 0 IS the monster death model', () => {
         const { handlers, combatSummary } = makeHandlers([{ name: 'Goblin', type: 'npc', currentHp: 7, maxHp: 7 }]);
 
         handlers.handleCreatureHpChange('Goblin', -3);
 
+        // Sanity: the commit was processed and floored, so the negative prompt
+        // assertion below is not vacuously true.
         expect(combatSummary.creatures[0].currentHp).toBe(0);
-        expect(hpEntry()).toMatchObject({ delta: -7, currentHp: 0, threshold: 'dead', isUnconscious: true });
         expect(sendDeathSavePrompt).not.toHaveBeenCalled();
     });
 });
