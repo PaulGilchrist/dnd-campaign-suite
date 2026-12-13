@@ -1,50 +1,38 @@
-// @maintained-by-ai 2026-10-20
-// MA-0648 CANON: monster_summon lane base — Drow Mage "Summon Demon" (1/Day
-// gate → d100 coin flip ≤50 shadow-demon else quasit fallback → spawn into
+// @maintained-by-ai 2026-12-11
+// monsterSummon.js BASE lane: MA-0648 drow-mage "Summon Demon" (1/Day gate →
+// d100 coin flip ≤50 shadow-demon else quasit fallback → spawn into
 // combatSummary as ally right after caster → te "summoned" → logs), extended
 // by MA-0651 (no-fallback failed flip routes authored self-damage through
-// applyDamageToTarget), MA-0664 (count dice rolls ONLY after the flip
-// lands), MA-0757/0759/1604 (chance-less guaranteed constant-count self-
-// summons: zero dice, stat_override stamp, self-summon guard strips
-// monster_summon actions), MA-1215 (recharge-gated consult/spend FIRST via
-// the live MA-0031 map; unauthored duration rides advisory verbatim — never
-// a fabricated "10 minutes") and MA-1729 (chance-less corpse-rise advisory).
+// applyDamageToTarget), MA-0664 (count dice roll ONLY after the flip lands),
+// MA-0757/0759/1604 (chance-less guaranteed constant-count self-summons: zero
+// dice, stat_override stamp, self-summon guard strips monster_summon actions),
+// MA-1215 (recharge-gated consult/spend FIRST via the live MA-0031 map;
+// unauthored duration rides advisory verbatim — never a fabricated
+// "10 minutes") and MA-1729 (chance-less corpse-rise advisory).
 //
-// PRESERVED-CITED-BY (monsterSummon.orcus-conjure-undead.test.js #1154/MA-1957
-// and monsterSummon.sun-wukong-monkey-clones.test.js #1155/MA-2009 cite these
-// behaviors — refreshed ranges this cycle):
-//  - isMonsterSummonRow truth table :132-138 + coin-flip boundary/fallback
-//    generics + chance-less guarantee + consumed-vs-never RNG pins :140-157
-//    — folds old :75-101, :243, :250, :383-386, :546-550, :916-920, :1075-1079;
-//  - 1/Day exhausted refusal byte-shape :193-205 — old :153-173;
-//  - count-dice-after-flip + unique-name multi-spawn + ONE summons log
-//    :333-360 (zero-count honest fail :319-331) — old :412-447 (+ :390);
-//  - constant-count ZERO-dice twin press :420-476 (galeb-duhr leg)
-//    — old :553-598;
-//  - duration-kind honest legs: sovereign advisory verbatim :541-546
-//    — old :810-817; wraith advisory verbatim :633-640 — old :1064-1072.
-//
-// OLD -> NEW MAP / DUP-MAP (#1038 — every cut cites its owner):
-//  45 tests -> 23. Adjudication standalones (:84/:89/:94/:243/:250/:383/:546/
-//  :916/:1075) -> $-table with per-leg consumed-pin (chance rows flip EXACTLY
-//  once, #1072) and never-pin (chance-less). Disk trawls (:68 etc) -> by-name
-//  ac/hp pins folded into each data lock. :188 collision standalone -> covered
-//  by count press collision census + success press empty-board base name.
-//  :340 builder standalone -> self-damage press exact bytes. :449 count-1 ->
-//  empty-board branch lives in the success press; dice-count owned by :412 leg.
-//  :600-612 'MA-0648 twin byte-unchanged' DELETED per #1154 rec — re-drove the
-//  success press already owned at old :104-134 (flip + coin-flip log both
-//  asserted there, now exact toBe + RNG consumed-pin; #1116 no-card-mirror).
-//  Extra exhausted standalones (:463/:614/:693/:970) -> refusal shape canon
-//  here once + monsterAbilityUses.test.js #829/#1082 slug derivation; galib
-//  press (:656) is a galeb byte-mirror (MA-0757 ticket rides same seam) —
-//  galib still rides the resolver in the legacy-twins zero-write census.
-//  Galib/treant data standalones -> twins it.each. :846 recovery walk ->
-//  monsterRecharge.test.js gate truth-table + d6 recovery lifecycle own the
-//  axis; fresh(:786)/spent(:820) store states both pinned here.
-//  Lifecycle→summonedCreatureService.test.js (#1067) cited, not re-driven.
-//  Zones enforcement is OFF in this harness ⇒ NO duration_clock_armed clock
-//  ever arms — pinned in every spawn press (seams, NEVER wall-clock).
+// CITATION TABLE (siblings cite these generics and NEVER re-drive them —
+// monsterSummon.orcus-conjure-undead.test.js #1154/MA-1957 and
+// monsterSummon.sun-wukong-monkey-clones.test.js #1155/MA-2009):
+//  - 'MA-0648 disk data shape' → isMonsterSummonRow truth table;
+//  - 'coin-flip adjudication' census → boundary/fallback/chance-less generics
+//    + consumed-vs-never RNG pins (every adjudicateSummonAttempt branch:
+//    success-at-boundary, miss→fallback, miss→null, chance-less guaranteed);
+//  - 'exhausted uses-economy refusal' → zero roll/spend/spawn/te census +
+//    'Uses Exhausted' popup shape (drow + priestess legs share the
+//    summon_demon_refused slug);
+//  - mephit success press → count-dice-after-flip + unique-name multi-spawn
+//    + ONE summons log;
+//  - constant-count twin press → chance-less ZERO-dice self-summon (galeb/
+//    treant legs);
+//  - sovereign + wraith fresh presses → unauthored-duration advisory verbatim.
+// Uses-gate/spend/useKey-strip canon: monsterAbilityUses.test.js (#829/#1082).
+// Recharge gate/refusal-vocab/d6-recovery canon: monsterRecharge.test.js
+// (MA-0031) — this file keeps ONLY the resolver's consult-first wiring.
+// Summon registry/despawn/lifecycle: summonedCreatureService.test.js (#1067).
+// Suffixed-name rows ("(1/Day)") keep their OWN exhausted press in their lane
+// (orcus/wukong useKey strips) — never re-driven here.
+// Zones enforcement is OFF in this harness ⇒ NO duration_clock_armed clock
+// ever arms — pinned in every spawn press (seams, NEVER wall-clock).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { isMonsterSummonRow, adjudicateSummonAttempt, resolveMonsterSummonRow } from './monsterSummon.js';
 import { MONSTER_RECHARGE_KEY } from './monsterRecharge.js';
@@ -104,6 +92,21 @@ async function press(action, monsterName, deps, storedUses = {}) {
   return { result, setPopupHtml };
 }
 
+const PRIESTESS_CS = () => ({ round: 1, creatures: [{ name: 'Drow Priestess of Lolth', type: 'npc', initiative: '15', currentHp: 113, maxHp: 113 }] });
+
+// MA-0651 backlash seams, recorded (never real): lets the self-damage press
+// AND the exhausted zero-backlash census assert the dice + damage lanes stay
+// untouched on refusal.
+function backlashMocks(deps, dmgRoll = { total: 7, rolls: [7], modifier: 0, formula: '1d10' }) {
+  deps.rollExpression = vi.fn(() => dmgRoll);
+  deps.applyDamageToTarget = vi.fn(async (summary, target, raw) => {
+    const c = summary.creatures.find(x => x.name === target);
+    c.currentHp -= raw;
+    return { finalDamage: raw, newHp: c.currentHp };
+  });
+  return deps;
+}
+
 afterEach(() => vi.restoreAllMocks());
 
 describe('MA-0648 disk data shape', () => {
@@ -138,15 +141,14 @@ describe('MA-0648 disk data shape', () => {
 });
 
 describe('coin-flip adjudication — boundary/fallback/chance-less census', () => {
+  // One leg per adjudicateSummonAttempt branch: success at the boundary,
+  // miss → chance-less fallback, miss → null (no fallback), chance-less
+  // guarantee. Per-row chance values are data-locked in the shape tests and
+  // driven end-to-end by each row's press below.
   const LEGS = [
     { label: 'drow-mage d100 50 boundary lands the shadow-demon attempt', options: SUMMON_ROW.automation.options, roll: 50, flips: true, verdict: { monster: 'shadow-demon', roll: 50, success: true, chance: 0.5 } },
     { label: 'drow-mage d100 51 misses to the chance-less quasit fallback', options: SUMMON_ROW.automation.options, roll: 51, flips: true, verdict: { monster: 'quasit', roll: 51, success: false, chance: 0.5 } },
-    { label: 'priestess per-row chance: d100 30 lands yochlol at 30%', options: PRIESTESS_ROW.automation.options, roll: 30, flips: true, verdict: { monster: 'yochlol', roll: 30, success: true, chance: 0.3 } },
     { label: 'priestess d100 31 fails with NO fallback: monster null routes self-damage', options: PRIESTESS_ROW.automation.options, roll: 31, flips: true, verdict: { monster: null, roll: 31, success: false, chance: 0.3 } },
-    { label: 'dust-mephit d100 25 boundary lands at 25%', options: SUMMON_MEPHITS_ROW.automation.options, roll: 25, flips: true, verdict: { monster: 'dust-mephit', roll: 25, success: true, chance: 0.25 } },
-    { label: 'dust-mephit d100 26 fails, no fallback: monster null', options: SUMMON_MEPHITS_ROW.automation.options, roll: 26, flips: true, verdict: { monster: null, roll: 26, success: false, chance: 0.25 } },
-    { label: 'galeb-duhr chance-less is guaranteed: zero d100 flipped', options: ANIMATE_ROW.automation.options, roll: 50, flips: false, verdict: { monster: 'galeb-duhr', roll: null, success: true, chance: null } },
-    { label: 'treant chance-less is guaranteed: zero d100 flipped', options: TREANT_ANIMATE_ROW.automation.options, roll: 50, flips: false, verdict: { monster: 'treant', roll: null, success: true, chance: null } },
     { label: 'wraith chance-less rise is guaranteed: zero d100 flipped', options: CREATE_SPECTER_ROW.automation.options, roll: 50, flips: false, verdict: { monster: 'specter', roll: null, success: true, chance: null } },
   ];
   it.each(LEGS)('$label', ({ options, roll, flips, verdict }) => {
@@ -190,20 +192,6 @@ describe('MA-0648 drow mage activation', () => {
     expect(setPopupHtml).toHaveBeenCalledWith('<div class="mc-prerequisite-refusal"><h3>Drow Mage 1 summons Quasit</h3><p>Coin flip: d100 77 — attempt fails.\nQuasit joins the fight as an ally of Drow Mage 1, acting right after it, for 10 minutes (§70 expiry GM-enforced). 0 use(s) left today (resets at dawn, GM-enforced).</p></div>');
   });
 
-  it('second same-day click: refused with summon_demon_refused, zero roll/spend/spawn/te', async () => {
-    const deps = makeDeps({ cs: { round: 1, creatures: [{ name: 'Drow Mage 1', initiative: '12' }] }, uses: { 'Summon Demon': 1 } });
-    const { result, setPopupHtml } = await press(SUMMON_ROW, 'Drow Mage 1', deps, { 'Summon Demon': 1 });
-    expect(result).toEqual({ resolved: false, reason: 'exhausted' });
-    expect(deps.rollDie).not.toHaveBeenCalled();
-    expect(deps.setRuntimeValue).not.toHaveBeenCalled();
-    expect(deps.setCombatSummary).not.toHaveBeenCalled();
-    expect(deps.registerTargetEffect).not.toHaveBeenCalled();
-    const refusal = deps.logs.find(e => e.automationType === 'summon_demon_refused');
-    expect(refusal).toBeTruthy();
-    expect(refusal.description).toContain('already used Summon Demon today');
-    expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Uses Exhausted'));
-  });
-
   it('mid-flight double-spend guard (#1136-class fix#79 census): gate fresh on stale snapshot but store already spent — refuses exhausted, zero roll/spend/spawn/te, reason-distinct refusal popup exact bytes', async () => {
     const deps = makeDeps({ cs: { round: 1, creatures: [{ name: 'Drow Mage 1', initiative: '12' }] }, uses: { 'Summon Demon': 1 } }, 42);
     const setPopupHtml = vi.fn();
@@ -234,29 +222,14 @@ describe('MA-0648 drow mage activation', () => {
     expect(setPopupHtml).toHaveBeenCalledTimes(1);
     expect(setPopupHtml).toHaveBeenCalledWith('<div class="mc-prerequisite-refusal"><h3>Already Summoning</h3><p>Drow Mage 1 is already summoning via Summon Demon — a preceding click spent the 1/Day use. Summon Demon refused: no second use spent, no summons arrive. Uses reset at dawn (GM-enforced for monsters).</p></div>');
   });
-
-  it('non-summon rows never route', async () => {
-    const deps = makeDeps();
-    const { result } = await press(drowMage.actions[0], 'Drow Mage 1', deps);
-    expect(result).toEqual({ resolved: false, reason: 'not-monster-summon' });
-    expect(deps.logs).toHaveLength(0);
-  });
 });
 
 describe('MA-0651 priestess self-damage summon', () => {
-  function makeSelfDmgDeps(cs, roll, dmgRoll = { total: 7, rolls: [7], modifier: 0, formula: '1d10' }) {
+  function makeSelfDmgDeps(cs, roll, dmgRoll) {
     const deps = makeDeps({ cs }, roll);
     deps.monsters = [yochlol];
-    deps.rollExpression = vi.fn(() => dmgRoll);
-    deps.applyDamageToTarget = vi.fn(async (summary, target, raw) => {
-      const c = summary.creatures.find(x => x.name === target);
-      c.currentHp -= raw;
-      return { finalDamage: raw, newHp: c.currentHp };
-    });
-    return deps;
+    return backlashMocks(deps, dmgRoll);
   }
-
-  const PRIESTESS_CS = () => ({ round: 1, creatures: [{ name: 'Drow Priestess of Lolth', type: 'npc', initiative: '15', currentHp: 113, maxHp: 113 }] });
 
   it('disk byte-shape: yochlol 30% + structured self-damage + uses 3; yochlol target pinned', () => {
     expect(isMonsterSummonRow(PRIESTESS_ROW)).toBe(true);
@@ -303,21 +276,45 @@ describe('MA-0651 priestess self-damage summon', () => {
     expect(okDeps.store.cs.creatures.find(c => c.name === 'Drow Priestess of Lolth').currentHp).toBe(113);
     expect(okDeps.logs.some(e => e.type === 'summons')).toBe(true);
   });
+});
 
-  it('exhausted at 3/3: refused with summon_demon_refused, ZERO dice, ZERO backlash, zero spawn/spend', async () => {
-    const deps = makeSelfDmgDeps(PRIESTESS_CS(), 88);
-    deps.store.uses = { 'Summon Demon': 3 };
-    const { result, setPopupHtml } = await press(PRIESTESS_ROW, 'Drow Priestess of Lolth', deps, { 'Summon Demon': 3 });
+describe('exhausted uses-economy refusal — zero roll/spend/spawn/te', () => {
+  // CANON refusal shape (cited by the orcus/wukong lanes for their own
+  // suffixed-useKey slugs): the uses gate refuses BEFORE any dice, spend,
+  // spawn or te. The priestess leg proves a self-damage row also refuses with
+  // ZERO backlash — the gate fires before adjudication, so the authored
+  // self_damage_formula is never rolled and the caster is never damaged.
+  const LEGS = [
+    {
+      label: 'drow-mage second same-day click at 1/1',
+      row: SUMMON_ROW, caster: 'Drow Mage 1', storedUses: { 'Summon Demon': 1 },
+      deps: () => backlashMocks(makeDeps({ cs: { round: 1, creatures: [{ name: 'Drow Mage 1', initiative: '12' }] }, uses: { 'Summon Demon': 1 } })),
+    },
+    {
+      label: 'priestess at 3/3 — zero backlash, caster hp untouched',
+      row: PRIESTESS_ROW, caster: 'Drow Priestess of Lolth', storedUses: { 'Summon Demon': 3 },
+      deps: () => {
+        const d = makeDeps({ cs: PRIESTESS_CS(), uses: { 'Summon Demon': 3 } });
+        d.monsters = [yochlol];
+        return backlashMocks(d);
+      },
+    },
+  ];
+  it.each(LEGS)('$label', async ({ row, caster, storedUses, deps: makeLegDeps }) => {
+    const deps = makeLegDeps();
+    const { result, setPopupHtml } = await press(row, caster, deps, storedUses);
     expect(result).toEqual({ resolved: false, reason: 'exhausted' });
     expect(deps.rollDie).not.toHaveBeenCalled();
     expect(deps.rollExpression).not.toHaveBeenCalled();
     expect(deps.applyDamageToTarget).not.toHaveBeenCalled();
+    expect(deps.setRuntimeValue).not.toHaveBeenCalled();
     expect(deps.setCombatSummary).not.toHaveBeenCalled();
     expect(deps.registerTargetEffect).not.toHaveBeenCalled();
-    expect(deps.store.cs.creatures[0].currentHp).toBe(113);
-    expect(deps.store.uses).toEqual({ 'Summon Demon': 3 });
-    expect(deps.logs.find(e => e.automationType === 'summon_demon_refused')).toBeTruthy();
+    const refusal = deps.logs.find(e => e.automationType === 'summon_demon_refused');
+    expect(refusal).toBeTruthy();
+    expect(refusal.description).toContain('already used Summon Demon today');
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Uses Exhausted'));
+    expect(deps.store.uses).toEqual(storedUses); // zero burn — store unchanged
   });
 });
 
@@ -390,8 +387,14 @@ describe('MA-0664 dust-mephit count summon', () => {
   });
 });
 
-describe('honest guards — unresolvable rows refuse with zero spawn', () => {
-  it('unknown monster index AND unparsable count dice both refuse resolved:false, console.error pinned, zero cs/te writes', async () => {
+describe('honest guards — non-summon rows and unresolvable rows refuse with zero writes', () => {
+  it('non-summon row never routes (zero logs); unknown monster index AND unparsable count dice both refuse resolved:false, console.error pinned, zero cs/te writes', async () => {
+    // front-door guard: a non monster_summon row answers immediately, silent.
+    const guardDeps = makeDeps();
+    const { result: guard } = await press(drowMage.actions[0], 'Drow Mage 1', guardDeps);
+    expect(guard).toEqual({ resolved: false, reason: 'not-monster-summon' });
+    expect(guardDeps.logs).toHaveLength(0);
+
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const lostDeps = makeDeps({ cs: { round: 1, creatures: [{ name: 'Drow Mage 1', initiative: '12' }] } }, 42);
     lostDeps.monsters = [];
@@ -433,7 +436,6 @@ describe('MA-0757/0759/1604 animate twins — data byte-shape', () => {
     });
     expect(row.uses).toBe(1);
     expect(row.maxUses).toBe(1);
-    expect(typeof row.uses).toBe('number');
     expect(row.usage).toBeUndefined();
     expect(isMonsterSummonRow(row)).toBe(true);
   });
@@ -693,32 +695,27 @@ describe('board-refresh event — pure summon refresh', () => {
     };
   }
 
-  it('spawn press dispatches combat-summary-updated EXACTLY once and never initiative-rolled; summons log still lands', async () => {
+  it('live press dispatches combat-summary-updated EXACTLY once and never initiative-rolled (summons log still lands); the skipDomEvents press dispatches no DOM event at all', async () => {
     const events = trackEvents();
     try {
-      const deps = makeDeps({ cs: { round: 1, creatures: [{ name: 'Galeb Duhr 1', type: 'npc', monsterIndex: 'galeb-duhr', initiative: '10', currentHp: 95, maxHp: 95 }] } });
-      deps.monsters = [galebDuhr];
-      deps.skipDomEvents = false; // live DOM-event path
-      const { result } = await press(ANIMATE_ROW, 'Galeb Duhr 1', deps);
+      const board = () => ({ round: 1, creatures: [{ name: 'Galeb Duhr 1', type: 'npc', monsterIndex: 'galeb-duhr', initiative: '10', currentHp: 95, maxHp: 95 }] });
+      const liveDeps = makeDeps({ cs: board() });
+      liveDeps.monsters = [galebDuhr];
+      liveDeps.skipDomEvents = false; // live DOM-event path
+      const { result } = await press(ANIMATE_ROW, 'Galeb Duhr 1', liveDeps);
       expect(result.resolved).toBe(true);
       expect(events.refreshed).toEqual(['combat-summary-updated']);
       expect(events.rolled).toEqual([]);
       // every lane must still log its summons row (unchanged by the swap)
-      expect(deps.logs.some(e => e.type === 'summons')).toBe(true);
-    } finally {
-      events.dispose();
-    }
-  });
+      expect(liveDeps.logs.some(e => e.type === 'summons')).toBe(true);
 
-  it('skipDomEvents dep contract preserved: suppressed press dispatches no DOM event at all', async () => {
-    const events = trackEvents();
-    try {
-      const deps = makeDeps({ cs: { round: 1, creatures: [{ name: 'Galeb Duhr 1', type: 'npc', monsterIndex: 'galeb-duhr', initiative: '10', currentHp: 95, maxHp: 95 }] } });
-      deps.monsters = [galebDuhr];
-      // makeDeps default: skipDomEvents: true
-      const { result } = await press(ANIMATE_ROW, 'Galeb Duhr 1', deps);
-      expect(result.resolved).toBe(true);
-      expect(events.refreshed).toEqual([]);
+      // makeDeps default: skipDomEvents: true — a suppressed press adds ZERO
+      // events (the census above must not grow).
+      const suppressedDeps = makeDeps({ cs: board() });
+      suppressedDeps.monsters = [galebDuhr];
+      const second = await press(ANIMATE_ROW, 'Galeb Duhr 1', suppressedDeps);
+      expect(second.result.resolved).toBe(true);
+      expect(events.refreshed).toEqual(['combat-summary-updated']);
       expect(events.rolled).toEqual([]);
     } finally {
       events.dispose();

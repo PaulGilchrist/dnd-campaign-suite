@@ -1,19 +1,18 @@
-// @maintained-by-ai 2026-10-28
+// @maintained-by-ai 2026-12-12
 /* Lane — Load-row close-on-action (QA backlog 2026-10-28-S: the Load modal
  * stayed OPEN after a `Load "<name>"` row click and intercepted the toolbar Save
  * via .ct-modal-overlay pointer-events, while the generator Apply lane
  * (bad3f6e86) auto-closed — an asymmetry costing an extra × click).
- * EncounterModal.handleLoad now mirrors the modal's own save leg:
+ * EncounterModal.handleLoad mirrors the modal's own save leg:
  * `await onLoad(name); onClose()` — the draft arms AND the overlay unmounts in
- * the same action. Pinned here end-to-end on the REAL EncounterModal:
- *  - row click: loadEncounterData dispatched once, monster checkboxes re-armed,
- *    toolbar Save title flips to `Update encounter`, overlay gone (Save
- *    immediately clickable);
- *  - × cancel leg: overlay closes with ZERO load dispatch, no draft change, no
- *    Save-title flip (zero network — no load/save/update/delete calls);
- *  - toolbar aria `Load encounter` vs modal row aria `Load "<name>"` stays a
- *    strict-mode-safe pairing (aria-quoting improve: row aria now QUOTED, toolbar still bare).
- * Owned elsewhere — do NOT duplicate: hydration/XP reconcile (#403
+ * the same action. Pinned here end-to-end on the REAL EncounterModal: row click
+ * (quoted row aria vs bare toolbar aria) dispatches loadEncounterData once with
+ * the raw name, checkboxes re-arm, the toolbar Save title flips to
+ * `Update encounter`, the overlay is gone (Save immediately clickable), and a
+ * stored effectiveXP that already matches means zero reconcile write-back.
+ * The ×/Escape/backdrop cancel leg (zero dispatch, no draft change) is owned by
+ * EncounterModal.escape-backdrop-close + EncounterModal.rename-cancel-reset —
+ * do NOT duplicate. Owned elsewhere too: hydration/XP reconcile (#403
  * load-encounter), delete/rename close legs (EncounterModal.delete-close),
  * update-save 404 recovery (update-save-404). Management mock uses real
  * useState (reset-encounter pattern) so open/close drive genuine re-renders. */
@@ -23,10 +22,6 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 const h = vi.hoisted(() => ({
   loadEncounterData: vi.fn(),
   updateEncounter: vi.fn(),
-  saveEncounter: vi.fn(),
-  openSaveModal: vi.fn(),
-  deleteEncounterAction: vi.fn(),
-  renameEncounterAction: vi.fn(),
 }));
 
 vi.mock('../../hooks/ui/useMonstersData.js', () => ({
@@ -43,14 +38,14 @@ vi.mock('../../hooks/management/useEncounterManagement.js', async () => {
       modalMode,
       encounters: [{ name: 'test-encounter' }],
       loading: false,
-      openSaveModal: () => { setModalMode('save'); h.openSaveModal(); },
+      openSaveModal: () => setModalMode('save'),
       openLoadModal: () => setModalMode('load'),
       closeModal: () => setModalMode(null),
-      saveEncounter: h.saveEncounter,
+      saveEncounter: vi.fn(),
       updateEncounter: h.updateEncounter,
       loadEncounterData: h.loadEncounterData,
-      deleteEncounterAction: h.deleteEncounterAction,
-      renameEncounterAction: h.renameEncounterAction,
+      deleteEncounterAction: vi.fn(),
+      renameEncounterAction: vi.fn(),
     };
   }
   return { default: useEncounterManagement };
@@ -130,7 +125,7 @@ describe('EncounterBuilder — Load row closes the modal on action (generator-Ap
     mountBuilder();
     await openLoadModal();
 
-    // Row aria-label is QUOTED (2026-10-28 aria-quoting improve; was unquoted in run-S).
+    // Row aria-label is QUOTED (2026-10-28 aria-quoting improve; toolbar's is bare).
     fireEvent.click(screen.getByRole('button', { name: 'Load "test-encounter"' }));
 
     await waitFor(() => {
@@ -145,29 +140,8 @@ describe('EncounterBuilder — Load row closes the modal on action (generator-Ap
     });
     expect(h.loadEncounterData).toHaveBeenCalledTimes(1);
     expect(h.loadEncounterData).toHaveBeenCalledWith('test-encounter');
-  });
-
-  it('× closes the modal WITHOUT arming: zero load dispatch, no Save-title flip, draft untouched', async () => {
-    mountBuilder();
-    await openLoadModal();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-
-    await waitFor(() => {
-      expect(overlay()).not.toBeInTheDocument();
-    });
-    // No draft change, zero network on every lane.
-    expect(h.loadEncounterData).not.toHaveBeenCalled();
+    // Matching stored XP ⇒ the reconcile PUT never fires: a load is read-only.
+    // (The mismatch write-back side is owned by load-encounter.test.jsx.)
     expect(h.updateEncounter).not.toHaveBeenCalled();
-    expect(h.saveEncounter).not.toHaveBeenCalled();
-    expect(h.deleteEncounterAction).not.toHaveBeenCalled();
-    expect(h.renameEncounterAction).not.toHaveBeenCalled();
-    // Toolbar Save stays in create mode; no Reset affordance (nothing armed).
-    expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute(
-      'title',
-      'Save encounter'
-    );
-    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
-    expect(screen.getByRole('checkbox', { name: 'Select Goblin' })).not.toBeChecked();
   });
 });

@@ -1,38 +1,38 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // inspiringSmiteService lane — TRIGGER ENVELOPE PRODUCER + CLA-200 CAST-TOKEN
-// STAMPER (inspiringSmiteService.js:5-56). Sole production caller of
-// triggerInspiringSmite is spellCastService/execution/index.js:528, fire-and-forget
-// with .catch — so the rethrow at :51 is the caller's only failure signal; this lane
-// pins it (rejects with the IDENTICAL Error instance, loop stops).
+// STAMPER (inspiringSmiteService.js). Sole production caller of
+// triggerInspiringSmite is spellCastService/execution/index.js, fire-and-forget
+// with .catch — so the rethrow is the caller's only failure signal; this lane
+// pins it (rejects with the IDENTICAL Error instance, loop stops). All
+// spellCastService*.test.js lanes MOCK this module (call-site only) — zero
+// duplicate coverage of these internals elsewhere (grep-verified 2026-12-12).
 // spellUtils.isDivineSmite stays REAL (unmocked): the lowercase-name gate is proven
 // through the real comparison. Strict argument-keyed fakes: setRuntimeValue THROWS on
 // any key other than 'inspiringSmiteCastToken' or any campaign other than
 // 'test-campaign' and records the FULL arity-4 tuple (no skipSync 5th arg — this is
 // a live broadcast); executeHandler THROWS when called beyond its stubbed budget.
 // Stamp-vs-dispatch order is machine-proven by a shared seq recorder, not call-counts.
-// Date.now() at :32 is an ARM-TOKEN IDENTITY consumed by equality at
-// inspiringSmiteHandler.js:96-99 (not an expiry countdown — no-clock clean); it is
+// The stamped Date.now() is an ARM-TOKEN IDENTITY consumed by equality in
+// inspiringSmiteHandler.js (not an expiry countdown — no-clock clean); it is
 // pinned byte-exact under fake timers, never expect.any.
 // Owned elsewhere (cite-skip): the post_cast_inspiring_smite handler side — lastAttack
 // gate, 2d8+level THP dice (fixed-stub tables), 30ft/isWithinRange delegation,
 // inspiring-smite-pending modal payload (inspiringSmiteHandler.test.js); the
 // once-per-cast refuse/re-arm latch consuming inspiringSmiteCastToken/
 // inspiringSmiteUsedToken (inspiringSmiteLatch.test.js); dispatcher routing of the
-// envelope type (inspiringSmiteRowActivation.test.js, automationRouter.js:284).
+// envelope type (inspiringSmiteRowActivation.test.js).
 // Cousin smites are distinct lanes: smiteOfProtectionService.js has its own test;
-// clearExpirationEffects_additional_types.test.js #1287 owns remove_smite_of_protection
-// and clearAllExpirationEffects_additional.test.js #1285 owns the smiteOfProtection/
-// bulwarkOfForce/naturesSanctuary clearSelfBuffs payloads — zero inspiringSmite bytes
-// appear in the expiration lanes (verified by grep, 2026-10-21).
-// Disk row (public/data/2024/classes.json, Paladin > Oath of Glory > Inspiring Smite,
-// read 2026-10-21): level 3, automation.type 'post_cast_inspiring_smite',
-// casting_time 'passive' — the envelope's type literal and casting_time fallback mirror
-// this row; no save field (damage-split/THP RAW), no spell-slot disk row, no
-// 'At Higher Levels' dice in this lane (pool dice live in the handler lane).
-// Quirks pinned honestly: :19 inline-duplicates the exported spellUtils.js:7
-// usesSpellSlot chokepoint (golden dup — OR-gate both faces exercised below); the :8
+// the expiration lanes own remove_smite_of_protection / clearSelfBuffs payloads —
+// zero inspiringSmite bytes appear there.
+// Disk row (public/data/2024/classes.json, Paladin > Oath of Glory > Inspiring Smite):
+// automation.type 'post_cast_inspiring_smite', casting_time 'passive' — the envelope's
+// type literal and casting_time fallback mirror this row; no save field
+// (damage-split/THP RAW), no spell-slot disk row, no 'At Higher Levels' dice in this
+// lane (pool dice live in the handler lane).
+// Quirks pinned honestly: the slot gate inline-duplicates the exported spellUtils.js
+// usesSpellSlot chokepoint (golden dup — OR-gate both faces exercised below); the
 // guard is nullish-only, so a non-array passives object falls through to the golden
-// native TypeError on .filter (:11), outside any try — pinned per #1379 discipline.
+// native TypeError on .filter, outside any try — pinned per #1379 discipline.
 // getInspiringSmitePassives demoted to module-local #1381 (export keyword dropped,
 // ZERO external importers): its filter/guard behavior is pinned THROUGH the public
 // triggerInspiringSmite entry (#82-class restructure — no private-symbol imports).
@@ -121,14 +121,10 @@ describe('inspiringSmiteService', () => {
             await expect(triggerInspiringSmite(SMITE, { slotLevel: 1 }, stats, CAMPAIGN, MAP))
                 .resolves.toEqual([{ pool: 9 }, { pool: 11 }]);
 
-            // Only keep1/keep2 survive the filter: exact dispatch order, exact bytes.
+            // Only keep1/keep2 survive the filter: exact dispatch order and names
+            // (the seq recorder logs every dispatch; near-miss types would appear).
+            // Envelope byte-shape lives in the CLA-200 test below — same loop body.
             expect(seq).toEqual(['stamp', 'handle:Inspire 1', 'handle:Inspire 2']);
-            expect(envelopes).toEqual([
-                [{ name: 'Inspire 1', automation: { type: 'post_cast_inspiring_smite', casting_time: 'passive' } }, stats, CAMPAIGN, MAP],
-                [{ name: 'Inspire 2', automation: { type: 'post_cast_inspiring_smite', casting_time: 'passive' } }, stats, CAMPAIGN, MAP],
-            ]);
-            expect(envelopes[0][0].name).toBe(keep1.name);
-            expect(envelopes[1][0].name).toBe(keep2.name);
         });
 
         // Empty pool → null with ZERO writes/dispatches is already pinned by the
@@ -137,6 +133,10 @@ describe('inspiringSmiteService', () => {
         it.each([
             ['missing passives', () => ({ automation: {} }), 'Expected array, got undefined', undefined],
             ['null passives', () => ({ automation: { passives: null } }), 'Expected array, got null', null],
+            // fix#179 refuse-no-fabricated-values: a nullish playerStats apex routes
+            // through the `?.` apex read into the SAME loud arm — never a fabricated
+            // [] a consumer could misread as eligibility-checked.
+            ['nullish playerStats apex', () => undefined, 'Expected array, got undefined', undefined],
         ])('%s: guarded loud throw rides the trigger — exact console bytes, zero stamp, zero dispatch', async (_label, makeBroken, message, logged) => {
             await expect(triggerInspiringSmite(SMITE, { slotLevel: 1 }, makeBroken(), CAMPAIGN, MAP))
                 .rejects.toThrow(message);
@@ -153,18 +153,6 @@ describe('inspiringSmiteService', () => {
             expect(stamps).toEqual([]);
             expect(envelopes).toEqual([]);
         });
-
-        it('nullish playerStats apex routes into the SAME loud arm — exact console bytes, throw not fabricated pool (#204-class)', async () => {
-            // fix#179 refuse-no-fabricated-values: a nullish apex must not return [] that a
-            // consumer could misread as eligibility-checked; the file-owned loud throw propagates
-            // from the passive read (trigger call site, outside any try).
-            await expect(triggerInspiringSmite(
-                SMITE, { slotLevel: 1 }, undefined, CAMPAIGN, MAP
-            )).rejects.toThrow('Expected array, got undefined');
-            expect(consoleSpy).toHaveBeenCalledTimes(1); // no stamp, no dispatch before the throw
-            expect(stamps).toEqual([]);
-            expect(envelopes).toEqual([]);
-        });
     });
 
     describe('triggerInspiringSmite', () => {
@@ -177,12 +165,16 @@ describe('inspiringSmiteService', () => {
                 { name: 'Searing Smite', level: 3 }, { slotLevel: 2 }, { automation: {} }, CAMPAIGN, MAP
             )).resolves.toBeNull();
             // (b) slot gate precedes the passive read (same broken-stats proof);
-            //     slotLevel 0, negative slotLevel and absent metaCtx all fail.
+            //     slotLevel 0, negative slotLevel and an absent metaCtx (nullish apex)
+            //     with spell.level 0 all fail the OR.
             await expect(triggerInspiringSmite(
                 { name: 'Divine Smite', level: 0 }, { slotLevel: 0 }, { automation: {} }, CAMPAIGN, MAP
             )).resolves.toBeNull();
             await expect(triggerInspiringSmite(
                 { name: 'Divine Smite', level: 0 }, { slotLevel: -1 }, { automation: {} }, CAMPAIGN, MAP
+            )).resolves.toBeNull();
+            await expect(triggerInspiringSmite(
+                { name: 'Divine Smite', level: 0 }, undefined, { automation: {} }, CAMPAIGN, MAP
             )).resolves.toBeNull();
             // (c) passive gate precedes the stamp (CLA-200: no orphan tokens).
             await expect(triggerInspiringSmite(
@@ -231,7 +223,6 @@ describe('inspiringSmiteService', () => {
             await expect(triggerInspiringSmite(SMITE, { slotLevel: 1 }, stats, CAMPAIGN, MAP))
                 .resolves.toEqual([{ result: 1 }, { result: 3 }]);
             expect(stamps).toHaveLength(1); // one cast, three passives, one token
-            expect(seq.filter(s => s === 'stamp')).toHaveLength(1);
 
             results.push({ value: null }, { value: null }, { value: null });
             await expect(triggerInspiringSmite(SMITE, { slotLevel: 1 }, stats, CAMPAIGN, MAP))

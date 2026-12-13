@@ -1,12 +1,22 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
+// FT-015 Boon of Recovery (Last Stand) long-rest recharge — the SEAM lane.
+// Stateful runtime-store fake: pins the latch key CONTRACT across the write
+// side (restRules-longRest.js resetFlags) and the read side
+// (boonOfRecoveryService.checkBoonOfRecoveryLastStand). Both ends have
+// stronger unit censuses elsewhere, so ONLY this round trip fails if either
+// side renames the latch key or the long-rest reset is dropped.
+//
+// Owners cited, NOT re-driven here:
+// - consumer functional bytes (1+floor(maxHp/2) heal, six-key merged batch
+//   shape, spent-latch silence with zero writes/POSTs, missing-maxHp throw)
+//   → features/boonOfRecoveryService.merged-intercept-write.test.js
+// - prayerOfHealingAffected LR re-arm + short-rest absence
+//   → restRules-longRest.sp091-prayer-latch.test.js
+// - interceptor dispatch registration → combat/applyDamage.lastStand.test.js
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { applyLongRest } from './restRules.js';
 import { checkBoonOfRecoveryLastStand } from '../features/boonOfRecoveryService.js';
 
-// Stateful runtime-store fake: pins the FT-015 key CONTRACT across the write
-// side (restRules-longRest resetFlags) and the read side
-// (boonOfRecoveryService.checkBoonOfRecoveryLastStand). Unit lanes mock both
-// ends, so only this round trip fails if either side renames the latch key.
 const { store } = vi.hoisted(() => ({ store: new Map() }));
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -45,17 +55,19 @@ vi.mock('../../../services/encounters/combatData.js', () => ({
 
 import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 
-function makePlayerStats(overrides = {}) {
+const NAME = 'Disciplined_Monk';
+const CAMPAIGN = 'test-campaign';
+
+function makePlayerStats() {
   return {
-    name: 'Disciplined_Monk',
+    name: NAME,
     level: 20,
+    hitPoints: 100,
     proficiency: 6,
     abilities: [{ name: 'Charisma', bonus: 4 }],
     automation: {
       actions: [], bonusActions: [], reactions: [], specialActions: [], passives: [],
     },
-    feats: ['Boon Of Recovery'],
-    ...overrides,
   };
 }
 
@@ -65,42 +77,39 @@ describe('FT-015 long rest recharges Boon of Recovery (Last Stand)', () => {
     store.clear();
   });
 
-  it('re-arms a spent Last Stand: drop-to-0 is blocked, rest, then the consumer intercepts again', async () => {
-    const name = 'Disciplined_Monk';
-    // Simulate Last Stand already spent in combat (consumer stamps true).
-    store.set(`${name}.boonOfRecoveryLastStandUsed`, true);
-    store.set(`${name}.hitPoints`, 100);
-    const creature = { name, type: 'player', currentHp: 0 };
-    const computed = { allFeatures: [{ name: 'Last Stand' }] };
+  it('a long rest re-arms a spent Last Stand: the consumer\'s next drop-to-0 intercept fires again', async () => {
+    // RAW (FT-015 Boon of Recovery): "Once you use this benefit, you can't
+    // use it again until you finish a Long Rest" — the long rest is the ONLY
+    // recharge seam, and this is the one lane driving both ends of it.
+    store.set(`${NAME}.boonOfRecoveryLastStandUsed`, true); // spent in combat
+    store.set(`${NAME}.hitPoints`, 100);
 
-    // RAW: "Once you use this benefit, you can't use it again until you
-    // finish a Long Rest" — blocked, with zero side-effect writes.
-    expect(checkBoonOfRecoveryLastStand(creature, computed, 'test-campaign')).toEqual({ intercepted: false });
-    expect(store.has(`${name}.currentHitPoints`)).toBe(false);
+    await applyLongRest(makePlayerStats(), CAMPAIGN);
+    // The re-arm is only meaningful over a SPENT latch: the seed above is
+    // true, so this fails if the reset drops or renames the key.
+    expect(store.get(`${NAME}.boonOfRecoveryLastStandUsed`)).toBe(false);
 
-    await applyLongRest(makePlayerStats(), 'test-campaign');
-    expect(store.get(`${name}.boonOfRecoveryLastStandUsed`)).toBe(false);
-
-    const result = checkBoonOfRecoveryLastStand(creature, computed, 'test-campaign');
-    expect(result.intercepted).toBe(true);
-    expect(result.newHp).toBe(51); // 1 + floor(maxHp/2), clamped to max
-    expect(store.get(`${name}.currentHitPoints`)).toBe(51);
-    // Spent again immediately — only the next long rest re-arms it.
-    expect(store.get(`${name}.boonOfRecoveryLastStandUsed`)).toBe(true);
+    const result = checkBoonOfRecoveryLastStand(
+      { name: NAME, type: 'player', currentHp: 0 },
+      { allFeatures: [{ name: 'Last Stand' }] },
+      CAMPAIGN
+    );
+    expect(result).toMatchObject({ intercepted: true, newHp: 51 }); // 1 + floor(100/2)
+    expect(store.get(`${NAME}.currentHitPoints`)).toBe(51);
   });
 
-  it('long rest writes byte-exact false+skipSync re-arm for FT-015 and its sibling one-shot latches, once each', async () => {
-    await applyLongRest(makePlayerStats(), 'test-campaign');
+  it('long rest re-arms each one-shot latch exactly once with byte-exact false+skipSync', async () => {
+    await applyLongRest(makePlayerStats(), CAMPAIGN);
 
+    // CLA-130 rule: a latch missing from the LR reset lists never re-arms.
+    // Per-key full-set equality over the write log — catches a dropped reset,
+    // a duplicate, a truthy stamp, or a lost skipSync flag (SSE-echo contract:
+    // the server already holds the state). Order-independent: the reset order
+    // of independent keys is not behavior.
     const latchKeys = ['undyingSentinelUsed', 'relentlessEnduranceUsed', 'boonOfFateUsed', 'boonOfRecoveryLastStandUsed'];
-    const latchWrites = setRuntimeValue.mock.calls.filter(([, key]) => latchKeys.includes(key));
-    // Exact bytes in source order (restRules-longRest.js resetFlags batch);
-    // zero-write budget: exactly one re-arm per latch, never a truthy stamp.
-    expect(latchWrites).toEqual([
-      ['Disciplined_Monk', 'undyingSentinelUsed', false, 'test-campaign', true],
-      ['Disciplined_Monk', 'relentlessEnduranceUsed', false, 'test-campaign', true],
-      ['Disciplined_Monk', 'boonOfFateUsed', false, 'test-campaign', true],
-      ['Disciplined_Monk', 'boonOfRecoveryLastStandUsed', false, 'test-campaign', true],
-    ]);
+    for (const key of latchKeys) {
+      const writes = setRuntimeValue.mock.calls.filter(([, k]) => k === key);
+      expect(writes).toEqual([[NAME, key, false, CAMPAIGN, true]]);
+    }
   });
 });

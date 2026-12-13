@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-27
+// @maintained-by-ai 2026-12-12
 /*
  * useTravelManagement — extreme-weather prompt copy (bug 2026-10-27-G).
  *
@@ -10,14 +10,23 @@
  * Pinned contract:
  * - blocked advance (weather.moveCostMod null) rejects honestly (no move, no
  *   accrual, no dayExhausted flag — the banner lane stays the budget lane)
- *   and writes the verbatim prompt "Extreme weather makes travel impossible.
- *   Camp and wait it out." off the production label (no doubled word);
- * - forceCamp from the blocked state refreshes the day through the same seam
- *   the new panel camp row wires to (budget re-derived from the NEW roll).
+ *   and writes the prompt off weather.label verbatim: the standard "Extreme"
+ *   face is the bug-2026-10-27-G byte (no doubled word); the custom-label
+ *   face keeps the hook prompt and the panel banner from drifting on the
+ *   noun (backlog 2026-10-27-H — the panel half is pinned in
+ *   TravelPanel.extreme-weather-camp.test.jsx);
+ * - forceCamp from the blocked state re-derives the day budget off the NEW
+ *   roll the panel camp row passes explicitly (EXTREME-baked 0 → CLOUDY 4).
+ *   This is the ONLY pin where the override must beat BOTH failure modes —
+ *   the stale closure weather and the stored blocked budget both land 0
+ *   here, so only the override path reaches 4 (forced-march-budget.test.js
+ *   delegates this seam here).
  *
  * Lane map: the camp affordance render is pinned by TravelPanel.extreme-
  * weather-camp.test.jsx; the extreme_weather log row + stale-message clear by
- * HexMap.extreme-weather.test.jsx.
+ * HexMap.extreme-weather.test.jsx; the arm-bake budget lane by
+ * useTravelManagement.arm-budget.test.js; camp's flag/hours resets from a
+ * dirty day by useTravelManagement.forced-march-budget.test.js.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -123,33 +132,61 @@ describe('useTravelManagement — extreme-weather prompt copy', () => {
     _listeners.clear();
   });
 
-  it('blocked advance writes the doubled-word-free prompt verbatim and stays honest', () => {
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
+  // The prompt derives from weather.label: the standard "Extreme" face is the
+  // bug-2026-10-27-G verbatim byte (the old template doubled the word); the
+  // custom-label face is the hook half of the drift contract — a future
+  // non-"Extreme" moveCostMod:null weather must not split the prompt noun
+  // from the panel banner noun (TravelPanel.extreme-weather-camp.test.jsx).
+  it.each([
+    {
+      case: 'standard Extreme label reads exactly once (bug 2026-10-27-G)',
+      weather: EXTREME,
+      copy: 'Extreme weather makes travel impossible. Camp and wait it out.',
+    },
+    {
+      case: 'custom label surfaces verbatim (drift-proofing)',
+      weather: { ...EXTREME, label: 'Blizzard' },
+      copy: 'Blizzard weather makes travel impossible. Camp and wait it out.',
+    },
+  ])('blocked advance — $case', ({ weather, copy }) => {
+    const args = baseArgs({ weather });
+    const { result } = renderHook(() => useTravelManagement(args));
     act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
 
     let res;
     act(() => { res = result.current.advanceOneHex(); });
 
     expect(res.moved).toBe(false);
-    expect(result.current.lastMessage)
-      .toBe('Extreme weather makes travel impossible. Camp and wait it out.');
-    expect(getStore('campaign').get('travel-lastMessage'))
-      .toBe('Extreme weather makes travel impossible. Camp and wait it out.');
-    // Reject-honest: no accrual, no move, and the budget banner lane is NOT
+    expect(result.current.lastMessage).toBe(copy);
+    // Server-first: the prompt reaches every client through the synced lane.
+    expect(getStore('campaign').get('travel-lastMessage')).toBe(copy);
+    // Reject-honest: no move, no accrual, and the budget banner lane is NOT
     // flagged (dayExhausted stays the budget lane — the camp affordance here
     // keys off the weather itself, TravelPanel.extreme-weather-camp.test.jsx).
+    expect(args.onPartyMove).not.toHaveBeenCalled();
     expect(result.current.accruedCost).toBe(0);
     expect(result.current.pathIndex).toBe(0);
     expect(result.current.dayExhausted).toBe(false);
   });
 
-  it('forceCamp from the blocked state refreshes the day off the NEW roll', () => {
+  it('forceCamp from the blocked state re-derives the budget off the NEW roll (EXTREME 0 → CLOUDY 4)', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
+    // The first press under the EXTREME closure bakes the blocked day:
+    // floor(4 × budgetMod 0) = 0 (the bake lane itself is arm-budget's).
+    act(() => { result.current.startPlanning(); });
+    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+
+    let rejected;
+    act(() => { rejected = result.current.advanceOneHex(); });
+    expect(rejected.moved).toBe(false);
+    expect(result.current.dailyBudget).toBe(0);
+
+    // The panel camp row hands forceCamp the NEW day's roll explicitly.
     act(() => { result.current.forceCamp(CLOUDY); });
 
-    expect(result.current.lastMessage).toBe('A new day dawns. Travel budget refreshed.');
+    // Ignoring the override (stale EXTREME closure) or keeping the stored
+    // blocked budget both land 0 — only the override path reaches 4.
     expect(result.current.dailyBudget).toBe(4);
-    expect(result.current.dayExhausted).toBe(false);
-    expect(result.current.accruedCost).toBe(0);
+    expect(result.current.lastMessage).toBe('A new day dawns. Travel budget refreshed.');
   });
 });

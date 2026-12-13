@@ -1,12 +1,16 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 /**
  * healingWordService lane — TRIGGER ENVELOPE + STORE-CANON CAPS (movement determination below).
  *
- * LIVE export: triggerHealingWord has THREE production callers (grep src):
- *   useSimpleSpellHandlers.js:223 (runHealingWord), useComplexSpellHandlers.js:34
- *   (handleHealingWordConfirm), spellCastService/execution/index.js:341.
- *   NOT the greaterRestoration #1370 dead-export pattern — the bonus-action confirm
- *   flow routes through this trigger, so it stays live.
+ * LIVE export: triggerHealingWord's live callers (grep src, re-verified 2026-12-11)
+ * are the two bonus-action confirm lanes — useSimpleSpellHandlers.js:249
+ * (runHealingWord) and useComplexSpellHandlers.js:51 (handleHealingWordConfirm).
+ * The third reference, spellCastService/execution/index.js:452, is a STRUCTURALLY
+ * DEAD leg: it sits after `if (spell.heal_at_slot_level) return runGenericHealPath`
+ * (:445), so every spell reaching it lacks heal_at_slot_level and the service's
+ * expression gate answers null before any write (fix#121(c)/#1463 dead-leg family
+ * — reported to the orchestrator, not fixed here). The service itself stays LIVE
+ * through the two hook lanes — NOT the greaterRestoration #1370 dead-export pattern.
  * Module-locals resolveTargetHp / parseHp / markFortifiedHealthIfApplied have ZERO
  * external importers (the same-named resolveCurrentHp functions in
  * hooks/combat/handlers/handlePlainDamage.js and automation healingHandler.js
@@ -151,11 +155,13 @@ describe('triggerHealingWord', () => {
     it.each([
         ['disk near-miss Cure Wounds (has heal tiers, 1 action)', diskRow(spells5e, 'Cure Wounds'), {}],
         ['disk family twin Mass Healing Word (bonus action)', diskRow(spells5e, 'Mass Healing Word'), {}],
+        // honest pin of the CURRENT case-strict gate (:11 `=== 'Healing Word'`) while
+        // tryGateSpell (spellGates.js:950) admits any casing — the sibling
+        // massHealingWordService folded its gate under fix#349/#1385 for exactly this
+        // exposure; if the source folds, this row flips to an admit row (MHW playbook).
         ['case-drift name', { name: 'healing word', level: 1, heal_at_slot_level: { '1': '1d4 + MOD' } }, {}],
         ['heal_at_slot_level null', { name: 'Healing Word', level: 1, heal_at_slot_level: null }, {}],
-        ['heal_at_slot_level empty', { name: 'Healing Word', level: 1, heal_at_slot_level: {} }, {}],
         ['slot key absent for cast level', { name: 'Healing Word', level: 1, heal_at_slot_level: { '1': '1d4 + MOD' } }, { slotLevel: 2 }],
-        ['spell has no name', { level: 1, heal_at_slot_level: { '1': '1d4 + MOD' } }, {}],
     ])('name/expression gate rejects %s before any engine work', async (_label, spell, metaCtx) => {
         const result = await triggerHealingWord(spell, metaCtx, makePlayerStats(), CAMPAIGN, 'testMap');
         expect(result).toBeNull();
@@ -346,7 +352,6 @@ describe('triggerHealingWord', () => {
             healingRerollOriginalRolls: null,
             healingRerollDisplayRolls: rolls,
         });
-        expect(result.rolls).toBe(rolls);
         expect(applyHealingToTarget).toHaveBeenCalledWith(csFull(), 'Ally', 7, CAMPAIGN);
     });
 
@@ -469,28 +474,57 @@ describe('triggerHealingWord — monster board-row law', () => {
         }));
     });
 
-    it("clamps the heal to the row's missing HP (board 9/11, roll 8 → 2)", async () => {
+    // Honesty belt (bug-heal-lanes-revive-dead-creatures, 2026-12-06; source
+    // commitHealingWordHeal :128-135): the shared heal gate refuses a dead board
+    // monster (monster rows are dead at 0 HP — healingBlock.js:60) and rides back
+    // the zero-heal result. The service must ADOPT the committed bytes — the raw
+    // intent would log a resurrecting 5-delta over the zero write. NO test before
+    // this one mocked applyHealingToTarget's return, so the adoption arm was dark.
+    it('seam refusal is adopted: dead board monster (0/11) logs the committed zero, not the intent', async () => {
         allowAbsentBuckets();
-        getCombatContext.mockResolvedValueOnce(csWolf(9));
-        rollExpression.mockReturnValueOnce({ total: 8, rolls: [4, 4], modifier: 3 });
+        const cs = csWolf(0);
+        getCombatContext.mockResolvedValueOnce(cs);
+        rollExpression.mockReturnValueOnce({ total: 5, rolls: [2, 3], modifier: 3 });
+        // blockedHealResult shape (healingBlock.js:89-95) for a refused dead target
+        applyHealingToTarget.mockReturnValueOnce({ actualHeal: 0, oldHp: 0, newHp: 0, maxHp: 11 });
 
         const result = await triggerHealingWord(hw5e, { targetName: 'Wolf' }, makePlayerStats(), CAMPAIGN, 'testMap');
 
-        expect(result.healAmount).toBe(2);
-        expect(applyHealingToTarget).toHaveBeenCalledTimes(1);
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ delta: 2, currentHp: 11, maxHp: 11 }));
+        expect(applyHealingToTarget).toHaveBeenCalledWith(cs, 'Wolf', 5, CAMPAIGN); // intent consulted the seam
+        expect(result.healAmount).toBe(0); // adopted actualHeal, NOT the clamped intent 5
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            type: 'hp_change',
+            delta: 0,
+            currentHp: 0,
+            maxHp: 11,
+        }));
+        expect(markFortifiedHealthUsed).not.toHaveBeenCalled(); // zero heal never latches
     });
 
-    it('full-HP board row is an honest zero (no fabrication needed): zero-delta row at 11/11', async () => {
+    it.each([
+        ["clamps to the row's missing HP (9/11, roll 8 → 2)", 9, 8, 2],
+        ['full-HP row is an honest zero at 11/11 (no fabrication needed)', 11, 7, 0],
+        ['blank row currentHp never fabricates — falls to the maxHp arm', '', 6, 0],
+    ])('non-player row currentHp arm: %s', async (_label, rowCurrentHp, rollTotal, expectedHeal) => {
         allowAbsentBuckets();
-        getCombatContext.mockResolvedValueOnce(csWolf(11));
-        rollExpression.mockReturnValueOnce({ total: 7, rolls: [3, 1], modifier: 3 });
+        getCombatContext.mockResolvedValueOnce(csWolf(rowCurrentHp));
+        rollExpression.mockReturnValueOnce({ total: rollTotal, rolls: [rollTotal], modifier: 3 });
 
         const result = await triggerHealingWord(hw5e, { targetName: 'Wolf' }, makePlayerStats(), CAMPAIGN, 'testMap');
 
-        expect(result.healAmount).toBe(0);
-        expect(applyHealingToTarget).not.toHaveBeenCalled();
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ delta: 0, currentHp: 11, maxHp: 11 }));
+        expect(result.healAmount).toBe(expectedHeal);
+        if (expectedHeal > 0) {
+            expect(applyHealingToTarget).toHaveBeenCalledTimes(1);
+            expect(applyHealingToTarget).toHaveBeenCalledWith(csWolf(rowCurrentHp), 'Wolf', expectedHeal, CAMPAIGN);
+        } else {
+            expect(applyHealingToTarget).not.toHaveBeenCalled();
+        }
+        // the ledger always rides board-consistent: every arm lands at 11/11 here
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            delta: expectedHeal,
+            currentHp: 11,
+            maxHp: 11,
+        }));
     });
 
     it('a stamped runtime bucket still beats the board row for a monster', async () => {

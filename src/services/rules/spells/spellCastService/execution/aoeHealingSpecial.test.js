@@ -1,38 +1,47 @@
-// @maintained-by-ai 2026-10-21
-// AoE-heal special lane: hub (execution/index.js) routing of the SPECIAL healing
-// spells through the mass-healing trigger chain at :328-332, adopted per #1459
-// (orphan pins created by the mandated heal-fold; #1462 master keeps the
-// assignments WITHOUT these spans). Span owners adopted here with disk-faithful
-// 5e rows (public/data/spells.json):
-//   :329 handleMassCureWoundsTrigger -> triggerSpells.js:413 forwarder  (#1384 producer)
-//   :330 handleMassHealingWordTrigger -> triggerSpells.js:421            (#1385 producer)
-//   :331 handlePrayerOfHealingTrigger -> triggerSpells.js:429           (#1393/#1394 producer)
-//   :332 handleFalseLifeTrigger -> triggerSpells.js:437                   (#1361 forwarder, marker incident canonical)
-// Special-vs-hub boundary: the four name guards (:413-443) are LOWERCASE-GATED
-// name checks that FORWARD (producer-vs-forwarder #1335) — the hub never rolls a
-// single die for these spells even though Mass Cure Wounds / False Life carry
-// heal_at_slot_level ladders on disk (#1384 diverge-ladder 3d8-vs-5d8 warning);
-// adjudication lives in the feature services. A generic heal row (Cure Wounds)
-// misses every guard and falls through to runGenericHealPath (:337) where the
-// hub IS the producer — pinned as the boundary contrast.
-// #710 hijack census (this lane's four names): Mass Healing Word and Prayer of
-// Healing disk rows carry automation.type without effects, so handleGenericAutomation
-// (:710) consumes them via executeHandler BEFORE :330/:331 can ever run — those two
-// chain spans are UNREACHABLE for disk-clean rows (structural dead code, reported).
-// Mass Cure Wounds and False Life carry no automation key — clean, pinned live.
-// CLA-389 (:718-720): a handled swallow-lane still runs post-cast triggers —
-// forward-before-merge order pinned once, here, for the heal chain.
-// Swallow contract (:334 + :75): hub returns undefined (bare `return;` era parity).
-// NO-CLOCK: heals are instantaneous; no timers here (duration clocks live inside
-// the producer services). HP-key census: currentHitPoints #1367 read ONLY on the
-// generic hub-producer boundary, never by the forwarders.
-// Fetch is URL-aware (#1454-62): lookupFullSpell (:170) skips lookup for rows
-// carrying area_of_effect; URL chosen by playerStats.rules (:175).
-// Caller-lane citations from sibling service tests (old->new mock-line map,
-// shifted +37 by this header): globeOfInvulnerabilityService.test.js:31 cited
-// :99 -> now :136; powerWordStunService.test.js:9 cited :109 -> now :146;
-// imprisonmentService.test.js:9 cited :117 -> now :154; massCureWoundsService
-// .test.js:12 cited :123 -> now :160. Mock block order preserved unchanged.
+// @maintained-by-ai 2026-12-12
+// AoE-heal special lane: hub (execution/index.js) with REAL triggerSpells.js
+// name guards behind the executeSpellCast facade; the four heal FEATURE
+// services are mocked (producer sides owned by their own service tests:
+// massCureWoundsService / falseLifeService / massHealingWordService /
+// prayerOfHealingService).
+//
+// WHY THIS FILE EXISTS: sibling hub tests (earlyReturns-noDamage-healing.test.js,
+// index.genericHealFortified.test.js) mock ./triggerSpells.js WHOLESALE, so the
+// real-guard forwarder contract — disk row -> correct service with the exact
+// tuple, chain short-circuit, swallow-undefined, CLA-389 rider order — is owned
+// ONLY here.
+//
+// Current hub shape (post fix#121(c) #1463): the mass-heal chain is index.js
+// :424-441 with exactly TWO arms — :428 Mass Cure Wounds (healRidersRun 'self')
+// and :440 False Life (swallow). The former Mass Healing Word / Prayer of
+// Healing legs were structurally dead (their disk rows carry automation.type
+// without effects, consumed first by the :985 handleGenericAutomation arm) and
+// were DELETED; the source-level dead-leg census is owned by
+// earlyReturns-noDamage.arm-reachability.census.test.js:598.
+//
+// Owned here:
+//  1. Real-guard forwarder contract (triggerSpells.js:433-439 / :457-463),
+//     including the lowercase name gate; swallowed lanes resolve undefined
+//     (:1017 merge) and still pay post-cast riders AFTER the forward (CLA-389).
+//  2. #710-era hijack census — disk Mass Healing Word / Prayer of Healing rows
+//     consumed at :985 with the {spell, automation} envelope; delegated from
+//     earlyReturns-noDamage-healing.test.js:522-523.
+//  3. Special-vs-hub boundary — Cure Wounds misses both guards and the hub IS
+//     the producer at the :445 gate (rolls the MOD-folded formula once, reads
+//     both HP keys; the forwarders read neither — HP census #1367).
+//  4. lookupFullSpell (:213-232) — skip-on-area_of_effect (:215), URL by
+//     playerStats.rules (:218), reject degrades to a loud log + verbatim forward.
+//  5. Damage-rider hub seams (:1032-:1033 Blessed Strikes / Radiant Soul,
+//     :1039 Overchannel) — pure computes owned by damageCalculation.test.js;
+//     the hub 2->3 write census + save-path context bytes owned by
+//     spellCastService.test.js 'overchannel (via hub)', which cites this file
+//     for the roller formula, the 0->1 write and the plain-roll denial.
+//  6. Psychic Spells component reduction (:202-210, applied :939) —
+//     spellCastService.psychic-optin.test.js owns the damage-type opt-in
+//     (CLA-268), NOT the component strip.
+//
+// NO-CLOCK: heals are instantaneous; no timers here (duration clocks live
+// inside the producer services).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
@@ -184,6 +193,19 @@ vi.mock('../../../../../services/encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(async () => null),
   loadCombatSummary: vi.fn(),
 }))
+
+/* ------------------------------------------------------------------ */
+/*  Asserted seams — mocked modules imported after the vi.mock block  */
+/* ------------------------------------------------------------------ */
+
+const { triggerMassCureWounds: mockMassCureWounds } = await import('../../../features/massCureWoundsService.js')
+const { triggerFalseLife: mockFalseLife } = await import('../../../features/falseLifeService.js')
+const { triggerMassHealingWord: mockMassHealingWord } = await import('../../../features/massHealingWordService.js')
+const { triggerPrayerOfHealing: mockPrayerOfHealing } = await import('../../../features/prayerOfHealingService.js')
+const { triggerWildMagicSurge: mockWildMagicSurge } = await import('../../../features/wildMagicSurgeService.js')
+const { triggerPostCastRiderSaves: mockPostCastRiderSaves } = await import('../../postCastRiderService.js')
+const { executeHandler: mockExecuteHandler } = await import('../../../../automation/index.js')
+const dice = await import('../../../../dice/diceRoller.js')
 
 /* ------------------------------------------------------------------ */
 /*  Fixtures — disk-faithful 5e rows from public/data/spells.json    */
@@ -386,7 +408,7 @@ function makeServices(overrides = {}) {
 /*  Suite — AoE-heal special chain + carried riders                    */
 /* ------------------------------------------------------------------ */
 
-describe('executeSpellCast — AoE-heal special chain (index.js :328-332, #1459) and riders', () => {
+describe('executeSpellCast — AoE-heal special chain (index.js :424-441, post-#1463) and riders', () => {
   let fetchStub
 
   beforeEach(() => {
@@ -399,10 +421,13 @@ describe('executeSpellCast — AoE-heal special chain (index.js :328-332, #1459)
       if (key === 'currentHitPoints') return 30
       return undefined
     })
-    // URL-aware fetch (#1454-62): serve the 5e disk rows, empty 2024 list.
+    // URL-aware fetch: serve the disk rows on BOTH tiers — the lookup tests
+    // pin the URL CHOICE by ruleset, not the tier contents (a 2024 miss would
+    // console.error 'Spell not found' and muddy the output).
     fetchStub = vi.fn(async (url) => {
-      if (url === '/data/spells.json') return { ok: true, status: 200, json: async () => DISK_5E_SPELLS }
-      if (url === '/data/2024/spells.json') return { ok: true, status: 200, json: async () => [] }
+      if (url === '/data/spells.json' || url === '/data/2024/spells.json') {
+        return { ok: true, status: 200, json: async () => DISK_5E_SPELLS }
+      }
       throw new Error(`unexpected fetch url: ${url}`)
     })
     vi.stubGlobal('fetch', fetchStub)
@@ -416,142 +441,120 @@ describe('executeSpellCast — AoE-heal special chain (index.js :328-332, #1459)
   const hpReads = () => runtime.getRuntimeValue.mock.calls.filter(c => c[1] === 'hitPoints' || c[1] === 'currentHitPoints')
 
   // ------------------------------------------------------------------
-  // :328-332 forwarder contract — disk-clean rows, hub rolls nothing
+  // Real-guard forwarder contract — the hub forwards, never produces.
+  // triggerSpells.js runs REAL here (siblings mock it wholesale), so these
+  // pins own the disk-row -> service tuple contract end to end.
   // ------------------------------------------------------------------
-  describe('mass-healing trigger chain — forwarders never produce', () => {
-    it('routes disk Mass Cure Wounds (:329) to triggerMassCureWounds with the exact tuple, swallows the return, and rolls nothing at the hub (#1384 producer owns the dice)', async () => {
-      const massCW = await import('../../../features/massCureWoundsService.js')
-      const massHW = await import('../../../features/massHealingWordService.js')
-      const poh = await import('../../../features/prayerOfHealingService.js')
-      const falseLife = await import('../../../features/falseLifeService.js')
-      const dice = await import('../../../../dice/diceRoller.js')
-      const wildMagic = await import('../../../features/wildMagicSurgeService.js')
-      const rider = await import('../../postCastRiderService.js')
-
+  describe('mass-heal chain forwarders — real triggerSpells guards (:433-439 / :457-463)', () => {
+    it('routes disk Mass Cure Wounds (:428 arm) to triggerMassCureWounds with the exact tuple, short-circuits the chain, rolls nothing, resolves undefined, and the name gate is case-insensitive (#1384 producer owns the dice)', async () => {
       const services = makeServices()
-      const metaCtx = { slotLevel: 5 }
+      const input = { ...MASS_CURE_WOUNDS }
 
-      const result = await executeSpellCast({ ...MASS_CURE_WOUNDS }, metaCtx, services)
+      const result = await executeSpellCast(input, { slotLevel: 5 }, services)
 
-      expect(massCW.triggerMassCureWounds).toHaveBeenCalledTimes(1)
-      const [spellArg, ctxArg, statsArg, campaignArg, mapArg] = massCW.triggerMassCureWounds.mock.calls[0]
-      expect(spellArg.name).toBe('Mass Cure Wounds')
+      expect(mockMassCureWounds).toHaveBeenCalledTimes(1)
+      const [spellArg, ctxArg, statsArg, campaignArg, mapArg] = mockMassCureWounds.mock.calls[0]
+      expect(spellArg).toBe(input)
       expect(ctxArg).toEqual({ slotLevel: 5, metamagicHeighten: false })
       expect(statsArg).toBe(services.playerStats)
       expect(campaignArg).toBe('test-campaign')
       expect(mapArg).toBe('test-map')
-      // Chain short-circuits: later members stay untouched on a name match.
-      expect(massHW.triggerMassHealingWord).not.toHaveBeenCalled()
-      expect(poh.triggerPrayerOfHealing).not.toHaveBeenCalled()
-      expect(falseLife.triggerFalseLife).not.toHaveBeenCalled()
-      // Forwarder-vs-producer (#1335): the hub never rolls, never heals directly,
-      // and never reads HP keys even though the disk row carries heal_at_slot_level.
+      // Chain short-circuits: the sibling False Life arm stays untouched.
+      expect(mockFalseLife).not.toHaveBeenCalled()
+      // Forwarder-vs-producer (#1335/#1455): the hub never rolls, never heals
+      // directly, and never reads HP keys even though the disk row carries
+      // heal_at_slot_level.
       expect(dice.rollExpression).not.toHaveBeenCalled()
       expect(dice.rollExpressionMaximized).not.toHaveBeenCalled()
       expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled()
       expect(hpReads()).toEqual([])
-      // Swallow contract (:334 + :75): handled early return carries undefined.
+      // Swallow contract: the consumed lane resolves undefined (:1017 merge).
       expect(result).toBeUndefined()
-      // CLA-389 (:718-720): the swallowed lane still pays post-cast triggers, after the forward.
-      expect(rider.triggerPostCastRiderSaves).toHaveBeenCalledTimes(1)
-      expect(wildMagic.triggerWildMagicSurge).toHaveBeenCalledTimes(1)
-      expect(massCW.triggerMassCureWounds.mock.invocationCallOrder[0])
-        .toBeLessThan(wildMagic.triggerWildMagicSurge.mock.invocationCallOrder[0])
+      // CLA-389 (:1017): the swallowed lane still pays post-cast triggers, after the forward.
+      expect(mockPostCastRiderSaves).toHaveBeenCalledTimes(1)
+      expect(mockWildMagicSurge).toHaveBeenCalledTimes(1)
+      expect(mockMassCureWounds.mock.invocationCallOrder[0])
+        .toBeLessThan(mockWildMagicSurge.mock.invocationCallOrder[0])
+
+      // The name gate is case-insensitive: an all-caps cast still routes
+      // through the same arm and forwards the ORIGINAL object.
+      const upper = { ...MASS_CURE_WOUNDS, name: 'MASS CURE WOUNDS' }
+      const upperResult = await executeSpellCast(upper, { slotLevel: 5 }, services)
+      expect(mockMassCureWounds).toHaveBeenCalledTimes(2)
+      expect(mockMassCureWounds.mock.calls[1][0]).toBe(upper)
+      expect(upperResult).toBeUndefined()
     })
 
-    it('routes disk False Life (:332) to triggerFalseLife only — the temp-HP ladder is never rolled at the hub (#1361 forwarder)', async () => {
-      const falseLife = await import('../../../features/falseLifeService.js')
-      const massCW = await import('../../../features/massCureWoundsService.js')
-      const dice = await import('../../../../dice/diceRoller.js')
-
+    it('routes disk False Life (:440 arm) to triggerFalseLife only — the temp-HP ladder is never rolled at the hub (#1361 forwarder)', async () => {
       const services = makeServices()
+      const input = { ...FALSE_LIFE }
 
-      const result = await executeSpellCast({ ...FALSE_LIFE }, { slotLevel: 1 }, services)
+      const result = await executeSpellCast(input, { slotLevel: 1 }, services)
 
-      expect(falseLife.triggerFalseLife).toHaveBeenCalledTimes(1)
-      const [spellArg, ctxArg, statsArg, campaignArg, mapArg] = falseLife.triggerFalseLife.mock.calls[0]
-      expect(spellArg.name).toBe('False Life')
+      expect(mockFalseLife).toHaveBeenCalledTimes(1)
+      const [spellArg, ctxArg, statsArg, campaignArg, mapArg] = mockFalseLife.mock.calls[0]
+      expect(spellArg).toBe(input)
       expect(ctxArg).toEqual({ slotLevel: 1, metamagicHeighten: false })
       expect(statsArg).toBe(services.playerStats)
       expect(campaignArg).toBe('test-campaign')
       expect(mapArg).toBe('test-map')
-      expect(massCW.triggerMassCureWounds).not.toHaveBeenCalled()
+      expect(mockMassCureWounds).not.toHaveBeenCalled()
       expect(dice.rollExpression).not.toHaveBeenCalled()
+      expect(dice.rollExpressionMaximized).not.toHaveBeenCalled()
       expect(hpReads()).toEqual([])
       expect(result).toBeUndefined()
+      // CLA-389: the swallowed lane still pays post-cast triggers, after the forward.
+      expect(mockPostCastRiderSaves).toHaveBeenCalledTimes(1)
+      expect(mockWildMagicSurge).toHaveBeenCalledTimes(1)
+      expect(mockFalseLife.mock.invocationCallOrder[0])
+        .toBeLessThan(mockWildMagicSurge.mock.invocationCallOrder[0])
     })
 
-    it('lowercases the name guard (:414) — "MASS CURE WOUNDS" in any case still routes through :329', async () => {
-      const massCW = await import('../../../features/massCureWoundsService.js')
+    it('#710-era hijack census: disk Mass Healing Word / Prayer of Healing rows carry automation.type WITHOUT effects and are consumed by the handleGenericAutomation arm (index.js:985) BEFORE the mass-heal chain — the heal feature triggers never run, the hub rolls no dice, and the consumed lane resolves undefined', async () => {
+      for (const [row, slotLevel, featureTrigger] of [
+        [MASS_HEALING_WORD, 3, mockMassHealingWord],
+        [PRAYER_OF_HEALING, 2, mockPrayerOfHealing],
+      ]) {
+        const services = makeServices()
+        const input = { ...row }
 
-      const services = makeServices()
-      const upper = { ...MASS_CURE_WOUNDS, name: 'MASS CURE WOUNDS' }
+        const result = await executeSpellCast(input, { slotLevel }, services)
 
-      const result = await executeSpellCast(upper, { slotLevel: 5 }, services)
+        expect(mockExecuteHandler).toHaveBeenCalledTimes(1)
+        const envelope = mockExecuteHandler.mock.calls[0][0]
+        expect(envelope.spell).toBe(input)
+        expect(envelope.automation).toBe(input.automation)
+        expect(featureTrigger).not.toHaveBeenCalled()
+        expect(dice.rollExpression).not.toHaveBeenCalled()
+        expect(result).toBeUndefined()
 
-      expect(massCW.triggerMassCureWounds).toHaveBeenCalledTimes(1)
-      expect(massCW.triggerMassCureWounds.mock.calls[0][0]).toBe(upper)
-      expect(result).toBeUndefined()
-    })
-
-    it('#710 hijack census: disk Mass Healing Word and Prayer of Healing rows carry automation.type and are consumed by handleGenericAutomation BEFORE :330/:331 — the feature triggers never run and the hub rolls no dice', async () => {
-      const { executeHandler } = await import('../../../../automation/index.js')
-      const massHW = await import('../../../features/massHealingWordService.js')
-      const poh = await import('../../../features/prayerOfHealingService.js')
-      const dice = await import('../../../../dice/diceRoller.js')
-
-      const services = makeServices()
-
-      const mHW = { ...MASS_HEALING_WORD }
-      const r1 = await executeSpellCast(mHW, { slotLevel: 3 }, services)
-
-      expect(executeHandler).toHaveBeenCalledTimes(1)
-      expect(executeHandler.mock.calls[0][0].automation).toBe(mHW.automation)
-      expect(executeHandler.mock.calls[0][0].spell).toBe(mHW)
-      expect(massHW.triggerMassHealingWord).not.toHaveBeenCalled()
-
-      vi.clearAllMocks()
-      vi.mocked(damageUtils.getCombatContext).mockResolvedValue(null)
-
-      const pOH = { ...PRAYER_OF_HEALING }
-      const r2 = await executeSpellCast(pOH, { slotLevel: 2 }, services)
-
-      expect(executeHandler).toHaveBeenCalledTimes(1)
-      expect(executeHandler.mock.calls[0][0].automation).toBe(pOH.automation)
-      expect(poh.triggerPrayerOfHealing).not.toHaveBeenCalled()
-      expect(dice.rollExpression).not.toHaveBeenCalled()
-      expect(r1).toBeUndefined()
-      expect(r2).toBeUndefined()
+        vi.clearAllMocks()
+        vi.mocked(damageUtils.getCombatContext).mockResolvedValue(null)
+      }
     })
   })
 
   // ------------------------------------------------------------------
   // Special-vs-hub boundary: a generic heal row misses every guard
   // ------------------------------------------------------------------
-  describe('boundary — generic heal rows reach runGenericHealPath (:337)', () => {
-    it('Cure Wounds misses all four name guards and the hub PRODUCES the heal: rolls the MOD-folded expression once and returns the full generic result (#1455 compute-vs-forward)', async () => {
-      const massCW = await import('../../../features/massCureWoundsService.js')
-      const massHW = await import('../../../features/massHealingWordService.js')
-      const poh = await import('../../../features/prayerOfHealingService.js')
-      const falseLife = await import('../../../features/falseLifeService.js')
-      const dice = await import('../../../../dice/diceRoller.js')
-
+  describe('boundary — generic heal rows reach runGenericHealPath (:445)', () => {
+    it('Cure Wounds misses both heal-chain guards and the hub PRODUCES the heal: rolls the MOD-folded expression once, reads both HP keys, and returns the full generic result (#1335/#1455 compute-vs-forward)', async () => {
       const services = makeServices()
 
       const result = await executeSpellCast({ ...CURE_WOUNDS }, { slotLevel: 1 }, services)
 
-      expect(massCW.triggerMassCureWounds).not.toHaveBeenCalled()
-      expect(massHW.triggerMassHealingWord).not.toHaveBeenCalled()
-      expect(poh.triggerPrayerOfHealing).not.toHaveBeenCalled()
-      expect(falseLife.triggerFalseLife).not.toHaveBeenCalled()
+      // Both remaining heal-chain guards decline the generic row.
+      expect(mockMassCureWounds).not.toHaveBeenCalled()
+      expect(mockFalseLife).not.toHaveBeenCalled()
 
-      // '1d8 + MOD' folds the caster's +5 INT modifier at :406.
+      // '1d8 + MOD' folds the caster's +5 INT modifier at the generic lane.
       expect(dice.rollExpression).toHaveBeenCalledTimes(1)
       expect(dice.rollExpression.mock.calls[0][0]).toBe('1d8 + 5')
 
-      // HP census #1367: currentHitPoints is read on this generic lane (maxHp 100,
-      // currentHp 30 -> actualHeal = min(10, 70) = 10).
-      expect(hpReads().map(c => c[1])).toEqual(['hitPoints', 'currentHitPoints'])
+      // HP census #1367: the generic producer lane reads BOTH HP keys
+      // (maxHp 100, currentHp 30 -> actualHeal = min(10, 70) = 10);
+      // the forwarders above read neither.
+      expect(new Set(hpReads().map(c => c[1]))).toEqual(new Set(['hitPoints', 'currentHitPoints']))
 
       // Combat-summary forwarding lives downstream of the hub roll.
       expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled()
@@ -571,10 +574,10 @@ describe('executeSpellCast — AoE-heal special chain (index.js :328-332, #1459)
   })
 
   // ------------------------------------------------------------------
-  // lookupFullSpell (:170) — URL-aware, skip-on-AoE, graceful on reject
+  // lookupFullSpell (:213-232) — URL-aware, skip-on-AoE, graceful on reject
   // ------------------------------------------------------------------
-  describe('spell lookup (:170)', () => {
-    it('skips lookup for rows carrying area_of_effect and picks the URL by ruleset (:175)', async () => {
+  describe('spell lookup (:213-232)', () => {
+    it('skips lookup for rows carrying area_of_effect and picks the URL by ruleset (:215/:218)', async () => {
       // Mass Cure Wounds disk row has area_of_effect -> no fetch at all.
       await executeSpellCast({ ...MASS_CURE_WOUNDS }, { slotLevel: 5 }, makeServices())
       expect(fetchStub).not.toHaveBeenCalled()
@@ -590,7 +593,6 @@ describe('executeSpellCast — AoE-heal special chain (index.js :328-332, #1459)
     })
 
     it('logs the exact lookup-failure line and still forwards the cast when fetch rejects', async () => {
-      const falseLife = await import('../../../features/falseLifeService.js')
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
       const boom = new Error('network down')
       fetchStub.mockRejectedValue(boom)
@@ -603,96 +605,119 @@ describe('executeSpellCast — AoE-heal special chain (index.js :328-332, #1459)
         'False Life',
         boom,
       )
-      expect(falseLife.triggerFalseLife).toHaveBeenCalledTimes(1)
-      expect(falseLife.triggerFalseLife.mock.calls[0][0].name).toBe('False Life')
+      expect(mockFalseLife).toHaveBeenCalledTimes(1)
+      expect(mockFalseLife.mock.calls[0][0].name).toBe('False Life')
     })
   })
 
   // ------------------------------------------------------------------
-  // Damage-formula riders wired at the hub (:735-742) — lane-residual
-  // unique coverage (no damageCalculation module lane exists for these)
+  // Damage-rider hub seams (index.js :1032-:1033) — lane-residual wiring
   // ------------------------------------------------------------------
-  describe('damage-formula rider wiring (:735-742)', () => {
-    it('Blessed Strikes folds the WIS modifier onto the save cantrip formula exactly once', async () => {
-      const dice = await import('../../../../dice/diceRoller.js')
+  describe('damage-rider hub seams (:1032-:1033) — lane-residual wiring', () => {
+    // The pure computes are owned by damageCalculation.test.js (Blessed
+    // Strikes :210-260, Radiant Soul :279-304); the hub's 2->3 overchannel
+    // write census + save-path context bytes are owned by
+    // spellCastService.test.js 'overchannel (via hub)'. This table pins that
+    // the hub seams actually CALL the computers on the executeSpellCast lane
+    // and that the folded formula reaches the roller AND rollDamage.
 
-      const services = makeServices({
-        playerStats: makePlayerStats({
+    const riderRows = [
+      {
+        label: 'Blessed Strikes folds the WIS modifier onto the save-cantrip formula exactly once',
+        makeStats: () => makePlayerStats({
           automation: {
             passives: [],
             actions: [{ type: 'damage_bonus', name: 'Blessed Strikes', options: ['Spellcasting'] }],
           },
           abilities: [{ name: 'Intelligence', bonus: 5 }, { name: 'Wisdom', bonus: 3 }],
         }),
-      })
-
-      await executeSpellCast({ ...SACRED_FLAME }, { slotLevel: 0 }, services)
-
-      expect(dice.rollExpression).toHaveBeenCalledTimes(1)
-      expect(dice.rollExpression.mock.calls[0][0]).toBe('1d8 + 3 [Blessed Strikes]')
-      expect(services.rollDamage.mock.calls[0][0].formula).toBe('1d8 + 3 [Blessed Strikes]')
-    })
-
-    it('Radiant Soul folds the CHA modifier onto a Radiant save spell exactly once', async () => {
-      const dice = await import('../../../../dice/diceRoller.js')
-
-      const services = makeServices({
-        playerStats: makePlayerStats({
+        formula: '1d8 + 3 [Blessed Strikes]',
+      },
+      {
+        label: 'Radiant Soul folds the CHA modifier onto a Radiant save spell exactly once',
+        makeStats: () => makePlayerStats({
           automation: {
             passives: [{ type: 'radiant_soul', hasAutomation: true, damageTypes: ['Radiant'] }],
           },
           abilities: [{ name: 'Intelligence', bonus: 5 }, { name: 'Charisma', bonus: 4 }],
         }),
+        formula: '1d8 + 4 [Radiant Soul]',
+      },
+    ]
+
+    for (const row of riderRows) {
+      it(row.label, async () => {
+        const services = makeServices({ playerStats: row.makeStats() })
+
+        await executeSpellCast({ ...SACRED_FLAME }, { slotLevel: 0 }, services)
+
+        expect(dice.rollExpression).toHaveBeenCalledTimes(1)
+        expect(dice.rollExpression.mock.calls[0][0]).toBe(row.formula)
+        expect(services.rollDamage.mock.calls[0][0].formula).toBe(row.formula)
       })
-
-      await executeSpellCast({ ...SACRED_FLAME }, { slotLevel: 0 }, services)
-
-      expect(dice.rollExpression).toHaveBeenCalledTimes(1)
-      expect(dice.rollExpression.mock.calls[0][0]).toBe('1d8 + 4 [Radiant Soul]')
-      expect(services.rollDamage.mock.calls[0][0].formula).toBe('1d8 + 4 [Radiant Soul]')
-    })
-
-    it('Overchannel at slot 2 maximizes the formula and stamps the use-count once (:742, damageCalculation.js:116-124)', async () => {
-      const dice = await import('../../../../dice/diceRoller.js')
-
-      const services = makeServices({
-        playerStats: makePlayerStats({
-          automation: { passives: [{ type: 'overchannel' }] },
-        }),
-      })
-
-      await executeSpellCast({ ...HEAT_METAL }, { slotLevel: 2, overchannel: true }, services)
-
-      expect(dice.rollExpressionMaximized).toHaveBeenCalledTimes(1)
-      expect(dice.rollExpressionMaximized.mock.calls[0][0]).toBe('2d8 [Overchannel Maximize]')
-      expect(dice.rollExpression).not.toHaveBeenCalled()
-      expect(runtime.setRuntimeValue).toHaveBeenCalledWith('TestWizard', 'Overchannel_useCount', 1, 'test-campaign')
-      expect(services.rollDamage.mock.calls[0][0].formula).toBe('2d8 [Overchannel Maximize]')
-      expect(services.rollDamage.mock.calls[0][0].total).toBe(24)
-    })
-
-    it('Overchannel above slot 5 stays inactive — plain roll, no use-count write', async () => {
-      const dice = await import('../../../../dice/diceRoller.js')
-
-      const services = makeServices({
-        playerStats: makePlayerStats({
-          automation: { passives: [{ type: 'overchannel' }] },
-        }),
-      })
-
-      await executeSpellCast({ ...HEAT_METAL }, { slotLevel: 7, overchannel: true }, services)
-
-      expect(dice.rollExpressionMaximized).not.toHaveBeenCalled()
-      expect(dice.rollExpression).toHaveBeenCalledTimes(1)
-      expect(dice.rollExpression.mock.calls[0][0]).toBe('2d8')
-      expect(runtime.setRuntimeValue.mock.calls.filter(c => c[1] === 'Overchannel_useCount')).toEqual([])
-    })
+    }
   })
 
   // ------------------------------------------------------------------
-  // Psychic Spells component reduction (:159-167, applied :686)
+  // Overchannel hub seam (index.js :1039) — armed vs above-slot-5 deny
   // ------------------------------------------------------------------
-  describe('Psychic Spells component reduction (:159-167)', () => {
+  describe('Overchannel hub seam (:1039) — armed vs above-slot-5 deny', () => {
+    // Roller arithmetic + deny table: damageCalculation.test.js:355-380. The
+    // hub 2->3 write census + context bytes: spellCastService.test.js
+    // 'overchannel (via hub)', which cites this seam for the roller formula,
+    // the 0->1 write and the plain-roll denial pinned below. Production
+    // callers stamp level=slotLevel on the cast (useActionSpellMetamagic.js),
+    // so the rows stamp it too — resolveCastDamage reads spell.level, NOT
+    // metaCtx.slotLevel (index.js:69); the overchannel gate itself reads
+    // metaCtx.slotLevel (damageCalculation.js:172).
+
+    const overchannelRows = [
+      {
+        label: 'slot 2 — maximizes the formula, plain roll inert, stamps the 0->1 use-count exactly once',
+        spell: { ...HEAT_METAL, level: 2 },
+        metaCtx: { slotLevel: 2, overchannel: true },
+        maximized: true,
+        formula: '2d8 [Overchannel Maximize]',
+      },
+      {
+        label: 'slot 7 — stays inactive: plain roll at the slot-tier formula, no maximize, no use-count write',
+        spell: { ...HEAT_METAL, level: 7 },
+        metaCtx: { slotLevel: 7, overchannel: true },
+        maximized: false,
+        formula: '7d8',
+      },
+    ]
+
+    for (const row of overchannelRows) {
+      it(row.label, async () => {
+        const services = makeServices({
+          playerStats: makePlayerStats({ automation: { passives: [{ type: 'overchannel' }] } }),
+        })
+
+        await executeSpellCast({ ...row.spell }, row.metaCtx, services)
+
+        const useCountWrites = runtime.setRuntimeValue.mock.calls.filter(c => c[1] === 'Overchannel_useCount')
+        expect(services.rollDamage.mock.calls[0][0].formula).toBe(row.formula)
+        if (row.maximized) {
+          expect(dice.rollExpressionMaximized).toHaveBeenCalledTimes(1)
+          expect(dice.rollExpressionMaximized.mock.calls[0][0]).toBe(row.formula)
+          expect(dice.rollExpression).not.toHaveBeenCalled()
+          expect(useCountWrites).toEqual([['TestWizard', 'Overchannel_useCount', 1, 'test-campaign']])
+          expect(services.rollDamage.mock.calls[0][0].total).toBe(24)
+        } else {
+          expect(dice.rollExpressionMaximized).not.toHaveBeenCalled()
+          expect(dice.rollExpression).toHaveBeenCalledTimes(1)
+          expect(dice.rollExpression.mock.calls[0][0]).toBe(row.formula)
+          expect(useCountWrites).toEqual([])
+        }
+      })
+    }
+  })
+
+  // ------------------------------------------------------------------
+  // Psychic Spells component reduction (index.js :202-210, applied :939)
+  // ------------------------------------------------------------------
+  describe('Psychic Spells component reduction (:202-210, applied :939)', () => {
     it('strips reduced components from matching schools only — Enchantment emptied, Evocation control untouched', async () => {
       const psychicPassive = {
         name: 'Psychic Spells',

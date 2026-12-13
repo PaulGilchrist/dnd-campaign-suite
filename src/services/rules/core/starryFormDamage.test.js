@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect } from 'vitest';
 import classes2024 from '../../../../public/data/2024/classes.json' with { type: 'json' };
 import { buildStarryFormLuminousArrow } from './starryFormDamage.js';
@@ -34,12 +34,7 @@ describe('buildStarryFormLuminousArrow', () => {
     expect(result.hitBonusFormula).toBe('To Hit Bonus = Wisdom Modifier (3) + Proficiency (4)');
     expect(result.damageType).toBe('Radiant');
     expect(result.actionType).toBe('Bonus Action');
-    // fix#351(a)(ii) disk-law range pin (#1348 flip of the old honest 120_ft
-    // mismatch pin): disk canon public/data/2024/classes.json 'Starry Form'
-    // BY-name — "targets one creature within 60 feet of yourself" — is now the
-    // emitted constant. The twin pin in
-    // attackCalc2024-special-attacks.test.js flipped the same pass.
-    expect(result.range).toBe('60_ft');
+    // range is pinned by the disk-law test below (derived from classes.json).
   });
 
   it('scales the die at Twinkling Constellations: 1d8 below lv10, 2d8 at lv10+', () => {
@@ -66,7 +61,11 @@ describe('buildStarryFormLuminousArrow', () => {
     expect(buffed.autoDamageFormula).toBe('2d8+5');
     expect(buffed.damageFormula).toBe('Damage Formula = 2d8 + Wisdom Modifier (5)');
 
-    // Negative modifiers compose literally (rules-legal: 1d8-1 style damage).
+    // Honest pin: a negative modifier composes literally as "2d8+-1" — and the
+    // dice engine's parseExpression regex REJECTS "+-" collisions (verified:
+    // "2d8-1" parses, "2d8+-1" does not), so this formula is unrollable.
+    // summonSpiritHandler.normalizeSigns is the precedent fix shape; pin the
+    // raw output here until the source folds double signs.
     const cursed = buildStarryFormLuminousArrow(
       makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: -1 }] }),
       ARCHER_BUFF,
@@ -107,11 +106,10 @@ describe('buildStarryFormLuminousArrow', () => {
     expect(result.range).toBe(`${diskFeet}_ft`);   // module range follows disk, token-folded
   });
 
-  it('fix#351(a)(i) abilities-absent degrades to +0 instead of throwing (Archer buff active, abilities key missing)', () => {
-    // The defect shape: Starry-Form-Archer is active AND the stats object has
-    // NO abilities key at all — the old bare playerStats.abilities.find threw a
-    // TypeError mid-attack-build. The ?? [] degrade (file sibling :2 idiom)
-    // must produce a lawful plain-damage arrow instead.
+  it('fix#351(a)(i) abilities key absent degrades to +0 instead of throwing', () => {
+    // The defect shape: Archer active AND the stats object has NO abilities
+    // key — a bare playerStats.abilities.find threw a TypeError mid-attack-
+    // build; the ?? [] degrade must produce a lawful plain-damage arrow.
     const { abilities, ...noAbilities } = makePlayerStats();
     expect(abilities).toBeTruthy(); // fixture sanity: the key existed before deletion
 
@@ -121,7 +119,6 @@ describe('buildStarryFormLuminousArrow', () => {
     expect(result.damage).toBe('2d8+0');           // wisMod degrades to 0
     expect(result.autoDamageFormula).toBe('2d8+0');
     expect(result.damageFormula).toBe('Damage Formula = 2d8 + Wisdom Modifier (0)');
-    expect(result.range).toBe('60_ft');
 
     // A missing key and an empty array behave identically (both ?? []-degrade).
     expect(buildStarryFormLuminousArrow({ ...noAbilities, abilities: [] }, ARCHER_BUFF).damage).toBe('2d8+0');

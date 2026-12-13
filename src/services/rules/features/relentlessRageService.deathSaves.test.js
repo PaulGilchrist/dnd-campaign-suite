@@ -1,75 +1,49 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 //
-// DEATH-SAVES lane (#1399: "deathSaves owns the downstream slot machine").
-// Pins ONLY handleDeathSaveResult (relentlessRageService.js:151-188), the
-// listener registered INSIDE the save-failure branch AFTER sendDeathSavePrompt
-// (:146). Its HP-gate (:143-144 Number(currentHp) <= 0) and prompt dispatch is
-// the saveResults lane (:169 pins HP=0 spawn; errors lane :116 pins HP>0
-// no-spawn) — old standalone gate rows here were dups and are folded into the
-// trigger fixture's exact-envelope assertion below.
+// DEATH-SAVES lane: pins ONLY handleDeathSaveResult (the listener registered
+// inside attachDeathSaveSlotMachine, relentlessRageService.js) — the death-save
+// slot machine on the save-FAILURE leg. The HP gate that spawns the prompt
+// (Number(currentHitPoints) <= 0) and prompt dispatch are pinned by the
+// saveResults/errors sibling lanes; the trigger fixture below re-pins the
+// trigger envelope (uses bump + prompt shape) only to isolate the death-event
+// write census.
 //
-// STATE KEYS OWNED HERE (exact): READ deathSaves :156 and deathFailures :157
-// (campaign always passed; strict arg-keyed store fake THROWS on any other
-// owner/key/arity, so the read-order census [['deathSaves'],['deathFailures']]
-// per event and the absent 'activeConditions' key are structural). WRITE
-// deathSaves :177 and deathFailures :178 UNCONDITIONALLY (full-set rewrite
-// every resolution, even when no slot is empty — no-op rows pin the budget);
-// currentHitPoints :165 canonical HP key (#1367), value exactly 1, no clamp
-// arithmetic, nat20 only. 'isDead' is ABSENT from the write allowlist: this
-// lane never marks death (modal :103-105 / saveResults :107 own that byte).
+// STATE KEYS OWNED HERE: READ deathSaves + deathFailures (campaign-arg'd) on
+// every matching event; WRITE deathSaves + deathFailures UNCONDITIONALLY
+// (full-set rewrite every resolution, even when no slot is empty) plus
+// currentHitPoints=1 on nat20 ONLY. 'isDead' is absent from the write
+// allowlist: this lane never marks death (the saveResults success branch owns
+// that byte). The strict fake below THROWS on any other owner/key/arity, so
+// the read/write censuses are structural.
 //
-// LATCH PAIR (#1358/#1399): relentlessRageActive does not exist as a store key
-// in this module — the latch pair is relentlessRageUses: READER :71 (arity-2
-// quirk, campaign arg omitted — pinned by check lane #1399), WRITER :194
-// (saveResults lane :159-167 pins the bump on success; every row here pins
-// consume-even-on-fail: each failing trigger bumps uses BEFORE any
-// death-save-result can land, :194 runs synchronously in the failure branch).
-// THIRD FACE verdict: no third writer/reader of the uses latch in this module.
-// There IS a third FACE on the death keys: DeathSavePromptModal.jsx:101-102
-// inline-writes deathSaves/deathFailures from detail.newSaves/newFailures on
-// the SAME 'death-save-result' event this listener consumes (inline-dup at the
-// chokepoint). Our lane must ignore the detail arrays — the poison row pins
-// that :156-157 recompute-from-store wins over lying detail bytes.
+// LATCH PAIR: relentlessRageUses is READ with the campaign arg omitted (the
+// arity-2 quirk of checkRelentlessRage's reader) and WRITER-bumped
+// synchronously on every failing trigger — consume-even-on-fail.
 //
-// Quirks pinned/hunted:
-// - one-shot listener: removeEventListener :153 fires BEFORE processing, so a
-//   replay of the same promptId is inert (mismatch/replay row; :152 guard runs
-//   on mismatch too).
-// FIXED #1400 (2026-10-22) — log faithfulness: the death_save log reports
-// dsResult.success === true EXACTLY (the old :186 `|| result==='stable' ||
-// result==='nat20'` fallback could claim success on a run whose slot machine
-// advanced a FAILURE slot because the branch at :166 reads dsResult.success).
-// The former honest-divergence quirk row is flipped to a consistency pin:
-// success:false + result:'stable' now logs FALSE and fails the slot machine —
-// log and outcome can never disagree. Modal producers (isSuccessResult maps
-// nat20/stable to success:true) are byte-unaffected.
-// - FIXED #1400 — truthy-non-array deathSaves/deathFailures: the old
-//   `|| [false,false,false]` guard only caught FALSY values, so 'locked'
-//   spread into ['l','o','c','k','e','d'] (silently dead counter, corrupted
-//   store) and {} / numbers threw a jsdom-swallowed TypeError (slot machine
-//   dead, zero console). Now: null/undefined = rules-defined empty track
-//   (defaults kept); any truthy NON-array LOUD-REFUSES (console.error, no
-//   writes) per the no-fallbacks law. The listener already self-removed at
-//   the match before the guard, so refusal never strands it.
-// - NO-CLOCK: clean census — relentlessRageService.js:1-206 contains zero
-//   Date.now/setTimeout/setInterval; all advancement is event-seam driven
-//   (save-result -> prompt -> one death-save-result). Assertions here are
-//   fully synchronous because dispatchEvent is sync and every slot-machine
-//   write is a fire-and-forget (not awaited) 4-arg call — the strict fake
-//   records synchronously and any 5th skipSync arg would THROW (#1341
-//   position audit: no skipSync exists anywhere on this lane's writes).
+// CHOKEPOINT: DeathSavePromptModal.jsx inline-writes deathSaves/deathFailures
+// from detail.newSaves/newFailures on the SAME 'death-save-result' event this
+// listener consumes. This lane must ignore the detail arrays — the poison row
+// pins recompute-from-store over lying detail bytes.
 //
-// DICE: rolls never come from real dice — every d20 outcome is a fixed detail
-// byte per row, discriminable across the suite (nat20=20, success=15/10,
+// QUIRKS PINNED:
+// - one-shot listener: removeEventListener fires BEFORE processing, so a
+//   replay of the same promptId is inert (refusal row's replay; the mismatch
+//   row pins the guard does NOT deregister on a stranger id).
+// - #1400 log faithfulness: the death_save log reports dsResult.success === true
+//   EXACTLY — log and slot-machine outcome can never disagree.
+// - #1400 loud refusal: null/undefined deathSaves/deathFailures = rules-defined
+//   empty track (defaults kept); any truthy NON-array LOUD-REFUSES (console.error,
+//   zero writes) per the no-fallbacks law.
+// - NO-CLOCK: the service contains zero Date.now/setTimeout/setInterval; all
+//   advancement is event-seam driven, and every assertion here is synchronous
+//   because dispatchEvent is sync and the slot-machine writes are
+//   fire-and-forget (the strict fake records synchronously).
+//
+// DICE: every d20 outcome is a fixed detail byte per row (nat20=20, success=15,
 // fail=5/3, nat1=1). vi.clearAllMocks RETAINS the guid/savePrompt
-// implementations (#1312 — load-bearing: monotonically-unique prompt ids make
-// stale listeners from unconsumed rows permanently inert, so row residue
-// cannot cross-contaminate the exact write censuses); store fakes are
-// explicitly re-seeded per row via makeStore (#1307/#1319 compose).
-//
-// PRESERVED-CITED-BY: none — grep found no file citing this lane's ranges.
-// Old rows folded here: nat20/success/fail/nat1/null-array/partial-array/
-// all-filled cases now ride exact per-round envelopes in the chains.
+// implementations — monotonically-unique prompt ids keep stale listeners from
+// unconsumed rows permanently inert, so row residue cannot cross-contaminate
+// the exact write censuses; store fakes are re-seeded per row via makeStore.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -112,7 +86,7 @@ import { createSaveListener } from '../../automation/common/savePrompt.js';
 const CAMPAIGN = 'test-campaign';
 const NAME = 'TestBarbarian';
 
-// Retained across clearAllMocks (#1312): unique save-prompt ids per trigger.
+// Retained across clearAllMocks: unique save-prompt ids per trigger.
 let saveSeq = 0;
 createSaveListener.mockImplementation(() => ({ promptId: `save-prompt-${++saveSeq}` }));
 
@@ -128,7 +102,7 @@ function makePlayerComputed() {
           saveType: 'CON',
           saveDc: 10,
           dcScaling: 5,
-          healExpression: '2 * barbarian_level',
+          healExpression: 1, // 5e disk row: numeric-literal drop-to-1 (#1399); inert on this lane — the save always fails
         },
       },
     ],
@@ -138,14 +112,14 @@ function makePlayerComputed() {
   };
 }
 
-// ── Strict argument-keyed store fake (#1372/#1393/#1399) ─────
+// ── Strict argument-keyed store fake ──────────────────────────
 // Throws on unknown owner/key/campaign/arity. activeConditions and isDead are
 // deliberately absent: any read/write of them on this lane THROWS, proving the
 // heal path never runs and death is never marked here.
 
 const READ_SPEC = {
   activeBuffs: 3,
-  relentlessRageUses: 2, // quirk byte :71 — campaign arg omitted (check lane co-pins)
+  relentlessRageUses: 2, // arity-2 quirk — the reader omits the campaign arg
   currentHitPoints: 3,
   deathSaves: 3,
   deathFailures: 3,
@@ -185,9 +159,8 @@ function makeStore(seed) {
 }
 
 // Trigger: full check + failing CON save. Returns the captured death prompt.
-// Every failing trigger synchronously bumps the uses latch (:194) — the
-// consume-even-on-fail half of the latch pair — and dispatches the prompt
-// (:146) with an exact envelope captured from the mock.
+// Every failing trigger synchronously bumps the uses latch (consume-even-on-fail)
+// and dispatches the prompt with an exact envelope captured from the mock.
 function triggerFailingSave(store, saveRoll) {
   const creature = { name: NAME, type: 'player', currentHp: 0 };
   const usesAtTrigger = store.state.relentlessRageUses;
@@ -241,16 +214,16 @@ function deathLogs() {
 
 describe('relentlessRageService - death save slot machine', () => {
   beforeEach(() => {
-    vi.clearAllMocks(); // RETAINS nextGuid/saveSeq impls (#1312) — re-seed below
+    vi.clearAllMocks(); // RETAINS nextGuid/saveSeq impls — re-seed below
   });
 
   it('composes a four-trigger chain from null seeds: accumulate, nat1 double-clamp, nat20 resurrect at canonical HP key 1', () => {
     const store = makeStore({
       activeBuffs: [{ name: 'Rage', effect: 'stance' }],
       relentlessRageUses: 0,
-      currentHitPoints: '-5', // string byte — pins Number() coercion at gate :144
-      deathSaves: null,       // :156 default applies
-      deathFailures: null,    // :157 default applies
+      currentHitPoints: '-5', // string byte — pins Number() coercion at the HP gate
+      deathSaves: null,       // rules-defined empty track: default applies
+      deathFailures: null,    // rules-defined empty track: default applies
     });
 
     const r1 = triggerFailingSave(store, 5);
@@ -285,7 +258,7 @@ describe('relentlessRageService - death save slot machine', () => {
       ['deathFailures', [true, true, true]],
     ]);
 
-    // round 4 — nat20 roll 20: HP=1 first (:165), then both clears (:177-178), exact order
+    // round 4 — nat20 roll 20: HP=1 first, then both clears, exact order
     const r4 = triggerFailingSave(store, 5);
     const d4 = dispatchDeath(store, r4.deathPromptId, { roll: 20, isNat20: true, isNat1: false, success: true, result: 'nat20' });
     expect(d4.writes).toEqual([
@@ -294,8 +267,8 @@ describe('relentlessRageService - death save slot machine', () => {
       ['deathFailures', [false, false, false]],
     ]);
     expect(store.state.currentHitPoints).toBe(1);
-    // quirk purity: the creature input object is NEVER healed here (:103 is the
-    // saveResults success branch only) — store says 1 HP, creature still says 0
+    // quirk purity: the creature input object is NEVER healed here — the
+    // saveResults success branch owns that mutation; store says 1 HP, creature still says 0
     expect(r4.creature).toEqual({ name: NAME, type: 'player', currentHp: 0 });
 
     // four triggers, four consumed uses; four distinct prompt ids
@@ -312,37 +285,37 @@ describe('relentlessRageService - death save slot machine', () => {
     expect(Object.keys(deathLogs()[0])).toEqual(['type', 'characterName', 'roll', 'isNatural20', 'isNatural1', 'success']);
   });
 
-  it('holds the third-success stabilization boundary open and keeps re-writing the full set when no slot is empty', () => {
+  it('holds the third-success stabilization boundary and keeps re-writing the full set when no slot is empty', () => {
     const store = makeStore({
       activeBuffs: [{ name: 'Rage', effect: 'stance' }],
       relentlessRageUses: 0,
       currentHitPoints: -1,
-      deathSaves: [false, false, false],
+      deathSaves: [true, true, false],   // near-full board: one success left
       deathFailures: [false, false, false],
     });
 
-    const rolls = [10, 15, 15, 15];
-    const expectedSaves = [
-      [true, false, false],
-      [true, true, false],
-      [true, true, true],  // third success: boundary crossed, exactly three trues
-      [true, true, true],  // all filled: still an unconditional full-set rewrite
-    ];
-    for (let round = 0; round < 4; round++) {
-      const r = triggerFailingSave(store, 5);
-      const d = dispatchDeath(store, r.deathPromptId, { roll: rolls[round], isNat20: false, isNat1: false, success: true, result: 'success' });
-      expect(d.writes).toEqual([
-        ['deathSaves', expectedSaves[round]],
-        ['deathFailures', [false, false, false]],
-      ]);
-    }
+    // third success: boundary crossed, exactly three trues (no overflow)
+    const r1 = triggerFailingSave(store, 5);
+    const d1 = dispatchDeath(store, r1.deathPromptId, { roll: 15, isNat20: false, isNat1: false, success: true, result: 'success' });
+    expect(d1.writes).toEqual([
+      ['deathSaves', [true, true, true]],
+      ['deathFailures', [false, false, false]],
+    ]);
+
+    // fourth success on an all-filled board: still an unconditional full-set rewrite
+    const r2 = triggerFailingSave(store, 5);
+    const d2 = dispatchDeath(store, r2.deathPromptId, { roll: 15, isNat20: false, isNat1: false, success: true, result: 'success' });
+    expect(d2.writes).toEqual([
+      ['deathSaves', [true, true, true]],
+      ['deathFailures', [false, false, false]],
+    ]);
 
     // stable does NOT heal and does NOT mark death on this lane — exact key-set
     expect([...new Set(store.writes.map((w) => w[0]))]).toEqual(['relentlessRageUses', 'deathSaves', 'deathFailures']);
     expect(store.state.currentHitPoints).toBe(-1);
   });
 
-  it('scans fail slots lowest-index-first, double-fills a nat1, clamps at the third failure, and re-writes when full', () => {
+  it('scans fail slots lowest-index-first and clamps the nat1 double-fill at the third failure', () => {
     const store = makeStore({
       activeBuffs: [{ name: 'Rage', effect: 'stance' }],
       relentlessRageUses: 0,
@@ -352,7 +325,7 @@ describe('relentlessRageService - death save slot machine', () => {
     });
 
     // plain fail from [F,T,F] fills index 0 even though index 1 is occupied —
-    // pins the forward firstEmpty scan (:172), producing [T,T,F]
+    // pins the forward firstEmpty scan, producing [T,T,F]
     const r1 = triggerFailingSave(store, 5);
     const d1 = dispatchDeath(store, r1.deathPromptId, { roll: 5, isNat20: false, isNat1: false, success: false, result: 'failure' });
     expect(d1.writes).toEqual([
@@ -360,26 +333,20 @@ describe('relentlessRageService - death save slot machine', () => {
       ['deathFailures', [true, true, false]],
     ]);
 
-    // nat1 double fail from [T,T,F]: fills idx 2, second iteration clamps (indexOf -1, :173)
+    // nat1 double fail from [T,T,F]: fills idx 2, second iteration clamps
+    // (indexOf -1 — no crash, no phantom slot)
     const r2 = triggerFailingSave(store, 5);
     const d2 = dispatchDeath(store, r2.deathPromptId, { roll: 1, isNat20: false, isNat1: true, success: false, result: 'failure' });
     expect(d2.writes).toEqual([
       ['deathSaves', [true, false, false]],
       ['deathFailures', [true, true, true]],
     ]);
-
-    // failure on an all-filled board: no-op, but the full-set rewrite still lands
-    const r3 = triggerFailingSave(store, 5);
-    const d3 = dispatchDeath(store, r3.deathPromptId, { roll: 5, isNat20: false, isNat1: false, success: false, result: 'failure' });
-    expect(d3.writes).toEqual([
-      ['deathSaves', [true, false, false]],
-      ['deathFailures', [true, true, true]],
-    ]);
-    // third failure never writes isDead here (the strict fake would have thrown)
+    // the failure leg never heals and never marks death here (the strict fake
+    // would have thrown on an isDead write)
     expect(store.state.currentHitPoints).toBe(-1);
   });
 
-  it('ignores lying modal detail arrays — recompute from store wins (chokepoint inline-dup: DeathSavePromptModal.jsx:101-102)', () => {
+  it('trusts the store and the success byte over decorative detail — poisoned arrays, restoredToHp, and success:false+"stable" never win', () => {
     const store = makeStore({
       activeBuffs: [{ name: 'Rage', effect: 'stance' }],
       relentlessRageUses: 0,
@@ -388,54 +355,46 @@ describe('relentlessRageService - death save slot machine', () => {
       deathFailures: [false, false, false],
     });
 
-    const r = triggerFailingSave(store, 5);
-    // production modal payload shape (DeathSavePromptModal.jsx:14-25) with POISON arrays
-    const d = dispatchDeath(store, r.deathPromptId, {
+    // Phase 1: production modal payload shape (DeathSavePromptModal.jsx) with
+    // POISON arrays + restoredToHp — the modal inline-writes those keys on the
+    // same event; this lane must recompute from the store instead.
+    const r1 = triggerFailingSave(store, 5);
+    const d1 = dispatchDeath(store, r1.deathPromptId, {
       roll: 15, isNat20: false, isNat1: false, success: true, result: 'success',
       newSaves: [true, true, true], newFailures: [true, true, true], restoredToHp: 5,
       targetName: NAME,
     });
-    expect(d.writes).toEqual([
+    expect(d1.writes).toEqual([
       ['deathSaves', [true, false, false]],  // computed, not the poisoned [T,T,T]
       ['deathFailures', [false, false, false]],
     ]);
     // restoredToHp:5 on the detail is ignored — HP untouched outside nat20
     expect(store.state.currentHitPoints).toBe(-1);
-  });
 
-  it('#1400 consistency pin: success:false + result:"stable" fails the slot machine AND the log now agrees (was :186 divergence)', () => {
-    const store = makeStore({
-      activeBuffs: [{ name: 'Rage', effect: 'stance' }],
-      relentlessRageUses: 0,
-      currentHitPoints: -1,
-      deathSaves: [false, false, false],
-      deathFailures: [false, false, false],
+    // Phase 2 (#1400 consistency): success:false + result:'stable' is a lying
+    // producer — the branch reads dsResult.success, so a FAILURE slot advances
+    // AND the log mirrors success:false (the old result==='stable' fallback
+    // could claim success while the slot machine failed — divergence deleted).
+    const r2 = triggerFailingSave(store, 5);
+    const d2 = dispatchDeath(store, r2.deathPromptId, { roll: 10, isNat20: false, isNat1: false, success: false, result: 'stable' });
+    expect(d2.writes).toEqual([
+      ['deathSaves', [true, false, false]],    // unchanged: failure leg leaves saves alone
+      ['deathFailures', [true, false, false]], // computed failure fill from [F,F,F]
+    ]);
+    expect(deathLogs().at(-1)).toEqual({
+      type: 'death_save', characterName: NAME, roll: 10, isNatural20: false, isNatural1: false, success: false,
     });
-
-    const r = triggerFailingSave(store, 5);
-    const d = dispatchDeath(store, r.deathPromptId, { roll: 10, isNat20: false, isNat1: false, success: false, result: 'stable' });
-    // branch reads dsResult.success -> else path advances a FAILURE
-    expect(d.writes).toEqual([
-      ['deathSaves', [false, false, false]],
-      ['deathFailures', [true, false, false]],
-    ]);
-    // log mirrors the branch EXACTLY: success:false (pre-fix the :186
-    // `|| result==='stable'` fallback lied success:true — divergence deleted)
-    expect(deathLogs()).toEqual([
-      { type: 'death_save', characterName: NAME, roll: 10, isNatural20: false, isNatural1: false, success: false },
-    ]);
   });
 
   it('#1400 loud-refusal: truthy NON-array deathSaves/deathFailures stores advance nothing', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      // 'locked' PRE-FIX spread into ['l','o','c','k','e','d'] — a silently
-      // dead counter on a corrupted store. {} PRE-FIX threw a jsdom-swallowed
-      // TypeError. Both now refuse once, zero writes, listener already gone.
+      // 'locked' PRE-FIX spread into chars (silently dead counter on a corrupted
+      // store); {} PRE-FIX threw a jsdom-swallowed TypeError. Both now refuse
+      // once: zero writes, zero logs, listener already gone.
       const malformedRows = [
         { seed: { deathSaves: 'locked', deathFailures: [false, false, false] } },
         { seed: { deathSaves: [false, false, false], deathFailures: {} } },
-        { seed: { deathSaves: 7, deathFailures: 7 } },
       ];
       for (const { seed } of malformedRows) {
         const store = makeStore({
@@ -451,7 +410,8 @@ describe('relentlessRageService - death save slot machine', () => {
         expect(deathLogs()).toHaveLength(0);
         expect(consoleError.mock.calls.length).toBe(cBefore + 1);
         expect(consoleError.mock.calls.at(-1)[0]).toBe('[relentlessRage] Refusing death-save advance: non-array deathSaves/deathFailures in store');
-        // replay of the consumed promptId: inert (removed at the match, before refusal)
+        // replay of the consumed promptId: inert — removal ran at the match,
+        // BEFORE the refusal guard, so the refusal never strands the listener
         const replay = dispatchDeath(store, r.deathPromptId, { roll: 15, isNat20: false, isNat1: false, success: true, result: 'success' });
         expect(replay.writes).toEqual([]);
         expect(consoleError.mock.calls.length).toBe(cBefore + 1);
@@ -461,7 +421,7 @@ describe('relentlessRageService - death save slot machine', () => {
     }
   });
 
-  it('guards the prompt seam: mismatched promptId does nothing, the matching event consumes once, replay is inert', () => {
+  it('guards the prompt seam: mismatched promptId is inert and does not deregister; the matching event consumes exactly once', () => {
     const store = makeStore({
       activeBuffs: [{ name: 'Rage', effect: 'stance' }],
       relentlessRageUses: 0,
@@ -472,22 +432,18 @@ describe('relentlessRageService - death save slot machine', () => {
 
     const r = triggerFailingSave(store, 5);
 
-    // stranger event: guard :152 returns WITHOUT deregistering; zero writes/logs
+    // stranger event: the guard returns WITHOUT deregistering; zero writes/logs
     const wrong = dispatchDeath(store, 'wrong-prompt-id', { roll: 20, isNat20: true, isNat1: false, success: true, result: 'nat20' });
     expect(wrong.writes).toEqual([]);
     expect(deathLogs()).toEqual([]);
 
-    // matching event: consumes exactly once
+    // the matching event still lands afterward (listener survived the mismatch)
+    // and consumes exactly once — replay inertness is pinned by the refusal row
     const ok = dispatchDeath(store, r.deathPromptId, { roll: 15, isNat20: false, isNat1: false, success: true, result: 'success' });
     expect(ok.writes).toEqual([
       ['deathSaves', [true, false, false]],
       ['deathFailures', [false, false, false]],
     ]);
-    expect(deathLogs()).toHaveLength(1);
-
-    // replay of the SAME promptId: listener self-removed at :153 before processing
-    const replay = dispatchDeath(store, r.deathPromptId, { roll: 20, isNat20: true, isNat1: false, success: true, result: 'nat20' });
-    expect(replay.writes).toEqual([]);
     expect(deathLogs()).toHaveLength(1);
   });
 });

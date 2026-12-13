@@ -1,51 +1,34 @@
-// @maintained-by-ai 2026-10-21
-// rulesFactory BASE lane: dual-ruleset SELECTOR MATRIX owner + full factory export
-// surface drift-pin. rulesFactory = selector ('5e'/'2024' per playerSummary.rules)
-// routing raceRules/classRules + getPlayerStats hub (repo AGENTS.md canon).
-// Cited, not duplicated: rulesFactory.naturesWard.test.js owns rulesFactory.js:148-176
-// compute-merge bytes — runtime _circleOfTheLandType governance/flip, runtime-beats-class
-// precedence, campaign-scoped triple lookup args, poisoned conditionImmunity leg, and the
-// :158-161 class-null guard (deliberately UNPINNED there per lying-mock policy: real
-// classRules.getClass :31-33 and classRules2024.getClass fall back to { class_levels: [] },
-// never null — honored here too). automationPassives.stormbornResistance.test.js owns the
-// COMBAT-lane copies of the Stormborn/Full-of-Stars gates; the COMPUTE-time gates at
-// rulesFactory.js:121-133 have no other owner — pinned here (T7). applyDamage lanes own
-// the post-render consumption of the CLA-110 stamp; the stamp WRITE is pinned here (T11).
-// rules.test.js / rules.getPlayerStats.test.js own rules.js trunk internals — mocked at
-// the :97 seam (sole trunk call; getPlayerStats is the ONLY rules.js export the factory
-// imports, verified line-by-line against rulesFactory.js:1).
-// EXPORT LIVE/DEAD MAP (caller evidence, src grep): getPlayerStats LIVE (App.jsx:346,
-// CharSheet.jsx:319); getRules LIVE (charSummaryCalc.js:73 + internal router :46-:99);
-// getRulesType/getDruidMaxWildShapeChallengeRating/getDruidWildShapeUses/
-// getDruidBeastKnownForms/getDruidBeastFlySpeed/getRogueSneakAttack/getSenses DORMANT
-// (zero production callers outside this file — compact drift-pin below; removal is a
-// source-side decision, reported only).
-// Selector byte gates (T1): routing is `rulesType === '2024'` strict-equality after
-// `|| '5e'` default — '2024 ' (trailing space), '2024x', numeric 2024 SILENTLY route to
-// the 5e lane (no trim on the rules field; honesty: this is divergence-tolerant by design
-// of ||, pinned not fixed). Fallback default ruleset is 5e.
-// Mock audit vs live-graph imports rulesFactory.js:1-8: rules.js=getPlayerStats only;
-// race-rules index=getRace/getImmunities/getResistances/getSenses (all four touched at
-// :72/:104-:106); classRules+classRules2024=getClass+5 delegators (:45-:68,:103);
-// trackedResources=computeTrackedResources(:203); choiceStorage=getChosenRuntimeValue
-// (:179,:189,:198); useRuntimeState=getRuntimeValue(:122,:128,:162). Real
-// getRuntimeValue(characterKey, propertyName) is 2-arity — the factory's 3rd campaignName
-// arg is ignored in production (quirk reported; call census pins the bytes as sent).
-// Quirk scan: golden unguarded-deref none at factory level (trunk mock always supplies
-// class; real getClass:28-30 would TypeError on missing class — classRules lane owns).
-// :103 asymmetry pinned (T4): getClass receives the RAW playerSummary while :104-:106
-// receive the BUILT playerStats; :105-:106 lane-overwrite masks summary-borne
-// immunities/resistances bytes before merges (T8). :0-swallow census zero; never-executed
-// guards: :158-161 declared above (unpinned) + mergeDefenseList :15-18 unreachable
-// through honest mocks (:106 replaces the target list with an rr-lane array first);
-// chokepoint inline-dup: truesight/blindsight merge duplicated in rules-senses.js:14-17/
-// core/senseUtils.js — factory wrapper :70-93 is dormant copy, drift-pinned here.
-// NO-CLOCK: zero timers, zero Date.now, no localStorage, no clock stamps. Input purity:
-// fresh summary objects per call (T4 pins summary byte-unchanged after compute).
-// Old -> new: 36 -> 11 (deleted 13 mock-self-tests calling mocked rules.* directly and 2
-// mock-self-tests calling mocked raceRules.* directly; consolidated 4 land rows + 2
-// dedupe/combine rows + 3 throw rows into tables; strengthened every toContain/
-// toBeDefined shell to exact sets).
+// @maintained-by-ai 2026-12-12
+// rulesFactory BASE lane: the dual-ruleset SELECTOR MATRIX (getRules strict-equality
+// byte gates) + the getPlayerStats hub (lane routing, defense merges, shape guards,
+// CLA-110 stamp) + export-surface drift-pin. LIVE surface = getPlayerStats (App.jsx,
+// CharSheet.jsx) and getRules (charSummaryCalc.js + the internal router). DORMANT
+// exports (getRulesType, the five class-rule delegators, getSenses) have ZERO
+// production callers (verified src-wide 2026-12-12): the surface pin in T1 keeps them
+// visible, their behavior rows were removed as dead-code noise — deletion from source
+// is a report-only decision; getSenses duplicates the live senseUtils leg owned by
+// core/senseUtils.test.js. Sibling owners (cited, not duplicated):
+// rulesFactory.naturesWard.test.js — runtime _circleOfTheLandType governance/flip,
+// poisoned conditionImmunity leg, :162 call census; automationPassives.stormbornResistance.
+// test.js — COMBAT-lane Stormborn/Full-of-Stars gates (the COMPUTE-time gates at
+// rulesFactory.js:121-133 have no other owner: T7); rulesFactory.fightingStyles.test.js —
+// real getClass merge-carry; rules.test.js / rules.getPlayerStats.test.js — rules.js
+// trunk internals (mocked at the :97 seam; getPlayerStats is the sole rules.js import).
+// Mocks mirror honest contracts: getClass NEVER returns null (classRules.js:32 /
+// classRules2024.js:90 fall back to { class_levels: [] }), so the :158-161 class-null
+// guard stays deliberately UNPINNED (pinning it would need a lying collaborator);
+// getRuntimeValue is arity-2 (useRuntimeState.js:141) — the factory's threaded
+// campaignName third arg is recorded in the call censuses but cannot scope resolution
+// (campaign-blind: T7b). Honest quirk pins (divergence-tolerant by design, pinned not
+// fixed): the '2024' selector is strict-equality after `|| '5e'` — '2024 '/numeric/''
+// silently route 5e (T1); :103 hands getClass the RAW summary while :104-106 hand the
+// race lane the BUILT stats, and the :105-106 lane-overwrite masks summary-borne
+// immunities/resistances (T4, T8). NO-CLOCK: zero timers, zero Date.now, no
+// localStorage. Input purity: fresh summary objects per call; T4 pins the summary
+// byte-unchanged after compute. Old -> new: 12 -> 8 (2026-12-12 pass): removed T2/T3/T6
+// dead-export behavior rows (T2's `|| '5e'` byte gate was already pinned by T1's
+// routing rows), consolidated T4+T5 into one parameterized 5e/2024 lane-routing test
+// (the 2024 row gains the seam/asymmetry/purity assertions the old T5 lacked).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import _ from 'lodash'
 import rulesFactory from './rulesFactory.js'
@@ -78,18 +61,16 @@ vi.mock('../character/race-rules/index.js', () => ({
     getRace: vi.fn(() => ({ marker: 'human-5e' })),
     getImmunities: vi.fn(() => ['5e-lane-immunity']),
     getResistances: vi.fn(() => ['5e-lane-resistance']),
-    getSenses: vi.fn(() => [{ name: 'Darkvision', value: '60 ft.' }]),
   },
   rules2024: {
     getRace: vi.fn(() => ({ marker: 'high-elf-2024' })),
     getImmunities: vi.fn(() => ['2024-lane-immunity']),
     getResistances: vi.fn(() => ['2024-lane-resistance']),
-    getSenses: vi.fn(() => [{ name: 'Darkvision', value: '60 ft.' }]),
   },
 }))
 
-// getClass mirrors the REAL never-null contract (classRules.js:31-33,
-// classRules2024.js:82-85 fall back to { class_levels: [] }).
+// getClass mirrors the REAL never-null contract (classRules.js:32,
+// classRules2024.js:90 fall back to { class_levels: [] }).
 vi.mock('../character/classRules.js', () => ({
   default: {
     getClass: vi.fn((_allClasses, playerStats) => ({
@@ -97,11 +78,6 @@ vi.mock('../character/classRules.js', () => ({
       class_levels: [],
       ...(playerStats?.class || {}),
     })),
-    getDruidMaxWildShapeChallengeRating: vi.fn(() => 1),
-    getDruidWildShapeUses: vi.fn(() => 2),
-    getDruidBeastKnownForms: vi.fn(() => [{ name: 'Raccoon' }]),
-    getDruidBeastFlySpeed: vi.fn(() => true),
-    getRogueSneakAttack: vi.fn(() => 3),
   },
 }))
 
@@ -112,11 +88,6 @@ vi.mock('../character/classRules2024.js', () => ({
       class_levels: [],
       ...(playerStats?.class || {}),
     })),
-    getDruidMaxWildShapeChallengeRating: vi.fn(() => 2),
-    getDruidWildShapeUses: vi.fn(() => 3),
-    getDruidBeastKnownForms: vi.fn(() => [{ name: 'Bear' }]),
-    getDruidBeastFlySpeed: vi.fn(() => false),
-    getRogueSneakAttack: vi.fn(() => 5),
   },
 }))
 
@@ -134,8 +105,8 @@ vi.mock('../automation/common/choiceStorage.js', () => ({
 }))
 
 // Runtime store mock keyed on (characterKey propertyName) — the PRODUCTION shape
-// (useRuntimeState.js:63 is arity-2; factory :122/:128/:162 thread campaignName as
-// channel vocabulary per fix#339/#153 — arg is recorded in the call census but cannot
+// (useRuntimeState.js:141 is arity-2; the factory threads campaignName as channel
+// vocabulary per fix#339/#153 — the arg is recorded in the call census but cannot
 // scope resolution until the #1520 campaign-scoped store lands).
 const runtimeStore = new Map()
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
@@ -188,6 +159,7 @@ describe('rulesFactory', () => {
     // missing-field row === undefined row, via || default
     expect(rulesFactory.getRules({}).raceRules).toBe(rules5e)
     // Export surface drift-pin: nine keys, exact set. Drop an export -> red here.
+    // (The sole surviving watch over the dormant exports — see header.)
     expect(Object.keys(rulesFactory)).toEqual([
       'getRules', 'getRulesType',
       'getDruidMaxWildShapeChallengeRating', 'getDruidWildShapeUses',
@@ -196,166 +168,76 @@ describe('rulesFactory', () => {
     ])
   })
 
-  it('T2 getRulesType returns the raw byte or the 5e default — no trim, no coercion (dormant export drift-pin)', () => {
-    expect(rulesFactory.getRulesType({})).toBe('5e')
-    expect(rulesFactory.getRulesType({ rules: '' })).toBe('5e')
-    expect(rulesFactory.getRulesType({ rules: null })).toBe('5e')
-    expect(rulesFactory.getRulesType({ rules: undefined })).toBe('5e')
-    expect(rulesFactory.getRulesType({ rules: '5e' })).toBe('5e')
-    expect(rulesFactory.getRulesType({ rules: '2024' })).toBe('2024')
-    expect(rulesFactory.getRulesType({ rules: '2024 ' })).toBe('2024 ')
-    expect(rulesFactory.getRulesType({ rules: 2024 })).toBe(2024)
-  })
-
-  it('T3 dormant delegator wrappers call the lane impl once with the stats arg only, never the opposite lane', () => {
-    const stats = { marker: 'stats-passthrough' }
-    const rows = [
-      ['getDruidMaxWildShapeChallengeRating', 1, 2],
-      ['getDruidWildShapeUses', 2, 3],
-      ['getRogueSneakAttack', 3, 5],
-      ['getDruidBeastFlySpeed', true, false],
+  it('T4 getPlayerStats lane routing, 5e + 2024 (consolidated with old T5): trunk called once with the exact six inputs; class/race/immunities/resistances re-read from the resolved lane only; tracked resources stamped by identity; summary untouched', async () => {
+    const lanes = [
+      {
+        rules: '5e', raceLane: rules5e, classLane: classRules, otherRaceLane: rules2024, otherClassLane: classRules2024,
+        race: { marker: 'human-5e' }, immunity: '5e-lane-immunity', resistance: '5e-lane-resistance',
+      },
+      {
+        rules: '2024', raceLane: rules2024, classLane: classRules2024, otherRaceLane: rules5e, otherClassLane: classRules,
+        race: { marker: 'high-elf-2024' }, immunity: '2024-lane-immunity', resistance: '2024-lane-resistance',
+      },
     ]
-    for (const [method, byte5e, byte2024] of rows) {
-      vi.clearAllMocks()
-      expect(rulesFactory[method](stats, { rules: '5e' })).toBe(byte5e)
-      expect(classRules[method]).toHaveBeenCalledTimes(1)
-      expect(classRules[method].mock.calls[0]).toEqual([stats])
-      expect(classRules2024[method]).not.toHaveBeenCalled()
 
+    for (const lane of lanes) {
       vi.clearAllMocks()
-      expect(rulesFactory[method](stats, { rules: '2024' })).toBe(byte2024)
-      expect(classRules2024[method]).toHaveBeenCalledTimes(1)
-      expect(classRules2024[method].mock.calls[0]).toEqual([stats])
-      expect(classRules[method]).not.toHaveBeenCalled()
+      const allClasses = [{ name: 'Fighter' }]
+      const allRaces = [{ name: 'Human' }]
+      const allEquipment = []
+      const allMagicItems = []
+      const allSpells = {}
+      const input = summary({ rules: lane.rules })
+      const puritySnapshot = _.cloneDeep(input)
+
+      const result = await rulesFactory.getPlayerStats({ allClasses, allEquipment, allMagicItems, allRaces, allSpells, playerSummary: input })
+
+      // trunk seam: exactly one call, exact arg bytes by identity
+      expect(rules.getPlayerStats).toHaveBeenCalledTimes(1)
+      const [trunkArgs] = rules.getPlayerStats.mock.calls[0]
+      expect(Object.keys(trunkArgs).sort()).toEqual(['allClasses', 'allEquipment', 'allMagicItems', 'allRaces', 'allSpells', 'playerSummary'])
+      expect(trunkArgs.allClasses).toBe(allClasses)
+      expect(trunkArgs.allEquipment).toBe(allEquipment)
+      expect(trunkArgs.allMagicItems).toBe(allMagicItems)
+      expect(trunkArgs.allRaces).toBe(allRaces)
+      expect(trunkArgs.allSpells).toBe(allSpells)
+      expect(trunkArgs.playerSummary).toBe(input)
+
+      // the factory mutates and returns the trunk-built object
+      const built = await rules.getPlayerStats.mock.results[0].value
+      expect(result).toBe(built)
+
+      // lane re-reads. Asymmetry quirk pinned faithfully: :103 hands getClass the
+      // RAW playerSummary (not the built stats); :104-:106 hand the race lane the
+      // BUILT stats.
+      expect(lane.classLane.getClass).toHaveBeenCalledTimes(1)
+      expect(lane.classLane.getClass.mock.calls[0][0]).toBe(allClasses)
+      expect(lane.classLane.getClass.mock.calls[0][1]).toBe(input)
+      expect(lane.otherClassLane.getClass).not.toHaveBeenCalled()
+      expect(result.class).toEqual({ name: 'Fighter', class_levels: [] })
+
+      expect(lane.raceLane.getRace).toHaveBeenCalledTimes(1)
+      expect(lane.raceLane.getRace.mock.calls[0][0]).toBe(allRaces)
+      expect(lane.raceLane.getRace.mock.calls[0][1]).toBe(built)
+      expect(lane.otherRaceLane.getRace).not.toHaveBeenCalled()
+      expect(result.race).toEqual(lane.race)
+
+      expect(result.immunities).toEqual([lane.immunity])
+      expect(result.resistances).toEqual([lane.resistance])
+      expect(lane.otherRaceLane.getImmunities).not.toHaveBeenCalled()
+      expect(lane.otherRaceLane.getResistances).not.toHaveBeenCalled()
+
+      // _trackedResources stamped by identity from the trackedResources seam (:203)
+      expect(computeTrackedResources).toHaveBeenCalledTimes(1)
+      expect(computeTrackedResources.mock.calls[0][0]).toBe(result)
+      expect(result._trackedResources).toEqual({ marker: 'tracked-sentinel' })
+
+      // no fabricated keys: CLA-110 stamp absent when no chosen value (T11 pins presence)
+      expect(Object.prototype.hasOwnProperty.call(result, '_elementalAffinityResistedType')).toBe(false)
+
+      // input purity: the summary bytes survive compute untouched
+      expect(input).toEqual(puritySnapshot)
     }
-    // forms that byte-gate to 5e still resolve 5e bytes through the delegators
-    expect(rulesFactory.getDruidMaxWildShapeChallengeRating(stats, { rules: '2024 ' })).toBe(1)
-    expect(classRules2024.getDruidMaxWildShapeChallengeRating).not.toHaveBeenCalled()
-
-    // getDruidBeastKnownForms: array lane byte (known forms have no 2024 numeric face)
-    vi.clearAllMocks()
-    expect(rulesFactory.getDruidBeastKnownForms(stats, { rules: '5e' })).toEqual([{ name: 'Raccoon' }])
-    expect(rulesFactory.getDruidBeastKnownForms(stats, { rules: '2024' })).toEqual([{ name: 'Bear' }])
-    expect(classRules.getDruidBeastKnownForms).toHaveBeenCalledTimes(1)
-    expect(classRules2024.getDruidBeastKnownForms).toHaveBeenCalledTimes(1)
-  })
-
-  it('T4 getPlayerStats seam: trunk called once with the exact six inputs; class/race/immunities/senses lanes re-read from the resolved module; tracked resources stamped by identity; summary untouched', async () => {
-    const allClasses = [{ name: 'Fighter' }]
-    const allRaces = [{ name: 'Human' }]
-    const allEquipment = []
-    const allMagicItems = []
-    const allSpells = {}
-    const input = summary()
-    const puritySnapshot = _.cloneDeep(input)
-
-    const result = await rulesFactory.getPlayerStats({ allClasses, allEquipment, allMagicItems, allRaces, allSpells, playerSummary: input })
-
-    // trunk seam: exactly one call, exact arg bytes
-    expect(rules.getPlayerStats).toHaveBeenCalledTimes(1)
-    const [trunkArgs] = rules.getPlayerStats.mock.calls[0]
-    expect(Object.keys(trunkArgs).sort()).toEqual(['allClasses', 'allEquipment', 'allMagicItems', 'allRaces', 'allSpells', 'playerSummary'])
-    expect(trunkArgs.allClasses).toBe(allClasses)
-    expect(trunkArgs.allEquipment).toBe(allEquipment)
-    expect(trunkArgs.allMagicItems).toBe(allMagicItems)
-    expect(trunkArgs.allRaces).toBe(allRaces)
-    expect(trunkArgs.allSpells).toBe(allSpells)
-    expect(trunkArgs.playerSummary).toBe(input)
-
-    // 5e lane re-read (:103-:106). Asymmetry quirk pinned faithfully: :103 hands
-    // getClass the RAW playerSummary (not the built stats), :104-:106 hand the
-    // race lane the BUILT stats.
-    const built = await rules.getPlayerStats.mock.results[0].value
-    expect(result).toBe(built) // factory mutates and returns the trunk object
-    expect(classRules.getClass).toHaveBeenCalledTimes(1)
-    expect(classRules.getClass.mock.calls[0][0]).toBe(allClasses)
-    expect(classRules.getClass.mock.calls[0][1]).toBe(input)
-    expect(classRules2024.getClass).not.toHaveBeenCalled()
-    expect(result.class).toEqual({ name: 'Fighter', class_levels: [] })
-    expect(rules5e.getRace).toHaveBeenCalledTimes(1)
-    expect(rules5e.getRace.mock.calls[0][0]).toBe(allRaces)
-    expect(rules5e.getRace.mock.calls[0][1]).toBe(built)
-    expect(result.race).toEqual({ marker: 'human-5e' })
-    expect(result.immunities).toEqual(['5e-lane-immunity'])
-    expect(result.resistances).toEqual(['5e-lane-resistance'])
-    expect(rules2024.getImmunities).not.toHaveBeenCalled()
-    expect(rules2024.getResistances).not.toHaveBeenCalled()
-
-    // _trackedResources stamped by identity from the trackedResources seam (:203)
-    expect(computeTrackedResources).toHaveBeenCalledTimes(1)
-    expect(computeTrackedResources.mock.calls[0][0]).toBe(result)
-    expect(result._trackedResources).toEqual(computeTrackedResources())
-
-    // no fabricated keys: CLA-110 stamp absent when no chosen value (T11 pins presence)
-    expect(Object.prototype.hasOwnProperty.call(result, '_elementalAffinityResistedType')).toBe(false)
-
-    // input purity: the summary bytes survive compute untouched
-    expect(input).toEqual(puritySnapshot)
-  })
-
-  it('T5 2024 master route: getPlayerStats pulls every collaborator from the 2024 lane', async () => {
-    const result = await callFactory(summary({ rules: '2024' }))
-    expect(classRules2024.getClass).toHaveBeenCalledTimes(1)
-    expect(classRules.getClass).not.toHaveBeenCalled()
-    expect(rules2024.getRace).toHaveBeenCalledTimes(1)
-    expect(rules5e.getRace).not.toHaveBeenCalled()
-    expect(result.race).toEqual({ marker: 'high-elf-2024' })
-    expect(result.immunities).toEqual(['2024-lane-immunity'])
-    expect(result.resistances).toEqual(['2024-lane-resistance'])
-  })
-
-  it('T6 getSenses: lanes routed by selector, truesight/blindsight appended with exact bytes, deduped, defaults honest', () => {
-    // 2024 routing proof: rr.getSenses is the 2024 module's, called with [playerStats]
-    const stats2024 = { automation: { passives: [] } }
-    expect(rulesFactory.getSenses(stats2024, { rules: '2024' })).toEqual([{ name: 'Darkvision', value: '60 ft.' }])
-    expect(rules2024.getSenses.mock.calls).toEqual([[stats2024]])
-    expect(rules5e.getSenses).not.toHaveBeenCalled()
-
-    // append rows: parsed range, default 60 ft. (missing range), default 10 ft.
-    // (non-numeric range), full exact arrays including base senses
-    const parsed = rulesFactory.getSenses(
-      { automation: { passives: [{ type: 'passive_buff', effect: 'truesight', range: '120 ft.' }] } },
-      { rules: '5e' }
-    )
-    expect(parsed).toEqual([
-      { name: 'Darkvision', value: '60 ft.' },
-      { name: 'Truesight', value: '120 ft.' },
-    ])
-    const defaults = rulesFactory.getSenses(
-      { automation: { passives: [{ type: 'passive_buff', effect: 'truesight' }, { type: 'passive_buff', effect: 'blindsight', range: 'immediate' }] } },
-      { rules: '5e' }
-    )
-    expect(defaults).toEqual([
-      { name: 'Darkvision', value: '60 ft.' },
-      { name: 'Truesight', value: '60 ft.' },
-      { name: 'Blindsight', value: '10 ft.' },
-    ])
-    // foreign type/effect bytes contribute nothing
-    const foreign = rulesFactory.getSenses(
-      { automation: { passives: [{ type: 'passive_buff', effect: 'darkvision', range: '300 ft.' }, { type: 'resistance', effect: 'truesight' }] } },
-      { rules: '5e' }
-    )
-    expect(foreign).toEqual([{ name: 'Darkvision', value: '60 ft.' }])
-
-    // dedupe: base senses already carry the entry -> original byte wins, no push
-    rules5e.getSenses.mockReturnValueOnce([
-      { name: 'Truesight', value: '30 ft.' },
-      { name: 'Blindsight', value: '5 ft.' },
-    ])
-    const deduped = rulesFactory.getSenses(
-      { automation: { passives: [{ type: 'passive_buff', effect: 'truesight', range: '120 ft.' }, { type: 'passive_buff', effect: 'blindsight', range: '60 ft.' }] } },
-      { rules: '5e' }
-    )
-    expect(deduped).toEqual([
-      { name: 'Truesight', value: '30 ft.' },
-      { name: 'Blindsight', value: '5 ft.' },
-    ])
-
-    // :75-:78 passives shape guard — console/throw pair, byte-exact
-    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(() => rulesFactory.getSenses({ automation: {} }, { rules: '5e' })).toThrow('Expected passives to be an array')
-    expect(spy.mock.calls).toEqual([['rulesFactory.getSenses: expected passives array']])
-    spy.mockRestore()
   })
 
   it('T7 compute-time Stormborn / Full of Stars gates (:121-:133): closed gate emits nothing, open gate merges the exact damageTypes, lookup keys byte-exact', async () => {
@@ -395,7 +277,7 @@ describe('rulesFactory', () => {
   it('T7b fix#339 scope arm: gate reads are campaign-blind — campaign-prefixed ghost keys stay closed, the threaded arg never scopes resolution', async () => {
     const STORM = { type: 'resistance', name: 'Stormborn', damageTypes: ['Cold'] }
     // Ghost bytes in the #1520 triple-mock key space do NOT open the gate —
-    // the arity-2 reader (useRuntimeState.js:63) resolves (name, key) only.
+    // the arity-2 reader (useRuntimeState.js:141) resolves (name, key) only.
     runtimeStore.set('test-campaign:Test_Hero:wrathOfTheSeaActive', true)
     const ghost = await callFactory(summary({ automation: { passives: [STORM] } }))
     expect(ghost.resistances).toEqual(['5e-lane-resistance'])

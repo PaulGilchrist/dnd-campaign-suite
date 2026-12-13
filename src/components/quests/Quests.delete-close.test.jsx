@@ -1,9 +1,20 @@
-// @maintained-by-ai 2026-10-24: 2026-10-24
+// @maintained-by-ai 2026-12-12
 // Regression test for bug-quest-edit-modal-stays-open-after-delete:
-// an accepted delete that resolves MUST unmount the Edit Quest modal
-// (mirroring NPCs/Notes/Factions/Sessions handleDelete close-on-success).
-// A declined confirm must leave both the row and the modal intact.
-import {  render, screen, fireEvent, waitFor , within } from '@testing-library/react';
+// an accepted delete that resolves MUST unmount the Edit Quest modal and
+// drop the row (mirroring NPCs/Notes/Factions/Sessions handleDelete
+// close-on-success). A declined confirm must leave both the row and the
+// modal intact (zero writes). A failed delete must keep the modal open
+// with an inline error and a re-armed Delete for retry.
+// Owned elsewhere — do NOT duplicate here:
+//   shared dialog a11y tier (focus, trap, Escape/backdrop, Cancel/confirm
+//   callbacks) → common/DeleteConfirmModal.test.jsx
+//   in-flight "Deleting…" disabled face → Quests.test.jsx
+// The delete-lane console tally is intentionally NOT pinned here: the
+// service owns the single log line (questsService.deleteQuest); the
+// component's extra "Failed to delete quest:" line duplicates it — the
+// same law the save lane codified 2026-12-05 (see
+// Quests.save-error-single-log.test.jsx), reported to the orchestrator.
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Quests from './Quests.jsx';
 
@@ -44,9 +55,10 @@ const quest = (overrides = {}) => ({
 
 // Items live in a mutable array so the mocked hook reflects the removal
 // when the component re-renders after deleteItem resolves — same shape as
-// useEntityManagement's loadItems refresh in the real app.
-function renderWithLiveList(items) {
-  const deleteItem = vi.fn().mockImplementation((id) => {
+// useEntityManagement's loadItems refresh in the real app. A test may
+// override deleteItem (e.g. a rejecting delete for the failure face).
+function renderWithLiveList(items, { deleteItem } = {}) {
+  const deleteSpy = deleteItem ?? vi.fn().mockImplementation((id) => {
     const idx = items.findIndex(q => q.id === id);
     if (idx !== -1) items.splice(idx, 1);
     return Promise.resolve();
@@ -56,17 +68,27 @@ function renderWithLiveList(items) {
     loading: false,
     loadItems: vi.fn(),
     saveItems: vi.fn().mockResolvedValue(undefined),
-    deleteItem,
+    deleteItem: deleteSpy,
   }));
-  return { ...render(<Quests {...defaultProps} />), deleteItem };
+  return { ...render(<Quests {...defaultProps} />), deleteItem: deleteSpy };
 }
 
 const openEditModal = (name) => fireEvent.click(screen.getByRole('button', { name: `Edit quest: ${name}` }));
 const overlay = () => document.querySelector('.ct-modal-overlay');
 
+const confirmDelete = async () => {
+  const dialog = await screen.findByRole('dialog', { name: 'Delete Quest' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete Permanently' }));
+};
+
 describe('Quests delete modal close', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The delete lane retired native confirm (QA backlog 2026-11-24): any
+    // resurrection must fail loudly, not silently answer the dialog.
+    vi.spyOn(window, 'confirm').mockImplementation(() => {
+      throw new Error('native window.confirm fired on the delete-close path');
+    });
   });
 
   afterEach(() => {
@@ -74,7 +96,6 @@ describe('Quests delete modal close', () => {
   });
 
   it('unmounts the edit modal and removes the row after an accepted delete resolves', async () => {
-    vi.spyOn(window, 'confirm').mockImplementation(() => { throw new Error('native confirm on delete-close'); });
     const items = [
       quest({ id: 'quest-1', name: 'QA Quest Two' }),
       quest({ id: 'quest-2', name: 'The Lost Artifact' }),
@@ -85,8 +106,7 @@ describe('Quests delete modal close', () => {
     expect(overlay()).not.toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Delete Quest' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete Permanently' }));
+    await confirmDelete();
     expect(deleteItem).toHaveBeenCalledWith('quest-1');
 
     await waitFor(() => expect(overlay()).toBeNull());
@@ -96,7 +116,6 @@ describe('Quests delete modal close', () => {
   });
 
   it('keeps the row and the open modal when the dialog is cancelled', () => {
-    vi.spyOn(window, 'confirm').mockImplementation(() => { throw new Error('native confirm on delete-close'); });
     const items = [quest({ id: 'quest-1', name: 'QA Quest Two' })];
     const { deleteItem } = renderWithLiveList(items);
 
@@ -111,27 +130,23 @@ describe('Quests delete modal close', () => {
     expect(screen.getByRole('button', { name: 'Edit quest: QA Quest Two' })).toBeInTheDocument();
   });
 
-  it('keeps the modal open with an inline error when the delete request fails', async () => {
-    vi.spyOn(window, 'confirm').mockImplementation(() => { throw new Error('native confirm on delete-close'); });
-    const errorSpy = vi.spyOn(console, 'error');
+  it('keeps the modal open with an inline error and a re-armed Delete when the delete fails', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     const items = [quest({ id: 'quest-1', name: 'QA Quest Two' })];
-    mockUseQuestsManagement.mockReturnValue({
-      items,
-      loading: false,
-      loadItems: vi.fn(),
-      saveItems: vi.fn().mockResolvedValue(undefined),
+    const { deleteItem } = renderWithLiveList(items, {
       deleteItem: vi.fn().mockRejectedValue(new Error('Delete failed')),
     });
-    render(<Quests {...defaultProps} />);
 
     openEditModal('QA Quest Two');
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
-    const dialog = screen.getByRole('dialog', { name: 'Delete Quest' });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete Permanently' }));
+    await confirmDelete();
 
-    await waitFor(() => expect(errorSpy).toHaveBeenCalledWith('Failed to delete quest:', expect.any(Error)));
+    // Honest failure face: the banner owns user feedback, the editor stays
+    // open with its draft, and Delete is re-armed for a retry.
+    await screen.findByText('Delete failed');
+    expect(deleteItem).toHaveBeenCalledWith('quest-1');
     expect(overlay()).not.toBeNull();
-    expect(screen.getByText('Delete failed')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Delete' })).not.toHaveAttribute('disabled');
+    expect(screen.getByRole('heading', { name: 'Edit Quest' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect } from 'vitest';
 import { generateAdjacentDungeon } from './adjacentDungeonGenerator.js';
 
@@ -36,6 +36,12 @@ import { generateAdjacentDungeon } from './adjacentDungeonGenerator.js';
 //   grid extremes (g10/g40) + edge cases (roomCount 0/1, stairs, no doors) → degenerate g12
 //     honest pin (#945): roomCount 0 and 1 collapse to the identical one-room map — stairs at
 //     entrance center, zero doors, zero NPCs, secrets capped at 3 on wall cells
+//
+// 2026-12-11 re-maintain pass: all 8 tests re-verified against the generator source; two
+//     redundant assertions dropped (forking cross-layout not-equal — subsumed by the
+//     seed-42 table pinning three layouts to distinct bytes; duplicate `{}` gridSize call
+//     — subsumed by the stricter no-arg call). No coverage lost; sweep sizes/seeds kept
+//     (60 seeds = the exact crash-repro scale, g7..g100 = the modal's full range).
 
 // Walls as ASCII rows — one ASCII row pins the exact wall set for every cell of the map.
 const ascii = (map) => {
@@ -189,7 +195,10 @@ describe('generateAdjacentDungeon', () => {
   // Seed 6 went chain-shaped (door-0-1/1-2/2-3) when the side shuffle became
   // Fisher-Yates; seed 2 keeps the branch shape (room 0 and room 1 each spawn
   // a second child) that distinguishes forking from a linear extension.
-  it('forking layout g16 seed 2: genuinely branches (3 doors) and differs from balanced', () => {
+  // (2026-12-11: the old cross-layout not-equal vs balanced@42 was dropped —
+  // it conflated seed and layout, and the seed-42 table above already pins
+  // three layouts to DISTINCT bytes, so layout-blindness cannot hide here.)
+  it('forking layout g16 seed 2: genuinely branches (room 0 spawns two children)', () => {
     const map = generateAdjacentDungeon({ gridSize: 16, seed: 2, layoutStyle: 'forking' });
     expect(map.placedItems.filter((i) => i.type === 'door').map(itemBytes)).toEqual([
       'door-0-1:door@10,7:0',
@@ -214,7 +223,6 @@ describe('generateAdjacentDungeon', () => {
       '###....#########',
       '################',
     ]);
-    expect(ascii(map)).not.toEqual(ascii(generateAdjacentDungeon({ gridSize: 16, seed: 42, layoutStyle: 'balanced' })));
   });
 
   it('options saturate honestly: density ±saturate to 0/1 byte-exact, seed 0 honored, gridSize defaults to 30', () => {
@@ -227,8 +235,9 @@ describe('generateAdjacentDungeon', () => {
     expect(ascii(gen({ density: 2 }))).not.toEqual(ascii(gen({})));
     // seed 0 is falsy but must still echo and drive mulberry32 (#959 coercion honesty).
     expect(gen({ seed: 0 }).seed).toBe(0);
-    // Missing opts coerce to an empty object; gridSize lands on 30.
-    expect(generateAdjacentDungeon({}).gridSize).toBe(30);
+    // No arguments at all: opts coerce from undefined and gridSize lands on 30
+    // (the no-arg call subsumes the `{}` call — it additionally requires the
+    // `opts || {}` coercion, dropped 2026-12-11 as redundant).
     expect(generateAdjacentDungeon().gridSize).toBe(30);
     // Unseeded runs draw a random integer seed and differ run-to-run. The seed field is
     // decorative here: the RNG was already Math.random when it was stamped, so the map is

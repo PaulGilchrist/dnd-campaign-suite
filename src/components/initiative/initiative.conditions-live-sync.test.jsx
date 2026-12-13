@@ -1,12 +1,13 @@
-// @maintained-by-ai 2026-10-29
+// @maintained-by-ai 2026-12-12
 // LANE: initiative.conditions-live-sync — regression for the cross-tab condition-badge staleness
 // (bug-initiative-condition-badges-stale-cross-tab). The displayCreatures memo merges
 // activeConditions/activeConditionMeta via the imperative getRuntimeValue; a passive tab's
 // change-{campaign}-{char} SSE echo bumps runtimeStateTick (sseHandlers.js catch-all), and the
 // memo MUST depend on that tick or its snapshot freezes: remote adds never appear and remote
-// removes keep displaying until a view remount. These tests drive the real Subscriber→handleEvent
-// lane and assert both directions re-derive badges without a remount. Card internals are stubbed
-// (owner: CreatureCard lanes); container census is pinned in initiative.test.jsx.
+// removes keep displaying until a view remount. The single test drives the real Subscriber→
+// handleEvent lane and asserts BOTH directions re-derive badges without a remount (the two
+// symptoms share the one root cause, so one add+remove echo cycle pins both). Card internals
+// are stubbed (owner: CreatureCard lanes); container census is pinned in initiative.test.jsx.
 import { render, screen, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
@@ -170,26 +171,18 @@ describe('Initiative — live cross-tab condition badges (displayCreatures memo)
         await sseHandler({ key: `change-${campaignName}-${charName}`, data: { activeConditions: runtimeStore[charName].activeConditions } });
     });
 
-    it('remote condition ADD on another tab renders the badge on the mounted view without a remount', async () => {
+    it('remote condition ADD then REMOVE on another tab re-derive the badges on the mounted view without a remount', async () => {
         await mountInitiative();
         expect(screen.queryByTestId('condition-badge-Alice')).not.toBeInTheDocument();
 
         remoteCharWrite('Alice', ['poisoned'], { poisoned: { dc: 10, ability: 'con' } });
         await fireCharEcho('Alice');
-
         await waitFor(() => {
             expect(screen.getByTestId('condition-badge-Alice')).toHaveTextContent('Poisoned DC 10');
         });
-    });
-
-    it('remote condition REMOVE on another tab clears the badge on the mounted view without a remount', async () => {
-        remoteCharWrite('Alice', ['prone'], { prone: { dc: 10, ability: 'con' } });
-        await mountInitiative();
-        expect(screen.getByTestId('condition-badge-Alice')).toHaveTextContent('Prone DC 10');
 
         remoteCharWrite('Alice', [], {});
         await fireCharEcho('Alice');
-
         await waitFor(() => {
             expect(screen.queryByTestId('condition-badge-Alice')).not.toBeInTheDocument();
         });

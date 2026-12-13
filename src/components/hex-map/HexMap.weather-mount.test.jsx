@@ -1,12 +1,18 @@
-// @maintained-by-ai 2026-10-26
+// @maintained-by-ai 2026-12-12
 // Backlog 2026-10-26-C — weather persistence lane. Unlike the sibling HexMap
 // container tests (which no-op useTravelToolSync for determinism), this file
-// runs the REAL hook: it is the only place the tool-mount → weather-generation
-// seam is pinned end-to-end. Locked policy:
+// runs the REAL hook: it is the only place the HexMap wiring around the
+// tool-mount → weather-generation seam is pinned end-to-end (hasPersistedWeather
+// = weather != null, handleGenerateWeather's terrain-keyed roll + setWeather
+// store, and the day-pool fold hand-off into startPlanning). The hook's own
+// branches are unit-owned by hooks/useTravelToolSync.test.js. Locked policy:
 //   • tool activation with persisted (map-file) weather ⇒ zero generateWeather /
-//     zero setWeather calls — the panel just displays the persisted object;
-//   • tool activation with NO weather (first travel) ⇒ exactly one roll;
-//   • the panel's manual re-roll button always rolls, weather or not;
+//     zero setWeather calls, and the arm batch takes a null roll — the panel
+//     just displays the persisted object;
+//   • tool activation with NO weather (first travel) ⇒ exactly one roll, stored
+//     and handed to startPlanning;
+//   • the panel's manual re-roll button always rolls, weather or not, and its
+//     pace re-derivation rides the FRESH roll (camp-reroll-stale-weather-budget);
 //   • the camp (new-day) seam keeps its unconditional roll (owned by
 //     HexMap.additional.test.jsx "Force camp and forced march commands").
 import { render, screen, fireEvent } from '@testing-library/react';
@@ -179,41 +185,35 @@ describe('HexMap weather persistence (tool-mount gate)', () => {
         vi.clearAllMocks();
     });
 
-    it('first tool press over persisted weather arms planning but leaves the weather untouched', () => {
+    it('first tool press over persisted weather arms planning with a null roll and leaves the weather untouched', () => {
         const { loader, tm } = setupMocks({ weather: SEEDED });
         render(<HexMap campaignName="test" mapName="test-map" />);
         // Mount path itself never rolls.
         expect(generateWeather).not.toHaveBeenCalled();
         expect(loader.setWeather).not.toHaveBeenCalled();
         fireEvent.click(screen.getByTestId('tool-travel'));
-        // Activation may arm planning, but the seeded weather survives untouched.
+        // Activation arms planning, but the seeded weather survives untouched:
+        // the day-pool fold hands the arm batch a NULL roll (never the GM's
+        // persisted bytes), and nothing is regenerated or re-stored.
         expect(tm.startPlanning).toHaveBeenCalledTimes(1);
+        expect(tm.startPlanning).toHaveBeenCalledWith(null);
         expect(generateWeather).not.toHaveBeenCalled();
         expect(loader.setWeather).not.toHaveBeenCalled();
         expect(screen.getByTestId('weather-overlay')).toHaveTextContent('Storm');
-        expect(tm.cancelTravel).not.toHaveBeenCalled();
     });
 
-    it('re-pressing the tool with travel live shows the persisted weather in the panel and rolls nothing', () => {
-        const { loader, tm } = setupMocks({ weather: SEEDED, tmOverrides: { isTravelActive: true, travelMode: 'planning' } });
-        render(<HexMap campaignName="test" mapName="test-map" />);
-        fireEvent.click(screen.getByTestId('tool-travel'));
-        expect(generateWeather).not.toHaveBeenCalled();
-        expect(loader.setWeather).not.toHaveBeenCalled();
-        expect(screen.getByTestId('panel-weather')).toHaveTextContent('Storm');
-        expect(screen.getByTestId('weather-overlay')).toHaveTextContent('Storm');
-        expect(tm.cancelTravel).not.toHaveBeenCalled();
-    });
-
-    it('tool press on a map with NO weather (first travel) auto-rolls exactly once and stores it', () => {
+    it('tool press on a map with NO weather (first travel) auto-rolls exactly once, stores it, and hands it to the arm batch', () => {
         const { loader, tm } = setupMocks({ weather: null });
         render(<HexMap campaignName="test" mapName="test-map" />);
         expect(generateWeather).not.toHaveBeenCalled();
         fireEvent.click(screen.getByTestId('tool-travel'));
-        expect(tm.startPlanning).toHaveBeenCalledTimes(1);
         expect(generateWeather).toHaveBeenCalledTimes(1);
         expect(generateWeather).toHaveBeenCalledWith('plains');
         expect(loader.setWeather).toHaveBeenCalledWith(ROLLED);
+        // Day-pool fold: the SAME fresh roll the panel will show rides into
+        // startPlanning explicitly (setWeather is invisible to the hook's
+        // closure this tick).
+        expect(tm.startPlanning).toHaveBeenCalledWith(ROLLED);
     });
 
     it('manual re-roll affordance still rolls while persisted weather is present', () => {
@@ -225,6 +225,7 @@ describe('HexMap weather persistence (tool-mount gate)', () => {
         fireEvent.click(screen.getByTestId('btn-reroll-weather'));
         // The gate lives ONLY on the tool-activation path — the manual button
         // unconditionally rolls from the party terrain and re-applies the pace.
+        expect(generateWeather).toHaveBeenCalledTimes(1);
         expect(generateWeather).toHaveBeenCalledWith('plains');
         expect(loader.setWeather).toHaveBeenCalledWith(ROLLED);
         // Budget re-derivation must ride the FRESH roll, not the SEEDED

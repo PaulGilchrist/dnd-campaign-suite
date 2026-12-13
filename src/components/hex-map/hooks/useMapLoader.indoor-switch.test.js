@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-30
+// @maintained-by-ai 2026-12-12
 /**
  * Lane: hex map loader — cross-shape save guard on the hex→indoor POI-entry
  * switch (bug 2026-10-30).
@@ -14,6 +14,11 @@
  * Contract locked here: while the loaded document is not type 'outdoor', the
  * persistence effect queues NOTHING; an outdoor document queued BEFORE the
  * switch still flushes to its OWN URL (debounce flush and unmount flush).
+ *
+ * Lane map: plain same-map autosave persistence is owned by
+ * useMapLoader.api.test.js (setter-persist census + the outdoor→outdoor
+ * in-place switch arm); the cross-shape (outdoor↔indoor) guard and the
+ * pre-switch queued document's flush seams live ONLY here.
  *
  * Conventions mirror src/components/map/hooks/useMapLoader.test.js (fake
  * timers, mapsService spies, flush semantics of the 1s autosave debounce).
@@ -171,22 +176,10 @@ describe('hex useMapLoader — hex→indoor POI-entry switch (mis-targeted save 
             OUTDOOR,
             expect.objectContaining({ type: 'outdoor' }),
         );
+        // The flushed bytes are the QUEUED pre-switch outdoor document (user
+        // edit intact) — never a re-derived post-switch envelope.
+        const [, , payload] = saveMapDataSpy.mock.calls[0];
+        expect(payload.pois[0].visible).toBe(false);
         expect(savesTo(INDOOR)).toHaveLength(0);
-    });
-
-    it('normal same-map persistence is unaffected: an outdoor edit still autosaves to its own URL', async () => {
-        const { result } = renderHexLoader();
-        await settleLoad();
-
-        act(() => result.current.setPois(OUTDOOR_DOC.pois.map((p) => ({ ...p, label: 'Arena Gate' }))));
-        await act(async () => { vi.advanceTimersByTime(1000); });
-
-        expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-        expect(saveMapDataSpy).toHaveBeenCalledWith(
-            CAMPAIGN,
-            OUTDOOR,
-            expect.objectContaining({ type: 'outdoor' }),
-        );
-        expect(saveMapDataSpy.mock.calls[0][2].pois[0].label).toBe('Arena Gate');
     });
 });

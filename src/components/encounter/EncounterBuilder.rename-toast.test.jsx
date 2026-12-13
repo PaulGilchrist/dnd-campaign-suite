@@ -1,21 +1,21 @@
-// @maintained-by-ai 2026-10-28
-/* Lane — rename-success toast at the builder seam (backlog 2026-10-28-T: EB rename
- * success was the only silent lane — save/update/load/404 all toast).
- * OWNED HERE (toast.test.jsx cannot reach the rename UI: its EncounterModal stub
- * never renders the rename form, and uncovered-handlers.test.jsx pins the
- * dispatch args, not the feedback):
- *   • success: resolved renameEncounterAction → non-error toast `Encounter renamed`
- *     in the builder's .encounter-toast chrome, modal closes, refreshed list shows
- *     the NEW name.
- *   • failure: rejected renameEncounterAction → NO success toast (the leaf modal
- *     owns the inline error — its copy is not re-pinned here).
- *   • cancel (×) and empty-name legs: zero network (renameEncounterAction never
- *     fires) AND zero toast — inline `New name is required` stays modal-local.
- * Driven through the REAL EncounterModal pen→form path (Fix#38: pen sets modal-local
- * renameTarget under prop mode 'load'). Mock shape mirrors uncovered-handlers:
- * real useState so open/close re-renders are genuine. Owned elsewhere — do NOT
- * duplicate: dispatch args + no-confirm (uncovered-handlers), service bytes
- * (EncounterModal.rename-flow), save/load/update toasts (toast.test.jsx). */
+// @maintained-by-ai 2026-12-12
+/* Lane — rename FEEDBACK at the builder seam (backlog 2026-10-28-T: EB rename
+ * success was the only silent lane — save/load/update/404 all toast).
+ * OWNED HERE (the .encounter-toast chrome is builder-only; siblings never reach
+ * it through the rename UI):
+ *   • success: resolved renameEncounterAction → non-error toast `Encounter
+ *     renamed` — the only pin of this copy in the suite.
+ *   • failure: rejected renameEncounterAction → ZERO builder toast — success
+ *     and failure feedback are exclusive; the leaf modal owns the inline error.
+ * Owned elsewhere — do NOT re-pin: dispatch bytes, modal-close and list-refresh
+ * after rename (EncounterModal.rename-flow.test.jsx — full-stack via the REAL
+ * hook + service); ×/Escape/backdrop cancel never dispatches
+ * (EncounterModal.rename-cancel-reset.test.jsx); blank-name disable family +
+ * Enter refusal (EncounterModal.name-gate.test.jsx); save/load toast chrome
+ * (EncounterBuilder.toast.test.jsx).
+ * Driven through the REAL EncounterModal pen→form path (Fix#38: pen sets
+ * modal-local renameTarget under prop mode 'load'); the hook is a useState fake
+ * so open/close re-renders are genuine. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import EncounterBuilder from './EncounterBuilder.jsx';
@@ -32,41 +32,25 @@ vi.mock('../../hooks/ui/useMonstersData.js', () => ({
 }));
 
 // Real useState so opening/closing the load modal triggers genuine re-renders
-// (uncovered-handlers pattern); the list re-reads a rename so the refresh leg is
-// observable in the DOM.
+// (uncovered-handlers pattern); the rename action delegates to the hoisted spy
+// so each test resolves or rejects the dispatch.
 vi.mock('../../hooks/management/useEncounterManagement.js', async () => {
   const React = await import('react');
   function useEncounterManagement() {
     const [modalMode, setModalMode] = React.useState(null);
-    const [names, setNames] = React.useState(['test-encounter']);
-    const [loading, setLoading] = React.useState(false);
-    const reload = async () => {
-      setLoading(true);
-      await Promise.resolve();
-      setLoading(false);
-    };
     return {
       modalOpen: modalMode !== null,
       modalMode,
-      get encounters() {
-        return names.map((name) => ({ name }));
-      },
-      loading,
+      encounters: [{ name: 'test-encounter' }],
+      loading: false,
       openSaveModal: () => setModalMode('save'),
-      openLoadModal: () => {
-        setModalMode('load');
-        reload();
-      },
+      openLoadModal: () => setModalMode('load'),
       closeModal: () => setModalMode(null),
       saveEncounter: vi.fn(),
       updateEncounter: vi.fn(),
       loadEncounterData: vi.fn(),
       deleteEncounterAction: vi.fn(),
-      renameEncounterAction: async (oldName, newName) => {
-        await h.renameEncounterAction(oldName, newName);
-        setNames((prev) => prev.map((n) => (n === oldName ? newName : n)));
-        await reload();
-      },
+      renameEncounterAction: (...args) => h.renameEncounterAction(...args),
     };
   }
   return { default: useEncounterManagement };
@@ -112,7 +96,6 @@ async function openLoadModal() {
   await waitFor(() => {
     expect(screen.getByRole('heading', { name: 'Load Encounter' })).toBeInTheDocument();
   });
-  // Wait out the open-time list reload so row actions leave their disabled gate.
   await waitFor(() => {
     expect(screen.getByRole('button', { name: 'Rename "test-encounter"' })).toBeEnabled();
   });
@@ -136,6 +119,11 @@ async function armRenameForm() {
   });
 }
 
+async function submitRename(name) {
+  fireEvent.change(screen.getByLabelText('New Name'), { target: { value: name } });
+  fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
@@ -147,79 +135,29 @@ afterEach(() => {
 });
 
 describe('EncounterBuilder - rename feedback (2026-10-28-T backlog)', () => {
-  it('toasts non-error "Encounter renamed" on success, closes the modal, and the refreshed list shows the NEW name', async () => {
+  it('toasts non-error "Encounter renamed" when the rename action resolves', async () => {
     mountBuilder();
     await openLoadModal();
     await armRenameForm();
-
-    fireEvent.change(screen.getByLabelText('New Name'), { target: { value: 'Renamed Encounter' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    await submitRename('Renamed Encounter');
 
     await waitFor(() => {
       expect(toastNode()).toHaveTextContent('Encounter renamed');
     });
     expect(toastNode()).not.toHaveClass('encounter-toast-error');
-    expect(h.renameEncounterAction).toHaveBeenCalledWith('test-encounter', 'Renamed Encounter');
-    // Modal closes on success (list surface back, rename form gone).
-    await waitFor(() => {
-      expect(screen.queryByRole('heading', { name: 'Rename Encounter' })).not.toBeInTheDocument();
-    });
-    // Re-open the list: the refresh carries the NEW name, old one gone.
-    fireEvent.click(screen.getByTitle('Load encounter'));
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Rename "Renamed Encounter"' })).toBeInTheDocument();
-    });
-    expect(screen.queryByRole('button', { name: 'Rename "test-encounter"' })).not.toBeInTheDocument();
   });
 
-  it('does NOT fire the success toast when renameEncounterAction rejects (leaf modal keeps its inline error)', async () => {
+  it('renders no builder toast when the rename action rejects — the leaf modal owns the error', async () => {
     h.renameEncounterAction.mockRejectedValueOnce(new Error('rename exploded'));
     mountBuilder();
     await openLoadModal();
     await armRenameForm();
+    await submitRename('Renamed Encounter');
 
-    fireEvent.change(screen.getByLabelText('New Name'), { target: { value: 'Renamed Encounter' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
-
-    // Leaf inline error lands (existing lane, copy not re-pinned here)…
+    // The dispatch genuinely ran — the silence below is about feedback, not a no-op.
     await waitFor(() => {
-      expect(screen.getByText('rename exploded')).toBeInTheDocument();
-    });
-    // …and no builder toast ever renders — success and failure paths are exclusive.
-    await expectNoToast();
-    // Modal stays open for retry (pre-existing leg unchanged).
-    expect(screen.getByRole('heading', { name: 'Rename Encounter' })).toBeInTheDocument();
-  });
-
-  it('× cancel leg: zero network and zero toast', async () => {
-    mountBuilder();
-    await openLoadModal();
-    await armRenameForm();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-
-    await waitFor(() => {
-      expect(screen.queryByRole('heading', { name: 'Rename Encounter' })).not.toBeInTheDocument();
+      expect(h.renameEncounterAction).toHaveBeenCalledTimes(1);
     });
     await expectNoToast();
-    expect(h.renameEncounterAction).not.toHaveBeenCalled();
-  });
-
-  it('empty-name leg: Rename disabled, Enter lane shows inline "New name is required", zero network, zero toast', async () => {
-    mountBuilder();
-    await openLoadModal();
-    await armRenameForm();
-
-    const input = screen.getByLabelText('New Name');
-    fireEvent.change(input, { target: { value: '   ' } });
-    // Validation-family convergence (2026-11-16): blank disables the button.
-    expect(screen.getByRole('button', { name: 'Rename' })).toBeDisabled();
-    fireEvent.keyDown(input, { key: 'Enter' });
-
-    await waitFor(() => {
-      expect(screen.getByText('New name is required')).toBeInTheDocument();
-    });
-    await expectNoToast();
-    expect(h.renameEncounterAction).not.toHaveBeenCalled();
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // beaconOfHopeService lane — envelope builder + gate only (no healing mechanics here).
 // Live dispatch: spellCastService/execution/triggerSpells.js:163 calls
 // triggerBeaconOfHope(spell, { ...metaCtx, spellSaveDc }, playerStats, campaignName, mapName).
@@ -26,7 +26,7 @@ import { executeHandler } from '../../automation/index.js';
 
 // ── Fixtures ───────────────────────────────────────────────────────────────
 
-const CAMPAIGN_NAME = 'TestCampaign';
+const CAMPAIGN_NAME = 'test-campaign'; // lockdown convention: never a production campaign name
 const MAP_NAME = 'testMap';
 const PLAYER_STATS = { name: 'Cleric' };
 
@@ -54,31 +54,23 @@ afterEach(() => {
 // ── triggerBeaconOfHope ────────────────────────────────────────────────────
 
 describe('triggerBeaconOfHope', () => {
+    // Gate is (spell.name || '').toLowerCase() === 'beacon of hope' — one row per
+    // distinct reject branch: a near-miss disk name (Beast Bond, prefix "Bea")
+    // catches any broadened gate; a nameless spell exercises the || '' guard
+    // (removing it would throw TypeError here).
     it.each([
-        ['Bless', 'own buff lane (blessHandler)'],
-        ['Beast Bond', 'near-miss prefix "Bea" on disk'],
-        ['Cure Wounds', 'healing spell with its own cast lane'],
-    ])('returns null without dispatching for real disk spell %s (%s)', async (name) => {
-        const result = await triggerBeaconOfHope(
-            { name, level: 1 }, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME,
-        );
+        ['near-miss disk spell "Beast Bond" (prefix "Bea")', { name: 'Beast Bond', level: 1 }],
+        ['missing name (|| \'\' guard, no TypeError)', {}],
+    ])('returns null without dispatching for %s', async (_label, spell) => {
+        const result = await triggerBeaconOfHope(spell, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME);
 
         expect(result).toBeNull();
         expect(executeHandler).not.toHaveBeenCalled();
     });
 
-    it.each([
-        ['missing name', {}],
-        ['empty name', { name: '' }],
-    ])('returns null for spell with %s (gate is (spell.name || \'\') exact-match)', async (label, spell) => {
-        const result = await triggerBeaconOfHope(
-            spell, {}, PLAYER_STATS, CAMPAIGN_NAME, MAP_NAME,
-        );
-
-        expect(result).toBeNull();
-        expect(executeHandler).not.toHaveBeenCalled();
-    });
-
+    // One row per distinct envelope branch: baseline disk cast (level/range read
+    // off the spell), metaCtx.slotLevel precedence (upcast sentinel), the
+    // case-insensitive gate, the range fallback, and the final slot fallback.
     it.each([
         ['disk canon level-3 cast', DISK_SPELL, {}, { slot: 3, range: '30 feet' }],
         ['metamagic upcast forwards sentinel slot', DISK_SPELL, { slotLevel: 5 }, { slot: 5, range: '30 feet' }],

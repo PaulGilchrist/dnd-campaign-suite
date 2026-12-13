@@ -1,25 +1,29 @@
-// @maintained-by-ai 2026-10-22
-/* Lane — FULL-STACK rename reachability for defect #410 (fix#38 2026-10-22).
- * REAL EncounterBuilder + REAL EncounterModal + REAL useEncounterManagement mounted
- * together: the pre-fix dead link lived BETWEEN the two files (pen at
- * EncounterModal.jsx:145 set modal-local renameTarget, the :95 gate demanded prop
- * mode==='rename', and useEncounterManagement ever sets only 'save' | 'load'), so
- * handleRenameEncounter (EncounterBuilder.jsx:432, straight dispatcher) was
- * unreachable from any click. OWNED HERE: pen click → seeded rename form (reachable
- * end-to-end), submit dispatches encountersService.renameEncounter('test-campaign',
- * old, new) with EXACT raw bytes at the deepest seam, the list refreshes (second
- * loadEncounters call) and shows the new formatted name with fresh action buttons,
- * and (2026-10-24 QA backlog) rename SUCCESS now CLOSES the modal — delete-lane
- * parity (d4da4ebc1), proven by overlay unmount through the REAL hook's closeModal —
- * and rename NEVER
- * confirms (fix#36 leaf-ownership sibling parity: delete confirms once at :58,
- * rename does not confirm at all).
+// @maintained-by-ai 2026-12-12
+/* Lane — FULL-STACK rename chain for defect #410 (fix#38): REAL EncounterBuilder
+ * + REAL EncounterModal + REAL useEncounterManagement, network severed at the
+ * encountersService export seam (real formatEncounterName preserved through it).
+ * OWNED HERE: pen click → seeded rename form reachable end-to-end (pre-fix the
+ * modal gate demanded prop mode==='rename' while the hook ever sets only
+ * 'save'|'load', so handleRenameEncounter was unreachable from any click);
+ * submit dispatches renameEncounter(campaign, old, new) with exact raw bytes;
+ * the rename lane NEVER confirms (delete confirms once — straight-dispatch
+ * parity); success refreshes the list exactly once, CLOSES the modal (delete-lane
+ * parity d4da4ebc1) and the refreshed list shows the new formatted name with
+ * fresh row actions; failure renders the leaf-owned inline error, holds the
+ * modal open, and produces ZERO console.error lines across the
+ * builder/hook/modal wrappers (backlog 2026-10-28-U single-layer logging
+ * fingerprint).
+ * Owned elsewhere — do NOT re-pin: success/failure toast, ×-cancel and
+ * empty-name legs (EncounterBuilder.rename-toast.test.jsx); modal-level
+ * blank-name disable family incl. the Enter refusal lane
+ * (EncounterModal.name-gate.test.jsx); hook→service call census, no-reload-on-
+ * failure and hook-wrapper silence (useEncounterManagement.test.js); modal
+ * internals + rename state lane (EncounterModal.test.jsx); delete single-
+ * confirm (EncounterBuilder.delete-confirmation.test.jsx).
  * Boundary mocks only: useMonstersData fixture, heavy modals closed at the seam,
- * MarkdownPreview stub, useSyncedState useState-passthrough, network severed at the
- * encountersService export seam (real formatEncounterName preserved through it) and
- * at logService/encounterToInitiative. Modal internals owned by
- * EncounterModal.test.jsx; builder delete single-confirm by
- * EncounterBuilder.delete-confirmation.test.jsx. */
+ * MarkdownPreview stub, useSyncedState useState-passthrough, logService /
+ * encounterToInitiative severed. NOT stubbed: EncounterModal and
+ * useEncounterManagement — mocking either would re-mask the #410 prod gap. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import EncounterBuilder from './EncounterBuilder.jsx';
@@ -59,9 +63,6 @@ vi.mock('../../hooks/ui/useMonstersData.js', () => ({
   useMonstersData: vi.fn(),
 }));
 
-// NOT stubbed: EncounterModal AND useEncounterManagement — the fix is the modal's
-// local-state gate opening under the hook's real 'load' mode; mocking either would
-// re-mask the #410 prod gap.
 vi.mock('./EncounterGeneratorModal.jsx', () => ({ default: () => null }));
 vi.mock('./MonsterCardModal.jsx', () => ({ default: () => null }));
 vi.mock('../common/MarkdownPreview.jsx', () => ({
@@ -125,49 +126,43 @@ beforeEach(() => {
   h.deleteEncounter = vi.fn(async () => ({}));
 });
 
-describe('EncounterBuilder + REAL EncounterModal — rename reachable end-to-end (fix#38)', () => {
+describe('EncounterBuilder + REAL EncounterModal + REAL hook — rename chain end-to-end (fix#38)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
-  it('pen click in the production load modal opens the rename form (pre-fix: form absent, dispatch unreachable)', async () => {
-    mountBuilder();
-    await openLoadModal();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Rename "dragon-lair"' }));
-
-    expect(screen.getByRole('heading', { name: 'Rename Encounter' })).toBeInTheDocument();
-    expect(screen.getByLabelText('New Name')).toHaveValue('dragon-lair');
-    expect(screen.getByRole('button', { name: 'Rename' })).toBeInTheDocument();
-    // Deepest seam untouched so far; no dialog (rename lane never confirms).
-    expect(h.renameEncounter).not.toHaveBeenCalled();
-    expect(screen.queryByText('New name is required')).not.toBeInTheDocument();
-  });
-
-  it('rename click-through dispatches renameEncounter("test-campaign", old, new) exact raw bytes, refreshes the list once, and CLOSES the modal (delete-lane parity)', async () => {
+  it('pen click opens the seeded rename form; submitting dispatches exact service bytes, refreshes the list once, and CLOSES the modal (no confirm — delete-lane parity)', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     const { container } = mountBuilder();
     await openLoadModal();
     const loadsAtOpen = h.loadEncounters.mock.calls.length; // openLoadModal's fetch
 
+    // #410 reachability: the pen opens the form seeded with the row's raw name
+    // and stays inert until submit (pre-fix the gate never opened under the
+    // hook's real 'load' mode, so no click could ever reach the dispatcher).
     fireEvent.click(screen.getByRole('button', { name: 'Rename "goblin-ambush"' }));
+    expect(screen.getByRole('heading', { name: 'Rename Encounter' })).toBeInTheDocument();
+    expect(screen.getByLabelText('New Name')).toHaveValue('goblin-ambush');
+    expect(h.renameEncounter).not.toHaveBeenCalled();
+
     fireEvent.change(screen.getByLabelText('New Name'), { target: { value: 'Goblin Remix' } });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
     });
 
-    // Exact campaign-scoped bytes through builder.handleRenameEncounter → hook.
+    // Exact campaign-scoped bytes through builder.handleRenameEncounter → REAL hook.
     expect(h.renameEncounter).toHaveBeenCalledTimes(1);
     expect(h.renameEncounter).toHaveBeenCalledWith('test-campaign', 'goblin-ambush', 'Goblin Remix');
     // No confirm anywhere on the rename lane (fix#36 sibling parity — straight dispatch).
     expect(confirmSpy).not.toHaveBeenCalled();
-    // List refreshed by the hook's loadEncounterList exactly once after the rename.
+    // The REAL hook reloaded the list exactly once after the rename.
     expect(h.loadEncounters).toHaveBeenCalledTimes(loadsAtOpen + 1);
-    // 2026-10-24 QA backlog: rename success now mirrors the delete lane (d4da4ebc1) —
-    // closeModal() unmounts the overlay, so no stale modal intercepts page clicks.
+    // Success closes the modal (delete-lane parity d4da4ebc1): no stale overlay
+    // left to intercept page clicks.
     expect(container.querySelector('.ct-modal-overlay')).not.toBeInTheDocument();
 
-    // Re-opening Load lists the encounter under its NEW name with fresh row actions.
+    // Re-opening Load lists the encounter under its NEW formatted name with fresh
+    // row actions; the old name is gone and the untouched sibling row remains.
     fireEvent.click(screen.getByRole('button', { name: 'Load' }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Rename "Goblin Remix"' })).toBeInTheDocument();
@@ -178,31 +173,12 @@ describe('EncounterBuilder + REAL EncounterModal — rename reachable end-to-end
     expect(screen.getByText('Dragon Lair')).toBeInTheDocument();
   });
 
-  it('blank rename never reaches the service seam — Rename is disabled, the Enter-lane inline error holds the form open', async () => {
-    mountBuilder();
-    await openLoadModal();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Rename "goblin-ambush"' }));
-    const input = screen.getByLabelText('New Name');
-    fireEvent.change(input, { target: { value: '   ' } });
-    // 2026-11-16 validation-family convergence: the button lane is disabled,
-    // the Enter lane pays the inline refusal instead.
-    expect(screen.getByRole('button', { name: 'Rename' })).toBeDisabled();
-    await act(async () => {
-      fireEvent.keyDown(input, { key: 'Enter' });
-    });
-
-    expect(screen.getByText('New name is required')).toBeInTheDocument();
-    expect(h.renameEncounter).not.toHaveBeenCalled();
-    expect(screen.getByLabelText('New Name')).toBeInTheDocument();
-  });
-
-  // Backlog 2026-10-28-U: 1-service/0-wrapper rename canon (c5d784d1f/186a4e9f4
-  // save-404 pattern). Service is mocked at the export seam, so its own log
-  // (pinned by encountersService.test.js) never fires here — a dup-name reject
-  // must produce ZERO app console.error lines end-to-end through the REAL hook
-  // and REAL modal (was two: hook `Failed to rename encounter:` + modal).
-  it('failed rename (dup-name 400) renders the leaf-inline error, keeps the modal open, and BOTH wrappers log nothing', async () => {
+  // Backlog 2026-10-28-U: single-layer logging fingerprint — the service owns
+  // the one console.error (pinned by encountersService.test.js, mocked away
+  // here), so a failed rename must produce ZERO app console lines end-to-end
+  // through the REAL builder/hook/modal (was two: hook `Failed to rename
+  // encounter:` + modal).
+  it('failed rename (dup-name) renders the leaf-inline error, keeps the modal open for retry, and NO wrapper logs', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     h.renameEncounter = vi.fn(async () => {
       throw new Error('An encounter with this name already exists');
@@ -216,13 +192,12 @@ describe('EncounterBuilder + REAL EncounterModal — rename reachable end-to-end
       fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
     });
 
-    // User surface unchanged: inline error, modal open for retry, rows untouched.
+    // User surface: leaf-owned inline error, modal held open for retry.
     const err = container.querySelector('.encounter-modal-error');
     expect(err).toBeInTheDocument();
     expect(err).toHaveTextContent('An encounter with this name already exists');
     expect(screen.getByLabelText('New Name')).toBeInTheDocument();
-    expect(h.loadEncounters).toHaveBeenCalledTimes(1); // no list reload on failure
-    // Single-layer logging: neither the hook nor the modal wrapper console.errored.
+    // Single-layer logging: neither the builder, the hook, nor the modal wrapper console.errored.
     expect(errSpy).not.toHaveBeenCalled();
   });
 });

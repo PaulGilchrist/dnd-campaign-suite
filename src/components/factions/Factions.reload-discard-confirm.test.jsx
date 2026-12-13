@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-28: 2026-10-28
+// @maintained-by-ai 2026-12-12
 // Regression lock for improve 2026-10-28-T: the Factions lane must share the
 // NPC reload-discard guard (ba51c25ee → shared useReloadGuard) — with the
 // editor open and DIRTY under a 409 banner, "Reload list" NAMES the discard;
@@ -6,7 +6,11 @@
 // Accept completes the existing one-GET recovery ladder. A clean editor
 // keeps the old silent one-click behavior. Legs mirror
 // NPCs.reload-discard-confirm.test.jsx; harness mirrors
-// Factions.conflict-reload.test.jsx.
+// Factions.conflict-reload.test.jsx. The dirty-then-reverted-to-seed leg is
+// NOT duplicated here: the deep-equal verdict is hook-owned and pinned
+// directly in useReloadGuard.test.jsx ("reverted-to-seed draft counts as
+// clean"); the two dirty legs below already prove Factions feeds its real
+// draft into the guard.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Factions from './Factions';
@@ -156,29 +160,6 @@ describe('Factions 409 recovery: Reload list names the discard', () => {
       expect(screen.queryByTestId('faction-field-faction-description')).toBeNull()
     );
     await screen.findByText('new');
-    expect(loadCallCount).toBe(2);
-  });
-
-  it('draft reverted to the seed counts as clean — no confirm', async () => {
-    renderFactions();
-    await screen.findByText('The Iron Consortium');
-
-    // Type an edit, then undo it before saving: deep-equal to the seed again.
-    fireEvent.click(screen.getByRole('button', { name: 'Edit faction: The Iron Consortium' }));
-    fireEvent.change(screen.getByTestId('faction-field-faction-description'), {
-      target: { value: 'wip' },
-    });
-    fireEvent.change(screen.getByTestId('faction-field-faction-description'), {
-      target: { value: 'old' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
-    await screen.findByText(/NOT saved/);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
-    expect(confirmSpy).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(screen.queryByTestId('faction-field-faction-description')).toBeNull()
-    );
     expect(loadCallCount).toBe(2);
   });
 });

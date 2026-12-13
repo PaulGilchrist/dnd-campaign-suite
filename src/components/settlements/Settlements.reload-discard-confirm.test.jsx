@@ -1,11 +1,17 @@
-// @maintained-by-ai 2026-10-28: 2026-10-28
+// @maintained-by-ai 2026-12-12
 // Regression lock for improve 2026-10-28-T: the Settlements lane must share
 // the NPC reload-discard guard (ba51c25ee → shared useReloadGuard) — with
 // the editor open and DIRTY under a 409 banner, "Reload list" NAMES the
-// discard; Cancel is fully inert (banner, editor, draft survive — zero
-// network) and Accept completes the existing one-GET recovery ladder. A
-// clean editor keeps the old silent one-click behavior. Legs mirror
-// NPCs.reload-discard-confirm.test.jsx; harness mirrors
+// discard; Keep (Cancel) is fully inert (banner, editor, draft survive —
+// zero network) and Discard completes the existing one-GET recovery ladder
+// (close → refetch → reopen seeds fresh → re-apply saves clean). A clean
+// draft — untouched or reverted to the seed — keeps the old one-click
+// behavior: no toll dialog ever mounts. NOT re-pinned here: the toll
+// mechanics and the deep-equal verdict (useReloadGuard.test.jsx), the
+// stale-list consumption on close + the copy-only banner gate
+// (Settlements.conflict-reload.test.jsx), the verbatim 409 copy + console
+// census (Settlements.save-error-single-log.test.jsx). Legs mirror
+// NPCs/Sessions.reload-discard-confirm.test.jsx; harness mirrors
 // Settlements.conflict-reload.test.jsx.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -74,6 +80,7 @@ describe('Settlements 409 recovery: Reload list names the discard', () => {
       throw Object.assign(new Error(CONFLICT_MESSAGE), { conflict: true });
     };
     settlementsFixture = [{ name: 'Ironhaven', size: 'town', notes: 'old notes', updatedAt: 1 }];
+    // A native confirm that FIRES on this path is a regression — make it loud.
     confirmSpy = vi.spyOn(window, 'confirm').mockImplementation(() => {
       throw new Error('native window.confirm fired on the reload-discard path');
     });
@@ -88,46 +95,45 @@ describe('Settlements 409 recovery: Reload list names the discard', () => {
     vi.restoreAllMocks();
   });
 
-  it('dirty editor: Reload list asks to discard, Cancel is inert (banner + draft survive, zero network)', async () => {
+  // The shared in-app keep/discard toll (useReloadGuard → DiscardDraftDialog).
+  const openToll = async () => {
+    const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
+    expect(toll).toHaveTextContent(DISCARD_CONFIRM);
+    expect(confirmSpy).not.toHaveBeenCalled();
+    return toll;
+  };
+  const keepToll = (toll) => fireEvent.click(within(toll).getByRole('button', { name: 'Cancel' }));
+  const discardToll = (toll) => fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
+
+  it('dirty editor: the toll names the discard — Keep is fully inert, Discard completes the recovery ladder', async () => {
     renderSettlements();
     await screen.findByText('Ironhaven');
     expect(loadCallCount).toBe(1);
 
     await openConflictWithDraft('my unsaved draft');
 
+    // Phase 1 — Keep: the ask is NAMED, and Cancel leaves EVERYTHING inert:
+    // banner verbatim, editor open, draft intact, zero network.
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
-    const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    expect(toll).toHaveTextContent(DISCARD_CONFIRM);
-    expect(confirmSpy).not.toHaveBeenCalled();
-    fireEvent.click(within(toll).getByRole('button', { name: 'Cancel' }));
-
-    // Cancel = nothing happened: banner verbatim, editor open, draft intact,
-    // no extra fetch.
+    const toll = await openToll();
+    keepToll(toll);
     expect(screen.getByText(/NOT saved/)).toHaveTextContent(CONFLICT_MESSAGE);
     expect(screen.getByTestId('preview-toggle-settlement-notes')).toBeInTheDocument();
     expect(screen.getByTestId('preview-toggle-settlement-notes').value).toBe('my unsaved draft');
     expect(loadCallCount).toBe(1);
-  });
 
-  it('dirty editor: Accept completes the recovery ladder — reload, reopen seeds fresh, re-apply saves 200', async () => {
-    renderSettlements();
-    await screen.findByText('Ironhaven');
-
-    await openConflictWithDraft('my unsaved draft');
-
-    // What the other tab persisted — the accept-leg refetch surfaces it.
+    // Phase 2 — Discard: what the other tab persisted surfaces on the refetch.
     settlementsFixture = [{ name: 'Ironhaven', size: 'town', notes: 'other-tab notes', updatedAt: 2 }];
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
+    discardToll(await openToll());
 
-    // In-app toll answered Discard, then the existing one-click recovery ran:
-    // editor closed AND the stale list refresh consumed.
-    const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    expect(toll).toHaveTextContent(DISCARD_CONFIRM);
-    expect(confirmSpy).not.toHaveBeenCalled();
-    fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
+    // The sanctioned stale close ran: editor closed AND the stale list
+    // refresh consumed (the row itself renders no notes, so loadCallCount +
+    // the reopen seed below are the observables).
     await waitFor(() =>
       expect(screen.queryByTestId('preview-toggle-settlement-notes')).toBeNull()
     );
+    expect(screen.queryByText(/NOT saved/)).not.toBeInTheDocument();
     expect(loadCallCount).toBe(2);
 
     // Reopen re-seeds the fresh row/stamp and re-applying the edit saves
@@ -147,12 +153,21 @@ describe('Settlements 409 recovery: Reload list names the discard', () => {
     expect(screen.queryByText(/NOT saved/)).not.toBeInTheDocument();
   });
 
-  it('clean editor: Reload list stays one click — no confirm, closes + refetches', async () => {
+  it.each([
+    { label: 'untouched draft', edits: [] },
+    { label: 'draft reverted to the seed', edits: ['wip', 'old notes'] },
+  ])('clean editor ($label): Reload list stays one click — no toll, closes + refetches', async ({ edits }) => {
     renderSettlements();
     await screen.findByText('Ironhaven');
 
-    // Conflict with an untouched draft (stale stamp, no local edits).
+    // Conflict with a draft that is deep-equal to the seed: either never
+    // touched, or typed and undone before the save.
     await openEditor();
+    for (const value of edits) {
+      fireEvent.change(screen.getByTestId('preview-toggle-settlement-notes'), {
+        target: { value },
+      });
+    }
     fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
     await screen.findByText(/NOT saved/);
 
@@ -160,29 +175,9 @@ describe('Settlements 409 recovery: Reload list names the discard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
 
     expect(confirmSpy).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(screen.queryByTestId('preview-toggle-settlement-notes')).toBeNull()
-    );
-    expect(loadCallCount).toBe(2);
-  });
-
-  it('draft reverted to the seed counts as clean — no confirm', async () => {
-    renderSettlements();
-    await screen.findByText('Ironhaven');
-
-    // Type an edit, then undo it before saving: deep-equal to the seed again.
-    await openEditor();
-    fireEvent.change(screen.getByTestId('preview-toggle-settlement-notes'), {
-      target: { value: 'wip' },
-    });
-    fireEvent.change(screen.getByTestId('preview-toggle-settlement-notes'), {
-      target: { value: 'old notes' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
-    await screen.findByText(/NOT saved/);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
-    expect(confirmSpy).not.toHaveBeenCalled();
+    // No toll dialog ever mounts for a seed-equal draft — the silent fast
+    // path, not a resolved-then-mounted toll.
+    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
     await waitFor(() =>
       expect(screen.queryByTestId('preview-toggle-settlement-notes')).toBeNull()
     );

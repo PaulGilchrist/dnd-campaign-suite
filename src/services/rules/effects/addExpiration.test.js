@@ -1,15 +1,15 @@
-// @maintained-by-ai 2026-10-21
-// Barrel-import lane: imports addExpiration via ./expirations.js (the public
-// re-export consumers use), unlike addExpiration.ba001-single-write.test.js
-// which imports ./expirationQueue.js directly. That direct module owns the
-// single-write exact-payload lane (§39); fold notes for tests removed here:
-//   - "adds a new expiration entry when no existing list" -> ba001 :37-64
-//   - "appends to existing expiration list without mutating" -> ba001 :66-91
-//   - "uses getCurrentCombatRound for appliedRound" -> ba001 :9 and appliedRound: 2 stamps in :37-64 / :66-91
-//   - "uses Infinity when rounds is nullish" -> ba001 :37-64 (rounds undefined -> Infinity)
-//     and :93-118 (until:'combat' rides a FINITE count — owner duration law 2026-11-29).
-// The ONLY face unique to this file: a FINITE round clock (rounds: 3 ->
-// expiryRounds: 3) WITHOUT the sweep marker.
+// @maintained-by-ai 2026-12-12
+// Barrel-import lane: addExpiration is reached here via ./expirations.js —
+// the public re-export many production consumers import (CharActions, the
+// shared save modals, useCharActionsAttackHandlers, ...). The exact-payload
+// single-write lane (§39 BA-001 — rounds-omitted Infinity hold, FINITE count
+// + until marker, append-without-mutation) is owned by
+// addExpiration.ba001-single-write.test.js, which imports ./expirationQueue.js
+// directly; processExpirationList maturity/sweep semantics live in
+// expirationQueue.test.js. The faces unique to this file: (1) the barrel
+// re-export contract itself, and (2) a FINITE round clock (rounds: 3 →
+// expiryRounds: 3) WITHOUT a sweep marker — the written entry must carry
+// no `until` key.
 // No-timers policy: appliedRound is a round counter from
 // getCurrentCombatRound, expiryRounds a round budget — never Date.now().
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -45,16 +45,6 @@ vi.mock('../../ui/logService.js', () => ({
 
 vi.mock('../../rules/combat/rangeValidation.js', () => ({
   getDistanceFeet: vi.fn(() => 10),
-}));
-
-vi.mock('../../automation/handlers/spells/slowHandler.js', () => ({
-  processSlowRepeatSave: vi.fn().mockResolvedValue(undefined),
-  handle: vi.fn(),
-}));
-
-vi.mock('../../automation/handlers/spells/tashasLaughterHandler.js', () => ({
-  processTashasLaughterRepeatSave: vi.fn().mockResolvedValue(undefined),
-  handle: vi.fn(),
 }));
 
 vi.mock('../../combat/automation/automationExpressions.js', () => ({

@@ -1,57 +1,62 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import { executeSpellCast } from './spellCastService.js'
 import spells5e from '../../../../public/data/spells.json'
-import spells2024 from '../../../../public/data/2024/spells.json'
 
 import * as runtime from '../../../hooks/runtime/useRuntimeState.js'
 import * as dice from '../../dice/diceRoller.js'
 import * as logService from '../../ui/logService.js'
 import * as silence from '../features/silenceService.js'
-import * as invis from '../features/invisibilityService.js'
-import * as friends from '../features/friendsService.js'
 import * as buffService from '../../combat/buffs/buffService.js'
 import * as rider from './postCastRiderService.js'
 import * as healRider from './postCastHealService.js'
 
 /* ------------------------------------------------------------------ */
-/*  EXECUTION LANE (#1449 split family)                              */
+/*  EXECUTION LANE (#1449 split family — trimmed 2026-12-12)          */
 /*                                                                   */
 /*  Identity: caller-boundary integration through the facade barrel  */
 /*  (spellCastService.js, imported live by useSpellCastExecutor,     */
 /*  useActionSpellMetamagic, useCharActionsAutomation) with the REAL  */
 /*  execution chain — blockChecks.js, damageCalculation.js,           */
 /*  savePath.js, noSavePath.js, triggerSpells.js, helpers.js,        */
-/*  castingTimeUtils.js, spellDamageUtils.js, combat/buffs/            */
-/*  buffService.js (canonical getActiveBuffs home since fix#301       */
-/*  retired the spellResolution.js barrel) and                        */
+/*  castingTimeUtils.js, spellDamageUtils.js, modalSpells.js and     */
 /*  encounters/combatData.js all run real. Only external-edge        */
 /*  services (runtime store, dice, log, feature services, riders)    */
-/*  are mocked. Sibling lanes that mock these internals or own the   */
-/*  module-direct faces are cited per test — bytes covered there     */
-/*  are NOT re-grown here.                                            */
-/*                                                                    */
-/*  Ownership map (covered elsewhere, cited only):                    */
-/*   - computeSpellStats arithmetic ....... execution/spellStats.test.js (:190-221 of index.js) */
-/*   - hostile side-effect positives (endFriends/endInvisibility/     */
-/*     lastActionSpellCast casings) ....... execution/early-resolutions.test.js:432-521 */
-/*   - block gates payload/log bytes ....... execution/blockChecks.test.js + execution-block-checks.test.js */
-/*   - silence refuse popup/log ....... spellCastService.noformula-modals.test.js */
-/*   - magical ambush -> savePath ctx ... execution/index.magicalAmbushTransport.test.js */
-/*   - auto-miss + overchannel/emp-evoc via hub .. spellCastService.test.js (master) + savePath-aoe-* lanes + damageCalculation-cla120 */
-/*   - riders self-catch console bytes ... execution/execution-post-cast.test.js + .cla389 (#1401/28, #1452:472-522) */
-/*   - psychic opt-in / heal / missile ... psychic-optin / heal / missile lanes */
-/*                                                                    */
-/*  No-clock policy: this lane stores no expiry - the hub stamps    */
-/*  Date.now() only as log timestamps (benign, never a game clock). */
+/*  are mocked.                                                      */
+/*                                                                   */
+/*  THIS FILE OWNS (cited by siblings — never fold these out):       */
+/*   - lookupFullSpell MERGE face -> full saveAttackAoe envelope     */
+/*     (aoeSpells.test.js:12 delegates the envelope here; that lane  */
+/*     runs the lookup-BYPASS face with area_of_effect supplied      */
+/*     directly, aoeHealingSpecial owns the URL/failure face).       */
+/*   - hub-side bake-vs-roll level-source convergence fix#121(e)     */
+/*     (damageCalculation-cla120.test.js delegates the level-source  */
+/*     pair here as its upstream owner; noSavePath.test.js owns only */
+/*     the module internals, which every hub lane mocks wholesale).  */
+/*                                                                   */
+/*  FOLDED OUT 2026-12-12 (owners cited, never re-grown here):       */
+/*   - buff-gate refusal bytes .......... execution/blockChecks.test.js */
+/*     (CLA-391) + blockChecks.beast-spells.test.js (Wild Shape).    */
+/*   - hub gate ORDER / zero-trace ...... execution/execution-block-checks.test.js */
+/*     (mocked gates, invocationCallOrder, identity bubbling).       */
+/*   - silence refuse popup/log bytes .. spellCastService.noformula-modals.test.js */
+/*     (SP-106); silence-before-side-effects ordering ->             */
+/*     execution/execution-early-resolutions.test.js (fix#126 census). */
+/*   - 2024 URL routing + zero-damage .. execution/spellStats.test.js */
+/*     fallback envelope ............... (plain-cast Friends arm) +   */
+/*     execution/index.magicalAmbushTransport.test.js (CLA-219        */
+/*     Telekinesis fold arm); URL routing also pinned at              */
+/*     aoeHealingSpecial.test.js + noformula-modals.test.js.          */
+/*                                                                   */
+/*  No-clock policy: this lane stores no expiry - the hub stamps     */
+/*  Date.now() only as log timestamps (benign, never a game clock).  */
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
-/*  Mocks — external edges only, REAL-Promise-shaped (#1449).        */
-/*  diceRoller mirrors the real null guard (index-level:              */
-/*  diceRoller.js:78-81 `if (!formula) return null`) so the           */
-/*  savePath null-formula guard at savePath.js:260 is not masked.   */
+/*  Mocks — external edges only (#1449). The diceRoller mock mirrors */
+/*  the real null guard (diceRoller.js parseExpression `if (!formula) */
+/*  return null`) so a mock never lies about the real module contract. */
 /* ------------------------------------------------------------------ */
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -134,7 +139,7 @@ function fireballDisk() {
 }
 
 // UI-producer cast payload: minimal fields, NO area_of_effect — full data
-// arrives only via lookupFullSpell's fetch merge (index.js:170-189).
+// arrives only via lookupFullSpell's fetch merge.
 function makeFireballPayload(overrides = {}) {
   return {
     name: 'Fireball',
@@ -165,26 +170,15 @@ function makeFireBoltPayload() {
   }
 }
 
-function makeCharmMonsterPayload() {
-  return {
-    name: 'Charm Monster',
-    level: 4,
-    school: 'Enchantment',
-    casting_time: 'Action',
-    components: ['V', 'S'],
-    dc: { dc_type: 'WIS', dc_success: 'none' },
-    status_effects: ['Charmed'],
-  }
-}
-
 function makePlayerStats(overrides = {}) {
   return {
     name: 'TestWizard',
     abilities: [{ name: 'Intelligence', bonus: 5 }],
     proficiency: 4,
     // Sentinels: spellAbilities.toHit/saveDc are the STALE cached values;
-    // computeSpellStats recomputes 5+4=9 / 8+5+4=17 (owned by
-    // spellStats.test.js). Reaching the seams with 9/17 proves transport.
+    // computeSpellStats recomputes 5+4=9 / 8+5+4=17 (arithmetic owned by
+    // execution/spellStats.test.js). Reaching the seams with 9/17 proves
+    // the transport here.
     spellAbilities: { spellCastingAbility: 'Intelligence', toHit: 99, saveDc: 13, modifier: 5 },
     automation: { passives: [] },
     hitPoints: 100,
@@ -211,7 +205,7 @@ function makeServices(overrides = {}) {
 
 /* ------------------------------------------------------------------ */
 /*  fetch stub — URL-aware, real-Promise-shaped (#1449). Serves the  */
-/*  REAL disk spell tables; unknown URLs reject loudly (no silent     */
+/*  REAL 5e disk spell table; unknown URLs reject loudly (no silent   */
 /*  network). change-data satisfies damageUtils.getCombatContext.     */
 /* ------------------------------------------------------------------ */
 
@@ -226,7 +220,6 @@ function installFetchStub() {
   vi.stubGlobal('fetch', vi.fn((url) => {
     fetchCalls.push(url)
     if (url === '/data/spells.json') return Promise.resolve(jsonResponse(spells5e))
-    if (url === '/data/2024/spells.json') return Promise.resolve(jsonResponse(spells2024))
     if (url === `/api/campaigns/${encodeURIComponent(CAMPAIGN)}/change-data`) {
       return Promise.resolve(jsonResponse({ combatSummary: null, activeCreatureName: null }))
     }
@@ -269,132 +262,18 @@ describe('executeSpellCast - execution lane (real chain via facade)', () => {
   })
 
   /* ---------------------------------------------------------------- */
-  /*  Gate ORDER 1: buff-block refusal leaves zero downstream trace  */
-  /*  Unique bytes: runCastBlockChecks ordering (index.js:651-667).  */
-  /*  blockChecks.js popup/log payload bytes are owned by             */
-  /*  blockChecks.test.js CLA-391; HERE we pin that the refusal      */
-  /*  short-circuits BEFORE target resolution, the silence gate,      */
-  /*  hostile side effects, dice, and the adjudication lanes.         */
-  /*  Kills: buff gate moved after getTargetInfo/silence, or a        */
-  /*  refusal that keeps executing the pipeline.                      */
-  /* ---------------------------------------------------------------- */
-
-  it('refuses at the buff gate (real blockChecks.js) with the exact popup and refusal log, and never touches target resolution, the silence gate, hostile side effects or dice', async () => {
-    buffService.getActiveBuffs.mockReturnValue([
-      { name: 'Wild Shape', effect: 'shape_shift', blocksSpellcasting: true },
-    ])
-    const services = makeServices()
-
-    const result = await executeSpellCast(makeFireballPayload(), { slotLevel: 3 }, services)
-
-    expect(result).toEqual({
-      automationPopup: {
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Wild Shape',
-          description: 'Fireball cannot be cast while TestWizard is under Wild Shape — no Spellcasting is allowed.',
-        },
-      },
-    })
-    // Real gate consumes (playerStats.name, campaignName) via blockChecks' direct buffService import (fix#301).
-    expect(buffService.getActiveBuffs).toHaveBeenCalledTimes(1)
-    expect(buffService.getActiveBuffs).toHaveBeenCalledWith('TestWizard', CAMPAIGN)
-    // Refusal is logged exactly once (never silent, CLA-391) — full entry minus timestamp.
-    expect(logService.addEntry).toHaveBeenCalledTimes(1)
-    const [logCampaign, entry] = logService.addEntry.mock.calls[0]
-    expect(logCampaign).toBe(CAMPAIGN)
-    expect({ ...entry, timestamp: undefined }).toEqual({
-      type: 'automation',
-      automationType: 'shape_shift_refused',
-      automationDetail: undefined,
-      creatureName: 'TestWizard',
-      characterName: 'TestWizard',
-      name: 'Wild Shape',
-      description: 'Fireball blocked — TestWizard cannot cast spells while under Wild Shape.',
-      timestamp: undefined,
-    })
-    expect(typeof entry.timestamp).toBe('number')
-    // Zero downstream trace: gates run in order buff -> getTargetInfo -> globe/
-    // forcecage/antimagic -> silence -> hostile side effects; none was reached.
-    expect(services.getTargetInfo).not.toHaveBeenCalled()
-    expect(silence.getSilenceSource).not.toHaveBeenCalled()
-    expect(friends.endFriendsOnHostileAction).not.toHaveBeenCalled()
-    expect(invis.endInvisibilityOnHostileAction).not.toHaveBeenCalled()
-    expect(runtime.setRuntimeValue).not.toHaveBeenCalled()
-    expect(services.rollAttack).not.toHaveBeenCalled()
-    expect(services.rollDamage).not.toHaveBeenCalled()
-    expect(dice.rollExpression).not.toHaveBeenCalled()
-    expect(fetchCalls).toEqual([])
-  })
-
-  /* ---------------------------------------------------------------- */
-  /*  Gate ORDER 2: silence refusal runs AFTER the earlier block      */
-  /*  checks but BEFORE applyHostileCastSideEffects (index.js:682-    */
-  /*  687) — a refused cast must not break Friends/Invisibility nor   */
-  /*  arm lastActionSpellCast. Popup/log payload owned by             */
-  /*  spellCastService.noformula-modals.test.js silence gate; the    */
-  /*  ordering + exact collaborator tuples + zero-roll pin is unique. */
-  /*  Kills: silence check relocated after line 687, or refusal       */
-  /*  falling through to the damage path.                             */
-  /* ---------------------------------------------------------------- */
-
-  it('refuses a Verbal cast inside a Silence zone with the exact popup and log, after the globe/forcecage gates ran once, without ending Friends/Invisibility, arming lastActionSpellCast or rolling', async () => {
-    silence.getSilenceSource.mockReturnValue('SilenceCaster')
-    silence.isCreatureInSilenceZone.mockReturnValue(true)
-    const services = makeServices()
-
-    const result = await executeSpellCast(makeFireballPayload({ components: ['V'] }), { slotLevel: 3 }, services)
-
-    expect(result).toEqual({
-      automationPopup: {
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Silence',
-          description: 'Fireball cannot be cast — TestWizard is inside a Silence zone and Verbal spell components are impossible there.',
-        },
-      },
-    })
-    // Exact tuple: zone lookup by caster name (index.js:136-137).
-    expect(silence.getSilenceSource).toHaveBeenCalledWith('TestWizard', CAMPAIGN)
-    expect(silence.isCreatureInSilenceZone).toHaveBeenCalledWith('TestWizard', 'SilenceCaster', CAMPAIGN)
-    expect(logService.addEntry).toHaveBeenCalledTimes(1)
-    const [logCampaign, entry] = logService.addEntry.mock.calls[0]
-    expect(logCampaign).toBe(CAMPAIGN)
-    expect({ ...entry, timestamp: undefined }).toEqual({
-      type: 'automation',
-      creatureName: 'TestWizard',
-      name: 'Silence',
-      description: 'Fireball blocked — TestWizard is inside SilenceCaster\'s Silence zone; Verbal components are impossible there.',
-      timestamp: undefined,
-    })
-    expect(typeof entry.timestamp).toBe('number')
-    // Ordering: earlier block gates ran (target resolved once, real
-    // checkGlobeOfInvulnerability/checkForcecageBlocked passed on empty
-    // targetEffects) but hostile side effects (line 687) were NOT reached.
-    expect(services.getTargetInfo).toHaveBeenCalledTimes(1)
-    expect(friends.endFriendsOnHostileAction).not.toHaveBeenCalled()
-    expect(invis.endInvisibilityOnHostileAction).not.toHaveBeenCalled()
-    expect(runtime.setRuntimeValue).not.toHaveBeenCalled()
-    expect(services.rollAttack).not.toHaveBeenCalled()
-    expect(services.rollDamage).not.toHaveBeenCalled()
-    expect(dice.rollExpression).not.toHaveBeenCalled()
-    expect(fetchCalls).toEqual([])
-  })
-
-  /* ---------------------------------------------------------------- */
   /*  lookupFullSpell MERGE -> AoE modal assembly (flagship)          */
-  /*  The ONLY lane that runs index.js:170-189 fetch-merge with a     */
-  /*  disk hit and carries the merged fullSpell through real           */
-  /*  savePath.js into the saveAttackAoe popup (payload assembly      */
-  /*  from REAL disk bytes, real rangeToFeet, full dc precedence       */
-  /*  flip dex->DEX). execution/aoeSpells.test.js supplies             */
-  /*  area_of_effect directly (lookup bypassed, payload asserted with  */
-  /*  objectContaining); CLA-389 post-payment merge rides here too     */
-  /*  with the hub-stamped metaCtx (CLA-134, index.js:741).           */
-  /*  Kills: merge dropped, stale-fixture dc reaching the payload,    */
-  /*  post-cast riders skipped on the modal lane, unstamped metaCtx.  */
+  /*  The ONLY lane that runs the fetch-merge with a disk hit and     */
+  /*  carries the merged fullSpell through real savePath.js into the  */
+  /*  saveAttackAoe popup (payload assembly from REAL disk bytes,     */
+  /*  real rangeToFeet, full dc precedence flip dex->DEX). Owned      */
+  /*  HERE per aoeSpells.test.js:12 — that lane runs the lookup-      */
+  /*  BYPASS face (area_of_effect supplied directly, no catalog       */
+  /*  fetch). CLA-389 post-payment merge rides here too with the      */
+  /*  hub-stamped metaCtx (CLA-134).                                  */
+  /*  Kills: merge dropped, index-strip/name-preserve lost, stale-    */
+  /*  fixture dc reaching the payload, post-cast riders skipped on    */
+  /*  the modal lane, unstamped metaCtx.                              */
   /* ---------------------------------------------------------------- */
 
   it('merges the fetched 5e Fireball into fullSpell and hands the modal lane the real disk adjudication data, then runs post-cast riders against the stamped metaCtx', async () => {
@@ -405,6 +284,9 @@ describe('executeSpellCast - execution lane (real chain via facade)', () => {
     const result = await executeSpellCast(spell, { slotLevel: 3 }, services)
 
     expect(fetchCalls).toEqual(['/data/spells.json', `/api/campaigns/${encodeURIComponent(CAMPAIGN)}/change-data`])
+    // Merge law (index.js lookupFullSpell): disk wins, the SRD `index` key is
+    // stripped, the CALLER's name survives — the merged object, not the raw
+    // payload, is what the modal and the deepest rider receive.
     const expectedFullSpell = { ...spell, ...disk, index: undefined, name: 'Fireball' }
     const expectedMetaCtx = {
       slotLevel: 3,
@@ -413,7 +295,7 @@ describe('executeSpellCast - execution lane (real chain via facade)', () => {
       featsOfChaosArmedAtCast: false,
     }
 
-    // Exact popup assembly from merged disk data (index.js:754-759 -> savePath.js).
+    // Exact popup assembly from merged disk data (hub -> savePath.js).
     expect(result).toEqual({
       automationPopup: {
         type: 'modal',
@@ -440,6 +322,7 @@ describe('executeSpellCast - execution lane (real chain via facade)', () => {
         },
       },
     })
+    // Reference transport, not a clone.
     expect(result.automationPopup.payload.playerStats).toBe(services.playerStats)
     // The merged fullSpell (not the raw payload) reaches the deepest collaborator.
     expect(rider.triggerSoulstitchSpells).toHaveBeenCalledWith(expectedFullSpell, expectedMetaCtx, services.playerStats, CAMPAIGN, MAP)
@@ -460,11 +343,13 @@ describe('executeSpellCast - execution lane (real chain via facade)', () => {
   /*  and the CLA-134 featsOfChaosArmedAtCast stamp crossing the      */
   /*  rollAttack seam. noSavePath.test.js owns the module internals.  */
   /*  fix#121(e) (#1454/#1462 FIXED): the hub resolves the cantrip    */
-  /*  formula at CHARACTER level (index.js:53 now mirrors               */
-  /*  resolveSpellDamageAtLevel(spell, playerStats.level) — for CL10   */
-  /*  both sides bake AND roll '2d10'; the retired spell.level || 1    */
-  /*  baked the level-1 tier and stood in RED mismatch with the roll. */
-  /*  Kills: stamp dropped, double-bake, toHit transport failure.     */
+  /*  formula at CHARACTER level — resolveSpellDamageAtLevel mirrors   */
+  /*  the noSavePath side, so for CL10 both sides bake AND roll        */
+  /*  '2d10'; the retired spell.level || 1 baked the level-1 tier and  */
+  /*  stood in RED mismatch with the roll. Upstream owner of this      */
+  /*  convergence per damageCalculation-cla120.test.js header.        */
+  /*  Kills: stamp dropped, double-bake, toHit transport failure,      */
+  /*  bake/roll tier divergence.                                       */
   /* ---------------------------------------------------------------- */
 
   it('routes a no-DC Fire Bolt through real handleNoSavePath: rollAttack receives computed toHit, the single-baked empowered formula stamp at the caster-level tier, and the raw character-level roll formula — bake and roll agree (fix#121(e))', async () => {
@@ -510,53 +395,6 @@ describe('executeSpellCast - execution lane (real chain via facade)', () => {
     expect(dice.rollExpressionMaximized).not.toHaveBeenCalled()
     // No-save spells never reach the save DC adjudication — no rollDamage.
     expect(services.rollDamage).not.toHaveBeenCalled()
-    expect(result).toBeNull()
-  })
-
-  /* ---------------------------------------------------------------- */
-  /*  2024 ruleset lookup + runStatusEffectsFallback (index.js:246-    */
-  /*  261) — the ONLY pin of the hub's zero-damage adjudication roll  */
-  /*  in the whole spellCastService family. Charm Monster (real 2024   */
-  /*  disk row: dc WIS/none, status_effects ['Charmed'], no AoE) is    */
-  /*  unhandled by the 40-handler trigger chain, so the hub stamps    */
-  /*  the rollDamage envelope exactly once — the faithful null dice    */
-  /*  mock then blocks savePath's null-formula second roll (#1449).    */
-  /*  Kills: URL selection regression (rules flag), fallback removal,   */
-  /*  a phantom savePath roll, statusEffects dropped from the seam.     */
-  /* ---------------------------------------------------------------- */
-
-  it('resolves a 2024 Charm Monster cast against /data/2024/spells.json and adjudicates it with exactly one zero-damage rollDamage envelope carrying statusEffects', async () => {
-    const spell = makeCharmMonsterPayload()
-    const services = makeServices({ playerStats: makePlayerStats({ rules: '2024' }) })
-
-    const result = await executeSpellCast(spell, { slotLevel: 4 }, services)
-
-    expect(fetchCalls).toEqual(['/data/2024/spells.json'])
-    // savePath receives a null formula and the faithful roller returns null —
-    // rollDamage must have been called EXACTLY once (the fallback roll).
-    expect(dice.rollExpression).toHaveBeenCalledTimes(1)
-    expect(dice.rollExpression).toHaveBeenCalledWith(null)
-    expect(services.rollDamage).toHaveBeenCalledTimes(1)
-    expect(services.rollDamage.mock.calls[0][0]).toEqual({
-      name: 'Charm Monster',
-      formula: '0',
-      total: 0,
-      rolls: [],
-      modifier: 0,
-      context: {
-        targetName: 'Goblin1',
-        attackerName: 'TestWizard',
-        slotLevel: 4,
-        spellSchool: 'Enchantment',
-        saveDc: 17,
-        saveType: 'WIS',
-        dcSuccess: 'none',
-        metamagicHeighten: false,
-        isCantrip: false,
-        statusEffects: ['Charmed'],
-      },
-    })
-    expect(services.rollAttack).not.toHaveBeenCalled()
     expect(result).toBeNull()
   })
 })

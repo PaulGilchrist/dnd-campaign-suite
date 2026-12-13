@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { DiceTray, DicePopup } from './DiceTray.jsx';
+import { lazy, Suspense, useState, useEffect, useRef, useCallback } from 'react';
+import DiceTray from './DiceTray.jsx';
 import { ToolbeltSettings } from './ToolbeltSettings.jsx';
 import { addEntry } from '../../services/ui/logService.js';
 import { CAMPAIGN_TYPE_BADGES } from '../../services/campaign/campaignMetaService.js';
@@ -8,6 +8,10 @@ import { canCreateCharacter } from '../../services/ui/characterPermissions.js';
 import { useSmallScreen } from '../../hooks/ui/useSmallScreen.js';
 import useJourneyChoices from '../../hooks/management/useJourneyChoices.js';
 import './Sidebar.css';
+
+// The 3D dice stage (three.js + the GLB models) only loads on the first roll,
+// so the sidebar stays cheap on every page — same lazy-seam dnd-tools shipped.
+const DiceStage = lazy(() => import('../dice-roller/DiceStage.jsx'));
 
 const RULES_URL = 'https://paulgilchrist.github.io/dnd-tools/rules/general';
 
@@ -18,10 +22,6 @@ const RULES_POPUP_BLOCKED_MESSAGE =
     'Popup blocked — allow popups for this site to open the Rules reference';
 // Mirrors the .sessions-toast/.encounter-toast/.music-toast auto-hide window.
 const RULES_TOAST_AUTO_HIDE_MS = 2500;
-
-// Dice popup is pure UI feedback — auto-hide so its full-page overlay never
-// intercepts clicks (mirrors the .music-toast auto-hide idiom).
-const DICE_POPUP_AUTO_HIDE_MS = 4000;
 
 function openRules(showBlockedToast) {
     // Carry the current theme across so dnd-tools opens matching the GM's
@@ -207,7 +207,11 @@ function SidebarFooter({ campaignName, isLocalhost, activeView, hiddenViews = []
 }
 
 function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns, onAddCharacter, onCharacterClick, onInitiativeClick, onEncounterClick, onFactionsClick, onGMScreenClick, onMapsClick, onMusicClick, onNotesClick, onQuestsClick, onQuestBoardClick, onNPCsClick, onSessionsClick, onInventoryClick, onSettlementsClick, onCampaignBuilderClick, onLogClick, onChronicleClick, onRepairClick, onHelpClick, onRenameCampaign: _onRenameCampaign, onDeleteCampaign: _onDeleteCampaign, isLocalhost, activeView, deleteErrorName, onDismissDeleteError, campaignType = 'standard', hiddenViews, onSaveHiddenViews }) {
-    const [diceResult, setDiceResult] = useState(null);
+    // The die currently on stage (null = no die). The 3D stage rolls the face
+    // itself and reports the settled value; there is NO auto-hide — the die
+    // stays until the player clicks it (dnd-tools' DiceStage law). Pure
+    // per-client UI state: never the runtime store.
+    const [activeDie, setActiveDie] = useState(null);
     // Collapsible small-screen nav (backlog 2026-11-23 collapsible-sidebar):
     // below SMALL_SCREEN_MAX_PX the fixed sidebar docks off-canvas (Sidebar.css
     // 768px media block) behind a toggle, and .app-body releases its 180px
@@ -254,27 +258,28 @@ function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns,
         setTimeout(() => setRulesToast(null), RULES_TOAST_AUTO_HIDE_MS); // toast auto-hide (display only, no game state)
     };
 
-    // Auto-hide timer (display only, no game state). A re-roll replaces
-    // diceResult, restarting the countdown on the new result; early close
-    // (× / Escape) and unmount run the cleanup and clear the timer.
-    useEffect(() => {
-        if (!diceResult) return undefined;
-        const timer = setTimeout(() => setDiceResult(null), DICE_POPUP_AUTO_HIDE_MS);
-        return () => clearTimeout(timer);
-    }, [diceResult]);
+    // The tray names the die; the 3D stage rolls the face and reports the
+    // settled value through onResult — the log row is stamped THERE, so the
+    // logged value is always the face the table just saw. The small-screen
+    // drawer closes on the roll too (selectAndClose idiom): the die flies at
+    // z-900 and the open drawer (z-1000+) would cover it — on desktop
+    // closeNav is an observable no-op.
+    const handleDiceRoll = ({ label }) => {
+        setActiveDie({ type: label, token: Date.now() });
+        closeNav();
+    };
 
-    const handleDiceRoll = (result) => {
-        setDiceResult(result);
+    const handleDiceResult = (label, value) => {
         addEntry(campaignName, {
             type: 'roll',
             rollType: 'dice',
             characterName: 'GM',
-            name: `Dice Tray ${result.label}`,
-            rolls: [result.value],
-            total: result.value,
-            formula: result.label,
+            name: `Dice Tray ${label}`,
+            rolls: [value],
+            total: value,
+            formula: label,
         }).catch((e) => { console.error('[Sidebar] Failed to log dice tray roll:', e); });
-      };
+    };
 
     const { label: activeLabel, icon: activeIcon } = getActiveInfo(activeView, activeCharacter, isLocalhost);
     // Every destination pick (nav header, roster link, Add Character, Rules,
@@ -375,7 +380,19 @@ function Sidebar({ campaignName, characters, activeCharacter, onBackToCampaigns,
                 />
                 <DiceTray onRoll={handleDiceRoll} />
             </nav>
-            {diceResult && <DicePopup result={diceResult} onClose={() => setDiceResult(null)} />}
+            {/* The stage renders OUTSIDE the nav: the sidebar is a fixed
+                z-index:100 stacking context, and the die must fly over the
+                whole app (DiceStage.css pins the 900 band). */}
+            {activeDie && (
+                <Suspense fallback={null}>
+                    <DiceStage
+                        dieType={activeDie.type}
+                        rollToken={activeDie.token}
+                        onResult={(value) => handleDiceResult(activeDie.type, value)}
+                        onDismiss={() => setActiveDie(null)}
+                    />
+                </Suspense>
+            )}
         </>
     );
 }

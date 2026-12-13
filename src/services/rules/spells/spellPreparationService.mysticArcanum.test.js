@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // CLA-231 lane — Mystic Arcanum PREPARATION-PHASE per-level counter key select:
 // a lv7 arcanum cast reads/consumes/restores mysticArcanumLevel7, never a lower
 // counter. Owned HERE: authorize key-select, prepareSpellCast consume census,
@@ -12,12 +12,14 @@
 // restRules siblings (seam-not-clock).
 //
 // Disk canon (readFileSync drift-throw below, #1509-1514 streak): 5e spells.json
-// Eyebite lv6 / Etherealness lv7 / Power Word Stun lv8; 2024 spells.json same
-// bytes. classes.json quirk pinned honestly: 2024 ladder names are exact
-// 'Mystic Arcanum (level N spell)' rows L11/13/15/17, while 5e L13/L15 prose
-// repeats '6th-level' — the service gate (:536 spellLevel>=6&&<=9) keys off the
+// Eyebite lv6 / Etherealness lv7 / Power Word Stun lv8; 2024 spells.json carries
+// the SAME LEVELS (row prose/schools differ by ruleset — the level byte is what
+// this fixture pins, and the service is ruleset-agnostic). classes.json quirk
+// pinned honestly: 2024 ladder names are exact 'Mystic Arcanum (level N spell)'
+// rows L11/13/15/17, while 5e L13/L15 prose repeats '6th-level' — the service
+// gate (spellLevel 6..9 at :354 and isMysticArcanumLevel :793) keys off the
 // SPELL level byte, never the feature prose, so both rulesets flow identically.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
 
 // ---------------------------------------------------------------------------
@@ -25,13 +27,15 @@ import { readFileSync } from 'fs';
 // (:1 useRuntimeState, :2 combatData, :3 concentrationService, :4 storage,
 // :5 metamagicRules, :6 logService; :7 castingTimeUtils is pure, unmocked).
 // Direct paths only — no barrels (#1475/#1505); unit under test never mocked.
+// The useRuntimeState mock mirrors the source import list exactly; the AoV
+// latch (claimOncePerRoundLatch, :421) is never reached by these rows (no Aura
+// of Vitality cast — that lane is owned by the auraOfVitality sibling).
 // ---------------------------------------------------------------------------
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {
   const setRuntimeValue = vi.fn();
   const getRuntimeValue = vi.fn(() => undefined);
-  const clearRuntimeState = vi.fn();
-  return { setRuntimeValue, getRuntimeValue, clearRuntimeState };
+  return { setRuntimeValue, getRuntimeValue, claimOncePerRoundLatch: vi.fn() };
 });
 
 vi.mock('../../../services/encounters/combatData.js', () => ({
@@ -63,21 +67,24 @@ import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRunt
 // ---------------------------------------------------------------------------
 // Fixture integrity (#1509-1514): every numeric byte re-verified vs disk here.
 // Fabrication-ban census-first: Eyebite / Etherealness / Power Word Stun are
-// REAL disk rows; no 'Test Feature' names (#1512 purge canon).
+// REAL disk rows; no 'Test Feature' names (#1512 purge canon). BOTH ruleset
+// files must carry the pinned levels — the service gate is ruleset-agnostic.
 // ---------------------------------------------------------------------------
 
-const diskSpells = JSON.parse(readFileSync('public/data/spells.json', 'utf8'));
-const disk5e = Array.isArray(diskSpells) ? diskSpells : diskSpells.spells;
-function diskLevel(name) {
-  const row = disk5e.find(s => s.name === name);
-  if (!row) throw new Error(`fixture fabrication: '${name}' is not a real disk spell row`);
-  return row.level;
-}
 const EYEBITE = 'Eyebite';
 const ETHEREALNESS = 'Etherealness';
 const PWS = 'Power Word Stun';
-if (!(diskLevel(EYEBITE) === 6 && diskLevel(ETHEREALNESS) === 7 && diskLevel(PWS) === 8)) {
-  throw new Error(`fixture drift: disk arcanum spell levels changed (${EYEBITE}/${ETHEREALNESS}/${PWS})`);
+const ARCANUM_LEVELS = [[EYEBITE, 6], [ETHEREALNESS, 7], [PWS, 8]];
+for (const path of ['public/data/spells.json', 'public/data/2024/spells.json']) {
+  const data = JSON.parse(readFileSync(path, 'utf8'));
+  const diskRows = Array.isArray(data) ? data : data.spells;
+  for (const [name, want] of ARCANUM_LEVELS) {
+    const row = diskRows.find(s => s.name === name);
+    if (!row) throw new Error(`fixture fabrication: '${name}' is not a real disk spell row (${path})`);
+    if (row.level !== want) {
+      throw new Error(`fixture drift: '${name}' is lv${row.level} on disk (${path}), fixture pins lv${want}`);
+    }
+  }
 }
 
 const PLAYER = 'HexWarlock';
@@ -101,8 +108,14 @@ function makeWarlockStats() {
   };
 }
 
+// The arcanum lane consumes exactly name+level (:1063/:1091/:1304). school/
+// casting_time are inert in this fixture (no psychic_spells/spell_breaker
+// passives — the school-gated stamp lane is owned by the spellCalc2024
+// shadow-arts sibling); the former hardcoded 'Necromancy' was disk-wrong for
+// Etherealness (Transmutation) and Power Word Stun (Enchantment), so the inert
+// bytes are dropped rather than pinned wrong.
 function makeSpell(name, level) {
-  return { name, level, casting_time: '1 action', school: 'Necromancy' };
+  return { name, level };
 }
 
 function seed(store) {
@@ -119,16 +132,22 @@ describe('CLA-231 — Mystic Arcanum per-level counter key select (authorize / c
     seed({});
   });
 
+  // Failure-path hygiene: a row that throws mid-assertion must not leave its
+  // console.error spy installed for the rows that follow.
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   describe('isFreeCastAuthorized — key select', () => {
     it('lv7-spent + lv6-armed: lv7 cast DENIES reading only mysticArcanumLevel7, lv6 cast still allows on its own key (pre-fix drained lv6 first)', () => {
       seed({ mysticArcanumLevel6: 1, mysticArcanumLevel7: 0 });
       const stats = makeWarlockStats();
       // sync boolean — no await needed, no Promise leak
       expect(isFreeCastAuthorized(PLAYER, ETHEREALNESS, 7, stats, CAMPAIGN)).toBe(false);
-      // the lv7 query consulted ONLY the level-7 key (3-arg unified read tier)
+      // the lv7 query consulted ONLY the level-7 key, at the explicit 3-arg
+      // campaign tier (toEqual on the exact arg list pins the arity)
       const [last] = arcanumReads().slice(-1);
       expect(last).toEqual([PLAYER, 'mysticArcanumLevel7', CAMPAIGN]);
-      expect(last).toHaveLength(3);
       expect(arcanumReads().some(c => c[1] === 'mysticArcanumLevel6')).toBe(false);
       // lv6 arcanum is independent and still armed
       expect(isFreeCastAuthorized(PLAYER, EYEBITE, 6, stats, CAMPAIGN)).toBe(true);
@@ -140,13 +159,13 @@ describe('CLA-231 — Mystic Arcanum per-level counter key select (authorize / c
       const stats = makeWarlockStats();
       expect(isFreeCastAuthorized(PLAYER, 'Circle of Death', 6, stats, CAMPAIGN)).toBe(false);
       expect(isFreeCastAuthorized(PLAYER, 'eyebite', 6, stats, CAMPAIGN)).toBe(false);
-      expect(arcanumReads()).toEqual([]); // membership gate :192 short-circuits before any key read
+      expect(arcanumReads()).toEqual([]); // membership gate (arcanumFreeCast :353 includes-check) short-circuits before any key read
     });
   });
 
   describe('prepareSpellCast — consume census (exactly one arcanum write, or none)', () => {
     // fix#341(a) (#337S ':1056' row): payment authority is the INTERSECTION — caller
-    // flag AND live list (arcanumFreeCast :190-196 is a FREE_CAST_CHECKS member).
+    // flag AND live list (arcanumFreeCast :351-357, a FREE_CAST_CHECKS member at :508).
     // List-backed rows sail (freeCastUsed true) but now read their own-level key
     // EXACTLY TWICE inside prepareSpellCast: the in-lane validator re-query plus the
     // consume decrement. Flag-only rows the list DENIES flip HONEST (#1348): LOUD
@@ -159,15 +178,16 @@ describe('CLA-231 — Mystic Arcanum per-level counter key select (authorize / c
       [EYEBITE, 6, { mysticArcanumLevel6: 1, mysticArcanumLevel7: 1 }, true, false, [[PLAYER, 'mysticArcanumLevel6', 0, CAMPAIGN]], [[PLAYER, 'mysticArcanumLevel6', CAMPAIGN], [PLAYER, 'mysticArcanumLevel6', CAMPAIGN]], 0],
       // CLA-231 core: pre-fix [6,7,8,9] loop drained lv6 first — assert lv7 write, zero lv6 writes
       [ETHEREALNESS, 7, { mysticArcanumLevel6: 1, mysticArcanumLevel7: 1 }, true, false, [[PLAYER, 'mysticArcanumLevel7', 0, CAMPAIGN]], [[PLAYER, 'mysticArcanumLevel7', CAMPAIGN], [PLAYER, 'mysticArcanumLevel7', CAMPAIGN]], 0],
-      // absent-counter quirk (:579 ?? 1): auto-arms to 1 then consumes to 0 — validator + consume read the same ?? 1
+      // absent-counter quirk (:355 ?? 1): auto-arms to 1 then consumes to 0 — validator + consume read the same ?? 1
       [PWS, 8, {}, true, false, [[PLAYER, 'mysticArcanumLevel8', 0, CAMPAIGN]], [[PLAYER, 'mysticArcanumLevel8', CAMPAIGN], [PLAYER, 'mysticArcanumLevel8', CAMPAIGN]], 0],
-      // spent-0 is now a DECISIVE LIST DENIAL (arcanumFreeCast :195 count>0 false): flag true refuted — LOUD,
-      // zero arcanum writes (consumeFreeCast never runs); lv7 bank dry -> nothing paid (#337S off-list-flags-free flip)
+      // spent-0 is now a DECISIVE LIST DENIAL (arcanumFreeCast :356 count>0 false): flag true refuted — LOUD,
+      // zero arcanum writes (consumeFreeCast never runs); a lv7 spell has no slot at lv7+ (pact max lv5) -> nothing paid (#337S off-list-flags-free flip)
       [ETHEREALNESS, 7, { mysticArcanumLevel7: 0 }, false, false, [], [[PLAYER, 'mysticArcanumLevel7', CAMPAIGN]], 1],
-      // level gate: lv5 name-in-list — arcanum check DENIES decisively (:193) BEFORE any key read
+      // level gate: lv5 name-in-list — arcanum check DENIES decisively (:354) BEFORE any key read
       // -> flag refuted LOUD, pays its lv5 warlock slot (available 1 -> 0), zero arcanum reads
       [EYEBITE, 5, { mysticArcanumLevel6: 1 }, false, true, [[PLAYER, 'spell_slots_level_5', 0, CAMPAIGN]], [], 1],
-      // membership gate + case trail: lowercase non-member hits no list -> flag refuted LOUD, dry lv6 bank pays nothing
+      // membership gate + case trail: lowercase non-member hits no list -> flag refuted LOUD;
+      // a lv6 spell has no slot at lv6+ -> pays nothing and the ARMED level6 counter is never read or written
       ['eyebite', 6, { mysticArcanumLevel6: 1 }, false, false, [], [], 1],
     ];
     it.each(rows)('%s lv%i @ %j', async (spellName, level, store, expectedFree, expectedSlot, expectedWrites, expectedReads, expectedRefused) => {
@@ -191,8 +211,7 @@ describe('CLA-231 — Mystic Arcanum per-level counter key select (authorize / c
       // read ledger: own-level key, explicit campaign tier (family unify — owner unify call)
       expect(arcanumReads()).toEqual(expectedReads);
       const refuted = errSpy.mock.calls.filter(c => String(c[0]).includes('freeCastAuthorized flag REFUTED'));
-      expect(refuted.length).toBe(expectedRefused); // exact-of-refused, never silent
-      errSpy.mockRestore();
+      expect(refuted.length).toBe(expectedRefused); // exact-of-refused, never silent (spy restored by afterEach)
       // purity / input immutability (#1511/T4): inputs byte-identical after the cast
       expect(spell).toEqual(makeSpell(spellName, level));
       expect(stats).toEqual(makeWarlockStats());
@@ -203,7 +222,7 @@ describe('CLA-231 — Mystic Arcanum per-level counter key select (authorize / c
     it.each([
       // BOTH counters spent: pre-fix loop hit lv6 first (0 < 1) and restored the WRONG counter
       [ETHEREALNESS, 7, { mysticArcanumLevel6: 0, mysticArcanumLevel7: 0 }, [[PLAYER, 'mysticArcanumLevel7', 1, CAMPAIGN]], [[PLAYER, 'mysticArcanumLevel7', CAMPAIGN]]],
-      // membership + case gate on the rollback face (:613-614): lowercase non-member never touches a key
+      // membership + case gate on the rollback face (:930-931): lowercase non-member never touches a key
       ['eyebite', 6, { mysticArcanumLevel6: 0 }, [], []],
     ])('rollback %s lv%i @ %j', (spellName, level, store, expectedWrites, expectedReads) => {
       seed(store);

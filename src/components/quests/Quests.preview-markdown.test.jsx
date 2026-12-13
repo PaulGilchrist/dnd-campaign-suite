@@ -1,8 +1,9 @@
-// @maintained-by-ai 2026-10-24: 2026-10-24
-// QA 2026-10-13 backlog: quest list row previews printed RAW markdown
-// (`**bold**`, `[link](…)`). Row preview now renders sanitized markdown
-// via MarkdownPreview (the Notes-list pattern), clamped by CSS; the open/
-// detail view (PreviewToggle textarea) keeps the raw source untouched.
+// @maintained-by-ai 2026-12-12
+// Quest row previews print the description as SANITIZED markdown via
+// MarkdownPreview (the Notes-list pattern) while the edit modal keeps the raw
+// source untouched — this file pins that single contrast. The 100-char clamp /
+// Show-more toggle lane is owned by Quests.row-preview-toggle.test.jsx; the
+// modal pre-populate lane is owned by Quests.test.jsx.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import Quests from './Quests.jsx';
@@ -13,8 +14,9 @@ vi.mock('../../hooks/useEntityManagement.js', () => ({
   useEntityManagement: (campaignName, config) => mockUseQuestsManagement(campaignName, config),
 }));
 
-// Modal fields stubbed as raw textareas — MarkdownPreview inside the modal
-// lane is owned by MarkdownPreview.test.jsx / sanitize.test.js.
+// Modal fields stubbed as raw textareas — the real MarkdownPreview rendering in
+// the modal lane is owned by MarkdownPreview.test.jsx / sanitize.test.js; here
+// we only need to prove Quests hands the description field the RAW source.
 vi.mock('../common/PreviewToggle.jsx', () => ({
   default: ({ id, value, onChange, placeholder, label }) => (
     <div data-testid={`preview-toggle-${id}`}>
@@ -31,60 +33,42 @@ vi.mock('../common/PreviewToggle.jsx', () => ({
 
 const MARKDOWN_DESCRIPTION = '**bold** text and [a link](https://example.com)';
 
-function renderWithQuests(quests) {
+function renderWithQuest(quest) {
   mockUseQuestsManagement.mockReturnValue({
-    items: quests,
+    items: [quest],
     loading: false,
     loadItems: vi.fn(),
     saveItems: vi.fn().mockResolvedValue(undefined),
     deleteItem: vi.fn().mockResolvedValue(undefined),
   });
-  return render(
-    <Quests campaignName="test-campaign" isLocalhost />
-  );
+  return render(<Quests campaignName="test-campaign" isLocalhost />);
 }
 
-describe('Quests row preview markdown', () => {
-  it('renders markdown descriptions formatted — no raw ** or []() syntax in the row', () => {
-    const { container } = renderWithQuests([
-      { id: 'q-1', name: 'Markdown Quest', status: 'active', description: MARKDOWN_DESCRIPTION, rewards: '', notes: '' },
-    ]);
+describe('Quests markdown description', () => {
+  it('row preview renders sanitized markdown while the edit modal keeps the raw source', () => {
+    const { container } = renderWithQuest({
+      id: 'q-1',
+      name: 'Markdown Quest',
+      status: 'active',
+      description: MARKDOWN_DESCRIPTION,
+      rewards: '',
+      notes: '',
+    });
 
+    // Row: markdown is rendered — the raw ** and []() syntax never appears
+    // literally (the original QA bug printed it raw).
     const row = screen.getByRole('button', { name: 'Edit quest: Markdown Quest' });
-    // Raw syntax never appears literally in the row.
     expect(row.textContent).not.toContain('**');
     expect(row.textContent).not.toContain('[a link](');
-    // Linked text renders as plain readable text.
-    expect(row.textContent).toContain('bold');
-    expect(row.textContent).toContain('a link');
-    // Sanitized inline HTML produced by marked+DOMPurify.
-    expect(container.querySelector('.quests-list-subtitle strong')).toHaveTextContent('bold');
-    const anchor = container.querySelector('.quests-list-subtitle a');
+    // Bold + link become real elements with the correct href.
+    const preview = container.querySelector('.quests-list-subtitle');
+    expect(preview.querySelector('strong')).toHaveTextContent('bold');
+    const anchor = preview.querySelector('a');
     expect(anchor).toHaveTextContent('a link');
     expect(anchor).toHaveAttribute('href', 'https://example.com');
-  });
 
-  it('clamps long descriptions (100-char word-boundary truncate preserved, preview keeps clamp class)', () => {
-    const long = `${'A'.repeat(120)} tail`;
-    const { container } = renderWithQuests([
-      { id: 'q-1', name: 'Long Quest', status: 'active', description: long, rewards: '', notes: '' },
-    ]);
-
-    const preview = container.querySelector('.quests-list-subtitle');
-    expect(preview).toBeInTheDocument();
-    // marked emits a trailing newline after the block — compare trimmed.
-    // The word-boundary break cannot apply to a single 120-char run, so the
-    // collapse lands as a 100-char hard cut + the house ellipsis.
-    expect(preview.textContent.trim()).toBe(`${'A'.repeat(100)}…`);
-    expect(preview.textContent.trim()).not.toContain('tail');
-  });
-
-  it('detail/edit view still shows the RAW markdown source (unchanged)', () => {
-    renderWithQuests([
-      { id: 'q-1', name: 'Markdown Quest', status: 'active', description: MARKDOWN_DESCRIPTION, rewards: '', notes: '' },
-    ]);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Edit quest: Markdown Quest' }));
+    // Edit modal: the SAME description reaches the field as raw, unrendered source.
+    fireEvent.click(row);
     expect(screen.getByTestId('field-quest-description')).toHaveValue(MARKDOWN_DESCRIPTION);
   });
 });

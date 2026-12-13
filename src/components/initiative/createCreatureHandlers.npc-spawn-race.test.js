@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-29
+// @maintained-by-ai 2026-12-12
 // Regression: bug-initiative-concurrent-npc-spawn-lost-update — two localhost GM
 // tabs clicking +NPC at (near-)the-same-time read-modify-wrote the FULL
 // combatSummary board with no stamp, so the last write silently won: one accepted
@@ -14,11 +14,20 @@
 // tabs run concurrently via Promise.all; mocked promises are microtask-resolved,
 // so the interleave is fixed: both reads see v0, A's POST commits (v1), B's POST
 // 409s, B re-reads the FRESH board, names its NPC "NPC 2", and lands (v2).
+//
+// Coverage split (cited, never recomputed): the happy-path spawn shape — clone
+// mutation, baseVersion stamp, placeholder AC/HP contract, confirm copy,
+// confirm-cancel, no-board inertness — lives in createCreatureHandlers.test.jsx
+// (its storage.set vi.fn() also pins the undefined ⇒ success classification);
+// mergeCombatSummaryWithCharacters legs (roster-PC re-merge) live in
+// initiativeService.test.js. This file owns ONLY the race/conflict/failure
+// faces: two-tab convergence, fresh-board numbering, bounded 409 retry, honest
+// transport/read failures, and the version-gated ack publish.
 import { cloneDeep } from 'lodash';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { createCreatureHandlers } from './createCreatureHandlers.js';
 import storage from '../../services/ui/storage.js';
-import { loadCombatSummary } from '../../services/encounters/combatData.js';
+import { loadCombatSummary, setCombatSummaryCacheIfCurrent } from '../../services/encounters/combatData.js';
 import { addNpc } from '../../services/encounters/initiativeService.js';
 
 vi.mock('../../services/ui/storage.js', () => ({ default: { get: vi.fn(), set: vi.fn() } }));
@@ -97,6 +106,9 @@ function serverBoard(creatures, boardVersion) {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    // Explicit default: a per-test gate override (mockImplementation) survives
+    // clearAllMocks, so pin it back here — accepted spawns publish by default.
+    setCombatSummaryCacheIfCurrent.mockImplementation(() => true);
     server = { board: serverBoard([alice()], 0) };
     window.confirm = vi.fn(() => true);
     loadCombatSummary.mockImplementation(async () => cloneDeep(server.board));
@@ -156,15 +168,6 @@ describe('+NPC concurrent two-tab spawn (bug-initiative-concurrent-npc-spawn-los
         expect(storage.set).toHaveBeenCalledWith('combatSummary', expect.objectContaining({ boardVersion: 2 }), campaignName, { baseVersion: 1 });
     });
 
-    it('keeps roster PCs merged into the written board (client-side players are canonical)', async () => {
-        server.board = { round: 1, creatures: [{ name: 'Goblin', type: 'npc', initiative: '15' }], boardVersion: 0 };
-        const tab = makeTab({ round: 1, creatures: [alice()] });
-
-        await tab.handlers.handleAddNpc();
-
-        expect(boardNames()).toEqual(['Goblin', 'Alice', 'NPC 1']);
-    });
-
     it('a board that keeps changing 409s twice, re-applies ONCE, then toasts honestly — never silently', async () => {
         const tab = makeTab({ round: 1, creatures: [alice()] });
         storage.set.mockImplementation(async () => ({ ok: false, status: 409 }));
@@ -200,23 +203,29 @@ describe('+NPC concurrent two-tab spawn (bug-initiative-concurrent-npc-spawn-los
     it('a failed strict fresh read aborts honestly — zero writes (EB-join read-blip doctrine)', async () => {
         const tab = makeTab({ round: 1, creatures: [alice()] });
         loadCombatSummary.mockRejectedValue(new Error('change-data fetch failed (500)'));
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         await tab.handlers.handleAddNpc();
 
         expect(tab.showToast).toHaveBeenCalledWith('Failed to add NPC — could not read the initiative board', true);
         expect(storage.set).not.toHaveBeenCalled();
         expect(addNpc).not.toHaveBeenCalled();
+        errorSpy.mockRestore();
     });
 
-    it('legacy mocks resolving undefined keep the historical success semantics', async () => {
+    it('a rejected cache gate (a fresher echo already adopted) publishes nothing locally — the stale ack never rewinds the tab', async () => {
+        setCombatSummaryCacheIfCurrent.mockImplementation(() => false);
         const tab = makeTab({ round: 1, creatures: [alice()] });
-        storage.set.mockImplementation(async () => undefined);
 
         await tab.handlers.handleAddNpc();
 
+        // The guarded write STILL commits server-side — the gate only withholds
+        // the local publish (bug-two-tab-quick-spawn-lost-update-audit-divergence:
+        // a now-stale ack must never rewind cache/UI over an adopted fresher echo).
+        expect(boardNames()).toEqual(['Alice', 'NPC 1']);
+        expect(tab.setCombatSummary).not.toHaveBeenCalled();
+        // A gated publish is not an error — the tab stays quiet until the SSE
+        // echo converges it (no failure toast).
         expect(tab.showToast).not.toHaveBeenCalled();
-        expect(tab.setCombatSummary).toHaveBeenCalledWith(expect.objectContaining({
-            creatures: expect.arrayContaining([expect.objectContaining({ name: 'NPC 1' })]),
-        }));
     });
 });

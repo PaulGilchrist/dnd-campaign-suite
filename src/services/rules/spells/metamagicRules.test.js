@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // metamagicRules lane: OPTION CATALOG + COSTS owner (both rulesets share this one
 // catalog; consumers cite, never re-drive): MetamagicPopup.jsx:78-89/148,
 // useSpellMetamagicFlow/useMetamagicHandler.js, empoweredSpellService.js (chaMod
@@ -89,19 +89,9 @@ beforeEach(() => {
 // ── Catalog goldens (drift pins; byte-for-byte vs disk census above) ─────────
 
 describe('catalog goldens', () => {
-  it('METAMAGIC_EFFECTS maps exactly the 8 canonical effect strings', () => {
-    expect(METAMAGIC_EFFECTS).toEqual({
-      CAREFUL: 'ally_auto_succeed_save',
-      DISTANT: 'double_range',
-      EMPOWERED: 'reroll_damage_dice',
-      EXTENDED: 'double_duration',
-      HEIGHTENED: 'disadvantage_on_save',
-      QUICKENED: 'cast_spell_as_bonus_action',
-      SUBTLE: 'no_verbal_somatic',
-      TWINNED: 'target_two_creatures',
-    });
-  });
-
+  // Single golden covers METAMAGIC_EFFECTS too: every option's effect is built
+  // from METAMAGIC_EFFECTS.*, so an effect-string or key drift fails this pin
+  // (and a renamed key also fails the isPreCastOption golden below).
   it('METAMAGIC_OPTIONS is the full disk-faithful 8-option catalog with mutually distinguishable costs', () => {
     expect(METAMAGIC_OPTIONS).toEqual([
       { name: 'Careful Spell', cost: 1, effect: 'ally_auto_succeed_save', description: 'Allies automatically succeed on saving throws against your spell.' },
@@ -329,19 +319,18 @@ describe('computeMetamagicCost', () => {
       .toEqual({ totalCost: 3, waivedName: null });
   });
 
-  it('#1451(a) stale-round latch re-arms the waiver (turn seam, not permanent burn)', () => {
-    stubStore({ latch: 6 }); // previous round; CLA-381 `=== currentRound` gate
-    expect(computeMetamagicCost(
-      ['Heightened Spell'], opts([['Heightened Spell', 3]]), APOTHEOSIS_STATS, 'player', CAMPAIGN,
-    )).toEqual({ totalCost: 0, waivedName: 'Heightened Spell' });
-  });
-
-  it('#1451(a) spent-latch UI honesty: with the waiver burned, multi-option casts sum every cost', () => {
+  it('#1451(a) latch state drives the waiver: stale-round stamp re-arms it; current-round stamp sums every cost', () => {
+    const list = opts([['Heightened Spell', 3]]);
+    const multi = opts([['Careful Spell', 1], ['Heightened Spell', 3]]);
+    // stale (previous round) — CLA-381 `=== currentRound` gate: waiver re-armed
+    stubStore({ latch: 6 });
+    expect(computeMetamagicCost(['Heightened Spell'], list, APOTHEOSIS_STATS, 'player', CAMPAIGN))
+      .toEqual({ totalCost: 0, waivedName: 'Heightened Spell' });
+    // current round: waiver burned — full sum, and NO option is waived either
+    // (a spent waiver must not partially discount the remaining options)
     stubStore({ latch: 7 });
     expect(computeMetamagicCost(
-      ['Careful Spell', 'Heightened Spell'],
-      opts([['Careful Spell', 1], ['Heightened Spell', 3]]),
-      APOTHEOSIS_STATS, 'player', CAMPAIGN,
+      ['Careful Spell', 'Heightened Spell'], multi, APOTHEOSIS_STATS, 'player', CAMPAIGN,
     )).toEqual({ totalCost: 4, waivedName: null });
   });
 

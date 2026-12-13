@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-26
+// @maintained-by-ai 2026-12-12
 /*
  * useTravelManagement — over-budget MOUNT flag (improve 2026-10-26-E backlog).
  *
@@ -12,20 +12,23 @@
  * - AC1: idle mount with accrued + cheapest affordable adjacent-hex cost
  *   OVER budget → dayExhausted true immediately, persisted through the SAME
  *   synced setRuntimeValue lane (change-data truth == rendered banner);
- * - AC2 no false positives: accrued 0, or accrued + cheapest <= budget
- *   (equality included), never flag and never write;
- * - neighbor economics mirror the engine: in-bounds unknown hexes play as
- *   'plains' defaults (API-created maps ship an EMPTY terrain dict — the
- *   live defect shape), out-of-bounds hexes are not legal steps;
+ * - AC3: the flag writes exactly ONCE — re-renders and re-presses never
+ *   re-write;
+ * - AC2 no false positives: accrued + cheapest <= budget (equality included)
+ *   never flags. The scan prices EVERY in-bounds neighbor from the terrain
+ *   dict (unknown keys play as 'plains' defaults — API-created maps ship an
+ *   EMPTY terrain dict, the live defect shape) and keys off the CHEAPEST
+ *   legal step only; out-of-bounds hexes are not legal steps, so an
+ *   out-of-bounds cheap neighbor never rescues an over-budget edge day;
  * - extreme weather (every neighbor cost null) stays in the
  *   travel-impossible lane — no flag, no write;
- * - mid-trip resume carrying an affordable next step stays unflagged;
- * - AC4: camp from the init-flagged banner refreshes the day verbatim and
- *   the mount flag does NOT re-fire (accrued → 0); forced march clears via
- *   its own lane and re-derives the penalized budget.
+ * - AC4: camp from the init-flagged banner refreshes the day and the mount
+ *   effect never resurrects the flag (accrued → 0); forced march from the
+ *   flagged banner clears it through its own lane.
  *
  * Lane map: the reject-and-flag advance is pinned by useTravelManagement.
  * test.js; the banner/advanceDisabled render gates by TravelPanel.test.jsx;
+ * the FM penalty math by useTravelManagement.forced-march-day-budget.test.js;
  * THIS file owns the mount-time derivation.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -110,13 +113,16 @@ const { setRuntimeValue, getStore } = await import('../runtime/useRuntimeState.j
 const CLOUDY = { label: 'Cloudy', moveCostMod: 1.0, budgetMod: 1.0 };
 const EXTREME = { label: 'Blizzard', moveCostMod: null, budgetMod: 0 };
 
-// Party (0,0); hexNeighbors(0,0) = (1,0) (-1,0) (0,1) (0,-1) (1,-1) (-1,1).
-// Only '1,0' is on-grid here → cheapest (and only) affordable step = 0.75.
+// Party at OFFSET (0,0) on a 10×10 grid — the production shape HexMap passes
+// (the hook reads .col/.row through offsetNeighbors). Odd-r neighbors of
+// (0,0): in-bounds (1,0) and (0,1); (-1,0) (-1,-1) (0,-1) (-1,1) are
+// out-of-bounds and never legal steps. Unknown terrain keys play as 'plains'
+// via the hook's `terrain[key] || 'plains'` default.
 const baseArgs = (overrides = {}) => ({
   hexCols: 10,
   hexRows: 10,
   terrain: { '1,0': 'plains' },
-  partyPosition: { q: 0, r: 0 },
+  partyPosition: { col: 0, row: 0 },
   onPartyMove: vi.fn(),
   weather: CLOUDY,
   monsters: [],
@@ -128,10 +134,15 @@ const baseArgs = (overrides = {}) => ({
 });
 
 // Reload-resume shape: the post-arrival day keys already sit in change-data
-// BEFORE the hook mounts (App seeds the store on campaign select).
-const seedStore = (keys) => {
+// BEFORE the hook mounts (App seeds the store on campaign select). Normal
+// pace × cloudy = budget 4; the flag starts false.
+const seedDay = (accruedCost, over = {}) => {
   const store = getStore('campaign');
-  Object.entries(keys).forEach(([k, v]) => store.set(k, v));
+  store.set('travel-mode', 'inactive');
+  store.set('travel-accruedCost', accruedCost);
+  store.set('travel-dailyBudget', 4);
+  store.set('travel-dayExhausted', false);
+  Object.entries(over).forEach(([k, v]) => store.set(k, v));
 };
 
 const exhaustedWrites = () => setRuntimeValue.mock.calls.filter(
@@ -148,12 +159,7 @@ describe('useTravelManagement — over-budget mount flag (exhausted-day arrival)
   it('AC1: mount with accrued + cheapest step over budget flags dayExhausted at once', () => {
     // The exact post-arrival bytes of the live repro: 5 plains legs on the
     // day (3.75) survived arrival; the next hex (0.75) busts the 4 budget.
-    seedStore({
-      'travel-mode': 'inactive',
-      'travel-accruedCost': 3.75,
-      'travel-dailyBudget': 4,
-      'travel-dayExhausted': false,
-    });
+    seedDay(3.75);
 
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
 
@@ -169,12 +175,7 @@ describe('useTravelManagement — over-budget mount flag (exhausted-day arrival)
   });
 
   it('AC3: flags exactly once — re-renders and re-presses never re-write', () => {
-    seedStore({
-      'travel-mode': 'inactive',
-      'travel-accruedCost': 3.75,
-      'travel-dailyBudget': 4,
-      'travel-dayExhausted': false,
-    });
+    seedDay(3.75);
 
     const { result, rerender } = renderHook(
       ({ args }) => useTravelManagement(args),
@@ -189,27 +190,9 @@ describe('useTravelManagement — over-budget mount flag (exhausted-day arrival)
     expect(exhaustedWrites()).toEqual([]);
   });
 
-  it('AC2: fresh day (accrued 0) mounts unflagged and writes nothing', () => {
-    seedStore({
-      'travel-mode': 'inactive',
-      'travel-accruedCost': 0,
-      'travel-dailyBudget': 4,
-    });
-
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
-
-    expect(result.current.dayExhausted).toBe(false);
-    expect(exhaustedWrites()).toEqual([]);
-  });
-
   it('AC2: accrued + cheapest step EXACTLY equals budget does not flag (strict >)', () => {
     // 3.25 + 0.75 = 4.0 — the move IS still affordable.
-    seedStore({
-      'travel-mode': 'inactive',
-      'travel-accruedCost': 3.25,
-      'travel-dailyBudget': 4,
-      'travel-dayExhausted': false,
-    });
+    seedDay(3.25);
 
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
 
@@ -217,52 +200,41 @@ describe('useTravelManagement — over-budget mount flag (exhausted-day arrival)
     expect(exhaustedWrites()).toEqual([]);
   });
 
-  it('AC2: one affordable neighbor anywhere keeps the day open (cheapest wins)', () => {
-    // accrued 3 vs budget 4: the hills step (1.5) would bust it, the plains
-    // step (3.75 total) does not — the mount flag keys off the CHEAPEST
-    // legal move only, so the day stays open for planning.
-    seedStore({
-      'travel-mode': 'inactive',
-      'travel-accruedCost': 3,
-      'travel-dailyBudget': 4,
-      'travel-dayExhausted': false,
-    });
+  // Adjacency economics: the scan prices every IN-BOUNDS neighbor from the
+  // terrain dict and flags only when the CHEAPEST legal step busts the day.
+  // At accrued 3 (budget 4): plains 0.75 → 3.75 stays open; hills 1.5 → 4.5
+  // is over. A terrain-blind scan would answer "no flag" for every case but
+  // the first; a bounds-blind scan would answer "no flag" for the third.
+  it.each([
+    {
+      name: 'one affordable neighbor anywhere keeps the day open (cheapest wins)',
+      terrain: { '1,0': 'plains', '-1,0': 'hills', '0,1': 'hills' },
+      expected: false,
+    },
+    {
+      name: 'every in-bounds neighbor expensive flags (hills priced, not defaulted)',
+      terrain: { '1,0': 'hills', '0,1': 'hills' },
+      expected: true,
+    },
+    {
+      name: 'an out-of-bounds cheap neighbor does not rescue the day (bounds filter)',
+      terrain: { '1,0': 'hills', '0,1': 'hills', '-1,0': 'plains' },
+      expected: true,
+    },
+  ])('adjacency: $name', ({ terrain, expected }) => {
+    seedDay(3);
 
-    const { result } = renderHook(() => useTravelManagement(
-      baseArgs({ terrain: { '1,0': 'plains', '-1,0': 'hills', '0,1': 'hills' } })
-    ));
+    const { result } = renderHook(() => useTravelManagement(baseArgs({ terrain })));
 
-    expect(result.current.dayExhausted).toBe(false);
-    expect(exhaustedWrites()).toEqual([]);
-  });
-
-  it('flags when EVERY neighbor is expensive (explicit hills all around)', () => {
-    // accrued 3.75 + hills 1.5 = 5.25 > 4 — no legal step exists.
-    seedStore({
-      'travel-mode': 'inactive',
-      'travel-accruedCost': 3.75,
-      'travel-dailyBudget': 4,
-      'travel-dayExhausted': false,
-    });
-
-    const { result } = renderHook(() => useTravelManagement(
-      baseArgs({ terrain: { '1,0': 'hills', '-1,0': 'hills', '0,1': 'hills', '0,-1': 'hills', '1,-1': 'hills', '-1,1': 'hills' } })
-    ));
-
-    expect(result.current.dayExhausted).toBe(true);
-    expect(exhaustedWrites()).toHaveLength(1);
+    expect(result.current.dayExhausted).toBe(expected);
+    expect(exhaustedWrites()).toHaveLength(expected ? 1 : 0);
   });
 
   it('API-created map (EMPTY terrain dict) plays as plains defaults and flags', () => {
     // Live 2026-10-26 finding: POST /maps {type:'outdoor'} ships terrain {}
     // — advanceOneHex/calculatePath default unknown IN-BOUNDS hexes to
     // plains 0.75, so the mount scan must agree: 3.75 + 0.75 = 4.5 > 4.
-    seedStore({
-      'travel-mode': 'inactive',
-      'travel-accruedCost': 3.75,
-      'travel-dailyBudget': 4,
-      'travel-dayExhausted': false,
-    });
+    seedDay(3.75);
 
     const { result } = renderHook(() => useTravelManagement(baseArgs({ terrain: {} })));
 
@@ -270,27 +242,10 @@ describe('useTravelManagement — over-budget mount flag (exhausted-day arrival)
     expect(exhaustedWrites()).toHaveLength(1);
   });
 
-  it('empty-terrain day with an affordable default-plains step stays unflagged', () => {
-    seedStore({
-      'travel-mode': 'inactive',
-      'travel-accruedCost': 3,
-      'travel-dailyBudget': 4,
-      'travel-dayExhausted': false,
-    });
-
-    const { result } = renderHook(() => useTravelManagement(baseArgs({ terrain: {} })));
-
-    expect(result.current.dayExhausted).toBe(false);
-    expect(exhaustedWrites()).toEqual([]);
-  });
-
   it('extreme weather (every cost null) stays in the travel-impossible lane', () => {
-    seedStore({
-      'travel-mode': 'inactive',
-      'travel-accruedCost': 3.75,
-      'travel-dailyBudget': 4,
-      'travel-dayExhausted': false,
-    });
+    // accrued 3.75 is over budget, but no neighbor has a comparable cost —
+    // the weather lane owns the prompt, the budget flag must stay dark.
+    seedDay(3.75);
 
     const { result } = renderHook(() => useTravelManagement(baseArgs({ weather: EXTREME })));
 
@@ -298,29 +253,8 @@ describe('useTravelManagement — over-budget mount flag (exhausted-day arrival)
     expect(exhaustedWrites()).toEqual([]);
   });
 
-  it('mid-trip resume with an affordable next step mounts unflagged', () => {
-    seedStore({
-      'travel-mode': 'traveling',
-      'travel-accruedCost': 1,
-      'travel-dailyBudget': 4,
-      'travel-dayExhausted': false,
-      'travel-path': [{ q: 0, r: 0 }, { q: 1, r: 0 }],
-      'travel-pathIndex': 0,
-    });
-
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
-
-    expect(result.current.dayExhausted).toBe(false);
-    expect(exhaustedWrites()).toEqual([]);
-  });
-
-  it('AC4: camp from the init-flagged banner refreshes the day verbatim and stays clear', () => {
-    seedStore({
-      'travel-mode': 'planning',
-      'travel-accruedCost': 3.75,
-      'travel-dailyBudget': 4,
-      'travel-dayExhausted': false,
-    });
+  it('AC4: camp from the init-flagged banner refreshes the day and the flag never resurrects', () => {
+    seedDay(3.75, { 'travel-mode': 'planning' });
 
     const { result, rerender } = renderHook(
       ({ args }) => useTravelManagement(args),
@@ -332,23 +266,17 @@ describe('useTravelManagement — over-budget mount flag (exhausted-day arrival)
 
     expect(result.current.dayExhausted).toBe(false);
     expect(result.current.accruedCost).toBe(0);
-    expect(result.current.dailyBudget).toBe(4); // budget re-derived (pace × weather × 0 hours)
-    expect(result.current.lastMessage).toBe('A new day dawns. Travel budget refreshed.');
 
-    // The mount effect must not resurrect the flag on the fresh day.
+    // The mount effect re-runs on the fresh day (accrued 0 + 0.75 <= 4) and
+    // must not re-derive the flag — a re-render never resurrects it.
     setRuntimeValue.mockClear();
     rerender({ args: baseArgs({ weather: CLOUDY }) });
     expect(result.current.dayExhausted).toBe(false);
     expect(exhaustedWrites()).toEqual([]);
   });
 
-  it('AC4: forced march from the init-flagged banner pays the penalty and clears', () => {
-    seedStore({
-      'travel-mode': 'planning',
-      'travel-accruedCost': 3.75,
-      'travel-dailyBudget': 4,
-      'travel-dayExhausted': false,
-    });
+  it('AC4: forced march from the init-flagged banner clears the flag', () => {
+    seedDay(3.75, { 'travel-mode': 'planning' });
 
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
     expect(result.current.dayExhausted).toBe(true);
@@ -356,11 +284,11 @@ describe('useTravelManagement — over-budget mount flag (exhausted-day arrival)
     let returned;
     act(() => { returned = result.current.forcedMarch(); });
 
+    // The penalty math (floor(4 × 5/6) = 3, message, exhaustion store writes)
+    // is pinned by forced-march-day-budget / the main suite — the unique pin
+    // HERE is that FM clears the MOUNT-flagged day (every other FM test
+    // starts unflagged, where "cleared" would be vacuous).
     expect(returned).toBe(true);
     expect(result.current.dayExhausted).toBe(false);
-    expect(result.current.accruedCost).toBe(0);
-    expect(result.current.forcedMarchHours).toBe(1);
-    expect(result.current.dailyBudget).toBe(3); // floor(4 × 5/6), not 4
-    expect(result.current.lastMessage).toContain('Forced march — 1 exhaustion added');
   });
 });

@@ -1,13 +1,19 @@
-// @maintained-by-ai 2026-10-28
+// @maintained-by-ai 2026-12-12
 /**
- * Archive pre-flight of the CampaignAdmin upload lane
- * (backlog 2026-10-28-O: empty/foreign zip accepted silently): choosing a
- * valid .zip must run a read-only POST to /admin/upload-inspect BEFORE the
- * destructive confirm gate opens. Zero recognizable campaign files, a
+ * Archive pre-flight of the CampaignAdmin upload lane (backlog
+ * 2026-10-28-O: empty/foreign zips accepted silently): choosing a valid
+ * .zip must run a read-only POST to /admin/upload-inspect BEFORE the
+ * destructive confirm gate opens. A recognised archive releases the busy
+ * line and opens the confirm modal; zero recognizable campaign files, a
  * corrupt archive (server 400), a failed request, and an unreadable
- * inspection payload all abort with a visible status and never reach
- * /admin/upload (fail-closed). A recognised archive shows the "Checking
- * archive..." busy line, then opens the untouched confirm modal.
+ * inspection payload all abort with a visible error status and never reach
+ * /admin/upload (fail-closed).
+ *
+ * Not repeated here (sibling-owned): the confirm modal copy and the
+ * confirmed-upload wiring (CampaignAdmin.rollback-upload.test.jsx —
+ * stronger, with an encoded campaign name), the Cancel/× input reset and
+ * same-file re-pick (CampaignAdmin.upload-cancel.test.jsx), and the
+ * endpoint contract (server/routes/campaigns-admin-upload-inspect.test.js).
  *
  * Reuses the mocking conventions of CampaignAdmin.rollback-upload.test.jsx
  * (routed fetch stub, neutral child-console responses).
@@ -17,15 +23,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import CampaignAdmin from './CampaignAdmin.jsx';
 
 const CAMPAIGN = 'test-campaign';
-const EMPTY_ZIP_ERROR = 'No campaign data found in empty.zip — contains 0 recognizable campaign files';
 
 const adminPath = (campaignName, action) =>
     `/api/campaigns/${encodeURIComponent(campaignName)}/admin/${action}`;
 
-const jsonResponse = (body, ok = true, { status = 200, contentType = 'application/json' } = {}) => ({
+const jsonResponse = (body, ok = true, status = 200) => ({
     ok,
     status,
-    headers: { get: (name) => (name.toLowerCase() === 'content-type' ? contentType : null) },
+    headers: { get: () => 'application/json' },
     json: () => Promise.resolve(body),
 });
 const neverSettles = () => new Promise(() => {});
@@ -34,7 +39,8 @@ const RECOGNISED = { entryCount: 3, recognizableCount: 2, recognizable: ['data/'
 
 /**
  * Routed fetch stub: inspect defaults to a recognising payload, upload to a
- * success. Handlers may be a response object or an Error (rejects).
+ * success (a stray upload POST must still answer sanely instead of falling
+ * through). Handlers may be a response object or an Error (rejects).
  */
 function stubFetch({ inspect, upload } = {}) {
     const fetchMock = vi.fn((url) => {
@@ -58,7 +64,6 @@ const renderAdmin = () =>
     render(
         <CampaignAdmin
             campaignName={CAMPAIGN}
-           
             theme="dark"
             toggleTheme={vi.fn()}
             onRenameCampaign={vi.fn()}
@@ -90,7 +95,7 @@ afterEach(() => {
 });
 
 describe('CampaignAdmin - upload archive pre-flight inspection', () => {
-    it('posts the chosen zip to upload-inspect (encoded URL, FormData "file") before any confirm gate opens', async () => {
+    it('a recognised archive: the zip is posted once to upload-inspect as FormData "file", the busy line is released, and the confirm modal opens', async () => {
         const fetchMock = stubFetch();
         renderAdmin();
 
@@ -101,6 +106,8 @@ describe('CampaignAdmin - upload archive pre-flight inspection', () => {
         const [, options] = fetchMock.mock.calls.find(([u]) => u.endsWith('/admin/upload-inspect'));
         expect(options.body).toBeInstanceOf(FormData);
         expect(options.body.get('file')).toBe(file);
+        // The successful check releases its busy line before the modal opens.
+        expect(screen.queryByText('Checking archive...')).not.toBeInTheDocument();
     });
 
     it('shows a "Checking archive..." busy line while the inspection is in flight', async () => {
@@ -115,110 +122,50 @@ describe('CampaignAdmin - upload archive pre-flight inspection', () => {
         expect(fileInput()).toBeDisabled();
     });
 
-    it('rejects an archive with no recognizable campaign files — explicit error, no modal, no upload POST, input cleared', async () => {
-        const fetchMock = stubFetch({
+    // One row per fail-closed branch of inspectUploadArchive — each must
+    // surface a visible error status and never reach /admin/upload.
+    const ABORT_CASES = [
+        {
+            name: 'the archive recognises zero campaign files',
+            file: 'empty.zip',
             inspect: jsonResponse({ entryCount: 0, recognizableCount: 0, recognizable: [] }),
-        });
-        renderAdmin();
+            statusText: 'No campaign data found in empty.zip — contains 0 recognizable campaign files',
+        },
+        {
+            name: 'the server cannot read it as a zip (HTTP 400)',
+            file: 'broken.zip',
+            inspect: jsonResponse({ error: 'Could not read the archive — it is not a valid zip file' }, false, 400),
+            statusText: 'Upload aborted — Could not read the archive — it is not a valid zip file',
+        },
+        {
+            name: 'the inspection request never reaches the server',
+            file: 'backup.zip',
+            inspect: new Error('Network down'),
+            statusText: 'Upload aborted — could not check the archive (Network down)',
+        },
+        {
+            name: 'the server answers 200 with an unreadable payload',
+            file: 'backup.zip',
+            inspect: jsonResponse({}),
+            statusText: 'Upload aborted — the archive check returned an unreadable response',
+        },
+    ];
 
-        selectFile('empty.zip');
+    it.each(ABORT_CASES)(
+        'fails closed when $name — visible error status, no modal, no upload POST, input cleared',
+        async ({ file, inspect, statusText }) => {
+            const fetchMock = stubFetch({ inspect });
+            renderAdmin();
 
-        const status = await screen.findByText(EMPTY_ZIP_ERROR);
-        expect(status.closest('.admin-status')).toHaveClass('admin-status--error');
-        expect(screen.queryByRole('heading', { name: 'Upload Campaign' })).not.toBeInTheDocument();
-        expect(fileInput().value).toBe('');
-        expect(window.alert).not.toHaveBeenCalled();
-        expect(window.location.reload).not.toHaveBeenCalled();
-        await waitFor(() => expect(postCount(fetchMock, adminPath(CAMPAIGN, 'upload'))).toBe(0));
-    });
+            selectFile(file);
 
-    it('rejects a corrupt archive the server cannot read as zip — same full stop', async () => {
-        const fetchMock = stubFetch({
-            inspect: jsonResponse(
-                { error: 'Could not read the archive — it is not a valid zip file' },
-                false,
-                { status: 400 }
-            ),
-        });
-        renderAdmin();
-
-        selectFile('broken.zip');
-
-        const status = await screen.findByText(
-            'Upload aborted — Could not read the archive — it is not a valid zip file'
-        );
-        expect(status.closest('.admin-status')).toHaveClass('admin-status--error');
-        expect(screen.queryByRole('heading', { name: 'Upload Campaign' })).not.toBeInTheDocument();
-        expect(fileInput().value).toBe('');
-        await waitFor(() => expect(postCount(fetchMock, adminPath(CAMPAIGN, 'upload'))).toBe(0));
-    });
-
-    it('fails closed when the inspection request never reaches the server — no modal, no upload POST', async () => {
-        const fetchMock = stubFetch({ inspect: new Error('Network down') });
-        renderAdmin();
-
-        selectFile('backup.zip');
-
-        const status = await screen.findByText('Upload aborted — could not check the archive (Network down)');
-        expect(status.closest('.admin-status')).toHaveClass('admin-status--error');
-        expect(screen.queryByRole('heading', { name: 'Upload Campaign' })).not.toBeInTheDocument();
-        expect(fileInput().value).toBe('');
-        await waitFor(() => expect(postCount(fetchMock, adminPath(CAMPAIGN, 'upload'))).toBe(0));
-    });
-
-    it('fails closed on an unreadable inspection payload — a 200 without a count still aborts', async () => {
-        const fetchMock = stubFetch({ inspect: jsonResponse({}) });
-        renderAdmin();
-
-        selectFile('backup.zip');
-
-        const status = await screen.findByText(
-            'Upload aborted — the archive check returned an unreadable response'
-        );
-        expect(status.closest('.admin-status')).toHaveClass('admin-status--error');
-        expect(screen.queryByRole('heading', { name: 'Upload Campaign' })).not.toBeInTheDocument();
-        await waitFor(() => expect(postCount(fetchMock, adminPath(CAMPAIGN, 'upload'))).toBe(0));
-    });
-
-    it('the recognised lane is unchanged: modal copy intact and the confirmed upload still posts once', async () => {
-        const fetchMock = stubFetch();
-        renderAdmin();
-
-        const file = selectFile('backup.zip');
-        await screen.findByRole('heading', { name: 'Upload Campaign' });
-
-        const warning = screen.getByText(/replace ALL current campaign data/);
-        expect(warning.textContent).toContain(`"${CAMPAIGN}"`);
-        expect(warning.textContent).toContain('"backup.zip"');
-        expect(screen.getByText(/safety net/i)).toBeInTheDocument();
-        // The successful check releases its busy line before the modal opens.
-        expect(screen.queryByText('Checking archive...')).not.toBeInTheDocument();
-
-        fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
-
-        const status = await screen.findByText('Upload complete');
-        expect(status.closest('.admin-status')).toHaveClass('admin-status--success');
-        expect(postCount(fetchMock, adminPath(CAMPAIGN, 'upload'))).toBe(1);
-        const [, options] = fetchMock.mock.calls.find(([u]) => u.endsWith('/admin/upload'));
-        expect(options.body.get('file')).toBe(file);
-    });
-
-    it('an aborted check resets the input so re-picking the SAME file re-runs the inspection', async () => {
-        const fetchMock = stubFetch({
-            inspect: jsonResponse({ entryCount: 0, recognizableCount: 0, recognizable: [] }),
-        });
-        renderAdmin();
-
-        selectFile('empty.zip');
-        await screen.findByText(EMPTY_ZIP_ERROR);
-        expect(fileInput().value).toBe('');
-
-        // Same file picked again: the change event fires (value was cleared)
-        // and the sniff runs a second time — still never an upload.
-        selectFile('empty.zip');
-        await waitFor(() =>
-            expect(postCount(fetchMock, adminPath(CAMPAIGN, 'upload-inspect'))).toBe(2)
-        );
-        expect(postCount(fetchMock, adminPath(CAMPAIGN, 'upload'))).toBe(0);
-    });
+            const status = await screen.findByText(statusText);
+            expect(status.closest('.admin-status')).toHaveClass('admin-status--error');
+            expect(screen.queryByRole('heading', { name: 'Upload Campaign' })).not.toBeInTheDocument();
+            expect(fileInput().value).toBe('');
+            expect(window.alert).not.toHaveBeenCalled();
+            expect(window.location.reload).not.toHaveBeenCalled();
+            await waitFor(() => expect(postCount(fetchMock, adminPath(CAMPAIGN, 'upload'))).toBe(0));
+        }
+    );
 });

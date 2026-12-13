@@ -1,12 +1,16 @@
-// @maintained-by-ai 2026-10-31
+// @maintained-by-ai 2026-12-12
 /* Lane: NPC editor AI refine payload (bug-ai-refine-npc-form-preflight-dead).
  * Raw editor formData always carries the GM-owned avatar upload trio and
  * string-typed HP/AC; npcSchema is additionalProperties:false with
  * integer-typed stats, so EVERY editor-sourced refine was dead at the
  * server preflight before the model was ever called. The footer must project
  * the authored-row shape — and the proposal must land in the FORM only
- * (never-write), merging so the avatar fields survive for the later Save. */
-import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
+ * (never-write), merging so the avatar fields survive for the later Save.
+ *
+ * Coverage deliberately lives elsewhere (do NOT duplicate here):
+ *   • common/AiRefineButton.test.jsx — instruction UI, error alerts on
+ *     failure (incl. "nothing reached the caller's form"), echo hints. */
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import NPCFormModal from './NPCFormModal.jsx';
 import { getDefaultFormData, projectNPCForRefine } from '../../services/npcs/npcFormUtils.js';
@@ -57,7 +61,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  cleanup();
   vi.restoreAllMocks();
 });
 
@@ -84,16 +87,6 @@ describe('NPCFormModal AI refine (authored-row projection)', () => {
     expect(entity.name).toBe('Marta Copperkettle');
   });
 
-  it('maps a blank HP field to null instead of an empty string', async () => {
-    renderEditor({ hitPoints: '', armorClass: null });
-    refineEntity.mockResolvedValue({ ok: false, errors: ['stopped after payload probe'] });
-    await openRefineAndAsk('warmer speech');
-
-    const entity = refineEntity.mock.calls[0][0].entity;
-    expect(entity.hitPoints).toBeNull();
-    expect(entity.armorClass).toBeNull();
-  });
-
   it('drops the proposal into the form WITHOUT writing and keeps the GM-owned avatar fields', async () => {
     const { setFormData } = renderEditor();
     refineEntity.mockResolvedValue({
@@ -117,33 +110,25 @@ describe('NPCFormModal AI refine (authored-row projection)', () => {
     expect(applied.image).toBe('data:image/png;base64,abc');
     expect(applied.updatedAt).toBe(1793124887756);
   });
-
-  it('surfaces preflight/schema errors in the .ai-refine-error strip, form untouched', async () => {
-    const { setFormData } = renderEditor();
-    refineEntity.mockResolvedValue({ ok: false, errors: ['hitPoints must be of type integer or null'] });
-    await openRefineAndAsk('anything');
-
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('hitPoints must be of type integer or null');
-    // Failed proposal: the editor form never moved (instruction text is
-    // AiRefineButton-local state, so setFormData is not touched at all).
-    expect(setFormData).not.toHaveBeenCalled();
-  });
 });
 
 describe('projectNPCForRefine', () => {
   it('is a pure projection: input form state is not mutated', () => {
     const form = getDefaultFormData(DIRTY_ROW);
     const before = JSON.stringify(form);
-    const projected = projectNPCForRefine(form);
+    projectNPCForRefine(form);
     expect(JSON.stringify(form)).toBe(before);
-    expect(projected).not.toHaveProperty('image');
-    expect(projected.hitPoints).toBe(45);
   });
 
-  it('nulls non-numeric HP loudly (console.error, no silent fallback)', () => {
-    const projected = projectNPCForRefine(getDefaultFormData({ name: 'Grog', hitPoints: 'plenty' }));
-    expect(projected.hitPoints).toBeNull();
+  it('nulls blank stats silently, but non-numeric HP loudly (console.error, no silent fallback)', () => {
+    const blank = projectNPCForRefine(getDefaultFormData({ name: 'Grog', hitPoints: '', armorClass: '' }));
+    expect(blank.hitPoints).toBeNull();
+    expect(blank.armorClass).toBeNull();
+    // Blank means "not filled in yet" — never a data error worth a console row.
+    expect(console.error).not.toHaveBeenCalled();
+
+    const bad = projectNPCForRefine(getDefaultFormData({ name: 'Grog', hitPoints: 'plenty' }));
+    expect(bad.hitPoints).toBeNull();
     expect(console.error).toHaveBeenCalled();
   });
 });

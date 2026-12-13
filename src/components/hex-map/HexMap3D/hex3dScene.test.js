@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-01
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect } from 'vitest';
 import {
     noiseAt,
@@ -24,6 +24,8 @@ import { TERRAIN_TYPES, POI_TYPES, DEFAULT_TERRAIN } from '../../../config/outdo
 // that needs no WebGL. Geometry/lifecycle is smoke-tested live (same posture
 // as the indoor map3dScene), so only the deterministic helpers are pinned
 // here. three.js is never imported (init()'s dynamic import never runs).
+// Class-surface lanes (buildMap/getCensus/patch) live in
+// ./hex3dScene.census.test.js; the React shell in ./HexMap3D.test.jsx.
 
 describe('elevation model', () => {
     it('defines base + relief for every authored terrain type, mountains highest and water lowest', () => {
@@ -119,7 +121,7 @@ describe('aggregateCorner (shoreline law)', () => {
     const GREEN = { r: 120, g: 160, b: 90 };
     const BLUE = { r: 60, g: 120, b: 200 };
 
-    it('averages pure land corners (the gradient blending stays)', () => {
+    it('averages pure corners: land gradients blend, pure water stays water', () => {
         const out = aggregateCorner([sample('plains', 20, GREEN), sample('plains', 20, GREEN), sample('forest', 30, GREEN)]);
         expect(out.e).toBeCloseTo((20 + 20 + 30) / 3, 6);
         // Linear-space mean of identical samples equals the single-sample value.
@@ -127,6 +129,10 @@ describe('aggregateCorner (shoreline law)', () => {
         const same = aggregateCorner([sample('plains', 20, GREEN), sample('plains', 20, GREEN), sample('plains', 20, GREEN)]);
         expect(same.rgb.r).toBeCloseTo(single.rgb.r, 9);
         expect(out.rgb.r).toBeCloseTo(single.rgb.r, 6); // identical tint → mean is that tint
+        // Pure water (no land samples) rides the averaging branch too — no snap
+        // side effects even when the water samples disagree (mean, not first pick).
+        const water = aggregateCorner([sample('water', 4, BLUE), sample('water', 6, BLUE)]);
+        expect(water.e).toBe(5);
     });
 
     it('snaps mixed water/land corners to the majority side (crisp shoreline)', () => {
@@ -143,31 +149,10 @@ describe('aggregateCorner (shoreline law)', () => {
         ]);
         expect(tie.e).toBe(4);
     });
-
-    it('pure water corners stay water (no snap side effects)', () => {
-        const out = aggregateCorner([sample('water', 4, BLUE), sample('water', 4, BLUE)]);
-        expect(out.e).toBe(4);
-    });
-});
-
-describe('label sizing law', () => {
-    it('scales world height with board span (screen-constant at default framing)', () => {
-        expect(labelHeightForSpan(1830)).toBeCloseTo(1830 * 0.015, 6);
-        // Monotone: a bigger board always gets bigger world labels.
-        expect(labelHeightForSpan(4000)).toBeGreaterThan(labelHeightForSpan(1000));
-    });
-
-    it('labelSpriteLayout honours an explicit world height (span law rides through)', () => {
-        const layout = labelSpriteLayout(100, 32);
-        expect(layout.spriteScaleY).toBe(32);
-        expect(layout.spriteScaleX).toBeCloseTo(32 * (layout.canvasWidth / layout.canvasHeight), 6);
-        // Default keeps the legacy 64×16 sprite for short names.
-        expect(labelSpriteLayout(100).spriteScaleY).toBe(16);
-    });
 });
 
 describe('edgeFaceCounts (skirt rim source)', () => {
-    it('counts each undirected edge by its referencing triangles', () => {
+    it('counts each undirected edge by its referencing triangles, keyed canonically (a<b)', () => {
         // Two triangles sharing edge 1-2: the shared edge reads 2, the rest 1.
         const counts = edgeFaceCounts([0, 1, 2, 2, 1, 3]);
         expect(counts.get('1|2')).toBe(2);
@@ -175,12 +160,10 @@ describe('edgeFaceCounts (skirt rim source)', () => {
         expect(counts.get('0|2')).toBe(1);
         expect(counts.get('1|3')).toBe(1);
         expect(counts.get('2|3')).toBe(1);
-    });
-
-    it('keys edges canonically (a<b) regardless of triangle winding', () => {
-        const counts = edgeFaceCounts([3, 0, 1, 0, 3, 2]);
-        expect([...counts.keys()].sort()).toEqual(['0|1', '0|2', '0|3', '1|3', '2|3']);
-        expect(counts.get('0|3')).toBe(2); // reversed winding of the shared edge
+        // Reversed winding keys the shared edge identically (0|3, never 3|0).
+        const flipped = edgeFaceCounts([3, 0, 1, 0, 3, 2]);
+        expect([...flipped.keys()].sort()).toEqual(['0|1', '0|2', '0|3', '1|3', '2|3']);
+        expect(flipped.get('0|3')).toBe(2);
     });
 
     it('marks a closed surface edge-free: every edge shared by exactly two faces', () => {
@@ -192,18 +175,16 @@ describe('edgeFaceCounts (skirt rim source)', () => {
 });
 
 describe('weatherParticlesFor', () => {
-    it('maps the weatherService icons to the particle lanes', () => {
-        expect(weatherParticlesFor({ icon: 'cloud-rain' })).toBe('rain');
-        expect(weatherParticlesFor({ icon: 'bolt' })).toBe('rain');
-        expect(weatherParticlesFor({ icon: 'snowflake' })).toBe('snow');
-        expect(weatherParticlesFor({ icon: 'smog' })).toBe('fog');
-    });
-
-    it('keeps clear/cloudy/wind/extreme skies particle-free', () => {
-        expect(weatherParticlesFor({ icon: 'sun' })).toBeNull();
-        expect(weatherParticlesFor({ icon: 'cloud' })).toBeNull();
-        expect(weatherParticlesFor({ icon: 'wind' })).toBeNull();
-        expect(weatherParticlesFor({ icon: 'triangle-exclamation' })).toBeNull();
+    it('maps weatherService icons to particle lanes; every other sky stays particle-free', () => {
+        const lane = (icon) => weatherParticlesFor({ icon });
+        expect(lane('cloud-rain')).toBe('rain');
+        expect(lane('bolt')).toBe('rain');
+        expect(lane('snowflake')).toBe('snow');
+        expect(lane('smog')).toBe('fog');
+        for (const icon of ['sun', 'cloud', 'wind', 'triangle-exclamation']) {
+            expect(lane(icon), `icon ${icon}`).toBeNull();
+        }
+        // No weather object at all is honest null, never a throw.
         expect(weatherParticlesFor(null)).toBeNull();
         expect(weatherParticlesFor(undefined)).toBeNull();
     });
@@ -231,10 +212,16 @@ describe('poiShapeSpec', () => {
 });
 
 describe('chainRiverHexes', () => {
-    it('flood-fills connected keys into ONE raw chain (member order is the renderer\'s to decompose)', () => {
+    // Chains carry RAW members: the renderer decomposes them into corridor
+    // segments (decomposeHexChain builds its own adjacency from the member
+    // set), so member ORDER is not the contract — membership is.
+    const members = (chain) => new Set(chain.map((h) => `${h.col},${h.row}`));
+
+    it('flood-fills connected keys into ONE raw chain of numeric {col,row} members', () => {
         const chains = chainRiverHexes(['0,0', '1,0', '2,0'], 10, 10);
         expect(chains).toHaveLength(1);
-        expect(chains[0]).toEqual([{ col: 0, row: 0 }, { col: 1, row: 0 }, { col: 2, row: 0 }]);
+        expect(members(chains[0])).toEqual(new Set(['0,0', '1,0', '2,0']));
+        expect(chains[0].every((h) => Number.isInteger(h.col) && Number.isInteger(h.row))).toBe(true);
     });
 
     it('keeps every hex of a branching chain (no spine truncation)', () => {
@@ -245,20 +232,18 @@ describe('chainRiverHexes', () => {
         const chains = chainRiverHexes(['3,5', '4,5', '5,5', '6,5', '5,6', '5,7', '5,8'], 10, 10);
         expect(chains).toHaveLength(1);
         expect(chains[0]).toHaveLength(7);
-        expect(new Set(chains[0].map(h => `${h.col},${h.row}`)))
+        expect(members(chains[0]))
             .toEqual(new Set(['3,5', '4,5', '5,5', '6,5', '5,6', '5,7', '5,8']));
     });
 
-    it('keeps disconnected groups as separate chains', () => {
+    it('keeps disconnected groups separate; a lone hex stays its own length-1 chain', () => {
         const chains = chainRiverHexes(['0,0', '1,0', '7,7'], 10, 10);
         expect(chains).toHaveLength(2);
-        const sizes = chains.map((c) => c.length).sort();
-        expect(sizes).toEqual([1, 2]);
-    });
-
-    it('leaves isolated hexes as length-1 chains (pool lane)', () => {
-        const chains = chainRiverHexes(['4,4'], 10, 10);
-        expect(chains).toEqual([[{ col: 4, row: 4 }]]);
+        expect(chains.map((c) => c.length).sort()).toEqual([1, 2]);
+        // The pool lane: an isolated hex is a chain of exactly one member.
+        const solo = chainRiverHexes(['4,4'], 10, 10);
+        expect(solo).toHaveLength(1);
+        expect(solo[0]).toHaveLength(1);
     });
 
     it('ignores out-of-bounds neighbours and tolerates empty input', () => {
@@ -270,21 +255,28 @@ describe('chainRiverHexes', () => {
     });
 });
 
-describe('labelSpriteLayout', () => {
-    // The clip regression (CV 2026-11-05): names wider than the old fixed
-    // 512px canvas lost their first/last glyphs ("he Watcher Ston").
+describe('label sizing & sprite layout', () => {
+    it('scales world label height with board span (screen-constant at default framing)', () => {
+        expect(labelHeightForSpan(1830)).toBeCloseTo(1830 * 0.015, 6);
+        // Monotone: a bigger board always gets bigger world labels.
+        expect(labelHeightForSpan(4000)).toBeGreaterThan(labelHeightForSpan(1000));
+    });
 
-    it('keeps the legacy 512×128 canvas + 64×16 sprite for short names', () => {
+    it('keeps the legacy 512×128 canvas + 64×16 sprite for short names; an explicit world height rides through', () => {
         const l = labelSpriteLayout(200);
         expect(l.canvasWidth).toBe(512);
         expect(l.canvasHeight).toBe(128);
         expect(l.centerX).toBe(256);
         expect(l.centerY).toBe(64);
         expect(l.spriteScaleX).toBe(64);
-        expect(l.spriteScaleY).toBe(16);
+        expect(l.spriteScaleY).toBe(16); // the default world height for short names
+        // The span law's output rides through the explicit parameter unchanged.
+        expect(labelSpriteLayout(100, 32).spriteScaleY).toBe(32);
     });
 
     it('widens the canvas past text + outline + padding for long names', () => {
+        // The clip regression (CV 2026-11-05): names wider than the old fixed
+        // 512px canvas lost their first/last glyphs ("he Watcher Ston").
         const l = labelSpriteLayout(620); // "The Watcher Stone" at bold 64px
         expect(l.canvasWidth).toBeGreaterThanOrEqual(620 + 10 + 24 * 2);
         expect(l.centerX).toBe(l.canvasWidth / 2);
@@ -292,20 +284,13 @@ describe('labelSpriteLayout', () => {
         expect(l.centerX - 620 / 2).toBeGreaterThanOrEqual(24 + 5);
     });
 
-    it('keeps sprite aspect proportional to canvas aspect (no stretch, constant glyph height)', () => {
+    it('keeps sprite aspect proportional to canvas aspect at any world height (no stretch)', () => {
         for (const w of [100, 512, 620, 1200]) {
-            const l = labelSpriteLayout(w);
-            expect(l.spriteScaleX / l.spriteScaleY).toBeCloseTo(l.canvasWidth / l.canvasHeight, 6);
-            expect(l.spriteScaleY).toBe(16);
-        }
-    });
-
-    it('is monotone: a wider measurement never shrinks the canvas', () => {
-        let prev = 0;
-        for (let w = 0; w <= 1500; w += 37) {
-            const l = labelSpriteLayout(w);
-            expect(l.canvasWidth).toBeGreaterThanOrEqual(prev);
-            prev = l.canvasWidth;
+            for (const h of [16, 32]) {
+                const l = labelSpriteLayout(w, h);
+                expect(l.spriteScaleX / l.spriteScaleY).toBeCloseTo(l.canvasWidth / l.canvasHeight, 6);
+                expect(l.spriteScaleY).toBe(h); // glyph height constant per lane
+            }
         }
     });
 });

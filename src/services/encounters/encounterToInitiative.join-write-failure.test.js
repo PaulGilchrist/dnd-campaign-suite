@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-29
+// @maintained-by-ai 2026-12-12
 // Regression: bug-eb-join-swallowed-network-fail-phantom-row — when the
 // combatSummary board write failed (network abort lane), storage.set swallowed
 // the rejection AND addMonstersToInitiative never awaited it, so the join
@@ -6,11 +6,18 @@
 // row persisted, initiative-roll rows logged for creatures that never landed,
 // and the UI navigated to a board that never received the join. Additionally
 // the read side conflated a GET blip with "no combat" and silently normalized
-// a live board away. Fix: STRICT read ({ strict: true } — transport failure
-// throws), AWAITED authoritative write (resolves false on failure → THROW
-// before the rolls/event), join onto a COPY so sync cache readers never see a
-// phantom row. Mock setup mirrors sibling
-// encounterToInitiative.empty-summary.test.js.
+// a live board away.
+// This file pins the TWO contracts no sibling test covers:
+//   1. the JOIN lane reads STRICT — a rejected read aborts before ANY write or
+//      log row (read-blip doctrine at the addMonstersToInitiative seam;
+//      join-race.test.js pins the same doctrine for the replace lane only);
+//   2. the join mutates a COPY — a failed write throws, leaks no post-ack side
+//      effect (activeCreatureName, initiative-rolled), and leaves the sync
+//      cache's board object unmutated (no client-side phantom rows).
+// The false-throw itself, the companion { logEntries } shape, ack-publish and
+// the happy-path join are pinned in join-race / joined-row-ack-window /
+// encounterToInitiative.test.js / pending-oa-drop.test.js — not re-pinned here.
+// Mock setup mirrors sibling encounterToInitiative.empty-summary.test.js.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -41,7 +48,7 @@ import { addMonstersToInitiative } from './encounterToInitiative.js';
 import { rollD20 } from '../dice/diceRoller.js';
 import storage from '../ui/storage.js';
 import { addEntry } from '../ui/logService.js';
-import { loadCombatSummary, setCombatSummaryCacheIfCurrent } from './combatData.js';
+import { loadCombatSummary } from './combatData.js';
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -73,7 +80,7 @@ describe('addMonstersToInitiative — swallowed network-failure phantom join', (
     expect(addEntry).not.toHaveBeenCalled(); // zero phantom rows of any kind
   });
 
-  it('board write rejected (resolves false) THROWS — no roll rows, no activeCreatureName, no navigate event, cached board untouched', async () => {
+  it('board write rejected (resolves false) THROWS — no activeCreatureName, no navigate event, and the cached board object is never mutated (no client-side phantom rows)', async () => {
     const board = liveBoard();
     loadCombatSummary.mockResolvedValue(board);
     storage.set.mockResolvedValue(false); // storage.js honest status after network failure
@@ -84,42 +91,13 @@ describe('addMonstersToInitiative — swallowed network-failure phantom join', (
       addMonstersToInitiative([{ name: 'Goblin', qty: 1, armor_class: 13 }], [], 'TestCampaign')
     ).rejects.toThrow('combatSummary board write failed');
 
-    // The pre-fix divergence, pinned gone:
-    expect(addEntry).not.toHaveBeenCalled(); // initiative rolls never reach the log
+    // Post-ack side effects never leak before the server acks:
     expect(storage.set).not.toHaveBeenCalledWith('activeCreatureName', expect.anything(), expect.anything());
     expect(rolledListener).not.toHaveBeenCalled(); // handleJoinEncounter never navigates
-    expect(setCombatSummaryCacheIfCurrent).not.toHaveBeenCalled();
     // The object loadCombatSummary cached is shared with sync readers — the
-    // join mutates a COPY, so a failed write leaves zero phantom rows client-side.
+    // join mutates a COPY (including the series-renumber rename), so a failed
+    // write leaves zero phantom rows client-side.
     expect(board.creatures.map((c) => c.name)).toEqual(['Thorin', 'Goblin']);
-
-    window.removeEventListener('initiative-rolled', rolledListener);
-  });
-
-  it('acked write completes the join: cache refreshed with the new board, roll rows logged, event dispatched', async () => {
-    loadCombatSummary.mockResolvedValue(liveBoard());
-    const rolledListener = vi.fn();
-    window.addEventListener('initiative-rolled', rolledListener);
-
-    const result = await addMonstersToInitiative(
-      [{ name: 'Goblin', qty: 1, armor_class: 13 }], [], 'TestCampaign');
-
-    // Existing 'Goblin' on the board → series-renumber law (owner 2026-11-09):
-    // the plain row is renamed 'Goblin 1' and the join lands as 'Goblin 2';
-    // creatures sort initiative-desc (Thorin 18, Goblin 1 = 12, Goblin 2 = 10).
-    expect(result.creatures.map((c) => c.name)).toEqual(['Thorin', 'Goblin 1', 'Goblin 2']);
-    expect(storage.set).toHaveBeenCalledWith(
-      'combatSummary', expect.objectContaining({ round: 3 }), 'TestCampaign',
-      expect.objectContaining({ logEntries: expect.any(Array) }));
-    expect(setCombatSummaryCacheIfCurrent).toHaveBeenCalledWith(
-      expect.objectContaining({ creatures: expect.any(Array) }), 'TestCampaign');
-    // The roll row rode the board POST's companion (atomic-commit law) — the
-    // server appends it ONLY because the board commit succeeded, and no
-    // separate per-row POST exists to diverge.
-    const joinCall = storage.set.mock.calls.filter(([key]) => key === 'combatSummary').at(-1);
-    expect(joinCall[3].logEntries.filter((e) => e.rollType === 'initiative')).toHaveLength(1);
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(rolledListener).toHaveBeenCalledTimes(1);
 
     window.removeEventListener('initiative-rolled', rolledListener);
   });

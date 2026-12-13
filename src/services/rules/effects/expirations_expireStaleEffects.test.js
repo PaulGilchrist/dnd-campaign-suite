@@ -1,23 +1,29 @@
-// @maintained-by-ai 2026-10-21
-// Lane: the per-round maturity sweep — expireStaleEffects driving the real
-// expirationQueue (expireForCreature/expireForTarget → processExpirationList).
-// OWNER of the maturity truth table (confirmed by #1294: the round-arithmetic
-// boundary is not pinned in the ba001/addExpiration lanes): currentRound vs
-// appliedRound + expiryRounds, including the exact-expiry row (source operator
-// is `>=` — pinned honestly), Infinity/missing-rounds inertness, negative and
-// NaN rows, and the expireOnCreatureName seam (operator is strict `>`).
-// Expiry CONSEQUENCE routing is pinned here as exact dispatch args with a
-// multi-type mixed batch — per-type clear internals are owned by
-// clearExpirationEffects*.test.js; the FT-082 te option-scoping collateral is
-// owned by turnStartEffects_additional.test.js; real condition-clear
-// consequence end-to-end + early exits live in expireStaleEffects.test.js.
-// Original :275 cite preserved: "damage application is tested in
-// applyAuraDamage.test.js" (plus turnStartEffects_innerRadiance.test.js and
-// expirations_applyAuraDamage.test.js — innerRadiance aura damage is NOT
-// this lane; the vacuous innerRadiance probe that stood here was removed).
-// Cited BY: applyTurnStartEffects.test.js header (topple/cloak/wild-magic/
-// flag clears), sleetStormHandler.areaSave.test.js (sleet seam pins),
-// naturesVeilHandler.test.js (expiration queue internals).
+// @maintained-by-ai 2026-12-11
+// Lane: the expireStaleEffects WIRING face + the applyTurnStartEffects turn-seam
+// clears owned here. The round-arithmetic truth table itself (the >= boundary,
+// Infinity/missing-rounds corruption rows) is owned by expirationQueue.test.js;
+// pinned HERE is that expireStaleEffects DRIVES the real expirationQueue through
+// the getCurrentCombatRound seam: survives/expires rows carrying the exact
+// clear-dispatch contract (full multi-type batch, whole array, 5-arg entry
+// ride-along) and the queue rewrite, the expireOnCreatureName seam (operator is
+// strict `>`), no-Date.now determinism, and quiet error recovery. Real-clear
+// E2E + mixed-batch survivor rewrite: expireStaleEffects.test.js; per-type
+// clear internals: clearExpirationEffects*.test.js; sleet targetStats threading
+// E2E (the computedStats-preference owner): expireStaleEffects.immunity-threading
+// .test.js; sleet handler internals + gate order: sleetStormHandler.areaSave
+// .test.js (which cites this file for the enumeration seam — caster-skip,
+// prone-skip, tracking-absent inertness). applyTurnStartEffects lanes owned
+// here (cited by the applyTurnStartEffects.test.js header): cloak_of_shadows
+// incapacitated strip, Topple prone boundary (currentRound >= appliedRound + 1
+// via the real toppleCleanup), Wild Magic "end of your next turn" expiry,
+// once-per-turn flag clears (the portentUsedThisTurn row is owned by
+// turnStartEffects_additional.test.js). Wild Magic CURRENT-turn filter lives in
+// the expireStaleEffects lane below. FT-082 te option-scoping:
+// turnStartEffects_additional.test.js. Original :275 cite preserved: "damage
+// application is tested in applyAuraDamage.test.js" (plus
+// turnStartEffects_innerRadiance.test.js and expirations_applyAuraDamage
+// .test.js — innerRadiance aura damage is NOT this lane; the vacuous
+// innerRadiance probe that stood here was removed).
 // No-timers policy: the round is read ONLY through the getCurrentCombatRound
 // seam — determinism proven by the negative test below.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -124,10 +130,15 @@ function seedActiveCombat(activeName, currentRound) {
 }
 
 // ---------------------------------------------------------------------------
-// Maturity truth table — processExpirationList via expireStaleEffects (real)
-// currentRound vs appliedRound + expiryRounds. Source operator is `>=`.
+// Queue maturity WIRING — expireStaleEffects (real) driving the real
+// expirationQueue: the round flows in through the getCurrentCombatRound seam,
+// the matured entry dispatches its FULL effects batch, the queue is rewritten.
+// Arithmetic edges (Infinity, missing/NaN rounds) are pinned in
+// expirationQueue.test.js; the Infinity design-hold also rides the creature-
+// seam test below (its hold phase fails if Infinity ever matures at the round
+// seam).
 // ---------------------------------------------------------------------------
-describe('expireStaleEffects — queue maturity boundary table', () => {
+describe('expireStaleEffects — queue maturity wiring (round seam)', () => {
   beforeEach(() => {
     resetMocks();
     seedActiveCombat('Caster', 3);
@@ -136,13 +147,20 @@ describe('expireStaleEffects — queue maturity boundary table', () => {
   it.each([
     { label: 'survives one round before the expiry round', appliedRound: 3, expiryRounds: 2, currentRound: 4, expires: false },
     { label: 'expires on the exact expiry round (operator >=, honestly pinned)', appliedRound: 3, expiryRounds: 2, currentRound: 5, expires: true },
-    { label: 'never matures with expiryRounds Infinity (until:combat write shape)', appliedRound: 3, expiryRounds: Infinity, currentRound: 999, expires: false },
-    { label: 'survives when appliedRound is missing (NaN comparison is false)', expiryRounds: 2, currentRound: 999, expires: false },
-    { label: 'matures immediately when expiryRounds is negative', appliedRound: 5, expiryRounds: -1, currentRound: 5, expires: true },
   ])('$label', async ({ appliedRound, expiryRounds, currentRound, expires }) => {
-    const entry = { target: 'Orc', effects: [{ type: 'condition', condition: 'restrained' }], expireOnCreatureName: null };
-    if (appliedRound !== undefined) entry.appliedRound = appliedRound;
-    if (expiryRounds !== undefined) entry.expiryRounds = expiryRounds;
+    // Multi-type batch on purpose: the expiry row pins the WHOLE-ARRAY dispatch
+    // contract — one clearExpirationEffects call carrying every effect leg,
+    // with the entry riding along as the 5th arg.
+    const entry = {
+      target: 'Orc',
+      effects: [
+        { type: 'condition', condition: 'restrained' },
+        { type: 'remove_target_effect', effect: 'slow', source: 'Caster' },
+      ],
+      appliedRound,
+      expiryRounds,
+      expireOnCreatureName: null,
+    };
     seedActiveCombat('Caster', currentRound);
     seedStore({ 'Caster.pendingExpirations': [entry] });
 
@@ -176,23 +194,6 @@ describe('expireStaleEffects — queue maturity boundary table', () => {
     expect(setRuntimeValue).toHaveBeenCalledWith('Caster', KEY, [], CAMPAIGN);
   });
 
-  it('dispatches one expired entry once with its FULL multi-type effects batch and rewrites the queue with only the live entry', async () => {
-    const matured = { target: 'Orc', appliedRound: 1, expiryRounds: 2, expireOnCreatureName: null, effects: [
-      { type: 'condition', condition: 'restrained' },
-      { type: 'remove_target_effect', effect: 'slow', source: 'Caster' },
-      { type: 'badge', badge: 'sleet_storm_zone' },
-    ] };
-    const live = { target: 'Troll', appliedRound: 3, expiryRounds: 2, expireOnCreatureName: null, effects: [{ type: 'condition', condition: 'blinded' }] };
-    seedActiveCombat('Caster', 3);
-    seedStore({ 'Caster.pendingExpirations': [matured, live] });
-
-    await expireStaleEffects(CAMPAIGN, 'Caster');
-
-    expect(clearExpirationEffects).toHaveBeenCalledTimes(1);
-    expect(clearExpirationEffects).toHaveBeenCalledWith(matured.effects, 'Orc', 'Caster', CAMPAIGN, matured);
-    expect(setRuntimeValue).toHaveBeenCalledWith('Caster', KEY, [live], CAMPAIGN);
-  });
-
   it('is deterministic — the round comes from the getCurrentCombatRound seam only, never Date.now', async () => {
     const nowSpy = vi.spyOn(Date, 'now');
     seedActiveCombat('Caster', 4);
@@ -207,8 +208,10 @@ describe('expireStaleEffects — queue maturity boundary table', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Sleet Storm recurring turn-start DEX saves (Phase 3) — seam owner cited by
-// sleetStormHandler.areaSave.test.js
+// Sleet Storm recurring turn-start DEX saves (Phase 3) — the enumeration seam
+// (sleetStormHandler.areaSave.test.js cites this file for it): caster-skip,
+// prone-skip, tracking-absent inertness, 5-arg dispatch. Stats threading is
+// owned end-to-end by expireStaleEffects.immunity-threading.test.js.
 // ---------------------------------------------------------------------------
 describe('expireStaleEffects — Sleet Storm recurring saves', () => {
   beforeEach(() => {
@@ -233,23 +236,6 @@ describe('expireStaleEffects — Sleet Storm recurring saves', () => {
     // producer): caster, target, campaign, tracking mapName, roster-resolved
     // targetStats — undefined here (no characters threaded).
     expect(processSleetStormAreaSave).toHaveBeenCalledWith('Caster', 'Orc', CAMPAIGN, 'Cave', undefined);
-  });
-
-  it('threads the roster-resolved targetStats (computedStats || character) per sleet target', async () => {
-    // LIVE PIN: the immunity gate's ONLY stats source is this threaded param
-    // (the runtime `computedStats` bucket has no producer and its read is
-    // deleted). A dropped thread fails the 5th-arg pin.
-    seedStore({
-      'Caster._sleetStorm_Caster': { saveDc: 14, mapName: 'Cave' },
-      'campaign.targetEffects': [{ effect: 'sleet_storm', source: 'Caster', target: 'Orc' }],
-      'Orc.activeConditions': [],
-    });
-    const orcStats = { name: 'Orc', immunities: ['prone'] };
-
-    await expireStaleEffects(CAMPAIGN, 'Caster', [{ name: 'Orc', computedStats: orcStats }]);
-
-    expect(processSleetStormAreaSave).toHaveBeenCalledTimes(1);
-    expect(processSleetStormAreaSave).toHaveBeenCalledWith('Caster', 'Orc', CAMPAIGN, 'Cave', orcStats);
   });
 
   it('skips a target that is already prone (no re-save)', async () => {
@@ -287,7 +273,7 @@ describe('expireStaleEffects — Wild Magic current-turn surge filter', () => {
     seedActiveCombat('Wild Mage', 3);
   });
 
-  it('drops "end of your current turn" entries (case/whitespace tolerant), writing the exact survivor list once', async () => {
+  it('drops "end of your current turn" entries (case/whitespace tolerant) and writes nothing when no entry matches', async () => {
     seedStore({
       'Wild Mage.wildMagicSurgeEffects': [
         { duration: ' End Of Your Current Turn ', type: 'surged' },
@@ -304,9 +290,9 @@ describe('expireStaleEffects — Wild Magic current-turn surge filter', () => {
       CAMPAIGN,
       true,
     );
-  });
 
-  it('writes nothing when no surge effect matches the current-turn duration', async () => {
+    // No-match pass: the filter's byte-parity guard — the store is not
+    // rewritten when nothing was dropped.
     seedStore({
       'Wild Mage.wildMagicSurgeEffects': [{ duration: '1 minute', type: 'keep_me' }],
     });
@@ -314,7 +300,7 @@ describe('expireStaleEffects — Wild Magic current-turn surge filter', () => {
     await expireStaleEffects(CAMPAIGN, 'Wild Mage');
 
     const surgeWrites = setRuntimeValue.mock.calls.filter((c) => c[1] === 'wildMagicSurgeEffects');
-    expect(surgeWrites).toEqual([]);
+    expect(surgeWrites).toHaveLength(1);
   });
 });
 
@@ -405,8 +391,10 @@ describe('applyTurnStartEffects — topple prone boundary', () => {
 });
 
 // ---------------------------------------------------------------------------
-// applyTurnStartEffects — Wild Magic Surge "end of your next turn" clears at
-// the START of the next turn (turnStartEffects.js:275 seam)
+// applyTurnStartEffects — Wild Magic next-turn surge expiry. BOTH consumers run
+// in one invocation: "start of your next turn" pre-handler-loop and "end of
+// your next turn" post-loop (turnStartEffects.js) — all three authored surge
+// durations (wild-magic-surge.json) now have a pinned consumer.
 // ---------------------------------------------------------------------------
 describe('applyTurnStartEffects — Wild Magic next-turn surge expiry', () => {
   beforeEach(() => {
@@ -414,28 +402,32 @@ describe('applyTurnStartEffects — Wild Magic next-turn surge expiry', () => {
     getCurrentCombatRound.mockReturnValue(2);
   });
 
-  it('removes "end of your next turn" surge effects at next-turn start, keeping others', async () => {
+  it('removes "start of your next turn" AND "end of your next turn" surge effects at next-turn start, keeping others', async () => {
+    // The static seed store means both calls filter the SAME seed — each write
+    // proves its call's duration text: write #1 dropped only the 'start' row,
+    // write #2 dropped only the 'end' row; the '1 minute' row survives both.
     seedStore({
       'TestCharacter.wildMagicSurgeEffects': [
-        { duration: 'end of your next turn', type: 'surged' },
+        { duration: 'start of your next turn', type: 'start_row' },
+        { duration: 'end of your next turn', type: 'end_row' },
         { duration: '1 minute', type: 'keep_me' },
       ],
     });
 
     await applyTurnStartEffects('TestCharacter', { turnStartEffects: [] }, CAMPAIGN);
 
-    expect(setRuntimeValue).toHaveBeenCalledWith(
-      'TestCharacter',
-      'wildMagicSurgeEffects',
-      [{ duration: '1 minute', type: 'keep_me' }],
-      CAMPAIGN,
-      true,
-    );
+    const surgeWrites = setRuntimeValue.mock.calls.filter((c) => c[1] === 'wildMagicSurgeEffects');
+    expect(surgeWrites).toEqual([
+      ['TestCharacter', 'wildMagicSurgeEffects', [{ duration: 'end of your next turn', type: 'end_row' }, { duration: '1 minute', type: 'keep_me' }], CAMPAIGN, true],
+      ['TestCharacter', 'wildMagicSurgeEffects', [{ duration: 'start of your next turn', type: 'start_row' }, { duration: '1 minute', type: 'keep_me' }], CAMPAIGN, true],
+    ]);
   });
 });
 
 // ---------------------------------------------------------------------------
-// applyTurnStartEffects — once-per-turn flag clears (clearFlagIfSet seam)
+// applyTurnStartEffects — once-per-turn flag clears (clearFlagIfSet seam).
+// The portentUsedThisTurn clear row is owned by
+// turnStartEffects_additional.test.js.
 // ---------------------------------------------------------------------------
 describe('applyTurnStartEffects — once-per-turn flag clears', () => {
   beforeEach(() => {

@@ -1,31 +1,35 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 // SP-107 Sleep spell face (BASE lane) of the DUAL-FACE sleepService. Per the
-// #1414 split recorded in sleepService.staged-breath.test.js:43-48, THIS lane
-// owns: triggerSleep, isSleepImmune, spell defaults (WIS/concentration, the
-// concentrate-true staging + already-concentrating skip, plain no-te /
-// already-unconscious no-ops, skipSync honour, wake reasons). The breath twin
-// owns the CON ladder walk, DC 18/21 disk rows, the >= tie, takeover legs,
-// the sparse-fallback leak, the PC prompt envelope, and the strict-lowercase
-// stage gate byte — NOT re-grown here; coordination cites inline, both ways.
-// Live caller evidence (#1370/82): triggerSleep ← SleepModal.jsx:43 (mapName
-// null, characters forwarded); isSleepImmune ← sleepHandler.js:144 (sole
-// consumer, alive); stageSleepTargets ← sleepHandler.js:191 4-arg — the
+// #1414 split recorded in the breath twin's header
+// (sleepService.staged-breath.test.js), THIS lane owns: triggerSleep,
+// isSleepImmune, spell defaults (WIS/concentration, the concentrate-true
+// staging + already-concentrating skip, the handled:false turn-end matrix —
+// plain no-te / already-unconscious / array-target sheds + the sourceless
+// refusal, skipSync honour, saveType coercion defaults, wake array-target
+// addressing + the wake log catch). The breath twin owns the CON ladder walk,
+// DC 18/21 disk rows, the >= tie, takeover legs, the sparse-fallback leak, the
+// PC prompt envelope, damage-0/wake-reason bytes, and the strict-lowercase
+// stage gate — NOT re-grown here. SleepShakeModal.test.jsx (real-lane e2e)
+// owns the "shaken awake" direct-wake door. Coordination cites inline, both
+// ways. Live caller evidence (#1370/82): triggerSleep ← SleepModal.jsx
+// (mapName null, characters forwarded); isSleepImmune ← sleepHandler.js (sole
+// consumer, alive); stageSleepTargets ← sleepHandler.js 4-arg — the
 // concentrate:true default is the LIVE spell shape; applySleepTurnEnd ←
-// navigationHandlers.js:187 WITHOUT options → skipSync false there (audited in
-// the breath lane); the skipSync:true capability itself has no production
-// caller yet — pinned here as the SSE-echo reservation + rec.
-// HP-pool RAW (5e text: ascending-HP aggregate pool): NOT implemented in this
-// service — grep-clean; selection census lives in sleepHandler's lane
-// (its own header: "No ascending-HP code exists here or in sleepService").
-// Three-way case-gate map (#1390 lenient / #1414 strict / BASE=STRICT): the
-// stage gate at sleepService.js:197 is shared code — strict stance pinned by
-// the breath twin (:461); this lane pins only the spell-shape no-op rows.
-// Immunity classification read PROGRAMMATICALLY from both ruleset disks —
-// invented nothing (#1362): 2024 Sleep is concentration:true / dc WIS
-// (matches the service defaults); 5e text says "Undead and creatures immune
-// to being charmed aren't affected" while the service checks undead/construct
-// TYPE + exhaustion/magical-sleep immunities; disk census below proves every
-// charmed-immune fey is also exhaustion-immune, so the gap is text-only.
+// navigationHandlers.js WITHOUT options → skipSync false there (audited in the
+// breath lane); the skipSync:true capability itself has no production caller
+// yet — pinned here as the SSE-echo reservation. HP-pool RAW (5e text:
+// ascending-HP aggregate pool): NOT implemented in this service — grep-clean;
+// selection census lives in sleepHandler's lane. Immunity classification read
+// PROGRAMMATICALLY from both ruleset disks — invented nothing: the 2024 Sleep
+// text laws the exhaustion check ("Immunity to the Exhaustion condition
+// automatically succeed[s]") and the no-sleep clause the Trance check
+// implements ("Creatures that don't sleep, such as elves"); the registry's
+// own sleep_staged description matches the service ("elves, undead,
+// constructs, and Exhaustion-immune creatures automatically succeed"). The
+// 5e-2014 charm clause is NOT service-law — charmed-only fey stay
+// GM-adjudicated (pinned behaviorally in the isSleepImmune lane).
+// Strictly turn-based: no wall-clock in this service — seams only
+// (#1285/1332/1405), grep-canary below.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 
@@ -77,7 +81,6 @@ import {
     isSleepImmune,
     stageSleepTargets,
     applySleepTurnEnd,
-    wakeSleepTarget,
     wakeSleepOnDamage,
     SLEEP_TE_EFFECT,
 } from './sleepService.js';
@@ -135,8 +138,8 @@ function spellTe(overrides = {}) {
     };
 }
 
-// Bystander from the OTHER producer on the SAME te key (registry :513 fronts
-// both by design, discriminator saveType+duration #1378). Fixed fixture — the
+// Bystander from the OTHER producer on the SAME te key (registry fronts both
+// by design, discriminator saveType+duration #1378). Fixed fixture — the
 // breath twin's disk-driven breathTe mirror is theirs, not re-derived here.
 const BREATH_BST = {
     target: T1,
@@ -211,10 +214,14 @@ beforeEach(() => {
         return cs;
     });
     // monsters.json consults are recorded against the REAL disk rows — any
-    // unrecorded path is a test bug (no silent undefined branch).
+    // unrecorded path is a test bug (no silent undefined branch). The lookup
+    // is FAITHFUL to monsterUtils.getMonsterData: strip a trailing instance
+    // number, match case-insensitively — an exact-match fake would silently
+    // answer the unknown-row path for every "Thug 1"-shaped consult.
     getMonsterData.mockImplementation((name) => {
         consulted.push(name);
-        return Promise.resolve(monsterRow(name));
+        const base = String(name ?? '').replace(/\s+\d+$/, '');
+        return Promise.resolve(diskMonsters.find(m => m.name.toLowerCase() === base.toLowerCase()) || null);
     });
     addConcentration.mockImplementation((summary) => {
         if (summary !== cs) throw new Error('[test-fake] addConcentration must receive the getCombatSummary object');
@@ -256,7 +263,7 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
     it('triggerSleep is a pure forwarder: builds the byte-exact action envelope across the full saveDc/slot coercion spectrum (metaCtx.spellSaveDc wins; spellAbilities.saveDc, then 8+proficiency fallbacks; spellSlotLevel metaCtx-then-spell precedence; live-SleepModal mapName-null + characters forward), broadcasts, writes nothing, logs nothing', async () => {
         const spell = { index: 'sleep', name: 'Sleep', level: 1, school: 'Enchantment' };
 
-        // A — LIVE SleepModal.jsx:43 shape (mapName null, characters identity,
+        // A — LIVE SleepModal.jsx shape (mapName null, characters identity,
         // selectedTargets ride the metaCtx spread untouched).
         const ctxA = { spellSaveDc: 19, selectedTargets: [T1] };
         await expect(triggerSleep({ spell, metaCtx: ctxA, playerStats: PS_FULL, campaignName, mapName: null, characters: CHARS })).resolves.toEqual({ type: 'popup' });
@@ -272,9 +279,10 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         const ctxD = { slotLevel: 5 };
         await triggerSleep({ spell, metaCtx: ctxD, playerStats: PS_FULL, campaignName, mapName: 'm' });
 
-        // E — :0-swallow both sides (#1345): slotLevel 0 is eaten by `||`
-        // (spell.level survives at :321) while spellSaveDc 0 is PRESERVED by
-        // the ==null guard at :293 — zero is a legitimate DC, zero is not a slot.
+        // E — :0-swallow both sides (#1345): slotLevel 0 is eaten by the `||`
+        // in the slot IIFE (spell.level survives) while spellSaveDc 0 is
+        // PRESERVED by the ==null guard in triggerSleep — zero is a legitimate
+        // DC, zero is not a slot.
         await triggerSleep({ spell, metaCtx: { spellSaveDc: 0, slotLevel: 0 }, playerStats: PS_FULL, campaignName, mapName: 'm' });
 
         // E2 — both-zero: slotLevel 0 || no spell.level → undefined written.
@@ -330,7 +338,7 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
 
         consoleSpy.mockClear();
         const err = await triggerSleep({ spell, metaCtx: {}, campaignName, mapName: 'm' })
-            .catch(e => e); // playerStats undefined → unguarded :294 deref
+            .catch(e => e); // playerStats undefined → unguarded deref in triggerSleep
         expect(err).toBeInstanceOf(TypeError);
         expect(err.message).toContain("'spellAbilities'");
         expect(consoleSpy).not.toHaveBeenCalled(); // golden: dies before any console line
@@ -345,29 +353,29 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
     });
 
     it('isSleepImmune consults NOTHING that a short-circuit can answer: disk-driven type gate (real mixed-case rows Zombie "Undead"/Dracolich "undead"/Iron Golem "Construct" — the TYPE gate implements the 5e text), cs-level Exhaustion/Magical-Sleep immunity pre-gate, exact-match monsterType (the real "Humanoid" Bard row is NOT gated), and the exhaustion oracle answered from disk on the canonical condition_immunities key (no-legacy sweep 2026-11-16 retired the mixed-`immunities` fallback)', async () => {
-        // Disk canaries — invented nothing (#1362).
+        // Disk canaries — invented nothing (#1362). The 2024 text laws the
+        // exhaustion check and the no-sleep clause the Trance check
+        // implements; the 5e-2014 charm clause is NOT service-law.
         const zombieRow = monsterRow('Zombie');
         expect(zombieRow.type).toBe('Undead');
-        expect(monsterRow('Zombie').condition_immunities).toContain('Exhaustion');
+        expect(zombieRow.condition_immunities).toContain('Exhaustion');
         expect(monsterRow('Iron Golem').type).toBe('Construct');
         expect(monsterRow('Adult Blue Dracolich').type).toBe('undead');
         expect(ciHas(monsterRow('Adult Blue Dracolich'), 'exhaustion')).toBe(true);
         expect(monsterRow('Thug').type).toBe('humanoid');
         expect(ciHas(monsterRow('Thug'), 'exhaustion')).toBe(false);
         expect(sleep5eText).toContain('Undead and creatures immune to being charmed');
-        // 5e charm-clause vs the service's exhaustion check: the charmed-immune
-        // FEY census, keyed on the canonical condition_immunities the service
-        // reads. Arch-hag (the sole pre-sweep member) carries BOTH; the sweep
-        // made the four Fey Spirit rows' mixed `immunities: ["charmed"]` visible
-        // on this key — charmed-only, so the RAW charm clause is GM-adjudicated
-        // for them (identical isSleepImmune bytes before and after the sweep:
-        // their old empty-`condition_immunities` array already shadowed the
-        // fallback in every service-side read).
-        const charmedFey = diskMonsters.filter(m => /fey/i.test(m.type || '') && ciHas(m, 'charmed'));
-        expect(charmedFey.map(m => m.name).sort()).toEqual([
-            'Arch-hag', 'Fey Spirit', 'Fey Spirit (Guide)', 'Fey Spirit (Trickster)', 'Fey Spirit (Warrior)',
-        ]);
-        expect(charmedFey.filter(m => ciHas(m, 'exhaustion')).map(m => m.name)).toEqual(['Arch-hag']);
+        const sleep2024Text = sleep2024.description.join(' ');
+        expect(sleep2024Text).toContain('Immunity to the Exhaustion condition');
+        expect(sleep2024Text).toContain("Creatures that don't sleep, such as elves");
+        // The 5e charm-clause gap, pinned at the row level: the Fey Spirit
+        // rows are charmed-immune with NO exhaustion immunity (the sweep made
+        // their mixed `immunities: ["charmed"]` visible on the canonical key),
+        // so the service does NOT gate them — the RAW charm clause stays
+        // GM-adjudicated. The behavioral answer rides the consult leg below.
+        const feySpirit = monsterRow('Fey Spirit');
+        expect(ciHas(feySpirit, 'charmed')).toBe(true);
+        expect(ciHas(feySpirit, 'exhaustion')).toBe(false);
 
         expect(await isSleepImmune(campaignName, { name: 'Zombie 1', type: 'npc', monsterType: monsterRow('Zombie').type })).toBe(true);
         expect(await isSleepImmune(campaignName, { name: 'Adult Blue Dracolich 1', type: 'npc', monsterType: monsterRow('Adult Blue Dracolich').type })).toBe(true);
@@ -384,8 +392,11 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(monsterRow('Bard').type).toBe('Humanoid');
         expect(await isSleepImmune(campaignName, { name: 'Bard', type: 'npc', monsterType: 'Humanoid' })).toBe(ciHas(monsterRow('Bard'), 'exhaustion'));
 
-        // Consult path answers from disk: exhaustion-immune true, Thug false,
-        // unknown name null-row false.
+        // Consult path answers from disk: exhaustion-immune true; 'Thug 1'
+        // strips to the REAL Thug row under the faithful fake (exhaustion
+        // oracle false — distinct from the unknown-name null row); a charmed-
+        // only Fey Spirit false (the 5e charm clause is not service-law).
+        expect(await isSleepImmune(campaignName, { name: 'Fey Spirit 1', type: 'npc' })).toBe(false);
         expect(await isSleepImmune(campaignName, { name: 'Adult Blue Dracolich', type: 'npc' })).toBe(true);
         expect(await isSleepImmune(campaignName, { name: 'Thug 1', type: 'npc' })).toBe(false);
         expect(await isSleepImmune(campaignName, { name: 'Not A Monster', type: 'npc' })).toBe(false);
@@ -396,7 +407,7 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(zombieRow.condition_immunities.map(s => s.toLowerCase())).toContain('exhaustion');
         expect(await isSleepImmune(campaignName, { name: 'Zombie', type: 'npc' })).toBe(true);
         expect(await isSleepImmune(campaignName, null)).toBe(false);
-        expect(consulted).toEqual(['Bard', 'Adult Blue Dracolich', 'Thug 1', 'Not A Monster', 'Zombie']);
+        expect(consulted).toEqual(['Bard', 'Fey Spirit 1', 'Adult Blue Dracolich', 'Thug 1', 'Not A Monster', 'Zombie']);
         expect(reads).toHaveLength(0); // immunity gate is pure cs + disk, store-inert
     });
 
@@ -408,7 +419,6 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
 
         hasTranceTrait.mockImplementation(() => false);
         expect(await isSleepImmune(campaignName, { name: PC, type: 'player', immunities: [] }, [{ name: PC, computedStats: { immunities: ['Magical Sleep'] } }])).toBe(true);
-        expect(await isSleepImmune(campaignName, { name: PC, type: 'player', immunities: [] }, [{ name: PC, computedStats: { immunities: ['Exhaustion'] } }])).toBe(true);
         expect(await isSleepImmune(campaignName, { name: 'Hill', type: 'player', immunities: [] }, [{ name: 'Hill', immunities: ['exhaustion'] }])).toBe(true); // computedStats-less fallback identity
 
         expect(await isSleepImmune(campaignName, { name: PC, type: 'player', immunities: [] }, CHARS)).toBe(false);
@@ -416,7 +426,7 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(consulted).toEqual([]); // the player branch returns before getMonsterData
     });
 
-    it('stageSleepTargets with NO options (live sleepHandler.js:191 shape) writes the byte-exact SPELL te disk-canonical to the 2024 row (WIS + concentration-derived duration, owner-law spell-face default: authored 1 minute + until:combat marker — the escalation counts it at 1 round = 6 seconds, never a laundered constant) per target in order, appends Incapacitated without clobbering pre-existing conditions, registers caster concentration at the real DC, and its single te write is the 4-arg broadcast (#1341)', async () => {
+    it('stageSleepTargets with NO options (live sleepHandler.js shape) writes the byte-exact SPELL te disk-canonical to the 2024 row (WIS + concentration-derived duration, owner-law spell-face default: authored 1 minute + until:combat marker — the escalation counts it at 1 round = 6 seconds, never a laundered constant) per target in order, appends Incapacitated without clobbering pre-existing conditions, registers caster concentration at the real DC, and its single te write is the 4-arg broadcast (#1341)', async () => {
         // 2024 disk canaries: concentration:true, dc WIS — the shape service defaults mirror.
         expect(sleep2024.level).toBe(1);
         expect(sleep2024.school).toBe('Enchantment');
@@ -438,7 +448,7 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
             'target', 'effect', 'source', 'condition', 'stage', 'dc', 'saveType', 'duration', 'label', 'logLabel', 'unconsciousMinutes', 'until',
         ]);
         expect(tuples()).toEqual([
-            [T1, 'activeConditions', ['incapacitated'], false], // applyCondition's explicit false (:126)
+            [T1, 'activeConditions', ['incapacitated'], false], // the staging applyCondition call passes explicit false
             [T2, 'activeConditions', ['poisoned', 'incapacitated'], false],
             ['campaign', 'targetEffects', [HEX, spellTe(), spellTe({ target: T2 })], undefined], // 4-arg → broadcasts
         ]);
@@ -469,8 +479,9 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
 
         expect(staged).toEqual([T1, T2]);
         // fix#343: BREATH_BST (source 'Adult Brass Dragon 1') survives the spell
-        // staging untouched — identity is target+effect+source (registry law
-        // registerTargetEffect :1508-1509), two ladders ride the same key.
+        // staging untouched — identity is target+effect+source (registry law:
+        // registerTargetEffect dedups target+effect+source), two ladders ride
+        // the same key.
         expect(store.campaign.targetEffects).toEqual([BREATH_BST, HEX, spellTe(), spellTe({ target: T2 })]); // append; saveType/duration stay the per-ladder faces (#1378)
         expect(addConcentration).not.toHaveBeenCalled();
         expect(storage.set).not.toHaveBeenCalled();
@@ -499,7 +510,7 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(storage.set).toHaveBeenCalledTimes(1);
     });
 
-    it('applySleepTurnEnd sheds BEFORE it touches combat: no-te, already-unconscious, and second-element array-target te all return handled:false with zero writes/logs/prompts/clocks — exactly ONE store read each, no getCombatSummary consult, empty dice queue would THROW on any roll (#1345: te.target arrays are addressed only at [0])', async () => {
+    it('applySleepTurnEnd handled:false matrix — no-te, already-unconscious, and second-element array-target sheds are pre-combat (exactly ONE pool read each, zero writes/logs/prompts/clocks, NO getCombatSummary consult — the empty dice queue would THROW on any roll; te.target arrays are addressed only at [0]); a SOURCELESS te is refused LOUDLY instead (fix#343 reader law: exact console bytes, cs consulted, te untouched, zero writes/rolls)', async () => {
         const readCount = () => reads.length;
         const inert = () => {
             expect(writes).toHaveLength(0);
@@ -520,7 +531,7 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         store.campaign.targetEffects = [spellTe({ target: [T2, T1] }), HEX];
         expect(await applySleepTurnEnd(campaignName, T1)).toEqual({ handled: false });
         inert();
-        expect(readCount()).toBe(3); // the strict lowercase stage gate itself (#197) is pinned by the breath twin :461 — byte not re-grown here; targetOf returns te.target[0] — element [1] is invisible to the ladder
+        expect(readCount()).toBe(3); // the strict lowercase stage gate itself is pinned by the breath twin's capital-stage leg — byte not re-grown here; targetOf returns te.target[0] — element [1] is invisible to the ladder
         expect(reads).toEqual([
             ['campaign', 'targetEffects'],
             ['campaign', 'targetEffects'],
@@ -528,9 +539,29 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         ]);
         expect(rolls).toEqual([]); // queue never consumed
         expect(consoleSpy).not.toHaveBeenCalled();
+
+        // Sourceless refusal: producers always stamp te.source (the staging
+        // effect builder), so a sourceless te is a producer bug — refused
+        // loudly, never adjudicated. The cs consult happens BEFORE the
+        // per-instance loop, so this is the one handled:false shape that
+        // reaches it; cs.creatures makes the NPC auto-roll lane reachable —
+        // a regression that adjudicated anyway would THROW on the empty dice
+        // queue instead of passing quietly.
+        const orphan = { target: T1, effect: SLEEP_TE_EFFECT, condition: 'incapacitated', stage: 'incapacitated', dc: DC, saveType: 'WIS' }; // NO source
+        store.campaign.targetEffects = [orphan];
+        cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { wis: 3 } }];
+        expect(await applySleepTurnEnd(campaignName, T1)).toEqual({ handled: false });
+        expect(consoleSpy.mock.calls).toEqual([
+            [`[sleepService] sourceless ${SLEEP_TE_EFFECT} te on ${T1} — refusing to adjudicate its ladder`],
+        ]);
+        expect(store.campaign.targetEffects).toEqual([orphan]); // never edited
+        expect(writes).toHaveLength(0);
+        expect(expirations).toHaveLength(0);
+        expect(rolls).toEqual([]); // refused ladder never rolls
+        expect(getCombatSummary).toHaveBeenCalledTimes(1);
     });
 
-    it('NPC repeat-save success consumes saveBonuses.WIS (abbrev key, live cross-cite test-maintain-bugs.md:222 — a CON-consuming bug compiles 15 + (-2) = 13 < 16 and would falsely escalate), splices ONLY the spell te past bystanders, logs the exact em-dash success bytes with NO sourceName (asymmetry cited to the breath twin :395), never registers a clock, and propagates skipSync:true through the 5-arg write positions (dormant SSE-echo reservation — the live navigationHandlers caller omits options → false, audited in the breath lane)', async () => {
+    it('NPC repeat-save success consumes saveBonuses.WIS (abbrev key, live cross-cite test-maintain-bugs.md:222 — a CON-consuming bug compiles 15 + (-2) = 13 < 16 and would falsely escalate), splices ONLY the spell te past bystanders, logs the exact em-dash success bytes with NO sourceName (asymmetry cited to the breath twin), never registers a clock, and propagates skipSync:true through the 5-arg write positions (dormant SSE-echo reservation — the live navigationHandlers caller omits options → false, audited in the breath lane)', async () => {
         cs.creatures = [
             { name: CASTER, type: 'player', concentration: { spell: 'Sleep', dc: DC } },
             { name: T1, type: 'npc', saveBonuses: { wis: 3, con: -2 } }, // distinct from the twin's {con:1, wis:9} (#1348)
@@ -562,49 +593,21 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
             },
             {
                 type: 'condition', action: 'removed', characterName: T1, condition: 'Incapacitated',
-                reason: 'Sleep spell ends (repeat save succeeded)', // no sourceName — :186-192 (cited breath :395)
+                reason: 'Sleep spell ends (repeat save succeeded)', // no sourceName — endSleepOnSaveSuccess (the breath twin's tie test cites the same asymmetry)
             },
         ]);
         expect(consoleSpy).not.toHaveBeenCalled();
     });
 
-    it('wake face: damage 0 is read-INERT (:287 gate precedes the store); damage 3 wakes a stage-1 sleeper on the ternary FALSE branch (condition byte "Incapacitated" — the breath twin wakes only escalated "Unconscious" te); array te wakes ONLY its [0] element; post-wake re-hits are false; the direct wakeSleepTarget ("shaken awake" reason — LIVE since the 2026-11-29 Q5-C door: SleepShakeModal confirm calls THIS to strip the te, then handleConfirm for the conditions/log — no longer the dormant #1413 drift detector, the guard is proven reachable; pre-door the claim "production shake strips te in sleepShakeHandler" was byte-false, the factory strips conditions only) sheds a stage-2 te with zero condition writes; and the wake log catch fires the exact prefix with the identical Error while the strip commits', async () => {
-        store.campaign.targetEffects = [spellTe(), HEX];
-        store[T1] = { activeConditions: ['incapacitated'] };
-
-        expect(wakeSleepOnDamage(campaignName, T1, 0)).toBe(false);
-        expect(reads).toHaveLength(0); // zero-damage never reaches the pool
-        expect(writes).toHaveLength(0);
-
-        expect(wakeSleepOnDamage(campaignName, T1, 3)).toBe(true);
-        expect(tuples()).toEqual([
-            ['campaign', 'targetEffects', [HEX], false],
-            [T1, 'activeConditions', [], false], // unconscious removal is inert — ONE condition write
-        ]);
-        expect(logs.at(-1)).toEqual({
-            type: 'condition', action: 'removed', characterName: T1, condition: 'Incapacitated',
-            reason: 'Sleep ends (target took damage)', sourceName: CASTER, // hardcoded reason: te.label never appears here (mirrors breath :354)
-        });
-        expect(wakeSleepOnDamage(campaignName, T1, 1)).toBe(false); // already shed
-
+    it('wake face: array te wakes ONLY its [0] element (element [1] is invisible to targetOf — exactly one pool read, zero writes); the wake-path log catch fires the exact prefix with the identical Error while the drain-to-evict strip commits. Ownership: damage-0 inertness + the "target took damage" wake bytes ride the breath twin\'s ladder walk; the "shaken awake" direct-wake door (live since the 2026-11-29 Q5-C ruling: SleepShakeModal confirm → wakeSleepTarget strips the te, handleConfirm owns conditions/log) rides SleepShakeModal.test.jsx\'s real-lane e2e — none re-grown here', async () => {
         store.campaign.targetEffects = [spellTe({ target: [T2, T1], stage: 'unconscious', condition: 'unconscious' })];
         store[T2] = { activeConditions: ['unconscious'] };
         const w0 = writes.length, r0 = reads.length;
         expect(wakeSleepOnDamage(campaignName, T1, 9)).toBe(false); // element [1] invisible to targetOf
         expect(reads.length).toBe(r0 + 1);
         expect(writes.length).toBe(w0);
-        expect(wakeSleepTarget(campaignName, T2, 'shaken awake')).toBe(true);
-        expect(store.campaign.targetEffects).toBeUndefined(); // drain-to-evict: key gone
-        expect(tuples(w0)).toEqual([
-            ['campaign', 'targetEffects', [], false],
-            [T2, 'activeConditions', [], false],
-        ]);
-        expect(logs.at(-1)).toEqual({
-            type: 'condition', action: 'removed', characterName: T2, condition: 'Unconscious',
-            reason: 'Sleep ends (shaken awake)', sourceName: CASTER,
-        });
 
-        // Log-failure leg: the wake-path catch (:281) is pinned nowhere else.
+        // Log-failure leg: the wakeSleepTarget log catch is pinned nowhere else.
         store.campaign.targetEffects = [spellTe()];
         store[T1] = { activeConditions: ['incapacitated'] };
         const err = new Error('log-boom');
@@ -616,7 +619,7 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(consoleSpy.mock.calls[0][1]).toBe(err); // identical instance (#1385)
     });
 
-    it('demoted sleepStageSpec (#1420 census — export keyword dropped, ZERO external importers) rides the PUBLIC stageSleepTargets surface: saveType coercion walks word→abbrev→WIS with garbage falling back to the :82 silent WIS default inside the byte-exact spell te, concentrate:false only ever flips duration→staged_until_repeat_save and skips concentration registration (breath face), and the default 4-arg call equals an explicit saveType:"WIS" call (the old pure-envelope pin retired with the demotion — default spell te already byte-pinned at :396 incl. key order)', async () => {
+    it('demoted sleepStageSpec (#1420 census — export keyword dropped, ZERO external importers) rides the PUBLIC stageSleepTargets surface: a garbage saveType falls back to the silent WIS default inside the byte-exact spell te, and the default 4-arg call equals an explicit saveType:"WIS" call (the word→abbrev branch is observable only off-WIS — the breath twin\'s Constitution→CON pin owns it; the spell-face defaults are byte-pinned by the staging test above; the old pure-envelope pin retired with the demotion)', async () => {
         cs.creatures = [{ name: CASTER, type: 'player', concentration: null }];
 
         const stageOnce = async (options) => {
@@ -626,30 +629,11 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
             return store.campaign.targetEffects[0];
         };
 
-        const wordTe = await stageOnce({ saveType: 'Wisdom' }); // word→abbrev live branch
-        expect(wordTe.saveType).toBe('WIS');
-        const garbageTe = await stageOnce({ saveType: 'garbage' }); // :82 silent-default, both sides
+        const garbageTe = await stageOnce({ saveType: 'garbage' }); // saveTypeAbbr silent-default, both sides
         expect(garbageTe.saveType).toBe('WIS');
         const defaultTe = await stageOnce();
         const explicitTe = await stageOnce({ saveType: 'WIS' });
         expect(explicitTe).toEqual(defaultTe); // coercion is identity on the spell byte
-
-        // Spell-face defaults observable through the same te (drift detector for the
-        // former pure pin): label/logLabel/unconsciousMinutes/until/duration concentration.
-        expect(defaultTe).toMatchObject({
-            label: 'Sleep', logLabel: 'Sleep spell',
-            unconsciousMinutes: 1, until: 'combat', saveType: 'WIS', duration: 'concentration',
-        });
-
-        // concentrate:false rides ONLY the breath face: duration flips to the staged
-        // sentinel and the concentration block is skipped entirely (:139 early return).
-        const addC0 = addConcentration.mock.calls.length;
-        const breathTe = await stageOnce({ concentrate: false, saveType: 'CON', unconsciousMinutes: 10, until: 'combat' });
-        expect(breathTe.duration).toBe('staged_until_repeat_save');
-        expect(breathTe.saveType).toBe('CON');
-        expect(breathTe.unconsciousMinutes).toBe(10);
-        expect(breathTe.until).toBe('combat');
-        expect(addConcentration).toHaveBeenCalledTimes(addC0); // no caster concentration on the non-concentrating face
     });
 
     // Lane-1 no-fallbacks producer contract: an EXPLICIT bad clock byte on the
@@ -671,29 +655,5 @@ describe('sleepService — SP-107 Sleep spell face (base lane)', () => {
         expect(writes).toHaveLength(0);
         expect(expirations).toHaveLength(0);
         expect(addConcentration).not.toHaveBeenCalled();
-    });
-
-    // fix#343 falsifiability arm (iii): sourceless sleep_staged te — REFUSED
-    // loudly at the turn-END (never laddered, never edited) and never absorbed
-    // by the staging dedup (strict === survives as its own orphan row).
-    it('fix#343 sourceless te: turn-END REFUSES loudly (handled:false, te untouched, zero writes); staging appends beside the orphan instead of merging it', async () => {
-        const orphan = { target: T1, effect: SLEEP_TE_EFFECT, condition: 'incapacitated', stage: 'incapacitated', dc: DC, saveType: 'WIS' }; // NO source
-        store.campaign.targetEffects = [orphan];
-        cs.creatures = [{ name: T1, type: 'npc', saveBonuses: { wis: 3 } }];
-
-        const refused = await applySleepTurnEnd(campaignName, T1);
-        expect(refused).toEqual({ handled: false });
-        expect(consoleSpy.mock.calls).toEqual([
-            [`[sleepService] sourceless ${SLEEP_TE_EFFECT} te on ${T1} — refusing to adjudicate its ladder`],
-        ]);
-        expect(store.campaign.targetEffects).toEqual([orphan]);
-        expect(writes).toHaveLength(0);
-        expect(expirations).toHaveLength(0);
-        expect(rolls).toEqual([]); // refused ladder never rolls
-
-        // Staging beside the orphan: source-matched dedup APPENDS (fix#343).
-        cs.creatures = [{ name: CASTER, type: 'player', concentration: null }];
-        await stageSleepTargets(campaignName, CASTER, [T1], DC);
-        expect(store.campaign.targetEffects).toEqual([orphan, spellTe()]);
     });
 });

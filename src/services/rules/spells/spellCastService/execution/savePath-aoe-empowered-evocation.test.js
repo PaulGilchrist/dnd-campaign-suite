@@ -1,94 +1,84 @@
-// @maintained-by-ai 2026-10-21
-// CLA-120 AoE payload lane — savePath.js:152-171 (fix git 9f4a06ba6, cited verbatim:
+// @maintained-by-ai 2026-12-12
+// CLA-120 AoE payload lane — savePath.js:152-174 (fix git 9f4a06ba6, cited verbatim:
 // 'CLA-120 = Empowered Evocation: INT modifier added TWICE per damage roll (duplicate
-// folds + per-target AoE fold)'; #1468 delegation table: 'AoE payload ->
-// savePath-aoe-empowered-evocation'). SAVEPATH'S CONTRACT AT THIS SEAM: ship dice-only
+// folds + per-target AoE fold)'). SAVEPATH'S CONTRACT AT THIS SEAM: ship dice-only
 // payload.damage + the gated scalar empoweredEvocationIntMod; the INT adder is NEVER
 // baked into the shared formula (the picker rolls per target — a baked adder would
 // fold once per target, the ORIGINAL bug) and NEVER rides alongside a marker-bearing
 // formula (savePath.js:156 `empEvocFormula !== damageExpression` is the carrier gate —
-// T2 pre-baked rows kill it). Fold-ONCE-per-target semantics live downstream: modal
-// foldEmpoweredEvocationOnce (SaveAttackAoeModal.jsx:562-565, 'only the cast-stamped
-// first target folds the adder') owns the per-target loop + stamp (:568-571) — pinned
-// by SaveAttackAoeModal.cla120-empowered-evocation.test.jsx, NOT re-grown here; this
+// the pre-baked row kills it). Fold-ONCE-per-target semantics live downstream:
+// SaveAttackAoeModal's foldEmpoweredEvocationOnce (:637-640) + cast stamp
+// (:643-648) own the per-target loop — pinned by
+// SaveAttackAoeModal.cla120-empowered-evocation.test.jsx, NOT re-grown here; this
 // file owns WHICH BYTES leave cast resolution.
 //
-// HALVING-vs-FOLD ORDER DETERMINATION (mod-then-half, ship-shape; modal source quotes):
-//   SaveAttackAoeModal.jsx:180-184 `foldEmpoweredEvocationOnce(resolvedDamage,
-//   empoweredEvocationIntMod, ...)` -> `rollDamageFormula(targetDamageFormula, ...)`
-//   -> `const rawDamage = damageRoll?.total` -> :188 `computeDamageAfterEvasion(
-//   rawDamage, success, dcSuccess, ...)`: the INT adder is folded into the formula
-//   BEFORE the roll, so it sits INSIDE rawDamage and dcSuccess:'half' floors the
-//   MODIFIED total. 'half then mod' would require the mod applied after :188 — it is
-//   not. Matches RAW (halving applies to the total), so no 🔴. dcSuccess:'half'
-//   keystone rides THIS popup (:140; condition popup :97 has none — #1490 asymmetry).
+// HALVING-vs-FOLD ORDER DETERMINATION (mod-then-half, ship-shape): the modal folds the
+// adder into the formula BEFORE rolling (SaveAttackAoeModal.jsx:242-246), so it sits
+// INSIDE rawDamage and computeDamageAfterEvasion (:250) floors the MODIFIED total on
+// dcSuccess:'half'. 'half then mod' would require the mod applied after :250 — it is
+// not. Matches RAW (halving applies to the total), so no 🔴.
 //
-// NEGATIVE-MOD CLAMP VERDICT: clamped to 0, twice — damageCalculation.js:39
-// `empEvocIntMod > 0` (gate; #1468 :39 🔴 family, same deviation pinned at the fold
-// unit by damageCalculation-cla120.test.js:173 — cited, not re-grown) and savePath
-// .js:156 re-guards `empEvocIntMod > 0` before the scalar ever rides the payload.
-// A negative INT NEVER ships as a negative adder. T2 rows pin the shipped bytes.
+// NEGATIVE-MOD STATUS (fix#1468(a) DIVERGENCE — honestly pinned, reported): the
+// damageCalculation.js clamp is GONE — resolveEmpoweredEvocationIntMod (:51-57) returns
+// the SIGNED modifier and damageCalculation-cla120.test.js T4 pins the signed fold
+// ('2d10 - 1 [Empowered Evocation]'). The AoE lane still clamps to 0 at savePath.js:156
+// (`empEvocIntMod > 0`) and the modal fold/stamp gates (:627/:638/:644) — a negative-INT
+// caster's adder never rides an AoE payload. T2-r4 pins the shipped bytes; the
+// divergence from the signed-fold law is a SOURCE-BUG report, not a ruling.
 //
 // Quirk census (this span):
-//  - :0-swallow/dice-value: the EE presence gate reads spell.damage the OBJECT
-//    (damageCalculation.js:39), never the dice VALUE — ladder {3:'0'} still rides
-//    intMod 5 next to payload damage '0' (T2 QUIRK row, shipped byte pinned).
-//  - implicit-undefined-vs-explicit-null: empoweredEvocationIntMod is ALWAYS a
-//    number on this popup (5 or 0, :157 ternary arms) — 'empowered:null' rows are
-//    impossible; typeof pinned in T1 (#1488 family).
-//  - golden crash twin: automation.passives absent reaches the REAL selector's
-//    throw+console.error branch (postCastRiderService.js:207-215 byte-faithful mock)
-//    — propagates out of handleSavePath uncaught (:19-26 try/catch wraps only
-//    soulstitch), console byte pinned T3 (:1360/#1490 caller-gated-dead-twin form).
-//  - chokepoint economics (#1357/58): the fold unit is evaluated ONCE per cast at
-//    :168/:155 (hoisted before popup build :196) — NOT per target; exact call
-//    counts + invocationCallOrder pinned T1.
+//  - object-not-value presence gate: damageCalculation.js:56 reads spell.damage the
+//    OBJECT, never the dice VALUE — a {3:'0'} ladder still rides intMod 5 next to
+//    payload damage '0' (T2-r6, shipped byte pinned).
+//  - implicit-undefined-vs-explicit-null: empoweredEvocationIntMod is ALWAYS a number
+//    on this popup (savePath.js:156/:170 scalar arms) — 'null' rows are impossible;
+//    typeof pinned in T1 (#1488 family).
+//  - golden crash twin: automation.passives absent reaches the REAL selector's throw
+//    arm (postCastRiderService.js:243-246, byte-faithful mock below) and propagates out
+//    of handleSavePath uncaught (:19-26 try/catch wraps ONLY soulstitch) — T3.
+//  - chokepoint economics: the fold unit is evaluated ONCE per cast inside
+//    resolveAoeDamageInfo (:170) — NOT per target; exact call counts pinned T1/T2.
 //  - NO-CLOCK: payload carries strings + scalars only; duration rides only the
-//    condition popup (savePath-aoe-damage.test.js:128-136 exact key-set owner).
+//    condition popup (savePath-aoe-damage.test.js exact key-set owner).
 //
-// Family split (cited, not duplicated): exact payload key-set / ladder / overlay+
-// fetch / dc-success chains / soulstitch-leak -> savePath-aoe-damage.test.js (#1489);
-// innate-sorcery +1 & dc_success value map -> savePath-aoe-meta; [Overchannel
-// Maximize] suffix x EE -> savePath-aoe-overchannel:134; condition-only popup ->
-// savePath-aoe-condition; fold-unit bake/dedupe/deny-table -> damageCalculation-
-// cla120.test.js (#1468); per-target stamp fold -> SaveAttackAoeModal.cla120.
+// Family split (cited, not duplicated): exact payload key-set / ladder / overlay+fetch /
+// dc-success chain / soulstitch tuple / radiantSoulChaMod -> savePath-aoe-damage.test.js;
+// fold-unit bake/dedupe/deny-table/marker-vs-value/signed-negatives ->
+// damageCalculation-cla120.test.js; per-target stamp fold ->
+// SaveAttackAoeModal.cla120-empowered-evocation.test.jsx; [Overchannel Maximize] suffix
+// x EE -> savePath-aoe-overchannel.test.js; selectors -> postCastRiderService.test.js;
+// 5e/2024 shape normalization + hub routing (incl. 2024 Fireball) -> aoeSpells.test.js /
+// spellCastService.featureTriggers.test.js.
 //
-// Mock census vs savePath.js REAL import graph (#1440 line-by-line):
-//   diceRoller            bare vi.fn x2 — NEVER rolled on the AoE lane; accidental
-//                         cast-time rolls die on not.toHaveBeenCalled (sibling canon
-//                         savePath-aoe-damage.test.js:6-8,42-45). canned-total mocks
-//                         REMOVED (dead return values on this path).
-//   postCastRiderService  triggerSoulstitchSpells stubbed (graph-required, :20-26);
-//                         the two EE selectors are BYTE-FAITHFUL COPIES of the real
-//                         :207-221 (incl. throw branch) so the collaborator cannot lie
-//                         about the holder fixture — canned []/0 mocks REMOVED: they
-//                         made every gate in damageCalculation.js:34-40 vacuous.
+// Mock census vs savePath.js REAL import graph:
+//   diceRoller            bare vi.fn — NEVER rolled on the AoE lane; accidental cast-time
+//                         rolls die on not.toHaveBeenCalled (sibling canon
+//                         savePath-aoe-damage.test.js).
+//   postCastRiderService  triggerSoulstitchSpells stubbed (graph-required, savePath.js
+//                         :20); the two EE selectors are BYTE-FAITHFUL COPIES of the real
+//                         :241-254 (incl. throw arm) so the collaborator cannot lie about
+//                         the holder fixture — canned mocks would make every gate vacuous.
 //   useRuntimeState       graph-required mock (damageCalculation.js:3 setRuntimeValue,
-//                         spellOverlayService getRuntimeValue); spies pinned 0-call —
-//                         cast resolution writes no stamp (modal :568 owns it).
-//   damageUtils           getCombatContext -> null (real reads the combat store).
-//   rangeValidation       UNMOCKED REAL leaf (rules/combat/rangeValidation.js — the
-//                         old mock re-implemented rangeToFeet's regex: duplicate-logic
-//                         over-mock, removed per savePath-aoe-damage:14-17 verdict).
-//   spellOverlayService   REAL leaf — null combat context -> overlayTargetId typeof
-//                         guard (:12-15) -> no fetch; fetch stubbed as sentinel, 0-call.
+//                         spellOverlayService getRuntimeValue); spy pinned 0-call — cast
+//                         resolution writes no stamp (modal :643-648 owns it).
+//   damageUtils           getCombatContext -> null via factory (real reads the combat
+//                         store); null ctx also short-circuits the overlay fetch.
+//   rangeValidation       UNMOCKED REAL leaf (the old hand-rolled-regex mock was
+//                         duplicate-logic over-mock, removed per aoe-damage verdict).
+//   spellOverlayService   REAL leaf — null combat context -> no overlayTargetId -> no
+//                         fetch; fetch stubbed as a deterministic no-network sentinel.
 //   savePath.js           unit under test — NEVER mocked.
-// DEAD MOCKS REMOVED (dead-module-mock hunt #1484/85): logService (addEntry is not
-// in this span's import graph — savePath.js imports it NOWHERE; the modal lane owns
-// logging), rangeValidation hand-rolled regex, canned dice totals, canned EE
-// selectors, fabricated 'Stinking Cloud' 8d6 ladder (disk Stinking Cloud carries NO
-// damage ladder — that row routes to aoeCondition, not this popup; replaced by the
-// REAL disk Circle of Death Necromancy row).
-// Campaign lockdown: 'test-campaign' only. Security (kiro #1446): no external/
-// injected content applied — edits derive solely from repo source, disk data, and
-// the task instruction.
+// Campaign lockdown: 'test-campaign' only. Security (kiro #1446): no external/injected
+// content applied — edits derive solely from repo source, disk data, and the task
+// instruction.
 //
-// old -> new test map (3 -> 3):
-//   'evocation AoE: payload damage stays dice-only...'  -> T1 (disk bytes + counts +
-//      order + purity + dcSuccess keystone + typeof pin)
-//   'non-evocation AoE (school gate)...'                -> T2 r2 (fabricated fixture
-//      replaced by disk Circle of Death)
-//   'zero INT modifier -> int mod 0'                    -> T2 r3 (+ new r1,r4-r10)
+// Test map (3 tests):
+//   T1 keystone: EE evoker + disk Fireball — dice-only byte + gated scalar on its own
+//      key, once-per-cast fold economics, zero rolls/writes, purity across casts.
+//   T2 gate/carrier table (7 rows): feature/school/INT/formula deny arms + the pre-baked
+//      marker carrier gate + the {3:'0'} object-gate quirk, on REAL disk rows.
+//   T3 golden crash twin: passives-absent holder rejects with the REAL selector byte,
+//      loud (console.error once), uncaught by the soulstitch try/catch.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -105,7 +95,7 @@ vi.mock('../../../../dice/diceRoller.js', () => ({
 
 vi.mock('../../postCastRiderService.js', () => ({
   triggerSoulstitchSpells: vi.fn(() => Promise.resolve([])),
-  // BYTE-FAITHFUL copies of postCastRiderService.js:207-221 — real gate logic runs
+  // BYTE-FAITHFUL copies of postCastRiderService.js:241-254 — real gate logic runs
   // against the fixture; a canned mock cannot make the deny table vacuous.
   getEmpoweredEvocationFeatures: vi.fn((playerStats) => {
     const rawPassives = playerStats.automation?.passives;
@@ -127,7 +117,6 @@ vi.mock('../../../combat/damageUtils.js', () => ({
 
 const { handleSavePath } = await import('./savePath.js');
 const { rollExpression, rollExpressionMaximized } = await import('../../../../dice/diceRoller.js');
-const { getCombatContext } = await import('../../../combat/damageUtils.js');
 const { setRuntimeValue } = await import('../../../../../hooks/runtime/useRuntimeState.js');
 const rider = await import('../../postCastRiderService.js');
 
@@ -138,13 +127,10 @@ const spellByName = (list, name) => {
   return sp;
 };
 
-// Disk rows — REAL bytes, programmatic reads (#1365), no fabricated ladders.
+// Disk rows — REAL bytes, programmatic reads, no fabricated ladders.
 const spells5e = readDisk('public/data/spells.json');
-const spells2024 = readDisk('public/data/2024/spells.json');
 const FIREBALL_5E = spellByName(spells5e, 'Fireball');
-const FIREBALL_2024 = spellByName(spells2024, 'Fireball');
 const CIRCLE_5E = spellByName(spells5e, 'Circle of Death');
-const BURNING_5E = spellByName(spells5e, 'Burning Hands');
 
 // Generic deep walk (5e subclasses[].class_levels[].features vs 2024 majors[].features)
 // — cla120-lane canon shape; the EE passive is the REAL disk automation row.
@@ -196,23 +182,21 @@ function makeArgs(overrides = {}) {
 const fetchSpy = vi.fn(() => Promise.resolve({ ok: false, json: () => Promise.resolve({ overlays: [] }) }));
 
 /* KILL MATRIX (this lane; fold-unit M-table lives in damageCalculation-cla120) */
-/* K1  school gate, lowercase-normalized (damageCalculation.js:37-38)   -> T1, T2-r2 */
-/* K2  feature gate hasEmpoweredEvoc (:35-36; selector short-circuit —  */
-/*     INT selector never called when feature absent, :36 ternary)       -> T2-r1     */
-/* K3  INT>0 gate (:39) — 0 and negative both clamp                       -> T2-r3,r4  */
-/* K4  spell.damage presence gate reads the OBJECT not the dice value    -> T2-r5,r6  */
-/* K5  carrier dedupe: marker-bearing formula => intMod must NOT ride     */
-/*     (savePath.js:156 `!== damageExpression` — the exact anti-double-    */
-/*     fold line of the ORIGINAL per-target-bake bug)                      -> T2-r7,r8  */
-/* K6  payload scalar always a number, never null/undefined (:157)       -> T1         */
-/* K7  dice-only damage byte + separate int key (fix commit body)        -> T1, T2     */
-/* K8  fold unit evaluated ONCE per cast, hoisted before popup build      */
-/*     (:168/:155; invocationCallOrder combat ctx before fold)           -> T1         */
-/* K9  no stamp / no runtime write at cast resolution (modal :568 owns)   -> T1         */
-/* K10 dice never rolled at cast time — picker rolls per target          -> T1, T2     */
-/* K11 golden crash twin: passives-absent holder rejects with the real                     */
-/*     selector Error + console byte, uncaught by the soulstitch try/catch -> T3        */
-/* K12 disk shape normalization on EE allow rows (2024 shape-key, cone)   -> T2-r9,r10  */
+/* K1  school gate, case-normalized (damageCalculation.js:54-55)     -> T1 allow, T2-r2 deny */
+/* K2  feature gate: INT selector short-circuits when feature absent  -> T2-r1              */
+/* K3  INT arm: 0 and negative both ship scalar 0 (lane clamp)        -> T2-r3,r4           */
+/* K4  spell.damage presence gate reads the OBJECT not the dice value -> T2-r5,r6           */
+/* K5  carrier dedupe: marker-bearing formula => intMod must NOT ride  -> T2-r7             */
+/*     (savePath.js:156 `!== damageExpression` — the exact anti-double- fold line of the    */
+/*     ORIGINAL per-target-bake bug)                                                        */
+/* K6  payload scalar always a number, never null/undefined            -> T1                */
+/* K7  dice-only damage byte + separate int key (fix commit body)      -> T1, T2            */
+/* K8  fold unit evaluated ONCE per cast, never per target              -> T1, T2           */
+/* K9  no stamp / no runtime write at cast resolution (modal owns it)   -> T1                */
+/* K10 dice never rolled at cast time — picker rolls per target         -> T1, T2            */
+/* K11 golden crash twin: passives-absent holder rejects with the real selector Error,      */
+/*     uncaught by the soulstitch try/catch, loud via console.error                          */
+/*                                                                                           -> T3         */
 
 describe('savePath AoE payload — CLA-120 Empowered Evocation one-roll-per-cast carriage (dice-only damage + gated INT scalar)', () => {
   let consoleSpy;
@@ -220,15 +204,11 @@ describe('savePath AoE payload — CLA-120 Empowered Evocation one-roll-per-cast
   beforeEach(() => {
     vi.clearAllMocks();
     consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    getCombatContext.mockResolvedValue(null);
     vi.stubGlobal('fetch', fetchSpy);
     // disk-drift alarms — every byte pinned below must still match disk.
     expect(FIREBALL_5E.damage.damage_at_slot_level['3']).toBe('8d6');
-    expect(FIREBALL_2024.damage.damage_at_slot_level['3']).toBe('8d6');
-    expect(FIREBALL_2024.area_of_effect.shape).toBe('sphere');
     expect(CIRCLE_5E.school).toBe('Necromancy');
     expect(CIRCLE_5E.damage.damage_at_slot_level['6']).toBe('8d6');
-    expect(BURNING_5E.damage.damage_at_slot_level['1']).toBe('3d6');
   });
 
   afterEach(() => {
@@ -236,40 +216,31 @@ describe('savePath AoE payload — CLA-120 Empowered Evocation one-roll-per-cast
     vi.restoreAllMocks();
   });
 
-  it('EE evoker + disk Fireball: dice-only damage byte with the INT scalar on its own key, folded once-per-cast (not per-target), rolled and stamped downstream only', async () => {
-    expect(handleSavePath).toHaveLength(1); // arity pin (#1488 form)
+  it('EE evoker + disk Fireball: dice-only damage byte with the INT scalar on its own key — folded once-per-cast (not per-target), rolled and stamped downstream only', async () => {
     const args = makeArgs();
     const p1 = (await handleSavePath(args)).automationPopup;
 
     expect(p1.modalName).toBe('saveAttackAoe');
-    expect(p1.payload.damage).toBe(FIREBALL_5E.damage.damage_at_slot_level['3']); // disk byte '8d6', by reference
+    expect(p1.payload.damage).toBe(FIREBALL_5E.damage.damage_at_slot_level['3']); // disk byte '8d6'
     expect(p1.payload.damage).not.toContain('[Empowered Evocation]'); // K7 — the CLA-120 core: no per-target bake
     expect(p1.payload.empoweredEvocationIntMod).toBe(5);
-    expect(typeof p1.payload.empoweredEvocationIntMod).toBe('number'); // K6 — never null/undefined
-    expect(p1.payload.dcSuccess).toBe('half'); // keystone adjacent to the mod (#1489; order verdict in header)
-    expect(p1.payload.saveType).toBe('DEX'); // disk UPPERCASE byte (#1489 gold)
-    expect(p1.payload.radiantSoulChaMod).toBe(0); // no radiant_soul passive — gate short-circuits
-    expect(p1.payload.playerStats).toBe(args.playerStats); // identity by reference
+    expect(typeof p1.payload.empoweredEvocationIntMod).toBe('number'); // K6 — never null/undefined on this popup
 
-    // K8 chokepoint economics: ONE gate evaluation per cast, hoisted before the
-    // popup — feature selector first, INT selector second (short-circuit order).
+    // K8 once-per-cast fold economics: the gate unit is evaluated EXACTLY ONCE per cast
+    // with the caster tuple — never per target (the original per-target-bake bug),
+    // never zero.
     expect(rider.getEmpoweredEvocationFeatures.mock.calls).toEqual([[args.playerStats]]);
     expect(rider.getEmpoweredEvocationIntModifier.mock.calls).toEqual([[args.playerStats]]);
-    expect(rider.getEmpoweredEvocationFeatures.mock.calls[0]).toHaveLength(1); // arity vs REAL
-    expect(rider.getEmpoweredEvocationFeatures.mock.invocationCallOrder[0]).toBeLessThan(rider.getEmpoweredEvocationIntModifier.mock.invocationCallOrder[0]);
-    expect(getCombatContext.mock.invocationCallOrder[0]).toBeLessThan(rider.getEmpoweredEvocationFeatures.mock.invocationCallOrder[0]); // combat ctx before fold
 
-    // K9/K10 + collaborator tuples: nothing rolls, nothing writes, no network.
+    // K9/K10: nothing rolls, nothing writes at cast resolution — the modal rolls per
+    // target and owns the pendingEmpoweredEvocationTarget stamp.
     expect(rollExpression).not.toHaveBeenCalled();
     expect(rollExpressionMaximized).not.toHaveBeenCalled();
-    expect(setRuntimeValue).not.toHaveBeenCalled(); // pendingEmpoweredEvocationTarget stamp owned by modal :568-571
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(rider.triggerSoulstitchSpells.mock.calls).toEqual([[FIREBALL_5E, {}, args.playerStats, 'test-campaign', null]]);
-    expect(consoleSpy).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
 
-    // Purity: a second identical cast ships a FRESH popup object (#1490 by-reference
-    // canon) carrying byte-identical primitives, and still exactly ONE fold-unit
-    // evaluation per cast (2 total across 2 casts — never N-per-target).
+    // Purity: a second identical cast ships a FRESH popup object carrying
+    // byte-identical primitives, and still exactly ONE fold-unit evaluation per cast
+    // (2 total across 2 casts — never N-per-target).
     const p2 = (await handleSavePath(makeArgs())).automationPopup;
     expect(p2).not.toBe(p1);
     expect(p2.payload.damage).toBe(p1.payload.damage);
@@ -280,7 +251,7 @@ describe('savePath AoE payload — CLA-120 Empowered Evocation one-roll-per-cast
 
   it('gate/carrier deny+allow table — exact (damage byte, INT scalar) pairs, and the CLA-120 invariant intMod>0 XOR marker-in-damage never coexists', async () => {
     const rows = [
-      { label: 'r1 feature-absent wizard (dead twin reachable): passives [] — INT selector never even called (:36 short-circuit)',
+      { label: 'r1 feature-absent wizard (dead twin reachable): passives [] — INT selector never even called (short-circuit)',
         args: makeArgs({ playerStats: evoker(5, false) }),
         damage: '8d6', intMod: 0, intCalls: 0 },
       { label: 'r2 school gate on REAL disk row (Circle of Death, Necromancy, CON, 8d6@6)',
@@ -289,27 +260,18 @@ describe('savePath AoE payload — CLA-120 Empowered Evocation one-roll-per-cast
       { label: 'r3 INT modifier 0',
         args: makeArgs({ playerStats: evoker(0) }),
         damage: '8d6', intMod: 0, intCalls: 1 },
-      { label: 'r4 NEGATIVE INT -5: selector byte returns -5 (-5 || 0), BOTH gates clamp — payload scalar never negative (verdict in header)',
+      { label: 'r4 NEGATIVE INT -5: the AoE lane still clamps (savePath.js:156 `> 0` + modal fold/stamp gates) even though fix#1468(a) made the single-target fold SIGNED — shipped byte honestly pinned, divergence reported as a source bug',
         args: makeArgs({ playerStats: evoker(-5) }),
         damage: '8d6', intMod: 0, intCalls: 1 },
-      { label: 'r5 no damage ladder: damage-object gate passes, fold skips null formula (damageCalculation-cla120:137-138 caller-guard twin), payload falls to :169 default',
+      { label: 'r5 no damage ladder: damage-object gate passes, fold skips the null formula — carrier gate needs a formula, payload falls to the "0" default',
         args: makeArgs({ spell: { ...FIREBALL_5E, damage: { damage_type: 'Fire' } }, fullSpell: { ...FIREBALL_5E, damage: { damage_type: 'Fire' } } }),
         damage: '0', intMod: 0, intCalls: 1 },
       { label: 'r6 QUIRK zero-dice ladder {3:"0"}: presence gate reads the OBJECT not the value — INT 5 rides next to dice byte "0" (shipped byte pinned)',
         args: makeArgs({ fullSpell: { ...FIREBALL_5E, damage: { damage_type: 'Fire', damage_at_slot_level: { 3: '0' } } } }),
         damage: '0', intMod: 5, intCalls: 1 },
-      { label: 'r7 PRE-BAKED ladder (original bug shape): marker byte passthrough, intMod FORCED 0 by the :156 !== dedupe — modal can never double-fold',
+      { label: 'r7 PRE-BAKED ladder (original bug shape): marker byte passthrough, intMod FORCED 0 by the carrier gate — modal can never double-fold (marker-vs-value dedupe owned by damageCalculation-cla120 T1)',
         args: makeArgs({ fullSpell: { ...FIREBALL_5E, damage: { damage_type: 'Fire', damage_at_slot_level: { 3: '8d6 + 5 [Empowered Evocation]' } } } }),
         damage: '8d6 + 5 [Empowered Evocation]', intMod: 0, intCalls: 1 },
-      { label: 'r8 pre-baked FOREIGN value "+ 3" with caster INT 5: dedupe keys on the MARKER, not the value',
-        args: makeArgs({ fullSpell: { ...FIREBALL_5E, damage: { damage_type: 'Fire', damage_at_slot_level: { 3: '8d6 + 3 [Empowered Evocation]' } } } }),
-        damage: '8d6 + 3 [Empowered Evocation]', intMod: 0, intCalls: 1 },
-      { label: 'r9 REAL disk 2024 Fireball (shape-key row): identical fold bytes both rulesets (EE automation parity pinned by damageCalculation-cla120:102, cited)',
-        args: makeArgs({ spell: FIREBALL_2024, fullSpell: FIREBALL_2024 }),
-        damage: '8d6', intMod: 5, intCalls: 1 },
-      { label: 'r10 REAL disk Burning Hands lv1 cone: slotLevel fallback byte 3d6 + INT scalar rides',
-        args: makeArgs({ spell: BURNING_5E, fullSpell: BURNING_5E }),
-        damage: '3d6', intMod: 5, intCalls: 1 },
     ];
 
     for (const row of rows) {
@@ -324,23 +286,18 @@ describe('savePath AoE payload — CLA-120 Empowered Evocation one-roll-per-cast
       // CLA-120 INVARIANT: a marker inside damage and a rideable int scalar must
       // NEVER coexist — one of the two folds is always dead (XOR, per row).
       expect(damage.includes('[Empowered Evocation]') && intMod > 0, row.label).toBe(false);
-      expect(rider.getEmpoweredEvocationFeatures, row.label).toHaveBeenCalledTimes(1); // ONE gate eval per cast
-      expect(rider.getEmpoweredEvocationFeatures.mock.calls[0], row.label).toHaveLength(1);
+      expect(rider.getEmpoweredEvocationFeatures, row.label).toHaveBeenCalledTimes(1); // K8 ONE gate eval per cast
+      expect(rider.getEmpoweredEvocationFeatures.mock.calls[0], row.label).toHaveLength(1); // full tuple vs REAL arity
       expect(rider.getEmpoweredEvocationIntModifier, row.label).toHaveBeenCalledTimes(row.intCalls);
-      expect(rollExpression, row.label).not.toHaveBeenCalled();
-      rider.triggerSoulstitchSpells.mockClear();
+      expect(rollExpression, row.label).not.toHaveBeenCalled(); // K10
     }
     expect(consoleSpy).not.toHaveBeenCalled(); // every gate above is silent
   });
 
-  it('golden crash twin: playerStats without automation rejects with the REAL selector byte — soulstitch try/catch (savePath.js:19-26) does not swallow it, console.error fired once with the exact tuple', async () => {
+  it('golden crash twin: playerStats without automation rejects with the REAL selector byte — soulstitch try/catch (savePath.js:19-26) does not swallow it, and the failure is loud (console.error once)', async () => {
     const args = makeArgs({ playerStats: { name: 'TestEvoker', abilities: [{ name: 'Intelligence', bonus: 5 }] } });
 
     await expect(handleSavePath(args)).rejects.toThrow('Expected array, got undefined');
-    expect(consoleSpy).toHaveBeenCalledTimes(1);
-    expect(consoleSpy.mock.calls[0]).toEqual(['[postCastRiderService] Missing array:', undefined]);
-    expect(rollExpression).not.toHaveBeenCalled();
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(consoleSpy).toHaveBeenCalledTimes(1); // no-fallback law: loud, never silent
   });
 });

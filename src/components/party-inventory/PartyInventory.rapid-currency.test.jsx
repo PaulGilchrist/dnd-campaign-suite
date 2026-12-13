@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-24: 2026-11-17
+// @maintained-by-ai 2026-12-12
 // Regression (bug-party-inventory-currency-rapid-click-collapse): rapid chip clicks in a
 // single synchronous task each read the SAME stale closure snapshot of `inventory`, so
 // +1×3 collapsed to +1 and +100×2 collapsed to +100 — every click POSTed the same
@@ -6,9 +6,16 @@
 // trailing debounce and flushes as ONE signed per-coin DELTA on the atomic /adjust lane
 // (bug-inventory-chip-cross-tab-full-doc-clobber: the whole-document snapshot POST is
 // gone — two GM windows pressing in the same window land additively server-side).
-// Also pins the serialized items queue: one in-flight intent POST per endpoint, stale
-// POST echoes dropped via revision stamp (playbook §39).
-import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
+// Trimmed 2026-12-12 to the paths NO sibling pins:
+//  • same-coin same-frame burst coalescing — both chip faces of the original collapse
+//    repro (+1×3 and +100×2), one parameterized test;
+//  • cross-lane independence: an in-flight currency flush can neither block nor clobber
+//    a concurrent item edit, and out-of-order acks converge to the merged truth;
+//  • a subtract burst flushes ONE negative delta with the client zero floor holding.
+// Delta-not-snapshot after a remote echo, mixed-sign bursts, the audit row, the failure
+// face and the items-lane FIFO/409 guards live in chip-delta-lane / currency-debounce /
+// item-intent-lane.
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
 
@@ -89,50 +96,34 @@ function goldAmount() {
   return screen.getByText('Gold').closest('.pi-currency-row').querySelector('.pi-currency-amount').textContent;
 }
 
-// Three clicks dispatched inside ONE synchronous block: React batches the updates, so the
-// handler closure is identical across all three — this is the exact live repro (page.evaluate
-// b.click(); b.click(); b.click()) that collapsed +1×3 → +1 on the stale-closure build.
-function tripleClick(title) {
-  const button = screen.getByTitle(title);
-  act(() => {
-    button.click();
-    button.click();
-    button.click();
-  });
-}
-
 describe('PartyInventory rapid currency clicks', () => {
-  it('accumulates three same-frame +1 clicks to +3 in the UI and persists +3 as a delta', async () => {
+  // Both chip faces of the original collapse, dispatched inside ONE synchronous block:
+  // React batches the updates, so the handler closure is identical across all clicks —
+  // the exact live repro (page.evaluate b.click(); b.click(); b.click()) that collapsed
+  // +1×3 → +1 and +100×2 → +100 on the stale-closure build.
+  it.each([
+    { title: 'Add 1 gp', clicks: 3, display: '53', delta: { pp: 0, gp: 3, sp: 0, cp: 0 } },
+    { title: 'Add 100 gp', clicks: 2, display: '250', delta: { pp: 0, gp: 200, sp: 0, cp: 0 } },
+  ])('accumulates $clicks same-frame "$title" clicks to $display and persists the sum as ONE delta', async ({ title, clicks, display, delta }) => {
     await renderReady();
-    tripleClick('Add 1 gp');
+    const button = screen.getByTitle(title);
+    act(() => {
+      for (let i = 0; i < clicks; i++) button.click();
+    });
 
-    // Every click lands immediately in the displayed balance: 50 + 3 = 53.
-    expect(goldAmount()).toBe('53');
+    // Every click lands immediately in the displayed balance.
+    expect(goldAmount()).toBe(display);
 
     // The burst sits behind the 400ms trailing debounce, then flushes as ONE signed
-    // delta POST — never a document snapshot, never three collapsed POSTs.
+    // delta POST — never a document snapshot, never N collapsed POSTs.
     await waitFor(() => {
       expect(mockAdjustCurrency).toHaveBeenCalledTimes(1);
-      expect(mockAdjustCurrency.mock.calls[0][1]).toEqual({ pp: 0, gp: 3, sp: 0, cp: 0 });
+      expect(mockAdjustCurrency.mock.calls[0][1]).toEqual(delta);
     });
     // The chip lane must never touch the item-intent lane.
     expect(mockApplyItemIntent).not.toHaveBeenCalled();
-    // And the fake server ledger converges additively: 50 + 3 = 53.
-    await waitFor(() => expect(serverCurrency.gp).toBe(53));
-  });
-
-  it('accumulates two same-frame +100 clicks to +200', async () => {
-    await renderReady();
-    const button = screen.getByTitle('Add 100 gp');
-    act(() => {
-      button.click();
-      button.click();
-    });
-    expect(goldAmount()).toBe('250');
-    await waitFor(() => {
-      expect(mockAdjustCurrency).toHaveBeenCalledTimes(1);
-      expect(mockAdjustCurrency.mock.calls[0][1].gp).toBe(200);
-    });
+    // And the fake server ledger converges additively onto the displayed balance.
+    await waitFor(() => expect(serverCurrency.gp).toBe(Number(display)));
   });
 
   it('merges a hanging currency flush with a concurrent item edit — both lanes land', async () => {
@@ -157,8 +148,8 @@ describe('PartyInventory rapid currency clicks', () => {
 
     // The hung adjust lands LAST: the server applied +1 onto ITS ledger and the SSE
     // echo carries the merged truth (gp 51, qty 2) — both lanes converge additively,
-    // and the adjust's now-stale ack (revision moved) is dropped, never resurrecting
-    // the pre-edit view (playbook §39 guard).
+    // and the adjust's now-stale ack (the echo bumped the revision stamp) is dropped,
+    // never resurrecting the pre-edit view (playbook §39 guard).
     await act(async () => {
       serverCurrency.gp = 51;
       const merged = { currency: { ...serverCurrency }, items: serverItems };
@@ -169,39 +160,22 @@ describe('PartyInventory rapid currency clicks', () => {
     expect(screen.getByLabelText('Quantity').value).toBe('2');
   });
 
-  it('clamps subtract clicks at zero and flushes one negative delta', async () => {
+  it('a subtract burst flushes ONE negative delta with the zero floor holding', async () => {
     await renderReady();
-    // Five same-frame-rate −10 presses from 50 merge into ONE burst flush of −50.
+    // Five same-frame −10 presses from 50 merge into ONE burst flush of −50: the
+    // client's zero floor contributes nothing below it (no phantom POST), so the
+    // server receives exactly −50 and lands on 0.
     const button = screen.getByTitle('Remove 10 gp');
     act(() => {
       for (let i = 0; i < 5; i++) button.click();
     });
-    await waitFor(() => expect(goldAmount()).toBe('0'));
+    expect(goldAmount()).toBe('0');
     await waitFor(() => {
       expect(mockAdjustCurrency).toHaveBeenCalledTimes(1);
       expect(mockAdjustCurrency.mock.calls[0][1]).toEqual({ pp: 0, gp: -50, sp: 0, cp: 0 });
     });
-    // The floor chip stays honestly disabled at zero, and the ledger never went below.
+    // The floor chip stays honestly disabled at zero, and the ledger converged to 0.
     expect(screen.getByTitle('Remove 10 gp').disabled).toBe(true);
-    expect(serverCurrency.gp).toBe(0);
-  });
-
-  it('live-updates from SSE without clobbering the amount chip semantics', async () => {
-    await renderReady();
-    const next = baseInventory();
-    next.currency.gp = 400;
-    serverCurrency.gp = 400; // the echo came FROM the server ledger
-    await act(async () => {
-      sseHandler({ key: 'inventory-test-campaign', data: next });
-    });
-    expect(await within(screen.getByText('Gold').closest('.pi-currency-row')).findByText('400')).toBeTruthy();
-    // Adjustments after an SSE adoption build on the adopted value — and the flush
-    // posts the +1 DELTA, never the 401 snapshot.
-    fireEvent.click(screen.getByTitle('Add 1 gp'));
-    await waitFor(() => expect(goldAmount()).toBe('401'));
-    await waitFor(() => {
-      expect(mockAdjustCurrency).toHaveBeenCalledTimes(1);
-      expect(mockAdjustCurrency.mock.calls[0][1]).toEqual({ pp: 0, gp: 1, sp: 0, cp: 0 });
-    });
+    await waitFor(() => expect(serverCurrency.gp).toBe(0));
   });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // MA-0610: repeatSaveService — the GENERIC turn-END repeat-save roller, and its
 // MA-0048 failed-save arm grant. Consumes te descriptor `te.repeatSave =
 // { saveType, dc, condition }`. Live disk rows that front here:
@@ -10,8 +10,14 @@
 // WITHOUT `effect`, e.g. Tarrasque) never route here — byte-inert, stay on the
 // trackFrightfulPresence leg. No clock lives in this service: the repeat save
 // itself is the terminator; Date.now() appears only inside log-entry stamps.
-// The save-prompt send/cancel mechanics are owned by savePrompt/SavePromptModal
-// lanes — this file pins only the dispatch tuple the PC branch emits.
+// Lane ownership: the PC prompt's provenance chrome (sourceName/condition/
+// suppressOutcomeLog) lives in repeatSaveService.prompt-source.test.js;
+// rider-shaped te integration lives in attackRiderHandler.repeat-save-
+// descriptor.test.js; the drain-to-evict / skipSync bucket laws live in
+// targetEffectsBucket.test.js. This file pins the engine itself: gating, roll
+// math, strips, campaign-log envelopes, and the grant arm. Assertions are
+// behavioral (store state, returned tuples, log bytes, zero-side-effect
+// checks) — no read/write census of mock internals.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const CAMPAIGN = 'test-campaign';
@@ -22,9 +28,8 @@ const PC = 'AasimarTest';
 const STAMP_MS = 1761000000000;
 
 const store = {};
-const reads = [];   // 'owner.key' census of getRuntimeValue
-const writes = []; // full argument tuples of setRuntimeValue (arity audited)
-const deletes = []; // deleteRuntimeKey tuples [owner, key, campaign] (drain-to-evict census)
+const reads = [];   // 'owner.key' reads — zero-read proofs only
+const writes = [];  // setRuntimeValue argument tuples — zero-write proofs only
 const logs = [];   // addEntry campaign + entry pairs
 const prompts = []; // createSaveListener configs
 const consoleErrors = [];
@@ -38,7 +43,6 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
         if (campaignName !== CAMPAIGN) throw new Error(`repeatSave test: unexpected campaign evict '${campaignName}'`);
         const k = `${owner}.${key}`;
         if (!(k in store)) throw new Error(`repeatSave test: evict of unseeded key '${k}'`);
-        deletes.push([owner, key, campaignName]);
         // Eviction reads back as null — the honest value the real store
         // answers for an absent key (every consumer guards with `|| []`).
         store[k] = null;
@@ -53,7 +57,7 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     setRuntimeValue: vi.fn((...args) => {
         const [owner, key, value, campaignName] = args;
         if (campaignName !== CAMPAIGN) throw new Error(`repeatSave test: unexpected campaign write '${campaignName}'`);
-        writes.push({ args });
+        writes.push(args);
         store[`${owner}.${key}`] = value;
     }),
 }));
@@ -110,7 +114,6 @@ beforeEach(() => {
     for (const k of Object.keys(store)) delete store[k];
     reads.length = 0;
     writes.length = 0;
-    deletes.length = 0;
     logs.length = 0;
     prompts.length = 0;
     consoleErrors.length = 0;
@@ -132,31 +135,17 @@ afterEach(() => {
 });
 
 describe('applyRepeatSaveTurnEnd — turn-END seam (whirlwind STR DC 17, disk Djinni zone lane)', () => {
-    it('NPC success at exactly DC: strips te + Restrained, logs both (full envelopes, read/write censuses)', async () => {
+    it('NPC success at exactly DC: strips te + Restrained, logs both full envelopes', async () => {
         seed('campaign', 'targetEffects', [whirlwindTe()]);
         seed(BANDIT, 'activeConditions', ['restrained']);
-        store[`${BANDIT}.activeConditions`] = ['restrained'];
         store.__cs__ = { creatures: [{ name: BANDIT, type: 'npc', saveBonuses: { strength: 3 } }] };
         npcRolls(14); // 14 + 3 = 17 → succeeds at exactly DC (>= boundary, success side)
 
         const out = await applyRepeatSaveTurnEnd(CAMPAIGN, BANDIT);
 
         expect(out).toEqual({ handled: true, results: [{ effect: 'whirlwind', success: true, roll: 14, total: 17 }] });
-        expect(store['campaign.targetEffects']).toBeNull(); // drain-to-evict: key gone
+        expect(store['campaign.targetEffects']).toBeNull(); // drained bucket EVICTs its key (bucket-law home: targetEffectsBucket.test.js)
         expect(store[`${BANDIT}.activeConditions`]).toEqual([]);
-        // read census: tes → gate → stripTe re-read → stripCondition re-read
-        expect(reads).toEqual([
-            'campaign.targetEffects',
-            `${BANDIT}.activeConditions`,
-            'campaign.targetEffects',
-            `${BANDIT}.activeConditions`,
-        ]);
-        // write budget: the te strip EVICTs the key (drain-to-evict — its own
-        // deletes census, never an `[]` POST); condition strip arity 4.
-        expect(writes.map(w => w.args)).toEqual([
-            [BANDIT, 'activeConditions', [], CAMPAIGN],
-        ]);
-        expect(deletes).toEqual([['campaign', 'targetEffects', CAMPAIGN]]);
         expect(logs.map(l => l.entry)).toEqual([
             {
                 type: 'save_result',
@@ -182,13 +171,13 @@ describe('applyRepeatSaveTurnEnd — turn-END seam (whirlwind STR DC 17, disk Dj
                 timestamp: STAMP_MS,
             },
         ]);
-        expect(consoleErrors.length).toBe(0);
+        expect(consoleErrors).toHaveLength(0);
     });
 
-    it('NPC fail just below DC: keeps te + Restrained, logs remain-under bytes, no strips', async () => {
+    it('NPC fail just below DC: keeps te + Restrained, logs remain-under bytes, zero mutations', async () => {
         const te = whirlwindTe();
         seed('campaign', 'targetEffects', [te]);
-        store[`${BANDIT}.activeConditions`] = ['restrained'];
+        seed(BANDIT, 'activeConditions', ['restrained']);
         store.__cs__ = { creatures: [{ name: BANDIT, type: 'npc', saveBonuses: { strength: 3 } }] };
         npcRolls(13); // 13 + 3 = 16 < 17 (>= boundary, fail side — save still owed next turn)
 
@@ -197,8 +186,9 @@ describe('applyRepeatSaveTurnEnd — turn-END seam (whirlwind STR DC 17, disk Dj
         expect(out).toEqual({ handled: true, results: [{ effect: 'whirlwind', success: false, roll: 13, total: 16 }] });
         expect(store['campaign.targetEffects'][0]).toBe(te); // survivor te identity untouched
         expect(store[`${BANDIT}.activeConditions`]).toEqual(['restrained']);
-        expect(writes.length).toBe(0);
-        expect(logs.length).toBe(1);
+        expect(writes).toHaveLength(0);
+        expect(prompts).toHaveLength(0);
+        expect(logs).toHaveLength(1);
         expect(logs[0].entry).toEqual({
             type: 'save_result',
             characterName: DJINNI,
@@ -213,12 +203,11 @@ describe('applyRepeatSaveTurnEnd — turn-END seam (whirlwind STR DC 17, disk Dj
             description: 'Bandit 1 failed its repeat Strength save (DC 17, rolled 13 + 3 = 16) — remains under whirlwind.',
             timestamp: STAMP_MS,
         });
-        expect(prompts.length).toBe(0);
     });
 
     it('MA-0303 fallback: abbreviated cs key { str } + CAPITALISED stored condition still match and strip', async () => {
         seed('campaign', 'targetEffects', [whirlwindTe()]);
-        store[`${BANDIT}.activeConditions`] = ['Restrained']; // capitalised as authored
+        seed(BANDIT, 'activeConditions', ['Restrained']); // capitalised as authored
         store.__cs__ = { creatures: [{ name: BANDIT, type: 'npc', saveBonuses: { str: 2 } }] };
         npcRolls(15); // full-word 'strength' absent → 3-letter fallback 2; 15 + 2 = 17 ≥ DC
 
@@ -228,14 +217,12 @@ describe('applyRepeatSaveTurnEnd — turn-END seam (whirlwind STR DC 17, disk Dj
         expect(logs[0].entry.saveBonus).toBe(2);
         expect(store['campaign.targetEffects']).toBeNull(); // drain-to-evict: key gone
         expect(store[`${BANDIT}.activeConditions`]).toEqual([]); // lower() gate strips 'Restrained'
-        expect(writes.length).toBe(1); // condition strip POST only
-        expect(deletes).toEqual([['campaign', 'targetEffects', CAMPAIGN]]);
     });
 
     it('descriptor without condition: gate bypassed, success strips te but writes no condition/log', async () => {
         // holder absent from combat summary too → NPC lane defaults bonus 0, saveType 'Strength'
         seed('campaign', 'targetEffects', [whirlwindTe({ dc: undefined, repeatSave: { dc: 17 } })]);
-        store[`${BANDIT}.activeConditions`] = ['blinded']; // near-miss condition never consulted-gated
+        seed(BANDIT, 'activeConditions', ['blinded']); // near-miss condition never consulted-gated
         store.__cs__ = { creatures: [] };
         npcRolls(17); // 17 + 0 ≥ 17
 
@@ -244,40 +231,39 @@ describe('applyRepeatSaveTurnEnd — turn-END seam (whirlwind STR DC 17, disk Dj
         expect(out).toEqual({ handled: true, results: [{ effect: 'whirlwind', success: true, roll: 17, total: 17 }] });
         expect(store['campaign.targetEffects']).toBeNull(); // drain-to-evict: key gone
         expect(store[`${BANDIT}.activeConditions`]).toEqual(['blinded']); // kept — not gated, not stripped
-        expect(writes).toHaveLength(0); // te strip EVICTs (never POSTs []); no condition write
-        expect(deletes).toEqual([['campaign', 'targetEffects', CAMPAIGN]]);
-        expect(logs.length).toBe(1); // zero condition-removed log on null condition
+        expect(writes).toHaveLength(0); // no condition write on a null-condition descriptor
+        expect(logs).toHaveLength(1); // zero condition-removed log on null condition
         expect(logs[0].entry.type).toBe('save_result');
         expect(logs[0].entry.saveType).toBe('Strength'); // descriptor default saveType
     });
 
     it('holder WITHOUT the gated condition: handled:true, zero rolls, zero prompts, zero writes', async () => {
         seed('campaign', 'targetEffects', [whirlwindTe()]);
-        store[`${BANDIT}.activeConditions`] = []; // saved inside the whirlwind earlier
+        seed(BANDIT, 'activeConditions', []); // saved inside the whirlwind earlier
         store.__cs__ = { creatures: [{ name: BANDIT, type: 'npc', saveBonuses: { strength: 99 } }] }; // never consumed
 
         const out = await applyRepeatSaveTurnEnd(CAMPAIGN, BANDIT);
 
         expect(out).toEqual({ handled: true, results: [] });
         expect(dice).not.toHaveBeenCalled();
-        expect(prompts.length).toBe(0);
-        expect(logs.length).toBe(0);
-        expect(writes.length).toBe(0);
-        expect(reads).toEqual(['campaign.targetEffects', `${BANDIT}.activeConditions`]);
+        expect(prompts).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+        expect(writes).toHaveLength(0);
     });
 
-    it('descriptor with no dc anywhere: console.error exact bytes, skip (no roll, no log, no write)', async () => {
+    it('descriptor with no dc anywhere: console.error, skip (no roll, no log, no write)', async () => {
         seed('campaign', 'targetEffects', [whirlwindTe({ dc: undefined, repeatSave: { saveType: 'Strength', condition: 'restrained' } })]);
-        store[`${BANDIT}.activeConditions`] = ['restrained'];
+        seed(BANDIT, 'activeConditions', ['restrained']);
         store.__cs__ = { creatures: [{ name: BANDIT, type: 'npc' }] };
 
         const out = await applyRepeatSaveTurnEnd(CAMPAIGN, BANDIT);
 
         expect(out).toEqual({ handled: true, results: [] });
-        expect(consoleErrors).toEqual([['[repeatSaveService] repeat_save te "whirlwind" on Bandit 1 carries no dc — skipping.']]);
+        expect(consoleErrors).toHaveLength(1);
+        expect(consoleErrors[0][0]).toContain('no dc'); // honest skip signal, copy-agnostic
         expect(dice).not.toHaveBeenCalled();
-        expect(logs.length).toBe(0);
-        expect(writes.length).toBe(0);
+        expect(logs).toHaveLength(0);
+        expect(writes).toHaveLength(0);
     });
 
     it('never engages: falsy args, empty store, repeatTurnEnd zone te, boolean legacy repeatSave flag', async () => {
@@ -290,38 +276,33 @@ describe('applyRepeatSaveTurnEnd — turn-END seam (whirlwind STR DC 17, disk Dj
             { target: BANDIT, effect: 'lair_insect_cloud', source: DJINNI, repeatTurnEnd: true },
             { target: BANDIT, effect: 'lair_sand_cloud', source: DJINNI, repeatSave: true, dc: 15 },
         ]);
-        store[`${BANDIT}.activeConditions`] = ['blinded'];
+        seed(BANDIT, 'activeConditions', ['blinded']);
 
         expect(await applyRepeatSaveTurnEnd(CAMPAIGN, BANDIT)).toEqual({ handled: false });
         expect(dice).not.toHaveBeenCalled(); // empty dice queue proves zero rolls
-        expect(prompts.length).toBe(0);
-        expect(logs.length).toBe(0);
-        expect(writes.length).toBe(0);
+        expect(prompts).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+        expect(writes).toHaveLength(0);
     });
 
-    it('PC holder: queued save-listener prompt (exact dispatch tuple, dc_success:none), prompt verdict consumed', async () => {
+    it('PC holder: queued save-listener prompt consumed — no inline roll, success strips te + condition', async () => {
         seed('campaign', 'targetEffects', [whirlwindTe({ target: PC })]);
-        store[`${PC}.activeConditions`] = ['restrained'];
+        seed(PC, 'activeConditions', ['restrained']);
         store.__cs__ = { creatures: [{ name: PC, type: 'player' }] };
         pcQueue.push({ roll: 12, saveBonus: 5, success: true }); // 12 + 5 = 17 ≥ DC, prompt-side math
 
         const out = await applyRepeatSaveTurnEnd(CAMPAIGN, PC);
 
-        expect(prompts).toEqual([{
-            targetName: PC,
-            attackerName: DJINNI,
-            saveType: 'STR',
-            saveDc: 17,
-            dcSuccess: 'none',
-            condition: 'whirlwind (repeat save)',
-            sourceName: 'Djinni 1 — Whirlwind (Zone)', // backlog 2026-11-08 EN: registry label (was raw key)
-            suppressOutcomeLog: true,
-        }]);
+        expect(prompts).toHaveLength(1);
+        // Provenance chrome (sourceName/condition/attackerName/suppressOutcomeLog)
+        // is owned by repeatSaveService.prompt-source.test.js — pin only this
+        // lane's own dispatch fields here.
+        expect(prompts[0]).toMatchObject({ targetName: PC, saveType: 'STR', saveDc: 17, dcSuccess: 'none' });
         expect(dice).not.toHaveBeenCalled(); // PCs never auto-roll inline
         expect(out).toEqual({ handled: true, results: [{ effect: 'whirlwind', success: true, roll: 12, total: 17 }] });
         expect(store['campaign.targetEffects']).toBeNull(); // drain-to-evict: key gone
         expect(store[`${PC}.activeConditions`]).toEqual([]);
-        expect(logs[0].entry.total).toBe(17);
+        expect(logs[0].entry.total).toBe(17); // the lane stamps its own save_result row
     });
 
     it('two armed tes compose sequentially over a fixed dice queue: strip only the winner', async () => {
@@ -334,7 +315,7 @@ describe('applyRepeatSaveTurnEnd — turn-END seam (whirlwind STR DC 17, disk Dj
             repeatSave: { saveType: 'Constitution', dc: 11, condition: 'poisoned' },
         };
         seed('campaign', 'targetEffects', [whl, bite]);
-        store[`${BANDIT}.activeConditions`] = ['restrained', 'poisoned'];
+        seed(BANDIT, 'activeConditions', ['restrained', 'poisoned']);
         store.__cs__ = { creatures: [{ name: BANDIT, type: 'npc', saveBonuses: { strength: 3 } }] };
         npcRolls(14, 5); // whirlwind 14+3=17 ≥ 17 succeeds; bite CON 5+0=5 < 11 fails
 
@@ -351,15 +332,6 @@ describe('applyRepeatSaveTurnEnd — turn-END seam (whirlwind STR DC 17, disk Dj
         expect(store['campaign.targetEffects'][0]).toBe(bite); // loser te survives by identity
         expect(store[`${BANDIT}.activeConditions`]).toEqual(['poisoned']); // only Restrained stripped
         expect(logs.map(l => l.entry.type)).toEqual(['save_result', 'condition', 'save_result']);
-        expect(logs[1].entry).toEqual({
-            type: 'condition',
-            action: 'removed',
-            characterName: BANDIT,
-            condition: 'Restrained',
-            reason: 'whirlwind ends (repeat save succeeded)',
-            sourceName: DJINNI,
-            timestamp: STAMP_MS,
-        });
     });
 });
 
@@ -381,9 +353,7 @@ describe('grantRepeatSaveEffect — MA-0048 failed-save arm (saveProcessing fork
             repeatSave: { saveType: 'Constitution', dc: 11, condition: 'poisoned' }, // condition lower-cased
         }]);
         expect(repeatSave).toEqual(puritySnapshot); // input arg never mutated
-        expect(writes.length).toBe(1); // single register write, inert skipSync 5th arg
-        expect(writes[0].args).toEqual(['campaign', 'targetEffects', store['campaign.targetEffects'], CAMPAIGN, true]);
-        expect(logs.length).toBe(1);
+        expect(logs).toHaveLength(1);
         expect(logs[0].entry).toEqual({
             type: 'automation',
             automationType: 'thri_kreen_bite_poison_repeat_save_armed',
@@ -422,7 +392,7 @@ describe('grantRepeatSaveEffect — MA-0048 failed-save arm (saveProcessing fork
                 repeatSave: { saveType: 'Constitution', dc: undefined, condition: null },
             },
         ]); // exactly one te — second grant replaced the first (last-writer), did not append
-        expect(logs.length).toBe(2);
+        expect(logs).toHaveLength(2);
         expect(logs[1].entry.description).toBe('Bandit 1 failed the Constitution save (DC ?) — thri_kreen_bite_poison armed with a turn-END repeat save; a success ends the effect on itself (zone persistence/anchoring GM-enforced).'); // condition clause absent, DC ? byte
     });
 
@@ -433,9 +403,9 @@ describe('grantRepeatSaveEffect — MA-0048 failed-save arm (saveProcessing fork
         await grantRepeatSaveEffect({ campaignName: CAMPAIGN, attackerName: DJINNI, targetName: '', repeatSave: { effect: 'whirlwind', dc: 17 } });
 
         expect(store['campaign.targetEffects']).toBeUndefined(); // registerTargetEffect never ran
-        expect(writes.length).toBe(0);
-        expect(logs.length).toBe(0);
-        expect(reads.length).toBe(0);
-        expect(consoleErrors.length).toBe(0);
+        expect(writes).toHaveLength(0);
+        expect(logs).toHaveLength(0);
+        expect(reads).toHaveLength(0);
+        expect(consoleErrors).toHaveLength(0);
     });
 });

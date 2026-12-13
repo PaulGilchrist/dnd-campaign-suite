@@ -32,6 +32,13 @@
 // refuses honestly"). Simurgh header economy (uses:3) + Talon-delegate +
 // Soothing-Cry sibling fingerprints →
 // MonsterCardModal.ma1991-simurgh-soothing-cry.test.jsx — not re-pinned here.
+//
+// Drift re-pin 2026-12-11 (merge 09b68d2e2: 904314a00/c8e8ee73c prose hygiene):
+// the row's advisory_message lost its internal "advisory record: no ally-target
+// heal transport …" engine clause and the "the engine spends 2 per press" tail;
+// every RULES directive survives (RAW numerics, GM-enforced, canonical cost).
+// Pins re-set byte-exact to the surviving disk string — a future meaning-losing
+// strip fails HERE.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -125,9 +132,10 @@ describe('MA-1990 disk fingerprint: Simurgh Healing Breath flat advisory (MA-194
     expect(Object.keys(row)).toEqual(['name', 'advisory', 'advisory_message', 'description']);
     expect(row.name).toBe('Healing Breath (Costs 2 Actions)');
     expect(row.advisory).toBe('healing_breath');
-    expect(row.advisory_message).toContain('22 (4d10)');
-    expect(row.advisory_message).toContain('Simurgh regains 5 Hit Points');
-    expect(row.advisory_message).toMatch(/GM-enforced/);
+    // Drift re-pin 2026-12-11: byte-exact surviving copy (the strips removed the
+    // "advisory record:" engine clause + "engine spends 2 per press" tail only —
+    // RAW numerics, GM-enforced and canonical-cost directives all survive).
+    expect(row.advisory_message).toBe('exhales warm wind over one creature within 30 ft — the target regains 22 (4d10) Hit Points and the Simurgh regains 5 Hit Points — healing is GM-enforced. Canonical cost is 2 legendary uses.');
     expect(row.description).toBe('The Simurgh exhales warm wind over one creature within 30 ft. The target regains 22 (4d10) Hit Points and the Simurgh regains 5 Hit Points.');
     // The spend the fix makes honest (behaviorally re-pinned by the press below).
     expect(legendaryActionCost(row)).toBe(2);
@@ -164,7 +172,7 @@ describe('MA-1990 MonsterCardModal press: Healing Breath spends 2 then lands the
   // #735/#744): turn latch + exhausted pool → legendary-uses.test.jsx;
   // cost-2 shortfall → ma1883-demogorgon modal (+ service twin);
   // own-turn → pounce-shadow-dragon.test.jsx.
-  it('gated Expend chip renders, press spends 2 (3->1 left) and lands advisory popup + advisory ability_use record with the RAW numerics — zero rolls, zero heals, NO console MA-0510', async () => {
+  it('gated Expend chip renders, press spends 2 (3->1 left) and lands the advisory popup + byte-exact advisory ability_use record with the RAW numerics — zero rolls, zero heals, NO console MA-0510', async () => {
     renderSimurgh({ max: 3, used: 0 });
     const chip = laRow('Healing Breath').querySelector('.mc-dice-link-legendary');
     expect(chip).not.toBe(null);
@@ -173,18 +181,26 @@ describe('MA-1990 MonsterCardModal press: Healing Breath spends 2 then lands the
 
     fireEvent.click(chip);
     await waitFor(() => expect(runtime.store['Simurgh 1.monsterLegendaryUses']).toEqual({ max: 3, used: 2 }));
-    await waitFor(() => expect(addEntry).toHaveBeenCalled());
-    const popups = setPopupHtml.mock.calls.map(c => String(c[0]));
-    expect(popups.some(h => /Legendary Action — Healing Breath \(Costs 2 Actions\)/.test(h) && h.includes('22 (4d10)') && h.includes('Simurgh regains 5 Hit Points') && /GM-enforced/.test(h))).toBe(true);
+    await waitFor(() => expect(setPopupHtml).toHaveBeenCalledTimes(1));
+    // the advisory popup is the row's own surviving copy — byte-exact, and the
+    // MA-0058 invisibility fallback copy never appears.
+    const popup = String(setPopupHtml.mock.calls[0][0]);
+    expect(popup).toBe('<div class="mc-prerequisite-refusal"><h3>Legendary Action — Healing Breath (Costs 2 Actions)</h3><p>Simurgh 1 exhales warm wind over one creature within 30 ft — the target regains 22 (4d10) Hit Points and the Simurgh regains 5 Hit Points — healing is GM-enforced. Canonical cost is 2 legendary uses.</p></div>');
+    expect(popup).not.toMatch(/invisibility/i);
+
     const entries = addEntry.mock.calls.map(c => c[1]);
-    const spend = entries.find(e => e.type === 'ability_use' && /spends 2 legendary uses for Healing Breath \(Costs 2 Actions\)/.test(e.description));
-    expect(spend).toBeTruthy();
-    expect(spend.characterName).toBe('Simurgh 1');
-    const advisory = entries.find(e => e.type === 'ability_use' && e.abilityName === 'Healing Breath (Costs 2 Actions)' && /advisory record/.test(e.description));
-    expect(advisory).toBeTruthy();
-    expect(advisory.description).toContain('22 (4d10)');
-    expect(advisory.description).toContain('Simurgh regains 5 Hit Points');
-    expect(advisory.description).toMatch(/GM-enforced/);
+    // spend lands exactly once with the honest MA-1883 multi-spend arithmetic.
+    const spends = entries.filter(e => e.type === 'ability_use' && e.abilityName === 'Healing Breath (Costs 2 Actions)' && /spends 2 legendary uses/.test(e.description));
+    expect(spends).toHaveLength(1);
+    expect(spends[0].characterName).toBe('Simurgh 1');
+    expect(spends[0].description).toBe('Simurgh 1 spends 2 legendary uses for Healing Breath (Costs 2 Actions) after Bandit 1\'s turn — 1 of 3 left (regain at the start of Simurgh 1\'s turn; 4 in lair advisory).');
+    // Drift re-pin 2026-12-11: the old /advisory record/ lookup keyed on the
+    // stripped engine vocabulary; the record is now pinned byte-exact off the
+    // surviving GM-enforced copy (exactly once, record-only).
+    const records = entries.filter(e => e.type === 'ability_use' && e.abilityName === 'Healing Breath (Costs 2 Actions)' && /legendary action Healing Breath/.test(e.description));
+    expect(records).toHaveLength(1);
+    expect(records[0].characterName).toBe('Simurgh 1');
+    expect(records[0].description).toBe('Simurgh 1 legendary action Healing Breath (Costs 2 Actions): Simurgh 1 exhales warm wind over one creature within 30 ft — the target regains 22 (4d10) Hit Points and the Simurgh regains 5 Hit Points — healing is GM-enforced. Canonical cost is 2 legendary uses.');
     // advisory is record-only: no roll, no damage, no save, no heal transport.
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
     expect(ROLLERS.rollDamage).not.toHaveBeenCalled();

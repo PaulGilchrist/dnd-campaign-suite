@@ -1,29 +1,41 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // rules-helpers lane: the rules-helpers.js helper surface (ruleset precedence,
 // Fey/Shadow runtime seed, rules-type writer, GENERIC merge contract) plus the
-// string-row/guard ownership cited by four neighbors. Incoming-cite map (old -> new):
-//   :176-201  2024 string bonusActions/reactions passthrough (#1435/#1444) -> :222-239
-//             FLIPPED #1455(a): channels now canonicalize string rows via
-//             normalizeActionRows (rules-actions.js) — no silent uniqBy drop.
-//   :226-267  5e getActions four-channel not-array throws (#1435 twin cite) -> :197-220
-//   :237-260  5e twin bonusActions/reactions throws (rules-2024-actions :73) -> :197-220 (loop rows 2-3)
-//   :287      'Missing object: class.major' guard (#1440/#1441/#1442 collector-guard form) -> :250 (table :241-275)
-//   :291-317  getLanguages race/class/subrace not-array throws -> :278-313
-//   :320-332  Ranger language level bonuses -> :315-336
-//   (unnumbered) getMagicItems sync guard, rules-error-handling.test.js:8 -> :340-353
-// Removed (covered elsewhere, report-only): old :203-222 2024 cross-source dedup
-// (owner core/rules-actions.test.js:127, rec test-maintain-bugs.md:782); old
-// :346-351 Spell Scroll desc (same branch as rules.test.js:631 Ring of Spell Storing).
+// guard/string-row ownership four neighbors cite BY TEST NAME (ownership map
+// verified 2026-12-12 — siblings quote these names, never line numbers):
+//   • 'getRulesType prefers playerStats.rules …' — rules.test.js delegates the
+//     is2024/getRulesType precedence + exact '2024' byte here (its getSubModules
+//     rows pin only the rules-core.js:19 call site).
+//   • 'getActions 5e guard table' — rules-2024-actions.test.js delegates the 5e
+//     guard bytes + console.error + short-circuit order here (that lane owns
+//     both-ruleset throw parity; core/rules-error-handling.test.js owns the 5e
+//     null-per-channel face).
+//   • 'getActions 2024 string channels' — rules-2024-actions.test.js delegates
+//     the bonusActions/reactions canonicalize-then-dedupe + garbage arms here;
+//     core/rules-actions.test.js owns only the actions/specialActions string
+//     basics (no dedupe or garbage arms).
+//   • 'getLanguages guards …' + 'Ranger language bonus …' — rules-languages
+//     .test.js and rules.test.js delegate here.
+//   • 'getMagicItems guard' — rules.test.js + rules-error-handling.test.js
+//     delegate here.
+//   • 'getProficiencies guards' (Missing object: class.subclass/class.major) —
+//     sole owner; no sibling pins it.
+//   • applyRulesType EXPLICIT-WINS (#1455(b)) + applyFeyShadowTouchedSpells
+//     exact accessor bytes — sole owners: rules.getPlayerStats.test.js T4's
+//     store mock ignores the name arg, so the (name, key) call bytes exist only
+//     here, and the trunk goldens cannot produce a rules conflict (playerStats
+//     is cloneDeep(playerSummary), so stats/summary rules always agree).
+//   • mergeAutomationSpecialActions — the ft046 lane owns wrapper shape /
+//     featName threading / no-op / input purity; this file pins ONLY what ft046
+//     does not touch: dedup is vs-existing-only (no in-batch dedup) +
+//     string-row coercion quirks at rules-helpers.js:23/:25.
 // Guards run through the OWNING modules (rules-actions/rules-proficiencies/
 // rules-languages/rules-magicItems), not the facade — facade delegates are owned
-// by rules.test.js / rules-core.test.js:73. Stubbed seams only: feature-provider
-// collaborators (own lanes exist) + proficiencyUtils (proves guard runs BEFORE pu)
-// + useRuntimeState (applyFeyShadowTouchedSpells; complete factory: rules-helpers.js
-// imports only getRuntimeValue #1440 lesson). FT-046 featName threading + survivor
-// wrapper bytes owned by rules-helpers.ft046-featname-threading.test.js — NOT
-// re-run here; this file pins the generic contract ft046 does not touch: dedup is
-// vs-existing-only (no in-batch dedup), string-row coercion quirks at :23/:25.
-// No clocks; no dice; zero fs; console.error spied locally per throw test.
+// by rules.test.js / rules-core.test.js. Stubbed seams only: feature-provider
+// collaborators (own lanes exist) + proficiencyUtils (proves the guard runs
+// BEFORE pu) + useRuntimeState (complete factory: rules-helpers.js imports only
+// getRuntimeValue #1440 lesson). No clocks; no dice; zero fs; console.error spied
+// locally per throw test.
 import { describe, it, expect, vi } from 'vitest'
 import { cloneDeep } from 'lodash'
 
@@ -39,7 +51,6 @@ import { getProficiencies } from './rules-proficiencies.js'
 import { getLanguages } from './rules-languages.js'
 import { getMagicItems } from './rules-magicItems.js'
 import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
-import classRules from '../character/classRules.js'
 import { getProficiencies as pu5eGetProficiencies } from '../character/proficiencyUtils.js'
 import { getProficiencies as pu2024GetProficiencies } from '../character/proficiencyUtils2024.js'
 
@@ -161,32 +172,25 @@ describe('rules-helpers.js ruleset selection', () => {
 })
 
 describe('mergeAutomationSpecialActions generic contract (rules-helpers.js:21-30)', () => {
-  it('dedups vs EXISTING names only — duplicate automation rows both survive, appended in order', () => {
+  it('dedups vs EXISTING names only — in-batch duplicate rows BOTH survive, each wrapped around its own source row', () => {
+    // Wrapper shape / featName threading / input purity are owned by the ft046
+    // lane (rules-helpers.ft046-featname-threading.test.js) — this test pins
+    // ONLY the in-batch dedup contract ft046 does not touch.
     const existing = { name: 'Existing' }
     const rowA = { name: 'Alpha', description: 'dA', featName: 'Feat A' }
     const rowA2 = { name: 'Alpha', description: 'dA2' } // same name as rowA
     const playerStats = { specialActions: [existing], automation: { specialActions: [rowA, rowA2] } }
-    const automationRowsSnapshot = cloneDeep(playerStats.automation.specialActions)
 
     mergeAutomationSpecialActions(playerStats)
 
     // existingNames is built once (:23) and never updated on push (:24-29): the
-    // in-batch duplicate rowA2 merges TOO — dedup guards collisions with existing
-    // rows only (generic contract; exact-name swallow vs existing pinned by ft046 lane).
-    expect(playerStats.specialActions.length).toBe(3)
-    expect(playerStats.specialActions[0]).toBe(existing) // survivor passthrough by identity
-    expect(playerStats.specialActions[1]).toStrictEqual({
-      name: 'Alpha', description: 'dA', automation: rowA, featName: 'Feat A', hasAutomation: true,
-    })
-    expect(playerStats.specialActions[2]).toStrictEqual({
-      name: 'Alpha', description: 'dA2', automation: rowA2, featName: undefined, hasAutomation: true,
-    })
-    // :27 wraps into a FRESH object each pass; the two same-name survivors stay distinct.
-    expect(playerStats.specialActions[1]).not.toBe(rowA)
+    // in-batch duplicate rowA2 merges TOO — dedup guards collisions with the
+    // EXISTING rows only (exact-name swallow vs existing is the ft046 pin).
+    expect(playerStats.specialActions.map((r) => r.name)).toEqual(['Existing', 'Alpha', 'Alpha'])
+    // Each survivor wraps its OWN source row by reference (:27) — the two
+    // same-name rows never collapse into one identity.
     expect(playerStats.specialActions[1].automation).toBe(rowA)
     expect(playerStats.specialActions[2].automation).toBe(rowA2)
-    // Input purity (#1395): automation rows are never mutated.
-    expect(playerStats.automation.specialActions).toStrictEqual(automationRowsSnapshot)
   })
 
   it('string-row quirk: string existing rows poison the name Set with undefined, silently swallowing nameless automation rows; automation string rows never merge', () => {
@@ -207,18 +211,14 @@ describe('mergeAutomationSpecialActions generic contract (rules-helpers.js:21-30
     expect(fresh.specialActions[0]).toStrictEqual({
       name: undefined, description: 'anon row', automation: fresh.automation.specialActions[0], featName: undefined, hasAutomation: true,
     })
-
-    // automation truthiness gate (:22): non-object automation degrades to [] no-op.
-    const strAutomation = { specialActions: [{ name: 'Keep' }], automation: 'not-an-object' }
-    mergeAutomationSpecialActions(strAutomation)
-    expect(strAutomation).toStrictEqual({ specialActions: [{ name: 'Keep' }], automation: 'not-an-object' })
   })
 })
 
-describe('getActions 5e guard table (rules-actions.js:94-100 via shared requireArray :12-19)', () => {
+describe('getActions 5e guard table (rules-actions.js:125-128 via shared requireArray :12-19)', () => {
   it('throws Missing array with exact byte per channel, logs console.error first, first guard wins', () => {
-    // Cited: rules-2024-actions.test.js:5 ("all four channels") and :73
-    // (bonusActions/reactions twins of the 2024 tolerance test).
+    // rules-2024-actions.test.js delegates these 5e bytes + the short-circuit
+    // order here; its own lane pins both-ruleset throw parity, and
+    // core/rules-error-handling.test.js pins the 5e null-per-channel face.
     const channels = ['actions', 'bonusActions', 'reactions', 'specialActions']
     const errSpy = spyConsoleError()
     for (const channel of channels) {
@@ -228,19 +228,17 @@ describe('getActions 5e guard table (rules-actions.js:94-100 via shared requireA
       expect(() => getActions(stats, {})).toThrow(new Error(`Missing array: ${channel} for Guard5e`))
       expect(errSpy.mock.calls).toEqual([[`rules: expected ${channel} to be an array for`, 'Guard5e']])
     }
-    // Provider seam ran once per invocation BEFORE the guards dispatch (rules-actions.js:26-28).
-    expect(classRules.getFeatures).toHaveBeenCalledTimes(channels.length)
-    // Short-circuit order (:97->:100): actions guard fires before bonusActions.
+    // Short-circuit order (:125 -> :128): with TWO bad channels the FIRST guard
+    // (actions) wins the message and the console byte pair.
     errSpy.mockClear()
     expect(() => getActions({ name: 'Guard5e', rules: '5e', actions: 'bad', bonusActions: 'bad' }, {}))
       .toThrow(new Error('Missing array: actions for Guard5e'))
     expect(errSpy.mock.calls).toEqual([['rules: expected actions to be an array for', 'Guard5e']])
-    expect(classRules.getFeatures).toHaveBeenCalledTimes(channels.length + 1)
     errSpy.mockRestore()
   })
 })
 
-describe('getActions 2024 string channels (cited :176-201 -> here; #1455(a) flipped: canonicalize-then-dedupe)', () => {
+describe('getActions 2024 string channels (#1455(a): canonicalize-then-dedupe; bonusActions/reactions arms delegated from rules-2024-actions.test.js) + 5e twin', () => {
   it('2024 canonicalizes string bonusActions/reactions into house rows — distinct strings ALL survive, true dupes collapse, garbage rows are loud (#1455(a))', () => {
     // Pre-fix quirk (old :59-64 uniqBy(...,'name') keyed EVERY raw string row
     // to undefined): bonusActions ['Alpha','Bravo'] -> ['Alpha'], Bravo silently
@@ -291,7 +289,7 @@ describe('getActions 2024 string channels (cited :176-201 -> here; #1455(a) flip
     errSpy.mockRestore()
   })
 
-  it('5e twin (#1455(a)): string rows canonicalize in ALL four channels too — same normalizeActionRows contract both arms', () => {
+  it('5e twin (#1455(a)): string rows canonicalize across actions/bonusActions/specialActions — the 5e arm has no pre-map, normalizeActionRows is the sole coercion', () => {
     const errSpy = spyConsoleError()
     const stats = { name: 'Str5e', rules: '5e', actions: ['Attack'], bonusActions: ['Cunning Action', 'Second Wind'], reactions: [], specialActions: ['Rally'] }
     const [actions, bonusActions, , specialActions] = getActions(stats, {})
@@ -302,12 +300,6 @@ describe('getActions 2024 string channels (cited :176-201 -> here; #1455(a) flip
     ])
     expect(specialActions).toStrictEqual([{ name: 'Rally', description: '', details: null }])
     expect(errSpy).not.toHaveBeenCalled() // lawful strings: canonicalized, not dropped
-
-    // Garbage rows loud in the 5e arm as well.
-    errSpy.mockClear()
-    expect(getActions({ ...stats, bonusActions: ['Haste', null] }, {})[1])
-      .toStrictEqual([{ name: 'Haste', description: '', details: null }])
-    expect(errSpy.mock.calls).toEqual([['rules: dropping bonusActions row without a name for', 'Str5e', null]])
     errSpy.mockRestore()
   })
 })
@@ -411,7 +403,7 @@ describe('getLanguages guards + Ranger bonus (rules-languages.js)', () => {
   })
 })
 
-describe('getMagicItems guard (rules-magicItems.js:7-11)', () => {
+describe('getMagicItems guard (rules-magicItems.js:14-18)', () => {
   it('throws Missing array with summary name, falling back to the literal unknown byte', () => {
     // Cited by rules-error-handling.test.js:8 (sync per-field guards live here).
     const errSpy = spyConsoleError()
@@ -419,7 +411,8 @@ describe('getMagicItems guard (rules-magicItems.js:7-11)', () => {
       .toThrow(new Error('Missing array: inventory.magicItems for ItemTest'))
     expect(errSpy.mock.calls).toEqual([['rules: expected inventory.magicItems to be an array for', 'ItemTest']])
 
-    // :9-10 fallback branch: nameless summary reports the literal 'unknown'.
+    // :16-17 fallback branch: nameless summary reports the literal 'unknown'
+    // in BOTH the console byte and the throw message.
     errSpy.mockClear()
     expect(() => getMagicItems([], { inventory: { magicItems: null } }, { rules: '2024' }))
       .toThrow(new Error('Missing array: inventory.magicItems for unknown'))

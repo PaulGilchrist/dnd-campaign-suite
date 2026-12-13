@@ -1,17 +1,19 @@
-// @maintained-by-ai 2026-10-28
+// @maintained-by-ai 2026-12-12
 // GENERIC fallback lane — leaf content for LogGenericEntry.jsx (bug-log-api-ghost-entries).
 // Unregistered entry types (or raw API posts) must render an honest row: type
-// label + readable text excerpt, never a silently invisible ghost. Routing
-// (type → this component) is pinned by LogEntryRendering.test.jsx; this lane
-// owns the leaf bytes (LogNotes.test.jsx style). Gameplay-lane
-// enforcement_denied rows moved to the dedicated attributed renderer
-// (LogEnforcementDenied.test.jsx owns those bytes, GGG improve 2026-11-21),
-// and the whole ai_* audit family routes to AiAuditEntry (LogAiAudit.test.jsx,
-// family unification 2026-11-22).
+// label + readable text excerpt, never a silently invisible ghost.
+// Ownership: routing (type → this component) is pinned by LogEntryRendering.test.jsx
+// (unknown-type leg) and LogAiAudit.test.jsx (non-family types unaffected); the
+// accessor/label functions themselves — getEntryText precedence, formatEntryTypeLabel,
+// formatTimestamp bytes — live in log-utils.test.js. This lane pins ONLY the
+// component-level wiring and leaf bytes: label/text/time/icon of a generic row,
+// the JSON-excerpt fallback (id excluded), summary-via-accessor resolution, and
+// the type-less → 'Unknown' label. Gameplay-lane enforcement_denied rows live in
+// LogEnforcementDenied.test.jsx; the ai_* family in LogAiAudit.test.jsx.
 
 import { within } from '@testing-library/react';
 import { beforeEach } from 'vitest';
-import { q, setup, note, beforeEachSetup } from './log-test-utils.jsx';
+import { q, setup, beforeEachSetup } from './log-test-utils.jsx';
 
 import Log from './Log.jsx';
 
@@ -29,6 +31,8 @@ describe('Log generic fallback entries', () => {
     expect(q('.log-generic-text').textContent).toBe('RUNQ SSE PROBE NOTE');
     expect(q('.log-generic .log-time').textContent).toMatch(/\d{2}:\d{2}:\d{2}/);
     expect(q('.log-generic i.fa-circle-info')).toBeInTheDocument();
+    // Header honesty: no characterName stamped → empty author slot, never fabricated.
+    expect(q('.log-generic .log-character').textContent).toBe('');
   });
 
   it('falls back to a JSON excerpt (id excluded) for a bare payload with no text field', () => {
@@ -43,20 +47,20 @@ describe('Log generic fallback entries', () => {
   it('resolves summary-only rows through the canonical getEntryText accessor', () => {
     // The generic text line is the shared accessor (message → description →
     // noteText → summary), so a summary-carrying row reads as prose, not a
-    // JSON dump (backlog 2026-11-20 AAA).
+    // JSON dump — pins that the component does not bypass the accessor
+    // (backlog 2026-11-20 AAA).
     setup(Log, [
       { id: 'g4', type: 'gm-note', summary: 'Restored 5 hp', timestamp: 1700000000000 },
     ]);
     expect(q('.log-generic-text').textContent).toBe('Restored 5 hp');
   });
 
-  it('labels a type-less entry as Unknown and keeps registered types unaffected', () => {
+  it('labels a type-less entry Unknown and still renders its message text', () => {
+    // Registered-type routing (note et al.) is owned by LogEntryRendering/
+    // LogAiAudit — only the type-less label leg is unique to this lane.
     setup(Log, [
-      note({ id: 'n', noteText: 'Composer note' }),
       { message: 'no type at all', timestamp: 1700000000000 },
     ]);
-    expect(document.querySelectorAll('.log-entry').length).toBe(2);
-    expect(q('.log-entry.log-note')).toBeInTheDocument();
     const generic = q('.log-entry.log-generic');
     expect(within(generic).getByText('Unknown')).toBeInTheDocument();
     expect(within(generic).getByText('no type at all')).toBeInTheDocument();

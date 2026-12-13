@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // MA-2071: Ziz "Blinding Ascent" legendary child (legendary_actions, by name)
 // — formerly a prose-only row that spent a legendary use unconditionally and
 // died in the console.error at MonsterCardModal.jsx resolveLegendaryRowMechanic
@@ -8,48 +8,71 @@
 //
 // Ziz-DISTINCT core (#1138/#1139/#1140 family map): LEGENDARY CHILD economy —
 // the row authors NO uses/maxUses (§165 phantom-counter ban), so the internal
-// MA-0020 gate is honestly null and this seam NEVER spends: the shared
-// legendary header pool ("Legendary Action Uses: 3") is spent UPSTREAM by
-// resolveLegendaryRow→expendLegendaryUse (owner: monsterLegendaryUses.test.js
-// + MonsterCardModal.legendary-uses lanes) — here that honesty is PROVEN by
-// the zero-write census (only the te store is ever touched, all three presses).
-// Refusal slug derives from the ACTION NAME (§239): `blinding_ascent_refused`
-// / already_invisible — distinct from imp invisibility_refused (#1140) and
-// hag invisible_passage_refused (#1139). rounds:2 is the adjudicated
-// round-clock approximation of RAW "until the start of his next turn"
-// (granted round R, clears round R+2 via processExpirationList
-// currentRound >= appliedRound + rounds); the REAL enders are the family's
-// attack/cast consumers, RAW-consistent for invisibility; the §398 movement
-// clause "rises into the sun" stays unexpressible.
+// MA-0020 gate is honestly null (truth-table owner monsterAbilityUses.test.js
+// :122; proven end-to-end here by the zero-spend census) and this seam NEVER
+// spends: the shared legendary header pool ("Legendary Action Uses: 3") is
+// spent UPSTREAM by resolveLegendaryRow→expendLegendaryUse (owner:
+// monsterLegendaryUses.test.js + MonsterCardModal.legendary-uses lanes) —
+// here that honesty is PROVEN by the zero-write census (only the te store is
+// ever touched, all three presses). Refusal slug derives from the ACTION
+// NAME (§239): `blinding_ascent_refused` / already_invisible — distinct from
+// imp invisibility_refused (#1140) and hag invisible_passage_refused (#1139).
+// rounds:2 is the adjudicated round-clock approximation of RAW "until the
+// start of his next turn" (granted round R, clears round R+2 via
+// processExpirationList currentRound >= appliedRound + rounds); the REAL
+// enders are the family's attack/cast consumers, RAW-consistent for
+// invisibility; the §398 movement clause "rises into the sun" stays
+// unexpressible. The rounds:2 clock carries NO `until` key (sub-minute
+// ladder class-1) — this lane's exact expirations toEqual is the OWNER of
+// that control (cited by the base monsterSelfBuff.test.js stamp-contract
+// note; keep it byte-exact).
 //
 // Ziz family map: Solar Flare recharge → monsterRecharge.ma2067 (CLOSED
 // #1130); Wing Shield reaction advisory → monsterActionAdvisory.ma2068
-// (CLOSED #1089); Sky Screech save → saveProcessing.ma2072 (:31-55 owns
-// screech bytes); epic roster sweep → monsterEpicCohort.test.js :88-98
-// (legendary header/child economy generics); Blinding Ascent self-buff =
-// THIS lane. selfBuff family: owner monsterSelfBuff.test.js (duergar
-// enlarged/invisible, ender consumer :327-405); ghost #1138; green-hag
+// (CLOSED #1089); Sky Screech save → saveProcessing.ma2072 (owns screech
+// bytes); epic roster sweep → monsterEpicCohort.test.js :88-98 (legendary
+// header/child economy generics); Blinding Ascent self-buff = THIS lane.
+// selfBuff family: owner monsterSelfBuff.test.js (duergar enlarged/invisible,
+// endSelfBuffOnTrigger ender consumer describe); ghost #1138; green-hag
 // #1139; imp #1140 (at-will 600-round twin) — their bytes never absorbed.
 //
 // Maintainer trim (#1138/#1139/#1140 recs applied):
-// - twin byte-identity mirror DELETED: imp bytes owned by
-//   monsterSelfBuff.imp-invisibility.test.js:97, Empyrean Bolster rounds:2
-//   by monsterSelfBuff.bolster.test.js:116-117 — ziz row pinned verbatim
+// - twin byte-identity mirror DELETED: imp bytes owned by the
+//   monsterSelfBuff.imp-invisibility.test.js disk-row test, Empyrean Bolster
+//   rounds:2 by monsterSelfBuff.bolster.test.js:116 — ziz row pinned verbatim
 //   here, identity follows transitively (delete-citing owners, rec #1139).
 // - te `invisible` registry mirror DELETED → golden
-//   targetEffectDefinitions.test.js:110 (#1012); producer consulted-bytes
-//   read honestly: invisibility else-copy in selfBuffPopupBody/buildSelfBuff-
-//   GrantLog + selfBuffDurationNote rounds<10 branch → exact toBe stamps below.
+//   targetEffectDefinitions.test.js:113 invisible entry (#1012); producer
+//   consulted-bytes read honestly: invisibility else-copy in
+//   selfBuffPopupBody/buildSelfBuffGrantLog + selfBuffDurationNote rounds<10
+//   branch → exact toBe stamps below.
 // - ender mirrors stay OUT: attack/cast/enlarge consumer bytes for te
-//   `invisible` owned by monsterSelfBuff.test.js:327-405 (#1138/#1139/#1140).
+//   `invisible` owned by the endSelfBuffOnTrigger describe in
+//   monsterSelfBuff.test.js (#1138/#1139/#1140).
 // - Wing/Screech sibling absence FOLDED into the ONE exactly-once
 //   isMonsterSelfBuffRow discriminator filter (#1035 reach-branch, #829);
 //   their full bytes owned by ma2068/ma2072 above.
 // - injected deps/activeTe fixtures PURGED — real registerTargetEffect/
-//   getActiveTargetEffect/spendMonsterAbilityUse run on a store-faithful
-//   runtime (#1137/#1091); latch store-backed (#949); exact toBe stamps
-//   (#993); zero-write census (#1026); loud PC decoy + bystander survivor
-//   (#948/#1057); seam clock never wall-clock (MANDATORY).
+//   getActiveTargetEffect run on a store-faithful runtime (#1137/#1091);
+//   latch store-backed (#949); exact toBe stamps (#993); zero-write census
+//   (#1026); loud PC decoy + bystander survivor (#948/#1057); seam clock
+//   never wall-clock (MANDATORY).
+// Maintainer pass 2026-12-11 (imp-lane template applied): direct
+// monsterAbilitySaveUsesGate null call REMOVED (truth-table owner
+// monsterAbilityUses.test.js:122 + the flow's zero-spend census prove it
+// end-to-end); isMonsterSelfBuffRow(HEADER) micro-pin REMOVED (subsumed by
+// the legendary_actions exactly-once filter); actions/reactions empty-census
+// REMOVED (data archaeology — brittle to unrelated disk growth, imp
+// precedent); press-2 te re-pin REMOVED (refusal-branch zero-write census
+// owned by base monsterSelfBuff.test.js snapshot() on the same
+// effect-agnostic branch); press-1 popup body re-pins REMOVED ('turns
+// invisible via Blinding Ascent' kept as render anchor per green-hag/imp —
+// tail owned by base popupPhrase, sub-minute duration branch owned by base
+// builder + the grant-log toBe); press-1 logs length pin UPGRADED to the
+// sequence map pin (imp shape); post-press-3 clock-SET Set pin REPLACED by
+// expirations[1] toEqual expirations[0] — same line, strictly stronger: the
+// re-grant arms the IDENTICAL round-counter stamp press-1's exact toEqual
+// already pins; stale line refs → name anchors.
 // old->new: disk[4]→disk[1 by-name]; registry→golden #1012; twins→0
 // (owner-cited); grant[1]+popup-copy[1]+refire[1]+re-grant[1]→flow[1 honest
 // triple-press].
@@ -59,7 +82,6 @@ import {
   resolveMonsterSelfBuffRow,
   selfBuffRounds,
 } from './monsterSelfBuff.js';
-import { monsterAbilitySaveUsesGate } from './monsterAbilityUses.js';
 import monstersData from '../../../public/data/monsters.json';
 
 const { store, logs, expirations } = vi.hoisted(() => ({ store: {}, logs: [], expirations: [] }));
@@ -106,7 +128,7 @@ afterEach(() => {
 });
 
 describe('MA-2071 Ziz Blinding Ascent disk row (by name) — legendary child, §165 honestly ungated', () => {
-  it('Blinding Ascent authors monster_self_buff/invisible rounds:2 verbatim, NO own uses → gate null; the header keeps the ONLY counter; it is the ONLY self-buff row on Ziz (Ziz wing-delegate and sky-screech siblings stay inert — full bytes owned ma2068/ma2072)', () => {
+  it('Blinding Ascent authors monster_self_buff/invisible rounds:2 verbatim, NO own uses → gate honestly null (zero-spend census proves it end-to-end); the header keeps the ONLY counter; it is the ONLY self-buff row on Ziz (wing-delegate and sky-screech siblings stay inert — full bytes owned ma2068/ma2072)', () => {
     expect(ziz?.name).toBe('Ziz');
     expect(ASCENT.description).toBe(ASCENT_DESC);
     expect(ASCENT.automation).toEqual({ type: 'monster_self_buff', effect: 'invisible', rounds: 2 });
@@ -114,26 +136,26 @@ describe('MA-2071 Ziz Blinding Ascent disk row (by name) — legendary child, §
     // round-clock approximation of RAW until-next-turn (#993): rounds:2.
     expect(selfBuffRounds(ASCENT)).toBe(2);
     // §165 phantom-counter ban (the pre-fix burn shape authored NEITHER fix
-    // field): no own counter → internal gate honestly null, this seam spends
-    // nothing — the legendary economy rides the shared header pool upstream.
+    // field): no own counter → the internal MA-0020 gate stays honestly null
+    // (truth-table owner monsterAbilityUses.test.js:122; the flow's
+    // zero-spend census below proves it end-to-end) — the legendary economy
+    // rides the shared header pool upstream. advisory/delegates_to absent:
+    // this row rides NO sibling lane (Wing delegates, Wing Shield advisory —
+    // owned ma2068).
     expect(ASCENT.uses).toBeUndefined();
     expect(ASCENT.maxUses).toBeUndefined();
     expect(ASCENT.advisory).toBeUndefined();
     expect(ASCENT.delegates_to).toBeUndefined();
-    expect(monsterAbilitySaveUsesGate(ASCENT, {})).toBeNull();
     // §165 contrast anchor: the counter lives on the header ONLY.
     expect(HEADER.uses).toBe(3);
-    expect(isMonsterSelfBuffRow(HEADER)).toBe(false);
-    // Discriminator exactly-once (#829) + reach-guard (#1035): Wing delegate
-    // and Sky Screech stay inert here (full bytes: ma2068/ma2072), and no
-    // invisibility hides in actions/reactions.
+    // Discriminator exactly-once (#829) + reach-guard (#1035): Wing delegate,
+    // Sky Screech and the header itself all stay inert to the filter (full
+    // sibling bytes: ma2068/ma2072).
     expect(ziz.legendary_actions.filter(isMonsterSelfBuffRow).map(a => a.name)).toEqual(['Blinding Ascent']);
-    expect((ziz.actions || []).filter(isMonsterSelfBuffRow)).toEqual([]);
-    expect((ziz.reactions || []).filter(isMonsterSelfBuffRow)).toEqual([]);
   });
 });
 
-describe('MA-2071 honest triple press — legendary child spend-free, real te latch, re-grant after the clock drops', () => {
+describe('MA-2071 honest triple press — legendary child spend-free, real te latch, re-grant after the te drops', () => {
   it('press 1 arms te `invisible` exact bytes on self rounds:2 with ONE merged clock and ZERO spend (header pool spent upstream); PC decoy untouched; press 2 refuses blinding_ascent_refused/already_invisible zero-write; after the te drops, press 3 re-grants with still zero spend; seam clock round-counter only (MANDATORY)', async () => {
     // Loud PC decoy (#948/#1057): same effect key on another target must
     // neither block Ziz's press nor be disturbed by it.
@@ -150,8 +172,8 @@ describe('MA-2071 honest triple press — legendary child spend-free, real te la
 
     // Press 1 — legendary child: gate null (§165) → remaining null, ZERO
     // spend by this seam (vs the duergar/hag spend-then-arm twins at
-    // monsterSelfBuff.test.js / green-hag #1139 — the Modal :920 header
-    // spend is owned by the monsterLegendaryUses lanes, never re-driven).
+    // monsterSelfBuff.test.js / green-hag #1139 — the Modal header spend is
+    // owned by the monsterLegendaryUses lanes, never re-driven).
     const first = await press();
     expect(first).toEqual({ resolved: true, effectKey: 'invisible', rounds: 2, remaining: null, thp: null, allyNames: [] });
     // te stamp exact producer bytes (#993): duration:minute, no bolster legs.
@@ -159,6 +181,9 @@ describe('MA-2071 honest triple press — legendary child spend-free, real te la
       { target: 'PC 1', effect: 'invisible', source: 'Archmage 1' },
       { target: 'Ziz 1', effect: 'invisible', source: 'Ziz 1', duration: 'minute', rounds: 2, actionName: 'Blinding Ascent' },
     ]);
+    // The ONE merged clock: rounds:2 with NO `until` key (sub-minute ladder
+    // class-1) — this exact toEqual is the owner of that control (cited by
+    // the base monsterSelfBuff.test.js stamp-contract note).
     expect(expirations).toEqual([{
       attackerName: 'Ziz 1',
       targetName: 'Ziz 1',
@@ -166,32 +191,29 @@ describe('MA-2071 honest triple press — legendary child spend-free, real te la
       rounds: 2,
       effects: [{ type: 'remove_target_effect', effectKey: 'invisible', source: 'Ziz 1', target: 'Ziz 1' }],
     }]);
-    expect(logs).toHaveLength(1);
+    // The grant is the ONLY log — the sequence itself proves zero spend (no
+    // ability_use leg; gate-null truth-table owner monsterAbilityUses.test.js).
+    expect(logs.map(l => l.automationType || l.type)).toEqual(['invisible_granted']);
     expect(logs[0]).toMatchObject({ type: 'automation', automationType: 'invisible_granted', characterName: 'Ziz 1', abilityName: 'Blinding Ascent' });
     // Ziz renders the family invisibility else-copy verbatim — the
     // "or uses its Enlarge" clause is honest residual (Ziz has no Enlarge;
-    // the real enders are attack/cast, §70 advisory, consumer owned by
-    // monsterSelfBuff.test.js:327-405 — enders never re-driven here).
+    // the real enders are attack/cast, §70 advisory, consumer owned by the
+    // endSelfBuffOnTrigger describe in monsterSelfBuff.test.js — enders
+    // never re-driven here).
     expect(logs[0].description).toBe('Ziz 1 Blinding Ascent: te `invisible` armed on itself for 2 rounds — ends when it attacks, casts a spell, or uses its Enlarge (attack/cast/enlarge enders drop the te with an `invisible_ended` log), or when its clock runs out. Concentration-break ender and invisibility advantage/disadvantage adjudication are GM-enforced (§70 advisory).');
-    expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Ziz 1 is Invisible'));
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('turns invisible via Blinding Ascent'));
-    expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('armed for 2 rounds'));
     // §165 child: no own counter → no uses counter in the popup.
     expect(setPopupHtml).not.toHaveBeenCalledWith(expect.stringContaining('use(s) left'));
     // Zero-write census (#1026): across every press only the te store is
-    // touched — no uses store, no ability_use log, this seam spends NOTHING.
-    expect(logs.some(l => l.type === 'ability_use')).toBe(false);
+    // touched — no uses store, this seam spends NOTHING.
     expect(Object.keys(store)).toEqual([TE_KEY]);
 
     // Press 2 — latch read off REAL store bytes, not an injected fixture (#949).
     const second = await press();
     expect(second).toEqual({ resolved: false, reason: 'already-active' });
-    // Zero-write census (#1026): te store byte-identical (decoy survivor),
-    // one clock only, no uses store ever written.
-    expect(store[TE_KEY]).toEqual([
-      { target: 'PC 1', effect: 'invisible', source: 'Archmage 1' },
-      { target: 'Ziz 1', effect: 'invisible', source: 'Ziz 1', duration: 'minute', rounds: 2, actionName: 'Blinding Ascent' },
-    ]);
+    // Zero-write census (#1026): no second clock; the refusal branch's store
+    // zero-write is owned by base monsterSelfBuff.test.js snapshot() on the
+    // same effect-agnostic branch.
     expect(expirations).toHaveLength(1);
     expect(logs.map(l => l.automationType || l.type)).toEqual(['invisible_granted', 'blinding_ascent_refused']);
     const refusal = logs[1];
@@ -201,9 +223,9 @@ describe('MA-2071 honest triple press — legendary child spend-free, real te la
     expect(setPopupHtml).toHaveBeenLastCalledWith(expect.stringContaining('Already Invisible'));
 
     // The te drops when its rounds:2 clock (or an attack/cast ender) clears
-    // it — consumer bytes owned by monsterSelfBuff.test.js:327-405 and the
-    // expirationQueue lane. Simulated here by clearing the harness store,
-    // honest to this lane's next press.
+    // it — consumer bytes owned by the endSelfBuffOnTrigger describe in
+    // monsterSelfBuff.test.js and the expirationQueue lane. Simulated here
+    // by clearing the harness store, honest to this lane's next press.
     store[TE_KEY] = [{ target: 'PC 1', effect: 'invisible', source: 'Archmage 1' }];
 
     // Press 3 — fresh press, fresh clock: re-grants exactly once, still
@@ -213,9 +235,10 @@ describe('MA-2071 honest triple press — legendary child spend-free, real te la
     expect(store[TE_KEY]).toHaveLength(2);
     expect(store[TE_KEY].filter(te => te.effect === 'invisible' && te.target === 'Ziz 1')).toHaveLength(1);
     expect(expirations).toHaveLength(2);
-    expect(logs.some(l => l.type === 'ability_use')).toBe(false);
+    // Seam clock is round-counter only — never wall-clock (MANDATORY flag):
+    // the re-grant arms the IDENTICAL stamp press-1's exact toEqual pins.
+    expect(expirations[1]).toEqual(expirations[0]);
+    expect(logs.filter(l => l.type === 'ability_use')).toHaveLength(0);
     expect(Object.keys(store)).toEqual([TE_KEY]);
-    // Seam clock is round-counter only — never wall-clock (MANDATORY flag).
-    expect(new Set(expirations.map(e => e.rounds))).toEqual(new Set([2]));
   });
 });

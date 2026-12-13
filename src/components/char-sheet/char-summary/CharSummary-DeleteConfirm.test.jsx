@@ -1,25 +1,28 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-12
 //
-// Fix#36-queue: character delete double-confirm (CharSummary.jsx leaf +
-// useCharacterManagement.js hook stacked two dialogs per single click).
-// This lane is the REAL component + REAL hook integration: it mounts the
-// genuine CharSummary and the genuine useCharacterManagement through the
-// same wrapper shape App.jsx uses (App :598 try/catch dispatcher, no
-// confirm), with only the HTTP boundary (campaignService) stubbed.
+// fix#36 CROSS-LAYER lane: character delete must raise EXACTLY ONE dialog per
+// click. The bug this lane was built for: the CharSummary.jsx leaf and
+// useCharacterManagement.handleDeleteCharacter stacked two confirms per
+// single click. It mounts the genuine CharSummary AND the genuine hook
+// through the same wrapper shape App.jsx uses (async try/catch dispatcher
+// that alerts the service message verbatim — no confirm at the wrapper),
+// with only the HTTP boundary (campaignService) stubbed.
 //
-// Ownership verdict (leaf owns, per 8-sibling house canon: Notes, Factions,
-// Sessions, Quests, Settlements, NPCs, PartyInventory, CharSummary):
-//   - CharSummary.jsx :626 is the single delete prompt owner (byte-intact).
-//   - useCharacterManagement.handleDeleteCharacter is a straight dispatcher.
-// Consumer map proof: handleDeleteCharacter's only production caller is
-// App.jsx :600 (wrapper) <- :655 onDeleteCharacter <- CharSheet <-
-// CharSheetContent <- CharSummary leaf (confirms first). No unconfirmed
-// production caller exists, so the hook guard goes.
-//
-// Coverage ownership vs siblings: the leaf-internal accept/cancel contract
-// with a mocked onDeleteCharacter stays in CharSummary-Display.test.jsx;
-// this lane owns ONLY the cross-layer count contract (exactly one dialog
-// end-to-end) and the hook dispatch/state effects behind it.
+// Family coverage ownership (do not duplicate here):
+//   - Leaf accept/cancel contract with a MOCKED onDeleteCharacter (confirm
+//     gates the callback; named message) → CharSummary-Display.test.jsx.
+//   - Hook-side dispatch semantics (no confirm consulted, roster removal,
+//     activeCharacter switch/clear) → src/hooks/management/useCharacterManagement.test.js.
+//   - Button faces / aria (GM-only Delete, named aria-label) →
+//     CharSummary.VisitorButtonFace.test.jsx + CharSummary.kit-classes.test.jsx.
+//   - THIS lane owns the e2e count contract: one click ⇒ exactly one
+//     window.confirm carrying the leaf's named-confirm bytes (the
+//     anti-stacking pin), then one dispatch with the case-preserved file
+//     name, no alert on success, and the real hook's roster state update.
+//     The cancel path is intentionally NOT re-proven here: the leaf gate
+//     (Display lane) and the hook's confirm-blindness (hook test) each pin
+//     their side, and a resurrected hook-layer dialog can never fire after
+//     a cancelled leaf confirm anyway.
 
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -99,8 +102,8 @@ vi.mock('../../../services/rules/core/attackCalc.js', () => ({
     parseMagicItemName: (name) => ({ baseName: name }),
 }));
 
-// HTTP boundary only — the hook itself stays REAL so both confirm layers
-// are the genuine code paths.
+// HTTP boundary only — the hook itself stays REAL so the dispatch behind the
+// single confirmed dialog is the genuine code path.
 vi.mock('../../../services/campaign/campaignService.js', () => ({
     deleteCharacter: vi.fn(async () => {}),
 }));
@@ -108,11 +111,13 @@ vi.mock('../../../services/campaign/campaignService.js', () => ({
 vi.mock('file-saver', () => ({ saveAs: vi.fn() }));
 
 // ---------------------------------------------------------------------------
-// Harness: mirrors the App.jsx wiring exactly —
-//   App :363  useCharacterManagement(campaignName)
-//   App :672  async wrapper: try { await raw(name) } catch { alert(msg) }
-//             (service owns the console.error AND the message prefix)
-//   App :740  onDeleteCharacter={wrapper} -> CharSheet -> CharSummary leaf
+// Harness: mirrors the App.jsx wiring by NAME (line numbers drift) —
+//   useCharacterManagement(campaignName) → async wrapper:
+//     try { await raw(name) } catch { alert(error.message) }
+//     (the service owns the console.error AND the "Failed to delete
+//     character: " prefix; the wrapper surfaces the message verbatim)
+//   → onDeleteCharacter prop → CharSheet → CharSummary leaf (confirms first;
+//   its only production caller chain, so no unconfirmed dispatch path exists)
 // ---------------------------------------------------------------------------
 const _mgmt = { current: null };
 
@@ -120,7 +125,7 @@ function DeleteWiringHarness({ campaignName }) {
     const mgmt = useCharacterManagement(campaignName);
     _mgmt.current = mgmt;
 
-    // App.jsx :672 wrapper — verbatim shape (no confirm here, no prefixing:
+    // App.jsx wrapper — verbatim shape (no confirm here, no prefixing:
     // the service Error already carries "Failed to delete character: ").
     const handleDeleteCharacter = async (characterName) => {
         try {
@@ -143,9 +148,11 @@ function DeleteWiringHarness({ campaignName }) {
 
 // Named-confirm copy (2026-10-28-P): house NAMED pattern per Notes/NPCs/
 // Factions/Sessions canon — the target is named; irreversibility clause
-// retained from the campaign-delete sibling.
+// retained from the campaign-delete sibling. The RETIRED hook-layer second
+// dialog used a generic "Are you sure you want to delete '<name>'? This
+// cannot be undone." message — it must never reappear; the count pin below
+// is what catches it.
 const LEAF_MESSAGE = `Delete character "${mockPlayerStats.name}"? This action is irreversible.`;
-const HOOK_MESSAGE = `Are you sure you want to delete '${mockPlayerStats.name}'? This cannot be undone.`;
 
 async function renderHarness() {
     await act(async () => {
@@ -169,19 +176,19 @@ describe('CharSummary delete confirm — real component + real hook (fix#36 queu
         delete window.alert;
     });
 
-    it('single click raises exactly ONE dialog — the leaf message — and dispatches once', async () => {
+    it('single click raises exactly ONE dialog — the leaf named confirm — and dispatches once', async () => {
         await renderHarness();
 
         fireEvent.click(screen.getByRole('button', { name: `Delete "${mockPlayerStats.name}"` }));
 
-        // One dialog, exact owner bytes, no second stacked hook dialog.
+        // The anti-stacking pin (fix#36): exactly one dialog, carrying the
+        // leaf's exact named-confirm bytes. A resurrected hook-layer confirm
+        // would push the count to 2 and fail this assertion.
         expect(window.confirm).toHaveBeenCalledTimes(1);
         expect(window.confirm).toHaveBeenCalledWith(LEAF_MESSAGE);
-        expect(window.confirm).not.toHaveBeenCalledWith(HOOK_MESSAGE);
-        // Named confirm (2026-10-28-P): the prompt names the VIEWED character
-        // and never a roster sibling — the roster contains 'Sam', whose
-        // delete must not be what this click confirms.
-        expect(LEAF_MESSAGE).toContain(mockPlayerStats.name);
+        // Named-confirm canon: the prompt must never confirm the deletion of
+        // a roster sibling — 'Sam' sits in the roster below the viewed
+        // character and must not be who this click names.
         expect(window.confirm.mock.calls[0][0]).not.toContain('Sam');
 
         await waitFor(() => {
@@ -192,22 +199,9 @@ describe('CharSummary delete confirm — real component + real hook (fix#36 queu
         expect(campaignService.deleteCharacter).toHaveBeenCalledWith(mockCampaignName, 'Thorin.json');
         expect(window.alert).not.toHaveBeenCalled();
 
+        // The REAL hook's roster state must drop the deleted character.
         await waitFor(() => {
             expect(_mgmt.current.characters.map(c => c.name)).toEqual(['Sam']);
         });
-    });
-
-    it('cancel at the leaf: one dialog, no dispatch, roster intact', async () => {
-        window.confirm = vi.fn(() => false);
-        await renderHarness();
-
-        fireEvent.click(screen.getByRole('button', { name: `Delete "${mockPlayerStats.name}"` }));
-
-        expect(window.confirm).toHaveBeenCalledTimes(1);
-        expect(window.confirm).toHaveBeenCalledWith(LEAF_MESSAGE);
-        expect(window.confirm.mock.calls[0][0]).toContain(mockPlayerStats.name);
-        expect(window.confirm.mock.calls[0][0]).not.toContain('Sam');
-        expect(campaignService.deleteCharacter).not.toHaveBeenCalled();
-        expect(_mgmt.current.characters.map(c => c.name)).toEqual([mockPlayerStats.name, 'Sam']);
     });
 });

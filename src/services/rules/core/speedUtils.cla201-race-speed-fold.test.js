@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // CLA-201 lane — owns applySpeedIncreasePassives and resolveHalfSpeedFeet as pure units.
 // Bug this lane pins: the automation-layer playerStats may carry no speed (the sheet's
 // canonical Speed is derived from the race JSON at the display layer), so a 2014-saved
@@ -61,16 +61,12 @@ describe('applySpeedIncreasePassives (CLA-201)', () => {
         expect(applySpeedIncreasePassives(stats)).toBe(50);
     });
 
-    it('leaves speed undefined when no passive qualifies — never invents the race base', () => {
+    it('passes speed through unchanged when no passive contributes a bonus — never invents the race base', () => {
         // bonus === 0 must fall through to playerStats.speed, not surface race.speed 30.
-        const stats = barbarian({}, { automation: { passives: [] } });
-        expect(applySpeedIncreasePassives(stats)).toBeUndefined();
-    });
-
-    it('ignores passives that are not a parseable speed buff', () => {
+        expect(applySpeedIncreasePassives(barbarian({}, { automation: { passives: [] } }))).toBeUndefined();
         // Guard truth table: wrong type, missing bonusExpression, unparseable
         // expression, and unknown effect all contribute 0 — speed passes through.
-        const stats = barbarian({}, {
+        const junk = barbarian({}, {
             speed: 30,
             automation: {
                 passives: [
@@ -81,7 +77,7 @@ describe('applySpeedIncreasePassives (CLA-201)', () => {
                 ],
             },
         });
-        expect(applySpeedIncreasePassives(stats)).toBe(30);
+        expect(applySpeedIncreasePassives(junk)).toBe(30);
     });
 
     it('gates speed_bonus by armor condition but applies speed_increase unconditionally', () => {
@@ -105,22 +101,17 @@ describe('applySpeedIncreasePassives (CLA-201)', () => {
         spy.mockRestore();
     });
 
-    it('throws a readable error when automation.passives is missing', () => {
+    // Loud posture (#204-class apex guards): every data-hole arm console.errors, then throws.
+    // The rules.js getPlayerStats consumer is pre-gated; only direct misuse reaches these arms.
+    it.each([
+        { label: 'playerStats is undefined', stats: undefined, throwPattern: /Missing playerStats/, logPattern: /missing playerStats/ },
+        { label: 'playerStats is null', stats: null, throwPattern: /Missing playerStats/, logPattern: /missing playerStats/ },
+        { label: 'automation.passives is missing', stats: { name: 'Broken' }, throwPattern: /passives.*Broken/, logPattern: /expected passives to be an array/ },
+    ])('throws a readable error when $label', ({ stats, throwPattern, logPattern }) => {
         const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        expect(() => applySpeedIncreasePassives({ name: 'Broken' })).toThrow(/passives.*Broken/);
-        spy.mockRestore();
-    });
-
-    it('throws a readable error when the playerStats apex itself is absent (#204-class apex guard, loud twin)', () => {
-        // Posture: loud — same file-owned console.error+throw arms as passives-missing above.
-        // Consumer rules.js:561 is pre-gated; only direct misuse reaches this arm.
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        expect(() => applySpeedIncreasePassives(undefined)).toThrow('Missing playerStats: applySpeedIncreasePassives');
-        expect(() => applySpeedIncreasePassives(null)).toThrow('Missing playerStats: applySpeedIncreasePassives');
-        expect(spy.mock.calls).toEqual([
-            ['rules: missing playerStats for speed passives'],
-            ['rules: missing playerStats for speed passives'],
-        ]);
+        expect(() => applySpeedIncreasePassives(stats)).toThrow(throwPattern);
+        // Arms log (message[, name]) — match the message of any call, arg-count varies.
+        expect(spy.mock.calls.map(call => call[0])).toEqual(expect.arrayContaining([expect.stringMatching(logPattern)]));
         spy.mockRestore();
     });
 });

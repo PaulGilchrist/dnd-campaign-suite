@@ -1,19 +1,31 @@
-// @maintained-by-ai 2026-10-29
-// DeathSavePromptModal — terminal finality summary rows
+// @maintained-by-ai 2026-12-12
+// DeathSavePromptModal — terminal finality summary rows + the RAW 0-HP contract
 // (death-save-modal-terminal-no-finality-row)
 //
 // Locks the modal lane's roll-less summary rows: rolling to the 3rd success
 // must log result:'stable' and to the 3rd failure result:'dead', field-for-
-// field identical to the rows the sheet lane writes (DeathSavingThrows.jsx
-// :106/:118 — before this fix only the sheet seam produced them, so a modal-
-// adjudicated death ended the log at the roll row with no finality row).
-// Also locks the HP contract: stabilization leaves the creature at 0 HP on
-// BOTH seams (owner decision — the sheet's HP=1 write is removed; the modal
-// never wrote it), and a dead outcome never writes HP. The nat20 restore
-// (restoredToHp:1) stays a roll-row effect only — no 'stable' summary row.
+// field identical to the rows the sheet lane writes (DeathSavingThrows.jsx —
+// before this fix only the sheet seam produced them, so a modal-adjudicated
+// death ended the log at the roll row with no finality row). The SHEET_*
+// constants below are the byte-parity source of truth for that copy.
 //
-// Queue/roll mechanics live in DeathSavePromptModal.test.jsx; cross-tab
-// retirement in DeathSavePromptModal.cross-tab.test.jsx — not repeated here.
+// Scope after the 2026-12-12 trim:
+// - stable's RAW HP contract lives HERE (no sibling rolls 'stable'):
+//   stabilization commits the tracks in ONE merged batch and writes neither
+//   currentHitPoints (owner decision — the creature stays at 0 HP; the sheet's
+//   HP=1 write is removed; the modal never wrote it) nor isDead.
+// - dead/nat20 batch wire shapes (isDead rides the SAME body as the fatal
+//   tracks, nat20's restoredToHp=1 + reset tracks in one body) are pinned
+//   stronger on the REAL store/wire by
+//   DeathSavePromptModal.roll-single-write.test.jsx — not re-pinned at the
+//   mock level here. What stays here for those legs is the log lane only:
+//   dead logs its summary row; nat20 logs NOTHING (its restore stays a
+//   roll-row effect only).
+// - non-terminal results (success/failure/nat20) write NO finality row.
+//
+// Queue/roll mechanics live in DeathSavePromptModal.test.jsx; result faces in
+// DeathSavePromptModal.result-tally.test.jsx; cross-tab retirement in
+// DeathSavePromptModal.cross-tab.test.jsx — not repeated here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import DeathSavePromptModal from './DeathSavePromptModal.jsx';
@@ -98,6 +110,14 @@ const SHEET_DEAD_ROW = {
   totalFailures: 3,
 };
 
+// Every non-terminal outcome the rules module can return — each must reach
+// the result face WITHOUT logging a finality summary row.
+const NON_TERMINAL_ROLLS = [
+  { name: 'plain success', roll: { result: 'success' } },
+  { name: 'plain failure', roll: { roll: 5, result: 'failure', newSaves: [false, false, false], newFailures: [true, false, false] } },
+  { name: 'nat20 restore', roll: { roll: 20, isNat20: true, result: 'nat20', newSaves: [false, false, false], newFailures: [false, false, false], restoredToHp: 1 } },
+];
+
 beforeEach(() => {
   vi.clearAllMocks();
   const MockEventSource = vi.fn();
@@ -116,7 +136,7 @@ afterEach(() => {
 });
 
 describe('DeathSavePromptModal finality rows', () => {
-  it('third success logs a roll-less stable summary row, field-exact with the sheet copy', async () => {
+  it('third success logs a roll-less stable summary row, field-exact with the sheet copy, and commits the RAW 0-HP contract', async () => {
     await openAndRoll({
       result: 'stable',
       newSaves: [true, true, true],
@@ -125,13 +145,22 @@ describe('DeathSavePromptModal finality rows', () => {
 
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, SHEET_STABLE_ROW);
+
+    // One merged batch (sequential-bucket-POSTs fix): the terminal tracks and
+    // nothing else — RAW stabilization never writes HP, and a stable roll
+    // never stamps isDead.
+    expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
+    const [target, writes] = setRuntimeBatch.mock.calls[0];
+    expect(target).toBe(TARGET);
+    expect(writes.deathSaves).toEqual([true, true, true]);
+    expect(writes).not.toHaveProperty('currentHitPoints');
+    expect(writes).not.toHaveProperty('isDead');
   });
 
   it('third failure logs a roll-less dead summary row, field-exact with the sheet copy', async () => {
     await openAndRoll({
       roll: 4,
       result: 'dead',
-      success: false,
       newSaves: [true, false, false],
       newFailures: [true, true, true],
     });
@@ -140,65 +169,10 @@ describe('DeathSavePromptModal finality rows', () => {
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, SHEET_DEAD_ROW);
   });
 
-  it('stabilizing from the modal leaves the creature at 0 HP — no currentHitPoints write', async () => {
-    await openAndRoll({
-      result: 'stable',
-      newSaves: [true, true, true],
+  for (const { name, roll } of NON_TERMINAL_ROLLS) {
+    it(`${name} roll writes no finality summary row`, async () => {
+      await openAndRoll(roll);
+      expect(addEntry).not.toHaveBeenCalled();
     });
-
-    // One merged batch (sequential-bucket-POSTs fix): the terminal tracks and
-    // nothing else — RAW stabilization never writes HP, and a stable roll
-    // never stamps isDead.
-    expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
-    const [target, writes] = setRuntimeBatch.mock.calls[0];
-    expect(target).toBe('DyingAlly');
-    expect(writes.deathSaves).toEqual([true, true, true]);
-    expect(writes).not.toHaveProperty('currentHitPoints');
-    expect(writes).not.toHaveProperty('isDead');
-  });
-
-  it('dying from the modal stamps isDead but never writes HP', async () => {
-    await openAndRoll({
-      roll: 4,
-      result: 'dead',
-      newFailures: [true, true, true],
-    });
-
-    // isDead:1 rides the SAME body as the fatal tracks — no intermediate can
-    // pair a 2/3 track with the DEAD stamp.
-    expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
-    const [, writes] = setRuntimeBatch.mock.calls[0];
-    expect(writes.isDead).toBe(1);
-    expect(writes.deathFailures).toEqual([true, true, true]);
-    expect(writes).not.toHaveProperty('currentHitPoints');
-  });
-
-  it('plain success and failure rolls write no finality summary row', async () => {
-    await openAndRoll({ result: 'success' });
-    await screen.findByRole('button', { name: 'Done' });
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-
-    await openAndRoll({ roll: 5, result: 'failure', newSaves: [false, false, false], newFailures: [true, false, false] });
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('nat20 restores 1 HP (restoredToHp) but writes no stable summary row', async () => {
-    await openAndRoll({
-      roll: 20,
-      isNat20: true,
-      result: 'nat20',
-      newSaves: [false, false, false],
-      newFailures: [false, false, false],
-      restoredToHp: 1,
-    });
-
-    // The NAT 20 restore merges into the roll's single batch (hpWritten
-    // single-writer law) — HP and both cleared tracks in ONE body.
-    expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
-    const [, writes] = setRuntimeBatch.mock.calls[0];
-    expect(writes.currentHitPoints).toBe(1);
-    expect(writes.deathSaves).toEqual([false, false, false]);
-    expect(writes.deathFailures).toEqual([false, false, false]);
-    expect(addEntry).not.toHaveBeenCalled();
-  });
+  }
 });

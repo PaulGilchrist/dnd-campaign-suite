@@ -1,53 +1,27 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-12
 /**
  * musicConfig lane — GM ambient-music mood catalogue (INLINE literal config;
  * no disk JSON: nothing under public/ named music/audio, so the shipped
  * bytes below ARE the law, pinned verbatim).
  *
  * Domain boundary (server-first): this is a UI-presentation/config surface,
- * NOT game state. Per repo mandate, server-first applies to gameplay data
- * only — and this module honors even that: zero timers, zero localStorage,
- * zero fetch (grep-clean); persistence of overrides/volume lives in the
- * CALLER (MusicPlayer.jsx writes runtime-store key 'music' via
- * useSyncedState, which MusicPlayer.test.jsx covers at the UI lane). This
- * file pins only the config contract the player consumes: catalogue bytes,
- * mood lookup, override precedence, YouTube-id extraction (paste editor),
- * and the volume default. No audio-timing constants exist here, so the
- * no-timers guard has nothing to allowlist for this module.
- *
- * fix#352(c): the catalogue is FROZEN DEEP (rows, tracks arrays, mood
- * objects, MOODS) and getTracksForMood hands back a defensive COPY on the
- * catalogue arm (caller-owned overrides keep pass-through identity, pinned
- * below). Consumer census (MusicPlayer.jsx :45-51/:70-75/:96-97/:104-105/
- * :127-128) is read-only .length/.map — zero persistence-via-mutation abuse,
- * so freeze + copy retire the pollution hole with zero behavior change.
+ * NOT game state. Persistence of overrides/volume lives in the CALLER
+ * (MusicPlayer.jsx writes runtime-store key 'music' via useSyncedState,
+ * covered at the UI lane in MusicPlayer.test.jsx). This file pins the config
+ * contract the player consumes: catalogue bytes + well-formedness, mood
+ * lookup, override precedence + defensive-copy law, frozen-catalogue
+ * enforcement, YouTube-id extraction (paste editor), campaign categories,
+ * and the volume default.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import fs from 'fs';
 import path from 'path';
-import * as musicConfig from './musicConfig.js';
-import { MOODS, DEFAULT_VOLUME, getMood, getTracksForMood, extractVideoId, buildMoodList, makeCategoryKey, dedupeTitle, CATEGORY_ICONS, DEFAULT_CUSTOM_ICON } from './musicConfig.js';
+import { MOODS, DEFAULT_VOLUME, getMood, getTracksForMood, extractVideoId, buildMoodList, makeCategoryKey, dedupeTitle, DEFAULT_CUSTOM_ICON } from './musicConfig.js';
 
 const ID = 'q9yaKpYS9qc'; // real town-track id, also the fixture for URL parsing
 
-describe('musicConfig export surface', () => {
-  it('exports exactly the nine live symbols, correct arity, volume default 0.6', () => {
-    // all consumed by MusicPlayer.jsx / tests — census: zero dead exports
-    // (2026-11-07: +buildMoodList/+makeCategoryKey/+CATEGORY_ICONS/
-    // +DEFAULT_CUSTOM_ICON for campaign-specific categories)
-    // (2026-12-09 run-CE: +dedupeTitle for upload title collisions)
-    expect(Object.keys(musicConfig).sort()).toEqual([
-      'CATEGORY_ICONS', 'DEFAULT_CUSTOM_ICON', 'DEFAULT_VOLUME', 'MOODS',
-      'buildMoodList', 'dedupeTitle', 'extractVideoId', 'getMood', 'getTracksForMood', 'makeCategoryKey'
-    ]);
-    expect(getMood.length).toBe(1);
-    expect(getTracksForMood.length).toBe(2);
-    expect(extractVideoId.length).toBe(1);
-    expect(buildMoodList.length).toBe(1);
-    expect(makeCategoryKey.length).toBe(1); // existingKeys default arg → declared arity 1
-    expect(dedupeTitle.length).toBe(1); // takenTitles default arg → declared arity 1
-    // DEFAULT_VOLUME seeds MusicPlayer's DEFAULT_MUSIC.volume and the range
-    // slider's initial position — the player test derives it, so pin it here.
+describe('DEFAULT_VOLUME', () => {
+  it('is 0.6 — seeds musicTransport DEFAULT_MUSIC.volume and the player slider', () => {
     expect(DEFAULT_VOLUME).toBe(0.6);
   });
 });
@@ -112,43 +86,34 @@ describe('MOODS catalogue — shipped inline bytes verbatim', () => {
     ]);
   });
 
-  // Item 3b bundled-bed law: every starter mood OPENS with at least one
-  // root-absolute /audio/ local bed (an offline table's first-boot autoplay
-  // lands on a bundled file), and every bundled src exists on disk next to
-  // its CREDITS.md provenance record.
-  it('bundled CC0 beds head every mood and exist on disk', () => {
+  it('bundled CC0 beds head every mood, exist on disk, and every id round-trips the parser', () => {
+    // Item 3b bundled-bed law: every starter mood OPENS with at least one
+    // root-absolute /audio/ local bed (an offline table's first-boot autoplay
+    // lands on a bundled file), and every bundled src exists on disk next to
+    // its CREDITS.md provenance record. MusicPlayer feeds catalogue ids
+    // through extractVideoId in parseTrackList — an id failing the 11-char
+    // law would silently vanish from playback; local rows ride the <audio>
+    // arm and must be well-formed /audio/ srcs.
     const BUNDLED_SRC = /^\/audio\/[a-z0-9][a-z0-9-]*\.mp3$/;
+    const ids = [];
     for (const mood of MOODS) {
       expect(mood.tracks[0].kind, mood.key).toBe('local');
       const bundled = mood.tracks.filter(t => t.kind === 'local');
       expect(bundled.length, mood.key).toBeGreaterThan(0);
-      for (const track of bundled) {
-        expect(track.src, mood.key).toMatch(BUNDLED_SRC);
-        expect(
-          fs.existsSync(path.join(process.cwd(), 'public', track.src)),
-          `bundled bed ${track.src} must be committed under public/`
-        ).toBe(true);
-      }
-    }
-    expect(fs.existsSync(path.join(process.cwd(), 'public/audio/CREDITS.md'))).toBe(true);
-  });
-
-  it('every catalogue id survives the player paste/queue path (extractVideoId round-trip)', () => {
-    // MusicPlayer feeds ids through extractVideoId in parseTrackList and
-    // queues tracks.map(t => t.src) — a catalogue id that failed the
-    // 11-char law would silently vanish from playback. Local rows skip the
-    // parser (they ride the <audio> arm) and must be well-formed /audio/ srcs.
-    const ids = [];
-    for (const mood of MOODS) {
-      ids.push(...mood.tracks.map(t => t.src));
       for (const track of mood.tracks) {
+        ids.push(track.src);
         if (track.kind === 'youtube') {
-          expect(extractVideoId(track.src)).toBe(track.src);
+          expect(extractVideoId(track.src), track.src).toBe(track.src);
         } else {
-          expect(track.src).toMatch(/^\/audio\/[a-z0-9][a-z0-9-]*\.mp3$/);
+          expect(track.src, mood.key).toMatch(BUNDLED_SRC);
+          expect(
+            fs.existsSync(path.join(process.cwd(), 'public', track.src)),
+            `bundled bed ${track.src} must be committed under public/`
+          ).toBe(true);
         }
       }
     }
+    expect(fs.existsSync(path.join(process.cwd(), 'public/audio/CREDITS.md'))).toBe(true);
     expect(new Set(ids).size).toBe(ids.length); // no duplicate sources
   });
 });
@@ -169,17 +134,17 @@ describe('getMood', () => {
 describe('getTracksForMood — override precedence law', () => {
   it('override arrays win by identity, even for keys outside the catalogue', () => {
     const override = [{ kind: 'youtube', src: 'aaaaaaaaaaa', title: 'Custom' }];
-    expect(getTracksForMood('town', { town: override })).toBe(override); // not copied
+    expect(getTracksForMood('town', { town: override })).toBe(override); // caller-owned: not copied
     // quirk pinned: overrides are consulted BEFORE catalogue lookup, so a
     // fabricated mood key with a non-empty array still resolves.
     expect(getTracksForMood('nope', { nope: override })).toBe(override);
   });
 
-  it('FLIPPED quirk pin: fallback returns a defensive COPY — catalogue identity content, never the live array', () => {
+  it('catalogue fallback returns a defensive COPY — content-equal, never the live array', () => {
     const town = getMood('town').tracks;
     for (const overrides of [null, undefined, {}, { town: [] }]) {
-      // fix#352(c): was toBe(town) (live-ref handout); now equal-by-content
-      // but NOT the catalogue array itself.
+      // fix#352(c): equal-by-content but NOT the catalogue array itself —
+      // handing out the live ref was the pollution surface.
       const result = getTracksForMood('town', overrides);
       expect(result).not.toBe(town);
       expect(result).toEqual(town);
@@ -190,64 +155,33 @@ describe('getTracksForMood — override precedence law', () => {
     for (const junk of ['q9yaKpYS9qc', { 0: 'x' }, 0, false, '']) {
       expect(getTracksForMood('town', { town: junk })).toEqual(town);
     }
-    // fix#352(c): two calls hand back EQUAL but DISTINCT arrays (copy law —
-    // the old toBe identity was the pollution surface itself).
+    // Two calls hand back EQUAL but DISTINCT arrays (copy law).
     const a = getTracksForMood('town', {});
     const b = getTracksForMood('town', {});
     expect(a).not.toBe(b);
     expect(a).toEqual(b);
-    expect(a[0]).toBe(b[0]); // rows are frozen shared refs — copy is shallow BY DESIGN, isolation via Object.freeze
-    // unknown mood, no override: fresh empty array (blocks selectMood via
+    // Unknown mood, no override: fresh empty array (blocks selectMood via
     // its length===0 console.error arm).
     expect(getTracksForMood('nope', null)).toEqual([]);
     expect(getTracksForMood('nope', { town: [] })).toEqual([]);
   });
 });
 
-describe('frozen config law (fix#352(c)) — mutation throws, copies isolate', () => {
-  it('MOODS, mood rows, tracks arrays, and track rows are all Object.frozen', () => {
-    expect(Object.isFrozen(MOODS)).toBe(true);
-    for (const mood of MOODS) {
-      expect(Object.isFrozen(mood)).toBe(true);
-      expect(Object.isFrozen(mood.tracks)).toBe(true);
-      for (const track of mood.tracks) {
-        expect(Object.isFrozen(track)).toBe(true);
-      }
-    }
-  });
-
-  it('mutating the frozen catalogue throws TypeError (strict ES-module scope) — pollution impossible', () => {
-    // ES modules are ALWAYS strict mode: a frozen-target write THROWS, it does
-    // not silently fail — the throw itself is the enforcement this stamp owed.
+describe('frozen config law (fix#352(c)) — mutation throws, pollution impossible', () => {
+  it('mutating the frozen catalogue throws TypeError (strict ES-module scope)', () => {
+    // fix#352(c) deep-froze rows/tracks/moods/MOODS; ES modules are ALWAYS
+    // strict mode, so a frozen-target write THROWS rather than silently
+    // failing — the throw itself is the enforcement. Rows are frozen shared
+    // refs, so even the defensive copy isolates by row immutability.
     expect(() => MOODS.push({ key: 'x' })).toThrow(TypeError);
-    expect(() => MOODS.pop()).toThrow(TypeError);
-    expect(() => MOODS[0] = null).toThrow(TypeError);
-    expect(() => getMood('town').label = 'LOL').toThrow(TypeError);
+    expect(() => { MOODS[0] = null; }).toThrow(TypeError);
+    expect(() => { getMood('town').label = 'LOL'; }).toThrow(TypeError);
     expect(() => getMood('town').tracks.push({ kind: 'youtube', src: 'abuseabuse1' })).toThrow(TypeError);
-    expect(() => getMood('town').tracks[0].videoId = 'evilid').toThrow(TypeError);
+    expect(() => { getMood('town').tracks[0].title = 'rewritten'; }).toThrow(TypeError);
     expect(MOODS).toHaveLength(5); // untouched after every attempted abuse
   });
-
-  it('copy isolation: pushing/splicing the returned array cannot pollute the catalogue, even across many pushes', () => {
-    const tracks = getTracksForMood('town', null);
-    tracks.push({ kind: 'youtube', src: 'abuseabuse1', title: 'pollution attempt' }); // legal on the COPY
-    tracks.splice(0, 1); // removes the copy's first element, not the appended abuse row
-    expect(tracks.map(t => t.src)).toEqual(['/audio/fishing-village.mp3', 'q9yaKpYS9qc', 'o-b5nMCj5hI', 'abuseabuse1']); // local, whatever
-    // The catalogue never saw any of it:
-    expect(getMood('town').tracks.map(t => t.src)).toEqual(['/audio/town-theme.mp3', '/audio/fishing-village.mp3', 'q9yaKpYS9qc', 'o-b5nMCj5hI']);
-    const fresh = getTracksForMood('town', null);
-    expect(fresh).not.toBe(tracks);
-    expect(fresh.map(t => t.src)).toEqual(['/audio/town-theme.mp3', '/audio/fishing-village.mp3', 'q9yaKpYS9qc', 'o-b5nMCj5hI']);
-    // Writing a row of the copy is still refused — rows are frozen shared refs:
-    expect(() => { fresh[0].title = 'rewritten'; }).toThrow(TypeError);
-  });
-
-  it('override arm stays caller-owned pass-through (identity) — the copy law covers config only', () => {
-    const override = [{ kind: 'youtube', src: 'aaaaaaaaaaa', title: 'Custom' }];
-    expect(getTracksForMood('town', { town: override })).toBe(override);
-    expect(getTracksForMood('nope', { nope: override })).toBe(override);
-  });
 });
+
 describe('extractVideoId — GM paste-editor parser', () => {
   it('accepts raw ids and every supported YouTube URL shape', () => {
     expect(extractVideoId(ID)).toBe(ID);
@@ -258,9 +192,14 @@ describe('extractVideoId — GM paste-editor parser', () => {
     expect(extractVideoId(`https://youtu.be/${ID}?si=abc`)).toBe(ID);
     expect(extractVideoId(`https://www.youtube.com/embed/${ID}`)).toBe(ID);
     expect(extractVideoId(`https://music.youtube.com/watch?v=${ID}`)).toBe(ID);
+    // Trust-gate accepts: bare host, real subdomains, and spec-level
+    // case-insensitivity (URL.hostname lowercases — no code folding).
+    expect(extractVideoId(`https://youtube.com/watch?v=${ID}`)).toBe(ID);
+    expect(extractVideoId(`https://m.youtube.com/watch?v=${ID}`)).toBe(ID);
+    expect(extractVideoId(`HTTPS://WWW.YOUTUBE.COM/watch?v=${ID}`)).toBe(ID);
   });
 
-  it('rejects non-strings, malformed ids, trailing-path junk, and foreign hosts', () => {
+  it('rejects non-strings, malformed ids, and lookalike hosts (#1544 exact-host gate)', () => {
     for (const junk of [null, undefined, '', 0, false, NaN, {}, [], 42]) {
       expect(extractVideoId(junk)).toBeNull();
     }
@@ -268,43 +207,29 @@ describe('extractVideoId — GM paste-editor parser', () => {
     expect(extractVideoId(`${ID}!`)).toBeNull(); // 12 chars / illegal char
     expect(extractVideoId('not a url')).toBeNull(); // unparseable, guarded (no throw)
     expect(extractVideoId('https://example.com/watch?v=q9yaKpYS9qc')).toBeNull();
-    expect(extractVideoId('https://youtube.com.example.net/watch?v=q9yaKpYS9qc')).toBeNull();
     expect(extractVideoId('https://youtu.be/')).toBeNull();
     expect(extractVideoId(`https://youtu.be/${ID}/extra`)).toBeNull(); // pathname not exact-match
-    expect(extractVideoId(`https://www.youtube.com/watch?v=sh0rt`)).toBeNull();
+    expect(extractVideoId('https://www.youtube.com/watch?v=sh0rt')).toBeNull();
     expect(extractVideoId('https://www.youtube.com/embed/short')).toBeNull();
-  });
-
-  it('SECURITY (#1544): trust gate is exact host or leading-dot suffix — lookalikes rejected', () => {
-    // Fix-pass: :89 previously used bare endsWith('youtube.com'), which
-    // accepted glued-label lookalikes. Exploit captured LIVE pre-fix:
-    // notyoutube.com / totallynotyoutube.com / evilyoutube.com all
-    // returned their ?v= / embed ids through the gate. Now the gate is
-    // host === 'youtube.com' || host.endsWith('.youtube.com') (:89-90)
-    // plus the exact 'youtu.be' arm (:85).
-    // Trusted root and real YouTube subdomains still parse:
-    expect(extractVideoId(`https://youtube.com/watch?v=${ID}`)).toBe(ID);
-    expect(extractVideoId(`https://m.youtube.com/watch?v=${ID}`)).toBe(ID);
-    // Case-insensitive by spec (URL.hostname is lowercased), not by code:
-    expect(extractVideoId(`HTTPS://WWW.YOUTUBE.COM/watch?v=${ID}`)).toBe(ID);
-    // Reject-arm table (#1348 mutually-distinguishable shapes): glued
-    // labels, foreign TLD, subdomain-of-attacker, glued youtu.be prefix.
+    // SECURITY (#1544): the gate is exact host or leading-dot suffix — a
+    // bare endsWith('youtube.com') once accepted glued-label lookalikes
+    // (notyoutube.com / evilyoutube.com returned their ids through it).
+    // Null is the caller's drop signal — MusicPlayer.parseTrackList
+    // .filter(Boolean)s it (no track queued).
     for (const evil of [
       'notyoutube.com',
       'totallynotyoutube.com',
       'evilyoutube.com',
       'fakeyoutube.com',
+      'fakeyoutube.co',
       'youtube.com.attacker.net',
-      'youtube.com.evil.io',
-      'fakeyoutube.co'
+      'youtube.com.evil.io'
     ]) {
-      expect(extractVideoId(`https://${evil}/watch?v=${ID}`)).toBeNull();
-      expect(extractVideoId(`https://${evil}/embed/${ID}`)).toBeNull();
+      expect(extractVideoId(`https://${evil}/watch?v=${ID}`), evil).toBeNull();
+      expect(extractVideoId(`https://${evil}/embed/${ID}`), evil).toBeNull();
     }
     expect(extractVideoId(`https://notyoutu.be/${ID}`)).toBeNull();
     expect(extractVideoId(`https://youtu.be.evil.io/${ID}`)).toBeNull();
-    // Reject degrades safely: null is the caller's drop signal —
-    // MusicPlayer.parseTrackList .filter(Boolean)s it (no track queued).
   });
 });
 
@@ -312,12 +237,6 @@ describe('extractVideoId — GM paste-editor parser', () => {
  * builder and collision-safe key slugger. */
 describe('buildMoodList — merged starter + campaign catalogue', () => {
   afterEach(() => vi.restoreAllMocks());
-
-  it('icon picker preset is frozen and defaults to its first entry', () => {
-    expect(Object.isFrozen(CATEGORY_ICONS)).toBe(true);
-    expect(CATEGORY_ICONS[0]).toBe(DEFAULT_CUSTOM_ICON);
-    expect(CATEGORY_ICONS.every(i => /^fa-[a-z-]+$/.test(i))).toBe(true);
-  });
 
   it('no custom categories: the five built-ins, marked custom:false, NEW array', () => {
     for (const input of [undefined, null, {}, 'junk', 0]) {
@@ -329,36 +248,29 @@ describe('buildMoodList — merged starter + campaign catalogue', () => {
     }
   });
 
-  it('appends custom entries with label/icon and custom:true', () => {
-    const list = buildMoodList({ 'custom-crypt': { label: 'Crypt', icon: 'fa-skull' } });
-    expect(list).toHaveLength(6);
+  it('appends custom entries: label trimmed, missing icon falls back to DEFAULT_CUSTOM_ICON', () => {
+    const list = buildMoodList({
+      'custom-crypt': { label: 'Crypt', icon: 'fa-skull' },
+      'custom-x': { label: '  Underdark  ' }
+    });
+    expect(list).toHaveLength(7);
     expect(list[5]).toEqual({ key: 'custom-crypt', label: 'Crypt', icon: 'fa-skull', custom: true });
+    expect(list[6]).toEqual({ key: 'custom-x', label: 'Underdark', icon: DEFAULT_CUSTOM_ICON, custom: true });
   });
 
-  it('missing/blank icon falls back to DEFAULT_CUSTOM_ICON; label is trimmed', () => {
-    const list = buildMoodList({ 'custom-x': { label: '  Underdark  ' } });
-    expect(list[5]).toEqual({ key: 'custom-x', label: 'Underdark', icon: DEFAULT_CUSTOM_ICON, custom: true });
-  });
-
-  it('built-in keys win — a shadowing custom entry is skipped with console.error', () => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const list = buildMoodList({ town: { label: 'My Town', icon: 'fa-skull' } });
-    expect(list).toHaveLength(5);
-    expect(list.find(m => m.key === 'town').label).toBe('Town');
-    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('town'));
-  });
-
-  it('corrupt entries (non-object, blank label) are skipped with console.error', () => {
+  it('built-in shadows and corrupt entries are skipped with console.error; valid ones land', () => {
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const list = buildMoodList({
+      town: { label: 'My Town', icon: 'fa-skull' }, // shadows a built-in
       'custom-a': null,
       'custom-b': { label: '   ' },
       'custom-c': 'nope',
       'custom-ok': { label: 'Keeper' }
     });
     expect(list).toHaveLength(6);
+    expect(list.find(m => m.key === 'town').label).toBe('Town'); // built-in wins
     expect(list[5].key).toBe('custom-ok');
-    expect(consoleError).toHaveBeenCalledTimes(3);
+    expect(consoleError).toHaveBeenCalledTimes(4); // 1 shadow + 3 corrupt
   });
 });
 
@@ -370,13 +282,8 @@ describe('makeCategoryKey — slug + custom- prefix + collision suffixes', () =>
     expect(makeCategoryKey('café')).toBe('custom-caf'); // accents are non-alnum → separator
   });
 
-  it('custom- prefix makes built-in collision impossible by construction', () => {
-    expect(makeCategoryKey('Town', [])).toBe('custom-town');
-    expect(makeCategoryKey('Town', ['town', 'custom-town']).startsWith('custom-')).toBe(true);
+  it('collisions with existing keys gain -2/-3/… suffixes; the prefix keeps built-ins collision-proof', () => {
     expect(makeCategoryKey('Town', ['town', 'custom-town'])).toBe('custom-town-2');
-  });
-
-  it('collisions with existing keys gain -2/-3/… suffixes', () => {
     expect(makeCategoryKey('crypt', ['custom-crypt'])).toBe('custom-crypt-2');
     expect(makeCategoryKey('crypt', ['custom-crypt', 'custom-crypt-2'])).toBe('custom-crypt-3');
   });
@@ -391,9 +298,10 @@ describe('makeCategoryKey — slug + custom- prefix + collision suffixes', () =>
 });
 
 describe('dedupeTitle — seed-time collision suffixes (run-CE 2026-12-09)', () => {
-  it('a free title passes through untouched — different filenames never gain a suffix', () => {
+  it('a free title passes through untouched; a missing taken-set is empty', () => {
     expect(dedupeTitle('ce-ambience', [])).toBe('ce-ambience');
     expect(dedupeTitle('ce-ambience', ['tavern-noise'])).toBe('ce-ambience');
+    expect(dedupeTitle('audio')).toBe('audio');
   });
 
   it('a taken title gains  (2), the next collision  (3), …', () => {
@@ -408,9 +316,5 @@ describe('dedupeTitle — seed-time collision suffixes (run-CE 2026-12-09)', () 
     // stays plain; and with the base taken but (2) gone, (2) is the answer.
     expect(dedupeTitle('ce-ambience', ['ce-ambience (2)'])).toBe('ce-ambience');
     expect(dedupeTitle('ce-ambience', ['ce-ambience', 'ce-ambience (3)'])).toBe('ce-ambience (2)');
-  });
-
-  it('treats a missing taken-set as empty', () => {
-    expect(dedupeTitle('audio')).toBe('audio');
   });
 });

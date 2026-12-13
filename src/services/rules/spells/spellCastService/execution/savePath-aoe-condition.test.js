@@ -1,21 +1,36 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /* ------------------------------------------------------------------ */
-/*  SUT + collaborator mocks (census vs savePath.js REAL exports)    */
+/*  SUT + collaborator mocks (census vs savePath.js REAL imports)      */
 /*  savePath.js imports: diceRoller, postCastRiderService,             */
 /*  rangeValidation, damageUtils, ./damageCalculation (REAL leaf —     */
-/*  computeEmpoweredEvocation is in-memory, returns 0 without the     */
-/*  empowered passives, zero network),                                 */
-/*  ../../maps/spellOverlayService (REAL leaf — getCombatContext is   */
-/*  stubbed to an async null here (production export is async and     */
-/*  savePath.js:180 awaits it), so overlayTargetId(null) returns null   */
-/*  and no fetch ever fires; overlay lanes owned by savePath-aoe-damage).*/
+/*  computeEmpoweredEvocation is inert for passives-less casters,      */
+/*  zero network), ../../maps/spellOverlayService (REAL leaf —         */
+/*  getCombatContext is stubbed to an async null here (production      */
+/*  export is async and savePath.js:180 awaits it), so                 */
+/*  overlayTargetId(null) returns null — the typeof gate at            */
+/*  spellOverlayService.js:11-14 — and no fetch ever fires; the        */
+/*  overlay/fetch lanes are OWNED by savePath-aoe-damage.test.js).     */
+/*  rangeValidation UNMOCKED (duplicate-logic over-mock removed per    */
+/*  the savePath-aoe-damage/savePath-aoe-meta precedent: the old mock  */
+/*  re-implemented rangeToFeet's regex — fullSpell.range precedence is */
+/*  instead proven by the payload.range byte through the REAL leaf).   */
 /*  useRuntimeState is mocked for transitive load-safety only          */
-/*  (damageCalculation → setRuntimeValue, spellOverlayService/combat  */
-/*  Data → getRuntimeValue).                                           */
-/*  DEAD mocks removed (reported): logService, viciousMockeryService  */
-/*  — neither is in this span's import graph.                         */
+/*  (damageCalculation → setRuntimeValue, spellOverlayService/combat   */
+/*  Data/rangeCheck → getRuntimeValue).                                */
+/*  Collaborator behavior OWNED ELSEWHERE (cited, not re-grown):      */
+/*  soulstitch 5-arg tuple + resolution order → savePath-aoe-damage    */
+/*  T1 / savePath-aoe-overchannel / savePath-single-target:220;        */
+/*  no-dice-at-cast-time → savePath-aoe-damage T1 + savePath-aoe-meta  */
+/*  T1; aoeCondition-vs-saveAttackAoe gate routing +                   */
+/*  metamagicHeighten/careful discriminant → savePath-aoe-meta;        */
+/*  saveType fullSpell→spell rungs (shared :80 chain) + spell.dc       */
+/*  TypeError → savePath-aoe-damage T6/T7. THIS FILE owns: the         */
+/*  aoeCondition popup schema, the two-entry array-automation find,    */
+/*  the grease-only includeCaster grant, the condition-arm innate +1   */
+/*  rung, the 'CON' default saveType byte, and the conditionLabel      */
+/*  join + raw fail-array pass-through (incl. junk entries).           */
 /* ------------------------------------------------------------------ */
 
 vi.mock('../../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -34,35 +49,27 @@ vi.mock('../../postCastRiderService.js', () => ({
   getEmpoweredEvocationIntModifier: vi.fn(() => 0),
 }));
 
-vi.mock('../../../combat/rangeValidation.js', () => ({
-  rangeToFeet: vi.fn((range) => {
-    if (!range || typeof range !== 'string') return null;
-    const match = String(range).match(/^(-?\d+(?:\.\d+)?)\s*(feet|foot|ft\.?)?$/i);
-    return match ? parseFloat(match[1]) : null;
-  }),
-}));
-
 vi.mock('../../../combat/damageUtils.js', () => ({
   getCombatContext: vi.fn(async () => null),
 }));
 
 const { handleSavePath } = await import('./savePath.js');
-const { triggerSoulstitchSpells } = await import('../../postCastRiderService.js');
-const { rangeToFeet } = await import('../../../combat/rangeValidation.js');
-const { getCombatContext } = await import('../../../combat/damageUtils.js');
-const { rollExpression } = await import('../../../../dice/diceRoller.js');
 
 /* ------------------------------------------------------------------ */
-/*  DISK ROWS — copied verbatim from public/data/2024/spells.json    */
-/*  (provenance audit #1488: every area/DC/duration/automation byte  */
-/*  below matches disk; dc_type is UPPERCASE on disk — 'DEX'/'STR',  */
-/*  durations are TEXT bytes, never timestamps; condition-fail        */
-/*  entries are {type:X,condition:X} mirrors, NOT {type:'condition'})*/
-/*  Both are LIVE names on this gate: neither 'grease' nor            */
-/*  'entangle' is hijacked by an upstream name gate in index.js /    */
-/*  modalSpells.js (those intercept calm-emotions, confusion,         */
-/*  conjure-volley, dispel-magic, fear, hypnotic-pattern, mass-      */
-/*  suggestion, power-word-heal/kill, shapechange, silence, sleep).   */
+/*  DISK ROWS — verbatim payload-relevant bytes from                   */
+/*  public/data/2024/spells.json (2024 Essentials), re-verified this   */
+/*  pass (node census over BOTH rulesets): dc_type is UPPERCASE        */
+/*  ('DEX'/'STR'); durations are TEXT bytes, never timestamps; every   */
+/*  condition-fail entry on disk is an IDENTICAL {type:X,condition:X}  */
+/*  mirror and NO row ships >1 fail entry — the multi-fail/asymmetric  */
+/*  probes below are therefore documented synthetic, kill-only.        */
+/*  Grease's grease_area_save half authors duration '1_minute'         */
+/*  (UNDERSCORE — owner ruling 2026-11-29, pinned in                   */
+/*  greaseAreaSaveHandler.handle.test.js Q7); the zone lane, not this  */
+/*  popup, consumes that byte — the condition payload's duration is    */
+/*  the top-level TEXT byte (SP-024). This suite calls handleSavePath  */
+/*  DIRECTLY — index.js/modalSpells.js upstream name gates never       */
+/*  intercept this span.                                               */
 /* ------------------------------------------------------------------ */
 
 const DISK_GREASE_2024 = {
@@ -88,7 +95,7 @@ const DISK_GREASE_2024 = {
       shape: 'square',
       size: '10-foot',
       conditionInflicted: 'Prone',
-      duration: '1 minute',
+      duration: '1_minute',
     },
   ],
 };
@@ -112,8 +119,10 @@ const DISK_ENTANGLE_2024 = {
 };
 
 /* Cast-row mirror (what execution/index.js threads beside fullSpell):
-   deliberately range-mismatched vs fullSpell so payload.range proves the
-   fullSpell.range || spell.range precedence on savePath.js:182. */
+   deliberately range-mismatched vs fullSpell ('90 feet' against the
+   disk's '60 feet') so payload.range === 60 proves the fullSpell.range
+   || spell.range precedence (savePath.js:184) through the REAL
+   rangeToFeet — no mock-call assertion needed. */
 function makeCastSpell(overrides = {}) {
   return {
     name: DISK_GREASE_2024.name,
@@ -125,24 +134,20 @@ function makeCastSpell(overrides = {}) {
   };
 }
 
-function makePlayerStats(overrides = {}) {
-  return {
-    name: 'TestWizard',
-    abilities: [{ name: 'Intelligence', bonus: 5 }],
-    proficiency: 4,
-    spellAbilities: {
-      spellCastingAbility: 'Intelligence',
-      toHit: 9,
-      saveDc: 17,
-      modifier: 5,
-    },
-    automation: { passives: [] },
-    hitPoints: 100,
-    level: 10,
-    ...overrides,
-  };
+/* Census: the condition arm reads NOTHING off playerStats — the attacker
+   name lookup (savePath.js:181) is gated on a non-null combat context
+   and the radiant-soul passive deref (:68) on hasDamage — the object
+   rides the payload by reference. name + automation.passives kept in
+   the savePath-aoe-damage census form. */
+function makePlayerStats() {
+  return { name: 'TestWizard', automation: { passives: [] } };
 }
 
+// Args census vs the handleAoE destructure (savePath.js:176-178) plus
+// handleSavePath's mapName (:14) — rollAttack/rollDamage/formula/
+// characters/getTargetInfo/overchannelFormula are single-target-only and
+// were dropped: the AoE lane must never touch them (savePath-aoe-meta
+// precedent).
 function makeSavePathArgs(overrides = {}) {
   return {
     spell: makeCastSpell(),
@@ -151,18 +156,12 @@ function makeSavePathArgs(overrides = {}) {
     playerStats: makePlayerStats(),
     campaignName: 'test-campaign',
     mapName: null,
-    characters: [],
-    getTargetInfo: async () => ({ name: 'Goblin' }),
     getRuntimeValue: vi.fn(),
     innateSorceryActive: false,
     effectiveDamageType: '',
     spellSaveDc: 17,
-    overchannelFormula: null,
     overchannelActive: false,
     overchannelUseCount: 0,
-    rollAttack: vi.fn(),
-    rollDamage: vi.fn(),
-    formula: undefined,
     hasInvisible: false,
     ...overrides,
   };
@@ -177,7 +176,7 @@ describe('savePath.js — condition-only AoE save path → aoeCondition modal pa
     vi.clearAllMocks();
   });
 
-  it('ships the full aoeCondition popup for the live disk Grease row: CLA-321 soulstitch tuple first, disk shape/range/uppercase saveType bytes, SP-024 text duration, innate-sorcery +1, grease-only includeCaster, raw fail-array identity through the two-entry array automation (save_only half owns the grant, grease_area_save half the recurring lane), and no dice rolled', async () => {
+  it('ships the full aoeCondition popup for the live disk 2024 Grease row: exact schema with no damage/dcSuccess/clock keys, the effects-bearing half of the two-entry array automation, fullSpell.range precedence through the REAL rangeToFeet, SP-024 text duration, innate-sorcery +1 saveDc, and the grease-only includeCaster:true', async () => {
     const args = makeSavePathArgs({
       innateSorceryActive: true,
       hasInvisible: true,
@@ -185,10 +184,10 @@ describe('savePath.js — condition-only AoE save path → aoeCondition modal pa
 
     const result = await handleSavePath(args);
 
-    // Whole-popup strict pin: exact key set, no fabricated keys
-    // (no dcSuccess/damage keys — those live only on saveAttackAoe),
-    // and no clock/timestamp keys — expiry is the modal's job
-    // (AOEConditionModal.jsx resolveConditionClock reads the TEXT duration).
+    // Whole-popup strict pin: exact key set — no damage/dcSuccess keys
+    // (those live only on the saveAttackAoe arm) and no clock/timestamp
+    // keys (SP-024: expiry is the modal's job; it derives the clock from
+    // the TEXT duration byte below).
     expect(result).toStrictEqual({
       automationPopup: {
         type: 'modal',
@@ -198,110 +197,56 @@ describe('savePath.js — condition-only AoE save path → aoeCondition modal pa
           playerStats: args.playerStats,
           campaignName: 'test-campaign',
           shape: 'square',
-          range: 60,
-          duration: '1 minute',
-          saveType: 'DEX',
-          saveDc: 18,
+          range: 60, // fullSpell.range beats the mismatched cast-row '90 feet' — REAL rangeToFeet
+          duration: '1 minute', // SP-024: top-level TEXT duration rides the payload
+          saveType: 'DEX', // disk uppercase byte, first rung of the shared :80 chain
+          saveDc: 18, // spellSaveDc 17 + innate-sorcery 1 (:107 — the condition-arm +1 cited by savePath-aoe-meta)
+          // Two-entry array automation: the .find(a => a && a.effects) at
+          // :192-193 picks the save_only half — the grease_area_save half
+          // carries no effects (it owns the recurring zone lane, tested in
+          // greaseAreaSaveHandler).
           effects: DISK_GREASE_2024.automation[0].effects.fail,
           conditionLabel: 'prone',
-          activeOverlay: null,
+          activeOverlay: null, // null combat context → overlayTargetId(null) → null, no fetch
           metamagicCareful: false,
-          metamagicHeighten: true,
-          includeCaster: true,
+          metamagicHeighten: true, // hasInvisible ambush fold (:112)
+          includeCaster: true, // grease-only grant (:91)
         },
       },
     });
-
-    // References ride through unwrapped (identity, not copies).
-    expect(result.automationPopup.payload.playerStats).toBe(args.playerStats);
-    expect(result.automationPopup.payload.effects).toBe(DISK_GREASE_2024.automation[0].effects.fail);
-
-    // CLA-321: soulstitch fires exactly once, 5-arg positional tuple by
-    // identity, BEFORE the combat-context read that precedes the modal.
-    expect(triggerSoulstitchSpells.mock.calls[0]).toHaveLength(5);
-    expect(triggerSoulstitchSpells).toHaveBeenCalledWith(
-      args.fullSpell, args.metaCtx, args.playerStats, 'test-campaign', null,
-    );
-    expect(triggerSoulstitchSpells.mock.invocationCallOrder[0])
-      .toBeLessThan(getCombatContext.mock.invocationCallOrder[0]);
-    expect(getCombatContext).toHaveBeenCalledTimes(1);
-    expect(getCombatContext).toHaveBeenCalledWith('test-campaign');
-
-    // fullSpell.range wins over the mismatched cast-row range.
-    expect(rangeToFeet).toHaveBeenCalledTimes(1);
-    expect(rangeToFeet).toHaveBeenCalledWith('60 feet');
-
-    // Condition-only lane never rolls dice.
-    expect(rollExpression).not.toHaveBeenCalled();
   });
 
-  it('ships the full aoeCondition popup for the live disk Entangle row: includeCaster stays false off-grease, concentration duration rides as text, metamagicHeighten coerces to strict true (fix#358) while careful passes through metaCtx, saveDc untouched without innate sorcery', async () => {
+  it('keeps includeCaster:false and the untouched saveDc on a real disk 2024 non-grease condition row (Entangle) — the grease-only caster grant and the innate-sorcery +1 both stay off', async () => {
     const args = makeSavePathArgs({
       fullSpell: DISK_ENTANGLE_2024,
       spell: makeCastSpell({ name: 'Entangle' }),
-      metaCtx: { targetName: 'Goblin', metamagicCareful: ['Goblin'], metamagicHeighten: 'Heightened' },
     });
 
     const result = await handleSavePath(args);
 
-    expect(result).toStrictEqual({
-      automationPopup: {
-        type: 'modal',
-        modalName: 'aoeCondition',
-        payload: {
-          action: { name: 'Entangle', automation: DISK_ENTANGLE_2024.automation },
-          playerStats: args.playerStats,
-          campaignName: 'test-campaign',
-          shape: 'square',
-          range: 90,
-          duration: 'Concentration, up to 1 minute',
-          saveType: 'STR',
-          saveDc: 17,
-          effects: DISK_ENTANGLE_2024.automation.effects.fail,
-          conditionLabel: 'restrained',
-          activeOverlay: null,
-          metamagicCareful: ['Goblin'],
-          metamagicHeighten: true, // fix#358 (#1464) flip: strict boolean — 'Heightened' string coerces via !!, raw string never ships (:112 arm)
-          includeCaster: false,
-        },
-      },
-    });
-    expect(result.automationPopup.payload.effects).toBe(DISK_ENTANGLE_2024.automation.effects.fail);
+    expect(result.automationPopup.modalName).toBe('aoeCondition');
+    expect(result.automationPopup.payload.includeCaster).toBe(false); // :91 — only 'grease' (lowercased) earns true
+    expect(result.automationPopup.payload.saveDc).toBe(17); // :107 innate-off rung on the condition arm
   });
 
-  it('falls back down the saveType chain when fullSpell.dc is null: cast-row dc_type first, then the uppercase CON default byte', async () => {
-    // Arm 1: spell.dc.dc_type (savePath.js:80 middle term).
-    const midFallback = await handleSavePath(makeSavePathArgs({
-      fullSpell: { ...DISK_GREASE_2024, dc: null },
-      spell: makeCastSpell({ dc: { dc_type: 'CON' } }),
-    }));
-    expect(midFallback.automationPopup.modalName).toBe('aoeCondition');
-    expect(midFallback.automationPopup.payload.saveType).toBe('CON');
-
-    // Arm 2: no dc_type anywhere → the 'CON' literal fallback
-    // (savePath.js:106 — note the asymmetry with the damage lane's 'DEX'
-    // default, pinned in savePath-aoe-damage.test.js).
-    const tail = await handleSavePath(makeSavePathArgs({
-      fullSpell: { ...DISK_GREASE_2024, dc: null },
-      spell: makeCastSpell({ dc: {} }),
-    }));
-    expect(tail.automationPopup.modalName).toBe('aoeCondition');
-    expect(tail.automationPopup.payload.saveType).toBe('CON');
-  });
-
-  it('joins only condition-or-type bytes into conditionLabel while the raw fail array rides through untouched', async () => {
-    // Synthetic multi-fail probe (no disk spell reaching this gate ships
-    // >1 fail entry): entries keep the disk {type:X,condition:X} mirror
-    // shape; one entry lacks type, one is pure junk.
-    const probeName = 'Multi Fail Probe';
+  it('joins condition-or-type bytes into conditionLabel — condition preferred over type, type-only and condition-only entries both join, junk excluded from the label — while the raw fail array rides through verbatim with no pre-filtering', async () => {
+    // Synthetic multi-fail probe (kills-only): the disk census (this pass,
+    // both rulesets) shows NO row ships >1 fail entry and every disk fail
+    // entry is an IDENTICAL {type:X,condition:X} mirror — the asymmetric
+    // and junk entries below exist solely to discriminate the :90
+    // `e.condition || e.type` fold and its filter(Boolean), and never
+    // impersonate a real spell name. Condition keys are canonical
+    // conditionUtils.js entries.
     const fail = [
-      { type: 'blinded', condition: 'blinded' },
-      { condition: 'restrained' },
-      { someOtherField: 'value' },
+      { type: 'blinded', condition: 'blinded' }, // disk mirror shape
+      { condition: 'restrained' }, // type absent → condition rung
+      { type: 'charmed', condition: 'frightened' }, // BOTH present → condition wins (kills a type||condition swap)
+      { type: 'paralyzed' }, // condition absent → type rung
+      { someOtherField: 'value' }, // neither → excluded from the label, survives in effects
     ];
     const args = makeSavePathArgs({
       fullSpell: {
-        name: probeName,
+        name: 'Multi Fail Probe',
         level: 1,
         school: 'Enchantment',
         range: '90 feet',
@@ -311,21 +256,22 @@ describe('savePath.js — condition-only AoE save path → aoeCondition modal pa
         area_of_effect: { shape: 'cone', size: '15-foot' },
         automation: { type: 'save_only', saveType: 'CON', effects: { fail } },
       },
-      spell: makeCastSpell({ name: probeName, dc: { dc_type: 'CON', dc_success: 'none' } }),
+      spell: makeCastSpell({ name: 'Multi Fail Probe', dc: { dc_type: 'CON', dc_success: 'none' } }),
     });
 
     const result = await handleSavePath(args);
 
-    expect(result.automationPopup.modalName).toBe('aoeCondition');
-    expect(result.automationPopup.payload.conditionLabel).toBe('blinded, restrained');
-    expect(result.automationPopup.payload.duration).toBe('Instantaneous');
-    // No pre-filtering: junk entry survives inside effects verbatim.
-    expect(result.automationPopup.payload.effects).toBe(fail);
-    expect(result.automationPopup.payload.effects).toStrictEqual([
-      { type: 'blinded', condition: 'blinded' },
-      { condition: 'restrained' },
-      { someOtherField: 'value' },
-    ]);
-    expect(result.automationPopup.payload.includeCaster).toBe(false);
+    expect(result.automationPopup.payload.conditionLabel).toBe('blinded, restrained, frightened, paralyzed');
+    // No pre-filtering: the junk entry survives inside effects verbatim.
+    expect(result.automationPopup.payload.effects).toStrictEqual(fail);
+  });
+
+  it("falls back to the uppercase 'CON' default saveType when neither fullSpell.dc nor the cast row carries dc_type (:106 — the condition arm's default byte, asymmetric with the damage arm's 'DEX'; the shared fullSpell→spell rungs of the :80 chain are pinned on the damage arm, savePath-aoe-damage T6)", async () => {
+    const result = await handleSavePath(makeSavePathArgs({
+      fullSpell: { ...DISK_GREASE_2024, dc: null },
+      spell: makeCastSpell({ dc: {} }),
+    }));
+
+    expect(result.automationPopup.payload.saveType).toBe('CON');
   });
 });

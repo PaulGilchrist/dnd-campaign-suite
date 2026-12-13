@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // SERVICE lane (CLA-037 family): rules/spells/postCastRiderService.js — saves/spreads
 // and school/casting-time gates, NOT heals (postCastHeal twin owns heals, #1452).
 // Split vs automation/handlers/combat/postCastRiderService.test.js (declared in its
@@ -10,19 +10,16 @@
 // handlePostCastRider, automation/index.js:363; this service stamps NO te.repeatSave),
 // soulstitch/bewitching gates + envelopes + modal bridges, spell_thief discovery
 // (deferred to here by spellThiefHandler.test.js:7) + CLA-325 inertness, and the
-// multi_target_spread disk-shape mismatch quirk — RESOLVED fix#356(c): the
-// selector dug the passive_rule nesting; the flat type clause was RETIRED
-// 2026-11-29 (its last builder producer died with fix#17) — nested-fires +
-// discriminating-miss arms below, plus a flat-row-not-selected pin.
+// multi_target_spread selector — nested passive_rule disk shape ONLY (fix#356(c);
+// the flat type clause was retired 2026-11-29 with its last builder producer,
+// fix#17 — full history lives in the service header).
 // Disk provenance (2024/classes.json): riderSave producer = Bard "Beguiling Magic"
 // (riderSave byte-faithful below); bewitching = Warlock automation[0]; soulstitch /
 // empowered_evocation = Wizard; spell_thief = Rogue automation (INT save — never
-// reached here, inert CLA-325). Top-level type 'multi_target_spread' and
-// 'post_cast_rider' have ZERO disk class rows (disk nests spellFilter under
-// passive_rule.multi_target_spread on Bard "Words of Creation") — the spread
-// selector matches the nested shape only now; pinned honestly below. No clock
-// stored by this service: duration bytes ('1_minute', '1_round') pass through
-// verbatim to the handler lane.
+// reached here, inert CLA-325); multi_target_spread = Bard "Words of Creation"
+// (nested under passive_rule; top-level type has ZERO disk rows). No clock stored
+// by this service: duration bytes ('1_minute', '1_round') pass through verbatim to
+// the handler lane.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { executeHandler } from '../../automation/index.js'
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
@@ -109,35 +106,31 @@ describe('postCastRiderService', () => {
     })
   })
 
-  describe('multi_target_spread selection', () => {
-    it('selects nested passive_rule rows only, returns first exact-name match by identity, misses null', () => {
-      // 2026-11-29 flat-clause retirement: the selector matches ONLY the
-      // nested passive_rule.multi_target_spread shape — the flat-type row and
-      // noise are NOT selected (honest exclusion pin folded in here). The
-      // first-match ordering + byte-exact discriminating-miss arms were
-      // relocated onto nested envelopes from the deleted flat leg.
-      const spreadA = { type: 'passive_rule', name: 'Spread A', multi_target_spread: { spellFilter: ['Fireball', 'Power Word Heal'], range: '10 ft' } }
-      const spreadB = { type: 'passive_rule', name: 'Spread B', multi_target_spread: { spellFilter: ['Fireball'], range: '5 ft' } }
-      const noise = { type: 'bewitching_magic', name: 'Bewitch' }
-      const flatGhost = { type: 'multi_target_spread', name: 'Flat Ghost', spellFilter: ['Fireball'], range: '5 ft' }
-      const stats = { automation: { passives: [noise, flatGhost, spreadA, spreadB] } }
-      expect(getMultiTargetSpreads(stats)).toEqual([spreadA, spreadB])
-      // first-match order (both envelopes contain Fireball): spreadA's wins.
-      expect(getMultiTargetSpreadForSpell(stats, 'Fireball')).toBe(spreadA.multi_target_spread)
-      expect(getMultiTargetSpreadForSpell(stats, 'Power Word Heal')).toBe(spreadA.multi_target_spread)
-      // filter.includes is byte-exact — lowercase near-miss misses.
-      expect(getMultiTargetSpreadForSpell(stats, 'fireball')).toBeNull()
-      expect(getMultiTargetSpreadForSpell(stats, 'Iceball')).toBeNull()
+  describe('flat-type passive selectors', () => {
+    // Same one-line filter contract, three instances (disk-flat passive rows:
+    // 2024/classes.json Wizard/Warlock). Noise rejection is the unique arm —
+    // the trigger gates/dispatch tests only ever see empty or exact fixtures.
+    it.each([
+      ['soulstitch_spells', getSoulstitchFeatures],
+      ['empowered_evocation', getEmpoweredEvocationFeatures],
+      ['bewitching_magic', getBewitchingMagicFeatures],
+    ])('%s selects only its own type, by identity', (type, getter) => {
+      const feature = { type, name: `Feature ${type}`, casting_time: 'passive' }
+      const noise = { type: 'post_cast_rider', name: 'Noise' }
+      const result = getter({ automation: { passives: [noise, feature] } })
+      expect(result).toHaveLength(1)
+      expect(result[0]).toBe(feature)
     })
+  })
 
-    it('fix#356(c) WoC-nested-rider-fires: passive_rule.multi_target_spread nested disk shape reaches the rider', () => {
-      // Real 2024 Bard "Words of Creation" row (public/data/2024/classes.json,
-      // BY-name) nests spellFilter under a multi_target_spread KEY of a
-      // passive_rule automation. Pre-fix the flat type filter never matched
-      // disk-byte casts (quirk pin retired honestly - #1348 flip discipline);
-      // the traversal now digs the nested envelope, reusing the riderSave idiom
-      // at :32 of the service.
-      const diskRow = {
+  describe('multi_target_spread selection', () => {
+    it('selects nested passive_rule rows only, first-match with fall-through, byte-exact misses', () => {
+      // The nested passive_rule.multi_target_spread shape is the ONLY disk shape
+      // (2024 Bard "Words of Creation", public/data/2024/classes.json — byte-
+      // faithful below; flat type 'multi_target_spread' rows have ZERO producers
+      // since the 2026-11-29 flat-clause retirement) — flatGhost and noise must
+      // NOT be selected.
+      const diskWoc = {
         type: 'passive_rule',
         name: 'Words of Creation',
         effect: 'always_prepared_spells',
@@ -145,24 +138,24 @@ describe('postCastRiderService', () => {
         multi_target_spread: { spellFilter: ['Power Word Heal', 'Power Word Kill'], range: '10 ft' },
         casting_time: 'passive',
       }
-      const stats = { automation: { passives: [diskRow] } }
-      expect(getMultiTargetSpreads(stats)).toEqual([diskRow])
-      // Fires with the disk nested envelope (range byte drives the consumer).
-      expect(getMultiTargetSpreadForSpell(stats, 'Power Word Kill')).toBe(diskRow.multi_target_spread)
-      expect(getMultiTargetSpreadForSpell(stats, 'Power Word Heal').range).toBe('10 ft')
-      // Discriminating miss arms: off-filter and lowercase near-miss stay null.
-      expect(getMultiTargetSpreadForSpell(stats, 'Fireball')).toBeNull()
-      expect(getMultiTargetSpreadForSpell(stats, 'power word kill')).toBeNull()
+      const spreadB = { type: 'passive_rule', name: 'Spread B', multi_target_spread: { spellFilter: ['Fireball'], range: '5 ft' } }
+      const noise = { type: 'bewitching_magic', name: 'Bewitch' }
+      const flatGhost = { type: 'multi_target_spread', name: 'Flat Ghost', spellFilter: ['Fireball'], range: '5 ft' }
+      const stats = { automation: { passives: [noise, flatGhost, diskWoc, spreadB] } }
+      expect(getMultiTargetSpreads(stats)).toEqual([diskWoc, spreadB])
+      // First-match in row order: Power Word names hit WoC, Fireball falls
+      // through to the next nested row.
+      expect(getMultiTargetSpreadForSpell(stats, 'Power Word Heal')).toBe(diskWoc.multi_target_spread)
+      expect(getMultiTargetSpreadForSpell(stats, 'Power Word Kill')).toBe(diskWoc.multi_target_spread)
+      expect(getMultiTargetSpreadForSpell(stats, 'Fireball')).toBe(spreadB.multi_target_spread)
+      // filter.includes is byte-exact — casing near-misses miss.
+      expect(getMultiTargetSpreadForSpell(stats, 'fireball')).toBeNull()
+      expect(getMultiTargetSpreadForSpell(stats, 'power word heal')).toBeNull()
     })
 
-    it('nested envelope lacking spellFilter throws loudly (flat-identity control retired with the flat clause)', () => {
-      const badNested = { type: 'passive_rule', name: 'Bad', multi_target_spread: { range: '10 ft' } }
-      expect(() => getMultiTargetSpreadForSpell({ automation: { passives: [badNested] } }, 'Power Word Heal')).toThrow('Expected array, got undefined')
-    })
-
-    it('throws with console.error when a matching nested row lacks spellFilter', () => {
+    it('throws and logs when a nested spread row lacks spellFilter', () => {
       const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
-      const noFilter = { type: 'passive_rule', name: 'NoFilter', multi_target_spread: {} }
+      const noFilter = { type: 'passive_rule', name: 'NoFilter', multi_target_spread: { range: '10 ft' } }
       expect(() => getMultiTargetSpreadForSpell({ automation: { passives: [noFilter] } }, 'Fireball')).toThrow('Expected array, got undefined')
       expect(spy).toHaveBeenCalledWith('[postCastRiderService] Missing array:', undefined)
     })
@@ -250,7 +243,9 @@ describe('postCastRiderService', () => {
       })
     })
 
-    it('dispatches every non-exhausted rider, collects truthy results in order, null when all falsy', async () => {
+    it('dispatches every rider across both formats, collecting truthy results in order', async () => {
+      // Uses boundary / all-null filtering live in the combat twin; this arm
+      // owns multi-rider ORDER across mixed post_cast_rider/riderSave formats.
       const ps = stats([
         { type: 'post_cast_rider', name: 'Loud Rider' },
         { type: 'passive_rule', name: 'Beguiling Magic', riderSave: diskBardRiderPassive().riderSave },
@@ -260,23 +255,12 @@ describe('postCastRiderService', () => {
       const result = await triggerPostCastRiderSaves({ name: 'Charm Person', school: 'illusion' }, { slotLevel: 2 }, ps, CAMP, MAP)
       expect(executeHandler).toHaveBeenCalledTimes(3)
       expect(result).toEqual([{ id: 'Loud Rider' }, { id: 'Beguiling Magic' }])
-
-      executeHandler.mockResolvedValue(null)
-      expect(await triggerPostCastRiderSaves({ name: 'Charm Person', school: 'illusion' }, { slotLevel: 2 }, ps, CAMP, MAP)).toBeNull()
     })
   })
 
   describe('soulstitch lane (2024 Wizard)', () => {
     const evocationSpell = () => ({ name: 'Fireball', school: 'Evocation', level: 3, dc: { dc_type: 'CON' } })
     const soulstitchStats = () => ({ automation: { passives: [{ type: 'soulstitch_spells', name: 'Soulstitch Spells', casting_time: 'passive' }] } })
-
-    it('getSoulstitchFeatures filters type by identity', () => {
-      const feature = soulstitchStats().automation.passives[0]
-      const noise = { type: 'empowered_evocation', name: 'Empowered' }
-      const result = getSoulstitchFeatures({ automation: { passives: [noise, feature] } })
-      expect(result).toEqual([feature])
-      expect(result[0]).toBe(feature)
-    })
 
     it('gates out no-features, non-evocation, missing school, and save-less spells before dispatch', async () => {
       const cases = [
@@ -352,16 +336,8 @@ describe('postCastRiderService', () => {
     })
   })
 
-  describe('empowered_evocation selectors (both rulesets)', () => {
-    it('getEmpoweredEvocationFeatures filters type by identity', () => {
-      const feature = { type: 'empowered_evocation', name: 'Empowered Evocation', casting_time: 'passive' }
-      const noise = { type: 'soulstitch_spells', name: 'Soulstitch Spells' }
-      const result = getEmpoweredEvocationFeatures({ automation: { passives: [noise, feature] } })
-      expect(result).toHaveLength(1)
-      expect(result[0]).toBe(feature)
-    })
-
-    it('getEmpoweredEvocationIntModifier returns exact-name Intelligence bonus, 0 otherwise', () => {
+  describe('getEmpoweredEvocationIntModifier', () => {
+    it('returns exact-name Intelligence bonus, 0 otherwise', () => {
       expect(getEmpoweredEvocationIntModifier({ abilities: [{ name: 'Intelligence', bonus: 3 }] })).toBe(3)
       expect(getEmpoweredEvocationIntModifier({ abilities: [{ name: 'intelligence', bonus: 5 }] })).toBe(0)
       expect(getEmpoweredEvocationIntModifier({ abilities: [{ name: 'Strength', bonus: 3 }, { name: 'Wisdom', bonus: 1 }] })).toBe(0)
@@ -383,14 +359,6 @@ describe('postCastRiderService', () => {
   describe('bewitching lane (2024 Warlock, CLA-037)', () => {
     const baseSpell = { name: 'Charm Person', school: 'enchantment', level: 1, casting_time: '1 action' }
     const bewitchStats = () => ({ automation: { passives: [{ type: 'bewitching_magic', name: 'Bewitching Magic', casting_time: 'passive' }] } })
-
-    it('getBewitchingMagicFeatures filters type by identity', () => {
-      const feature = bewitchStats().automation.passives[0]
-      const noise = { type: 'soulstitch_spells', name: 'Soulstitch Spells' }
-      const result = getBewitchingMagicFeatures({ automation: { passives: [noise, feature] } })
-      expect(result).toHaveLength(1)
-      expect(result[0]).toBe(feature)
-    })
 
     it('gates out school, slot-less cast, casting-time rejects, and no-features before dispatch', async () => {
       const ps = bewitchStats()

@@ -1,45 +1,50 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // CLA-396 regression (rules-root lane): playerStats.saveProficiencies MUST be
-// written unconditionally at rules.js:518 from allFeatures. Pre-fix (commit
-// a045ae523^), the writer sat inside the `if (featFeatures.length > 0)` block,
-// so zero-feat characters silently lost every feature-based save grant
-// (e.g. Gloom Stalker Iron Mind WIS). Manifest row CLA-396: expectedBehavior =
-// "saveProficiencies computed unconditionally from allFeatures ... feats:[]."
+// written unconditionally at rules.js:520 from allFeatures, AFTER applyFeatBuffs
+// (:514). Pre-fix (commit a045ae523^), the writer sat inside the
+// `if (featFeatures.length > 0)` block, so zero-feat characters silently lost
+// every feature-based save grant (e.g. Gloom Stalker Iron Mind WIS). Manifest
+// row CLA-396: "saveProficiencies computed unconditionally from allFeatures
+// ... feats:[]".
 //
 // OWNERSHIP BOUNDARIES (cite, never re-run):
 //   • getAllSaveProficiencies transform bytes (null→all-six quirk, auto_reroll
-//     all-saves, primary→fallback chain, normalization, Set dedup/order) are
-//     owned by automationService.modifiers.test.js (#973 lane, file:17-18).
-//     NOTE: that header's claim that THIS file mocks getAllSaveProficiencies is
-//     STALE — this lane deliberately runs the REAL getAllSaveProficiencies via
-//     the automationService partial-mock spread below; only the six collector
-//     siblings are stubbed. If it were stubbed here, CLA-396 would be untestable.
+//     all-saves, primary→fallback chain, normalization, Set dedup/order,
+//     empty-list → []) are owned by automationService.modifiers.test.js (#973
+//     lane, its :88-109). This lane deliberately runs the REAL transform via
+//     the automationService partial-mock spread below — only the six collector
+//     siblings are stubbed; stubbing the transform here would make CLA-396
+//     untestable.
+//   • Zero-grant control (key present as [] for zero-feat characters): the
+//     rules.getPlayerStats.test.js golden censuses pin saveProficiencies: []
+//     via toStrictEqual — a re-gated writer drops the key and the goldens fail;
+//     the [] transform itself is pinned by the modifiers lane. No third test
+//     here re-runs that combination.
 //   • proficiencyUtils merge internals: proficiencyUtils lanes (utility owners).
 //   • skill-grant wiring at rules-root: rules-proficiencies.implementsOfMercy.test.js
 //     (#1440 lane; its mock-factory-completeness lesson applied here: the
-//     dataLoader factory now supplies getCachedBackgroundData, consumed by
-//     rules-proficiencies.js:77/:98 inside try/catch — previously a missing
-//     export masked as a silent catch path).
+//     dataLoader factory supplies getCachedBackgroundData, consumed by
+//     rules-proficiencies.js inside try/catch — a missing export masks as a
+//     silent catch path).
 //   • PB save-bonus tiers: abilityCalc2024 lanes (this fixture's ability mocks
 //     are pass-through rows, not save math).
 //
-// FIXTURE-MASKING SELF-CHECK: class mock grants only STR/DEX saving throws;
-// the saves under test (Wisdom via Iron Mind, Constitution via Resilient) are
-// NEVER pre-granted — the strict pins below cannot be satisfied by a fixture
-// that shadows the grant. saveProficiencies is deliberately ABSENT from the
-// input summary (cloneDeep copy) so the pin proves the writer, not the input.
+// FIXTURE-MASKING SELF-CHECK: the 2024 class mock grants only STR/DEX saving
+// throws; the saves under test (Wisdom via Iron Mind, Constitution via
+// Resilient) are NEVER pre-granted — the strict pins cannot be satisfied by a
+// fixture that shadows the grant. saveProficiencies is deliberately ABSENT
+// from the input summary (cloneDeep copy) so the pins prove the writer, not
+// the input. ironMind's fallbackTypes stay unused because primary WIS is free —
+// exact ['Wisdom'] proves no fallback spill.
 //
 // QUIRK SCAN (reported, not fixed — source is read-only in this lane):
-//   • rules-initiative.js:8-9 unguarded deref: `abilities.find(DEX).bonus`
-//     throws TypeError if getAbilities returns []. The 5e abilityCalc mock
-//     therefore returns FULL six-ability rows here (the old [] stub made any
-//     5e-root lane un-runnable). Golden unguarded-deref, console untouched.
+//   • rules-initiative.js:17-18 unguarded deref: `abilities.find(DEX).bonus`
+//     throws TypeError when the Dexterity row is missing (the :13-16 apex guard
+//     covers only a null playerStats). The abilityCalc mocks therefore return
+//     FULL six-ability rows. Golden unguarded-deref, console untouched.
 //   • getAllSaveProficiencies returns ONLY feature-derived grants: mocked class
 //     saving_throw_proficiencies ['Strength','Dexterity'] never bleed into the
-//     output — pinned by exact arrays in every test.
-//   • normalization ('STR'→'Strength') + fallback chain: modifiers lane owns;
-//     ironMind's fallbackTypes stay unused here because primary WIS is free —
-//     exact ['Wisdom'] proves no fallback spill.
+//     output — pinned by the exact arrays below.
 // NO-CLOCK: pure static aggregation, zero timers, zero network, deterministic.
 import { describe, it, expect, vi } from 'vitest'
 import rules from './rules.js'
@@ -62,8 +67,9 @@ vi.mock('./core/attackCalc.js', () => ({
   getAttacks: vi.fn(() => []),
 }))
 
-// 5e lane must traverse computeInitiative (rules-initiative.js:8-9 unguarded
-// DEX deref) — provide the full six-ability roster, values distinguishable.
+// rules.js statically imports both ruleset twins; the FULL six-ability roster
+// satisfies computeInitiative's unguarded DEX deref (rules-initiative.js:17-18)
+// in any lane traversing it. Values distinguishable from the 2024 twin.
 vi.mock('./core/abilityCalc.js', () => ({
   getAbilities: vi.fn(() => [
     { name: 'Strength', bonus: 2, totalScore: 14 },
@@ -317,21 +323,9 @@ describe('CLA-396 saveProficiencies not feat-gated', () => {
 
     // Order seam (#1441 form): subclass specialActions enter allFeatures at
     // getActions; feat features push later via addFeatFeatures; the single
-    // writer runs AFTER applyFeatBuffs (rules.js:512→518). Set insertion order
+    // writer runs AFTER applyFeatBuffs (rules.js:514→520). Set insertion order
     // pins all three — hoisting the writer above applyFeatBuffs yields
-    // ['Wisdom'] and fails here, while zero-feat rows pin the removed gate.
+    // ['Wisdom'] and fails here, while the zero-feat row pins the removed gate.
     expect(result.saveProficiencies).toStrictEqual(['Wisdom', 'Constitution'])
-  })
-
-  it('zero-grant 5e character yields an empty array on the unconditional writer', async () => {
-    const result = await getStats(makeSummary({
-      rules: '5e',
-      class: { name: 'Fighter', subclass: { name: 'Champion' } },
-      feats: [],
-    }))
-
-    // Control row: writer executes with no save_proficiency features in play —
-    // key present as [] (not undefined, not the null→all-six default).
-    expect(result.saveProficiencies).toStrictEqual([])
   })
 })

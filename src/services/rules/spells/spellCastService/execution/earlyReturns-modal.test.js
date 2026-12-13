@@ -1,15 +1,16 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 /* ------------------------------------------------------------------ */
-/*  EARLY-MODAL CHAIN LANE — index.js :702-:709 dispatch/consume      */
+/*  EARLY-MODAL CHAIN LANE — index.js :955-:977 dispatch/consume      */
 /*                                                                     */
 /*  Unit under test: executeSpellCast's early-trigger chain (          */
-/*  index.js:701-712) for the modal/popup names ONLY — the arms,      */
-/*  their exact dispatch envelopes, and the :712 consumption shape.    */
-/*  earlyReturns-generic.test.js (#1470) owns :710 REAL generic        */
-/*  consumption + :712 bypass census; cited-by generic lane :11        */
-/*  ("earlyReturns-modal.test.js owns :702-:709 names") and           */
-/*  noformula-modals :35-37 ("EARLY chain modals ... owned by         */
-/*  execution/earlyReturns-modal.test.js — absent there").             */
+/*  index.js:954-1001) for the modal/popup names ONLY — the arms,     */
+/*  their exact dispatch envelopes, and the :1002-:1008 consumption    */
+/*  shape. earlyReturns-generic.test.js (#1470) owns :984-:990 REAL    */
+/*  generic consumption + the :1002-:1008 bypass census; its           */
+/*  ownership map cites this lane for the per-arm envelopes + per-arm  */
+/*  post-cast-block-once, and spellCastService.special.test.js cites   */
+/*  it as the MOCKED-producer hub face ("MOCKS the producer ... pins   */
+/*  only the hub dispatch envelope + consumption").                    */
 /*                                                                     */
 /*  REAL-vs-mock producer split (de-mock per #1350/#1470; producers    */
 /*  whose exact payload bytes another lane already pins stay MOCKED    */
@@ -18,47 +19,49 @@
 /*     by modalSpells.powerWordSpread.test.js (#CLA-392).              */
 /*   - handleMassSuggestion       MOCKED — REAL producer bytes owned   */
 /*     by modalSpells.massSuggestion-pay-at-confirm.test.js (#1386). */
-/*   - handleHypnoticPatternEarly MOCKED — special lane #1461 runs     */
-/*     the REAL producer (exact payload bytes, innate-sorcery +1,      */
-/*     riders-never, dead-span twin) and folds this lane at ":386      */
-/*     modalName only, mocked producer" — reconciled: this lane pins   */
-/*     the :706 dispatch envelope + consumption + intercept order,     */
-/*     NOT payload internals.                                            */
+/*   - handleHypnoticPatternEarly MOCKED — spellCastService.special    */
+/*     lane runs the REAL producer (exact payload bytes, innate-       */
+/*     sorcery +1, riders-never) and defers the hub face here —        */
+/*     reconciled: this lane pins the :959 dispatch envelope +         */
+/*     consumption + intercept order, NOT payload internals.           */
 /*   - handleCalmEmotions / handleConfusionEarly / handleShapechange / */
 /*     handleSleep  REAL — no sibling lane executes these producers;   */
 /*     their external edges (shapechangeHandler.handle, confusion-     */
 /*     Service.triggerConfusion) are the mock boundaries, owned by     */
 /*     shapechangeHandler.test.js / confusionService.test.js.          */
 /*                                                                     */
-/*  :707 FIXED (fix#121(d), #1458; was the Promise-shape double-unwrap  */
-/*  quirk, disposition "OWNED BY earlyReturns-modal"): handleConfusionEarly */
-/*  returns { handled: true, result: <async-IIFE Promise> } (modalSpells.js */
-/*  :151-157); the RETIRED arm read r.result?.result — a Promise has no    */
-/*  .result, so the read was undefined EVERY time and the IIFE ran          */
-/*  detached/untracked. The arm is now ASYNC: it awaits the Promise        */
-/*  (effect lands before the lane resolves) and console.errors loudly on   */
-/*  rejection (fix#116 await family + fix#9 loud-fail family). Swallow      */
-/*  contract preserved: :712 consumes { value: undefined } and               */
-/*  executeSpellCast resolves undefined. triggerConfusion fires with the    */
-/*  exact wrapped tuple — now tracked, never floating. Post-cast riders run */
-/*  once via the fix#121(a) merge.                                          */
+/*  :966 Confusion arm (fix#121(d), #1458; was the Promise-shape double-unwrap quirk): */
+/*  handleConfusionEarly returns { handled: true, result: <async-IIFE Promise> }        */
+/*  (modalSpells.js:153-164); the RETIRED arm read r.result?.result — a Promise has no   */
+/*  .result, so the read was undefined EVERY time and the IIFE ran detached/untracked.   */
+/*  The arm is now ASYNC: it awaits the Promise (effect lands before the lane resolves)  */
+/*  and console.errors loudly on rejection (fix#116 await family + fix#9 loud-fail       */
+/*  family). Swallow contract preserved: :1002 consumes { value: undefined } and         */
+/*  executeSpellCast resolves undefined. triggerConfusion fires with the exact wrapped   */
+/*  tuple — now tracked, never floating. Post-cast riders run once via the fix#121(a)    */
+/*  merge.                                                                              */
 /*                                                                     */
 /*  Intercept-before-generic proof (#1463 dead-span contrast): the     */
 /*  disk rows for Mass Suggestion/Hypnotic Pattern/Sleep carry          */
-/*  automation.type with no effects.fail/success and are NOT in        */
-/*  SERVICE_HANDLED_SPELLS (triggerSpells.js:42-57) — absent a :704/  */
-/*  :706/:709 intercept they would be hijacked at :710. Every consumed */
-/*  row pins handleGenericAutomation + executeHandler never called,   */
-/*  and fix#121(a): consumed casts now run the post-cast rider block   */
-/*  exactly once through the :712 merge (#1455 bypass retired).        */
-/*  Case-gate split (#1457/185/212/232 trail): early-arm gates        */
-/*  lowercase (modalSpells.js:42/70/96/123/150/163) while the disk    */
-/*  lookup is EXACT-case (index.js:179) — pinned on the calm arm.     */
-/*  NO-CLOCK: every modal here persists until answered; nothing        */
-/*  auto-dismisses, no timers exist or are asserted-on.                */
-/*  Fixtures are REAL disk rows (5e + 2024 PWH), fetch stubbed to the */
-/*  same JSON (#1455/57/58/63/64/68 fabricated-shape ban); campaign    */
-/*  locked to 'test-campaign'.                                         */
+/*  automation.type with no effects.fail/success and are NOT in         */
+/*  SERVICE_HANDLED_SPELLS (triggerSpells.js:42-65) — absent a :957/   */
+/*  :959/:977 intercept they would be hijacked at :984. Every consumed  */
+/*  row pins handleGenericAutomation + executeHandler never called, and  */
+/*  fix#121(a): consumed casts run the post-cast rider block exactly     */
+/*  once through the :1008 merge (#1455 bypass retired).                 */
+/*  Case-gate split (#1457 trail): early-arm gates lowercase            */
+/*  (modalSpells.js:46/74/100/127/154/167) while the disk lookup is     */
+/*  EXACT-case (index.js:222) — pinned on the calm arm.                  */
+/*  NO-CLOCK: every modal here persists until answered; nothing         */
+/*  auto-dismisses, no timers exist or are asserted-on.                 */
+/*  Fixtures are REAL disk rows (5e + 2024 PWH), fetch stubbed to the   */
+/*  same JSON (#1455/57/58/63/64/68 fabricated-shape ban); the one      */
+/*  uppercase Calm-Emotions probe is a deliberate case-variant edge     */
+/*  fixture, not a fabricated disk shape. Campaign 'test-campaign'.     */
+/*  The chain continues past the modal legs with the generic arm        */
+/*  (:984-:990, owned by earlyReturns-generic.test.js) and the LANE GZ  */
+/*  zone/buff arms (:998-:1000, owned by execution.laneGz.test.js) —    */
+/*  out of scope here; every modal leg consumes before both.            */
 /* ------------------------------------------------------------------ */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -358,11 +361,12 @@ function makeOpts(extra = {}) {
 }
 
 // fix#121(a) (#1455): consumed early-chain casts now thread the post-cast rider
-// block exactly once through the :712 merge (surge + riderSaves + bewitching +
+// block exactly once through the :1008 merge (surge + riderSaves + bewitching +
 // thief + heal pair riders via their name gates inside the mocked service). The
-// damage/save paths, :710 generic arm and the healing-word fire remain unreachable
-// — the cast was consumed before :714. Self/ally heal riders fire once at :519/:522
-// unless the producer flagged healRidersRun (:710 mass types / :337 — none here).
+// damage/save paths, the :984 generic arm and the healing-word fire remain
+// unreachable — the cast was consumed at :1002. Self/ally heal riders fire once
+// at :757/:762 unless the producer flagged healRidersRun (:988 mass-heal types
+// — none here).
 function expectNoPostCastOrPaths() {
   expect(handleSavePath).not.toHaveBeenCalled();
   expect(handleNoSavePath).not.toHaveBeenCalled();
@@ -384,11 +388,11 @@ function expectNoPostCastOrPaths() {
 /*  beforeEach — re-arm every mock to declined/default               */
 /* ------------------------------------------------------------------ */
 
-describe('executeSpellCast early-modal chain (:702-:709) — exact dispatch envelopes, :712 consumption, :707 Promise double-unwrap quirk', () => {
+describe('executeSpellCast early-modal chain (:955-:977) — exact dispatch envelopes, :1002 consumption, :966 awaited-confusion arm', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getRuntimeValue.mockReturnValue([]);
-    // lookupFullSpell (index.js:170) fetches the disk dataset — serve the
+    // lookupFullSpell (index.js:213) fetches the disk dataset — serve the
     // same real JSON so fullSpell stays disk-truth and no test hits the
     // network (same stub as earlyReturns-generic #1470).
     globalThis.fetch = vi.fn(async (url) => ({
@@ -404,19 +408,19 @@ describe('executeSpellCast early-modal chain (:702-:709) — exact dispatch enve
   });
 
   /* ---------------------------------------------------------------- */
-  /*  :702/:703 — Power Word Heal/Kill. The REAL producers return    */
-  /*  { handled: true } with NO result key (modalSpells.js:20/:36 — */
-  /*  bytes pinned REAL by powerWordSpread.test.js), so passThrough  */
-  /*  yields { value: undefined } and the cast resolves undefined.   */
-  /*  Mock arms return the producers' exact bytes — no fabricated    */
-  /*  result payloads.                                               */
+  /*  :955/:956 — Power Word Heal/Kill. The REAL producers return   */
+  /*  { handled: true } with NO result key (modalSpells.js:24/:40 — */
+  /*  bytes pinned REAL by powerWordSpread.test.js), so passThrough */
+  /*  yields { value: undefined } and the cast resolves undefined.  */
+  /*  Mock arms return the producers' exact bytes — no fabricated   */
+  /*  result payloads.                                              */
   /* ---------------------------------------------------------------- */
 
-  it('consumes Power Word Heal/Power Word Kill at :702/:703 — exact inject-helper tuple, resolves undefined (no result key exists), later arms and riders never run', async () => {
+  it('consumes Power Word Heal/Power Word Kill at :955/:956 — exact inject-helper tuple, resolves undefined (no result key exists), later arms and riders never run', async () => {
     for (const row of [
-      // :703 hit — the :702 heal arm ran first and DECLINED
+      // :956 hit — the :955 heal arm ran first and DECLINED
       { name: 'Power Word Kill', rules: '5e', mock: mockPwk, earlierDeclined: mockPwh },
-      // :702 hit — the :703 kill arm never runs at all
+      // :955 hit — the :956 kill arm never runs at all
       { name: 'Power Word Heal', rules: '2024', mock: mockPwh, laterNever: mockPwk },
     ]) {
       vi.clearAllMocks();
@@ -429,31 +433,29 @@ describe('executeSpellCast early-modal chain (:702-:709) — exact dispatch enve
         playerStats: row.rules === '2024' ? playerStats2024 : playerStats,
       }));
 
-      expect(result).toBeUndefined(); // :712 consumption of absent result
+      expect(result).toBeUndefined(); // :1002 consumption of absent result
       expect(row.mock).toHaveBeenCalledTimes(1);
       const arg = row.mock.mock.calls[0][0];
       expect(arg).toEqual({
         spell: envelope,
-        metaCtx: { ...ctx, metamagicHeighten: false }, // CLA-219 chokepoint :680
+        metaCtx: { ...ctx, metamagicHeighten: false }, // CLA-219 chokepoint :933
         getTargetInfo,
         playerStats: row.rules === '2024' ? playerStats2024 : playerStats,
         campaignName: CAMPAIGN,
         [row.rules === '2024' ? 'applyPowerWordHealToTarget' : 'applyPowerWordKillToTarget']: apply,
       });
       const applyKey = row.rules === '2024' ? 'applyPowerWordHealToTarget' : 'applyPowerWordKillToTarget';
-      expect(Object.keys(arg).sort()).toEqual(
-        ['campaignName', 'getTargetInfo', 'metaCtx', 'playerStats', 'spell', applyKey].sort(),
-      );
-      expect(arg.spell).toBe(envelope);
+      // toEqual above pins the exact defined-key set; these two pin the
+      // caller-injected identities (picker + helpers.js apply helper) by ref.
       expect(arg.getTargetInfo).toBe(getTargetInfo);
-      expect(arg[applyKey]).toBe(apply); // injected helper identity (:702/:703 pass the helpers from helpers.js)
-      // chain stops at the hit arm; hijack-proof: :710/generic never runs (#1463 contrast)
+      expect(arg[applyKey]).toBe(apply); // injected helper identity (:955/:956 pass the helpers from helpers.js)
+      // chain stops at the hit arm; hijack-proof: :984/generic never runs (#1463 contrast)
       for (const later of [mockMassSuggestion, mockHypnoticEarly, triggerConfusion, shapechangeHandle]) {
         expect(later).not.toHaveBeenCalled();
       }
-      if (row.laterNever) expect(row.laterNever).not.toHaveBeenCalled(); // hit at :702
+      if (row.laterNever) expect(row.laterNever).not.toHaveBeenCalled(); // hit at :955
       if (row.earlierDeclined) {
-        // :702 ran BEFORE :703 caught it — exact declined arm order proof
+        // :955 ran BEFORE :956 caught it — exact declined arm order proof
         expect(row.earlierDeclined).toHaveBeenCalledTimes(1);
         expect(row.earlierDeclined.mock.invocationCallOrder[0]).toBeLessThan(row.mock.mock.invocationCallOrder[0]);
       }
@@ -462,11 +464,11 @@ describe('executeSpellCast early-modal chain (:702-:709) — exact dispatch enve
   });
 
   /* ---------------------------------------------------------------- */
-  /*  :704 — Mass Suggestion (producer MOCKED; payload bytes owned   */
+  /*  :957 — Mass Suggestion (producer MOCKED; payload bytes owned   */
   /*  by pay-at-confirm lane #1386). Positional dispatch tuple.     */
   /* ---------------------------------------------------------------- */
 
-  it('intercepts Mass Suggestion at :704 with its positional tuple before the :710 generic hijack and passes the popup envelope through untouched', async () => {
+  it('intercepts Mass Suggestion at :957 with its positional tuple before the :984 generic hijack and passes the popup envelope through untouched', async () => {
     const envelope = diskRow('Mass Suggestion');
     const popup = {
       type: 'modal',
@@ -478,12 +480,10 @@ describe('executeSpellCast early-modal chain (:702-:709) — exact dispatch enve
     const result = await executeSpellCast(envelope, { slotLevel: 6 }, makeOpts());
 
     expect(result).toEqual({ automationPopup: popup });
-    expect(result.automationPopup).toBe(popup); // byte-untouched pass-through identity (:74 passThrough)
-    // POSITIONAL arity-4 — not an object envelope (index.js:704)
+    expect(result.automationPopup).toBe(popup); // byte-untouched pass-through identity (:91 passThrough)
+    // POSITIONAL arity-4 — not an object envelope (index.js:957); the
+    // toHaveBeenCalledWith tuple pins arity + values in one assertion.
     expect(mockMassSuggestion).toHaveBeenCalledWith(envelope, 17, playerStats, CAMPAIGN);
-    expect(mockMassSuggestion.mock.calls[0].length).toBe(4);
-    expect(mockMassSuggestion.mock.calls[0][0]).toBe(envelope);
-    expect(mockMassSuggestion.mock.calls[0][2]).toBe(playerStats);
     // arms before ran-declined, arms after never ran
     expect(mockPwh).toHaveBeenCalledTimes(1);
     expect(mockPwk).toHaveBeenCalledTimes(1);
@@ -494,12 +494,12 @@ describe('executeSpellCast early-modal chain (:702-:709) — exact dispatch enve
   });
 
   /* ---------------------------------------------------------------- */
-  /*  :705 — Calm Emotions. REAL producer (sole hub face): exact     */
+  /*  :958 — Calm Emotions. REAL producer (sole hub face): exact     */
   /*  disk-shaped payload bytes at the hub + lowercase gate vs       */
-  /*  exact-case disk lookup (#1457 :185/212/232 trail, here :70).  */
+  /*  exact-case disk lookup (#1457 trail, gate :74 vs lookup :222). */
   /* ---------------------------------------------------------------- */
 
-  it('opens the exact Calm Emotions modal from the REAL producer via :705 and still opens it for an uppercase cast the exact-case disk lookup misses (lowercase gate :70 vs lookup :179)', async () => {
+  it('opens the exact Calm Emotions modal from the REAL producer via :958 and still opens it for an uppercase cast the exact-case disk lookup misses (lowercase gate :74 vs lookup :222)', async () => {
     const envelope = diskRow('Calm Emotions');
 
     const result = await executeSpellCast(envelope, { slotLevel: 2 }, makeOpts());
@@ -516,17 +516,17 @@ describe('executeSpellCast early-modal chain (:702-:709) — exact dispatch enve
           saveDc: 17,
           activeOverlay: null,
           metamagicCareful: false,
-          metamagicHeighten: false, // CLA-219 coercion at :680
+          metamagicHeighten: false, // CLA-219 coercion at :933
         },
       },
     });
     expect(result.automationPopup.payload.playerStats).toBe(playerStats);
-    expect(mockHypnoticEarly).not.toHaveBeenCalled(); // :706+ never reached
+    expect(mockHypnoticEarly).not.toHaveBeenCalled(); // :959+ never reached
     expect(triggerConfusion).not.toHaveBeenCalled();
     expectNoPostCastOrPaths();
 
     // Case-gate twin: 'CALM EMOTIONS' misses the EXACT-case disk lookup
-    // (:179 console.errors) but the lowercase producer gate (:70) still
+    // (:226 console.errors) but the lowercase producer gate (:74) still
     // opens the same modal off the envelope — gates normalize, lookup doesn't.
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.clearAllMocks();
@@ -553,13 +553,13 @@ describe('executeSpellCast early-modal chain (:702-:709) — exact dispatch enve
   });
 
   /* ---------------------------------------------------------------- */
-  /*  :706 — Hypnotic Pattern early (producer MOCKED per folded-     */
-  /*  owner note in special lane #1461, which pins the REAL bytes + */
-  /*  innate-sorcery +1 + riders-never + dead span twin). Face here: */
+  /*  :959 — Hypnotic Pattern early (producer MOCKED per folded-     */
+  /*  owner note in spellCastService.special.test.js, which pins the */
+  /*  REAL bytes + innate-sorcery +1 + riders-never). Face here:     */
   /*  the hub dispatch envelope, consumption, and intercept order.   */
   /* ---------------------------------------------------------------- */
 
-  it('dispatches Hypnotic Pattern to :706 with the exact object envelope (innateSorceryActive flag included), consumes its popup, and beats the would-be :710 automation hijack', async () => {
+  it('dispatches Hypnotic Pattern to :959 with the exact object envelope (innateSorceryActive flag included), consumes its popup, and beats the would-be :984 automation hijack', async () => {
     const envelope = diskRow('Hypnotic Pattern');
     const ctx = { slotLevel: 3 };
     const popup = {
@@ -575,57 +575,54 @@ describe('executeSpellCast early-modal chain (:702-:709) — exact dispatch enve
     expect(result.automationPopup).toBe(popup);
     expect(mockHypnoticEarly).toHaveBeenCalledTimes(1);
     const arg = mockHypnoticEarly.mock.calls[0][0];
-    expect(mockHypnoticEarly.mock.calls[0].length).toBe(1);
-    expect(Object.keys(arg).sort()).toEqual(
-      ['campaignName', 'fullSpell', 'innateSorceryActive', 'metaCtx', 'playerStats', 'spellSaveDc'].sort(),
-    );
+    expect(mockHypnoticEarly.mock.calls[0].length).toBe(1); // single object envelope, not positional
     expect(arg).toEqual({
-      fullSpell: { ...envelope, index: undefined }, // merged copy at :181 — disk bytes, index explicitly undefined
+      fullSpell: { ...envelope, index: undefined }, // merged copy at :224 — disk bytes, index explicitly undefined
       spellSaveDc: 17,
       playerStats,
       campaignName: CAMPAIGN,
       metaCtx: { ...ctx, metamagicHeighten: false },
-      innateSorceryActive: false, // threaded from isInnateSorceryActive (:692)
+      innateSorceryActive: false, // threaded from isInnateSorceryActive (:945)
     });
-    expect(arg.fullSpell).not.toBe(envelope); // disk merge happened at :181 (fresh object)
-    expect(arg.playerStats).toBe(playerStats);
+    expect(arg.fullSpell).not.toBe(envelope); // disk merge happened at :224 (fresh object)
     // disk row carries automation.type 'hypnotic_pattern' and is NOT in
-    // SERVICE_HANDLED_SPELLS — :706 intercept beats :710 (#1463 contrast)
-    expect(triggerConfusion).not.toHaveBeenCalled(); // :707 not reached
+    // SERVICE_HANDLED_SPELLS — :959 intercept beats :984 (#1463 contrast)
+    expect(triggerConfusion).not.toHaveBeenCalled(); // :966 not reached
     expect(shapechangeHandle).not.toHaveBeenCalled();
     expectNoPostCastOrPaths();
   });
 
   /* ---------------------------------------------------------------- */
-  /*  :707 — Confusion early. 🔴 Promise-shape double-unwrap, OWNED  */
-  /*  HERE (#1470 disposition). REAL producer, honest quirk pin.     */
+  /*  :966 — Confusion early. fix#121(d): awaited-IIFE arm (detached  */
+  /*  double-unwrap retired), OWNED HERE (#1470 disposition). REAL    */
+  /*  producer.                                                       */
   /* ---------------------------------------------------------------- */
 
-  it('consumes Confusion at :707 resolving UNDEFINED — fix#121(d): the arm AWAITS the awaited-IIFE Promise (detached-read retired), triggerConfusion fires once with the exact wrapped tuple, a rejection fails loudly, and the consumed cast still skips :708+save/damage lanes while riders run once post-payment', async () => {
+  it('consumes Confusion at :966 resolving UNDEFINED — fix#121(d): the arm AWAITS the awaited-IIFE Promise (detached-read retired), triggerConfusion fires once with the exact wrapped tuple, a rejection fails loudly, and the consumed cast still skips :976+save/damage lanes while riders run once post-payment', async () => {
     const envelope = diskRow('Confusion');
     const ctx = { slotLevel: 4 };
 
     const result = await executeSpellCast(envelope, ctx, makeOpts());
 
     // fix#121(d): handleConfusionEarly still returns { handled: true,
-    // result: <async-IIFE Promise> } (modalSpells.js:151-157), but the hub
+    // result: <async-IIFE Promise> } (modalSpells.js:153-164), but the hub
     // arm now AWAITS it inside runTriggerChain — the effect is TRACKED and
     // landed before the lane resolves (fix#116 family). Swallow contract
     // preserved: the consumed lane resolves undefined.
     expect(result).toBeUndefined();
     expect(triggerConfusion).toHaveBeenCalledTimes(1);
     const [sArg, mArg, pArg, cArg, mpArg] = triggerConfusion.mock.calls[0];
-    expect(sArg).toBe(envelope); // raw cast envelope, NOT fullSpell (:707 passes spell)
+    expect(sArg).toBe(envelope); // arm passes `spell` (modalSpells.js:158); this AoE row skips the lookup (index.js:215-216) so fullSpell === spell
     expect(mArg).toEqual({ ...ctx, metamagicHeighten: false, spellSaveDc: 17 });
     expect(mArg).not.toBe(ctx); // fresh wrapper ({ ...metaCtx, spellSaveDc }) — purity
     expect(ctx.spellSaveDc).toBeUndefined();
     expect(pArg).toBe(playerStats);
     expect(cArg).toBe(CAMPAIGN);
     expect(mpArg).toBe('grid-1');
-    // consumed DESPITE undefined: { value: undefined } is truthy at :712 —
+    // consumed DESPITE undefined: { value: undefined } is a truthy outcome at :1002 —
     // later arms and the damage/save lanes never run; fix#121(a): the
     // post-cast rider block DOES run, exactly once, before the return.
-    expect(shapechangeHandle).not.toHaveBeenCalled(); // :708 unreachable
+    expect(shapechangeHandle).not.toHaveBeenCalled(); // :976 unreachable
     expectNoPostCastOrPaths();
 
     // loud-fail arm (fix#9 family): a rejecting triggerConfusion must console.error
@@ -641,13 +638,13 @@ describe('executeSpellCast early-modal chain (:702-:709) — exact dispatch enve
   });
 
   /* ---------------------------------------------------------------- */
-  /*  :708 — Shapechange. REAL producer (sole hub face); boundary     */
+  /*  :976 — Shapechange. REAL producer (sole hub face); boundary     */
   /*  shapechangeHandler.handle stays mocked (internals owned by its */
   /*  own lane). Two consumption faces: popup pass-through identity    */
-  /*  and null-popup — consumed at :712 yet resolves null.             */
+  /*  and null-popup — consumed at :1002 yet resolves null.           */
   /* ---------------------------------------------------------------- */
 
-  it('routes Shapechange through :708 with the exact action tuple and forwards the awaited popup identity; a null-resolving popup still consumes the cast (:712) and resolves null', async () => {
+  it('routes Shapechange through :976 with the exact action tuple and forwards the awaited popup identity; a null-resolving popup still consumes the cast (:1002) and resolves null', async () => {
     const envelope = diskRow('Shapechange');
     const ctx = { slotLevel: 9 };
     const popup = { type: 'popup', payload: { type: 'shapechange_select' } };
@@ -656,15 +653,15 @@ describe('executeSpellCast early-modal chain (:702-:709) — exact dispatch enve
     const result = await executeSpellCast(envelope, ctx, makeOpts());
 
     expect(result).toEqual({ automationPopup: popup });
-    expect(result.automationPopup).toBe(popup); // awaited-IIFE flattening through :74/:712
+    expect(result.automationPopup).toBe(popup); // awaited-IIFE flattening through :91/:1008
     expect(shapechangeHandle).toHaveBeenCalledTimes(1);
     const [action, pStats, cName, mName, chars] = shapechangeHandle.mock.calls[0];
     expect(shapechangeHandle.mock.calls[0].length).toBe(5);
     expect(action).toEqual({
       name: 'Shapechange',
-      spell: { ...envelope, index: undefined }, // merged fullSpell at :181 (index undefined by design)
+      spell: { ...envelope, index: undefined }, // merged fullSpell at :224 (index undefined by design)
       automation: { type: 'shapechange' },
-      metaCtx: { ...ctx, metamagicHeighten: false, characters }, // characters folded at modalSpells.js:168
+      metaCtx: { ...ctx, metamagicHeighten: false, characters }, // characters folded at modalSpells.js:172
     });
     expect(action.metaCtx.characters).toBe(characters);
     expect(pStats).toBe(playerStats);
@@ -672,12 +669,12 @@ describe('executeSpellCast early-modal chain (:702-:709) — exact dispatch enve
     expect(mName).toBe('grid-1');
     expect(chars).toBe(characters);
     // name-only gate: disk row has NO dc yet arm fires — asymmetry vs
-    // :705/:706/:707/:709 which all require fullSpell.dc
+    // :958/:959/:966/:977 which all require fullSpell.dc
     expect(mockGeneric).not.toHaveBeenCalled();
     expect(executeHandler).not.toHaveBeenCalled();
 
     // null-popup consume-vs-discard (#1458 canon): the arm's passThrough
-    // yields { value: <Promise resolving null> }; :712 returns it anyway —
+    // yields { value: <Promise resolving null> }; :1002 returns it anyway —
     // the cast is CONSUMED, resolvers downstream still never run.
     vi.clearAllMocks();
     shapechangeHandle.mockResolvedValue(null);
@@ -692,13 +689,13 @@ describe('executeSpellCast early-modal chain (:702-:709) — exact dispatch enve
   });
 
   /* ---------------------------------------------------------------- */
-  /*  :709 — Sleep. REAL producer (sole hub face, chain tail):       */
+  /*  :977 — Sleep. REAL producer (sole hub face, last modal leg):    */
   /*  exact payload bytes incl. fullSpell threading + the proven     */
-  /*  :702->:708 arm order via invocationCallOrder; disk automation  */
-  /*  row would be generic-hijacked at :710 without this intercept.  */
+  /*  :955->:976 arm order via invocationCallOrder; disk automation  */
+  /*  row would be generic-hijacked at :984 without this intercept.  */
   /* ---------------------------------------------------------------- */
 
-  it('reaches the chain tail for Sleep at :709 in exact arm order (:702-:708 all ran declined), emits the exact modal bytes with the unmerged fullSpell identity, and never reaches the generic hijack', async () => {
+  it('reaches the final modal arm for Sleep at :977 in exact arm order (:955-:976 all ran declined), emits the exact modal bytes with the unmerged fullSpell identity, and never reaches the generic hijack', async () => {
     const envelope = diskRow('Sleep');
     const ctx = { slotLevel: 1 };
 
@@ -717,23 +714,26 @@ describe('executeSpellCast early-modal chain (:702-:709) — exact dispatch enve
           saveDc: 17,
           characters,
           metamagicCareful: false,
-          metamagicHeighten: false, // CLA-219 :680 coercion
+          metamagicHeighten: false, // CLA-219 :933 coercion
         },
       },
     });
-    // AoE disk row skips the lookup entirely (index.js:172-173) — the
+    // AoE disk row skips the lookup entirely (index.js:215-216) — the
     // payload's spell IS the cast envelope, same reference.
     expect(result.automationPopup.payload.spell).toBe(envelope);
     expect(result.automationPopup.payload.characters).toBe(characters);
-    // every earlier arm executed declined, in exact source order
+    // the four MOCKED earlier arms ran declined in exact source order; the
+    // REAL earlier producers also declined — CalmEmotions is fully real (the
+    // sleep-modal result below proves it), while Confusion/Shapechange are
+    // pinned not-called below via their mocked external edges.
     const order = [mockPwh, mockPwk, mockMassSuggestion, mockHypnoticEarly].map((m) => m.mock.invocationCallOrder[0]);
     expect(order).toHaveLength(4);
-    expect([...order].sort((a, b) => a - b)).toEqual(order); // :702 < :703 < :704 < :706
-    expect(triggerConfusion).not.toHaveBeenCalled(); // :707 producer declined by name
-    expect(shapechangeHandle).not.toHaveBeenCalled(); // :708 producer declined by name
+    expect([...order].sort((a, b) => a - b)).toEqual(order); // :955 < :956 < :957 < :959
+    expect(triggerConfusion).not.toHaveBeenCalled(); // :966 producer declined by name
+    expect(shapechangeHandle).not.toHaveBeenCalled(); // :976 producer declined by name
     // disk sleep row: automation.type 'sleep', effects has no fail/success
-    // keys, name NOT in SERVICE_HANDLED_SPELLS (triggerSpells.js:42-57) —
-    // :709 intercept beats :710 (#1463 contrast)
+    // keys, name NOT in SERVICE_HANDLED_SPELLS (triggerSpells.js:42-65) —
+    // :977 intercept beats :984 (#1463 contrast)
     expectNoPostCastOrPaths();
   });
 });

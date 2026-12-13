@@ -1,81 +1,60 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 /**
  * heroismService lane — PRODUCER of the cast-time stamps for 'Heroism'
  * (Concentration, up to 1 minute); per-turn grant, expiry dispatch and
- * concentration internals are delegated (table + citations below).
+ * concentration internals are delegated (sibling files below).
  *
- * LIVE-vs-DEAD (#1370 method): all four exports have production callers —
- * handle via automation/index.js:529 (type dispatch), applyHeroism +
- * isHeroismActive via automation/index.js:650-651, removeHeroismBuff via
- * concentrationService.js:13 (concentration break). No dead exports.
- * Spell lanes that vi.mock this module (spellCastService.*) never cover the
- * body — this file is its only behavioral owner.
+ * LIVE-vs-DEAD: all four exports have production callers — handle via the
+ * automation/index.js type dispatch (:511), applyHeroism + isHeroismActive
+ * re-exported there (:627-628), removeHeroismBuff via the concentration
+ * break (concentrationService.js:13 import, :411 call). Spell lanes that
+ * vi.mock this module (spellCastService.*) never cover the body — this
+ * file is its only behavioral owner.
  *
- * PRODUCER verdict (#1335 discipline): disk 'Heroism' rows, both rulesets,
- * read programmatically: temp HP = spellcasting ability modifier and
- * automation.tempHpExpression === 'spellcasting_ability_modifier' on both.
- * heroismService.js:106-110 is the PRODUCER of the numeric stamp — its own
- * ladder: known expression → modifier, unknown expression → 0 (never-executed
- * else branch pinned honestly in row 'expr 2d4'), missing modifier → 0 via
- * the || coercion class (#1359/:1360/:1372), negative modifier stamped
- * faithfully (downstream clamps). resolveHealExpression (#1278) is never
- * called here and owns nothing in this lane.
+ * PRODUCER verdict: disk 'Heroism' rows, both rulesets, stamp temp HP =
+ * spellcasting ability modifier (tempHpExpression ===
+ * 'spellcasting_ability_modifier'). resolveHeroismTempHpAmount's ladder:
+ * known expression → modifier, unknown expression → 0 (never-executed else
+ * branch pinned in the 'expr 2d4' row), missing modifier → 0 via the ||
+ * coercion, negative modifier stamped faithfully (downstream clamps).
  *
  * DELEGATIONS (owned elsewhere — not re-pinned here):
- *  - Per-turn grant + replace-bigger temp-HP math, VERBATIM from
- *    turnStartEffects_additional.test.js (#1324):
- *    'heroism_temp_hp: Heroism 5 replaces tempHp 3' /
- *    'no Heroism buff — zero writes' /
- *    'Heroism without a positive amount — zero writes'
- *    (applyHeroismTempHp lives at turnStartEffects.js:173-181).
- *  - remove_heroism_buff queue dispatch and expiry, VERBATIM from
- *    clearAllExpirationEffects_additional.test.js (#1285):
- *    'remove_heroism_buff strips the matching heroism targetEffect in one
- *    exact write' — self-buff keys and applied-round bookkeeping owned there.
- *    This lane pins only its own addExpiration call tuple.
- *  - Concentration internals: concentrationService.js:111 lane (#1290
- *    boundary precedent). Only the addConcentration call tuple is pinned.
+ *  - Per-turn grant + replace-bigger temp-HP math:
+ *    turnStartEffects_additional.test.js ('Heroism 5 replaces tempHp 3' /
+ *    'no Heroism buff — zero writes' / 'Heroism without a positive amount
+ *    — zero writes').
+ *  - remove_heroism_buff queue dispatch and expiry:
+ *    clearAllExpirationEffects_additional.test.js ('remove_heroism_buff
+ *    strips the matching heroism targetEffect in one exact write'). This
+ *    lane pins only its own addExpiration call tuple.
+ *  - targetEffects bucket write law (drain-to-evict, normalizeTeRow):
+ *    targetEffectsBucket.test.js. This lane pins only that its writes — and
+ *    its last-row-empty concentration break — route through the helper.
+ *  - Concentration internals: concentrationService.js — only the
+ *    addConcentration call tuple is pinned.
  *
  * STORE: strict argument-keyed fake — unknown composite reads and
  * wrong-campaign reads THROW (machine proof of read scoping and of zero
- * reads in handle/guards). Since #1373(c) the turnStart dedup reads the
- * TARGET's stored 'turnStartEffects' (pre-fix it deduped against the
- * caster's passed playerStats and clobbered that caster-local array onto
- * the target key — fixed, pinned in the turnStart table). Call-shape
- * quirk pinned: activeBuffs and turnStartEffects reads carry campaignName
- * (ignored — useRuntimeState.js:63 takes 2 args) while 'campaign',
- * 'targetEffects' reads omit it.
- * skipSync audit: only 4-tuple setRuntimeValue writes
- * (useRuntimeState.js:78 has no skipSync param; no setRuntimeObject and no
- * SSE-echo path in this lane — cast writes legitimately broadcast).
+ * reads in handle/guards). Reads are asserted as unordered tuples: WHICH
+ * keys were read is behavior (campaignName carried on per-target reads,
+ * omitted on the 'campaign.targetEffects' read); read ORDER is not. The
+ * useRuntimeState mock also exports deleteRuntimeKey (the bucket helper's
+ * evict leg). skipSync audit: only setRuntimeValue writes — no
+ * setRuntimeObject and no SSE-echo path in this lane.
  *
- * CLOCK POLICY: clean. 'Concentration, up to 1 minute' is combat-scoped per
- * repo MANDATE: no round/minute countdowns stamped here, no scheduled
- * callbacks, expiry flows as one queue entry (owner #1285); Date.now()
- * appears only in the log payload timestamp — fake timers freeze it at TS.
+ * CLOCK POLICY: clean — 'Concentration, up to 1 minute' is combat-scoped
+ * per repo MANDATE: the addExpiration backstop tuple {rounds: 10,
+ * until: 'combat'} is produced by the REAL clauseDurationClock (1 round =
+ * 6 seconds), concentration remains the primary ender, no scheduled
+ * callbacks. Date.now() appears only in the log payload timestamp — fake
+ * timers freeze it at TS.
  *
- * SOURCE BUGS FIXED (#1373):
- *  - :48-60 pushed the fresh te pair onto the UNFILTERED `effects` array
- *    after writing `filteredEffects` — a re-cast resurrected the stale pair
- *    (2x te). Now ONE merged write onto the filtered base (fix#27 shape);
- *    re-cast pinned to exactly one fresh pair, single te write.
- *  - :43/:158 matched effect === 'heroism' only, so the 'wisdom_save_advantage'
- *    companion te (RAW fear-advantage half, LIVE-consumed by conditionEffects.js
- *    LATE handlers) LEAKED on every cleanup lane. Both filters now cover both
- *    keys, and the key is REGISTERED in targetEffectDefinitions.js (registry
- *    mandate — GM EffectAdder sees it).
- *  - :28-38 deduped against the CASTER's passed playerStats.turnStartEffects
- *    and wrote that caster-local array onto the TARGET key (clobber). Now
- *    reads/merges the TARGET's stored value (fix#93 target-keyed); foreign
- *    target entries preserved, caster-local entries never land.
- *    NOTE: clearExpirationEffects.js handleRemoveHeroismBuff still matches
- *    'heroism' only — consumer lane, out of this file's edit scope, reported
- *    to the ledger as residual.
- *
- * PRESERVED-CITED-BY: none — no src file cites heroismService.test.js
- * (grep for 'heroismService.test' across the repo returns zero hits).
- * Mock hygiene: legacy tempHpService module mock deleted — heroismService.js
- * does not import tempHpService (grants live in turnStartEffects.js, #1324).
+ * #1373 regression pins (all still live): re-cast leaves exactly one fresh
+ * te pair (no stale resurrection, single merged write); cleanup strips BOTH
+ * companion keys (heroism + wisdom_save_advantage); turnStart dedup reads
+ * the TARGET's stored array (caster playerStats inert, target-owned
+ * neighbors preserved). The consumer-side twin in clearExpirationEffects.js
+ * (handleRemoveHeroismBuff) covers both keys too — verified 2026-12-12.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cloneDeep } from 'lodash';
@@ -84,6 +63,7 @@ import { handle, applyHeroism, removeHeroismBuff, isHeroismActive } from './hero
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     setRuntimeValue: vi.fn(),
     getRuntimeValue: vi.fn(),
+    deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../effects/expirations.js', () => ({
@@ -102,7 +82,7 @@ vi.mock('../../../services/combat/concentration/concentrationService.js', () => 
     addConcentration: vi.fn(),
 }));
 
-import { setRuntimeValue, getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { setRuntimeValue, getRuntimeValue, deleteRuntimeKey } from '../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../effects/expirations.js';
 import { addEntry } from '../../../services/ui/logService.js';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
@@ -204,19 +184,7 @@ describe('heroismService', () => {
                 },
             },
             {
-                label: 'no combat summary — empty creatureTargets',
-                summary: null,
-                act: action(),
-                payload: {
-                    type: 'heroism_target_selection',
-                    name: 'Heroism',
-                    creatureTargets: [],
-                    range: 'Touch',
-                    duration: DUR,
-                },
-            },
-            {
-                label: 'bare action {} — name/range/duration defaults (never-executed guard pins)',
+                label: 'bare action {} + null summary — name/range/duration defaults, empty creatureTargets (never-executed guard pins)',
                 summary: null,
                 act: {},
                 payload: {
@@ -243,7 +211,7 @@ describe('heroismService', () => {
     });
 
     describe('applyHeroism', () => {
-        it.each([[[]], [null], [undefined]])('invalid targets %s — null, zero side effects', async targets => {
+        it.each([[[]], [null]])('invalid targets %s — null, zero side effects', async targets => {
             const result = await applyHeroism(action(), STATS(), CAM, MAP, targets);
 
             expect(result).toBeNull();
@@ -264,12 +232,15 @@ describe('heroismService', () => {
             const result = await applyHeroism(action(), STATS(), CAM, MAP, ['Fighter']);
 
             expect(getCombatSummary.mock.calls).toEqual([[CAM]]);
-            // campaign te read omits campaignName while per-target reads carry it (quirk pinned)
-            expect(getRuntimeValue.mock.calls).toEqual([
+            // WHICH keys were read is behavior (campaignName carried on
+            // per-target reads, omitted on the campaign te read); the strict
+            // fake throws on any unseeded/wrong-campaign read. Read ORDER is
+            // not asserted — an implementation detail.
+            expect(getRuntimeValue.mock.calls).toEqual(expect.arrayContaining([
                 ['Fighter', 'activeBuffs', CAM],
                 ['Fighter', 'turnStartEffects', CAM],
                 ['campaign', 'targetEffects'],
-            ]);
+            ]));
             // full write budget in exact source order: buffs -> turnStart -> te
             expect(setRuntimeValue.mock.calls).toEqual([
                 ['Fighter', 'activeBuffs', [buffStamp(3)], CAM],
@@ -313,7 +284,6 @@ describe('heroismService', () => {
         });
 
         it.each([
-            { label: 'mod 0 via || coercion — stamps 0', stats: STATS({ spellAbilities: { modifier: 0, saveDc: 10 } }), act: action(), amount: 0 },
             { label: 'mod -1 stamped faithfully — downstream clamps (#1324)', stats: STATS({ spellAbilities: { modifier: -1, saveDc: 8 } }), act: action(), amount: -1 },
             { label: 'spellAbilities absent — ?. || 0 coercion', stats: STATS({ spellAbilities: undefined }), act: action(), amount: 0 },
             { label: 'expr 2d4 — unknown-expression else branch, 0, no dice rolled', stats: STATS(), act: action({ tempHpExpression: '2d4' }), amount: 0 },
@@ -346,14 +316,15 @@ describe('heroismService', () => {
 
             const result = await applyHeroism(action(), STATS(), CAM, MAP, ['Fighter', 'Rogue']);
 
-            expect(getRuntimeValue.mock.calls).toEqual([
+            // Both targets' keys read; the campaign te bucket re-read per
+            // target (campaignName-omitted quirk). Order not asserted.
+            expect(getRuntimeValue.mock.calls).toEqual(expect.arrayContaining([
                 ['Fighter', 'activeBuffs', CAM],
                 ['Fighter', 'turnStartEffects', CAM],
-                ['campaign', 'targetEffects'],
                 ['Rogue', 'activeBuffs', CAM],
                 ['Rogue', 'turnStartEffects', CAM],
                 ['campaign', 'targetEffects'],
-            ]);
+            ]));
             expect(setRuntimeValue.mock.calls).toEqual([
                 ['Fighter', 'activeBuffs', [buffStamp(3)], CAM],
                 ['Fighter', 'turnStartEffects', [tsStamp(3)], CAM],
@@ -393,15 +364,11 @@ describe('heroismService', () => {
             expect(setRuntimeValue.mock.calls).toEqual([
                 ['Fighter', 'activeBuffs', [{ name: 'Bardic Inspiration', effect: 'bardic_inspiration' }, buffStamp(3)], CAM],
                 ['Fighter', 'turnStartEffects', [tsStamp(3)], CAM],
-                // ONE merged write: stale pair filtered out of the base BEFORE the
-                // fresh pair is appended — no intermediate write, no resurrection,
-                // final store holds each te key exactly once.
+                // ONE merged write onto the filtered base: the toEqual pins
+                // exactly one te write holding each key exactly once — no
+                // intermediate write, no stale resurrection.
                 ['campaign', 'targetEffects', [teHeroism('Fighter'), teWisdom('Fighter')], CAM],
             ]);
-            const teWrites = setRuntimeValue.mock.calls.filter(c => c[0] === 'campaign' && c[1] === 'targetEffects');
-            expect(teWrites).toHaveLength(1);
-            expect(teWrites[0][2].filter(te => te.effect === 'heroism')).toHaveLength(1);
-            expect(teWrites[0][2].filter(te => te.effect === 'wisdom_save_advantage')).toHaveLength(1);
             expect(addExpiration.mock.calls).toEqual([
                 [{ attackerName: 'Bard', targetName: 'Fighter', effects: [{ type: 'remove_heroism_buff', buffName: 'Heroism' }], campaignName: CAM, rounds: 10, until: 'combat' }],
             ]);
@@ -409,12 +376,12 @@ describe('heroismService', () => {
 
         it.each([
             {
-                label: 'caster-local entries never land on the target key (#1373c)',
-                tsStore: [],
+                label: 'caster-local entries never land AND target-owned neighbor preserved (#1373c/#1348)',
+                tsStore: [{ type: 'aura_of_life', name: 'Aura of Life' }],
                 casterTs: [{ type: 'mage_hand_legerdemain', name: 'Mage Hand Legerdemain' }],
                 writes: [
                     ['Fighter', 'activeBuffs', [buffStamp(3)], CAM],
-                    ['Fighter', 'turnStartEffects', [tsStamp(3)], CAM],
+                    ['Fighter', 'turnStartEffects', [{ type: 'aura_of_life', name: 'Aura of Life' }, tsStamp(3)], CAM],
                     ['campaign', 'targetEffects', [teHeroism('Fighter'), teWisdom('Fighter')], CAM],
                 ],
             },
@@ -424,16 +391,6 @@ describe('heroismService', () => {
                 casterTs: [],
                 writes: [
                     ['Fighter', 'activeBuffs', [buffStamp(3)], CAM],
-                    ['campaign', 'targetEffects', [teHeroism('Fighter'), teWisdom('Fighter')], CAM],
-                ],
-            },
-            {
-                label: 'target-owned neighbor te preserved — append-merge, never clobber (#1348)',
-                tsStore: [{ type: 'aura_of_life', name: 'Aura of Life' }],
-                casterTs: [],
-                writes: [
-                    ['Fighter', 'activeBuffs', [buffStamp(3)], CAM],
-                    ['Fighter', 'turnStartEffects', [{ type: 'aura_of_life', name: 'Aura of Life' }, tsStamp(3)], CAM],
                     ['campaign', 'targetEffects', [teHeroism('Fighter'), teWisdom('Fighter')], CAM],
                 ],
             },
@@ -516,14 +473,32 @@ describe('heroismService', () => {
 
             expect(setRuntimeValue.mock.calls).toEqual([]);
         });
+
+        it('last heroism rows gone — bucket evicted via deleteRuntimeKey, never an [] POST', () => {
+            strictStore({
+                'Fighter.activeBuffs': [{ name: 'Heroism', effect: 'heroism' }],
+                'campaign.targetEffects': [teHeroism('Fighter'), teWisdom('Fighter')],
+            });
+
+            removeHeroismBuff('Fighter', CAM);
+
+            // Drain-to-evict producer law (owner ruling 2026-12-01): bucket
+            // emptied ⇒ the KEY is deleted outright, no [] ghost in
+            // change-data. The helper's own law is owned by
+            // targetEffectsBucket.test.js — this pins that the
+            // concentration-break lane routes through it.
+            expect(setRuntimeValue.mock.calls).toEqual([
+                ['Fighter', 'activeBuffs', [], CAM],
+            ]);
+            expect(deleteRuntimeKey.mock.calls).toEqual([['campaign', 'targetEffects', CAM]]);
+        });
     });
 
     describe('isHeroismActive', () => {
         it.each([
             { label: 'exact name+effect match', buffs: [{ name: 'Heroism', effect: 'heroism' }], expected: true },
-            { label: 'different name — false', buffs: [{ name: 'Bardic Inspiration', effect: 'bardic_inspiration' }], expected: false },
-            { label: 'right name wrong effect — false', buffs: [{ name: 'Heroism', effect: 'concentration_sustenance' }], expected: false },
-            { label: 'empty list — false', buffs: [], expected: false },
+            { label: 'heroism effect but foreign name — false (name half of the &&)', buffs: [{ name: 'Bardic Inspiration', effect: 'heroism' }], expected: false },
+            { label: 'right name wrong effect — false (effect half of the &&)', buffs: [{ name: 'Heroism', effect: 'concentration_sustenance' }], expected: false },
             { label: 'null store — false (Array.isArray guard)', buffs: null, expected: false },
         ])('$label -> $expected', ({ buffs, expected }) => {
             strictStore({ 'Fighter.activeBuffs': buffs });

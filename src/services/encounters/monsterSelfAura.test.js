@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // MA-0554 base CANON: Darkmantle Darkness Aura (actions[1], 15-ft self
 // emanation, 1/Day) — self-origin zone rows arm the authored te ON SELF via
 // resolveSelfAuraRow, spend the row's 1/Day through the MA-0020
@@ -38,18 +38,11 @@
 // builders only via injected armedRounds (enforcement is off in the unit
 // env ⇒ 'GM-enforced' prose on live presses); Date.now() lives in log
 // timestamps and is never asserted.
-// old→new: old 'disk data shape' → test 1 (verbatim bytes + seam acceptance);
-// old 'isSelfAuraRow: true only for…' inline asserts → it.each truth table
-// (superset: junk-key tolerance #1085, honest no_save/empty/null legs
-// #945/#967, save_dc-0 edge); old 'first click' + old refusal :100-117 →
-// consolidated store-faithful lifecycle (exact log/popup bytes, campaign-
-// keyed tuple #932/#1019, advisory-precedence falsifier); old 'double-spend
-// guard' kept, strengthened (#1035 reach-branch: pins refusal log bytes,
-// loud console guard, zero-write #1026; #1136 flip: pin flipped from
-// 'popup silent' to the mid-flight refusal popup exact bytes — the guard no
-// longer refuses silently); old 'non-self-aura inert' →
-// inert it.each with full zero-write pins (#934); old '§70 fallback builder'
-// → builder it.each (fallback/precedence/clock-kind legs + popup builder).
+// 2026-12-11 drift pass: darkmantle zone.advisory pin updated to the
+// current disk bytes (c8e8ee73c stripped engine vocabulary from rendered
+// prose; rules meaning intact). Trimmed predicate/length re-proves already
+// owned by the truth table + inert lane; merged the two duration-kind
+// builder legs (same branch; note copy owned by zoneDurationClock.test.js).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   isSelfAuraRow,
@@ -80,7 +73,7 @@ function makeDeps(stored = {}) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('MA-0554 darkmantle disk data shape (base owns these bytes)', () => {
-  it('Darkness Aura carries the self-origin MA-0043 zone dict, numeric uses, save-less; the Crush row stays out of the lane', () => {
+  it('Darkness Aura carries the self-origin MA-0043 zone dict, numeric uses, save-less (advisory = current disk bytes)', () => {
     expect(AURA_ROW.name).toBe('Darkness Aura');
     expect(AURA_ROW.uses).toBe(1);
     expect(AURA_ROW.usage).toBe('1/Day');
@@ -93,13 +86,13 @@ describe('MA-0554 darkmantle disk data shape (base owns these bytes)', () => {
       no_save: true,
       effect_key: 'lair_darkness',
       noun: 'darkness',
-      advisory: 'No illumination model (§70): darkvision suppression and light immunity are not computed in-engine — GM-enforced.',
+      advisory: 'Darkvision suppression and light immunity are GM-enforced.',
     });
     expect(AURA_ROW.save_dc).toBeUndefined();
     expect(AURA_ROW.attack_bonus).toBeUndefined();
-    expect(isSelfAuraRow(AURA_ROW)).toBe(true);
-    expect(isSelfAuraRow(CRUSH_ROW)).toBe(false);
-    expect(darkmantle.actions).toHaveLength(2);
+    // Predicate acceptance is never re-proved here: the truth table owns
+    // isSelfAuraRow, the lifecycle below arms THIS row end-to-end, and the
+    // inert lane proves CRUSH_ROW never arms.
   });
 });
 
@@ -215,10 +208,13 @@ describe('double-spend guard (#1035 reach-branch — cited by BOTH ticket lanes 
 });
 
 describe('inert rows — resolve answers not-self-aura with ZERO writes (#934/#1026 — cited by both ticket lanes)', () => {
+  // One real disk row + the two seam-ownership contracts (save seam, area
+  // picker) + the null guard. Synthetic predicate variants (empty/junk/no-
+  // self) are owned by the isSelfAuraRow truth table above — the early
+  // return is one identical path for all of them, never re-driven here.
   it.each([
     ['Crush attack row (darkmantle disk)', CRUSH_ROW],
     ['null action', null],
-    ['zone-less junk row', { name: 'Radar', description: 'prose only' }],
     ['save-bearing self zone (save seam owns it)', { name: 'Ray', save_dc: 12, zone: { self: true, radius_ft: 5, no_save: true } }],
     ['non-self lair zone (area picker owns it)', { name: 'Shroud of Darkness', zone: { radius_ft: 15, no_save: true, effect_key: 'lair_darkness' } }],
   ])('%s is inert: no te, no spend, no log, no popup', async (_label, action) => {
@@ -251,10 +247,7 @@ describe('§70 builder legs (#903 table — synthetic rows only, #1132: monster 
     ['advisory precedence (#967 falsifier): authored zone.advisory rides INSTEAD of the fallback, never both',
       () => buildSelfAuraArmLog({ monsterName: 'M', action: { ...SYNTH, zone: { ...SYNTH.zone, advisory: 'AUTHORED: cube not parsed (§62).' } }, effectKey: 'lair_darkness', radiusFt: 30 }).description,
       `${ARM_PREFIX} AUTHORED: cube not parsed (§62). Duration GM-adjudicated — GM-enforced.`],
-    ['duration-kind leg — rounds clock armed (#1035 branch reach, injected rounds — never wall-clock)',
-      () => buildSelfAuraArmLog({ monsterName: 'M', action: { ...SYNTH, duration: '3 rounds' }, effectKey: 'lair_darkness', radiusFt: 30, armedRounds: 3 }).description,
-      `${ARM_PREFIX} ${SELF_AURA_LIGHT_ADVISORY} Duration 3 rounds — expiry clock armed (3 rounds (enforcement: zones)).`],
-    ['duration-kind leg — combat-duration clock (owner duration law 2026-11-29: ≥1 minute arms a FINITE count + until:combat marker, never Infinity)',
+    ['duration-kind leg — injected armedRounds embeds the expiry-clock note (owner duration law 2026-11-29: ≥1 minute arms a FINITE count + until:combat marker, never Infinity; note copy itself owned by zoneDurationClock.test.js)',
       () => buildSelfAuraArmLog({ monsterName: 'M', action: { ...SYNTH, duration: '1 hour' }, effectKey: 'lair_darkness', radiusFt: 30, armedRounds: 'combat' }).description,
       `${ARM_PREFIX} ${SELF_AURA_LIGHT_ADVISORY} Duration 1 hour — expiry clock armed (combat duration — finite round count (1 round = 6 seconds) armed, swept early at the next initiative roll or a rest (enforcement: zones)).`],
     ['popup §70 fallback + honest uses-note omission when remaining is null (ungated rows say nothing about counters)',

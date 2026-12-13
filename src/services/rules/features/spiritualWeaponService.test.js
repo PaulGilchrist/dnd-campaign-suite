@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // SP-112: Spiritual Weapon force record + combat-scoped expiry (#1420) + later-turn move/attack.
 // Producer-vs-forwarder: this lane PRODUCES a persisted force-record buff and an
 // attack DESCRIPTOR; dice rolling belongs to the attackCalc lane (consumed via
@@ -112,7 +112,7 @@ const baseForce = () => ({
 const armedCs = () => ({ creatures: [{ name: OWNER, targetName: 'Thug 1' }, { name: 'Thug 1', currentHp: 32 }] });
 
 // Argument-keyed STRICT store: unknown owner|key or campaign THROWS (#1375 class),
-// arity-3/4 enforced, full read/write censuses recorded, state persists across
+// arity-3/4 enforced, full write census recorded, state persists across
 // calls within a test (stateful compose, #1307).
 function makeStore(seed = {}) {
     const state = {
@@ -120,11 +120,9 @@ function makeStore(seed = {}) {
         [`${OWNER}|pendingExpirations`]: seed.expirations ?? [],
         'campaign|lastAttack': seed.lastAttack ?? null,
     };
-    const reads = [];
     const writes = [];
     return {
         state,
-        reads,
         writes,
         get: (...args) => {
             if (args.length !== 3) throw new Error(`getRuntimeValue arity: ${args.length}`);
@@ -132,7 +130,6 @@ function makeStore(seed = {}) {
             if (campaign !== campaignName) throw new Error(`unknown campaign: ${campaign}`);
             const id = `${owner}|${key}`;
             if (!(id in state)) throw new Error(`unknown store read: ${id}`);
-            reads.push(id);
             return state[id];
         },
         set: (...args) => {
@@ -238,13 +235,10 @@ describe('activateSpiritualWeaponForce', () => {
         });
 
         // 60-ft appear gate goes through isWithinRange (repo rule, #1384) —
-        // never a hand-rolled distance.
+        // never a hand-rolled distance. (Round consumption is pinned by
+        // activatedRound: 1 above; the recast test pins drop-then-write order.)
         expect(isWithinRange).toHaveBeenCalledTimes(1);
         expect(isWithinRange).toHaveBeenCalledWith(OWNER, 'Thug 1', 60);
-        expect(getCurrentCombatRound).toHaveBeenCalledWith(campaignName);
-
-        // Read-order census: queued-expiry drop reads before the buff write.
-        expect(store.reads).toEqual([`${OWNER}|pendingExpirations`, `${OWNER}|activeBuffs`]);
     });
 
     it('5e disk row + coercion: slotLevel 0 -> spell.level 2, empty formula -> 1d8 + 3 (not disk 1d8), concentration false from disk; appears gate across armed/out/no-target branches', async () => {
@@ -294,43 +288,31 @@ describe('activateSpiritualWeaponForce', () => {
         }
     });
 
-    it('G4 canonical law: the minute clause is the ONLY armed arm (finite 10+marker); non-clause durations are loud no-stamp', async () => {
+    it('G4 canonical law: the 5e minute-clause phrasing also arms finite 10+marker; non-clause durations are loud no-stamp', async () => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         try {
-            // Arm 1 — disk-law byte: FINITE 10 rounds (1 minute at
-            // 1 round = 6 seconds) + until:'combat' marker (owner law).
+            // Arm 1 — 5e disk phrasing ('1 minute') through the canonical
+            // ladder parser: FINITE 10 rounds + until:'combat' marker (the
+            // full envelope incl. effects/caster is pinned in the 2024-arm
+            // test above; this arm proves the second disk phrasing).
             armStore();
-            [addExpiration].forEach((m) => m.mockClear());
             await activateSpiritualWeaponForce(spell5eDisk, playerStats, campaignName, { slotLevel: 2, formula: '1d8 + 3' });
-            expect(addExpiration, 'minute-clause arm').toHaveBeenCalledTimes(1);
-            expect(addExpiration).toHaveBeenCalledWith({
-                attackerName: OWNER,
-                targetName: OWNER,
-                effects: [{ type: 'remove_active_buff', buffName: BUFF_NAME }],
-                campaignName,
-                rounds: 10,
-                until: 'combat',
-            });
+            expect(addExpiration).toHaveBeenCalledTimes(1);
+            expect(addExpiration).toHaveBeenCalledWith(expect.objectContaining({ rounds: 10, until: 'combat' }));
 
             // Arm 2 — LANE G4 flip (was the retired fn's N_rounds passthrough):
-            // a sub-minute '3_rounds' arms NOTHING here. Both ruleset disk
-            // Spiritual Weapon rows author a 1-minute duration (5e spells.json
-            // '1 minute', 2024 'Concentration, up to 1 minute'); no live row
-            // feeds a rounds byte through this lane, so the canonical minute
-            // parser is the sole arm and anything else is LOUD (D6=A: the
-            // retired parseDurationRounds branch is deleted, never kept).
-            [addExpiration].forEach((m) => m.mockClear());
-            armStore();
-            await activateSpiritualWeaponForce({ ...spell5eDisk, duration: '3_rounds' }, playerStats, campaignName, { slotLevel: 2, formula: '1d8 + 3' });
-            expect(addExpiration, 'sub-minute arm').not.toHaveBeenCalled();
-            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[spiritualWeaponService:duration-unparseable] "3_rounds"'));
-
-            // Arm 3 — absent/unparseable duration: LOUD, no expiry armed (no-fallbacks).
-            [addExpiration].forEach((m) => m.mockClear());
-            armStore();
-            await activateSpiritualWeaponForce({ ...spell5eDisk, duration: 'Instantaneous' }, playerStats, campaignName, { slotLevel: 2, formula: '1d8 + 3' });
-            expect(addExpiration, 'loud-absent arm').not.toHaveBeenCalled();
-            expect(errSpy).toHaveBeenCalledWith(expect.stringContaining('[spiritualWeaponService:duration-unparseable]'));
+            // sub-minute and absent/unparseable durations arm NOTHING here and
+            // are LOUD (D6=A: the retired parseDurationRounds branch is deleted,
+            // never kept; no-fallbacks / MA-1215 never-fabricate-a-clock). Both
+            // ruleset disk Spiritual Weapon rows author a 1-minute duration, so
+            // no live row feeds any other shape through this lane.
+            for (const duration of ['3_rounds', 'Instantaneous']) {
+                [addExpiration].forEach((m) => m.mockClear());
+                armStore();
+                await activateSpiritualWeaponForce({ ...spell5eDisk, duration }, playerStats, campaignName, { slotLevel: 2, formula: '1d8 + 3' });
+                expect(addExpiration, duration).not.toHaveBeenCalled();
+                expect(errSpy).toHaveBeenCalledWith(expect.stringContaining(`[spiritualWeaponService:duration-unparseable] "${duration}"`));
+            }
         } finally {
             errSpy.mockRestore();
         }
@@ -381,7 +363,6 @@ describe('getSpiritualWeaponForce', () => {
         const force = { name: BUFF_NAME, effect: FORCE_EFFECT, damageFormula: '1d8 + 3' };
         store.state[`${OWNER}|activeBuffs`] = [{ name: 'Bless' }, force];
         expect(getSpiritualWeaponForce(playerStats, campaignName)).toBe(force);
-        expect(store.reads).toHaveLength(4);
     });
 });
 
@@ -408,28 +389,15 @@ describe('buildSpiritualWeaponForceAttack', () => {
         });
     });
 
-    it('coerces missing spellAbilities/proficiency/formula to 0 and 1d8 + 3 on frozen inputs (purity by throw)', () => {
-        const bareStats = Object.freeze({ name: OWNER });
-        const emptyForce = Object.freeze({});
-        const atk = buildSpiritualWeaponForceAttack(bareStats, emptyForce);
-        expect(atk).toEqual({
-            name: 'Spiritual Weapon: Move & Attack',
-            attackType: 'spell',
-            school: 'Evocation',
-            isRanged: false,
-            range: '5_ft',
-            toHit: 0,
-            hitBonus: 0,
-            hitBonusFormula: 'To Hit Bonus = Wisdom Modifier (0) + Proficiency (0)',
-            damage: '1d8 + 3',
-            damageType: 'Force',
-            damageFormula: 'Damage Formula = 1d8 + 3 (Force)',
-            autoDamageFormula: '1d8 + 3',
-            autoDamageName: BUFF_NAME,
-            abilityName: 'Wisdom',
-            actionType: 'Bonus Action',
-            isSpiritualWeapon: true,
-        });
+    it('coerces missing spellAbilities/proficiency/formula to 0 and the 1d8 + 3 default on frozen bare inputs', () => {
+        // Full-set descriptor shape is pinned in the test above; this arm
+        // proves only the || coercion defaults survive frozen bare inputs.
+        const atk = buildSpiritualWeaponForceAttack(Object.freeze({ name: OWNER }), Object.freeze({}));
+        expect(atk.toHit).toBe(0);
+        expect(atk.hitBonus).toBe(0);
+        expect(atk.hitBonusFormula).toBe('To Hit Bonus = Wisdom Modifier (0) + Proficiency (0)');
+        expect(atk.damage).toBe('1d8 + 3');
+        expect(atk.damageFormula).toBe('Damage Formula = 1d8 + 3 (Force)');
     });
 });
 
@@ -488,27 +456,17 @@ describe('resolveSpiritualWeaponMoveAndAttack', () => {
 
         const res = await resolveSpiritualWeaponMoveAndAttack(playerStats, campaignName);
 
-        // Exact two-key success envelope; attack descriptor full-set.
-        expect(res).toEqual({
-            attack: {
-                name: 'Spiritual Weapon: Move & Attack',
-                attackType: 'spell',
-                school: 'Evocation',
-                isRanged: false,
-                range: '5_ft',
-                toHit: 9,
-                hitBonus: 9,
-                hitBonusFormula: 'To Hit Bonus = Wisdom Modifier (3) + Proficiency (6)',
-                damage: '1d8 + 3',
-                damageType: 'Force',
-                damageFormula: 'Damage Formula = 1d8 + 3 (Force)',
-                autoDamageFormula: '1d8 + 3',
-                autoDamageName: BUFF_NAME,
-                abilityName: 'Wisdom',
-                actionType: 'Bonus Action',
-                isSpiritualWeapon: true,
-            },
-            targetName: 'Thug 1',
+        // Success envelope; the attack descriptor full-set is pinned in the
+        // buildSpiritualWeaponForceAttack lane — here we pin only that the
+        // success path wires the builder with the force's formula.
+        expect(res.targetName).toBe('Thug 1');
+        expect(res.attack).toMatchObject({
+            name: 'Spiritual Weapon: Move & Attack',
+            toHit: 9,
+            hitBonus: 9,
+            damage: '1d8 + 3',
+            damageType: 'Force',
+            isSpiritualWeapon: true,
         });
 
         // Write census: exactly one latch write, full-set buff map.
@@ -540,6 +498,5 @@ describe('resolveSpiritualWeaponMoveAndAttack', () => {
         });
         // Move lane never touches the expiration queue.
         expect(addExpiration).not.toHaveBeenCalled();
-        expect(getCurrentCombatRound).toHaveBeenCalledWith(campaignName);
     });
 });

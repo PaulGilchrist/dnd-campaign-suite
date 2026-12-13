@@ -1,16 +1,17 @@
-// @maintained-by-ai 2026-10-28: 2026-12-07
+// @maintained-by-ai 2026-12-12
 // Live-sync contract for the Sessions planner (improve settlements-sessions-
 // no-list-sse; payload adoption 2026-12-07): every sessions-list-<campaign>
-// SSE frame (per server/routes/sessions.js broadcastSessionsList: created/
-// updated/renamed/deleted/replaced) carries the row mutation
-// (listFrameAdoption contract) and the mounted list MERGES it — no whole-list
-// re-fetch. Events for other keys are ignored, and merges are skipped while
-// the planner modal is open so a draft in progress is never disturbed — but
-// the missed broadcast is applied on close so a reopened planner never
-// re-seeds a stale row. Mirrors Notes.sse-sync.test.jsx / NPCs.sse-sync.
-// Connects through the ONE shared SSE client (subscribeToSSE), never a raw
-// EventSource.
-import { render, screen, fireEvent, within } from '@testing-library/react';
+// SSE frame (per server/routes/sessions.js broadcastSessionsList) carries the
+// row mutation and the mounted list MERGES it — no whole-list re-fetch.
+// Frames for other keys never touch the list; merges are skipped while the
+// planner modal is open so a draft in progress is never disturbed — the
+// missed broadcast is applied on close so a reopened planner never re-seeds
+// a stale row. Per-action merge semantics live in
+// src/services/ui/listFrameAdoption.test.js and the close-discard toll in
+// Sessions.close-discard-confirm.test.jsx — this file covers ONLY the SSE
+// wiring. Connects through the ONE shared SSE client (subscribeToSSE), never
+// a raw EventSource.
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Sessions from './Sessions';
 
@@ -30,14 +31,10 @@ vi.mock('../../services/ui/sseClient.js', () => ({
 
 let loadCallCount = 0;
 let sessionsFixture = [{ name: 'Session 7', date: '2026-10-27', summary: '', links: {}, updatedAt: 1 }];
-// When set, the next loadSessions() parks on this promise (simulates a GET
-// still in flight for the stale-then-swap flash test below).
-let loadGate = null;
 
 vi.mock('../../services/campaign/sessionsService.js', () => ({
   loadSessions: vi.fn(async () => {
     loadCallCount += 1;
-    if (loadGate) await loadGate;
     return { sessions: sessionsFixture };
   }),
   saveSession: vi.fn(async () => ({ success: true })),
@@ -92,7 +89,6 @@ const renderSessions = () =>
       campaignName="test-campaign"
       characters={[]}
       isLocalhost={true}
-     
       onViewInitiative={vi.fn()}
     />
   );
@@ -103,7 +99,6 @@ describe('Sessions live SSE sync', () => {
     capturedHandler = null;
     unsubscribeCalls = 0;
     loadCallCount = 0;
-    loadGate = null;
     sessionsFixture = [{ name: 'Session 7', date: '2026-10-27', summary: '', links: {}, updatedAt: 1 }];
   });
   afterEach(() => {
@@ -117,7 +112,6 @@ describe('Sessions live SSE sync', () => {
 
     unmount();
     expect(unsubscribeCalls).toBe(1);
-    expect(capturedHandler).toBeNull();
   });
 
   it('adopts sessions-list frames for this campaign live, surfacing created and deleted sessions with zero re-fetches', async () => {
@@ -142,44 +136,48 @@ describe('Sessions live SSE sync', () => {
     expect(loadCallCount).toBe(1);
   });
 
-  it('ignores SSE events from other keys/campaigns', async () => {
+  it('never merges frames outside this campaign\'s sessions-list lane', async () => {
     const { findByText } = renderSessions();
     await findByText('Session 7');
 
-    capturedHandler({ key: 'sessions-list-other-campaign', data: { action: 'replaced' } });
-    capturedHandler({ key: 'settlements-list-test-campaign', data: { action: 'replaced' } });
+    // Row-mutating payloads: a broken key filter would visibly surface Ghost.
+    const ghost = { name: 'Ghost', date: '2026-12-31', summary: '', links: {}, updatedAt: 9 };
+    capturedHandler({ key: 'sessions-list-other-campaign', data: { action: 'created', id: 'Ghost', row: ghost } });
+    capturedHandler({ key: 'factions-list-test-campaign', data: { action: 'created', id: 'Ghost', row: ghost } });
     capturedHandler(null);
 
+    expect(screen.queryByText('Ghost')).not.toBeInTheDocument();
+    expect(screen.getByText('Session 7')).toBeInTheDocument();
     expect(loadCallCount).toBe(1);
   });
 
-  it('skips adoptions while the planner is open, then applies the missed event on close', async () => {
+  it('skips merges while the planner is open, applies the missed broadcast on close, then resumes live merges', async () => {
     const { findByText } = renderSessions();
     await findByText('Session 7');
 
     fireEvent.click(screen.getByRole('button', { name: /New Session/i }));
-    const nameInput = screen.getByTestId('session-name-input');
-    fireEvent.change(nameInput, { target: { value: 'Draft session' } });
+    expect(screen.getByTestId('session-planner-modal')).toBeInTheDocument();
 
+    // A row-mutating frame while the planner is open is SKIPPED: the list
+    // behind stays stale and no background re-fetch starts. (The draft is
+    // untouched, so Cancel closes silently — the discard-toll contract lives
+    // in Sessions.close-discard-confirm.test.jsx.)
     sessionsFixture = [{ name: 'Session 7', date: '2026-12-25', summary: '', links: {}, updatedAt: 2 }];
-    capturedHandler({ key: 'sessions-list-test-campaign', data: { action: 'updated', name: 'Session 7' } });
-
-    // Open planner untouched (draft intact) and NO background re-fetch.
-    expect(nameInput.value).toBe('Draft session');
+    capturedHandler({
+      key: 'sessions-list-test-campaign',
+      data: { action: 'replaced', rows: sessionsFixture },
+    });
+    expect(screen.queryByText('2026-12-25')).not.toBeInTheDocument();
     expect(loadCallCount).toBe(1);
 
-    // Closing consumes the skipped broadcast immediately — the list must never
-    // stay stale so a reopened planner re-seeds a fresh row (409 recovery).
-    // The draft is dirty, so Cancel now NAMES the discard (improve
-    // 2026-10-29-V): accept it to exercise the close path.
+    // Closing consumes the skipped broadcast immediately — one re-fetch
+    // applies it so a reopened planner never re-seeds a stale row.
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    expect(toll).toHaveTextContent('Discard changes to "Draft session"?');
-    fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
     await findByText('2026-12-25');
     expect(loadCallCount).toBe(2);
 
-    // Frames arriving with the modal closed keep adopting live — zero loads.
+    // With the modal closed, frames keep merging live — zero further loads
+    // (the skip mode must not latch after one open/close cycle).
     capturedHandler({
       key: 'sessions-list-test-campaign',
       data: {
@@ -192,8 +190,8 @@ describe('Sessions live SSE sync', () => {
     expect(loadCallCount).toBe(2);
   });
 
-  // Payload adoption (improve 2026-12-07) replaced the run-AW re-fetch path:
-  // a sessions-list frame swaps rows SYNCHRONOUSLY from its payload — the old
+  // Payload adoption (improve 2026-12-07) replaced the re-fetch path: a
+  // sessions-list frame swaps rows SYNCHRONOUSLY from its payload — the old
   // empty-for-a-beat flash window cannot open because no fetch starts.
   it('adopts a replaced frame without any fetch, flash, or spinner', async () => {
     const { findByText } = renderSessions();

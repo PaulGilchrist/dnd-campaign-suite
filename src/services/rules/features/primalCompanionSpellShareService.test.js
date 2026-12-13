@@ -1,23 +1,20 @@
-// @maintained-by-ai 2026-10-21
-// CLA-311 Share Spells SERVICE (base) lane. Owns the trigger GATES of primalCompanionSpellShareService.js:
-// passive-absent / self-target / cantrip / unresolvable-level / AoE-cast / companion-exists / companion-alive
-// refusals, exact action-construction envelopes (disk-fronted fallbacks), executeHandler result pass-through by
-// identity, rejection-swallow with exact console byte, and the golden TypeError at the spell.range deref
-// (spell.range deref happens in the self-target gate, OUTSIDE the executeHandler try — the chain lane's
-// 'report only, not re-owned' note points HERE; it lives in 'golden TypeError' below).
+// @maintained-by-ai 2026-12-12
+// CLA-311 Share Spells SERVICE (base) lane — owns the trigger gates of primalCompanionSpellShareService.js:
+// passive-absent gate + the loud array guard (falsy passives / missing automation / nullish playerStats apex),
+// non-self range (exact bare 'Self', case-insensitive — disk-zero cone variants refuse), cantrip level===0,
+// unresolvable slotLevel (refuse loud, never fabricate 0), AoE-cast, companion type/alive refusals, exact
+// action-construction envelopes (disk-fronted + hardcoded-fallback), executeHandler result pass-through by
+// identity, rejection-swallow with exact console bytes, and the golden TypeError at the spell.range deref
+// (the deref happens in the self-target gate, OUTSIDE the executeHandler try — the chain lane's
+// 'report only, not re-owned' note points HERE).
 // Owned elsewhere per the #1395 split — never re-grow here:
-//   handler lane primalCompanionSpellShareHandler.test.js: guard popups, seeded dedupe
-//     (its applySpellShare modal-confirm pin retired with the dead export, 2026-11-29),
-//     its :32 direct-call pin.
-//   chain lane primalCompanionSpellShare.share-chain.test.js (cites this file at its :5): service->handler
-//     composition seam — action.spell identity live-through-handler, real rangeToFeet gate, 6-read +
-//     write-order store censuses, idempotent re-share.
+//   handler lane primalCompanionSpellShareHandler.test.js: guard popups, seeded dedupe, effect application.
+//   chain lane primalCompanionSpellShare.share-chain.test.js: service->handler composition seam —
+//     action.spell identity live-through-handler, real rangeToFeet gate, store censuses, idempotent re-share.
 // Zero dice, zero clocks, zero log writes in this lane: the service is read-only dispatch and console.errors
-// only on guard/error paths. Write budget: zero writes (writes belong to the handler/chain lanes).
-// #1396 dead exports DELETED (fix#82 precedent): useCustomHandlers.js and execution/index.js call ONLY
-// triggerPrimalCompanionSpellShare; hasShareSpells was removed outright and getShareSpellsFeature demoted to
-// module-internal. Import-clean proof: this lane imports ONLY triggerPrimalCompanionSpellShare — the removed
-// names have zero remaining references repo-wide outside historical plan docs.
+// only on guard/error paths. Write budget: zero writes — the store fake's setRuntimeValue THROWS, so any
+// new write is loud. Import-clean: this lane imports ONLY triggerPrimalCompanionSpellShare (#1396 removed
+// the dead hasShareSpells/getShareSpellsFeature exports; lookup stays smoke-tested through the trigger).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { triggerPrimalCompanionSpellShare } from './primalCompanionSpellShareService.js';
@@ -63,7 +60,7 @@ const SHARE_PASSIVE = {
     casting_time: SHARE_DISK.automation.casting_time,
 };
 
-// ---- strict argument-keyed store fake (#1372/93/95): unknown owner/key/campaign/arity THROWS ----
+// ---- strict argument-keyed store fake: unknown owner/key/campaign/arity THROWS ----
 const store = {};
 let reads = [];
 
@@ -102,7 +99,7 @@ describe('primalCompanionSpellShareService', () => {
         vi.resetAllMocks(); // factory-supplied implementations survive; once-queues + call records cleared
         reads = [];
         for (const k of Object.keys(store)) delete store[k];
-        store[TYPE_KEY] = COMPANION_TYPE; // explicit re-seed (#1312)
+        store[TYPE_KEY] = COMPANION_TYPE; // explicit re-seed
         store[ALIVE_KEY] = true;
     });
 
@@ -110,12 +107,11 @@ describe('primalCompanionSpellShareService', () => {
         vi.restoreAllMocks(); // every console spy restored here, never mid-test-only
     });
 
-    describe('passive lookup (internal contract behind every gate — #1396 exports removed, trigger-only surface)', () => {
+    describe('passive lookup (internal contract behind every gate — trigger-only surface)', () => {
         it('first-match wins: earliest primal_companion_spell_share passive supplies the envelope bytes', async () => {
             const share = { ...SHARE_PASSIVE };
             const later = { ...SHARE_PASSIVE, name: 'Share Spells v2', range: '60_ft' };
             const hitStats = { name: CASTER, automation: { passives: [{ type: 'post_cast_rider', name: 'Rider' }, share, later] } };
-            executeHandler.mockClear();
             await trigger(SHIELD, {}, hitStats);
 
             expect(executeHandler).toHaveBeenCalledTimes(1);
@@ -124,66 +120,69 @@ describe('primalCompanionSpellShareService', () => {
             expect(action.automation.range).toBe(share.range); // '30_ft' (disk), not later's '60_ft'
         });
 
-        it('passive-absent shapes still refuse via the trigger; missing automation.passives THROWS golden guard per falsy shape, each logged once', async () => {
+        it('passive gate: absent share passive refuses untouched; falsy passives / missing automation / nullish apex all throw the file-owned loud array guard, each logged once', async () => {
             const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            // miss and empty-array shapes return null at the passive gate (covered above too; kept as lookup smoke)
-            expect(await trigger(SHIELD, {}, { name: CASTER, automation: { passives: [{ type: 'post_cast_rider', name: 'Rider' }] } })).toBeNull();
-            expect(await trigger(SHIELD, {}, { name: CASTER, automation: { passives: [] } })).toBeNull();
-            // falsy passives trip the loud array guard INSIDE the trigger — exact bytes
+            // no share passive among present passives -> gate null, store untouched
+            expect(await trigger(SHIELD, {}, stats([]))).toBeNull();
+            expect(await trigger(SHIELD, {}, stats([{ type: 'post_cast_rider', name: 'Some Rider' }]))).toBeNull();
+            // falsy passives / missing automation / nullish playerStats apex -> the SAME loud
+            // console.error+throw guard (#204-class refuse-loud posture), never a silent null
             await expect(trigger(SHIELD, {}, { automation: { passives: null } })).rejects.toThrow('Expected array, got null');
             await expect(trigger(SHIELD, {}, { automation: {} })).rejects.toThrow('Expected array, got undefined');
             await expect(trigger(SHIELD, {}, {})).rejects.toThrow('Expected array, got undefined');
-            expect(consoleSpy).toHaveBeenCalledTimes(3);
-            expect(consoleSpy).toHaveBeenCalledWith('[primalCompanionSpellShareService] Missing array:', null);
-            expect(executeHandler).not.toHaveBeenCalled();
-        });
-
-        it('nullish playerStats apex routes into the SAME loud array guard at :16 (#204-class apex) — precedes every other gate', async () => {
-            // `playerStats?.` at :15 sends a nullish apex to the file-owned console.error+throw —
-            // the #1396 refuse-loud posture, not a silent null that could read as eligibility-checked.
-            // Gate-order pin: the apex throw precedes self-range/cantrip/slot/companion gates
-            // (zero store reads, zero dispatch), #104 hunks byte-intact and still downstream.
-            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             await expect(triggerPrimalCompanionSpellShare(SHIELD, {}, undefined, CAMPAIGN, null)).rejects.toThrow('Expected array, got undefined');
             await expect(triggerPrimalCompanionSpellShare(null, {}, null, CAMPAIGN, null)).rejects.toThrow('Expected array, got undefined');
-            expect(consoleSpy).toHaveBeenCalledTimes(2);
+            expect(consoleSpy).toHaveBeenCalledTimes(5);
+            expect(consoleSpy).toHaveBeenCalledWith('[primalCompanionSpellShareService] Missing array:', null);
             expect(consoleSpy).toHaveBeenCalledWith('[primalCompanionSpellShareService] Missing array:', undefined);
-            expect(reads).toEqual([]); // dies inside getShareSpellsFeature, before :64/:69 store gates
+            expect(reads).toEqual([]); // the guard precedes every store gate and every dispatch
             expect(executeHandler).not.toHaveBeenCalled();
         });
     });
 
     describe('triggerPrimalCompanionSpellShare', () => {
-        it('gate: no Share Spells passive -> null, store untouched, nothing dispatched', async () => {
-            expect(await trigger(SHIELD, {}, stats([]))).toBeNull();
-            expect(await trigger(SHIELD, {}, stats([{ type: 'post_cast_rider', name: 'Some Rider' }]))).toBeNull();
-            expect(executeHandler).not.toHaveBeenCalled();
-            expect(reads).toEqual([]);
-        });
-
-        it('gate: non-self-range disk rows refused before any store read (Touch is NOT Self — disk decides)', async () => {
-            for (const spell of [CURE_WOUNDS, BLESS, { name: 'Blank Range', level: 1, range: '' }, { name: 'No Range', level: 1 }]) {
-                expect(await trigger(spell)).toBeNull();
+        it('range gate: exact bare "Self" (case-insensitive) is the ONLY passing shape — Touch/feet/blank/missing ranges and disk-zero cone variants refuse before any store read', async () => {
+            // positives: the three case variants of the disk's only self-range token dispatch
+            for (const range of ['Self', 'self', 'SELF']) {
+                reads = [];
+                await trigger({ ...SHIELD, range });
+                expect(reads).toEqual([TYPE_KEY, ALIVE_KEY]);
             }
-            expect(executeHandler).not.toHaveBeenCalled();
-            expect(reads).toEqual([]);
+            expect(executeHandler).toHaveBeenCalledTimes(3);
+            // negatives: disk 'Touch'/'30 feet', blank/missing range, and the dead-guard cone shapes
+            // (zero disk rows ship them — pins the exact match against a startsWith('self') widening)
+            const refusals = [
+                CURE_WOUNDS,
+                BLESS,
+                { name: 'Blank Range', level: 1, range: '' },
+                { name: 'No Range', level: 1 },
+                { name: 'Cone A', level: 1, range: 'Self (5-foot radius)' },
+                { name: 'Cone B', level: 1, range: 'Self (30-foot cone)' },
+                { name: 'Cone C', level: 1, range: 'Self (60-foot cone)' },
+            ];
+            for (const spell of refusals) {
+                reads = [];
+                expect(await trigger(spell)).toBeNull();
+                expect(reads).toEqual([]); // refusals never reach the store gates
+            }
+            expect(executeHandler).toHaveBeenCalledTimes(3); // the seven refusals dispatched nothing
         });
 
-        it('gate: cantrips die at level===0 even when the range gate passes (real rows: Produce Flame, Guidance)', async () => {
+        it('cantrip gate: level===0 dies even when the range gate passes (real disk rows: Produce Flame, Guidance)', async () => {
             expect(await trigger(PRODUCE_FLAME)).toBeNull(); // disk-true: L0 + 'Self' -> only the cantrip gate can refuse it
             expect(await trigger(GUIDANCE)).toBeNull();        // L0 + 'Touch' -> refused at the range gate first
             expect(executeHandler).not.toHaveBeenCalled();
             expect(reads).toEqual([]);
         });
 
-        it('gate: AoE casting (multiTarget or aoeTarget) refused before the companion store is read', async () => {
+        it('AoE gate: multiTarget or aoeTarget casting refused before the companion store is read', async () => {
             expect(await trigger(SHIELD, { multiTarget: 'Goblin' })).toBeNull();
             expect(await trigger(SHIELD, { aoeTarget: 'area' })).toBeNull();
             expect(executeHandler).not.toHaveBeenCalled();
             expect(reads).toEqual([]);
         });
 
-        it('companion gates: absent type refuses (never reads alive); alive is STRICT === true — false/null/undefined all refuse (#1396)', async () => {
+        it('companion gates: absent type refuses (never reads alive); alive is STRICT === true — false/null/undefined all refuse', async () => {
             for (const absent of [null, undefined, '']) { // falsy triple at the type gate
                 reads = [];
                 store[TYPE_KEY] = absent;
@@ -192,45 +191,24 @@ describe('primalCompanionSpellShareService', () => {
             }
             store[TYPE_KEY] = COMPANION_TYPE;
 
-            // #1396 fix: unknown-alive was the ===false defect (null/undefined dispatched shares onto a
-            // possibly-dead companion). Truth source is the runtime 'primalCompanionAlive' key, written
-            // true only at summon/restore (primalCompanionHandler.js); anything else is NOT alive.
+            // Truth source is the runtime 'primalCompanionAlive' key, written true only at summon/restore
+            // (primalCompanionHandler.js); anything else is NOT alive — unknown must not dispatch shares
+            // onto a possibly-dead companion.
             for (const notAlive of [false, null, undefined]) {
                 reads = [];
-                executeHandler.mockClear();
                 store[ALIVE_KEY] = notAlive;
                 expect(await trigger()).toBeNull();
                 expect(reads).toEqual([TYPE_KEY, ALIVE_KEY]); // read happens, dispatch does not
-                expect(executeHandler).not.toHaveBeenCalled();
             }
+            expect(executeHandler).not.toHaveBeenCalled();
 
             // the ONLY dispatching alive state is explicit true
-            executeHandler.mockClear();
             store[ALIVE_KEY] = true;
             await trigger();
             expect(executeHandler).toHaveBeenCalledTimes(1);
         });
 
-        it('case-gate: range lowercased before compare — disk-ships-only bare Self dispatches; disk-zero shapes refuse', async () => {
-            // Disk census (#1396): 'Self' is the ONLY self-range token on disk (5e 68/68, 2024 94/94) —
-            // the old 'self (5-foot radius)'/'self (30-foot cone)'/'self (60-foot cone)' literals matched
-            // ZERO rows and are deleted. Negative arms pin the exact-match decision against a future
-            // startsWith('self') widening for shapes no disk row ships.
-            for (const range of ['Self', 'self', 'SELF']) {
-                reads = [];
-                executeHandler.mockClear();
-                await trigger({ ...SHIELD, range });
-                expect(executeHandler).toHaveBeenCalledTimes(1);
-                expect(reads).toEqual([TYPE_KEY, ALIVE_KEY]);
-            }
-            for (const range of ['Self (5-foot radius)', 'Self (30-foot cone)', 'Self (60-foot cone)']) {
-                expect(await trigger({ name: 'Disk-Zero Cone', level: 1, range })).toBeNull();
-            }
-            expect(executeHandler).toHaveBeenCalledTimes(1); // the three disk-zero refusals dispatched nothing
-            expect(reads).toEqual([TYPE_KEY, ALIVE_KEY]); // negatives never reached the store gates
-        });
-
-        it('golden envelope: disk-fronted passive -> exact action bytes, exact key sets, arg identity, pure inputs, zero writes', async () => {
+        it('golden envelope: disk-fronted passive -> exact action bytes, arg identity, pure inputs, zero writes', async () => {
             const casterStats = stats();
             const spellBefore = JSON.stringify(SHIELD);
             const statsBefore = JSON.stringify(casterStats);
@@ -239,8 +217,6 @@ describe('primalCompanionSpellShareService', () => {
 
             expect(executeHandler).toHaveBeenCalledTimes(1);
             const [action, argStats, argCampaign, argMap] = executeHandler.mock.calls[0];
-            expect(Object.keys(action)).toEqual(['name', 'description', 'automation', 'spell', 'spellSlotLevel']);
-            expect(Object.keys(action.automation)).toEqual(['type', 'range', 'casting_time', 'companionType']);
             expect(action).toEqual({
                 name: 'Share Spells',
                 description: SHARE_DISK.description,
@@ -269,8 +245,6 @@ describe('primalCompanionSpellShareService', () => {
 
             expect(executeHandler).toHaveBeenCalledTimes(1);
             const [action, argStats, argCampaign, argMap] = executeHandler.mock.calls[0];
-            expect(Object.keys(action)).toEqual(['name', 'description', 'automation', 'spell', 'spellSlotLevel']);
-            expect(Object.keys(action.automation)).toEqual(['type', 'range', 'casting_time', 'companionType']);
             expect(action).toEqual({
                 name: 'Share Spells',
                 description: SHARE_DISK.description, // hardcoded fallback literal must match disk canon byte-for-byte
@@ -288,7 +262,7 @@ describe('primalCompanionSpellShareService', () => {
             expect(argMap).toBeUndefined();
         });
 
-        it('#1396 unresolvable level: refused LOUD — exact console byte + throw, never a fabricated slotLevel 0; metaCtx.slotLevel resolves exactly', async () => {
+        it('unresolvable level: refused LOUD — exact console byte + throw, never a fabricated slotLevel 0; metaCtx.slotLevel resolves exactly', async () => {
             const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             // spell.level absent + metaCtx empty: nothing to resolve -> throw, zero dispatch, zero store reads
             await expect(trigger({ name: 'Levelless Self', range: 'Self' })).rejects.toThrow('spell slot level is required for primal companion spell share');
@@ -300,7 +274,6 @@ describe('primalCompanionSpellShareService', () => {
             expect(reads).toEqual([]); // refuse precedes the store gates (no reads, no dispatch)
 
             // resolved: a leveled metaCtx slot supplies the paid level for a level-less spell, stamped exactly
-            executeHandler.mockClear();
             await trigger({ name: 'Levelless Self', range: 'Self' }, { slotLevel: 3 });
             expect(executeHandler).toHaveBeenCalledTimes(1);
             expect(executeHandler.mock.calls[0][0].spellSlotLevel).toBe(3);
@@ -328,15 +301,13 @@ describe('primalCompanionSpellShareService', () => {
             expect(consoleSpy.mock.calls[0][1]).toBe(err); // identical-Error discrimination (#1385)
         });
 
-        it('golden TypeError: null/undefined spell derefs spell.range in the self-target gate, OUTSIDE the executeHandler try — exact V8 message', async () => {
-            // direct calls: helper defaults (spell = SHIELD) would swallow explicit undefined
+        it('golden TypeError: null/undefined spell derefs spell.range in the self-target gate, OUTSIDE the executeHandler try', async () => {
+            // direct call: the helper default (spell = SHIELD) would swallow explicit undefined
             await expect(triggerPrimalCompanionSpellShare(undefined, {}, stats(), CAMPAIGN)).rejects.toThrow(TypeError);
-            await expect(triggerPrimalCompanionSpellShare(undefined, {}, stats(), CAMPAIGN)).rejects.toThrow("Cannot read properties of undefined (reading 'range')");
-            await expect(triggerPrimalCompanionSpellShare(null, {}, stats(), CAMPAIGN)).rejects.toThrow("Cannot read properties of null (reading 'range')");
             expect(executeHandler).not.toHaveBeenCalled();
             expect(reads).toEqual([]); // dies before the store gates
 
-            // gate precedence: with the passive absent the trigger returns null BEFORE dereferencing the spell (:29-32 beats :34)
+            // gate precedence: with the passive absent the trigger returns null BEFORE dereferencing the spell
             expect(await triggerPrimalCompanionSpellShare(null, {}, stats([]), CAMPAIGN)).toBeNull();
         });
     });

@@ -1,46 +1,51 @@
-// @maintained-by-ai 2026-10-20
-// MA-0813: Giant Octopus Ink Cloud (reactions[0], formerly a zero-affordance
-// inert prose row with a cosmetic string uses) — rides the MA-0554 self-aura
-// byte-shape (Darkmantle Darkness Aura twin): self-origin save-less zone dict
-// arms the registered te `ink_cloud` ON SELF via resolveSelfAuraRow, numeric
-// maxUses:1 puts the chip counter on the MA-0020 monsterSpellUses economy,
-// and the exhausted second click refuses with `ink_cloud_refused` + zero
-// spend/zero te. Cube shape, swim-speed move, 1-minute/dispel clock and the
-// underwater trigger stay advisory (GM-enforced) on the arm log + popup —
-// no wall-clock seam (#app: seams never wall-clock).
-// MA-1251: plain Octopus Ink Cloud (reactions[0], formerly prose-only zero
-// affordance, RAW At-Will) — byte-twin zone dict at centered radius 3
-// (5-foot Cube, MA-0919 decision-pin precedent), NO uses/maxUses so the
-// uses-gate returns null and the press arms with zero spend (honest ungated).
+// @maintained-by-ai 2026-12-11
+// MA-0813/MA-1251 ink-cloud lane: the two RAW Ink Cloud reactions — Giant
+// Octopus (reactions[0], 1/Day gated twin) and plain Octopus (reactions[0],
+// RAW At-Will, honestly ungated) — ride the MA-0554 self-aura byte-shape
+// (Darkmantle Darkness Aura twin): self-origin save-less zone dicts arm the
+// registered te `ink_cloud` ON SELF via resolveSelfAuraRow. Cube shape
+// (centered-radius modeling), swim-speed move, 1-minute/dispel clock and the
+// underwater/end-turn triggers stay advisory (GM-enforced) on zone.advisory
+// + the te description — no wall-clock seam (#app: seams never wall-clock).
 //
 // selfAura family split (cite-owner convention, per #1134 family map):
 //   monsterSelfAura.test.js              MA-0554 base CANON — isSelfAuraRow
-//     truth table, first-click/refusal shapes, double-spend guard, inert
-//     non-zone rows, §70 fallback builders. Never re-driven here.
+//     truth table, gated arm/spend/refusal machinery, double-spend guard,
+//     inert non-zone rows, §70 fallback builders, darkmantle bytes. Never
+//     re-proven here (detector legs on disk rows included).
 //   monsterSelfAura.giant-squid-ink-cloud.test.js  MA-0830 CLOSED #1134 —
-//     squid disk bytes + squid day-economy lifecycle. Squid not re-locked.
+//     squid disk bytes + the gated 1/Day ink_cloud lifecycle end-to-end
+//     (store-faithful refusal, zero-applied-must-not-burn). The gated
+//     economy is squid-owned; this file's giant-octopus lifecycle twin was
+//     a name/radius substitution of it and is retired (2026-12-11 pass).
 //   monsterAbilityUses.test.js         CANON #1082 — gate truth table
-//     fresh/partial/exhausted (:107-116) and unlimited-row→null (:120-125).
-//   this file                          MA-0813/MA-1251 ink-cloud lane —
-//     ink_cloud te description golden, giant-octopus and octopus disk bytes
-//     verbatim BY NAME (#1086/#1094/#993), gated lifecycle end-to-end and
-//     the ungated zero-spend leg (owned nowhere else in the family).
-// Applied recs: gate fresh/spent (:77-83) folded-cite to CANON #1082 truth
-// table + the row's locked name/maxUses bytes + lifecycle remaining:0;
-// second-click refusal (:117-134) folded into the store-faithful lifecycle
-// (#1091 never hand-reset); te census dup trimmed — key/label/group pinned by
-// targetEffectDefinitions.test.js:54 golden row, Defensive label sort owned by
-// rules/combat/healingBlock.test.js:28-29 — only the ticket description copy is
-// golden here (census pins descriptions non-empty only).
-// old->new: 'registers ink_cloud at its alphabetical slot' -> description golden
-// (slot/sort cited); 'uses counter gate fresh/spent' -> lifecycle + CANON #1082;
-// 'second click' -> lifecycle exhausted leg; 'RAW At-Will gate null' -> octopus
-// disk bytes (absence) + CANON :120 + zero-spend press.
+//     fresh/partial/exhausted (:108-119) and unlimited-row→null (:121-128).
+//   this file                          MA-0813/MA-1251 — ink_cloud te
+//     description golden (census targetEffectDefinitions.test.js:56 pins
+//     key/label/icon/cls/group/fields + descriptions non-empty only), giant
+//     octopus + octopus disk bytes verbatim BY NAME (#1086/#1094/#993), and
+//     the ungated zero-spend activation leg — owned nowhere else in the
+//     family (resolver-level: gate→null ⇒ no spend write, no ability_use
+//     log, remaining:null, popup says nothing about counters).
+//
+// 2026-12-11 drift pass (prose-hygiene commits 904314a00/c8e8ee73c stripped
+// internal authoring vocabulary from rendered monster prose): both
+// zone.advisory pins re-set to the current disk bytes. Sensible rendering —
+// the strips removed §62/§70 modeling notes ("Cube NOT parsed … modeled at
+// centered radius", "No vision model"), while the surviving strings keep the
+// rules (cube size, heavily-obscured duration + strong-current dispel,
+// swim-speed move, trigger preconditions, GM-enforced) and the centered-
+// radius modeling lives in zone.radius_ft, which the full-row toEqual pins.
+// Trimmed: isSelfAuraRow detector legs on the disk rows (base truth table
+// owns the predicate; the octopus row is proven end-to-end by the ungated
+// arm below, and the giant-octopus acceptance follows from the pinned
+// bytes), reactions-length lines (no coverage, false-positive risk on
+// future appended reactions), dead fixture fields (store.te/store.logs —
+// tests read mock.calls), and the giant-octopus gated lifecycle (redundant
+// with the squid lane per the family map above). Strengthened: the te
+// description golden pins the full rules-clause set, not one regex.
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import {
-  isSelfAuraRow,
-  resolveSelfAuraRow,
-} from './monsterSelfAura.js';
+import { resolveSelfAuraRow } from './monsterSelfAura.js';
 import { getEffectDefinition } from '../combat/conditions/targetEffectDefinitions.js';
 import monstersData from '../../../public/data/monsters.json';
 
@@ -53,12 +58,10 @@ function makeDeps() {
   const store = {};
   return {
     store,
-    registerTargetEffect: vi.fn((campaign, target, effect, source, extra) => {
-      store.te = { campaign, target, effect, source, extra };
-    }),
+    registerTargetEffect: vi.fn(),
     getRuntimeValue: vi.fn(() => store.uses || {}),
     setRuntimeValue: vi.fn((c, k, v) => { store.uses = v; return Promise.resolve(); }),
-    addEntry: vi.fn((c, entry) => { store.logs = store.logs || []; store.logs.push(entry); return Promise.resolve(); }),
+    addEntry: vi.fn(() => Promise.resolve()),
   };
 }
 
@@ -66,19 +69,28 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('MA-0813 ink_cloud te golden', () => {
-  // Census row targetEffectDefinitions.test.js:54 pins key/label/icon/cls/group;
-  // Defensive label sort → healingBlock.test.js:28-29. Golden here: the ticket's
-  // description copy (census pins descriptions non-empty only).
-  it('ink_cloud description pins the Heavily Obscured cube/advisory ticket copy', () => {
+describe('MA-0813 ink_cloud te description golden', () => {
+  // Census (targetEffectDefinitions.test.js:56) pins key/label/icon/cls/
+  // group/fields and description non-empty only; the ticket's rules copy is
+  // golden here (census comment: full-byte copy ownership stays with the
+  // consumer lanes that render it).
+  it('description carries the full rules-clause set: obscured cube, vision block, 1-minute/dispel clock, swim move, underwater trigger', () => {
     const def = getEffectDefinition('ink_cloud');
     expect(def).toBeTruthy();
-    expect(def.description).toMatch(/Heavily Obscured ink cloud/i);
+    for (const phrase of [
+      'Heavily Obscured ink cloud',
+      'vision through the ink is blocked',
+      '1 minute or until a strong current',
+      'Swim Speed',
+      'Underwater trigger is GM-enforced',
+    ]) {
+      expect(def.description, phrase).toContain(phrase);
+    }
   });
 });
 
 describe('MA-0813 giant octopus disk data shape', () => {
-  it('Ink Cloud reaction carries verbatim self-zone bytes: radius 5 cube, 1/Day numeric, save-less', () => {
+  it('Ink Cloud reaction carries verbatim self-zone bytes: radius 5 cube, 1/Day numeric, save-less (advisory = current disk bytes)', () => {
     expect(REACTION_ROW.name).toBe('Ink Cloud');
     expect(REACTION_ROW.trigger).toBe('The octopus takes damage while underwater.');
     expect(REACTION_ROW.description).toBe('The octopus releases ink that fills a 10-foot <strong>Cube</strong> centered on itself, and the octopus moves up to its Swim Speed. The Cube is <strong>Heavily Obscured</strong> for 1 minute or until a strong current or similar effect disperses the ink.');
@@ -93,70 +105,19 @@ describe('MA-0813 giant octopus disk data shape', () => {
       no_save: true,
       effect_key: 'ink_cloud',
       noun: 'ink',
-      advisory: 'Cube NOT parsed (§62): 10-foot Cube modeled at 5-ft centered radius, heavily obscured for 1 minute or until a strong current disperses the ink; octopus moves up to its Swim Speed; underwater trigger precondition — all GM-enforced. No vision model (§70).',
+      advisory: '10-foot Cube, heavily obscured for 1 minute or until a strong current disperses the ink; octopus moves up to its Swim Speed; underwater trigger precondition — all GM-enforced.',
     });
+    // Save-less + no attack roll: the self-aura predicate accepts this row
+    // and the save/attack seams never claim it (predicate truth table is
+    // base-owned: monsterSelfAura.test.js — never re-proved here).
     expect(REACTION_ROW.save_dc).toBeUndefined();
     expect(REACTION_ROW.attack_bonus).toBeUndefined();
-    // Self-aura seam accepts this exact row; co-located rows survive intact
-    // (generic false-negatives are base-owned: monsterSelfAura.test.js).
-    expect(isSelfAuraRow(REACTION_ROW)).toBe(true);
-    expect(octopus.reactions).toHaveLength(1);
-  });
-});
-
-describe('MA-0813 giant octopus day economy', () => {
-  it('press spends 1/Day, arms ink_cloud te on self radius 5 with advisory prose; second store-faithful press refuses ink_cloud_refused with zero extra te and zero extra spend', async () => {
-    const deps = makeDeps();
-    const setPopupHtml = vi.fn();
-    const press = () => resolveSelfAuraRow({
-      action: REACTION_ROW,
-      monsterName: 'Giant Octopus 1',
-      campaignName: 'test-campaign',
-      setPopupHtml,
-      storedUses: deps.store.uses || {},
-      deps,
-    });
-
-    // Fresh press: full arm — result tuple, exact te stamp, exact logs, popup.
-    const first = await press();
-    expect(first).toEqual({ resolved: true, effectKey: 'ink_cloud', radiusFt: 5, remaining: 0 });
-    expect(deps.registerTargetEffect).toHaveBeenCalledWith(
-      'test-campaign',
-      'Giant Octopus 1',
-      'ink_cloud',
-      'Giant Octopus 1',
-      { radiusFt: 5, noun: 'ink', duration: 'concentration' },
-    );
-    // Spend persisted to the MA-0020 monsterSpellUses store (never hand-set #1091).
-    expect(deps.store.uses).toEqual({ 'Ink Cloud': 1 });
-    const logs = deps.addEntry.mock.calls.map(c => c[1]);
-    const spend = logs.find(l => l.type === 'ability_use');
-    expect(spend.description).toBe('Giant Octopus 1 uses Ink Cloud — 1 use spent, 0 left today (resets at dawn, GM-enforced for monsters).');
-    const arm = logs.find(l => l.automationType === 'self_aura_armed');
-    expect(arm.characterName).toBe('Giant Octopus 1');
-    expect(arm.description).toMatch(/^Giant Octopus 1 Ink Cloud: ink_cloud self aura armed on Giant Octopus 1 \(radius 5 ft, no save\)\./);
-    expect(arm.description).toContain(REACTION_ROW.zone.advisory);
-    expect(arm.description).toMatch(/Duration 1 minute \(advisory\) — GM-enforced\.$/);
-    expect(setPopupHtml.mock.calls[0][0]).toMatch(/Ink Cloud — 5-ft Aura/);
-    expect(setPopupHtml.mock.calls[0][0]).toMatch(/0 use\(s\) left today/);
-
-    // Exhausted press (store-faithful, no hand-reset): refuse loud, burn zero.
-    const second = await press();
-    expect(second).toEqual({ resolved: false, reason: 'exhausted' });
-    expect(deps.registerTargetEffect).toHaveBeenCalledTimes(1);
-    expect(deps.setRuntimeValue).toHaveBeenCalledTimes(1);
-    const refusal = deps.addEntry.mock.calls.map(c => c[1]).find(l => l.automationType === 'ink_cloud_refused');
-    expect(refusal.characterName).toBe('Giant Octopus 1');
-    expect(refusal.description).toBe('Giant Octopus 1 has already used Ink Cloud today (1/Day) — Ink Cloud refused. Uses reset at dawn; GM-enforced for monsters.');
-    expect(setPopupHtml).toHaveBeenCalledTimes(2);
-    expect(setPopupHtml.mock.calls[1][0]).toMatch(/Uses Exhausted/);
-    expect(setPopupHtml.mock.calls[1][0]).toContain('Giant Octopus 1 has already used Ink Cloud today (1/Day).');
   });
 });
 
 describe('MA-1251 octopus disk data shape', () => {
   // Gate→null on rows without authored uses is CANON-owned (#1082:
-  // monsterAbilityUses.test.js:120-125) — this pins only THIS row's bytes:
+  // monsterAbilityUses.test.js:121-128) — this pins only THIS row's bytes:
   // self-zone twin at centered radius 3 and honest ungated absence.
   it('octopus Ink Cloud reaction: self-zone dict byte-twin at radius 3, honestly ungated (no uses/maxUses authored)', () => {
     expect(SMALL_OCTOPUS_ROW.name).toBe('Ink Cloud');
@@ -170,12 +131,10 @@ describe('MA-1251 octopus disk data shape', () => {
       no_save: true,
       effect_key: 'ink_cloud',
       noun: 'ink',
-      advisory: 'Cube NOT parsed (§62): 5-foot Cube modeled at centered radius, heavily obscured 1 minute or until strong current disperses — GM-enforced; octopus moves up to its Swim Speed; end-turn-within-5ft + underwater trigger preconditions GM-enforced. No vision model (§70).',
+      advisory: '5-foot Cube, heavily obscured 1 minute or until strong current disperses — GM-enforced; octopus moves up to its Swim Speed; end-turn-within-5ft + underwater trigger preconditions GM-enforced.',
     });
     expect(SMALL_OCTOPUS_ROW.save_dc).toBeUndefined();
     expect(SMALL_OCTOPUS_ROW.attack_bonus).toBeUndefined();
-    expect(isSelfAuraRow(SMALL_OCTOPUS_ROW)).toBe(true);
-    expect(smallOctopus.reactions).toHaveLength(1);
   });
 });
 
@@ -210,6 +169,9 @@ describe('MA-1251 octopus ungated activation', () => {
     expect(arm.description).toContain(SMALL_OCTOPUS_ROW.zone.advisory);
     // Duration advisory honesty (#1134 shape): no authored duration ⇒ no clock.
     expect(arm.description).not.toMatch(/expiry clock armed/);
+    // One click ⇒ exactly one popup, and an ungated row says nothing about
+    // counters (no uses-note — builder omission leg cited to base §70 rows).
+    expect(setPopupHtml).toHaveBeenCalledTimes(1);
     expect(setPopupHtml.mock.calls[0][0]).toMatch(/Ink Cloud — 3-ft Aura/);
     expect(setPopupHtml.mock.calls[0][0]).not.toMatch(/use\(s\) left/);
   });

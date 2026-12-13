@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-27
+// @maintained-by-ai 2026-12-12
 /*
  * useTravelManagement — cleared-key null echoes must never blank the SPA
  * (bug-hex-arrival-null-echo-blank-screen, 2026-10-27 run L).
@@ -11,21 +11,19 @@
  *
  * Pinned contract (two layers):
  * - root fix (App.jsx applyStoreUpdate): a null echo REMOVES the campaign
- *   key, so the hook observes its declared idle defaults (destination null,
- *   path [], pathIndex 0) — locked by App.runtime-events.test.jsx;
- * - defensive guard (this file): even a RAW null in the mirror (any future
- *   lane) renders null-proof — safePath/safePathIndex coerce, and the hook's
- *   returned path/pathIndex keep downstream consumers (HexMap next-hex read,
- *   TravelPanel, TravelPathLayer) off the crash path;
- * - the full arrival sequence (advance to the last hex → mode inactive +
- *   idle trip bytes + per-key DELETE fetches) never throws and lands the
- *   same idle values.
+ *   key so the hook observes its declared idle defaults — locked by
+ *   App.runtime-events.test.jsx; NOT re-pinned here;
+ * - this file: the hook's render-phase tolerance for BOTH cleared-key shapes
+ *   (raw null still in the mirror, keys removed) — safePath/safePathIndex
+ *   coercions keep every returned path read (HexMap next-hex, TravelPanel,
+ *   TravelPathLayer) off the crash path and land on the idle bytes.
  *
- * Lane map: trip-key REMOVAL via setRuntimeObject + the DELETE fetch trio
- * are pinned by useTravelManagement.test.js (:344+); this file owns the
- * echo-tolerance of the render paths.
+ * Lane map: the full arrival sequence and the per-key DELETE trio are pinned
+ * by useTravelManagement.test.js ("arrival deactivates the trip … clears the
+ * completed-trip keys"); this file owns ONLY the echo-tolerance of the
+ * render paths.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
 
@@ -143,82 +141,42 @@ const echoCampaignStore = (mutate) => {
 
 describe('useTravelManagement — cleared-key null echoes (blank-screen regression)', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
     _stores.clear();
     _listeners.clear();
-    global.fetch = vi.fn(async () => ({ ok: true, json: async () => ({}) }));
   });
 
-  afterEach(() => {
-    delete global.fetch;
-  });
-
-  it('renders null-proof when a RAW null echo lands on travel-path/pathIndex', () => {
+  it.each([
+    {
+      label: 'raw nulls land in the mirror (pre-fix 947b9702c shape)',
+      echo: (store) => {
+        store.set('travel-destination', null);
+        store.set('travel-path', null);
+        store.set('travel-pathIndex', null);
+      },
+    },
+    {
+      label: 'keys are REMOVED (App.jsx applyStoreUpdate post-fix shape)',
+      echo: (store) => {
+        store.delete('travel-destination');
+        store.delete('travel-path');
+        store.delete('travel-pathIndex');
+      },
+    },
+  ])('renders null-proof idle bytes when a cleared trip key echoes: $label', ({ echo }) => {
     seedTrip();
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
+    // The trip is live before the echo lands.
     expect(result.current.hexesRemaining).toBe(1);
 
-    // The exact pre-fix crash feed: the 947b9702c mirror storing raw null.
-    echoCampaignStore((store) => {
-      store.set('travel-path', null);
-      store.set('travel-pathIndex', null);
-    });
+    echoCampaignStore(echo);
 
+    // Every render-path read is null-proof and lands on the idle bytes —
+    // never a TypeError blanking the SPA.
+    expect(result.current.destination).toBeNull();
     expect(result.current.path).toEqual([]);
     expect(result.current.pathIndex).toBe(0);
     expect(result.current.currentPosition).toBeNull();
     expect(result.current.remainingSteps).toEqual([]);
     expect(result.current.hexesRemaining).toBe(0);
-  });
-
-  it('falls back to declared defaults when the root fix REMOVES the cleared keys', () => {
-    seedTrip();
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
-
-    // App.jsx applyStoreUpdate semantics post-fix: null echo ⇒ store.delete.
-    echoCampaignStore((store) => {
-      store.delete('travel-destination');
-      store.delete('travel-path');
-      store.delete('travel-pathIndex');
-    });
-
-    expect(result.current.destination).toBeNull();
-    expect(result.current.path).toEqual([]);
-    expect(result.current.pathIndex).toBe(0);
-    expect(result.current.hexesRemaining).toBe(0);
-  });
-
-  it('full 1-hex arrival never throws and parks the trip on idle bytes', () => {
-    seedTrip();
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
-
-    let moved;
-    act(() => { moved = result.current.advanceOneHex(); });
-    expect(moved).toEqual({ moved: true, arrived: true });
-
-    // clearCompletedTripKeys: local idle park + per-key DELETE trio.
-    const store = getStore('campaign');
-    expect(store.get('travel-path')).toEqual([]);
-    expect(store.get('travel-pathIndex')).toBe(0);
-    expect(store.get('travel-destination')).toBeNull();
-    const deleted = global.fetch.mock.calls
-      .filter(([, init]) => init?.method === 'DELETE')
-      .map(([url]) => decodeURIComponent(url));
-    expect(deleted).toEqual([
-      '/api/campaigns/test-campaign/travel-destination',
-      '/api/campaigns/test-campaign/travel-path',
-      '/api/campaigns/test-campaign/travel-pathIndex',
-    ]);
-
-    // The server's null echoes arriving AFTER the local park (the pre-fix
-    // fatal beat) — the hook must survive and stay idle.
-    echoCampaignStore((s) => {
-      s.set('travel-path', null);
-      s.set('travel-pathIndex', null);
-      s.set('travel-destination', null);
-    });
-    expect(result.current.path).toEqual([]);
-    expect(result.current.hexesRemaining).toBe(0);
-    expect(result.current.currentPosition).toBeNull();
   });
 });

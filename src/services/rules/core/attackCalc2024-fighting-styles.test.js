@@ -1,21 +1,26 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // 2024 fighting-styles axis of getAttacks: Archery, Dueling, Thrown Weapon
 // Fighting (FS-011). One it.each truth-table pins the FULL builder row for
 // every gate face (style fires / other style / fightingStyles undefined per
-// attackCalc2024.js:545 / property & weapon_range silences / stacking).
+// getAttacks' `!= null` guard / property & weapon_range silences / stacking).
 // Real builders end-to-end per the cla225 pattern (#1235/#1236) — the old
 // wholesale attackCalc.js stub echoes are retired: every expectation below is
 // canonical buildWeaponAttack output bytes, so any miswired extraBonus,
 // label, or numeric fold fails a full toEqual. Only combatData is stubbed
 // (SSE-backed, unavoidable; null = Swift Quiver concentration inactive).
-// Lane splits (verified 2026-10-20):
+// Lane splits (verified 2026-10-20, re-verified 2026-12-11):
 // - 5e Archery/Dueling/TWF math → attackCalc.test.js (#1234), 5e thrown
 //   integration → attackCalc-5e-attacks.test.js
 // - Clean Shortbow proficiency ladder (PB 2-6, dex +4) + fallback unarmed →
 //   attackCalc2024-edge-cases.test.js (#1236) — this table's no-style
 //   Shortbow rows use dex +3 so no byte collides with that ladder
 // - Light-seam row placement → attackCalc2024-light-melee/-light-ranged
-//   (their stub-echo Archery/Dueling cases → fold-rec into this lane)
+//   (their stub-echo Archery/Dueling legs were deleted citing this lane,
+//   #1237. Folded here: solo-Dueling fires, Dueling-silent-with-ranged.
+//   NOT folded: Dueling+Blessed/Druidic combine legs — blocked on a source
+//   bug, computeTotalDamageModifier (attackCalc.js) parses only the LAST
+//   number of concatenated extraDamage strings, so a combine row's total
+//   contradicts its own formula labels; reported 2026-12-11, do not pin.)
 // - Nick / Dual Wielder off-hand → attackCalc2024-nick-dual-wielder.test.js,
 //   attackCalc2024.wm003-nick.test.js (no Nick legs live here)
 // - Blessed/Druidic Warrior & class features → attackCalc2024-class-features.test.js
@@ -29,7 +34,7 @@ vi.mock('../../encounters/combatData.js', () => ({
 
 // ---------------------------------------------------------------------------
 // Fixtures — copied from public/data/equipment.json (Dart, Shortbow,
-// Longsword, Handaxe entries; verified against disk 2026-10-20)
+// Longsword, Handaxe entries; verified against disk 2026-12-11)
 // ---------------------------------------------------------------------------
 
 const DART = {
@@ -77,7 +82,7 @@ const HANDAXE = {
 };
 
 // lv1 Fighter, PB +2. styles: null omits fightingStyles entirely (exercises
-// the :545 `!= null` guard); array is forwarded verbatim.
+// getAttacks' `!= null` guard); array is forwarded verbatim.
 const char = ({ str = 0, dex = 0, styles = [] } = {}) => ({
   level: 1,
   abilities: [
@@ -110,19 +115,7 @@ describe('attackCalc2024 - fighting styles', () => {
       }],
     },
     {
-      label: 'Archery silent: Defense style → clean Shortbow to-hit 5',
-      equipment: [SHORTBOW], equipped: ['Shortbow'], styles: ['Defense'], str: 0, dex: 3,
-      rows: [{
-        name: 'Shortbow', damage: '1d6+3', damageType: 'Piercing',
-        damageFormula: 'Damage Formula = Weapon (1d6) + Dexterity Bonus (3)',
-        hitBonus: 5,
-        hitBonusFormula: 'To Hit Bonus Formula = Dexterity Bonus (3) + Proficiency (2)',
-        range: 80, type: 'Action', weaponType: 'ranged', mastery: 'Vex',
-        properties: ['Ammunition', 'Two-Handed'],
-      }],
-    },
-    {
-      label: 'fightingStyles undefined (:545 guard): clean Longsword, no throw',
+      label: 'fightingStyles undefined (getAttacks != null guard): clean Longsword, no crash',
       equipment: [LONGSWORD], equipped: ['Longsword'], styles: null, str: 3, dex: 0,
       rows: [{
         name: 'Longsword', damage: '1d8+3', damageType: 'Slashing',
@@ -214,6 +207,10 @@ describe('attackCalc2024 - fighting styles', () => {
       }],
     },
     {
+      // Also the Archery negative control: a non-Archery style IS present and
+      // the row is still byte-clean, so any "any style grants +2 to-hit"
+      // break fails here too. (Old Defense-style+Shortbow row was byte-
+      // identical to this one through the same branches — trimmed 2026-12-11.)
       label: 'FS-011 silent: Shortbow is Ammunition, no Thrown property → clean row',
       equipment: [SHORTBOW], equipped: ['Shortbow'], styles: ['Thrown Weapon Fighting'], str: 0, dex: 3,
       rows: [{

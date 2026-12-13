@@ -1,21 +1,38 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-11
 // MA-1224 modal press seam: Nalfeshnee "Pursuit" REACTION-row advisory chip
 // → resolveMonsterActionAdvisoryRow (DATA-only fix, zero code — reactions[]
 // already route through the MonsterCardBody generic section carrying
-// handleAdvisoryRow). OWNERSHIP: Pursuit disk row shape, detector, popup/log
-// builders and the record-only resolver contract (incl. service-level refire)
-// are owned by services/encounters/monsterActionAdvisory.ma1224-nalfeshnee-
-// pursuit.test.js; the AdvisoryLink chip internals (label, honest title,
-// single-affordance fork, "(At Will)" sentinel, press payload routing) are
-// owned by MonsterAction.ma1224-nalfeshnee-pursuit-advisory-chip.test.jsx.
-// This file locks ONLY the full-card modal seam: the advisory chip survives
-// the merged modal render of the REACTIONS section (red if disk data or the
-// reactions[] wiring regresses), press lands popup + exactly ONE ability_use
-// log per press with the byte-distinct Pursuit prose (/has no move-end
-// producer app-wide/, /GM-enforced gridless \(CLA-320\)/), zero roll calls,
-// ZERO runtime-store writes (zero lastAttack pollution), console clean, and
-// refire stays record-only (At Will sentinel). Byte-distinct from the
-// ma1223 Teleport twin. The advisory lane never rolls — no diceRoller mock.
+// handleAdvisoryRow). OWNERSHIP: Pursuit disk row byte-lock, detector, popup/
+// log builders and the record-only resolver contract (incl. service-level
+// refire) are owned by services/encounters/monsterActionAdvisory.ma1224-
+// nalfeshnee-pursuit.test.js + the family base monsterActionAdvisory.test.js;
+// the AdvisoryLink chip internals (label, honest title, single-affordance
+// fork, "(At Will)" sentinel, press payload routing) are owned by
+// MonsterAction.ma1224-nalfeshnee-pursuit-advisory-chip.test.jsx. This file
+// locks ONLY the full-card modal seam unique to the REACTION category: the
+// advisory chip survives the merged modal render of the REACTIONS section
+// (was zero affordance before the data fix — red if disk data or the
+// reactions[] wiring regresses) and is the row's sole affordance, press lands
+// popup + exactly ONE ability_use log per press with the modal's creatureName,
+// zero roll calls, ZERO runtime-store writes (zero lastAttack pollution),
+// console clean, and refire stays record-only (At Will sentinel). Byte-
+// distinct from the ma1223 Teleport ACTION-row twin. The advisory lane never
+// rolls — no diceRoller mock needed beyond the zero-call pins.
+//
+// 2026-12-11 maintenance + drift resolution: the owner's monsters.json prose
+// hygiene (904314a00 + c8e8ee73c) stripped the internal engine vocabulary
+// ("has no move-end producer app-wide", "GM-enforced gridless (CLA-320)")
+// from the Pursuit advisory_message; the GM-enforced register survives verbatim
+// ("Teleport relocation is GM-enforced; the GM adjudicates trigger and lands
+// the nalfeshnee within 10 ft of the triggering creature") — sensible
+// rendering, rules meaning intact → description pin re-set to the Pursuit-
+// distinct directive fragment (the Teleport twin row instead says "GM moves
+// the token", and the fragment never appears in the resolver fallback copy,
+// so it fails on BOTH register-loss and message-drop). Trim: 2 tests → 1 —
+// the refire leg CONSOLIDATED into the press-seam test (same render path;
+// the zero-roll / zero-store / console pins now cover BOTH presses). No pins
+// added beyond the file's seam: disk lock/builders/detector/refire are owned
+// by the cited siblings.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -89,19 +106,6 @@ const CREATURES = [
 
 const nalfeshnee = () => monstersData.find((m) => m.index === 'nalfeshnee');
 
-const renderPursuitRow = () => {
-  render(<MonsterCardModal {...makeProps(makeMonster({ name: 'Nalfeshnee', actions: nalfeshnee().actions, reactions: nalfeshnee().reactions }), { creatureName: 'Nalfeshnee 1', creatures: CREATURES })} />);
-  const row = Array.from(document.querySelectorAll('.mc-action')).find((r) => r.textContent.startsWith('Pursuit'));
-  const chip = row.querySelector('.mc-dice-link-advisory');
-  // Disk-data regression pins: the advisory chip survives the merged modal
-  // render of the REACTIONS section (was zero affordance) and it is the
-  // row's ONLY affordance — the junk "+0" chip must stay dead.
-  expect(chip).not.toBe(null);
-  expect(Array.from(row.querySelectorAll('.mc-dice-link')).filter((c) => c !== chip)).toHaveLength(0);
-  expect(row.textContent).not.toContain('+0');
-  return { row, chip };
-};
-
 describe('MA-1224 MonsterCardModal reaction advisory press seam', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -109,36 +113,47 @@ describe('MA-1224 MonsterCardModal reaction advisory press seam', () => {
     ctx.value = { round: 1, activeCreatureName: 'Bandit', creatures: CREATURES };
   });
 
-  it('press lands popup + exactly ONE ability_use advisory log — zero rolls, zero runtime-store writes, console clean', async () => {
+  it('press lands popup + exactly ONE ability_use advisory log per press — zero rolls, zero runtime-store writes, console clean, refire record-only', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { chip } = renderPursuitRow();
+    render(<MonsterCardModal {...makeProps(makeMonster({ name: 'Nalfeshnee', actions: nalfeshnee().actions, reactions: nalfeshnee().reactions }), { creatureName: 'Nalfeshnee 1', creatures: CREATURES })} />);
+
+    // Disk-data regression pins: the advisory chip survives the merged modal
+    // render of the REACTIONS section (was zero affordance) and it is the
+    // row's ONLY affordance — the junk "+0" chip must stay dead.
+    const row = Array.from(document.querySelectorAll('.mc-action')).find((r) => r.textContent.startsWith('Pursuit'));
+    const chip = row.querySelector('.mc-dice-link-advisory');
+    expect(chip).not.toBe(null);
+    expect(Array.from(row.querySelectorAll('.mc-dice-link')).filter((c) => c !== chip)).toHaveLength(0);
+    expect(row.textContent).not.toContain('+0');
+
+    // First press: one popup + exactly one record, carrying the modal's
+    // creatureName as the log's characterName.
     fireEvent.click(chip);
     await waitFor(() => expect(addEntry).toHaveBeenCalledTimes(1));
     expect(setPopupHtml).toHaveBeenCalledTimes(1);
+    expect(String(setPopupHtml.mock.calls[0][0])).toMatch(/Action — Pursuit/);
     const [entry] = addEntry.mock.calls.map((c) => c[1]);
     expect(entry).toMatchObject({ type: 'ability_use', abilityName: 'Pursuit', characterName: 'Nalfeshnee 1' });
-    expect(entry.description).toMatch(/has no move-end producer app-wide/);
-    expect(entry.description).toMatch(/GM-enforced gridless \(CLA-320\)/);
-    expect(String(setPopupHtml.mock.calls.map((c) => String(c[0])).find((h) => /Pursuit/.test(h)))).toMatch(/Action — Pursuit/);
+    // Drift re-pin 2026-12-11: the old engine-vocabulary pins ("has no
+    // move-end producer app-wide", "GM-enforced gridless (CLA-320)") were
+    // stripped from disk; the surviving Pursuit-distinct GM-enforced
+    // directive is the pin (never in the resolver fallback copy).
+    expect(entry.description).toMatch(/relocation is GM-enforced; the GM adjudicates trigger/);
+
+    // Refire: the chip stays live — second press lands a popup + logs again,
+    // record-only (At Will sentinel; no uses gate exists on an advisory row).
+    fireEvent.click(chip);
+    await waitFor(() => expect(addEntry).toHaveBeenCalledTimes(2));
+    expect(setPopupHtml).toHaveBeenCalledTimes(2);
+    expect(addEntry.mock.calls.map((c) => c[1]).every((e) => e.type === 'ability_use' && e.abilityName === 'Pursuit')).toBe(true);
+
+    // zero lastAttack/spend pollution: two presses write NOTHING to the
+    // runtime store, never roll, and never console the dead-end error.
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
     expect(ROLLERS.rollDamage).not.toHaveBeenCalled();
     expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
-    // zero lastAttack/spend pollution: the press writes NOTHING to the store
     expect(Object.keys(runtime.store)).toHaveLength(0);
     expect(errSpy.mock.calls.flat().some((a) => /no resolvable mechanic/.test(String(a)))).toBe(false);
     errSpy.mockRestore();
-  });
-
-  it('refire press stays record-only (At Will sentinel): two presses → two ability_use logs, still zero rolls, no spends written', async () => {
-    const { chip } = renderPursuitRow();
-    fireEvent.click(chip);
-    await waitFor(() => expect(addEntry).toHaveBeenCalledTimes(1));
-    fireEvent.click(chip);
-    await waitFor(() => expect(addEntry).toHaveBeenCalledTimes(2));
-    expect(addEntry.mock.calls.map((c) => c[1]).every((e) => e.type === 'ability_use')).toBe(true);
-    expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
-    expect(ROLLERS.rollDamage).not.toHaveBeenCalled();
-    expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
-    expect(Object.keys(runtime.store)).toHaveLength(0);
   });
 });

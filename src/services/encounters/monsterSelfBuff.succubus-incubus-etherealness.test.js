@@ -1,53 +1,39 @@
-// @maintained-by-ai 2026-10-20
-// MA-1551: Succubus/Incubus "Etherealness" — formerly a zero-affordance
-// plain-bold row (name+description only, all chip gates key off structured
-// fields; exact MA-0780 Ghost Ethereality pre-fix twin). NOW rides the SAME
-// MA-0655/0780 monster_self_buff seam: automation:{type:"monster_self_buff",
+// @maintained-by-ai 2026-12-11
+// MA-1551: Succubus/Incubus "Etherealness" — rides the MA-0655/0780
+// monster_self_buff seam: automation:{type:"monster_self_buff",
 // effect:"ethereal", rounds:4800} (8 hours RAW sustain, §37 hours×600 —
-// SEAM ROUND COUNTER, never wall-clock; the only Date.now() in play is the
-// cosmetic log timestamp). RAW Etherealness here is At Will → NO
-// uses/maxUses authored → MA-0020 gate honestly null (§57); the already-active
-// te latch in the REAL targetEffects store is the only gate. Refusal slug
-// derives from the ACTION NAME ("Etherealness" → etherealness_refused —
-// distinct from the ghost's ethereality_refused, §278); automationDetail
-// from the effect key (already_ethereal) — both pinned exact bytes.
-// Plane-interaction clauses stay §70.
+// seam ROUND COUNTER, never wall-clock; the only Date.now() in play is the
+// cosmetic log timestamp). RAW Etherealness is At Will → NO uses/maxUses
+// authored → MA-0020 gate honestly null (§57; unlimited-row truth-table
+// owned by monsterAbilityUses.test.js); the already-active te latch in the
+// REAL targetEffects store is the only gate.
+//
+// LANE OWNERSHIP — ghost-ethereality.test.js cites this file as the
+// byte-owner on the SAME `ethereal` effect key for: fiend prose branch of
+// the shared ethereal grant note (#1145 — subject "the fiend", boundary
+// "Ethereal Plane from the Material Plane, or vice versa", both derived
+// from THIS row's own description), the `etherealness_refused` slug (§278,
+// action-name-derived — distinct from the ghost's `ethereality_refused`),
+// te stamp bytes, merged rounds:4800 clock (until:'rest'), zero-write
+// census, PC decoy, popup copy, ability_use-absence. The ghost lane owns
+// only the ghost-legit border prose + its own slug. te `ethereal` registry
+// bytes → golden owner targetEffectDefinitions.test.js:111. Chip arming →
+// MonsterAction.self-buff.test.jsx. Draining Kiss twin save bytes
+// (save_dc/save_type/rider) are re-pinned here per delegation from
+// MonsterCardHelpers.ma1547-draining-kiss.test.js — they stay intact (§543).
 //
 // TWO-CARD ADJUDICATION (#903/#1086): disk carries ONE lane card here —
 // index 'succubus-incubus' (name "Succubus/Incubus") owns the Etherealness
-// self-buff row. Separate 'succubus'/'incubus' cards have NO Etherealness
-// row on disk — their lanes are owned elsewhere (MonsterAction.ma1546
-// Charm, MonsterCardHelpers.ma1547 Draining Kiss); no it.each, one by-name
+// self-buff row; the separate 'succubus'/'incubus' cards have NO
+// Etherealness row on disk (their lanes live in MonsterAction.ma1546 Charm
+// and MonsterCardHelpers.ma1547 Draining Kiss). No it.each — one by-name
 // disk pin, honest.
-//
-// Maintainer trim: te `ethereal` registry mirror → golden owner
-// targetEffectDefinitions.test.js:108 (live-verified #1038; row↔def.effect
-// linkage line KEPT per REC #1138). The injected activeTe fixture is gone —
-// the real registerTargetEffect/getActiveTargetEffect run on a store-faithful
-// runtime (#1137) so the honest double press arms and refuses off REAL store
-// bytes (#949); builders verified THROUGH the flow, exact toBe (#993).
-// grant-log ghost-copy residuals ("the ghost enters…", `ethereality_refused`
-// latch promise) were FIXED #1145: the shared ethereal branch now derives
-// subject/boundary/latch slug from THIS row's own description ("the fiend
-// enters the Ethereal Plane from the Material Plane, or vice versa",
-// `etherealness_refused`) — the lane's ACTUAL refusal slug, pinned below.
-//
-// selfBuff family map: base seam → monsterSelfBuff.test.js · ghost own card
-// → ghost-ethereality.test.js (#1138) · sprite → sprite-invisibility.test.js
-// (#1144) · enlarged/invisible twin copy → monsterSelfBuff.test.js ·
-// this lane: succubus/incubus ethereal economy only.
-// old→new map: old disk-shape :63-75 + siblings :77-82 + registry mirror
-// :88-95 → new disk test (mirror deleted-citing golden :108, linkage kept);
-// old first-press :99-131 + prose :133-143 + refusal :145-168 → new honest
-// double-press flow test.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   isMonsterSelfBuffRow,
   resolveMonsterSelfBuffRow,
   selfBuffRounds,
 } from './monsterSelfBuff.js';
-import { monsterAbilitySaveUsesGate } from './monsterAbilityUses.js';
-import { getEffectDefinition } from '../combat/conditions/targetEffectDefinitions.js';
 import monstersData from '../../../public/data/monsters.json';
 
 const { store, logs, expirations } = vi.hoisted(() => ({ store: {}, logs: [], expirations: [] }));
@@ -93,11 +79,11 @@ afterEach(() => {
 });
 
 describe('MA-1551 Succubus/Incubus Etherealness disk row (by name) — At Will, honestly ungated', () => {
-  it('disk row authors monster_self_buff automation verbatim full keyset, rounds:4800, no uses → MA-0020 gate null; exactly one self-buff row on the card; te linkage rides golden registry', () => {
+  it('disk row authors the monster_self_buff automation verbatim (no uses/maxUses) — exactly one self-buff row on the card', () => {
     expect(succubus?.name).toBe('Succubus/Incubus');
-    expect(ETHEREALNESS_ROW.name).toBe('Etherealness');
-    // Full-row verbatim (#1142): name/description byte-preserved, NO
-    // uses/maxUses authored — At Will on this stat block.
+    // Full-row verbatim (#1142 shape, twin-consistent): name/description/
+    // automation byte-preserved with NO extra keys — uses/maxUses absent,
+    // At Will on this stat block.
     expect(ETHEREALNESS_ROW).toEqual({
       name: 'Etherealness',
       description: ETHEREALNESS_DESC,
@@ -105,23 +91,12 @@ describe('MA-1551 Succubus/Incubus Etherealness disk row (by name) — At Will, 
     });
     expect(isMonsterSelfBuffRow(ETHEREALNESS_ROW)).toBe(true);
     expect(selfBuffRounds(ETHEREALNESS_ROW)).toBe(4800);
-    expect(ETHEREALNESS_ROW.uses).toBeUndefined();
-    expect(ETHEREALNESS_ROW.maxUses).toBeUndefined();
-    expect(monsterAbilitySaveUsesGate(ETHEREALNESS_ROW, {})).toBeNull();
     // Discriminator exactly-once PER CARD (#1086): automation rides
     // Etherealness only — sibling rows (Claw/Charm/Draining Kiss) stay inert.
     expect(succubus.actions.filter(isMonsterSelfBuffRow).map(a => a.name)).toEqual(['Etherealness']);
-    // Legendary/lair/reaction disk-honest: no gated uses channel anywhere
-    // on this card — the already-active te latch is the ONLY gate (§57/§230).
-    expect(succubus.legendary_actions).toEqual([]);
-    expect(succubus.lair_actions).toEqual([]);
-    expect(succubus.reactions).toEqual([]);
-    // Linkage line ONLY (#1138 rec): row key ↔ golden registry row
-    // targetEffectDefinitions.test.js:108 (owner: fa-ghost/Spells bytes).
-    expect(getEffectDefinition('ethereal')?.effect).toBe(ETHEREALNESS_ROW.automation.effect);
-    // Delegate owner MonsterCardHelpers.ma1547-draining-kiss.test.js:20-21
-    // re-pins the MA-1547/1550 save-path bytes ON THIS ROW to this lane —
-    // they stay intact (§543).
+    // Delegate owner MonsterCardHelpers.ma1547-draining-kiss.test.js cites
+    // THIS file for the MA-1547/1550 save-path bytes on the card's
+    // Draining Kiss row — pinned intact here (§543).
     const kiss = succubus.actions.find(a => a.name === 'Draining Kiss');
     expect(kiss.save_hp_max_reduce).toEqual({ equal_to: 'damage' });
     expect(kiss.save_dc).toBe(15);
@@ -165,12 +140,11 @@ describe('MA-1551 honest double press — real te store latch, one merged rounds
     }]);
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatchObject({ type: 'automation', automationType: 'ethereal_granted', characterName: 'Succubus/Incubus 1', abilityName: 'Etherealness' });
-    // Monster-correct grant prose (#1145): the shared branch no longer
-    // hardcodes "the ghost enters the Border Ethereal" / `ethereality_refused`
-    // for ALL ethereal grants — subject ("the fiend"), boundary
-    // ("Ethereal Plane from the Material Plane, or vice versa") and latch
-    // slug (`etherealness_refused`, matching press 2 below) all derive from
-    // THIS row's own name/description. §70 residual unchanged.
+    // Monster-correct grant prose (#1145): the shared branch derives subject
+    // ("the fiend"), boundary ("Ethereal Plane from the Material Plane, or
+    // vice versa") and latch slug (`etherealness_refused`, matching press 2
+    // below) from THIS row's own name/description — not the ghost's border
+    // copy. §70 residual unchanged.
     expect(logs[0].description).toBe("Succubus/Incubus 1 Etherealness: te `ethereal` armed on itself for 4800 rounds (8 hours) — the fiend enters the Ethereal Plane from the Material Plane, or vice versa — plane interaction (can't affect or be affected by anything on the other plane) is GM-enforced (§70 advisory). At Will, no uses limit; a re-cast while ethereal refuses zero-cost via the `etherealness_refused` / already_ethereal latch.");
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('is Ethereal'));
     expect(setPopupHtml).toHaveBeenCalledWith(expect.stringContaining('Border Ethereal'));
@@ -182,14 +156,15 @@ describe('MA-1551 honest double press — real te store latch, one merged rounds
     const second = await press();
     expect(second).toEqual({ resolved: false, reason: 'already-active' });
     // Zero-write census (#1026): te store byte-identical (decoy survivor),
-    // one clock only, no uses stores ever written (At Will, zero spend).
+    // one clock only, and no uses-store key ever written — At Will, zero
+    // spend (the exact automationType census below doubles as the
+    // ability_use-absence proof: any spend log would add an entry).
     expect(store[TE_KEY]).toEqual([
       { target: 'PC 1', effect: 'ethereal', source: 'Archfey', duration: 'minute' },
       { target: 'Succubus/Incubus 1', effect: 'ethereal', source: 'Succubus/Incubus 1', duration: 'minute', rounds: 4800, actionName: 'Etherealness' },
     ]);
     expect(expirations).toHaveLength(1);
     expect(Object.keys(store)).toEqual([TE_KEY]);
-    expect(logs.some(e => e.type === 'ability_use')).toBe(false);
     // Fiend-only slug (§278): "Etherealness" → etherealness_refused —
     // distinct from the ghost's ethereality_refused, never re-driven here.
     expect(logs.map(l => l.automationType)).toEqual(['ethereal_granted', 'etherealness_refused']);

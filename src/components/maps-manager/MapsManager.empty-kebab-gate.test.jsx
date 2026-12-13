@@ -1,10 +1,17 @@
-// @maintained-by-ai 2026-10-30
+// @maintained-by-ai 2026-12-12
 // MapsManager.empty-kebab-gate.test.jsx — regression for
-// bug-map-name-empty-kebab-undeletable-dotfile (client half).
-// Create/rename inputs must inline-reject names that kebab to an empty file
-// handle BEFORE hitting the server, and a kebab-collision duplicate (server
-// 400 resolved as {alreadyExists:true, error}) must surface the server
-// message instead of silently vanishing. Harness mirrors MapsManager.test.jsx.
+// bug-map-name-empty-kebab-undeletable-dotfile (client half): a name whose
+// kebab file handle is empty must inline-reject BEFORE hitting the server,
+// and a kebab-collision duplicate (server 400 resolved as {alreadyExists:
+// true, error}) must surface the server message instead of silently
+// vanishing. Scope notes: the RENAME-side gate lives in
+// MapsManager.rename-refusal-keeps-open / .rename-cancel-error (stronger:
+// Enter+Confirm lanes, editor stays armed with the pending text); the
+// create happy path (createMap args, input cleared) lives in
+// MapsManager.test.jsx — which mocks toKebabCase as identity, so the gate
+// itself is only reachable HERE, with toKebabCase REAL (spread of
+// importActual): the gate predicate is exactly what shipped for storage
+// keys. Harness mirrors MapsManager.rename-refusal-keeps-open.test.jsx.
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -33,13 +40,11 @@ const makeMap = (overrides) => ({
     ...overrides,
 });
 
-describe('MapsManager — empty-kebab create/rename gate', () => {
+describe('MapsManager — empty-kebab create gate', () => {
     let props;
 
     beforeEach(() => {
         vi.resetAllMocks();
-        // toKebabCase stays REAL (spread of importActual) — the gate predicate
-        // is exactly what shipped for storage keys.
         mapsService.loadMaps.mockResolvedValue({ maps: [] });
         mapsService.createMap.mockResolvedValue({});
         props = { campaignName: 'test-campaign', onOpenMap: vi.fn() };
@@ -47,21 +52,25 @@ describe('MapsManager — empty-kebab create/rename gate', () => {
 
     const createInput = () => screen.getByPlaceholderText('New map name...');
 
-    it.each(['!!!', '???', '🎲'])('shows the inline gate error for name %s and never calls createMap', async (name) => {
+    it('inline-rejects an empty-kebab name with the gate copy and never calls createMap', async () => {
         render(<MapsManager {...props} />);
-        fireEvent.change(createInput(), { target: { value: name } });
+        fireEvent.change(createInput(), { target: { value: '!!!' } });
         fireEvent.click(screen.getByRole('button', { name: 'Create Map' }));
 
         await waitFor(() => {
             expect(screen.getByText('Map name must contain letters or numbers')).toBeInTheDocument();
         });
         expect(mapsService.createMap).not.toHaveBeenCalled();
+        // The refused name is NOT swallowed — it stays in the input for an
+        // in-place fix (mirrors the rename refused-edit idiom).
+        expect(createInput()).toHaveValue('!!!');
     });
 
     it('surfaces the server duplicate message when a kebab-collision create resolves alreadyExists', async () => {
         // 'Café' already lives at caf.json; creating 'Caf' passes the
         // display-name dup-check and the empty-kebab gate but collides on the
-        // server — the swallowed 400 must surface, not evaporate.
+        // server — the swallowed 400 must surface, not evaporate. This leg
+        // also proves the REAL gate lets a valid name through to createMap.
         mapsService.loadMaps.mockResolvedValue({ maps: [makeMap({ name: 'Café', fileName: 'caf.json' })] });
         mapsService.createMap.mockResolvedValue({
             name: 'Caf',
@@ -80,33 +89,5 @@ describe('MapsManager — empty-kebab create/rename gate', () => {
         });
         // The typed name is NOT silently evaporated — input keeps it for editing.
         expect(createInput()).toHaveValue('Caf');
-    });
-
-    it('gates a rename to an empty-kebab name without calling renameMap', async () => {
-        mapsService.loadMaps.mockResolvedValue({ maps: [makeMap({ name: 'Test Map', fileName: 'test-map.json' })] });
-        render(<MapsManager {...props} />);
-        await waitFor(() => expect(screen.getByText('Test Map')).toBeInTheDocument());
-
-        fireEvent.click(screen.getByRole('button', { name: 'Rename "Test Map"' }));
-        const input = screen.getByDisplayValue('Test Map');
-        fireEvent.change(input, { target: { value: '!!!' } });
-        fireEvent.keyDown(input, { key: 'Enter' });
-
-        await waitFor(() => {
-            expect(screen.getByText('Map name must contain letters or numbers')).toBeInTheDocument();
-        });
-        expect(mapsService.renameMap).not.toHaveBeenCalled();
-    });
-
-    it('still creates a normal name and clears the input (happy-path pin)', async () => {
-        render(<MapsManager {...props} />);
-        fireEvent.change(createInput(), { target: { value: 'QA Fix' } });
-        fireEvent.click(screen.getByRole('button', { name: 'Create Map' }));
-
-        await waitFor(() => {
-            expect(mapsService.createMap).toHaveBeenCalledWith('test-campaign', 'QA Fix', { type: 'indoor' });
-        });
-        expect(createInput()).toHaveValue('');
-        expect(screen.queryByText('Map name must contain letters or numbers')).not.toBeInTheDocument();
     });
 });

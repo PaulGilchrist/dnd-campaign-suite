@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-11
 // MA-1479 regression: Solar legendary_actions[0] was the Blinking Gaze CHILD
 // with uses:1 — legendaryHeaderAction() (monsterLegendaryUses.js:153, rows[0].uses
 // != null) swallowed it as the economy header, and MonsterCardBody.jsx slice(1)
@@ -17,9 +17,11 @@
 // Success:") leg is a DOCUMENTED RESIDUAL: single-target save seam is fail-only
 // (applyFailedSaveConditions early-returns on success, §160) and the both-outcomes
 // transport is picker-only (§157) with no consumer reachable on this single-target
-// shape — advisory prose folded into `description` per the MA-1456 precedent; the
-// condition duration rides the MA-0063 GM-enforced durationNote family (MA-0767/
-// MA-0918 twins — plain-condition grants have no auto-expiry clock consumer).
+// shape — the GM-adjudication directive rides `description` per the MA-1456
+// precedent (2026-12-11 drift: c8e8ee73c stripped the old authoring-note phrase;
+// the surviving "(GM adjudicates the save-success Blinded leg.)" is byte-pinned);
+// the condition duration rides the MA-0063 GM-enforced durationNote family
+// (MA-0767/MA-0918 twins — plain-condition grants have no auto-expiry clock consumer).
 // MA-1480 follow-up (same file, stale pins INVERTED §216/§219): Radiant
 // Teleport save_dc:25 now authored (prose-only DC 25 Dexterity never enforced
 // — FAIL(a)/DATA §54 family MA-0237/0318/0328/0362); twin chips render
@@ -28,13 +30,17 @@
 // Dex vs DC 25; prose "Success: Half damage" → dc_success ABSENT, default
 // 'half' RAW-correct (§63 only bites success-pays-nothing rows; real
 // computeDamageAfterSave half-math owned by prismaticSprayHandler.save-results).
-// Trim pass (audit): exhausted refusals owned legendary-uses lane (blob:305/
-// beholder:281), own-turn refusal owned quetzalcoatl:261/shadow-dragon:305,
-// once-per-turn cooldown-refusal damage-chip lane owned blob:254 — this file
-// keeps ONLY the save-chip lane: header/children disk lock, save-chip arm +
-// twin-chip render, blink click→blinded CON ctx + latch stamp, same-boundary
-// save-chip latch keeper, blinking_gaze cooldown refusal on the SAVE fork, and
-// Radiant save-chip half-on-success seam (dice chip = same seam, presence only).
+// Trim pass (2026-12-11 audit): exhausted refusals owned legendary-uses lane
+// (blob/beholder); same-boundary save-chip latch owned legendary-uses.test.jsx
+// MA-0125 (canonical, verified green) + exact-byte service owner
+// monsterLegendaryUses.test.js:169-170/:207-218; per-action cooldown refusal
+// owned MA-0092 (live stamp→refuse cycle, verified green) + service exact bytes
+// monsterLegendaryUses.test.js:459-481. The refusal gates fire inside
+// expendLegendaryUse BEFORE the save/damage fork dispatch (fork-agnostic), so
+// the solar save-chip fork adds no distinct refusal path. This file keeps ONLY
+// the save-chip lane: header/children disk lock, save-chip arm + twin-chip
+// render, blink click→blinded CON ctx + latch stamp, and Radiant save-chip
+// half-on-success seam (dice chip = same seam, presence only).
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -91,8 +97,6 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 
 import { addEntry } from '../../services/ui/logService.js';
-import * as useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js';
-const setPopupHtml = useLoggedDiceRoll._setPopupHtml;
 
 const CREATURES = [
   { name: 'Solar 1', type: 'npc', monsterType: 'celestial', targetName: 'Bandit 1', currentHp: 297, maxHp: 297, ac: 21, conditions: [] },
@@ -124,22 +128,22 @@ describe('MA-1479 monsters.json data: solar legendary block header + children', 
   });
 
   // Blinking Gaze arms numeric CON save so its DC chip rides the shared
-  // legendary gate (§204 twin). Live proof of the once-per-turn clause and
-  // slug lives in the latch-stamp + refusal legs below (helpers' own semantics
-  // owned by the arcane-prowl/quetzalcoatl lanes — no helper re-read here).
-  it('Blinking Gaze arms numeric save_dc:25 + save_type:"Constitution" with cooldown-clause + advisory prose bytes', () => {
+  // legendary gate (§204 twin). Live proof of the once-per-turn clause + slug
+  // lives in the latch-stamp leg below (the refusal leg is legendary-uses-lane
+  // owned — no helper re-read here).
+  it('Blinking Gaze arms numeric save_dc:25 + save_type:"Constitution" — full-row byte pin (cooldown clause + GM-adjudication directive)', () => {
     const row = blinkingRow();
     expect(row.save_dc).toBe(25);
     expect(row.save_type).toBe('Constitution');
     expect(row.attack_bonus).toBeUndefined();
     expect(row.delegates_to).toBeUndefined();
     expect(row.save_effect).toBe('The target has the Blinded condition for 1 minute. Failure or Success: The solar can\'t take this action again until the start of its next turn.');
-    expect(row.description).toContain('Constitution Saving Throw: DC 25, one creature the solar can see within 120 feet.');
-    expect(row.description).toContain('can\'t take this action again until the start of its next turn');
-    // Documented residual (§160/§157): the Blinded-on-success leg has no consumer
-    // on this single-target shape — advisory prose folded into description.
-    expect(row.description).toContain('Blinded-on-success leg advisory');
-    expect(row.description).toContain('GM adjudicates');
+    // Full-row byte pin supersedes the old fragment pins (family pattern) and
+    // resolves the 2026-12-11 drift: c8e8ee73c stripped the authoring-note
+    // phrase "Blinded-on-success leg advisory" while keeping the GM-enforced
+    // register — "(GM adjudicates the save-success Blinded leg.)". Any future
+    // meaning-losing strip fails here.
+    expect(row.description).toBe('Constitution Saving Throw: DC 25, one creature the solar can see within 120 feet. Failure: The target has the Blinded condition for 1 minute. Failure or Success: The solar can\'t take this action again until the start of its next turn. (GM adjudicates the save-success Blinded leg.)');
   });
 
   // MA-1480 FIXED (was MA-1479 sanitation-scope pin, inverted §216/§219):
@@ -169,8 +173,8 @@ describe('MA-1479 monsters.json data: solar legendary block header + children', 
 // MA-0676 §204). Chip click spends then routes rollSavingThrow (spend-then-
 // save, MonsterCardBody.jsx save fork) with saveDc 25 / blinded conditions on
 // the armed Bandit; cooldown latch blinking_gaze stamps. Generic exhausted/
-// own-turn refusals are legendary-uses-lane owned (blob/beholder;
-// quetzalcoatl/shadow-dragon) — not re-owned here.
+// same-boundary/cooldown refusals are legendary-uses-lane owned (MA-0070/
+// MA-0125/MA-0092 + monsterLegendaryUses.test.js exact bytes) — not re-owned here.
 describe('MA-1479 MonsterCardModal solar legendary gated save row', () => {
   let consoleSpy;
   beforeEach(() => {
@@ -231,31 +235,6 @@ describe('MA-1479 MonsterCardModal solar legendary gated save row', () => {
     expect(runtime.store['Solar 1.monsterLegendaryActionCooldowns']?.blinking_gaze).toBeTruthy();
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
     expect(consoleSpy).not.toHaveBeenCalled();
-  });
-
-  it('same-boundary refire refuses (turn latch) — save never re-rolls, counter held', async () => {
-    renderSolar({ max: 2, used: 0 });
-    fireEvent.click(laRow('Blinking Gaze').querySelector('.mc-dice-link-save-clickable'));
-    await waitFor(() => expect(ROLLERS.rollSavingThrow).toHaveBeenCalled());
-    ROLLERS.rollSavingThrow.mockClear();
-    setPopupHtml.mockClear();
-    fireEvent.click(laRow('Blinking Gaze').querySelector('.mc-dice-link-save-clickable'));
-    await waitFor(() => expect(setPopupHtml).toHaveBeenCalled());
-    expect(String(setPopupHtml.mock.calls[0][0])).toContain('Only one legendary action');
-    await waitFor(() => expect(addEntry.mock.calls.map(c => c[1]).some(e => e.automationType === 'legendary_use_refused')).toBe(true));
-    expect(runtime.store['Solar 1.monsterLegendaryUses']).toEqual({ max: 2, used: 1 });
-    expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
-  });
-
-  it('later boundary refuses on the MA-0073 cooldown latch — blinking_gaze_refused (once per turn), zero spend', async () => {
-    renderSolar({ max: 2, used: 0 });
-    runtime.store['Solar 1.monsterLegendaryActionCooldowns'] = { blinking_gaze: { round: 1, usedBefore: 0 } };
-    fireEvent.click(laRow('Blinking Gaze').querySelector('.mc-dice-link-save-clickable'));
-    await waitFor(() => expect(setPopupHtml).toHaveBeenCalled());
-    expect(String(setPopupHtml.mock.calls[0][0])).toContain('can\'t take Blinking Gaze again until the start of its next turn');
-    await waitFor(() => expect(addEntry.mock.calls.map(c => c[1]).some(e => /blinking_gaze_refused \(once per turn\)/.test(e.automationType || ''))).toBe(true));
-    expect(runtime.store['Solar 1.monsterLegendaryUses']).toEqual({ max: 2, used: 0 });
-    expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
   });
 
   // MA-1480 STALE-PIN INVERSION (§216/§219): MA-1479 pinned this child

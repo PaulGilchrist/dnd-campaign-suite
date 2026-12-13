@@ -1,39 +1,49 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 /* ------------------------------------------------------------------ */
-/*  spellCastService.hexEffects — hub-routed Hex EFFECT application   */
+/*  spellCastService.hexEffects — hub-routed Hex cast lane census.    */
 /*                                                                     */
-/*  Lane span (execution/index.js :492-501 castHex + REAL helpers.js */
-/*  :17-73 applyHexEffects): what executeSpellCast('Hex') STORES.    */
-/*  Owner split (cited by neighbors — preserved):                     */
-/*   - #1475 execution-early-resolutions owns the hex cast LOG        */
-/*     full shape and the single applyHexEffects call-tuple census    */
-/*     (helpers mocked there; :514 CLA-389 skip pinned there).       */
-/*   - helpers.test.js owns applyHexEffects DIRECT unit bytes          */
-/*     (guards, stamps, merged expiry legs).                          */
-/*   - hexDamage.test.js #1054 owns HIT-time +1d6 necrotic;           */
-/*     eldritchStrikes #1051 owns strike consumption. NOT here.       */
-/*   - execution-early-resolutions:18 hands 'applyHexEffects writes   */
-/*     / CLA-107' to THIS lane: end-to-end hub→REAL-helper store     */
-/*     bytes, CLA-107 exact console byte, and expiry-arm censuses     */
-/*     that a mocked-helper lane and a helper-direct lane cannot see. */
-/*  Registry: te keys hex_ability_check_disadvantage (:450) and       */
-/*  hex_save_disadvantage (:476) in targetEffectDefinitions.js; the  */
-/*  ability rides UPPERCASE chooser bytes ('DEX') per registry note   */
-/*  :1526-1527 (CLA-107). Disk provenance: public/data/2024/spells.  */
-/*  json Hex row — 5e spells.json has NO Hex row (ruleset            */
-/*  divergence: only the 2024 dataset supplies it).                    */
-/*  Old->new map: 6 tests -> 3 (both Eldritch arms table-driven in   */
-/*  test 1; log-shape rows folded out — owned by #1475; unit-bytes   */
-/*  rows folded out — owned by helpers.test.js).                      */
+/*  Lane span: runMarkedTargetSpell (index.js :870-877) dispatches    */
+/*  Hex to castHex (:722-732), which calls the REAL helpers.js        */
+/*  applyHexEffects (:20-87). What executeSpellCast('Hex') STORES +   */
+/*  ARMS end-to-end is what only this lane can see.                    */
+/*  Owner split (verified against siblings 2026-12-12):               */
+/*   - helpers.test.js H1/H2 owns applyHexEffects DIRECT unit bytes   */
+/*     (both Eldritch arms' exact store stamps, the exact merged      */
+/*     expiry object incl. rounds:600 + until:'rest', seed purity)    */
+/*     and the full guard table (name gate + null/empty legs).        */
+/*   - execution-early-resolutions owns the hub call-tuple + Hex log  */
+/*     shape (helper MOCKED there; picker-targetName leg; base vs     */
+/*     Eldritch effectsApplied bytes). cla389 owns the :747 post-cast */
+/*     double-write skip. hexDamage.test.js owns HIT-time +1d6        */
+/*     necrotic; eldritchStrikes owns strike consumption. NOT here.   */
+/*   - targetEffectDefinitions.test.js :71/:75 owns the hex te keys + */
+/*     'ability' field registry rows; dataLoader.test.js owns the     */
+/*     '/data/2024/spells.json' transport byte (both folded out of    */
+/*     this file — asserted nowhere else here).                        */
+/*   - CLA-107 console byte + the honest-null target leg: pinned      */
+/*     NOWHERE else (grep-verified) — THIS lane.                       */
+/*  Disk provenance: public/data/2024/spells.json Hex row (5e         */
+/*  spells.json has NO Hex row — ruleset divergence). Campaign        */
+/*  lockdown: test-campaign.                                           */
+/*                                                                     */
+/*  Old->new map: 3 tests -> 3. T1 two-arm table -> single Eldritch   */
+/*  arm riding the UNPINNED getTargetInfo fallback leg (picker leg +  */
+/*  base-arm store bytes owned by early-resolutions/H1; registry,     */
+/*  fetch and expiry-identity assertions folded out — owned by        */
+/*  targetEffectDefinitions/dataLoader/H1; the ONE-merged-clock       */
+/*  census stays). T2 CLA-107 kept (try/finally spy hygiene). T3      */
+/*  REBUILT: the old no-target row also dropped hexAbility, so it     */
+/*  passed with EITHER guard leg removed and could not tell 'guard    */
+/*  worked' from 'lane never ran'; the new row carries a valid        */
+/*  ability and pins castHex's honest-null leg.                        */
 /* ------------------------------------------------------------------ */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { cloneDeep } from 'lodash'
 import spells2024 from '../../../../../../public/data/2024/spells.json'
-import { getEffectDefinition, TARGET_EFFECT_DEFINITIONS } from '../../../../combat/conditions/targetEffectDefinitions.js'
 
 /* Fixture provenance: the REAL 2024 disk row, existence-censused at  */
-/* load (CLA-107 #1475-window drift guard).                           */
+/* load (drift guard).                                                 */
 const HEX_DISK = spells2024.find(s => s.name === 'Hex')
 if (!HEX_DISK) throw new Error('disk census: Hex row missing from public/data/2024/spells.json')
 
@@ -229,7 +239,8 @@ const CAST_HEX_ABILITY_ERR =
   '[spellCast] castHex: hexAbility is missing from metaCtx — chooser selection was dropped; applying zero hex effects'
 
 /* lookupFullSpell transport stub: serve the same REAL disk dataset the */
-/* fixture was cut from; pins the 2024 dual-ruleset path byte.          */
+/* fixture was cut from (the 2024 path byte itself is owned by          */
+/* dataLoader.test.js — not re-asserted here).                           */
 const fetchMock = vi.fn(async (_url) => ({
   ok: true,
   json: async () => spells2024,
@@ -274,100 +285,29 @@ async function castHex(services, metaCtx = { slotLevel: 1 }) {
   return executeSpellCast(cloneDeep(HEX_DISK), metaCtx, services)
 }
 
-describe('executeSpellCast - Hex targetEffects application (hub to REAL applyHexEffects)', () => {
+describe('executeSpellCast - Hex hub lane (hub to REAL applyHexEffects)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     runtimeState.getRuntimeValue.mockImplementation(() => undefined)
   })
 
-  /* Two arms, full-set equality: the Eldritch row also kills the    */
-  /* 'always add save te' mutant this lane would not see if only the  */
-  /* Eldritch arm ran (helpers.test.js kills it at the direct unit —  */
-  /* this lane proves it survives the hub threading).                  */
-  it('threads the uppercase chooser ability through castHex into the stored store: stale hex legs replaced in place, bystander tes preserved positionally, and ONE merged expiry armed', async () => {
+  /* End-to-end census: the hub threads the ARMED getTargetInfo target  */
+  /* (the :724 fallback leg — the picker-targetName leg is owned by     */
+  /* early-resolutions) plus the uppercase chooser ability into the     */
+  /* REAL helper: exactly ONE targetEffects write for the whole cast,   */
+  /* stale legs replaced in place, the bystander te preserved           */
+  /* positionally, and ONE merged expiry armed. The helper's own bytes  */
+  /* and guards are owned by helpers.test.js H1/H2 — this test is what  */
+  /* proves the hub reaches them on a real cast, and that no OTHER lane */
+  /* writes the bucket during a Hex cast.                               */
+  it('threads the armed getTargetInfo target and the chooser ability through castHex into the store: exactly ONE targetEffects write with stale legs replaced in place and the bystander preserved positionally, ONE merged expiry armed', async () => {
     const bystander = { target: 'Other', effect: 'sanctuary', source: 'Cleric One' }
-    const arms = [
-      {
-        label: 'base Hex (no Eldritch Hex passive)',
-        passives: [],
-        seed: [
-          { target: 'Goblin', effect: 'hex_ability_check_disadvantage', source: CASTER, ability: 'STR', duration: 'stale' },
-          bystander,
-        ],
-        expectedStored: [
-          { target: 'Goblin', effect: 'hex_ability_check_disadvantage', source: CASTER, ability: 'DEX', duration: 'hex_duration' },
-          bystander,
-        ],
-        expectedExpiryKeys: ['hex_ability_check_disadvantage'],
-      },
-      {
-        label: 'Hex with Eldritch Hex passive',
-        passives: [{ name: 'Eldritch Hex', type: 'conditional_disadvantage' }],
-        seed: [
-          { target: 'Goblin', effect: 'hex_ability_check_disadvantage', source: CASTER, ability: 'STR', duration: 'stale' },
-          bystander,
-          { target: 'Goblin', effect: 'hex_save_disadvantage', source: CASTER, ability: 'STR', duration: 'stale' },
-        ],
-        expectedStored: [
-          { target: 'Goblin', effect: 'hex_ability_check_disadvantage', source: CASTER, ability: 'DEX', duration: 'hex_duration' },
-          bystander,
-          { target: 'Goblin', effect: 'hex_save_disadvantage', source: CASTER, ability: 'DEX', duration: 'hex_duration' },
-        ],
-        expectedExpiryKeys: ['hex_ability_check_disadvantage', 'hex_save_disadvantage'],
-      },
-    ]
-
-    for (const { label, passives, seed, expectedStored, expectedExpiryKeys } of arms) {
-      vi.clearAllMocks()
-      runtimeState.getRuntimeValue.mockImplementation((_, key) => {
-        if (key === 'targetEffects') return [...seed]
-        return undefined
-      })
-
-      const services = makeServices({
-        playerStats: makePlayerStats(passives),
-        getTargetInfo: vi.fn(async () => ({ name: 'Goblin' })),
-      })
-
-      await castHex(services, { slotLevel: 1, hexAbility: 'DEX' })
-
-      // Arity-pinned exact tuple, full-set equality: exactly ONE
-      // targetEffects write; in-place replacement (positional equality
-      // kills push-instead-of-replace and reorder mutants).
-      expect(hexWrites(), label).toEqual([
-        ['campaign', 'targetEffects', expectedStored, CAMPAIGN],
-      ])
-
-      // Registry mandate: every stamped te.effect exists in
-      // targetEffectDefinitions.js; the hex legs are ability-scoped.
-      const registryKeys = TARGET_EFFECT_DEFINITIONS.map(d => d.effect)
-      for (const te of expectedStored) {
-        expect(registryKeys, label).toContain(te.effect)
-        if (te.effect.startsWith('hex_')) {
-          expect(getEffectDefinition(te.effect).fields, label).toContain('ability')
-        }
-      }
-
-      // CLA-107 merged expiry armed once with this caster/target and the
-      // stamped legs (rounds byte itself owned by helpers.test.js :233).
-      expect(addExpiration.mock.calls.length, label).toBe(1)
-      const expiry = addExpiration.mock.calls[0][0]
-      expect(expiry.attackerName, label).toBe(CASTER)
-      expect(expiry.targetName, label).toBe('Goblin')
-      expect(expiry.campaignName, label).toBe(CAMPAIGN)
-      expect(expiry.effects.map(e => e.effectKey), label).toEqual(expectedExpiryKeys)
-
-      // Dual-ruleset transport byte: rules '2024' resolves the 2024 disk.
-      expect(fetchMock, label).toHaveBeenCalledWith('/data/2024/spells.json')
-    }
-  })
-
-  // CLA-107: chooser selection dropped upstream (index.js:495-497) —
-  // exact console byte is castHex's own and pinned nowhere else.
-  it('CLA-107: missing hexAbility console.errors the exact castHex byte, stores zero hex effects, and arms zero expiry clocks (no STR coercion)', async () => {
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
     runtimeState.getRuntimeValue.mockImplementation((_, key) => {
-      if (key === 'targetEffects') return []
+      if (key === 'targetEffects') return [
+        { target: 'Goblin', effect: 'hex_ability_check_disadvantage', source: CASTER, ability: 'STR', duration: 'stale' },
+        bystander,
+        { target: 'Goblin', effect: 'hex_save_disadvantage', source: CASTER, ability: 'STR', duration: 'stale' },
+      ]
       return undefined
     })
 
@@ -376,31 +316,91 @@ describe('executeSpellCast - Hex targetEffects application (hub to REAL applyHex
       getTargetInfo: vi.fn(async () => ({ name: 'Goblin' })),
     })
 
-    await castHex(services)
+    // NO metaCtx.targetName: castHex :724 must fall through to the armed
+    // getTargetInfo name — the leg no mocked-helper lane pins for Hex.
+    await castHex(services, { slotLevel: 1, hexAbility: 'DEX' })
 
-    expect(errSpy).toHaveBeenCalledTimes(1)
-    expect(errSpy).toHaveBeenCalledWith(CAST_HEX_ABILITY_ERR)
-    expect(hexWrites()).toEqual([])
-    expect(addExpiration.mock.calls).toEqual([])
-    // The paid cast still logs its Hex entry (shape owned by #1475 —
-    // only the dropped-ability byte is checked here).
-    expect(addEntry.mock.calls.length).toBe(1)
-    expect(addEntry.mock.calls[0][1].hexAbility).toBeNull()
-    errSpy.mockRestore()
+    // Arity-pinned exact tuple, full-set equality: exactly ONE
+    // targetEffects write; positional equality kills push-instead-of-
+    // replace, reorder and double-write mutants.
+    expect(hexWrites()).toEqual([
+      ['campaign', 'targetEffects', [
+        { target: 'Goblin', effect: 'hex_ability_check_disadvantage', source: CASTER, ability: 'DEX', duration: 'hex_duration' },
+        bystander,
+        { target: 'Goblin', effect: 'hex_save_disadvantage', source: CASTER, ability: 'DEX', duration: 'hex_duration' },
+      ], CAMPAIGN],
+    ])
+
+    // ONE merged clock for the cast carrying both stamped legs (the
+    // expiry object's identity fields + rounds:600/until bytes are
+    // owned by helpers.test.js H1; the per-cast arm census lives here).
+    expect(addExpiration.mock.calls.length).toBe(1)
+    expect(addExpiration.mock.calls[0][0].effects.map(e => e.effectKey)).toEqual([
+      'hex_ability_check_disadvantage',
+      'hex_save_disadvantage',
+    ])
   })
 
-  it('an unresolvable target stores zero hex effects and arms zero expiry clocks', async () => {
-    runtimeState.getRuntimeValue.mockImplementation((_, key) => {
-      if (key === 'targetEffects') return []
-      return undefined
-    })
+  // CLA-107: chooser selection dropped upstream (index.js:725-727) —
+  // the exact console byte is castHex's own and pinned nowhere else.
+  it('CLA-107: missing hexAbility console.errors the exact castHex byte, stores zero hex effects, and arms zero expiry clocks (the Eldritch passive does not resurrect a save leg)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      runtimeState.getRuntimeValue.mockImplementation((_, key) => {
+        if (key === 'targetEffects') return []
+        return undefined
+      })
 
-    // No metaCtx.targetName AND getTargetInfo resolves nothing:
-    // castHex :494 fallback chain must yield an undefined target that
-    // applyHexEffects :20 guards before any write.
-    await castHex(makeServices())
+      const services = makeServices({
+        playerStats: makePlayerStats([{ name: 'Eldritch Hex', type: 'conditional_disadvantage' }]),
+        getTargetInfo: vi.fn(async () => ({ name: 'Goblin' })),
+      })
 
-    expect(hexWrites()).toEqual([])
-    expect(addExpiration.mock.calls).toEqual([])
+      await castHex(services)
+
+      expect(errSpy).toHaveBeenCalledTimes(1)
+      expect(errSpy).toHaveBeenCalledWith(CAST_HEX_ABILITY_ERR)
+      expect(hexWrites()).toEqual([])
+      expect(addExpiration.mock.calls).toEqual([])
+      // The paid cast still logs its Hex entry (shape owned by
+      // early-resolutions — only the dropped-ability byte is checked
+      // here).
+      expect(addEntry.mock.calls.length).toBe(1)
+      expect(addEntry.mock.calls[0][1].hexAbility).toBeNull()
+    } finally {
+      errSpy.mockRestore()
+    }
+  })
+
+  // castHex :724 fallback chain with a VALID ability but no picker
+  // targetName and no armed target: the honest-null leg. The pre-2026-12
+  // version of this test also dropped hexAbility, so it passed with
+  // EITHER applyHexEffects guard leg removed and could not tell 'guard
+  // worked' from 'lane never ran'; the log census below proves castHex
+  // executed (its Hex entry is the ONLY log — the generic log is
+  // skipped at index.js:284).
+  it('honest null target: valid ability, no picker target and no armed getTargetInfo — zero hex effects stored, zero expiry clocks, no CLA-107 noise, and the paid cast still logs its Hex entry without a fabricated targetName', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      runtimeState.getRuntimeValue.mockImplementation((_, key) => {
+        if (key === 'targetEffects') return []
+        return undefined
+      })
+
+      await castHex(makeServices(), { slotLevel: 1, hexAbility: 'DEX' })
+
+      expect(hexWrites()).toEqual([])
+      expect(addExpiration.mock.calls).toEqual([])
+      // Ability present: the CLA-107 console byte must stay silent.
+      expect(errSpy).not.toHaveBeenCalled()
+      // Exactly ONE log — castHex's own Hex entry, honestly target-less.
+      expect(addEntry.mock.calls.length).toBe(1)
+      const [logCampaign, hexEntry] = addEntry.mock.calls[0]
+      expect(logCampaign).toBe(CAMPAIGN)
+      expect(hexEntry.spellName).toBe('Hex')
+      expect(hexEntry.targetName).toBeUndefined()
+    } finally {
+      errSpy.mockRestore()
+    }
   })
 })

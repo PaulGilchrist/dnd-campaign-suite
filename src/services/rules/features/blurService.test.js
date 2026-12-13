@@ -1,28 +1,20 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // blurService lane contract — triggerBlur is an ENVELOPE PRODUCER, not a
 // miss-chance calculator: the disadvantage mechanic is consumed elsewhere
-// (contextBuilder-sync.js:492 te.effect === 'blur lookup, ConditionEffectBadges.jsx
-// badges, restRules-short/longRest clears, useInitiativeEffects.js:35 expiry).
-// This file pins the two storage writes, the log row, and the popup the
-// service owns — disk-derived fixtures (#1339) against the Blur disk rows
-// (no save, concentration: true, 2024 duration literal "Concentration, up to
-// 1 minute"). invisibilityService.test.js owns the REMOVE side of the
-// invisibility-adjacent family; blur has no removal export, so no overlap.
-// spellCastService.noformula-* specs mock triggerBlur away (dispatch only).
-// Signatures pinned exactly: both setRuntimeValue writes are 4-arg positional
-// (NO skipSync 5th arg — user-initiated cast, not an SSE echo); the campaign
-// targetEffects READ omits campaignName (#1340 exact-envelope discipline).
-// Metamagic audit (#1340 class): blur has NO useSimpleSpellHandlers confirm
-// spec; triggerSpells.js handleBlur (:233-239) forwards the full spell +
-// metaCtx. fix#353 (#1341) FIXED both facets at the service: the log row now
-// reads the ACTUAL cast level via the canonical bane sibling idiom
-// (baneService.js:10 `metaCtx?.slotLevel || spell.level || 1`; blur uses its
-// disk base level 2 as the tail) — upcast lv3 casts log lv3, pinned in the
-// level ladder below; and disk range 'Self' (BOTH rulesets' Blur rows) is now
-// ENFORCED — metaCtx.targetName is clamped to the caster, so the retired
-// "honors metaCtx.targetName" lane is flipped to the self-clamp pin.
-// te-row slotLevel stamping was NOT ordered by the fix (log-truth scope) and
-// stays with the SP-11 family.
+// (contextBuilder-sync.js te.effect === 'blur lookup, ConditionEffectBadges.jsx,
+// rest sweeps, useInitiativeEffects expiry). This file pins what the service
+// owns: the case-insensitive name gate, the two storage writes (4-arg
+// positional, NO skipSync 5th arg — user-initiated cast, not an SSE echo; the
+// campaign targetEffects READ omits campaignName — #1340 exact-envelope
+// discipline), the log row (fix#353: ACTUAL cast level via the canonical
+// baneService idiom `metaCtx?.slotLevel || spell.level || 2`), the self-clamp
+// (disk range 'Self' on BOTH rulesets — metaCtx.targetName is IGNORED),
+// replace semantics, non-array store tolerance, and log-failure swallow.
+// Fixtures are disk-derived (#1339) against the Blur disk rows. Siblings:
+// invisibilityService/seeInvisibilityService own the REMOVE side of the
+// invisibility-adjacent family (no overlap — blur has no removal export);
+// spellCastService.noformula-* mocks triggerBlur away (dispatch only).
+// te-row slotLevel stamping stays with the SP-11 family (log-truth scope only).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import spells5e from '../../../../public/data/spells.json';
@@ -49,9 +41,8 @@ const CASTER = { name: 'Wizard' };
 // Disk-derived fixtures — never hand-transcribed (#1339).
 const DISK_BLUR = spells5e.find(s => s.name === 'Blur');
 const DISK_BLUR_2024 = spells2024.find(s => s.name === 'Blur');
-const BLUR_TE = getEffectDefinition('blur');
 // Registry-read key: the stamped effect key must come from the registry.
-const BLUR_KEY = BLUR_TE.effect;
+const BLUR_KEY = getEffectDefinition('blur').effect;
 // The buff duration literal mirrors the 2024 disk row verbatim.
 const BUFF_DURATION = DISK_BLUR_2024.duration;
 
@@ -78,29 +69,38 @@ const POPUP = (target) => ({
     },
 });
 
+const LOG_ROW = {
+    type: 'spell',
+    characterName: CASTER.name,
+    targetName: CASTER.name,
+    spellName: 'Blur',
+    spellLevel: DISK_BLUR.level,
+    description: 'Wizard casts Blur on themself. Creatures without Blindsight or Truesight have Disadvantage on attack rolls against them for 1 minute.',
+    timestamp: expect.any(Number),
+};
+
+// No metaCtx default here — null/undefined must reach the service's
+// `metaCtx?.` guard unfiltered (a helper default would make those cases vacuous).
 function emptyStores() {
     getRuntimeValue.mockReturnValue([]);
 }
 
-async function cast(metaCtx = {}, stats = CASTER, spell = { name: DISK_BLUR.name }) {
+function cast(metaCtx, stats = CASTER, spell = { name: DISK_BLUR.name }) {
     return triggerBlur(spell, metaCtx, stats, CAMPAIGN, MAP);
 }
 
-describe('triggerBlur — gate', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
+beforeEach(() => {
+    vi.clearAllMocks();
+});
 
-    // Real-disk near-misses (invisibility-adjacent self-buffs) + substring
-    // and nameless spells: nothing is read, written, or logged.
+describe('triggerBlur — name gate', () => {
+    // Real-disk near-misses + substring and nameless spells: the exact-match
+    // gate rejects with zero side effects.
     it.each([
-        ['Fire Bolt', { name: 'Fire Bolt' }],
-        ['Mirror Image', { name: spells5e.find(s => s.name === 'Mirror Image').name }],
-        ['Sanctuary', { name: spells5e.find(s => s.name === 'Sanctuary').name }],
-        ['Blur Edge (substring, not equal)', { name: 'Blur Edge' }],
-        ['empty name', { name: '' }],
+        ['real spell', { name: 'Fire Bolt' }],
+        ['substring, not equal', { name: 'Blur Edge' }],
         ['nameless spell', {}],
-    ])('returns null with zero side effects for "%s"', async (_label, spell) => {
+    ])('returns null with zero side effects for %s', async (_label, spell) => {
         const result = await cast({}, CASTER, spell);
 
         expect(result).toBeNull();
@@ -109,10 +109,10 @@ describe('triggerBlur — gate', () => {
         expect(addEntry).not.toHaveBeenCalled();
     });
 
-    it.each(['blur', 'BLUR', 'BlUr'])('matches "%s" case-insensitively and stamps canonical rows', async (name) => {
+    it('matches "BLUR" case-insensitively and stamps canonical rows', async () => {
         emptyStores();
 
-        const result = await cast({}, CASTER, { name });
+        const result = await cast({}, CASTER, { name: 'BLUR' });
 
         expect(result).toEqual(POPUP(CASTER.name));
         expect(setRuntimeValue).toHaveBeenNthCalledWith(1, CASTER.name, 'activeBuffs', [buffRow(CASTER.name)], CAMPAIGN);
@@ -121,14 +121,16 @@ describe('triggerBlur — gate', () => {
 });
 
 describe('triggerBlur — self cast pins the full write/log/popup envelopes', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('reads both stores, writes buff + targetEffect positionally, logs, returns popup', async () => {
+    // The three metaCtx shapes all resolve the target to the caster: `{}`
+    // exercises the happy path, null/undefined the `metaCtx?.` guard.
+    it.each([
+        ['empty metaCtx', {}],
+        ['null metaCtx', null],
+        ['undefined metaCtx', undefined],
+    ])('reads both stores, writes buff + targetEffect positionally, logs, returns popup (%s)', async (_label, metaCtx) => {
         emptyStores();
 
-        const result = await cast();
+        const result = await cast(metaCtx);
 
         // READ signatures: buff read is target-scoped with campaign; the
         // campaign targetEffects read omits campaignName (exact arity pin).
@@ -139,65 +141,25 @@ describe('triggerBlur — self cast pins the full write/log/popup envelopes', ()
         expect(setRuntimeValue).toHaveBeenNthCalledWith(1, CASTER.name, 'activeBuffs', [buffRow(CASTER.name)], CAMPAIGN);
         expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'campaign', 'targetEffects', [teRow(CASTER.name)], CAMPAIGN);
 
-        // Disk justifies the literals: level 2, concentration, 2024 duration.
-        expect(DISK_BLUR.level).toBe(2);
-        expect(DISK_BLUR.concentration).toBe(true);
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
-            type: 'spell',
-            characterName: CASTER.name,
-            targetName: CASTER.name,
-            spellName: 'Blur',
-            spellLevel: DISK_BLUR.level,
-            description: 'Wizard casts Blur on themself. Creatures without Blindsight or Truesight have Disadvantage on attack rolls against them for 1 minute.',
-            timestamp: expect.any(Number),
-        });
-
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, LOG_ROW);
         expect(result).toEqual(POPUP(CASTER.name));
     });
 
-    // fix#353 PIN FLIP (#1348 pin family): the OLD pin "casts on another
-    // target: both writes and log resolve metaCtx.targetName" pinned the
-    // reported defect (non-caster landing despite disk range 'Self'). RETIRED
-    // and flipped to the self-clamp law below.
-    it('fix#353 self-clamp: metaCtx.targetName is IGNORED — writes, log and popup all resolve the caster (disk range Self)', async () => {
+    // fix#353 (#1341): disk range 'Self' on BOTH rulesets — a pipeline-carried
+    // metaCtx.targetName is CLAMPED; non-caster landing is structurally impossible.
+    it('fix#353 self-clamp: metaCtx.targetName is IGNORED — writes, log and popup all resolve the caster', async () => {
         emptyStores();
 
         const result = await cast({ targetName: 'Fighter' });
 
         expect(setRuntimeValue).toHaveBeenNthCalledWith(1, CASTER.name, 'activeBuffs', [buffRow(CASTER.name)], CAMPAIGN);
         expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'campaign', 'targetEffects', [teRow(CASTER.name)], CAMPAIGN);
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
-            type: 'spell',
-            characterName: CASTER.name,
-            targetName: CASTER.name,
-            spellName: 'Blur',
-            spellLevel: DISK_BLUR.level,
-            description: 'Wizard casts Blur on themself. Creatures without Blindsight or Truesight have Disadvantage on attack rolls against them for 1 minute.',
-            timestamp: expect.any(Number),
-        });
-
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, LOG_ROW);
         expect(result).toEqual(POPUP(CASTER.name));
-    });
-
-    it.each([
-        ['null metaCtx', null],
-        ['undefined metaCtx', undefined],
-    ])('defaults target to playerStats.name when %s', async (_label, metaCtx) => {
-        emptyStores();
-
-        await cast(metaCtx);
-
-        expect(getRuntimeValue).toHaveBeenNthCalledWith(1, CASTER.name, 'activeBuffs', CAMPAIGN);
-        expect(setRuntimeValue).toHaveBeenNthCalledWith(1, CASTER.name, 'activeBuffs', [buffRow(CASTER.name)], CAMPAIGN);
-        expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'campaign', 'targetEffects', [teRow(CASTER.name)], CAMPAIGN);
     });
 });
 
 describe('triggerBlur — fix#353 upcast level ladder (log reads the ACTUAL cast level)', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
     // Canonical idiom BY-cite baneService.js:10: `metaCtx?.slotLevel ||
     // spell.level || 1`; blur's tail is its disk base level (2, both rulesets).
     const loggedLevel = async (metaCtx, spell) => {
@@ -207,30 +169,21 @@ describe('triggerBlur — fix#353 upcast level ladder (log reads the ACTUAL cast
         return entry.spellLevel;
     };
 
-    it('upcast lv3: metaCtx.slotLevel:3 logs spellLevel:3 (the retired hardcoded 2 is structurally impossible)', async () => {
-        expect(await loggedLevel({ slotLevel: 3 }, { name: DISK_BLUR.name })).toBe(3);
+    it('metaCtx.slotLevel wins over an envelope spell.level', async () => {
+        expect(await loggedLevel({ slotLevel: 3 }, { name: DISK_BLUR.name, level: 6 })).toBe(3);
     });
 
-    it('precedence: metaCtx.slotLevel wins over an envelope spell.level', async () => {
-        expect(await loggedLevel({ slotLevel: 4 }, { name: DISK_BLUR.name, level: 6 })).toBe(4);
-    });
-
-    it('spell.level envelope passes through when metaCtx carries no slotLevel', async () => {
+    it('spell.level passes through when metaCtx carries no slotLevel', async () => {
         expect(await loggedLevel({}, { name: DISK_BLUR.name, level: 5 })).toBe(5);
-        expect(await loggedLevel(null, { name: DISK_BLUR.name, level: 5 })).toBe(5);
     });
 
-    it('base fallback: level-less lightweight envelope still logs the disk base level', async () => {
+    it('base fallback: level-less lightweight envelope logs the disk base level (2)', async () => {
         expect(DISK_BLUR.level).toBe(2);
         expect(await loggedLevel({}, { name: DISK_BLUR.name })).toBe(2);
     });
 });
 
 describe('triggerBlur — replace semantics (one Blur row per spell)', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
     it('drops every prior Blur buff (any caster) and own-targetEffect rows (any target), preserving all other rows by identity; fix#353: the new row lands on the CASTER even when the pipeline carries metaCtx.targetName', async () => {
         const mageArmor = { name: 'Mage Armor', effect: 'mage_armor', duration: '8 hours', source: CASTER.name };
         const otherCasterBlur = { name: 'Blur', effect: 'blur', duration: BUFF_DURATION, source: 'Sorcerer' };
@@ -258,40 +211,30 @@ describe('triggerBlur — replace semantics (one Blur row per spell)', () => {
 });
 
 describe('triggerBlur — non-array storage is treated as empty', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    // SP-019 (clean change-data nulls) included as the null row.
+    // Both rows of the Array.isArray guard: SP-019 clean-change-data null and
+    // a wrong-typed value (any non-array takes the identical branch).
     it.each([
         ['null', null],
-        ['undefined', undefined],
-        ['string', 'oops'],
-        ['object', { not: 'an-array' }],
+        ['non-array', 'oops'],
     ])('writes exactly one buff and one targetEffect when both stores hold %s', async (_label, stored) => {
         getRuntimeValue.mockReturnValue(stored);
 
-        const result = await cast();
+        const result = await cast({});
 
         expect(result).toEqual(POPUP(CASTER.name));
         expect(setRuntimeValue).toHaveBeenNthCalledWith(1, CASTER.name, 'activeBuffs', [buffRow(CASTER.name)], CAMPAIGN);
         expect(setRuntimeValue).toHaveBeenNthCalledWith(2, 'campaign', 'targetEffects', [teRow(CASTER.name)], CAMPAIGN);
-        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ spellName: 'Blur' }));
     });
 });
 
 describe('triggerBlur — log failure is swallowed, not propagated', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
     it('still writes state and returns popup when addEntry rejects, logging the exact console.error', async () => {
         emptyStores();
         const err = new Error('log down');
         addEntry.mockRejectedValueOnce(err);
         const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-        const result = await cast();
+        const result = await cast({});
 
         expect(result).toEqual(POPUP(CASTER.name));
         expect(setRuntimeValue).toHaveBeenCalledTimes(2);

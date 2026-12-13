@@ -1,40 +1,45 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // MA-0020 framework lane (Aboleth "Dominate Mind (2/Day)", #976 exemplar):
 // owns ALL generic ability-save N/Day machinery — the rest of the family
 // cites here and holds only its ticket rows.
 //
 // PRESERVED-CITED-BY:
-//  - banshee MA-0352 (#1080): '(1/Day)' real-row suffix-strip leg,
-//    unlimited→null decoy, no-burn guard shape cite the mechanisms pinned here;
-//  - dretch MA-0633 (#1081): no-suffix verbatim store key and the consumer
-//    spend-cycle shape cite here;
-//  - vrock MA-1674: legacy uses-STRING → Number()=NaN → gate null incident —
-//    the NaN coercion/gate legs live here (folded up per #1080 adjudication;
-//    vrock's ticket :54-82 cycle was the model for the spend cycle below);
-//  - succubus MA-1546 / imp queued lanes: consume monsterAbilitySaveUsesGate
-//    on their own rows; arithmetic cited here;
-//  - MonsterCardModal.ability-save-uses.test.jsx: cite-skips gate arithmetic
-//    and refusal wording to this file (line refs stale after this rewrite).
+//  - banshee MA-0352 (#1080) + dretch MA-0633 (#1081): their real-row
+//    suffix-strip legs (banshee '(1/Day)' carried in the NAME; dretch
+//    no-suffix verbatim store key) and full spend cycles are ticket-distinct
+//    there; the mechanisms they cite — strip ladder, gate ladder,
+//    unlimited→null, refusal #829, spend cycle, double-spend guard — are
+//    pinned here;
+//  - vrock MA-1674: legacy uses-STRING → Number()=NaN → gate-null incident
+//    class — the honest-NaN parse legs live here;
+//  - succubus MA-1546 / imp lanes: consume monsterAbilitySaveUsesGate on
+//    their own rows; arithmetic cited here;
+//  - MonsterCardModal.ability-save-uses.test.jsx: cite-skips gate arithmetic,
+//    refusal wording (#829), and the spend-at-confirm cycle to this file.
 //
-// Faces pinned here (strongest versions): suffix-strip ladder it.each;
-// maxUses coercion census (#959 — ?? precedence/fallback/zero-preserved,
-// Number() leg, honest NaN); gate ladder truth-table incl reach-branch
-// clamp (#903/#936/#1035) and honest unlimited/NaN/≤0 → null; refusal log +
-// popup canonical shape pinned ONCE exact (#829); spend increment exact
-// store tuple campaign-keyed (#932/#1019), use derived from the gate —
-// gate-reads-what-spend-wrote contract (#1080); double-spend guard exact
-// with zero burn (#949/#1026/#1028); store FAITHFUL keyed per monster and
-// per ability (#1019). No wall-clock: resets are dawn/seam-adjacent text
-// only; Date.now() lives in log timestamps, never asserted (#app).
+// Faces pinned here (strongest versions): suffix-strip ladder it.each (base
+// (N/Day) strip + (N/Day Each) branch + recharge-parenthetical survival —
+// the real-row strip legs are owned by the banshee/dretch lanes); maxUses
+// parse census (#959 — ?? precedence, zero-preserved, absent action); gate
+// ladder truth-table incl reach-branch clamp (#903/#936/#1035) and honest
+// unlimited/NaN/≤0 → null with same-key stored data unable to resurrect;
+// refusal log + popup canonical shape pinned ONCE exact (#829); spend
+// increment exact store tuple campaign-keyed (#932/#1019), use derived from
+// the gate — gate-reads-what-spend-wrote contract (#1080); double-spend
+// guard exact with zero burn (#949/#1026/#1028); store FAITHFUL keyed per
+// monster AND per ability (#1019). No wall-clock: resets are dawn/seam-
+// adjacent text only; Date.now() lives in log timestamps, never asserted.
 //
-// old→new: old "keys the counter off…" → strip ladder + store-key + census;
-// old "reports remaining 2/1/exhausted" → gate truth table (superset);
-// old "unlimited rows → null" → gate table null legs (superset);
-// old refusal log + popup → single exact-shape test (was regex, now toBe);
-// old spend / double-spend → gate-derived spend cycle + guard test
-// (exact campaign-keyed setRV tuple, was unasserted; refusal bytes now the
-// shared #829 pin, console guard noise now pinned);
-// old duration-note pair → duration it.each.
+// old→new (2026-12-11 trim): strip-ladder banshee/dretch rows removed (those
+// real-row pins live in their ticket lanes); MONSTER_SPELL_USES_KEY constant
+// test removed (the literal 'monsterSpellUses' is pinned by the spend-cycle
+// store keys here and in sibling/modal lanes); census unlimited row removed
+// (gate-null table owns unlimited→null); the census's duplicate gate call
+// removed; truth-table undefined-store row removed (the spend cycle's fresh
+// gate read already passes undefined); gate-null rows STRENGTHENED — stored
+// data now uses the row's OWN useKey (same-key counts cannot resurrect a
+// null gate); store-faithful tautological ['Other'] assertion replaced with
+// a real second-ability spend (the per-ability leg the test name claims).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
@@ -69,19 +74,13 @@ function makeDeps(store) {
 
 afterEach(() => vi.restoreAllMocks());
 
-describe('MA-0020 use-key strip ladder + store key', () => {
+describe('MA-0020 use-key strip ladder', () => {
   it.each([
-    ['Dominate Mind (2/Day)', 'Dominate Mind', 'aboleth ground-truth row (#993)'],
-    ['Deathly Wail (1/Day)', 'Deathly Wail', "banshee's real '(1/Day)' suffix — cited here #1080"],
-    ['Fetid Cloud', 'Fetid Cloud', 'no-suffix rows pass through verbatim (dretch shape, #1081)'],
-    ['Charm (1/Day Each)', 'Charm', 'the (N/Day Each) regex branch the ladder supports'],
+    ['Dominate Mind (2/Day)', 'Dominate Mind', 'aboleth ground-truth row (#993) — base (N/Day) strip'],
+    ['Charm (1/Day Each)', 'Charm', 'the (N/Day Each) regex branch the ladder supports (synthetic — no disk row authors it)'],
     ['Web (Recharge 5–6)', 'Web (Recharge 5–6)', 'ladder is /Day-anchored only — recharge parentheticals survive'],
   ])('abilitySaveUseKey(%s) → %s — %s', (name, expected) => {
     expect(abilitySaveUseKey({ name })).toBe(expected);
-  });
-
-  it('reuses the MA-0005 monsterSpellUses runtime map — no third map', () => {
-    expect(MONSTER_SPELL_USES_KEY).toBe('monsterSpellUses');
   });
 });
 
@@ -90,7 +89,6 @@ describe('MA-0020 abilitySaveMaxUses parse census (no-legacy sweep 2026-11-16)',
     ['maxUses wins over uses', { maxUses: 2, uses: 1 }, 2],
     ['?? falls back to uses when maxUses absent', { uses: 2 }, 2],
     ['?? preserves authored 0 (|| would wrongly fall through to uses)', { maxUses: 0, uses: 2 }, 0],
-    ['unlimited rows → null', {}, null],
     ['absent action → null', undefined, null],
   ])('%s', (_title, action, expected) => {
     expect(abilitySaveMaxUses(action)).toBe(expected);
@@ -100,7 +98,6 @@ describe('MA-0020 abilitySaveMaxUses parse census (no-legacy sweep 2026-11-16)',
     expect(abilitySaveMaxUses({ uses: '1/Day' })).toBeNull();
     expect(abilitySaveMaxUses({ maxUses: '2' })).toBeNull();
     expect(abilitySaveMaxUses({ maxUses: NaN })).toBeNull();
-    expect(monsterAbilitySaveUsesGate({ uses: '1/Day' }, {})).toBeNull();
   });
 });
 
@@ -113,18 +110,19 @@ describe('MA-0020 gate ladder truth-table', () => {
     ['numeric-string store value coerced', dominate, { 'Dominate Mind': '1' }, { useKey: 'Dominate Mind', maxUses: 2, used: 1, remaining: 1, exhausted: false }],
     ['garbage store value counts as 0 — fresh fires', dominate, { 'Dominate Mind': 'garbage' }, { useKey: 'Dominate Mind', maxUses: 2, used: 0, remaining: 2, exhausted: false }],
     ['unrelated store keys ignored', dominate, { 'Other': 5 }, { useKey: 'Dominate Mind', maxUses: 2, used: 0, remaining: 2, exhausted: false }],
-    ['storedUses undefined — fresh fires', dominate, undefined, { useKey: 'Dominate Mind', maxUses: 2, used: 0, remaining: 2, exhausted: false }],
   ])('%s', (_title, action, stored, expected) => {
     expect(monsterAbilitySaveUsesGate(action, stored)).toEqual(expected);
   });
 
   it.each([
-    ['unlimited row (no authored uses) → null — honest unlimited', { name: 'Tentacle', save_dc: 14 }],
-    ['legacy NaN uses-string → null (vrock MA-1674 incident class)', { name: 'Stunning Scream', uses: '1/Day' }],
-    ['maxUses ≤ 0 → null — no 0/Day rows authored; ≤0 is unmanaged like unlimited', { name: 'Fake', maxUses: 0 }],
-  ])('%s', (_title, action) => {
+    ['unlimited row (no authored uses) → null — honest unlimited', { name: 'Tentacle', save_dc: 14 }, 'Tentacle'],
+    ['legacy NaN uses-string → null (vrock MA-1674 incident class)', { name: 'Stunning Scream', uses: '1/Day' }, 'Stunning Scream'],
+    ['maxUses ≤ 0 → null — no 0/Day rows authored; ≤0 is unmanaged like unlimited', { name: 'Fake', maxUses: 0 }, 'Fake'],
+  ])('%s', (_title, action, useKey) => {
     expect(monsterAbilitySaveUsesGate(action, {})).toBeNull();
-    expect(monsterAbilitySaveUsesGate(action, { 'Dominate Mind': 9 })).toBeNull();
+    // Same-key stored counts cannot resurrect a null gate — the null is a
+    // property of the ROW, not of whatever happens to be stored.
+    expect(monsterAbilitySaveUsesGate(action, { [useKey]: 9 })).toBeNull();
   });
 });
 
@@ -188,7 +186,7 @@ describe('MA-0020 spend at prompt-confirm — gate-reads-what-spend-wrote cycle 
     expect(logs.filter(([, e]) => e.type === 'ability_use')).toHaveLength(0);
   });
 
-  it('store FAITHFUL keyed (#1019): per-monster and per-ability counters spend independently', async () => {
+  it('store FAITHFUL keyed (#1019): counters independent per monster AND per ability', async () => {
     const store = {};
     const { deps } = makeDeps(store);
     const useDominate = { useKey: 'Dominate Mind', maxUses: 2, actionName: 'Dominate Mind (2/Day)' };
@@ -198,9 +196,14 @@ describe('MA-0020 spend at prompt-confirm — gate-reads-what-spend-wrote cycle 
     expect(b1).toBe(1);
     expect(b2).toBe(1);
     expect(store['Aboleth 1.monsterSpellUses']).toEqual({ 'Dominate Mind': 1 });
-    expect(store['Aboleth 2.monsterSpellUses']).toEqual({ 'Dominate Mind': 1 });
-    expect(monsterAbilitySaveUsesGate(dominate, store['Aboleth 2.monsterSpellUses'])).toMatchObject({ used: 1, exhausted: false });
-    expect(store['Aboleth 1.monsterSpellUses']['Other']).toBeUndefined(); // no key bleed across abilities
+    expect(store['Aboleth 2.monsterSpellUses']).toEqual({ 'Dominate Mind': 1 }); // per-monster: no bleed
+
+    // Per-ability: a second ability's spend (real aboleth action name; the
+    // store keys whatever the use carries) ADDS its own key — a clobbering
+    // rewrite that dropped the spread would wipe the first counter here.
+    await spendMonsterAbilityUse({ monsterName: 'Aboleth 1', use: { useKey: 'Consume Memories', maxUses: 1, actionName: 'Consume Memories' }, campaignName: 'test-campaign', deps });
+    expect(store['Aboleth 1.monsterSpellUses']).toEqual({ 'Dominate Mind': 1, 'Consume Memories': 1 });
+    expect(monsterAbilitySaveUsesGate(dominate, store['Aboleth 1.monsterSpellUses'])).toMatchObject({ used: 1, exhausted: false });
   });
 });
 

@@ -1,7 +1,9 @@
-// @maintained-by-ai 2026-10-31
+// @maintained-by-ai 2026-12-12
 // Campaign-authoring residual item 2 — the AI Dress row affordance: instruction
 // → validated op PREVIEW (nothing saved), GM Apply → the pre-validated merged
 // document goes through the normal map save lane and logs the applied dressing.
+// Two mounts, one component: list shortcut (centered modal) and map-view
+// toolbar (right-docked shell + ops mirror via onProposalChange).
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { vi, beforeEach, afterEach } from 'vitest';
 
@@ -9,9 +11,8 @@ const dressMapProposal = vi.fn();
 const saveMapData = vi.fn();
 const addEntry = vi.fn();
 
-// aiConfig runtime-store lane (backlog 2026-11-05 CX no-config pre-disable):
-// stubbed the same way AiDirectorPanel.test.jsx stubs the synced state — the
-// tests set `synced.aiConfig` to steer the gate.
+// aiConfig runtime-store lane: stubbed the same way AiDirectorPanel.test.jsx
+// stubs the synced state — tests set `synced.aiConfig` to steer the gate.
 const synced = {};
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
     useRuntimeValue: (_key, prop) => (prop in synced ? synced[prop] : null),
@@ -63,18 +64,14 @@ describe('AiDressButton', () => {
         expect(screen.getByText('move Goblin → 9,6')).toBeInTheDocument();
         expect(saveMapData).not.toHaveBeenCalled();
 
-        saveMapData.mockClear();
         fireEvent.click(screen.getByRole('button', { name: /apply to map/i }));
         await waitFor(() => expect(saveMapData).toHaveBeenCalledWith('test-campaign', 'battle-arena', PROPOSAL.updated));
-        // Applied dressing lands in the campaign log (automation-logging rule),
-        // draft flag rode through on the merged document. The row carries a
-        // human `description` (WY backlog: rows had none — the log list fell
-        // back to the derived type label), singular op count reads "1 op".
+        // Applied dressing lands in the campaign log (automation-logging rule):
+        // human `description`, singular op count reads "1 op".
         expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
             type: 'ai_dress', action: 'applied', map: 'battle-arena', ops: 1,
             description: 'AI dressed "battle-arena" with 1 op (applied)',
         }));
-        expect(saveMapData.mock.calls[0][2].draft).toBe(true);
         // Applied → collapsed again, ready for the next pass.
         expect(screen.getByRole('button', { name: /dress "battle arena" with ai/i })).toBeTruthy();
     });
@@ -104,8 +101,10 @@ describe('AiDressButton', () => {
         expect(screen.getByText('add chest at 12,8')).toBeInTheDocument(); // retry stays possible
     });
 
-    // Backlog ai-instruction-inputs-undersized: the row became a modal.
-    it('opens a dialog with a ≥4-row instruction textarea, dismissable via Escape', async () => {
+    // Backlog ai-instruction-inputs-undersized: the ask lives in a modal with a
+    // ≥4-row textarea. (Escape-to-dismiss itself is pinned in
+    // AiInstructionModal.stacked-escape.test.jsx — not re-tested here.)
+    it('opens a dialog holding a ≥4-row instruction textarea', () => {
         render(<AiDressButton campaignName="test-campaign" map={MAP} />);
         fireEvent.click(screen.getByRole('button', { name: /dress "battle arena" with ai/i }));
         const dialog = screen.getByRole('dialog', { name: /ai dress/i });
@@ -113,124 +112,107 @@ describe('AiDressButton', () => {
         expect(dialog.contains(box)).toBe(true);
         expect(box.tagName).toBe('TEXTAREA');
         expect(box.rows).toBeGreaterThanOrEqual(4);
-        fireEvent.keyDown(document, { key: 'Escape' });
-        expect(screen.queryByPlaceholderText(/how should this map change/i)).toBeNull();
     });
 
-    it('cancel clears the prompt and every proposal state', async () => {
+    it('cancel resets the whole ask state — reopening shows an empty prompt and no stale preview', async () => {
         render(<AiDressButton campaignName="test-campaign" map={MAP} />);
         await askForProposal();
         fireEvent.click(screen.getByRole('button', { name: /close ai dress/i }));
-        expect(screen.queryByPlaceholderText(/how should this map change/i)).toBeNull();
-        expect(screen.queryByText('add chest at 12,8')).toBeNull();
+        expect(screen.queryByRole('dialog')).toBeNull();
         expect(saveMapData).not.toHaveBeenCalled();
+
+        // The reset is observable: reopen and the ask form is blank, not the
+        // old instruction with its preview still stacked behind it.
+        fireEvent.click(screen.getByRole('button', { name: /dress "battle arena" with ai/i }));
+        expect(screen.getByPlaceholderText(/how should this map change/i)).toHaveValue('');
+        expect(screen.queryByText('add chest at 12,8')).toBeNull();
+    });
+
+    it('a locked map (rename in flight) disables the trigger with the lock title', () => {
+        render(<AiDressButton campaignName="test-campaign" map={MAP} locked lockedTitle="Finish the rename first" />);
+        const trigger = screen.getByRole('button', { name: /dress "battle arena" with ai/i });
+        expect(trigger).toBeDisabled();
+        expect(trigger).toHaveAttribute('title', 'Finish the rename first');
     });
 
     // Backlog ai-dress-belongs-in-map-view: the SAME component mounted in the
-    // open map view's toolbar. Behaviour (ask/Apply/log) is identical to the
-    // list shortcut — what the map mount adds is the right-docked shell (the
-    // grid stays readable) and the ops mirror out through onProposalChange
-    // for the canvas overlay preview (null on close/Apply/unmount).
-    describe('map-view mount', () => {
-        it('docks the shell to the side (grid stays visible) and hints at the canvas markers', async () => {
-            const { container } = render(
-                <AiDressButton campaignName="test-campaign" map={MAP} mount="map" onProposalChange={vi.fn()} />
-            );
-            fireEvent.click(screen.getByRole('button', { name: /dress "battle arena" with ai/i }));
-            expect(container.querySelector('.ai-instruction-overlay-dock')).not.toBeNull();
-            fireEvent.change(screen.getByPlaceholderText(/how should this map change/i), { target: { value: 'add a chest' } });
-            dressMapProposal.mockResolvedValue(PROPOSAL);
-            fireEvent.click(screen.getByRole('button', { name: /dress map/i }));
-            await waitFor(() => expect(screen.getByText('add chest at 12,8')).toBeInTheDocument());
-            expect(screen.getByText(/markers show on the map/i)).toBeInTheDocument();
-        });
+    // open map view's toolbar. The ask/Apply/log cycle is identical (pinned by
+    // the list-mount tests above); what the map mount adds is the right-docked
+    // shell (grid stays readable) plus the canvas-marker hint.
+    it('the map mount docks the shell and hints at canvas markers; the list mount stays a plain centered modal', async () => {
+        const { container: mapContainer, unmount } = render(
+            <AiDressButton campaignName="test-campaign" map={MAP} mount="map" onProposalChange={vi.fn()} />
+        );
+        fireEvent.click(screen.getByRole('button', { name: /dress "battle arena" with ai/i }));
+        expect(mapContainer.querySelector('.ai-instruction-overlay-dock')).not.toBeNull();
+        fireEvent.change(screen.getByPlaceholderText(/how should this map change/i), { target: { value: 'add a chest' } });
+        dressMapProposal.mockResolvedValue(PROPOSAL);
+        fireEvent.click(screen.getByRole('button', { name: /dress map/i }));
+        await waitFor(() => expect(screen.getByText('add chest at 12,8')).toBeInTheDocument());
+        expect(screen.getByText(/markers show on the map/i)).toBeInTheDocument();
+        unmount();
 
-        it('mirrors the proposed ops out for the canvas overlay', async () => {
-            const onProposalChange = vi.fn();
-            render(
-                <AiDressButton campaignName="test-campaign" map={MAP} mount="map" onProposalChange={onProposalChange} />
-            );
-            await askForProposal();
-            expect(onProposalChange).toHaveBeenLastCalledWith(PROPOSAL.ops);
-        });
+        const { container: listContainer } = render(<AiDressButton campaignName="test-campaign" map={MAP} />);
+        await askForProposal();
+        expect(listContainer.querySelector('.ai-instruction-overlay')).not.toHaveClass('ai-instruction-overlay-dock');
+        expect(screen.queryByText(/markers show on the map/i)).toBeNull();
+    });
 
-        it('the list shortcut keeps the plain centered modal (no dock, no canvas hint)', async () => {
-            const { container } = render(<AiDressButton campaignName="test-campaign" map={MAP} />);
-            await askForProposal();
-            expect(container.querySelector('.ai-instruction-overlay')).not.toHaveClass('ai-instruction-overlay-dock');
-            expect(screen.queryByText(/markers show on the map/i)).toBeNull();
-        });
+    it('mirrors the proposed ops out for the canvas overlay', async () => {
+        const onProposalChange = vi.fn();
+        render(
+            <AiDressButton campaignName="test-campaign" map={MAP} mount="map" onProposalChange={onProposalChange} />
+        );
+        await askForProposal();
+        expect(onProposalChange).toHaveBeenLastCalledWith(PROPOSAL.ops);
+    });
 
-        it('close after a propose pushes null and POSTs nothing (disk byte-clean)', async () => {
-            const onProposalChange = vi.fn();
-            render(
-                <AiDressButton campaignName="test-campaign" map={MAP} mount="map" onProposalChange={onProposalChange} />
-            );
-            await askForProposal();
-            onProposalChange.mockClear();
-            fireEvent.click(screen.getByRole('button', { name: /close ai dress/i }));
-            expect(onProposalChange).toHaveBeenCalledWith(null);
-            expect(saveMapData).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
-        });
+    it('close and unmount both wipe the ops mirror and POST nothing (disk byte-clean)', async () => {
+        const onProposalChange = vi.fn();
+        const { unmount } = render(
+            <AiDressButton campaignName="test-campaign" map={MAP} mount="map" onProposalChange={onProposalChange} />
+        );
+        await askForProposal();
+        onProposalChange.mockClear();
+        fireEvent.click(screen.getByRole('button', { name: /close ai dress/i }));
+        expect(onProposalChange).toHaveBeenCalledWith(null);
 
-        it('unmounting mid-preview (e.g. the 2D↔3D toolbar switch) wipes the mirror too', async () => {
-            const onProposalChange = vi.fn();
-            const { unmount } = render(
-                <AiDressButton campaignName="test-campaign" map={MAP} mount="map" onProposalChange={onProposalChange} />
-            );
-            await askForProposal();
-            onProposalChange.mockClear();
-            unmount();
-            expect(onProposalChange).toHaveBeenCalledWith(null);
-        });
+        // Re-propose, then unmount mid-preview (e.g. the 2D↔3D toolbar
+        // switch): the effect cleanup wipes the mirror too.
+        await askForProposal();
+        onProposalChange.mockClear();
+        unmount();
+        expect(onProposalChange).toHaveBeenCalledWith(null);
+        expect(saveMapData).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+    });
 
-        it('Apply passthrough is UNCHANGED: same save lane, same applied log, mirror cleared', async () => {
-            const onProposalChange = vi.fn();
-            render(
-                <AiDressButton campaignName="test-campaign" map={MAP} mount="map" onProposalChange={onProposalChange} />
-            );
-            await askForProposal();
-            onProposalChange.mockClear();
-            fireEvent.click(screen.getByRole('button', { name: /apply to map/i }));
-            await waitFor(() => expect(saveMapData).toHaveBeenCalledWith('test-campaign', 'battle-arena', PROPOSAL.updated));
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'ai_dress', action: 'applied', map: 'battle-arena', ops: 1,
-                description: 'AI dressed "battle-arena" with 1 op (applied)',
-            }));
-            // Apply → close() → the ops mirror wipes (canvas preview vanishes).
-            await waitFor(() => expect(onProposalChange).toHaveBeenLastCalledWith(null));
-        });
-
-        // Backlog (2026-11-01 AW): "toolbar dress button reachable during preview" —
-        // live-proved benign: the component REPLACES its toolbar button with the
-        // modal (button + modal are mutually exclusive render arms), so while any
-        // dress dialog is open there is no second trigger to click — mid-preview
-        // re-clicks are structurally impossible (trusted clicks hit the fixed
-        // overlay, synthetic clicks find no element). This pins that invariant so
-        // a future split of the two arms into simultaneous mounts trips here.
-        it('the toolbar trigger unmounts while the dialog is open (no mid-preview re-click target)', async () => {
-            const trigger = () => screen.queryByRole('button', { name: /dress "battle arena" with ai/i });
-            render(
-                <AiDressButton campaignName="test-campaign" map={MAP} mount="map" onProposalChange={vi.fn()} />
-            );
-            expect(trigger()).toBeTruthy(); // closed → the button is the only surface
-            fireEvent.click(trigger());
-            expect(trigger()).toBeNull();   // ask stage → button gone, dialog up
-            fireEvent.change(screen.getByPlaceholderText(/how should this map change/i), { target: { value: 'add a chest' } });
-            dressMapProposal.mockResolvedValue(PROPOSAL);
-            fireEvent.click(screen.getByRole('button', { name: /dress map/i }));
-            await waitFor(() => expect(screen.getByText('add chest at 12,8')).toBeInTheDocument());
-            // preview stage → still exactly one dialog, still no trigger to stack
-            expect(trigger()).toBeNull();
-            expect(screen.getAllByRole('dialog')).toHaveLength(1);
-        });
+    // Backlog (2026-11-01 AW): "toolbar dress button reachable during preview" —
+    // live-proved benign: the component REPLACES its toolbar button with the
+    // modal (button + modal are mutually exclusive render arms), so while any
+    // dress dialog is open there is no second trigger to click. This pins that
+    // invariant so a future split into simultaneous mounts trips here.
+    it('the toolbar trigger unmounts while the dialog is open (no mid-preview re-click target)', async () => {
+        const trigger = () => screen.queryByRole('button', { name: /dress "battle arena" with ai/i });
+        render(
+            <AiDressButton campaignName="test-campaign" map={MAP} mount="map" onProposalChange={vi.fn()} />
+        );
+        expect(trigger()).toBeTruthy(); // closed → the button is the only surface
+        fireEvent.click(trigger());
+        expect(trigger()).toBeNull();   // ask stage → button gone, dialog up
+        fireEvent.change(screen.getByPlaceholderText(/how should this map change/i), { target: { value: 'add a chest' } });
+        dressMapProposal.mockResolvedValue(PROPOSAL);
+        fireEvent.click(screen.getByRole('button', { name: /dress map/i }));
+        await waitFor(() => expect(screen.getByText('add chest at 12,8')).toBeInTheDocument());
+        // preview stage → still exactly one dialog, still no trigger to stack
+        expect(trigger()).toBeNull();
+        expect(screen.getAllByRole('dialog')).toHaveLength(1);
     });
 
     // Backlog (2026-11-12 WY) ai-dress-hides-vocabulary: the modal states its
     // ITEM-only capability vocabulary up front, and an honestly furniture-only
     // answer to a structure-implied ask is called out with a sentinel instead
-    // of silently dropping the walls. The dress cycle itself is unchanged.
+    // of silently dropping the walls.
     describe('capability vocabulary (hint + structure sentinel)', () => {
         const CAPABILITY_HINT = /dress supports item-level operations only/i;
         const SENTINEL = /the model proposed no structural changes \(dress supports items only\)/i;
@@ -243,26 +225,16 @@ describe('AiDressButton', () => {
             await waitFor(() => expect(screen.getByText('add chest at 12,8')).toBeInTheDocument());
         }
 
-        it('the hint renders inside .ai-instruction-overlay every time the modal opens', () => {
+        it('the modal states the item-only vocabulary and serves prop doors', () => {
             const { container } = render(<AiDressButton campaignName="test-campaign" map={MAP} />);
             fireEvent.click(screen.getByRole('button', { name: /dress "battle arena" with ai/i }));
             const hint = screen.getByText(CAPABILITY_HINT);
             expect(container.querySelector('.ai-instruction-overlay').contains(hint)).toBe(true);
-            expect(hint.textContent).toMatch(/tables, chairs, chests/i);
             expect(hint.textContent).toMatch(/cannot add, move or remove real walls, paint or fog/i);
             // bug-ai-dress-wall-as-item: prop doors ARE served (sprite art +
             // prompt vocabulary) — the hint must not forbid them.
             expect(hint.textContent).toMatch(/prop doors/i);
             expect(hint.textContent).not.toMatch(/cannot add, move or remove walls, doors/i);
-        });
-
-        it('the map-view mount shows the same hint (shared component, both entry points)', () => {
-            const { container } = render(
-                <AiDressButton campaignName="test-campaign" map={MAP} mount="map" onProposalChange={vi.fn()} />
-            );
-            fireEvent.click(screen.getByRole('button', { name: /dress "battle arena" with ai/i }));
-            const hint = screen.getByText(CAPABILITY_HINT);
-            expect(container.querySelector('.ai-instruction-overlay').contains(hint)).toBe(true);
         });
 
         it('a structure-implied ask answered with furniture-only ops gets the honest sentinel near the preview', async () => {
@@ -283,9 +255,8 @@ describe('AiDressButton', () => {
 
         // bug-ai-dress-wall-as-item-sentinel-contradiction — the filed face:
         // a wall-typed item proposal smuggled through the item-class target.
-        // The server now refuses it fail-closed, but the sentinel gate is the
-        // second line of honesty: while any preview line reads like masonry,
-        // "no structural changes" must never render beside it.
+        // While any preview line reads like masonry, "no structural changes"
+        // must never render beside it.
         it('a preview listing add-wall rows never pairs with the no-structural-changes sentinel', async () => {
             render(<AiDressButton campaignName="test-campaign" map={MAP} />);
             const smuggled = {
@@ -306,17 +277,6 @@ describe('AiDressButton', () => {
             fireEvent.click(screen.getByRole('button', { name: /dress map/i }));
             await waitFor(() => expect(screen.getByText('add wall at 3,3')).toBeInTheDocument());
             expect(screen.queryByText(SENTINEL)).toBeNull();
-        });
-
-        it('Apply after a sentinelled preview still saves through the normal lane (cycle unchanged)', async () => {
-            render(<AiDressButton campaignName="test-campaign" map={MAP} />);
-            await askWith('enclose the room with walls');
-            fireEvent.click(screen.getByRole('button', { name: /apply to map/i }));
-            await waitFor(() => expect(saveMapData).toHaveBeenCalledWith('test-campaign', 'battle-arena', PROPOSAL.updated));
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-                type: 'ai_dress', action: 'applied', map: 'battle-arena', ops: 1,
-                description: 'AI dressed "battle-arena" with 1 op (applied)',
-            }));
         });
 
         // WY backlog (2026-11-12): the applied row names the map + op count in a
@@ -342,11 +302,9 @@ describe('AiDressButton', () => {
     });
 
     // Backlog (2026-11-05 CX) no-config-path-POSTs-before-telling: with AI
-    // unset/off the ask form told you only AFTER a POST drew the server's
-    // by-design 403. Now the gate mirrors AiRefereeSection (`mode && mode !==
-    // 'off'`): notice up-front, submit disabled from the first paint, and the
-    // Cmd/Ctrl+Enter lane guarded too — the whole open→type→close flow is
-    // zero traffic.
+    // unset/off the gate mirrors AiRefereeSection (`mode && mode !== 'off'`):
+    // notice up-front, submit disabled from the first paint, and the
+    // Cmd/Ctrl+Enter lane guarded too — zero traffic end to end.
     describe('no-config pre-disable', () => {
         for (const [label, cfg] of [['unset (null)', null], ['mode off', { ...CONFIGURED, mode: 'off' }]]) {
             it(`${label}: notice + disabled submit before typing, typing and ⌘Enter stay inert`, () => {

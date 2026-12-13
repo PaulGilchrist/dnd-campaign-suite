@@ -1,9 +1,9 @@
-// @maintained-by-ai 2026-10-22
-// Carrying-capacity law lane for the fixed rules.js:394-399 facade + rules-core.js:23
+// @maintained-by-ai 2026-12-12
+// Carrying-capacity law lane for the fixed rules.js:395-405 facade + rules-core.js:21-23
 // bundle wiring (#1251). Pre-fix the facade delegated to abilityCalc.getHitPoints on
 // BOTH ternary branches, so every persisted character carried carryingCapacity === HP
-// (disk evidence: public/campaigns/test-campaign/HexWarlock.json computedStats
-// carryingCapacity 73 === hitPoints 73 at STR totalScore 8 — RAW is 8 x 15 = 120 lb).
+// (disk evidence: HexWarlock.json computedStats carryingCapacity 73 === hitPoints 73 at
+// STR totalScore 8 — RAW is 8 x 15 = 120 lb; #1348 regression anchor below).
 //
 // LAW bytes (public/data/ability-scores.json, Strength entry, imported not retyped #1362):
 //   "Carrying Capacity. Your carrying capacity is your Strength score multiplied by 15."
@@ -18,9 +18,13 @@
 // the same capacity law only via Goliath Powerful Build ("count as one size larger when
 // determining your carrying capacity", :668). House convention: BOTH abilityCalc rulesets
 // re-export the identical carryingCapacity.js helper (identity-pinned at
-// abilityCalc2024.test.js:362), so one shared implementation serves both branches.
+// abilityCalc2024.test.js:341-346), so one shared implementation serves both branches.
 //
-// No vi.mock here: honest real-module graph through the facade.
+// Coverage split: the direct-module formula lives in carryingCapacity.test.js, the
+// re-export rows in abilityCalc.test.js / abilityCalc2024.test.js, and the mocked
+// facade arg-routing in rules.test.js. THIS file owns the mockless facade lane: real
+// module graph + disk law bytes + the bundle identity rules-core.test.js delegates here.
+// No vi.mock: honest real-module graph through the facade.
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -36,16 +40,6 @@ const strLaw = abilityScoresDisk.find((a) => a.full_name === 'Strength').descrip
 const LAW_MULTIPLIER = Number(
   (strLaw.match(/carrying capacity is your Strength score multiplied by (\d+)/i) || [])[1]);
 
-// Anchor character bytes (#1362/#1348): the discriminating pair — STR
-// totalScore 8 → capacity 120 lb vs hitPoints 73 (the pre-fix facade made
-// capacity === HP, witnessed on HexWarlock.json's frozen computedStats).
-// public/campaigns/test-campaign is GITIGNORED volatile sandbox state — the
-// 2026-12-07 drift removed HexWarlock's computedStats — so the anchor is an
-// in-memory fixture preserving the same pair. The law-text read above stays
-// on committed disk (public/data/ability-scores.json).
-const anchorAbilities = [{ name: 'Strength', totalScore: 8 }];
-const anchorHitPoints = 73;
-
 function facadeCapacity(ruleset, strScore, sizeMultiplier) {
   return rules.getCarryingCapacity({
     rules: ruleset,
@@ -55,28 +49,22 @@ function facadeCapacity(ruleset, strScore, sizeMultiplier) {
 }
 
 describe('rules.getCarryingCapacity law table (facade -> real carryingCapacity.js)', () => {
-  it('law multiplier parsed from public/data/ability-scores.json bytes is 15', () => {
-    expect(strLaw).toMatch(/Push, Drag, or Lift/i); // push arm located, unimplemented API
+  it('law multiplier 15 and the push arm are pinned by public/data/ability-scores.json bytes', () => {
+    // Every expected value below derives from LAW_MULTIPLIER, so this disk pin is the
+    // only assert that would fail if the JSON law bytes themselves were corrupted.
     expect(LAW_MULTIPLIER).toBe(15);
+    expect(strLaw).toMatch(/Push, Drag, or Lift/i); // push arm located, unimplemented API
   });
 
-  it('capacity arms from the disk law table: STR 8/10/20 -> exact lb, both rulesets', () => {
+  it('facade law table: STR x 15 (and x sizeMultiplier) through the real graph, both rulesets', () => {
     for (const ruleset of ['5e', '2024']) {
-      expect(facadeCapacity(ruleset, 8)).toBe(8 * LAW_MULTIPLIER); // 120 lb
-      expect(facadeCapacity(ruleset, 10)).toBe(10 * LAW_MULTIPLIER); // 150 lb
-      expect(facadeCapacity(ruleset, 20)).toBe(20 * LAW_MULTIPLIER); // 300 lb
+      // #1348 anchor: STR 8 -> 120 lb, NOT the pre-fix HP number (73 on HexWarlock).
+      expect(facadeCapacity(ruleset, 8)).toBe(8 * LAW_MULTIPLIER);
+      expect(facadeCapacity(ruleset, 20)).toBe(20 * LAW_MULTIPLIER); // high-end falsifier
     }
-  });
-
-  it('sizeMultiplier arm (powerful build / Tiny) forwards through the facade', () => {
-    expect(facadeCapacity('5e', 15, 2)).toBe(450); // STR 15 x 15 law x 2 (one size larger)
+    // sizeMultiplier arms (shared implementation; one row per ruleset suffices):
+    expect(facadeCapacity('5e', 15, 2)).toBe(450); // Powerful Build: one size larger doubles
     expect(facadeCapacity('2024', 10, 0.5)).toBe(75); // Tiny halves
-  });
-
-  it('capacity is never the HP number for the same character (#1348 distinguishable)', () => {
-    const capacity = rules.getCarryingCapacity({ rules: '5e', abilities: anchorAbilities });
-    expect(capacity).toBe(8 * LAW_MULTIPLIER); // STR 8 anchor -> 120 lb
-    expect(capacity).not.toBe(anchorHitPoints); // never the HP number again
   });
 
   it('facade bundle forwards the real shared re-export identity on both rulesets', () => {

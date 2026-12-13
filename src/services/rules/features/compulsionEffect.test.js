@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // compulsionEffect lane — the multi-target CONFIRM side of the Compulsion family:
 // gateCompulsion → pendingCompulsion → handleCompulsionConfirm → applyCompulsionEffect
 // (wiring into this export is pinned by confirm-payloads.test.js, which mocks it wholesale;
@@ -15,6 +15,9 @@
 // stamp (advantage:false / disadvantage:false) pinned below IS the disk-honest shape; the 5e
 // auto-succeed-if-can't-be-charmed clause is immunity adjudication at the prompt/GM seam.
 // fetch-times-1 ledger pin: exactly one getCombatContext read per failed-save charm leg.
+// 2026-12-12 trim: dropped the redundant 'undefined' guard case and the spellAbilities:{} DC
+// case (same branch as their kept twins), and folded the all-succeeds test into the mixed
+// multi-target test (success-leg wording + no-writes-on-success now pinned there).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { applyCompulsionEffect } from './compulsionService.js';
 import { getCombatContext } from '../combat/damageUtils.js';
@@ -84,9 +87,9 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
         seedSaves();
     });
 
+    // one case per guard clause: falsy (!targetNames), empty (length === 0), non-array
     it.each([
         ['null', null],
-        ['undefined', undefined],
         ['empty array', []],
         ['non-array string', 'Goblin'],
     ])('returns null and touches no collaborator for %s targetNames', async (_label, targetNames) => {
@@ -99,10 +102,10 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
         expect(addExpiration).not.toHaveBeenCalled();
     });
 
+    // one case per DC branch: explicit saveDc, 8+proficiency fallback, default proficiency 2
     it.each([
         ['spellAbilities.saveDc wins over 8+proficiency', playerStats, 15],
         ['8 + proficiency when spellAbilities is missing', { name: 'Wizard', proficiency: 3 }, 11],
-        ['8 + proficiency when spellAbilities lacks saveDc', { name: 'Wizard', spellAbilities: {}, proficiency: 4 }, 12],
         ['default proficiency 2 on empty stats', {}, 10],
     ])('derives DC $2: $1', async (_label, stats, expectedDc) => {
         await applyCompulsionEffect(spell, stats, campaignName, mapName, ['Goblin']);
@@ -205,38 +208,9 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
         });
     });
 
-    it('all saves succeed: no charm is written and the popup reports zero affected', async () => {
-        const result = await applyCompulsionEffect(spell, playerStats, campaignName, mapName, ['Goblin']);
-
-        expect(addCondition).not.toHaveBeenCalled();
-        expect(addExpiration).not.toHaveBeenCalled();
-        // success leg never re-reads combat context
-        expect(getCombatContext).not.toHaveBeenCalled();
-
-        // cast + save + summary only — no condition entry
-        expect(addEntry).toHaveBeenCalledTimes(3);
-        expect(addEntry.mock.calls.map(c => c[1].type)).toEqual(['ability_use', 'save_result', 'ability_use']);
-        expect(addEntry.mock.calls[1][1]).toEqual({
-            type: 'save_result',
-            characterName: 'Wizard',
-            rollType: 'save-compulsion',
-            targetName: 'Goblin',
-            saveDc: 15,
-            saveType: 'WIS',
-            success: true,
-            description: 'Goblin succeeded on WIS save against Compulsion (DC 15).',
-            timestamp: expect.any(Number),
-        });
-        expect(result).toEqual({
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Compulsion',
-                description: '0 of 1 target(s) affected by Compulsion and became Charmed.',
-            },
-        });
-    });
-
+    // All-succeeds leg folded into the mixed test below (its unique assertions — no
+    // condition/expiration writes, no context re-read on success, count math — are
+    // already proven by the 2-of-3 mixed run; the success-leg log wording moves there).
     it('processes targets sequentially with independent saves and exact partial counts', async () => {
         seedSaves(['Goblin', 'Troll']);
 
@@ -251,7 +225,11 @@ describe('applyCompulsionEffect (multi-target confirm lane)', () => {
             ['Orc', true],
             ['Troll', false],
         ]);
+        // success-leg log wording (folded from the removed all-succeeds test; failure
+        // wording is pinned exactly in the single-failed-save test above)
+        expect(saveLogs[1].description).toBe('Orc succeeded on WIS save against Compulsion (DC 15).');
 
+        // Orc (the successful save) gets NO charm writes — the success leg writes nothing
         expect(addCondition.mock.calls.map(c => c[0].creatureName)).toEqual(['Goblin', 'Troll']);
         expect(addExpiration.mock.calls.map(c => c[0].targetName)).toEqual(['Goblin', 'Troll']);
 

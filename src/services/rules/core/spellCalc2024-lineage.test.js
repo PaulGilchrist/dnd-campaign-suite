@@ -1,5 +1,5 @@
-// @maintained-by-ai 2026-10-21
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+// @maintained-by-ai 2026-12-12
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { getSpellAbilities } from './spellCalc2024.js';
 import races from '../../../../public/data/2024/races.json';
 import classes from '../../../../public/data/2024/classes.json';
@@ -85,15 +85,21 @@ const LINEAGE_ROWS = ['Elf', 'Gnome', 'Tiefling'].flatMap(raceName => {
 });
 
 describe('spellCalc2024-lineage', () => {
+  // Shared console.error spy: fresh per test, restored after — a failed assertion
+  // can never leak a silenced console into later tests.
+  let errSpy;
   beforeEach(() => {
     vi.resetAllMocks();
+    errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     getRuntimeValue.mockReturnValue(null);
+  });
+  afterEach(() => {
+    errSpy.mockRestore();
   });
 
   it.each(LINEAGE_ROWS)('$subrace ($type): disk ladder grants exactly, gated by levelNSpell keys', ({ raceName, subrace, option }) => {
     const automation = lineageAutomation(raceName);
     const raceArg = { name: raceName, subrace: { name: subrace } };
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     for (const level of [1, 3, 5]) {
       const result = getSpellAbilities(spellsDb, wizardStats(level, automation), { campaignName: 'test-campaign', race: raceArg });
@@ -108,16 +114,14 @@ describe('spellCalc2024-lineage', () => {
       }
       expect(result.spells.find(s => s.name === 'Magic Missile').prepared).toBe('Prepared');
 
-      // #1268 FIX PIN (was a NaN honest-comment): the 2024 Wizard disk table
-      // (classes.json) carries cantrips_known + prepared_spells but NO spells_known
-      // key, so this Wizard host is an UNTRACKED spells_known subject. The old
+      // #1268 FIX PIN: the 2024 Wizard disk table (classes.json) carries cantrips_known
+      // + prepared_spells but NO spells_known key — an UNTRACKED subject. The old
       // `spells_known += levelSpellCount` started from undefined and produced NaN
       // (masked in the sheet by CharSpells.jsx:79 prepared_spells || spells_known).
-      // Post-fix the counter is never NaN and stays absent (undefined) on this host;
-      // the absent-key arm skips LOUD when a real ladder spell is gated in, and stays
-      // silent at lv1 (no ladder yet). cantrips_known (present on disk) still accumulates.
+      // Post-fix the key stays absent (undefined — never NaN) and the absent-key arm
+      // skips LOUD when a real ladder spell is gated in, silent at lv1 (no ladder yet).
+      // cantrips_known (present on disk) still accumulates.
       const levelSpellCount = granted.filter(name => name !== option.cantrip).length;
-      expect(Number.isNaN(result.spells_known), `lv${level} spells_known must never be NaN`).toBe(false);
       expect(result.spells_known, `lv${level} spells_known untracked on Wizard disk host`).toBeUndefined();
       // loud-skip arm: an absent-key host with a gated grant must log, never silently drop.
       const skipLogged = errSpy.mock.calls.some(c => String(c[0]).includes("lineage counter 'spells_known' absent"));
@@ -140,7 +144,6 @@ describe('spellCalc2024-lineage', () => {
         expect(result.saveDc).toBe(13);
       }
     }
-    errSpy.mockRestore();
   });
 
   // #1268: TRACED host — the Barbarian disk table lawfully seeds spells_known:0
@@ -158,24 +161,20 @@ describe('spellCalc2024-lineage', () => {
       class: { name: 'Barbarian', spell_casting_ability: 'Intelligence', class_levels: barbLevels },
       abilities: makeAbilities(), spells: [], automation,
     };
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     // required_major re-point so the Barbarian row resolves (disk gates to Wild Heart).
     barbStats.class.class_levels = barbLevels.map(cl => ({
       ...cl,
       spellcasting: cl.spellcasting ? { ...cl.spellcasting, required_major: undefined } : cl.spellcasting,
     }));
     const result = getSpellAbilities(spellsDb, barbStats, { campaignName: 'test-campaign', race: { name: 'Elf', subrace: { name: 'High Elf' } } });
-    errSpy.mockRestore();
 
     const highElf = lineageTrait('Elf').trait.automation.options.find(o => o.name === 'High Elf');
     const ladderCount = expectedLadder(highElf, 5).filter(n => n !== highElf.cantrip).length;
-    // Tracked host: spells_known is a real number = disk seed + gated ladder grants.
-    expect(Number.isNaN(result.spells_known)).toBe(false);
+    // Tracked host: spells_known is a real finite number = disk seed + gated ladder grants.
     expect(result.spells_known).toBe(diskSeed + ladderCount);
     // A tracked host never shouts.
     expect(errSpy.mock.calls.some(c => String(c[0]).includes("lineage counter 'spells_known' absent"))).toBe(false);
   });
-
 
   it('CLA-139: subrace is the authoritative legacy channel; runtime refines only when absent', () => {
     const automation = lineageAutomation('Tiefling');
@@ -183,11 +182,11 @@ describe('spellCalc2024-lineage', () => {
     const chthonic = trait.automation.options.find(o => o.name === 'Chthonic');
     const infernal = trait.automation.options.find(o => o.name === 'Infernal');
 
-    // Stale runtime selection must never override a set subrace.
+    // Stale runtime selection must never override a set subrace — the exact-set grant
+    // assertion below is the falsifier: the Infernal ladder cannot leak in.
     getRuntimeValue.mockImplementation((_name, key) => (key === '_fiendishLegacySelection' ? 'Infernal' : null));
     const withSubrace = getSpellAbilities(spellsDb, wizardStats(5, automation), { campaignName: 'test-campaign', race: { name: 'Tiefling', subrace: { name: 'Chthonic Tiefling' } } });
     expect(withSubrace.spells.map(s => s.name).sort()).toEqual([...expectedLadder(chthonic, 5), 'Magic Missile'].sort());
-    expect(withSubrace.spells.map(s => s.name)).not.toContain(infernal.cantrip);
     expect(getRuntimeValue).not.toHaveBeenCalledWith('TestCharacter', '_fiendishLegacySelection', 'test-campaign');
 
     // No subrace: the sheet-chooser runtime selection resolves the legacy (CLA-118 shape).
@@ -215,8 +214,8 @@ describe('spellCalc2024-lineage', () => {
     expect(lv1.spells.map(s => s.name)).toEqual(['Druidcraft']);
     expect(lv1.spells[0].prepared).toBe('Always');
     expect(lv1.cantrips_known).toBe(1);
-    // lv1 quirk: ladder gated by key, so spells_known stays 0 (#1262).
-    expect(Number.isFinite(lv1.spells_known)).toBe(true); // #1268 NaN-never on tracked host
+    // lv1 quirk: ladder gated by key, so spells_known stays 0 (#1262); tracked
+    // slotless host, so the counter is a real number, never NaN (#1268).
     expect(lv1.spells_known).toBe(0);
     // Lineage ability WIS outranks the class Intelligence, math recomputed.
     expect(lv1.spellCastingAbility).toBe('WIS');
@@ -227,24 +226,30 @@ describe('spellCalc2024-lineage', () => {
     const lv5 = getSpellAbilities(spellsDb, fighterStats(5), { campaignName: 'test-campaign', race: raceArg });
     expect(lv5.spells.map(s => s.name)).toEqual(['Druidcraft', 'Longstrider', 'Pass Without Trace']);
     expect(lv5.cantrips_known).toBe(1);
-    expect(Number.isFinite(lv5.spells_known)).toBe(true); // #1262 tracked slotless host
-    expect(lv5.spells_known).toBe(2);
+    expect(lv5.spells_known).toBe(2); // #1262 tracked slotless host
   });
 
   it('unresolvable lineage grants nothing', () => {
     const automation = lineageAutomation('Elf');
 
-    // Elf with no subrace and no runtime fallback (only Tiefling refines via runtime).
+    // Elf with no subrace and no runtime fallback (only Tiefling refines via runtime):
+    // silent — no grants, no counter bump, no error.
     const noSubrace = getSpellAbilities(spellsDb, wizardStats(5, automation), { campaignName: 'test-campaign', race: { name: 'Elf', subrace: null } });
     expect(noSubrace.spells.map(s => s.name)).toEqual(['Magic Missile']);
     expect(noSubrace.cantrips_known).toBe(wizardClass.class_levels[4].spellcasting.cantrips_known);
+    expect(errSpy).not.toHaveBeenCalled();
 
-    // Missing character level: cantrip still lands, gated ladder never does.
-    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // Resolved lineage name with no matching option (Tiefling suffix stripped to an
+    // unknown legacy): silent, nothing granted.
+    const noOption = getSpellAbilities(spellsDb, wizardStats(5, automation), { campaignName: 'test-campaign', race: { name: 'Tiefling', subrace: { name: 'Nonexistent Tiefling' } } });
+    expect(noOption.spells.map(s => s.name)).toEqual(['Magic Missile']);
+    expect(noOption.cantrips_known).toBe(wizardClass.class_levels[4].spellcasting.cantrips_known);
+    expect(errSpy).not.toHaveBeenCalled();
+
+    // Missing character level: cantrip still lands, gated ladder never does — LOUD.
     const noLevel = getSpellAbilities(spellsDb, { ...wizardStats(5, automation), level: undefined }, { campaignName: 'test-campaign', race: { name: 'Elf', subrace: { name: 'Wood Elf' } } });
     expect(noLevel.spells.map(s => s.name).sort()).toEqual(['Druidcraft', 'Magic Missile']);
     expect(noLevel.spells_known).toBe(0);
-    expect(errSpy).toHaveBeenCalled();
-    errSpy.mockRestore();
+    expect(errSpy.mock.calls.some(c => String(c[0]).includes('character level missing'))).toBe(true);
   });
 });

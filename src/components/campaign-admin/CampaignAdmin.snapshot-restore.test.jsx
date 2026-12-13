@@ -1,13 +1,16 @@
-// @maintained-by-ai 2026-10-28
+// @maintained-by-ai 2026-12-12
 /**
  * Per-snapshot Restore rows of the "Available Snapshots" list: one aria-
- * labelled Restore button per row, the shared .ct-modal-overlay ConfirmModal
- * naming BOTH campaign and exact filename, Cancel/close dismissal that sends
- * nothing, and the confirmed lane — POST {filename} JSON to /admin/rollback,
- * postRestoreNotice handoff, acting-tab reload, plus busy-gating of the row
- * buttons. The legacy top-level "Rollback to Snapshot" button keeps its body-
- * less POST (verified here so the widened route's newest-first lane stays
- * reachable from the UI). Sibling files cover the other flows.
+ * labelled danger Restore button per row, the shared ConfirmModal naming BOTH
+ * campaign and exact filename, Cancel/close dismissal that sends nothing, and
+ * the confirmed lane — POST {filename} JSON to /admin/rollback,
+ * postRestoreNotice handoff, acting-tab reload — plus busy-gating of the row
+ * buttons. Two pins live HERE by explicit sibling delegation
+ * (rollback-upload.test.jsx): the shared modal's dismiss legs and the
+ * server-rejection face of runRollback. The toolbar lane's latest-filename +
+ * age copy lives in rollback-modal.test.jsx; only its legacy body-less POST
+ * contract is re-pinned here so the widened route's newest-first lane stays
+ * reachable from the UI.
  */
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -46,7 +49,6 @@ function stubFetch({ rollback, snapshots } = {}) {
 const renderAdmin = () => render(
     <CampaignAdmin
         campaignName={CAMPAIGN}
-       
         theme="dark"
         toggleTheme={vi.fn()}
         onRenameCampaign={vi.fn()}
@@ -70,21 +72,15 @@ afterEach(() => {
 });
 
 describe('CampaignAdmin - per-snapshot Restore rows', () => {
-    it('renders one aria-labelled Restore button per snapshot row', async () => {
-        stubFetch();
-        renderAdmin();
-
-        await waitFor(() => expect(document.querySelectorAll('.admin-snapshot-row')).toHaveLength(2));
-        expect(restoreBtn(NEWER_ZIP)).toBeInTheDocument();
-        expect(restoreBtn(OLDER_ZIP)).toBeInTheDocument();
-        expect(restoreBtn(OLDER_ZIP)).toHaveClass('ct-btn', 'ct-btn-danger');
-    });
-
-    it('row Restore opens the shared confirm modal naming the campaign AND the exact filename', async () => {
+    it('renders an aria-labelled danger Restore button per row; its confirm gate names the campaign AND the exact filename and sends nothing yet', async () => {
         const fetchMock = stubFetch();
         renderAdmin();
 
-        fireEvent.click(await waitFor(() => restoreBtn(OLDER_ZIP)));
+        await waitFor(() => expect(document.querySelectorAll('.admin-snapshot-row')).toHaveLength(2));
+        expect(restoreBtn(NEWER_ZIP)).toHaveClass('ct-btn', 'ct-btn-danger');
+        expect(restoreBtn(OLDER_ZIP)).toHaveClass('ct-btn', 'ct-btn-danger');
+
+        fireEvent.click(restoreBtn(OLDER_ZIP));
 
         expect(screen.getByRole('heading', { name: 'Rollback Campaign' })).toBeInTheDocument();
         const warning = screen.getByText(/overwrite ALL current campaign data/);
@@ -106,7 +102,9 @@ describe('CampaignAdmin - per-snapshot Restore rows', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
         expect(screen.queryByRole('heading', { name: 'Rollback Campaign' })).not.toBeInTheDocument();
 
-        await waitFor(() => expect(postCalls(fetchMock)).toHaveLength(0));
+        // A rollback POST would already be recorded — the confirm handler
+        // dispatches it synchronously — so no flush is needed to prove zero.
+        expect(postCalls(fetchMock)).toHaveLength(0);
         expect(document.querySelector('.campaign-admin .admin-status')).toBeNull();
         expect(sessionStorage.getItem('postRestoreNotice')).toBeNull();
         expect(window.location.reload).not.toHaveBeenCalled();
@@ -163,21 +161,15 @@ describe('CampaignAdmin - per-snapshot Restore rows', () => {
         expect(postCalls(fetchMock)).toHaveLength(1);
     });
 
-    it('top Rollback to Snapshot button names the latest snapshot + age and POSTs with no body (legacy newest lane)', async () => {
+    it('toolbar Rollback keeps the legacy body-less POST so the server newest-first lane stays reachable', async () => {
         const fetchMock = stubFetch();
         renderAdmin();
 
-        // The modal-open snapshot fetch unlocks Confirm and swaps the copy
-        // from the anonymous placeholder to the exact newest file.
+        // Confirm unlocks once the modal's snapshot-list refresh lands; the
+        // latest-filename + age copy is pinned in rollback-modal.test.jsx.
         fireEvent.click(screen.getByRole('button', { name: 'Rollback to Snapshot' }));
         const confirmBtn = screen.getByRole('button', { name: 'Confirm' });
         await waitFor(() => expect(confirmBtn).toBeEnabled());
-
-        const warning = screen.getByText(/overwrite ALL current campaign data/);
-        expect(warning.textContent).toContain(`"${CAMPAIGN}"`);
-        expect(warning.textContent).toContain(NEWER_ZIP);
-        expect(warning.textContent).not.toContain(OLDER_ZIP);
-        expect(warning.textContent).toMatch(/\(\d+ (minute|hour|day)s? old\)/);
         fireEvent.click(confirmBtn);
 
         await screen.findByText('Rollback complete');

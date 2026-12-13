@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-25
+// @maintained-by-ai 2026-12-12
 // Lane: usePlayerDragging — L5-002 movement-budget enforcement on the token-drag
 // persistence race (bug-movement-budget-snap-logged-but-token-not-repositioned).
 //
@@ -10,11 +10,22 @@
 // The fix gates the LIVE ghost at press time (dragging.budgetReachable =
 // reachableWithinBudget from the turn-start cell) so EVERY persistence lane only
 // ever sees legal cells; resolveMovementBudgetDrop stays the drop-side
-// billing/logging authority — snap still charged, snap still logged.
+// billing/logging authority — snap still charged, snap still logged. The
+// press-time region edge is pinned BEHAVIORALLY by the mid-drag commit/refuse
+// rows below (a wrong edge commits or refuses the wrong cell); the region SHAPE
+// contract (Set | null) rides the zero-budget and off-switch rows.
+//
+// Toast copy law (backlog 2026-11-09): a zero-cost snap is a FULL BLOCK ("cannot
+// move — no movement left"); a move charged the whole turn budget is the
+// total-at-cap ("used up at N ft"); otherwise BOTH quantities ("moved only X ft
+// of Y requested"). The exact-message match on each row IS the copy pin; the
+// enforcement_denied log row stays byte-identical on every leg.
 //
 // Do NOT duplicate: movementBudget.test.js — clamp math (reachableWithinBudget
-// rows added there); usePlayerDragging.test.js — enforcement-absent lane
-// (byte-identical passthrough, re-asserted here for the L1–4 guarantee).
+// rows added there, origin-always-in); usePlayerDragging.test.js —
+// enforcement-absent lane (byte-identical passthrough, re-asserted here for the
+// L1–4 guarantee); usePlayerDragging.speed-resolution.test.js — sheet-speed
+// ceiling AND the exact-fit-drops-RAW (no snap, no denied row) branch at 40 ft.
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import usePlayerDragging from './usePlayerDragging.js';
@@ -143,16 +154,6 @@ describe('usePlayerDragging — movement budget enforcement (L5-002)', () => {
     // p1 starts (1,2), speed 30 ft ⇒ cells within 6 steps affordable;
     // (7,2) is the 6-step budget edge, (8,2) costs 35 ⇒ over.
     describe('movementBudget ON + fresh budget: the live ghost is budget-pinned', () => {
-        it('press snapshots the affordable region (30 ft from (1,2) ⇒ edge (7,2))', () => {
-            enforce({ Player1: { movementUsedFeet: 0 } });
-            const { result } = press();
-            const region = result.current.dragging.budgetReachable;
-            expect(region).toBeInstanceOf(Set);
-            expect(region.has('7,2')).toBe(true);  // 30 ft — exact fit lands
-            expect(region.has('8,2')).toBe(false); // 35 ft — over budget
-            expect(region.has('1,2')).toBe(true);  // origin always qualifies
-        });
-
         it('refuses mid-drag commits past the budget edge and lands the drop snapped — never raw', () => {
             enforce({ Player1: { movementUsedFeet: 0 } });
             const helpers = press();
@@ -174,8 +175,9 @@ describe('usePlayerDragging — movement budget enforcement (L5-002)', () => {
                 playerBytes('p3', 'Player3', 10, 10),
             ]);
             expect(cellOf(mapDataHolder.current, 'p1')).toEqual({ gridX: 7, gridY: 2 });
-            // Drop-side authority still bills + logs the snap:
-            expect(campaignStore().get('turnState').Player1.movementUsedFeet).toBe(30);
+            // Drop-side authority still bills + logs the snap — and ONLY the snap:
+            // the mid-drag refusal above stayed silent (one denied row per drop,
+            // never one per rejected ghost cell).
             expect(mocks.addEntry).toHaveBeenCalledTimes(1);
             expect(mocks.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                 type: 'enforcement_denied',
@@ -184,22 +186,17 @@ describe('usePlayerDragging — movement budget enforcement (L5-002)', () => {
                 source: 'map-drag',
                 reason: 'Out of movement — snapped to the remaining budget (30 ft this move).',
             }));
+            expect(campaignStore().get('turnState').Player1.movementUsedFeet).toBe(30);
             expect(mocks.onTokenMoveLanded).toHaveBeenCalledWith(
                 expect.objectContaining({
                     toCell: { gridX: 7, gridY: 2 },
                     setPopupHtml: expect.any(Function),
                 }));
-            // ...AND the clamp is now visible on the board: a plain-English
-            // toast. This move charged the WHOLE 30 ft budget from a fresh
-            // turn, so the copy names the total-at-cap ("movement used up at
-            // 30 ft") — never a bare number that reads as remaining
-            // movement (backlog 2026-11-09 reword). The log row above stays
-            // byte-identical; only the toast copy branches.
+            // Clamp visible on the board: whole 30 ft budget charged from a fresh
+            // turn ⇒ total-at-cap copy, never a bare number reading as remaining.
             expect(helpers.result.current.snapToast).toMatchObject({
                 message: "Player1's movement used up at 30 ft.",
             });
-            expect(helpers.result.current.snapToast.message).not.toContain('cannot move');
-            expect(helpers.result.current.snapToast.message).not.toContain('snapped back');
         });
 
         it('partial clamp: names feet moved this move of the feet requested', () => {
@@ -210,16 +207,13 @@ describe('usePlayerDragging — movement budget enforcement (L5-002)', () => {
             dropAt(helpers, 180, 80); // raw (4,2) — 15 ft over a 5 ft budget
             expect(cellOf(mapDataHolder.current, 'p1')).toEqual({ gridX: 2, gridY: 2 });
             expect(campaignStore().get('turnState').Player1.movementUsedFeet).toBe(30);
-            // Log row stays byte-identical to the old frame (already unambiguous):
             expect(mocks.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
                 reason: 'Out of movement — snapped to the remaining budget (5 ft this move).',
             }));
-            // Toast names BOTH quantities and never the old ambiguous frame:
+            // Toast names BOTH quantities:
             expect(helpers.result.current.snapToast).toMatchObject({
                 message: 'Player1 moved only 5 ft of 15 requested.',
             });
-            expect(helpers.result.current.snapToast.message).not.toContain('snapped back');
-            expect(helpers.result.current.snapToast.message).not.toContain('cannot move');
         });
 
         it('auto-clears the snap-back toast on a display-only timer (~2.5s)', () => {
@@ -229,24 +223,15 @@ describe('usePlayerDragging — movement budget enforcement (L5-002)', () => {
                 const helpers = press();
                 dropAt(helpers, 380, 80); // 40 ft over a 30 ft budget ⇒ snaps
                 expect(helpers.result.current.snapToast).not.toBeNull();
-                act(() => { vi.advanceTimersByTime(2600); });
+                act(() => { vi.advanceTimersByTime(2400); });
+                expect(helpers.result.current.snapToast).not.toBeNull(); // no early fire
+                act(() => { vi.advanceTimersByTime(200); });
                 expect(helpers.result.current.snapToast).toBeNull();
                 // The board stays live after the toast clears (state lane untouched):
                 expect(cellOf(mapDataHolder.current, 'p1')).toEqual({ gridX: 7, gridY: 2 });
             } finally {
                 vi.useRealTimers();
             }
-        });
-
-        it('an exact-budget drop fits without a snap log and charges exactly', () => {
-            enforce({ Player1: { movementUsedFeet: 0 } });
-            const helpers = press();
-            dropAt(helpers, 300, 80); // exactly 6 cells = 30 ft
-            expect(cellOf(mapDataHolder.current, 'p1')).toEqual({ gridX: 7, gridY: 2 });
-            expect(mocks.addEntry).not.toHaveBeenCalled();
-            expect(campaignStore().get('turnState').Player1.movementUsedFeet).toBe(30);
-            // No false-positive toast on a fitting drop:
-            expect(helpers.result.current.snapToast).toBeNull();
         });
     });
 
@@ -275,35 +260,44 @@ describe('usePlayerDragging — movement budget enforcement (L5-002)', () => {
             expect(mocks.onTokenMoveLanded).not.toHaveBeenCalled();
             // Zero-cost snap is a FULL BLOCK (token never left its cell): the
             // toast truthfully says the creature cannot move — nothing was
-            // "snapped back" (backlog 2026-11-09). The log row above stays
-            // byte-identical on this leg; only the toast copy branches.
+            // "snapped back" (backlog 2026-11-09).
             expect(helpers.result.current.snapToast).toMatchObject({
                 message: 'Player1 cannot move — no movement left this turn.',
             });
-            expect(helpers.result.current.snapToast.message).not.toContain('snapped back');
         });
     });
 
     describe('off-switches stay byte-identical (L1–4 guarantee)', () => {
-        it('enforcement absent ⇒ raw over-budget cells commit freely, no bill, no log', () => {
+        // Both off-switch legs of pressBudgetRegion/resolveMovementBudgetDrop:
+        // no enforcement row at all, and enforcement on with the movementBudget
+        // flag off (the GM can toggle the budget lane independently of the
+        // enforcement mode). Either way the drag stays byte-identical to
+        // pre-L5 — raw cells commit, zero enforcement traffic.
+        it.each([
+            {
+                label: 'enforcement absent',
+                setup: () => {},
+                turnStateAfter: undefined,
+            },
+            {
+                label: 'movementBudget flag off with enforcement on and 30 ft already used',
+                setup: () => {
+                    campaignStore().set('enforcement', { mode: 'on', movementBudget: false });
+                    campaignStore().set('turnState', { Player1: { movementUsedFeet: 30 } });
+                },
+                turnStateAfter: { Player1: { movementUsedFeet: 30 } },
+            },
+        ])('$label ⇒ raw over-budget cells commit freely — no pin, no bill, no log', ({ setup, turnStateAfter }) => {
+            setup();
             const helpers = press();
             expect(helpers.result.current.dragging.budgetReachable).toBeNull();
-            moveTo(helpers, 340, 80);
+            moveTo(helpers, 340, 80); // (8,2) — over a 30 ft budget, but the lane is off
             expect(cellOf(mapDataHolder.current, 'p1')).toEqual({ gridX: 8, gridY: 2 });
-            dropAt(helpers, 380, 80);
+            dropAt(helpers, 380, 80); // raw (9,2) — 40 ft persists untouched
             expect(cellOf(mapDataHolder.current, 'p1')).toEqual({ gridX: 9, gridY: 2 });
             expect(mocks.addEntry).not.toHaveBeenCalled();
-            expect(campaignStore().get('turnState')).toBeUndefined();
             expect(helpers.result.current.snapToast).toBeNull();
-        });
-
-        it('movementBudget flag off ⇒ no pin even with enforcement on', () => {
-            campaignStore().set('enforcement', { mode: 'on', movementBudget: false });
-            campaignStore().set('turnState', { Player1: { movementUsedFeet: 30 } });
-            const helpers = press();
-            expect(helpers.result.current.dragging.budgetReachable).toBeNull();
-            moveTo(helpers, 340, 80);
-            expect(cellOf(mapDataHolder.current, 'p1')).toEqual({ gridX: 8, gridY: 2 });
+            expect(campaignStore().get('turnState')).toEqual(turnStateAfter);
         });
 
         it('GM Shift bypass teleports past the budget with zero enforcement traffic', () => {

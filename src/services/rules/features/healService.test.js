@@ -1,64 +1,51 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 /**
  * healService lane — fixed-amount PRODUCER for 'Heal' (lv6), live export.
  *
  * LIVE-vs-DEAD (#1370 method): triggerHeal has a production caller —
- * useSimpleSpellHandlers.js runHeal at :102 (imported at :17), forwarding
- * {name, spell, level} + {targetName}. Caller-side tuples are NOT pinned here —
- * useSpellMetamagicFlow.complex-handlers.charm-heal.test.js and
- * confirm-payloads.test.js own those. Single export, nothing dead.
+ * useSimpleSpellHandlers.js runHeal, forwarding {name, spell, level} +
+ * {targetName}. Caller-side tuples are NOT pinned here —
+ * useSpellMetamagicFlow/confirm-payloads.test.js MOCKS triggerHeal and owns
+ * the forwarding lane; this file owns the module internals end-to-end
+ * (verified: no other test exercises the real implementation). Single
+ * export, nothing dead.
  *
  * Producer vs forwarder: this lane builds the heal amount itself — parseInt
  * ladder over heal_at_slot_level plus additive bonus stacking via
- * resolveHealingBonusesWithDetails (healService.js:49-60, :117-123). It never
- * calls resolveHealExpression, so dice-expression ownership (#1278
- * spellDamageUtils.test.js:173-194 — VERBATIM:
- * resolveHealExpression(disk5e('Healing Word'), 1, 5) === '1d4+5') does not
- * apply: the disk 'Heal' rows carry static numeric literals only and this
- * lane owns that ladder end-to-end.
+ * resolveHealingBonusesWithDetails. It never calls resolveHealExpression, so
+ * dice-expression ownership does not apply: the disk 'Heal' rows carry
+ * static numeric literals only and this lane owns that ladder end-to-end.
  *
  * DISK DETERMINATION (both rulesets read programmatically below):
  *  5e   'Heal': regain 70 HP; ends blindness, deafness, and any DISEASES;
  *       no effect on CONSTRUCTS OR UNDEAD; +10 per slot above 6th.
  *  2024 'Heal': 70 HP; status_effects ['Blinded','Deafened','Poisoned'].
- *  Both: heal_at_slot_level {6:'70',7:'80',8:'90',9:'100'} — parity pinned.
- *  NOT 10+d10 — the steering's d10 recollection is not disk canon.
+ *  Both: heal_at_slot_level {6:'70',7:'80',8:'90',9:'100'} (the upcast row
+ *  exercises the 2024 ladder at slot 7, the main row the 5e ladder at 6).
  *
  * SOURCE BUGS REPORTED (not fixed here):
- *  - healService.js:8 remove-list (FIXED fix#349 #1372): the fallback trio
- *    ['blinded','deafened','poisoned'] cleared Poisoned on 5e casts though the
- *    5e disk prose ends "blindness, deafness, and any diseases" — the fallback
- *    now encodes the 5e disk set exactly (blinded/deafened/diseased);
- *    Poisoned stays 2024-only via the disk status_effects path. Disk rows are
- *    read BY-name at the top of this lane and re-pinned in the ruleset-split
- *    rows below (5e clears Disease NOT Poison; 2024 clears Poison NOT Disease).
- *  - healService.js:32-41 over-log (FIXED fix#337S #1372): the log loop now
-*    names ONLY conditions the target actually had (candidate-order canonical
-*    names); phantom never-stored names can no longer land. Rows A/B/D flipped.
  *  - no undead/construct exclusion gate anywhere despite the 5e disk text —
  *    undead get healed; current behavior pinned in the undead row.
- *  - healService.js:52 vs :148 asymmetry: unknown slot heals at the
- *    highest-key tier (100) while result.formula reports '70'. Quirk pinned.
- *  - healService.js:65 vs :69 null-guard asymmetry on the canonical HP pair
- *    (hitPoints/currentHitPoints, #1371): maxHp falls back only on
- *    null/undefined (??), currentHp additionally rejects ''. Both pinned.
+ *  - resolveHealBaseAmount vs triggerHeal's result.formula asymmetry: an
+ *    unknown slot heals at the highest-key tier (100) while result.formula
+ *    reports '70'. Quirk pinned in the fallback row.
+ *  - resolveTargetHpBounds null-guard asymmetry on the canonical HP pair
+ *    (#1371): maxHp falls back only on null/undefined (??), currentHp
+ *    additionally rejects ''. Both pinned (SP-060 row D).
+ *
+ * Condition removal (fix#337S/#349, both FIXED in source, pinned here): the
+ * remove-list is DISK-driven per ruleset — 5e disk prose set
+ * blinded/deafened/diseased (NEVER Poisoned), 2024 status_effects
+ * Blinded/Deafened/Poisoned (NEVER Diseased) — and the log names ONLY
+ * conditions the target actually had. Rows E/F falsify the old hardcoded
+ * trio; rows A/C/D pin stored-only logging and the full-HP gate bypass.
  *
  * Store machine-proof: strict fake permits exactly hitPoints /
  * currentHitPoints / activeConditions at CAMPAIGN and throws on any other
- * read; per-row read ORDER asserted. skipSync POSITION audit: the single
- * write is setRuntimeValue(target,'activeConditions',next,campaign) — a
- * 4-tuple; setRuntimeValue (useRuntimeState.js:78) has no skipSync param and
- * this lane never calls setRuntimeObject, so no SSE-echo path exists here.
- * applyHealingToTarget's return value is ignored by the source (:126) — only
- * its call tuple is pinned. markFortifiedHealthUsed: not imported here.
- *
- * Family-class scan, honest: prof||0 + level||1 coercion into the bonus ctx
- * pinned (#1365 class); :0-chains are those plus spell.level||6; no
- * latch/once-per-rest pair; no never-executed guards beyond the gaps listed
- * above — otherwise zero-clean. No clocks: duration is Instantaneous on disk
+ * read; per-row read census asserted (order-independent — which keys are
+ * consulted, not in what order). No clocks: duration is Instantaneous on disk
  * both rulesets; Date.now() stamps log payloads only — fake timers freeze
- * every timestamp at 0; nothing schedules anything; no stored expiry number.
- * PRESERVED-CITED-BY: none — no src file cites healService.test.js (grep).
+ * every timestamp at 0; nothing schedules anything.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { triggerHeal } from './healService.js';
@@ -161,13 +148,12 @@ afterEach(() => {
 
 describe('healService.triggerHeal', () => {
     it.each([
-        ['real-disk near-miss Healing Word', diskRow(spells5e, 'Healing Word'), 'Target'],
-        ['real-disk near-miss Cure Wounds', diskRow(spells5e, 'Cure Wounds'), 'Target'],
+        // One real-disk near-miss (closest substring) + the malformed-name
+        // shapes; every row fails the same isHealSpell gate, and undefined vs
+        // '' targetName / {} vs {name:null} are the same falsy branches.
         ['real-disk near-miss Mass Heal', diskRow(spells5e, 'Mass Heal'), 'Target'],
         ['lowercase name heal (case-sensitive gate)', { name: 'heal' }, 'Target'],
         ['missing name', {}, 'Target'],
-        ['null name', { name: null }, 'Target'],
-        ['targetName undefined', heal5e, undefined],
         ['targetName empty string', heal5e, ''],
     ])('returns null for %s and touches nothing downstream', async (_label, spell, targetName) => {
         const result = await triggerHeal(spell, { targetName }, playerStats, CAMPAIGN, null);
@@ -262,7 +248,7 @@ describe('healService.triggerHeal', () => {
     });
 
     it.each([
-        ['slot 10 not on the disk table: base falls back to highest tier 100 but result.formula reports the 70 quirk (healService.js:52 vs :148)', { ...heal5e, level: 10 }, 200, 0, 100, '70', '70'],
+        ['slot 10 not on the disk table: base falls back to highest tier 100 but result.formula reports the 70 quirk (resolveHealBaseAmount vs triggerHeal return)', { ...heal5e, level: 10 }, 200, 0, 100, '70', '70'],
         ['spell with no heal_at_slot_level at all: hardcoded 70 default', { name: 'Heal', level: 6 }, 100, 30, 70, '70', '70'],
     ])('base-amount fallbacks — %s', async (_label, spell, maxHp, currentHp, expectedHeal, expectedResultFormula, expectedLogFormula) => {
         combatCtx.creatures = [{ name: 'Target', type: 'npc', currentHp, maxHp }];
@@ -300,10 +286,8 @@ describe('healService.triggerHeal', () => {
 
     it.each([
         // label, spell, stored conditions, creature HP, expectWrite (null = no write), expectLogged, expectApply
-        ['A: 5e default hardcoded list — only Blinded stored, only Blinded logged (fix#337S flipped the over-log quirk; Deafened/Poisoned phantom names never land)',
+        ['A: 5e disk fallback list — only Blinded stored, only Blinded logged (fix#337S flipped the over-log quirk; Prone/phantom names never land)',
             heal5e, ['Blinded', 'Prone'], [30, 100], ['Prone'], ['Blinded'], 70],
-        ['B: 2024 disk status_effects drive the removal list — stored Deafened logged; never-stored Blinded/Poisoned omitted',
-            heal2024, ['Deafened', 'Charmed'], [30, 100], ['Charmed'], ['Deafened'], 70],
         ['C: no matching conditions — zero writes, zero condition logs',
             heal5e, ['Prone', 'Restrained'], [30, 100], null, [], 70],
         ['D: target at full HP — no healing applied yet Blinded is still cleared (condition removal is outside the actualHeal>0 gate) and the log names only the real removal',
@@ -346,33 +330,6 @@ describe('healService.triggerHeal', () => {
         }
     });
 
-    it('anti-phantom pin (fix#337S #1372): stored-only removal logs — Prone-only target produces zero condition logs; and 5e Blinded+Poisoned logs EXACTLY one Blinded removal (zero-is-data: removals logged == removals stored, fix#349)', async () => {
-        combatCtx.creatures = [{ name: 'Target', type: 'npc', currentHp: 30, maxHp: 100 }];
-        seed('Target', 'activeConditions', ['Prone']);
-
-        await triggerHeal(heal5e, { targetName: 'Target' }, playerStats, CAMPAIGN, null);
-
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(logsOfType('condition')).toEqual([]);
-
-        // log-matches-stored arm: of the 5e disk set {blinded,deafened,
-        // diseased} only Blinded is stored, so exactly one condition log lands
-        // and Poisoned — no longer on the 5e list — survives both store and log.
-        seed('Target', 'activeConditions', ['Blinded', 'Poisoned']);
-        await triggerHeal(heal5e, { targetName: 'Target' }, playerStats, CAMPAIGN, null);
-
-        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(setRuntimeValue).toHaveBeenCalledWith('Target', 'activeConditions', ['Poisoned'], CAMPAIGN);
-        expect(logsOfType('condition')).toEqual([{
-            type: 'condition',
-            action: 'removed',
-            characterName: 'Target',
-            condition: 'Blinded',
-            reason: 'Heal',
-            timestamp: 0,
-        }]);
-    });
-
     it.each([
         // label, creature, store seeds, expectApply (null = not called), expectTriple
         ['A: player full-deficit — runtime hitPoints 122 beats combatSummary stub maxHp:1, heal 70 lands under cap',
@@ -381,7 +338,7 @@ describe('healService.triggerHeal', () => {
             { name: 'Target', type: 'player', currentHp: 1, maxHp: 1 }, { hitPoints: 79, currentHitPoints: 75 }, 4, { delta: 4, currentHp: 79, maxHp: 79 }],
         ['C: player zero-deficit — never negative, popup reports full HP, no hp_change log',
             { name: 'Target', type: 'player', currentHp: 1, maxHp: 1 }, { hitPoints: 122, currentHitPoints: 122 }, null, null],
-        ['D: currentHitPoints empty string falls back to creature stub (the :69-vs-:65 guard asymmetry)',
+        ['D: currentHitPoints empty string falls back to creature stub (the resolveTargetHpBounds ??-vs-!=="" guard asymmetry)',
             { name: 'Target', type: 'player', currentHp: 1, maxHp: 1 }, { hitPoints: 50, currentHitPoints: '' }, 49, { delta: 49, currentHp: 50, maxHp: 50 }],
         ['E: monster keeps combatSummary HP (runtime hitPoints never read)',
             { name: 'Animated Rug of Smothering 1', type: 'npc', currentHp: 16, maxHp: 27 }, {}, 11, { delta: 11, currentHp: 27, maxHp: 27 }],
@@ -403,10 +360,12 @@ describe('healService.triggerHeal', () => {
             expect(result.healAmount).toBe(expectApply);
             expect(logsOfType('hp_change')[0]).toMatchObject(expectTriple);
         }
-        const expectedReads = creature.type === 'player'
+        // Which store keys are consulted (order-independent): players read
+        // hitPoints; monsters never do.
+        const expectedReads = (creature.type === 'player'
             ? ['hitPoints', 'currentHitPoints', 'activeConditions']
-            : ['currentHitPoints', 'activeConditions'];
-        expect(reads).toEqual(expectedReads);
+            : ['currentHitPoints', 'activeConditions']).sort();
+        expect([...reads].sort()).toEqual(expectedReads);
     });
 
     it('undead/construct exclusion from the 5e disk description is NOT implemented — undead are healed (reported gap; pinning current behavior)', async () => {

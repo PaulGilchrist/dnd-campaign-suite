@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import { executeSpellCast } from './spellCastService.js'
@@ -21,10 +21,15 @@ import * as rider from './postCastRiderService.js'
 /*  Identity: hub routing (executeSpellCast → runTriggerChain /       */
 /*  runNoDamagePath) for the popup-returning rows of the no-damage    */
 /*  chain that have NO damage formula and adjudicate via MODAL:       */
-/*   - fear modal ................. DELETED fix#296 (#1473) — see fear describe */
-/*   - conjure volley popup ....... index.js:280 → modalSpells.js:211 */
-/*   - silence target-selection ... index.js:310 → modalSpells.js:231 */
-/*   - silence verbal gate (SP-106) popup + log .. index.js:682-687   */
+/*   - fear ................. hub arm DELETED fix#296 (#1473); the    */
+/*     modalSpells.handleFear home RETIRED fix#308 (zero emitters of  */
+/*     a 'fear' modal remain — tombstone modalSpells.js:188-196 cites */
+/*     the direct-generic-route pins below). Disk Fear now rides the  */
+/*     :985 generic-automation leg -> DIRECT fearHandler.             */
+/*   - conjure volley popup ....... index.js:347 → modalSpells.js:199 */
+/*   - silence target-selection ... index.js:406 → modalSpells.js:265 */
+/*   - silence verbal gate (SP-106) popup + log .. index.js:935 →     */
+/*     checkSilenceBlock index.js:177-199                             */
 /*                                                                    */
 /*  Three-roster split of the same trigger-chain mechanism (do not    */
 /*  cross): this lane owns the automationPopup-returning modal rows;  */
@@ -36,22 +41,28 @@ import * as rider from './postCastRiderService.js'
 /*  early, confusion early, shapechange, sleep, power word) are owned */
 /*  by execution/earlyReturns-modal.test.js — absent here.            */
 /*                                                                    */
-/*  envelope honesty: handleGenericAutomation (index.js:710) hijacks  */
-/*  any cast payload that still carries automation.type unless the    */
-/*  name is in SERVICE_HANDLED_SPELLS (triggerSpells.js:42 — 'fear'  */
-/*  'silence' 'conjure volley' are NOT). fix#296 (#1473): the fear    */
-/*  modal branch was reachable ONLY with FABRICATED automation-free    */
-/*  envelopes — the hub arm is DELETED double-dead, the stripping      */
-/*  fixture retired with it, and fear pins now feed REAL disk bytes    */
-/*  to the :710 DIRECT-fearHandler hijack (#1455 fabrication ban).     */
-/*  Case-gate split (historical on the retired fear row): modalSpells  */
-/*  lowercases (survivors modalSpells.js:212/232 volley/silence) while */
-/*  the disk lookup stays EXACT-case (index.js:179) — the volley lane   */
-/*  below keeps that split observable on REAL producers.                  */
+/*  envelope honesty: handleGenericAutomation (triggerSpells.js:484,  */
+/*  called at index.js:985) hijacks any cast payload that still       */
+/*  carries automation.type unless the name is in SERVICE_HANDLED_    */
+/*  SPELLS (triggerSpells.js:42 — 'fear' 'silence' 'conjure volley'   */
+/*  are NOT). fix#296 (#1473): the fear modal branch was reachable    */
+/*  ONLY with FABRICATED automation-free envelopes — the hub arm is    */
+/*  DELETED double-dead, the stripping fixture retired with it, and   */
+/*  the fear pins below feed REAL disk bytes to the :985 leg's DIRECT */
+/*  fearHandler dispatch (#1455 fabrication ban). The :985 leg's      */
+/*  metaCtx envelope bytes and falsy-result collapse are owned by     */
+/*  execution/index.generic-metaCtx.test.js (:299/:328/:344/:355) —   */
+/*  not re-pinned here. Case-gate split: modalSpells lowercases       */
+/*  (handleConjureVolley :199 / handleSilence :265) while the disk    */
+/*  lookup stays EXACT-case (index.js:222) — the volley lane below    */
+/*  keeps that split observable on REAL producers.                    */
 /*  Quirk (non-defect): handleSilence reads spell.area_of_effect,     */
-/*  never fullSpell (modalSpells.js:237) — the merged disk AoE never  */
-/*  reaches the modal; the fallback constants (range 120 / radius 20) */
-/*  coincide with the disk RAW values, so no observable divergence.    */
+/*  never fullSpell (modalSpells.js:265-267) — the merged disk AoE    */
+/*  never reaches the modal; the fallback constants (range 120 /      */
+/*  radius 20) coincide with the disk RAW values, so no observable    */
+/*  divergence. handleSilence's own range/aoe PARSING is owned in     */
+/*  isolation by execution/modalSpells.silenceSize.test.js (#1471);   */
+/*  THIS lane owns the assembled hub payload bytes.                   */
 /*  No-clock policy: modals here are pure payload returns — nothing   */
 /*  auto-dismisses; the prompt waits indefinitely per repo mandate.    */
 /*                                                                    */
@@ -60,8 +71,10 @@ import * as rider from './postCastRiderService.js'
 /*  describe below keeps that ownership. Zone membership itself is    */
 /*  owned by features/silenceService.test.js (#1413 zone lane);       */
 /*  save-prompt modal consumption lives in the createRollCondition-    */
-/*  SaveHandler lanes (#1389/#1400). CLA-219 metaCtx-heighten          */
-/*  coercion (index.js:680) is pinned verbatim on the fear payload.   */
+/*  SaveHandler lanes (#1389/#1400). The lightweight-envelope fear    */
+/*  fall-through is owned by execution/earlyReturns-noDamage.test.js  */
+/*  (full-chain census + deleted-twin tripwire — a modalSpells.js:188 */
+/*  tombstone pin; not duplicated here).                              */
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
@@ -268,12 +281,6 @@ describe('executeSpellCast - no-formula modal routing (fear / volley / silence)'
       fetchCalls.push(url)
       if (url === '/data/spells.json') return Promise.resolve(jsonResponse(spells5e))
       if (url === '/data/2024/spells.json') return Promise.resolve(jsonResponse(spells2024))
-      // fix#296 (#1473): the lightweight-fear fall-through now rides the
-      // REAL save lane (handleAoE reads the combat-context change-data
-      // feed). Serve an EMPTY summary (no combat) honestly instead of
-      // tripping the strict-stub noise; the save adjudication itself is
-      // savePath-lane-owned and not re-pinned here.
-      if (url === '/api/campaigns/test-campaign/change-data') return Promise.resolve(jsonResponse({}))
       return Promise.reject(new Error(`unexpected fetch in noformula-modals lane: ${url}`))
     }))
   })
@@ -285,31 +292,31 @@ describe('executeSpellCast - no-formula modal routing (fear / volley / silence)'
   })
 
   // ------------------------------------------------------------------
-  // Fear — fix#296 (#1473): the :279-era hub arm is DELETED, double-dead
-  // vs REAL bytes (leg 1: disk Fear carries automation.type 'fear' BOTH
-  // rulesets -> consumed at :710 handleGenericAutomation -> DIRECT
-  // fearHandler route, automation/index.js:530; fearService deleted
-  // fix#294. leg 2: the only shape surviving :710 — the lightweight :163
-  // envelope — carries NO spell.dc, which is exactly what modalSpells
-  // .handleFear's gate requires -> declined). The two its that previously
-  // lived here fed an automation-STRIPPED / dc-INJECTED disk envelope —
-  // a fabricated shape (real disk Fear ships automation) existing only to
-  // reach the dead arm; retired per the #1455 fabrication ban, pins
-  // FLIPPED to real production bytes below. REPORTED orphan: after this
-  // deletion no hub producer emits modalName 'fear' — the route home
-  // modalSpells.handleFear and the FearModal consumer key
-  // (useSpellCastExecutor.js:125 fear:'fearModal') stay byte-stable per
-  // owner constraint, flagged for component-owner retirement.
+  // Fear — fix#296 (#1473) DELETED the :279-era hub arm; fix#308 then
+  // RETIRED modalSpells.handleFear itself (tombstone modalSpells.js:188-
+  // 196 names this lane's direct-route pins). The live route: disk Fear
+  // carries automation.type 'fear' on BOTH rulesets and 'fear' is ABSENT
+  // from SERVICE_HANDLED_SPELLS, so every disk-byte cast is consumed at
+  // index.js:985 handleGenericAutomation -> DIRECT fearHandler route
+  // (automation/index.js:512 'fear: handleFear'; fearService deleted
+  // fix#294). The two its that previously lived here fed an
+  // automation-STRIPPED / dc-INJECTED disk envelope — a fabricated shape
+  // (real disk Fear ships automation) existing only to reach the dead
+  // arm; retired per the #1455 fabrication ban, pins FLIPPED to real
+  // production bytes below. The lightweight-envelope ({name, level,
+  // baseLevel}) fall-through is owned by
+  // earlyReturns-noDamage.test.js:630 (full-chain census, merged-dc save
+  // seam, deleted-twin tripwires) — not duplicated here.
   // ------------------------------------------------------------------
-  describe('fear — direct generic route (hub arm deleted fix#296, #1473 flip)', () => {
+  describe('fear — direct generic route (hub arm deleted fix#296, handler retired fix#308)', () => {
     for (const rules of ['5e', '2024']) {
-      it(`${rules} disk bytes Fear is consumed at :710 and dispatched DIRECT to fearHandler via executeHandler — the hub emits NO fear modal ever`, async () => {
+      it(`${rules} disk bytes Fear is consumed at the :985 generic leg and dispatched DIRECT to fearHandler via executeHandler — the hub emits NO fear modal ever`, async () => {
         const services = makeServices({ playerStats: makePlayerStats({ rules }) })
         const disk = { ...diskRow('Fear', rules) }
 
         const result = await executeSpellCast(disk, { slotLevel: 3 }, services)
 
-        // :710 hijack census — the live fear route (fix#294 direct law).
+        // :985 generic-leg census — the live fear route (fix#294 direct law).
         expect(automation.executeHandler).toHaveBeenCalledTimes(1)
         const [action, statsArg, campArg, mapArg] = automation.executeHandler.mock.calls[0]
         expect(action.name).toBe('Fear')
@@ -319,11 +326,11 @@ describe('executeSpellCast - no-formula modal routing (fear / volley / silence)'
         expect(campArg).toBe(CAMPAIGN)
         expect(mapArg).toBe(MAP)
         // Consumed-and-merged: executeHandler mocked inert => lane value
-        // undefined; surge mocked inert => merged result undefined. The
-        // deleted arm's 'fear' modal NEVER appears.
+        // undefined; surge mocked inert => merged result undefined. No fear
+        // modal producer exists anymore (arm deleted fix#296, handleFear
+        // retired fix#308).
         expect(result).toBeUndefined()
-        expect(result?.automationPopup?.modalName).not.toBe('fear')
-        // Cast log ran once BEFORE the hijack, carrying the disk bytes.
+        // Cast log ran once BEFORE the generic-leg consumption, carrying the disk bytes.
         expect(log.addEntry).toHaveBeenCalledTimes(1)
         const entry = { ...log.addEntry.mock.calls[0][1], timestamp: undefined }
         expect(entry.type).toBe('spell')
@@ -343,7 +350,7 @@ describe('executeSpellCast - no-formula modal routing (fear / volley / silence)'
       })
     }
 
-    it('a Wild Magic Surge popup SURFACES on the generic-consumed Fear cast — with the fear arm gone there is no lane popup competing (CLA-389 precedence on the :710 route)', async () => {
+    it('a Wild Magic Surge popup SURFACES on the generic-consumed Fear cast — the :1008 earlyResult leg RETURNS the merged post-cast outcome (fix#121(a) bare-return regression guard)', async () => {
       const SURGE = { automationPopup: { type: 'popup', payload: { type: 'automation_info', name: 'Wild Magic Surge', description: 'surge' } } }
       wms.triggerWildMagicSurge.mockResolvedValueOnce(SURGE)
       const services = makeServices()
@@ -352,17 +359,6 @@ describe('executeSpellCast - no-formula modal routing (fear / volley / silence)'
 
       expect(automation.executeHandler).toHaveBeenCalledTimes(1)
       expect(result).toStrictEqual(SURGE)
-    })
-
-    it('lightweight :163 Fear ({name, level, baseLevel}) — no spell.dc, no automation: :710 declines, the deleted arm never dispatches, adjudication rides the merged-dc lane, never a fear modal', async () => {
-      const services = makeServices()
-
-      const result = await executeSpellCast({ name: 'Fear', level: 3, baseLevel: 0 }, {}, services)
-
-      expect(automation.executeHandler).not.toHaveBeenCalled() // envelope carries no automation
-      const popup = result?.automationPopup || result
-      expect(popup?.modalName).not.toBe('fear') // the deleted arm is the ONLY former 'fear'-modal producer
-      expect(consoleError).toHaveBeenCalledTimes(0) // exact-case disk hit; merged bytes stay silent
     })
   })
 
@@ -388,24 +384,18 @@ describe('executeSpellCast - no-formula modal routing (fear / volley / silence)'
           },
         },
       })
-      // rules==='2024' selects the 2024 data path exactly once (index.js:175).
+      // rules==='2024' selects the 2024 data path exactly once (index.js:219).
       expect(fetchCalls).toStrictEqual(['/data/2024/spells.json'])
+      // The full cast-row shape is owned by the silence-modal test below
+      // (logGenericSpellCast is one function); this lane pins the
+      // volley-specific bytes: the REAL merged disk description reached
+      // the log, and a no-save row stamps a null DC.
       expect(log.addEntry).toHaveBeenCalledTimes(1)
-      const entry = { ...log.addEntry.mock.calls[0][1], timestamp: undefined }
-      expect(entry).toStrictEqual({
-        type: 'spell',
-        characterName: 'TestWizard',
-        targetName: 'Goblin1',
-        spellName: 'Conjure Volley',
-        spellLevel: 5,
-        castingTime: 'Action',
-        damageType: null,
-        damageFormula: null,
-        saveDC: null,
-        concentration: false,
-        description: diskVolley.description.join(' '),
-        timestamp: undefined,
-      })
+      const entry = log.addEntry.mock.calls[0][1]
+      expect(entry.type).toBe('spell')
+      expect(entry.spellName).toBe('Conjure Volley')
+      expect(entry.description).toBe(diskVolley.description.join(' '))
+      expect(entry.saveDC).toBeNull()
       expect(automation.executeHandler).not.toHaveBeenCalled()
       expect(services.rollDamage).not.toHaveBeenCalled()
       expect(dice.rollExpression).not.toHaveBeenCalled()
@@ -471,7 +461,8 @@ describe('executeSpellCast - no-formula modal routing (fear / volley / silence)'
   // owned by THIS lane per spellCastService.execute.test.js:38/:335;
   // that lane keeps the gate-ORDER pin. Cantrip-level refusal here:
   // slotLevel 0 with the REAL disk damage bytes still present proves
-  // the gate (index.js:682) fires before lookup, logging and dice.
+  // the gate (index.js:935 → checkSilenceBlock :177-199) fires before
+  // lookupFullSpell (:941), the cast log (:953) and any dice.
   // ------------------------------------------------------------------
   describe('silence verbal-component gate (SP-106)', () => {
     it('refuses a Verbal cantrip cast by a silenced caster with the exact refusal popup and refusal log, before any lookup or dice', async () => {
@@ -519,7 +510,8 @@ describe('executeSpellCast - no-formula modal routing (fear / volley / silence)'
 
       const result = await executeSpellCast(minimalPayload('Minor Illusion'), { slotLevel: 0 }, services)
 
-      // components guard (index.js:135) runs BEFORE the zone lookup.
+      // components guard (index.js:178, checkSilenceBlock's first line)
+      // runs BEFORE the zone lookup.
       expect(silence.getSilenceSource).not.toHaveBeenCalled()
       expect(silence.isCreatureInSilenceZone).not.toHaveBeenCalled()
       expect(result).toBeNull()

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-11
 // MA-0238 regression: Ancient Red Dragon legendary header was display-only
 // prose ("Legendary Action Uses: 3 (4 in Lair)" with NO `uses` field) —
 // legendaryHeaderAction() returned null, the card rendered the UNGATED branch,
@@ -86,10 +86,10 @@ const adultRed = () => monstersData.find(m => m.name === 'Adult Red Dragon');
 
 // MA-0238 data locks — ancient-red distinct row bytes only.
 describe('MA-0238 monsters.json data: ancient red dragon legendary rows', () => {
-  it('header row has uses:3, description byte-identical to the verified adult-red header (4-in-Lair stays advisory)', () => {
+  it('header row has uses:3, description byte-identical to the verified adult-red header (lair 4-use rule survives)', () => {
     expect(legendary()[0].name).toBe('Legendary Action Uses: 3 (4 in Lair)');
     expect(legendary()[0].uses).toBe(3);
-    expect(legendary()[0].description).toMatch(/4 uses \(advisory/);
+    expect(legendary()[0].description).toBe("Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses.");
     expect(legendary()[0].description).toBe(adultRed().legendary_actions[0].description);
   });
 
@@ -125,7 +125,7 @@ describe('MA-0238 monsters.json data: ancient red dragon legendary rows', () => 
   it('Pounce delegates_to Rend with the sibling-prose byte, no own numeric mechanic', () => {
     const pounce = row('Pounce');
     expect(pounce.delegates_to).toBe('Rend');
-    expect(pounce.description).toBe('The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack.');
+    expect(pounce.description).toBe('The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack.');
     expect(pounce.attack_bonus).toBeUndefined();
     expect(pounce.save_dc).toBeUndefined();
   });

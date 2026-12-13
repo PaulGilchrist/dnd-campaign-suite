@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 // BUG CLA-140 rest-lane lock: 2024 (and 5e) classes.json Fiend Patron lv10 Fiendish
 // Resilience re-chooses "when you finish a Short or Long Rest" — the used-latch
 // `_fiendishResilienceUsed` (written true by fiendishResilienceHandler.applyTypeChoice
@@ -6,9 +6,11 @@
 // stored by choiceStorage.makeKey as `_Fiendish_Resilience_chosenType` and persists
 // "until you choose a different one" — it must appear in NEITHER lane's batch bytes nor
 // any standalone setRuntimeValue write. Registration membership is NOT echoed statically:
-// applyShortRest nulls every SHORT_REST_RESOURCES key (restRules-shortRest.js:437-439)
-// and buildLongRestCharData nulls every LONG_REST_RESOURCES key
-// (restRules-longRest.js:64-66), so the observed batch null byte subsumes membership.
+// applyShortRest's getShortRestResources() loop (restRules-shortRest.js) and
+// buildLongRestCharData's getLongRestResources() loop (restRules-longRest.js) null
+// every registered key, so the observed batch null byte subsumes membership. The
+// sibling full-set loops iterate the registry DYNAMICALLY — dropping the key from
+// either resource list would pass them silently; this named lock is what fails.
 // Owned elsewhere: once-per-rest refusal, modal payload, applyTypeChoice writes and log
 // copy in fiendishResilienceHandler.test.js; passive resistance collection in
 // automationPassives.test.js; consumer modal routing in useCharActionsAutomation.test.js.

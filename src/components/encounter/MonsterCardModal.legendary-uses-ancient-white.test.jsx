@@ -1,27 +1,35 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-11
 // MA-0259 regression: Ancient White Dragon legendary header was display-only
 // prose ("Legendary Action Uses: 3 (4 in Lair)" with NO `uses` field) —
 // legendaryHeaderAction() returned null, the card rendered the UNGATED branch
 // (no counter, no chips), and Freezing Burst fired 2× same window (2× save
 // prompt, live-verified) with zero refusals and monsterLegendaryUses never
 // created; Frightful Presence/Pounce prose children were inert (MA-0163
-// family). Fix mirrors the MA-0227/0238/0250 DATA-only shape, all children
-// authored in the SAME pass (MA-0164 silent-burn): header uses:3 with the
-// "4 in Lair" advisory annotated into description (byte-identical to the
-// verified adult-white/silver/green/red headers); Frightful Presence gets the
+// family). Fix mirrors the MA-0227/0238/0250 DATA-only shape: header uses:3
+// with the lair 4-use rule in the description; Frightful Presence gets the
 // numeric CONDITION save seam byte-mirroring the VERIFIED adult-white MA-0147
 // objects, DC 18 derived from the ancient's own ability math (8 + CHA 4 +
-// PB 6 — adult mirrors 8 + CHA 1 + PB 5 = 14; FP uses Charisma per the
-// verified white pattern, Fear spell prose carries no named DC); Pounce gets
-// delegates_to:"Rend" (MA-0220/0022 seam; byte-identical pounce sibling
-// prose). Freezing Burst numerics are untouched here — its save_effect
-// 5d6-vs-4d6 discrepancy is MA-0260's scope (watch frozen/freezing bytes:
-// ancient 4d6 vs adult 2d6 — no byte-parity claim against the adult row).
+// PB 6 — adult mirrors 8 + CHA 1 + PB 5 = 14, FP uses Charisma per the
+// verified white pattern); Pounce gets delegates_to:"Rend" (MA-0220/0022
+// seam). Freezing Burst numerics are MA-0260's scope — byte-exact owner:
+// SaveAttackAoeModal.freezing-burst-ancient-white.test.jsx (ancient 4d6 vs
+// adult 2d6 is by design; no byte-parity claim).
+// 2026-12-11 data-hygiene re-pin (owner commits b6fbb95eb/904314a00/
+// c8e8ee73c stripped internal authoring labels from rendered monster prose):
+// the header description's "(advisory — …)" label and Pounce's "(movement
+// advisory — … no movement-distance consumer)" label are gone; the RULES
+// meaning survives verbatim ("In its lair the dragon has 4 uses", "(GM moves
+// the token)"). Pins re-set byte-exact to the surviving disk strings (FP's
+// description/save_effect fragments upgraded to byte-exact rows) so any
+// future meaning-losing strip fails here; both cross-monster loops
+// re-verified against current disk bytes (adult-white/silver/green/red
+// headers and Pounce rows all byte-identical to white's). The standalone
+// Freezing Burst data lock was consolidated into the live gated-click test —
+// MA-0260 owns the numerics; the live test behaviorally proves the
+// cooldown stamp + half-damage picker default.
 // Generic counter/latch/exhausted/own-turn/refusal-log/regain legs live with
-// their owners: services/encounters/monsterLegendaryUses.test.js (:124/
-// :155/:164/:216) and encounter/MonsterCardModal.legendary-uses.test.jsx —
-// not re-asserted here. White-distinct legs kept: BY-name row bytes vs the
-// verified siblings + the three children's distinct clicks→ctx identity.
+// their owners: services/encounters/monsterLegendaryUses.test.js and
+// encounter/MonsterCardModal.legendary-uses.test.jsx — not re-asserted here.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -31,7 +39,6 @@ import spells5e from '../../../public/data/spells.json';
 import spells2024 from '../../../public/data/2024/spells.json';
 import {
   legendaryHeaderAction, legendaryDelegateAction, legendaryDelegateAttackName,
-  hasLegendaryCooldownClause,
 } from '../../services/encounters/monsterLegendaryUses.js';
 import { extractConditionsFromSaveEffect } from './MonsterCardHelpers.js';
 
@@ -118,16 +125,18 @@ const adultFP = () => monstersData.find(m => m.name === 'Adult White Dragon').le
 const fear5e = () => spells5e.find(s => s.name === 'Fear');
 const fear2024 = () => spells2024.find(s => s.name === 'Fear');
 
-// MA-0259 data lock: header carries numeric uses:3 ("4 in Lair" advisory
-// stays in the name; lair advisory annotated in description, MA-0217/0070
-// shape, byte-identical to the verified adult-white/silver/green/red headers)
-// and no prose child is a silent-burn chip (MA-0164).
+// MA-0259 data lock: header carries numeric uses:3 with the lair 4-use rule
+// surviving as prose (byte-exact pin, MA-0217/0070 shape; byte-identical to
+// the verified adult-white/silver/green/red headers) and no prose child is a
+// silent-burn chip (MA-0164).
 describe('MA-0259 monsters.json data: legendary header uses:3 + prose children resolve', () => {
-  it('header authors uses:3 with lair advisory; every prose child resolves a mechanic', () => {
+  it('header authors uses:3 with the lair rule in prose; every prose child resolves a mechanic', () => {
     const header = row('Legendary Action Uses: 3 (4 in Lair)');
     expect(header.uses).toBe(3);
     expect(legendaryHeaderAction(white())).toBe(legendary()[0]);
-    expect(header.description).toMatch(/4 uses \(advisory/);
+    // Byte-exact surviving directive: the lair 4-use rule and the regain rule
+    // are pinned whole — a future meaning-losing strip fails here.
+    expect(header.description).toBe("Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses.");
     for (const name of ['Adult White Dragon', 'Ancient Silver Dragon', 'Ancient Green Dragon', 'Ancient Red Dragon']) {
       expect(header.description).toBe(monstersData.find(m => m.name === name).legendary_actions[0].description);
     }
@@ -156,36 +165,21 @@ describe('MA-0259 monsters.json data: Frightful Presence numeric condition-save 
     expect(fp.damage_dice_primary).toBeUndefined();
     expect(fp.success_immunity).toEqual({ effect: 'frightful_presence_immunity', duration: '24_hours', duration_minutes: 1440 });
     expect(fp.repeat_save).toEqual({ condition: 'frightened', save_type: 'Charisma', duration_minutes: 1 });
-    expect(fp.save_effect).toMatch(/becomes Frightened/);
-    expect(fp.save_effect).toMatch(/deals no damage/);
-    expect(fp.save_effect).not.toMatch(/half/i);
-    expect(fp.description).toMatch(/DC 18 Charisma saving throw/);
-    expect(fp.description).toMatch(/become Frightened for 1 minute/);
+    // Byte-exact surviving prose: DC + Fear framing, GM-picks-targets
+    // register, repeat cadence, 24h immunity and the once-per-turn cooldown
+    // clause — a meaning-losing strip fails here.
+    expect(fp.description).toBe("The dragon casts *Fear*, requiring no Material components and using Charisma as the spellcasting ability (spell save DC 18). Each creature of the dragon's choice within 120 feet of it that can see and hear the dragon must succeed on a DC 18 Charisma saving throw or become Frightened for 1 minute. The GM picks targets. A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success. If a creature's saving throw is successful or the effect ends for it, the creature is immune to the dragon's Frightful Presence for the next 24 hours. The dragon can't take this action again until the start of its next turn.");
+    expect(fp.save_effect).toBe('The target becomes Frightened. The effect lasts for 1 minute. A creature can repeat the saving throw at the end of each of its turns, ending the effect on itself on a success. Successful creatures are immune to this effect for the next 24 hours. This effect deals no damage.');
     expect(8 + white().ability_score_modifiers.cha + white().proficiency_bonus).toBe(18);
+    // Byte-mirror of the VERIFIED adult-white MA-0147 row (same save_effect
+    // bytes, same key set); the adult row's own shape is owned by
+    // MonsterCardModal.adult-white-fp.test.jsx.
     const adult = adultFP();
-    expect(adult.save_dc).toBe(14);
     expect(fp.save_effect).toBe(adult.save_effect);
-    expect(fp.success_immunity).toEqual(adult.success_immunity);
-    expect(fp.repeat_save).toEqual(adult.repeat_save);
     expect(Object.keys(fp)).toEqual(Object.keys(adult));
     expect(fear5e().dc.dc_success).toBe('none');
     expect(fear2024().dc.dc_success).toBe('none');
     expect(extractConditionsFromSaveEffect(fp.save_effect)).toEqual(['frightened']);
-  });
-});
-
-// MA-0259: Freezing Burst numerics are UNTOUCHED by this fix (MA-0260 owns
-// its save_effect dice) — the header uses:3 arms the gate around it.
-describe('MA-0259 monsters.json data: Freezing Burst numerics untouched (MA-0260 scope)', () => {
-  it('Freezing Burst still authors DC 20 CON 4d6 Cold, no new fields', () => {
-    const fb = row('Freezing Burst');
-    expect(fb.save_dc).toBe(20);
-    expect(fb.save_type).toBe('Constitution');
-    expect(fb.damage_dice_primary).toBe('4d6');
-    expect(fb.damage_type_primary).toBe('Cold');
-    expect(fb.dc_success).toBeUndefined();
-    expect(fb.delegates_to).toBeUndefined();
-    expect(hasLegendaryCooldownClause(fb)).toBe(true);
   });
 });
 
@@ -195,7 +189,7 @@ describe('MA-0259 monsters.json data: Pounce delegates to Rend', () => {
   it('delegates_to Rend (+14 / 2d8 + 8 Slashing + 2d6 Cold), byte-identical to verified pounce siblings', () => {
     const pounce = row('Pounce');
     expect(pounce.delegates_to).toBe('Rend');
-    expect(pounce.description).toBe('The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack.');
+    expect(pounce.description).toBe('The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack.');
     expect(pounce.attack_bonus).toBeUndefined();
     expect(pounce.save_dc).toBeUndefined();
     for (const name of ['Adult White Dragon', 'Ancient Silver Dragon', 'Ancient Green Dragon', 'Ancient Red Dragon']) {
@@ -216,9 +210,10 @@ describe('MA-0259 monsters.json data: Pounce delegates to Rend', () => {
 
 // MA-0259 live seam (white-distinct clicks→ctx identity): counter mounts from
 // the prose-only header; FP rolls the frightened save-leg, Freezing Burst
-// opens the 30-ft picker (was: fired 2× same window ungated), Pounce rolls
-// the delegated Rend. Generic latch/exhausted/own-turn/regain refusals are
-// owned by monsterLegendaryUses.test.js + legendary-uses.test.jsx.
+// opens the 30-ft picker with the once-per-turn cooldown stamped (was: fired
+// 2× same window ungated), Pounce rolls the delegated Rend. Generic
+// latch/exhausted/own-turn/regain refusals are owned by
+// monsterLegendaryUses.test.js + legendary-uses.test.jsx.
 describe('MA-0259 MonsterCardModal ancient white dragon gated legendary economy', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -259,14 +254,23 @@ describe('MA-0259 MonsterCardModal ancient white dragon gated legendary economy'
     expect(spend.description).toMatch(/expends a legendary use for Frightful Presence/);
   });
 
-  it('Freezing Burst gated click spends 1 and opens the DC 20 sphere picker (was: fired ungated)', async () => {
+  it('Freezing Burst gated click spends 1, stamps the once-per-turn cooldown and opens the DC 20 half-damage sphere picker (was: fired ungated)', async () => {
     renderAWhite({ max: 3, used: 0 });
     fireEvent.click(whiteRow('Freezing Burst').querySelector('.mc-dice-link-save-clickable'));
     await waitFor(() => expect(runtime.store[KEY]).toEqual({ max: 3, used: 1 }));
+    // The FB prose carries the once-per-turn clause, so the expend stamps the
+    // cooldown at click time (behavioral proof of the clause — replaces the
+    // retired prose-fragment pin).
+    await waitFor(() => expect(runtime.store[COOLDOWNS_KEY]).toMatchObject({ freezing_burst: { round: 1 } }));
     await waitFor(() => expect(aoeProps.current).not.toBe(null));
     expect(aoeProps.current.saveDc).toBe(20);
     expect(['CON', 'Constitution']).toContain(aoeProps.current.saveType);
-    // dc_success/dice honesty is MA-0260 scope — only the gate is judged here.
+    // No dc_success authored on the row → the picker defaults to half; a
+    // delegate row would have rolled instead of opening the picker at all.
+    expect(aoeProps.current.dcSuccess).toBe('half');
+    // dice/speed-zero honesty is MA-0260 scope (byte-exact owner:
+    // SaveAttackAoeModal.freezing-burst-ancient-white.test.jsx) — the gate
+    // and its inputs are judged here.
     expect(String(aoeProps.current.titleOverride)).toContain('30-ft Radius');
   });
 

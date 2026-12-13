@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // SHORT-REST BASE LANE (mirror of restRules-longRest.test.js): the generic
 // null-everything batch — every SHORT_REST_RESOURCES key -> null in the ONE atomic
 // setRuntimeBatch, alongside the HP byte and buff/condition clears — is this file's
@@ -146,11 +146,14 @@ function celestialStats(overrides = {}) {
 // 2026-11-30): the foresight multi-key row joined — Foresight authors
 // '8 hours' concentration FALSE, hour-scale rung 'rest' ⇒ a SHORT rest
 // clears the set exactly like the long-rest lane (whichever rest first).
+// GX5 (lane G12a): starry_form moved out of the summon-row filter into
+// the CLEAR_KEYS idiom on both rest lanes — it rides this mirror too.
 const SR_TARGET_EFFECT_KEYS = [
   'clairvoyant_combatant', 'pass_without_trace_bonus', 'blur', 'regenerate',
   'beacon_of_hope', 'resistance_damage_reduction', 'barkskin', 'enhance_ability',
   'circle_of_power',
   'foresight', 'advantage_attacks', 'advantage_saves', 'advantage_abilities',
+  'starry_form',
 ]
 
 describe('applyShortRest', () => {
@@ -168,7 +171,8 @@ describe('applyShortRest', () => {
   describe('atomic batch + skipAutoRecovery gate discipline', () => {
     it.each([
       ['plain lane: gate open — Arcane Recovery recovers and consumes budget; stored HP survives unhealed', undefined, 30, 2, 0, 1],
-      ['modal lane (skipAutoRecovery:true): Arcane Recovery stays behind the gate; ungated Font of Inspiration still writes', { skipAutoRecovery: true }, 50, undefined, undefined, 0],
+      // storedHp unset here: the modal lane carries the max-HP default through.
+      ['modal lane (skipAutoRecovery:true): Arcane Recovery stays behind the gate; ungated Font of Inspiration still writes', { skipAutoRecovery: true }, null, undefined, undefined, 0],
     ])('%s', async (_desc, options, storedHp, wantSlot, wantBudget, wantArcaneLogs) => {
       stubRuntime({
         bardicInspirationUses: 0,
@@ -436,16 +440,20 @@ describe('applyShortRest', () => {
       )
     })
 
-    it('GX1=A: the foresight multi-key row clears all four keys of the resting creature in one cycle, foreign rows byte-untouched', async () => {
-      // Mirror of the long-rest lane's foresight row (restRules-longRest-
-      // special.test.js residue proof): one read/filter/write cycle carries
-      // 'foresight' + the three advantage_* carriers. Rows on OTHER creatures
-      // survive (per-creature seam law), as does the same-caster unrelated
-      // row.
+    it('stateful drain: the blur row AND the foresight multi-key row clear sequentially against live state; foreign rows byte-untouched, same-caster unrelated row survives', async () => {
+      // Mirror of the long-rest lane's stateful proof (restRules-longRest-
+      // special.test.js residue proof). TWO matching rows in ONE rest (blur,
+      // then the foresight multi-key row carrying 'foresight' + the three
+      // advantage_* carriers) prove the loop re-reads the bucket EVERY cycle:
+      // a hoisted/stale read would let the second write resurrect the first
+      // row's drained rows — no single-matching-row fixture can catch that.
+      // Rows on OTHER creatures survive (per-creature seam law), as does the
+      // same-caster unrelated row.
       const owned = (effect) => ({ effect, target: 'Test Hero', source: 'Wizard' })
       const foreignSet = (effect) => ({ effect, target: 'Other', source: 'Wizard' })
       const unrelated = { effect: 'bless', target: 'Test Hero', source: 'Cleric' }
       let tes = [
+        owned('blur'),
         owned('foresight'), owned('advantage_attacks'), owned('advantage_saves'), owned('advantage_abilities'),
         foreignSet('foresight'), foreignSet('advantage_attacks'), foreignSet('advantage_saves'), foreignSet('advantage_abilities'),
         unrelated,
@@ -612,9 +620,10 @@ describe('applyShortRest', () => {
     it.each([
       ['holder resets meals to 4 + proficiency (skipSync)', 'Replenishing Meal', 7],
       ['bonus_healing under a different feature name is not the Chef meal', 'Sizzling Surprise', undefined],
-      ['no passives at all', undefined, undefined],
     ])('%s', async (_desc, passiveName, want) => {
-      await applyShortRest(makeStats(mealPassive(passiveName ?? 'Other')), CAMPAIGN)
+      // The no-automation shape is exercised by every makeStats() row in this
+      // file (class pools, exhaustion) — no dedicated bait needed here.
+      await applyShortRest(makeStats(mealPassive(passiveName)), CAMPAIGN)
       if (want === undefined) {
         expect(vi.mocked(setRuntimeValue).mock.calls.filter(c => c[1] === 'replenishingMeals')).toHaveLength(0)
       } else {

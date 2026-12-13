@@ -1,46 +1,36 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // Base lane of 2024 getAttacks: the unique orchestration seams and ability-select
-// byte contracts NOT owned by topic lanes. Real builders end-to-end per the
-// #1235-#1242 canon — the wholesale ./attackCalc.js stub, the classRules2024
-// stub, and every builder-stub echo assertion are retired: each expectation
-// below is canonical buildWeaponAttack / buildFallbackUnarmedAttacks output
-// bytes, so any miswired ability select, bonus fold, or row order fails a
-// full toEqual. Only combatData is stubbed (SSE-backed, unavoidable — the
-// Swift Quiver gate reads getCombatSummary on every getAttacks call;
-// null = concentration inactive). No campaignName on the test characters, so
-// the Nick runtime latch (collectWeaponMastery / getRuntimeValue) is never
-// entered, and every character is a non-Monk, so classRules2024 and the
-// CLA-225 Martial Arts lane are never entered — no mocks needed for them.
+// byte contracts NOT owned by topic lanes. Real builders end-to-end — only
+// combatData is stubbed (SSE-backed, unavoidable: the Swift Quiver gate reads
+// getCombatSummary on every getAttacks call; null = concentration inactive).
+// No campaignName on the test characters, so the Nick runtime latch
+// (collectWeaponMastery / getRuntimeValue) is never entered, and every
+// character is a non-Monk, so classRules2024 and the CLA-225 Martial Arts lane
+// are never entered — no other mocks needed.
 // Fixtures transcribed verbatim from public/data/equipment.json
 // (Shortbow/Longsword/Rapier/Shortsword, verified against disk 2026-10-20).
 //
-// Deleted here, with their owning lanes cited (accumulated queue via
-// light-ranged #1239, nick-dual-wielder #1240, cla225 #1242):
-// - light-melee seam placement + two_weapon_fighting off-hand damage legs
-//   (old 'places all non-light melee weapons in CharActions...' :255-292 and
-//   'includes ability bonus in damage...' :294-329, stub echoes over
-//   fabricated no-Properties fixtures) →
-//   attackCalc2024-light-melee.test.js:91-186 full-row toEqual truth tables.
-// - Crossbow Expert lane → attackCalc2024-light-ranged.test.js:106-144
-//   truth-table faces 2/4. The old :466 test was a mislabeled melee-lane
-//   TWF case: its fixture fabricated a 'Melee' Hand Crossbow (disk: Ranged)
-//   and its automation.passives crossbow fixture never reached the real
-//   feats[] gate at attackCalc2024.js:64.
-// - Dual Wielder feat holder/non-holder legs (old :366-418 / :420-449,
-//   non-disk fixtures without mastery fields) →
-//   attackCalc2024-nick-dual-wielder.test.js:199-310 FT-104 byte pair.
-// - fallback unarmed degenerate faces (empty abilities, negative STR) →
-//   attackCalc2024-edge-cases.test.js:112-160; this lane keeps only the
-//   positive-STR baseline that file's :108 cites it for.
+// Lane splits (accumulated via light-ranged #1239, nick-dual-wielder #1240,
+// cla225 #1242): light-melee seams + TWF off-hand damage →
+// attackCalc2024-light-melee.test.js; Crossbow Expert → -light-ranged.test.js;
+// Dual Wielder → -nick-dual-wielder.test.js; proficiency ladder +
+// fallback-unarmed degenerate faces → -edge-cases.test.js; absent-ability
+// guards → -abilities-guard.test.js.
+// 2026-12-12 trim (5 → 4 tests): the fix#350(c) consumer-behavior test is
+// removed — it re-implemented six consumers' weaponType predicates inline
+// with rotting line refs (the same pattern retired from the 5e twin in
+// run2#2731), and every assertion collapsed to the weaponType stamps the
+// full-row toEqual below already pin byte-for-byte. The contract note now
+// lives on the DEX-ranged test.
 //
-// Incoming citations — test names preserved, line ranges shifted by rewrite:
+// Incoming citations — test names preserved:
 // - attackCalc2024-edge-cases.test.js:20 & :108 cite the no-weapon baseline
-//   ('no weapons or spells...') below at :121-131.
+//   ('no weapons or spells...') below at :111-121.
 // - attackCalc2024-light-ranged.test.js:12 cites 'selects Dexterity for
-//   ranged weapon attacks' below at :133-146.
+//   ranged weapon attacks' below at :123-142.
 // - attackCalc2024-edge-cases.test.js:21 cites
 //   'includes both ranged and melee weapon attacks when both are equipped'
-//   below at :194-216.
+//   below at :193-215.
 import { describe, it, expect, vi } from 'vitest';
 import { getAttacks } from './attackCalc2024.js';
 
@@ -132,7 +122,13 @@ describe('attackCalc2024 - getAttacks base seams', () => {
 
   it('selects Dexterity for ranged weapon attacks (cited by attackCalc2024-light-ranged.test.js:12)', () => {
     // STR -1 falsifier: if the ranged lane ever used Strength the row would
-    // read 1d6-1 / hitBonus 1 — the builder forces Dexterity (attackCalc2024.js:29-30).
+    // read 1d6-1 / hitBonus 1 — buildRangedActionAttack forces Dexterity.
+    // The weaponType:'ranged' stamp below is the fix#350(c) contract:
+    // sneak-attack eligibility (contextBuilder-sync), superiority maneuvers
+    // (combatSuperiorityQueries), the War Priest pick, ranged-hit damage
+    // reduction and the melee-only-reaction refusals all key off it; the
+    // full-row toEqual pins it byte-for-byte. Pre-fix the row carried
+    // weaponType:'' and those consumers misread main-hand bow rows.
     expect(getAttacks(CATALOG, [], char({ str: -1, dex: 3, equipped: ['Shortbow'] }))).toEqual([
       {
         name: 'Shortbow', damage: '1d6+3', damageType: 'Piercing',
@@ -145,49 +141,11 @@ describe('attackCalc2024 - getAttacks base seams', () => {
     ]);
   });
 
-  // fix#350(c) consumer-behavior arms — twin of fix#348(d) in attackCalc.test.js:274-308.
-  // The filters below are copied byte-for-byte from the live consumers of the sheet row's
-  // weaponType — contextBuilder-sync.js:547-548 (isSneakAttackWeapon:
-  // `hasFinesse || attack.weaponType === 'ranged'`), combatSuperiorityQueries.js:20
-  // (isWeaponAttack), bonusActionAttackHandler.js:24-26 (War Priest pick),
-  // damageReductionHandler.js:68 (ranged_weapon_attack_hit trigger reads
-  // lastAttack.attackEvent?.weaponType), executeActionManeuvers.js:471 and
-  // reactionDamageHandler.js:151 (melee-only reaction ranged refusals).
-  // Pre-fix the 2024 main-hand bow row carried weaponType:'' — sneak dice and weapon-attack
-  // maneuvers failed CLOSED on bows; the Riposte / adjacent-reaction refusals failed OPEN.
-  it('fix#350(c): 2024 main-hand ranged row satisfies the ranged consumers that previously saw empty weaponType', () => {
-    const row = getAttacks(CATALOG, [], char({ str: -1, dex: 3, equipped: ['Shortbow'] }))[0];
-
-    // contextBuilder-sync.js:547-548 shape — Shortbow is not finesse, so eligibility
-    // rides entirely on the weaponType stamp.
-    const weaponProperties = row.properties || [];
-    const hasFinesse = weaponProperties.some(p => p.toLowerCase() === 'finesse');
-    expect(hasFinesse).toBe(false);
-    expect(hasFinesse || row.weaponType === 'ranged').toBe(true);
-
-    // combatSuperiorityQueries.js:20 shape — maneuver context sees a weapon attack.
-    const isWeaponAttack = row.weaponType === 'melee' || row.weaponType === 'ranged' || row.isUnarmedStrike;
-    expect(isWeaponAttack).toBe(true);
-
-    // bonusActionAttackHandler.js:24-26 shape — War Priest can pick the loaded bow
-    // (no 'melee' row equipped, so the ranged branch must match).
-    const isLoadedRanged = a => a.weaponType === 'ranged' && !(a.properties || []).some(p => /loading/i.test(String(p)));
-    expect(row.weaponType === 'melee' || isLoadedRanged(row)).toBe(true);
-
-    // damageReductionHandler.js:68 shape — the ranged-hit reduction trigger fires.
-    expect({ attackEvent: row }.attackEvent?.weaponType === 'ranged').toBe(true);
-
-    // executeActionManeuvers.js:471 / reactionDamageHandler.js:151 shape — a bow
-    // attackEvent now trips the melee-only-reaction refusal instead of slipping past it.
-    expect(row.weaponType === 'ranged').toBe(true);
-
-    // Melee sibling untouched: the Longsword row still reports 'melee'.
-    const meleeRow = getAttacks(CATALOG, [], char({ str: 3, dex: 0, equipped: ['Longsword'] }))[0];
-    expect(meleeRow.weaponType).toBe('melee');
-  });
-
-  // Melee ability select (attackCalc2024.js:241-242): max(STR, DEX), tie →
-  // Dexterity. This is the base lane's owned axis — topic lanes pin other intents.
+  // Melee ability select (attackCalc2024.js:285-290 resolveMeleeAbilityPair):
+  // max(STR, DEX), tie → Dexterity. This is the base lane's owned axis —
+  // light-melee uses a fixed STR 0/DEX 3 (seam placement only), and the
+  // non-finesse DEX>STR textbook divergence is honestly pinned in
+  // attackCalc.test.js (owner-ruling candidate, test-maintain-bugs.md).
   it.each([
     {
       label: 'STR +4 > DEX +0 → Strength drives hit and damage',
@@ -233,7 +191,7 @@ describe('attackCalc2024 - getAttacks base seams', () => {
   });
 
   it('includes both ranged and melee weapon attacks when both are equipped', () => {
-    // Orchestration seam: ranged rows build first (attackCalc2024.js:568-571),
+    // Orchestration seam: ranged rows build first (attackCalc2024.js:649-650),
     // and each lane picks its own ability — DEX (+3) for the bow, STR (+4) for
     // the sword, in one pass.
     expect(getAttacks(CATALOG, [], char({ str: 4, dex: 3, equipped: ['Shortbow', 'Longsword'] }))).toEqual([

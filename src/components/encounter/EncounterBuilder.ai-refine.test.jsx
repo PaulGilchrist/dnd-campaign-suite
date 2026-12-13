@@ -1,9 +1,14 @@
-// @maintained-by-ai 2026-10-31
+// @maintained-by-ai 2026-12-12
 /* Lane: AI-refine on a SAVED encounter (campaign-authoring Phase 6 residual).
  * The proposal lands in the working draft — selected monsters re-resolve from
  * the bestiary, description updates, and NOTHING is persisted: the toolbar
  * Update (updateEncounter lane) stays the only path to disk. The button only
- * exists on the saved-encounter editing surface. */
+ * exists on the saved-encounter editing surface.
+ * Coverage deliberately lives elsewhere (do NOT duplicate here):
+ *   • AiRefineButton.test.jsx — the shared button's own lanes: instruction
+ *     modal, failure errors in one alert (prompt stays open, onReplaced never
+ *     fires ⇒ host draft untouched by construction), echo/no-change hints,
+ *     ⌘/Ctrl+Enter, disabled-until-instruction. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import EncounterBuilder from './EncounterBuilder.jsx';
@@ -28,7 +33,11 @@ vi.mock('./EncounterFilterPanel.jsx', () => ({
 }));
 
 vi.mock('./EncounterSummaryPanel.jsx', () => ({
-  default: () => <div data-testid="encounter-summary-panel" />,
+  default: (props) => (
+    <div data-testid="encounter-summary-panel">
+      <span data-testid="total-monster-xp">{props.totalMonsterXP}</span>
+    </div>
+  ),
 }));
 
 vi.mock('./EncounterMonsterTable.jsx', () => ({
@@ -218,27 +227,16 @@ describe('EncounterBuilder AI refine (saved-encounter surface)', () => {
     }));
 
     // Proposal hydrated into the draft: bestiary row resolved (xp rides along
-    // for the XP math), description replaced, and the honest "you still save"
-    // toast. Persistence untouched — Update stays the only write lane.
+    // for the XP math — 3 × Goblin's 50 = 150, so a ref-only fallback that
+    // dropped xp would read 0), description replaced, and the honest "you
+    // still save" toast. Persistence untouched — Update stays the only lane.
     await waitFor(() => expect(screen.getByTestId('selected-item-goblin')).toBeInTheDocument());
     expect(screen.queryByTestId('selected-item-orc')).toBeNull();
     expect(screen.getByTestId('selected-qty-goblin').textContent).toBe('3');
+    expect(screen.getByTestId('total-monster-xp').textContent).toBe('150');
     expect(screen.getByTestId('description-textarea').value).toBe('A drowning swarm');
     expect(screen.getByRole('status').textContent).toMatch(/press update to save/i);
     expect(mgmt.updateEncounter).not.toHaveBeenCalled();
     expect(mgmt.saveEncounter).not.toHaveBeenCalled();
-  });
-
-  it('surfaces refine errors inline and leaves the draft untouched', async () => {
-    await loadSavedEncounter();
-    fireEvent.click(screen.getByRole('button', { name: /refine with AI/i }));
-    fireEvent.change(screen.getByPlaceholderText(/what should change/i), { target: { value: 'do it' } });
-    refineEntity.mockResolvedValue({ ok: false, errors: ['index not bestiary'] });
-    fireEvent.click(screen.getByRole('button', { name: /apply to form/i }));
-
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('index not bestiary');
-    expect(screen.getByTestId('selected-item-orc')).toBeInTheDocument();
-    expect(screen.getByTestId('description-textarea').value).toBe('Cave ambush');
   });
 });

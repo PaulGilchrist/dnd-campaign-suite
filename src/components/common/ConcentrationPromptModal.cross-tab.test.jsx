@@ -1,26 +1,31 @@
-// @maintained-by-ai 2026-10-29
+// @maintained-by-ai 2026-12-12
 // ConcentrationPromptModal — cross-tab resolution (bug-concentration-prompt-stale-cross-tab-double-roll)
 //
 // Locks the resolution contract for passive clients: once any client answers a
 // concentration check, the server DELETEs `concentrationPrompt-<Target>-<promptId>`
-// (per-promptId key since the multi-hit collapse fix) and
-// broadcasts a null echo — every OTHER client must close its queued check for
-// that target (the pre-fix component dropped the null echo at the top of
-// handleEvent, leaving stale tabs a live "Roll Con Save" that spent a second
-// save and logged a duplicate concentration-save row for one damage event).
-// Also locks: the acting client's own result panel survives its own DELETE
-// echo until Done; a resolved promptId can never re-roll (result-echo seen
-// stamp) on BOTH result key shapes (bare legacy + promptId-scoped hygiene
-// lane); the result key's own chained DELETE null echo is inert on panels;
-// and Dismiss clears the server key instead of orphaning it.
+// (per-promptId key since the multi-hit collapse fix) and broadcasts a null echo —
+// every OTHER client must close its queued check for that target (the pre-fix
+// component dropped the null echo at the top of handleEvent, leaving stale tabs a
+// live "Roll Con Save" that spent a second save and logged a duplicate
+// concentration-save row for one damage event). Also locked: a null echo naming a
+// DIFFERENT target never touches this tab's check; a remote concentrationResult
+// echo stamps its promptId so a racing Roll click stays inert (one save per
+// damage event, canonical promptId-scoped result key); the acting client's own
+// result panel survives BOTH null echoes its committed roll chains back to it
+// (prompt-key DELETE + result-key hygiene sweep) until Done; and a same-tick
+// Roll double-click submits exactly one result.
 //
-// Queue/roll/outcome math lives in ConcentrationPromptModal.test.jsx — not
-// repeated here.
+// Covered elsewhere, not repeated here:
+// - queue/roll/outcome math + dismiss-closes-without-submitting:
+//   ConcentrationPromptModal.test.jsx
+// - promptId-scoped Dismiss clear args, the target-only (staged) null echo, and
+//   a per-promptId head-clear with sibling survival: .multi-hit.test.jsx
+// - server CAS loss (409 void): .cas-loss.test.jsx
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 import { rollD20 } from '../../services/dice/diceRoller.js';
-import { sendConcentrationResult, clearConcentrationPrompt } from '../../services/combat/conditions/savePromptService.js';
+import { sendConcentrationResult } from '../../services/combat/conditions/savePromptService.js';
 import { computeAuraBonus } from '../../services/combat/auras/auraOfProtection.js';
 import ConcentrationPromptModal from './ConcentrationPromptModal.jsx';
 
@@ -69,13 +74,9 @@ vi.mock('./Subscriber.jsx', () => {
         key: `change-${campaignName}-concentrationPrompt-${OTHER}-some-other-prompt`,
         data: null,
       }),
-      // Another client's submitted result broadcast (sendConcentrationResult POST).
+      // Another client's submitted result broadcast (sendConcentrationResult
+      // POST) — canonical promptId-scoped key shape.
       button('result-echo', {
-        key: `change-${campaignName}-concentrationResult-${ROLLER}`,
-        data: { promptId: 'test-prompt-1', success: true, total: 27 },
-      }),
-      // Post-hygiene-fix key shape: per-promptId result key echo.
-      button('result-echo-scoped', {
         key: `change-${campaignName}-concentrationResult-${ROLLER}-test-prompt-1`,
         data: { promptId: 'test-prompt-1', success: true, total: 27 },
       }),
@@ -138,20 +139,6 @@ describe('ConcentrationPromptModal cross-tab resolution', () => {
     expect(rollD20).not.toHaveBeenCalled();
   });
 
-  it('keeps the acting client\'s result panel open through its own DELETE echo', async () => {
-    await openPrompt();
-    await rollAndSeeResult();
-    // The roll itself clears the server key — the echo must not wipe the
-    // just-shown result before the user reads it and clicks Done.
-    fireEvent.click(screen.getByTestId('prompt-cleared'));
-    await waitFor(() => { expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument(); });
-    expect(screen.getByText(/CONCENTRATION MAINTAINED/i)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    await waitFor(() => { expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument(); });
-    expect(sendConcentrationResult).toHaveBeenCalledTimes(1);
-  });
-
   it('ignores a null echo that names a different target', async () => {
     await openPrompt();
     fireEvent.click(screen.getByTestId('other-target-cleared'));
@@ -161,8 +148,9 @@ describe('ConcentrationPromptModal cross-tab resolution', () => {
 
   it('refuses to re-roll after a remote concentrationResult echo resolves the prompt', async () => {
     await openPrompt();
-    // Remote resolution broadcast lands while the stale entry is still queued
-    // (echo ordering racing the DELETE-echo close must still spend one save).
+    // Remote resolution broadcast (canonical concentrationResult-<Target>-<promptId>
+    // key) lands while the stale entry is still queued — echo ordering racing the
+    // DELETE-echo close must still spend one save.
     fireEvent.click(screen.getByTestId('result-echo'));
     fireEvent.click(screen.getByRole('button', { name: /roll con save/i }));
     await waitFor(() => { expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument(); });
@@ -170,26 +158,22 @@ describe('ConcentrationPromptModal cross-tab resolution', () => {
     expect(rollD20).not.toHaveBeenCalled();
   });
 
-  it('refuses to re-roll after a promptId-scoped concentrationResult echo', async () => {
-    await openPrompt();
-    // Post-hygiene-fix key shape (concentrationResult-<Target>-<promptId>)
-    // still matches the modal's result-echo prefix and stamps the promptId.
-    fireEvent.click(screen.getByTestId('result-echo-scoped'));
-    fireEvent.click(screen.getByRole('button', { name: /roll con save/i }));
-    await waitFor(() => { expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument(); });
-    expect(sendConcentrationResult).not.toHaveBeenCalled();
-    expect(rollD20).not.toHaveBeenCalled();
-  });
-
-  it('result-key DELETE null echo never closes the acting tab\'s panel', async () => {
+  it('keeps the acting client\'s result panel through its own chained DELETE null echoes until Done', async () => {
     await openPrompt();
     await rollAndSeeResult();
-    // sendConcentrationResult sweeps its own result key after the POST serves
-    // its broadcast — that null echo must not touch the queued check.
+    // A committed roll chains TWO null echoes back to the acting client: the
+    // prompt-key DELETE (clearConcentrationPrompt) and the result-key hygiene
+    // sweep (sendConcentrationResult). Neither may wipe the just-shown result
+    // before the user reads it and clicks Done.
+    fireEvent.click(screen.getByTestId('prompt-cleared'));
+    expect(screen.getByText(/CONCENTRATION MAINTAINED/i)).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('result-cleared'));
     expect(screen.getByText(/CONCENTRATION MAINTAINED/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await waitFor(() => { expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument(); });
+    expect(sendConcentrationResult).toHaveBeenCalledTimes(1);
   });
 
   it('submits exactly one result when the Roll button is double-clicked', async () => {
@@ -204,14 +188,5 @@ describe('ConcentrationPromptModal cross-tab resolution', () => {
     await waitFor(() => { expect(screen.getByText(/CONCENTRATION MAINTAINED/i)).toBeInTheDocument(); });
     expect(sendConcentrationResult).toHaveBeenCalledTimes(1);
     expect(rollD20).toHaveBeenCalledTimes(1);
-  });
-
-  it('dismiss clears the server prompt key (no stale orphan for other clients)', async () => {
-    await openPrompt();
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    await waitFor(() => { expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument(); });
-    expect(clearConcentrationPrompt).toHaveBeenCalledWith(CAMPAIGN, ROLLER, 'test-prompt-1');
-    expect(sendConcentrationResult).not.toHaveBeenCalled();
-    expect(rollD20).not.toHaveBeenCalled();
   });
 });

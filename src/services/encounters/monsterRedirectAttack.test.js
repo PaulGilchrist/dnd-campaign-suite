@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // MA-0891: Goblin Boss "Redirect Attack" (reactions[0]) — gated retarget reaction on
 // automation{type:"monster_redirect_attack", effect:"redirect_attack", ally_size:
 // ["Small","Medium"], range_ft:5}, At Will uses:999 authored on disk. Press order:
@@ -25,7 +25,18 @@
 //   getTargetFromAttacker seam generics ..... consumer tests in its own lane — route-through refusal tokens live below
 //   guardian/grant twins .................... monsterGuardianProtection.test.js #1095 / monsterGrantReaction.test.js #1094 (divergent self-legality + spends split live there)
 //
-// Old -> new (this trim pass):
+// Old -> new (2026-12-11 trim pass):
+// - press refusal table 11 -> 7 rows: identity tokens (miss/resolved/reacted/
+//   attacker) REMOVED — their discrimination is pinned per-branch by the
+//   redirectIdentityRefusal unit table, and the resolver's per-token wiring is
+//   identical (same gate call, generic refused-description interpolation); one
+//   identity row (no_pending_attack) proves the route-through economy.
+// - dead afterEach(restoreAllMocks) REMOVED (no vi.spyOn anywhere; the
+//   beforeEach clearAllMocks is the only reset this file needs).
+// - disk rows re-verified against current monsters.json prose (post
+//   09b68d2e2 hygiene merge): pins match, no drift.
+//
+// Prior pass history:
 // - disk shape 5 its -> 1 disk test (+At Will 999 pin, negative discriminate rows folded)
 //   + 1 arm/resolver-guard test; te golden REMOVED (owner: golden census #1012);
 //   legacy parry/incite byte pins REMOVED (owners: monsterGrantReaction.test.js disk test, parry lane).
@@ -39,7 +50,7 @@
 //   production refusal token incl. uses/reacted/attacker/no_target/already-active.
 // - resolve consumer: grant+consume now ride the REAL press stamps (arc, #1080);
 //   3 hand-forged inert its -> one inert it.each; lapsed leg arc-derived too.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   isMonsterRedirectAttackRow,
   redirectAllySizeAllowed,
@@ -146,10 +157,6 @@ async function press({ lastAttack = pendingHit(), cs = makeCs(), storedUses = {}
 
 beforeEach(() => {
   vi.clearAllMocks();
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
 });
 
 describe('MA-0891 disk row + registry arm', () => {
@@ -293,11 +300,11 @@ describe('MA-0891 press economy', () => {
       reason: 'uses',
       note: 'At Will 999 cap exhausted refuses BEFORE identity',
     },
+    // ONE identity token proves route-through economy — the per-token identity
+    // discrimination lives in the redirectIdentityRefusal unit table above; the
+    // resolver runs the same gate call for every token and interpolates a generic
+    // refused description, so extra rows here would re-drive identical wiring.
     { press: { lastAttack: null }, reason: 'no_pending_attack', note: 'identity answers only after round/uses pass' },
-    { press: { lastAttack: pendingHit({ hit: false }) }, reason: 'miss', note: '' },
-    { press: { lastAttack: pendingHit({ damageApplied: true }) }, reason: 'resolved', note: '' },
-    { press: { lastAttack: pendingHit({ redirected: true }) }, reason: 'reacted', note: 'one redirect per attack (#949)' },
-    { press: { lastAttack: pendingHit({ attackerName: BOSS }) }, reason: 'attacker', note: '' },
     { press: { cs: makeCs({ armedTarget: null }) }, reason: 'no_target', note: 'GM-armed-ally seam empty' },
     { press: { cs: makeCs({ armedTarget: BOSS }) }, reason: 'self_target', note: 'RAW chooses ANOTHER ally — self refused (diverges from burst twin #1091)' },
     { press: { cs: makeCs({ allySize: 'Tiny' }) }, reason: 'size', note: 'Tiny pets can never take the hit' },

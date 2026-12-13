@@ -1,12 +1,15 @@
-// @maintained-by-ai 2026-10-28: 2026-10-28
-// Regression lock for improve 2026-10-28-T: the Notes lane must share the
-// NPC reload-discard guard (ba51c25ee → shared useReloadGuard) — with the
-// editor open and DIRTY under a 409 banner, "Reload list" NAMES the discard;
-// Cancel is fully inert (banner, editor, draft survive — zero network) and
-// Accept completes the existing one-GET recovery ladder. A clean editor
-// keeps the old silent one-click behavior. Legs mirror
-// NPCs.reload-discard-confirm.test.jsx; harness mocks the notes service so
-// loadCallCount tracks refetches (cf. Notes.concurrent-save.test.jsx).
+// @maintained-by-ai 2026-12-12
+// Regression lock for improve 2026-10-28-T: the Notes lane shares the NPC
+// reload-discard guard (ba51c25ee → shared useReloadGuard) — with the editor
+// open and DIRTY under a 409 banner, "Reload list" NAMES the discard: Keep is
+// fully inert (banner, editor, draft survive — zero network) and Discard
+// completes the existing one-GET recovery ladder (close → refetch → reopen
+// seeds fresh → re-apply saves clean). A clean or reverted-to-seed draft keeps
+// the silent one-click behavior — no toll dialog ever mounts. NOT re-pinned
+// here: the toll mechanics (useReloadGuard.test.jsx), the ×/Cancel naming
+// toll (Notes.close-discard-confirm.test.jsx), conflict surfacing/gating
+// (Notes.concurrent-save.test.jsx). Harness mocks the notes service so
+// loadCallCount tracks refetches.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Notes from './Notes';
@@ -18,20 +21,19 @@ vi.mock('../../services/ui/sseClient.js', () => ({
 let loadCallCount = 0;
 let saveCallCount = 0;
 let saveError = null;
-let notesFixture = [
-  {
-    id: 'n1',
-    description: 'old note',
-    isPrivate: false,
-    dateCreated: '2026-01-01T00:00:00.000Z',
-    dateModified: '2026-01-02T00:00:00.000Z',
-    partyLevel: 1,
-    // Non-empty location keeps the save path VALID under the harmonized
-    // location gate (improve 2026-11-12) so the 409/recovery legs still reach
-    // the save handler.
-    partyLocation: 'Test Hollow',
-  },
-];
+// Non-empty partyLocation keeps the save path VALID under the harmonized
+// location gate (improve 2026-11-12) so the 409 legs still reach the save
+// handler.
+const noteFixture = () => [{
+  id: 'n1',
+  description: 'old note',
+  isPrivate: false,
+  dateCreated: '2026-01-01T00:00:00.000Z',
+  dateModified: '2026-01-02T00:00:00.000Z',
+  partyLevel: 1,
+  partyLocation: 'Test Hollow',
+}];
+let notesFixture = noteFixture();
 
 vi.mock('../../services/campaign/notesService.js', () => ({
   loadNotes: vi.fn(async () => {
@@ -69,19 +71,24 @@ const conflictError = () => Object.assign(new Error(CONFLICT_MESSAGE), { conflic
 const renderNotes = () =>
   render(<Notes campaignName="test-campaign" characters={[]} isLocalhost />);
 
-const openEditor = async () => {
-  fireEvent.click(await screen.findByRole('button', { name: 'Edit note: Test Hollow' }));
-};
+const editor = () => screen.queryByTestId('preview-toggle-note-description');
 
 // Open the editor, dirty the description draft, attempt a save → banner up.
 const openConflictWithDraft = async (draftDescription) => {
-  await openEditor();
-  fireEvent.change(screen.getByTestId('preview-toggle-note-description'), {
-    target: { value: draftDescription },
-  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit note: Test Hollow' }));
+  fireEvent.change(editor(), { target: { value: draftDescription } });
   fireEvent.click(screen.getByRole('button', { name: /^save/i }));
   await screen.findByText(/NOT saved/);
 };
+
+// The shared in-app keep/discard toll, asserted to name the loss.
+const openToll = async () => {
+  const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
+  expect(toll).toHaveTextContent(DISCARD_CONFIRM);
+  return toll;
+};
+const keepToll = (toll) => fireEvent.click(within(toll).getByRole('button', { name: 'Cancel' }));
+const discardToll = (toll) => fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
 
 describe('Notes 409 recovery: Reload list names the discard', () => {
   let confirmSpy;
@@ -89,16 +96,8 @@ describe('Notes 409 recovery: Reload list names the discard', () => {
     loadCallCount = 0;
     saveCallCount = 0;
     saveError = conflictError();
-    notesFixture = [notesFixture[0]];
-    notesFixture[0] = {
-      id: 'n1',
-      description: 'old note',
-      isPrivate: false,
-      dateCreated: '2026-01-01T00:00:00.000Z',
-      dateModified: '2026-01-02T00:00:00.000Z',
-      partyLevel: 1,
-      partyLocation: 'Test Hollow',
-    };
+    notesFixture = noteFixture();
+    // A native confirm that FIRES on this path is a regression — make it loud.
     confirmSpy = vi.spyOn(window, 'confirm').mockImplementation(() => {
       throw new Error('native window.confirm fired on the reload-discard path');
     });
@@ -109,74 +108,67 @@ describe('Notes 409 recovery: Reload list names the discard', () => {
     vi.restoreAllMocks();
   });
 
-  it('dirty editor: Reload list asks to discard, Cancel is inert (banner + draft survive, zero network)', async () => {
+  it('dirty editor: the toll names the discard — Keep is fully inert, Discard completes the recovery ladder', async () => {
     renderNotes();
     await screen.findByText('old note');
     expect(loadCallCount).toBe(1);
 
     await openConflictWithDraft('my unsaved draft');
 
+    // Phase 1 — Keep: the ask is NAMED, and Cancel leaves EVERYTHING inert:
+    // banner verbatim, editor open, draft intact, zero network.
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
-    const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    expect(toll).toHaveTextContent(DISCARD_CONFIRM);
+    const toll = await openToll();
     expect(confirmSpy).not.toHaveBeenCalled();
-    fireEvent.click(within(toll).getByRole('button', { name: 'Cancel' }));
-
-    // Cancel = nothing happened: banner verbatim, editor open, draft intact,
-    // no extra fetch.
+    keepToll(toll);
     expect(screen.getByText(/NOT saved/)).toHaveTextContent(CONFLICT_MESSAGE);
-    expect(screen.getByTestId('preview-toggle-note-description')).toBeInTheDocument();
-    expect(screen.getByTestId('preview-toggle-note-description').value).toBe('my unsaved draft');
+    expect(editor()).toBeInTheDocument();
+    expect(editor().value).toBe('my unsaved draft');
     expect(loadCallCount).toBe(1);
-  });
 
-  it('dirty editor: Accept completes the recovery ladder — reload, reopen seeds fresh, re-apply saves 200', async () => {
-    renderNotes();
-    await screen.findByText('old note');
-
-    await openConflictWithDraft('my unsaved draft');
-
-    // What the other tab persisted — the accept-leg refetch surfaces it.
-    notesFixture = [{ ...notesFixture[0], description: 'other-tab text', dateModified: '2026-01-03T00:00:00.000Z' }];
+    // Phase 2 — Discard: what the other tab persisted surfaces on the refetch.
+    notesFixture = [{
+      ...notesFixture[0],
+      description: 'other-tab text',
+      dateModified: '2026-01-03T00:00:00.000Z',
+    }];
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
+    discardToll(await openToll());
 
-    // In-app toll answered Discard, then the existing one-click recovery ran:
-    // editor closed AND the stale list refresh consumed.
-    const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    expect(toll).toHaveTextContent(DISCARD_CONFIRM);
-    expect(confirmSpy).not.toHaveBeenCalled();
-    fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
-    await waitFor(() =>
-      expect(screen.queryByTestId('preview-toggle-note-description')).toBeNull()
-    );
+    // The sanctioned stale close ran: editor closed AND the stale list
+    // refresh consumed.
+    await waitFor(() => expect(editor()).toBeNull());
     await screen.findByText('other-tab text');
     expect(loadCallCount).toBe(2);
 
-    // Reopen re-seeds the fresh row/stamp and re-applying the edit saves
-    // clean — no 409 loop.
+    // Reopen re-seeds the fresh row/stamp (the row label still follows the
+    // location — noteDisplayName law — even though the other tab's edit
+    // changed the description) and re-applying the edit saves clean — no
+    // 409 loop.
     saveError = null;
-    // Row label follows the location (noteDisplayName law), even though the
-    // OTHER TAB's edit changed the description.
     fireEvent.click(screen.getByRole('button', { name: 'Edit note: Test Hollow' }));
-    expect(screen.getByTestId('preview-toggle-note-description').value).toBe('other-tab text');
+    expect(editor().value).toBe('other-tab text');
     expect(loadCallCount).toBe(2);
-    fireEvent.change(screen.getByTestId('preview-toggle-note-description'), {
-      target: { value: 're-applied' },
-    });
+    fireEvent.change(editor(), { target: { value: 're-applied' } });
     fireEvent.click(screen.getByRole('button', { name: /^save/i }));
-    await waitFor(() =>
-      expect(screen.queryByTestId('preview-toggle-note-description')).toBeNull()
-    );
+    await waitFor(() => expect(editor()).toBeNull());
     expect(saveCallCount).toBe(2);
     expect(screen.queryByText(/NOT saved/)).not.toBeInTheDocument();
   });
 
-  it('clean editor: Reload list stays one click — no confirm, closes + refetches', async () => {
+  it.each([
+    { label: 'untouched draft', edits: [] },
+    { label: 'draft reverted to the seed', edits: ['wip', 'old note'] },
+  ])('clean editor ($label): Reload list stays one click — no toll, closes + refetches', async ({ edits }) => {
     renderNotes();
     await screen.findByText('old note');
 
-    // Conflict with an untouched draft (stale stamp, no local edits).
-    await openEditor();
+    // Conflict with a draft that is deep-equal to the seed: either never
+    // touched, or typed and undone before the save.
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit note: Test Hollow' }));
+    for (const value of edits) {
+      fireEvent.change(editor(), { target: { value } });
+    }
     fireEvent.click(screen.getByRole('button', { name: /^save/i }));
     await screen.findByText(/NOT saved/);
 
@@ -184,33 +176,11 @@ describe('Notes 409 recovery: Reload list names the discard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
 
     expect(confirmSpy).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(screen.queryByTestId('preview-toggle-note-description')).toBeNull()
-    );
+    // No toll dialog ever mounts for a seed-equal draft — the silent fast
+    // path, not a resolved-then-mounted toll.
+    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
+    await waitFor(() => expect(editor()).toBeNull());
     await screen.findByText('new text');
-    expect(loadCallCount).toBe(2);
-  });
-
-  it('draft reverted to the seed counts as clean — no confirm', async () => {
-    renderNotes();
-    await screen.findByText('old note');
-
-    // Type an edit, then undo it before saving: deep-equal to the seed again.
-    await openEditor();
-    fireEvent.change(screen.getByTestId('preview-toggle-note-description'), {
-      target: { value: 'wip' },
-    });
-    fireEvent.change(screen.getByTestId('preview-toggle-note-description'), {
-      target: { value: 'old note' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
-    await screen.findByText(/NOT saved/);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
-    expect(confirmSpy).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(screen.queryByTestId('preview-toggle-note-description')).toBeNull()
-    );
     expect(loadCallCount).toBe(2);
   });
 });

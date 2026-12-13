@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-27: 2026-10-27
+// @maintained-by-ai 2026-12-12
 // Regression lock for bug-ct-sessions-settlements-409-recovery-loop-and-no-reload-button
 // (settlements twin of Sessions.conflict-reload.test.jsx): the 9cee7bfa2
 // close-consumes-stale machinery and the ee4f9f177 one-click "Reload list"
@@ -9,6 +9,14 @@
 // the one-click recovery. NOTE: the settlements route publishes no
 // `settlements-list-*` SSE broadcast, so there is no skipped-while-editing leg
 // here — the rejected save is the staleness signal.
+//
+// Scope trim (2026-12-12): the "Reload list" button lane (dirty/clean drafts,
+// the discard confirm, and the post-recovery re-apply ladder) is pinned in
+// Settlements.reload-discard-confirm.test.jsx (same harness); the verbatim 409
+// banner copy + the console census are pinned end-to-end (real service) in
+// Settlements.save-error-single-log.test.jsx. This file keeps only the legs
+// unique to it: close-after-409 refresh consumption, the copy-only banner gate
+// for non-conflict errors, and the no-redundant-fetch gate.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Settlements from './Settlements';
@@ -59,7 +67,7 @@ const openEditor = async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Edit settlement: Ironhaven' }));
 };
 
-describe('Settlements 409-recovery: close refreshes the stale list + Reload list banner', () => {
+describe('Settlements 409-recovery: a rejected save marks the list stale; close consumes the refresh', () => {
   beforeEach(() => {
     loadCallCount = 0;
     saveCallCount = 0;
@@ -71,8 +79,6 @@ describe('Settlements 409-recovery: close refreshes the stale list + Reload list
     });
   });
   afterEach(() => {
-    // Console warn/error spies are per-test: restore so flagged-409 (warn)
-    // and non-conflict (error) lanes never bleed across boundaries.
     vi.restoreAllMocks();
   });
 
@@ -90,7 +96,7 @@ describe('Settlements 409-recovery: close refreshes the stale list + Reload list
 
     // Draft + banner preserved, nothing re-fetched while the modal is open.
     const banner = await screen.findByText(/NOT saved/);
-    expect(banner).toBeInTheDocument();
+    expect(banner).toHaveTextContent(CONFLICT_MESSAGE);
     expect(screen.getByTestId('preview-toggle-settlement-notes')).toBeInTheDocument();
     expect(loadCallCount).toBe(1);
 
@@ -109,61 +115,12 @@ describe('Settlements 409-recovery: close refreshes the stale list + Reload list
     expect(loadCallCount).toBe(2);
   });
 
-  it('conflict banner carries a Reload list action — one click closes + refetches so the reopen seeds the fresh row', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    // Service errors from a 409 carry { conflict: true } (server conflict body).
-    saveSettlementImpl = async () => {
-      throw Object.assign(new Error(CONFLICT_MESSAGE), { conflict: true });
-    };
-    const { findByText } = renderSettlements();
-    await findByText('Ironhaven');
-    expect(loadCallCount).toBe(1);
-
-    await openEditor();
-    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
-
-    // Banner copy is unchanged and now offers the one-click recovery.
-    const banner = await screen.findByText(/NOT saved/);
-    expect(banner).toHaveTextContent(CONFLICT_MESSAGE);
-    const reloadButton = screen.getByRole('button', { name: 'Reload list' });
-    // Nothing re-fetched while the editor stays open on the refusal.
-    expect(loadCallCount).toBe(1);
-    // improve 2026-10-27-J: rejected edit stays amber AND silent here — the
-    // service layer owns the single "Concurrent-edit conflict saving …" warn
-    // (asserted in settlementsService.test.js); hook/component layers no
-    // longer duplicate it.
-    expect(warnSpy).not.toHaveBeenCalled();
-    expect(errorSpy).not.toHaveBeenCalled();
-
-    // What the other tab persisted — the refetch below will surface it.
-    settlementsFixture = [{ name: 'Ironhaven', size: 'town', notes: 'other-tab notes', updatedAt: 2 }];
-    fireEvent.click(reloadButton);
-
-    // ONE click = the full sanctioned recovery: editor closed AND the stale
-    // list refresh consumed (the 9cee7bfa2 close path, no extra steps).
-    await waitFor(() =>
-      expect(screen.queryByTestId('preview-toggle-settlement-notes')).toBeNull()
-    );
-    await waitFor(() => expect(loadCallCount).toBe(2));
-
-    // Reopen seeds the FRESH row/stamp — re-applying the edit now saves 200.
-    saveSettlementImpl = async () => ({ success: true });
-    await openEditor();
-    expect(screen.getByTestId('preview-toggle-settlement-notes').value).toBe('other-tab notes');
-    fireEvent.click(screen.getByRole('button', { name: /^save$/i }));
-    await waitFor(() =>
-      expect(screen.queryByTestId('preview-toggle-settlement-notes')).toBeNull()
-    );
-    expect(saveCallCount).toBe(2);
-  });
-
-  it('non-conflict save errors render the old copy-only banner (no Reload list)', async () => {
+  it('non-conflict save errors render the copy-only banner — no Reload list action', async () => {
+    // A generic (non-transport, non-conflict) server error passes its own copy
+    // through to the strip and must NOT offer the conflict-only recovery.
     saveSettlementImpl = async () => {
       throw new Error('An error saving settlement');
     };
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { findByText } = renderSettlements();
     await findByText('Ironhaven');
 
@@ -172,12 +129,6 @@ describe('Settlements 409-recovery: close refreshes the stale list + Reload list
 
     expect(await screen.findByText(/An error saving settlement/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reload list' })).not.toBeInTheDocument();
-    // improve 2026-12-05 run AV: the component catch logs NOTHING —
-    // settlementsService owns the single red "Error saving settlement:" line
-    // (service mocked here; end-to-end census pinned in
-    // Settlements.save-error-single-log.test.jsx). Warn channel untouched.
-    expect(errorSpy).not.toHaveBeenCalled();
-    expect(warnSpy).not.toHaveBeenCalled();
   });
 
   it('does NOT add redundant fetches on a clean close or after a successful save', async () => {

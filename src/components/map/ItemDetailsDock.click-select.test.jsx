@@ -1,28 +1,33 @@
-// @maintained-by-ai 2026-10-25
+// @maintained-by-ai 2026-12-12
 // ─── Lane: placed-item CLICK-select → visible delete dock ────────────────────
 // OWNED here — the click-to-select affordance lane (backlog 2026-10-25:
 // token delete was contextmenu-only), end to end through the real Map:
 //   - GM (localhost): left-click (press + click at the same cell/px — the
 //     real-browser shape where pointer capture retargets the click to the svg
-//     root) selects the item and surfaces ItemDetailsDock: a NORMAL DOM button
-//     whose accessible name is `Delete "<item name>"`. The SVG context menu
-//     does NOT open on this lane.
-//   - the dock's Delete fires the SAME named-confirm seam as the context menu
-//     (in-app role=dialog modal since backlog 2026-11-01 AZ2) + persistence
-//     contextmenu lane (accept → item gone from placedItems AND the autosave
-//     PUT payload; cancel → inert: item stays, no payload drops it).
+//     root) selects the item and surfaces ItemDetailsDock: a modeless
+//     labelled DOM dock whose Delete is a NORMAL DOM button named
+//     `Delete "<item name>"`. The dock is never in the [role="dialog"] tier
+//     and the SVG context menu does NOT open on this lane.
+//   - the dock's Delete arms the SAME named-confirm seam the context menu
+//     uses (in-app DeleteFromMapModal since backlog 2026-11-01 AZ2): accept
+//     removes the item, unmounts the derived dock, and the autosave PUT
+//     payload carries the filtered placedItems; cancel is inert (item + dock
+//     stay, selection untouched).
 //   - the dock is derived: click on empty canvas deselects and the dock
 //     unmounts (no stale control); a drag (click lands on a different cell)
 //     never selects; right-click keeps the byte-identical SVG menu lane with
 //     NO dock.
 //
 // NOT OWNED — cited to owner lanes:
-//   confirm wording bytes + label fallback + selection-clear seam → hooks/usePlacedItems.test.js (#909)
-//   contextmenu label census + dispatch                     → ItemContextMenu.test.jsx (#918)
-//   contextmenu open/anchor/swap/close wiring               → Map-context-menus.test.jsx
-//   right-click payload bytes + defaultPrevented            → PlacedItems-event-handlers.test.jsx
-//   end-to-end contextmenu delete + LAN no-affordance       → PlacedItems.delete.test.jsx
-//   autosave debounce mechanics                             → hooks/useMapLoader.test.js
+//   confirm wording bytes + label fallback + arm wiring (named AND unnamed)
+//                                                            → hooks/usePlacedItems.test.js (#909)
+//   seam-level accept/cancel persistence (payload filter, flat-doc trap,
+//   no native confirm) + LAN no-affordance contextmenu lane → PlacedItems.delete.test.jsx
+//   dialog copy/aria + Cancel/Confirm routing                → DeleteFromMapModal.test.jsx
+//   contextmenu label census + dispatch                      → ItemContextMenu.test.jsx (#918)
+//   contextmenu open/anchor/swap/close wiring                → Map-context-menus.test.jsx
+//   right-click payload bytes + defaultPrevented             → PlacedItems-event-handlers.test.jsx
+//   autosave debounce mechanics                              → hooks/useMapLoader.test.js
 import { render, fireEvent, act, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Map from './Map.jsx';
@@ -249,6 +254,8 @@ describe('placed-item click-select → visible delete dock', () => {
             placedItems: [npcToken],
         });
         mapsService.saveMapData.mockResolvedValue({});
+        // Selection must never ask a NATIVE confirm; the spy returning true
+        // would silently proceed, so the not.toHaveBeenCalled pin is the point.
         confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
     });
 
@@ -256,59 +263,34 @@ describe('placed-item click-select → visible delete dock', () => {
         confirmSpy.mockRestore();
     });
 
-    it('GM: click-select surfaces the dock (DOM button named Delete "<name>") and NOT the svg context menu', async () => {
+    it('GM: click-select surfaces the modeless labelled dock — a normal DOM Delete button, never the dialog tier, never the svg menu', async () => {
         const { container } = await act(async () => renderMap());
         await settleAutosave();
         expect(screen.queryByRole('button', { name: 'Delete "QA Marta"' })).not.toBeInTheDocument();
 
         await clickToken(container);
 
-        const btn = deleteDockButton();
-        expect(btn.tagName).toBe('BUTTON');
-        expect(container.querySelector('.item-details-dock')).toBeInTheDocument();
+        const dock = container.querySelector('.item-details-dock');
+        expect(dock).toBeInTheDocument();
+        // Modeless labelled dock (backlog 2026-11-13 CF: it used to carry
+        // role="dialog" and got announced as modal): complementary + aria-label,
+        // never aria-modal, never in the [role="dialog"] tier.
+        expect(dock).toHaveAttribute('role', 'complementary');
+        expect(dock).not.toHaveAttribute('aria-modal');
         // Named token: plain name everywhere, no coord suffix.
-        expect(container.querySelector('.item-details-dock')).toHaveAttribute('aria-label', 'Selected item: QA Marta');
-        expect(container.querySelector('.item-details-dock-name').textContent).toBe('QA Marta');
+        expect(dock).toHaveAttribute('aria-label', 'Selected item: QA Marta');
+        expect(dock.querySelector('.item-details-dock-name').textContent).toBe('QA Marta');
+        // The Delete affordance is a NORMAL DOM button, not an svg/ARIA facade.
+        expect(deleteDockButton().tagName).toBe('BUTTON');
         // click lane never opens the right-click menu
         expect(container.querySelectorAll('.item-context-menu')).toHaveLength(0);
-        // confirm not yet asked — selection alone is inert
+        // ...and selection alone is inert: no dialog tier, no confirm of any kind.
+        expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(0);
+        expect(screen.queryByRole('dialog')).toBeNull();
         expect(confirmSpy).not.toHaveBeenCalled();
     });
 
-    it('GM: dock is a modeless labelled dock — role="complementary" + name, and it is NEVER in the [role="dialog"] tier', async () => {
-        // Backlog 2026-11-13 CF: the dock used to carry role="dialog", so a
-        // [role="dialog"] probe resolved it (or matched 2 when the real
-        // confirm opened) and screen readers announced a modeless panel as
-        // modal. It now mirrors the labelled-dock pattern (complementary +
-        // aria-label), keeping the `Selected item: <label>` name.
-        const { container } = await act(async () => renderMap());
-        await settleAutosave();
-        await clickToken(container);
-
-        const dock = container.querySelector('.item-details-dock');
-        expect(dock).toHaveAttribute('role', 'complementary');
-        expect(dock).toHaveAttribute('aria-label', 'Selected item: QA Marta');
-        expect(dock).not.toHaveAttribute('aria-modal');
-        // Dock open, no confirm modal → nothing at all in the dialog tier.
-        expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(0);
-        expect(screen.queryByRole('dialog')).toBeNull();
-
-        // Dock Delete → the shared DeleteFromMapModal is the EXACTLY ONE
-        // [role="dialog"] element even while the dock stays mounted behind it.
-        await act(async () => { fireEvent.click(deleteDockButton()); });
-        const dialogs = container.querySelectorAll('[role="dialog"]');
-        expect(dialogs).toHaveLength(1);
-        expect(dialogs[0]).toHaveAttribute('aria-modal', 'true');
-        expect(dialogs[0]).toHaveTextContent('Delete "QA Marta" from the map?');
-        expect(container.querySelector('.item-details-dock')).toBeInTheDocument();
-
-        await act(async () => {
-            fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-        });
-        expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(0);
-    });
-
-    it('GM: dock Delete opens the SAME named in-app dialog; accept removes the item and persists the filtered array', async () => {
+    it('GM: dock Delete opens the named in-app dialog as the ONLY [role=dialog]; accept removes the item, unmounts the dock, and persists the filtered array', async () => {
         const { container } = await act(async () => renderMap());
         await settleAutosave();
         await clickToken(container);
@@ -317,7 +299,13 @@ describe('placed-item click-select → visible delete dock', () => {
 
         const dialog = screen.getByRole('dialog', { name: 'Delete from Map' });
         expect(dialog).toHaveTextContent('Delete "QA Marta" from the map?');
-        expect(confirmSpy).not.toHaveBeenCalled();
+        // The shared DeleteFromMapModal is the EXACTLY ONE [role="dialog"]
+        // element even while the dock stays mounted behind it.
+        const dialogs = container.querySelectorAll('[role="dialog"]');
+        expect(dialogs).toHaveLength(1);
+        expect(dialogs[0]).toHaveAttribute('aria-modal', 'true');
+        expect(container.querySelector('.item-details-dock')).toBeInTheDocument();
+
         await act(async () => {
             fireEvent.click(screen.getByRole('button', { name: 'Yes, Delete' }));
         });
@@ -327,13 +315,11 @@ describe('placed-item click-select → visible delete dock', () => {
         expect(container.querySelector('.item-details-dock')).not.toBeInTheDocument();
 
         await settleAutosave();
-        expect(mapsService.saveMapData).toHaveBeenCalled();
         const lastPayload = mapsService.saveMapData.mock.calls.at(-1)[2];
         expect(lastPayload.placedItems).toEqual([]);
-        expect(lastPayload.map).toBeUndefined();
     });
 
-    it('GM: canceling the dock Delete is inert — item and dock stay, every persisted payload keeps the token', async () => {
+    it('GM: canceling the dock Delete is inert — dialog closes, item and dock stay', async () => {
         const { container } = await act(async () => renderMap());
         await settleAutosave();
         await clickToken(container);
@@ -346,19 +332,15 @@ describe('placed-item click-select → visible delete dock', () => {
         });
 
         expect(screen.queryByRole('dialog', { name: 'Delete from Map' })).not.toBeInTheDocument();
-        expect(confirmSpy).not.toHaveBeenCalled();
         expect(container.querySelectorAll('g.npc-group')).toHaveLength(1);
+        // Cancel must not deselect — the derived dock stays mounted.
         expect(container.querySelector('.item-details-dock')).toBeInTheDocument();
-        await settleAutosave();
-        mapsService.saveMapData.mock.calls.forEach(([, , payload]) =>
-            expect(payload.placedItems).toEqual([expect.objectContaining({ id: 'npc-qa' })])
-        );
     });
 
-    it('GM: palette-default NPC (name "NPC") is cell-anchored in dock text, both aria-labels, and the dialog', async () => {
+    it('GM: palette-default NPC (name "NPC") is cell-anchored in the dock label and both aria names', async () => {
         // Backlog 2026-10-25 pm: every unnamed palette token read "NPC" —
         // ambiguous with several on one map. Unnamed + numeric cell ⇒ `NPC (x,y)`
-        // through the ONE placedItemLabel source (dock name, both arias, dialog).
+        // through the ONE placedItemLabel source (dock name, dock aria, button name).
         mapsService.loadMapData.mockResolvedValue({
             players: [],
             walls: [],
@@ -374,12 +356,7 @@ describe('placed-item click-select → visible delete dock', () => {
         const dock = container.querySelector('.item-details-dock');
         expect(dock).toHaveAttribute('aria-label', 'Selected item: NPC (5,5)');
         expect(dock.querySelector('.item-details-dock-name').textContent).toBe('NPC (5,5)');
-        const btn = screen.getByRole('button', { name: 'Delete "NPC (5,5)"' });
-        expect(btn).toBeInTheDocument();
-
-        await act(async () => { fireEvent.click(btn); });
-        expect(screen.getByRole('dialog', { name: 'Delete from Map' }))
-            .toHaveTextContent('Delete "NPC (5,5)" from the map?');
+        expect(screen.getByRole('button', { name: 'Delete "NPC (5,5)"' })).toBeInTheDocument();
     });
 
     it('GM: click on empty canvas deselects — the dock unmounts, no stale control', async () => {
@@ -409,7 +386,6 @@ describe('placed-item click-select → visible delete dock', () => {
         });
 
         expect(container.querySelector('.item-details-dock')).not.toBeInTheDocument();
-        expect(confirmSpy).not.toHaveBeenCalled();
     });
 
     it('GM: right-click lane unchanged — svg menu opens, dock stays hidden', async () => {
@@ -422,7 +398,7 @@ describe('placed-item click-select → visible delete dock', () => {
         expect(screen.queryByRole('button', { name: 'Delete "QA Marta"' })).not.toBeInTheDocument();
     });
 
-    it('LAN player: no click-select affordance — no hit-area, no dock on click', async () => {
+    it('LAN player: no click-select affordance — no hit-area, no dock on click, no PUT', async () => {
         const { container } = await act(async () => renderMap({ isLocalhost: false }));
         await settleAutosave();
 

@@ -1,22 +1,25 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // FS-010: Superiority Dice SHORT-rest restore lane (restRules-shortRest.js
-// addFighterResourceUpdates). Mechanism: 'superiorityDice' is in
-// SHORT_REST_RESOURCES (generic null re-arm) and addFighterResourceUpdates
-// overwrites that null with the holder's ACTUAL max as a numeric byte —
-// UNGATED (it runs at :440, before the skipAutoRecovery gate at :453), so
-// the ShortRestModal lane (skipAutoRecovery:true) still performs the write.
-// The bug being pinned: restoring null armed the consumers' `?? 4` phantom
-// pool (2024 disk table Battle Master lv18 = 6; pure Superior Technique
-// style fighters get exactly 1; holders of nothing keep the null re-arm).
-// LR contrast: LONG_REST_RESOURCES null-re-arms the same key — the generic
-// lane, no numeric overwrite there. Max-COUNT computation is owned by
-// computeSuperiorityDiceMax (trackedResources) and die stride/actionType by
-// maneuvers tests — this lane pins only the batch byte at a short rest.
+// addFighterResourceUpdates). Mechanism: 'superiorityDice' is registered in
+// SHORT_REST_RESOURCES, so the generic loop pre-sets it to null; then
+// addFighterResourceUpdates OVERWRITES that null with the holder's ACTUAL max
+// as a numeric byte — UNGATED: it runs before the skipAutoRecovery gate, so
+// both the default lane and the ShortRestModal lane (skipAutoRecovery:true)
+// perform the write. The regression pinned: restoring null for a holder
+// re-arms a phantom pool below the real max (historically the consumers'
+// `?? 4` fallback; the 2024 disk table Battle Master lv18 = 6, a pure
+// Superior Technique fighter gets exactly 1, holders of nothing keep the null
+// re-arm). Both ruleset shapes are pinned: rules:'2024' exercises the disk-
+// field path, rules:'5e' the tier fallback — the lane itself never branches
+// on rules. Ownership boundary: the MAX-COUNT computation is pinned by
+// trackedResources.test.js (computeSuperiorityDiceMax) and the
+// LONG_REST_RESOURCES null re-arm by restRules-longRest.test.js's
+// every-registered-key census; die stride/actionType by maneuvers tests. This
+// file pins only the short-rest BATCH BYTE.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { applyShortRest } from './restRules.js'
-import { SHORT_REST_RESOURCES, LONG_REST_RESOURCES } from './restRules-constants.js'
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     deleteRuntimeKey: vi.fn(),
@@ -76,12 +79,13 @@ const fighterTable = JSON.parse(
 ).find(c => c.name === 'Fighter')
 const lv18 = fighterTable.class_levels.find(cl => cl.level === 18)
 
-function makeFighter(cls) {
+function makeFighter(cls, rules) {
   return {
     name: FIGHTER,
     hitPoints: MAX_HP,
     level: 18,
     proficiency: 6,
+    rules,
     class: cls,
     abilities: [{ name: 'Strength', bonus: 3 }],
   }
@@ -96,55 +100,66 @@ function battleMaster2024() {
   }
 }
 
-function batchUpdates() {
+// The rest is ONE atomic setRuntimeBatch for this character in this campaign;
+// the superiority byte rides alongside the HP write.
+function singleBatch() {
   expect(setRuntimeBatch).toHaveBeenCalledTimes(1)
-  return vi.mocked(setRuntimeBatch).mock.calls[0][1]
+  const [name, updates, campaign] = vi.mocked(setRuntimeBatch).mock.calls[0]
+  expect(name).toBe(FIGHTER)
+  expect(campaign).toBe(CAMPAIGN)
+  return updates
 }
 
 describe('FS-010 applyShortRest — superiority dice restore lane', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    // vitest-4 re-seed: keep the undefined/empty defaults after clearing.
+    // vitest-4 re-seed: clearAllMocks RETAINS implementations — re-pin the
+    // undefined/empty store defaults after clearing.
     vi.mocked(getRuntimeValue).mockReturnValue(undefined)
     vi.mocked(getAllStoreKeys).mockReturnValue([])
   })
 
-  it('disk canon + registry membership: numeric overwrite of a registered null re-arm', () => {
-    expect(fighterTable.majors.map(m => m.name)).toContain('Battle Master')
-    expect(Number.isInteger(lv18.superiority_dice)).toBe(true)
-    // The table max exceeds the consumers' `?? 4` phantom fallback — a null
-    // write here is a real desync, which is exactly what FS-010 fixed.
-    expect(lv18.superiority_dice).toBeGreaterThan(4)
-
-    const styles = JSON.parse(
-      readFileSync(resolve(process.cwd(), 'public/data/fighting-styles.json'), 'utf8')
-    )
-    expect(styles.map(s => s.name)).toContain('Superior Technique')
-
-    // SR: the key IS in the generic null re-arm — addFighterResourceUpdates
-    // must run AFTER that loop and win with the numeric max, on both lanes.
-    expect(SHORT_REST_RESOURCES).toContain('superiorityDice')
-    // LR contrast: long rest re-arms via the same generic null lane.
-    expect(LONG_REST_RESOURCES).toContain('superiorityDice')
-  })
-
   it.each([
-    ['Battle Master lv18 (disk table max) — ungated default lane', undefined, battleMaster2024(), lv18.superiority_dice],
-    ['Battle Master lv18 (disk table max) — modal lane skipAutoRecovery:true still restores (ungated)', { skipAutoRecovery: true }, battleMaster2024(), lv18.superiority_dice],
-    ['5e Battle Master lv18 without class_levels dice — tier max 6, never the ??4 phantom', { skipAutoRecovery: true }, { name: 'Fighter', major: { name: 'Battle Master' }, class_levels: [] }, 6],
-    ['pure Superior Technique fighter (Champion) — exactly 1', { skipAutoRecovery: true }, { name: 'Fighter', subclass: { name: 'Champion' }, fightingStyles: ['Superior Technique'], class_levels: [{ level: 18, second_wind: 1 }] }, 1],
-    ['branch bait: Champion without the style — nothing to restore, registry null re-arm survives', { skipAutoRecovery: true }, { name: 'Fighter', subclass: { name: 'Champion' }, fightingStyles: ['Defense'], class_levels: [{ level: 18, second_wind: 1 }] }, null],
-  ])('%s', async (_desc, options, cls, want) => {
-    await applyShortRest(makeFighter(cls), CAMPAIGN, options)
+    {
+      desc: 'Battle Master lv18 — 2024 disk-field max, ungated default lane',
+      options: undefined,
+      rules: '2024',
+      cls: battleMaster2024(),
+      want: lv18.superiority_dice,
+    },
+    {
+      desc: 'Battle Master lv18 — modal lane (skipAutoRecovery:true) still restores (ungated)',
+      options: { skipAutoRecovery: true },
+      rules: '2024',
+      cls: battleMaster2024(),
+      want: lv18.superiority_dice,
+    },
+    {
+      desc: '5e Battle Master lv18 — class_levels carry no dice field, tier max 6 is written',
+      options: { skipAutoRecovery: true },
+      rules: '5e',
+      cls: { name: 'Fighter', major: { name: 'Battle Master' }, class_levels: [{ level: 18 }] },
+      want: 6,
+    },
+    {
+      desc: 'pure Superior Technique fighter (Champion) — exactly 1',
+      options: { skipAutoRecovery: true },
+      rules: '5e',
+      cls: { name: 'Fighter', subclass: { name: 'Champion' }, fightingStyles: ['Superior Technique'], class_levels: [{ level: 18, second_wind: 1 }] },
+      want: 1,
+    },
+    {
+      desc: 'branch bait: Champion without the style — nothing to restore, registry null re-arm survives',
+      options: { skipAutoRecovery: true },
+      rules: '5e',
+      cls: { name: 'Fighter', subclass: { name: 'Champion' }, fightingStyles: ['Defense'], class_levels: [{ level: 18, second_wind: 1 }] },
+      want: null,
+    },
+  ])('$desc', async ({ options, rules, cls, want }) => {
+    await applyShortRest(makeFighter(cls, rules), CAMPAIGN, options)
 
-    // One atomic batch; the superiority byte rides alongside the HP write.
-    const updates = batchUpdates()
+    const updates = singleBatch()
     expect(updates.currentHitPoints).toBe(MAX_HP)
     expect(updates.superiorityDice).toBe(want)
-    expect(setRuntimeBatch).toHaveBeenCalledWith(
-      FIGHTER,
-      expect.objectContaining({ superiorityDice: want }),
-      CAMPAIGN,
-    )
   })
 })

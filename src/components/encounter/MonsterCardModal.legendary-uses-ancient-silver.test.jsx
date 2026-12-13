@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-11
 // MA-0250 regression: Ancient Silver Dragon legendary header was display-only
 // prose ("Legendary Action Uses: 3 (4 in Lair)" with NO `uses` field) —
 // legendaryHeaderAction() returned null, the card rendered the UNGATED branch
@@ -6,26 +6,30 @@
 // 2× hp_change) with zero refusals and monsterLegendaryUses never created;
 // Chill/Pounce prose children were inert (MA-0163 family). Fix mirrors the
 // MA-0227 (ancient green) + MA-0238 (ancient red) DATA-only shape, all
-// children authored in the SAME pass (MA-0164 silent-burn): header uses:3
-// with the "4 in Lair" advisory annotated into description (byte-identical to
-// the verified green/red/adult-red headers); Chill gets the damageless
-// CONDITION save seam (Hold Monster: DC 23 = 8 + CHA 8 + PB 7 from the
-// dragon's own Spellcasting row, WIS per spells.json BOTH paths,
-// dc_success none per app 5e dc.dc_success — PARALYZED is the canonical
-// condition per spells.json both paths + row text, not charmed; MA-0233
-// Fog Charm shape); Cold Gale keeps its numeric/gated fields untouched
-// (auto-gated once the header lands); Pounce gets delegates_to:"Rend"
-// (MA-0220/0022 seam; byte-identical pounce sibling prose).
-// MA-0252 amended Cold Gale save_effect ONLY (push clause appended,
+// children authored in the SAME pass (MA-0164 silent-burn): header uses:3;
+// Chill gets the damageless CONDITION save seam (Hold Monster: DC 23 = 8 +
+// CHA 8 + PB 7 from the dragon's own Spellcasting row, WIS per spells.json
+// BOTH paths, dc_success none — PARALYZED canonical per spells.json both
+// paths + row text, not charmed; MA-0233 Fog Charm shape); Cold Gale keeps
+// its numeric/gated fields untouched (auto-gated once the header lands);
+// Pounce gets delegates_to:"Rend" (MA-0220/0022 seam).
+// MA-0252 amended Cold Gale save_effect ONLY (30-ft push clause appended,
 // byte-mirroring the MA-0138 verified adult silver row): parsePushFeetClause
-// returned null before, pushFeet never reached the picker, and the MA-0138
-// grantPushOnlyClause fail-only grant stayed inert (live-verified 18 Cold,
-// zero push te). Owner legs kept: Chill paralyzed extraction echo + the
-// Cold Gale 30-ft push fingerprint (parse + adult byte-parity + picker ctx).
+// returned null before, pushFeet never reached the picker, and the fail-only
+// grant stayed inert.
+// 2026-12-11 data-hygiene re-pin (owner commits b6fbb95eb/904314a00/
+// c8e8ee73c stripped internal authoring labels from rendered monster prose):
+// the header description's "(advisory — …)" label and Pounce's "(movement
+// advisory — … no movement-distance consumer)" label are gone; the RULES
+// meaning survives verbatim ("In its lair the dragon has 4 uses", "(GM moves
+// the token)"). Pins re-set byte-exact to the surviving disk strings (Chill's
+// description fragments upgraded to the byte-exact row) so any future
+// meaning-losing strip fails here; both cross-monster loops re-verified
+// against current disk bytes (green/red/adult-red headers and
+// green/gold/brass/red Pounce rows all byte-identical to silver's).
 // Generic counter/latch/exhausted/own-turn/refusal-log/regain legs live with
-// their owners: services/encounters/monsterLegendaryUses.test.js (:99/:124/
-// :155/:164/:216) and encounter/MonsterCardModal.legendary-uses.test.jsx —
-// not re-asserted here.
+// their owners: services/encounters/monsterLegendaryUses.test.js and
+// encounter/MonsterCardModal.legendary-uses.test.jsx — not re-asserted here.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -121,16 +125,18 @@ const spellcastingRow = () => silver().actions.find(a => a.name === 'Spellcastin
 const holdMonster5e = () => spells5e.find(s => s.name === 'Hold Monster');
 const holdMonster2024 = () => spells2024.find(s => s.name === 'Hold Monster');
 
-// MA-0250 data lock: header carries numeric uses:3 ("4 in Lair" advisory
-// stays advisory text, MA-0217/0070 shape, byte-identical to the verified
-// ancient-green/ancient-red/adult-red headers) and no prose child is a
+// MA-0250 data lock: header carries numeric uses:3 with the lair 4-use rule
+// surviving as prose (byte-exact pin, MA-0217/0070 shape; byte-identical to
+// the ancient-green/ancient-red/adult-red headers) and no prose child is a
 // silent-burn chip (MA-0164).
 describe('MA-0250 monsters.json data: legendary header uses:3 + prose children resolve', () => {
-  it('header authors uses:3 with lair advisory; every prose child resolves a mechanic', () => {
+  it('header authors uses:3 with the lair rule in prose; every prose child resolves a mechanic', () => {
     const header = row('Legendary Action Uses: 3 (4 in Lair)');
     expect(header.uses).toBe(3);
     expect(legendaryHeaderAction(silver())).toBe(legendary()[0]);
-    expect(header.description).toMatch(/4 uses \(advisory/);
+    // Byte-exact surviving directive: the lair 4-use rule and the regain rule
+    // are pinned whole — a future meaning-losing strip fails here.
+    expect(header.description).toBe("Immediately after another creature's turn, the dragon can expend a use to take one of the following actions. The dragon regains all expended uses at the start of each of its turns. In its lair the dragon has 4 uses.");
     for (const name of ['Ancient Green Dragon', 'Ancient Red Dragon', 'Adult Red Dragon']) {
       expect(header.description).toBe(monstersData.find(m => m.name === name).legendary_actions[0].description);
     }
@@ -155,9 +161,11 @@ describe('MA-0250 monsters.json data: Chill condition-save seam (Hold Monster)',
     expect(chill.dc_success).toBe('none');
     expect(chill.attack_bonus).toBeUndefined();
     expect(chill.damage_dice_primary).toBeUndefined();
-    expect(chill.description).toMatch(/uses Spellcasting to cast <em>Hold Monster<\/em>/);
-    expect(chill.description).toMatch(/DC 23 Wisdom saving throw/);
-    expect(chill.description).toMatch(/Paralyzed condition/);
+    // Byte-exact row prose: pins the surviving directives — undead immunity,
+    // concentration cadence, "no damage" rule, GM-enforced register and the
+    // turn-latch clause the cooldown seam depends on — a meaning-losing
+    // strip fails here.
+    expect(chill.description).toBe("The dragon uses Spellcasting to cast <em>Hold Monster</em>. One creature it can see within 90 feet must succeed on a DC 23 Wisdom saving throw or have the Paralyzed condition for the duration (concentration, up to 1 minute); the spell has no effect on undead. No damage — a successful save has no effect. The target repeats the Wisdom save at the end of each of its turns, ending the spell on itself on a success (repeat-save cadence and concentration expiry are GM-enforced). The dragon can't take this action again until the start of its next turn.");
     expect(chill.save_effect).toMatch(/paralyzed condition/);
     expect(chill.save_effect).not.toMatch(/half/i);
     const fogCharm = monstersData.find(m => m.name === 'Adult Green Dragon').lair_actions.find(a => a.name === 'Fog Charm');
@@ -204,7 +212,7 @@ describe('MA-0250 monsters.json data: Pounce delegates to Rend', () => {
   it('delegates_to Rend (+17 / 2d8 + 10 Slashing + 2d8 Cold), byte-identical to verified ancient siblings', () => {
     const pounce = row('Pounce');
     expect(pounce.delegates_to).toBe('Rend');
-    expect(pounce.description).toBe('The dragon moves up to half its Speed (movement advisory — GM moves the token; no movement-distance consumer), and it makes one Rend attack.');
+    expect(pounce.description).toBe('The dragon moves up to half its Speed (GM moves the token), and it makes one Rend attack.');
     expect(pounce.attack_bonus).toBeUndefined();
     expect(pounce.save_dc).toBeUndefined();
     for (const name of ['Ancient Green Dragon', 'Ancient Gold Dragon', 'Ancient Brass Dragon', 'Ancient Red Dragon']) {

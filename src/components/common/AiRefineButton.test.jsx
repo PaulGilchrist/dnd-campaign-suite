@@ -1,7 +1,11 @@
-// @maintained-by-ai 2026-10-30
+// @maintained-by-ai 2026-12-12
 // Campaign-authoring Phase 6 — the AI button on an object: instruction →
 // replacement lands in the CALLER's form state (never saved here), errors
 // surface inline, and a closed prompt clears state.
+// Coverage deliberately lives elsewhere (do NOT duplicate here):
+//   • AiInstructionModal.stacked-escape.test.jsx — Escape/×/busy shell lanes
+//   • proposedNoChange.test.js — the echo predicate (stamps, nesting, drops)
+//   • NPCFormModal / SessionPlannerModal .ai-refine tests — host payload projection
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
@@ -24,25 +28,30 @@ beforeEach(() => {
 });
 
 describe('AiRefineButton', () => {
-    it('collapsed until opened, then proposes into the editor form on success', async () => {
+    it('collapsed until opened; a changed proposal lands in the caller form and collapses again', async () => {
         const onReplaced = vi.fn();
         render(<AiRefineButton campaignName="c" kind="npc" entity={{ name: 'Oldhem' }} onReplaced={onReplaced} />);
         expect(screen.queryByPlaceholderText(/what should change/i)).toBeNull();
+        expect(screen.queryByRole('dialog')).toBeNull();
 
         fireEvent.click(screen.getByRole('button', { name: /refine with AI/i }));
         fireEvent.change(screen.getByPlaceholderText(/what should change/i), { target: { value: 'make him a cult spy' } });
         refineEntity.mockResolvedValue({ ok: true, replacement: { name: 'Oldhem', secrets: 'Cult spy' } });
         fireEvent.click(screen.getByRole('button', { name: /apply to form/i }));
 
-        await waitFor(() => expect(refineEntity).toHaveBeenCalledWith({
+        await waitFor(() => {
+            expect(onReplaced).toHaveBeenCalledWith({ name: 'Oldhem', secrets: 'Cult spy' });
+            // Applied → collapsed again: modal gone, trigger back, no echo hint.
+            expect(screen.queryByRole('dialog')).toBeNull();
+        });
+        expect(refineEntity).toHaveBeenCalledWith({
             campaignName: 'c', kind: 'npc', entity: { name: 'Oldhem' }, instruction: 'make him a cult spy',
-        }));
-        expect(onReplaced).toHaveBeenCalledWith({ name: 'Oldhem', secrets: 'Cult spy' });
-        // Applied → collapsed again, ready for the next pass.
+        });
         expect(screen.getByRole('button', { name: /refine with AI/i })).toBeTruthy();
+        expect(screen.queryByRole('status')).toBeNull();
     });
 
-    it('keeps the prompt open with joined server errors on failure', async () => {
+    it('failure keeps the prompt open with the joined server errors in one alert', async () => {
         const onReplaced = vi.fn();
         refineEntity.mockResolvedValue({ ok: false, errors: ['attitude must be one of', 'name is required'] });
         render(<AiRefineButton campaignName="c" kind="npc" entity={{ name: 'X' }} onReplaced={onReplaced} />);
@@ -53,6 +62,8 @@ describe('AiRefineButton', () => {
         const alert = await screen.findByRole('alert');
         expect(alert.textContent).toContain('attitude must be one of');
         expect(alert.textContent).toContain('name is required');
+        // The prompt stays open for a re-ask; nothing reached the caller.
+        expect(screen.getByRole('dialog')).toBeTruthy();
         expect(onReplaced).not.toHaveBeenCalled();
     });
 
@@ -118,73 +129,40 @@ describe('AiRefineButton', () => {
         expect(onReplaced).not.toHaveBeenCalled();
     });
 
-    it('echo without jsonSchema in aiConfig shows the base sentence only', async () => {
-        runtime.aiConfig = { mode: 'suggest' };
-        const { status } = await echoAsk();
-        expect(status.textContent).toMatch(/model proposed no changes/i);
-        expect(status.textContent).not.toMatch(/Decoding/i);
-    });
-
-    it('echo with aiConfig absent (null) shows the base sentence only', async () => {
-        runtime.aiConfig = null;
+    it.each([
+        ['aiConfig absent (null)', null],
+        ['aiConfig without jsonSchema', { mode: 'suggest' }],
+        ['aiConfig.jsonSchema=false', { mode: 'suggest', jsonSchema: false }],
+    ])('echo with %s shows only the base sentence — no Decoding speculation', async (_label, aiConfig) => {
+        runtime.aiConfig = aiConfig;
         const { status } = await echoAsk();
         expect(status.textContent).toBe('The model proposed no changes — the form is unchanged.');
     });
 
-    it('echo with aiConfig.jsonSchema=false shows the base sentence only', async () => {
-        runtime.aiConfig = { mode: 'suggest', jsonSchema: false };
-        const { status } = await echoAsk();
-        expect(status.textContent).toBe('The model proposed no changes — the form is unchanged.');
-    });
-
-    it('applies normally (no hint) when the replacement differs in any field', async () => {
+    it('⌘/Ctrl+Enter in the instruction box applies the proposal too', async () => {
         const onReplaced = vi.fn();
-        const entity = { id: 'e1', name: 'Ambush', description: 'Few bandits', selectedMonsters: [{ index: 1, name: 'Bandit', qty: 2 }] };
-        render(<AiRefineButton campaignName="c" kind="encounter" entity={entity} onReplaced={onReplaced} />);
+        render(<AiRefineButton campaignName="c" kind="npc" entity={{ name: 'X' }} onReplaced={onReplaced} />);
         fireEvent.click(screen.getByRole('button', { name: /refine with AI/i }));
-        fireEvent.change(screen.getByPlaceholderText(/what should change/i), { target: { value: 'more guards' } });
-        refineEntity.mockResolvedValue({
-            ok: true,
-            replacement: { name: 'Ambush', description: 'Few bandits', selectedMonsters: [{ index: 1, name: 'Bandit', qty: 3 }] },
-        });
-        fireEvent.click(screen.getByRole('button', { name: /apply to form/i }));
+        const box = screen.getByPlaceholderText(/what should change/i);
+        fireEvent.change(box, { target: { value: 'sharpen it' } });
+        refineEntity.mockResolvedValue({ ok: true, replacement: { name: 'X', description: 'Keeps a ledger of the offerings' } });
+        fireEvent.keyDown(box, { key: 'Enter', metaKey: true });
 
-        await waitFor(() => expect(onReplaced).toHaveBeenCalledWith(expect.objectContaining({
-            selectedMonsters: [{ index: 1, name: 'Bandit', qty: 3 }],
-        })));
-        expect(screen.queryByRole('status')).toBeNull();
-        expect(screen.getByRole('button', { name: /refine with AI/i })).toBeTruthy();
+        await waitFor(() => expect(onReplaced).toHaveBeenCalledWith({ name: 'X', description: 'Keeps a ledger of the offerings' }));
     });
 
-    // Backlog ai-instruction-inputs-undersized: the row became a modal.
-    it('opens a dialog whose instruction surface is a ≥4-row textarea, closed by × or Escape (backdrop inert)', () => {
-        render(<AiRefineButton campaignName="c" kind="npc" entity={{ name: 'X' }} onReplaced={vi.fn()} />);
+    // Backlog ai-instruction-inputs-undersized (owner ruling): the instruction
+    // surface is a modal with a ≥4-row textarea. The dismiss lanes (×, Escape,
+    // backdrop-inert, busy lock) are pinned in AiInstructionModal.stacked-
+    // escape.test.jsx and the close cases above — only the component-specific
+    // wiring (kind-titled dialog, textarea inside it) stays here.
+    it('opens a dialog titled for the kind whose instruction surface is a ≥4-row textarea', () => {
+        render(<AiRefineButton campaignName="c" kind="quest" entity={{ id: 'q1' }} onReplaced={vi.fn()} />);
         fireEvent.click(screen.getByRole('button', { name: /refine with AI/i }));
-        const dialog = screen.getByRole('dialog', { name: /refine npc with ai/i });
+        const dialog = screen.getByRole('dialog', { name: /refine quest with AI/i });
         const box = screen.getByPlaceholderText(/what should change/i);
         expect(dialog.contains(box)).toBe(true);
         expect(box.tagName).toBe('TEXTAREA');
         expect(box.rows).toBeGreaterThanOrEqual(4);
-        // Backdrop click is inert (house modal canon).
-        fireEvent.click(document.querySelector('.ai-instruction-overlay'));
-        expect(screen.getByPlaceholderText(/what should change/i)).toBeTruthy();
-        // Escape and the named × both dismiss.
-        fireEvent.keyDown(document, { key: 'Escape' });
-        expect(screen.queryByPlaceholderText(/what should change/i)).toBeNull();
-        fireEvent.click(screen.getByRole('button', { name: /refine with AI/i }));
-        fireEvent.click(screen.getByRole('button', { name: /close ai refine/i }));
-        expect(screen.queryByRole('dialog')).toBeNull();
-    });
-
-    it('treats a proposal that drops a filled-in field as a change, not an echo', async () => {
-        const onReplaced = vi.fn();
-        render(<AiRefineButton campaignName="c" kind="quest" entity={{ id: 'q1', name: 'Lost Artifact', rewards: '500gp' }} onReplaced={onReplaced} />);
-        fireEvent.click(screen.getByRole('button', { name: /refine with AI/i }));
-        fireEvent.change(screen.getByPlaceholderText(/what should change/i), { target: { value: 'polish it' } });
-        refineEntity.mockResolvedValue({ ok: true, replacement: { name: 'Lost Artifact' } });
-        fireEvent.click(screen.getByRole('button', { name: /apply to form/i }));
-
-        await waitFor(() => expect(onReplaced).toHaveBeenCalledWith({ name: 'Lost Artifact' }));
-        expect(screen.queryByRole('status')).toBeNull();
     });
 });

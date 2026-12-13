@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // SP-026 lane: the Compelled Duel EXPIRY caller edge on executeSpellCast's damage lane
 // (execution/index.js:643/731 expireCompelledDuelOnHarmfulCast). Raw break rule (5e +
 // 2024 spells.json, identical text): "The spell ends if ... you cast a spell on an enemy
 // other than the target". Expiry seam: cast-time break at the pre-range choke point —
 // NO wall-clock: duration is concentration/combat-scoped, and checkCompelledDuelAttackExpiry
-// fires BEFORE computeRange so even an auto-miss hostile cast breaks the duel.
+// fires BEFORE computeRange so even an auto-miss hostile cast breaks the duel (pinned
+// behaviorally below: the isAutoMiss branch early-returns, so a duel-break te write on
+// that arm proves the hook ran pre-range — no mock-ordering assertion needed).
 // Body ownership split (do not duplicate here):
 //  - checkCompelledDuelAttackExpiry/endCompelledDuel guard logic + store writes:
 //    compelledDuelHandler.test.js (handler lane).
@@ -289,42 +291,45 @@ describe('executeSpellCast — SP-026 Compelled Duel expiry hook on the damage l
     computeRange.mockReturnValue({});
   });
 
-  it('breaks the caster\'s duel on a harmful spell cast at a NON-duel enemy: exact tuple, skipSync te write preserving other casters\' duels, removed log keyed to the duel target', async () => {
-    await executeSpellCast(harmfulSpell(), { targetName: 'Bandit 2' }, services('Bandit 2'));
+  it('breaks the caster\'s duel on a harmful spell cast at a NON-duel enemy — in range and out-of-range auto-miss alike: exact tuple, skipSync te write preserving other casters\' duels, removed log keyed to the duel target', async () => {
+    // Both arms cast at 'Bandit 2' (NOT the duel target 'Bandit 1'). The auto-miss arm
+    // proves the hook sits BEFORE computeRange: the isAutoMiss branch early-returns
+    // (index.js:1045), so the duel-break te write can only exist if expiry already ran.
+    const arms = [
+      ['in range', {}],
+      ['out of range (auto-miss)', { isAutoMiss: true, rangeReason: 'out of range' }],
+    ];
 
-    expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledTimes(1);
-    expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledWith('TestWizard', 'Bandit 2', CAMPAIGN);
+    for (const [label, rangeResult] of arms) {
+      vi.clearAllMocks();
+      computeRange.mockReturnValue(rangeResult);
 
-    // Full-set te write: exactly one write, exact payload (other caster's duel survives),
-    // skipSync=true, fresh array (not the stored one).
-    expect(teWrites()).toEqual([['campaign', 'targetEffects', [OTHER_CASTER_DUEL_TE], CAMPAIGN, true]]);
-    expect(teWrites()[0][2]).not.toBe(teState);
+      await executeSpellCast(harmfulSpell(), { targetName: 'Bandit 2' }, services('Bandit 2'));
 
-    // Exactly one condition-removed log: characterName is the DUEL target (Bandit 1),
-    // the note names the attacked creature (Bandit 2) that broke the duel.
-    const removed = removedLogs();
-    expect(removed).toHaveLength(1);
-    const { timestamp, ...entry } = removed[0];
-    expect(Number.isFinite(timestamp)).toBe(true);
-    expect(entry).toEqual({
-      type: 'condition',
-      action: 'removed',
-      characterName: 'Bandit 1',
-      condition: 'Compelled Duel',
-      reason: 'Compelled Duel ended',
-      note: 'TestWizard attacked or forced a saving throw against Bandit 2 instead of the duel target.',
-    });
-  });
+      // Caller→body contract: exactly one check, keyed to the ATTACKED creature.
+      expect(checkCompelledDuelAttackExpiry.mock.calls, label)
+        .toEqual([['TestWizard', 'Bandit 2', CAMPAIGN]]);
 
-  it('breaks the duel before range adjudication — an out-of-range (auto-miss) hostile cast still ends it (expiry invocation precedes computeRange)', async () => {
-    computeRange.mockReturnValue({ isAutoMiss: true, rangeReason: 'out of range' });
+      // Full-set te write: exactly one write, exact payload (other caster's duel survives),
+      // skipSync=true, fresh array (not the stored one).
+      expect(teWrites(), label).toEqual([['campaign', 'targetEffects', [OTHER_CASTER_DUEL_TE], CAMPAIGN, true]]);
+      expect(teWrites()[0][2], label).not.toBe(teState);
 
-    await executeSpellCast(harmfulSpell(), { targetName: 'Bandit 2' }, services('Bandit 2'));
-
-    expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledWith('TestWizard', 'Bandit 2', CAMPAIGN);
-    expect(checkCompelledDuelAttackExpiry.mock.invocationCallOrder[0])
-      .toBeLessThan(computeRange.mock.invocationCallOrder[0]);
-    expect(teWrites()).toEqual([['campaign', 'targetEffects', [OTHER_CASTER_DUEL_TE], CAMPAIGN, true]]);
+      // Exactly one condition-removed log: characterName is the DUEL target (Bandit 1),
+      // the note names the attacked creature (Bandit 2) that broke the duel.
+      const removed = removedLogs();
+      expect(removed, label).toHaveLength(1);
+      const { timestamp, ...entry } = removed[0];
+      expect(Number.isFinite(timestamp), label).toBe(true);
+      expect(entry, label).toEqual({
+        type: 'condition',
+        action: 'removed',
+        characterName: 'Bandit 1',
+        condition: 'Compelled Duel',
+        reason: 'Compelled Duel ended',
+        note: 'TestWizard attacked or forced a saving throw against Bandit 2 instead of the duel target.',
+      });
+    }
   });
 
   it('leaves the duel state untouched when the harmful spell targets the duel target itself, and when no duel is active', async () => {

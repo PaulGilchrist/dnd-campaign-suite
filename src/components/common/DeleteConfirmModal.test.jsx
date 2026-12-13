@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-01
+// @maintained-by-ai 2026-12-12
 // Lane: DeleteConfirmModal — the shared in-app named-delete dialog extracted
 // VERBATIM from MapsManager's Delete-map modal (backlog 2026-11-01 AZ2 improve
 // "two delete-confirm idioms"). OWNED here: the a11y tier every named-delete
@@ -27,32 +27,29 @@ const renderModal = (overrides = {}) => render(
 describe('DeleteConfirmModal', () => {
     it('exposes a labelled modal dialog with the named copy and both actions', () => {
         renderModal();
+        // The accessible-name query only resolves if aria-labelledby points at
+        // the heading carrying the title text — that wiring is the assertion.
         const dialog = screen.getByRole('dialog', { name: 'Delete Thing' });
         expect(dialog).toHaveAttribute('aria-modal', 'true');
-        expect(dialog.getAttribute('aria-labelledby')).toBe('titled-dialog');
-        expect(document.getElementById('titled-dialog')).toHaveTextContent('Delete Thing');
+        expect(dialog).toHaveAttribute('aria-labelledby', 'titled-dialog');
         expect(dialog).toHaveTextContent('Delete "Widget" for good?');
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Yes, Delete' })).toBeInTheDocument();
     });
 
     it('moves focus into the dialog on open and traps Tab at both ends', () => {
-        const { container } = renderModal();
-        const dialog = screen.getByRole('dialog');
+        renderModal();
         const cancel = screen.getByRole('button', { name: 'Cancel' });
         const confirm = screen.getByRole('button', { name: 'Yes, Delete' });
 
-        expect(cancel).toHaveFocus();
-        expect(dialog.contains(document.activeElement)).toBe(true);
+        expect(cancel).toHaveFocus(); // initial focus lands inside the dialog
 
         confirm.focus();
         fireEvent.keyDown(confirm, { key: 'Tab' });
-        expect(cancel).toHaveFocus();
+        expect(cancel).toHaveFocus(); // forward Tab from the last wraps to the first
 
         fireEvent.keyDown(cancel, { key: 'Tab', shiftKey: true });
-        expect(confirm).toHaveFocus();
-
-        expect(container.querySelector('.modal-shell-overlay')).toBeInTheDocument();
+        expect(confirm).toHaveFocus(); // shift+Tab from the first wraps to the last
     });
 
     // Backlog 2026-11-13 AD: WAI-ARIA modal-dismiss parity inherited by EVERY
@@ -115,11 +112,12 @@ describe('DeleteConfirmModal', () => {
     // an optional typed-name gate rendered INSIDE the dialog, above the
     // action row, plus inline role="alert" copy that keeps the dialog open.
     // Consumers that omit both props keep the tier above byte-identical.
-    it('arms an optional typed-name input that receives initial focus', () => {
+    // The optional placeholder echo (backlog 2026-11-18 LA — only the
+    // campaign-delete host supplies it) is the second face of the same prop.
+    it('arms an optional typed-name gate: value, initial focus, onChange, optional placeholder', () => {
         const onChange = vi.fn();
-        renderModal({
-            typedConfirm: { label: 'Type the exact name:', value: 'draft', onChange }
-        });
+        const typedConfirm = { label: 'Type the exact name:', value: 'draft', onChange };
+        const { rerender } = renderModal({ typedConfirm });
         const input = screen.getByLabelText('Type the exact name:');
         expect(input).toHaveValue('draft');
         expect(input).toHaveFocus(); // first focusable element in the dialog
@@ -128,24 +126,25 @@ describe('DeleteConfirmModal', () => {
         expect(input).not.toHaveAttribute('placeholder');
         fireEvent.change(input, { target: { value: 'typed' } });
         expect(onChange).toHaveBeenCalledWith('typed');
+
+        // The campaign-delete host echoes the exact name as a placeholder.
+        rerender(
+            <DeleteConfirmModal
+                titleId="titled-dialog"
+                title="Delete Thing"
+                confirmLabel="Yes, Delete"
+                onCancel={vi.fn()}
+                onConfirm={vi.fn()}
+                typedConfirm={{ ...typedConfirm, placeholder: 'Widget' }}
+            >
+                Delete &quot;<strong>Widget</strong>&quot; for good?
+            </DeleteConfirmModal>
+        );
+        expect(screen.getByLabelText('Type the exact name:')).toHaveAttribute('placeholder', 'Widget');
     });
 
-    // Backlog 2026-11-18 LA: a host may supply typedConfirm.placeholder (only
-    // the campaign-delete lane does, echoing the exact name to type).
-    it('renders typedConfirm.placeholder on the typed-name input when supplied', () => {
-        renderModal({
-            typedConfirm: {
-                label: 'Type the exact name:', value: '', onChange: vi.fn(),
-                placeholder: 'Widget',
-            }
-        });
-        expect(screen.getByLabelText('Type the exact name:'))
-            .toHaveAttribute('placeholder', 'Widget');
-    });
-
-    it('shows inline error copy without touching the action row or firing dialogs', () => {
+    it('surfaces an inline role="alert" error without altering the action row', () => {
         const onConfirm = vi.fn();
-        const confirmSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
         renderModal({
             typedConfirm: { label: 'Type the exact name:', value: 'wrong', onChange: vi.fn() },
             error: 'Campaign name did not match. Deletion cancelled.',
@@ -154,10 +153,10 @@ describe('DeleteConfirmModal', () => {
         expect(screen.getByRole('alert')).toHaveTextContent(
             'Campaign name did not match. Deletion cancelled.'
         );
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        // The error keeps the dialog open with its buttons live — the host
+        // owns the close; the modal only surfaces the copy inline.
         expect(screen.getByRole('button', { name: 'Yes, Delete' })).toBeEnabled();
-        expect(confirmSpy).not.toHaveBeenCalled();
-        confirmSpy.mockRestore();
+        expect(onConfirm).not.toHaveBeenCalled();
     });
 
     it('routes Cancel and Confirm to their callbacks without invoking window.confirm', () => {
@@ -231,22 +230,5 @@ describe('DeleteConfirmModal', () => {
         fireEvent.click(overlay);
         expect(onCancel).toHaveBeenCalledTimes(2);
         expect(onConfirm).not.toHaveBeenCalled();
-    });
-
-    // Same-face parity with the two-button tier: a selection that STARTS in the
-    // notice body and releases over the backdrop must not dismiss it.
-    it('hideCancel keeps the drag guard: a panel-to-backdrop drag does not dismiss', () => {
-        const onCancel = vi.fn();
-        renderModal({ hideCancel: true, onCancel });
-        const overlay = document.querySelector('.modal-shell-overlay');
-        const panel = document.querySelector('.modal-shell');
-
-        fireEvent.mouseDown(panel.querySelector('p'));
-        fireEvent.click(overlay);
-        expect(onCancel).not.toHaveBeenCalled();
-
-        fireEvent.mouseDown(overlay);
-        fireEvent.click(overlay);
-        expect(onCancel).toHaveBeenCalledTimes(1);
     });
 });

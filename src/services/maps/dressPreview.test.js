@@ -1,6 +1,8 @@
-// @maintained-by-ai 2026-10-31
+// @maintained-by-ai 2026-12-12
 // AI Dress overlay-preview helpers (backlog ai-dress-belongs-in-map-view):
 // proposed ops → cell-anchored markers the map view paints over its own grid.
+// (Pixel-path bytes live in hexMapUtils.test.js; rendering lives in
+// DressPreviewOverlay.test.jsx — this file owns op→marker derivation + wiring.)
 import { describe, it, expect } from 'vitest';
 import {
     buildDressMarkers,
@@ -10,8 +12,6 @@ import {
     hexDressMarkers,
 } from './dressPreview.js';
 import { hexToPixel } from './hexMapUtils.js';
-import { CELL_SIZE } from '../../config/mapConfig.js';
-import { HEX_SIZE } from '../../config/outdoorConfig.js';
 
 const DOC = {
     // creature tokens share the rendered placedItems lane (dressMap.js laneOf
@@ -55,16 +55,7 @@ describe('buildDressMarkers', () => {
     it('flags unresolvable ids with coords null + invalid (modal preview stays honest)', () => {
         const [m] = buildDressMarkers([{ op: 'remove', target: 'item', id: 'ghost' }], DOC);
         expect(m).toMatchObject({ kind: 'remove', x: null, y: null, valid: false });
-        expect(m.label).toMatch(/ghost/);
-    });
-
-    it('flags off-grid adds via isInside but keeps the cell for a loud ✕-less warning', () => {
-        const [m] = buildDressMarkers(
-            [{ op: 'add', target: 'item', item: { type: 'chest' }, gridX: 99, gridY: 2 }],
-            DOC,
-            { isInside: (x, y) => x < 30 && y < 30 },
-        );
-        expect(m).toMatchObject({ kind: 'add', x: 99, y: 2, valid: false });
+        expect(m.label).toBe('remove ghost (not on this view)');
     });
 
     it('adds without a cell (schema-incomplete) degrade to coord-less invalid markers', () => {
@@ -88,39 +79,57 @@ describe('buildDressMarkers', () => {
 });
 
 describe('dress geometry', () => {
-    it('square geometry centres cells through the caller\'s grid math and outlines a CELL_SIZE box', () => {
-        const g = squareDressGeometry(x => x * CELL_SIZE + CELL_SIZE / 2, y => y * CELL_SIZE + CELL_SIZE / 2);
-        expect(g.cellCenter(3, 4)).toEqual({ x: 140, y: 180 });
-        expect(g.cellPath({ x: 140, y: 180 })).toBe('M120,160h40v40h-40Z');
+    it('square geometry centres cells through the caller\'s grid math and outlines a cellSize box', () => {
+        // An explicit 10px cell keeps the expectation independent of CELL_SIZE
+        // config — the contract is "delegate to the caller, box the cell".
+        const g = squareDressGeometry((x) => x * 10 + 5, (y) => y * 10 + 5, 10);
+        expect(g.cellCenter(3, 4)).toEqual({ x: 35, y: 45 });
+        expect(g.cellPath({ x: 35, y: 45 })).toBe('M30,40h10v10h-10Z');
     });
 
-    it('hex geometry maps q,r through hexToPixel and outlines the hex path', () => {
-        const g = hexDressGeometry();
-        expect(g.cellCenter(2, 1)).toEqual(hexToPixel(2, 1, HEX_SIZE));
-        expect(g.cellPath(g.cellCenter(2, 1))).toMatch(/^M/);
+    it('hex geometry maps q,r through the shared hex utils and outlines a closed hexagon', () => {
+        const g = hexDressGeometry(25);
+        const c = g.cellCenter(2, 1);
+        expect(c).toEqual(hexToPixel(2, 1, 25));
+        // Closed 6-corner path (M + 5L + Z); exact bytes are pinned in
+        // hexMapUtils.test.js — here we only prove the wiring + shape.
+        const path = g.cellPath(c);
+        expect(path.startsWith('M')).toBe(true);
+        expect(path.endsWith(' Z')).toBe(true);
+        expect(path.match(/L/g)).toHaveLength(5);
     });
 });
 
 describe('per-surface wrappers', () => {
     const ops = [{ op: 'add', target: 'item', item: { type: 'chest' }, gridX: 5, gridY: 6 }];
 
-    it('indoor: null ops / unloaded document → null; fold placedItems into the doc lanes', () => {
+    it('indoor: null ops / unloaded document → null; in-grid adds are valid; the placedItems param folds into the doc lanes', () => {
         expect(indoorDressMarkers(null, { gridSize: 10 }, [], 10)).toBeNull();
         expect(indoorDressMarkers(ops, null, [], 10)).toBeNull();
-        const markers = indoorDressMarkers(ops, { gridSize: 10, items: [], pois: [] }, [], 10);
-        expect(markers[0]).toMatchObject({ x: 5, y: 6, valid: true });
+        expect(indoorDressMarkers(ops, { gridSize: 10 }, [], 10)[0])
+            .toMatchObject({ x: 5, y: 6, valid: true });
+        // 't1' exists ONLY in the placedItems param — a remove resolving it
+        // proves the wrapper folds the param into the lanes buildDressMarkers reads.
+        const [m] = indoorDressMarkers(
+            [{ op: 'remove', target: 'token', id: 't1' }],
+            { gridSize: 10 },
+            [{ id: 't1', name: 'Torch', gridX: 2, gridY: 3 }],
+            10,
+        );
+        expect(m).toMatchObject({ kind: 'remove', x: 2, y: 3, valid: true });
     });
 
-    it('indoor: off-grid adds flag invalid against gridSize', () => {
+    it('indoor: adds at the gridSize boundary flag invalid but keep their cell for the loud warning', () => {
         const [m] = indoorDressMarkers(
             [{ op: 'add', target: 'item', item: { type: 'chest' }, gridX: 30, gridY: 1 }],
             { gridSize: 30 }, [], 30,
         );
-        expect(m.valid).toBe(false);
+        expect(m).toMatchObject({ kind: 'add', x: 30, y: 1, valid: false });
     });
 
-    it('hex: only cells that exist in terrain are valid; POI lane resolves removes', () => {
+    it('hex: null ops → null; only cells that exist in terrain are valid; the POI lane resolves removes', () => {
         const terrain = { '5,6': 'forest' };
+        expect(hexDressMarkers(null, { pois: DOC.pois, terrain })).toBeNull();
         const [remove] = hexDressMarkers([{ op: 'remove', target: 'poi', id: 'poi-0' }], { pois: DOC.pois, terrain });
         expect(remove).toMatchObject({ kind: 'remove', x: 5, y: 6, valid: true });
         const [add] = hexDressMarkers(

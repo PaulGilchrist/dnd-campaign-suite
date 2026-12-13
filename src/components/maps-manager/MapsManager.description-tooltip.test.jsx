@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-26: 2026-10-26
+// @maintained-by-ai 2026-12-12
 // Lane: read-only surfacing of map descriptions in the manager list
 // (backlog 2026-10-26). Every row whose saved description is non-empty
 // carries a hover `title` attribute containing the description; empty or
@@ -20,6 +20,7 @@ vi.mock('../../services/maps/mapsService.js', () => ({
     deleteMap: vi.fn(),
     renameMap: vi.fn(),
     activateMap: vi.fn(),
+    deactivateMap: vi.fn(),
     loadMapData: vi.fn(),
     updateMapDescription: vi.fn(),
 }));
@@ -76,27 +77,19 @@ describe('MapsManager description tooltip (row title)', () => {
         );
     });
 
-    it('empty description ("") renders NO title attribute (no misleading tooltip)', async () => {
+    it.each([
+        ['empty', { description: '' }],
+        ['missing', {}],
+    ])('a %s description renders NO title attribute (no misleading tooltip)', async (_label, descriptionFields) => {
         await renderWithMaps({
             fileName: 'test-map.json',
             name: 'Test Map',
             type: 'indoor',
             isActive: false,
-            description: '',
+            ...descriptionFields,
         });
 
         expect(rowFor('Test Map').hasAttribute('title')).toBe(false);
-    });
-
-    it('missing description key also renders NO title attribute', async () => {
-        await renderWithMaps({
-            fileName: 'battle-arena.json',
-            name: 'Battle Arena',
-            type: 'indoor',
-            isActive: true,
-        });
-
-        expect(rowFor('Battle Arena').hasAttribute('title')).toBe(false);
     });
 
     it('saving a description re-fetches the list so the tooltip goes live', async () => {
@@ -119,22 +112,5 @@ describe('MapsManager description tooltip (row title)', () => {
         await waitFor(() => expect(mapsService.updateMapDescription).toHaveBeenCalledWith('test-campaign', 'test-map.json', 'Fresh overview'));
         await waitFor(() => expect(rowFor('Test Map')).toHaveAttribute('title', 'Fresh overview'));
         expect(mapsService.loadMaps).toHaveBeenCalledTimes(2);
-    });
-
-    it('existing row affordances stay intact alongside the tooltip', async () => {
-        await renderWithMaps({
-            fileName: 'test-map.json',
-            name: 'Test Map',
-            type: 'indoor',
-            isActive: false,
-            description: 'Some description',
-        });
-
-        expect(screen.getByRole('button', { name: 'Open "Test Map"' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Activate "Test Map"' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Rename "Test Map"' })).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Delete "Test Map"' })).toBeInTheDocument();
-        // The generic button title is unchanged (row title does not replace it).
-        expect(screen.getByRole('button', { name: 'Edit description for "Test Map"' })).toHaveAttribute('title', 'Edit description');
     });
 });

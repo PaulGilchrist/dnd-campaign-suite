@@ -1,13 +1,13 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // CLA-268: Psychic Spells (2024 classes.json Warlock majors[3] Great Old One lv3,
 // automation {type:'psychic_spells', damageType:'Psychic', componentReduction:['V','S'],
 // spellSchools:['enchantment','illusion']}) damage-type swap is OPT-IN at execution.
-// Live gate = computePsychicDamageType (execution/index.js:44): swaps only when the
+// Live gate = computePsychicDamageType (execution/index.js:52): swaps only when the
 // caster holds the passive AND the cast-time checkbox flag is truthy —
 // _psychicSpellsOverride (prepareSpellCast lane) or usePsychicDamage (spell/cantrip
 // popup lane, always sent as an explicit boolean per SpellDetailPopup.castCantrip).
-// Gate-closed values (missing / false / 0) keep RAW. Swap is type-only: the formula
-// and the RAW spell log line stay untouched (CLA-194 family).
+// Gate-closed (missing / false — 0 is not a production shape, both lanes stamp
+// booleans) keeps RAW. Swap is type-only: formula + RAW log line stay untouched.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 import { executeSpellCast } from './spellCastService.js'
@@ -108,7 +108,7 @@ const psychicSpellsPassive = {
   spellSchools: ['enchantment', 'illusion'],
 }
 
-// Same passive minus damageType — pins the RAW 'Psychic' fallback default.
+// Synthetic passive lacking damageType — pins the gate's `|| 'Psychic'` fallback (disk rows always carry damageType; the branch is off-disk only).
 const psychicSpellsPassiveNoDamageType = {
   type: 'psychic_spells',
   componentReduction: ['V', 'S'],
@@ -206,7 +206,7 @@ async function castFireBoltAndCaptureCtx(services, spellOverrides = {}) {
   expect(ctx.attackerName).toBe('HexWarlock')
   expect(ctx.isCantrip).toBe(true)
   expect(ctx.playerStats).toBe(services.playerStats)
-  return ctx
+  return { spell, ctx }
 }
 
 describe('executeSpellCast — Psychic Spells opt-in damage type (CLA-268)', () => {
@@ -229,8 +229,13 @@ describe('executeSpellCast — Psychic Spells opt-in damage type (CLA-268)', () 
   it.each([
     { label: 'flag absent', spell: {}, expected: 'Fire' },
     { label: 'usePsychicDamage:false', spell: { usePsychicDamage: false }, expected: 'Fire' },
-    { label: 'usePsychicDamage:0', spell: { usePsychicDamage: 0 }, expected: 'Fire' },
     { label: '_psychicSpellsOverride:false', spell: { _psychicSpellsOverride: false }, expected: 'Fire' },
+    {
+      label: 'opted in on BOTH lanes without the passive',
+      spell: { usePsychicDamage: true, _psychicSpellsOverride: true },
+      stats: makeWarlockStats([]),
+      expected: 'Fire',
+    },
     { label: '_psychicSpellsOverride:true (prepareSpellCast lane)', spell: { _psychicSpellsOverride: true }, expected: 'Psychic' },
     { label: 'usePsychicDamage:true (spell popup lane)', spell: { usePsychicDamage: true }, expected: 'Psychic' },
     {
@@ -241,64 +246,42 @@ describe('executeSpellCast — Psychic Spells opt-in damage type (CLA-268)', () 
     },
   ])('damageType is $expected when the opt-in gate is $label', async ({ spell, stats, expected }) => {
     const services = makeServices(stats ? { playerStats: stats } : {})
-    const ctx = await castFireBoltAndCaptureCtx(services, spell)
+    const { ctx } = await castFireBoltAndCaptureCtx(services, spell)
 
     expect(ctx.damageType).toBe(expected)
   })
 
-  it('does not swap without the Psychic Spells passive even when opted in', async () => {
-    const services = makeServices({ playerStats: makeWarlockStats([]) })
-    const ctx = await castFireBoltAndCaptureCtx(services, {
-      usePsychicDamage: true,
-      _psychicSpellsOverride: true,
-    })
-
-    expect(ctx.damageType).toBe('Fire')
-  })
-
-  it('swap is type-only: formula unchanged, spell payload unpolluted, cast log keeps RAW Fire', async () => {
+  it('swap is type-only: hub formula + caller spell pure, cast log keeps RAW Fire', async () => {
     const services = makeServices()
-    const spell = makeFireBolt({ usePsychicDamage: true })
-    await executeSpellCast(spell, { slotLevel: 0 }, services)
+    const { spell, ctx } = await castFireBoltAndCaptureCtx(services, { usePsychicDamage: true })
 
-    expect(services.rollAttack).toHaveBeenCalledTimes(1)
-    const args = services.rollAttack.mock.calls[0]
-    expect(args).toHaveLength(3)
-    const [attackName, spellToHit, ctx] = args
-    expect(attackName).toBe('Fire Bolt')
-    expect(spellToHit).toBe(9)
-    expect(Object.keys(ctx).sort()).toEqual(ATTACK_CTX_KEYS)
+    // The attack ctx took the swap (CLA-268) while everything else stayed RAW.
     expect(ctx.damageType).toBe('Psychic')
-    // fix#121(e): CL14 caster — the cantrip ladder now resolves at character
-    // level (disk damage_at_character_level tier '11'), so the hub bake is
-    // '3d10', not the retired level-1 '1d10' tier.
+    // fix#121(e): CL14 caster — the cantrip ladder resolves at CHARACTER level
+    // (disk damage_at_character_level tier '11'), so the hub bake is '3d10',
+    // not the retired level-1 '1d10' tier. This hub-side bake byte is pinned
+    // ONLY here — noSavePath.test.js owns the module-direct roll side.
     expect(ctx.autoDamageFormula).toBe('3d10')
     expect(ctx.autoDamageSchool).toBe('Evocation')
 
-    // Purity: the executed spell object keeps RAW type/components after swap.
+    // Purity: the executed spell object keeps its RAW damage type after swap
+    // (component-reduction purity is pinned by execution-post-cast.test.js).
     expect(spell.damage.damage_type).toBe('Fire')
-    expect(spell.components).toEqual(['V', 'S'])
 
     // Cast log line keeps the RAW damage type (CLA-194 family): only the
-    // attack ctx receives the swap.
+    // attack ctx receives the swap. Full cast-row shape is sibling canon
+    // (spellCastService.test.js projections + index.castRowTargetName).
     const { addEntry } = await import('../../ui/logService.js')
     expect(addEntry).toHaveBeenCalledTimes(1)
     const [logCampaign, entry] = addEntry.mock.calls[0]
     expect(logCampaign).toBe(CAMPAIGN)
-    expect({ ...entry, timestamp: undefined }).toEqual({
-      type: 'spell',
-      characterName: 'HexWarlock',
-      targetName: 'Ogre Zombie 1',
-      spellName: 'Fire Bolt',
-      spellLevel: 0,
-      castingTime: '1 action',
-      damageType: 'Fire',
-      damageFormula: '3d10', // fix#121(e): character-level cantrip tier at CL14
-      saveDC: null,
-      concentration: false,
-      description: null,
-      timestamp: undefined,
+    expect({
+      type: entry.type, spellName: entry.spellName,
+      damageType: entry.damageType, damageFormula: entry.damageFormula,
+    }).toEqual({
+      type: 'spell', spellName: 'Fire Bolt', damageType: 'Fire', damageFormula: '3d10',
     })
+
     // Ruleset-aware lookup URL (2024 char -> /data/2024/spells.json).
     expect(fetch).toHaveBeenCalledTimes(1)
     expect(fetch).toHaveBeenCalledWith('/data/2024/spells.json')

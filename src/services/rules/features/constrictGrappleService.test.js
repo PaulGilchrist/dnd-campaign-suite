@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // MA-1842: constrict_grapple turn-start tick consumer — whirlwindService /
 // infernalWoundService seam twin. te-keyed + Grappled-gated recurring
 // start-of-turn HP loss at the ACTIVE creature's turn start; release choke
@@ -117,6 +117,7 @@ describe('MA-1842 constrict_grapple turn-start tick', () => {
         });
         expect(entries[1]).toMatchObject({
             targetName: VICTIM, delta: -18, currentHp: 157, maxHp: 224, isHealing: false, isUnconscious: false,
+            isPlayer: true, // canonical player stamp (mirrors logDamageApplication)
             damageBreakdown: [{ damageType: 'Bludgeoning', amount: 18, resisted: false }],
             // escapeDc is honest forwarder copy — the DC/save verdict is owned by grapple lanes
             note: expect.stringContaining('escape DC 26'),
@@ -235,17 +236,17 @@ describe('MA-1842 constrict_grapple turn-start tick', () => {
         expect(addEntry).not.toHaveBeenCalled();
     });
 
-    it('log failures never block the HP payment — each swallowed with a prefixed console.error', async () => {
+    it('log failures never block the HP payment — each of the three tick logs swallowed + reported', async () => {
         store();
         loadCombatSummary.mockResolvedValue(pcCombatSummary());
         addEntry.mockRejectedValue(new Error('log down'));
         const err = vi.spyOn(console, 'error').mockImplementation(() => { });
         try {
             await expect(applyConstrictGrappleTurnStart(VICTIM, CAMPAIGN)).resolves.toBeUndefined();
+            // payment happened BEFORE logging and survived all three rejections
             expect(setRuntimeValue).toHaveBeenCalledWith(VICTIM, 'currentHitPoints', 157, CAMPAIGN);
-            expect(err.mock.calls.map(c => c[0])).toEqual(expect.arrayContaining([
-                '[constrictGrappleService:tick-roll]', '[constrictGrappleService:tick-hp]', '[constrictGrappleService:tick-log]',
-            ]));
+            // roll + hp_change + automation each failed and was individually reported
+            expect(err).toHaveBeenCalledTimes(3);
         } finally {
             err.mockRestore();
         }

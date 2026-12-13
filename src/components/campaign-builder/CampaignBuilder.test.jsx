@@ -1,9 +1,11 @@
-// @maintained-by-ai 2026-10-30
+// @maintained-by-ai 2026-12-12
 // Campaign-authoring plan Phase 3 — Campaign Builder review hub: grouped
-// draft rendering, story-tie chips, approve/reject wiring through the
-// shared draftActions service, and the clean empty state.
+// draft rendering, story-tie chips, the shared draft badge, and the
+// empty/error states. Approve/reject wiring deliberately lives in the
+// siblings: reject-confirm (confirm gate + routing), shape-preview (single-
+// row approve lane), approve-all-* (batch + reload disclosure).
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { vi } from 'vitest';
 
 vi.mock('../../services/campaign/draftActions.js', async () => {
@@ -25,7 +27,7 @@ vi.mock('../../services/ai/aiClient.js', () => ({
     designerChat: vi.fn(), designerPlan: vi.fn(), designerGenerate: vi.fn(),
 }));
 
-import { loadDrafts, approveDraft, rejectDraft } from '../../services/campaign/draftActions.js';
+import { loadDrafts } from '../../services/campaign/draftActions.js';
 import CampaignBuilder from './CampaignBuilder.jsx';
 
 const GROUPS = {
@@ -40,8 +42,6 @@ const GROUPS = {
 
 beforeEach(() => {
     loadDrafts.mockReset();
-    approveDraft.mockClear();
-    rejectDraft.mockClear();
     loadDrafts.mockResolvedValue(JSON.parse(JSON.stringify(GROUPS)));
 });
 
@@ -54,12 +54,12 @@ describe('CampaignBuilder', () => {
         expect(screen.getByText('Cult of the Frostmaw')).toBeTruthy();
     });
 
-    it('surfaces story ties so the GM reviews how content connects', async () => {
+    it('encounter drafts chip their selected monsters as name ×qty story ties', async () => {
         render(<CampaignBuilder campaignName="test-campaign" />);
-        await screen.findByText('Ferry Ambush');
-        expect(screen.getByText('Goblin ×2')).toBeTruthy();   // encounter → bestiary
-        expect(screen.getAllByText('Oldhem the Ferryman').length).toBeGreaterThan(1); // settlement + session chips
-        expect(screen.getByText('npc: Oldhem the Ferryman')).toBeTruthy();
+        const row = (await screen.findByText('Ferry Ambush')).closest('.campaign-builder-row');
+        const chips = [...row.querySelectorAll('.campaign-builder-tie')].map(el => el.textContent);
+        // Exact chip set: the bestiary tie renders once, named and counted.
+        expect(chips).toEqual(['Goblin ×2']);
     });
 
     it('renders settlement tie chips as NAMES for every stored shape', async () => {
@@ -83,44 +83,20 @@ describe('CampaignBuilder', () => {
         expect(chips.some(t => t.includes('Hot forge') || t.includes('Smith'))).toBe(false);
     });
 
-    it('drops a name-less malformed tie instead of rendering an undefined chip (no React key warning)', async () => {
-        // The shape the approve seam refuses (`{role}` with no name): the row
-        // itself stays reviewable (and rejectable), it just has no legible tie.
+    it('drops a name-less malformed tie: no ties container, row stays reviewable', async () => {
+        // The shape the approve seam refuses (`{role}` with no name): the
+        // unlabelable tie adds NO chip of its own — with it the only tie,
+        // the row renders no ties container at all (same drop rule the
+        // sessions branch pins in CampaignBuilder.session-links-chip.test.jsx).
         loadDrafts.mockResolvedValue({
             ...GROUPS,
             settlements: [{ name: 'Broken Draft', notableNPCs: [{ role: 'Hall of Gates' }], draft: true }],
         });
         render(<CampaignBuilder campaignName="test-campaign" />);
-        await screen.findByText('Broken Draft');
-        const chips = [...document.querySelectorAll('.campaign-builder-tie')].map(el => el.textContent);
-        // The other GROUPS kinds still chip honestly; the name-less tie adds
-        // NO empty/undefined chip of its own.
-        expect(chips.length).toBeGreaterThan(0);
-        expect(chips.every(t => t && t !== 'undefined')).toBe(true);
-    });
-
-    it('approve and reject route through draftActions with kind+row, then refresh', async () => {
-        render(<CampaignBuilder campaignName="test-campaign" />);
-        await screen.findByText('Silence the Bell');
-        const npcName = screen.getAllByText('Oldhem the Ferryman')
-            .find(el => el.classList.contains('campaign-builder-row-name'));
-        const row = npcName.closest('.campaign-builder-row');
-
-        fireEvent.click(row.querySelector('button.ct-btn-primary'));
-        await waitFor(() => expect(approveDraft).toHaveBeenCalledWith(
-            'test-campaign', 'npcs', expect.objectContaining({ name: 'Oldhem the Ferryman' })
-        ));
-
-        fireEvent.click(row.querySelector('button.ct-btn-danger'));
-        // Reject rides the shared DeleteConfirmModal gate first — the action
-        // only fires once the confirm button is clicked (delete-confirm tier).
-        // G12a flake fix (G5e): await the dialog mount — the sync
-        // document.querySelector could return null mid-commit under load.
-        fireEvent.click(await screen.findByText('Yes, Delete Permanently'));
-        await waitFor(() => expect(rejectDraft).toHaveBeenCalledWith(
-            'test-campaign', 'npcs', expect.objectContaining({ name: 'Oldhem the Ferryman' })
-        ));
-        expect(loadDrafts.mock.calls.length).toBeGreaterThanOrEqual(3); // mount + both refreshes
+        const row = (await screen.findByText('Broken Draft')).closest('.campaign-builder-row');
+        expect(row.querySelector('.campaign-builder-row-ties')).toBeNull();
+        // The row itself stays reviewable — Reject is still armed for the GM.
+        expect(row.querySelector('button.ct-btn-danger')).toBeTruthy();
     });
 
     it('draft rows carry the shared draft badge, never a lifecycle status chip', async () => {

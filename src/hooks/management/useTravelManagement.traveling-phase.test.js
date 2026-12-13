@@ -1,15 +1,16 @@
-// @maintained-by-ai 2026-10-25
+// @maintained-by-ai 2026-12-12
 // Lane: useTravelManagement's L5 §10.1 session-phase producer (bug-travel-phase-
 // traveling-never-set). The phase-OWNERSHIP seam (who may clobber an armed
-// phase) is owned by useTravelManagement.session-phase.test.js; the phase state
-// machine internals by sessionService.test.js. THIS file pins the missing
-// producer itself: a successful mid-route `Advance One Hex` must write
-// travel-mode 'traveling' (the producer call site of MODES.TRAVELING; the
-// skip-after-mid-route-event restore below is the second) and arm
-// sessionState.phase='travel' with its session_phase audit line, and the
-// arrival/cancel INACTIVE branches must then restore 'exploration' with an
-// entry of its own. Pre-fix: travel ran entirely in 'planning'/'paused', the
-// key never existed, and the whole cycle logged ZERO session_phase entries.
+// phase) is owned by useTravelManagement.session-phase.test.js — including the
+// cancelTravel→exploration restore leg — and the phase state machine internals
+// by sessionService.test.js. THIS file pins the missing PRODUCER itself: a
+// successful mid-route `Advance One Hex` must write travel-mode 'traveling'
+// (the producer call site of MODES.TRAVELING; the skip-after-mid-route-event
+// restore below is the second) and arm sessionState.phase='travel' with its
+// session_phase audit line, and the arrival INACTIVE branch must then restore
+// 'exploration' with an entry of its own. Pre-fix: travel ran entirely in
+// 'planning'/'paused', the key never existed, and the whole cycle logged ZERO
+// session_phase entries.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
@@ -110,6 +111,7 @@ vi.mock('../../services/ui/logService.js', () => ({
 const { getRuntimeValue, setRuntimeValue } = await import('../runtime/useRuntimeState.js');
 const { addEntry } = await import('../../services/ui/logService.js');
 const { calculatePath } = await import('../../services/campaign/travelService.js');
+const { shouldTriggerEvent } = await import('../../services/campaign/randomEventService.js');
 
 const CN = 'test-campaign';
 
@@ -150,13 +152,17 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
     _listeners.clear();
     phaseIs(null);
     calculatePath.mockReturnValue([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]);
+    // clearAllMocks KEEPS implementations — reset the event trigger here so
+    // no test leaks its armed state into the next one.
+    shouldTriggerEvent.mockReturnValue(false);
     setRuntimeValue.mockReturnValue(undefined);
     addEntry.mockResolvedValue(undefined);
   });
 
-  it('mid-route advance writes travel-mode traveling and arms phase travel + session_phase audit', async () => {
+  it('mid-route advance arms travel-mode traveling + session phase travel with audit; repeated advances churn nothing', async () => {
+    calculatePath.mockReturnValue([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }]);
     const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
+    act(() => { result.current.setDestinationAndPath({ q: 3, r: 0 }); });
     setRuntimeValue.mockClear();
     addEntry.mockClear();
 
@@ -178,18 +184,10 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
       changedBy: 'travel management',
       description: 'Session phase: exploration → travel (travel started) — travel management.',
     }));
-  });
 
-  it('repeated mid-route advances churn travel-mode exactly once (same-value guard, phase deduped)', async () => {
-    calculatePath.mockReturnValue([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }]);
-    const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ q: 3, r: 0 }); });
-    setRuntimeValue.mockClear();
-    addEntry.mockClear();
-
-    await act(async () => { result.current.advanceOneHex(); }); // idx 1 — traveling armed
-    await act(async () => { result.current.advanceOneHex(); }); // idx 2 — still mid-route
-
+    // Second mid-route advance: the same-value guard skips the redundant mode
+    // write — and with it the phase arm (one of each for the whole trip).
+    await act(async () => { result.current.advanceOneHex(); });
     expect(result.current.travelMode).toBe('traveling');
     expect(modeWrites('traveling')).toHaveLength(1);
     expect(phaseWrites()).toHaveLength(1);
@@ -220,29 +218,7 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
     }));
   });
 
-  it('cancel from traveling restores exploration (phase-ownership guard now reachable)', async () => {
-    phaseIs('travel');
-    const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
-    setRuntimeValue.mockClear();
-    addEntry.mockClear();
-
-    await act(async () => { result.current.advanceOneHex(); }); // mid-route → traveling
-    await act(async () => { result.current.cancelTravel(); });
-
-    expect(result.current.travelMode).toBe('inactive');
-    expect(phaseWrites()).toEqual([
-      ['campaign', 'sessionState', expect.objectContaining({ phase: 'exploration', changedBy: 'travel management' }), CN],
-    ]);
-    expect(addEntry).toHaveBeenCalledWith(CN, expect.objectContaining({
-      type: 'session_phase',
-      phase: 'exploration',
-      previousPhase: 'travel',
-    }));
-  });
-
-  it('event advance stays a single mode write (paused, no traveling churn, phase untouched)', async () => {
-    const { shouldTriggerEvent } = await import('../../services/campaign/randomEventService.js');
+  it('first-advance event parks paused with ONE mode write; skip restores planning (no traveling churn)', async () => {
     shouldTriggerEvent.mockReturnValue(true);
     phaseIs('travel');
     const { result } = renderHook(() => useTravelManagement(baseArgs));
@@ -257,8 +233,18 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
     expect(result.current.travelMode).toBe('paused');
     // One mode write for the whole advance — never TRAVELING-then-PAUSED in
     // the same tick (same-endpoint POSTs race, see advanceOneHex comment).
-    expect(setRuntimeValue.mock.calls.filter(([who, key]) => who === 'campaign' && key === 'travel-mode'))
-      .toEqual([['campaign', 'travel-mode', 'paused', CN]]);
+    expect(modeWrites()).toEqual([['campaign', 'travel-mode', 'paused', CN]]);
+    // PAUSED never moves the phase — the armed 'travel' phase stays untouched.
+    expect(phaseWrites()).toHaveLength(0);
+    expect(addEntry).not.toHaveBeenCalled();
+
+    // Skip: the interrupted mode was PLANNING (first advance) — skip keeps it
+    // there and never writes TRAVELING (no session_phase arm either).
+    act(() => { result.current.skipEvent(); });
+    expect(result.current.pendingEvent).toBeNull();
+    expect(result.current.travelMode).toBe('planning');
+    expect(modeWrites('traveling')).toHaveLength(0);
+    expect(modeWrites()).toHaveLength(2); // [paused, planning]
     expect(phaseWrites()).toHaveLength(0);
     expect(addEntry).not.toHaveBeenCalled();
   });
@@ -266,12 +252,8 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
   // Improve 2026-10-26 (run-E backlog): an event that fires MID-ROUTE must not
   // demote the party to 'planning' when it is skipped — it restores the mode
   // the pause interrupted (TRAVELING) with zero session_phase churn (the phase
-  // is already 'travel'; sessionService dedupes same-phase writes).
+  // is already 'travel'; the mode guard skips the redundant arm).
   it('mid-route event → skip restores traveling with zero session_phase churn, next advance moves on', async () => {
-    const { shouldTriggerEvent } = await import('../../services/campaign/randomEventService.js');
-    // beforeEach uses clearAllMocks, which KEEPS implementations — disarm
-    // explicitly (a prior test leaves shouldTriggerEvent → true).
-    shouldTriggerEvent.mockReturnValue(false);
     calculatePath.mockReturnValue([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }, { q: 4, r: 0 }]);
     phaseIs('travel');
     const { result } = renderHook(() => useTravelManagement(baseArgs));
@@ -311,29 +293,7 @@ describe('useTravelManagement — MODES.TRAVELING producer arms the travel phase
     expect(modeWrites('traveling')).toHaveLength(2);
   });
 
-  it('first-advance event → skip restores planning (planning-stays-planning edge)', async () => {
-    const { shouldTriggerEvent } = await import('../../services/campaign/randomEventService.js');
-    shouldTriggerEvent.mockReturnValue(true);
-    const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
-    setRuntimeValue.mockClear();
-    addEntry.mockClear();
-
-    await act(async () => { result.current.advanceOneHex(); });
-    expect(result.current.travelMode).toBe('paused');
-    act(() => { result.current.skipEvent(); });
-
-    // Mode was PLANNING when the event paused travel — skip keeps it there and
-    // never writes TRAVELING (no session_phase arm either).
-    expect(result.current.travelMode).toBe('planning');
-    expect(modeWrites('traveling')).toHaveLength(0);
-    expect(phaseWrites()).toHaveLength(0);
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
   it('accept leg keeps its PLANNING restore (skip-only mode resume)', async () => {
-    const { shouldTriggerEvent } = await import('../../services/campaign/randomEventService.js');
-    shouldTriggerEvent.mockReturnValue(false); // clearAllMocks keeps impls
     calculatePath.mockReturnValue([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }, { q: 4, r: 0 }]);
     phaseIs('travel');
     const { result } = renderHook(() => useTravelManagement(baseArgs));

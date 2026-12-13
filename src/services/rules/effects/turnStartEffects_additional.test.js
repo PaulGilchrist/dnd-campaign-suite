@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // Lane: per-effect turn-start handler faces NOT pinned elsewhere + the
 // FT-082 te option-scoping collateral chain.
 // Owner header (expirations_expireStaleEffects.test.js, verbatim): "the
@@ -190,12 +190,10 @@ describe('applyTurnStartEffects — flurries, clears and canaries', () => {
     expect(setRuntimeValue.mock.calls).toEqual(writes);
   });
 
-  it('use_magic_device is a registered no-op placeholder — dispatch writes nothing', async () => {
-    await applyTurnStartEffects('TestCharacter', { turnStartEffects: [{ type: 'use_magic_device' }] }, CAMPAIGN);
-
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-  });
+  // use_magic_device: NOT pinned here — its registered handler is a no-op,
+  // so the zero-write observable is indistinguishable from an unregistered
+  // type; the "skips unrecognized types without writing" contract is owned by
+  // applyTurnStartEffects.test.js.
 
   // CLA-218: mage hand control lasts until the start of your next turn.
   it.each([
@@ -295,13 +293,13 @@ describe('applyTurnStartEffects — flurries, clears and canaries', () => {
   });
 
   // Bloodied boundaries (single invocation, fresh faithful store each row):
-  // floor(20/2) = 10 heals, 11 does not; 0/-3 stay down; clamps at max.
+  // floor(20/2) = 10 heals, 11 does not; 0 stays down; clamps at max.
+  // (A plain bloodied heal from below the boundary is covered by the
+  // multi-turn test above; 0 and negative HP share one `<= 0` branch.)
   it.each([
-    { label: 'bloodied 8/20 heals to 13', currentHp: 8, heal: '5', hpAfter: 13, writes: 1 },
     { label: 'bloodied boundary 10/20 heals to 15', currentHp: 10, heal: '5', hpAfter: 15, writes: 1 },
     { label: 'just above boundary 11/20 — zero writes', currentHp: 11, heal: '5', hpAfter: 11, writes: 0 },
     { label: 'at or below 0 HP — zero writes', currentHp: 0, heal: '5', hpAfter: 0, writes: 0 },
-    { label: 'negative HP — zero writes', currentHp: -3, heal: '5', hpAfter: -3, writes: 0 },
     { label: 'clamps at max HP (9/20 heal 15 -> 20)', currentHp: 9, heal: '15', hpAfter: 20, writes: 1 },
   ])('survivor_turn_start_heal: $label', async ({ currentHp, heal, hpAfter, writes }) => {
     const { store } = faithfulStore({
@@ -423,17 +421,11 @@ describe('expireStaleEffects — remove_target_effect scoping', () => {
     getCombatSummary.mockReturnValue({ creatures: [{ name: 'TestCharacter' }] });
   });
 
+  // (A plain "removes matching effect+source, keeps the rest" row is owned by
+  // clearAllExpirationEffects_additional.test.js ("FT-082 scoping"); the rows
+  // below pin the dimensions that lane does NOT: target-scope within identical
+  // effect+source, same-source different effect key, and vexTarget payload.)
   it.each([
-    {
-      label: 'round-matured multiattack_defense leaves other targets\' effects intact',
-      currentRound: 2,
-      entry: { target: 'Orc', effects: [{ type: 'remove_target_effect', effectKey: 'multiattack_defense', source: 'Defensive Tactics', target: 'Orc' }], appliedRound: 1, expiryRounds: 1 },
-      storedTe: [
-        { effect: 'multiattack_defense', target: 'Orc', source: 'Defensive Tactics' },
-        { effect: 'slow', target: 'Human' },
-      ],
-      survivors: [{ effect: 'slow', target: 'Human' }],
-    },
     {
       label: 'holder-seam sap removes only its own target among identical effect+source te',
       currentRound: 2,

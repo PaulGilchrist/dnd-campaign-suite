@@ -1,44 +1,69 @@
-// @maintained-by-ai 2026-10-18
+// @maintained-by-ai 2026-12-11
 // MA-0306/MA-0307/MA-0308 regression: Arch-hag legendary_actions[0] carried
 // "Legendary Action Uses: 3 (4 in Lair)" ONLY as name-text — no numeric
-// `uses` — so legendaryHeaderAction() returned null, the card rendered the
-// UNGATED branch (live: 0 .mc-legendary-counter, Hag's Swipe / Malicious Magic
-// bare prose with 0 affordances, clicks zero-delta, monsterLegendaryUses never
-// created; control Spectral Claw +14 chip alive). Fix mirrors the MA-0259/
-// MA-0277 DATA-only one-pass template: header "uses":3 arms the counter/spend/
-// refusal/regain economy, and BOTH prose children are authored the SAME pass
-// (MA-0164 silent-burn): Hag's Swipe delegates_to:"Spectral Claw" (MA-0220/
-// 0022 seam, +14 / 3d6 + 7 Force + prone hit_conditions intact from MA-0302);
-// Malicious Magic is a cast-choice row with NO Spellcasting container to
-// delegate into (a delegates_to:"Spellcasting" would misroute through the save
-// leg per MA-0227) → MA-0270/0271 advisory seam (advisory + honest
-// advisory_message) spend + popup + ability_use record; the canonical
-// once-per-turn clause is enforced by the MA-0073 legendary gate cooldown.
+// `uses` — so legendaryHeaderAction() returned null and the card rendered the
+// UNGATED branch (no counter, Hag's Swipe / Malicious Magic bare prose with
+// 0 affordances, zero-delta clicks). Fix was DATA-only: header "uses":3 arms
+// the counter/spend/refusal/regain economy; Hag's Swipe delegates_to
+// "Spectral Claw" (MA-0220/0022 seam — the +14 / 3d6 + 7 Force + prone
+// hit_conditions from MA-0302 ride the delegate); Malicious Magic is a
+// cast-choice row with NO Spellcasting container to delegate into → the
+// MA-0270/0271 advisory seam (advisory + honest advisory_message) spend +
+// popup + ability_use record; its once-per-turn clause is enforced by the
+// MA-0073 legendary gate cooldown.
 //
-// #621/#624 trim: generic exhausted / own-turn-latch / turn-start-regain /
-// once-per-turn-refusal lanes live with their owners — service
-// monsterLegendaryUses.test.js (refuses own turn :93, exhausted :99,
-// spend-flow refusals :124/:136, regain :146, <slug>_refused vocabulary :644,
-// advisory builders :607), modal template legendary-uses.test.jsx
-// (exhausted :190, latch :310, per-action cooldown :427), siblings
-// beholder (:275/:287/:326) and blob (:254/:299/:311/:350). Own-turn lane
-// was a trio redundancy (service + beholder + blob) — dropped here. This
-// file keeps ONLY arch-hag-distinct behavior: BY-name data locks (delegate
-// target + advisory cast-choice + green/night/sea daughters anchor) and one
-// effect-distinct click→ctx chain per row.
+// 2026-12-11 maintenance + drift resolution: owner prose-hygiene commits
+// (b6fbb95eb/904314a00/c8e8ee73c) stripped internal authoring vocabulary
+// from the arch-hag rows — the header's "(advisory — no lair flag consumer;
+// GM-enforced)" note and Malicious Magic's "no Spellcasting container
+// authored" advisory clause are gone; the rules text survives verbatim
+// ("In its lair the hag has 4 uses." / "GM adjudicates spell choice; the
+// once-per-turn clause is enforced by the legendary gate."). Sensible
+// rendering, rules meaning intact → data pins re-set BYTE-EXACT (toBe) to
+// the current disk strings so any future meaning-losing strip fails here.
+// The live-press advisory log pin re-set off the stripped "advisory record"
+// phrase onto the surviving row copy (buildLegendaryAdvisoryLog interpolates
+// advisory_message — the phrase only survives in the fallback branch, which
+// monsterLegendaryUses.test.js owns via Cloaked Flight). Live presses
+// STRENGTHENED with exact spend-log arithmetic (expends-a-legendary-use
+// verb ×1; "2 of 3 left" — the "4 in lair advisory" tail
+// monsterLegendaryUses.js:332 prints on lair-less monsters is a known engine
+// quirk, deliberately NOT pinned; androsphinx-lane precedent).
+//
+// TRIM (this pass): the old "anchor discipline" green/night/sea-hag test was
+// VACUOUS — all three daughters carry legendary_actions: [] so every
+// optional-chain assertion was trivially true; removed. The old direct
+// buildLegendaryAdvisoryPopup/Log calls were redundant: builder chrome +
+// fallback (invisibility) branch live in services/encounters/
+// monsterLegendaryUses.test.js, and the advisory_message branch is exercised
+// through this file's live press (same ownership split as the androsphinx/
+// gynosphinx lanes) — the meaningful negative (advisory copy must not fall
+// through to the invisibility fallback) moved onto the live popup assertion.
+// Also dropped from the data locks: legendaryMaxUses/legendaryUsesRemaining
+// (generic math, service-owned; the live "(3 left)" counter covers it) and
+// the direct hasLegendaryCooldownClause/legendaryActionSlug calls (the
+// byte-locked description plus the live refusal's
+// malicious_magic_refused (once per turn) automationType pin both ends).
+//
+// CITATION-SKIP (generic engine, do not re-litigate here): counter/spend/
+// latch/exhausted/regain/refusal mechanics — services/encounters/
+// monsterLegendaryUses.test.js; modal render/latch/exhausted templates +
+// delegated-roll face — MonsterCardModal.legendary-uses.test.jsx (aboleth
+// Lash / red Pounce). The ma1581 tarrasque lane explicitly delegates the
+// arch-hag Malicious Magic modal press leg to this file.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
 import { makeMonster, makeProps } from './MonsterCardModal.test-utils.js';
 import monstersData from '../../../public/data/monsters.json';
 import {
-  legendaryHeaderAction, legendaryMaxUses, legendaryUsesRemaining,
-  legendaryDelegateAction, legendaryDelegateAttackName,
-  buildLegendaryAdvisoryPopup, buildLegendaryAdvisoryLog,
-  hasLegendaryCooldownClause, legendaryActionSlug, MONSTER_LEGENDARY_ACTION_COOLDOWNS_KEY,
+  legendaryHeaderAction, legendaryDelegateAction, legendaryDelegateAttackName,
+  MONSTER_LEGENDARY_ACTION_COOLDOWNS_KEY,
 } from '../../services/encounters/monsterLegendaryUses.js';
 
+vi.mock('../../services/ui/sanitize.js', () => ({ sanitizeHtml: vi.fn((html) => String(html || '')) }));
 vi.mock('../../services/ui/logService.js', () => ({ addEntry: vi.fn(() => Promise.resolve()) }));
+vi.mock('../../services/ui/dataLoader.js', () => ({ loadSpells: vi.fn(() => Promise.resolve([])) }));
 const ROLLERS = vi.hoisted(() => ({
   rollAttack: null, rollDamage: null, rollSavingThrow: null,
 }));
@@ -101,20 +126,19 @@ const legendary = () => hag().legendary_actions;
 const row = (name) => legendary().find(a => a.name === name);
 const clawRow = () => hag().actions.find(a => a.name === 'Spectral Claw');
 
-// MA-0306 data lock: economy header authors numeric uses:3 (was: 3 only in the
-// name string — legendaryHeaderAction null, ungated branch, no counter). The
-// "(4 in Lair)" clause stays advisory; the description byte-mirrors the
-// VERIFIED aboleth sibling (dragon→hag).
+// MA-0306 data lock: economy header authors numeric uses:3 (was: 3 only in
+// the name string — legendaryHeaderAction null, ungated branch, no counter).
+// The "(4 in Lair)" clause stays advisory; the 2026-12-11 strips left the
+// lair 4-use rule byte-intact, pinned toBe here, and the aboleth byte-mirror
+// (dragon→hag shape) still detects one-sided sibling drift.
 describe('MA-0306 monsters.json data: arch-hag legendary header authors uses:3', () => {
-  it('rows[0] carries uses:3, arms legendaryHeaderAction, byte-mirrors the aboleth (4 in Lair) sibling', () => {
+  it('rows[0] carries uses:3, arms legendaryHeaderAction, lair 4-use rule survives byte-exact, mirrors the aboleth sibling', () => {
     expect(legendary()[0].name).toBe('Legendary Action Uses: 3 (4 in Lair)');
     expect(legendary()[0].uses).toBe(3);
     expect(legendaryHeaderAction(hag())).toBe(legendary()[0]);
-    expect(legendaryMaxUses(legendary()[0], null)).toBe(3);
-    expect(legendaryUsesRemaining(legendary()[0], { max: 3, used: 1 })).toBe(2);
+    expect(legendary()[0].description).toBe("Immediately after another creature's turn, the hag can expend a use to take one of the following actions. The hag regains all expended uses at the start of each of its turns. In its lair the hag has 4 uses.");
     const sibling = monstersData.find(m => m.index === 'aboleth').legendary_actions[0];
     expect(legendary()[0].description).toBe(sibling.description.replace(/\baboleth\b/g, 'hag'));
-    expect(legendary()[0].description).toMatch(/In its lair the hag has 4 uses \(advisory — no lair flag consumer; GM-enforced\)\./);
   });
 });
 
@@ -136,58 +160,35 @@ describe('MA-0307 monsters.json data: Hag\'s Swipe delegates to Spectral Claw', 
     expect(legendaryDelegateAction(hag(), swipe)).toBe(claw);
     expect(legendaryDelegateAttackName(swipe, claw)).toBe('Hag\'s Swipe (Spectral Claw attack)');
   });
-
-  it('anchor discipline: green/night/sea hags legendary blocks UNTOUCHED', () => {
-    for (const idx of ['green-hag', 'night-hag', 'sea-hag']) {
-      const h = monstersData.find(m => m.index === idx);
-      if (!h) continue;
-      const swipe = (h.legendary_actions || []).find(a => a.name === 'Hag\'s Swipe');
-      expect(swipe?.delegates_to).toBeUndefined();
-      expect(h.legendary_actions?.[0]?.uses).toBeUndefined();
-    }
-  });
 });
 
 // MA-0308: Malicious Magic is a cast-choice row (Dimension Door / Hypnotic
 // Pattern) with NO Spellcasting container to delegate into on the legendary
-// block → MA-0270/0271 advisory seam with honest advisory_message. The
-// canonical once-per-turn clause stays byte-intact in the description and is
-// enforced by the MA-0073 legendary gate cooldown.
+// block → MA-0270/0271 advisory seam. The 2026-12-11 strips removed the
+// "no Spellcasting container authored" engine-vocabulary clause from
+// advisory_message; the GM-adjudicates + legendary-gate directives survive
+// and are pinned byte-exact. The canonical once-per-turn clause stays
+// byte-intact in the description (the MA-0073 cooldown gate reads it — the
+// live refusal leg below proves the seam end to end).
 describe('MA-0308 monsters.json data: Malicious Magic advisory seam, honest copy', () => {
-  it('advisory cast-choice row: no numeric mechanic, no Spellcasting delegate; once-per-turn description arms the MA-0073 cooldown gate', () => {
+  it('advisory cast-choice row: no numeric mechanic, no delegate; byte-exact honest advisory_message; once-per-turn description', () => {
     const mm = row('Malicious Magic');
     expect(mm.advisory).toBe('malicious_magic');
     expect(mm.attack_bonus).toBeUndefined();
     expect(mm.save_dc).toBeUndefined();
     expect(mm.delegates_to).toBeUndefined();
     expect(mm.description).toBe('The hag uses Spellcasting to cast <em>Dimension Door</em> or <em>Hypnotic Pattern</em>. The hag can\'t take this action again until the start of its next turn.');
-    expect(hasLegendaryCooldownClause(mm)).toBe(true);
-    expect(legendaryActionSlug('Malicious Magic')).toBe('malicious_magic');
-  });
-
-  it('advisory_message honestly records spellcast-choice/no-consumer/once-per-turn; builders use row copy (popup + ability_use log)', () => {
-    const mm = row('Malicious Magic');
-    expect(mm.advisory_message).toMatch(/GM adjudicates spell choice/);
-    expect(mm.advisory_message).toMatch(/Dimension Door or Hypnotic Pattern/);
-    expect(mm.advisory_message).toMatch(/once-per-turn clause is enforced by the legendary gate/);
-    expect(mm.advisory_message).toMatch(/no Spellcasting container authored/);
-    const popup = buildLegendaryAdvisoryPopup({ monsterName: 'Arch-hag 1', action: mm });
-    expect(popup).toMatch(/Legendary Action — Malicious Magic/);
-    expect(popup).toMatch(/casts Dimension Door or Hypnotic Pattern/);
-    expect(popup).not.toMatch(/invisibility/);
-    const log = buildLegendaryAdvisoryLog({ monsterName: 'Arch-hag 1', action: mm });
-    expect(log.type).toBe('ability_use');
-    expect(log.abilityName).toBe('Malicious Magic');
-    expect(log.description).toMatch(/GM adjudicates spell choice/);
+    expect(mm.advisory_message).toBe('casts Dimension Door or Hypnotic Pattern — GM adjudicates spell choice; the once-per-turn clause is enforced by the legendary gate.');
   });
 });
 
 // MA-0306 live seam: counter mounts, both prose children render gated chips,
 // Hag's Swipe gated click spends + rolls the delegated +14 / 3d6 + 7 Force
-// attack (prone clause), Malicious Magic gated click spends + advisory popup/
-// log + stamps its once-per-turn cooldown and re-click at the NEXT boundary
-// refuses (was: no counter, 0-affordance rows, zero-delta clicks). Generic
-// exhausted/own-turn/regain refusals are owner-tested (#621 trim note, top).
+// attack (prone clause), Malicious Magic gated click spends + advisory
+// popup/log + stamps its once-per-turn cooldown and re-click at the NEXT
+// boundary refuses. Spend logs pinned exactly-once with the honest remaining
+// counter (double-spend guard). Generic exhausted/own-turn/regain refusals
+// are owner-tested elsewhere (header CITATION-SKIP).
 describe('MA-0306 MonsterCardModal arch-hag gated legendary economy', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -218,7 +219,7 @@ describe('MA-0306 MonsterCardModal arch-hag gated legendary economy', () => {
     }
   });
 
-  it('Hag\'s Swipe gated click spends 1 and rolls the delegated +14 / 3d6 + 7 Force + prone clause, zero console dead-end', async () => {
+  it('Hag\'s Swipe gated click spends 1 and rolls the delegated +14 / 3d6 + 7 Force + prone clause, spend logged exactly once, zero console dead-end', async () => {
     renderAHag({ max: 3, used: 0 });
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     fireEvent.click(hagRow('Hag\'s Swipe').querySelector('.mc-dice-link-legendary'));
@@ -231,8 +232,11 @@ describe('MA-0306 MonsterCardModal arch-hag gated legendary economy', () => {
     expect(options.damageType).toBe('Force');
     expect(options.hitClause.conditions).toEqual(['prone']);
     expect(options.targetName).toBe('TestPC');
-    const spend = addEntry.mock.calls.map(c => c[1]).find(e => e.type === 'ability_use' && /Hag's Swipe/.test(String(e.description)));
-    expect(spend.description).toMatch(/expends a legendary use for Hag's Swipe/);
+    await waitFor(() => {
+      const spends = addEntry.mock.calls.map(c => c[1]).filter(e => /expends a legendary use for Hag's Swipe/.test(String(e.description)));
+      expect(spends.length).toBe(1);
+      expect(spends[0].description).toMatch(/2 of 3 left/);
+    });
     expect(errSpy.mock.calls.flat().some(a => /no resolvable mechanic/.test(String(a)))).toBe(false);
     errSpy.mockRestore();
   });
@@ -246,8 +250,10 @@ describe('MA-0306 MonsterCardModal arch-hag gated legendary economy', () => {
     const html = String(setPopupHtml.mock.calls.map(c => String(c[0])).find(h => /Malicious Magic/.test(h)));
     expect(html).toMatch(/Legendary Action — Malicious Magic/);
     expect(html).toMatch(/casts Dimension Door or Hypnotic Pattern/);
+    // the row's own honest copy must win — never the MA-0058 invisibility fallback
+    expect(html).not.toMatch(/invisibility/);
     await waitFor(() => expect(addEntry.mock.calls.map(c => c[1]).some(e =>
-      e.type === 'ability_use' && e.abilityName === 'Malicious Magic' && /advisory record/.test(String(e.description)))).toBe(true));
+      e.type === 'ability_use' && e.abilityName === 'Malicious Magic' && /GM adjudicates spell choice/.test(String(e.description)))).toBe(true));
     // once-per-turn cooldown stamped on the spend
     expect(runtime.store[COOLDOWN_KEY]).toMatchObject({ malicious_magic: expect.any(Object) });
     // advance to another creature's turn boundary (turn latch no longer matches;
@@ -257,6 +263,12 @@ describe('MA-0306 MonsterCardModal arch-hag gated legendary economy', () => {
     await waitFor(() => expect(addEntry.mock.calls.map(c => c[1]).some(e =>
       /malicious_magic_refused \(once per turn\)/.test(String(e.automationType)))).toBe(true));
     expect(runtime.store[KEY]).toEqual({ max: 3, used: 1 });
+    // refusal spent nothing: the spend log stays exactly-once with honest remainder
+    await waitFor(() => {
+      const spends = addEntry.mock.calls.map(c => c[1]).filter(e => /expends a legendary use for Malicious Magic/.test(String(e.description)));
+      expect(spends.length).toBe(1);
+      expect(spends[0].description).toMatch(/2 of 3 left/);
+    });
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
     expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
     expect(ROLLERS.rollDamage).not.toHaveBeenCalled();

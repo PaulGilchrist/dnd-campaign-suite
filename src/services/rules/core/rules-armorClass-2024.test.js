@@ -1,18 +1,20 @@
-// @maintained-by-ai 2026-10-21
-// 2024-only divergences of rules.getArmorClass (rules-armorClass.js).
+// @maintained-by-ai 2026-12-12
+// 2024-only divergences of rules.getArmorClass (src/services/rules/rules-armorClass.js).
 // Shared rows are pinned VERBATIM elsewhere and are NOT repeated here:
-//  - 5e twin core/rules-armorClass.test.js: unarmored baseline 10 + Dex
-//    ('handles empty equipped array'), Barbarian UD ('applies Barbarian unarmored
-//    defense (10 + Dex + Con)'), and the applyMediumArmorMaster helper gates
-//    ('5e medium armor master' block: Dex < 16 / light armor / no armor negatives).
-//  - rules.test.js: 'calculates barbarian unarmored defense in 2024' (AC 15),
-//    'calculates college of dance unarmored defense in 2024' (AC 17),
-//    'does not apply defense fighting style for 2024' (unarmored base 12 dispatch).
+//  - 5e twin core/rules-armorClass.test.js: unarmored baseline 10 + Dex, Barbarian
+//    UD ('applies Barbarian unarmored defense'), the ungated max() overwrite contrast
+//    ('prefers unarmored defense over armor when it is better' + QUIRK PINS block),
+//    shield stack rows, catalog-miss ignoring, and the applyMediumArmorMaster helper
+//    gates ('5e medium armor master' block: Dex < 16 / light armor / no armor).
+//  - rules.test.js: 'calculates barbarian unarmored defense in 2024' (10 + Dex + Con,
+//    the unarmored Barbarian baseline this file's shield rows build on) and the
+//    !is2024 gate on the 5e Defense fighting style.
+//  - rules-armorClass.mageArmor.test.js: the mage_armor runtime-buff AC lane.
 // Armor rows are disk-read from public/data/equipment.json (the single shared
 // catalog — public/data/2024/ ships no equipment file), never transcribed.
-// Disk rows as read: Leather=Light base 11 (dex, no cap), Chain Mail=Heavy base 16
-// (no dex), Plate Armor=Heavy base 18 (no dex), Chain Shirt=Medium base 13
-// (dex max 2), Shield=Shield base 2.
+// Disk rows as read: Leather=Light base 11 (dex, no cap), Breastplate=Medium base 14
+// (dex max 2), Chain Shirt=Medium base 13 (dex max 2), Chain Mail=Heavy base 16
+// (no dex), Plate Armor=Heavy base 18 (no dex), Shield=Shield base 2.
 import { describe, it, expect } from 'vitest';
 
 import rules from '../rules.js';
@@ -42,14 +44,17 @@ const defenseFeat = {
 
 describe('rules.getArmorClass — 2024 ruleset', () => {
   // 2024-only lane: the Defense feat arrives as an automation ac_bonus passive
-  // (applyAcBonusPassives / acBonusConditionMet, rules-armorClass.js:186-207).
+  // (applyAcBonusPassives / acBonusConditionMet, rules-armorClass.js:202-224).
+  // One row per qualifying armor category + the unarmored negative; catalog-miss
+  // ignoring is pinned by the 5e twin, and an unknown equipped item never reaches
+  // the condition (armorName derivation, :234-240, rejects it) so it takes the
+  // same !armorName branch as the unarmored row.
   describe('2024 Defense feat ac_bonus condition matrix', () => {
     it.each([
-      { label: 'light armor qualifies', equipped: ['Leather'], ac: 14 },
-      { label: 'medium armor qualifies', equipped: ['Chain Mail'], ac: 17 },
-      { label: 'heavy armor qualifies', equipped: ['Plate Armor'], ac: 19 },
-      { label: 'unarmored does not qualify', equipped: [], ac: 12 },
-      { label: 'armor missing from catalog does not qualify', equipped: ['Mystery Armor'], ac: 12 }
+      { label: 'light armor qualifies (Leather 11 + Dex 2 + 1)', equipped: ['Leather'], ac: 14 },
+      { label: 'medium armor qualifies (Breastplate 14 + Dex 2 + 1)', equipped: ['Breastplate'], ac: 17 },
+      { label: 'heavy armor qualifies (Plate 18 + 1, no dex)', equipped: ['Plate Armor'], ac: 19 },
+      { label: 'unarmored does not qualify', equipped: [], ac: 12 }
     ])('$label', ({ equipped, ac }) => {
       const playerStats = stats2024({ equipped, abilities: DEX2, passives: [defenseFeat] });
 
@@ -104,55 +109,48 @@ describe('rules.getArmorClass — 2024 ruleset', () => {
       }
     });
 
-    it('Barbarian armored takes armor AC (2024 gate), unlike the 5e twin max() quirk', () => {
+    it('armored Barbarian (+ shield) keeps armor AC: the !armorName gate blocks UD, unlike the 5e max() quirk', () => {
       // 5e twin rules-armorClass.test.js VERBATIM: 'prefers unarmored defense over
-      // armor when it is better' — same input in 5e returns 18 (10+4+4 overwrites
-      // Chain Mail 16). 2024 gates Barbarian UD on !armorName (rules-armorClass.js:174),
-      // so armored Barbarian stays at the armor value.
+      // armor when it is better' — the ungated max() overwrite. 2024 gates Barbarian
+      // UD on !armorName (rules-armorClass.js:189): Chain Mail 16 + Shield 2 = 18
+      // stands; a gate-removed mutant overwrites with 10 + 4 + 4 + shield 2 = 20.
       const playerStats = stats2024({
         cls: { name: 'Barbarian' },
         abilities: [{ name: 'Dexterity', bonus: 4 }, { name: 'Constitution', bonus: 4 }],
-        equipped: ['Chain Mail']
+        equipped: ['Chain Mail', 'Shield']
       });
 
-      const [ac] = rules.getArmorClass(ARMOR_CATALOG, playerStats);
+      const [ac, formula] = rules.getArmorClass(ARMOR_CATALOG, playerStats);
 
-      expect(ac).toBe(16);
+      expect(ac).toBe(18);
+      expect(formula).toContain('Armor (16)');
+      expect(formula).toContain('Shield (2)');
+      expect(formula).not.toContain('Constitution Bonus');
     });
   });
 
   // FIXED #1249: College of Dance + shield. Disk: Dazzling Footwork requires
-  // "aren't wearing armor or wielding a shield". computeBaseArmorClass now gates
-  // the Dance branch on !shield (mirroring applyUnarmoredDefense2024:158), so a
-  // shielded dancer falls through to the plain unarmored lane and the shield
-  // stacks there: 10 + Dex 2 + Shield 2 = 14 (pre-fix: dance 10+2+4 = 16, then
-  // the :241 shield lane stacked +2 on the Dance formula for an illegal 18).
+  // "aren't wearing armor or wielding a shield". Both UD gates (computeBaseArmorClass
+  // :89 and applyUnarmoredDefense2024 :165) check !shield, so a shielded dancer
+  // falls through to the plain unarmored lane and the shield stacks there:
+  // 10 + Dex 2 + Shield 2 = 14 (pre-fix: dance 10+2+4 = 16, then the shield lane
+  // stacked +2 on the Dance formula for an illegal 18).
   describe('College of Dance shield gate (#1249)', () => {
-    it('shield blocks the Dance formula: falls to unarmored 10 + Dex + Shield = 14', () => {
+    it.each([
+      { label: 'plain shield blocks the Dance formula: 10 + Dex 2 + Shield 2 = 14', equipped: ['Shield'], ac: 14, extra: ['Shield (2)'] },
+      { label: 'magic shield also blocks (parseMagicItemName gate): 10 + Dex 2 + Shield 2 + 1 = 15', equipped: ['+1 Shield'], ac: 15, extra: ['Shield Magic Bonus (1)'] }
+    ])('$label', ({ equipped, ac, extra }) => {
       const playerStats = stats2024({
         cls: { name: 'Bard', subclass: { name: 'College of Dance' } },
         abilities: [{ name: 'Dexterity', bonus: 2 }, { name: 'Charisma', bonus: 4 }],
-        equipped: ['Shield']
+        equipped
       });
 
-      const [ac, formula] = rules.getArmorClass(ARMOR_CATALOG, playerStats);
+      const [actualAc, formula] = rules.getArmorClass(ARMOR_CATALOG, playerStats);
 
-      expect(ac).toBe(14);
+      expect(actualAc).toBe(ac);
       expect(formula).toContain('Unarmored AC (10) + Dexterity Bonus (2)');
-      expect(formula).toContain('Shield (2)');
-      expect(formula).not.toContain('Charisma Bonus');
-    });
-
-    it('magic shield also blocks the Dance branch (parseMagicItemName gate): 10 + Dex 2 + Shield 2 + 1 = 15', () => {
-      const playerStats = stats2024({
-        cls: { name: 'Bard', subclass: { name: 'College of Dance' } },
-        abilities: [{ name: 'Dexterity', bonus: 2 }, { name: 'Charisma', bonus: 4 }],
-        equipped: ['+1 Shield']
-      });
-
-      const [ac, formula] = rules.getArmorClass(ARMOR_CATALOG, playerStats);
-
-      expect(ac).toBe(15);
+      extra.forEach(fragment => expect(formula).toContain(fragment));
       expect(formula).not.toContain('Charisma Bonus');
     });
   });
@@ -161,55 +159,37 @@ describe('rules.getArmorClass — 2024 ruleset', () => {
   // overwrites. Disk public/data/2024/classes.json Barbarian lv1
   // 'Unarmored Defense': "While you aren't wearing any armor, your base Armor
   // Class equals 10 plus your Dexterity and Constitution modifiers." — a shield
-  // is not armor (armorName derivation excludes armor_category 'Shield'), so
-  // UD applies and applyShield's :251 +2 must survive the overwrite.
-  // Pre-fix the branch replaced armorClass with bare 10+Dex+Con (15); the
-  // former QUIRK PIN recorded that drop. Rules-correct 10 + Dex 2 + Con 3 +
-  // Shield 2 = 17, now the actual. The College of Dance twin keeps its
+  // is not armor (armorName derivation excludes armor_category 'Shield',
+  // rules-armorClass.js:234-240), so UD applies and the shield +2 must survive
+  // the overwrite. Pre-fix the branch replaced armorClass with bare 10+Dex+Con
+  // (15). The unarmored no-shield baseline is pinned in rules.test.js
+  // ('calculates barbarian unarmored defense in 2024') — the +2 here is the
+  // shield law, not free CON inflation. The College of Dance twin keeps its
   // !shield gate — its disk text explicitly says "aren't wearing armor or
   // wielding a shield" (#1249 lane above).
   describe('FIXED #340: Barbarian UD keeps the shield +2 (disk: no shield clause)', () => {
-    const barbarian = (equipped, dex = 2, con = 3) => stats2024({
-      cls: { name: 'Barbarian' },
-      abilities: [{ name: 'Dexterity', bonus: dex }, { name: 'Constitution', bonus: con }],
-      equipped
-    });
+    it.each([
+      { label: 'shielded Barbarian: 10 + Dex 2 + Con 3 + Shield 2 = 17 (pre-fix dropped the +2 for 15)', equipped: ['Shield'], ac: 17, extra: ['Shield (2)'] },
+      { label: 'magic shield stacks through the UD overwrite: 10 + Dex 2 + Con 3 + Shield 2 + 1 = 18', equipped: ['+1 Shield'], ac: 18, extra: ['Shield Magic Bonus (1)'] }
+    ])('$label', ({ equipped, ac, extra }) => {
+      const playerStats = stats2024({
+        cls: { name: 'Barbarian' },
+        abilities: [{ name: 'Dexterity', bonus: 2 }, { name: 'Constitution', bonus: 3 }],
+        equipped
+      });
 
-    it('shielded Barbarian: 10 + Dex 2 + Con 3 + Shield 2 = 17 (pre-fix dropped the +2 for 15)', () => {
-      const [ac, formula] = rules.getArmorClass(ARMOR_CATALOG, barbarian(['Shield']));
+      const [actualAc, formula] = rules.getArmorClass(ARMOR_CATALOG, playerStats);
 
-      expect(ac).toBe(17);
+      expect(actualAc).toBe(ac);
       expect(formula).toContain('Unarmored AC (10) + Dexterity Bonus (2) + Constitution Bonus (3)');
-      expect(formula).toContain('Shield (2)');
-    });
-
-    it('magic shield stacks through the UD overwrite: 10 + Dex 2 + Con 3 + Shield 2 + magic 1 = 18', () => {
-      const [ac, formula] = rules.getArmorClass(ARMOR_CATALOG, barbarian(['+1 Shield']));
-
-      expect(ac).toBe(18);
-      expect(formula).toContain('Shield Magic Bonus (1)');
-    });
-
-    it('armor still blocks UD (!armorName gate): Chain Mail 16 + Shield 2 = 18, no UD bytes', () => {
-      const [ac, formula] = rules.getArmorClass(ARMOR_CATALOG, barbarian(['Chain Mail', 'Shield']));
-
-      expect(ac).toBe(18);
-      expect(formula).toContain('Armor (16)');
-      expect(formula).not.toContain('Constitution Bonus');
-    });
-
-    it('falsifier — the +2 is the shield law, not free CON inflation: unshielded stays 10+Dex+Con = 15', () => {
-      const [ac, formula] = rules.getArmorClass(ARMOR_CATALOG, barbarian([]));
-
-      expect(ac).toBe(15);
-      expect(formula).not.toContain('Shield');
+      extra.forEach(fragment => expect(formula).toContain(fragment));
     });
   });
 
   // Same-name feat exists in both rulesets and the helper (applyMediumArmorMaster)
   // is shared; its Dex<16 / light / unarmored false-gates are pinned VERBATIM by
   // the 5e twin '5e medium armor master' block. This row pins only the 2024 call
-  // site (rules-armorClass.js:259-260), which the 5e lane cannot reach.
+  // site (rules-armorClass.js:279-280), which the 5e lane cannot reach.
   it('2024 Medium Armor Master applies on the 2024 passives lane (Chain Shirt 13 + Dex cap 2 + 1)', () => {
     const playerStats = stats2024({
       abilities: [{ name: 'Dexterity', bonus: 3, totalScore: 16 }, { name: 'Constitution', bonus: 2 }],

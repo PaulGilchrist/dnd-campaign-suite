@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 /**
  * friendsService lane — the PRE-CAST GATE + TRIGGER-STAMP OWNER (friendsService.js)
  * and the early-end READER of the Friends latch (endFriendsOnHostileAction L199-221).
@@ -11,24 +11,24 @@
  * The 5e row DIVERGES (level 1; this dataset's 5e text omits the Humanoid/24h
  * clauses entirely) yet the name gate is lowercase-exact 'friends' for EVERY
  * ruleset — so a 5e Bard casting the lv1 disk version gets the 2024 immunity
- * checks. QUIRK reported upstream; tests pin current bytes.
+ * checks. QUIRK reported upstream; tests pin current bytes in the single
+ * disk-parity test below.
  *
- * Latch pair (#1363 class): writer is friendsHandler.js:23
+ * Latch pair (#1363 class): writer is friendsHandler.js:23-24
  * `setRuntimeValue('campaign', '_activeFriends_' + playerStats.name, targetName)`;
  * this lane owns ONLY the reader — the exact round-key `_activeFriends_${caster}`
  * and the case-insensitive 'charmed' strip are pinned here against that verbatim
  * writer format. Cooldown store '_friendsCastTargets' has no timestamps — the
- * '24 hours' is a LABEL enforced by rest purges (restRules-constants.js:93,:152);
- * campaignKeys.js:64 registers the dynamic campaign-key prefix. NO CLOCKS in this
+ * '24 hours' is a LABEL enforced by rest purges (restRules-constants.js:108,:168);
+ * campaignKeys.js:193 registers the dynamic campaign-key prefix. NO CLOCKS in this
  * lane: zero timers, duration is store-content cleared at rest seams.
  * skipSync: N/A — standalone setRuntimeValue POST lane, not setRuntimeObject SSE echo.
  *
- * Callers (evidence): triggerSpells.js:245 handleFriends re-gates the same name
- * upstream and spreads { ...metaCtx, spellSaveDc, targetName } — caller envelopes
- * are that lane's; ender is invoked from useCharActionsAttackHandlers.js:113,
- * spellResolution.js:170 caller gone with the barrel's fix#301 retirement; hub
- * ender now at execution/index.js:71 (execution lanes already pin
- * the non-Friends gating — cited, not re-pinned). Nothing else exercises these
+ * Callers (evidence): triggerSpells.js:250 handleFriends re-gates the same name
+ * upstream and spreads { ...metaCtx, spellSaveDc, targetName }; the ender is
+ * invoked from useCharActionsAttackHandlers.js:141 and the hub ender sits at
+ * spellCastService/execution/index.js:78 (execution lanes already pin the
+ * non-Friends gating — cited, not re-pinned). Nothing else exercises these
  * internals: every other test file vi.mock's this module.
  * Downstream owned by friendsHandler.test.js (save prompt, Charmed apply, latch
  * write) — NOT re-pinned here.
@@ -43,8 +43,8 @@
  * L159, identical-arg dupes = gate chokepoint) run unguarded. addEntry rejections
  * are caught by both services — the '[friendsService:log-error]' console.error
  * prefix is pinned. resolvePlayerHealth reads the canonical store keys
- * 'currentHitPoints'/'hitPoints' (same pair as MassHealModal.jsx:54-55), NOT the
- * combat-summary entry.
+ * 'currentHitPoints'/'hitPoints' (same pair + ?? computedStats fallback as
+ * beguilingDefensesHandler.js:51-52), NOT the combat-summary entry.
  * addConcentration is MOCKED here: this lane owns the call-site stamp (target
  * identity + composed DC); concentration semantics belong to concentrationService.
  */
@@ -138,23 +138,20 @@ describe('friendsService', () => {
     });
 
     describe('disk canon (both rulesets) — why the literals', () => {
-        it.each([
-            ['2024', spells2024, 0, true, 'Charmed'],
-            ['5e', spells5e, 1, true, 'charmed'],
-        ])('%s row: name-gate hits, level/range/save match lane posture', (_label, data, level, concentration, _se) => {
-            const disk = data.find(s => s.name === 'Friends');
-            expect(disk.level).toBe(level);
-            expect(disk.concentration).toBe(concentration);
-            expect(disk.dc).toEqual({ dc_type: 'WIS', dc_success: 'none' });
-            expect(disk.casting_time.toLowerCase().endsWith('action')).toBe(true);
-            // near-miss REAL disk names backing the negative-gate rows below
-            expect(data.some(s => s.name === 'Animal Friendship')).toBe(true);
-        });
-
-        it('stamped literals match the 2024 disk row (and the 5e divergence is real)', () => {
-            const d2024 = spells2024.find(s => s.name === 'Friends');
+        it('name-gate hits in both rulesets; 2024 text clauses map onto the service checks (5e divergence is real)', () => {
             const d5e = spells5e.find(s => s.name === 'Friends');
-            // Service's three pre-cast checks mirror 2024 text clauses verbatim.
+            const d2024 = spells2024.find(s => s.name === 'Friends');
+            for (const [disk, level] of [[d5e, 1], [d2024, 0]]) {
+                expect(disk.level).toBe(level);
+                expect(disk.concentration).toBe(true);
+                expect(disk.dc).toEqual({ dc_type: 'WIS', dc_success: 'none' });
+                expect(disk.casting_time.toLowerCase().endsWith('action')).toBe(true);
+            }
+            // near-miss REAL disk names backing the negative-gate rows below
+            for (const data of [spells5e, spells2024]) {
+                expect(data.some(s => s.name === 'Animal Friendship')).toBe(true);
+            }
+            // Service's three pre-cast checks mirror the 2024 text clauses verbatim.
             const text = d2024.description.join(' ');
             expect(text).toContain('Humanoid');                 // Check 1 literal
             expect(text).toContain('past 24 hours');            // Check 2 / '_friendsCastTargets'
@@ -163,7 +160,6 @@ describe('friendsService', () => {
             expect(d2024.status_effects).toEqual(['Charmed']);   // case-insensitive strip matches
             // Honest divergence: the disk 5e row trimmed those clauses and is lv1 —
             // the name-only gate routes both rulesets here anyway (quirk reported).
-            expect(d5e.level).toBe(1);
             expect(d5e.description.join(' ')).not.toContain('24 hours');
         });
     });
@@ -196,10 +192,12 @@ describe('friendsService', () => {
     });
 
     describe('triggerFriends — target resolution (metaCtx wins, else initiative view)', () => {
+        // One row per distinct guard in resolveFriendsTarget: empty creature list
+        // skips the attacker lookup, null context skips it too, caster-only combat
+        // runs the lookup and gets null back. (Falsy metaCtx.targetName shapes —
+        // null metaCtx, '' — take the same branch as the empty-metaCtx row.)
         it.each([
-            ['empty metaCtx, no creatures', {}, { creatures: [] }],
-            ['null metaCtx, no creatures', null, { creatures: [] }],
-            ['falsy targetName triple', { targetName: '' }, { creatures: [] }],
+            ['no creatures in combat context', {}, { creatures: [] }],
             ['combat context unavailable', {}, null],
             ['caster-only combat, no attacker target', {}, { creatures: [casterRow] }],
         ])('%s → no-target popup with logged error', async (_label, metaCtx, cs) => {
@@ -234,13 +232,10 @@ describe('friendsService', () => {
     });
 
     describe('triggerFriends — Check 1: not a Humanoid', () => {
-        it.each([
-            ['Beast', 'Beast'],
-            ['beast (disk type casing tolerated)', 'beast'],
-        ])('%s → no-effect popup, monster table queried with (name, null)', async (_label, type) => {
+        it('Beast target → no-effect popup + logged error, monster table queried with (name, null)', async () => {
             const cs = { creatures: [casterRow, npcRow('Wolf')] };
             getCombatContext.mockResolvedValue(cs);
-            getMonsterData.mockResolvedValue({ type });
+            getMonsterData.mockResolvedValue({ type: 'Beast' });
             seedReads({});
 
             const result = await triggerFriends({ name: 'Friends', level: 0 }, { targetName: 'Wolf' }, casterStats, campaignName, mapName);
@@ -255,6 +250,16 @@ describe('friendsService', () => {
             });
             expect(executeHandler).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
+        });
+
+        it('disk type casing tolerated: "HUMANOID" matches the humanoid check, cast proceeds', async () => {
+            seedCast();
+            getMonsterData.mockResolvedValue({ type: 'HUMANOID' });
+
+            const result = await triggerFriends({ name: 'Friends', level: 0 }, { targetName: 'Goblin' }, casterStats, campaignName, mapName);
+
+            expect(result).toEqual(infoPopup('ok'));
+            expect(executeHandler).toHaveBeenCalledTimes(1);
         });
 
         it('monster data unavailable → warn and default to Humanoid, cast proceeds', async () => {
@@ -327,7 +332,7 @@ describe('friendsService', () => {
             await triggerFriends({ name: 'Friends', level: 0 }, { targetName: 'Shopkeeper' }, casterStats, campaignName, mapName);
 
             expect(executeHandler).toHaveBeenCalledTimes(1);
-            expect(addConcentration).not.toHaveBeenCalledWith(cs, 'Shopkeeper', expect.anything(), expect.anything());
+            spellSaved(CASTER, [], 'Shopkeeper');
         });
     });
 
@@ -418,7 +423,7 @@ describe('friendsService', () => {
     });
 
     describe('endFriendsOnHostileAction — latch reader', () => {
-        const activeKey = '_activeFriends_Wizard'; // round-key vs friendsHandler.js:23 writer
+        const activeKey = '_activeFriends_Wizard'; // round-key vs friendsHandler.js:23-24 writer
         const readerReads = (conditions) => seedReads({
             [`campaign::${activeKey}`]: 'Shopkeeper',
             ...(conditions === undefined ? {} : { 'Shopkeeper::activeConditions': conditions }),
@@ -436,8 +441,7 @@ describe('friendsService', () => {
         });
 
         it.each([
-            ['Charmed stripped, other conditions preserved', ['Charmed', 'Invisible'], true],
-            ['lowercase charmed stripped too (case-insensitive match)', ['charmed'], true],
+            ['case-insensitive Charmed stripped, other conditions preserved', ['Charmed', 'charmed', 'Invisible'], true],
             ['null conditions → no condition write', null, false],
             ['no Charmed → pointer cleared, spell still ends early', ['Invisible', 'Poisoned'], false],
         ])('%s', (_label, conditions, expectsStrip) => {

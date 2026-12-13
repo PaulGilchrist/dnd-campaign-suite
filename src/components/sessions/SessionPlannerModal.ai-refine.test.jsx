@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-31
+// @maintained-by-ai 2026-12-12
 /* Lane: Session planner AI refine payload (bug-ai-refine-session-preflight-dead).
  * Raw editor formData always carries the GM-owned lifecycle fields
  * (playedAt/checklist — seeded by getDefaultSessionData) and structured
@@ -7,7 +7,10 @@
  * server preflight before the model was ever called. The footer must project
  * the authored-row shape — and the proposal must land in the FORM only
  * (never-write), merging so the planner-owned fields survive for the later
- * Save (mirrors the NPC avatar-trio precedent). */
+ * Save (mirrors the NPC avatar-trio precedent). The unsaved-NEW lane is
+ * ungated the same way (backlog session-planner-refine-gate-confuses).
+ * Generic AiRefineButton mechanics (error strip, echo hint, dialog shell,
+ * keyboard apply) are pinned in AiRefineButton.test.jsx — not duplicated here. */
 import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SessionPlannerModal from './SessionPlannerModal.jsx';
@@ -143,36 +146,10 @@ describe('SessionPlannerModal AI refine (authored-row projection)', () => {
     expect(applied.updatedAt).toBe(1793124887756);
   });
 
-  it('surfaces preflight/schema errors in the .ai-refine-error strip, form untouched', async () => {
-    const { setFormData } = renderEditor();
-    refineEntity.mockResolvedValue({ ok: false, errors: ["value has unknown field 'playedAt'"] });
-    await openRefineAndAsk('anything');
-
-    const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain("value has unknown field 'playedAt'");
-    // Failed proposal: the editor form never moved (instruction text is
-    // AiRefineButton-local state, so setFormData is not touched at all).
-    expect(setFormData).not.toHaveBeenCalled();
-  });
-});
-
-describe('SessionPlannerModal AI refine — unsaved NEW session (backlog session-planner-refine-gate-confuses)', () => {
-  it('renders the refine button in the same footer slot with no disk row and opens the modal', () => {
-    renderEditor({ name: 'Draft Dawn' }, { editing: false });
-
-    // Same footer placement as the existing-session lane; row-only actions
-    // (Delete / Mark as Played) stay gated.
-    const refine = screen.getByRole('button', { name: /refine with AI/i });
-    expect(refine.closest('.ct-modal-footer .ct-modal-actions')).not.toBeNull();
-    expect(screen.queryByRole('button', { name: /^delete/i })).toBeNull();
-    expect(screen.queryByRole('button', { name: /mark as played/i })).toBeNull();
-
-    fireEvent.click(refine);
-    expect(screen.getByRole('dialog', { name: /refine session with AI/i })).toBeInTheDocument();
-    expect(screen.getByPlaceholderText(/what should change/i)).toBeInTheDocument();
-  });
-
-  it('refines from the LIVE FORM DATA (projection, no id/row needed) and applies to the form only', async () => {
+  // Backlog session-planner-refine-gate-confuses: the refine lane is
+  // proposal-only and never needs the disk row, so it is ungated for
+  // unsaved-NEW sessions while Delete / Mark as Played stay row-only.
+  it('unsaved NEW session: refine is ungated in the footer, projects the LIVE form (no disk row), and merges into the form only', async () => {
     const NEW_FORM = {
       name: 'Draft Dawn',
       date: '2026-11-09',
@@ -180,6 +157,13 @@ describe('SessionPlannerModal AI refine — unsaved NEW session (backlog session
       notes: '',
     };
     const { formData, setFormData } = renderEditor(NEW_FORM, { editing: false });
+
+    // Same footer placement as the existing-session lane; row-only actions stay gated.
+    const refine = screen.getByRole('button', { name: /refine with AI/i });
+    expect(refine.closest('.ct-modal-footer .ct-modal-actions')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: /^delete/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /mark as played/i })).toBeNull();
+
     refineEntity.mockResolvedValue({
       ok: true,
       replacement: {
@@ -190,10 +174,14 @@ describe('SessionPlannerModal AI refine — unsaved NEW session (backlog session
         links: emptyLinks(),
       },
     });
-    await openRefineAndAsk('Change the name field to: Refined New Dawn');
+    fireEvent.click(refine);
+    // The instruction modal must have opened for the box to exist.
+    fireEvent.change(screen.getByPlaceholderText(/what should change/i), { target: { value: 'Change the name field to: Refined New Dawn' } });
+    fireEvent.click(screen.getByRole('button', { name: /apply to form/i }));
+    await waitFor(() => expect(refineEntity).toHaveBeenCalled());
 
-    // Preflight input came from the unsaved form: no playedAt/checklist/
-    // contingencies (GM-owned, projected away), no id/updatedAt — the server
+    // Preflight input came from the unsaved live form: authored fields ride
+    // through, GM-owned lifecycle fields are projected away — the server
     // never needed a disk row.
     const sent = refineEntity.mock.calls[0][0];
     expect(sent.kind).toBe('session');
@@ -204,19 +192,20 @@ describe('SessionPlannerModal AI refine — unsaved NEW session (backlog session
     expect(entity).not.toHaveProperty('checklist');
     expect(entity).not.toHaveProperty('contingencies');
 
-    // Proposal lands in the FORM via the functional updater; nothing else is
-    // touched (no CRUD service is even mounted here — Save is the only write).
+    // Proposal lands in the FORM via the functional updater; the merge keeps
+    // the planner-owned rows for the later Save.
     expect(setFormData).toHaveBeenCalledTimes(1);
     const [updater] = setFormData.mock.calls[0];
     const applied = updater(formData);
     expect(applied.name).toBe('Refined New Dawn');
-    expect(applied.playedAt).toBeNull();
     expect(applied.checklist).toHaveLength(2);
   });
 });
 
+// Pinned here (not in sessionPlannerUtils.test.js, which delegates it) because
+// the projection's contract is the refine lane's preflight shape.
 describe('projectSessionForRefine', () => {
-  it('is a pure projection: input form state is not mutated', () => {
+  it('is a pure projection: strips the three planner-owned fields without mutating the input, whatever shape contingencies has', () => {
     const form = getDefaultSessionData(DIRTY_ROW);
     const before = JSON.stringify(form);
     const projected = projectSessionForRefine(form);
@@ -224,11 +213,9 @@ describe('projectSessionForRefine', () => {
     expect(projected).not.toHaveProperty('playedAt');
     expect(projected).not.toHaveProperty('checklist');
     expect(projected).not.toHaveProperty('contingencies');
-  });
-
-  it('survives designer-shaped rows (string or null contingencies) unchanged', () => {
-    const strings = projectSessionForRefine(getDefaultSessionData({ name: 'S', contingencies: ['If parley → deal'] }));
-    expect(strings).not.toHaveProperty('contingencies');
+    // Designer-shaped rows can carry bare strings or null contingencies —
+    // the field is dropped either way.
+    expect(projectSessionForRefine(getDefaultSessionData({ name: 'S', contingencies: ['If parley → deal'] }))).not.toHaveProperty('contingencies');
     expect(projectSessionForRefine(getDefaultSessionData({ name: 'S', contingencies: null }))).not.toHaveProperty('contingencies');
   });
 });

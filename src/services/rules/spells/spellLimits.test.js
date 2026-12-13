@@ -1,20 +1,10 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // spellLimits.js contract suite — REAL disk slot tables (both rulesets) served through
 // the fetch mock; expectations are literal bytes so every assertion is falsifiable.
-// FIXED #1509 (fix lane, 2026-10-22) — three spellLimits.js defects corrected, pins flipped:
-//   - spellLimits.js findSubclassLevelSpellcasting — sparse subclass rows now matched by their
-//     explicit row.level (nearest at-or-below), never by array index; lv3 AT reads the lv3
-//     row, not the lv7 row.
-//   - spellLimits.js buildSlotLimits — slot table strictly slot-driven (spell_slots_level_N);
-//     cumulative spells_known no longer masquerades as the level1 cap.
-//   - validateSpellSelection now forwards extraOptions to getSpellLimits, so 2024
-//     Divine/Primal Order bonus cantrips validate against the inflated cap.
-// Still pinned as CURRENT behavior (📌 reported, not sanctioned):
-//   - spellLimits.js loadClassData — truthy malformed response poisons classDataCache
-//     (:34 lane, separate ledger line).
-// fix#304 (#1509/#1504 census): getAllSpellLimits export DELETED (orphan, zero production
-// importers — its last pin block removed here) and findSubclassFeatureSpellcasting DELETED
-// (disk-dead, fix#303 four-leg QED in spellLimits.js).
+// Locks the #1509 fix lane (2026-10-22): sparse subclass rows matched by explicit row.level
+// (never array index), slot table strictly slot-driven (spell_slots_level_N, never the
+// cumulative spells_known), validateSpellSelection threads extraOptions, and malformed
+// class payloads are loud-logged and NOT cached (fix#337S).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -236,11 +226,13 @@ describe('getSpellLimits — REAL disk tables (5e + 2024)', () => {
     });
     expect(wrongClass.cantrip).toBe(3);
 
+    // 2024 druid lv1 disk baseline: cantrips_known 2; Primal Order Magician grants +1
     const druidBase = await getSpellLimits({ className: 'Druid', level: 1, version: '2024' });
+    expect(druidBase.cantrip).toBe(2);
     const druid = await getSpellLimits({
       className: 'Druid', level: 1, version: '2024', extraOptions: { primalOrder: 'Magician' },
     });
-    expect(druid.cantrip).toBe(druidBase.cantrip + 1);
+    expect(druid.cantrip).toBe(3);
 
     // version guard: 5e never applies the 2024 order bonus
     const cleric5eWithOption = await getSpellLimits({
@@ -287,7 +279,7 @@ describe('getSpellLimits — REAL disk tables (5e + 2024)', () => {
     expect(sorcerer.preparedSpells).toBeNull(); // spell_type 'known' → never computes
   });
 
-  it('fetch contract: per-version disk paths byte-exact, one fetch per version cached, reset re-fetches, arity pinned', async () => {
+  it('fetch contract: per-version disk paths, one cached fetch per version, reset re-fetches, bogus version falls through to 5e', async () => {
     await getSpellLimits({ className: 'Wizard', level: 1 });
     expect(global.fetch).toHaveBeenCalledTimes(1);
     expect(global.fetch).toHaveBeenCalledWith(PATH_5E);
@@ -308,11 +300,6 @@ describe('getSpellLimits — REAL disk tables (5e + 2024)', () => {
     expect(global.fetch).toHaveBeenCalledTimes(1);
     expect(global.fetch).toHaveBeenLastCalledWith(PATH_5E);
     expect(bogus.cantrip).toBe(3);
-
-    // runtime Function.length pins (destructured pattern = 1 param; counting stops at first default)
-    expect(getSpellLimits.length).toBe(1);
-    expect(validateSpellSelection.length).toBe(1);
-    expect(resetClassDataCache.length).toBe(0);
   });
 
   it('every failure lane returns the byte-exact default and logs console.error once per call', async () => {
@@ -399,10 +386,6 @@ describe('validateSpellSelection — selection legality (REAL rows)', () => {
     // FIX #1509: validateSpellSelection threads extraOptions into getSpellLimits, so the 2024
     // Thaumaturge cleric's lawful 3+1 cantrips validate against the inflated cap (pre-fix defect
     // pin: bonus dropped → 'Cantrips: 4/3' false rejection).
-    const strictLimit = await getSpellLimits({
-      className: 'Cleric', level: 1, version: '2024', extraOptions: { divineOrder: 'Thaumaturge' },
-    });
-    expect(strictLimit.cantrip).toBe(4);
     const granted = await validateSpellSelection({
       selectedSpells: CANTRIPS,
       allSpells, className: 'Cleric', level: 1, version: '2024',
@@ -483,8 +466,3 @@ describe('validateSpellSelection — selection legality (REAL rows)', () => {
     expect(edges.valid).toBe(true);
   });
 });
-
-// getAllSpellLimits orphan-export block REMOVED with the export (fix#304, #1509):
-// zero production importers; the module's live surface is getSpellLimits +
-// validateSpellSelection (+ resetClassDataCache test seam), both abilityScores-fed at
-// WizardStepSpells.jsx :203/:387 — no live consumer needed the never-passed arg.

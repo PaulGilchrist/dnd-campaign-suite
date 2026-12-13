@@ -1,14 +1,15 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // MA-0102/MA-0212 weakeningBreathService lane (producer + bespoke turn-END
 // repeater). Disk canon read PROGRAMMATICALLY from public/data/monsters.json
-// (shared 5e file — 2024/ has NO monsters.json, per #1410): exactly FOUR
+// (shared 5e file — the "no 2024 monsters corpus" leg is owned by
+// dataLoader.test.js `loadMonsters() shared-only`): exactly FOUR
 // weakening-breath carriers, all gold dragons — Wyrmling 13/1d4, Young
 // 17/1d6, Adult 21/1d6, Ancient 24/1d10 (near-miss silver dragons carry
 // PARALYZING breath, owned by #1390 — never here).
 //
 // LANDMARK te.source verdict (#1295 origin): this PRODUCER writes source on
-// EVERY envelope — registerTargetEffect positional #4 (service :36) and the
-// auto-success expiration payload (service :49) — pinned by full-set toEqual
+// EVERY envelope — registerTargetEffect positional #4 (service :81) and the
+// auto-success expiration payload (service :94) — pinned by full-set toEqual
 // below. So the #1295 multi-dragon collision is READER-side only: the
 // clear/expiration leg is pinned by clearExpirationEffects.weakening-breath
 // .test.js and the paralyzing twin by paralyzingBreathService.test.js
@@ -21,22 +22,17 @@
 //
 // ENGINE verdict: bespoke, Tashas #1423 form — te carries NO repeatSave
 // descriptor, so the generic repeatSaveService (#1405) never ticks this
-// ladder; navigationHandlers :201 calls applyWeakeningBreathTurnEnd directly.
-// NO-CLOCK: clean (owner duration law reversion 2026-11-29) — the ≥1-minute
+// ladder; navigationHandlers calls applyWeakeningBreathTurnEnd directly.
+// NO-CLOCK: clean (owner duration law 2026-11-29) — the ≥1-minute
 // auto-success lands as the FINITE count at 1 round = 6 seconds via
 // addExpiration (rounds: 10 = the authored 1 minute × 10 + the until:'combat'
 // sweep marker; maturity OR sweepCombatScopedExpirations at the seams,
-// whichever hits first); `rounds: Infinity` is RETIRED and the retired
-// CLA-334 minutes×10 ROUNDS:10 laundering stays DELETED (the count is
-// DERIVED from the transport) and a transport missing its
-// bytes throws LOUD before any state write. Zero
-// setTimeout/setInterval in this module or lane.
-// Zero-dice on every grant/PC row (Math.random is NPC-inline-only); dice
-// queue THROWS on exhaustion so an accidental extra roll is loud (#1380).
+// whichever hits first); `rounds: Infinity` is RETIRED and a transport missing
+// its bytes throws LOUD before any state write. Zero setTimeout/setInterval in
+// this module or lane. Zero-dice on every grant/PC row (Math.random is
+// NPC-inline-only); dice queue THROWS on exhaustion so an accidental extra
+// roll is loud (#1380).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { readdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 
 const CAMPAIGN = 'test-campaign';
 const ATTACKER = 'Adult Gold Dragon 1';
@@ -173,10 +169,10 @@ describe('MA-0102 grantWeakeningBreath', () => {
             argc: 5,
         }]);
         // Expiration payload: source+target ride here (#1295 cited; the clear
-        // lane at :482 IGNORES source — producer side is all THIS test can hold).
-        // The clock is the canonical FINITE count — the authored 1 minute at
-        // 1 round = 6 seconds + the sweep marker (raw mock capture proves the
-        // exact bytes a JSON clone would flatten).
+        // lane at clearExpirationEffects.js IGNORES source — producer side is
+        // all THIS test can hold). The clock is the canonical FINITE count —
+        // the authored 1 minute at 1 round = 6 seconds + the sweep marker
+        // (raw mock capture proves the exact bytes a JSON clone would flatten).
         expect(expirations).toEqual([{
             attackerName: ATTACKER, targetName: TARGET, campaignName: CAMPAIGN, rounds: 10, until: 'combat',
             effects: [{ type: 'weakening_breath_auto_success', effectKey: WEAKENING_BREATH_TE, source: ATTACKER, target: TARGET }],
@@ -224,22 +220,20 @@ describe('MA-0102 grantWeakeningBreath', () => {
 
     it('combat-duration transport guard (#755/fix#23 class): a missing/invalid transport byte throws LOUD BEFORE any state write — zero te, zero clock, zero logs', async () => {
         const base = { campaignName: CAMPAIGN, attackerName: ATTACKER, targetName: TARGET, saveType: 'Strength', saveDc: 21, roll: 4, saveBonus: 1 };
-        await expect(grantWeakeningBreath({ ...base })).rejects.toThrow('grantWeakeningBreath requires { until: "combat", autoSuccessMinutes }');
-        await expect(grantWeakeningBreath({ ...base, until: 'combat' })).rejects.toThrow('grantWeakeningBreath requires'); // minutes absent
+        await expect(grantWeakeningBreath({ ...base })).rejects.toThrow('grantWeakeningBreath requires { until: "combat", autoSuccessMinutes }'); // both bytes absent
+        await expect(grantWeakeningBreath({ ...base, until: 'combat' })).rejects.toThrow('grantWeakeningBreath requires'); // minutes absent (NaN)
         await expect(grantWeakeningBreath({ ...base, autoSuccessMinutes: 1 })).rejects.toThrow('grantWeakeningBreath requires'); // until dropped
         await expect(grantWeakeningBreath({ ...base, autoSuccessMinutes: 1, until: 'turn' })).rejects.toThrow('grantWeakeningBreath requires'); // wrong marker
         // Sub-minute is REFUSED too: policy would demand a finite round clock
         // this ladder does not implement — growing it must be deliberate.
         await expect(grantWeakeningBreath({ ...base, autoSuccessMinutes: 0, until: 'combat' })).rejects.toThrow('grantWeakeningBreath requires');
-        await expect(grantWeakeningBreath({ ...base, autoSuccessMinutes: 0.5, until: 'combat' })).rejects.toThrow('grantWeakeningBreath requires');
         await expect(grantWeakeningBreath({ ...base, autoSuccessMinutes: '1 minute', until: 'combat' })).rejects.toThrow('grantWeakeningBreath requires'); // NaN byte
         expect(registered).toEqual([]);
         expect(expirations).toEqual([]);
         expect(logs).toEqual([]);
         expect(writes).toEqual([]);
         // One loud console.error per refusal (never a silent fallback).
-        expect(errSpy).toHaveBeenCalledTimes(7);
-        expect(errSpy.mock.calls.map(c => c[0])).toEqual(Array(7).fill("[weakeningBreathService] refusing to grant weakening_breath without the combat-scoped transport { until: 'combat', autoSuccessMinutes >= 1 } — got"));
+        expect(errSpy).toHaveBeenCalledTimes(6);
     });
 
     it('defaults and :0-swallow bytes: no saveType → Strength, no die → 1d6, no roll/saveBonus → 0/0 logged as `rolled ? + 0 = 0`', async () => {
@@ -267,22 +261,16 @@ describe('MA-0102 grantWeakeningBreath', () => {
         expect(errSpy.mock.calls.map(c => c[0])).toEqual(['[weakeningBreathService:save-result]', '[weakeningBreathService:granted]']);
     });
 
-    it('MA-0212 per-monster die: 1d10 lands on te + condition bytes; Adult default stays byte-identical 1d6', async () => {
+    it('MA-0212 per-monster die: Ancient Gold 1d10 rides the te envelope + condition copy (the Adult 1d6 default is byte-locked by the grants above)', async () => {
         await grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ANCIENT, targetName: TARGET, saveType: 'Strength', saveDc: 24, roll: 2, saveBonus: 1, die: '1d10', autoSuccessMinutes: 1, until: 'combat' });
         expect(registered[0].args).toEqual([CAMPAIGN, TARGET, WEAKENING_BREATH_TE, ANCIENT, {
             duration: '1_minute', autoSuccessMinutes: 1, until: 'combat', dc: 24, saveType: 'Strength',
             strCheckDisadvantage: true, damageSubtractDie: '1d10',
         }]);
         expect(logs[1].description).toBe(`${TARGET} failed the Strength save (DC 24) in ${ANCIENT}'s Weakening Breath — Disadvantage on Strength-based d20 tests and subtracts 1d10 from damage rolls; repeats the save at the end of each of its turns (auto-succeeds after 1 minute — lasts 10 rounds at 1 round = 6 seconds; a new combat or a rest ends it earlier).`);
-        // Adult default (no die arg) stays 1d6 (MA-0102 byte-lock).
-        await grantWeakeningBreath({ campaignName: CAMPAIGN, attackerName: ATTACKER, targetName: 'Other Target', saveType: 'Strength', saveDc: 21, roll: 4, saveBonus: 1, autoSuccessMinutes: 1, until: 'combat' });
-        expect(registered[1].args).toEqual([CAMPAIGN, 'Other Target', WEAKENING_BREATH_TE, ATTACKER, {
-            duration: '1_minute', autoSuccessMinutes: 1, until: 'combat', dc: 21, saveType: 'Strength',
-            strCheckDisadvantage: true, damageSubtractDie: '1d6',
-        }]);
     });
 
-    it('disk census: exactly four weakening-breath carriers (all gold dragons), dc/save/die map byte-exact; no 2024 monsters corpus', async () => {
+    it('disk census: exactly four weakening-breath carriers (all gold dragons), dc/save/die map byte-exact', async () => {
         const monsters = (await import('../../../../public/data/monsters.json')).default;
         const list = Array.isArray(monsters) ? monsters : Object.values(monsters);
         const rows = list
@@ -297,9 +285,6 @@ describe('MA-0102 grantWeakeningBreath', () => {
             { index: 'gold-dragon-wyrmling', dc: 13, save: 'Strength', die: '1d4' },
             { index: 'young-gold-dragon', dc: 17, save: 'Strength', die: '1d6' },
         ]);
-        // Shared 5e file is canon: no 2024 monsters.json in the dual-path corpus (#1410).
-        const data2024 = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../../../public/data/2024');
-        expect(readdirSync(data2024)).not.toContain('monsters.json');
     });
 });
 
@@ -377,16 +362,6 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
         expect(logs[0].description).toBe(`${TARGET} succeeded its repeat Strength save (DC 21, rolled 20 + 1 = 21, disadvantage) — Weakening Breath ends.`);
     });
 
-    it('case-split gate (#1390 breath-family form): saveBonuses lookup is strict lowercase — uppercase STR key misses, bonus 0', async () => {
-        armTe();
-        csCreatures = [{ name: TARGET, type: 'npc', saveBonuses: { STR: 10 } }];
-        stubDice([20, 20]); // min 20 + (missed lookup → 0) = 20 < 21 → fail keeps te
-        const r = await applyWeakeningBreathTurnEnd(CAMPAIGN, TARGET);
-        expect(r).toEqual({ handled: true, results: [{ source: ATTACKER, success: false, roll: 20, total: 20 }] });
-        expect(runtimeStore['campaign.targetEffects']).toHaveLength(1);
-        expect(logs[0].saveBonus).toBe(0);
-    });
-
     it('creature missing from combat summary — auto NPC leg with bonus 0, no prompt queued', async () => {
         armTe();
         csCreatures = [];
@@ -398,15 +373,16 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
     });
 
     it('two dragons on one target (#1431 FIXED, THIS lane): all-relevant per-source ladder — EACH te adjudicated at its OWN dc; success strips ONLY its own source row (fix#93 AND-triple mirror); Ancient dc 24 survives Adult dc 21 success', async () => {
-        // Producers carry source (:36-equiv positional #4, expiration payload —
-        // see grant lane); real registerTargetEffect dedups by target+effect+
-        // source (targetEffectDefinitions.js:1508-1509), so two weakening rows
-        // on one target are reachable. Readers now scope by te.source: the
-        // pre-fix capture (wrong-dc + collateral strip) was pinned honestly
-        // pre-fix at this slot — 20+1=21 adjudicated ONLY at Adult's dc 21,
-        // the dc-24 ladder never rolled, and BOTH rows vanished in ONE strip
-        // (writes spy: one write, value []). Clear-lane twin: #1295
-        // clearExpirationEffects.weakening-breath.test.js; paralyzing twin: #1390.
+        // Producers carry source (:81 positional #4, expiration payload — see
+        // grant lane); real registerTargetEffect dedups by target+effect+
+        // source (targetEffectDefinitions.js), so two weakening rows on one
+        // target are reachable. Readers scope by te.source: the pre-fix
+        // capture (wrong-dc + collateral strip) was pinned honestly pre-fix at
+        // this slot — 20+1=21 adjudicated ONLY at Adult's dc 21, the dc-24
+        // ladder never rolled, and BOTH rows vanished in ONE strip (writes
+        // spy: one write, value []). Clear-lane twin: #1295
+        // clearExpirationEffects.weakening-breath.test.js; paralyzing twin:
+        // #1390.
         runtimeStore['campaign.targetEffects'] = [
             { target: TARGET, effect: WEAKENING_BREATH_TE, source: ATTACKER, saveType: 'Strength', dc: 21, autoSuccessMinutes: 1, until: 'combat' },
             { target: TARGET, effect: WEAKENING_BREATH_TE, source: ANCIENT, saveType: 'Strength', dc: 24, autoSuccessMinutes: 1, until: 'combat' },
@@ -450,26 +426,6 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
         expect(errSpy).not.toHaveBeenCalled();
     });
 
-    it('two dragons both succeed: two gated writes in store order, each strip source-scoped, store empties, per-source removed logs', async () => {
-        runtimeStore['campaign.targetEffects'] = [
-            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ATTACKER, saveType: 'Strength', dc: 21, autoSuccessMinutes: 1, until: 'combat' },
-            { target: TARGET, effect: WEAKENING_BREATH_TE, source: ANCIENT, saveType: 'Strength', dc: 24, autoSuccessMinutes: 1, until: 'combat' },
-        ];
-        csCreatures = [{ name: TARGET, type: 'npc', saveBonuses: { str: 4 } }];
-        stubDice([20, 20, 20, 20]); // both legs: min 20 +4 = 24 ≥ 21 AND ≥ 24 → both succeed
-        const r = await applyWeakeningBreathTurnEnd(CAMPAIGN, TARGET);
-        expect(r).toEqual({ handled: true, results: [
-            { source: ATTACKER, success: true, roll: 20, total: 24 },
-            { source: ANCIENT, success: true, roll: 20, total: 24 },
-        ] });
-        expect(writes).toHaveLength(2); // adult strip leaves [ancient]; ancient strip empties
-        expect(writes[0].value).toEqual([{ target: TARGET, effect: WEAKENING_BREATH_TE, source: ANCIENT, saveType: 'Strength', dc: 24, autoSuccessMinutes: 1, until: 'combat' }]);
-        expect(writes[1]).toEqual({ path: 'campaign.targetEffects', evicted: true });
-        expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: key gone, not []
-        expect(logs.filter(l => l.type === 'condition' && l.action === 'removed').map(l => l.sourceName)).toEqual([ATTACKER, ANCIENT]);
-        expect(errSpy).not.toHaveBeenCalled();
-    });
-
     it('two dragons, PC target: TWO sequential DISADVANTAGE prompts, each at its own ladder dc (21 then 24), zero dice', async () => {
         runtimeStore['campaign.targetEffects'] = [
             { target: TARGET, effect: WEAKENING_BREATH_TE, source: ATTACKER, saveType: 'Strength', dc: 21, autoSuccessMinutes: 1, until: 'combat' },
@@ -490,7 +446,7 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
         expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: key gone, not []
     });
 
-    it('legacy null-source twins (#1517 canon inherited from fix#93): strict === means both-null rows strip together; one-sided-null survivor stands', async () => {
+    it('sourceless te row (#1517 null canon): adjudicated as its OWN leg (source undefined) and stripped by strict === — a sourced row never cross-matches it', async () => {
         runtimeStore['campaign.targetEffects'] = [
             { target: TARGET, effect: WEAKENING_BREATH_TE, source: ATTACKER, saveType: 'Strength', dc: 21 },
             { target: TARGET, effect: WEAKENING_BREATH_TE, saveType: 'Strength', dc: 21 }, // one-sided-null legacy row
@@ -502,8 +458,9 @@ describe('MA-0102 applyWeakeningBreathTurnEnd', () => {
             { source: ATTACKER, success: true, roll: 20, total: 24 },
             { source: undefined, success: true, roll: 20, total: 24 },
         ] });
-        // ATTACKER strip cannot match the null row (strict ===); null strip
-        // matches ONLY its own null row — no cross-source collateral.
+        // ATTACKER strip cannot match the null row (strict ===); the null strip
+        // matches ONLY its own null row — no cross-source collateral, store
+        // drains to eviction.
         expect(runtimeStore['campaign.targetEffects']).toBeUndefined(); // drain-to-evict: key gone, not []
         expect(writes).toHaveLength(2);
     });

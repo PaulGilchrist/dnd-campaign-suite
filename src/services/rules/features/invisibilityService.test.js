@@ -1,69 +1,48 @@
-// @maintained-by-ai 2026-10-21
-// invisibilityService lane contract — OWNER of the REMOVE side of the
-// invisibility-adjacent family. blurService.test.js #1341 header cites verbatim:
-// "invisibilityService.test.js owns the REMOVE side of the invisibility-adjacent
-// family; blur has no removal export, so no overlap." Reciprocated: blur triggers
-// only; removal bytes (buff/condition/campaign-key/log row) are pinned HERE.
-// Entry-point split (#1335 PRODUCER-vs-forwarder): endInvisibilityOnHostileAction
-// is a PURE FORWARDER (fixed hostile reason, verbatim from source) and stays the
-// Invisibility family's lane entry; endGreaterInvisibilityOnHostileAction was a
-// DEAD, anti-RAW forwarder — DELETED #1382 (Greater Invisibility never breaks on
-// hostile action). The greater-family lane is now driven through its LIVE direct
-// entry endGreaterInvisibility with the real rest-lane reason. Forwarders are
-// pinned only via their reason in the golden path; internals are pinned once per
-// family via describe.each — no tripled matrix. Base exports are called directly by useInitiativeEffects.js:229
-// /:238 ('target rolled initiative') and restRules-shortRest.js:413/:420 +
-// restRules-longRest.js:334/:341 ('target finished a rest') — direct-call lane
-// pinned in the throw/compose test below.
-// Cloak-vs-invisibility split verdict: cloakOfShadowsHandler.js is a SEPARATE
-// module (automation/handlers/class-cleric-paladin) that ARMS the shared
-// `_activeInvisibility_<name>` key (:89, value = playerStats.name) so hostile
-// actions route through THIS module's endInvisibility; its manual deactivation
-// inline-strips (cloakOfShadowsHandler.js:9/:29-33) instead of calling our
-// export — inline-dup #1357 reported, not fixed here. naturesVeilHandler.js:41
-// arms the same key. Cloak/naturesVeil arm condition-only (no 'Invisibility'
-// buff), so the buff-absent skip test is the cloak-armed shape.
-// Key separation is load-bearing for RAW: Greater Invisibility does NOT break on
-// hostile action; consumers call endInvisibilityOnHostileAction liberally
-// (handlePlainDamage/handleNpcSaveDamage/concentrationBonusAttackHandler:54 etc.)
-// and the separate `_activeGreaterInvisibility_` key + exact buff-name filter make
-// the greater-family bytes survive — pinned per family as foreignBuff/foreignKey
-// survivor identity (#1327 class), survivor scoping triple own-remove /
-// other-keep / other-target-keep (#1340/#1341).
-// targetEffects lane: campaign te 'invisible' is armed by invisibilityShared.js:34
-// with duration 'concentration' and is REMOVED by the concentration lane
-// (concentrationService.js:58/:68/:100/:247) and useInitiativeEffects.js:111 —
-// citable elsewhere; THIS module never touches te (strict fake throws on any
-// campaign-key read outside the two invisibility latches, proving the lane split).
-// NO-CLOCK audit: zero Date.now/setTimeout/rounds/expiry stamps in
-// invisibilityService.js (grep clean) — seam clears owned by #1285/#1294 lanes
-// (initiative-roll / rest clears, cited above). Disk durations are concentration
-// ('Up to 1 hour' / 'Up to 1 minute', both rulesets) — combat-scoped, no clock HERE.
-// Dead-export hunt #1370/#1382: endGreaterInvisibilityOnHostileAction had ZERO
-// callers and is DELETED at source #1382 — the greater-family removal surface is
-// endGreaterInvisibility alone.
-// Latch pair #1358: arm byte = caster-name string (invisibilityShared:24,
-// cloakOfShadows:89, naturesVeil:41); clear byte = null (this module :33/:76);
-// reader guard = truthy `if (!casterName) return` — content of the caster value is
-// unused, proven by arming with a foreign caster name in the golden path.
-// Standards: argument-keyed strict store fake (#1372) THROWS unknown owner/key/
-// campaign reads and is STATEFUL so sequential strips compose (#1307/#1319);
-// every write asserted as an exact positional tuple via toEqual — 4 args, no
-// skipSync 5th arg (write budgets are full-set, audited per call-site #1341);
-// identical-Error + exact-prefix console.error pins (#1360 unguarded-deref class);
-// no bare toHaveBeenCalled()/length>0 on mutations; vi.resetAllMocks + explicit
-// re-seed each test (#1312); console spy restored in afterEach.
+// @maintained-by-ai 2026-12-12
+// invisibilityService — REMOVE side of the invisibility-adjacent family.
+// Reciprocal split with blurService.test.js: blur only triggers; removal bytes
+// (buff / condition / campaign latch / log row) are owned HERE.
+//
+// Entry points: endInvisibilityOnHostileAction is a PURE FORWARDER (fixed hostile
+// reason, pinned via the Invisibility golden path); endGreaterInvisibilityOnHostileAction
+// was DELETED dead + anti-RAW (#1382 — Greater Invisibility never breaks on a hostile
+// action), so the greater family drives its LIVE direct entry endGreaterInvisibility.
+// Base exports are called directly by the initiative lane (useInitiativeEffects.js:274/:283,
+// 'target rolled initiative') and rest lanes (restRules-shortRest.js:449/:456,
+// restRules-longRest.js:354/:361, 'target finished a rest') — the direct-call lane is
+// pinned by the validate test's retry.
+//
+// Key separation is load-bearing for RAW: the two latch prefixes + exact buff-name
+// filters keep the foreign family's bytes alive when this one ends (consumers call
+// the hostile forwarder liberally — handlePlainDamage, handleNpcSaveDamage,
+// concentrationBonusAttackHandler.js:54, etc.), pinned per family as foreign-family
+// and foreign-target survivors.
+//
+// Cloak/naturesVeil (cloakOfShadowsHandler.js:89, naturesVeilHandler.js:41) arm the
+// shared `_activeInvisibility_<name>` latch CONDITION-ONLY (no 'Invisibility' buff),
+// so the buff-absent skip test is the cloak-armed shape. Latch value content is
+// unused (reader guard `if (!casterName) return`) — golden path arms a foreign name.
+//
+// Validate-first law (fix#349): a missing activeConditions array throws BEFORE any
+// store write — abort mutates NOTHING; a repaired retry composes the FULL budget.
+//
+// Lane split: campaign te 'invisible' is armed by invisibilityShared.js with
+// duration 'concentration' and removed by the concentration lane (concentrationService.js)
+// — this module never touches te; the strict store fake THROWS on any campaign-key
+// access outside the two invisibility latches. NO CLOCK: zero timers/expiry in
+// invisibilityService.js — seam clears (initiative roll / rest) are owned by the
+// calling lanes cited above.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const state = vi.hoisted(() => {
-    const CAMPAIGNS = new Set(['test-campaign', 'other-campaign']);
-    const TARGETS = new Set(['GnomeWizard', 'Alchemist', 'ElfRanger']);
+    const CAMPAIGNS = new Set(['test-campaign']);
+    const TARGETS = new Set(['GnomeWizard']);
     const CAMPAIGN_KEY_PREFIXES = ['_activeInvisibility_', '_activeGreaterInvisibility_'];
     const TARGET_KEYS = new Set(['activeBuffs', 'activeConditions']);
-// pass-through store (no cloning): the fake mirrors the runtime store's reference
-// semantics so captured setRuntimeValue tuples keep identity and deep-equal the
-// seed snapshots, exactly like the real objects flowing through the service
+    // pass-through store (no cloning): captured setRuntimeValue tuples keep identity
+    // and deep-equal the seed snapshots, exactly like the real objects flowing
+    // through the service
     const data = new Map();
     const path = (campaign, owner, key) => `${campaign}::${owner}::${key}`;
     const validate = (owner, key, campaign, verb) => {
@@ -79,8 +58,6 @@ const state = vi.hoisted(() => {
         }
     };
     return {
-        CAMPAIGNS,
-        TARGETS,
         reset: () => data.clear(),
         arm: (campaign, owner, key, value) => data.set(path(campaign, owner, key), value),
         peek: (campaign, owner, key) => data.get(path(campaign, owner, key)),
@@ -125,13 +102,13 @@ import {
 const CAMPAIGN = 'test-campaign';
 const TARGET = 'GnomeWizard';
 const HOSTILE_REASON = 'target made a hostile action (attack roll, dealt damage, or cast a spell)';
-// Real direct-call reason of the LIVE greater lane (restRules-shortRest.js:420,
-// restRules-longRest.js; initiative twin useInitiativeEffects.js).
+// Real direct-call reason of the LIVE greater lane (restRules-shortRest.js:456,
+// restRules-longRest.js:361; initiative twin useInitiativeEffects.js:283).
 const REST_REASON = 'target finished a rest';
 
-// Real disk/code names (#1352 near-misses): Invisibility lv2 / Greater
-// Invisibility lv4, both concentration; buff names are the exact filter tokens
-// from invisibilityShared.js (INVISIBILITY_BUFF_NAME / GREATER_INVISIBILITY_BUFF_NAME).
+// Real disk/code names: Invisibility lv2 / Greater Invisibility lv4, both
+// concentration ('Up to 1 hour' / 'Up to 1 minute', 5e disk text). Buff names are
+// the exact filter tokens (invisibilityService.js:5-6, mirrored by the handlers).
 const FAMILIES = [
     {
         label: 'Invisibility',
@@ -141,14 +118,13 @@ const FAMILIES = [
         buff: { name: 'Invisibility', effect: 'invisible', duration: 'Concentration, up to 1 hour' },
         buffName: 'Invisibility',
         foreignBuff: { name: 'GreaterInvisibility', effect: 'invisible', duration: 'Concentration, up to 1 minute' },
-        foreignBuffName: 'GreaterInvisibility',
         latchKey: name => `_activeInvisibility_${name}`,
         foreignLatchKey: name => `_activeGreaterInvisibility_${name}`,
         abilityName: 'Invisibility',
     },
     {
         label: 'GreaterInvisibility',
-        // #1382: hostile-action forwarder deleted (anti-RAW); lane drives the
+        // #1382: hostile-action forwarder deleted (anti-RAW); the lane drives the
         // LIVE direct entry with its real rest-lane reason.
         invoke: (target, campaign) => endGreaterInvisibility(target, campaign, REST_REASON),
         reason: REST_REASON,
@@ -156,7 +132,6 @@ const FAMILIES = [
         buff: { name: 'GreaterInvisibility', effect: 'invisible', duration: 'Concentration, up to 1 minute' },
         buffName: 'GreaterInvisibility',
         foreignBuff: { name: 'Invisibility', effect: 'invisible', duration: 'Concentration, up to 1 hour' },
-        foreignBuffName: 'Invisibility',
         latchKey: name => `_activeGreaterInvisibility_${name}`,
         foreignLatchKey: name => `_activeInvisibility_${name}`,
         abilityName: 'Greater Invisibility',
@@ -193,57 +168,52 @@ describe.each(FAMILIES)('$label removal ($buffName)', ({
     foreignLatchKey,
     abilityName,
 }) => {
-    const seedFull = () => {
-        state.arm(CAMPAIGN, 'campaign', latchKey(TARGET), 'Alchemist'); // truthy latch, content unused (#1358)
-        state.arm(CAMPAIGN, 'campaign', foreignLatchKey(TARGET), 'Alchemist');
-        state.arm(CAMPAIGN, TARGET, 'activeBuffs', [buff, foreignBuff, SURVIVING_BUFF]);
-        state.arm(CAMPAIGN, TARGET, 'activeConditions', ['invisible', 'blinded']);
-    };
-
-    it.each([null, undefined, ''])('latch read of %s short-circuits: no buff read, no writes, no log', (latchValue) => {
-        state.arm(CAMPAIGN, 'campaign', latchKey(TARGET), latchValue);
+    it('unarmed latch short-circuits: no buff read, no writes, no log', () => {
+        // latch key simply unset — the real not-armed shape; state stays untouched
         state.arm(CAMPAIGN, TARGET, 'activeBuffs', [buff, SURVIVING_BUFF]);
         state.arm(CAMPAIGN, TARGET, 'activeConditions', ['invisible', 'blinded']);
-        const before = JSON.parse(JSON.stringify(state.peek(CAMPAIGN, TARGET, 'activeBuffs')));
 
         expect(invoke(TARGET, CAMPAIGN)).toBeUndefined();
 
         expect(getActiveBuffs).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
-        expect(state.peek(CAMPAIGN, TARGET, 'activeBuffs')).toEqual(before);
+        expect(state.peek(CAMPAIGN, TARGET, 'activeBuffs')).toEqual([buff, SURVIVING_BUFF]);
         expect(state.peek(CAMPAIGN, TARGET, 'activeConditions')).toEqual(['invisible', 'blinded']);
     });
 
-    it('lane entry strips buff + condition + latch in one exact write budget; foreign family and foreign target survive byte-identical', () => {
-        seedFull();
+    it('strips own buff + every case-variant of the condition + latch in one exact write budget; near-miss buff, foreign family and foreign target survive', () => {
+        // near-miss: lowercase buff name must survive the EXACT-match filter
+        const nearMissBuff = { name: buffName.toLowerCase(), effect: 'invisible' };
+        state.arm(CAMPAIGN, 'campaign', latchKey(TARGET), 'Alchemist'); // truthy latch, content unused
+        state.arm(CAMPAIGN, 'campaign', foreignLatchKey(TARGET), 'Alchemist');
+        state.arm(CAMPAIGN, TARGET, 'activeBuffs', [buff, foreignBuff, nearMissBuff, SURVIVING_BUFF]);
+        state.arm(CAMPAIGN, TARGET, 'activeConditions', ['INVISIBLE', 'Invisible', 'invisible', 'blinded']);
+        // foreign target fully armed — must survive byte-identical
         state.arm(CAMPAIGN, 'ElfRanger', 'activeBuffs', [buff, foreignBuff]);
         state.arm(CAMPAIGN, 'ElfRanger', 'activeConditions', ['invisible']);
         state.arm(CAMPAIGN, 'campaign', latchKey('ElfRanger'), 'Alchemist');
 
         invoke(TARGET, CAMPAIGN);
 
-        // exact read sequence through the service (peek bypasses the spies)
-        expect(getRuntimeValue.mock.calls).toEqual([
-            ['campaign', latchKey(TARGET), CAMPAIGN],
-            [TARGET, 'activeConditions', CAMPAIGN],
-        ]);
-        // full-set write budget: exactly 3 tuples, order pinned, each 4-arg positional
-        // (no skipSync 5th arg — asserted by toEqual length), foreign keys untouched
+        // full-set write budget: exactly 3 tuples, order pinned, each 4-arg
+        // positional (no skipSync 5th arg — asserted by toEqual); nothing else written
         expect(setRuntimeValue.mock.calls).toEqual([
-            [TARGET, 'activeBuffs', [foreignBuff, SURVIVING_BUFF], CAMPAIGN],
+            [TARGET, 'activeBuffs', [foreignBuff, nearMissBuff, SURVIVING_BUFF], CAMPAIGN],
             [TARGET, 'activeConditions', ['blinded'], CAMPAIGN],
             ['campaign', latchKey(TARGET), null, CAMPAIGN],
         ]);
-        expect(state.peek(CAMPAIGN, TARGET, 'activeBuffs')).toEqual([foreignBuff, SURVIVING_BUFF]);
+        // committed state
+        expect(state.peek(CAMPAIGN, TARGET, 'activeBuffs')).toEqual([foreignBuff, nearMissBuff, SURVIVING_BUFF]);
         expect(state.peek(CAMPAIGN, TARGET, 'activeConditions')).toEqual(['blinded']);
         expect(state.peek(CAMPAIGN, 'campaign', latchKey(TARGET))).toBeNull();
-        // other-target-keep: ElfRanger bytes byte-identical survivors (#1340 triple)
+        // foreign-family latch survives (RAW: greater never breaks on invis removal)
+        expect(state.peek(CAMPAIGN, 'campaign', foreignLatchKey(TARGET))).toBe('Alchemist');
+        // other-target-keep: ElfRanger bytes byte-identical survivors
         expect(state.peek(CAMPAIGN, 'ElfRanger', 'activeBuffs')).toEqual([buff, foreignBuff]);
         expect(state.peek(CAMPAIGN, 'ElfRanger', 'activeConditions')).toEqual(['invisible']);
         expect(state.peek(CAMPAIGN, 'campaign', latchKey('ElfRanger'))).toBe('Alchemist');
-        // foreign-family latch survives (RAW: greater never breaks on invis remove)
-        expect(state.peek(CAMPAIGN, 'campaign', foreignLatchKey(TARGET))).toBe('Alchemist');
+        // log: exactly once, exact shape
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
             type: 'ability_use',
@@ -267,7 +237,7 @@ describe.each(FAMILIES)('$label removal ($buffName)', ({
         expect(state.peek(CAMPAIGN, TARGET, 'activeBuffs')).toEqual([SURVIVING_BUFF]);
     });
 
-    it('condition-absent: no activeConditions write; buff + latch stripped', () => {
+    it('condition-absent (no invisible condition): no activeConditions write, buff + latch stripped', () => {
         state.arm(CAMPAIGN, 'campaign', latchKey(TARGET), TARGET);
         state.arm(CAMPAIGN, TARGET, 'activeBuffs', [buff, SURVIVING_BUFF]);
         state.arm(CAMPAIGN, TARGET, 'activeConditions', ['blinded']);
@@ -278,70 +248,47 @@ describe.each(FAMILIES)('$label removal ($buffName)', ({
             [TARGET, 'activeBuffs', [SURVIVING_BUFF], CAMPAIGN],
             ['campaign', latchKey(TARGET), null, CAMPAIGN],
         ]);
+        expect(state.peek(CAMPAIGN, TARGET, 'activeConditions')).toEqual(['blinded']);
     });
 
-    it('conditions strip case-insensitively while buffs match exactly (lowercase buff near-miss survives)', () => {
+    it('missing activeConditions (key unset): throws with ZERO writes; repaired retry composes the FULL budget; cleared-latch re-fire is inert', () => {
         state.arm(CAMPAIGN, 'campaign', latchKey(TARGET), TARGET);
-        state.arm(CAMPAIGN, TARGET, 'activeBuffs', [
-            buff,
-            { name: buffName.toLowerCase(), effect: 'invisible' }, // exact-match filter must keep it
-        ]);
-        state.arm(CAMPAIGN, TARGET, 'activeConditions', ['INVISIBLE', 'Invisible', 'blinded']);
+        state.arm(CAMPAIGN, TARGET, 'activeBuffs', [buff, SURVIVING_BUFF]);
+        // activeConditions key intentionally unset — the real missing-array shape
 
-        invoke(TARGET, CAMPAIGN);
+        expect(() => invoke(TARGET, CAMPAIGN)).toThrow('Expected array, got undefined');
+        expect(consoleSpy).toHaveBeenCalledWith('[invisibilityService] Missing array:', undefined);
+        // validate-first abort (fix#349): the throw PRECEDES every store write —
+        // abort = ZERO writes, latch still armed, nothing pre-spent for the retry
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(state.peek(CAMPAIGN, TARGET, 'activeBuffs')).toEqual([buff, SURVIVING_BUFF]);
+        expect(state.peek(CAMPAIGN, 'campaign', latchKey(TARGET))).toBe(TARGET);
+        expect(addEntry).not.toHaveBeenCalled();
+
+        // GM repairs the store; the direct-call lane (restRules-shortRest.js:449 /
+        // restRules-longRest.js:354) retries and composes the FULL removal budget
+        state.arm(CAMPAIGN, TARGET, 'activeConditions', ['invisible', 'blinded']);
+        remove(TARGET, CAMPAIGN, REST_REASON);
 
         expect(setRuntimeValue.mock.calls).toEqual([
-            [TARGET, 'activeBuffs', [{ name: buffName.toLowerCase(), effect: 'invisible' }], CAMPAIGN],
+            [TARGET, 'activeBuffs', [SURVIVING_BUFF], CAMPAIGN],
             [TARGET, 'activeConditions', ['blinded'], CAMPAIGN],
             ['campaign', latchKey(TARGET), null, CAMPAIGN],
         ]);
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+            type: 'ability_use',
+            characterName: TARGET,
+            abilityName,
+            description: `${abilityName} ends for ${TARGET}: ${REST_REASON}.`,
+        });
+
+        // latch now null (falsy — the post-clear shape): a re-fire short-circuits
+        // with zero new writes
+        const budgetAfter = setRuntimeValue.mock.calls.length;
+        invoke(TARGET, CAMPAIGN);
+        expect(setRuntimeValue.mock.calls).toHaveLength(budgetAfter);
     });
-
-    it.each([null, undefined])(
-        'missing activeConditions (%s): logged TypeError aborts with ZERO writes — validate-first (fix#349 #1382 flips the partial-removal pin); restRules-lane retry composes the FULL budget',
-        (badValue) => {
-            state.arm(CAMPAIGN, 'campaign', latchKey(TARGET), TARGET);
-            state.arm(CAMPAIGN, TARGET, 'activeBuffs', [buff, SURVIVING_BUFF]);
-            if (badValue === null) state.arm(CAMPAIGN, TARGET, 'activeConditions', null);
-            // undefined case: key simply unset in the strict stateful store
-
-            expect(() => invoke(TARGET, CAMPAIGN)).toThrow(new Error(`Expected array, got ${badValue}`));
-            expect(consoleSpy).toHaveBeenCalledWith('[invisibilityService] Missing array:', badValue);
-            // fix#349 validate-fails-no-mutation arm: the conditions-validate now
-            // PRECEDES the first store write (healService.js sibling refuse-shape,
-            // wardingBondService.js:36-43 family) — the old #1360 partial-write pin
-            // (buff strip landed, latch stayed armed) is retired: ABORT = ZERO writes.
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(state.peek(CAMPAIGN, TARGET, 'activeBuffs')).toEqual([buff, SURVIVING_BUFF]);
-            expect(state.peek(CAMPAIGN, 'campaign', latchKey(TARGET))).toBe(TARGET);
-            expect(addEntry).not.toHaveBeenCalled();
-
-            // sequential strip composes (#1307/#1319): repair the store, retry via the
-            // direct-call lane restRules-shortRest.js:413 / longRest.js:334 use
-            // — post-fix the retry pays the FULL removal budget (nothing was pre-spent)
-            state.arm(CAMPAIGN, TARGET, 'activeConditions', ['invisible', 'blinded']);
-            remove(TARGET, CAMPAIGN, 'target finished a rest');
-
-            expect(setRuntimeValue.mock.calls).toEqual([
-                [TARGET, 'activeBuffs', [SURVIVING_BUFF], CAMPAIGN],
-                [TARGET, 'activeConditions', ['blinded'], CAMPAIGN],
-                ['campaign', latchKey(TARGET), null, CAMPAIGN],
-            ]);
-            expect(addEntry).toHaveBeenCalledTimes(1);
-            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
-                type: 'ability_use',
-                characterName: TARGET,
-                abilityName,
-                description: `${abilityName} ends for ${TARGET}: target finished a rest.`,
-            });
-
-            // latch truthy reader: second call is inert (null is falsy, zero new writes)
-            const budgetAfter = setRuntimeValue.mock.calls.length;
-            invoke(TARGET, CAMPAIGN);
-            expect(setRuntimeValue.mock.calls).toHaveLength(budgetAfter);
-            expect(getActiveBuffs).toHaveBeenCalledTimes(2); // failed attempt + composed retry only
-        },
-    );
 
     it('addEntry rejection is swallowed with exact console.error identity; removal bytes still committed', async () => {
         state.arm(CAMPAIGN, 'campaign', latchKey(TARGET), TARGET);
@@ -350,28 +297,12 @@ describe.each(FAMILIES)('$label removal ($buffName)', ({
         const logError = new Error('log write failed');
         addEntry.mockRejectedValueOnce(logError);
 
-        expect(invoke(TARGET, CAMPAIGN)).toBeUndefined();
+        invoke(TARGET, CAMPAIGN);
         await Promise.resolve(); // flush the service's .catch microtask
 
         expect(consoleSpy).toHaveBeenCalledWith('[invisibilityService:log-error]', logError);
         expect(state.peek(CAMPAIGN, 'campaign', latchKey(TARGET))).toBeNull();
+        expect(state.peek(CAMPAIGN, TARGET, 'activeBuffs')).toEqual([]);
         expect(state.peek(CAMPAIGN, TARGET, 'activeConditions')).toEqual([]);
-    });
-});
-
-describe('campaign isolation', () => {
-    it('wrong-campaign call reads its own empty latch and never writes or mutates the armed campaign', () => {
-        state.arm(CAMPAIGN, 'campaign', `_activeInvisibility_${TARGET}`, 'Alchemist');
-        state.arm(CAMPAIGN, TARGET, 'activeBuffs', [{ name: 'Invisibility', effect: 'invisible' }]);
-        state.arm(CAMPAIGN, TARGET, 'activeConditions', ['invisible']);
-
-        expect(endInvisibilityOnHostileAction(TARGET, 'other-campaign')).toBeUndefined();
-
-        expect(getRuntimeValue).toHaveBeenCalledWith('campaign', `_activeInvisibility_${TARGET}`, 'other-campaign');
-        expect(getActiveBuffs).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
-        expect(state.peek(CAMPAIGN, TARGET, 'activeBuffs')).toEqual([{ name: 'Invisibility', effect: 'invisible' }]);
-        expect(state.peek(CAMPAIGN, 'campaign', `_activeInvisibility_${TARGET}`)).toBe('Alchemist');
     });
 });

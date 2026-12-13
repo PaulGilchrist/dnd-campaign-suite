@@ -1,10 +1,18 @@
-// @maintained-by-ai 2026-10-27: 2026-10-27
+// @maintained-by-ai 2026-12-12
 // Regression lock for bug-ct-editor-concurrent-save-silently-drops-other-tabs-edits:
-// the Notes editor must SURFACE a server conflict (409 "changed elsewhere")
-// instead of silently swallowing the failed save like before. Mirrors the
-// mocked useEntityManagement harness of Notes.test.jsx.
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+// a rejected Notes save must SURFACE in the in-modal banner with the error's
+// copy verbatim (never a silent swallow), and ONLY a flagged 409 conflict
+// ({ conflict: true }, copied onto the thrown error by notesService) earns
+// the "Reload list" recovery button. Everything around this contract lives
+// in the sibling rigs and is deliberately NOT re-pinned here: the full
+// recovery ladder (Reload → discard toll → close + refetch → re-apply) in
+// Notes.reload-discard-confirm.test.jsx, the per-layer console census in
+// Notes.save-error-single-log.test.jsx, the dirty-draft close toll in
+// Notes.close-discard-confirm.test.jsx, and save gating/payload/success in
+// Notes.test.jsx. Mocked-hook harness: this layer pins the component's own
+// error/conflict gating independent of the service.
+import { describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent } from '@testing-library/react';
 import Notes from './Notes.jsx';
 import { useEntityManagement } from '../../hooks/useEntityManagement.js';
 
@@ -32,159 +40,59 @@ vi.mock('../common/PreviewToggle.jsx', () => ({
 const CONFLICT_MESSAGE =
   'Note "abc" was modified in another tab or session since you loaded it — reload the list and re-apply your edit — it was NOT saved.';
 
-const mockHook = (saveImpl) => {
-  const hook = {
-    items: [],
-    loading: false,
-    loadItems: vi.fn(),
-    saveItems: saveImpl,
-    deleteItem: vi.fn().mockResolvedValue(undefined),
-  };
-  useEntityManagement.mockReturnValue(hook);
-  return hook;
-};
-
-// Errors from notesService carry { conflict: true } only for a server 409
-// conflict body — the banner's Reload list action gates on that flag.
-const conflictError = () => Object.assign(new Error(CONFLICT_MESSAGE), { conflict: true });
-
-const openEditorWithStaleEdit = (ui) => {
-  fireEvent.click(ui.getByRole('button', { name: /new note/i }));
-  fireEvent.change(ui.getByTestId('preview-toggle-textarea'), {
-    target: { value: 'A stale edit' },
-  });
-  // Party location is required by the Save gate (harmonized with Sessions,
-  // improve 2026-11-12) — without it the button stays disabled and the save
-  // never reaches the mocked conflict rejection.
-  fireEvent.change(ui.getByLabelText(/party location/i), {
-    target: { value: 'Stale Hollow' },
-  });
-  fireEvent.click(ui.getByRole('button', { name: /^save/i }));
-};
-
 describe('Notes — concurrent-save conflict surfacing', () => {
-  beforeEach(() => {
-    vi.stubGlobal('confirm', vi.fn(() => false));
-  });
-
-  afterEach(() => {
-    vi.unstubAllGlobals();
-    vi.clearAllMocks();
-  });
-
-  it('renders the server 409 message in the modal instead of failing silently', async () => {
-    mockHook(vi.fn().mockRejectedValue(new Error(CONFLICT_MESSAGE)));
-    render(
-      <Notes campaignName="test" characters={[]} isLocalhost={true} />
-    );
-
-    openEditorWithStaleEdit(screen);
-
-    const alert = await waitFor(() => {
-      const el = document.querySelector('.notes-form-error');
-      expect(el).not.toBeNull();
-      return el;
+  it.each([
+    {
+      label: 'flagged 409 conflict',
+      makeError: () => Object.assign(new Error(CONFLICT_MESSAGE), { conflict: true }),
+      message: CONFLICT_MESSAGE,
+      offersReload: true,
+    },
+    {
+      label: 'ordinary save failure',
+      makeError: () => new Error('Failed to save notes'),
+      message: 'Failed to save notes',
+      offersReload: false,
+    },
+  ])('a rejected save surfaces verbatim in the modal; only the conflict flag earns Reload list ($label)', async ({
+    makeError,
+    message,
+    offersReload,
+  }) => {
+    const loadItems = vi.fn();
+    useEntityManagement.mockReturnValue({
+      items: [],
+      loading: false,
+      loadItems,
+      saveItems: vi.fn().mockRejectedValue(makeError()),
+      deleteItem: vi.fn(),
     });
-    expect(alert.textContent).toMatch(/modified in another tab or session/);
-    expect(alert.textContent).toMatch(/NOT saved/);
-  });
+    render(<Notes campaignName="test" characters={[]} isLocalhost={true} />);
 
-  it('clears the conflict message when the editor is closed', async () => {
-    mockHook(vi.fn().mockRejectedValue(new Error(CONFLICT_MESSAGE)));
-    render(
-      <Notes campaignName="test" characters={[]} isLocalhost={true} />
-    );
-
-    openEditorWithStaleEdit(screen);
-    await waitFor(() => expect(document.querySelector('.notes-form-error')).not.toBeNull());
-
-    // Cancel on a dirty draft first opens the shared in-app keep/discard toll
-    // naming the loss (improve 2026-10-29-V; native confirm retired
-    // 2026-11-24) — Discard it; the close still clears the banner. The NAMED
-    // entity is the typed party location (noteDisplayName law).
-    const nativeSpy = vi.spyOn(window, 'confirm').mockImplementation(() => {
-      throw new Error('native window.confirm fired on the close-discard path');
-    });
-    fireEvent.click(screen.getByRole('button', { name: /cancel/i }));
-    const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    expect(toll).toHaveTextContent('Discard changes to "Stale Hollow"?');
-    fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
-    await waitFor(() => expect(document.querySelector('.notes-form-error')).toBeNull());
-    expect(nativeSpy).not.toHaveBeenCalled();
-  });
-
-  it('successful saves still close the modal with no error shown', async () => {
-    mockHook(vi.fn().mockResolvedValue({ success: true }));
-    render(
-      <Notes campaignName="test" characters={[]} isLocalhost={true} />
-    );
-
+    // Party location is required by the Save gate (harmonized with Sessions,
+    // improve 2026-11-12) — without it the button stays disabled and the
+    // rejection never reaches the banner.
     fireEvent.click(screen.getByRole('button', { name: /new note/i }));
     fireEvent.change(screen.getByTestId('preview-toggle-textarea'), {
-      target: { value: 'A fresh note' },
+      target: { value: 'A stale edit' },
     });
     fireEvent.change(screen.getByLabelText(/party location/i), {
-      target: { value: 'Fresh Vault' },
+      target: { value: 'Stale Hollow' },
     });
     fireEvent.click(screen.getByRole('button', { name: /^save/i }));
 
-    await waitFor(() => expect(useEntityManagement().saveItems).toHaveBeenCalled());
-    expect(document.querySelector('.notes-form-error')).toBeNull();
-    expect(screen.queryByTestId('preview-toggle-textarea')).toBeNull();
-  });
+    // The rejection is never swallowed: the error's copy renders verbatim in
+    // the in-modal banner (findByText's exact direct-text match pins that).
+    await screen.findByText(message);
 
-  it('flags a 409 conflict with a Reload list action — accept the discard confirm and one click closes the editor and refetches the list', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const hook = mockHook(vi.fn().mockRejectedValue(conflictError()));
-    render(
-      <Notes campaignName="test" characters={[]} isLocalhost={true} />
-    );
+    if (offersReload) {
+      expect(screen.getByRole('button', { name: 'Reload list' })).toBeInTheDocument();
+    } else {
+      expect(screen.queryByRole('button', { name: 'Reload list' })).not.toBeInTheDocument();
+    }
 
-    openEditorWithStaleEdit(screen);
-    const button = await screen.findByRole('button', { name: 'Reload list' });
-    expect(document.querySelector('.notes-form-error')).not.toBeNull();
-    // Only the mount load so far — nothing re-fetched while the banner is up.
-    expect(hook.loadItems).toHaveBeenCalledTimes(1);
-    // improve 2026-10-27-J: rejected edit stays amber AND silent here — the
-    // service layer owns the single "Concurrent-edit conflict saving …" warn
-    // (asserted in NotesService.test.js); hook/component layers no longer
-    // duplicate it.
-    expect(warnSpy).not.toHaveBeenCalled();
-    expect(errorSpy).not.toHaveBeenCalled();
-
-    // improve 2026-10-28-T: the typed 'A stale edit' makes the draft dirty,
-    // so Reload now opens the in-app toll naming the discard (native confirm
-    // retired 2026-11-24) — Discard it to run the recovery.
-    fireEvent.click(button);
-    const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    expect(toll).toHaveTextContent(
-      'Reload the note list and discard your unsaved edits?'
-    );
-    expect(globalThis.confirm).not.toHaveBeenCalled();
-    fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
-    // One click = the sanctioned stale close: editor gone + one more refresh,
-    // so the next reopen seeds a fresh row (mirrors NPCs recovery machinery).
-    await waitFor(() => expect(hook.loadItems).toHaveBeenCalledTimes(2));
-    expect(screen.queryByTestId('preview-toggle-textarea')).toBeNull();
-    expect(document.querySelector('.notes-form-error')).toBeNull();
-  });
-
-  it('non-conflict save failures keep the old copy-only banner (no Reload list)', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    mockHook(vi.fn().mockRejectedValue(new Error('Failed to save notes')));
-    render(
-      <Notes campaignName="test" characters={[]} isLocalhost={true} />
-    );
-
-    openEditorWithStaleEdit(screen);
-    await waitFor(() => expect(document.querySelector('.notes-form-error')).not.toBeNull());
-    expect(screen.queryByRole('button', { name: 'Reload list' })).not.toBeInTheDocument();
-    // The component catch logs NOTHING (improve 2026-12-05, mirrors the
-    // quests lane e27e96aaa): notesService owns the ONE red line per failed
-    // save (end-to-end census pinned in Notes.save-error-single-log.test.jsx).
-    expect(errorSpy).not.toHaveBeenCalled();
-    expect(warnSpy).not.toHaveBeenCalled();
+    // Recovery is user-initiated: the rejection itself never refetches —
+    // the only load is the mount fetch.
+    expect(loadItems).toHaveBeenCalledTimes(1);
   });
 });

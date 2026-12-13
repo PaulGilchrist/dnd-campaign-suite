@@ -1,13 +1,14 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { applyLongRest } from './restRules.js'
 
 // This file owns the SPECIAL long-rest seams: named consumers inside applyLongRest
 // that do more than null resource keys (Star Map/Cosmic Omen, Chef, campaign
 // targetEffects rows, True Polymorph persistence, Spell Thief cross-store prune,
-// log lines). Base batch/exhaustion-reset, regenerateActive clearing (:641-660),
-// bolsteringTreats craft count (:201-216), Bastion of Law ward reset (:460-489) and
-// Spell Thief batch tracking + null-branch (:549-568) live in restRules-longRest.test.js.
+// log lines). Base batch/exhaustion-reset, regenerateActive clearing,
+// bolsteringTreats craft count, Bastion of Law ward reset and Spell Thief batch
+// tracking + null-branch live in restRules-longRest.test.js (see its describe
+// blocks — referenced by name, not line number, so the pointers cannot rot).
 
 // Mock dependencies
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -68,7 +69,6 @@ vi.mock('../../../services/ui/storage.js', () => ({
 
 // Import mocked functions for per-test customization
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
-import { clearAllExpirationEffects } from './expirations.js'
 import { rollD20 } from '../../../services/dice/diceRoller.js'
 import { addEntry } from '../../../services/ui/logService.js'
 import { getCombatSummary, setCombatSummaryCache } from '../../../services/encounters/combatData.js'
@@ -103,22 +103,18 @@ describe('restRules - long rest special features', () => {
   })
 
   describe('Circle of the Stars (Star Map + Cosmic Omen)', () => {
-    it('arms Star Map free casts to the WIS modifier at level 3 and defers Cosmic Omen until level 6', async () => {
-      await applyLongRest(starsDruid(3, 4), CAMPAIGN)
+    it.each([
+      { wisBonus: 4, freeCasts: 4 },
+      { wisBonus: 0, freeCasts: 1 }, // WIS modifier clamps to a minimum of 1
+    ])('arms Star Map to $freeCasts free casts (WIS $wisBonus) at level 3 and defers Cosmic Omen until level 6', async ({ wisBonus, freeCasts }) => {
+      await applyLongRest(starsDruid(3, wisBonus), CAMPAIGN)
       expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Test Hero', '_Star_Map_freeCastCount', 4, CAMPAIGN, true,
+        'Test Hero', '_Star_Map_freeCastCount', freeCasts, CAMPAIGN, true,
       )
       // Omen guard is level 6+ — no roll, no omen ledger at level 3
       expect(rollD20).not.toHaveBeenCalled()
       expect(setRuntimeValue).not.toHaveBeenCalledWith(
         'Test Hero', 'cosmicOmenEffect', expect.anything(), CAMPAIGN, expect.anything(),
-      )
-    })
-
-    it('clamps Star Map free casts to a minimum of 1 when WIS modifier is 0', async () => {
-      await applyLongRest(starsDruid(3, 0), CAMPAIGN)
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        'Test Hero', '_Star_Map_freeCastCount', 1, CAMPAIGN, true,
       )
     })
 
@@ -135,7 +131,6 @@ describe('restRules - long rest special features', () => {
       expect(setRuntimeValue).toHaveBeenCalledWith(
         'cosmicOmen', 'cosmicOmenPendingBonus', null, CAMPAIGN, true,
       )
-      expect(clearAllExpirationEffects).toHaveBeenCalledWith('Test Hero', CAMPAIGN, 'longRest')
 
       vi.mocked(rollD20).mockReturnValue(12)
       await applyLongRest(starsDruid(6, 4), CAMPAIGN)
@@ -178,7 +173,8 @@ describe('restRules - long rest special features', () => {
       })
       await applyLongRest(chefStats, CAMPAIGN)
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'replenishingMeals', 9, CAMPAIGN, true)
-      // craft-count write (chefBolsteringTreats) is owned by restRules-longRest.test.js:207
+      // craft-count write (chefBolsteringTreats) is owned by restRules-longRest.test.js
+      // ('Chef Bolstering Treats' describe block)
       expect(setRuntimeValue).toHaveBeenCalledWith('Test Hero', 'bolsteringTreat', null, CAMPAIGN, true)
       expect(addEntry).toHaveBeenCalledWith(
         CAMPAIGN,
@@ -282,7 +278,9 @@ describe('restRules - long rest special features', () => {
       vi.mocked(getRuntimeValue).mockImplementation((_name, key) =>
         key === 'activeConditions' ? ['incapacitated', 'blinded'] : undefined)
       await applyLongRest(makeStats(), CAMPAIGN)
-      const persisted = storageService.default.set.mock.calls.at(-1)[1]
+      // The summon-removal and transform-restore seams each persist the (same,
+      // mutated-in-place) summary — read the combatSummary write by key, not position.
+      const persisted = storageService.default.set.mock.calls.find(c => c[0] === 'combatSummary')[1]
       expect(persisted.creatures.map(c => c.name)).toEqual(['Transformed1', 'Normal1'])
       const restored = persisted.creatures[0]
       expect({ maxHp: restored.maxHp, ac: restored.ac, speed: restored.speed })

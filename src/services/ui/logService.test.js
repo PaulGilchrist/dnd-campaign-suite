@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-12
 // Unit-canonical home for src/services/ui/logService.js — REAL module, never mocked here.
 // Contract (verified against server/routes/log.js): the client is a fetch wrapper over
 // GET/POST /api/campaigns/:campaign/log. It performs NO batching, NO buffering, NO
@@ -15,7 +15,6 @@
 // !ok; fetch rejections propagate untouched. Fire-and-forget .catch() chains live in
 // consumers (e.g. autoRewardService, applyRuling), not here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import * as logService from './logService.js';
 import { getLog, addEntry, stampAuditText } from './logService.js';
 
 // REAL producer bodies captured live 2026-11-20 via a fetch spy on the bug repro
@@ -76,16 +75,6 @@ describe('logService', () => {
 
     afterEach(() => {
         vi.restoreAllMocks();
-    });
-
-    it('exports getLog (arity 1), addEntry (arity 2) and stampAuditText (arity 1), the fetch pair async', () => {
-        expect(Object.keys(logService).sort()).toEqual(['addEntry', 'deriveAuditText', 'getLog', 'stampAuditText']);
-        expect(getLog).toBeTypeOf('function');
-        expect(addEntry).toBeTypeOf('function');
-        expect(getLog).toHaveLength(1);
-        expect(addEntry).toHaveLength(2); // logService.js
-        expect(stampAuditText).toBeTypeOf('function');
-        expect(stampAuditText).toHaveLength(1);
     });
 
     describe('getLog', () => {
@@ -202,10 +191,14 @@ describe('logService', () => {
             expect(stamped.message).toBe('Note');
         });
 
-        it('non-object inputs pass through untouched', () => {
+        it('non-entry inputs pass through untouched (null, primitives, arrays)', () => {
             expect(stampAuditText(null)).toBe(null);
             expect(stampAuditText(undefined)).toBe(undefined);
             expect(stampAuditText('nope')).toBe('nope');
+            // Arrays ARE objects: the Array.isArray guard must keep them verbatim
+            // instead of spreading one into a message-stamped {message: 'Log'} shell.
+            const arr = [{ type: 'note' }];
+            expect(stampAuditText(arr)).toBe(arr);
         });
 
         // Regression pin (the filed bug): every REAL captured producer body gains

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 // Regression tests for CLA-175: Hurl Through Hell incapacitated duration and
 // return-to-space resolution via the expiration queue.
 // Owner of the hurl_through_hell_return clear lane: condition + targetEffect
@@ -7,9 +7,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
-    deleteRuntimeKey: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  setRuntimeObject: vi.fn(),
   getAllStoreKeys: vi.fn(() => []),
 }));
 
@@ -46,6 +47,8 @@ const CASTER = 'HexWarlock';
 const TARGET = 'Ogre 1';
 
 const hurlEffect = [{ type: 'hurl_through_hell_return', target: TARGET, source: 'Hurl Through Hell' }];
+// te row shape as written by HurlThroughHellModal.applyIncapacitation — the
+// clear handler filters on effect + source + target only.
 const hurlTe = {
   target: TARGET,
   source: 'Hurl Through Hell',
@@ -55,6 +58,12 @@ const hurlTe = {
   teleport: true,
   returnToSpace: true,
 };
+// AND-triple near-misses the filter must NOT strip: same target AND same
+// effect but another source (the collateral-strip bug family, see the
+// weakening_breath_auto_success note in clearExpirationEffects.js), and a
+// wholly unrelated row.
+const sameTargetOtherSourceTe = { target: TARGET, source: 'Hold Person', effect: 'incapacitated' };
+const unrelatedTe = { target: 'Goblin', source: 'Faerie Fire', effect: 'faerie_fire' };
 
 function setCallsForKey(key) {
   return setRuntimeValue.mock.calls.filter(c => c[1] === key);
@@ -81,34 +90,33 @@ describe('hurl_through_hell_return expiration (CLA-175)', () => {
     }
   });
 
-  it('removes only the hurl incapacitated targetEffect from the campaign store', () => {
-    const unrelated = { target: 'Goblin', source: 'Faerie Fire', effect: 'faerie_fire' };
+  it.each([
+    {
+      label: 'strips only the hurl row (effect+source+target), keeping near-miss and unrelated rows',
+      stored: [hurlTe, sameTargetOtherSourceTe, unrelatedTe],
+      expectedTeCalls: [['campaign', 'targetEffects', [sameTargetOtherSourceTe, unrelatedTe], CAMPAIGN]],
+    },
+    {
+      label: 'does not rewrite the bucket when no stored entry matches',
+      stored: [],
+      expectedTeCalls: [],
+    },
+  ])('targetEffects bucket: $label', ({ stored, expectedTeCalls }) => {
     getRuntimeValue.mockImplementation((name, key) => {
-      if (name === 'campaign' && key === 'targetEffects') return [hurlTe, unrelated];
+      if (name === 'campaign' && key === 'targetEffects') return stored;
       if (name === TARGET && key === 'activeConditions') return ['incapacitated'];
       return null;
     });
 
     clearExpirationEffects(hurlEffect, TARGET, CASTER, CAMPAIGN);
 
-    expect(setCallsForKey('targetEffects')).toEqual([['campaign', 'targetEffects', [unrelated], CAMPAIGN]]);
+    expect(setCallsForKey('targetEffects')).toEqual(expectedTeCalls);
   });
 
-  it('does not rewrite campaign targetEffects when no entry matches', () => {
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (name === 'campaign' && key === 'targetEffects') return [];
-      if (name === TARGET && key === 'activeConditions') return ['incapacitated'];
-      return null;
-    });
-
+  it('logs exactly one return-to-space condition end with exact payload', () => {
     clearExpirationEffects(hurlEffect, TARGET, CASTER, CAMPAIGN);
 
-    expect(setCallsForKey('targetEffects')).toHaveLength(0);
-  });
-
-  it('logs the return-to-space condition end with exact payload', () => {
-    clearExpirationEffects(hurlEffect, TARGET, CASTER, CAMPAIGN);
-
+    expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
       type: 'condition',
       action: 'ended',

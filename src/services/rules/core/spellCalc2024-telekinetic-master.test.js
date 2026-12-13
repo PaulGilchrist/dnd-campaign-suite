@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // CLA-356 regression: Telekinetic Master (2024 Psi Warrior lv18 Fighter).
 // A Fighter has NO spellcasting table for a Psi Warrior (the disk class_levels
 // spellcasting rows are gated required_major 'Eldritch Knight'), so the persisted
@@ -6,9 +6,9 @@
 // capped to the HIGHEST persisted spell level — has slots, but ZERO lv5+ slots.
 // Pre-fix, keepSpellRow silently dropped the lv5 Telekinesis row there. The fix is
 // the CLA-356 stamp/exemption pair: applyAlwaysPreparedGrantSpells / applyFreeSpellGrant
-// stamp _telekineticMasterFreeCast (spellCalc2024.js:232/:237/:264) and keepSpellRow
-// exempts it (:748) so Telekinesis surfaces castable slot-free, remapped to full
-// spells-DB detail, with Intelligence as the casting ability (8 + INT + disk PB saveDc).
+// stamp _telekineticMasterFreeCast and keepSpellRow exempts it, so Telekinesis
+// surfaces castable slot-free, remapped to full spells-DB detail, with Intelligence
+// as the casting ability (8 + INT + disk PB saveDc).
 // Lane map: free-cast payment/authorization counters → spellPreparationService
 // .isFreeCastAuthorized.test.js; the generic _freeSpellGrantFreeCast feat lane →
 // spellCalc2024.ft035-free-spell-row.test.js; concentration bonus attack →
@@ -36,7 +36,7 @@ const fighter = classes2024.find(c => c.name === 'Fighter');
 const psiWarrior = fighter.majors.find(m => m.name === 'Psi Warrior');
 const tmFeature = psiWarrior.features.find(f => f.name === 'Telekinetic Master');
 const LADDER = cloneDeep(fighter.class_levels);
-const PB = LADDER[17].proficiency_bonus;
+const PB = LADDER.find(cl => cl.level === 18).proficiency_bonus;
 const INT_BONUS = 3;
 
 const diskLevel = name => spells2024.find(s => s.name === name).level;
@@ -109,10 +109,14 @@ describe('spellCalc2024 — CLA-356 Telekinetic Master (Psi Warrior lv18 Fighter
 
   it('the exemption is _telekineticMasterFreeCast, not the FT-035 generic lane: passive-only payload survives the slot filter', () => {
     // Remove the free_spell ACTION from the payload — only the always_prepared_spells
-    // passive remains, so the row carries the CLA-356 stamp alone. Deleting keepSpellRow
-    // :748 fails here (and NOT in the full-payload test, where the co-stamped
-    // _freeSpellGrantFreeCast would mask it); deleting the passive-side stamps at
-    // :232/:237 fails the next test.
+    // passive remains, so the row carries the CLA-356 stamp alone. Deleting
+    // keepSpellRow's _telekineticMasterFreeCast branch fails here (and NOT in the
+    // full-payload test above, where the co-stamped _freeSpellGrantFreeCast would
+    // mask it); deleting the passive-side stamps in applyAlwaysPreparedGrantSpells
+    // fails THIS test and the full-payload one — the free_spell lane only stamps
+    // _telekineticMasterFreeCast on FRESH rows, and here the row already exists via
+    // addMajorSubclassSpells (which runs before the automation grants), so only the
+    // passive can stamp it.
     const abilities = getSpellAbilities(
       ALL_SPELLS,
       makeFighterStats({ automation: makeTMAutomation({ actions: [], bonusActions: [] }) }),
@@ -141,8 +145,8 @@ describe('spellCalc2024 — CLA-356 Telekinetic Master (Psi Warrior lv18 Fighter
 
   // #1348 — DATA verdict on the psi major.spells Telekinesis row (was level:0 on disk,
   // oddity pinned #1274). The field is the CHARACTER-UNLOCK TIER, not the spell level:
-  // consumers gate on it (spellCalc2024.js:136 `playerStats.level >= spellLevel`;
-  // getPreSelectedSpells.js:186 `charLevel >= (entry.level || 1)`) and the spell's lv5
+  // consumers gate on it (addMajorSubclassSpells `playerStats.level >= spellLevel`;
+  // getPreSelectedSpells.js `charLevel >= (entry.level || 1)`) and the spell's lv5
   // CAST level is canonically carried by the spells.json DB clone in remapSpellRow.
   // Family law: every level:0 row on disk is a true cantrip (Eldritch Knight Ray of
   // Frost/Shocking Grasp, Arcane Trickster trio, Monk Elementalism, Stars Guidance);
@@ -160,11 +164,11 @@ describe('spellCalc2024 — CLA-356 Telekinetic Master (Psi Warrior lv18 Fighter
     expect(psiWarrior.spells).toEqual([{ name: 'Telekinesis', level: 18 }]);
 
     // Slotless-container scaffold: an elfish_lineage specialAction with no matching
-    // lineage options seeds SLOTLESS_CONTAINER (spellCalc2024.js:624) and grants no
-    // rows itself — the only way a lv<18 Fighter carries a spell sheet at all. The
-    // Fighter has no spellcasting table (class_levels gated required_major 'Eldritch
-    // Knight'), so hasAnySlot is false and keepSpellRow keeps every granted row: this
-    // carrier isolates addMajorSubclassSpells' level gate from the slot filter.
+    // lineage options seeds SLOTLESS_CONTAINER (ensureSpellAbilitiesContainer) and
+    // grants no rows itself — the only way a lv<18 Fighter carries a spell sheet at
+    // all. The Fighter has no spellcasting table (class_levels gated required_major
+    // 'Eldritch Knight'), so hasAnySlot is false and keepSpellRow keeps every granted
+    // row: this carrier isolates addMajorSubclassSpells' level gate from the slot filter.
     const slotlessAutomation = {
       actions: [],
       bonusActions: [],

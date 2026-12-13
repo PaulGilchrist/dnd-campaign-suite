@@ -1,81 +1,61 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 /* ------------------------------------------------------------------ */
-/*  BASE noDamage first-chain lane — index.js :278-:315 (per #1472    */
-/*  split; noDamage-healing.test.js owns :316/:318-:320, :328-:332,   */
-/*  :345-:359 — never re-owned here).                                 */
+/*  BASE noDamage first-chain lane — the triggerSpells arm census of  */
+/*  executeSpellCast's runNoDamagePath (execution/index.js).          */
 /*                                                                     */
-/*  Arm census REAL bytes post-fix#296 (#1473) (index.js :278-:315    */
-/*  era span, 34 arms — :279/:285/:288/:293 twins DELETED at host):   */
-/*   passThrough (:74): :278 Regenerate, :280 Conjure                 */
-/*   Volley, :287 Power Word Stun, :295 Command, :300 Friends,        */
-/*   :301 Crown of Madness, :302 Animal Friendship, :303-:305         */
-/*   Dominate Beast/Monster/Person, :307 Compelled Duel, :308 Globe,  */
-/*   :309 Forcecage, :310 Silence, :313 Faerie Fire, :314 Tasha's,    */
-/*   :315 Imprisonment.  swallow (:75): :281-:284, :286, :289-:292,   */
-/*   :294-:299, :306, :311-:312.  sync thunks: :280/:310.              */
-/*   DELETED arms (fix#296): :279 Fear (double-dead), :285 Confusion  */
-/*   + :288 Hypnotic (merged-dc-gate collapse), :293 Mass Suggestion  */
-/*   (dead-by-direct-route) — zero-dispatch tripwires below.           */
+/*  Anchors are CHAIN STRUCTURE, not line numbers (line refs rot):    */
+/*   - CHAIN below is the noDamage chain's 34 triggerSpells arms in   */
+/*     exact order (Regenerate ... Imprisonment). The chain also      */
+/*     carries one LANE GZ leg (True Seeing, ./triggerSpellsGz.js)   */
+/*     between See Invisibility and Flesh to Stone — deliberately     */
+/*     NOT mocked here: the GZ handlers are pure name gates that      */
+/*     decline every row below, and the GZ lane is owned by           */
+/*     execution.laneGz.test.js. The healing-span tail (Heroism ...   */
+/*     Enhance Ability) and everything past it is owned by            */
+/*     earlyReturns-noDamage-healing.test.js and stays DOWNSTREAM-    */
+/*     inert for every row here.                                      */
+/*   - Envelope law: passThrough arms forward the handler's `result`  */
+/*     VERBATIM (the CLA-389 merge keeps it ahead of the surge);      */
+/*     swallow arms resolve undefined. Each row pins its arm's lane,  */
+/*     so a swallow<->passThrough swap flips the envelope assertion.  */
 /*                                                                     */
-/*  DISPOSITION #1 (#1458) EXECUTED: the old 'Mass Suggestion'/       */
-/*  'Suggestion' rows pinned triggerSpells :293/:294 with handled:    */
-/*  true for disk spells — unreachable: modalSpells.js:42 (:704)      */
-/*  intercepts every lowercase-'mass suggestion' cast while             */
-/*  computeSpellStats (:191-:222) makes spellSaveDc always numeric.  */
-/*  :293 is therefore dead for EVERY production payload -> row        */
-/*  deleted, folded by cite: earlyReturns-modal.test.js :468 (#1471   */
-/*  dispatch) + modalSpells.massSuggestion-pay-at-confirm (:1386      */
-/*  producer bytes). 'Suggestion' (:294) survives disk-byte-honest:   */
-/*  :704's gate declines it, but disk automation 'suggestion' is      */
-/*  hijacked at :710 by REAL handleGenericAutomation (census owned by */
-/*  earlyReturns-generic.test.js:274) -> the ONLY production route is */
-/*  the lightweight payload mirroring useActionSpellMetamagic.js:163  */
-/*  {name, level, baseLevel} (row below).                             */
+/*  Route census: rows carry REAL disk bytes (both rulesets — #1455   */
+/*  fabrication ban) or the documented lightweight second-caller      */
+/*  shape {name, level, baseLevel} (useActionSpellMetamagic.js) —     */
+/*  the ONLY production route to the automation/SERVICE-hijacked      */
+/*  arms. Which names are hijacked on which ruleset (reachability     */
+/*  classes S/D/H) is owned by earlyReturns-noDamage.arm-             */
+/*  reachability.census.test.js; this lane pins arm existence/        */
+/*  position/tuple/envelope, not a name's production routing. The     */
+/*  hub chain is NAME-BLIND (the name gates live inside the REAL      */
+/*  triggerSpells handlers, owned by triggerSpells*.test.js).          */
 /*                                                                     */
-/*  Dead-twin scan (headline class, #1458/:72) CLOSED-BY-FIX fix#296: */
-/*  CONFUSION (:285) and HYPNOTIC PATTERN (:288) twins DELETED at the  */
-/*  host — modalSpells.js:150/:96-era gate on fullSpell, and            */
-/*  lookupFullSpell (:170-:189) merges the disk dc into EVERY           */
-/*  lightweight cast of those names, so :707/:706 intercept both       */
-/*  disk-full and lightweight routes; the merged gate is NAME-KEYED    */
-/*  (merge sets name: spell.name) so one spell's dc can never satisfy  */
-/*  the other's check — no fix#166 cross-gating to split -> COLLAPSE. */
-/*  Owners: earlyReturns-modal.test.js :603/:561 (#1471). FEAR (:279)  */
-/*  arm DELETED: disk-full hijacked at :710 (REAL automation 'fear',   */
-/*  census #1470) AND lightweight declined by modalSpells.js:185        */
-/*  (gate requires spell.dc, absent on :163 payload) -> no byte-       */
-/*  honest row ever existed; fabrication banned (#1455 precedent). The  */
-/*  handleFear mock stays in the vi.mock factories as a ZERO-dispatch   */
-/*  tripwire: any resurrection of a hub fear dispatch flips red.        */
-/*  DISPOSITION #2 (#1472) EXECUTED: :308-:315 arms now carry compact */
-/*  rows (previously mock-through-only). Globe/Forcecage are owned by */
-/*  blockChecks (:658/:659, lane #1466) for the INBOUND-block face;  */
-/*  their :308/:309 chain arms are the cast-side trigger and are      */
-/*  hijacked at :710 for disk bytes (REAL automation globe_of_         */
-/*  invulnerability/forcecage) -> lightweight rows. Silence (:310) is */
-/*  LIVE disk (automation null) and its injected getCombatSummary      */
-/*  wrapper (:310 arrow, non-identity) is verified by extraction +     */
-/*  delegation instead of tuple equality (no expect.any). Stinking     */
-/*  Cloud/Sleet Storm (:311/:312) LIVE disk both rulesets; Faerie Fire*/
-/*  (:313)/Imprisonment (:315) LIVE disk 5e; Tasha's (:314) LIVE disk */
-/*  2024 only (5e disk has no row — reported). :317 Holy Aura is in  */
-/*  NEITHER declared span (healing lane asserts it as neighbor only)  */
-/*  — cross-file gap REPORTED, not added.                             */
-/*  Cross-file REPORT: 2024 disk Hold Monster/Hold Person/Banishment/  */
-/*  Maze/Slow/Beacon/Imprisonment carry automation -> hijacked at      */
-/*  :710 there (5e rows below are LIVE disk); no lane executes REAL   */
-/*  handleFear/handleConjureVolley/handleSilence producer bytes.       */
-/*  Cited-by PRESERVED: seeInvisibilityService.test.js:20 cites this   */
-/*  file's See Invisibility swallow pin — kept below.                  */
-/*  Fixtures: REAL disk bytes both rulesets via URL-aware fetch stub  */
-/*  (#1454-form, #1365); campaign locked to 'test-campaign'.           */
-/*  Kill-matrix: M1 arm removed -> next arm intercepts, before/after   */
-/*  counts + envelope flip catch; M2 reorder -> invocationCallOrder    */
+/*  fix#296 (#1473) deleted chain twins — Fear, Confusion, Hypnotic   */
+/*  Pattern, Mass Suggestion — stay mocked as ZERO-DISPATCH LANDMINES */
+/*  on EVERY row plus the fall-through test: the hub no longer        */
+/*  dispatches them from the chain, and any resurrection flips the    */
+/*  pins red. The same-named EARLY gates (modalSpells.js handle-      */
+/*  Fear/handleConfusionEarly/handleHypnoticPatternEarly/            */
+/*  handleMassSuggestion) are ALIVE on the early chain and owned by   */
+/*  earlyReturns-modal.test.js; the triggerSpells forwarders stay     */
+/*  byte-stable for other callers (fix#109).                          */
+/*                                                                     */
+/*  Cross-file owners (do NOT re-own here): healing-span tail +       */
+/*  mass-heal chain + tail arms — earlyReturns-noDamage-healing;      */
+/*  reachability + REAL producer bytes + healRidersRun stamp chain —   */
+/*  arm-reachability.census; early-chain wiring/consumption —          */
+/*  earlyReturns-modal + earlyReturns-generic; GZ legs —               */
+/*  execution.laneGz; full post-cast rider block — execution-post-    */
+/*  cast-lanes.cla389. Cited-by: seeInvisibilityService.test.js cites */
+/*  this file's See Invisibility swallow pin (row kept below).         */
+/*                                                                     */
+/*  Kill-matrix: M1 arm removed -> next arm intercepts, before/after  */
+/*  counts + envelope flip catch; M2 reorder -> invocationCallOrder   */
 /*  ascension + before-count fail; M3 swallow<->passThrough swap ->   */
-/*  undefined vs LANE_POPUP identity flips; M4 :712 merge skipped ->  */
-/*  surge-times-0 fails; M5 short-circuit removal -> after-count>0    */
-/*  fails (heal/damage lanes would also wake).                         */
-/*  NO-CLOCK: nothing here advances on wall-clock time; no timers.     */
+/*  undefined vs LANE_POPUP identity flips; M4 CLA-389 merge skipped  */
+/*  -> surge-times-1 fails; M5 short-circuit removed -> after-count   */
+/*  >0 fails (heal/damage lanes would also wake).                     */
+/*  NO-CLOCK: nothing here advances on wall-clock time; no timers.    */
 /* ------------------------------------------------------------------ */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -85,7 +65,7 @@ import spells2024 from '../../../../../../public/data/2024/spells.json';
 
 /* ------------------------------------------------------------------ */
 /*  Mocks — all dependencies of execution/index.js (complete factories,*/
-/*  #1440: every named import of index.js:1-:40 present)              */
+/*  #1440: every named import of index.js present).                   */
 /* ------------------------------------------------------------------ */
 
 vi.mock('../../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -166,7 +146,7 @@ vi.mock('../../../../combat/buffs/buffService.js', () => ({
   getActiveBuffs: vi.fn(() => []),
 }));
 
-// Null formula is the premise of the whole no-damage lane (:715) — set once,
+// Null formula is the premise of the whole no-damage lane — set once,
 // deterministically, here and in resetAllMocks.
 vi.mock('../../../core/spellDamageUtils.js', () => ({
   resolveSpellDamageWithTypes: vi.fn(() => null),
@@ -215,12 +195,20 @@ vi.mock('./modalSpells.js', () => ({
   handleHypnoticPatternEarly: vi.fn(() => ({ handled: false })),
   handleConfusionEarly: vi.fn(() => ({ handled: false })),
   handleShapechange: vi.fn(() => ({ handled: false })),
+  // Deleted-chain-twin tripwire (fix#296): the hub must never dispatch this
+  // from the noDamage chain — zero-dispatch landmine (see DELETED_TWINS).
   handleFear: vi.fn(() => ({ handled: false })),
   handleConjureVolley: vi.fn(() => ({ handled: false })),
   handleSilence: vi.fn(() => ({ handled: false })),
   handleSleep: vi.fn(() => ({ handled: false })),
 }));
 
+// triggerSpellsGz.js is deliberately NOT mocked: its four handlers are
+// pure name gates that decline every row below (owner design — the GZ
+// lane is owned by execution.laneGz.test.js). The deleted-twin names
+// (handleConfusion/handleHypnoticPattern/handleMassSuggestion) stay in
+// this factory as ZERO-dispatch landmines — the hub no longer imports
+// or dispatches them from the chain; any resurrection flips the pins.
 vi.mock('./triggerSpells.js', () => ({
   handleRegenerate: vi.fn(() => Promise.resolve({ handled: false })),
   handleSeeInvisibility: vi.fn(() => Promise.resolve({ handled: false })),
@@ -318,7 +306,6 @@ const { applyRegenerateSpell } = await import('./helpers.js');
 const { checkGlobeOfInvulnerability, checkForcecageBlocked, checkBlockedBySpellcastingBuff } = await import('./blockChecks.js');
 const { getCombatSummary: mockCombatSummary } = await import('../../../../../services/encounters/combatData.js');
 const {
-  handleMassSuggestion: mockMassSuggestionEarly,
   handleFear: mockFear,
   handleConjureVolley: mockConjureVolley,
   handleSilence: mockSilence,
@@ -339,8 +326,8 @@ function diskRow(list, name) {
 }
 
 // Lightweight second-caller shape, verbatim mirror of
-// useActionSpellMetamagic.js:163 ({name, level, baseLevel}) — the ONLY
-// production route to every :710-hijacked dedicated arm.
+// useActionSpellMetamagic.js ({name, level, baseLevel}) — the ONLY
+// production route to every generic-automation-hijacked dedicated arm.
 function lightweight(row) {
   return { name: row.name, level: row.level ?? 0, baseLevel: 0 };
 }
@@ -363,64 +350,70 @@ function makePlayerStats(rules = '5e') {
   };
 }
 
-// The :680-stamped metaCtx every downstream tuple must carry (exact key set).
+// The hub-stamped metaCtx every downstream tuple must carry (exact key set).
 const stampedMeta = (metaCtx) => ({ ...metaCtx, metamagicHeighten: false });
 
 const LANE_POPUP = { automationPopup: { type: 'popup', payload: { type: 'automation_info', name: 'lane-base' } } };
 
-/* Chain census: index.js :278-:315 era span in EXACT order, post-fix#296
- * 34 arms (:279 Fear / :285 Confusion / :288 Hypnotic Pattern /
- * :293 Mass Suggestion twins DELETED at the host — zero-dispatch
- * tripwires live in the flipped describe below).
- * shape keys: posRegen(:278) pos4(spell,metaCtx,playerStats,campaign,mapName)
- * obj({spell,metaCtx,spellSaveDc,playerStats,campaign,mapName})
- * objG(obj + getTargetInfo) cv(:280 (spell,fullSpell)) sil(:310 special).
- * 'pass' = passThrough (:74), 'sw' = swallow (:75). sync = non-Promise thunk. */
+/* Chain census: the noDamage chain's 34 triggerSpells arms in EXACT order
+ * (the LANE GZ True Seeing leg sits between See Invisibility and Flesh to
+ * Stone — deliberately unmocked/uncounted, owned by execution.laneGz).
+ * shape keys: posRegen(handleRegenerate: spell,getTargetInfo,
+ * applyRegenerateSpell,playerStats,campaign) pos4(spell,metaCtx,playerStats,
+ * campaign,mapName) obj({spell,metaCtx,spellSaveDc,playerStats,campaign,
+ * mapName}) objG(obj + getTargetInfo) cv(handleConjureVolley:
+ * (spell,fullSpell)) sil(handleSilence: special, see runCast).
+ * 'pass' = passThrough, 'sw' = swallow. sync = non-Promise thunk. */
 const CHAIN = [
-  /* :278 */ { mock: ts.handleRegenerate, lane: 'pass', shape: 'posRegen' },
-  /* :280 */ { mock: mockConjureVolley, lane: 'pass', shape: 'cv', sync: true },
-  /* :281 */ { mock: ts.handleSeeInvisibility, lane: 'sw', shape: 'pos4' },
-  /* :282 */ { mock: ts.handleFleshToStone, lane: 'sw', shape: 'obj' },
-  /* :283 */ { mock: ts.handleHoldMonster, lane: 'sw', shape: 'obj' },
-  /* :284 */ { mock: ts.handleBanishment, lane: 'sw', shape: 'obj' },
-  /* :286 */ { mock: ts.handleMaze, lane: 'sw', shape: 'obj' },
-  /* :287 */ { mock: ts.handlePowerWordStun, lane: 'pass', shape: 'obj' },
-  /* :289 */ { mock: ts.handleSlow, lane: 'sw', shape: 'obj' },
-  /* :290 */ { mock: ts.handleBane, lane: 'sw', shape: 'obj' },
-  /* :291 */ { mock: ts.handleBless, lane: 'sw', shape: 'obj' },
-  /* :292 */ { mock: ts.handleBeaconOfHope, lane: 'sw', shape: 'obj' },
-  /* :294 */ { mock: ts.handleSuggestion, lane: 'sw', shape: 'obj' },
-  /* :295 */ { mock: ts.handleCommand, lane: 'pass', shape: 'objG' },
-  /* :296 */ { mock: ts.handleOttoDance, lane: 'sw', shape: 'obj' },
-  /* :297 */ { mock: ts.handleResilientSphere, lane: 'sw', shape: 'obj' },
-  /* :298 */ { mock: ts.handleBlur, lane: 'sw', shape: 'pos4' },
-  /* :299 */ { mock: ts.handleExpeditiousRetreat, lane: 'sw', shape: 'pos4' },
-  /* :300 */ { mock: ts.handleFriends, lane: 'pass', shape: 'objG' },
-  /* :301 */ { mock: ts.handleCrownOfMadness, lane: 'pass', shape: 'objG' },
-  /* :302 */ { mock: ts.handleAnimalFriendship, lane: 'pass', shape: 'obj' },
-  /* :303 */ { mock: ts.handleDominateBeast, lane: 'pass', shape: 'objG' },
-  /* :304 */ { mock: ts.handleDominateMonster, lane: 'pass', shape: 'objG' },
-  /* :305 */ { mock: ts.handleDominatePerson, lane: 'pass', shape: 'objG' },
-  /* :306 */ { mock: ts.handleRayOfEnfeeblement, lane: 'sw', shape: 'objG' },
-  /* :307 */ { mock: ts.handleCompelledDuel, lane: 'pass', shape: 'objG' },
-  /* :308 */ { mock: ts.handleGlobeOfInvulnerability, lane: 'pass', shape: 'pos4' },
-  /* :309 */ { mock: ts.handleForcecage, lane: 'pass', shape: 'pos4' },
-  /* :310 */ { mock: mockSilence, lane: 'pass', shape: 'sil', sync: true },
-  /* :311 */ { mock: ts.handleStinkingCloud, lane: 'sw', shape: 'obj' },
-  /* :312 */ { mock: ts.handleSleetStorm, lane: 'sw', shape: 'obj' },
-  /* :313 */ { mock: ts.handleFaerieFire, lane: 'pass', shape: 'obj' },
-  /* :314 */ { mock: ts.handleTashasHideousLaughter, lane: 'pass', shape: 'obj' },
-  /* :315 */ { mock: ts.handleImprisonment, lane: 'pass', shape: 'obj' },
+  { mock: ts.handleRegenerate, lane: 'pass', shape: 'posRegen' },
+  { mock: mockConjureVolley, lane: 'pass', shape: 'cv', sync: true },
+  { mock: ts.handleSeeInvisibility, lane: 'sw', shape: 'pos4' },
+  { mock: ts.handleFleshToStone, lane: 'sw', shape: 'obj' },
+  { mock: ts.handleHoldMonster, lane: 'sw', shape: 'obj' },
+  { mock: ts.handleBanishment, lane: 'sw', shape: 'obj' },
+  { mock: ts.handleMaze, lane: 'sw', shape: 'obj' },
+  { mock: ts.handlePowerWordStun, lane: 'pass', shape: 'obj' },
+  { mock: ts.handleSlow, lane: 'sw', shape: 'obj' },
+  { mock: ts.handleBane, lane: 'sw', shape: 'obj' },
+  { mock: ts.handleBless, lane: 'sw', shape: 'obj' },
+  { mock: ts.handleBeaconOfHope, lane: 'sw', shape: 'obj' },
+  { mock: ts.handleSuggestion, lane: 'sw', shape: 'obj' },
+  { mock: ts.handleCommand, lane: 'pass', shape: 'objG' },
+  { mock: ts.handleOttoDance, lane: 'sw', shape: 'obj' },
+  { mock: ts.handleResilientSphere, lane: 'sw', shape: 'obj' },
+  { mock: ts.handleBlur, lane: 'sw', shape: 'pos4' },
+  { mock: ts.handleExpeditiousRetreat, lane: 'sw', shape: 'pos4' },
+  { mock: ts.handleFriends, lane: 'pass', shape: 'objG' },
+  { mock: ts.handleCrownOfMadness, lane: 'pass', shape: 'objG' },
+  { mock: ts.handleAnimalFriendship, lane: 'pass', shape: 'obj' },
+  { mock: ts.handleDominateBeast, lane: 'pass', shape: 'objG' },
+  { mock: ts.handleDominateMonster, lane: 'pass', shape: 'objG' },
+  { mock: ts.handleDominatePerson, lane: 'pass', shape: 'objG' },
+  { mock: ts.handleRayOfEnfeeblement, lane: 'sw', shape: 'objG' },
+  { mock: ts.handleCompelledDuel, lane: 'pass', shape: 'objG' },
+  { mock: ts.handleGlobeOfInvulnerability, lane: 'pass', shape: 'pos4' },
+  { mock: ts.handleForcecage, lane: 'pass', shape: 'pos4' },
+  { mock: mockSilence, lane: 'pass', shape: 'sil', sync: true },
+  { mock: ts.handleStinkingCloud, lane: 'sw', shape: 'obj' },
+  { mock: ts.handleSleetStorm, lane: 'sw', shape: 'obj' },
+  { mock: ts.handleFaerieFire, lane: 'pass', shape: 'obj' },
+  { mock: ts.handleTashasHideousLaughter, lane: 'pass', shape: 'obj' },
+  { mock: ts.handleImprisonment, lane: 'pass', shape: 'obj' },
 ];
 
 const ARMS = CHAIN.map((c) => c.mock);
 const GENERIC = ts.handleGenericAutomation;
-// Healing-lane span arms (:316-:320/:328-:332/:345-:359) — must stay UNTOUCHED here.
+// Healing-lane span arms (Heroism ... Enhance Ability + the mass-heal chain +
+// the tail) — must stay UNTOUCHED here (owned by earlyReturns-noDamage-healing).
 const DOWNSTREAM = [
   ts.handleHeroism, ts.handleHolyAura, ts.handleLongstrider, ts.handleSpareTheDying, ts.handleEnhanceAbility,
   ts.handleMassCureWounds, ts.handleMassHealingWord, ts.handlePrayerOfHealing, ts.handleFalseLife,
   ts.handleProtectionFromEnergy, ts.handleProtectionFromPoison, ts.handleRemoveCurse, ts.handleResistance,
 ];
+// fix#296 deleted chain twins — ZERO-dispatch landmines on EVERY row (the
+// healing file's retired-leg pattern): the hub never dispatches them from
+// the chain; any resurrection flips every pin red.
+const DELETED_TWINS = [mockFear, ts.handleConfusion, ts.handleHypnoticPattern, ts.handleMassSuggestion];
 const INERT = [
   rollExpression, rollExpressionMaximized, resolveHealingBonusesWithDetails, applyHealingToTarget,
   markFortifiedHealthUsedIfGranted, computeRange, handleSavePath, handleNoSavePath,
@@ -432,8 +425,8 @@ const SHAPES = {
   pos4: (spell, meta, stats) => [spell, meta, stats, CAMPAIGN, undefined],
   obj: (spell, meta, stats) => [{ spell, metaCtx: meta, spellSaveDc: SAVE_DC, playerStats: stats, campaignName: CAMPAIGN, mapName: undefined }],
   objG: (spell, meta, stats, svc) => [{ spell, metaCtx: meta, spellSaveDc: SAVE_DC, getTargetInfo: svc.getTargetInfo, playerStats: stats, campaignName: CAMPAIGN, mapName: undefined }],
-  // :280 receives (spell, fullSpell); disk-full Conjure Volley (aoe set,
-  // automation null) skips the lookup (:172) -> fullSpell IS spell.
+  // handleConjureVolley receives (spell, fullSpell); disk-full Conjure Volley
+  // (aoe set, automation null) skips the lookup -> fullSpell IS spell.
   cv: (spell) => [spell, spell],
 };
 
@@ -446,6 +439,7 @@ function resetAllMocks() {
     else c.mock.mockResolvedValue({ handled: false });
   }
   for (const arm of [...DOWNSTREAM, GENERIC]) arm.mockResolvedValue({ handled: false });
+  for (const twin of DELETED_TWINS) twin.mockResolvedValue({ handled: false });
   triggerWildMagicSurge.mockResolvedValue(null);
   triggerHealingWord.mockResolvedValue(undefined);
 }
@@ -467,8 +461,7 @@ async function runCast(row) {
     getTargetInfo: async () => ({ name: 'Goblin' }),
     campaignName: CAMPAIGN,
   };
-  const { mock: arm, lane, shape, sync, dead } = CHAIN[row.i];
-  expect(dead).toBeUndefined(); // intercepted rows must not be dead twins
+  const { mock: arm, lane, shape, sync } = CHAIN[row.i];
 
   const once = lane === 'pass' ? { handled: true, result: LANE_POPUP } : { handled: true };
   if (sync) arm.mockReturnValueOnce(once);
@@ -477,17 +470,18 @@ async function runCast(row) {
   const purity = { ...spell };
   const result = await executeSpellCast(spell, metaCtx, services);
 
-  // Envelope semantics (:74/:75): passThrough forwards result VERBATIM
-  // (:720 merge keeps it ahead of the surge), swallow resolves undefined.
+  // Envelope semantics: passThrough forwards the handler result VERBATIM
+  // (the merge keeps it ahead of the surge), swallow resolves undefined.
   if (lane === 'pass') expect(result).toBe(LANE_POPUP);
   else expect(result).toBeUndefined();
 
-  // Exact dispatch tuple against REAL index.js call sites (:278-:315).
+  // Exact dispatch tuple against REAL index.js call sites.
   expect(arm).toHaveBeenCalledTimes(1);
   if (shape === 'sil') {
-    // :310 injects a fresh arrow wrapper — identity comparison is impossible;
-    // verify exact key set, references, and that the wrapper DELEGATES to the
-    // combatData mock with the campaign name.
+    // handleSilence receives a fresh arrow wrapper for getCombatSummary —
+    // identity comparison is impossible; verify exact key set, references,
+    // and that the wrapper DELEGATES to the combatData mock with the campaign
+    // name.
     const [arg] = arm.mock.lastCall;
     expect(Object.keys(arg).sort()).toEqual(['campaignName', 'getCombatSummary', 'metaCtx', 'playerStats', 'spell']);
     expect(arg.spell).toBe(spell);
@@ -502,26 +496,27 @@ async function runCast(row) {
   }
 
   // Full first-chain census: every earlier arm ran declined, every later
-  // arm is short-circuited (:322-:323).
+  // arm is short-circuited; the deleted-twin landmines never dispatch.
   CHAIN.forEach((c, j) => {
     expect(c.mock).toHaveBeenCalledTimes(j <= row.i ? 1 : 0);
   });
+  for (const twin of DELETED_TWINS) expect(twin).toHaveBeenCalledTimes(0);
 
-  // :710 generic automation ran declined BEFORE this lane (early chain), and
-  // the whole heal/damage span stayed inert.
+  // The generic-automation arm ran declined BEFORE this chain (early chain),
+  // and the whole heal/damage span stayed inert.
   expect(GENERIC).toHaveBeenCalledTimes(1);
   for (const arm2 of DOWNSTREAM) expect(arm2).toHaveBeenCalledTimes(0);
   for (const m of INERT) expect(m).toHaveBeenCalledTimes(0);
   expect(services.rollDamage).toHaveBeenCalledTimes(0);
   expect(services.rollAttack).toHaveBeenCalledTimes(0);
 
-  // Block checks ran declined pre-chain (:651-:667).
+  // Block checks ran declined pre-chain.
   expect(checkBlockedBySpellcastingBuff).toHaveBeenCalledTimes(1);
   expect(checkGlobeOfInvulnerability).toHaveBeenCalledTimes(1);
   expect(checkForcecageBlocked).toHaveBeenCalledTimes(1);
 
-  // CLA-389 seam: post-cast riders run exactly once, AFTER the intercept
-  // (:716-:720) — intercept position proof (#1470/:1472 canon).
+  // CLA-389 seam: post-cast riders run exactly once, AFTER the intercept —
+  // intercept position proof.
   expect(triggerWildMagicSurge).toHaveBeenCalledTimes(1);
   const orders = [GENERIC, ...ARMS.slice(0, row.i + 1), triggerWildMagicSurge].map((m) => m.mock.invocationCallOrder[0]);
   expect(orders).toEqual([...orders].sort((a, b) => a - b));
@@ -532,31 +527,16 @@ async function runCast(row) {
   expect(consoleError).toHaveBeenCalledTimes(0);
   expect(spell).toEqual(purity);
   expect(metaCtx).toEqual({ targetName: 'Goblin' });
-
-  if (row.verify) row.verify(services, meta, stats);
 }
-
-// Lightweight 'Suggestion': proves the :704 hijack runs-and-declines the
-// non-mass name (the Mass Suggestion disposition, #1458) AND the fix#296
-// (#1473) host deletions: the :293-era handleMassSuggestion twin and the
-// :279-era handleFear arm no longer exist in the chain — ZERO dispatch,
-// and the :285/:288 twins are gone too. Arming their mocks can no longer
-// make them fire: the host no longer imports or dispatches them. Any
-// resurrection of a hub dispatch for these names flips these ZERO pins red.
-const suggestionVerify = () => {
-  expect(mockMassSuggestionEarly).toHaveBeenCalledTimes(1); // :704 ran declined (non-mass name)
-  expect(ts.handleMassSuggestion).toHaveBeenCalledTimes(0); // :293 twin DELETED (fix#296)
-  expect(mockFear).toHaveBeenCalledTimes(0); // :279 arm DELETED (fix#296, double-dead)
-  expect(ts.handleConfusion).toHaveBeenCalledTimes(0); // :285 twin DELETED (fix#296)
-  expect(ts.handleHypnoticPattern).toHaveBeenCalledTimes(0); // :288 twin DELETED (fix#296)
-};
 
 /* ------------------------------------------------------------------ */
 /*  Lanes                                                            */
 /* ------------------------------------------------------------------ */
 
-describe('executeSpellCast noDamage base chain (:278-:315) — hijacked disk names intercept on the lightweight :163 route; dedicated arm consumes at its exact position', () => {
+describe('executeSpellCast noDamage base chain — lightweight route: hijacked names intercept their dedicated arm at its exact position, envelope exact, later arms/heal/damage lanes inert, riders merge once', () => {
   beforeEach(() => {
+    // URL-aware fetch stub: REAL lookupFullSpell resolves both catalog tiers
+    // deterministically (no live :80 dependency).
     vi.stubGlobal('fetch', vi.fn(async (url) => ({
       ok: true,
       json: async () => (String(url).includes('/2024/') ? spells2024 : spells5e),
@@ -569,13 +549,13 @@ describe('executeSpellCast noDamage base chain (:278-:315) — hijacked disk nam
   });
 
   const lightRows = [
-    { i: 0, name: 'Regenerate', kind: 'light', label: 'first arm :278 passThrough, :710-hijacked disk route (#1455 dead-route face)' },
-    { i: 2, name: 'See Invisibility', kind: 'light', label: ':281 swallow (cited-by seeInvisibilityService.test.js:20)' },
-    { i: 3, name: 'Flesh to Stone', kind: 'light', label: ':282 swallow' },
-    { i: 11, name: 'Beacon of Hope', kind: 'light', label: ':292 swallow' },
-    { i: 12, name: 'Suggestion', kind: 'light', label: ':294 swallow, :704 declined for non-mass name (#1458 disposition; :293 twin deleted fix#296)', verify: suggestionVerify },
-    { i: 26, name: 'Globe of Invulnerability', kind: 'light', label: ':308 passThrough (blockChecks owns the inbound block face, #1466)' },
-    { i: 27, name: 'Forcecage', kind: 'light', label: ':309 passThrough (blockChecks owns the inbound block face, #1466)' },
+    { i: 0, name: 'Regenerate', kind: 'light', label: 'first arm passThrough — the posRegen tuple is the only one carrying getTargetInfo + applyRegenerateSpell' },
+    { i: 2, name: 'See Invisibility', kind: 'light', label: 'swallow (cited-by seeInvisibilityService.test.js)' },
+    { i: 3, name: 'Flesh to Stone', kind: 'light', label: 'swallow' },
+    { i: 11, name: 'Beacon of Hope', kind: 'light', label: 'swallow' },
+    { i: 12, name: 'Suggestion', kind: 'light', label: 'swallow — the early mass-suggestion gate is owned by earlyReturns-modal; the deleted chain twin stays a landmine' },
+    { i: 26, name: 'Globe of Invulnerability', kind: 'light', label: 'passThrough (blockChecks owns the inbound block face)' },
+    { i: 27, name: 'Forcecage', kind: 'light', label: 'passThrough (blockChecks owns the inbound block face)' },
   ];
 
   for (const r of lightRows) {
@@ -585,7 +565,7 @@ describe('executeSpellCast noDamage base chain (:278-:315) — hijacked disk nam
   }
 });
 
-describe('executeSpellCast noDamage base chain — LIVE disk-byte intercepts (automation-null disk rows reach their dedicated arm; :710 declines for real)', () => {
+describe('executeSpellCast noDamage base chain — LIVE disk route: automation-null disk rows reach their dedicated arm; the generic-automation arm declines for real', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (url) => ({
       ok: true,
@@ -599,33 +579,32 @@ describe('executeSpellCast noDamage base chain — LIVE disk-byte intercepts (au
   });
 
   const diskRows = [
-    { i: 1, name: 'Conjure Volley', rules: '2024', kind: 'disk', label: ':280 SYNC arm, (spell, fullSpell SAME-identity) tuple (no lookup: aoe set + automation null)' },
-    { i: 4, name: 'Hold Monster', kind: 'disk', label: ':283 swallow' },
-    { i: 4, name: 'Hold Person', kind: 'disk', label: ':283 swallow — dual-name arm (triggerSpells.js:87)' },
-    { i: 5, name: 'Banishment', kind: 'disk', label: ':284 swallow' },
-    { i: 6, name: 'Maze', kind: 'disk', label: ':286 swallow' },
-    { i: 7, name: 'Power Word Stun', kind: 'disk', label: ':287 passThrough' },
-    { i: 9, name: 'Bane', kind: 'disk', label: ':290 swallow' },
-    { i: 10, name: 'Bless', kind: 'disk', label: ':291 swallow' },
-    { i: 13, name: 'Command', kind: 'disk', label: ':295 passThrough command-choice modal envelope' },
-    { i: 14, name: "Otto's Irresistible Dance", rules: '2024', kind: 'disk', label: ':296 swallow (SERVICE-declined at :710)' },
-    { i: 15, name: "Otiluke's Resilient Sphere", rules: '2024', kind: 'disk', label: ':297 swallow (SERVICE-declined at :710)' },
-    { i: 16, name: 'Blur', kind: 'disk', label: ':298 swallow pos4' },
-    { i: 17, name: 'Expeditious Retreat', kind: 'disk', label: ':299 swallow pos4' },
-    { i: 18, name: 'Friends', kind: 'disk', label: ':300 passThrough' },
-    { i: 19, name: 'Crown of Madness', rules: '2024', kind: 'disk', label: ':301 passThrough (5e disk has no row — reported)' },
-    { i: 20, name: 'Animal Friendship', kind: 'disk', label: ':302 passThrough' },
-    { i: 21, name: 'Dominate Beast', kind: 'disk', label: ':303 passThrough' },
-    { i: 22, name: 'Dominate Monster', kind: 'disk', label: ':304 passThrough (save_only automation declined at :710 by effects.fail/success)' },
-    { i: 23, name: 'Dominate Person', kind: 'disk', label: ':305 passThrough' },
-    { i: 24, name: 'Ray of Enfeeblement', kind: 'disk', label: ':306 swallow (only swallow among the S6 dominate-family arms)' },
-    { i: 25, name: 'Compelled Duel', kind: 'disk', label: ':307 passThrough' },
-    { i: 28, name: 'Silence', kind: 'disk', label: ':310 SYNC arm with injected getCombatSummary wrapper — delegation verified' },
-    { i: 29, name: 'Stinking Cloud', kind: 'disk', label: ':311 swallow' },
-    { i: 30, name: 'Sleet Storm', kind: 'disk', label: ':312 swallow' },
-    { i: 31, name: 'Faerie Fire', kind: 'disk', label: ':313 passThrough' },
-    { i: 32, name: "Tasha's Hideous Laughter", rules: '2024', kind: 'disk', label: ':314 passThrough forwards handler result VERBATIM (fix#358: host now hands the WRAPPED { automationPopup } per faerie guard :385-389 — hub flattening unchanged)' },
-    { i: 33, name: 'Imprisonment', kind: 'disk', label: ':315 passThrough (2024 disk hijacked at :710 — reported)' },
+    { i: 1, name: 'Conjure Volley', rules: '2024', kind: 'disk', label: 'SYNC arm, (spell, fullSpell) SAME-identity tuple — disk aoe set + automation null skips the lookup' },
+    { i: 4, name: 'Hold Monster', kind: 'disk', label: 'swallow — dual-name arm in the REAL handler (triggerSpells.js); the hub chain is name-blind' },
+    { i: 5, name: 'Banishment', kind: 'disk', label: 'swallow' },
+    { i: 6, name: 'Maze', kind: 'disk', label: 'swallow' },
+    { i: 7, name: 'Power Word Stun', kind: 'disk', label: 'passThrough' },
+    { i: 9, name: 'Bane', kind: 'disk', label: 'swallow' },
+    { i: 10, name: 'Bless', kind: 'disk', label: 'swallow' },
+    { i: 13, name: 'Command', kind: 'disk', label: 'passThrough command-choice modal envelope' },
+    { i: 14, name: "Otto's Irresistible Dance", rules: '2024', kind: 'disk', label: 'swallow (SERVICE-shielded at the generic arm)' },
+    { i: 15, name: "Otiluke's Resilient Sphere", rules: '2024', kind: 'disk', label: 'swallow (SERVICE-shielded at the generic arm)' },
+    { i: 16, name: 'Blur', kind: 'disk', label: 'swallow pos4' },
+    { i: 17, name: 'Expeditious Retreat', kind: 'disk', label: 'swallow pos4' },
+    { i: 18, name: 'Friends', kind: 'disk', label: 'passThrough' },
+    { i: 19, name: 'Crown of Madness', rules: '2024', kind: 'disk', label: 'passThrough (2024-only disk row; SERVICE-shielded)' },
+    { i: 20, name: 'Animal Friendship', kind: 'disk', label: 'passThrough' },
+    { i: 21, name: 'Dominate Beast', kind: 'disk', label: 'passThrough' },
+    { i: 22, name: 'Dominate Monster', kind: 'disk', label: 'passThrough (save_only automation declined at the generic arm)' },
+    { i: 23, name: 'Dominate Person', kind: 'disk', label: 'passThrough' },
+    { i: 24, name: 'Ray of Enfeeblement', kind: 'disk', label: 'swallow (only swallow among the dominate-family arms)' },
+    { i: 25, name: 'Compelled Duel', kind: 'disk', label: 'passThrough' },
+    { i: 28, name: 'Silence', kind: 'disk', label: 'SYNC arm with injected getCombatSummary wrapper — delegation verified' },
+    { i: 29, name: 'Stinking Cloud', kind: 'disk', label: 'swallow' },
+    { i: 30, name: 'Sleet Storm', kind: 'disk', label: 'swallow' },
+    { i: 31, name: 'Faerie Fire', kind: 'disk', label: 'passThrough' },
+    { i: 32, name: "Tasha's Hideous Laughter", rules: '2024', kind: 'disk', label: 'passThrough forwards the handler result VERBATIM' },
+    { i: 33, name: 'Imprisonment', kind: 'disk', label: 'passThrough (2024 disk hijacked at the generic arm — census-owned)' },
   ];
 
   for (const r of diskRows) {
@@ -635,7 +614,7 @@ describe('executeSpellCast noDamage base chain — LIVE disk-byte intercepts (au
   }
 });
 
-describe('executeSpellCast noDamage base chain — fix#296 (#1473) twin deletions are PERMANENT: zero-dispatch tripwires (the #1473-era pinned-not-fixed pins flipped to real behavior)', () => {
+describe('executeSpellCast noDamage base chain — deleted-twin fall-through: a dc-bearing name no arm handles runs the FULL chain declined, fires the Healing Word, lands on the save seam; the fix#296 twins never dispatch', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (url) => ({
       ok: true,
@@ -648,96 +627,42 @@ describe('executeSpellCast noDamage base chain — fix#296 (#1473) twin deletion
     consoleError.mockRestore();
   });
 
-  it('Fear arm (:279-era) DELETED double-dead — lightweight declines (no spell.dc), disk hijacks at :710 — hub dispatches ZERO, cast falls through to the merged-dc save lane', async () => {
-    // fix#296 (#1473) FLIPPED pin (formerly pinned-not-fixed 'declined once'):
-    // the :279-era handleFear hub arm is DELETED from the chain — the host no
-    // longer imports or dispatches handleFear. Lightweight Fear ({name, level,
-    // baseLevel}) still cannot trip modalSpells.js:185 (requires spell.dc) and
-    // disk-full Fear is consumed at :710 by REAL generic automation (census
-    // #1470 — fear's live route is DIRECT fearHandler, automation/index.js:530;
-    // fearService deleted fix#294), so the cast falls through the whole
-    // :278-:315 SURVIVOR census unhandled and reaches the :326 status-effects
-    // fallback / damage lane. Pinned: every survivor arm ran once declined,
-    // handleFear dispatches ZERO (any resurrection flips this red), the chain
-    // returned unhandled, and the :754 save lane seam (merged fullSpell.dc)
-    // dispatched instead of any dedicated arm.
+  it('lightweight "Fear" falls through all 34 arms unhandled — every arm ran once declined, the word fires, the dc-bearing save seam runs (lookup merged the disk dc), riders merge once, resolves null; fear/confusion/hypnotic/mass-suggestion twins stay ZERO', async () => {
+    // fix#296 (#1473): the :279-era handleFear hub arm is DELETED — the host
+    // no longer dispatches it. Lightweight Fear ({name, level, baseLevel})
+    // carries no spell.dc for the early modal gate, and disk-full Fear is
+    // consumed at the generic-automation arm, so NO byte-honest production
+    // envelope reaches a fear chain arm (#1455 fabrication ban). The route
+    // home modalSpells.handleFear stays byte-stable (owner constraint); this
+    // cast pins the fall-through face for a deleted twin name.
     resetAllMocks();
     const spell = lightweight(diskRow(spells5e, 'Fear'));
     const stats = makePlayerStats();
     const metaCtx = { targetName: 'Goblin' };
     const services = { rollAttack: vi.fn(), rollDamage: vi.fn(), playerStats: stats, getTargetInfo: async () => ({ name: 'Goblin' }), campaignName: CAMPAIGN };
 
-    mockFear.mockReturnValue({ handled: true, result: LANE_POPUP }); // armed resurrection probe
-
     const result = await executeSpellCast(spell, metaCtx, services);
 
-    expect(result).toBeNull(); // unhandled: falls to :771 runPostCastTriggers (surge null)
+    // Full fall-through census: EVERY arm of the chain ran once and declined.
     for (const c of CHAIN) expect(c.mock).toHaveBeenCalledTimes(1);
-    expect(mockFear).toHaveBeenCalledTimes(0); // DELETED arm — never dispatched (fix#296)
-    // :341 fire-and-forget runs ONLY on unhandled fall-through — the exact
-    // inverse of every handled row above (healing-lane wordBefore boundary).
+    // Deleted-twin landmines: zero dispatch even for their own historical
+    // names (any resurrection of a hub dispatch flips these red).
+    for (const twin of DELETED_TWINS) expect(twin).toHaveBeenCalledTimes(0);
+
+    // Unhandled fall-through (runNoDamagePath tail): the Healing Word
+    // fire-and-forget runs ONLY here (the exact inverse of every handled
+    // row above), then the dc-bearing save seam — lookupFullSpell merged the
+    // disk dc into the lightweight envelope, so handleSavePath runs and the
+    // no-save path never does.
     expect(triggerHealingWord).toHaveBeenCalledTimes(1);
-    expect(handleSavePath).toHaveBeenCalledTimes(1); // :754 fullSpell.dc merged via fetch stub
+    expect(handleSavePath).toHaveBeenCalledTimes(1);
     expect(handleNoSavePath).toHaveBeenCalledTimes(0);
     expect(computeRange).toHaveBeenCalledTimes(1);
-    expect(consoleError).toHaveBeenCalledTimes(0);
-  });
 
-  it('Confusion/Hypnotic Pattern twins (:285/:288-era) DELETED — merged-dc-gate collapse: armed twins stay UNDISPATCHED for lightweight AND disk shapes; merged hub falls through to the save lane', async () => {
-    // fix#296 (#1473) FLIPPED pin (formerly pinned-not-fixed 'intercepts in the
-    // mocked world'): lookupFullSpell merges the disk dc NAME-KEYED into every
-    // lightweight cast, so the REAL early gates (modalSpells.js:96/:150) consume
-    // 'Hypnotic Pattern'/'Confusion' before the noDamage chain (REAL bytes owned
-    // by earlyReturns-modal :603/:561, #1471) — the twins were dead on every
-    // production route. The merged gate is correct-by-data — identical dc shapes
-    // ({dc_type:'WIS',dc_success:'none'}), distinct name keys, no fix#166-style
-    // cross-gating to split — so the STRUCTURAL fix COLLAPSED them: arms deleted
-    // at the host. Even armed with handled:true they cannot fire.
-    resetAllMocks();
-    const stats = makePlayerStats();
-    const metaCtx = { targetName: 'Goblin' };
-    const services = { rollAttack: vi.fn(), rollDamage: vi.fn(), playerStats: stats, getTargetInfo: async () => ({ name: 'Goblin' }), campaignName: CAMPAIGN };
+    // The fall-through still pays its post-cast riders exactly once.
+    expect(triggerWildMagicSurge).toHaveBeenCalledTimes(1);
 
-    ts.handleConfusion.mockResolvedValue({ handled: true });
-    ts.handleHypnoticPattern.mockResolvedValue({ handled: true });
-
-    const conf = await executeSpellCast(lightweight(diskRow(spells5e, 'Confusion')), metaCtx, services);
-    expect(ts.handleConfusion).toHaveBeenCalledTimes(0); // twin DELETED — never dispatched
-    expect(ts.handleHypnoticPattern).toHaveBeenCalledTimes(0);
-    expect(conf).toBeNull(); // unhandled here (early gate mock-declined): merged-dc save lane seam
-    expect(handleSavePath).toHaveBeenCalledTimes(1);
-    expect(consoleError).toHaveBeenCalledTimes(0);
-
-    resetAllMocks();
-    const hyp = await executeSpellCast({ ...diskRow(spells5e, 'Hypnotic Pattern') }, metaCtx, services);
-    expect(ts.handleHypnoticPattern).toHaveBeenCalledTimes(0); // disk shape too (generic :710 mocked-declined in this lane)
-    expect(ts.handleConfusion).toHaveBeenCalledTimes(0);
-    expect(hyp).toBeNull();
-    expect(consoleError).toHaveBeenCalledTimes(0);
-  });
-
-  it('Mass Suggestion twin (:293-era) DELETED — :704-era early arm is the sole dispatcher (spellSaveDc always numeric, #1473); armed ts twin stays silent', async () => {
-    // fix#296 (#1473): #1458 disposition EXECUTED at the host. handleMassSuggestion
-    // (:704-era, modalSpells.js:45 — lowercase-name + spellSaveDc gate) intercepts
-    // EVERY 'mass suggestion' cast — computeSpellStats makes spellSaveDc ALWAYS
-    // numeric (spellStats.test.js:384 pin) — so the :293 triggerSpells forwarder was
-    // dead-by-direct-route: REMOVED from the chain. Route home triggerSpells
-    // .handleMassSuggestion stays byte-stable for other callers (fix#109); live
-    // dispatch envelopes: earlyReturns-modal :468-era + modalSpells.massSuggestion-
-    // pay-at-confirm (producer bytes) + noformula-services 'twins never fire' pin.
-    resetAllMocks();
-    const stats = makePlayerStats();
-    const metaCtx = { targetName: 'Goblin' };
-    const services = { rollAttack: vi.fn(), rollDamage: vi.fn(), playerStats: stats, getTargetInfo: async () => ({ name: 'Goblin' }), campaignName: CAMPAIGN };
-
-    ts.handleMassSuggestion.mockResolvedValue({ handled: true }); // armed resurrection probe
-
-    const result = await executeSpellCast(lightweight(diskRow(spells5e, 'Mass Suggestion')), metaCtx, services);
-
-    expect(ts.handleMassSuggestion).toHaveBeenCalledTimes(0); // twin DELETED — never dispatched
-    expect(mockMassSuggestionEarly).toHaveBeenCalledTimes(1); // :704 ran (mock-declined in this lane)
-    expect(result).toBeNull(); // merged-dc save-lane seam owns the fall-through here
-    expect(handleSavePath).toHaveBeenCalledTimes(1);
+    expect(result).toBeNull(); // unhandled: the merged post-cast block resolves the null surge
     expect(consoleError).toHaveBeenCalledTimes(0);
   });
 });

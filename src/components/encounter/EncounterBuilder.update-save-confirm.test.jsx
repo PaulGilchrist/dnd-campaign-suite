@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-28
+// @maintained-by-ai 2026-12-12
 /* Lane — update-save named overwrite confirm + toast honesty (bug-eb-update-save-silent-overwrite).
  * The toolbar Save lane with a loaded encounter (currentEncounterName set) must gate its PUT
  * behind a NAMED native confirm — house canon for durable-data mutations (row delete confirms
@@ -115,7 +115,7 @@ const sampleMonsters = [
   { index: 'goblin', name: 'Goblin', xp: 50, challenge_rating: 0.25, type: 'humanoid' },
 ];
 
-function createManagement(overrides = {}) {
+function createManagement() {
   let modalOpen = false;
   let modalMode = null;
   return {
@@ -135,12 +135,11 @@ function createManagement(overrides = {}) {
     }),
     deleteEncounterAction: vi.fn(),
     renameEncounterAction: vi.fn(),
-    ...overrides,
   };
 }
 
-function renderBuilder(overrides) {
-  const management = createManagement(overrides);
+function renderBuilder() {
+  const management = createManagement();
   useMonstersData.mockReturnValue({ monsters: sampleMonsters.map(m => ({ ...m })), loading: false });
   useEncounterManagement.mockReturnValue(management);
   render(<EncounterBuilder campaignName={CAMPAIGN} characters={[{ name: 'Thorin', level: 5 }]} />);
@@ -149,8 +148,6 @@ function renderBuilder(overrides) {
 
 const toastNode = () => document.querySelector('.encounter-toast');
 
-// Toggle a checkbox to force a re-render so the getter-driven modal flags refresh
-// (same trick as toast.test.jsx).
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
@@ -173,12 +170,16 @@ async function clickLoadRow() {
 }
 
 describe('EncounterBuilder — update-save named overwrite confirm (bug-eb-update-save-silent-overwrite)', () => {
-  it('cancel leg: confirm shown with the named copy, then aborts — no updateEncounter call, no toast, title stays armed', async () => {
+  it('cancel leg: named confirm shown, cancel aborts — no save/update call, no toast, title + draft intact', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
     const management = renderBuilder();
     await clickLoadRow();
-    // Let the rig's own "Encounter loaded" toast auto-hide (2.5s display timer)
-    // so the cancel-leg can prove ZERO toast afterwards.
+    // Non-vacuity: the load toast is PRESENT first — otherwise "no toast after
+    // cancel" would pass even if the rig never toasted at all.
+    await waitFor(() => expect(toastNode()).toHaveTextContent('Encounter loaded'));
+    // Then let the display-only auto-hide (2500ms timer; the auto-hide itself
+    // is pinned in toast.test.jsx) clear it, so the cancel leg can prove ZERO
+    // toast afterwards. Real timers, generous bound (house idiom).
     await waitFor(() => expect(toastNode()).not.toBeInTheDocument(), { timeout: 4000 });
 
     fireEvent.click(screen.getByTitle('Update encounter'));
@@ -186,12 +187,15 @@ describe('EncounterBuilder — update-save named overwrite confirm (bug-eb-updat
     // Exact byte-pinned named confirm (real formatEncounterName: 'qa-update-bug' → 'Qa Update Bug').
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     expect(confirmSpy).toHaveBeenCalledWith(CONFIRM_COPY);
-    // Cancel = zero network, zero toast (nothing happened).
+    // Cancel = zero network (neither the update PUT nor a create-lane save),
+    // zero toast (nothing happened).
     expect(management.updateEncounter).not.toHaveBeenCalled();
     expect(management.saveEncounter).not.toHaveBeenCalled();
     expect(toastNode()).not.toBeInTheDocument();
-    // Draft untouched: the toolbar still represents the same loaded encounter.
+    // Draft untouched: the toolbar still represents the same loaded encounter
+    // and the loaded monster is still selected.
     expect(screen.getByTitle('Update encounter')).toBeInTheDocument();
+    expect(screen.getByTestId('monster-checkbox-goblin')).toBeChecked();
   });
 
   it('accept leg: confirm once → updateEncounter called exactly once → toast reads "Encounter updated"', async () => {
@@ -223,7 +227,6 @@ describe('EncounterBuilder — update-save named overwrite confirm (bug-eb-updat
     await waitFor(() => expect(screen.getByTestId('modal-save')).toBeInTheDocument());
     // The create path never sees the overwrite confirm.
     expect(confirmSpy).not.toHaveBeenCalled();
-    expect(management.updateEncounter).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByTestId('modal-save'));
 

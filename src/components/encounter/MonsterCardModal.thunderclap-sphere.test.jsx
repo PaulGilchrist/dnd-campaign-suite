@@ -1,34 +1,27 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-11
 // MA-0084: Adult Bronze Dragon "Thunderclap" (legendary, DC 17 CON, 3d6
 // Thunder, dc_success 'none' authored byte) authors a "20-foot-radius
 // Sphere … within 90 feet" point-placed area. breathAoeShape (
-// MonsterCardModal.jsx:55-59 sphereRadiusFeet) parses the RADIUS token —
-// never the 90-ft point-placement text — and routes the press through the
-// SAME SaveAttackAoeModal picker as the MA-0031 cones / MA-0042 zones,
-// labelled "20-ft Radius", rangeGateFt null (GM positions the point; MA-0042
-// advisory shape), NEVER the single-target block-save degrade. Legendary
-// economy: spend at picker-open via resolveLegendaryRow → expendLegendaryUse
-// (MonsterCardModal.jsx:920, MA-0021 latch); exhausted presses refuse
-// upstream — zero spend, picker never arms. Cylinder rows (radius + height
-// clause) stay byte-identical single-target — the disk Storm Giant Lightning
-// Storm canary guards the sphere-token reroute regression (pure-shape
-// guard: whirlwind-zone.test.jsx:50).
-// Picker-arm lock is the exact-shape one-shot BY NAME (#770 sleep-breath
-// template): LIVE riders saveConditions ['deafened'] + conditionDurationNote
-// + radius/rangeGateFt/damage dice/type pinned live; every inert rider in
-// the honest-null block fails the arm if wrongly armed. dc_success authored
-// byte 'none' overrides the app-wide 'half' default
-// (resolveBlockSaveDcSuccess; save-full math → applyDamage.save-full
-// .test.js:18-25; half-math dedupe → #779 rec). The exhausted face at the
-// test flagged below is CITED canon (terrifying-presence-dracolich.test.jsx
-// :18 cites thunderclap-sphere.test.jsx:183) — byte-locked, re-pin there.
-// Save-leg transport → secondary-save-transport.test.js :139-151/:297-313;
-// failed-save landings → saveProcessing.failed-save-conditions :103-146;
-// exhausted legendary gate canonical → legendary-uses.test.jsx:196-211
-// (verify map shift before citing); save-number data subset also lives at
-// legendary-uses.test.jsx:256 (subsumed by the full-row lock below).
-// No diceRoller mock: this lane rolls nothing in the modal. No wall-clock
-// timers — deafened duration is rounds at GM seams, never a setTimeout.
+// MonsterCardModal.jsx sphereRadiusFeet) parses the RADIUS token — never
+// the 90-ft point-placement text — and routes the press through the SAME
+// SaveAttackAoeModal picker as the MA-0031 cones / MA-0042 zones, labelled
+// "20-ft Radius", rangeGateFt null (GM positions the point), NEVER the
+// single-target block-save degrade. Legendary economy: spend at picker-open
+// via resolveLegendaryRow → expendLegendaryUse; the exhausted refusal is
+// the canonical gate in legendary-uses.test.jsx MA-0070 (gate fires before
+// chip-type dispatch — per-monster exhausted clones are absorbed there, so
+// no clone lives in this file). Cylinder rows (radius + height clause) stay
+// single-target — the disk Storm Giant Lightning Storm canary below guards
+// the sphere-token reroute regression (pure-shape arm owned by
+// whirlwind-zone.test.jsx). The picker-arm lock below is the cited
+// picker-rows-arm canon (terrifying-presence-dracolich.test.jsx header).
+// The dc_success 'none' half-default-override math is owned by
+// SaveAttackAoeModal.thunderclap-sphere.test.jsx. 2026-12-11 data-hygiene
+// re-pin: the row's description advisory shed its internal engine vocabulary
+// to "(GM positions the point)"; the "20-foot-radius Sphere" token SURVIVED,
+// so the picker lane is unchanged. No diceRoller mock: this lane rolls
+// nothing in the modal. No wall-clock timers — deafened duration is rounds
+// at GM seams, never a setTimeout.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -55,10 +48,9 @@ vi.mock('../../services/ui/logService.js', () => ({
 vi.mock('../../hooks/combat/useLoggedDiceRoll.js', () => {
   let _popupHtml = null;
   const _rollSavingThrow = vi.fn();
-  const _setPopupHtml = vi.fn((val) => { _popupHtml = val; });
   const mockHook = vi.fn(() => ({
     get popupHtml() { return _popupHtml; },
-    setPopupHtml: _setPopupHtml,
+    setPopupHtml: vi.fn((val) => { _popupHtml = val; }),
     rollAttack: vi.fn(),
     rollDamage: vi.fn(),
     rollAbilityCheck: vi.fn(),
@@ -67,7 +59,7 @@ vi.mock('../../hooks/combat/useLoggedDiceRoll.js', () => {
     rollInitiative: vi.fn(),
     quickRollPlayerSave: vi.fn(),
   }));
-  return { default: mockHook, _rollSavingThrow, _setPopupHtml };
+  return { default: mockHook, _rollSavingThrow };
 });
 
 const runtime = vi.hoisted(() => {
@@ -121,9 +113,9 @@ function logEntries(pred) {
 
 // Exact-shape picker arm (#770 template): every semantic prop the sphere row
 // hands SaveAttackAoeModal. LIVE riders: range 20 (radius token, never the
-// 90-ft point text), rangeGateFt null (point-placed, MA-0042 advisory),
-// dc_success 'none' authored byte, deafened fail leg + until-next-turn note.
-// Every other rider is inert on this row — honest nulls catch a wrong arm.
+// 90-ft point text), rangeGateFt null (point-placed), dc_success 'none'
+// authored byte, deafened fail leg + until-next-turn note. Every other rider
+// is inert on this row — honest nulls catch a wrong arm.
 const PICKER_KEYS = ['action', 'playerStats', 'range', 'damage', 'damageType', 'secondaryDamage', 'secondaryDamageType', 'saveType', 'saveDc', 'dcSuccess', 'titleOverride', 'excludeNames', 'rangeGateFt', 'zoneTe', 'zoneOnly', 'saveConditions', 'sleepStaging', 'stagedParalysis', 'stagedPetrify', 'pushFeet', 'slowedClauses', 'weakeningBreath', 'acPenaltyClause', 'speedZeroClause', 'speedReduceClause', 'bothOutcomesClause', 'saveVariant', 'conditionDurationNote', 'storeLastAttack'];
 const pickerArm = (props) => Object.fromEntries(PICKER_KEYS.map(k => [k, props[k]]));
 
@@ -169,7 +161,7 @@ describe('MA-0084 Thunderclap sphere lane', () => {
   it('disk row locked by full key set: DC 17 CON, 3d6 Thunder, dc_success none authored byte, Deafened until-next-turn save_effect, 20-foot-radius Sphere prose — no recharge/zone keys, no cone/line/cylinder token', () => {
     expect(THUNDERCLAP_ROW).toEqual({
       name: 'Thunderclap',
-      description: 'Constitution Saving Throw: DC 17, each creature in a 20-foot-radius <strong>Sphere</strong> centered on a point the dragon can see within 90 feet (sphere selection advisory — GM positions the point; no range-gate consumer). <strong>Failure:</strong> 10 (3d6) Thunder damage, and the target has the <strong>Deafened</strong> condition until the end of its next turn.',
+      description: 'Constitution Saving Throw: DC 17, each creature in a 20-foot-radius <strong>Sphere</strong> centered on a point the dragon can see within 90 feet (GM positions the point). <strong>Failure:</strong> 10 (3d6) Thunder damage, and the target has the <strong>Deafened</strong> condition until the end of its next turn.',
       save_dc: 17,
       save_type: 'Constitution',
       dc_success: 'none',
@@ -187,26 +179,18 @@ describe('MA-0084 Thunderclap sphere lane', () => {
     // the picker IS target selection — never the single-target block save
     expect(rollSavingThrow).not.toHaveBeenCalled();
     expect(pickerArm(aoeProps.current)).toEqual(THUNDERCLAP_ARMED);
-    // spend stamped at picker-open (MA-0021 latch) and logged, exactly once
+    // spend stamped at picker-open and logged, exactly once
     expect(runtime.store['Adult Bronze Dragon 1.monsterLegendaryUses']).toEqual({ max: 3, used: 1 });
     const spends = logEntries(e => e.type === 'ability_use');
     expect(spends).toHaveLength(1);
     expect(spends[0].description).toMatch(/expends a legendary use for Thunderclap/);
   });
 
-  it('exhausted (3/3): click refuses with popup + legendary_use_refused, zero spend, NO picker', async () => {
-    renderBronze({ max: 3, used: 3 });
-    fireEvent.click(thunderclapRowLink());
-    await waitFor(() => expect(addEntry.mock.calls.map(c => c[1]).some(e => e.automationType === 'legendary_use_refused')).toBe(true));
-    expect(aoeProps.current).toBeNull();
-    expect(rollSavingThrow).not.toHaveBeenCalled();
-    expect(runtime.store['Adult Bronze Dragon 1.monsterLegendaryUses']).toEqual({ max: 3, used: 3 });
-  });
-
-  it('cylinder guard on disk data: Storm Giant Lightning Storm (10-foot-radius, 40-foot-high Cylinder prose) press stays byte-identical single-target — block save fires, picker never opens', async () => {
+  it('cylinder guard on disk data: Storm Giant Lightning Storm (10-foot-radius, 40-foot-high Cylinder prose) press stays single-target — block save fires, picker never opens', async () => {
     // Why this canary: sphereRadiusFeet's cylinder exclusion is the only
-    // thing keeping this disk row off the new RADIUS picker (MA-0084
-    // boundary; pure-shape arm owned by whirlwind-zone.test.jsx:50).
+    // thing keeping this disk row off the RADIUS picker (pure-shape arm
+    // owned by whirlwind-zone.test.jsx; this pins the real disk row + its
+    // range field against prose drift that would reroute it).
     expect(LIGHTNING_STORM_ROW.range).toBe('10-foot-radius, 40-foot-high Cylinder');
     const creatures = [{ name: 'Storm Giant 1', type: 'npc', targetName: 'ElderPaladin', currentHp: 230, maxHp: 230, ac: 17, conditions: [] }, ...CREATURES.slice(1)];
     const m = makeMonster({ name: 'Storm Giant', actions: [LIGHTNING_STORM_ROW] });

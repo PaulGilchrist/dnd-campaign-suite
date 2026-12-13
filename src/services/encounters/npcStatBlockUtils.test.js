@@ -1,10 +1,10 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // Lane: custom-NPC combat-readiness guards + NPC→monster stat-block byte contract.
 //
 // OWNED HERE (other lanes cite, do not re-drive):
 //   - npcHasStatBlock / npcHasAttacks guard matrix — npcCombatService.test.js mocks
 //     these (seam only), NPCListItem.test.jsx cites "guard matrix lives elsewhere".
-//   - npcToMonsterFormat output bytes — createNpcClickHandler-npc-path.test.jsx:48
+//   - npcToMonsterFormat output bytes — createNpcClickHandler-npc-path.test.jsx
 //     explicitly routes the formatter's bytes here; monsterUtils.test.js mocks the
 //     formatter. getMonsterData's local-vs-bestiary resolution (#1078) relies on
 //     these bytes for the CUSTOM-NPC leg (AGENTS.md: npcs.json is CUSTOM NPCs only).
@@ -17,26 +17,18 @@
 // reactions are textarea STRINGS, resistances are trimmed arrays, and objects carry
 // junk keys (id/race/tags/imagePath) that the formatter must not forward.
 //
-// Old → new map (35 tests → 12):
-//   npcHasStatBlock ×3            → one branch table
-//   npcHasAttacks ×2              → one branch table
-//   calculateAbilityModifier      → it.each score/mod pairs (parity boundaries kept)
-//   findNPCByName ×7              → one lookup table (tautological non-trailing-digit
-//                                   leg replaced with real falsifier: 'Bandit' vs npc
-//                                   named '123 Bandit' must miss)
-//   full-integration + forwards ×9 (name/size/type, abilityScores, defaults, immunities,
-//     traits/actions, hitPoints/hitDice, speed) → two full-object toEqual byte pins
-//     (production-shape + minimal-shape)
-//   saves/skills ×2               → one filter table (+ zero-is-data and junk-key legs)
-//   initiative ×2                 → one format table
-//   AC ×2                         → one spy test (numeric path must NOT log)
-//   passive perception ×2         → one table + fix#90/#1159 absent-vs-0 arms (finite-wis
-//                                     honored incl. mod 0; absent/junk wis → rules-default 10)
-//   hitPoints/hitDice (in pins)  → + fix#90/#1159 zero-is-data arms: HP 0 renders 0,
-//                                     '' only for genuinely absent (undefined/null/blank)
-//   unarmed ×3 (incl. defaultUnarmedStrike direct call) → one scaling table; the exact
-//     full fallback object (incl. description + secondary slots) is byte-pinned inside
-//     the minimal-shape pin, so the direct-call test was redundant.
+// Structure (14 tests): guard-matrix it.each tables (npcHasStatBlock,
+// resolveNPCHitPoints, npcHasAttacks, calculateAbilityModifier, findNPCByName),
+// two full-object toEqual byte pins (production-shape + minimal-shape, the
+// latter byte-pinning the exact Unarmed Strike fallback incl. description +
+// secondary slots), the AC spy test (numeric path must NOT log), and it.each
+// tables for initiative, saves/skills filtering, unarmed scaling, passive
+// perception, and hitPoints zero-is-data.
+//
+// 2026-12-11 pass (16 → 14): merged the initiative format/null tables and the
+// passive-perception table/absent-junk test; dropped the str-10 unarmed row
+// (byte-pinned inside the minimal-shape pin) and the empty-abilityScores
+// assert (same non-finite branch as absent-wis); stale line refs → anchors.
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
@@ -307,16 +299,11 @@ describe('npcToMonsterFormat', () => {
     [-3, '-3'],
     ['4', '+4'],
     ['-1', '-1'],
+    [undefined, null], // absent bonus is omitted, never '+NaN'
+    [null, null],
+    ['', null],
   ])('initiative bonus %s formats to %s', (bonus, expected) => {
     expect(npcToMonsterFormat(makeNPC({ initiativeBonus: bonus })).initiative_details).toBe(expected);
-  });
-
-  it.each([
-    [undefined],
-    [null],
-    [''],
-  ])('initiative bonus %s is omitted as null', (bonus) => {
-    expect(npcToMonsterFormat(makeNPC({ initiativeBonus: bonus })).initiative_details).toBeNull();
   });
 
   // saving_throws iterates fixed ABILITY_KEYS; skills keeps arbitrary names.
@@ -335,10 +322,10 @@ describe('npcToMonsterFormat', () => {
   });
 
   // Fallback strike: attack = str modifier, damage = max(1 + str mod, 1).
+  // The str-10 default leg is byte-pinned in the minimal-shape pin above.
   it.each([
     [6, '-2', '1'],
     [8, '-1', '1'],
-    [10, '+0', '1'],
     [16, '+3', '4'],
     [20, '+5', '6'],
   ])('str %i → attack %s, damage %s bludgeoning', (str, attackBonus, damage) => {
@@ -355,30 +342,27 @@ describe('npcToMonsterFormat', () => {
     });
   });
 
+  // Passive perception = 10 + wis modifier. Finite mods — including 0 and
+  // negative — pass through; absent/junk wis guards to the rules-default 10,
+  // never NaN. The wis-10 → 10 row is the flipped zero-is-data pin: since
+  // fix#90 the 0 mod reaches the total via the Number.isFinite branch, not `||`.
   it.each([
-    [14, 12],
-    [10, 10],
-    [6, 8],
-  ])('passive_perception with wis %i is %i', (wis, expected) => {
-    const npc = makeNPC({ abilityScores: { str: 10, dex: 10, con: 10, int: 10, wis, cha: 10 } });
-    expect(npcToMonsterFormat(npc).senses.passive_perception).toBe(expected);
-  });
-  // wis 10 → modifier 0: the [10, 10] pin above is the flipped zero-is-data pin —
-  // since fix#90 the 0 mod reaches the total via the Number.isFinite branch, not `||`.
-
-  it('defaults passive_perception to rules-10 only for absent/junk wis, never NaN, never swallowing a finite mod', () => {
-    // Absent wis key in a partial production-shape save → rules-default, not NaN render.
-    expect(npcToMonsterFormat(makeNPC({ abilityScores: { str: 16 } })).senses.passive_perception).toBe(10);
-    // Junk score string → calculateAbilityModifier NaN → guarded to default 10.
-    expect(npcToMonsterFormat(makeNPC({ abilityScores: { wis: 'junk' } })).senses.passive_perception).toBe(10);
-    // Negative finite mod survives (fix#90 sibling class: falsy-chain would keep -1, but pin the byte).
-    expect(npcToMonsterFormat(makeNPC({ abilityScores: { wis: 8 } })).senses.passive_perception).toBe(9);
-    expect(Number.isFinite(npcToMonsterFormat({ abilityScores: {} }).senses.passive_perception)).toBe(true);
+    { label: 'wis 14 → mod +2 → 12', wis: 14, expected: 12 },
+    { label: 'wis 10 → mod 0 is data → 10', wis: 10, expected: 10 },
+    { label: 'wis 8 → mod -1 → 9', wis: 8, expected: 9 },
+    { label: 'wis 6 → mod -2 → 8', wis: 6, expected: 8 },
+    { label: 'wis key absent → rules-default 10', wis: undefined, expected: 10 },
+    { label: 'junk wis string → guarded default, never NaN', wis: 'junk', expected: 10 },
+  ])('passive_perception $label', ({ wis, expected }) => {
+    const abilityScores = { str: 10, dex: 10, con: 10, int: 10, cha: 10 };
+    if (wis !== undefined) abilityScores.wis = wis;
+    expect(npcToMonsterFormat(makeNPC({ abilityScores })).senses.passive_perception).toBe(expected);
   });
 
-  // fix#90 zero-is-data at the HP site (:127 ?? ''). 0 HP is lawful data for
-  // destruction-target/corpse rows; MonsterCardBody.jsx:158 renders hit_points verbatim,
-  // so the old `|| ''` displayed those rows EMPTY. '' remains ONLY for genuinely absent.
+  // fix#90 zero-is-data at the hit_points `?? ''` site in npcToMonsterFormat.
+  // 0 HP is lawful data for destruction-target/corpse rows; MonsterCardBody.jsx
+  // renders hit_points verbatim, so the old `|| ''` displayed those rows EMPTY.
+  // '' remains ONLY for genuinely absent.
   it.each([
     { label: 'numeric HP 0 renders 0', hitPoints: 0, expected: 0 },
     { label: 'string HP "0" survives', hitPoints: '0', expected: '0' },

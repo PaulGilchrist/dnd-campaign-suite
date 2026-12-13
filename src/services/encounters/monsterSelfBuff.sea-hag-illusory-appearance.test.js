@@ -27,7 +27,7 @@
 // sea-hag = THIS lane (disguised, at will, save-less). Chip arming →
 // MonsterAction.self-buff.test.jsx:59. Registry te shape → golden
 // targetEffectDefinitions.test.js:112 (#1012); its copy-guard table
-// (:224-237) does NOT cover `disguised`, so this lane's 'not a target
+// (:224-239) does NOT cover `disguised`, so this lane's 'not a target
 // save' phrase pin stays here.
 //
 // Maintainer trim 2026-12-11 (family template, imp/quasit precedent):

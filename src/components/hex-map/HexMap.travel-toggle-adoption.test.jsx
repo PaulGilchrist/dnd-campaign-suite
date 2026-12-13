@@ -1,24 +1,17 @@
-// @maintained-by-ai 2026-10-27
-// Backlog 2026-10-27-G — travel-toggle desync on file-trip adoption. Opening a
-// map whose FILE carries a live trip (adoption lane: resumedTripRef true) mounts
-// the TravelPanel while the toolbar toggle used to stay inactive /
-// aria-pressed=false. Contract pinned end-to-end with the REAL HexMapToolbar
-// and the REAL useTravelToolSync (the hook's branches are unit-owned by
-// hooks/useTravelToolSync.test.js).
-// IMPROVE JT 2026-11-11 (tool/panel parity): the single source of truth moved
-// from the `tool` byte to the hook's COMMITTED face — `travelPanelOpen`
-// (= the synced travel-active value) feeds the button's .active/aria-pressed
-// AND the panel mount in one render commit, so every sampled commit satisfies
-// panel-present ⇔ aria-pressed=true by construction:
-//   1. adopted live trip ⇒ panel mounted AND toolbar button .active +
-//      aria-pressed="true" (the face lands even earlier than the mirror-branch
-//      churn now — the mount commit itself reads the committed boolean);
-//   2. Cancel (mode → inactive) ⇒ the same commit clears the panel AND the
-//      press — toggle back to inactive / aria-pressed="false", no stale face;
-//   3. manual lane: the press DISPATCHES startPlanning; the faces flip only
-//      when the activation COMMITS (echo lands) — both together. While the
-//      activation has not landed (the fresh-mount absorbed-press law) the
-//      button stays honestly unpressed next to an absent panel.
+// @maintained-by-ai 2026-12-12
+// Travel-toggle adoption parity at the HexMap container seam (backlog 2026-10-27-G,
+// JT 2026-11-11 parity law). useTravelToolSync's own branches and the committed
+// `travelPanelOpen` face are unit-owned by hooks/useTravelToolSync*.test.js and the
+// toolbar button's prop mirror by HexMapToolbar.test.jsx — what only THIS file pins
+// is HexMap's end-to-end wiring with the REAL toolbar + REAL sync hook:
+//   1. file-trip adoption (loader.resumedTripRef → hook hasLoadedTrip) mounts the
+//      TravelPanel AND presses the toolbar toggle in the same committed face, and
+//      prop-identity churn re-runs the sync effect without desyncing;
+//   2. the real panel's Cancel dispatches cancelTravel, and the settled (echo)
+//      commit clears BOTH faces together — no stale pressed state;
+//   3. the manual lane: pressing the real toolbar button dispatches startPlanning,
+//      the button stays honestly unpressed until the activation echo commits, and
+//      the echo opens both faces in one render.
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -66,7 +59,7 @@ vi.mock('./svg/TowerSVG.jsx', () => ({ default: () => <g /> }));
 vi.mock('../common/Subscriber.jsx', () => ({ default: () => <div data-testid="subscriber" /> }));
 
 // ── Mock hooks and services ──
-// useTravelToolSync is deliberately NOT mocked — the mirror branch under test.
+// useTravelToolSync is deliberately NOT mocked — the wiring under test.
 vi.mock('./hooks/useMapLoader.js', () => ({ default: vi.fn() }));
 vi.mock('./hooks/useZoomPan.js', () => ({ default: vi.fn() }));
 vi.mock('./hooks/useHexHover.js', () => ({ default: vi.fn() }));
@@ -179,7 +172,7 @@ function setup(loaderOverrides = {}, tmOverrides = {}) {
 
 /** Adoption state as the loader + hook leave it post-load: file carried a live
  *  trip, travel is live, and the GM never touched the toolbar. */
-const ADOPTED_OVERRIDES = {
+const ADOPTED = {
     loader: { resumedTripRef: { current: true }, travelInit: { travelMode: 'traveling' } },
     tm: { isTravelActive: true, travelMode: 'traveling', path: [{ q: 15, r: 8 }, { q: 12, r: 8 }], pathIndex: 0, destination: { q: 12, r: 8 } },
 };
@@ -189,68 +182,58 @@ describe('HexMap travel-toggle sync', () => {
         vi.clearAllMocks();
     });
 
-    it('file-trip adoption mounts the panel AND presses the toolbar toggle', () => {
-        setup(ADOPTED_OVERRIDES.loader, ADOPTED_OVERRIDES.tm);
-        const { tm } = setup(ADOPTED_OVERRIDES.loader, ADOPTED_OVERRIDES.tm);
+    it('file-trip adoption mounts the panel AND presses the toolbar toggle, stable under prop churn', () => {
+        setup(ADOPTED.loader, ADOPTED.tm);
         const { rerender } = render(<HexMap campaignName="test" mapName="test-map" />);
-
-        // Post-adoption churn pass (per-value SSE echoes keep re-churning the
-        // adopted trip in the real lane): fresh prop identities re-run the
-        // sync effect — the mirror branch must press the toggle.
-        setup(ADOPTED_OVERRIDES.loader, ADOPTED_OVERRIDES.tm);
-        rerender(<HexMap campaignName="test" mapName="test-map" />);
-
-        // Panel auto-mounted AND the toggle mirrors it (AC1).
         expect(screen.getByTestId('travel-panel')).toBeInTheDocument();
-        const toggle = TRAVEL_TOGGLE();
-        expect(toggle).toHaveClass('active');
-        expect(toggle).toHaveAttribute('aria-pressed', 'true');
+        expect(TRAVEL_TOGGLE()).toHaveClass('active');
+        expect(TRAVEL_TOGGLE()).toHaveAttribute('aria-pressed', 'true');
+
+        // Post-adoption churn pass (SSE echoes keep re-churning the adopted trip
+        // with fresh prop identities): the sync effect re-runs and must re-press
+        // the toggle — the mount face is not a one-shot.
+        const { tm } = setup(ADOPTED.loader, ADOPTED.tm);
+        rerender(<HexMap campaignName="test" mapName="test-map" />);
+        expect(screen.getByTestId('travel-panel')).toBeInTheDocument();
+        expect(TRAVEL_TOGGLE()).toHaveClass('active');
+        expect(TRAVEL_TOGGLE()).toHaveAttribute('aria-pressed', 'true');
+
         // The mirror is a pure press — never a re-plan, never a cancel.
         expect(tm.startPlanning).not.toHaveBeenCalled();
         expect(tm.cancelTravel).not.toHaveBeenCalled();
     });
 
-    it('Cancel from the adopted state unmounts the panel AND unpresses the toggle', () => {
-        setup(ADOPTED_OVERRIDES.loader, ADOPTED_OVERRIDES.tm);
+    it('Cancel from the adopted state dispatches cancelTravel and the settled commit unpresses the toggle with the panel', () => {
+        const { tm } = setup(ADOPTED.loader, ADOPTED.tm);
         const { rerender } = render(<HexMap campaignName="test" mapName="test-map" />);
-        const { tm } = setup(ADOPTED_OVERRIDES.loader, ADOPTED_OVERRIDES.tm);
-        rerender(<HexMap campaignName="test" mapName="test-map" />);
         expect(TRAVEL_TOGGLE()).toHaveAttribute('aria-pressed', 'true');
 
         // Panel Cancel → cancelTravel; the echo lands mode=inactive (the real
         // synced lane writes mode + unmount together).
         fireEvent.click(screen.getByTestId('btn-cancel'));
         expect(tm.cancelTravel).toHaveBeenCalledTimes(1);
-        setup(ADOPTED_OVERRIDES.loader, { isTravelActive: false, travelMode: 'inactive' });
+        setup(ADOPTED.loader, { isTravelActive: false, travelMode: 'inactive' });
         rerender(<HexMap campaignName="test" mapName="test-map" />);
 
-        // Panel gone AND toggle inert in the settled commit (AC2) — the
+        // Panel gone AND toggle inert in the same settled commit — the
         // force-off branch cleared the auto-press with no stale pressed state.
         expect(screen.queryByTestId('travel-panel')).not.toBeInTheDocument();
-        const toggle = TRAVEL_TOGGLE();
-        expect(toggle).not.toHaveClass('active');
-        expect(toggle).toHaveAttribute('aria-pressed', 'false');
+        expect(TRAVEL_TOGGLE()).not.toHaveClass('active');
+        expect(TRAVEL_TOGGLE()).toHaveAttribute('aria-pressed', 'false');
     });
 
-    it('manual lane: press dispatches the activation; BOTH faces flip on the echo commit together', () => {
-        // No file trip (resumedTripRef false). JT 2026-11-11 parity law: the
-        // click sends the press intent through the tool channel (startPlanning
-        // is the activation write); the visible faces — .active/aria-pressed
-        // AND the panel mount — flip ONLY when the synced activation lands,
-        // and they flip in the SAME render, so no sampled commit can show
-        // pressed-without-panel (the old absorbed-press ghost).
+    it('manual lane: press dispatches the activation and stays honestly unpressed until the echo opens BOTH faces together', () => {
         const { tm } = setup();
         const { rerender } = render(<HexMap campaignName="test" mapName="test-map" />);
 
-        const toggle = TRAVEL_TOGGLE();
-        expect(toggle).not.toHaveClass('active');
-        expect(toggle).toHaveAttribute('aria-pressed', 'false');
+        expect(TRAVEL_TOGGLE()).not.toHaveClass('active');
+        expect(TRAVEL_TOGGLE()).toHaveAttribute('aria-pressed', 'false');
 
-        fireEvent.click(toggle);
+        // Press intent goes through the tool channel (startPlanning is the
+        // activation write) — but the faces HONOR the unlanded-press law: no
+        // optimistic .active, no ghost panel.
+        fireEvent.click(TRAVEL_TOGGLE());
         expect(tm.startPlanning).toHaveBeenCalledTimes(1);
-        // Activation NOT yet committed (mock travelMgmt stays idle): the
-        // button is honestly unpressed next to an absent panel — the face
-        // now HONORS the absorbed/unlanded-press law instead of lying.
         expect(TRAVEL_TOGGLE()).not.toHaveClass('active');
         expect(TRAVEL_TOGGLE()).toHaveAttribute('aria-pressed', 'false');
         expect(screen.queryByTestId('travel-panel')).not.toBeInTheDocument();
@@ -261,13 +244,5 @@ describe('HexMap travel-toggle sync', () => {
         expect(TRAVEL_TOGGLE()).toHaveClass('active');
         expect(TRAVEL_TOGGLE()).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByTestId('travel-panel')).toBeInTheDocument();
-
-        // Arrival/cancel commit: the SAME boolean clears both faces together
-        // (the parity invariant never saw a desynced sample).
-        setup({}, { isTravelActive: false, travelMode: 'inactive' });
-        rerender(<HexMap campaignName="test" mapName="test-map" />);
-        expect(TRAVEL_TOGGLE()).not.toHaveClass('active');
-        expect(TRAVEL_TOGGLE()).toHaveAttribute('aria-pressed', 'false');
-        expect(screen.queryByTestId('travel-panel')).not.toBeInTheDocument();
     });
 });

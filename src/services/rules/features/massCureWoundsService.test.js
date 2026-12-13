@@ -1,68 +1,78 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 /**
  * massCureWoundsService lane — AoE PRODUCER (multi-target, per-target dice).
  *
- * Producer vs forwarder verdict (#1335): this lane computes its own heals —
- * resolveHealExpression ladder + MOD substitute (:29-53), one dice roll PER
- * TARGET (:80), clamped to (maxHp - storedHp) per target (:84). It never
- * calls executeHandler. It OWNS its numbers; nothing here is opaque passthrough.
+ * ARCHITECTURE: the service is a THIN CONFIG WRAPPER over the shared
+ * massHealSpellFactory.js (createMassHealSpellTrigger), shared with the Mass
+ * Healing Word twin. The twin's suite (massHealingWordService.test.js,
+ * trimmed 2026-12-12) pins ONLY MHW lane config; ALL shared factory behavior
+ * is pinned comprehensively HERE (per its pointer) — this file must stay
+ * comprehensive.
  *
- * LIVE export: triggerMassCureWounds — sole export, live caller
- * spellCastService/execution/triggerSpells.js:415 (handleMassCureWounds,
- * imported :36). No dead exports. Caller lane aoeHealingSpecial.test.js:123
- * mocks this module and owns caller-side routing — not re-pinned here.
+ * Producer vs forwarder verdict (#1335): this lane computes its own heals via
+ * the factory — resolveHealExpression ladder + MOD substitute, one dice roll
+ * PER TARGET, clamped to (maxHp - storedHp) per target. It never calls
+ * executeHandler. It OWNS its numbers; nothing here is opaque passthrough.
  *
- * DISK DETERMINATION (both rulesets, imported below):
- *  5e   'Mass Cure Wounds': lv5, range 60ft, sphere 30, V/S,
- *       heal_at_slot_level 5:'3d8 + MOD' ... 9:'7d8 + MOD'.
+ * LANE CONFIG (MCW side; the twin pins MHW's):
+ *  - Gate string 'Mass Cure Wounds', case-folded BOTH sides (fix#349: the
+ *    dispatcher triggerSpells.js:434 admits any casing via
+ *    `spell.name.toLowerCase() === 'mass cure wounds'`).
+ *  - defaultSlotLevel 5 (twin is 3): metaCtx > spell.level > 5.
+ *  - CLA-038 postCastSelfHeal rider (maybeTriggerBlessedHealer) — the ONLY
+ *    mass-heal lane that owns it; MHW omits the config key entirely. Fires
+ *    when a non-caster healed > 0; the meta targetNames lists ALL results
+ *    including zero-heal entries (quirk).
+ *  - serviceTag '[massCureWoundsService]' (requireCreatures console pair),
+ *    logTag '[massCureWounds]' (floating addEntry rejection catch).
+ *
+ * DISK DETERMINATION (both rulesets, imported below; cited by name —
+ * spells.json line numbers drift):
+ *  5e   'Mass Cure Wounds': lv5, range 60ft, sphere 30,
+ *       heal_at_slot_level 5:'3d8 + MOD' ... 9:'7d8 + MOD'; automation null.
  *  2024 'Mass Cure Wounds': lv5, 60ft, sphere 30-foot-radius,
  *       heal_at_slot_level 5:'5d8 + MOD' ... 9:'9d8 + MOD'.
- *  Cross-ruleset divergence at the same slot (3d8 vs 5d8 at lv5) is pinned;
- *  the old fixture's '5d8' ladder (no MOD, 5e slot count) matched NEITHER row.
- *  old fixture also used hitPoints {max,current} — source :76 reads NUMERIC
- *  playerStats.hitPoints; fixtures corrected to numeric.
+ *  Cross-ruleset divergence at the same slot (3d8 vs 5d8 at lv5) is pinned.
+ *  Choice-clause verdict: 'Choose up to six CREATURES in a 30-foot-radius
+ *  sphere centered on that point.' — no friendly/allies wording, so
+ *  hostiles in range are RAW-legal; affiliation is deliberately NOT filtered.
+ *  The disk row carries no automation.maxTargets, so the disk-text default 6
+ *  ('up to six creatures') stands; a disk value would win (pinned). The
+ *  sphere's point-of-origin selection stays upstream (SaveAttackAoeModal
+ *  family #1345 / aoeHealingSpecial).
  *
- * AoE selection law (#1384 FIXED): selectLawfulTargets (:134-143, called
- * :167) filters candidates through canonical
- * isWithinRange(casterName, name, rangeToFeet(spell.range)) before
- * slice(0, maxTargets); disk range '60 feet' is read off the spell
- * row — no hardcoded feet. maxTargets reads automation.maxTargets with the
- * disk-text default 6 ('up to six creatures') for this row, which carries
- * none. Choice-clause verdict: disk :6691 'Choose up to six CREATURES in a
- * 30-foot-radius sphere centered on that point.' — no friendly/allies
- * wording, so hostiles in range are RAW-legal and affiliation is
- * deliberately NOT filtered here. The sphere's point-of-origin selection
- * stays upstream (SaveAttackAoeModal family #1345 / aoeHealingSpecial).
- * SOURCE BUGS (remaining, pinned as quirks):
- *  - :99-111 over-log: every processed creature logs hp_change even with
- *    delta 0, and :91 lets negative actualHeal (storedHp > maxHp) reach the
- *    log and the returned totals (:113/:194). Both pinned as quirks.
- *  - :147 gate (:18 def) is case-sensitive while caller triggerSpells.js:414
- *    gates on lowercased name — a case-drift name passes the caller then
- *    silently returns null here. Pinned in the guard table.
- *  - :26-27 ability found but bonus undefined → substituted nothing; dice
- *    receives literal '...+ MOD' bytes. Pinned quirk.
+ * QUIRKS PINNED (factory, verified against current source):
+ *  - Over-log: every processed creature logs hp_change even with delta 0, and
+ *    negative actualHeal (storedHp > maxHp) reaches the log and the returned
+ *    totals unclamped. The isHealing sign-stamp law (healingRoll.js:88 MM)
+ *    stamps isHealing from the delta sign; this file pins the true arm, the
+ *    twin pins the false arms.
+ *  - Unresolved-MOD leak: ability found but bonus undefined → nothing
+ *    substituted; dice receives the literal '...+ MOD' bytes.
+ *  - Slot chain swallows :0 (metaCtx.slotLevel||spell.level||default) and
+ *    prof||0 / level||1 coercion (#1374 — coerce, not NaN, not throw);
+ *    stored-HP `!= null && !== ''` guard (stored 0 heals; '' = full HP;
+ *    numeric strings coerce via Number); maxHp falls back to numeric
+ *    playerStats.hitPoints. Fortified-Health latch arms only with heal > 0
+ *    AND 'Fortified Health' in details — both branches pinned.
  *
- * Quirk scan: :0-swallow chains :151 (metaCtx.slotLevel||spell.level||5) and
- * :160 prof||0 / level||1 coercion census members (#1374 — coerce, not NaN,
- * not throw) — pinned. Stored HP uses != null && !== '' guard (:85) so
- * stored 0 heals; string HP coerces via Number (:85) — pinned. No latch
- * arming except markFortifiedHealthUsed (:187, only with heal>0 AND
- * 'Fortified Health' in details) — pinned both branches. No clocks: heals are
- * instantaneous; Date.now() stamps log payloads only, frozen at 0 by fake
- * timers; no expiry stored.
+ * No clocks: heals are instantaneous; Date.now() stamps log payloads only,
+ * frozen at 0 by fake timers; no expiry stored.
  *
  * Store audit: getRuntimeValue reads ONLY key 'currentHitPoints' per target
  * (#1371 canonical pair) at CAMPAIGN — strict fake throws on any other
  * key/campaign. ZERO setRuntimeValue / setRuntimeObject calls: the mocked
  * useRuntimeState module exports getRuntimeValue only, so any write attempt is
- * a machine-checked TypeError; skipSync positions: none exist in this lane.
- * Dice is a fixed-stub single queue asserting routing order: rollExpression /
- * rollExpressionMaximized THROW if called with no queued entry or the wrong
- * mode (unstubbed die throws, #1380). blessed-healer quirk: targetNames in
- * the post-cast meta (:115) lists ALL results, including zero-heal entries.
- * PRESERVED-CITED-BY: none — no src file cites this test (grep, only the
- * maintain queue lists it).
+ * a machine-checked TypeError. Dice is a fixed-stub single queue asserting
+ * routing order: rollExpression / rollExpressionMaximized THROW if called with
+ * no queued entry or the wrong mode (unstubbed die throws, #1380).
+ *
+ * LIVE export: triggerMassCureWounds — sole export, live caller
+ * triggerSpells.js:433 (handleMassCureWounds, imported :36). No dead
+ * exports. Caller lanes (aoeHealingSpecial.test.js, aoeSpells, noformula-*)
+ * mock this module and own caller-side routing — not re-pinned here.
+ * PRESERVED-CITED-BY: massHealingWordService.test.js cites this file as the
+ * comprehensive factory pin (test files only; no src citations).
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { triggerMassCureWounds } from './massCureWoundsService.js';
@@ -242,11 +252,12 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
         expect(consoleSpy).not.toHaveBeenCalled();
     });
 
-    // fix#349 #1384 mixed-case-name-caller-lands-service arm (flips the old
-    // 'case-drift ... service does not [gate]' reject row): twin of the MHW
-    // lane — gate folds case on BOTH sides with the exact triggerSpells.js:422
-    // dispatcher idiom (`spell.name.toLowerCase() === 'mass cure wounds'`).
-    it.each(['mass cure wounds', 'MASS CURE WOUNDS', 'Mass cure wounds', 'Mass Cure Wounds'])(
+    // fix#349 #1384: the dispatcher at triggerSpells.js:434 admits any casing
+    // (`spell.name.toLowerCase() === 'mass cure wounds'`); the gate folds case
+    // on BOTH sides, so every casing the dispatcher admits must land the
+    // service. Lowercase + canonical pin the folded gate (same parity the twin
+    // pins for its own config string; the fold is one shared factory line).
+    it.each(['mass cure wounds', 'Mass Cure Wounds'])(
         'name %s reaches the engine and heals (folded gate parity with dispatcher)', async (name) => {
             getCombatContext.mockResolvedValue(cs([{ name: 'Ally', maxHp: 100 }]));
             seedHp('Ally', 50);
@@ -280,6 +291,19 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
         expect(dispatchSpy).not.toHaveBeenCalled();
         expect(getCombatContext).toHaveBeenCalledTimes(3);
         expect(getCombatContext).toHaveBeenLastCalledWith(CAMPAIGN);
+    });
+
+    it('log rejection swallowed by floating catch with lane-unique logTag prefix; cast completes', async () => {
+        getCombatContext.mockResolvedValue(cs([{ name: 'Goblin', maxHp: 7 }]));
+        seedHp('Goblin', 1);
+        roll('normal', 20, [20]);
+        addEntry.mockRejectedValueOnce(new Error('boom'));
+        const r = await trigger(mcw5e, { slotLevel: 5 });
+        await Promise.resolve(); // let the floating .catch run
+        expect(r.totalHealed).toBe(6); // clamp(20, 7-1)
+        expect(dispatchSpy).toHaveBeenCalledTimes(1);
+        // prefix '[massCureWounds]' (no 'Service') is this lane's logTag config
+        expect(consoleSpy).toHaveBeenCalledWith('[massCureWounds] Error:', new Error('boom'));
     });
 
     it('disk ladder, both rulesets: reached tiers substituted and mutually distinguishable', async () => {
@@ -434,21 +458,11 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
         expect(events.map(e => e.type)).toEqual(['combat-summary-updated']);
     });
 
-    it('first-6 slice is array order over the lawful pool (all in-range fixture; affiliation open per disk verdict); maxHp falls back to numeric playerStats.hitPoints; stored HP above max yields negative delta quirk', async () => {
-        const many = Array.from({ length: 8 }, (_, i) => ({ name: `C${i}`, maxHp: 100 }));
-        getCombatContext.mockResolvedValue(cs(many));
-        many.forEach(c => seedHp(c.name, 50));
-        for (let i = 0; i < 6; i++) roll('normal', 10, [10]);
-        const result = await trigger(mcw5e, { slotLevel: 5 });
-        // fixed pool, all in-range: first maxTargets by array order, no sorting
-        expect(result.targets.map(t => t.targetName)).toEqual(['C0', 'C1', 'C2', 'C3', 'C4', 'C5']);
-        expect(rollExpression).toHaveBeenCalledTimes(6);
-        expect(applyHealingToTarget).toHaveBeenCalledTimes(6);
-
+    it('maxHp falls back to numeric playerStats.hitPoints; stored HP above max yields negative delta quirk (apply skipped, log + totals unclamped)', async () => {
         // creature without maxHp borrows numeric playerStats.hitPoints (50);
         // Titan stored above max -> heal clamps negative, apply skipped, log still written
-        const combatCtx2 = cs([{ name: 'Armor' }, { name: 'Titan', maxHp: 50 }]);
-        getCombatContext.mockResolvedValueOnce(combatCtx2);
+        const combatCtx = cs([{ name: 'Armor' }, { name: 'Titan', maxHp: 50 }]);
+        getCombatContext.mockResolvedValue(combatCtx);
         seedHp('Armor', 40);
         seedHp('Titan', '60');
         roll('normal', 25, [5, 20]);
@@ -459,7 +473,7 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
             { targetName: 'Titan', healAmount: -10, rolls: [10], rawTotal: 10 },
         ]);
         expect(q.totalHealed).toBe(0);
-        expect(applyHealingToTarget).toHaveBeenLastCalledWith(combatCtx2, 'Armor', 10, CAMPAIGN);
+        expect(applyHealingToTarget).toHaveBeenLastCalledWith(combatCtx, 'Armor', 10, CAMPAIGN);
         expect(applyHealingToTarget.mock.calls.filter(c => c[1] === 'Titan')).toEqual([]);
         const titanLog = addEntry.mock.calls.find(c => c[1].targetName === 'Titan')[1];
         expect(titanLog).toMatchObject({ delta: -10, currentHp: 50, maxHp: 50, timestamp: 0 });
@@ -567,16 +581,16 @@ describe('massCureWoundsService.triggerMassCureWounds', () => {
 });
 
 // ── #1384 AoE selection law (range enforced, affiliation per disk verdict) ──
-// DISK (public/data/spells.json 'Mass Cure Wounds'):
-//   :6691 'A wave of healing energy washes out from a point of your choice
-//          within range. Choose up to six creatures in a 30-foot-radius
-//          sphere centered on that point.'  <- choice clause says CREATURES:
-//          no friendly/allies wording -> hostiles in range are RAW-legal.
-//   :6696 range '60 feet' (enforced here from caster via canonical
-//          isWithinRange; the 30-ft sphere's point is picked upstream)
-//   :6714 area_of_effect sphere size 30; no automation.maxTargets -> default 6.
+// DISK (public/data/spells.json 'Mass Cure Wounds', cited by name):
+//   'A wave of healing energy washes out from a point of your choice within
+//    range. Choose up to six creatures in a 30-foot-radius sphere centered on
+//    that point.'  <- choice clause says CREATURES: no friendly/allies
+//          wording -> hostiles in range are RAW-legal.
+//   range '60 feet' (enforced here from caster via canonical isWithinRange;
+//          the 30-ft sphere's point is picked upstream)
+//   area_of_effect sphere size 30; no automation.maxTargets -> default 6.
 describe('massCureWoundsService #1384 selection law', () => {
-    it('PRE-FIX CAPTURE / POST-FIX LAW: hostile 5ft in AoE is selected (choice clause: creatures -> lawful); ally 100ft out is NEVER selected (range law)', async () => {
+    it('hostile in range is selected (choice clause: creatures -> lawful); ally beyond the disk 60ft range is NEVER selected; range seam consulted per candidate', async () => {
         getCombatContext.mockResolvedValue(cs([
             { name: 'Goblin', maxHp: 7 },   // hostile, 5ft inside AoE
             { name: 'FarAlly', maxHp: 50 }, // ally, 100ft out (beyond disk 60ft)
@@ -588,9 +602,9 @@ describe('massCureWoundsService #1384 selection law', () => {
         outOfRange.add('FarAlly');
         roll('normal', 20, [20]);
         roll('normal', 20, [20]);
-        roll('normal', 20, [20]); // 3rd stays queued post-fix (FarAlly rejected); consumed by the pre-fix defect
+        roll('normal', 20, [20]); // 3rd stays queued: FarAlly is rejected by range before any dice
         const result = await trigger(mcw5e, { slotLevel: 5 });
-        // FarAlly: out-of-range never selected (post-fix); pre-fix it was included.
+        // FarAlly: out-of-range never selected.
         expect(result.targets.map(t => t.targetName)).toEqual(['Goblin', 'Cleric']);
         // range seam is consulted per candidate with the disk feet value, caster-centric
         expect(isWithinRange).toHaveBeenCalledTimes(3);
@@ -599,19 +613,21 @@ describe('massCureWoundsService #1384 selection law', () => {
         expect(applyHealingToTarget).toHaveBeenCalledWith(expect.anything(), 'Goblin', 2, CAMPAIGN);
     });
 
-    it('exactly-6 cap holds on the LAWFUL pool in array order; out-of-range candidates open no dice slot', async () => {
+    it('exactly-6 cap holds on the LAWFUL pool in array order (filter precedes slice); out-of-range candidates open no dice slot', async () => {
+        // 9 candidates, 2 out-of-range (C4, Far) -> lawful pool of 7 EXCEEDS the
+        // cap: slice(0,6) must take the first six lawful names. A slice-before-
+        // filter defect would return C0..C5 including out-of-range C4; a missing
+        // cap would return 7 targets.
         const many = Array.from({ length: 8 }, (_, i) => ({ name: `C${i}`, maxHp: 100 }));
-        many[7] = { name: 'Far7', maxHp: 100 };
+        many.push({ name: 'Far', maxHp: 100 });
         getCombatContext.mockResolvedValue(cs(many));
         many.forEach(c => seedHp(c.name, 50));
         outOfRange.add('C4');
-        outOfRange.add('Far7');
-        // lawful pool = C0,C1,C2,C3,C5,C6,C7-style order minus filtered: 6 remain
-        // -> slice(0,6) consumes every lawful name, array order preserved
+        outOfRange.add('Far');
         for (let i = 0; i < 6; i++) roll('normal', 10, [10]);
         const result = await trigger(mcw5e, { slotLevel: 5 });
         expect(result.targets.map(t => t.targetName)).toEqual(['C0', 'C1', 'C2', 'C3', 'C5', 'C6']);
-        expect(rollExpression).toHaveBeenCalledTimes(6); // lawful pool exhausted at cap
+        expect(rollExpression).toHaveBeenCalledTimes(6); // cap cuts C7; no roll for C4/Far
         expect(applyHealingToTarget).toHaveBeenCalledTimes(6);
     });
 
@@ -626,7 +642,7 @@ describe('massCureWoundsService #1384 selection law', () => {
         getCombatContext.mockResolvedValueOnce(cs([{ name: 'Beyond', maxHp: 100 }]));
         seedHp('Beyond', 95);
         outOfRange.add('Beyond');
-        roll('normal', 15, [7, 8]); // stays queued post-fix; consumed by the pre-fix range-blind defect
+        roll('normal', 15, [7, 8]); // stays queued: Beyond is rejected by range before any dice
         const none = await trigger(mcw5e, { slotLevel: 5 });
         expect(none).toEqual({ noTargets: true });
         expect(rollExpression).toHaveBeenCalledTimes(1);
@@ -641,8 +657,8 @@ describe('massCureWoundsService #1384 selection law', () => {
         const many = Array.from({ length: 4 }, (_, i) => ({ name: `C${i}`, maxHp: 100 }));
         getCombatContext.mockResolvedValue(cs(many));
         many.forEach(c => seedHp(c.name, 50));
-        // 6 queued: post-fix consumes 2 (disk maxTargets override); pre-fix consumes all 6 and its
-        // 6-name target list fails the assertion — the no-disk-read capture.
+        // 6 queued as slack; only 2 consumed — the disk maxTargets override caps
+        // before any dice (a default-6 path would heal all 4 candidates).
         for (let i = 0; i < 6; i++) roll('normal', 10, [10]);
         const result = await trigger(spell, { slotLevel: 5 });
         expect(result.targets.map(t => t.targetName)).toEqual(['C0', 'C1']); // disk override honored, no hardcode

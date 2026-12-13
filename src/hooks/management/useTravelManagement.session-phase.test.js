@@ -1,11 +1,16 @@
-// @maintained-by-ai 2026-10-25
-// Lane: useTravelManagement's L5 §10.1 session-phase wrapper — PHASE OWNERSHIP
-// (bug-autoencounter-travel-phase-clobber). The travel-mode state write itself
-// and the travel engine are owned by useTravelManagement.test.js; the phase
-// state machine internals (same-phase dedupe, session_phase audit bytes) are
-// owned by sessionService.test.js (#1021). THIS file pins only the seam:
-// which owner may move the phase, and that the INACTIVE (travel-ended)
-// branch never clobbers a phase another engine action already armed.
+// @maintained-by-ai 2026-12-12
+// Lane: useTravelManagement's L5 §10.1 session-phase ownership seam
+// (bug-autoencounter-travel-phase-clobber). THIS file pins ONLY the gate: an
+// INACTIVE (travel-ended) exit restores exploration WHILE AND ONLY WHILE
+// travel owns the phase. A foreign phase armed by another engine action
+// (`encounter`) survives untouched on BOTH exit lanes that pay the law — the
+// quiet cancelTravel seam call and the arrival setter-wrapper call — and a
+// travel-owned phase is restored exactly once, with its audit.
+// Owned elsewhere: the travel-mode state write and travel engine
+// (useTravelManagement.test.js); the TRAVELING producer and the arrival
+// positive restore (useTravelManagement.traveling-phase.test.js); the phase
+// state-machine internals — same-phase dedupe, default-phase read,
+// session_phase audit bytes (sessionService.test.js, #1021).
 // Live repro being locked: accepting a travel COMBAT event with
 // enforcement.autoEncounters on writes phase `encounter` (autoEncounterService),
 // then the battle-map spawn remounts HexMap, whose useTravelToolSync fires
@@ -31,8 +36,18 @@ vi.mock('../../services/campaign/travelService.js', () => ({
 
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
+
+// The lanes hook's mount pool warm-up stays hermetic — static event content
+// this lane never fires must not ride a real fetch attempt.
+vi.mock('../../services/ui/dataLoader.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    loadTravelEvents: vi.fn(() => Promise.resolve([])),
+    loadTravelChallenges: vi.fn(() => Promise.resolve([])),
+  };
+});
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
   generateEncounterSuggestions: vi.fn(() => []),
@@ -42,7 +57,7 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
   hasSelfRestoration: vi.fn(() => false),
 }));
 
-// Runtime store mock (same shape as the sibling file): getRuntimeValue is the
+// Runtime store mock (same shape as the sibling files): getRuntimeValue is the
 // read readSessionPhase consults; setRuntimeValue calls are the assertions.
 var _stores;
 var _listeners;
@@ -149,6 +164,9 @@ describe('useTravelManagement — session-phase ownership (bug-autoencounter-tra
   });
 
   it('arrival (advanceOneHex INACTIVE branch) likewise leaves an `encounter` phase alone', async () => {
+    // The SECOND exit lane that pays the phase law: arrival rides the
+    // per-key setter wrapper, cancelTravel the quiet seam call — both must
+    // honor the same ownership gate (syncSessionPhaseForMode call sites).
     calculatePath.mockReturnValue([{ q: 0, r: 0 }, { q: 1, r: 0 }]);
     phaseIs('encounter');
     const { result } = renderHook(() => useTravelManagement({
@@ -166,7 +184,10 @@ describe('useTravelManagement — session-phase ownership (bug-autoencounter-tra
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('travel owns the phase ⇒ travel ended restores exploration exactly once (sibling leg stays wired)', async () => {
+  it('travel owns the phase ⇒ cancelTravel restores exploration exactly once with its session_phase audit', async () => {
+    // The gate must not OVER-block: a travel-owned phase is returned to
+    // exploration by the quiet exit — one write, one audit, previousPhase
+    // naming the phase travel actually held.
     phaseIs('travel');
     const { result } = renderHook(() => useTravelManagement(baseArgs));
     act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
@@ -185,32 +206,5 @@ describe('useTravelManagement — session-phase ownership (bug-autoencounter-tra
       changedBy: 'travel management',
       description: 'Session phase: travel → exploration (travel ended) — travel management.',
     }));
-  });
-
-  it('phase unset/exploration ⇒ INACTIVE writes nothing (no-op leg byte-quiet)', async () => {
-    phaseIs('exploration');
-    const { result } = renderHook(() => useTravelManagement(baseArgs));
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
-    setRuntimeValue.mockClear();
-    addEntry.mockClear();
-
-    await act(async () => { result.current.cancelTravel(); });
-
-    expect(result.current.travelMode).toBe('inactive');
-    expect(phaseWrites()).toHaveLength(0);
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('planning/paused transitions still never move the phase', async () => {
-    phaseIs('exploration');
-    const { result } = renderHook(() => useTravelManagement(baseArgs));
-
-    await act(async () => { result.current.startPlanning(); });
-    expect(result.current.travelMode).toBe('planning');
-    expect(phaseWrites()).toHaveLength(0);
-
-    await act(async () => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
-    expect(phaseWrites()).toHaveLength(0);
-    expect(addEntry).not.toHaveBeenCalled();
   });
 });

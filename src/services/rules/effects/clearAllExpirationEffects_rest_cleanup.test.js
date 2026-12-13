@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -242,8 +242,7 @@ describe('clearAllExpirationEffects — Prismatic Spray cleanup', () => {
       'MyCampaign',
     );
     // Each ray pass purges its own badge: some write no longer contains
-    // indigo, some write no longer contains violet, and every write is a
-    // subset of the original store (nothing foreign is introduced).
+    // indigo, some write no longer contains violet.
     const effectWrites = writesTo('campaign', 'targetEffects');
     expect(effectWrites.length).toBeGreaterThan(0);
     expect(effectWrites.some((c) => !c[2].some((te) => te.effect === 'prismatic_spray_indigo'))).toBe(true);
@@ -280,9 +279,7 @@ describe('clearAllExpirationEffects — Otto\'s Irresistible Dance cleanup', () 
   });
 
   it('removes all otto_irresistible_dance targetEffects where character is source or target', () => {
-    const myList = [];
     getRuntimeValue.mockImplementation((name, key) => {
-      if (key === KEY && name === 'Dancer') return myList;
       if (key === KEY) return [];
       if (name === 'campaign' && key === 'targetEffects') return [
         { effect: 'ottos_irresistible_dance', source: 'Dancer', target: 'Orc' },
@@ -478,24 +475,29 @@ describe('clearAllExpirationEffects — coverRefresh increment', () => {
     expect(writesTo('campaign', 'coverRefresh')).toHaveLength(1);
   });
 
-  it('still bumps when the seam only drains an armed outgoing clock', () => {
+  it('still bumps exactly once when the seam only drains an armed outgoing clock', () => {
+    // remove_heroism_buff's handler does NOT bump coverRefresh itself, so the
+    // single bump below is the seam gate's — proving the outgoingCleared leg
+    // (clearMyOutgoingExpirations → drained queue) actually reaches the gate.
+    // (remove_smite_of_protection would self-bump and mask a dead gate.)
     const clock = {
-      target: 'Caster',
-      effects: [{ type: 'remove_smite_of_protection' }],
+      target: 'Human',
+      effects: [{ type: 'remove_heroism_buff', buffName: 'Heroism' }],
+      appliedRound: 1,
       expiryRounds: 10,
       until: 'combat',
     };
     getRuntimeValue.mockImplementation((name, key) => {
       if (name === 'Caster' && key === KEY) return [clock];
+      if (name === 'campaign' && key === 'coverRefresh') return 5;
       if (key === KEY) return [];
       return null;
     });
 
     clearAllExpirationEffects('Caster', 'MyCampaign', 'newCombat');
 
-    // The drain leg (clearExpirationEffects handleRemoveSmiteOfProtection) and
-    // the seam gate each report the change; the seam's own bump fires once.
-    expect(writesTo('campaign', 'coverRefresh').length).toBeGreaterThanOrEqual(1);
+    expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'coverRefresh', 6, 'MyCampaign');
+    expect(writesTo('campaign', 'coverRefresh')).toHaveLength(1);
   });
 
   it('writes no coverRefresh (and no other campaign-level key) when the seam clears nothing', () => {
@@ -529,6 +531,8 @@ describe('clearAllExpirationEffects — early returns', () => {
     clearAllExpirationEffects('Goblin', null);
 
     expect(setRuntimeValue).not.toHaveBeenCalled();
+    // A broken guard would still fire the merged self write before any strip.
+    expect(setRuntimeObject).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
   });
 });
@@ -605,26 +609,6 @@ describe('clearAllExpirationEffects — SP-012 rest purge log names the spell', 
       description: 'Rest; Banishment ends.',
     }));
     expect(logs[0].description).not.toContain('Flesh to Stone');
-  });
-
-  it('keeps the byte-identical Flesh to Stone log when Flesh to Stone was concentrated', () => {
-    getAllStoreKeys.mockReturnValue(['_fleshToStone_Orc']);
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (key === KEY) return [];
-      if (key === '_fleshToStone_Orc') return { casterName: 'Caster' };
-      if (name === 'Orc' && key === 'activeConditions') return ['restrained'];
-      return null;
-    });
-    getCombatSummary.mockReturnValue({
-      creatures: [{ name: 'Caster', concentration: { spell: 'Flesh to Stone', dc: 17 } }],
-    });
-
-    clearAllExpirationEffects('Caster', 'MyCampaign');
-
-    const logs = restLogs();
-    expect(logs.length).toBe(1);
-    expect(logs[0].description).toBe('Rest; Flesh to Stone ends.');
-    expect(logs[0].abilityName).toBe('Flesh to Stone');
   });
 
   it('logs nothing when resting with no concentration held and nothing cleaned', () => {

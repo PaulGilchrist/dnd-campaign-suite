@@ -1,30 +1,47 @@
+// @maintained-by-ai 2026-12-11
 // MA-0269 regression: Androsphinx legendary_actions had NO economy header at
 // all — rows[0] WAS the Claw Attack prose row, so legendaryHeaderAction()
 // returned null, the card rendered the UNGATED branch (no counter, no chips),
 // "Claw Attack" was inert bare prose, and Teleport/Cast a Spell were
-// ungated-by-absence. Fix mirrors the MA-0145/MA-0262 DATA-only template:
-// prepend header {name:"Legendary Action Uses: 3", uses:3} (no-lair shape per
-// MA-0277; description is the verified adult-white/silver boilerplate minus
-// the inapplicable lair sentence, dragon→sphinx) and give Claw Attack
-// delegates_to:"Claw" (MA-0220/0022 seam; the movement-advisory parenthetical
-// is pounce-specific and false on a pure delegated attack).
-// MA-0270/0271 + MA-1883: Teleport (Costs 2) / Cast a Spell (Costs 3) route
-// the MA-0058 advisory seam with row-authored honest copy; per-row cost
-// parsing spends N per press (pre-fix spends-1 residual closed). CLA-320:
-// no position consumer app-wide — teleport relocation stays GM-enforced; no
-// spell list is authored for androsphinx, so cast choice stays GM-adjudicated.
+// ungated-by-absence. Fix was DATA-only (MA-0145/MA-0262 template): prepend
+// header {name:"Legendary Action Uses: 3", uses:3} — no-lair shape (the
+// sphinx has no lair clause, unlike the dragon headers) — and give Claw
+// Attack delegates_to:"Claw" (MA-0220/0022 seam; the movement-advisory
+// parenthetical is pounce-specific and false on a pure delegated attack).
+// Teleport (Costs 2) / Cast a Spell (Costs 3) route the advisory seam with
+// row-authored honest copy; per-row cost parsing spends N per press (pre-fix
+// spends-1 residual closed). Teleport relocation and cast choice stay
+// GM-enforced — no position consumer or monster spell list app-wide.
 //
-// CITATION-SKIP (generic engine, do not re-litigate here):
-// header/max/remaining monsterLegendaryUses.test.js:65-73, turn-latch :86/:136,
-// own-turn :93-97, exhausted :99-103/:124, regain :146-155, refusal log :164,
-// delegation seam :171-201, advisory builders + Cloaked Flight fallback :607-617;
-// modal render/latch/exhausted templates MonsterCardModal.legendary-uses.test.jsx
-// (:178/:190/:310/:418/:543/:731/:853). Gynosphinx twin data+economy lives in
-// MonsterCardModal.legendary-uses-gynosphinx.test.jsx (MA-0956/0957/0958) — its
-// claw is +9/2d8+4 and its 2-use pool makes cost-2/3 pays impossible, so the
-// androsphinx-distinct bytes kept here are: no-lair uses:3 header, Claw
-// delegate +12 / 2d10 + 6, and the full cost-2 and cost-3 advisory pays.
-// @maintained-by-ai 2026-10-18
+// 2026-12-11 maintenance + drift resolution: owner prose hygiene
+// (b6fbb95eb/904314a00/c8e8ee73c) stripped internal authoring vocabulary
+// from the two sphinx advisory rows — the "no position consumer (CLA-320)"
+// and "no spell list authored" notes and the "MA-1883 per-row cost parsing
+// spends N per press" clauses are gone; the GM-enforced directives survive
+// verbatim ("— GM moves the token. Canonical cost is 2 legendary uses;
+// relocation stays GM-enforced." / "— GM adjudicates spell choice. Canonical
+// cost is 3 legendary uses."). Sensible rendering, rules meaning intact →
+// data pins re-set BYTE-EXACT (toBe) to the current disk strings so any
+// future meaning-losing strip fails here; the live-press log assertions
+// re-pinned off the stripped "advisory record" phrase onto the surviving
+// row copy. Live presses STRENGTHENED with exact spend-log arithmetic
+// (spends-N verb ×1; "1 of 3 left" partial pay / "0 of 3 left" full pay —
+// the "4 in lair advisory" tail monsterLegendaryUses.js:332 prints on
+// lair-less monsters is a known engine quirk, deliberately NOT pinned).
+//
+// CITATION-SKIP (generic engine, do not re-litigate here): counter/spend/
+// latch/exhausted/regain/refusal mechanics — services/encounters/
+// monsterLegendaryUses.test.js (+ ma1883 cost grammar; the ma1581 lane
+// explicitly delegates the androsphinx modal press legs to this file);
+// modal render/latch/exhausted templates + the delegated-roll face —
+// MonsterCardModal.legendary-uses.test.jsx (aboleth Lash / red Pounce);
+// advisory row detection + builder chrome — monsterActionAdvisory.test.js.
+// Gynosphinx twin data+economy lives in
+// MonsterCardModal.legendary-uses-gynosphinx.test.jsx — its claw is
+// +9/2d8+4 and its 2-use pool makes cost-2 exact-exhausting and cost-3
+// impossible (refusal leg), so the androsphinx-distinct bytes kept here
+// are: no-lair uses:3 header, Claw delegate +12 / 2d10 + 6, and the cost-2
+// PARTIAL + cost-3 FULL advisory pays.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MonsterCardModal from './MonsterCardModal.jsx';
@@ -126,22 +143,20 @@ describe('MA-0269 monsters.json data: header uses:3 no-lair, Claw Attack delegat
     expect(own.damage_type_primary).toBe('slashing');
   });
 
-  it('Teleport and Cast a Spell are advisory rows with honest cost/CLA-320 copy, no numeric mechanic', () => {
+  it('Teleport and Cast a Spell are advisory rows with honest GM-enforced cost copy, no numeric mechanic', () => {
     const t = row('Teleport (Costs 2 Actions)');
     expect(t.advisory).toBe('sphinx_teleport');
     expect(t.attack_bonus).toBeUndefined();
     expect(t.save_dc).toBeUndefined();
     expect(t.delegates_to).toBeUndefined();
-    expect(t.advisory_message).toMatch(/GM moves the token, no position consumer \(CLA-320\)/);
-    expect(t.advisory_message).toMatch(/Canonical cost is 2 legendary uses — MA-1883 per-row cost parsing spends 2 per press/);
+    expect(t.advisory_message).toBe('magically teleports up to 120 feet to an unoccupied space it can see — GM moves the token. Canonical cost is 2 legendary uses; relocation stays GM-enforced.');
     expect(t.description).toBe('The sphinx magically teleports, along with any equipment it is wearing or carrying, up to 120 feet to an unoccupied space it can see.');
     const c = row('Cast a Spell (Costs 3 Actions)');
     expect(c.advisory).toBe('spellcast_adjudication');
     expect(c.attack_bonus).toBeUndefined();
     expect(c.save_dc).toBeUndefined();
     expect(c.delegates_to).toBeUndefined();
-    expect(c.advisory_message).toMatch(/GM adjudicates spell choice, no spell list authored/);
-    expect(c.advisory_message).toMatch(/Canonical cost is 3 legendary uses — MA-1883 per-row cost parsing spends 3 per press/);
+    expect(c.advisory_message).toBe('casts a spell from its list of prepared spells — GM adjudicates spell choice. Canonical cost is 3 legendary uses.');
     expect(c.description).toBe('The sphinx casts a spell from its list of prepared spells, using a spell slot as normal.');
   });
 });
@@ -150,8 +165,9 @@ describe('MA-0269 monsters.json data: header uses:3 no-lair, Claw Attack delegat
 // routes once through the gated spend (was: no counter, inert rows, 2× click
 // zero-delta). Gate/latch/refusal/regain mechanics cite monsterLegendaryUses
 // .test.js + the legendary-uses.test.jsx template — here only the distinct
-// androsphinx effects: delegated +12/2d10+6 roll and the MA-1883 full
-// cost-2 and cost-3 advisory pays (unpayable on the gynosphinx 2-pool twin).
+// androsphinx effects: delegated +12/2d10+6 roll and the MA-1883 cost-2
+// PARTIAL + cost-3 FULL advisory pays (unpayable-on-2-pool on the
+// gynosphinx twin; its cost-3 leg is the insufficient-cost refusal).
 describe('MA-0269 MonsterCardModal androsphinx gated legendary economy', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -192,19 +208,23 @@ describe('MA-0269 MonsterCardModal androsphinx gated legendary economy', () => {
     errSpy.mockRestore();
   });
 
-  it('Teleport click pays its RAW cost 2 of 3 and lands the advisory record (popup + ability_use log), zero rolls, zero console dead-end', async () => {
+  it('Teleport click pays its RAW cost 2 of 3 (partial pay leaves 1) and lands the advisory record (popup + ability_use log), zero rolls, zero console dead-end', async () => {
     renderASphinx({ max: 3, used: 0 });
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     fireEvent.click(sphinxRow('Teleport (Costs 2 Actions)').querySelector('.mc-dice-link-legendary'));
-    // MA-1883: "(Costs 2 Actions)" spends 2 — the pre-fix spends-1 residual closed.
+    // MA-1883: "(Costs 2 Actions)" spends 2 of the 3-pool — partial pay, 1 left.
     await waitFor(() => expect(runtime.store[KEY]).toEqual({ max: 3, used: 2 }));
     await waitFor(() => expect(setPopupHtml).toHaveBeenCalled());
     const html = String(setPopupHtml.mock.calls.map(c => String(c[0])).find(h => /Teleport/.test(h)));
     expect(html).toMatch(/Legendary Action — Teleport \(Costs 2 Actions\)/);
-    expect(html).toMatch(/GM moves the token, no position consumer \(CLA-320\)/);
-    expect(html).toMatch(/Canonical cost is 2 legendary uses — MA-1883 per-row cost parsing spends 2 per press/);
+    expect(html).toMatch(/GM moves the token\. Canonical cost is 2 legendary uses; relocation stays GM-enforced\./);
     await waitFor(() => expect(addEntry.mock.calls.map(c => c[1]).some(e =>
-      e.type === 'ability_use' && e.abilityName === 'Teleport (Costs 2 Actions)' && /advisory record/.test(e.description))).toBe(true));
+      e.type === 'ability_use' && e.abilityName === 'Teleport (Costs 2 Actions)' && /GM moves the token/.test(e.description))).toBe(true));
+    await waitFor(() => {
+      const spends = addEntry.mock.calls.map(c => c[1]).filter(e => /spends 2 legendary uses for Teleport/.test(String(e.description)));
+      expect(spends.length).toBe(1);
+      expect(spends[0].description).toMatch(/1 of 3 left/);
+    });
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
     expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
     expect(ROLLERS.rollDamage).not.toHaveBeenCalled();
@@ -212,19 +232,23 @@ describe('MA-0269 MonsterCardModal androsphinx gated legendary economy', () => {
     errSpy.mockRestore();
   });
 
-  it('Cast a Spell click pays its RAW cost 3 and lands the advisory record (popup + ability_use log), zero rolls, zero console dead-end', async () => {
+  it('Cast a Spell click pays its RAW cost 3 of 3 (full pay exhausts) and lands the advisory record (popup + ability_use log), zero rolls, zero console dead-end', async () => {
     renderASphinx({ max: 3, used: 0 });
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     fireEvent.click(sphinxRow('Cast a Spell (Costs 3 Actions)').querySelector('.mc-dice-link-legendary'));
-    // MA-1883: "(Costs 3 Actions)" spends the full 3-use RAW cost.
+    // MA-1883: "(Costs 3 Actions)" spends the full 3-use RAW cost — exact exhaust.
     await waitFor(() => expect(runtime.store[KEY]).toEqual({ max: 3, used: 3 }));
     await waitFor(() => expect(setPopupHtml).toHaveBeenCalled());
     const html = String(setPopupHtml.mock.calls.map(c => String(c[0])).find(h => /Cast a Spell/.test(h)));
     expect(html).toMatch(/Legendary Action — Cast a Spell \(Costs 3 Actions\)/);
-    expect(html).toMatch(/GM adjudicates spell choice, no spell list authored/);
-    expect(html).toMatch(/Canonical cost is 3 legendary uses — MA-1883 per-row cost parsing spends 3 per press/);
+    expect(html).toMatch(/GM adjudicates spell choice\. Canonical cost is 3 legendary uses\./);
     await waitFor(() => expect(addEntry.mock.calls.map(c => c[1]).some(e =>
-      e.type === 'ability_use' && e.abilityName === 'Cast a Spell (Costs 3 Actions)' && /advisory record/.test(e.description))).toBe(true));
+      e.type === 'ability_use' && e.abilityName === 'Cast a Spell (Costs 3 Actions)' && /GM adjudicates spell choice/.test(e.description))).toBe(true));
+    await waitFor(() => {
+      const spends = addEntry.mock.calls.map(c => c[1]).filter(e => /spends 3 legendary uses for Cast a Spell/.test(String(e.description)));
+      expect(spends.length).toBe(1);
+      expect(spends[0].description).toMatch(/0 of 3 left/);
+    });
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
     expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
     expect(ROLLERS.rollDamage).not.toHaveBeenCalled();

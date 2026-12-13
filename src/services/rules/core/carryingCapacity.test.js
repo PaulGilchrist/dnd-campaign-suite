@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi } from 'vitest'
 import { applyMaxHpPassives, getCarryingCapacity } from './carryingCapacity.js'
 
-// Unit canon for carryingCapacity.js itself. abilityCalc2024.test.js pins the
-// getHitPoints seam; abilityCalc.test.js pins the re-export rows cited below.
+// Unit canon for carryingCapacity.js itself. abilityCalc.test.js and
+// abilityCalc2024.test.js pin the getHitPoints seam (both defer these
+// internals here); abilityCalc.test.js pins the re-export rows cited below.
 // The real evaluateAutoExpression runs here (no mock): 'level'-style tokens
 // resolve deterministically and pure-arithmetic expressions never hit the dice.
 
@@ -58,20 +59,25 @@ describe('applyMaxHpPassives', () => {
   })
 
   it('tolerates a nullish playerStats apex with silent passthrough of hitPoints (#204-class apex guard)', () => {
-    // Posture: tolerant-quiet, mirroring the hasPassiveEffect exemplar (automationPassives.js:19)
-    // and greatWeaponFightingApplies (greatWeaponFighting.js:42, fix#204): absent apex folds
-    // to the SAME neutral as absent automation ({}, 100 -> 100 above) — never a log, never a throw.
+    // Posture: tolerant-quiet, mirroring the hasPassiveEffect exemplar
+    // (combat/automation/automationPassives.js): absent apex folds to the SAME
+    // neutral as absent automation ({}, 100 -> 100 above) — never a log, never
+    // a throw. try/finally keeps a failed expect from leaking the spy.
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
-    expect(applyMaxHpPassives(undefined, 100)).toBe(100)
-    expect(applyMaxHpPassives(null, 55)).toBe(55)
-    expect(spy).not.toHaveBeenCalled()
-    spy.mockRestore()
+    try {
+      expect(applyMaxHpPassives(undefined, 100)).toBe(100)
+      expect(applyMaxHpPassives(null, 55)).toBe(55)
+      expect(spy).not.toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 
 describe('getCarryingCapacity', () => {
-  // Default-STR, x2 and x1.5 rows are pinned verbatim at abilityCalc.test.js:295-304.
-  // This owns the direct-module formula falsifiers across the full STR span.
+  // Default-STR, x2 and x1.5 rows are pinned verbatim in abilityCalc.test.js's
+  // getCarryingCapacity describe; this owns the direct-module formula falsifiers
+  // across the full STR span (low/high clamps and the 0.5/x3 multiplier arms).
   it('is STR totalScore x 15 x sizeMultiplier', () => {
     const capacity = (strScore, sizeMultiplier) =>
       getCarryingCapacity({ abilities: [{ name: 'Strength', totalScore: strScore }], sizeMultiplier })

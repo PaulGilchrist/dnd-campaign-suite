@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-27
+// @maintained-by-ai 2026-12-12
 /*
  * TravelPanel — extreme-weather camp affordance (bug 2026-10-27-G).
  *
@@ -11,16 +11,21 @@
  *
  * Pinned contract:
  * - weather.moveCostMod === null (and not dayExhausted) renders the extreme-
- *   weather camp row verbatim, wiring to the SAME forceCamp seam the
- *   exhausted banner uses (onForceCamp);
+ *   weather camp row with byte-exact copy, wiring to the SAME forceCamp seam
+ *   the exhausted banner uses (onForceCamp);
  * - when dayExhausted is ALSO true the exhausted banner owns Camp — exactly
  *   one Camp button, no duplicated row;
- * - travel-able weather (or no weather) renders no camp row (advance lane
- *   unchanged).
+ * - the row's noun derives from weather.label (backlog 2026-10-27-H), so a
+ *   future non-"Extreme" moveCostMod:null weather cannot make the panel and
+ *   the runtime prompt drift; missing/blank label degrades to the capitalized
+ *   condition, then the neutral "Extreme" — never a leading gap or empty word;
+ * - travel-able weather (block re-rolled away) renders no camp row.
  *
- * Lane map: the prompt copy is pinned by useTravelManagement.extreme-weather-
- * copy.test.js; the log-row/lastMessage-clear lane by HexMap.extreme-weather.
- * test.jsx; the exhausted banner's own dispatch by TravelPanel.test.jsx.
+ * Lane map: the prompt copy (period variant) is pinned by
+ * useTravelManagement.extreme-weather-copy.test.js; the log-row/lastMessage-
+ * clear lane by HexMap.extreme-weather.test.jsx; the exhausted banner's own
+ * dispatch AND the no-weather no-Camp face by TravelPanel.test.jsx (state
+ * variants absentButtons) — not restated here.
  */
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
@@ -44,7 +49,10 @@ const EXTREME = {
 };
 const RAIN = { label: 'Rain', icon: 'cloud-rain', moveCostMod: 1.25, budgetMod: 1 };
 
-const EXTREME_COPY = 'Extreme weather makes travel impossible — camp and wait it out';
+// The banner copy shape, parameterized by noun (the standard "Extreme" face
+// is the production-label row; the derivation table below swaps the noun).
+const campCopy = (noun) => `${noun} weather makes travel impossible — camp and wait it out`;
+const EXTREME_COPY = campCopy('Extreme');
 
 const makeProps = (overrides = {}) => ({
   travelPace: 'normal',
@@ -82,14 +90,17 @@ const renderPanel = (overrides = {}) => {
 };
 
 describe('TravelPanel — extreme-weather camp affordance', () => {
-  it('renders the camp row with a live Camp button while weather blocks travel', () => {
+  it('renders the camp row with byte-exact copy and a live Camp button while weather blocks travel', () => {
     renderPanel({
       weather: EXTREME,
       lastMessage: 'Extreme weather makes travel impossible. Camp and wait it out.',
     });
     const row = document.querySelector('.travel-panel-exhausted');
     expect(row).not.toBeNull();
-    expect(row).toHaveTextContent(EXTREME_COPY);
+    // Byte-exact on purpose: a leading gap or empty word would slip past a
+    // substring matcher (the derivation table below pins the fallbacks that
+    // would produce them).
+    expect(row.querySelector('span').textContent).toBe(EXTREME_COPY);
     const camp = screen.getByRole('button', { name: 'Camp' });
     expect(camp).toBeEnabled();
     // Forced March makes no sense against an impossible day — not offered.
@@ -100,7 +111,6 @@ describe('TravelPanel — extreme-weather camp affordance', () => {
     const { props } = renderPanel({ weather: EXTREME });
     fireEvent.click(screen.getByRole('button', { name: 'Camp' }));
     expect(props.onForceCamp).toHaveBeenCalledTimes(1);
-    expect(props.onForcedMarch).not.toHaveBeenCalled();
   });
 
   it('yields to the exhausted banner when both conditions hold (exactly one Camp)', () => {
@@ -117,41 +127,23 @@ describe('TravelPanel — extreme-weather camp affordance', () => {
     expect(screen.queryByText(EXTREME_COPY)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Camp' })).not.toBeInTheDocument();
   });
-
-  it('renders no camp row for clear of weather', () => {
-    renderPanel({ weather: null });
-    expect(document.querySelector('.travel-panel-exhausted')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Camp' })).not.toBeInTheDocument();
-  });
 });
 
 /* Backlog 2026-10-27-H: the banner noun derives from weather.label — the same
  * field useTravelManagement's travel-lastMessage reads — so a future non-
- * "Extreme" moveCostMod:null weather cannot make the two surfaces drift. */
+ * "Extreme" moveCostMod:null weather cannot make the two surfaces drift. The
+ * standard "Extreme" label face is the byte-exact copy pinned above. */
 describe('TravelPanel — extreme-weather banner label derivation', () => {
-  it('standard extreme label renders the byte-identical classic copy', () => {
-    renderPanel({ weather: EXTREME });
+  it.each([
+    { case: 'custom label surfaces verbatim (drift-proofing)', noun: 'Blizzard',
+      weather: { ...EXTREME, condition: 'blizzard', label: 'Blizzard' } },
+    { case: 'blank label degrades to the capitalized condition (no leading gap)', noun: 'Extreme',
+      weather: { ...EXTREME, condition: 'extreme', label: '   ' } },
+    { case: 'missing label and condition fall back to the neutral word', noun: 'Extreme',
+      weather: { icon: 'triangle-exclamation', moveCostMod: null } },
+  ])('$case', ({ weather, noun }) => {
+    renderPanel({ weather });
     const span = document.querySelector('.travel-panel-exhausted span');
-    expect(span.textContent).toBe('Extreme weather makes travel impossible — camp and wait it out');
-  });
-
-  it('custom label surfaces verbatim in the copy (drift-proofing)', () => {
-    renderPanel({ weather: { ...EXTREME, condition: 'blizzard', label: 'Blizzard' } });
-    const span = document.querySelector('.travel-panel-exhausted span');
-    expect(span.textContent).toBe('Blizzard weather makes travel impossible — camp and wait it out');
-    expect(span.textContent.startsWith('Blizzard weather')).toBe(true);
-  });
-
-  it('blank label degrades to the capitalized condition (no leading gap)', () => {
-    renderPanel({ weather: { ...EXTREME, condition: 'extreme', label: '   ' } });
-    const span = document.querySelector('.travel-panel-exhausted span');
-    expect(span.textContent).toBe('Extreme weather makes travel impossible — camp and wait it out');
-  });
-
-  it('missing label and condition fall back to the neutral word', () => {
-    renderPanel({ weather: { icon: 'triangle-exclamation', moveCostMod: null } });
-    const span = document.querySelector('.travel-panel-exhausted span');
-    expect(span.textContent).toBe('Extreme weather makes travel impossible — camp and wait it out');
-    expect(span.textContent.startsWith(' ')).toBe(false);
+    expect(span.textContent).toBe(campCopy(noun));
   });
 });

@@ -1,46 +1,42 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // MA-0895 lane: Goblin Hexer "Jinx" (reactions[0]) — press the gated chip over the
 // attacker's pending HIT popup before Done (parry §235 window). Press order census:
-// round-latch → uses → pending-identity → save-spec gates FIRST (refusals LOG-ONLY,
-// zero-spend, zero-roll, zero-store-write, NO popupHtml — the Done popup survives every
-// press, MA-0681 teardown twin); attacker WIS save vs DC 13 rolls INLINE machine-stamped
-// (§212 nested-abbrev fold); latch+spend AWAITED before consumer-readable stamps
-// (CLA-361) for BOTH legs — a saved Jinx still spends (RAW press-burn, the #1026
-// zero-applied WATCH is satisfied by design here: the reaction is the cost, not the hit);
-// FAIL stamps campaign.pendingJinx + lastAttack.jinxPending; consumePendingJinxOnResolve
-// (handlePlainDamage top, MA-0891 redirect twin, handlePlainDamage.js:1206) converts the
-// attack to hit:false + zero damage before Done; SUCCESS rides Done unchanged. At Will
-// sentinel (uses:999) + 1/round latch (_jinx_negate_usedRound) + lastAttack.jinxResolved
-// are the only fire limits.
-// CANON cites: #967 consulted-bytes census, #1095 refusal gate-order it.each shape,
-// #1094 press census + disk rows by name, #1035 guards refuse before any roll/store
-// write, #1019 store-faithful campaign-keyed writes, #1057 off-lane decoys loud,
-// #903 it.each tables, #910 honest titles, #1072 dice exact-if-any (rollD20 injected —
-// zero real RNG in this file), #1007 mock-hygiene beforeEach.
-// Cross-file owners (do not re-pin here): dispatcher family templates (round latch/uses
-// arithmetic/record-only) → MonsterCardHelpers.gated-reaction.test.js; this file owns
-// ONLY the jinx_negate arm routing — the lane's sole dispatcher coverage. Legacy gated
-// row pins (bandit parry, goblin-boss redirect, azer hellish rebuke) are CITED here by
-// MonsterCardHelpers.berserk-lashing.test.js:15 and ...hellish-rebuke.test.js:12 —
-// kept in the "arms the gated chip" test below; current position of those cited bytes:
-// see old→new map. getAllStoreKeys in the useRuntimeState mock is TRANSITIVELY
-// REQUIRED (expirationQueue.js imports it; pulled in via MonsterCardHelpers.js:15).
-// Old→new map (15 → 10 tests): legacy RAW fields + automation block → t1; gated arm +
-// legacy survivors → t2; five press-refusal its (no_pending/miss-resolved-reacted/
-// attacker/round/dead-attacker) → t3 refusal table; identity spell-attack unit → t4 gate
-// census (adds uses/spec/order legs); FAILED press → t5 (+CLA-361 write-order pin);
-// SUCCESS press → t6; attackerSaveModifier unit → t7 save-spec unit (+spec fallback);
-// resolve armed match → t8; resolve inert its → t9 inert table (+zero-write/zero-log);
-// dispatcher failed-save routing → t10. Dropped: dispatcher off-window refusal — the
-// jinx arm is proven routing by t10 and refusal bytes are owned by t3 (same code path,
-// family template cited at gated-reaction.test.js).
+// round-latch → uses → pending-identity → save-spec gates FIRST (refusals LOG-ONLY:
+// zero-spend, zero-roll, zero-store-write, NO popupHtml — the Done popup survives
+// every press); attacker WIS save vs DC 13 rolls INLINE machine-stamped; latch+spend
+// AWAITED before consumer-readable stamps (CLA-361) for BOTH legs — a saved Jinx
+// still spends (RAW press-burn: the reaction is the cost, not the hit). FAIL stamps
+// campaign.pendingJinx + lastAttack.jinxPending; consumePendingJinxOnResolve (runs at
+// the top of handlePlainDamage, redirect twin) converts the attack to hit:false + zero
+// damage before Done; SUCCESS rides Done unchanged. At Will sentinel (uses:999) +
+// 1/round latch (_jinx_negate_usedRound) + lastAttack.jinxResolved are the only fire
+// limits. Dice are injected (rollD20) — zero real RNG in this file.
+// IDENTITY CONTRACT (owner ruling (a) 2026-10-30): the consume match is
+// (attackerName, targetName) — the stamped lastAttackNonce is forensic only; a stale
+// stamp rides the NEXT same-attacker same-hexer resolve (ride leg below), mis-apply
+// beyond the tuple is impossible (inert table), and the consume nulls the stamp, so
+// the post-consume state IS the inert table's "no armed pending" row (one-shot by
+// construction).
+// Cross-file owners (do not re-pin here): dispatcher family templates →
+// MonsterCardHelpers.gated-reaction.test.js; bandit-captain parry row + registry arm
+// (incl. acBonus) → gated-reaction.test.js; goblin-boss redirect registry arm →
+// monsterRedirectAttack.test.js; the azer hellish_rebuke registry arm IS owned here
+// (hellish-rebuke.test.js cite-skips to this census); the handlePlainDamage consumer
+// seam → that lane's own tests. getAllStoreKeys in the useRuntimeState mock is
+// TRANSITIVELY REQUIRED (expirationQueue.js imports it; pulled in via
+// MonsterCardHelpers.js:15).
+// 2026-12-11 trims (owners cited): jinxIdentityRefusal unit removed — every token is
+// pinned through the press-refusal table / gate census, and its unique actualDamage>0
+// disjunct is folded in as a second 'resolved' row; one-shot-apply leg removed — see
+// the identity-contract note above; parry/redirect registry pins + acBonus removed
+// (sibling-owned above); dispatcher lastAttack re-pin removed (the FAILED-press leg
+// owns the merge bytes).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
   isMonsterJinxRow,
   jinxSaveSpec,
   jinxSaveOutcome,
   attackerSaveModifier,
-  jinxIdentityRefusal,
   jinxGate,
   resolveMonsterJinxRow,
   consumePendingJinxOnResolve,
@@ -60,7 +56,6 @@ vi.mock('../../services/ui/logService.js', () => ({
 const hexer = monstersData.find(m => m.index === 'goblin-hexer');
 const JINX_ROW = hexer.reactions[0];
 const banditCaptain = monstersData.find(m => m.index === 'bandit-captain');
-const goblinBoss = monstersData.find(m => m.index === 'goblin-boss');
 const azerPyromancer = monstersData.find(m => m.index === 'azer-pyromancer');
 
 const HEXER = 'Goblin Hexer 1';
@@ -149,29 +144,30 @@ describe('MA-0895 data lock — goblin-hexer reactions[0] consulted bytes', () =
     expect(isMonsterJinxRow(banditCaptain.reactions[0])).toBe(false);
   });
 
-  it('arms the gated chip via GATED_MONSTER_REACTIONS and leaves legacy gated rows byte-unchanged', () => {
-    const def = getGatedMonsterReaction(JINX_ROW);
-    expect(def).toEqual({ effect: 'jinx_negate', trigger: 'attacked_by_missable_hit', label: 'Jinx', icon: 'fa-eye' });
-    expect(getGatedMonsterReaction(banditCaptain.reactions[0])).toEqual({ effect: 'parry', trigger: 'melee_hit', label: 'Parry', icon: 'fa-shield-halved' });
-    expect(getGatedMonsterReaction(goblinBoss.reactions[0])).toEqual({ effect: 'redirect_attack', trigger: 'attacked_by_seen', label: 'Redirect Attack', icon: 'fa-right-left' });
+  it('arms the gated chip via GATED_MONSTER_REACTIONS — jinx arm owned here, azer arm owned per hellish-rebuke.test.js cite', () => {
+    expect(getGatedMonsterReaction(JINX_ROW)).toEqual({ effect: 'jinx_negate', trigger: 'attacked_by_missable_hit', label: 'Jinx', icon: 'fa-eye' });
+    // parry/redirect registry arms are owned at gated-reaction.test.js and
+    // monsterRedirectAttack.test.js — not re-pinned here.
     expect(getGatedMonsterReaction(azerPyromancer.reactions[0]).effect).toBe('hellish_rebuke');
-    expect(banditCaptain.reactions[0].automation.acBonus).toBe(2);
   });
 });
 
 describe('MA-0895 press refusals — every gate refusal zero-spend, zero-roll, log-only (Done popup survives)', () => {
   const PRESS_REFUSALS = [
-    { reason: 'no_pending_attack', lastAttack: null },
-    { reason: 'miss', lastAttack: pendingHit({ hit: false }) },
-    { reason: 'resolved', lastAttack: pendingHit({ damageApplied: true, actualDamage: 7 }) },
-    { reason: 'reacted', lastAttack: pendingHit({ jinxResolved: true }) },
-    { reason: 'attacker', lastAttack: pendingHit({ attackerName: HEXER }) },
-    { reason: 'attacker', lastAttack: pendingHit({ attackerName: null }) },
-    { reason: 'round', usedRound: 1 },
-    { reason: 'attacker_inactive', cs: makeCs({ attackerHp: 0 }) },
+    { label: 'no_pending_attack', reason: 'no_pending_attack', lastAttack: null },
+    { label: 'miss', reason: 'miss', lastAttack: pendingHit({ hit: false }) },
+    { label: 'resolved (damageApplied)', reason: 'resolved', lastAttack: pendingHit({ damageApplied: true }) },
+    // Second resolved row: the actualDamage>0 disjunct WITHOUT damageApplied —
+    // the folded-in jinxIdentityRefusal-unit leg (damage already committed).
+    { label: 'resolved (actualDamage)', reason: 'resolved', lastAttack: pendingHit({ actualDamage: 7 }) },
+    { label: 'reacted', reason: 'reacted', lastAttack: pendingHit({ jinxResolved: true }) },
+    { label: 'attacker (self)', reason: 'attacker', lastAttack: pendingHit({ attackerName: HEXER }) },
+    { label: 'attacker (unknown)', reason: 'attacker', lastAttack: pendingHit({ attackerName: null }) },
+    { label: 'round', reason: 'round', usedRound: 1 },
+    { label: 'attacker_inactive', reason: 'attacker_inactive', cs: makeCs({ attackerHp: 0 }) },
   ];
 
-  it.each(PRESS_REFUSALS)('refuses $reason before any roll — store byte-inert, single honest log', async ({ reason, lastAttack, cs, usedRound }) => {
+  it.each(PRESS_REFUSALS)('refuses $label before any roll — store byte-inert, single honest log', async ({ reason, lastAttack, cs, usedRound }) => {
     const { result, store, deps } = await press({ lastAttack, cs, usedRound });
     expect(result).toMatchObject({ resolved: false, refused: true, reason });
     expect(result.popupHtml ?? null).toBeNull();
@@ -210,13 +206,6 @@ describe('MA-0895 gate census — round > uses > identity > spec, RAW trigger is
       expect(gate.reason).toBe(reason);
       expect(gate.message).toBeTruthy();
     }
-  });
-
-  it('jinxIdentityRefusal tokens match gate reasons one-for-one', () => {
-    expect(jinxIdentityRefusal(pendingHit(), HEXER)).toBeNull();
-    expect(jinxIdentityRefusal(null, HEXER)).toBe('no_pending_attack');
-    expect(jinxIdentityRefusal(pendingHit({ hit: false }), HEXER)).toBe('miss');
-    expect(jinxIdentityRefusal(pendingHit({ actualDamage: 3 }), HEXER)).toBe('resolved');
   });
 });
 
@@ -364,18 +353,6 @@ describe('MA-0895 resolve consumer — Done converts the stamped pending hit to 
     });
     expect(store.logs.some(l => l.automationType === 'jinx_attack_negated')).toBe(true);
   });
-
-  it('one-shot apply: the ride consumes itself — a nulled stamp makes the second resolve byte-inert (no double-negation off one jinx)', async () => {
-    const { store, deps } = consumeSetup();
-    const context = { attackerName: 'Bandit 1', targetName: HEXER, attackName: 'Scimitar', damageType: 'Slashing' };
-    expect((await consumePendingJinxOnResolve(CAMPAIGN, context, deps)).negated).toBe(true);
-    const writesAfterFirst = deps.setRuntimeValue.mock.calls.length;
-    const logsAfterFirst = store.logs.length;
-    expect(await consumePendingJinxOnResolve(CAMPAIGN, context, deps)).toBeNull();
-    expect(deps.setRuntimeValue.mock.calls).toHaveLength(writesAfterFirst);
-    expect(store.logs).toHaveLength(logsAfterFirst);
-    expect(store.campaign.pendingJinx).toBeNull();
-  });
 });
 
 describe('MA-0895 dispatcher — the jinx_negate arm routes through the pending window', () => {
@@ -399,9 +376,10 @@ describe('MA-0895 dispatcher — the jinx_negate arm routes through the pending 
       addEntry: vi.fn(async (campaignName, entry) => { store.logs.push(entry); }),
     };
     const result = await resolveMonsterGatedReaction({ action: JINX_ROW, monsterName: HEXER, campaignName: CAMPAIGN, deps });
+    // Routing proof only — the FAILED-press leg above owns the resolver's full
+    // byte contract (lastAttack merge, save log, write order).
     expect(result).toMatchObject({ resolved: true, success: false, saveTotal: 5, remaining: 998 });
     expect(store.campaign.pendingJinx).toMatchObject({ attackerName: 'Bandit 1', targetName: HEXER, consumed: false });
-    expect(store.campaign.lastAttack).toMatchObject({ jinxPending: true, hit: true });
     expect(store.latches.jinx).toBe(1);
     expect(store.reactionUses.jinx_negate).toBe(1);
   });

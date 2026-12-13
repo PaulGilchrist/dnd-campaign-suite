@@ -1,12 +1,18 @@
-// @maintained-by-ai 2026-10-28: 2026-10-28
-// Regression lock for improve 2026-10-28-T: the Quests lane must share the
-// NPC reload-discard guard (ba51c25ee → shared useReloadGuard) — with the
-// editor open and DIRTY under a 409 banner, "Reload list" NAMES the discard;
-// Cancel is fully inert (banner, editor, draft survive — zero network) and
-// Accept completes the existing one-GET recovery ladder. A clean editor
-// keeps the old silent one-click behavior. Legs mirror
-// NPCs.reload-discard-confirm.test.jsx; harness mirrors
-// Quests.conflict-reload.test.jsx.
+// @maintained-by-ai 2026-12-12
+// Regression lock for improve 2026-10-28-T: the Quests lane shares the NPC
+// reload-discard guard (ba51c25ee → shared useReloadGuard) — with the editor
+// open and DIRTY under a 409 banner, "Reload list" NAMES the discard: Keep is
+// fully inert (banner, editor, draft survive — zero network), the toll
+// RE-ARMS for the next ask, and Discard completes the existing one-GET
+// recovery ladder (close → refetch → reopen seeds fresh → re-apply saves
+// clean). A clean draft — untouched or reverted to the seed — keeps the
+// silent one-click behavior: no toll dialog ever mounts. NOT re-pinned here:
+// the toll mechanics and the deep-equal verdict (useReloadGuard.test.jsx),
+// the conflict banner's recovery contract (Quests.conflict-reload.test.jsx),
+// the console-line census (Quests.save-error-single-log.test.jsx), the
+// dup-name guard interaction (Quests.duplicate-name.test.jsx). Harness mocks
+// the quests service so loadCallCount tracks refetches; legs mirror
+// NPCs.reload-discard-confirm.test.jsx.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Quests from './Quests';
@@ -57,15 +63,24 @@ const conflictError = () => Object.assign(new Error(CONFLICT_MESSAGE), { conflic
 const renderQuests = () =>
   render(<Quests campaignName="test-campaign" isLocalhost />);
 
+const editor = () => screen.queryByTestId('quest-field-quest-description');
+
 // Open the editor, dirty the description draft, attempt a save → banner up.
 const openConflictWithDraft = async (draftDescription) => {
   fireEvent.click(screen.getByRole('button', { name: 'Edit quest: The Lost Artifact' }));
-  fireEvent.change(screen.getByTestId('quest-field-quest-description'), {
-    target: { value: draftDescription },
-  });
+  fireEvent.change(editor(), { target: { value: draftDescription } });
   fireEvent.click(screen.getByRole('button', { name: /^save/i }));
   await screen.findByText(/NOT saved/);
 };
+
+// The shared in-app keep/discard toll, asserted to name the loss.
+const openToll = async () => {
+  const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
+  expect(toll).toHaveTextContent(DISCARD_CONFIRM);
+  return toll;
+};
+const keepToll = (toll) => fireEvent.click(within(toll).getByRole('button', { name: 'Cancel' }));
+const discardToll = (toll) => fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
 
 describe('Quests 409 recovery: Reload list names the discard', () => {
   let confirmSpy;
@@ -74,6 +89,7 @@ describe('Quests 409 recovery: Reload list names the discard', () => {
     saveCallCount = 0;
     saveError = conflictError();
     questsFixture = [{ id: 'q1', name: 'The Lost Artifact', status: 'active', description: 'old' }];
+    // A native confirm that FIRES on this path is a regression — make it loud.
     confirmSpy = vi.spyOn(window, 'confirm').mockImplementation(() => {
       throw new Error('native window.confirm fired on the reload-discard path');
     });
@@ -84,46 +100,32 @@ describe('Quests 409 recovery: Reload list names the discard', () => {
     vi.restoreAllMocks();
   });
 
-  it('dirty editor: Reload list asks to discard, Cancel is inert (banner + draft survive, zero network)', async () => {
+  it('dirty editor: the toll names the discard — Keep is fully inert, Discard completes the recovery ladder', async () => {
     renderQuests();
     await screen.findByText('The Lost Artifact');
     expect(loadCallCount).toBe(1);
 
     await openConflictWithDraft('my unsaved draft');
 
+    // Phase 1 — Keep: the ask is NAMED, and Cancel leaves EVERYTHING inert:
+    // banner verbatim, editor open, draft intact, zero network.
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
-    const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    expect(toll).toHaveTextContent(DISCARD_CONFIRM);
+    const toll = await openToll();
     expect(confirmSpy).not.toHaveBeenCalled();
-    fireEvent.click(within(toll).getByRole('button', { name: 'Cancel' }));
-
-    // Cancel = nothing happened: banner verbatim, editor open, draft intact,
-    // no extra fetch.
+    keepToll(toll);
     expect(screen.getByText(/NOT saved/)).toHaveTextContent(CONFLICT_MESSAGE);
-    expect(screen.getByTestId('quest-field-quest-description')).toBeInTheDocument();
-    expect(screen.getByTestId('quest-field-quest-description').value).toBe('my unsaved draft');
+    expect(editor()).toBeInTheDocument();
+    expect(editor().value).toBe('my unsaved draft');
     expect(loadCallCount).toBe(1);
-  });
 
-  it('dirty editor: Accept completes the recovery ladder — reload, reopen seeds fresh, re-apply saves 200', async () => {
-    renderQuests();
-    await screen.findByText('The Lost Artifact');
-
-    await openConflictWithDraft('my unsaved draft');
-
-    // What the other tab persisted — the accept-leg refetch surfaces it.
+    // Phase 2 — Discard: what the other tab persisted surfaces on the refetch.
     questsFixture = [{ id: 'q1', name: 'The Sunken Shrine', status: 'active', description: 'other-tab text' }];
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
+    discardToll(await openToll());
 
-    // In-app toll answered Discard, then the existing one-click recovery ran:
-    // editor closed AND the stale list refresh consumed.
-    const toll = await screen.findByRole('dialog', { name: 'Discard Changes?' });
-    expect(toll).toHaveTextContent(DISCARD_CONFIRM);
-    expect(confirmSpy).not.toHaveBeenCalled();
-    fireEvent.click(within(toll).getByRole('button', { name: 'Yes, Discard' }));
-    await waitFor(() =>
-      expect(screen.queryByTestId('quest-field-quest-description')).toBeNull()
-    );
+    // The sanctioned stale close ran: editor closed AND the stale list
+    // refresh consumed.
+    await waitFor(() => expect(editor()).toBeNull());
     await screen.findByText('The Sunken Shrine');
     expect(loadCallCount).toBe(2);
 
@@ -131,25 +133,28 @@ describe('Quests 409 recovery: Reload list names the discard', () => {
     // clean — no 409 loop.
     saveError = null;
     fireEvent.click(screen.getByRole('button', { name: 'Edit quest: The Sunken Shrine' }));
-    expect(screen.getByTestId('quest-field-quest-description').value).toBe('other-tab text');
+    expect(editor().value).toBe('other-tab text');
     expect(loadCallCount).toBe(2);
-    fireEvent.change(screen.getByTestId('quest-field-quest-description'), {
-      target: { value: 're-applied' },
-    });
+    fireEvent.change(editor(), { target: { value: 're-applied' } });
     fireEvent.click(screen.getByRole('button', { name: /^save/i }));
-    await waitFor(() =>
-      expect(screen.queryByTestId('quest-field-quest-description')).toBeNull()
-    );
+    await waitFor(() => expect(editor()).toBeNull());
     expect(saveCallCount).toBe(2);
     expect(screen.queryByText(/NOT saved/)).not.toBeInTheDocument();
   });
 
-  it('clean editor: Reload list stays one click — no confirm, closes + refetches', async () => {
+  it.each([
+    { label: 'untouched draft', edits: [] },
+    { label: 'draft reverted to the seed', edits: ['wip', 'old'] },
+  ])('clean editor ($label): Reload list stays one click — no toll, closes + refetches', async ({ edits }) => {
     renderQuests();
     await screen.findByText('The Lost Artifact');
 
-    // Conflict with an untouched draft (stale stamp, no local edits).
+    // Conflict with a draft that is deep-equal to the seed: either never
+    // touched, or typed and undone before the save.
     fireEvent.click(screen.getByRole('button', { name: 'Edit quest: The Lost Artifact' }));
+    for (const value of edits) {
+      fireEvent.change(editor(), { target: { value } });
+    }
     fireEvent.click(screen.getByRole('button', { name: /^save/i }));
     await screen.findByText(/NOT saved/);
 
@@ -157,33 +162,11 @@ describe('Quests 409 recovery: Reload list names the discard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
 
     expect(confirmSpy).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(screen.queryByTestId('quest-field-quest-description')).toBeNull()
-    );
+    // No toll dialog ever mounts for a seed-equal draft — the silent fast
+    // path, not a resolved-then-mounted toll.
+    expect(screen.queryByRole('dialog', { name: 'Discard Changes?' })).toBeNull();
+    await waitFor(() => expect(editor()).toBeNull());
     await screen.findByText('The Sunken Shrine');
-    expect(loadCallCount).toBe(2);
-  });
-
-  it('draft reverted to the seed counts as clean — no confirm', async () => {
-    renderQuests();
-    await screen.findByText('The Lost Artifact');
-
-    // Type an edit, then undo it before saving: deep-equal to the seed again.
-    fireEvent.click(screen.getByRole('button', { name: 'Edit quest: The Lost Artifact' }));
-    fireEvent.change(screen.getByTestId('quest-field-quest-description'), {
-      target: { value: 'wip' },
-    });
-    fireEvent.change(screen.getByTestId('quest-field-quest-description'), {
-      target: { value: 'old' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: /^save/i }));
-    await screen.findByText(/NOT saved/);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reload list' }));
-    expect(confirmSpy).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(screen.queryByTestId('quest-field-quest-description')).toBeNull()
-    );
     expect(loadCallCount).toBe(2);
   });
 });

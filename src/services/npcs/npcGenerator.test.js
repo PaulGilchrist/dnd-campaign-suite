@@ -1,37 +1,27 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // Lane: npcGenerator.js — pure random custom-NPC factory. Sole export: generateNPC(existingNPCs).
 // Split (owner): npcsService.test.js owns campaign-CRUD transport (/api/.../npcs);
 // npcFormUtils.test.js owns form defaults (#1179); npcCombatService.test.js owns initiative (#1178);
-// NPCs.*.test.jsx owns UI wiring (mocks this module — real generator never runs there).
-// This file is the ONLY verifier of the real generator: exact-if-fetch table transport (#1010),
-// RNG-consumed-in-order byte-exact pins (#1076/#1160), loud decoys (#1166), exact name lanes,
-// dedupe suffixes, CR/dice scaling. Custom-NPC invariant (@app): output lands in the custom
-// npcs.json lane via the NPCs.jsx save flow; distinctness vs bestiary is server-enforced (#1177) —
-// the generator's load-bearing contribution is unique-name suffixing, pinned in the dedupe table.
+// NPCs.*.test.jsx owns UI wiring (all mock this module — the real generator never runs there).
+// This file is the ONLY verifier of the real generator: exact-if-fetch cache transport,
+// RNG-consumed-in-order byte-exact census pins, loud pool guards (fix#357 x7 + #1180),
+// name-fallback lanes, dedupe suffixes, CR/dice scaling. Custom-NPC invariant (@app): output
+// lands in the custom npcs.json lane via the NPCs.jsx save flow; distinctness vs bestiary is
+// server-enforced (#1177) — the generator's load-bearing contribution is unique-name suffixing,
+// pinned in the dedupe table.
 // No wall-clock (#app): zero timers here. No logging in source → no log assertions (#app).
+// Fixtures mirror real /data shapes (#977/#993); NO disk rows are pinned — the generator never
+// reads monsters.json, and the census traits strings come from the source's own TRAIT_POOL
+// literal, so the owner's prose-hygiene monsters.json merge cannot drift these pins.
 //
 // RNG slot map (Math.random consumption order, generateNPC):
-//   1 race | 2 gender | 3 name (length-checked chain race->Human[gender]->Human.male,
-//   throws LOUD when every pool is empty/absent — #1180) | 4-9 classRole/attitude/
-//   appearance/personality/goals/secrets | 10 numTags=randomInt(1,3) | 11..(10+numTags) pickN
+//   1 race | 2 gender | 3 name (length-checked firstNonEmpty chain race->Human[gender]->Human.male,
+//   throws LOUD when every pool is empty/absent — #1180) | 4-9 classRole/attitude/appearance/
+//   personality/goals/secrets | 10 numTags=randomInt(1,3) | 11..(10+numTags) pickN
 //   | includeStatBlock (>0.3) | then stat block: cr, abilityScore, hp, ac, speed(+extra pick if
 //   cr>=2 && roll>0.75), primary, secondary | per action: builder roll, template pick, index pick,
-//   one roll per die of scaled dice | traits roll (+pool pick if cr>=1 && roll>0.5).
-//
-// Old->new map (13 old tests -> 6 units / 12 cases):
-//   core fields + tags string                -> seed census byte-exact outputs
-//   fetches both data files                  -> transport exact-if-fetch + cache
-//   name matches race/gender                 -> census + name-lane table row A
-//   race-missing fallback                    -> name-lane row B
-//   gender-pool-empty fallback (mislabelled: fell back to Human female, not male) -> rows C/D
-//   numeric suffix / empty+undefined arrays -> dedupe table 1/2/3
-//   skip stat block + minimal NPC            -> decoy guard test (zero stat-block RNG proof)
-//   complete stat block, empty immunities, saves/skills objects, ability-CR scaling
-//   (vacuous if-guard)                       -> census exact pins
-//   melee/spell action tests (vacuous if-guards) -> census exact action objects
-//   propagates fetch rejection               -> kept, extended (no cache poisoning)
-//   successive independent NPCs (toBeDefined noise) -> removed, low value
-// RNG slot map consumed once by hand (#815); fixtures mirror real /data shapes (#977/#993).
+//   one roll per die of scaled dice | traits gate roll (consumed only when cr>=1) + pool pick if
+//   roll>0.5.
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 // ─── Fixtures (mirror real public/data/npc-names.json + npc-generator-traits.json shapes) ──
@@ -53,24 +43,11 @@ const TRAITS = {
   tags: ['merchant', 'soldier', 'hermit'],
 };
 
-const NAMES_WITH_MISSING_HUMAN_FEMALE = {
-  ...NAMES,
-  // female KEY ABSENT: the absence arm of the presence+non-empty chain (#1180 fix)
-  // mirrors the old || shape — absent or [] both route to Human.male.
-  Human: { male: ['Aldric', 'Bram'] },
-};
-
 const NAMES_WITH_EMPTY_HUMAN_FEMALE = {
   ...NAMES,
-  // female key PRESENT but EMPTY []: pre-fix, `[] || fallback` short-circuited to
+  // female key PRESENT but EMPTY []: pre-#1180, `[] || fallback` short-circuited to
   // the empty array itself and pick([]) === undefined leaked an unnamed NPC slot.
   Human: { male: ['Aldric', 'Bram'], female: [] },
-};
-
-const NAMES_WITH_HUMAN_POOLS_EXHAUSTED = {
-  Elf: { male: ['Legolas'], female: ['Arwen'] },
-  // Human present, every gender pool empty: the terminal arm must go LOUD, not undefined.
-  Human: { male: [], female: [] },
 };
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -99,7 +76,7 @@ function pinRandom(slots) {
 }
 
 // 12 base-path slots ending in includeStatBlock=false (<=0.3): the throw-on-overrun
-// slot after value 12 proves the stat block consumed zero randomness.
+// queue proves the stat block consumed zero randomness.
 const BASE_NO_STAT = [
   0.1, 0.7, 0.1, // race Human, gender male, name Aldric
   0.1, 0.1, 0.1, 0.1, 0.1, 0.1, // Warrior, Friendly, Tall, Brave, Wealth, None
@@ -115,7 +92,7 @@ afterEach(() => {
   // fix#357: restoreAllMocks FIRST (unwinds console.error/Math vi.spyOn chains —
   // vitest dedupes spyOn, so counts would otherwise leak across tests), THEN the raw
   // pinRandom restore (raw assignments are invisible to restoreAllMocks — the #1161
-  // poison order this comment always warned about).
+  // poison order).
   vi.restoreAllMocks();
   Math.random = originalRandom;
   vi.unstubAllGlobals();
@@ -124,7 +101,7 @@ afterEach(() => {
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
 describe('generateNPC', () => {
-  // Seed census (#903): two distinct seeds, each output pinned byte-exact (#1160);
+  // Seed census (#903): two distinct high-CR seeds, each output pinned byte-exact (#1160);
   // the two pinned objects being different IS the byte-distinctness proof.
   it.each([
     {
@@ -241,7 +218,9 @@ describe('generateNPC', () => {
   });
 
   // Name resolution lanes: exact names pin which pool the length-checked fallback
-  // chain (source ~L294-309, #1180) chose.
+  // chain (firstNonEmpty in generateNPC, #1180) chose. Absent vs present-empty pools
+  // share one predicate (Array.isArray && length > 0), so each fallback arm is pinned
+  // once — the #1180 present-but-empty regression shape is the load-bearing row.
   it.each([
     {
       label: 'race pool hit: Elf male draws from Elf.male',
@@ -262,13 +241,6 @@ describe('generateNPC', () => {
       name: 'Fiona', race: 'Dwarf',
     },
     {
-      label: 'Human.female key absent: absence arm lands on Human.male',
-      traits: { ...TRAITS, races: ['Human'] },
-      names: NAMES_WITH_MISSING_HUMAN_FEMALE,
-      slots: [0.5, 0.4, 0.6, ...BASE_NO_STAT.slice(3)],
-      name: 'Bram', race: 'Human',
-    },
-    {
       // #1180 fixed: empty [] is truthy — pre-fix this rode the `|| []` terminal
       // into pick([]) === undefined and produced an unnamed NPC.
       label: 'Human.female present-but-empty []: non-empty arm falls back to Human.male (not undefined name-hole)',
@@ -287,28 +259,21 @@ describe('generateNPC', () => {
   });
 
   // #1180 terminal arm: every name pool empty/absent is LOUD — no undefined-name leak.
-  it.each([
-    {
-      label: 'Human present with all gender pools empty: throws, no unnamed NPC',
-      names: NAMES_WITH_HUMAN_POOLS_EXHAUSTED,
-    },
-    {
-      label: 'Human key absent entirely and race pool empty: throws, no TypeError-on-undefined, no unnamed NPC',
-      names: { Dwarf: { male: [], female: [] } },
-    },
-  ])('name-data exhausted lane: $label', async ({ names }) => {
+  // Human key absent exercises the `humanNames &&` undefined guard AND the empty race
+  // pools in one run; the throw precedes the name pick, so only 2 slots are consumed.
+  it('name-data exhausted: Human key absent and race pools empty throws, no TypeError-on-undefined, no unnamed NPC', async () => {
     const { mod } = await loadGenerator({
-      names,
+      names: { Dwarf: { male: [], female: [] } },
       traits: { ...TRAITS, races: ['Dwarf'] },
     });
-    pinRandom([0.5, 0.4]); // race Dwarf, gender female; consumed no further — throw precedes pick
+    pinRandom([0.5, 0.4]); // race Dwarf, gender female
 
     await expect(mod.generateNPC()).rejects.toThrow('name data has no usable pool');
   });
 
-  // Unique-name suffix (custom-npc invariant contribution, see header).
+  // Unique-name suffix (custom-npc invariant contribution, see header). The " 3" row
+  // runs the same while-loop with one extra iteration, subsuming the plain " 2" append.
   it.each([
-    { label: 'collision appends " 2"', existing: [{ name: 'Aldric' }], name: 'Aldric 2' },
     { label: 'taken suffix " 2" is skipped, lands " 3"', existing: [{ name: 'Aldric' }, { name: 'Aldric 2' }], name: 'Aldric 3' },
     { label: 'undefined existingNPCs defaults to [] — no suffix', existing: undefined, name: 'Aldric' },
   ])('dedupe: $label', async ({ existing, name }) => {
@@ -322,34 +287,63 @@ describe('generateNPC', () => {
 
   // fix#357 x7 trait-picks: absent-or-empty pool is LOUD (console.error) + refused
   // (TypeError) at the pick site — never an `undefined` field riding onto the NPC
-  // record (name-hole class twin, fix#197 census). Producer census: disk
-  // npc-generator-traits.json ships races:15 classRoles:89 attitudes:5 appearances:101
-  // personalities:79 goals:57 secrets:55 — every pool non-empty TODAY, so the guard
-  // is unreachable on real data and all existing quiet pins stay byte-identical.
+  // record (name-hole class twin, fix#197 census). Every one of the 7 call sites is
+  // pinned by breaking its OWN pool and asserting the error NAMES that pool (wiring
+  // proof — a site repointed at the wrong key or bypassing pickFrom fails here). The
+  // key-ABSENT shape is pinned once (races): the guard's Array.isArray operand on the
+  // same shared pickFrom path — absent must go through the LOUD console.error route,
+  // not a raw undefined.length crash. Producer census: disk npc-generator-traits.json
+  // ships races:15 classRoles:89 attitudes:5 appearances:101 personalities:79 goals:57
+  // secrets:55 (re-verified 2026-12-11) — every pool non-empty TODAY, so the guard is
+  // unreachable on real data and all existing quiet pins stay byte-identical.
   it.each(['races', 'classRoles', 'attitudes', 'appearances', 'personalities', 'goals', 'secrets'].flatMap(pool => [
-    { pool, traits: { ...TRAITS, [pool]: [] }, label: 'present-empty' },
-    { pool, traits: Object.fromEntries(Object.entries(TRAITS).filter(([k]) => k !== pool)), label: 'key absent' },
-  ]))('trait pool $pool $label: loud console.error + TypeError, no undefined field', async ({ traits }) => {
+    { pool, label: 'present-empty', traits: { ...TRAITS, [pool]: [] } },
+    ...(pool === 'races'
+      ? [{ pool, label: 'key absent', traits: Object.fromEntries(Object.entries(TRAITS).filter(([k]) => k !== pool)) }]
+      : []),
+  ]))('trait pool $pool $label: loud console.error naming the pool + TypeError, no undefined field', async ({ pool, traits }) => {
     const { mod } = await loadGenerator({ traits });
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
 
     await expect(mod.generateNPC()).rejects.toThrow(TypeError);
-    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('trait pool'));
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(`trait pool '${pool}'`));
   });
 
-  // fix#357 preservation arm (authored-intent, pinned QUIET): a stat-block run —
-  // the :189/:203/:218-era template(names) picks draw from this file's own parallel
-  // non-empty literal tables — consumes ZERO console.error.
-  it('quiet preservation (fix#357): stat-block generateNPC logs zero console.error', async () => {
+  // fix#357 preservation arm (authored-intent, pinned QUIET): a full stat-block run —
+  // the buildMeleeAction/buildRangedAction/buildSpellAction template(names) picks draw
+  // from the source's own non-empty literal tables — consumes ZERO console.error.
+  // Constant-0.5 RNG (hand-traced once) doubles as the LOW-CR census the slot-queue
+  // rows (CR 2 / CR 3) never reach: actionsCount 1 for cr<1, UNSCALED 1d6 dice
+  // (scaleDamage needs cr>=2), and the rollTraits cr>=1 short-circuit (traits gate
+  // roll never consumed). CR table pairs are [threshold, cr]: roll 0.5 hits
+  // [0.60, 0.25] -> CR 0.25 (hp 16, ac 13, hitDice 1d6, all ability scores 10).
+  it('low-CR census + quiet arm: constant 0.5 RNG -> CR 0.25 block, 1 unscaled melee action, zero console.error', async () => {
     const { mod } = await loadGenerator();
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
 
     const npc = await mod.generateNPC();
 
-    expect(npc.armorClass).toBeGreaterThan(0); // stat block ran (templates consumed)
-    expect(typeof npc.actions[0].name).toBe('string');
+    expect(npc).toEqual({
+      name: 'Galadriel', race: 'Elf', classRole: 'Rogue', attitude: 'Hostile',
+      appearance: 'Stocky', personality: 'Cautious', goals: 'Power', secrets: 'Has a dark past',
+      tags: 'soldier, hermit', notes: '',
+      armorClass: 13, hitPoints: '16', hitDice: '1d6', initiativeBonus: '0',
+      speed: { walk: '30 ft.' },
+      abilityScores: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 },
+      savingThrowBonuses: {}, skillBonuses: {},
+      damageResistances: [], damageImmunities: [], conditionImmunities: [],
+      actions: [
+        {
+          name: 'Trident', attack_bonus: '+2', damage_dice_primary: '1d6',
+          damage_type_primary: 'Piercing',
+          description: 'Melee Attack Roll: +2, reach 5 ft. Hit: 4 (1d6) Piercing damage.',
+        },
+      ],
+      traits: '',
+      reactions: '',
+    });
     expect(errorSpy).not.toHaveBeenCalled();
   });
 
@@ -376,6 +370,8 @@ describe('generateNPC', () => {
     vi.stubGlobal('fetch', failing);
     pinRandom(BASE_NO_STAT);
 
+    // The SAME module instance whose load failed retries below — a fresh import would
+    // prove nothing about this instance's unset caches.
     const mod = await import('./npcGenerator.js');
     await expect(mod.generateNPC()).rejects.toThrow('Network failed');
 

@@ -1,18 +1,17 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { triggerCompelledDuel } from './compelledDuelService.js';
 import { executeHandler } from '../../automation/index.js';
 import { getCombatContext, getTargetFromAttacker } from '../combat/damageUtils.js';
 import { addEntry } from '../../ui/logService.js';
 
-// Producer-vs-forwarder: the spell lane (triggerSpells.js:325-335, pinned by
-// spellCastService.special.test.js:316/:355 — cite-redirect executed fix#336S/#1459-family,
-// old :186-204 drifted with the special-lane rewrite) composes {spellSaveDc, targetName} upstream;
-// this lane owns the exact executeHandler envelope: automation {type:'compelled_duel',
-// saveDc passthrough, saveType:'WIS', targetName} (registry-read key
-// targetEffectDefinitions.js:744). te stamp bytes + duration live in
-// compelledDuelHandler.test.js — not duplicated here. No clock is stored by this service
-// (disk: spells.json level 1, WIS, 'Concentration, up to 1 minute' → combat-scoped).
+// Ownership: the producer (triggerSpells.js handleCompelledDuel) composes
+// {spellSaveDc, targetName} into metaCtx upstream. THIS lane owns the exact
+// executeHandler envelope — automation {type:'compelled_duel', saveDc passthrough,
+// saveType:'WIS', targetName} — plus target resolution and the no-target refusal.
+// The te stamp bytes + duration live in compelledDuelHandler.test.js (not duplicated
+// here). This service stores no clock: the disk spell is level 1, concentration
+// "Up to 1 minute" (combat-scoped), WIS save per its description.
 
 vi.mock('../../automation/index.js', () => ({
     executeHandler: vi.fn(),
@@ -30,18 +29,15 @@ vi.mock('../../ui/logService.js', () => ({
 describe('compelledDuelService', () => {
     const campaignName = 'TestCampaign';
     const mapName = 'testMap';
-    const playerStats = {
-        name: 'Paladin',
-        spellAbilities: { saveDc: 15, modifier: 4, spellCastingAbility: 'Charisma', toHit: 9 },
-        proficiency: 4,
-    };
+    // The service only reads playerStats.name and forwards the object by identity.
+    const playerStats = { name: 'Paladin' };
     // Disk-faithful spell (spells.json: level 1, WIS, concentration up to 1 minute).
     const spell = { name: 'Compelled Duel', level: 1 };
 
     beforeEach(() => {
         vi.resetAllMocks();
-        // Explicit re-seed (vitest 4): every collaborator's behavior is stated per test,
-        // so no default-branch accident can satisfy an assertion.
+        // resetAllMocks() strips implementations; re-seed explicit baselines so each
+        // test's overrides are deliberate and no mock default can satisfy an assertion.
         executeHandler.mockResolvedValue(null);
         addEntry.mockResolvedValue(undefined);
         getCombatContext.mockResolvedValue(null);
@@ -49,7 +45,10 @@ describe('compelledDuelService', () => {
     });
 
     describe('triggerCompelledDuel', () => {
-        it('stamps the exact executeHandler envelope and forwards the spell by identity', async () => {
+        it('stamps the exact executeHandler envelope and forwards spell, collaborators, and the handler result by identity', async () => {
+            const handlerResult = { type: 'popup', payload: { type: 'automation_info', description: 'Goblin must make a WIS save.' } };
+            executeHandler.mockResolvedValue(handlerResult);
+
             const result = await triggerCompelledDuel(
                 spell, { targetName: 'Goblin', spellSaveDc: 15 }, playerStats, campaignName, mapName);
 
@@ -64,7 +63,7 @@ describe('compelledDuelService', () => {
             expect(stats).toBe(playerStats);
             expect(campaign).toBe(campaignName);
             expect(map).toBe(mapName);
-            expect(result).toBeNull();
+            expect(result).toBe(handlerResult);
         });
 
         it('resolves an armed target from combat context when metaCtx omits targetName', async () => {
@@ -84,19 +83,18 @@ describe('compelledDuelService', () => {
         });
 
         // SP-026: an un-armed cast must refuse (no save prompt addressed to "Unknown"),
-        // pop up, and log — real scenario tables covering every no-target branch.
+        // pop up, and log — the two distinct no-target resolution branches.
         it.each([
-            ['null metaCtx', null, () => { }],
-            ['metaCtx without targetName', {}, () => { }],
-            ['caster has no locked target in initiative', {}, () => {
+            ['no combat context', () => { }],
+            ['combat context but the caster has no locked target', () => {
                 getCombatContext.mockResolvedValue({ creatures: [{ name: 'Orc' }] });
                 getTargetFromAttacker.mockReturnValue(null);
             }],
-        ])('SP-026: refuses the cast (no handler, refusal popup + log) when %s', async (_label, metaCtx, seed) => {
+        ])('SP-026: refuses the cast (no handler, refusal popup + log) when %s', async (_label, seed) => {
             seed();
             const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => { });
 
-            const result = await triggerCompelledDuel(spell, metaCtx, playerStats, campaignName, mapName);
+            const result = await triggerCompelledDuel(spell, {}, playerStats, campaignName, mapName);
 
             expect(executeHandler).not.toHaveBeenCalled();
             expect(result).toEqual({

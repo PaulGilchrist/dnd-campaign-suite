@@ -1,9 +1,14 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi } from 'vitest';
 import { getAbilities, getHitPoints, getCarryingCapacity } from './abilityCalc.js';
 import * as raceRules from '../../character/race-rules/index.js';
 
-// Mock loadSkills from dataLoader — provides deterministic skill lists
+// Mock loadSkills from dataLoader — deterministic skill lists. Only loadSkills
+// is on this module's transitive import path (abilityCalc.js imports
+// loadSkills and carryingCapacity.js); the loadWildMagicSurgeTable key several
+// siblings carry is dead here. evaluateAutoExpression is NOT mocked —
+// carryingCapacity.test.js declares the real evaluator as policy, and
+// pure-arithmetic expressions ('2+3') resolve deterministically.
 const mockSkills = [
   { name: 'Athletics', ability: 'Strength' },
   { name: 'Acrobatics', ability: 'Dexterity' },
@@ -27,19 +32,16 @@ const mockSkills = [
 
 vi.mock('../../ui/dataLoader.js', () => ({
   loadSkills: vi.fn(() => Promise.resolve(mockSkills)),
-  loadWildMagicSurgeTable: vi.fn(async () => []),
 }));
 
-// Mock race rules — getRacialBonus returns 0 by default (Human baseline)
+// Mock race rules — getRacialBonus returns 0 by default (Human baseline).
+// abilityCalc.js (5e) is the twin whose getAbilities calls getRacialBonus, so
+// this mock is required here (the 2024 twin never calls it and does not mock
+// this module). The racial-bonus test drives it with mockImplementationOnce.
 vi.mock('../../character/race-rules/index.js', () => ({
   rules5e: {
     getRacialBonus: vi.fn(() => 0),
   },
-}));
-
-// Mock evaluateAutoExpression for automation passives in getHitPoints
-vi.mock('../../combat/automation/automationExpressions.js', () => ({
-  evaluateAutoExpression: vi.fn(() => 5),
 }));
 
 describe('abilityCalc (5e)', () => {
@@ -146,7 +148,7 @@ describe('abilityCalc (5e)', () => {
       expect(fighter20.find(a => a.name === 'Strength').totalScore).toBe(16);
     });
 
-    it('adds racial bonus and feat/misc improvements to the total score', async () => {
+    it('adds racial bonus and feat/misc/background improvements to the total score', async () => {
       vi.mocked(raceRules.rules5e.getRacialBonus).mockImplementationOnce(() => 2);
       const result = await getAbilities(makeStats({ race: { name: 'Half-Orc' } }));
       const str = result.find(a => a.name === 'Strength');
@@ -154,9 +156,11 @@ describe('abilityCalc (5e)', () => {
       expect(str.bonus).toBe(4);
       expect(raceRules.rules5e.getRacialBonus).toHaveBeenCalledWith(expect.any(Object), 'Strength');
 
+      // racial is back to 0 here (the mockImplementationOnce was consumed above),
+      // so this isolates the feat/background/misc sum: 8 + 2 + 1 + 1 = 12
       const result2 = await getAbilities(makeStats({
         abilities: [
-          { name: 'Strength', baseScore: 8, featIncrease: 2, miscIncrease: 1, backgroundIncrease: 0 },
+          { name: 'Strength', baseScore: 8, featIncrease: 2, miscIncrease: 1, backgroundIncrease: 1 },
           { name: 'Dexterity', baseScore: 10, featIncrease: 0, miscIncrease: 0, backgroundIncrease: 0 },
           { name: 'Constitution', baseScore: 10, featIncrease: 0, miscIncrease: 0, backgroundIncrease: 0 },
           { name: 'Intelligence', baseScore: 10, featIncrease: 0, miscIncrease: 0, backgroundIncrease: 0 },
@@ -165,38 +169,13 @@ describe('abilityCalc (5e)', () => {
         ],
       }));
       const str2 = result2.find(a => a.name === 'Strength');
-      expect(str2.totalScore).toBe(11); // 8 + 2 feat + 1 misc + 0 racial
-      expect(str2.bonus).toBe(0); // floor((11-10)/2) = 0
+      expect(str2.totalScore).toBe(12); // 8 + 2 feat + 1 misc + 1 background + 0 racial
+      expect(str2.bonus).toBe(1); // floor((12-10)/2) = 1
     });
 
-    it('applies the RAW expertise law: doubled proficiency ONLY where proficient (4-quadrant)', async () => {
-      const result = await getAbilities(makeStats({
-        level: 5, // proficiency +3
-        skillProficiencies: ['Athletics', 'Stealth', 'Sleight of Hand'],
-        expertise: ['Stealth', 'Acrobatics'], // Acrobatics: illegal expertise mark (not proficient)
-      }));
-      const skill = (abilityName, name) =>
-        result.find(a => a.name === abilityName).skills.find(s => s.name === name);
-
-      // [quadrant, ability, skill, expected bonus] — STR +3, DEX +2, WIS +1
-      const table = [
-        ['expert + proficient', 'Dexterity', 'Stealth', 8],       // 2 + 3 + 3 (doubled prof) — working path intact
-        ['expert, NOT proficient', 'Dexterity', 'Acrobatics', 2], // ability bonus only — RAW: expertise requires proficiency first
-        ['proficient only', 'Dexterity', 'Sleight of Hand', 5],   // 2 + 3 prof
-        ['neither', 'Wisdom', 'Perception', 1],                    // bonus only
-        ['proficient only', 'Strength', 'Athletics', 6],           // 3 + 3 prof
-      ];
-      for (const [quadrant, abilityName, name, expected] of table) {
-        expect(skill(abilityName, name).bonus, `${quadrant}: ${name}`).toBe(expected);
-      }
-
-      // DC-20 comparison pin (phantom-bonus falsifier): d20 showing 15 on the
-      // expert-marked-but-not-proficient Acrobatics — RAW 15 + 2 = 17 FAILS DC 20;
-      // pre-fix phantom (15 + 2 + 3 = 20) would have falsely SUCCEEDED.
-      const d20 = 15;
-      expect(d20 + skill('Dexterity', 'Acrobatics').bonus).toBe(17); // fail
-      expect(d20 + skill('Dexterity', 'Stealth').bonus).toBe(23);    // legit expert succeeds
-    });
+    // The RAW expertise law (doubled proficiency ONLY where proficient) is
+    // pinned for BOTH twins at abilityCalc.expertise-parity.test.js — the
+    // dedicated drift alarm — and is not duplicated here.
 
     it('treats missing class.saving_throws as no save proficiencies', async () => {
       const result = await getAbilities(makeStats({
@@ -281,31 +260,27 @@ describe('abilityCalc (5e)', () => {
       }))).toBe(10);
     });
 
-    it('adds static and expression max_hp_increase passives from automation', () => {
+    it('folds static and expression max_hp_increase passives into the computed HP', () => {
+      // applyMaxHpPassives internals (amount fold, fortified_health, wrong
+      // types, unresolvable expressions, apex guard) are unit-tested at
+      // carryingCapacity.test.js; this pins the getHitPoints seam: the computed
+      // base plus every folded passive. The real evaluator runs (no mock) —
+      // pure arithmetic resolves deterministically.
       expect(getHitPoints(makeStats({
         automation: { passives: [{ type: 'passive_rule', effect: 'max_hp_increase', amount: 3 }] },
       }))).toBe(13); // 10 + 3
 
-      // evaluateAutoExpression is mocked to return 5 app-wide in this file
       expect(getHitPoints(makeStats({
-        automation: { passives: [{ type: 'passive_rule', effect: 'max_hp_increase', bonusExpression: 'level' }] },
-      }))).toBe(15); // 10 + 5
-    });
-
-    it('ignores passives without amount/expression, non-matching effects, and missing automation', () => {
-      expect(getHitPoints(makeStats({
-        automation: { passives: [{ type: 'passive_rule', effect: 'max_hp_increase' }] },
-      }))).toBe(10);
-
-      expect(getHitPoints(makeStats({
-        automation: { passives: [{ type: 'passive_rule', effect: 'other_effect', amount: 100 }] },
-      }))).toBe(10);
-
-      expect(getHitPoints(makeStats())).toBe(10);
+        automation: { passives: [{ type: 'passive_rule', effect: 'max_hp_increase', bonusExpression: '2+3' }] },
+      }))).toBe(15); // 10 + evaluator('2+3') = 5
     });
   });
 
   describe('getCarryingCapacity (re-export of carryingCapacity.js)', () => {
+    // The STR-span formula is unit-tested at carryingCapacity.test.js (describe
+    // 'getCarryingCapacity'), which defers the default-STR, x2 and x1.5 rows to
+    // this file. abilityCalc.js re-exports the function unchanged, so these rows
+    // also prove the re-export is wired up.
     const capacity = (abilities, sizeMultiplier) => getCarryingCapacity({ abilities, sizeMultiplier });
 
     it('is STR totalScore x 15 with default score and size multiplier', () => {

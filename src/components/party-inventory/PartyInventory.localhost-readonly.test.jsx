@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-24
+// @maintained-by-ai 2026-12-12
 // Regression lock for bug-player-clients-can-write-party-inventory — the Party
 // Inventory view must be READ-ONLY on non-localhost (network) clients: no +/-
 // currency chips, no Give, no Add Item, no item-row qty stepper/Edit/Move/Delete
@@ -6,7 +6,10 @@
 // server/routes/inventory-localhost-guard.test.js). The treasury balances and the
 // player→party contribution panel (PlayersPanel "To Party") stay visible — that
 // lane debits the player's OWN resources and can never mint party wealth.
-import { render, screen, within } from '@testing-library/react';
+// The GM-side write affordances themselves are pinned by the sibling files
+// (row-labels, chip-delta-lane, item-qty-gate …) under isLocalhost: true, so this
+// file only proves the gating, not the controls.
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import PartyInventory from './PartyInventory.jsx';
 
@@ -54,87 +57,74 @@ const baseInventory = () => ({
 });
 
 async function renderReady(props) {
-  const result = render(<PartyInventory {...baseProps} {...props} />);
+  render(<PartyInventory {...baseProps} {...props} />);
   await screen.findByText('Party Inventory');
-  return result;
 }
 
 beforeEach(() => {
   mockLoadInventory.mockReset().mockResolvedValue(baseInventory());
 });
 
-describe('PartyInventory — non-localhost (player) view is read-only for party writes', () => {
-  it('hides every currency adjust chip and Give button', async () => {
+describe('PartyInventory — party-write affordances are GM-gated (player views are read-only)', () => {
+  it('hides every currency adjust chip and Give but keeps the treasury balances readable', async () => {
     await renderReady({ isLocalhost: false });
 
     for (const currency of ['pp', 'gp', 'sp', 'cp']) {
       for (const amount of [1, 10, 100]) {
-        expect(screen.queryByTitle(`Add ${amount} ${currency}`)).toBeNull();
-        expect(screen.queryByTitle(`Remove ${amount} ${currency}`)).toBeNull();
+        expect(screen.queryByTitle(`Add ${amount} ${currency}`)).not.toBeInTheDocument();
+        expect(screen.queryByTitle(`Remove ${amount} ${currency}`)).not.toBeInTheDocument();
       }
     }
-    expect(screen.queryByText('Give')).toBeNull();
-  });
+    expect(screen.queryByText('Give')).not.toBeInTheDocument();
 
-  it('still renders the read-only treasury balances', async () => {
-    await renderReady({ isLocalhost: false });
-
+    // The read face stays: players can still consult the treasury.
     const card = screen.getByText('Party Currency').closest('.pi-currency-card');
-    expect(within(card).getByText('50')).toBeTruthy();
-    expect(within(card).getByText('20')).toBeTruthy();
+    expect(within(card).getByText('50')).toBeInTheDocument();
+    expect(within(card).getByText('20')).toBeInTheDocument();
   });
 
-  it('hides Add Item, the Actions column, and row qty steppers but keeps item rows', async () => {
+  it('hides Add Item, the Actions column and the row steppers but keeps item rows readable', async () => {
     await renderReady({ isLocalhost: false });
 
-    expect(screen.queryByText('Add Item')).toBeNull();
-    expect(screen.queryByText('Actions')).toBeNull();
-    expect(screen.queryByLabelText(/Increase quantity of/)).toBeNull();
-    expect(screen.queryByLabelText(/Decrease quantity of/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Edit "Antitoxin"' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Move "Antitoxin" to player' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Delete "Torch" from party inventory' })).toBeNull();
-    expect(screen.queryByText('Quantity')).toBeNull();
+    expect(screen.queryByText('Add Item')).not.toBeInTheDocument();
+    expect(screen.queryByText('Actions')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Increase quantity of/)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Decrease quantity of/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit "Antitoxin"' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Move "Antitoxin" to player' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete "Torch" from party inventory' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Quantity')).not.toBeInTheDocument();
 
-    // Items themselves stay visible for the players to read.
-    expect(screen.getByText('Antitoxin')).toBeTruthy();
-    expect(screen.getByText('Torch')).toBeTruthy();
+    // The items themselves stay visible for the players to read.
+    expect(screen.getByText('Antitoxin')).toBeInTheDocument();
+    expect(screen.getByText('Torch')).toBeInTheDocument();
   });
 
-  it('keeps the player→party contribution lane (From Players / To Party) open', async () => {
+  it('keeps the player→party contribution lane functional (From Players / To Party)', async () => {
     await renderReady({ isLocalhost: false });
 
-    expect(screen.getByText('From Players')).toBeTruthy();
-    expect(screen.getByLabelText('Choose player')).toBeTruthy();
+    expect(screen.getByText('From Players')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Choose player'), { target: { value: 'War Cleric' } });
+
+    // The lane debits the player's OWN purse/backpack, so it stays open on player
+    // views: picking a character reveals the To Party transfers for item AND gold.
+    expect(screen.getByRole('button', { name: 'Move 3 × Rope, Hempen from War Cleric to party inventory' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Move Gold from War Cleric to party inventory' })).toBeInTheDocument();
   });
 
   it('omits the Add Item hint from the empty-state copy on the player view', async () => {
     mockLoadInventory.mockResolvedValue({ currency: { pp: 0, gp: 0, sp: 0, cp: 0 }, items: [] });
     await renderReady({ isLocalhost: false });
 
-    const empty = screen.getByText('No shared items yet.');
-    expect(empty.textContent).not.toMatch(/Add Item/i);
-  });
-});
-
-describe('PartyInventory — localhost GM view unchanged', () => {
-  it('renders chips, Give, Add Item and row actions', async () => {
-    await renderReady({ isLocalhost: true });
-
-    expect(screen.getByTitle('Add 100 gp')).toBeTruthy();
-    expect(screen.getByTitle('Remove 100 gp')).toBeTruthy();
-    expect(screen.getByText('Add Item')).toBeTruthy();
-    expect(screen.getAllByText('Give').length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: 'Edit "Antitoxin"', exact: true })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Move "Antitoxin" to player', exact: true })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Delete "Torch" from party inventory', exact: true })).toBeTruthy();
+    // Exact copy pin: the GM variant appends `Click "Add Item" to record loot.`
+    expect(screen.getByText('No shared items yet.').textContent).toBe('No shared items yet.');
   });
 
-  it('fails closed: missing isLocalhost prop never renders write affordances', async () => {
+  it('fails closed: a missing isLocalhost prop never renders write affordances', async () => {
     await renderReady({});
 
-    expect(screen.queryByText('Add Item')).toBeNull();
-    expect(screen.queryByTitle('Add 100 gp')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Delete "Torch" from party inventory' })).toBeNull();
+    expect(screen.queryByText('Add Item')).not.toBeInTheDocument();
+    expect(screen.queryByTitle('Add 100 gp')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete "Torch" from party inventory' })).not.toBeInTheDocument();
   });
 });

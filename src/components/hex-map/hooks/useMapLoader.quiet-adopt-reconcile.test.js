@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-27
+// @maintained-by-ai 2026-12-12
 /*
  * useMapLoader — quiet-adopt stale-bytes window (backlog 2026-10-27-M).
  *
@@ -87,6 +87,7 @@ const createMapData = (travelState) => ({
     pois: [],
     gridSize: 10,
     hexCols: hexColsForSquare(10),
+    miPerHex: 6,
     zoom: 3,
     panX: SETTLED_PAN.x,
     panY: SETTLED_PAN.y,
@@ -165,16 +166,13 @@ describe('useMapLoader — quiet-adopt reconcile-at-adopt (store trip vs stale f
         expect(result.current.travelStateRef.current).toEqual(storeTripBytes());
 
         // The dirty-gate (baseline = disk bytes) flushes exactly ONE PUT,
-        // already carrying the reconciled trip — no pre-reconcile window.
+        // already carrying the reconciled trip — the count + exact bytes
+        // together rule out any pre-reconcile window re-publishing the stale
+        // trip-A bytes.
         await settleAutosave();
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
         expect(mapsService.saveMapData).toHaveBeenCalledWith(
             CAMPAIGN, MAP, expect.objectContaining({ travelState: storeTripBytes() }));
-
-        // Belt-and-braces: no save call ever carried the stale trip-A bytes.
-        for (const call of mapsService.saveMapData.mock.calls) {
-            expect(call[2].travelState).not.toEqual(FILE_TRIP);
-        }
     });
 
     it('stays byte-silent when the file trip equals the store trip (quiet resume)', async () => {
@@ -196,21 +194,20 @@ describe('useMapLoader — quiet-adopt reconcile-at-adopt (store trip vs stale f
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
     });
 
-    it('adopts the file trip untouched when the store speaks no live trip (adoption lane)', async () => {
-        // travel-mode key absent entirely — file is the resume source.
+    // Both shapes of store silence take the SAME readStoreTripSnapshot null
+    // branch (key absent / confirmed inactive), so one parameterized test
+    // pins the pure file-adoption lane.
+    it.each([
+        ['the travel-mode key is absent entirely', () => {}],
+        ['the store declares a confirmed inactive byte', () => seedStore({ 'travel-mode': 'inactive' })],
+    ])('adopts the file trip untouched when the store speaks no live trip (%s)', async (_label, seed) => {
+        seed();
         const result = await renderLoadedMap(FILE_TRIP);
 
+        // The file is the legitimate resume source: ref takes the file bytes,
+        // the resumed flag arms the toggle-adoption lane, zero saves.
         expect(result.current.travelStateRef.current).toEqual(FILE_TRIP);
         expect(result.current.resumedTripRef.current).toBe(true);
-        await settleAutosave();
-        expect(mapsService.saveMapData).not.toHaveBeenCalled();
-    });
-
-    it('adopts the file trip untouched over a CONFIRMED inactive store byte', async () => {
-        seedStore({ 'travel-mode': 'inactive' });
-        const result = await renderLoadedMap(FILE_TRIP);
-
-        expect(result.current.travelStateRef.current).toEqual(FILE_TRIP);
         await settleAutosave();
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
     });

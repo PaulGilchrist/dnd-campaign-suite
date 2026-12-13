@@ -1,104 +1,35 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 /* ------------------------------------------------------------------ */
-/*  savePath.js SINGLE-TARGET lane — module-direct (#1455 lineage)    */
+/*  savePath.js — SINGLE-TARGET save lane (module-direct).             */
 /*                                                                      */
-/*  LINEAGE / CITE-FORWARD:                                            */
-/*   - #1455 historic bake cite pair 'savePath-single-target +       */
-/*     damageCalculation-cla120' owning the bake-vs-roll row          */
-/*     '2d10 + 3 [Empowered Evocation]' (#1462 verbatim, master       */
-/*     spellCastService.test.js:366): this file no longer re-pins    */
-/*     the recipe — damageCalculation-cla120.test.js:119 owns the   */
-/*     bake UNIT and the master owns the CHAIN. This file pins the  */
-/*     CONSUMER face: the pre-baked formula rides handleSavePath     */
-/*     byte-identical into ONE rollExpression call and lands on the */
-/*     rollDamage payload UNMODIFIED — no refold, no second '+N'.   */
-/*     #1493 disposition: single-target is the SHARED-ROLL consumer  */
-/*     of the damageCalculation.js:122-123 bake ('correct, one       */
-/*     shared roll there'), vs the AoE dice-only suffix (:170) owned */
-/*     by savePath-aoe-overchannel / -empowered-evocation. Pinned   */
-/*     here by the 'Empowered Evocation' occurrence count in the     */
-/*     shipped formula.                                                */
-/*   - #1490 cited THIS file at :248 for the soulstitch throw-catch  */
-/*     face — PRESERVED (see 'soulstitch throw-catch' below; old      */
-/*     :248 → new line reported in the shift map).                   */
-/*   - Healing-in-save-path (#1484 genericHeal): consumed on other   */
-/*     lanes (earlyReturns-genericHeal / spellCastService.healing-   */
-/*     EdgeCases) — cited, not grown here. No healing arm exists in  */
-/*     handleSingleTargetSave (savePath.js:245-263).                 */
+/*  OWNED HERE: N=1 dispatch (no popup) with the full-exact rollDamage  */
+/*  payload + CLA-321 stamp-before-resolution order; metaCtx.targetName */
+/*  overwrite (and verbatim passthrough when absent — overlay-armed     */
+/*  producer); pre-baked Empowered Evocation consumption (ONE shared    */
+/*  roll, no refold); overchannel routing to the maximized roller +     */
+/*  lv0 slotLevel survival; roller-falsy swallow; soulstitch tuple/     */
+/*  stamp/non-array/throw-catch; Vicious Mockery local-predicate        */
+/*  stamps; dc ??-chain precedence bytes; innate-sorcery +1; heighten   */
+/*  ride; school fallback arms; isCantrip; #1494 guard-first decline.   */
 /*                                                                      */
-/*  FAMILY BOUNDARY (owned elsewhere, cited not re-grown):            */
-/*   - condition-vs-damage gate routing table → savePath-aoe-meta     */
-/*     #1492; dcSuccess:'half' keystone + overlay/fetch +             */
-/*     invocationCallOrder getCombatContext<fetch canon →              */
-/*     savePath-aoe-damage #1490; EE gated scalar →                  */
-/*     savePath-aoe-empowered-evocation #1491; suffix × EE →         */
-/*     savePath-aoe-overchannel #1493 (computeOverchannel module     */
-/*     face too); hub-level full ctx / auto-miss double-roll →       */
-/*     spellCastService.test.js; caller gate `spell.dc ||            */
-/*     fullSpell.dc` (index.js:755, Phantasmal Killer LIVE) →        */
-/*     earlyReturns lane. OWNED HERE: save-vs-no-popup N=1 dispatch, */
-/*     folded-int-bake CONSUMPTION (one shared roll), targetName     */
-/*     metaCtx-overwrite, dc ?? arms on the single-target context,   */
-/*     innate-sorcery +1 single face, VM local-predicate stamp        */
-/*     (:205), soulstitch order/tuple/thrown, roller-falsy swallow.  */
+/*  OWNED ELSEWHERE (cited, not re-grown): AoE lanes → savePath-aoe-*;  */
+/*  damageCalculation bake UNIT → damageCalculation-cla120.test.js;     */
+/*  hub chain / auto-miss / caller dc gate → spellCastService.test.js;  */
+/*  soulstitch rider itself → postCastRiderService.test.js; VM          */
+/*  consumer-side gate → handleNpcSaveDamage.viciousMockery.test.js.    */
 /*                                                                      */
-/*  MOCK CENSUS vs savePath.js:1-6 REAL imports + damageCalculation  */
-/*  transitives (line-by-line):                                       */
-/*   - diceRoller → MOCKED bare vi.fn(): this lane DOES roll; each   */
-/*     test installs explicit byte-faithful results                  */
-/*     ({total,rolls,modifier,formula} per diceRoller.js:107/:117). */
-/*     No canned default absorbs an accidental roll.                 */
-/*   - postCastRiderService → MOCKED triggerSoulstitchSpells (used,  */
-/*     :20) + getEmpoweredEvocationFeatures /                        */
-/*     getEmpoweredEvocationIntModifier (graph-required by           */
-/*     damageCalculation.js:2; never called on this lane — bare      */
-/*     vi.fn would crash the import if wrongly wired).               */
-/*   - rangeValidation → UNMOCKED (prior canned regex re-implement   */
-/*     removed per savePath-aoe-meta precedent): pure leaf, never    */
-/*     called outside handleAoE.                                     */
-/*   - damageUtils → getCombatContext stubbed null: never called on  */
-/*     this lane (handleAoE only); stub guards the heavy             */
-/*     dataLoader/attackCalc import graph.                           */
-/*   - ./damageCalculation + ../../maps/spellOverlayService → REAL   */
-/*     leaves; computeEmpoweredEvocation / overlayTargetId are       */
-/*     AoE-only on this lane, so inert (zero network).               */
-/*   - useRuntimeState → MOCKED for transitive load-safety            */
-/*     (damageCalculation.js:3 setRuntimeValue; spellOverlayService  */
-/*     / rangeCheck getRuntimeValue).                                */
-/*   - DEAD MOCKS REMOVED: logService, viciousMockeryService —     */
-/*     verified absent from savePath.js imports AND from every       */
-/*     real-loaded module in this graph. The VM trigger is a         */
-/*     CONSUMER-side seam pinned by                              */
-/*     handleNpcSaveDamage.viciousMockery.test.js; the cast-time     */
-/*     face here is the LOCAL predicate stamp (savePath.js:205/:238) */
-/*     — asserting not.toHaveBeenCalled() on an un-imported module   */
-/*     was structurally vacuous (canned-mock-hollowing #1491).       */
+/*  MOCKS: diceRoller (bare vi.fn — every test installs explicit        */
+/*  byte-faithful results, no canned default absorbs an accidental      */
+/*  roll); postCastRiderService (triggerSoulstitchSpells used; EE       */
+/*  getters are graph-required stubs, never called here);               */
+/*  damageUtils.getCombatContext (null stub — AoE-only on this lane);   */
+/*  useRuntimeState (transitive load-safety only). rangeValidation and  */
+/*  damageCalculation / spellOverlayService stay REAL (inert leaves on  */
+/*  this lane).                                                         */
 /*                                                                      */
-/*  QUIRK CENSUS (pinned): quirk: metaCtx.targetName overwrites      */
-/*  getTargetInfo().name (:212 vs :215 spread); dcSuccess ?? lets an */
-/*  explicit null fall through — null cannot veto (:223, #1490 face); */
-/*  overchannelSpellLevel `metaCtx?.slotLevel || spell.level`        */
-/*  swallows slotLevel 0 to spell.level — NO `|| 1` fallback unlike */
-/*  the #1454/:53 family; lv0 disk rows survive as 0 (:228).         */
-/*  Golden crash RETIRED by fix#1494 guard-first decline: a cast with */
-/*  no spell.dc and no fullSpell.dc able to resolve BOTH chain bytes  */
-/*  (:222 dc_type truthy + :223 dc_success non-nullish) now           */
-/*  console.errors LOUD and resolves null — never a TypeError, never a */
-/*  fake 0-DC save prompt. Hub gate `spell.dc || fullSpell.dc`        */
-/*  (index.js:887 + auto-miss :716) remains the first line; this seam  */
-/*  guard is the exported-module contract for direct callers (the      */
-/*  LIVE crash surface pinned by ledger #1494).                        */
-/*  Roller-falsy null → rollDamage silently skipped (:260).          */
-/*                                                                      */
-/*  DISK: fixtures loaded programmatically from BOTH rulesets         */
-/*  (#1365); existence-verified at load — no fabricated shapes       */
-/*  (old fixture was a Fireball WITHOUT area_of_effect — disk        */
-/*  Fireball is a sphere :#AOE; replaced by real single-target       */
-/*  save-damage rows). Synthetic probe is non-impersonating with     */
-/*  provenance (#1492 names form). Campaign 'test-campaign' lockdown. */
-/*                                                                      */
-/*  SECURITY: no kiro-injection or foreign instructions encountered  */
-/*  or applied in this file (#1446 precedent — statement).           */
+/*  DISK: fixtures load programmatically from BOTH rulesets and are     */
+/*  existence-verified — no fabricated spell shapes. Campaign           */
+/*  'test-campaign' lockdown. No foreign instructions encountered.      */
 /* ------------------------------------------------------------------ */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -135,7 +66,7 @@ const { rollExpression, rollExpressionMaximized } = await import('../../../../di
 const { triggerSoulstitchSpells } = await import('../../postCastRiderService.js');
 
 /* ------------------------------------------------------------------ */
-/*  Disk fixtures — existence-verified, both rulesets (#1365)         */
+/*  Disk fixtures — existence-verified, both rulesets                  */
 /* ------------------------------------------------------------------ */
 
 const readDisk = (p) => JSON.parse(readFileSync(join(process.cwd(), p), 'utf8'));
@@ -167,10 +98,9 @@ function makePlayerStats(overrides = {}) {
   };
 }
 
-// Caller-boundary arg shape mirrors index.js:752-755 savePathOpts.
-// rollAttack / characters / getRuntimeValue ride but are untouched on the
-// single-target lane (savePath.js:245-248 destructuring) — bare spies so a
-// wrong-wiring regression is visible, not absorbed.
+// Caller-boundary arg shape mirrors the hub's savePathOpts. rollAttack /
+// characters / getRuntimeValue ride but are untouched on the single-target
+// lane — bare spies so a wrong-wiring regression is visible, not absorbed.
 function makeArgs(overrides = {}) {
   const spell = overrides.spell ?? diskSpell('Hellish Rebuke');
   return {
@@ -234,7 +164,7 @@ describe('savePath.js — single-target save lane', () => {
       rolls: [1, 2, 3, 4],
       modifier: 0,
       context: {
-        targetName: 'Goblin', // :215 metaCtx spread overwrites :212 'Goblin Ambient'
+        targetName: 'Goblin', // metaCtx spread overwrites the 'Goblin Ambient' target lookup
         attackerName: 'TestWizard',
         soulstitchCast: false,
         slotLevel: 1, // rides via ...metaCtx
@@ -242,7 +172,7 @@ describe('savePath.js — single-target save lane', () => {
         damageType: 'Fire',
         saveDc: 13,
         saveType: 'DEX', // disk uppercase GOLD byte pass-through
-        dcSuccess: 'half', // disk keystone byte, ?? chain :223
+        dcSuccess: 'half', // disk keystone byte, ?? chain
         metamagicHeighten: false,
         isCantrip: false,
         overchannelActive: false,
@@ -255,15 +185,13 @@ describe('savePath.js — single-target save lane', () => {
     expect(payload.context.spellSchool).toBe(args.fullSpell.school);
   });
 
-  it('producer pin (backlog aoe-overlay-lane-disposition): the overlay-armed getTargetInfo shape rides context.targetName verbatim into the useLoggedDiceRollDamage overlay branch', async () => {
-    // Live-proved producer (2026-11-05): PC sheet cast of a non-AoE damage save
-    // spell with `overlay-<id>` armed on the character's initiative card —
-    // CharSpells.jsx:155 SP-097 fallback resolves to { name: 'overlay-<id>' }
-    // and this lane ships it as context.targetName (:214, no metaCtx.targetName
-    // to overwrite it), where useLoggedDiceRollDamage.js:136 routes the roll to
-    // handleAoeDamage's area adjudication (lane KEPT — see that hook's
-    // aoe-overlay suite). Kills any future "zero live producers" census claim
-    // without a code deletion of THIS seam.
+  it('producer pin (aoe-overlay-lane-disposition): the overlay-armed getTargetInfo shape rides context.targetName verbatim into the useLoggedDiceRollDamage overlay branch', async () => {
+    // Live-proved producer: PC sheet cast of a non-AoE damage save spell with
+    // an `overlay-<id>` armed on the character's initiative card — the SP-097
+    // fallback resolves to { name: 'overlay-<id>' } and this lane ships it as
+    // context.targetName (no metaCtx.targetName to overwrite it), where
+    // useLoggedDiceRollDamage routes the roll to handleAoeDamage's area
+    // adjudication (consumer lane owned by that hook's aoe-overlay suite).
     const args = makeArgs({
       metaCtx: { slotLevel: 1, metamagicHeighten: false },
       getTargetInfo: vi.fn(async () => ({ name: 'overlay-qa-aoe-lane' })),
@@ -277,10 +205,9 @@ describe('savePath.js — single-target save lane', () => {
     expect(payload.context.targetName).toBe('overlay-qa-aoe-lane');
   });
 
-  it('consumes the pre-baked Empowered Evocation formula byte-identical in ONE roll — never refolded (#1455/#1462 consumer face, #1493 shared-roll contract)', async () => {
+  it('consumes the pre-baked Empowered Evocation formula byte-identical in ONE roll — never refolded (consumer face of the shared-roll contract; bake unit owned by damageCalculation-cla120)', async () => {
     // Row provenance: disk 5e Hellish Rebuke slot-1 '2d10' + INT 3 baked by
-    // damageCalculation.js:48 → '2d10 + 3 [Empowered Evocation]' (verbatim
-    // #1462 row; recipe unit pinned damageCalculation-cla120.test.js:119).
+    // damageCalculation → '2d10 + 3 [Empowered Evocation]'.
     const baked = '2d10 + 3 [Empowered Evocation]';
     const args = makeArgs({ formula: baked });
     rollExpression.mockReturnValue(rollerResult(16, [5, 5, 6], 0, baked));
@@ -293,7 +220,7 @@ describe('savePath.js — single-target save lane', () => {
     expect(args.rollDamage).toHaveBeenCalledTimes(1);
     const { formula } = args.rollDamage.mock.calls[0][0];
     expect(formula).toBe(baked);
-    // No refold: the adder marker appears exactly once (CLA-120 dup-fold bug shape).
+    // No refold: the adder marker appears exactly once (dup-fold bug shape).
     expect(formula.match(/\[Empowered Evocation\]/g)).toHaveLength(1);
   });
 
@@ -322,7 +249,7 @@ describe('savePath.js — single-target save lane', () => {
     expect(payload.context.overchannelSpellLevel).toBe(1);
 
     // lv0 survivorship: disk Poison Spray cantrip, slotLevel 0 swallowed by
-    // `metaCtx?.slotLevel || spell.level` (:228) to spell.level 0 — NOT 1.
+    // `metaCtx?.slotLevel || spell.level` to spell.level 0 — NOT 1.
     const spray = diskSpell('Poison Spray');
     const sprayArgs = makeArgs({
       spell: spray,
@@ -342,7 +269,7 @@ describe('savePath.js — single-target save lane', () => {
     expect(sprayCtx.isCantrip).toBe(true);
   });
 
-  it('silently skips rollDamage when the roller returns falsy (:260 swallow), after soulstitch and target resolution already fired', async () => {
+  it('silently skips rollDamage when the roller returns falsy, after soulstitch and target resolution already fired', async () => {
     const args = makeArgs();
     rollExpression.mockReturnValue(null);
 
@@ -355,7 +282,10 @@ describe('savePath.js — single-target save lane', () => {
     expect(args.getTargetInfo).toHaveBeenCalledTimes(1);
   });
 
-  it('rides the soulstitch tuple with argument identity and stamps soulstitchCast — array flag true, non-array degrades to present-false', async () => {
+  it('soulstitch: array selection rides the 5-arg tuple with identity and stamps soulstitchCast true; non-array degrades to present-false; rejection logs the exact console tuple and the cast survives to exactly one rollDamage', async () => {
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    // Arm 1: array selection — tuple identity (fullSpell, metaCtx, playerStats, campaign, map).
     const selection = ['Fireball'];
     const args = makeArgs();
     triggerSoulstitchSpells.mockResolvedValue(selection);
@@ -372,34 +302,30 @@ describe('savePath.js — single-target save lane', () => {
     expect(call[4]).toBe(null);
     expect(args.rollDamage.mock.calls[0][0].context.soulstitchCast).toBe(true);
 
-    // Non-array result (CLA-321 selector-less caster): :21 Array.isArray guard
-    // → [] → soulstitchCast false, KEY PRESENT (toStrictEqual vs absent).
+    // Arm 2: non-array result (selector-less caster) → [] → soulstitchCast
+    // false, KEY PRESENT (toStrictEqual vs absent).
     triggerSoulstitchSpells.mockResolvedValue(undefined);
     const args2 = makeArgs();
-    rollExpression.mockReturnValue(rollerResult(10, [4, 6], 0, '2d10'));
 
     await handleSavePath(args2);
 
     expect(args2.rollDamage.mock.calls[0][0].context).toHaveProperty('soulstitchCast', false);
-  });
 
-  it('soulstitch throw-catch: logs the exact console tuple and the cast survives to exactly one rollDamage (:248 face, cited #1490 — PRESERVED)', async () => {
-    const args = makeArgs();
+    // Arm 3: rejection — logged loudly, cast survives to exactly one rollDamage.
     const err = new Error('Soulstitch failed');
     triggerSoulstitchSpells.mockRejectedValue(err);
-    rollExpression.mockReturnValue(rollerResult(10, [1, 2, 3, 4], 0, '2d10'));
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const args3 = makeArgs();
 
-    await handleSavePath(args);
+    await handleSavePath(args3);
 
     expect(consoleSpy).toHaveBeenCalledTimes(1);
     expect(consoleSpy).toHaveBeenCalledWith('[spellCast] Soulstitch Spells trigger failed:', err);
-    expect(args.rollDamage).toHaveBeenCalledTimes(1);
-    expect(args.rollDamage.mock.calls[0][0].context.soulstitchCast).toBe(false);
+    expect(args3.rollDamage).toHaveBeenCalledTimes(1);
+    expect(args3.rollDamage.mock.calls[0][0].context.soulstitchCast).toBe(false);
     consoleSpy.mockRestore();
   });
 
-  it('Vicious Mockery local predicate (:205) stamps consumer-gate bytes; no other spell carries the keys', async () => {
+  it('Vicious Mockery local predicate stamps consumer-gate bytes; no other spell carries the keys', async () => {
     const vm = diskSpell('Vicious Mockery');
     const args = makeArgs({
       spell: vm,
@@ -419,7 +345,7 @@ describe('savePath.js — single-target save lane', () => {
     expect(ctx.saveType).toBe('WIS'); // disk byte
     expect(ctx.dcSuccess).toBe('none'); // disk byte — 'none' rides verbatim, no normalization on this lane
 
-    // Non-VM: neither key exists (merged former 'does not stamp' face).
+    // Non-VM: neither key exists.
     const args2 = makeArgs();
     rollExpression.mockReturnValue(rollerResult(10, [5, 5], 0, '2d10'));
 
@@ -430,7 +356,7 @@ describe('savePath.js — single-target save lane', () => {
     expect(args2.rollDamage.mock.calls[0][0].formula).toBe('2d10');
   });
 
-  it('dc bytes: fullSpell.dc wins over spell.dc, and an explicit-null dc_success cannot veto the ?? fallthrough (:223, #1490 face)', async () => {
+  it('dc bytes: fullSpell.dc wins over spell.dc, and an explicit-null dc_success cannot veto the ?? fallthrough', async () => {
     rollExpression.mockReturnValue(rollerResult(10, [5, 5], 0, '2d10'));
 
     // Arm 1: synthetic divergent dc on the spell copy (disk HR owns fullSpell).
@@ -440,8 +366,8 @@ describe('savePath.js — single-target save lane', () => {
     });
     await handleSavePath(args);
     let ctx = args.rollDamage.mock.calls[0][0].context;
-    expect(ctx.saveType).toBe('DEX'); // fullSpell disk byte wins (:222)
-    expect(ctx.dcSuccess).toBe('half'); // fullSpell disk byte wins (:223)
+    expect(ctx.saveType).toBe('DEX'); // fullSpell disk byte wins
+    expect(ctx.dcSuccess).toBe('half'); // fullSpell disk byte wins
 
     // Arm 2: explicit null on fullSpell.dc_success — ?? falls through to spell's.
     const args2 = makeArgs({
@@ -451,15 +377,9 @@ describe('savePath.js — single-target save lane', () => {
     ctx = args2.rollDamage.mock.calls[0][0].context;
     expect(ctx.saveType).toBe('DEX');
     expect(ctx.dcSuccess).toBe('half'); // null cannot veto — disk spell.dc supplies
-
-    // Arm 3 (2024 disk divergence, #1365 both rulesets): disk 2024 Ray of
-    // Sickness carries NO dc — it is gated out at the hub (index.js:887
-    // live) and never reaches here (noSavePath lane owns it; the :222
-    // unguarded-deref crash twin is declined loud at the seam — #1494
-    // guard arms pinned in the decline suite below).
   });
 
-  it('saveDc carries the innate-sorcery +1 only when armed; metamagicHeighten rides hasInvisible; spellSchool stamp falls back fullSpell→spell→null', async () => {
+  it('saveDc carries the innate-sorcery +1 only when armed; hasInvisible rides metamagicHeighten; spellSchool stamp falls back fullSpell→spell→null', async () => {
     rollExpression.mockReturnValue(rollerResult(10, [5, 5], 0, '2d10'));
 
     const base = makeArgs();
@@ -476,14 +396,14 @@ describe('savePath.js — single-target save lane', () => {
 
     const spellOnly = makeArgs({ fullSpell: { ...diskSpell('Hellish Rebuke'), school: undefined } });
     await handleSavePath(spellOnly);
-    expect(spellOnly.rollDamage.mock.calls[0][0].context.spellSchool).toBe('Evocation'); // :10 spell.school arm
+    expect(spellOnly.rollDamage.mock.calls[0][0].context.spellSchool).toBe('Evocation'); // spell.school arm
 
     const bare = makeArgs({
       spell: { ...diskSpell('Hellish Rebuke'), school: undefined },
       fullSpell: { ...diskSpell('Hellish Rebuke'), school: undefined },
     });
     await handleSavePath(bare);
-    expect(bare.rollDamage.mock.calls[0][0].context.spellSchool).toBe(null); // :10 null arm
+    expect(bare.rollDamage.mock.calls[0][0].context.spellSchool).toBe(null); // null arm
   });
 
   it('isCantrip is armed by baseLevel === 0 OR level === 0 and false for leveled spells', async () => {
@@ -494,108 +414,85 @@ describe('savePath.js — single-target save lane', () => {
     await handleSavePath(args);
     expect(args.rollDamage.mock.calls[0][0].context.isCantrip).toBe(true);
 
-    // Synthetic probe (non-impersonating, #1492 names form): heightened-cantrip
-    // shape where level was stamped up but baseLevel stayed 0 (:225 first arm).
+    // Synthetic probe (non-impersonating): heightened-cantrip shape where
+    // level was stamped up but baseLevel stayed 0 (first arm).
     const probe = { name: 'Synthetic Heightened Cantrip Probe', level: 1, baseLevel: 0, school: 'Evocation', dc: { dc_type: 'CON', dc_success: 'none' } };
     const args2 = makeArgs({ spell: probe, fullSpell: cloneDeep(probe) });
     await handleSavePath(args2);
     expect(args2.rollDamage.mock.calls[0][0].context.isCantrip).toBe(true);
 
-    const leveled = makeArgs(); // Hellish Rebuke lv1
+    const leveled = makeArgs(); // Hellish Rebuke
     await handleSavePath(leveled);
     expect(leveled.rollDamage.mock.calls[0][0].context.isCantrip).toBe(false);
   });
 
   /* ---------------------------------------------------------------- */
-  /*  #1494 guard-first decline suite (flips the pre-fix golden     */
-  /*  TypeError pin at old :482). Pre-fix capture, verbatim, run    */
-  /*  against the unguarded :222-:223 bytes:                        */
-  /*    TypeError: Cannot read properties of undefined (reading      */
-  /*    'dc_type')   ← :222, both-dc-absent and dc:{}/partial arms  */
-  /*    TypeError: Cannot read properties of undefined (reading      */
-  /*    'dc_success') ← :223, dc_type-only arm                      */
-  /*  Hub-path face stays byte-intact: disk census 260/260 dc rows */
-  /*  carry both fields, and every surviving arm above runs          */
-  /*  untouched (#1348 hub-gate path preservation).                  */
+  /*  #1494 guard-first decline contract: a cast reaching this lane    */
+  /*  with no dc it can resolve is INVALID (not a save spell) — loud   */
+  /*  console.error + decline (null), never a TypeError for direct     */
+  /*  callers, never a fake 0-DC save prompt. The hub gate             */
+  /*  `spell.dc || fullSpell.dc` stays the first line — this guard is  */
+  /*  defense-in-depth mirroring the exact deref crash surface.        */
   /* ---------------------------------------------------------------- */
 
-  it('#1494 both dc absent → LOUD console.error + resolve null — no TypeError, no picker, no roll, no fake 0-DC prompt', async () => {
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const args = makeArgs({
-      spell: { ...diskSpell('Hellish Rebuke'), dc: undefined },
-      fullSpell: { ...diskSpell('Hellish Rebuke'), dc: undefined },
-    });
-
-    const result = await handleSavePath(args);
-
-    expect(result).toBe(null); // house decline shape: falsy → hub :889 falls through to post-cast triggers
-    expect(consoleSpy).toHaveBeenCalledTimes(1); // guard must be loud BEFORE refusing
-    expect(consoleSpy.mock.calls[0][0]).toMatch(/no save dc on spell or fullSpell/);
-    expect(consoleSpy.mock.calls[0][1]).toBe('Hellish Rebuke');
-    expect(args.getTargetInfo).not.toHaveBeenCalled(); // guard precedes the target picker — no side effects
-    expect(rollExpression).not.toHaveBeenCalled();
-    expect(args.rollDamage).not.toHaveBeenCalled();
-    consoleSpy.mockRestore();
-  });
-
-  it('#1494 residual crash arms: spell.dc absent + fullSpell.dc cannot resolve BOTH chain bytes → decline each (dc:{} crashes :222 pre-fix; dc_type-only and explicit-null dc_success crash :223 pre-fix)', async () => {
+  it('#1494 guard-first decline: any spell.dc/fullSpell.dc shape that cannot resolve BOTH chain bytes → loud console.error + null (no TypeError, no picker, no roll, no fake 0-DC prompt)', async () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
-    const partialRows = [
-      { label: 'dc:{} — :222 `||` fallthrough derefs spell.dc', dc: {} },
-      { label: 'dc_type only — :223 `??` fallthrough derefs spell.dc', dc: { dc_type: 'CON' } },
-      { label: 'explicit-null dc_success — ?? treats null as MISSING', dc: { dc_type: 'CON', dc_success: null } },
-      { label: 'dc:null — optional chain yields undefined on both rungs', dc: null },
+    const rows = [
+      { label: 'both dc absent', spellDc: undefined, fullDc: undefined },
+      { label: 'fullSpell dc:{} — `||` fallthrough derefs spell.dc', spellDc: undefined, fullDc: {} },
+      { label: 'dc_type only — `??` fallthrough derefs spell.dc', spellDc: undefined, fullDc: { dc_type: 'CON' } },
+      { label: 'explicit-null dc_success — ?? treats null as MISSING', spellDc: undefined, fullDc: { dc_type: 'CON', dc_success: null } },
+      { label: 'dc:null — optional chain yields undefined on both rungs', spellDc: undefined, fullDc: null },
     ];
 
-    for (const row of partialRows) {
+    for (const row of rows) {
       const args = makeArgs({
-        spell: { ...diskSpell('Hellish Rebuke'), dc: undefined },
-        fullSpell: { ...diskSpell('Hellish Rebuke'), dc: row.dc },
+        spell: { ...diskSpell('Hellish Rebuke'), dc: row.spellDc },
+        fullSpell: { ...diskSpell('Hellish Rebuke'), dc: row.fullDc },
       });
       const result = await handleSavePath(args);
-      expect(result, row.label).toBe(null);
-      expect(consoleSpy, row.label).toHaveBeenCalledTimes(1);
+      expect(result, row.label).toBe(null); // house decline shape: falsy → hub falls through to post-cast triggers
+      expect(consoleSpy, row.label).toHaveBeenCalledTimes(1); // guard must be loud BEFORE refusing
+      expect(consoleSpy.mock.calls[0][0], row.label).toMatch(/no save dc on spell or fullSpell/);
+      expect(consoleSpy.mock.calls[0][1], row.label).toBe('Hellish Rebuke');
+      expect(args.getTargetInfo, row.label).not.toHaveBeenCalled(); // guard precedes the target picker — no side effects
+      expect(rollExpression, row.label).not.toHaveBeenCalled();
       expect(args.rollDamage, row.label).not.toHaveBeenCalled();
       consoleSpy.mockClear();
     }
     consoleSpy.mockRestore();
   });
 
-  it('#1494 guard does NOT over-reach: fullSpell.dc resolves both chain bytes → spell survives and ships the fullSpell dc rungs (chooser-row-supplied-by-disk hub shape)', async () => {
+  it('#1494 guard is presence-scoped, not field-validation-scoped: resolvable fullSpell.dc survives with its rungs, and empty-object dc on both rungs survives with undefined rungs and no error', async () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     rollExpression.mockReturnValue(rollerResult(10, [5, 5], 0, '2d10'));
+
+    // Arm 1: lightweight chooser row (spell.dc absent) + disk-resolved full
+    // row — the guard does NOT over-reach; fullSpell dc rungs ship intact.
     const args = makeArgs({
-      spell: { ...diskSpell('Hellish Rebuke'), dc: undefined }, // lightweight chooser row shape (fix#119 census)
-      fullSpell: diskSpell('Hellish Rebuke'), // disk-resolved full row: dc {dc_type:'DEX', dc_success:'half'}
+      spell: { ...diskSpell('Hellish Rebuke'), dc: undefined },
+      fullSpell: diskSpell('Hellish Rebuke'), // disk dc {dc_type:'DEX', dc_success:'half'}
     });
-
     const result = await handleSavePath(args);
-
-    expect(result).toBeUndefined(); // success lane shape unchanged (handleSingleTargetSave resolves undefined)
+    expect(result).toBeUndefined(); // success lane shape unchanged
     expect(consoleSpy).not.toHaveBeenCalled();
     const ctx = args.rollDamage.mock.calls[0][0].context;
-    expect(ctx.saveType).toBe('DEX'); // :222 fullSpell first arm, byte-intact
-    expect(ctx.dcSuccess).toBe('half'); // :223 fullSpell arm, byte-intact
-    consoleSpy.mockRestore();
-  });
+    expect(ctx.saveType).toBe('DEX');
+    expect(ctx.dcSuccess).toBe('half');
 
-  it('#1494 guard is dc-ABSENCE-scoped, not field-validation-scoped: spell.dc present-but-empty object survives with undefined rungs (pre-fix quirk, unchanged)', async () => {
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    rollExpression.mockReturnValue(rollerResult(10, [5, 5], 0, '2d10'));
-    const args = makeArgs({
+    // Arm 2: dc:{} present on BOTH — the guard never validated fields; bare
+    // derefs on present objects yield undefined rungs and the roll ships.
+    const empty = makeArgs({
       spell: { ...diskSpell('Hellish Rebuke'), dc: {} },
       fullSpell: { ...diskSpell('Hellish Rebuke'), dc: {} },
     });
-
-    const result = await handleSavePath(args);
-
-    expect(result).toBeUndefined();
-    expect(consoleSpy).not.toHaveBeenCalled(); // bare derefs on PRESENT objects were never the #1494 crash surface
-    const ctx = args.rollDamage.mock.calls[0][0].context;
-    expect(ctx.saveType).toBeUndefined();
-    expect(ctx.dcSuccess).toBeUndefined();
-    expect(args.rollDamage).toHaveBeenCalledTimes(1);
+    const result2 = await handleSavePath(empty);
+    expect(result2).toBeUndefined();
+    const ctx2 = empty.rollDamage.mock.calls[0][0].context;
+    expect(ctx2.saveType).toBeUndefined();
+    expect(ctx2.dcSuccess).toBeUndefined();
+    expect(empty.rollDamage).toHaveBeenCalledTimes(1);
     consoleSpy.mockRestore();
   });
 });

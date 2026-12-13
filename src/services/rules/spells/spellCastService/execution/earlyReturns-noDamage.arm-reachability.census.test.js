@@ -1,94 +1,65 @@
-// @maintained-by-ai 2026-10-24
+// @maintained-by-ai 2026-12-12
 /* ------------------------------------------------------------------ */
-/*  fix#355(a)/(c) — noDamageTriggers ARM-REACHABILITY CENSUS +      */
-/*  healRidersRun STAMP-CHAIN AUDIT PINS (execution/index.js)        */
+/*  fix#355 audit remainder — the lanes ONLY this file owns:          */
 /*                                                                     */
-/*  Stamp discharged (ledger :1580 QUEUED-OWNER-LIVE fix#337S,        */
-/*  owner-pass fix#355): the reachability split the host comments      */
-/*  byte-admit (:317 Fear 'ABSENT from SERVICE_HANDLED_SPELLS',       */
-/*  :404 mass legs 'DEAD — both disk rows carry automation.type') is  */
-/*  adjudicated ARM BY ARM below on CURRENT bytes. Verdict: every     */
-/*  surviving arm is LIVE — arms for disk-absent names: ZERO (all 39   */
-/*  gate-names have >=1 real disk row; conjure volley is 2024-disk-   */
-/*  only, live there). arms live-but-wrong: ZERO (no silent-dud: the  */
-/*  regenerate-class dud of fix#132 needed a shield, present and        */
-/*  byte-integrity-scanned below; every :710-hijacked type resolves a  */
-/*  LIVE HANDLER_MAP handler — earlyReturns-generic.test.js:288 owns   */
-/*  the standing 43+77-row consumption census). arms live-correct:     */
-/*  ALL — pinned here per equivalence class (arm-pin = dispatch         */
-/*  reaches). DELETED arms (fix#296/#121(c)) stay dead: source-scan   */
-/*  census pin below flips red on resurrection.                        */
+/*  1. CLASS-S SHIELD ROUTING (fix#132 end-to-end): disk rows whose    */
+/*     name sits in SERVICE_HANDLED_SPELLS (the REAL gate's shield     */
+/*     set) are declined at the generic arm, keeping their dedicated   */
+/*     runNoDamagePath arm the live home — pinned here against a       */
+/*     BYTE-FAITHFUL replica of the real gate, because every sibling   */
+/*     mocks that gate away: earlyReturns-noDamage.test.js owns chain  */
+/*     positions/exact tuples/deleted-twin landmines with the generic  */
+/*     arm MOCKED-declined, and earlyReturns-generic.test.js owns the  */
+/*     REAL-gate consumed/declined disk census but never asserts arm   */
+/*     dispatch. This lane is the only end-to-end proof that a         */
+/*     shielded disk row (automation PRESENT, name shielded) reaches   */
+/*     its arm with zero generic consumption.                          */
 /*                                                                     */
-/*  ARM TABLE (current index.js bytes, disk facts from real both-      */
-/*  ruleset JSON rows, disk 331/393 rows):                            */
-/*   S=shielded (SERVICE_HANDLED_SPELLS -> :710 declines, arm is home)*/
-/*   D=disk automation.type ABSENT -> :710 declines, arm disk-home     */
-/*   H=disk automation.type -> :710 consumes disk bytes; arm =           */
-/*     lightweight :163 home ({name, level, baseLevel} free-cast shape) */
-/*   :314 Regenerate        S both (healing_start_of_turn, fix#132)    */
-/*   :325 Conjure Volley    D 2024-only (5e ABSENT disk — reported)    */
-/*   :326 See Invisibility  H both (temp_buff)   :327 FleshToStone H   */
-/*   :328 HoldMonster       D 5e / H 2024 (hold_monster)                */
-/*   :329 Banishment        D 5e / H 2024   :341 Maze D 5e / H 2024    */
-/*   :342 PowerWordStun     D both          :350 Slow H both            */
-/*   :351 Bane D both       :352 Bless D both                          */
-/*   :353 BeaconOfHope      H both (beacon_of_hope)                     */
-/*   :364 Suggestion        H both (suggestion; disk twin was :293,     */
-/*                          the LIVE name-gate survives per fix#296)    */
-/*   :365 Command           S+D (shield + auto ABSENT)                   */
-/*   :366 OttoDance         S (5e 'irresistible dance'/2024 otto's)     */
-/*   :367 ResilientSphere   S   :368 Blur S+D   :369 ExpRetreat S+D    */
-/*   :370 Friends           S+D  :371 CrownOfMadness S (2024-only disk) */
-/*   :372 AnimalFriendship  S+D  :373-:375 Dominate* S (5e monster H)  */
-/*   :376 RayOfEnfeebl.     S+D  :377 CompelledDuel D both              */
-/*   :378 Globe             H both  :379 Forcecage H both                */
-/*   :380 Silence           D both  :381 StinkingCloud D 2024 (5e row   */
-/*                          carries poison damage — damage-lane home)    */
-/*   :382 SleetStorm        D both  :383 FaerieFire D both              */
-/*   :384 Tashas           S (2024-only disk; 5e 'hideous laughter')    */
-/*   :385 Imprisonment      D 5e / H 2024   :386 Heroism H both         */
-/*   :387 HolyAura          H both  :388 Longstrider D both              */
-/*   :389 SpareTheDying     D 5e / H 2024   :390 EnhanceAbility H 2024 */
-/*  chain-2 (:398): :402 MassCureWounds D 5e -> flags healRidersRun:   */
-/*  'self' (massCureWoundsService.js:126 fires SELF only) / H 2024 via  */
-/*  :872; :414 FalseLife D both. DELETED legs stay deleted: Mass       */
-/*  Healing Word + Prayer of Healing (fix#121(c) — tripwired here AND   */
-/*  in earlyReturns-noDamage-healing.test.js:363-:371).                 */
+/*  2. REAL-PRODUCER HUB LANES: handleConjureVolley + handleSilence    */
+/*     execute REAL bytes through executeSpellCast (PARTIAL modal      */
+/*     mock keeps them real; every other early name stays a declined   */
+/*     mock — their REAL bytes belong to earlyReturns-modal.test.js).  */
+/*     The base chain mocks both producers, and                        */
+/*     modalSpells.silenceSize.test.js owns handleSilence's range/     */
+/*     size parsing unit-level only. Conjure Volley is 2024-disk-only  */
+/*     (the 5e absence is asserted as disk-drift honesty).             */
 /*                                                                     */
-/*  fix#355(c) STAMP-CHAIN AUDIT (ledger :1612 — the ONLY idempotency */
-/*  mechanism for generic-heal self/ally rider double-fire):            */
-/*  PRODUCER -> FLAG map, audited at bytes:                            */
-/*   runGenericHealPath fires PAIR (:594 self + :597 ally) -> 'pair'   */
-/*   massCureWoundsService.js:126 SELF-only -> 'self' (:402 arm; the   */
-/*    arm's bare handled:true is paired with the flag at :402)         */
-/*   massHealUtils.js:220 confirmFn SELF-only -> 'self' (:872, set     */
-/*    MASS_HEAL_CONFIRM_AUTOMATION_TYPES = mass_healing_word +          */
-/*    prayer_of_healing + mass_cure_wounds — EXACTLY the three          */
-/*    createMassHealHandler consumers, grep-census 2026-10-24)           */
-/*   mass_heal (Mass Heal) is DIFFERENT code: massHealHandler.js has   */
-/*    ZERO rider imports (byte-scanned below) -> flag correctly absent, */
-/*    merged block fires the pair ONCE — the set's exclusion is by     */
-/*    design, pinned. No other production rider call sites exist        */
-/*    (repo grep: postCastHealService consumers = host + the two cited) */
-/*  CONSUMER -> DEFER map (:647/:653): 'pair' defers both legs,        */
-/*  'self' defers self only, undefined defers nothing; threads through */
-/*  runPostCastTriggersMerged at :881/:890. VERDICT: chain INTACT —   */
-/*  zero missing wires, zero never-clearing flags (healRidersRun is    */
-/*  PER-CALL, never persisted — getRuntimeValue census below); no      */
-/*  host edit was lawful: editing a verified-intact sanctioned chain    */
-/*  would be fabrication. The lawful action is the pin.                  */
+/*  3. healRidersRun STAMP CHAIN (fix#355(c) verdict: chain INTACT —  */
+/*     the ONLY idempotency mechanism for generic-heal self/ally       */
+/*     rider double-fire), one cast per ownership class:               */
+/*       - generic heal (heal_at_slot_level gate) fires the PAIR       */
+/*         inside runGenericHealPath and flags 'pair' -> merged block  */
+/*         defers BOTH legs;                                           */
+/*       - Mass Cure Wounds 5e (auto ABSENT) rides the mass-chain      */
+/*         forwarder leg, which flags 'self' (its service owns the     */
+/*         SELF leg) -> merged block defers SELF only;                 */
+/*       - mass heals consumed at the generic arm inside               */
+/*         MASS_HEAL_CONFIRM_AUTOMATION_TYPES (mass_healing_word,      */
+/*         prayer_of_healing, mass_cure_wounds) are flagged 'self'     */
+/*         the same way;                                               */
+/*       - Mass Heal (mass_heal) is DIFFERENT code and correctly       */
+/*         UNFLAGGED: massHealHandler.js carries ZERO rider imports    */
+/*         (byte-proof below — the handler never runs in this lane     */
+/*         because executeHandler is mocked, so the scan is the only   */
+/*         possible proof the exclusion is by-design, not oversight);  */
+/*       - the flag is PER-CALL: asserted in each flagged cast that    */
+/*         healRidersRun is NEVER read from the runtime store.         */
+/*                                                                     */
+/*  Cross-file owners (do NOT re-own here): chain positions + exact    */
+/*     envelopes + deleted-twin landmines + lightweight-route arm      */
+/*     dispatch — earlyReturns-noDamage.test.js; heal-family arms +    */
+/*     lightweight heal rows — earlyReturns-noDamage-healing.test.js;  */
+/*     REAL-gate consumption census (every disk row both rulesets) —   */
+/*     earlyReturns-generic.test.js; gate truth table — triggerSpells  */
+/*     .test.js; handleSilence parsing — modalSpells.silenceSize.      */
+/*     test.js. SpellSaveDc arithmetic — spellStats.test.js.           */
 /*                                                                     */
 /*  Fixtures: REAL disk bytes both rulesets (#1455 fabrication ban);   */
-/*  lightweight envelopes mirror useActionSpellMetamagic.js:163          */
-/*  {name, level, baseLevel} VERBATIM shape; fetch stubbed to disk.    */
-/*  handleGenericAutomation runs as a BYTE-FAITHFUL replica of          */
-/*  triggerSpells.js :472-:488 (the REAL-gate census is owned by        */
-/*  earlyReturns-generic.test.js:288 — sole-owner #1350); its shield    */
-/*  set is integrity-scanned against the triggerSpells.js source here.  */
-/*  handleConjureVolley + handleSilence run REAL (closes the lane-      */
-/*  header REPORTED gap in earlyReturns-noDamage.test.js:66-:67 'no     */
-/*  lane executes REAL ... producer bytes'). Campaign: test-campaign.   */
-/*  NO-CLOCK: pure dispatch pins; zero timers.                          */
+/*  fetch stubbed to the same JSON. handleGenericAutomation runs as a  */
+/*  BYTE-FAITHFUL replica of the real triggerSpells.js gate (shield    */
+/*  set verbatim; the REAL set's behavior is owned by the generic      */
+/*  census's exact declined lists). Campaign: test-campaign.          */
+/*  NO-CLOCK: pure dispatch pins; zero timers.                         */
 /* ------------------------------------------------------------------ */
 
 import fs from 'node:fs';
@@ -102,12 +73,12 @@ import spells2024 from '../../../../../../public/data/2024/spells.json';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 /* ------------------------------------------------------------------ */
-/*  Mocks — complete factory block (spellStats.test.js :66-:262 form), */
-/*  with THREE deliberate deviations: combatData serves a real-shaped   */
-/*  summary for the REAL silence producer; ./modalSpells.js is PARTIAL  */
+/*  Mocks — complete factory block (spellStats.test.js form), with     */
+/*  THREE deliberate deviations: combatData serves a real-shaped       */
+/*  summary for the REAL silence producer; ./modalSpells.js is PARTIAL */
 /*  (conjure volley + silence REAL); ./triggerSpells.js is a BYTE-     */
-/*  FAITHFUL replica of the :472-:488 generic gate, everything else    */
-/*  counted decline.                                                     */
+/*  FAITHFUL replica of the real generic gate, everything else counted */
+/*  decline.                                                            */
 /* ------------------------------------------------------------------ */
 
 vi.mock('../../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -246,9 +217,10 @@ vi.mock('./modalSpells.js', async (importOriginal) => {
   };
 });
 
-// Byte-faithful replica of triggerSpells.js:472-:488 handleGenericAutomation
-// + the verbatim SERVICE_HANDLED_SPELLS literals (:42-:65, integrity-scanned
-// against the source file below). All other exports: counted decline.
+// Byte-faithful replica of the real handleGenericAutomation gate in
+// triggerSpells.js + the verbatim SERVICE_HANDLED_SPELLS set (the REAL
+// set's behavior is pinned by earlyReturns-generic.test.js's exact
+// consumed/declined disk census). All other exports: counted decline.
 const SERVICE_HANDLED_SPELLS = new Set([
   "otto's irresistible dance", 'irresistible dance',
   "otiluke's resilient sphere", 'resilient sphere',
@@ -260,11 +232,11 @@ const SERVICE_HANDLED_SPELLS = new Set([
   'dominate beast',
   'dominate monster',
   'dominate person',
-  "tasha's hideous laughter", 'hideous laughter',
+  "tasha's hideous laughter", // the bare-'hideous laughter' dual literal was RETIRED with the 5e disk-row rename (2026-11-19) — mirrored here
   'ray of enfeeblement',
   'hex',
   'command',
-  'regenerate', // fix#132 shield byte (ledger :1640 fix#211 family)
+  'regenerate', // fix#132 shield byte (ledger fix#211 family)
 ]);
 
 vi.mock('./triggerSpells.js', () => {
@@ -287,7 +259,7 @@ vi.mock('./triggerSpells.js', () => {
   ];
   const out = {};
   for (const n of names) out[n] = make();
-  // MIRRORS triggerSpells.js:472-:488 verbatim gate + envelope.
+  // MIRRORS the real handleGenericAutomation gate + envelope (triggerSpells.js).
   out.handleGenericAutomation = vi.fn(async ({ spell, executeHandler, playerStats, campaignName, mapName, characters, metaCtx }) => {
     const spellNameLower = (spell.name || '').toLowerCase();
     if (spell.automation?.type && !spell.automation?.effects?.fail && !spell.automation?.effects?.success && !SERVICE_HANDLED_SPELLS.has(spellNameLower)) {
@@ -345,15 +317,15 @@ const ts = await import('./triggerSpells.js');
 
 const CAMPAIGN = 'test-campaign'; // campaign lockdown
 
+// disk-drift honesty: diskRow throws when a name is absent from a ruleset
+// (e.g. Conjure Volley has NO 5e row) — the fixtures can never silently
+// fabricate a disk shape.
 function diskRow(name, year = '5e') {
   const arr = year === '2024' ? spells2024 : spells5e;
   const row = arr.find(s => s.name === name);
   if (!row) throw new Error(`disk drift: '${name}' missing from ${year} spells.json`);
   return cloneDeep(row);
 }
-
-// VERBATIM lightweight free-cast envelope shape (useActionSpellMetamagic.js:163).
-const lightweight = (name, level = 2) => ({ name, level, baseLevel: level === 0 ? 0 : level });
 
 function makeCaster() {
   return {
@@ -383,8 +355,8 @@ function services() {
   };
 }
 
-// :710 generic-consumption marker: the EXACT replica envelope shape
-// (triggerSpells.js:475-:480 key order) — early name-gated executeHandler
+// Generic-consumption marker: the EXACT replica envelope shape (the real
+// gate's 4-key action, key order) — early name-gated executeHandler
 // consumers (heroism-style, no metaCtx key) never match it.
 const genericDispatches = () => executeHandler.mock.calls.filter(([a]) =>
   a && Object.keys(a).join('|') === 'name|spell|automation|metaCtx');
@@ -422,54 +394,35 @@ beforeEach(() => {
 });
 
 /* ------------------------------------------------------------------ */
-/*  fix#355(a) — live-arm reachability pins, per equivalence class.  */
+/*  fix#355(a) — class S: the REAL gate's shield keeps shielded       */
+/*  disk bytes on the dedicated arm (fix#132 end-to-end).             */
 /* ------------------------------------------------------------------ */
 
-describe('fix#355(a) arm-reachability — class S: SERVICE_HANDLED_SPELLS shields route disk bytes to the ARM', () => {
-  it('Regenerate disk bytes BOTH rulesets (automation.type healing_start_of_turn, shielded at triggerSpells.js:64): the :314 arm fires once, :710 generic dispatch is ZERO — the fix#132 shield is the live home', async () => {
-    arm('handleRegenerate', { type: 'popup', payload: { note: 'regen' } });
-    for (const year of ['5e', '2024']) {
-      executeHandler.mockReset(); executeHandler.mockResolvedValue(undefined);
-      ts.handleRegenerate.mockClear();
-      const row = diskRow('Regenerate', year);
-      expect(row.automation?.type).toBe('healing_start_of_turn'); // shield premise
-      const result = await executeSpellCast(cloneDeep(row), { targetName: 'Goblin' }, services());
-      expect(ts.handleRegenerate, `${year} arm dispatch`).toHaveBeenCalledTimes(1);
-      expect(genericDispatches(), `${year} shielded name must NOT hit :710`).toHaveLength(0);
-      // passThrough transport: the consumed lane keeps its own visible payload
-      // (:712-era CLA-389 merge precedence, hasVisibleCastPayload).
-      expect(result).toEqual({ type: 'popup', payload: { note: 'regen' } });
-    }
-  });
+describe('fix#355(a) class S — SERVICE_HANDLED shield keeps disk bytes on the dedicated arm', () => {
+  // Every row carries automation.type on disk (the generic gate WOULD consume
+  // it) but the name is shielded, so the gate declines and the arm is the
+  // live home. The base chain pins arm dispatch with the gate MOCKED away;
+  // the generic census pins the REAL gate's declined lists without asserting
+  // arm dispatch — only this replica-gate lane proves the composition.
+  const SHIELDED_ROWS = [
+    { name: 'Regenerate', year: '5e', arm: 'handleRegenerate', auto: 'healing_start_of_turn' },
+    { name: 'Regenerate', year: '2024', arm: 'handleRegenerate', auto: 'healing_start_of_turn' },
+    { name: 'Irresistible Dance', year: '5e', arm: 'handleOttoDance', auto: 'ottos_dance' },
+    { name: "Otto's Irresistible Dance", year: '2024', arm: 'handleOttoDance', auto: 'ottos_dance' },
+  ];
 
-  it("Otto's Irresistible Dance 2024 shielded byte (auto ottos_dance) reaches the :366 arm while 5e 'Irresistible Dance' (auto ottos_dance, shielded) reaches it too — zero generic consumption either side", async () => {
-    arm('handleOttoDance');
-    const row24 = diskRow("Otto's Irresistible Dance", '2024');
-    expect(row24.automation?.type).toBe('ottos_dance');
-    await executeSpellCast(cloneDeep(row24), { targetName: 'Goblin' }, services());
-    expect(ts.handleOttoDance).toHaveBeenCalledTimes(1);
-    expect(genericDispatches()).toHaveLength(0);
-    ts.handleOttoDance.mockClear();
-    const row5 = diskRow('Irresistible Dance', '5e');
-    expect(row5.automation?.type).toBe('ottos_dance');
-    await executeSpellCast(cloneDeep(row5), { targetName: 'Goblin' }, services());
-    expect(ts.handleOttoDance).toHaveBeenCalledTimes(1);
-    expect(genericDispatches()).toHaveLength(0);
-  });
-
-  it('Command disk bytes (shielded AND auto-ABSENT — double-live D+S): :365 opens the commandChoice seam exactly once, :710 zero', async () => {
-    arm('handleCommand', { automationPopup: { type: 'modal', modalName: 'commandChoice', payload: {} } });
-    const row = diskRow('Command');
-    expect(row.automation?.type).toBeUndefined(); // D premise
-    const result = await executeSpellCast(cloneDeep(row), { targetName: 'Goblin' }, services());
-    expect(ts.handleCommand).toHaveBeenCalledTimes(1);
-    expect(genericDispatches()).toHaveLength(0);
-    expect(result?.automationPopup?.modalName).toBe('commandChoice'); // passThrough identity
+  it.each(SHIELDED_ROWS)('$name ($year): disk automation.type "$auto" + shielded name -> arm fires once, generic dispatch ZERO', async ({ name, year, arm: armKey, auto }) => {
+    arm(armKey);
+    const row = diskRow(name, year);
+    expect(row.automation?.type, 'shield premise: the row carries automation the unshielded gate would consume').toBe(auto);
+    await executeSpellCast(cloneDeep(row), { targetName: 'Goblin' }, services());
+    expect(ts[armKey], `${name} ${year} arm dispatch`).toHaveBeenCalledTimes(1);
+    expect(genericDispatches(), `${name} ${year} shielded name must NOT hit the generic gate`).toHaveLength(0);
   });
 });
 
-describe('fix#355(a) arm-reachability — class D: disk automation.type ABSENT -> arm is the disk-byte home', () => {
-  it('Conjure Volley REAL producer bytes (2024-disk-only, auto ABSENT): the :325 arm fires and its popup carries the VERBATIM disk description bytes — closing the REPORTED no-real-producer gap of earlyReturns-noDamage.test.js:66-:67', async () => {
+describe('fix#355(a) class D — REAL producer hub lanes: the hub executes the producer REAL bytes (the base chain mocks both)', () => {
+  it('Conjure Volley REAL producer bytes (2024-disk-only, auto ABSENT): the arm fires and its popup carries the VERBATIM disk description bytes — closing the base chain REPORTED no-real-producer gap (its Conjure Volley arm is a mock)', async () => {
     // disk-absence honesty: the 5e disk has NO Conjure Volley row (census
     // 2026-10-24: diskRow throws disk drift below) — arm is live 2024-disk.
     declineAll(); // REAL modalSpells producers run; every counted arm declines
@@ -489,7 +442,7 @@ describe('fix#355(a) arm-reachability — class D: disk automation.type ABSENT -
     });
   });
 
-  it('Silence REAL producer bytes (auto ABSENT BOTH rulesets): the :380 arm intercepts its disk range/aoe bytes and the chain CONSUMES — every downstream fallback (:426 healing-word, protection/curse/resistance chain) stays un-dispatched', async () => {
+  it('Silence REAL producer bytes (auto ABSENT BOTH rulesets): the arm intercepts its disk range/aoe bytes and the chain CONSUMES — every downstream fallback (healing-word fire, protection/curse/resistance chain) stays un-dispatched', async () => {
     declineAll();
     for (const year of ['5e', '2024']) {
       const row = diskRow('Silence', year);
@@ -498,122 +451,16 @@ describe('fix#355(a) arm-reachability — class D: disk automation.type ABSENT -
       ts.handleRemoveCurse.mockClear(); ts.handleResistance.mockClear();
       const result = await executeSpellCast(cloneDeep(row), { targetName: 'Goblin' }, services());
       expect(genericDispatches(), `${year}: nothing generic for auto-ABSENT`).toHaveLength(0);
-      // consumption proof: downstream of runNoDamagePath never runs (chain
-      // returned handled:true at :393 — REAL handleSilence produced the
+      // consumption proof: downstream of runNoDamagePath never runs (the chain
+      // returned handled at the Silence leg — REAL handleSilence produced the
       // silenceTargetSelection modal INTO the consumed value):
-      expect(triggerHealingWord, `${year}: consumed BEFORE the :426 healing-word fallback`).not.toHaveBeenCalled();
+      expect(triggerHealingWord, `${year}: consumed BEFORE the healing-word fallback`).not.toHaveBeenCalled();
       expect(ts.handleRemoveCurse).not.toHaveBeenCalled();
       expect(ts.handleResistance).not.toHaveBeenCalled();
       // The CLA-389 merge surfaces the REAL producer's picker modal as the
       // lane payload (hasVisibleCastPayload: value.modalName under automationPopup).
       expect(result?.automationPopup?.modalName, `${year}: REAL handleSilence picker survives the merge`).toBe('silenceTargetSelection');
     }
-  });
-
-  it('Power Word Stun (auto ABSENT both) + Compelled Duel (auto ABSENT both) reach :342/:377 once each with spellSaveDc threaded numeric (computeSpellStats always-numeric law #1473)', async () => {
-    arm('handlePowerWordStun');
-    await executeSpellCast(diskRow('Power Word Stun'), { targetName: 'Goblin' }, services());
-    expect(ts.handlePowerWordStun).toHaveBeenCalledTimes(1);
-    expect(ts.handlePowerWordStun.mock.calls[0][0].spellSaveDc).toBe(17); // 8+5+4
-    expect(genericDispatches()).toHaveLength(0);
-    arm('handleCompelledDuel');
-    await executeSpellCast(diskRow('Compelled Duel'), { targetName: 'Goblin' }, services());
-    expect(ts.handleCompelledDuel).toHaveBeenCalledTimes(1);
-    expect(genericDispatches()).toHaveLength(0);
-  });
-});
-
-describe('fix#355(a) arm-reachability — class H: automation-bearing disk bytes are CONSUMED at :710, the arm keeps the lightweight :163 lane', () => {
-  it('Slow / Beacon of Hope / Globe / Forcecage / Holy Aura / Heroism disk bytes (both rulesets where the row carries automation): :710 consumes EXACTLY once per cast, the dedicated arm is NEVER dispatched on disk bytes', async () => {
-    declineAll(); // arms decline; :710 replica consumes the automation bytes
-    const rows = [
-      ['Slow', '5e'], ['Slow', '2024'],
-      ['Beacon of Hope', '5e'], ['Beacon of Hope', '2024'],
-      ['Globe of Invulnerability', '5e'],
-      ['Forcecage', '5e'],
-      ['Holy Aura', '5e'], ['Holy Aura', '2024'],
-      ['Heroism', '5e'], ['Heroism', '2024'],
-    ];
-    for (const [name, year] of rows) {
-      declineAll();
-      executeHandler.mockClear();
-      ts.handleGenericAutomation.mockClear();
-      for (const k of ['handleSlow', 'handleBeaconOfHope', 'handleGlobeOfInvulnerability', 'handleForcecage', 'handleHolyAura', 'handleHeroism']) ts[k].mockClear();
-      const row = diskRow(name, year);
-      expect(row.automation?.type, `${name} ${year} premise`).toBeTruthy();
-      await executeSpellCast(cloneDeep(row), { targetName: 'Goblin' }, services());
-      const g = genericDispatches();
-      expect(g, `${name} ${year} consumed at :710`).toHaveLength(1);
-      expect(g[0][0].automation).toBe(g[0][0].spell.automation); // by-reference into the cast envelope
-      expect(g[0][0].automation).toEqual(row.automation); // disk bytes verbatim on the envelope
-      const armName = { Slow: 'handleSlow', 'Beacon of Hope': 'handleBeaconOfHope', 'Globe of Invulnerability': 'handleGlobeOfInvulnerability', Forcecage: 'handleForcecage', 'Holy Aura': 'handleHolyAura', Heroism: 'handleHeroism' }[name];
-      expect(ts[armName], `${armName} unreachable on disk bytes (${year})`).not.toHaveBeenCalled();
-    }
-  });
-
-  it('Suggestion disk bytes (auto suggestion both rulesets) are consumed at :710 — the :364 arm is lightweight-only (fix#296 disposition, lane-header :28-:33), while Hold Monster / Banishment / Maze / Enhance Ability / Spare the dying are LIVE arms on 5e (auto ABSENT) and CONSUMED on 2024 (auto present) — the mixed twin, split by bytes', async () => {
-    declineAll();
-    ts.handleSuggestion.mockClear();
-    await executeSpellCast(diskRow('Suggestion'), { targetName: 'Goblin' }, services());
-    expect(genericDispatches()).toHaveLength(1);
-    expect(ts.handleSuggestion).not.toHaveBeenCalled();
-
-    for (const [name, armKey] of [['Hold Monster', 'handleHoldMonster'], ['Hold Person', 'handleHoldMonster'], ['Banishment', 'handleBanishment'], ['Maze', 'handleMaze'], ['Enhance Ability', 'handleEnhanceAbility'], ['Spare the Dying', 'handleSpareTheDying']]) {
-      arm(armKey);
-      executeHandler.mockClear(); ts[armKey].mockClear();
-      await executeSpellCast(diskRow(name, '5e'), { targetName: 'Goblin' }, services());
-      expect(ts[armKey], `5e ${name}: auto ABSENT -> arm home`).toHaveBeenCalledTimes(1);
-      expect(genericDispatches(), `5e ${name}: nothing to hijack`).toHaveLength(0);
-      declineAll(); // consumed twin: the arm must NOT fire on the automation byte
-      executeHandler.mockClear(); ts[armKey].mockClear();
-      await executeSpellCast(diskRow(name, '2024'), { targetName: 'Goblin' }, services());
-      expect(genericDispatches(), `2024 ${name}: automation consumed at :710`).toHaveLength(1);
-      expect(ts[armKey], `2024 ${name}: arm unreachable on disk bytes`).not.toHaveBeenCalled();
-    }
-  });
-
-  it('lightweight :163 free-cast envelope (useActionSpellMetamagic.js:163 verbatim {name, level, baseLevel}) REACHES the H-class arms: automation-free envelope declines at :710 and the dedicated arm fires once — the split is split, not dead', async () => {
-    arm('handleSlow');
-    const slow = lightweight('Slow', 3);
-    await executeSpellCast(slow, { slotLevel: 3, targetName: 'Goblin' }, services());
-    expect(genericDispatches(), 'no automation on the envelope -> :710 declines').toHaveLength(0);
-    expect(ts.handleSlow).toHaveBeenCalledTimes(1);
-    expect(ts.handleSlow.mock.calls[0][0].spell).toBe(slow); // envelope identity
-    arm('handleHeroism');
-    const hero = lightweight('Heroism', 1);
-    await executeSpellCast(hero, { slotLevel: 1, targetName: 'Goblin' }, services());
-    expect(genericDispatches()).toHaveLength(0);
-    expect(ts.handleHeroism).toHaveBeenCalledTimes(1);
-    // disk lookup still ran (needsLookup: no aoe) but the CONSUMED flag key
-    // reads the ENVELOPE, not fullSpell — the lightweight lane is structural.
-  });
-});
-
-describe('fix#355(a) census — deleted arms stay dead (dead-arm-deletion-census-pin)', () => {
-  it('host source scan: NO dispatch of fix#296/#121(c)-deleted arms survives or resurrects (code bytes only; deletion comments may cite the names); the fix#132 shield + fix#121(b) flag-set + defer-flag gates are byte-integral', () => {
-    const host = fs.readFileSync(path.join(HERE, 'index.js'), 'utf8');
-    const code = host.split('\n').filter(l => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n');
-    // fix#296 deleted twins (:279-era Fear, :285-era Confusion, :288-era
-    // Hypnotic Pattern, :293-era Mass Suggestion) + fix#121(c) mass legs:
-    for (const dead of ['handleFear(', 'await handleConfusion(', 'await handleHypnoticPattern(', 'handleMassHealingWordTrigger', 'handlePrayerOfHealingTrigger']) {
-      expect(code, `deleted arm resurrected: ${dead}`).not.toContain(dead);
-    }
-    // early-modal imports are the EARLY homes only (Early-suffixed twins):
-    expect(code).toContain('handleConfusionEarly(');
-    expect(code).toContain('handleHypnoticPatternEarly(');
-    // fix#132 shield byte + fix#121(b) ownership machinery, verbatim:
-    const trig = fs.readFileSync(path.join(HERE, 'triggerSpells.js'), 'utf8');
-    expect(trig).toContain("'regenerate',");
-    for (const literal of ["otto's irresistible dance", "otiluke's resilient sphere", "'blur'", "'expeditious retreat'", "'friends'", "'crown of madness'", "'animal friendship'", "'dominate beast'", "'dominate monster'", "'dominate person'", "tasha's hideous laughter", "'ray of enfeeblement'", "'hex'", "'command'"]) {
-      expect(trig.includes(literal), `SERVICE_HANDLED_SPELLS literal drifted: ${literal}`).toBe(true);
-    }
-    // The bare-'hideous laughter' dual literal (fix#109 era) was RETIRED by the
-    // 5e spell-data completeness pass (2026-11-19): the 5e disk row migrated to
-    // the canonical "Tasha's Hideous Laughter", leaving no legacy bytes to shield.
-    expect(trig.includes("'hideous laughter'"), 'retired literal must stay retired').toBe(false);
-    expect(host).toContain("const MASS_HEAL_CONFIRM_AUTOMATION_TYPES = new Set(['mass_healing_word', 'prayer_of_healing', 'mass_cure_wounds']);");
-    expect(host).toContain("if (healRidersRun !== 'pair' && healRidersRun !== 'self') {");
-    expect(host).toContain("if (healRidersRun !== 'pair') {");
   });
 });
 
@@ -623,28 +470,32 @@ describe('fix#355(a) census — deleted arms stay dead (dead-arm-deletion-census
 /* ------------------------------------------------------------------ */
 
 describe('fix#355(c) healRidersRun stamp-chain — the ONLY idempotency mechanism, audited intact and now pinned', () => {
-  it('generic heal (Cure Wounds disk, auto ABSENT -> :419): runGenericHealPath fires the rider PAIR once and flags healRidersRun:"pair" — runPostCastTriggers defers BOTH legs (each rider: exactly ONE call total)', async () => {
+  const flagStoreReads = () => getRuntimeValue.mock.calls.map(c => c[1]);
+
+  it('generic heal (Cure Wounds disk, auto ABSENT -> heal_at_slot_level gate): runGenericHealPath fires the rider PAIR once and flags healRidersRun:"pair" — the merged block defers BOTH legs (each rider: exactly ONE call total); the flag is per-call, never read from the store', async () => {
     declineAll();
     const row = diskRow('Cure Wounds');
     expect(row.heal_at_slot_level).toBeTruthy();
     await executeSpellCast(cloneDeep(row), { slotLevel: 1, targetName: 'Goblin' }, services());
-    expect(triggerPostCastSelfHeals).toHaveBeenCalledTimes(1); // :594 producer only
-    expect(triggerPostCastAllyHeals).toHaveBeenCalledTimes(1); // :597 producer only
+    expect(triggerPostCastSelfHeals).toHaveBeenCalledTimes(1); // runGenericHealPath producer only
+    expect(triggerPostCastAllyHeals).toHaveBeenCalledTimes(1); // runGenericHealPath producer only
     expect(triggerWildMagicSurge).toHaveBeenCalledTimes(1);    // merged block still runs
+    expect(flagStoreReads(), 'the flag must never enter the runtime store').not.toContain('healRidersRun');
   });
 
-  it("Mass Cure Wounds 5e disk (auto ABSENT -> :402 forwarder arm): fires no rider at the host producer lane but flags healRidersRun:'self' (massCureWoundsService.js:126 owns the SELF leg) — merged block defers SELF, ALLY fires once", async () => {
+  it("Mass Cure Wounds 5e disk (auto ABSENT -> mass-chain forwarder leg): fires no rider at the host producer lane but flags healRidersRun:'self' (massCureWoundsService.js owns the SELF leg) — the merged block defers SELF, ALLY fires once; flag never persisted", async () => {
     const row = diskRow('Mass Cure Wounds', '5e');
-    expect(row.automation?.type).toBeUndefined(); // D premise (:710 cannot consume)
+    expect(row.automation?.type).toBeUndefined(); // D premise: the generic arm cannot consume it
     arm('handleMassCureWounds');
     await executeSpellCast(cloneDeep(row), { slotLevel: 5, targetName: 'Goblin' }, services());
     expect(ts.handleMassCureWounds).toHaveBeenCalledTimes(1);
-    expect(triggerPostCastSelfHeals).not.toHaveBeenCalled(); // deferred at :647
-    expect(triggerPostCastAllyHeals).toHaveBeenCalledTimes(1); // stays live at :653
+    expect(triggerPostCastSelfHeals).not.toHaveBeenCalled(); // deferred by the 'self' flag
+    expect(triggerPostCastAllyHeals).toHaveBeenCalledTimes(1); // ally leg ungated
     expect(triggerWildMagicSurge).toHaveBeenCalledTimes(1);
+    expect(flagStoreReads(), 'the flag must never enter the runtime store').not.toContain('healRidersRun');
   });
 
-  it("Mass Healing Word (auto mass_healing_word, both rulesets) and Mass Cure Wounds 2024 (auto mass_cure_wounds): :710 consumes and the :868 arm flags healRidersRun:'self' (massHealUtils.js:220 confirmFn owns the SELF rider) — merged block defers SELF, ALLY fires ONCE", async () => {
+  it("Mass Healing Word (auto mass_healing_word, both rulesets) and Mass Cure Wounds 2024 (auto mass_cure_wounds) + Prayer of Healing (auto prayer_of_healing): the generic arm consumes and flags healRidersRun:'self' for MASS_HEAL_CONFIRM_AUTOMATION_TYPES (massHealUtils confirmFn owns the SELF rider) — merged block defers SELF, ALLY fires ONCE", async () => {
     declineAll();
     for (const [name, year] of [['Mass Healing Word', '5e'], ['Mass Healing Word', '2024'], ['Mass Cure Wounds', '2024'], ['Prayer of Healing', '5e']]) {
       executeHandler.mockClear(); triggerPostCastSelfHeals.mockClear(); triggerPostCastAllyHeals.mockClear();
@@ -654,27 +505,18 @@ describe('fix#355(c) healRidersRun stamp-chain — the ONLY idempotency mechanis
       expect(genericDispatches(), `${name} ${year}`).toHaveLength(1);
       expect(triggerPostCastSelfHeals, `${name} ${year}: self rider deferred by the 'self' flag`).not.toHaveBeenCalled();
       expect(triggerPostCastAllyHeals, `${name} ${year}: ally leg stays live`).toHaveBeenCalledTimes(1);
+      expect(flagStoreReads(), `${name} ${year}: flag never persisted`).not.toContain('healRidersRun');
     }
   });
 
-  it('MASS HEAL (auto mass_heal) is DIFFERENT CODE and correctly UNFLAGGED: massHealHandler.js carries ZERO rider imports (byte-proof) — :710 consumes without a flag and the merged block fires the PAIR exactly once (one self + one ally), pinning the MASS_HEAL_CONFIRM_AUTOMATION_TYPES exclusion as by-design, not an oversight', async () => {
+  it('MASS HEAL (auto mass_heal) is DIFFERENT CODE and correctly UNFLAGGED: massHealHandler.js carries ZERO rider imports (byte-proof — the handler never runs in this lane, executeHandler is mocked, so the scan is the only possible proof) — the generic arm consumes without a flag and the merged block fires the PAIR exactly once (one self + one ally), pinning the MASS_HEAL_CONFIRM_AUTOMATION_TYPES exclusion as by-design, not an oversight', async () => {
     const handlerSrc = fs.readFileSync(path.resolve(HERE, '../../../../automation/handlers/healing/massHealHandler.js'), 'utf8');
     expect(handlerSrc).not.toContain('triggerPostCastSelfHeals');
     expect(handlerSrc).not.toContain('triggerPostCastAllyHeals');
     declineAll();
     await executeSpellCast(diskRow('Mass Heal'), { slotLevel: 9, targetName: 'Goblin' }, services());
     expect(genericDispatches()).toHaveLength(1);
-    expect(triggerPostCastSelfHeals).toHaveBeenCalledTimes(1); // ungated :649
-    expect(triggerPostCastAllyHeals).toHaveBeenCalledTimes(1); // ungated :654
-  });
-
-  it('the flag is PER-CALL, never persisted: executing the flagged pair-cast AND the flagged self-cast, getRuntimeValue is NEVER read under key healRidersRun (no store, no clock — audit verdict "chain intact, zero edits lawful" locked)', async () => {
-    declineAll();
-    await executeSpellCast(diskRow('Cure Wounds'), { slotLevel: 1, targetName: 'Goblin' }, services());
-    arm('handleMassCureWounds');
-    await executeSpellCast(diskRow('Mass Cure Wounds', '5e'), { slotLevel: 5, targetName: 'Goblin' }, services());
-    const reads = getRuntimeValue.mock.calls.map(c => c[1]);
-    expect(reads.includes('healRidersRun'), 'flag must never enter the runtime store').toBe(false);
-    expect(triggerPostCastSelfHeals.mock.calls.length).toBeGreaterThan(0); // the two casts really ran
+    expect(triggerPostCastSelfHeals).toHaveBeenCalledTimes(1); // ungated in the merged block
+    expect(triggerPostCastAllyHeals).toHaveBeenCalledTimes(1); // ungated in the merged block
   });
 });

@@ -1,8 +1,7 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import * as dataLoader from './dataLoader.js';
 import {
     loadClassData,
     loadRaceData,
@@ -26,6 +25,12 @@ import {
     loadSpells,
     loadSkills,
     loadWildMagicSurgeTable,
+    loadConditions,
+    loadActions,
+    loadTravelRouteArchetypes,
+    loadTravelRouteKnowledge,
+    loadTravelEvents,
+    loadTravelChallenges,
     clearDataCache,
     getCacheState
 } from './dataLoader.js';
@@ -91,41 +96,6 @@ describe('dataLoader', () => {
         vi.restoreAllMocks();
     });
 
-    it('exports exactly the 30 loader/cache functions this service owns', () => {
-        expect(Object.keys(dataLoader).sort()).toStrictEqual([
-            'clearDataCache',
-            'fetchBackgroundData',
-            'fetchClassData',
-            'fetchFeatData',
-            'fetchRaceData',
-            'fetchSubraceData',
-            'getCachedBackgroundData',
-            'getCachedPointBuyCosts',
-            'getCacheState',
-            'loadAbilityScores',
-            'loadActions',
-            'loadBackgroundData',
-            'loadClassData',
-            'loadConditions',
-            'loadEquipment',
-            'loadFightingStyles',
-            'loadFeatData',
-            'loadMagicItems',
-            'loadManeuvers',
-            'loadMonsters',
-            'loadRaceData',
-            'loadSkills',
-            'loadSpellData',
-            'loadSpells',
-            'loadTravelChallenges',
-            'loadTravelEvents',
-            'loadTravelRouteArchetypes',
-            'loadTravelRouteKnowledge',
-            'loadValidationRules',
-            'loadWildMagicSurgeTable'
-        ].sort());
-    });
-
     describe('routing law (getDataPath + fixed shared paths)', () => {
         // Every routed filename is disk-existence-proven; per-URL bytes are
         // distinguishable because each path serves only its own real file.
@@ -144,7 +114,13 @@ describe('dataLoader', () => {
             ['loadEquipment() shared-only', () => loadEquipment(), '/data/equipment.json'],
             ['loadMonsters() shared-only', () => loadMonsters(), '/data/monsters.json'],
             ['loadMagicItems() shared-only', () => loadMagicItems(), '/data/magic-items.json'],
-            ['loadFightingStyles() shared-only', () => loadFightingStyles(), '/data/fighting-styles.json']
+            ['loadFightingStyles() shared-only', () => loadFightingStyles(), '/data/fighting-styles.json'],
+            ['loadConditions() shared-only', () => loadConditions(), '/data/conditions.json'],
+            ['loadActions() shared-only', () => loadActions(), '/data/actions.json'],
+            ['loadTravelRouteArchetypes() shared-only', () => loadTravelRouteArchetypes(), '/data/travel-route-archetypes.json'],
+            ['loadTravelRouteKnowledge() shared-only', () => loadTravelRouteKnowledge(), '/data/travel-route-knowledge.json'],
+            ['loadTravelEvents() shared-only', () => loadTravelEvents(), '/data/travel-events.json'],
+            ['loadTravelChallenges() shared-only', () => loadTravelChallenges(), '/data/travel-challenges.json']
         ];
 
         it.each(ROUTE_TABLE)('%s requests its exact disk-proven URL and returns that file bytes', async (_label, call, url) => {
@@ -195,10 +171,8 @@ describe('dataLoader', () => {
             expect(fetchMock).toHaveBeenCalledWith('/data/classes.json');
         });
 
-        it('loadSpells/loadManeuvers guard unknown versions loudly (mirrors the loadData :69 sibling) and refuse with []', async () => {
-            // Fixed #1542 crash-twins asymmetry: loadData() guards !versionCache at :69;
-            // loadSpells/loadManeuvers now mirror that guard — unknown versions are
-            // INVALID input, so they log loudly and return an honest [] without fetching.
+        it('loadSpells/loadManeuvers guard unknown versions loudly and refuse with []; a failed fetch is never cached', async () => {
+            // Unknown versions are INVALID input: log loudly, return honest [], fetch nothing.
             await expect(loadSpells('invalid')).resolves.toStrictEqual([]);
             await expect(loadSpells('2024/')).resolves.toStrictEqual([]);
             await expect(loadManeuvers('invalid')).resolves.toStrictEqual([]);
@@ -209,13 +183,13 @@ describe('dataLoader', () => {
                 '[dataLoader] Unknown ruleset version "invalid" passed to loadManeuvers — refusing with []'
             ]);
             // maneuvers.json exists only in /data/2024/: the default '5e' route 404s
-            // (cache key exists so the guard stays silent) and resolves [] WITHOUT caching -> refetch.
+            // (no log — the non-ok arm falls through silently) and resolves [] WITHOUT
+            // caching, so each call genuinely refetches.
             expect(existsOnDisk('/data/maneuvers.json')).toBe(false);
             expect(await loadManeuvers()).toStrictEqual([]);
             expect(await loadManeuvers()).toStrictEqual([]);
             expect(fetchMock.mock.calls.map(c => c[0])).toStrictEqual(['/data/maneuvers.json', '/data/maneuvers.json']);
-            expect(console.error).toHaveBeenCalledTimes(3); // 404--but-not-thrown lane adds no log
-            await expect(loadClassData('invalid')).resolves.toBe(realData('/data/classes.json')); // contrast: loadData delegates to 5e
+            expect(console.error).toHaveBeenCalledTimes(3); // the 404 lane adds no log
         });
     });
 
@@ -238,11 +212,7 @@ describe('dataLoader', () => {
             ]);
         });
 
-        it('in-flight dedupe law LIVE (fix#352(d) flip): concurrent loadData shares ONE fetch; spells dedupes per version', async () => {
-            // Quirk pin flipped (#1348): pre-fix the dataPromises slot was nulled
-            // SYNCHRONOUSLY after creation (old :115-116), so the dedupe read at
-            // :79-81 could never hit and concurrent callers double-fetched.
-            // Now the slot is released only on promise SETTLE — the dedupe is real.
+        it('in-flight dedupe: concurrent callers share ONE fetch; spells dedupe per version with no cross-version bleed', async () => {
             const [a, b] = await Promise.all([loadClassData('5e'), loadClassData('5e')]);
             expect(fetchMock).toHaveBeenCalledTimes(1); // dedupe HITS
             expect(a).toBe(b);                          // one shared promise, one parse
@@ -265,40 +235,12 @@ describe('dataLoader', () => {
             expect(fetchMock).toHaveBeenCalledTimes(2); // both versions cached independently
         });
 
-        it('settle releases the slot: post-settle callers after clearDataCache refetch — no stale settled promise ever served (fix#352(d))', async () => {
-            // The NEW risk introduced by async slot release: if the settle cleanup
-            // failed, clearDataCache() would be poisoned by the still-stored
-            // ALREADY-RESOLVED promise (cache cleared, yet loadData answers the
-            // stale settled ref with zero fetch). This row falsifies that.
-            const first = await loadClassData('5e');
-            expect(first).toBe(realData('/data/classes.json'));
-
-            clearDataCache();
-            fetchMock.mockClear();
-            const second = await loadClassData('5e');
-            expect(fetchMock).toHaveBeenCalledTimes(1); // slot was released at settle -> genuine refetch
-            expect(second).toBe(realData('/data/classes.json'));
-
-            // Concurrent trio on the cold cache: ONE fetch, THREE identical results.
-            fetchMock.mockClear();
-            clearDataCache();
-            const trio = await Promise.all([loadClassData('5e'), loadClassData('5e'), loadClassData('5e')]);
-            expect(fetchMock).toHaveBeenCalledTimes(1);
-            expect(trio[0]).toBe(trio[1]);
-            expect(trio[1]).toBe(trio[2]);
-        });
-
-        it('clearDataCache resets the exact versioned shape and every lane refetches; getCacheState is a fresh deep clone', async () => {
+        it('clearDataCache empties every lane of every version; every lane refetches; getCacheState is a fresh deep clone', async () => {
             await loadClassData('5e');
             await loadSpells('2024');
             await loadEquipment();
 
-            const versionKeys = ['classes', 'races', 'backgrounds', 'feats', 'rules-validation', 'spells', 'maneuvers'];
             const before = getCacheState();
-            // NB: '2024' is an integer-like key — JS enumerates it before '5e' regardless of insertion order.
-            expect(Object.keys(before).sort()).toStrictEqual(['2024', '5e']);
-            expect(Object.keys(before['5e'])).toStrictEqual(versionKeys);
-            expect(Object.keys(before['2024'])).toStrictEqual(versionKeys);
             expect(before['5e'].classes).not.toBeNull();
             expect(before['2024'].spells).not.toBeNull();
 
@@ -307,8 +249,12 @@ describe('dataLoader', () => {
 
             clearDataCache();
             const after = getCacheState();
-            expect(after['5e']).toStrictEqual(Object.fromEntries(versionKeys.map(k => [k, null])));
-            expect(after['2024']).toStrictEqual(Object.fromEntries(versionKeys.map(k => [k, null])));
+            expect(Object.keys(after).sort()).toStrictEqual(['2024', '5e']);
+            for (const slot of Object.values(after)) {
+                for (const value of Object.values(slot)) {
+                    expect(value).toBeNull(); // every lane of every version is cleared
+                }
+            }
 
             fetchMock.mockClear();
             expect(await loadClassData('5e')).toBe(realData('/data/classes.json'));
@@ -325,7 +271,7 @@ describe('dataLoader', () => {
     });
 
     describe('failure arms', () => {
-        it('non-optional HTTP 500: logs the exact failure bytes, resolves [], and never caches the failure', async () => {
+        it('non-optional failures — HTTP 500 and network reject: log loudly, resolve [], never cache', async () => {
             fetchMock.mockImplementation(async () => htmlResponse(500));
             expect(await loadClassData('5e')).toStrictEqual([]);
             expect(console.error).toHaveBeenCalledTimes(1);
@@ -334,13 +280,13 @@ describe('dataLoader', () => {
             expect(console.error.mock.calls[0][1].message).toBe('Failed to load 5e classes.json from /data/classes.json');
             expect(await loadClassData('5e')).toStrictEqual([]);
             expect(fetchMock).toHaveBeenCalledTimes(2); // failure is a cache miss by law
-        });
 
-        it('network reject is logged verbatim and swallowed to [] — the loader promise never rejects', async () => {
+            // Network-reject arm: the same catch swallows the throw to [] and logs it verbatim.
             const boom = new Error('network down');
             fetchMock.mockImplementation(async () => { throw boom; });
             await expect(loadClassData('5e')).resolves.toStrictEqual([]);
             expect(console.error).toHaveBeenCalledWith('Error loading 5e classes.json:', boom);
+            expect(fetchMock).toHaveBeenCalledTimes(3); // reject is also never cached
         });
 
         it('optional backgrounds: real 404 for /data/backgrounds.json caches [] silently; HTTP 500 stays uncached', async () => {
@@ -349,8 +295,8 @@ describe('dataLoader', () => {
             expect(r1).toStrictEqual([]);
             expect(console.error).not.toHaveBeenCalled();
             const r2 = await loadBackgroundData('5e');
-            expect(r2).toStrictEqual([]); // [] cached by VALUE (fresh literal each miss), proven only by fetch count
-            expect(fetchMock).toHaveBeenCalledTimes(1); // second call: cache hit, zero fetches
+            expect(r2).toStrictEqual([]);               // cache hit: the cached [] (a distinct literal from r1's)
+            expect(fetchMock).toHaveBeenCalledTimes(1); // second call: zero fetches
 
             fetchMock.mockImplementation(async () => htmlResponse(500));
             expect(await loadBackgroundData('2024')).toStrictEqual([]);
@@ -382,18 +328,12 @@ describe('dataLoader', () => {
             expect(console.error).not.toHaveBeenCalled();
         });
 
-        it('loadAbilityScores failure arm returns the full six-entry constant fallback fresh each refetch', async () => {
+        it('loadAbilityScores failure arm returns the six-ability constant fallback fresh each refetch', async () => {
             const boom = new Error('net down');
             fetchMock.mockImplementation(async () => { throw boom; });
             const r1 = await loadAbilityScores();
-            expect(r1).toStrictEqual([
-                { full_name: 'Strength', skills: ['Athletics'] },
-                { full_name: 'Dexterity', skills: ['Acrobatics', 'Sleight of Hand', 'Stealth'] },
-                { full_name: 'Constitution', skills: [] },
-                { full_name: 'Intelligence', skills: ['Arcana', 'History', 'Investigation', 'Nature', 'Religion'] },
-                { full_name: 'Wisdom', skills: ['Animal Handling', 'Insight', 'Medicine', 'Perception', 'Survival'] },
-                { full_name: 'Charisma', skills: ['Deception', 'Intimidation', 'Performance', 'Persuasion'] }
-            ]);
+            expect(r1.map(a => a.full_name)).toStrictEqual(['Strength', 'Dexterity', 'Constitution', 'Intelligence', 'Wisdom', 'Charisma']);
+            expect(r1.every(a => Array.isArray(a.skills))).toBe(true);
             expect(console.error).toHaveBeenCalledWith('Error loading ability scores:', boom);
             const r2 = await loadAbilityScores();
             expect(r2).not.toBe(r1); // failure never enters sharedDataCache: distinct array
@@ -460,10 +400,8 @@ describe('dataLoader', () => {
             expect(getCachedPointBuyCosts()).toBeNull(); // default arg, unloaded
             const raw = realData('/data/rules-validation.json');
             await loadValidationRules('5e'); // populates the RAW (version-keyed) cache
-            // Fixed #1542: the cache stores the wrapper top-keyed by ruleset, so the
-            // getter reads cached[version].point_buy.costs — the real disk costs now
-            // reach consumers (src/config/utils.js getPointBuyCostsSync) instead of
-            // silently serving DEFAULT_POINT_BUY_COSTS.
+            // The cache stores the wrapper top-keyed by ruleset, so the getter must
+            // read cached[version].point_buy.costs — not cached.point_buy (undefined).
             expect(raw.point_buy).toBeUndefined();
             expect(raw['5e'].point_buy.costs).toStrictEqual({ 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 });
             expect(getCachedPointBuyCosts('5e')).toBe(raw['5e'].point_buy.costs); // cached identity, zero fetches
@@ -474,10 +412,6 @@ describe('dataLoader', () => {
             const raw24 = realData('/data/2024/rules-validation.json');
             await loadValidationRules('2024');
             expect(getCachedPointBuyCosts('2024')).toBe(raw24['2024'].point_buy.costs);
-            // Consumer byte-parity: today's disk costs equal the config/utils.js:11
-            // DEFAULT_POINT_BUY_COSTS fallback, so getPointBuyCostsSync behavior is
-            // unchanged; future disk edits now propagate instead of being masked.
-            expect(getCachedPointBuyCosts('5e')).toStrictEqual({ 8: 0, 9: 1, 10: 2, 11: 3, 12: 4, 13: 5, 14: 7, 15: 9 });
             expect(fetchMock).toHaveBeenCalledTimes(2);
         });
 

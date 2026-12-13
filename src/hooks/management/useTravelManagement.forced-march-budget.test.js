@@ -1,15 +1,32 @@
-// @maintained-by-ai 2026-10-26
-// Regression: the exhaustion speed penalty must land on the day it is earned.
-// forcedMarch()/forceCamp() write travel-forcedMarchHours in the SAME tick
-// they write travel-dailyBudget — when the budget rode the memoized
-// effectiveBudgetForPace closure (deps [forcedMarchHours]) it always saw the
-// PRE-write hours: Forced March paid a full un-penalized budget (4 instead of
-// floor(4×5/6)=3) and Camp's fresh day carried yesterday's penalty (3 instead
-// of 4). The sibling useTravelManagement.test.js mocks the penalty as identity
-// and cannot see this, so this suite uses the REAL budget-penalty formula.
-// Owner law 2026-12-09 (FM-penalty escape hatch): changePace neither adds nor
-// clears the stacks — it re-bakes the new pace×weather base ALREADY penalized
-// by the STORED hours through the same (5/6)^stacks primitive.
+// @maintained-by-ai 2026-12-12
+// Scope (trimmed 2026-12-12): this suite owns the two forced-march-debt
+// budget seams that no other useTravelManagement sibling pins with the REAL
+// penalty formula:
+//
+// 1. Camp is the ONLY clearer of FM debt — the fresh day's budget is the
+//    un-penalized pace×weather base. The main state-machine suite asserts
+//    camp's flag/hours/message resets but never the budget byte; the
+//    day-exhausted-init sibling camps a debt-free day.
+// 2. changePace is the debt SURVIVOR through a weather override — the
+//    manual re-roll / weatherChange-accept lane (owner law 2026-12-09: a
+//    pace press neither adds nor clears the stacks; the new pace×weather
+//    base re-bakes ALREADY penalized by the STORED hours through the same
+//    (5/6)^stacks primitive). No sibling calls changePace with an override.
+//
+// Lane map — the stronger version of each removed pin lives elsewhere:
+// - FM day-budget penalty math (4→3, stacking, refusal-at-0, lazy-default
+//   resolve, dedupe write lane): forced-march-day-budget.test.js; also
+//   day-exhausted-init AC4 (FM from a flagged day) and the main suite
+//   (exhaustion store writes + message contract).
+// - changePace re-bake KEEPS the day penalties (closure-weather lane):
+//   useTravelManagement.test.js "…KEEPS the day penalties".
+// - forceCamp(weatherOverride) derives the budget from the override, not
+//   the stale closure: extreme-weather-copy.test.js (EXTREME→CLOUDY).
+// - clean-day pace-chip re-derivation: weather-budget-init.test.js.
+//
+// The REAL budget-penalty formula mock (floor(base × (5/6)^stacks), a
+// faithful copy of travelService.js) is MANDATORY here — the identity
+// mocks the sibling suites use cannot see these pins.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
@@ -26,16 +43,17 @@ vi.mock('../../services/campaign/travelService.js', () => ({
   ],
   EXHAUSTION_LEVELS: 6,
   // Faithful copy of travelService.js (EXHAUSTION_SPEED_MULTIPLIER = 5/6) —
-  // must stay numerically identical so budget pins below are ground truth.
+  // must stay numerically identical so the budget pins below are ground truth.
   applyExhaustionSpeedPenaltyToBudget: vi.fn((baseBudget, stacks) => {
     if (stacks <= 0) return baseBudget;
     return Math.floor(Math.pow(5 / 6, stacks) * baseBudget);
   }),
 }));
 
+// shouldTriggerEvent is consumed by useTravelChallengeLanes (the hook's
+// lanes sub-hook); generateRandomEvent was retired from the module graph.
 vi.mock('../../services/campaign/randomEventService.js', () => ({
   shouldTriggerEvent: vi.fn(() => false),
-  generateRandomEvent: vi.fn(() => ({ type: 'encounter', title: 'Random Event' })),
 }));
 
 vi.mock('../../services/encounters/encounterGenerator.js', () => ({
@@ -85,7 +103,7 @@ vi.mock('../../services/combat/automation/automationService.js', () => ({
 
 const { getRuntimeValue } = await import('../runtime/useRuntimeState.js');
 
-describe('useTravelManagement forced-march budget math (stale-closure regression)', () => {
+describe('useTravelManagement FM-day-debt seams (camp clears, pace-press keeps)', () => {
   // Cloudy weather: budgetMod 1.0 (weatherService.js ground truth) so the
   // budget is pure pace × exhaustion math: Normal base 4, floor(4×5/6)=3.
   const baseArgs = {
@@ -109,33 +127,6 @@ describe('useTravelManagement forced-march budget math (stale-closure regression
     getRuntimeValue.mockReturnValue(null);
   });
 
-  it('Forced March from hours=0 applies the 1-stack penalty to the SAME day budget (4 → 3)', () => {
-    const { result } = renderHook(() => useTravelManagement(baseArgs));
-    expect(result.current.dailyBudget).toBe(4);
-
-    let returned;
-    act(() => { returned = result.current.forcedMarch(); });
-
-    expect(returned).toBe(true);
-    expect(result.current.forcedMarchHours).toBe(1);
-    expect(result.current.dailyBudget).toBe(3); // floor(4 × 5/6), NOT 4
-    expect(result.current.lastMessage).toContain('Daily budget reduced from 4 to 3 hexes');
-  });
-
-  it('second Forced March stacks the penalty on the day budget (hours 1 → 2, budget floor(3×5/6)=2)', () => {
-    const { result } = renderHook(() => useTravelManagement({
-      ...baseArgs,
-      campaignName: 'test-campaign-fm-budget-2',
-      initialTravelState: { travelMode: 'traveling', forcedMarchHours: 1, dailyBudget: 3 },
-    }));
-
-    act(() => { result.current.forcedMarch(); });
-
-    expect(result.current.forcedMarchHours).toBe(2);
-    expect(result.current.dailyBudget).toBe(2); // floor(3 × 5/6) off the day's penalized budget
-    expect(result.current.lastMessage).toContain('Daily budget reduced from 3 to 2 hexes');
-  });
-
   it('Camp from hours=1 clears the penalty on the fresh day (budget → un-penalized 4)', () => {
     const { result } = renderHook(() => useTravelManagement({
       ...baseArgs,
@@ -152,44 +143,13 @@ describe('useTravelManagement forced-march budget math (stale-closure regression
     expect(result.current.lastMessage).toBe('A new day dawns. Travel budget refreshed.');
   });
 
-  it('changePace from hours=2 KEEPS the stacks and re-bakes the new pace base already penalized', () => {
-    // Owner law 2026-12-09: a pace chip press must not erase the day's FM
-    // debt. Fast base 6 at hours=2 → floor(6 × (5/6)²) = 4, NOT the full 6.
-    const { result } = renderHook(() => useTravelManagement({
-      ...baseArgs,
-      campaignName: 'test-campaign-fm-budget-pace',
-      initialTravelState: { travelMode: 'traveling', forcedMarchHours: 2, dayExhausted: true },
-    }));
-
-    act(() => { result.current.changePace('fast'); });
-
-    expect(result.current.travelPace).toBe('fast');
-    expect(result.current.forcedMarchHours).toBe(2); // stacks survive the press
-    expect(result.current.dailyBudget).toBe(4); // floor(6 × (5/6)²), not the full base
-  });
-
-  it('changePace to Slow at hours=2 re-bakes floor(2 × (5/6)²)=1 (live escape-hatch repro)', () => {
-    // The lived face: budget-0 day after 2 forced marches → one Slow chip
-    // press used to write the full Slow base (2) and zero the hours. Now the
-    // re-bake keeps the debt: Slow base 2, Cloudy mod 1.0 → 1 hex.
-    const { result } = renderHook(() => useTravelManagement({
-      ...baseArgs,
-      campaignName: 'test-campaign-fm-budget-pace-slow',
-      initialTravelState: { travelMode: 'traveling', forcedMarchHours: 2, dailyBudget: 0, accruedCost: 0, dayExhausted: true },
-    }));
-
-    act(() => { result.current.changePace('slow'); });
-
-    expect(result.current.travelPace).toBe('slow');
-    expect(result.current.forcedMarchHours).toBe(2);
-    expect(result.current.dailyBudget).toBe(1); // floor(2 × 25/36), NOT the full 2
-  });
-
   it('changePace with a weather override still keeps the stacks (manual re-roll seam parity)', () => {
-    // HexMap's weather re-roll and weatherChange-accept lanes call
-    // changePace(currentPace, newWeather): the FM debt rides through them too
-    // — only Camp clears it. Normal base 4 under Storm (0.75) = 3, then the
-    // stored 1-stack penalty: floor(3 × 5/6) = 2.
+    // The HexMap weather re-roll / weatherChange-accept lanes call
+    // changePace(currentPace, newWeather): the FM debt rides through them
+    // too — only Camp clears it. Normal base 4 under Storm (0.75) = 3, then
+    // the stored 1-stack penalty: floor(3 × 5/6) = 2. Both escape-hatch
+    // failures land 3 here and fail: ignoring the override (closure Cloudy
+    // base 4 penalized) and clearing the debt (un-penalized Storm base 3).
     const storm = { label: 'Storm', moveCostMod: 1.5, budgetMod: 0.75 };
     const { result } = renderHook(() => useTravelManagement({
       ...baseArgs,
@@ -199,82 +159,8 @@ describe('useTravelManagement forced-march budget math (stale-closure regression
 
     act(() => { result.current.changePace('normal', storm); });
 
+    expect(result.current.travelPace).toBe('normal');
     expect(result.current.forcedMarchHours).toBe(1);
     expect(result.current.dailyBudget).toBe(2); // floor(floor(4 × 0.75) × 5/6)
-  });
-
-  it('changePace at hours=0 writes the full new pace base (penalty is a no-op with no debt)', () => {
-    const { result } = renderHook(() => useTravelManagement({
-      ...baseArgs,
-      campaignName: 'test-campaign-fm-budget-pace-clean',
-      initialTravelState: { travelMode: 'traveling' },
-    }));
-
-    act(() => { result.current.changePace('fast'); });
-
-    expect(result.current.forcedMarchHours).toBe(0);
-    expect(result.current.dailyBudget).toBe(6); // un-debt day keeps the full base
-  });
-
-  // ── weather-regen seams (camp-reroll-stale-weather-budget regression) ──
-  // The hook's `weather` closure is the PRE-roll value whenever a regen seam
-  // (camp / manual re-roll / weatherChange event) rolls fresh weather in the
-  // same tick. Budgets must be computed from the passed override, not the
-  // stale closure — otherwise the new day runs one weather-generation stale.
-  describe('weatherOverride param (stale pre-roll weather regression)', () => {
-    const storm = { label: 'Storm', moveCostMod: 1.5, budgetMod: 0.75 };
-    const cloudy = { label: 'Cloudy', moveCostMod: 1.0, budgetMod: 1.0 };
-
-    it('forceCamp(STORM) over a closure Cloudy day writes 3 (=floor(4×0.75)), not the closure 4', () => {
-      const { result } = renderHook(() => useTravelManagement({
-        ...baseArgs,
-        campaignName: 'test-campaign-wx-budget-camp',
-        initialTravelState: { travelMode: 'traveling', accruedCost: 4, dayExhausted: true },
-      }));
-
-      act(() => { result.current.forceCamp(storm); });
-
-      // Closure weather is Cloudy (mod 1.0) — the pre-fix budget. The fresh
-      // Storm roll must own the new day: floor(4 × 0.75) = 3.
-      expect(result.current.dailyBudget).toBe(3);
-    });
-
-    it('forceCamp without override keeps the current closure weather (pace-tick parity)', () => {
-      const { result } = renderHook(() => useTravelManagement({
-        ...baseArgs,
-        campaignName: 'test-campaign-wx-budget-camp-stale',
-        initialTravelState: { travelMode: 'traveling', accruedCost: 4, dayExhausted: true },
-      }));
-
-      act(() => { result.current.forceCamp(); });
-
-      expect(result.current.dailyBudget).toBe(4); // Cloudy mod 1.0 — unchanged lane
-    });
-
-    it('changePace(NORMAL, STORM) writes 3 while the closure weather stays Cloudy (manual re-roll lane)', () => {
-      const { result } = renderHook(() => useTravelManagement({
-        ...baseArgs,
-        campaignName: 'test-campaign-wx-budget-reroll',
-        initialTravelState: { travelMode: 'traveling', travelPace: 'slow', dailyBudget: 2 },
-      }));
-
-      act(() => { result.current.changePace('normal', storm); });
-
-      expect(result.current.travelPace).toBe('normal');
-      expect(result.current.dailyBudget).toBe(3); // floor(4 × 0.75), NOT closure-Cloudy 4
-    });
-
-    it('changePace(NORMAL, CLOUDY) after a stale-storm closure still honors the explicit override (4)', () => {
-      const { result } = renderHook(() => useTravelManagement({
-        ...baseArgs,
-        campaignName: 'test-campaign-wx-budget-reroll-back',
-        weather: storm, // pre-roll Storm closure
-        initialTravelState: { travelMode: 'traveling', travelPace: 'slow', dailyBudget: 1 },
-      }));
-
-      act(() => { result.current.changePace('normal', cloudy); });
-
-      expect(result.current.dailyBudget).toBe(4); // override Cloudy wins over storm closure
-    });
   });
 });

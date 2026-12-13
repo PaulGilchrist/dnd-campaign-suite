@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-12
 /**
  * storage.js — server-first HTTP transport for runtime game state.
  *
@@ -16,6 +16,10 @@
  *   getProperty/setProperty: DELETED (#1547) — zero production callers. Strings don't
  *   call functions: the only remaining repo references are stale signposts inside
  *   server/routes/campaigns-changedata.js error text (:59/:102/:114), queued there for refresh.
+ *
+ * Sibling coverage (do NOT re-test here): awaited-writer TRUE/FALSE + guarded
+ * baseVersion lanes live in storage.combat-summary-status.test.js; coalescing
+ * windows/merges + PATCH rejection bytes live in storage.patch-coalesce.test.js.
  *
  * Mock strategy: fetch is the ONLY boundary (vi.spyOn + manual deferreds);
  * storage.get/set are NEVER spied (never mock the unit under test). console.error
@@ -64,7 +68,7 @@ describe('storage — server-first fetch transport', () => {
             expect(spy).toHaveBeenCalledTimes(3);
         });
 
-        it('returns null on not-ok, thrown fetch, thrown JSON parse, or null/undefined/missing value — logging console bytes on throws', async () => {
+        it('returns null on not-ok, thrown fetch, thrown JSON parse, or null/undefined/missing value — logging console bytes on throws only', async () => {
             const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             const spy = vi.spyOn(globalThis, 'fetch');
 
@@ -87,13 +91,27 @@ describe('storage — server-first fetch transport', () => {
             expect(logged).toContain('storage.get failed for key "myKey" in campaign "test-campaign"'); // 2 throw arms
             expect(logged.filter((m) => String(m).startsWith('storage.get failed'))).toHaveLength(2);
         });
+    });
 
-        it('returns null without touching fetch when campaignName is missing', async () => {
-            const spy = vi.spyOn(globalThis, 'fetch');
-            expect(await storage.get('myKey')).toBeNull();
-            expect(await storage.get('myKey', '')).toBeNull();
-            expect(spy).not.toHaveBeenCalled();
-        });
+    it('all three lanes short-circuit without fetching when campaignName is missing — get stays silent, set/patch log', async () => {
+        const spy = vi.spyOn(globalThis, 'fetch');
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        await expect(storage.get('myKey')).resolves.toBeNull();
+        await expect(storage.get('myKey', '')).resolves.toBeNull();
+        await expect(storage.set('myKey', { foo: 'bar' })).resolves.toBeUndefined();
+        await expect(storage.patch('myKey', { foo: 'bar' })).resolves.toBe(false);
+
+        expect(spy).not.toHaveBeenCalled();
+        expect(errorSpy).toHaveBeenCalledWith(
+            'storage.set called with undefined campaignName',
+            expect.objectContaining({ key: 'myKey', value: { foo: 'bar' } }) // stack key present, bytes nondeterministic
+        );
+        expect(errorSpy).toHaveBeenCalledWith(
+            'storage.patch called with undefined campaignName',
+            expect.objectContaining({ key: 'myKey', value: { foo: 'bar' } })
+        );
+        expect(errorSpy).toHaveBeenCalledTimes(2); // get short-circuits SILENTLY — no log arm
     });
 
     // ── set(key, value, campaignName) ───────────────────────────────
@@ -112,28 +130,6 @@ describe('storage — server-first fetch transport', () => {
                     body: '{"value":{"foo":"bar"}}',
                 }
             ); // no expect.any — every option byte pinned
-        });
-
-        it('logs console bytes and resolves without fetching when campaignName is missing', async () => {
-            const spy = vi.spyOn(globalThis, 'fetch');
-            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-            await expect(storage.set('myKey', { foo: 'bar' })).resolves.toBeUndefined();
-
-            expect(spy).not.toHaveBeenCalled();
-            expect(errorSpy).toHaveBeenCalledWith(
-                'storage.set called with undefined campaignName',
-                expect.objectContaining({ key: 'myKey', value: { foo: 'bar' } }) // stack key present, bytes nondeterministic
-            );
-        });
-
-        it('swallows POST rejections, logging [storage:error] bytes, resolving undefined', async () => {
-            const err = new Error('server down');
-            vi.spyOn(globalThis, 'fetch').mockRejectedValue(err);
-            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-            await expect(storage.set('myKey', { foo: 'bar' }, 'test-campaign')).resolves.toBeUndefined();
-            expect(errorSpy).toHaveBeenCalledWith('[storage:error]', err);
         });
 
         it('serializes combatSummary writes per campaign (second POST fires only after first settles) while different campaigns run in parallel', async () => {
@@ -175,50 +171,34 @@ describe('storage — server-first fetch transport', () => {
         // with-zero-log-rows): the join trio rides the board's OWN POST so the
         // server commits board + audit rows in one synchronous tick — a tab
         // torn after the request flushes can no longer leave the board durable
-        // while the rows are never issued. Only NON-EMPTY arrays ship; every
-        // other writer's body bytes stay byte-identical.
-        describe('combatSummary { logEntries } companion', () => {
-            it('rides the companion rows inside the ONE board POST body, co-existing with baseVersion', async () => {
-                const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({}, true));
-                const board = { round: 1, creatures: [{ name: 'Goblin 1', type: 'npc' }] };
-                const entries = [
-                    { type: 'roll', characterName: 'Goblin 1', rollType: 'initiative', description: 'Goblin 1 rolled initiative' },
-                    { type: 'encounter', action: 'joined', message: 'Encounter Joined — Quick spawn: 1x Goblin' },
-                ];
+        // while the rows are never issued. Only NON-EMPTY arrays on
+        // combatSummary ship; every other writer's body bytes stay byte-identical.
+        it('ships logEntries only for combatSummary with a non-empty array — riding the same POST body alongside baseVersion', async () => {
+            const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({}, true));
+            const board = { round: 1, creatures: [{ name: 'Goblin 1', type: 'npc' }] };
+            const entries = [
+                { type: 'roll', characterName: 'Goblin 1', rollType: 'initiative', description: 'Goblin 1 rolled initiative' },
+                { type: 'encounter', action: 'joined', message: 'Encounter Joined — Quick spawn: 1x Goblin' },
+            ];
 
-                await storage.set('combatSummary', board, 'test-campaign', { logEntries: entries, baseVersion: 4 });
-
-                expect(JSON.parse(spy.mock.calls[0][1].body)).toEqual({
-                    value: board,
-                    baseVersion: 4,
-                    logEntries: entries,
-                });
+            // Non-empty companion + guarded stamp co-exist inside ONE board POST.
+            await storage.set('combatSummary', board, 'test-campaign', { logEntries: entries, baseVersion: 4 });
+            expect(JSON.parse(spy.mock.calls[0][1].body)).toEqual({
+                value: board,
+                baseVersion: 4,
+                logEntries: entries,
             });
 
-            it('omits the key entirely for empty/non-array companions and absent opts — historical body bytes untouched', async () => {
-                fetchCalls.length = 0;
-                queueingFetch();
+            // Empty array / non-array companions: the key is omitted entirely.
+            await storage.set('combatSummary', { round: 2 }, 'test-campaign', { logEntries: [] });
+            await storage.set('combatSummary', { round: 3 }, 'test-campaign', { logEntries: 'nope' });
+            expect(JSON.parse(spy.mock.calls[1][1].body)).toEqual({ value: { round: 2 } });
+            expect(JSON.parse(spy.mock.calls[2][1].body)).toEqual({ value: { round: 3 } });
 
-                const p1 = storage.set('combatSummary', { round: 2 }, 'test-campaign', { logEntries: [] });
-                await Promise.resolve();
-                const p2 = storage.set('combatSummary', { round: 3 }, 'test-campaign', { logEntries: 'nope' });
-                await Promise.resolve();
-
-                expect(JSON.parse(fetchCalls[0].opts.body)).toEqual({ value: { round: 2 } });
-                fetchCalls[0].resolve(jsonResponse({}));
-                await p1;
-                expect(JSON.parse(fetchCalls[1].opts.body)).toEqual({ value: { round: 3 } });
-                fetchCalls[1].resolve(jsonResponse({}));
-                await p2;
-            });
-
-            it('never rides the companion onto a non-combatSummary key (server refuses it there)', async () => {
-                const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({}, true));
-
-                await storage.set('activeCreatureName', 'Goblin 1', 'test-campaign', { logEntries: [{ type: 'roll' }] });
-
-                expect(JSON.parse(spy.mock.calls[0][1].body)).toEqual({ value: 'Goblin 1' });
-            });
+            // A non-combatSummary key never rides the companion (server refuses it
+            // there) — opts are ignored entirely on the generic lane.
+            await storage.set('activeCreatureName', 'Goblin 1', 'test-campaign', { logEntries: entries, baseVersion: 4 });
+            expect(JSON.parse(spy.mock.calls[3][1].body)).toEqual({ value: 'Goblin 1' });
         });
     });
 
@@ -227,7 +207,7 @@ describe('storage — server-first fetch transport', () => {
     // changed creature slice; the server PATCH lane merges + echoes the FULL
     // bucket. See server/routes/campaigns-changedata.combatsummary-patch.test.js.)
     describe('patch', () => {
-        it('PATCHs the exact encoded URL with the JSON {value} wrapper and every option byte pinned', async () => {
+        it('PATCHes the exact encoded URL with the JSON {value} wrapper and every option byte pinned', async () => {
             const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({}, true));
 
             await storage.patch('my key&t', { creatures: [{ name: 'Bandit', targetName: 'Alice' }] }, 'test campaign/e1');
@@ -272,30 +252,12 @@ describe('storage — server-first fetch transport', () => {
             }
         });
 
-        it('resolves FALSE (not a throw) on PATCH rejection or transport failure, logging [storage:error] bytes', async () => {
-            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            const spy = vi.spyOn(globalThis, 'fetch');
+        it('resolves FALSE (not a throw) on a not-ok response', async () => {
+            // Rejection bytes ([storage:error] + false) are pinned in the
+            // sibling storage.patch-coalesce.test.js transport-failure test.
+            vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({}, false));
 
-            spy.mockResolvedValue(jsonResponse({}, false));
             await expect(storage.patch('combatSummary', {}, 'test-campaign')).resolves.toBe(false);
-
-            const err = new Error('server down');
-            spy.mockRejectedValue(err);
-            await expect(storage.patch('someKey', {}, 'test-campaign')).resolves.toBe(false);
-            expect(errorSpy).toHaveBeenCalledWith('[storage:error]', err);
-        });
-
-        it('logs console bytes and resolves false without fetching when campaignName is missing', async () => {
-            const spy = vi.spyOn(globalThis, 'fetch');
-            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-            await expect(storage.patch('combatSummary', { creatures: [] })).resolves.toBe(false);
-
-            expect(spy).not.toHaveBeenCalled();
-            expect(errorSpy).toHaveBeenCalledWith(
-                'storage.patch called with undefined campaignName',
-                expect.objectContaining({ key: 'combatSummary', value: { creatures: [] } })
-            );
         });
     });
 });

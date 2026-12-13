@@ -1,19 +1,19 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // blockChecks.js module-direct lane (BASE): every blocking gate pinned individually.
 // OWNERSHIP (verbatim, #1465): 'beast-spells lane owns: CLA-404 4-quadrant table,
 // Shape-Shift fallback, passthrough quadrant; blockChecks is the single bypass site;
 // :396 covers no-blocking-buff face' — that :396 face is kept here (B1 below).
 // Hub .execute REAL-chain gate ORDER + refusal passthrough = #1454 lane
-// (execution/index.js:651-687, gate order buff→globe→barriers); not re-grown here.
+// (execution/index.js, gate order buff→globe→barriers); not re-grown here.
 // Detector internals (COSTLY_OR_CONSUMED_MATERIAL_RE, registry rows) = #1450 lane;
 // consumed here only via the unmocked REAL materialComponents on the caller path.
 //
 // GATE ENUMERATION (blockChecks.js, all exports):
 //   checkBlockedBySpellcastingBuff(spell, playerStats, campaignName)
-//     gate: buffs.find(b=>b.blocksSpellcasting)      disk owner: classes.json:3808
-//       (Wild Shape, effect 'shape_shift' → sibling lane) and classes.json:41-58
-//       (Rage: no auto.effect → combatStanceHandler.js:294 effect||'stance' →
-//       buff effect 'stance' → refusalType 'stance_refused' — pinned here, B2).
+//     gate: buffs.find(b=>b.blocksSpellcasting)      disk owner: classes.json
+//       (Wild Shape, effect 'shape_shift' → sibling lane) and classes.json
+//       (Rage: no auto.effect → combat/combatStanceHandler.js:310 effect||'stance'
+//       → buff effect 'stance' → refusalType 'stance_refused' — pinned here, B2).
 //       non-blocking store → null, silent (B1). Beast bypass + material-specific
 //       refusal = sibling #1465. Ruleset stance: module NEVER reads `rules`
 //       (#1465 note, re-verified) — Rage row is 5e-only disk today; 2024 classes
@@ -22,31 +22,34 @@
 //     gates: targetName truthy (before ANY store read); store || [] + Array.isArray;
 //     globe te on target; attacker inside → allow; THEN disk threshold read
 //     #1466: maxBlockedSpellLevel via loadSpells(playerStats.rules) (disk owners
-//     public/data/spells.json:4692 + 2024/spells.json:6226, both 5); missing key →
+//     public/data/spells.json + public/data/2024/spells.json, both 5); missing key →
 //     console.error('[blockChecks:globe-threshold-drift]') + exported fallback (D-suite).
-//     te disk owner: targetEffectDefinitions.js:939 'globe_barrier'
-//     (fields:['source']); row bytes mirror globeOfInvulnerabilityHandler.js:64-69
+//     te disk owner: targetEffectDefinitions.js 'globe_barrier' (fields:['source']);
+//     row bytes mirror globeOfInvulnerabilityHandler.js:74-79
 //     {target, effect, source, duration:'globe_duration'}.
 //   checkForcecageBlocked(spell, targetName, playerStats, campaignName)
 //     gates: !targetName early return (zero handler calls); then SHORT-CIRCUIT
 //     chain Forcecage→Maze→Banishment→Imprisonment (first blocker owns the single
 //     popup+log; later barriers never consulted). Side-detection internals are
 //     each handler's own lane (handler tests, cf. imprisonmentHandler.helpers
-//     .test.js:11); this lane mocks the four and pins wiring: tuple
+//     .test.js); this lane mocks the four and pins wiring: tuple
 //     (caster, target, campaign), branch message bytes, chain order, log-once.
 //   beastSpellsAllowsCast — DEMOTED module-local fix#300 (#1465 external-dead
 //     census; sibling lane's report closed the loop): whole-repo grep confirmed zero
-//     live external importers (internal caller blockChecks.js:32 stays LIVE), and the
+//     live external importers (internal caller blockChecks.js stays LIVE), and the
 //     direct-import truth table in blockChecks.beast-spells.test.js was retargeted
 //     onto the public seam in the same pass (fix#82 coordinated). Zero rows here
-//     (no re-grow); the symbol no longer exists on the export surface.
+//     (no re-grow); the symbol is not on the export surface.
 //
 // MOCK COMPLETENESS vs blockChecks.js imports, line-by-line: useRuntimeState
 // (getRuntimeValue+setRuntimeValue — set needed by REAL materialComponents),
 // logService.addEntry, dataLoader.loadSpells (#1466 disk threshold read — stubbed
 // disk-faithfully with the real Globe row bytes), forcecage/maze/banishment/
-// imprisonment handlers, buffService.js canonical getActiveBuffs (fix#301: static
-// import — ./spellResolution.js barrel retired with this last consumer, fix#82).
+// imprisonment handlers, windWalkService + refusalLog (WW2 seals — the reverting-
+// face refusal bytes are owned by blockChecks.wind-walk.test.js; without the seal
+// the REAL windWalkService graph loads into this sealed lane), buffService.js
+// canonical getActiveBuffs (fix#301: static import — ./spellResolution.js barrel
+// retired with this last consumer, fix#82).
 // REAL always:
 // blockChecks.js itself and
 // ../../materialComponents.js (spellHasCostlyOrConsumedMaterial is pure
@@ -60,57 +63,75 @@
 // spell.level/baseLevel ?? default-1 (pinned via message byte) and null-store
 // || [] (#1441 family, documented-silent-allow sanctioned); golden unguarded
 // path: addEntry rejection must NOT turn the gate into a throw — .catch +
-// console.error('[blockChecks:log-error]') pinned once (G1 last row); the
+// console.error('[blockChecks:log-error]') pinned once (G1 tail); the
 // identical .catch exists at 5 sites (globe + 4 barrier branches — inline-dup
 // chokepoint declared, mirror bytes, one non-throw row suffices); simplifiable
-// dup: globeEffects filter (:68) scans the same array as globeEffect find (:69)
-// with an overlapping predicate (fresh-form equivalent of #1465 :32 —
-// report-only); store key is the literal 'campaign' — campaignName param never
-// reaches getRuntimeValue (tuple pinned, quirk-by-design).
+// dup: globeEffects filter scans the same array as globeEffect find with an
+// overlapping predicate (report-only); store key is the literal 'campaign' —
+// campaignName param never reaches getRuntimeValue (tuple pinned, quirk-by-design).
 // Case-gate trails: none — disk keys compared lowercase-canonical
 // ('globe_barrier','shape_shift'); refusalType is the only case transform
-// (:34, 'stance' → 'stance_refused' pinned byte in B2).
+// (:75, 'stance' → 'stance_refused' pinned byte in B2).
 //
 // PRESERVED-CITED-BY (semantics kept; line numbers shift old→new):
-//   spellCastService.special.test.js:40/:431 cites blockChecks.test.js:208-255
-//     (checkForcecageBlocked unit rows) → NEW F-suite below.
-//   globeOfInvulnerabilityService.test.js:27 cites this file for inbound-spell
-//     block semantics → NEW G-suite below.
-//   spellCastService.execute.test.js:37 cites 'block gates payload/log bytes'
+//   spellCastService.special.test.js cites blockChecks.test.js
+//     (checkForcecageBlocked unit rows) → F-suite below.
+//   globeOfInvulnerabilityService.test.js cites this file for inbound-spell
+//     block semantics → G-suite below.
+//   spellCastService.execute.test.js cites 'block gates payload/log bytes'
 //     → toStrictEqual full-object rows below.
-//   imprisonmentHandler.helpers.test.js:11 expects blockChecks consumer to MOCK
+//   imprisonmentHandler.helpers.test.js expects blockChecks consumer to MOCK
 //     isImprisonmentBlocked → kept mocked.
-//   #1465 cites old :396 'no-blocking-buff face' → kept as B1.
+//   #1465 cites old 'no-blocking-buff face' → kept as B1.
+//
+// PRUNED 2026-12-12 (improve-and-trim pass) — facts this file used to re-pin,
+// owned elsewhere (or non-observable) with equal-or-stronger bytes:
+//  • G2 above-threshold arm (lv6 passes at default disk 5; disk-consult counts;
+//    '5e' routing) — the pass-and-do-not-log behavior is D1's face (stronger:
+//    proves the engine OBEYS a mutated disk, not a hardcoded 5), and '5e'/'2024'
+//    routing is pinned by cantrip-lane :428 ('5e', real gate) + D1 ('2024').
+//    The consult-then-compare call-count pin was an execution-order detail with
+//    no observable difference (a level-6 cast returns null whether or not the
+//    disk was read first). G2 keeps its unique face: the untargeted guard.
+//  • F3 invocationCallOrder + per-handler tuple assertions — F2's short-circuit
+//    iterations already pin the FULL chain order (iteration i proves barrier i
+//    owns the popup and every later barrier is never consulted, for all four
+//    positions) and the (caster, target, campaign) tuple. F3 keeps its unique
+//    face: none-block → null + zero log + all four consulted once (kills the
+//    'chain stops at first false' mutant).
+//  • B2's full production Rage buff row trimmed to the three keys this gate
+//    reads (name/effect/blocksSpellcasting); production row shape is owned by
+//    the write-site lanes (windWalkHandler/windWalkService cast stamps).
+//  • G4+G5 consolidated into one allow-arms row (same observable contract:
+//    null + zero log + disk never consulted).
 //
 // KILL MATRIX (per surviving test):
 //   B1: blockingBuff-always-truthy; getActiveBuffs-arg-swap; silent-refusal.
-//   B2: refusalType-not-lowercased/not-underscored; blockName fallback-order
-//       swap (effect before name); automationDetail leaking 'material_component';
-//       creatureName/characterName swap; popup bytes.
+//   B2: refusalType-not-lowercased/not-underscored/not-derived-from-effect;
+//       blockName fallback-order swap (effect before name); automationDetail
+//       leaking 'material_component'; creatureName/characterName swap; popup bytes.
 //   G1: threshold-<-mutant (lv5 boundary row must block); level interpolation in
 //       both messages; || instead of ?? (Fire Bolt lv0 row); baseLevel fallback;
 //       default-1 (trimmed ref); log creatureName=globe-source-not-attacker;
-//       addEntry-reject-throw mutant + console-error tag (last row).
-//   G2: untargeted-guard dropped (would read store); threshold-gate dropped
-//       (lv6 would block); disk consulted ONLY on the block branch (loadSpells
-//       times-0 on allow arms) — #1466 reorder pinned honestly: store IS read
-//       at above-threshold targeted casts (threshold lives on disk, not code).
-//   D (new #1466): disk-threshold-ignore mutant (disk=2 must let lv5 through);
-//       off-by-one at mutated threshold (lv2 blocks); drift console-error tag +
-//       exported fallback when the disk row lacks the key; DISK PARITY contract
-//       pins both real disk files' automation.maxBlockedSpellLevel to the export
-//       (fix#81 mirror-parity-contract: disk edits move the engine, drift alarms).
+//       addEntry-reject-throw mutant + console-error tag (tail).
+//   G2: untargeted-guard dropped (would read store/disk).
 //   G3: Array.isArray dropped (object store crashes filter); || [] dropped;
 //       store-key tuple ('campaign','targetEffects') vs param mutant.
 //   G4: target-key dropped from find (other target's globe would block);
-//       effect-key dropped (foresight row would block).
-//   G5: attacker-protected some() dropped (block-both mutant).
+//       effect-key dropped (foresight row would block); attacker-protected
+//       some() dropped (block-both mutant).
+//   D1: disk-threshold-ignore mutant (disk=2 must let lv5 through); off-by-one
+//       at mutated threshold (lv2 blocks); ruleset routing to '2024'.
+//   D2: drift console-error tag + exported fallback 5 when the disk row lacks
+//       the key (lv5 blocks, lv6 passes).
+//   D3: DISK PARITY contract pins both real disk files' automation.maxBlockedSpellLevel
+//       to the export + description law text (fix#81 mirror-parity-contract:
+//       disk edits move the engine, drift alarms).
 //   F1: !targetName dropped (handlers consulted on null/'' target).
 //   F2: branch name/description bytes; chain order + short-circuit (later
 //       stubs TRUE — consulting them is the bug); run-all-adopt-last mutant
 //       (addEntry toHaveBeenCalledTimes(1)); handler arg-tuple order.
-//   F3: chain-incomplete mutant (all four consulted, invocationCallOrder
-//       strictly ascending); null passthrough; zero-log.
+//   F3: chain-incomplete mutant (all four consulted once; none-block null; zero log).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -124,9 +145,10 @@ vi.mock('../../../../ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
 }));
 
-// #1466: stubbed with the REAL Globe row bytes from public/data/spells.json:4658-4693
-// (and 2024 :6192-6227 — identical automation block); the D-suite mutates the threshold
-// to prove the engine obeys it and pins both disk files against the exported fallback.
+// #1466: stubbed with the REAL Globe row bytes from public/data/spells.json
+// (and 2024/spells.json — identical automation block); the D-suite mutates the
+// threshold to prove the engine obeys it and pins both disk files against the
+// exported fallback.
 vi.mock('../../../../ui/dataLoader.js', () => ({
   loadSpells: vi.fn(),
 }));
@@ -175,20 +197,20 @@ const { isBanishmentBlocked } = await import('../../../../automation/handlers/sp
 const { isImprisonmentBlocked } = await import('../../../../automation/handlers/spells/imprisonmentHandler.js');
 const { checkBlockedBySpellcastingBuff, checkGlobeOfInvulnerability, checkForcecageBlocked, GLOBE_MAX_BLOCKED_SPELL_LEVEL_FALLBACK } = await import('./blockChecks.js');
 
-// Disk-faithful spell refs (levels verified against public/data/spells.json,
-// 2026-10-21: Fire Bolt 0, Fireball 3, Cone of Cold 5, Disintegrate 6).
+// Disk-faithful spell refs (levels verified against public/data/spells.json):
+// Fire Bolt 0, Fireball 3, Cone of Cold 5, Disintegrate 6.
 const FIRE_BOLT = { name: 'Fire Bolt', level: 0, components: ['V', 'S'], material: null };
 const FIREBALL = { name: 'Fireball', level: 3, components: ['V', 'S', 'M'], material: 'A tiny ball of bat guano and sulfur.' };
 const CONE_OF_COLD = { name: 'Cone of Cold', level: 5, components: ['V', 'S', 'M'], material: 'A small crystal or glass cone.' };
 const DISINTEGRATE = { name: 'Disintegrate', level: 6, components: ['V', 'S', 'M'], material: 'A lodestone and a pinch of dust.' };
 
-// Globe te rows mirror globeOfInvulnerabilityHandler.js:64-69 bytes exactly.
+// Globe te rows mirror globeOfInvulnerabilityHandler.js:74-79 bytes exactly.
 function globeTe(target, source) {
   return { target, effect: 'globe_barrier', source, duration: 'globe_duration' };
 }
 
-// Disk-faithful Globe automation (public/data/spells.json:4688-4693 verified bytes);
-// the D-suite pins the REAL files, so this fixture is the runtime-read stub.
+// Disk-faithful Globe automation (verified bytes from both catalogs); the
+// D-suite pins the REAL files, so this fixture is the runtime-read stub.
 const GLOBE_DISK_ROW = {
   name: 'Globe of Invulnerability',
   level: 6,
@@ -210,11 +232,11 @@ beforeEach(() => {
 });
 
 /* ------------------------------------------------------------------ */
-/*  checkGlobeOfInvulnerability — inbound-spell block (G1-G5)         */
+/*  checkGlobeOfInvulnerability — inbound-spell block (G1-G4)         */
 /* ------------------------------------------------------------------ */
 
 describe('checkGlobeOfInvulnerability', () => {
-  it('blocks spells of level 5 or lower cast at a globed target from outside — boundary level 5 blocks, ??/default-1 resolution pinned in message bytes, exact popup object, full log key set attributed to the globe source, and a rejecting addEntry still yields the refusal (golden non-throw)', async () => {
+  it('blocks spells of level 5 or lower cast at a globed target from outside — ??/baseLevel/default-1 level resolution pinned in message bytes, exact popup object, full log key set attributed to the globe source, and a rejecting addEntry still yields the refusal (golden non-throw)', async () => {
     getRuntimeValue.mockReturnValue([globeTe('Goblin', 'Mage')]);
     const rows = [
       // ?? not ||: level 0 stays 0 and blocks (cantrips included, per Globe text).
@@ -226,17 +248,10 @@ describe('checkGlobeOfInvulnerability', () => {
       // Boundary (kills threshold `<5` mutant).
       { spell: CONE_OF_COLD, level: 5 },
     ];
-    let consoleSpy;
-    const logError = new Error('log down');
-    for (let i = 0; i < rows.length; i++) {
+    for (const { spell, level } of rows) {
       vi.clearAllMocks();
-      addEntry.mockResolvedValue(undefined);
-      const { spell, level } = rows[i];
-      if (i === rows.length - 1) {
-        addEntry.mockRejectedValue(logError);
-        consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-      }
-      const expectedPopup = {
+      const result = await checkGlobeOfInvulnerability(spell, 'Goblin', WIZARD, 'test-campaign');
+      expect(result).toStrictEqual({
         automationPopup: {
           type: 'popup',
           payload: {
@@ -245,48 +260,50 @@ describe('checkGlobeOfInvulnerability', () => {
             description: `${spell.name} (level ${level}) is blocked by Globe of Invulnerability protecting Goblin.`,
           },
         },
-      };
-      const result = await checkGlobeOfInvulnerability(spell, 'Goblin', WIZARD, 'test-campaign');
-      expect(result).toStrictEqual(expectedPopup);
+      });
       expect(addEntry).toHaveBeenCalledTimes(1);
       const [campaign, entry] = addEntry.mock.calls[0];
       expect(campaign).toBe('test-campaign');
       const { timestamp, ...rest } = entry;
       expect(typeof timestamp).toBe('number');
-      if (i === rows.length - 1) {
-        expect(consoleSpy).toHaveBeenCalledTimes(1);
-        expect(consoleSpy.mock.calls[0][0]).toBe('[blockChecks:log-error]');
-        expect(consoleSpy.mock.calls[0][1]).toBe(logError);
-        consoleSpy.mockRestore();
-      } else {
-        expect(rest).toStrictEqual({
-          type: 'automation',
-          // Quirk pinned: log creatureName is the globe's SOURCE, not the attacker.
-          creatureName: 'Mage',
-          name: 'Globe of Invulnerability',
-          description: `${spell.name} (level ${level}) from TestWizard blocked — target is protected by Globe of Invulnerability.`,
-        });
-      }
+      expect(rest).toStrictEqual({
+        type: 'automation',
+        // Quirk pinned: log creatureName is the globe's SOURCE, not the attacker.
+        creatureName: 'Mage',
+        name: 'Globe of Invulnerability',
+        description: `${spell.name} (level ${level}) from TestWizard blocked — target is protected by Globe of Invulnerability.`,
+      });
     }
+
+    // Golden non-throw tail: the identical addEntry rejection must NOT turn the
+    // gate into a throw — refusal popup still returned + tagged console.error.
+    vi.clearAllMocks();
+    const logError = new Error('log down');
+    addEntry.mockRejectedValue(logError);
+    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const result = await checkGlobeOfInvulnerability(CONE_OF_COLD, 'Goblin', WIZARD, 'test-campaign');
+    expect(result).toStrictEqual({
+      automationPopup: {
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Globe of Invulnerability',
+          description: 'Cone of Cold (level 5) is blocked by Globe of Invulnerability protecting Goblin.',
+        },
+      },
+    });
+    expect(consoleSpy).toHaveBeenCalledTimes(1);
+    expect(consoleSpy.mock.calls[0][0]).toBe('[blockChecks:log-error]');
+    expect(consoleSpy.mock.calls[0][1]).toBe(logError);
+    consoleSpy.mockRestore();
   });
 
-  it('#1466 reorder: UNtargeted casts return before the store read (zero store, zero disk); targeted above-threshold casts read the store and consult the disk threshold on the block branch but never block or log', async () => {
-    // Store populated — consult is expected now (threshold lives on disk, evaluated after
-    // the te lookup); blocking is what must NOT happen at level 6 > disk 5.
+  it('untargeted casts (null or empty target) return null before ANY store or disk read — the guard precedes campaignTargetEffects and the threshold lookup', async () => {
     getRuntimeValue.mockReturnValue([globeTe('Goblin', 'Mage')]);
-    expect(await checkGlobeOfInvulnerability(DISINTEGRATE, 'Goblin', WIZARD, 'test-campaign')).toBeNull();
-    expect(await checkGlobeOfInvulnerability({ name: 'Disintegrate', level: undefined, baseLevel: 6 }, 'Goblin', WIZARD, 'test-campaign')).toBeNull();
-    expect(getRuntimeValue).toHaveBeenCalledTimes(2);
-    expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects');
-    expect(loadSpells).toHaveBeenCalledTimes(2);
-    expect(loadSpells).toHaveBeenCalledWith('5e');
-    expect(addEntry).not.toHaveBeenCalled();
-
-    // Untargeted: the guard precedes EVERY read (kill: guard-drop mutant).
     expect(await checkGlobeOfInvulnerability(FIREBALL, null, WIZARD, 'test-campaign')).toBeNull();
     expect(await checkGlobeOfInvulnerability(FIREBALL, '', WIZARD, 'test-campaign')).toBeNull();
-    expect(getRuntimeValue).toHaveBeenCalledTimes(2);
-    expect(loadSpells).toHaveBeenCalledTimes(2);
+    expect(getRuntimeValue).not.toHaveBeenCalled();
+    expect(loadSpells).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
   });
 
@@ -300,17 +317,16 @@ describe('checkGlobeOfInvulnerability', () => {
     expect(addEntry).not.toHaveBeenCalled();
   });
 
-  it('allows when the globe protects someone else and when the on-target row is a different effect — find matches BOTH target and effect keys, disk NEVER consulted when no globe shields the target', async () => {
+  it('allow arms never block, never log, and never consult the disk threshold — the globe protects someone else, the on-target row is a different effect, or the attacker stands inside any globe', async () => {
+    // Wrong target + wrong effect on the target: find must match BOTH keys
+    // (kills target-key/effect-key drops from the find predicate).
     getRuntimeValue.mockReturnValue([
       globeTe('Orc', 'Mage'),
       { target: 'Goblin', effect: 'foresight', source: 'Mage', duration: 'concentration' },
     ]);
     expect(await checkGlobeOfInvulnerability(FIREBALL, 'Goblin', WIZARD, 'test-campaign')).toBeNull();
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(loadSpells).not.toHaveBeenCalled();
-  });
-
-  it('allows when the attacker stands inside ANY globe protecting the same target — attacker some() gate, globe source never consulted, disk NEVER consulted on the allow arm', async () => {
+    // Attacker inside a globe protecting the same target: the some() attacker
+    // gate lets the cast through (kills the block-both mutant).
     getRuntimeValue.mockReturnValue([globeTe('Goblin', 'Mage'), globeTe('TestWizard', 'OtherMage')]);
     expect(await checkGlobeOfInvulnerability(FIREBALL, 'Goblin', WIZARD, 'test-campaign')).toBeNull();
     expect(addEntry).not.toHaveBeenCalled();
@@ -365,7 +381,7 @@ describe('checkGlobeOfInvulnerability — #1466 disk-driven threshold', () => {
       expect(row, `Globe row absent from ${version} spells.json`).toBeTruthy();
       expect(row.level).toBe(6);
       // Law-vs-number drift detector: description must still say the threshold level
-      // (5e: "spell of 5th level or lower" :4661; 2024: "spell of level 5 or lower").
+      // (5e: "spell of 5th level or lower"; 2024: "spell of level 5 or lower").
       const text = row.description.join(' ');
       expect(text).toMatch(/(?:5th level|level 5) or lower/);
       expect(row.automation.maxBlockedSpellLevel, `disk drift alarm: ${version} spells.json`).toBe(GLOBE_MAX_BLOCKED_SPELL_LEVEL_FALLBACK);
@@ -434,15 +450,12 @@ describe('checkForcecageBlocked', () => {
     }
   });
 
-  it('returns null after consulting all four barriers in strict order when none block, logging nothing', async () => {
+  it('returns null after consulting all four barriers once each when none block, logging nothing', async () => {
     expect(await checkForcecageBlocked(FIREBALL, 'Goblin', WIZARD, 'test-campaign')).toBeNull();
-    expect(isForcecageBlocked).toHaveBeenCalledWith('TestWizard', 'Goblin', 'test-campaign');
-    expect(isMazeBlocked).toHaveBeenCalledWith('TestWizard', 'Goblin', 'test-campaign');
-    expect(isBanishmentBlocked).toHaveBeenCalledWith('TestWizard', 'Goblin', 'test-campaign');
-    expect(isImprisonmentBlocked).toHaveBeenCalledWith('TestWizard', 'Goblin', 'test-campaign');
-    expect(isForcecageBlocked.mock.invocationCallOrder[0]).toBeLessThan(isMazeBlocked.mock.invocationCallOrder[0]);
-    expect(isMazeBlocked.mock.invocationCallOrder[0]).toBeLessThan(isBanishmentBlocked.mock.invocationCallOrder[0]);
-    expect(isBanishmentBlocked.mock.invocationCallOrder[0]).toBeLessThan(isImprisonmentBlocked.mock.invocationCallOrder[0]);
+    expect(isForcecageBlocked).toHaveBeenCalledTimes(1);
+    expect(isMazeBlocked).toHaveBeenCalledTimes(1);
+    expect(isBanishmentBlocked).toHaveBeenCalledTimes(1);
+    expect(isImprisonmentBlocked).toHaveBeenCalledTimes(1);
     expect(addEntry).not.toHaveBeenCalled();
   });
 });
@@ -454,7 +467,7 @@ describe('checkForcecageBlocked', () => {
 
 describe('checkBlockedBySpellcastingBuff (CLA-391)', () => {
   it('returns null and logs nothing when no buff blocks spellcasting — empty store and buff row without the flag (queried by (playerName, campaign))', async () => {
-    // Second row bytes mirror buffService.js:27 (Innate Sorcery activeBuffs row).
+    // Second row bytes mirror buffService.js (Innate Sorcery activeBuffs row).
     for (const buffs of [[], [{ name: 'Innate Sorcery', effect: 'innate_sorcery_active', duration: '1 minute' }]]) {
       vi.clearAllMocks();
       getActiveBuffs.mockReturnValue(buffs);
@@ -466,8 +479,10 @@ describe('checkBlockedBySpellcastingBuff (CLA-391)', () => {
 
   it('refuses a non-beast caster under Rage with stance_refused log bytes and exact generic popup — buff row from combatStanceHandler (effect falls back to "stance"), blockName from buff.name', async () => {
     // Disk chain: classes.json Barbarian Rage automation (no effect key,
-    // blocksSpellcasting:true) → combatStanceHandler.js:294 auto.effect||'stance'.
-    getActiveBuffs.mockReturnValue([{ name: 'Rage', effect: 'stance', duration: 'until_next_turn_extendable', resistanceTypes: ['Bludgeoning', 'Piercing', 'Slashing'], advantages: [], damageBonusExpression: 'rage_damage', blocksSpellcasting: true, optionName: null, noArmor: false, range: null, flySpeed: null, reactionSave: null, isImprovedDuplicity: false }]);
+    // blocksSpellcasting:true) → combat/combatStanceHandler.js:310 auto.effect||'stance'.
+    // Only the three keys this gate reads are pinned here; the full production
+    // buff row shape is owned by the write-site lanes.
+    getActiveBuffs.mockReturnValue([{ name: 'Rage', effect: 'stance', blocksSpellcasting: true }]);
     const barbarian = { name: 'TestBarbarian' };
 
     const result = await checkBlockedBySpellcastingBuff(FIREBALL, barbarian, 'test-campaign');

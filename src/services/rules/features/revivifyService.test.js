@@ -1,31 +1,53 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-// BASE lane (21 -> 8 tests). Sibling split (headers verified):
-//   THIS file — trigger happy path (PC + monster lanes), alive refusals (base :286
-//       face kept greppable), consumeMaterial keying (base :85 face kept greppable),
-//       result envelopes, 4-write order census (base :504 face, folded per #1407 rec:
-//       the ≡ single-field rows 'sets currentHitPoints to 1' / 'resets deathSaves' /
-//       'resets deathFailures' / 'sets isDead' / 'finds target by name' are all
-//       subsumed by the exact full-set write census in test 1).
-//   revivifyService.logging.test.js    — EXACT log-entry bytes for revivals. This lane
-//       therefore keeps LOG ROWS STRUCTURAL-COUNT ONLY (#1408 rec: no partial
-//       objectContaining log assertions here — the old :243/:274/:362 rows are gone).
-//   revivifyService.edge-cases.test.js — boundary deltas (-8/-3), golden read census
-//       (:216), full-set write-budget + latch flip (:291), monster summary-in-place
-//       persistence (:298-301), refusal-zero-log census (:359), addEntry-rejection
-//       swallow (:364-391), golden unguarded-deref (:412), disk canon + drift detector.
-// FETCH: route-aware fake (no never-resolving floats — the old global.fetch =
-//   new Promise(() => {}) float is replaced; unknown routes REJECT explicitly).
-// NO-CLOCK: death-time stays UNMODELED state-only (#1407 verdict). The only
-//   Date.now() on this path is the log timestamp (:114); timers are frozen at
-//   STAMP_MS for stamp determinism only, never for gating.
+// BASE lane (5 tests after the 2026-12-12 re-trim). Sibling split (headers verified):
+//   THIS file — the faces no sibling pins:
+//     1. PC revival happy path — ONE merged setRuntimeBatch (CLA-092 fold), zero
+//        separate setRuntimeValue, spend-before-commit order, fetch census (players
+//        NEVER POST the summary — runtime is the death truth), full success envelope.
+//     2. Monster revival happy path — summary-canonical persistence: zero runtime
+//        writes, exactly one summary POST, dead bystander byte-identical, spell-name
+//        interpolation in the success payload.
+//     3. Diamond-unavailable refusal — custom spell name interpolated into BOTH the
+//        popup name and description; zero side-effects (target stays dead, no
+//        writes/logs/POST past the gate).
+//     4. Target-not-found gate — find() miss on a live roster + rejected fetch:
+//        identical refusal bytes, never throws, zero side-effects.
+//     5. Type gate — a creature entry with NO type field rides the MONSTER lane in
+//        BOTH directions (dead revives summary-canonical, alive refuses pre-consume).
+//   revivifyService.logging.test.js         — EXACT log-entry bytes for revivals.
+//   revivifyService.edge-cases.test.js      — boundary deltas, dead-gate arms,
+//        validate-before-consume guards, addEntry-rejection swallow, heal-blocked audit.
+//   revivifyService.stale-corpse.test.js    — desynced-corpse locks (positive-HP
+//        refusals; the classic 0-HP contract incl. the exact four-key write census).
+//   revivifyService.condition-strip.test.js — unconscious strip at the revive crossing.
+// 2026-12-12 trim (this pass):
+//   - consumeMaterial-keying row REMOVED: its faces (exact diamond literal, single
+//     call, consume-before-commit order, envelope, write budget) are all pinned by
+//     row 1, and the strict consume fake THROWS on any key drift.
+//   - alive-target refusal rows (monster + player) REMOVED: the gate arms are
+//     unit-pinned by hpModifier.test.js's isCreatureDead truth table, and the
+//     service-level refusal bytes + zero side-effects by edge-cases (monster
+//     missing-currentHp) and stale-corpse/condition-strip (player, the same
+//     runtime-vs-summary contradiction fixture). The alive-refusal console face
+//     survives via row 5's second trigger.
+//   - not-found arm 2 (envelope without a combatSummary key) REMOVED:
+//     getCombatContext's null-context production is unit-pinned by damageUtils.test.js.
+//   - payload key-order Object.keys assertion REMOVED: key order is not observable
+//     behavior; the full-set toEqual already pins the exact key set (same call as
+//     the logging lane's 2026-12-12 trim).
+//   - happy-path rt.writes census + full-store mirror REMOVED: the writes array is
+//     the strict fake's own expansion of the pinned batch call (toHaveBeenCalledWith
+//     already pins owner/keys/values/campaign/arity), and the store mirror re-tests
+//     the fake — the stale-corpse/edge lanes own those forms.
+// NO-CLOCK: death-time stays UNMODELED state-only. The only Date.now() on this path
+//   is the log timestamp (revivifyService.js:132); timers are frozen at STAMP_MS for
+//   stamp determinism only, never for gating.
 // ZERO-DICE: revivify heals via the static `1 - oldHp` expression
-//   (revivifyService.js:103); popup rolls are [] — no dice stub needed.
-// FIXTURE DISTINCTNESS (#1348): every name/number here is unique across the three
-//   lanes (edge: Ally/Goblin 30/7, logging: Torvin/Gribble 47/9) so no byte is
-//   accidentally re-pinned; the 300+ GP refusal text is pinned once, with the spell
-//   name INTERPOLATED from the payload behind a CUSTOM spell name, in test 3 (#1409d).
+//   (revivifyService.js:118); popup rolls are [] — no dice stub needed.
+// FIXTURE DISTINCTNESS: every name/number here is unique across the five revivify
+//   lanes so no byte is accidentally re-pinned.
 
 const CAMPAIGN = 'TestCampaign';
 const STAMP_MS = Date.UTC(2026, 9, 21, 12, 0, 0);
@@ -43,7 +65,7 @@ const rt = vi.hoisted(() => ({
 const net = vi.hoisted(() => ({
     envelopes: [],       // queued change-data bodies, FIFO per getCombatContext
     summaryPosts: [],    // captured storage.set('combatSummary') payloads
-    logs: [],            // structural log capture (bytes owned by logging lane)
+    logs: [],            // structural log capture (bytes owned by the logging lane)
     diamondChecks: [],   // consumeMaterial call census [casterName, item]
     diamondAvailable: true,
     rejectNextChangeData: false, // explicit rejection arm (never-resolving floats banned)
@@ -52,7 +74,7 @@ const net = vi.hoisted(() => ({
 // ── Mocks (impls live in the factories; clearAllMocks keeps them, #1312-safe) ──
 
 // Argument-keyed STATEFUL strict runtime fake: unknown owner/key/campaign/arity
-// THROWS (standard: read-order censuses stay honest, no silent holes).
+// THROWS (standard: zero-side-effect censuses stay honest, no silent holes).
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn((owner, key, campaign) => {
         if (campaign !== undefined && campaign !== 'TestCampaign') {
@@ -87,7 +109,7 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     // CLA-092 revive fold: one arity-3 batch call commits HP + death-reset
     // together. Emits the SAME ordered write tuples as the old four sequential
     // setRuntimeValue calls (batch key order = commit object key order), so the
-    // census below pins the merged-POST contract, not the old churn.
+    // zero-write censuses below stay honest on both lanes.
     setRuntimeBatch: vi.fn((owner, properties, campaign) => {
         if (campaign !== 'TestCampaign') {
             throw new Error(`runtime fake: unexpected campaign "${campaign}"`);
@@ -117,7 +139,8 @@ vi.mock('../../../services/ui/logService.js', () => ({
 }));
 
 // consumeMaterial fake: exact diamond literal or THROWS (drift guard on the
-// hardcoded key; byte-vs-disk comparison owned by edge disk canon #1407).
+// hardcoded key in revivifyService.js:97; byte-vs-disk comparison owned by the
+// edge lane's disk canon).
 vi.mock('../spells/materialComponents.js', () => ({
     consumeMaterial: vi.fn(async (stats, item, campaign) => {
         if (campaign !== 'TestCampaign') {
@@ -134,9 +157,9 @@ vi.mock('../spells/materialComponents.js', () => ({
     }),
 }));
 
-// Route-aware fetch fake (#1408 form): change-data serves the FIFO queue, the
-// storage combatSummary POST is captured, anything else REJECTS explicitly —
-// no never-resolving floats anywhere on this path.
+// Route-aware fetch fake: change-data serves the FIFO queue, the storage
+// combatSummary POST is captured, anything else REJECTS explicitly — no
+// never-resolving floats anywhere on this path.
 global.fetch = vi.fn((url, init) => {
     if (url === CHANGE_DATA_URL) {
         if (net.rejectNextChangeData) {
@@ -183,8 +206,7 @@ function seedDeadPC(name, currentHitPoints, isDead, hitPoints) {
         hitPoints,
         deathSaves: [true, true, false],
         deathFailures: [true, false, true],
-        // 2026-11-15 improve (revive-crossing-unconscious-strip): the CLA-092
-        // revive branch now reads the victim bucket's conditions at the
+        // The CLA-092 revive branch reads the victim bucket's conditions at the
         // death→life crossing (stripUnconsciousOnRevive). Empty array = the
         // helper sheds nothing, the batch keeps its exact four-key bytes.
         activeConditions: [],
@@ -212,7 +234,7 @@ describe('triggerRevivify', () => {
         net.rejectNextChangeData = false;
         vi.clearAllMocks(); // clears call records/order; factory impls persist
         vi.useFakeTimers();
-        vi.setSystemTime(STAMP_MS); // freezes the only Date.now(): log timestamp (:114)
+        vi.setSystemTime(STAMP_MS); // freezes the only Date.now(): the log timestamp
         consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     });
 
@@ -221,19 +243,20 @@ describe('triggerRevivify', () => {
         vi.useRealTimers();
     });
 
-    it('revives the PC in ONE merged setRuntimeBatch (CLA-092 fold): exact four-key write census, zero separate setRuntimeValue, call order fetch<consume<batch, fetch census, full success envelope', async () => {
-        // :504 owner face (folded #1407 rec #1) + 2026-11-15 write-batching law:
-        // the old four sequential POSTs (HP + 3 resets = 4 SSE echoes) collapse
+    it('revives the PC in ONE merged setRuntimeBatch (CLA-092 fold): exact merged payload, zero separate setRuntimeValue, spend-before-commit order, players never POST the summary, full success envelope', async () => {
+        // The old four sequential POSTs (HP + 3 resets = 4 SSE echoes) collapse
         // into ONE full-store batch POST carrying the same four merged keys.
         // Death detected by the HP arm (isDead null) — edge seeds isDead 1 instead.
         const caster = makeCaster('Brother Aldous');
-        seedDeadPC('Dorn', 0, null, 26); // hitPoints 26 != summary placeholder maxHp 19
+        seedDeadPC('Dorn', 0, null, 26);
         queueSummary(5, [{ name: 'Dorn', maxHp: 19, currentHp: 1, type: 'player' }]);
 
         const result = await triggerRevivify(makeSpell('Revivify'), {}, caster, CAMPAIGN, 'Dorn');
         await flush();
 
-        // Exactly ONE batch call with the full merged payload, zero field calls.
+        // Exactly ONE batch call with the full merged payload; the old per-field
+        // setRuntimeValue churn is gone. toHaveBeenCalledWith pins owner, the exact
+        // four keys/values, campaign AND arity (a stray 4th arg fails the match).
         expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
         expect(setRuntimeBatch).toHaveBeenCalledWith('Dorn', {
             currentHitPoints: 1,
@@ -242,32 +265,13 @@ describe('triggerRevivify', () => {
             isDead: 0,
         }, CAMPAIGN);
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        // Exact 4-key ordered tuple census (skipSync slot audited — batch never
-        // carries one; #1341), budget: no fifth key.
-        expect(rt.writes).toEqual([
-            ['Dorn', 'currentHitPoints', 1, CAMPAIGN, undefined],
-            ['Dorn', 'deathSaves', [false, false, false], CAMPAIGN, undefined],
-            ['Dorn', 'deathFailures', [false, false, false], CAMPAIGN, undefined],
-            ['Dorn', 'isDead', 0, CAMPAIGN, undefined],
-        ]);
-        expect(rt.writes).toHaveLength(4); // budget: no fifth write
-        // Latch flip visible in the store: pre-revival nonzero saves cleared.
-        expect(rt.owners.Dorn).toEqual({
-            currentHitPoints: 1,
-            isDead: 0,
-            hitPoints: 26,
-            deathSaves: [false, false, false],
-            deathFailures: [false, false, false],
-            activeConditions: [], // seeded-untouched (no strip material) — see seedDeadPC
-        });
-        // Call order: canonical fetch -> diamond -> merged runtime commit.
-        expect(global.fetch).toHaveBeenCalledTimes(1);
-        expect(global.fetch).toHaveBeenCalledWith(CHANGE_DATA_URL);
+        // Canonical order: context fetch -> diamond -> merged runtime commit.
         expect(consumeMaterial).toHaveBeenCalledTimes(1);
         expect(consumeMaterial).toHaveBeenCalledWith(caster, 'Diamond (300 gp)', CAMPAIGN); // identity, not objectContaining
         expect(consumeMaterial.mock.invocationCallOrder[0])
             .toBeLessThan(setRuntimeBatch.mock.invocationCallOrder[0]);
         // Players never POST the summary (runtime-canonical): the only fetch is the GET.
+        expect(global.fetch).toHaveBeenCalledTimes(1);
         expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([CHANGE_DATA_URL]);
         // Full success envelope + exact key set (#1400 order, folded ≡ result rows).
         expect(result).toEqual({
@@ -283,19 +287,14 @@ describe('triggerRevivify', () => {
                 rawTotal: 1,
             },
         });
-        expect(Object.keys(result.payload)).toEqual([
-            'type', 'name', 'targetName', 'finalHeal', 'total', 'formula', 'rolls', 'rawTotal',
-        ]);
         // Log: structural count only here (exact bytes owned by the logging lane).
         expect(net.logs).toHaveLength(1);
         expect(consoleError).not.toHaveBeenCalled();
     });
 
-    it('revives a dead monster summary-canonical: zero runtime writes, exactly one summary POST, dead bystander byte-identical, full envelope', async () => {
-        const caster = makeCaster('Brother Aldous');
-        // 2026-11-15 improve (revive-crossing-unconscious-strip): the monster
-        // revive crossing now CONSULTS the victim's condition bucket (one read,
-        // zero writes when nothing is shed). Hrolg is seeded-empty; Vex stays
+    it('revives a dead monster summary-canonical: zero runtime writes, exactly one summary POST, dead bystander byte-identical, full envelope with interpolated spell name', async () => {
+        // The monster revive crossing CONSULTS the victim's condition bucket (one
+        // read, zero writes when nothing is shed). Hrolg is seeded-empty; Vex stays
         // UNSEEDED — any stray owner access of the bystander still THROWS.
         rt.owners.Hrolg = { activeConditions: [] };
         queueSummary(2, [
@@ -303,7 +302,7 @@ describe('triggerRevivify', () => {
             { name: 'Vex', maxHp: 23, currentHp: 0, type: 'monster' },
         ]);
 
-        const result = await triggerRevivify(makeSpell('Restore the Fallen'), {}, caster, CAMPAIGN, 'Hrolg');
+        const result = await triggerRevivify(makeSpell('Restore the Fallen'), {}, makeCaster('Brother Aldous'), CAMPAIGN, 'Hrolg');
         await flush(); // drain the queued storage.set('combatSummary') POST
 
         // Monster lane writes NOTHING to the runtime store (the seeded-empty
@@ -316,8 +315,8 @@ describe('triggerRevivify', () => {
         ]);
         expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([CHANGE_DATA_URL, SUMMARY_POST_URL]);
         expect(consumeMaterial).toHaveBeenCalledTimes(1);
-        // Spell-name interpolation distinguishability (#1348): payload.name follows the
-        // spell argument, not a hardcoded literal.
+        // Spell-name interpolation distinguishability (#1348): payload.name follows
+        // the spell argument, not a hardcoded literal.
         expect(result).toEqual({
             type: 'popup',
             payload: {
@@ -363,81 +362,8 @@ describe('triggerRevivify', () => {
         expect(consoleError).not.toHaveBeenCalled();
     });
 
-    it('calls consumeMaterial with correct diamond item name', async () => {
-        // :85 owner face: exact argument census (identity + literal), single check,
-        // and the check lands AFTER the dead-gate but BEFORE the HP commit.
-        const caster = makeCaster('Alvina');
-        seedDeadPC('Mourne', 0, null, 24);
-        queueSummary(1, [{ name: 'Mourne', maxHp: 24, currentHp: 1, type: 'player' }]);
-
-        const result = await triggerRevivify(makeSpell('Revivify'), {}, caster, CAMPAIGN, 'Mourne');
-        await flush();
-
-        expect(consumeMaterial.mock.calls).toEqual([[caster, 'Diamond (300 gp)', CAMPAIGN]]);
-        expect(net.diamondChecks).toEqual([['Alvina', 'Diamond (300 gp)']]);
-        expect(consumeMaterial.mock.invocationCallOrder[0])
-            .toBeLessThan(setRuntimeBatch.mock.invocationCallOrder[0]);
-        expect(result.payload.finalHeal).toBe(1);
-        expect(rt.writes).toHaveLength(4); // one batch, four merged keys
-        expect(consoleError).not.toHaveBeenCalled();
-    });
-
-    it('refuses an ALIVE monster (no material consumed, no HP write)', async () => {
-        // :286 face, kept greppable for the logging lane ledger (logging :231).
-        queueSummary(3, [{ name: 'Krag', maxHp: 15, currentHp: 6, type: 'monster' }]);
-
-        const result = await triggerRevivify(makeSpell('Revivify'), {}, makeCaster(), CAMPAIGN, 'Krag');
-        await flush();
-
-        expect(result).toEqual({
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Revivify',
-                automationType: 'revivify',
-                description: 'Krag is not dead. Revivify can only target a creature that has died within the last minute.',
-            },
-        });
-        expect(net.diamondChecks).toEqual([]);
-        expect(rt.writes).toEqual([]);
-        expect(net.logs).toEqual([]);
-        expect(net.summaryPosts).toEqual([]);
-        expect(consoleError.mock.calls).toEqual([['[revivify] Living target refused: Krag']]);
-    });
-
-    it('refuses an ALIVE player even when the summary placeholder looks dead — runtime is the death truth, no diamond, no HP write', async () => {
-        // Contradictory fixture unique to this lane (pitfall 37): runtime HP 31 alive,
-        // isDead 0, while the combatSummary placeholder entry carries currentHp 0.
-        rt.owners.Ysolde = {
-            currentHitPoints: 31,
-            isDead: 0,
-            hitPoints: 31,
-            deathSaves: [false, false, false],
-            deathFailures: [false, false, false],
-        };
-        queueSummary(4, [{ name: 'Ysolde', maxHp: 31, currentHp: 0, type: 'player' }]);
-
-        const result = await triggerRevivify(makeSpell('Revivify'), {}, makeCaster(), CAMPAIGN, 'Ysolde');
-        await flush();
-
-        expect(result).toEqual({
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Revivify',
-                automationType: 'revivify',
-                description: 'Ysolde is not dead. Revivify can only target a creature that has died within the last minute.',
-            },
-        });
-        expect(net.diamondChecks).toEqual([]);
-        expect(rt.writes).toEqual([]);
-        expect(rt.owners.Ysolde.currentHitPoints).toBe(31);
-        expect(net.logs).toEqual([]);
-        expect(consoleError.mock.calls).toEqual([['[revivify] Living target refused: Ysolde']]);
-    });
-
-    it('target-not-found refusals across three lookup-miss arms (empty creatures, missing combatSummary key, rejected fetch): identical gate bytes, zero side effects', async () => {
-        // Arm 1: live summary, empty roster -> :26 gate fires on find() miss.
+    it('target-not-found refusals across two lookup-miss arms (find() miss on a live roster, rejected fetch): identical gate bytes, never throws, zero side effects', async () => {
+        // Arm 1: live summary, empty roster -> the not-found gate fires on find() miss.
         queueSummary(1, []);
         const ref1 = await triggerRevivify(makeSpell('Revivify'), {}, makeCaster(), CAMPAIGN, 'Wisp');
         expect(ref1).toEqual({
@@ -450,25 +376,11 @@ describe('triggerRevivify', () => {
             },
         });
 
-        // Arm 2: envelope without a combatSummary key -> getCombatContext returns null
-        // silently -> same gate, no extra console noise.
-        net.envelopes.push({});
-        const ref2 = await triggerRevivify(makeSpell('Revivify'), {}, makeCaster(), CAMPAIGN, 'Nullbody');
-        expect(ref2).toEqual({
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Revivify',
-                automationType: 'revivify',
-                description: 'Nullbody is not present in combat. Revivify can only target a creature that has died within the last minute.',
-            },
-        });
-
-        // Arm 3: rejected fetch -> caught inside getCombatContext -> refuses, never throws.
+        // Arm 2: rejected fetch -> caught inside getCombatContext -> refuses, never throws.
         net.rejectNextChangeData = true;
-        const ref3 = await triggerRevivify(makeSpell('Revivify'), {}, makeCaster(), CAMPAIGN, 'Corin');
+        const ref2 = await triggerRevivify(makeSpell('Revivify'), {}, makeCaster(), CAMPAIGN, 'Corin');
 
-        expect(ref3).toEqual({
+        expect(ref2).toEqual({
             type: 'popup',
             payload: {
                 type: 'automation_info',
@@ -477,7 +389,7 @@ describe('triggerRevivify', () => {
                 description: 'Corin is not present in combat. Revivify can only target a creature that has died within the last minute.',
             },
         });
-        expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([CHANGE_DATA_URL, CHANGE_DATA_URL, CHANGE_DATA_URL]); // one GET per arm, no POSTs
+        expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([CHANGE_DATA_URL, CHANGE_DATA_URL]); // one GET per arm, no POSTs
         expect(net.envelopes).toEqual([]); // queue fully drained
         expect(net.diamondChecks).toEqual([]);
         expect(rt.writes).toEqual([]);
@@ -485,14 +397,13 @@ describe('triggerRevivify', () => {
         expect(net.summaryPosts).toEqual([]);
         expect(consoleError.mock.calls).toEqual([
             ['[revivify] Target Wisp not found in combat summary'],
-            ['[revivify] Target Nullbody not found in combat summary'],
             ['[getCombatContext] Error fetching change-data:', 'offline'],
             ['[revivify] Target Corin not found in combat summary'],
         ]);
     });
 
     it('a creature entry with no type field rides the monster lane: dead revives summary-canonical, alive refuses', async () => {
-        // Type-gate split (#1406 form): service :44 `type === 'player'` — absent type
+        // Type-gate split (#1406 form): service :40 `type === 'player'` — absent type
         // falls to the monster arm in BOTH directions, folded into one row.
         // Seeded-empty condition bucket: the monster revive crossing READS it
         // (stripUnconsciousOnRevive) and sheds nothing — still zero writes.

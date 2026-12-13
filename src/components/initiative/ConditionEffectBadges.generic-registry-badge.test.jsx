@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-29
+// @maintained-by-ai 2026-12-12
 // Registry-fallback lane for ConditionEffectBadges: every stored targetEffect
 // whose key has NO dedicated BADGE_SPECS entry must still render exactly one
 // generic badge built from getEffectDefinition (label/icon/cls/description)
@@ -6,13 +6,28 @@
 // the GM EffectAdder applied redirect_attack, it persisted + logged, but no
 // badge rendered anywhere — invisible and unremovable from the UI.
 // Contract pinned here:
-//   1. spec-less registry te → one removable generic badge;
-//   2. × click = ONE byte-exact campaign write (target+effect filtered);
-//   3. effects with a dedicated spec (rendered OR guard-suppressed) and te
-//      keys whose badge lives on CreatureCard (CARD_DEDICATED_TE_BADGES)
-//      get NO generic duplicate;
-//   4. unknown (unregistered) keys stay honest — no fabricated badge;
-//   5. array targets resolve via target[0] (findResolved convention).
+//   1. spec-less registry te → one removable generic badge with registry
+//      bytes, and its × evicts exactly that row in ONE byte-exact bucket
+//      write (the shared removeTargetEffect handler law + audit row are owned
+//      by target-effect-removal.test.jsx — here only the GENERIC badge's
+//      removeAction/effectType wiring is proven);
+//   2. the wild_shape mirror keeps its qualified registry label — never a
+//      bare 'Wild Shape' duplicate of the CreatureCard buff badge
+//      (EG 2026-11-17 dual-badge clarity);
+//   3. tooltip assembly: GM notes append; the source segment omits when absent;
+//   4. array targets resolve via target[0] in the fallback loop;
+//   5. effects whose badge lives on CreatureCard (CARD_DEDICATED_TE_BADGES —
+//      all seven keys are registry-registered, so the exclusion set is the
+//      only thing preventing a generic duplicate) get no generic badge.
+// Delegated to sibling lanes (covered there, never re-pinned here):
+//   - dedicated-spec no-duplication (silenced) → common.test.jsx exact
+//     ordering list + spell-effects.test.jsx coexistence count;
+//   - guard-suppressed dedicated effects (bless_bonus under neutral compute)
+//     → spell-effects.test.jsx:131-141 (stronger: two keys, zero badges);
+//   - unknown (unregistered) key honesty → common.test.jsx:122-130;
+//   - isLocalhost × gating → auras.test.jsx:83-88 (the render-level
+//     `isLocalhost && b.removable` gate is origin-blind; the generic badge's
+//     own `removable: true` literal is proven by contract #1's × affordance).
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ConditionEffectBadges from './ConditionEffectBadges.jsx';
@@ -32,6 +47,12 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 // falsy so only find-specs and the registry-fallback pass can produce badges.
 vi.mock('../../services/combat/conditions/conditionEffects.js', () => ({
     computeConditionEffects: vi.fn(),
+}));
+
+// Hermeticity only — the × click fires the shared target_effect removal arm;
+// its one-audit-row law is pinned in target-effect-removal.test.jsx.
+vi.mock('../../services/encounters/combatLoggingService.js', () => ({
+    logConditionEvent: vi.fn(),
 }));
 
 const CREATURE = 'Alice';
@@ -65,54 +86,51 @@ describe('ConditionEffectBadges - registry-fallback generic badges', () => {
         vi.clearAllMocks();
     });
 
-    it('renders one generic badge for a spec-less registry effect (redirect_attack repro)', () => {
+    it('renders one removable generic badge for a spec-less registry effect and its × evicts exactly that row (redirect_attack repro)', () => {
         const te = { target: CREATURE, effect: 'redirect_attack', source: 'Goblin Boss' };
-        renderBadges([te]);
+        const wrongTargetDecoy = { target: 'Bob', effect: 'redirect_attack', source: 'Other' };
+        // Shares the creature but not the effect — and bless_bonus is
+        // guard-suppressed under neutral compute, so it must render nothing.
+        const wrongEffectDecoy = { target: CREATURE, effect: 'bless_bonus', source: 'Other' };
+        renderBadges([te, wrongTargetDecoy, wrongEffectDecoy]);
+
+        // Badge face: registry bytes, source attribution, exactly one ×.
         expect(renderedBadgeLabels()).toEqual(['Redirected Attack']);
         const def = getEffectDefinition('redirect_attack');
         const badge = screen.getByTestId('creature-badge');
         expect(badge).toHaveClass('creature-badge', def.cls);
-        expect(badge.querySelector('i')).toHaveClass(`fa-solid`, def.icon);
-        expect(screen.getByTestId('creature-badge')).toHaveAttribute('title', `${def.description} (from Goblin Boss)`);
-        // Standard sibling × affordance
-        expect(screen.getAllByTitle('Remove effect')).toHaveLength(1);
-    });
+        expect(badge.querySelector('i')).toHaveClass('fa-solid', def.icon);
+        expect(badge).toHaveAttribute('title', `${def.description} (from Goblin Boss)`);
+        const removeBtns = screen.getAllByTitle('Remove effect');
+        expect(removeBtns).toHaveLength(1);
 
-    it('removes the spec-less effect via one byte-exact campaign write', () => {
-        const te = { target: CREATURE, effect: 'redirect_attack', source: 'Goblin Boss' };
-        const decoy = { target: 'Bob', effect: 'redirect_attack', source: 'Other' };
-        renderBadges([te, decoy]);
-        fireEvent.click(screen.getByTitle('Remove effect'));
+        // The generic badge's removeAction/effectType wiring evicts exactly
+        // the matching row — both decoy axes survive byte-exact, one write.
+        fireEvent.click(removeBtns[0]);
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
             'campaign',
             'targetEffects',
-            [decoy],
+            [wrongTargetDecoy, wrongEffectDecoy],
             CAMPAIGN
         );
     });
 
-    // EG 2026-11-17 improve (dual-badge clarity): while a Wild Shape form is
-    // active the card shows this registry mirror AND the CreatureCard-owned
-    // activeBuffs badge hardcoded as 'Wild Shape'. The mirror must render the
-    // distinct registry label — never the bare 'Wild Shape' duplicate — while
-    // keeping its generic target_effect removal affordance (semantics
-    // unchanged: × evicts only the te row, the buff lane keeps cleanupWildShape).
-    it('renders the wild_shape mirror with a label distinct from the Wild Shape buff badge', () => {
-        renderBadges([{ target: CREATURE, effect: 'wild_shape', source: CREATURE, beastName: 'Wolf' }]);
+    // EG 2026-11-17 dual-badge clarity: while a Wild Shape form is active the
+    // card shows this registry mirror AND the CreatureCard-owned activeBuffs
+    // badge hardcoded as 'Wild Shape'. The mirror must keep its qualified
+    // registry label — a bare 'Wild Shape' duplicate would make the two lanes
+    // indistinguishable. The exact label list is the pin: a registry-label
+    // regression to the bare form fails here. (cls/icon/tooltip/affordance
+    // patterns are proven by the redirect_attack contract above; × semantics
+    // unchanged — it evicts only the te row, the buff lane keeps
+    // cleanupWildShape.)
+    it('renders the wild_shape mirror with its qualified registry label, distinct from the Wild Shape buff badge', () => {
+        renderBadges([{ target: CREATURE, effect: 'wild_shape', source: CREATURE }]);
         expect(renderedBadgeLabels()).toEqual(['Wild Shape (Beast Form)']);
-        const badge = screen.getByTestId('creature-badge');
-        expect(badge).toHaveClass('creature-badge', 'effect-buff');
-        expect(badge.querySelector('i')).toHaveClass('fa-solid', 'fa-paw');
-        expect(badge).toHaveAttribute(
-            'title',
-            `${getEffectDefinition('wild_shape').description} (from ${CREATURE})`
-        );
-        expect(screen.queryByText('Wild Shape', { selector: '.creature-badge' })).not.toBeInTheDocument();
-        expect(screen.getAllByTitle('Remove effect')).toHaveLength(1);
     });
 
-    it('appends GM notes to the generic tooltip and renders without a source', () => {
+    it('appends GM notes to the generic tooltip and omits the source segment when absent', () => {
         renderBadges([{ target: CREATURE, effect: 'no_healing', notes: 'until spirit turn ends' }]);
         const def = getEffectDefinition('no_healing');
         expect(renderedBadgeLabels()).toEqual([def.label]);
@@ -125,18 +143,10 @@ describe('ConditionEffectBadges - registry-fallback generic badges', () => {
         expect(renderedBadgeLabels()).toEqual([def.label]);
     });
 
-    it('does NOT duplicate a dedicated spec badge (silenced renders exactly once)', () => {
-        renderBadges([{ target: CREATURE, effect: 'silenced', source: 'Wizard' }]);
-        expect(renderedBadgeLabels()).toEqual(['Silenced']);
-    });
-
-    it('does NOT fabricate a badge for a guard-suppressed dedicated effect (bless_bonus)', () => {
-        // bless_bonus has a find+guard spec; with neutral compute the spec
-        // intentionally stays silent and the fallback must respect that.
-        renderBadges([{ target: CREATURE, effect: 'bless_bonus', source: 'Cleric' }]);
-        expect(renderedBadgeLabels()).toEqual([]);
-    });
-
+    // All seven keys are registry-registered (getEffectDefinition hits), so
+    // without the exclusion set the fallback would render a generic badge and
+    // duplicate the CreatureCard-owned surface. Each case detects removal of
+    // its own key from CARD_DEDICATED_TE_BADGES.
     it.each([
         'resilient_sphere',
         'polymorph',
@@ -150,11 +160,6 @@ describe('ConditionEffectBadges - registry-fallback generic badges', () => {
         expect(screen.queryAllByTestId('creature-badge')).toHaveLength(0);
     });
 
-    it('renders nothing for unknown effect keys (honesty contract)', () => {
-        renderBadges([{ target: CREATURE, effect: 'not_a_real_effect', source: 'Bob' }]);
-        expect(screen.queryAllByTestId('creature-badge')).toHaveLength(0);
-    });
-
     it('renders one badge per distinct spec-less effect and none for other creatures', () => {
         renderBadges([
             { target: CREATURE, effect: 'redirect_attack' },
@@ -162,11 +167,5 @@ describe('ConditionEffectBadges - registry-fallback generic badges', () => {
             { target: 'Bob', effect: 'no_healing' },
         ]);
         expect(renderedBadgeLabels()).toEqual(['Redirected Attack', 'Goad']);
-    });
-
-    it('hides the × affordance for non-localhost viewers but keeps the badge', () => {
-        renderBadges([{ target: CREATURE, effect: 'redirect_attack' }], { isLocalhost: false });
-        expect(renderedBadgeLabels()).toEqual(['Redirected Attack']);
-        expect(screen.queryByTitle('Remove effect')).not.toBeInTheDocument();
     });
 });

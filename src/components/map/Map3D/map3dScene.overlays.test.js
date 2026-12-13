@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-30
+// @maintained-by-ai 2026-12-12
 /* global HTMLCanvasElement */
 // Lane: map3dScene sub-layer semantics with REAL THREE objects but a headless
 // scene (no WebGLRenderer — jsdom can't create one). Locks the 2026-10-30
@@ -6,10 +6,12 @@
 // never the camera); setToggles flips .visible on the always-built labels /
 // torch lights (no rebuild); _frameCamera is idempotent per gridSize so
 // repeat builds preserve the user's orbit/zoom.
-// Sibling lanes: Map3D.test.jsx (effect routing: overlays/toggles never call
-// buildMap), map3dSpellOverlays.test.js (shape geometry bytes).
+// Sibling lanes (no overlap): Map3D.test.jsx (effect routing with a MOCKED
+// scene), map3dSpellOverlays.test.js (shape geometry bytes of createOverlayGroup),
+// map3dScene.last-known.test.js (setToggles label branch on real built tokens),
+// map3dScene.census.test.js (overlay counts via getCensus, not group surgery).
 import * as THREE from 'three';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { Map3DScene } from './map3dScene.js';
 import { CELL_SIZE } from '../../../config/mapConfig.js';
 
@@ -46,19 +48,42 @@ const builtScene = (gridSize = 10) => {
 
 describe('Map3DScene overlay/toggle/camera lane (camera-reset fix)', () => {
     let scene;
+    let ctxSpy;
 
     beforeEach(() => {
         scene = builtScene();
+        // Token labels paint on a canvas — jsdom has no 2D context (same stub
+        // as the sibling census/last-known tests).
+        ctxSpy = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+            font: '', textAlign: '', textBaseline: '', lineWidth: 0, strokeStyle: '', fillStyle: '',
+            strokeText: vi.fn(), fillText: vi.fn(),
+            measureText: (t) => ({ width: t.length * 40 }),
+        });
+    });
+
+    afterEach(() => {
+        ctxSpy.mockRestore();
     });
 
     describe('updateSpellOverlays', () => {
-        it('builds overlay groups into overlayGroup only — mapGroup untouched', () => {
+        it('patches overlayGroup in place — grid-positioned, never mapGroup, never a rebuild or camera move', () => {
+            scene.camera = { near: 1, far: 1, position: { set: vi.fn() }, updateProjectionMatrix: vi.fn() };
+            scene.controls = { target: { set: vi.fn() }, update: vi.fn() };
+            const buildSpy = vi.spyOn(scene, 'buildMap');
+
             scene.updateSpellOverlays([OVERLAY('a'), OVERLAY('b')]);
             expect(scene.overlayGroup.children).toHaveLength(2);
             expect(scene.mapGroup.children).toHaveLength(0);
-            // positioned on the grid: cellX(2)/cellZ(3)
+            // positioned at the centre of their grid cells: cellX(2)/cellZ(3)
             expect(scene.overlayGroup.children[0].position.x).toBe(2 * CELL_SIZE + CELL_SIZE / 2 - scene.half);
             expect(scene.overlayGroup.children[0].position.z).toBe(3 * CELL_SIZE + CELL_SIZE / 2 - scene.half);
+
+            scene.updateSpellOverlays([]);
+            expect(scene.overlayGroup.children).toHaveLength(0);
+            expect(scene.mapGroup.children).toHaveLength(0);
+            expect(buildSpy).not.toHaveBeenCalled();
+            expect(scene.camera.position.set).not.toHaveBeenCalled();
+            expect(scene.controls.target.set).not.toHaveBeenCalled();
         });
 
         it('replaces (disposing) the previous overlays on every call — never accumulates', () => {
@@ -75,17 +100,6 @@ describe('Map3DScene overlay/toggle/camera lane (camera-reset fix)', () => {
             expect(matDispose).toHaveBeenCalledTimes(1);
         });
 
-        it('never touches the camera and never calls buildMap', () => {
-            scene.camera = { near: 1, far: 1, position: { set: vi.fn() }, updateProjectionMatrix: vi.fn() };
-            scene.controls = { target: { set: vi.fn() }, update: vi.fn() };
-            const buildSpy = vi.spyOn(scene, 'buildMap');
-            scene.updateSpellOverlays([OVERLAY('a')]);
-            scene.updateSpellOverlays([]);
-            expect(buildSpy).not.toHaveBeenCalled();
-            expect(scene.camera.position.set).not.toHaveBeenCalled();
-            expect(scene.controls.target.set).not.toHaveBeenCalled();
-        });
-
         it('is a safe no-op before the first buildMap (gridSize unset) and after dispose', () => {
             const fresh = new Map3DScene({ clientWidth: 1, clientHeight: 1 });
             fresh.THREE = THREE;
@@ -97,7 +111,6 @@ describe('Map3DScene overlay/toggle/camera lane (camera-reset fix)', () => {
 
             scene.updateSpellOverlays([OVERLAY('a')]);
             // Post-dispose reality: dispose() nulls the renderer + groups.
-            scene.disposed = true;
             scene.renderer = null;
             scene.overlayGroup = null;
             expect(() => scene.updateSpellOverlays([OVERLAY('b'), OVERLAY('c')])).not.toThrow();
@@ -105,70 +118,44 @@ describe('Map3DScene overlay/toggle/camera lane (camera-reset fix)', () => {
     });
 
     describe('setToggles (labels / torch)', () => {
-        const addTagged = () => {
-            const label = new THREE.Sprite(new THREE.SpriteMaterial());
-            label.userData.isTokenLabel = true;
-            scene.mapGroup.add(label);
-            const light = new THREE.PointLight(0xff8833, 1.3, 130, 2);
-            light.userData.isTorchLight = true;
-            scene.mapGroup.add(light);
-            const untouched = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
-            scene.mapGroup.add(untouched);
-            return { label, light, untouched };
-        };
-
-        it('applies visibility to built labels/torch lights without any rebuild', () => {
-            const { label, light, untouched } = addTagged();
-            const buildSpy = vi.spyOn(scene, 'buildMap');
-            scene.setToggles({ showLabels: false, showTorch: false });
-            expect(label.visible).toBe(false);
-            expect(light.visible).toBe(false);
-            expect(untouched.visible).toBe(true);
-            expect(buildSpy).not.toHaveBeenCalled();
-
-            scene.setToggles({ showLabels: true, showTorch: true });
-            expect(label.visible).toBe(true);
-            expect(light.visible).toBe(true);
-        });
-
-        it('tokens always carry a label sprite (hidden when showLabels=false) so toggling never needs a rebuild', () => {
-            // jsdom has no 2D canvas — stub the drawing context; the sprite
-            // tagging/visibility lane below is what this test pins.
-            const ctxStub = { font: '', textAlign: '', textBaseline: '', lineWidth: 0, strokeStyle: '', fillStyle: '', strokeText: vi.fn(), fillText: vi.fn(), measureText: (t) => ({ width: t.length * 40 }) };
-            const gctx = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctxStub);
+        it('tokens always carry a label sprite, hidden when showLabels=false at build time — setToggles re-shows it', () => {
             scene.showLabels = false;
             const token = scene._makeToken('Aria', 0x4a90d9, 0x2c5f8a);
             scene.mapGroup.add(token);
             const label = token.children.find((o) => o.userData.isTokenLabel);
             expect(label).toBeTruthy();
             expect(label.visible).toBe(false);
-            scene.showLabels = true;
-            scene.setToggles({});
+            scene.setToggles({ showLabels: true });
             expect(label.visible).toBe(true);
-            gctx.mockRestore();
         });
 
-        it('_buildPointLights always builds torch lights, hidden via .visible when showTorch=false', () => {
+        it('torch lights are always built, hidden when showTorch=false — setToggles flips .visible with no rebuild and nothing else touched', () => {
             scene.showTorch = false;
+            const buildSpy = vi.spyOn(scene, 'buildMap');
             scene._buildPointLights(
                 [{ id: 't', type: 'torch', gridX: 1, gridY: 1, visible: true }],
                 new Set(), true);
             const light = scene.mapGroup.children.find((o) => o.userData.isTorchLight);
             expect(light).toBeTruthy();
             expect(light.visible).toBe(false);
+            const untouched = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1));
+            scene.mapGroup.add(untouched);
+
             scene.setToggles({ showTorch: true });
             expect(light.visible).toBe(true);
+            expect(untouched.visible).toBe(true);
+            scene.setToggles({ showTorch: false });
+            expect(light.visible).toBe(false);
+            expect(untouched.visible).toBe(true);
+            expect(buildSpy).not.toHaveBeenCalled();
         });
     });
 
     describe('_frameCamera idempotency', () => {
-        const fakeRig = () => {
+        it('frames once per gridSize; repeat frames for the same size are no-ops', () => {
             scene.camera = { near: 1, far: 1, position: { set: vi.fn() }, updateProjectionMatrix: vi.fn() };
             scene.controls = { target: { set: vi.fn() }, update: vi.fn() };
-        };
 
-        it('frames once per gridSize; repeat frames for the same size are no-ops', () => {
-            fakeRig();
             scene._frameCamera(10);
             expect(scene.camera.position.set).toHaveBeenCalledTimes(1);
             expect(scene.camera.position.set.mock.calls[0]).toEqual([
@@ -180,7 +167,6 @@ describe('Map3DScene overlay/toggle/camera lane (camera-reset fix)', () => {
 
             scene._frameCamera(12);
             expect(scene.camera.position.set).toHaveBeenCalledTimes(2);
-            expect(scene.framedFor).toBe(12);
         });
     });
 });

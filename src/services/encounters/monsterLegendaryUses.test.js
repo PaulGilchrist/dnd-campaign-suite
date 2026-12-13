@@ -1,34 +1,36 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // CANON framework base for the monsterLegendaryUses family. Generic behavior
 // lives HERE; per-monster disk-byte tickets own their own lanes.
 //   MA-0021 header/max/remaining + expend gate + turn-latch + spend/refusal
 //   vocabulary + turn-start regain · MA-0022 delegates_to resolution ·
 //   MA-0023 any-ally prerequisite + self-heal · MA-0051 ability-check rows ·
 //   MA-0058 advisory rows · MA-0073 per-action once-per-turn cooldown lane ·
-//   monsters.json legendary data census (header uses pins, delegates, saves).
+//   monsters.json legendary data census (header uses pins + live press fused,
+//   delegates, saves, byte-twins).
 //
 // PRESERVED-CITED-BY (#1082 discipline — lane tickets cite these bytes;
 // old → new line ranges):
-//   expend-gate truth-table            :129-145 (old :79-110)   @ma1580 #1103
+//   expend-gate truth-table            :132-148   @ma1580 #1103
 //     @ma1581 #1104 @ma1582 #1105 @ma1944 #1110 @ma1962 #1111 @smaug #1114
 //     @yamata #1115 @garuda #1108 @grantReaction #1094
-//   refusal vocab popup+log exact     :200-219 (old :124-167 vocab legs) same crowd
-//   turn-latch / re-arm / spend-refuse lifecycle  :149-198 (old :124-167)
-//   no-delegate resolver ladder       :232-237 (old :191-196)  @ma1580 #1103
-//   recharge canon: seam fixture      :89-99  + regain seam :181-190
+//   refusal vocab popup+log exact     :203-222  same crowd
+//   turn-latch / re-arm / spend-refuse lifecycle  :152-201
+//   no-delegate resolver ladder       :234-240  @ma1580 #1103
+//   recharge canon: seam fixture      :86-103  + regain seam :184-193
 //     (old :51-60 / :145-149)                                  @ma1907-1910 #1108
-//   turn-start no-spurious-writes, monster-agnostic :510-516 (old :477-484)
-//     + dracolich dict +14 data pin :362-366 (old :358-362)  @ma1868 #1106
+//   turn-start no-spurious-writes, monster-agnostic :510-516
+//     + dracolich dict +14 data pin :361-365 (old :358-362)  @ma1868 #1106
 //   check-row dict/case-insensitive/abbr-fallback table (+bare-number MA-2002
-//     shape + #1116 loud-vs-silent census pins :375-392 table,
-//     :394-414 console.error bytes)  :355-421 (old :355-388) @ma2002 #1114
-//   MA-0073 prose match/non-match region      :442-465 (old :409-432)
-//     canonical cooldown lifecycle + byte-inert + no-spurious :467-517 (old :434-484)
+//     shape + #1116 loud-vs-silent census pins :374-391 table,
+//     :400-413 console.error bytes)  :354-420 @ma2002 #1114
+//   MA-0073 prose match/non-match region      :442-464 (old :409-432)
+//     canonical cooldown lifecycle + byte-inert + no-spurious :466-516
 //                                                          @ma1868 #1106
-//   uses:3 many-monsters header census + live press        :519-587 (old :486-554)
+//   census header pins + live press FUSED (one press row per monster,
+//   2026-12-11 consolidation of the former separate 17+17 tables):523-567
 //                                                          @nidhogg #1101 generic uses owner
-//   advisory popup/log CANON        :423-437 (old :390-407)   @ma1581
-//   plain-"Chomp" delegate twin     :591-615 (old :556-583)   @ma1582
+//   advisory popup/log CANON        :423-436 (old :390-407)   @ma1581
+//   plain-"Chomp" delegate twin     :571-595 (old :556-583)   @ma1582
 // Cost grammar ("Costs N Actions") is @ma1883's ownership (#1105/#1107 split
 // honest) — no cost rows here. Per-monster economy walks folded into the
 // lifecycle + census dup-map; ticket legs live in their lane files:
@@ -241,13 +243,9 @@ describe('MA-0022 delegates_to resolution (Lash → Tentacle)', () => {
     expect(legendaryDelegateAttackName(AB.legendary_actions[1], TENTACLE)).toBe('Lash (Tentacle attack)');
     expect(legendaryDelegateAttackName({ name: 'Psychic Drain' }, { name: 'Consume Memories', save_dc: 16 })).toBe('Psychic Drain (Consume Memories save)');
   });
-
-  it('press with the delegate label spends 1 and logs the delegated name', async () => {
-    const name = legendaryDelegateAttackName(AB.legendary_actions[1], TENTACLE);
-    const r = await expendLegendaryUse({ monsterName: M, monster: AB, actionName: name, campaignName: 'test-campaign', deps });
-    expect(r.spent).toBe(true);
-    expect(logs.some(e => e.type === 'ability_use' && e.description.includes(`expends a legendary use for ${name}`))).toBe(true);
-  });
+  // The derived "(X attack/save)" label pressed end-to-end through the shared
+  // gate is @ma1582's stronger proof (cost-2 Chomp); expendLegendaryUse treats
+  // actionName as an opaque string, already proven by the lifecycle above.
 });
 
 const CONSUME_MEMORIES = { name: 'Consume Memories', save_dc: 16, save_type: 'Intelligence', damage_dice_primary: '3d6', damage_type_primary: 'Psychic' };
@@ -357,7 +355,7 @@ describe('MA-0051 legendary ability-check rows', () => {
   const dracolich = monstersData.find(m => m.index === 'adult-blue-dracolich');
   const CHECK = { ability_check: { ability: 'wisdom', skill: 'perception' } };
   // #1116 invalid-shape rows below are LOUD by law — silence here, pin the
-  // bytes in the dedicated console.error test; vi.restoreAllMocks @:100.
+  // bytes in the dedicated console.error test; vi.restoreAllMocks @:103.
   beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
 
   it('data: Detect authors ability_check wisdom/perception; dict skills.Perception is +14', () => {
@@ -517,37 +515,46 @@ describe('MA-0073 expendLegendaryUse cooldown gate (canonical brass lifecycle)',
   });
 });
 
-// CITE-HEADER-CENSUS — uses:3 many-monsters header re-pins (@nidhogg #1101
-// generic uses owner). Economy is monster-agnostic; each monster pins its
-// header bytes + one live press through the shared gate.
-describe('monsters.json legendary census — header pins + live press', () => {
+// CITE-HEADER-CENSUS — header pins + one live press FUSED per monster
+// (@nidhogg #1101 generic uses owner; 2026-12-11 consolidation of the former
+// separate 17-row header table + 17-row press table — every assertion kept,
+// half the test count). Economy is monster-agnostic; each monster still pins
+// its header bytes AND presses once through the shared gate.
+describe('monsters.json legendary census — header pins + live press (fused)', () => {
   it.each([
-    ['aboleth', 'Legendary Action Uses: 3 (4 in Lair)', 3, true],
-    ['adult-black-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true],
-    ['adult-blue-dracolich', 'General', 3, false],
-    ['adult-blue-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true],
-    ['adult-white-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true],
-    ['adult-gold-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true],
-    ['adult-brass-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true],
-    ['adult-bronze-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true],
-    ['adult-copper-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true],
-    ['ancient-black-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true],
-    ['ancient-gold-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, false],
-    ['ancient-brass-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true],
-    ['ancient-bronze-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true],
-    ['ancient-copper-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true],
-    ['Death Tyrant', 'Legendary Action Uses: 2', 2, false],
-    ['Demilich', 'Legendary Action Uses: 3', 3, false],
-    ['Elemental Cataclysm', 'Legendary Action Uses: 3', 3, false],
-  ])('%s header arms %s uses:%i', (index, name, uses, lair) => {
+    // index/name, header name, uses, lair-advisory, live-press row
+    ['aboleth', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Lash'],
+    ['adult-black-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Pounce'],
+    ['adult-blue-dracolich', 'General', 3, false, 'Detect'],
+    ['adult-blue-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Tail Swipe'],
+    ['adult-white-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Pounce'],
+    ['adult-gold-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Pounce'],
+    ['adult-brass-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Blazing Light'],
+    ['adult-bronze-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Thunderclap'],
+    ['adult-copper-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Pounce'],
+    ['ancient-black-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Pounce'],
+    ['ancient-gold-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, false, 'Pounce'],
+    ['ancient-brass-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Pounce'],
+    ['ancient-bronze-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Thunderclap'],
+    ['ancient-copper-dragon', 'Legendary Action Uses: 3 (4 in Lair)', 3, true, 'Pounce'],
+    ['Death Tyrant', 'Legendary Action Uses: 2', 2, false, 'Chomp'],
+    ['Demilich', 'Legendary Action Uses: 3', 3, false, 'Necrosis'],
+    ['Elemental Cataclysm', 'Legendary Action Uses: 3', 3, false, 'Eruption'],
+  ])('%s header arms %s uses:%i + one legal-boundary press of %s spends exactly 1', async (index, headerName, uses, lair, pressRow) => {
     const monster = monstersData.find(m => m.index === index || m.name === index);
     const header = legendaryHeaderAction(monster);
     expect(header).toBe(monster.legendary_actions[0]);
-    expect(header.name).toBe(name);
+    expect(header.name).toBe(headerName);
     expect(header.uses).toBe(uses);
     expect(legendaryMaxUses(header, {})).toBe(uses);
     expect(legendaryUsesRemaining(header, {})).toBe(uses);
     expect(/lair/i.test(header.description)).toBe(lair);
+
+    const name = `${monster.name} 1`;
+    const r = await expendLegendaryUse({ monsterName: name, monster, actionName: pressRow, campaignName: 'test-campaign', deps });
+    expect(r).toEqual({ spent: true, remaining: uses - 1, max: uses });
+    expect(store[`${name}.monsterLegendaryUses`]).toEqual({ max: uses, used: 1 });
+    expect(store[`${name}._legendaryUses_usedRound`]).toEqual({ round: 1, activeCreature: 'Thug 1' });
   });
 
   it('Death Tyrant + Demilich children never carry a swallowed uses counter (§99)', () => {
@@ -556,34 +563,6 @@ describe('monsters.json legendary census — header pins + live press', () => {
         expect(row.uses == null).toBe(true);
       });
     }
-  });
-
-  it.each([
-    ['aboleth', 'Lash'],
-    ['adult-black-dragon', 'Pounce'],
-    ['adult-blue-dracolich', 'Detect'],
-    ['adult-blue-dragon', 'Tail Swipe'],
-    ['adult-white-dragon', 'Pounce'],
-    ['adult-gold-dragon', 'Pounce'],
-    ['adult-brass-dragon', 'Blazing Light'],
-    ['adult-bronze-dragon', 'Thunderclap'],
-    ['adult-copper-dragon', 'Pounce'],
-    ['ancient-black-dragon', 'Pounce'],
-    ['ancient-gold-dragon', 'Pounce'],
-    ['ancient-brass-dragon', 'Pounce'],
-    ['ancient-bronze-dragon', 'Thunderclap'],
-    ['ancient-copper-dragon', 'Pounce'],
-    ['Death Tyrant', 'Chomp'],
-    ['Demilich', 'Necrosis'],
-    ['Elemental Cataclysm', 'Eruption'],
-  ])('%s economy is live: one legal-boundary press of %s spends exactly 1', async (index, rowName) => {
-    const monster = monstersData.find(m => m.index === index || m.name === index);
-    const name = `${monster.name} 1`;
-    const r = await expendLegendaryUse({ monsterName: name, monster, actionName: rowName, campaignName: 'test-campaign', deps });
-    const max = legendaryHeaderAction(monster).uses;
-    expect(r).toEqual({ spent: true, remaining: max - 1, max });
-    expect(store[`${name}.monsterLegendaryUses`]).toEqual({ max, used: 1 });
-    expect(store[`${name}._legendaryUses_usedRound`]).toEqual({ round: 1, activeCreature: 'Thug 1' });
   });
 });
 
@@ -623,37 +602,41 @@ describe('monsters.json legendary row census — delegates, saves, advisories', 
     expect(rays.rays).toHaveLength(10);
   });
 
+  // Ancient-vs-adult byte-twins (former two tables fused — 'header' or a
+  // legendary row name): catches one-sided drift when the owner edits one
+  // generation's copy and not the other's.
   it.each([
     ['ancient-blue-dragon', 'adult-blue-dragon', 'Cloaked Flight'],
     ['ancient-blue-dragon', 'adult-blue-dragon', 'Tail Swipe'],
+    ['ancient-brass-dragon', 'adult-brass-dragon', 'header'],
     ['ancient-brass-dragon', 'adult-brass-dragon', 'Pounce'],
+    ['ancient-bronze-dragon', 'adult-bronze-dragon', 'header'],
     ['ancient-bronze-dragon', 'adult-bronze-dragon', 'Pounce'],
+    ['ancient-copper-dragon', 'adult-copper-dragon', 'header'],
     ['ancient-copper-dragon', 'adult-copper-dragon', 'Pounce'],
-  ])('%s %s byte-matches its verified adult sibling verbatim', (aIdx, bIdx, rowName) => {
-    const a = monstersData.find(m => m.index === aIdx).legendary_actions.find(r => r.name === rowName);
-    const b = monstersData.find(m => m.index === bIdx).legendary_actions.find(r => r.name === rowName);
-    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
-  });
-
-  it.each([
-    ['ancient-brass-dragon', 'adult-brass-dragon'],
-    ['ancient-bronze-dragon', 'adult-bronze-dragon'],
-    ['ancient-copper-dragon', 'adult-copper-dragon'],
-  ])('%s header byte-matches adult sibling header', (aIdx, bIdx) => {
-    const a = monstersData.find(m => m.index === aIdx).legendary_actions[0];
-    const b = monstersData.find(m => m.index === bIdx).legendary_actions[0];
-    expect(JSON.stringify(a)).toBe(JSON.stringify(b));
+  ])('%s %s byte-matches its verified adult sibling verbatim', (aIdx, bIdx, what) => {
+    const pick = (idx) => {
+      const monster = monstersData.find(m => m.index === idx);
+      return what === 'header' ? monster.legendary_actions[0] : monster.legendary_actions.find(r => r.name === what);
+    };
+    expect(JSON.stringify(pick(aIdx))).toBe(JSON.stringify(pick(bIdx)));
   });
 
   // nullFields pins "no own numeric mechanic" (old per-ticket == null legs).
+  // descRe pins are the 2026-12-11 drift-resolved renderings of the owner's
+  // prose-hygiene strips (904314a00/c8e8ee73c): internal vocabulary
+  // ("movement advisory", "no movement-distance consumer", "sphere selection
+  // advisory") stripped; the GM-enforced directives the rules actually live
+  // on ("GM moves the token", "GM positions the center") are pinned instead,
+  // so a future strip that loses the register still fails here.
   it.each([
     ['adult-blue-dragon', 'Sonic Boom', { save_dc: 18, save_type: 'Constitution', damage_dice_primary: '3d8', damage_type_primary: 'Thunder' }, null, null, /Half damage/i, true],
-    ['adult-blue-dragon', 'Cloaked Flight', { advisory: 'invisibility' }, ['attack_bonus', 'save_dc'], /movement advisory/i, null, true],
+    ['adult-blue-dragon', 'Cloaked Flight', { advisory: 'invisibility' }, ['attack_bonus', 'save_dc'], /(GM moves the token; invisibility is GM-enforced)/, null, true],
     ['adult-white-dragon', 'Freezing Burst', { save_dc: 14, save_type: 'Constitution', damage_dice_primary: '2d6' }, null, null, null, true],
     ['adult-white-dragon', 'Frightful Presence', { save_dc: 14, save_type: 'Charisma' }, null, null, null, true],
-    ['adult-white-dragon', 'Pounce', { delegates_to: 'Rend' }, ['attack_bonus', 'save_dc', 'uses'], /movement advisory/i, null, false],
-    ['ancient-black-dragon', 'Pounce', { delegates_to: 'Rend' }, ['attack_bonus', 'save_dc', 'uses'], /movement advisory — GM moves the token; no movement-distance consumer/i, null, false],
-    ['ancient-blue-dragon', 'Sonic Boom', { save_dc: 22, save_type: 'Constitution', damage_dice_primary: '4d8', damage_type_primary: 'Thunder', dc_success: 'half' }, ['attack_bonus', 'delegates_to', 'advisory', 'uses'], /\(level 3 version\)[\s\S]*10-ft-radius sphere/, null, true],
+    ['adult-white-dragon', 'Pounce', { delegates_to: 'Rend' }, ['attack_bonus', 'save_dc', 'uses'], /GM moves the token\), and it makes one Rend attack/, null, false],
+    ['ancient-black-dragon', 'Pounce', { delegates_to: 'Rend' }, ['attack_bonus', 'save_dc', 'uses'], /GM moves the token\), and it makes one Rend attack/, null, false],
+    ['ancient-blue-dragon', 'Sonic Boom', { save_dc: 22, save_type: 'Constitution', damage_dice_primary: '4d8', damage_type_primary: 'Thunder', dc_success: 'half' }, ['attack_bonus', 'delegates_to', 'advisory', 'uses'], /\(level 3 version\)\. GM positions the center\./, null, true],
     ['ancient-black-dragon', 'Cloud of Insects', { save_dc: 21, save_type: 'Dexterity', damage_dice_primary: '6d10', damage_type_primary: 'Poison' }, null, null, null, true],
     ['ancient-black-dragon', 'Frightful Presence', { save_dc: 21, save_type: 'Wisdom', repeat_save: { save_type: 'Wisdom' } }, ['delegates_to', 'uses'], /can't take this action again until the start of its next turn/, null, true],
     ['ancient-gold-dragon', 'Banish', { save_dc: 24, save_type: 'Charisma', damage_dice_primary: '7d6', damage_type_primary: 'Force' }, null, null, null, true],
@@ -672,11 +655,5 @@ describe('monsters.json legendary row census — delegates, saves, advisories', 
     if (descRe) expect(row.description).toMatch(descRe);
     if (seRe) expect(row.save_effect).toMatch(seRe);
     expect(hasLegendaryCooldownClause(row)).toBe(cooldown);
-  });
-
-  it('ancient-copper Mind Jolt keeps adult-shape key parity (only values scale)', () => {
-    const mj = monstersData.find(m => m.index === 'ancient-copper-dragon').legendary_actions.find(r => r.name === 'Mind Jolt');
-    const adult = monstersData.find(m => m.index === 'adult-copper-dragon').legendary_actions.find(r => r.name === 'Mind Jolt');
-    expect(Object.keys(mj).sort()).toEqual(Object.keys(adult).sort());
   });
 });

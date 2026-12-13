@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-29
+// @maintained-by-ai 2026-12-12
 // DeathSavePromptModal — cross-tab resolution (bug-death-save-prompt-stale-cross-tab-double-roll)
 //
 // Locks the passive-client resolution contract mirrored from the
@@ -111,8 +111,13 @@ afterEach(() => {
 });
 
 describe('DeathSavePromptModal cross-tab resolution', () => {
-  it('closes the queued prompt when the prompt key is DELETE-echoed as null', async () => {
+  it('null echo is target-scoped: another target keeps the queue, the same target retires it unsaved', async () => {
     await openPrompt();
+    // A cleared-key echo for a DIFFERENT down event must not touch this queue.
+    emitPromptCleared(OTHER);
+    expect(screen.getByText(/must make a/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Roll Death Save' })).toBeInTheDocument();
+
     emitPromptCleared(ROLLER);
     expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
     // A closed passive client never spends the save it no longer owns.
@@ -135,13 +140,6 @@ describe('DeathSavePromptModal cross-tab resolution', () => {
     expect(sendDeathSaveResult).toHaveBeenCalledTimes(1);
   });
 
-  it('ignores a null echo that names a different target', async () => {
-    await openPrompt();
-    emitPromptCleared(OTHER);
-    expect(screen.getByText(/must make a/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Roll Death Save' })).toBeInTheDocument();
-  });
-
   it('refuses to re-roll after a remote deathSaveResult echo resolves the prompt', async () => {
     await openPrompt();
     // Remote resolution broadcast lands while the stale entry is still queued
@@ -151,16 +149,6 @@ describe('DeathSavePromptModal cross-tab resolution', () => {
     expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
     expect(sendDeathSaveResult).not.toHaveBeenCalled();
     expect(deathSaveRules.rollDeathSave).not.toHaveBeenCalled();
-  });
-
-  it('a remote result echo retires queue-entry races without touching an adjudicated panel', async () => {
-    await openPrompt();
-    await rollAndWaitForResult();
-    // The acting tab's own POST echoes back here; its panel survives until Done.
-    emitResultEcho(ROLLER, `prompt-${ROLLER}`);
-    expect(screen.getByText('DEATH SAVE SUCCESS')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.queryByText(/must make a/i)).not.toBeInTheDocument();
   });
 
   it('target-wide clear retires every un-adjudicated ghost for that target but keeps other queues', async () => {

@@ -1,7 +1,8 @@
-// @maintained-by-ai 2026-10-20
+// @maintained-by-ai 2026-12-11
 // 2024 class-feature axes of getAttacks: Tavern Brawler, College of Dance,
-// Soulknife Psychic Blade, and Blessed Warrior fallback unarmed strikes.
-// Lane splits (verified 2026-10-20, real builders, no stub echoes):
+// Soulknife Psychic Blade, Blessed/Druidic Warrior folding (weapon rows +
+// fallback unarmed strikes).
+// Lane splits (re-verified 2026-12-11, real builders, no stub echoes):
 // - Monk Martial Arts gate/ladder → attackCalc2024.cla225-martial-arts-gate.test.js
 //   ("lv20 Quarterstaff-only: quarterstaff row is 1d12+DEX, MA unarmed rows present",
 //    "non-Monk classes never receive MA rows (Fighter in Leather)")
@@ -36,14 +37,17 @@ const char = ({ level = 5, str = 3, dex = 3, int, cls = { name: 'Fighter' }, pas
 
 describe('attackCalc2024 - class features', () => {
   describe('Tavern Brawler', () => {
+    // BW fixture class = Paladin: public/data/2024/classes.json grants
+    // Blessed Warrior at Paladin lv2 (see #1240 block below); getAttacks
+    // itself folds class.fightingStyles class-agnostically.
     it.each([
       { label: 'tavern_brawler_push passive', effect: 'tavern_brawler_push', blessed: false, hitBonus: 6 },
-      { label: 'tavern_brawler_reroll_ones passive (second OR branch, attackCalc2024.js:320)', effect: 'tavern_brawler_reroll_ones', blessed: false, hitBonus: 6 },
+      { label: 'tavern_brawler_reroll_ones passive (second OR operand of the buildTavernBrawlerAttacks gate)', effect: 'tavern_brawler_reroll_ones', blessed: false, hitBonus: 6 },
       { label: 'Blessed Warrior stacks +2 hit', effect: 'tavern_brawler_push', blessed: true, hitBonus: 8 },
     ])('unarmed strike row — $label', ({ effect, blessed, hitBonus }) => {
       const result = getAttacks([], [], char({
         cls: blessed
-          ? { name: 'Cleric', fightingStyles: ['Blessed Warrior'] }
+          ? { name: 'Paladin', fightingStyles: ['Blessed Warrior'] }
           : { name: 'Fighter' },
         passives: [{ effect, name: 'Tavern Brawler' }],
       }));
@@ -53,6 +57,7 @@ describe('attackCalc2024 - class features', () => {
       expect(row.name).toBe('Unarmed Strike');
       expect(row.type).toBe('Action');
       expect(row.weaponType).toBe('unarmed');
+      expect(row.range).toBe(5);
       expect(row.damage).toBe('1d4+3');
       expect(row.damageType).toBe('Bludgeoning');
       expect(row.damageFormula).toContain('Tavern Brawler Unarmed Strike (1d4)');
@@ -158,19 +163,23 @@ describe('attackCalc2024 - class features', () => {
   });
 
   // #1240 DISCHARGED fix#340 — WEAPON-row byte pin for 2024
-  // buildMeleeMainHandAttack extraHit/extraDamage (attackCalc2024.js:141-158).
+  // buildMeleeMainHandAttack extraHit/extraDamage folding (attackCalc2024.js).
   // Gap: prior coverage pinned Blessed Warrior only on FALLBACK/UNARMED rows
-  // (:41 Tavern Brawler lane, :159 fallback lane); the equipped-weapon row that
-  // folds the style bonuses through buildWeaponAttack was never pinned.
-  // Disk law public/data/fighting-styles.json (read BY-name 2026-10-23):
+  // (buildTavernBrawlerAttacks lane + getAttacks fallback lane); the
+  // equipped-weapon row that folds the style bonuses through buildWeaponAttack
+  // was never pinned.
+  // Disk law public/data/fighting-styles.json (read BY-name 2026-12-11):
   //   "Blessed Warrior":  "You gain a +2 bonus to attack rolls you make with melee weapons."
   //   "Druidic Warrior":  "You gain a +2 bonus to damage rolls you make with melee weapons."
-  // Granted 2024 by public/data/2024/classes.json Cleric lv1 [6]: "Alternatively,
-  // you can choose Blessed Warrior..." and Druid lv1 [7]: "...choose Druidic
-  // Warrior...". Dagger row is the REAL disk object (index dagger: 1d4
-  // Piercing, Simple Melee, Light), never transcribed. 5e twin comparison is
-  // already pinned in attackCalc.test.js:296-305 (Longsword weapon rows) —
-  // not repeated here.
+  // Acquisition (textbook-conformant 2024 PHB): public/data/2024/classes.json
+  // Paladin lv2 (array idx [6]) "Fighting Style" — "Alternatively, you can
+  // choose Blessed Warrior..."; Ranger lv2 (array idx [7]) "Fighting Style" —
+  // "Alternatively, you can choose Druidic Warrior...". Fixtures use those
+  // granter classes; getAttacks folds the styles class-agnostically.
+  // Dagger row is the REAL disk object (1d4 Piercing, Simple Melee,
+  // Finesse/Light/Thrown/Monk), never transcribed. 5e twin comparison is
+  // already pinned in attackCalc.test.js ('Blessed Warrior (+2 hit) with
+  // styles' it.each, Longsword rows) — not repeated here.
   describe('Blessed Warrior / Druidic Warrior on WEAPON rows (#1240)', () => {
     const DAGGER = DISK_EQUIPMENT.find(it => it.name === 'Dagger');
     const armedChar = (cls, level = 5) => ({
@@ -194,7 +203,7 @@ describe('attackCalc2024 - class features', () => {
     });
 
     it('Blessed Warrior: +2 to the attack roll ONLY (disk) — hit 6 to 8, damage stays 1d4+3', () => {
-      const result = getAttacks([DAGGER], [], armedChar({ name: 'Cleric', fightingStyles: ['Blessed Warrior'] }));
+      const result = getAttacks([DAGGER], [], armedChar({ name: 'Paladin', fightingStyles: ['Blessed Warrior'] }));
 
       expect(result).toHaveLength(1);
       const row = result[0];
@@ -205,7 +214,7 @@ describe('attackCalc2024 - class features', () => {
     });
 
     it('Druidic Warrior: +2 to the damage roll ONLY (disk) — damage 1d4+5, hit stays 6', () => {
-      const result = getAttacks([DAGGER], [], armedChar({ name: 'Druid', fightingStyles: ['Druidic Warrior'] }));
+      const result = getAttacks([DAGGER], [], armedChar({ name: 'Ranger', fightingStyles: ['Druidic Warrior'] }));
 
       expect(result).toHaveLength(1);
       const row = result[0];
@@ -229,11 +238,13 @@ describe('attackCalc2024 - class features', () => {
 
   describe('Blessed Warrior fighting style on fallback unarmed strikes', () => {
     // Mirrors the folded fallback table in 5e twin attackCalc.test.js (#1234).
+    // Fixture class = Paladin (disk BW granter); the two-style row asserts
+    // folding only — acquisition legality not asserted.
     it.each([
       { label: 'solo BW with negative STR', styles: ['Blessed Warrior'], str: -1, length: 1, hitBonus: 4, damage: '1d4-1' },
       { label: 'BW + Two-Weapon Fighting', styles: ['Blessed Warrior', 'Two-Weapon Fighting'], str: 3, length: 2, hitBonus: 8, damage: '1d4+3' },
     ])('$label', ({ styles, str, length, hitBonus, damage }) => {
-      const result = getAttacks([], [], char({ level: 6, str, cls: { name: 'Cleric', fightingStyles: styles } }));
+      const result = getAttacks([], [], char({ level: 6, str, cls: { name: 'Paladin', fightingStyles: styles } }));
 
       expect(result).toHaveLength(length);
       expect(result[0].name).toBe('Unarmed Strike');

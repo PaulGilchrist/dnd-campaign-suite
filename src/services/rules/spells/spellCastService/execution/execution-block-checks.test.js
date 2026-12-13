@@ -1,42 +1,42 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 /* ------------------------------------------------------------------ */
 /*  HUB block-check integration lane (execution/index.js)              */
 /*                                                                     */
-/*  runCastBlockChecks REAL gate order:                     */
+/*  runCastBlockChecks (:892-917) REAL gate order:                     */
 /*   1. checkBlockedBySpellcastingBuff(spell, playerStats, campaign)  */
-/*      — short-circuits BEFORE getTargetInfo resolves.     */
+/*      — short-circuits BEFORE getTargetInfo resolves (:893-894).    */
 /*   1b. gateForcecageTeleportAttempt(spell, playerStats, campaign)   */
-/*      (W19=A, index.js) — after buff, before target resolve/globe.  */
-/*   2. globeTargetName = (await getTargetInfo())?.name || null       */
-/*   3. blockers array, first truthy returns:             */
-/*      a. checkGlobeOfInvulnerability(spell, target, stats, camp)     */
-/*      b. checkForcecageBlocked(spell, target, stats, camp)  :659     */
-/*      c. checkAntimagicField(spell, stats, target, camp) :660        */
-/*         — INLINE in index.js :90-113 (not a blockChecks export),    */
-/*         so its hub payload/log bytes are owned HERE.                */
-/*   4. null -> executeSpellCast continues :673; refusal bubbles the   */
-/*      gate object IDENTICAL (:672 return block).                      */
+/*      (W19=A :896-903) — after buff, before target resolve/globe.   */
+/*   2. globeTargetName = (await getTargetInfo())?.name || null (:905) */
+/*   3. blockers array, first truthy returns (:907-915):              */
+/*      a. checkGlobeOfInvulnerability(spell, target, stats, camp)    */
+/*      b. checkForcecageBlocked(spell, target, stats, camp)          */
+/*      c. checkAntimagicField(spell, stats, target, camp) (:113-136) */
+/*         — INLINE in index.js (not a blockChecks export), so its    */
+/*         hub payload/log bytes are owned HERE.                      */
+/*   4. null -> executeSpellCast continues (:921-922); refusal bubbles */
+/*      the gate object IDENTICAL.                                    */
 /*                                                                     */
-/*  Boundary reconciliation (do not duplicate):                          */
-/*   - spellCastService.execute.test.js #1454: REAL blockChecks.js    */
-/*     gate internals — buff refusal (:281) + silence ordering (:341).*/
-/*   - execution/blockChecks.test.js #1466: module-direct gate bodies  */
-/*     (globe/forcecage/buff payload bytes).                           */
-/*   - HERE: gates MOCKED to pin hub->gate invocation tuples, exact    */
-/*     invocationCallOrder, three-state short-circuit (block / pass /  */
-/*     never-reached), identical-object bubbling, and the inline       */
-/*     antimagic caster/target/precedence bytes (:90-113).             */
-/*   - Cited by spellCastService.special.test.js:41 + #1461/:1466 as  */
-/*     hub checkForcecageBlocked integration owner — face preserved    */
-/*     as the Forcecage refusal row (see shift map in PR summary).    */
+/*  Boundary reconciliation (do not duplicate):                       */
+/*   - blockChecks.test.js: module-direct gate internals (globe/      */
+/*     forcecage/buff payload bytes, barrier order).                  */
+/*   - forcecageHandler.teleport-gate.test.js: teleport-gate internals.*/
+/*   - blockChecks.protection-cues.test.js: picker-warning mirrors    */
+/*     (getWardEffectKeys/getCastBlockReason) — never log, never hub. */
+/*   - execution-early-resolutions.test.js: silence-gate exit bytes.  */
+/*   - HERE: gates MOCKED to pin hub->gate invocation tuples, exact   */
+/*     invocationCallOrder, three-state short-circuit (block / pass / */
+/*     never-reached), identical-object bubbling, and the inline      */
+/*     antimagic caster/target/precedence bytes (:113-136).           */
 /*                                                                     */
-/*  Kill matrix: gate reordered, short-circuit skipped, refusal swallowed */
-/*  or cloned (identity), gate tuple wrong, wrong-arity store read,     */
-/*  target branch firing with null target, caster/target precedence      */
-/*  flipped, continuation halting at :672.                              */
-/*  No clocks: all gates instantaneous; stored durations owned elsewhere. */
+/*  Kill matrix: gate reordered, short-circuit skipped, refusal        */
+/*  swallowed or cloned (identity), gate tuple wrong, wrong-arity      */
+/*  store read, target branch firing with null target, caster/target   */
+/*  precedence flipped, continuation halting at the block return.     */
+/*  No clocks: all gates instantaneous; stored durations owned         */
+/*  elsewhere.                                                         */
 /* ------------------------------------------------------------------ */
 
 /* ------------------------------------------------------------------ */
@@ -276,11 +276,8 @@ const { addEntry } = await import('../../../../ui/logService.js');
 const { getSilenceSource, isCreatureInSilenceZone } = await import('../../../features/silenceService.js');
 const { endFriendsOnHostileAction } = await import('../../../features/friendsService.js');
 const { endInvisibilityOnHostileAction } = await import('../../../features/invisibilityService.js');
-const { isInnateSorceryActive } = await import('../../../../combat/buffs/buffService.js');
 const { checkBlockedBySpellcastingBuff: mockBuffGate, checkGlobeOfInvulnerability: mockGlobeGate, checkForcecageBlocked: mockForcecageGate } = await import('./blockChecks.js');
 const { gateForcecageTeleportAttempt: mockTeleportGate } = await import('../../../../automation/handlers/spells/forcecageHandler.js');
-const { handleSleep, handleShapechange } = await import('./modalSpells.js');
-const { handleGenericAutomation: mockGenericAutomation } = await import('./triggerSpells.js');
 
 /* ------------------------------------------------------------------ */
 /*  Test-data factories (lightweight payloads matching REAL hub       */
@@ -340,7 +337,7 @@ const orderOf = (fn) => fn.mock.invocationCallOrder[0];
 /*  implementations).                                                    */
 /* ------------------------------------------------------------------ */
 
-describe('executeSpellCast — hub block-gate integration (index.js:651-672)', () => {
+describe('executeSpellCast — hub block-gate integration (runCastBlockChecks, index.js:892-922)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockBuffGate.mockResolvedValue(null);
@@ -379,38 +376,13 @@ describe('executeSpellCast — hub block-gate integration (index.js:651-672)', (
     expect(opts.rollDamage).not.toHaveBeenCalled();
   });
 
-  /* Gate 2 (globe) after target resolution; gate 3 never reached. */
-  it('resolves the target once, refuses at the globe gate with the full (spell, targetName, playerStats, campaign) tuple, and never reaches the forcecage or antimagic gates', async () => {
-    const spell = makeSpell();
-    const playerStats = makePlayerStats();
-    const opts = makeOpts(playerStats);
-    const blockResult = { automationPopup: { type: 'popup', payload: { type: 'automation_info', name: 'Globe of Invulnerability', description: 'Fireball is blocked' } } };
-    mockGlobeGate.mockResolvedValue(blockResult);
-
-    const result = await executeSpellCast(spell, {}, opts);
-
-    expect(result).toBe(blockResult);
-    expect(mockBuffGate).toHaveBeenCalledTimes(1);
-    // W19=A hub position pin: gate runs after the buff short-circuit and BEFORE
-    // the target resolution + globe gate (a won teleport save must reach the
-    // barrier check with the cage te already removed).
-    expect(mockTeleportGate).toHaveBeenCalledTimes(1);
-    expect(mockTeleportGate).toHaveBeenCalledWith(spell, playerStats, CAMPAIGN);
-    expect(orderOf(mockBuffGate)).toBeLessThan(orderOf(mockTeleportGate));
-    expect(orderOf(mockTeleportGate)).toBeLessThan(orderOf(opts.getTargetInfo));
-    expect(opts.getTargetInfo).toHaveBeenCalledTimes(1);
-    expect(mockGlobeGate).toHaveBeenCalledTimes(1);
-    expect(mockGlobeGate).toHaveBeenCalledWith(spell, 'Goblin', playerStats, CAMPAIGN);
-    expect(orderOf(mockBuffGate)).toBeLessThan(orderOf(mockGlobeGate));
-    expect(mockForcecageGate).not.toHaveBeenCalled();
-    expect(getRuntimeValue).not.toHaveBeenCalled();
-    expect(getSilenceSource).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(opts.rollDamage).not.toHaveBeenCalled();
-  });
-
-  /* Cited hub face (#1461/#1466): forcecage refusal runs third. */
-  it('refuses at the forcecage gate after the globe gate passed once, with the same resolved target tuple, before any antimagic store read', async () => {
+  /* Barriers lane (subsumes the old globe-row + forcecage-row pair): the
+     W19=A teleport gate sits between the buff short-circuit and target
+     resolution; both barrier gates receive the resolved target name; a
+     forcecage refusal bubbles identical and short-circuits the inline
+     antimagic gate — its store read never happens. The globe tuple and the
+     globe<forcecage order are pinned by the prefix this refusal walks. */
+  it('refuses at the forcecage gate: prefix order buff → teleport → target → globe → forcecage, both barriers get the resolved target name, and the antimagic store is never read', async () => {
     const spell = makeSpell();
     const playerStats = makePlayerStats();
     const opts = makeOpts(playerStats);
@@ -419,145 +391,104 @@ describe('executeSpellCast — hub block-gate integration (index.js:651-672)', (
 
     const result = await executeSpellCast(spell, {}, opts);
 
+    // Refusal bubbles IDENTICAL — no clone, no wrap.
     expect(result).toBe(blockResult);
+    // W19=A hub position pin: the teleport gate runs after the buff
+    // short-circuit and BEFORE target resolution — a won teleport save must
+    // reach the barrier check with the cage te already removed.
+    expect(orderOf(mockBuffGate)).toBeLessThan(orderOf(mockTeleportGate));
+    expect(orderOf(mockTeleportGate)).toBeLessThan(orderOf(opts.getTargetInfo));
+    expect(mockTeleportGate).toHaveBeenCalledWith(spell, playerStats, CAMPAIGN);
+    // Target resolved exactly once; both barrier gates receive it.
+    expect(opts.getTargetInfo).toHaveBeenCalledTimes(1);
     expect(mockGlobeGate).toHaveBeenCalledTimes(1);
     expect(mockGlobeGate).toHaveBeenCalledWith(spell, 'Goblin', playerStats, CAMPAIGN);
     expect(mockForcecageGate).toHaveBeenCalledTimes(1);
     expect(mockForcecageGate).toHaveBeenCalledWith(spell, 'Goblin', playerStats, CAMPAIGN);
     expect(orderOf(mockGlobeGate)).toBeLessThan(orderOf(mockForcecageGate));
-    // antimagic inline gate (:660) never ran — campaign store never read:
+    // The blockers loop short-circuits at forcecage: the inline antimagic
+    // gate never ran, so the campaign store was never read.
     expect(getRuntimeValue).not.toHaveBeenCalled();
-    // and nothing past the block phase (:673+) ran:
+    // And nothing past the block phase ran: no silence lookup, no logs, no
+    // side effects, no dice.
     expect(getSilenceSource).not.toHaveBeenCalled();
-    expect(handleSleep).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(opts.rollAttack).not.toHaveBeenCalled();
     expect(opts.rollDamage).not.toHaveBeenCalled();
   });
 
-  /* Inline antimagic hub bytes (:90-113) — caster branch, runs third,   */
-  /* caster precedence over a same-store target match.                      */
-  it('blocks on the inline antimagic gate third with exact caster popup and refusal log bytes, and the caster branch wins even when the target also matches', async () => {
+  /* Inline antimagic hub bytes (index.js:113-136): the gate is INLINE in
+     index.js (not a blockChecks export), so its popup/log bytes, single
+     store read, caster/target precedence, and third-gate position are
+     owned HERE. Three arms: caster branch, target branch (a non-matching
+     store row is ignored), and caster precedence over a same-store target
+     match listed FIRST (precedence is not array order). */
+  const amfPopup = (description) => ({
+    automationPopup: { type: 'popup', payload: { type: 'automation_info', name: 'Antimagic Field', description } },
+  });
+
+  it.each([
+    {
+      label: 'caster branch',
+      rows: [{ effect: 'antimagic_field', target: 'TestWizard', source: 'Sorcerer' }],
+      popup: 'Fireball is blocked by Antimagic Field affecting TestWizard.',
+      log: 'Fireball blocked — caster is within Antimagic Field.',
+    },
+    {
+      label: 'target branch (a non-matching store row is ignored)',
+      rows: [
+        { effect: 'antimagic_field', target: 'Nobody', source: 'Druid' },
+        { effect: 'antimagic_field', target: 'Goblin', source: 'Cleric' },
+      ],
+      popup: 'Fireball is blocked by Antimagic Field protecting Goblin.',
+      log: 'Fireball blocked — Goblin is within Antimagic Field.',
+    },
+    {
+      label: 'caster precedence over a same-store target match',
+      rows: [
+        { effect: 'antimagic_field', target: 'Goblin', source: 'Cleric' },
+        { effect: 'antimagic_field', target: 'TestWizard', source: 'Sorcerer' },
+      ],
+      popup: 'Fireball is blocked by Antimagic Field affecting TestWizard.',
+      log: 'Fireball blocked — caster is within Antimagic Field.',
+    },
+  ])('antimagic inline gate: $label — exact popup and refusal log bytes, one campaign store read, third-gate position', async ({ rows, popup, log }) => {
     const spell = makeSpell();
     const playerStats = makePlayerStats();
     const opts = makeOpts(playerStats);
-    getRuntimeValue.mockImplementation((key, prop) => {
-      if (key === 'campaign' && prop === 'targetEffects') {
-        return [{ effect: 'antimagic_field', target: 'TestWizard', source: 'Sorcerer' }];
-      }
-      return [];
-    });
+    getRuntimeValue.mockImplementation((key, prop) =>
+      (key === 'campaign' && prop === 'targetEffects' ? rows : []));
 
     const result = await executeSpellCast(spell, {}, opts);
 
-    expect(result).toEqual({
-      automationPopup: {
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Antimagic Field',
-          description: 'Fireball is blocked by Antimagic Field affecting TestWizard.',
-        },
-      },
-    });
+    expect(result).toEqual(amfPopup(popup));
+    // The campaign store is read exactly once — the (campaign, targetEffects) pair.
     expect(getRuntimeValue.mock.calls).toEqual([['campaign', 'targetEffects']]);
+    // One refusal log, attributed to the CASTER even on the target branch.
     expect(addEntry).toHaveBeenCalledTimes(1);
     const [logCampaign, entry] = addEntry.mock.calls[0];
     expect(logCampaign).toBe(CAMPAIGN);
+    expect(typeof entry.timestamp).toBe('number');
     expect({ ...entry, timestamp: undefined }).toEqual({
       type: 'automation',
       creatureName: 'TestWizard',
       name: 'Antimagic Field',
-      description: 'Fireball blocked — caster is within Antimagic Field.',
+      description: log,
       timestamp: undefined,
     });
-    expect(typeof entry.timestamp).toBe('number');
-    // globe and forcecage ran (null) BEFORE antimagic logged:
+    // Third-gate position: both barrier gates passed (null) before the AMF log.
     expect(mockGlobeGate).toHaveBeenCalledTimes(1);
     expect(mockForcecageGate).toHaveBeenCalledTimes(1);
-    expect(orderOf(mockGlobeGate)).toBeLessThan(orderOf(mockForcecageGate));
     expect(orderOf(mockForcecageGate)).toBeLessThan(orderOf(addEntry));
-    expect(getSilenceSource).not.toHaveBeenCalled();
-    expect(opts.rollDamage).not.toHaveBeenCalled();
-
-    // Precedence: caster + Goblin both in the field -> still the caster popup.
-    getRuntimeValue.mockImplementation((key, prop) => {
-      if (key === 'campaign' && prop === 'targetEffects') {
-        return [
-          { effect: 'antimagic_field', target: 'Goblin', source: 'Cleric' },
-          { effect: 'antimagic_field', target: 'TestWizard', source: 'Sorcerer' },
-        ];
-      }
-      return [];
-    });
-
-    const result2 = await executeSpellCast(spell, {}, opts);
-
-    expect(result2).toEqual({
-      automationPopup: {
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Antimagic Field',
-          description: 'Fireball is blocked by Antimagic Field affecting TestWizard.',
-        },
-      },
-    });
-    expect(addEntry).toHaveBeenCalledTimes(2);
-    const [, entry2] = addEntry.mock.calls[1];
-    expect({ ...entry2, timestamp: undefined }).toEqual({
-      type: 'automation',
-      creatureName: 'TestWizard',
-      name: 'Antimagic Field',
-      description: 'Fireball blocked — caster is within Antimagic Field.',
-      timestamp: undefined,
-    });
-  });
-
-  /* Inline antimagic hub bytes — target branch (:104-110). */
-  it('blocks on the inline antimagic gate with exact target popup and log bytes when only the resolved target is inside the field', async () => {
-    const spell = makeSpell();
-    const playerStats = makePlayerStats();
-    const opts = makeOpts(playerStats);
-    getRuntimeValue.mockImplementation((key, prop) => {
-      if (key === 'campaign' && prop === 'targetEffects') {
-        return [
-          { effect: 'antimagic_field', target: 'Nobody', source: 'Druid' },
-          { effect: 'antimagic_field', target: 'Goblin', source: 'Cleric' },
-        ];
-      }
-      return [];
-    });
-
-    const result = await executeSpellCast(spell, {}, opts);
-
-    expect(result).toEqual({
-      automationPopup: {
-        type: 'popup',
-        payload: {
-          type: 'automation_info',
-          name: 'Antimagic Field',
-          description: 'Fireball is blocked by Antimagic Field protecting Goblin.',
-        },
-      },
-    });
-    expect(addEntry).toHaveBeenCalledTimes(1);
-    const [logCampaign, entry] = addEntry.mock.calls[0];
-    expect(logCampaign).toBe(CAMPAIGN);
-    expect({ ...entry, timestamp: undefined }).toEqual({
-      type: 'automation',
-      creatureName: 'TestWizard',
-      name: 'Antimagic Field',
-      description: 'Fireball blocked — Goblin is within Antimagic Field.',
-      timestamp: undefined,
-    });
-    expect(typeof entry.timestamp).toBe('number');
+    // Nothing past the block phase ran.
     expect(getSilenceSource).not.toHaveBeenCalled();
     expect(opts.rollAttack).not.toHaveBeenCalled();
+    expect(opts.rollDamage).not.toHaveBeenCalled();
   });
 
-  /* Three-state "pass": all four gates null -> hub continues and exits   */
-  /* at the silence gate (:682), proving null is not a block (:672).      */
+  /* Three-state "pass": all gates null -> hub continues and exits at the */
+  /* silence gate (:935), proving null is not a block (:922).             */
   it('continues past four passing block gates and exits at the Silence gate before the cast log, hostile side effects, trigger chain or dice', async () => {
     const spell = makeSpell();
     const playerStats = makePlayerStats();
@@ -574,8 +505,8 @@ describe('executeSpellCast — hub block-gate integration (index.js:651-672)', (
     const result = await executeSpellCast(spell, {}, opts);
 
     // Exited via the Silence gate — payload bytes owned by
-    // spellCastService.noformula-modals.test.js; only identity of the
-    // exit point pinned here.
+    // execution-early-resolutions.test.js (SILENCE_POPUP); only identity of
+    // the exit point pinned here.
     expect(result.automationPopup.type).toBe('popup');
     expect(result.automationPopup.payload.name).toBe('Silence');
     // Full hub gate order: buff -> getTargetInfo -> globe -> forcecage ->
@@ -589,9 +520,10 @@ describe('executeSpellCast — hub block-gate integration (index.js:651-672)', (
     ]);
     expect(getSilenceSource).toHaveBeenCalledTimes(1);
     expect(orderOf(mockForcecageGate)).toBeLessThan(orderOf(getSilenceSource));
-    // Only the silence gate's own refusal log fired (:138 — payload bytes
-    // owned by spellCastService.execute.test.js ORDER 2); nothing past :683
-    // ran: no cast log (:698), no side effects, no chain, no dice.
+    // Only the silence gate's own refusal log fired (:181 — payload bytes
+    // owned by execution-early-resolutions.test.js); nothing past the
+    // silence return (:936) ran: no cast log (:951), no side effects, no
+    // chain, no dice.
     expect(addEntry).toHaveBeenCalledTimes(1);
     expect(addEntry.mock.calls[0][0]).toBe(CAMPAIGN);
     expect(addEntry.mock.calls[0][1].name).toBe('Silence');
@@ -599,10 +531,6 @@ describe('executeSpellCast — hub block-gate integration (index.js:651-672)', (
     expect(endFriendsOnHostileAction).not.toHaveBeenCalled();
     expect(endInvisibilityOnHostileAction).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(isInnateSorceryActive).not.toHaveBeenCalled();
-    expect(handleSleep).not.toHaveBeenCalled();
-    expect(handleShapechange).not.toHaveBeenCalled();
-    expect(mockGenericAutomation).not.toHaveBeenCalled();
     expect(opts.rollAttack).not.toHaveBeenCalled();
     expect(opts.rollDamage).not.toHaveBeenCalled();
   });

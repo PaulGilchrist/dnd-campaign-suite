@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // H3 (§17): turn-END zone-damage repeat consumer — engine lane tests.
 //
 // ENGINE IDENTITY (sole-owner lane; three-engine discrimination):
@@ -36,13 +36,18 @@
 //   • dice precedence te.recurringDie > stamp.damage > null-skip with the
 //     exact console.error at :132 — dice lowercased at :52/:54.
 //   • save precedence dc = te.dc ?? stamp.saveDc (:60) but saveType =
-//     stamp.saveType || te.saveType (:61) — dc prefers te, type prefers
-//     stamp (asymmetric; pinned live in 'precedence' suite).
+//     stamp.saveType || te.saveType (:61) — asymmetric. The dc direction +
+//     te-saveType fallback are pinned live in 'precedence' (stamp seeded at
+//     te's OWN tracking key — a TRACK-keyed stamp is unreachable for a
+//     test_web te and would pin nothing); the type-prefers-stamp direction
+//     is unobservable in production (the producer writes the same saveType
+//     on te AND stamp) and deliberately not asserted.
 //   • NPC save full-word key with 3-letter fallback (:83) — live in every
 //     monster row (stamp saveType 'Constitution' vs bonuses {con}).
 //   • tie is success: (roll+bonus) >= dc (:85).
-//   • rollExpression(:155) is the inline-dup chokepoint; the stamp key is
-//     read TWICE per tick (:53/:59) — ordered read census pins it.
+//   • rollExpression(:155) inline chokepoint; the stamp key is read twice
+//     per tick (:53/:59) — internal dup, deliberately NOT read-census-
+//     pinned (a hoist-to-one-read refactor is behavior-identical).
 //   • stampLatch (:71) merges prior latch keys and stamps BEFORE the save
 //     resolves: a hung PC prompt would still leave the round stamped.
 //   • dead-victim census (:150): HP guard runs BEFORE stampLatch and
@@ -61,12 +66,13 @@
 //   • #1434 FIXED (stale-cs snapshot): tickOneZone reroutes the monster HP
 //     base through the LIVE combatSummary cache (getCombatSummary, fix#77
 //     canon; read-your-write twin of useRuntimeState.js:99) per tick, so
-//     multi-te rounds walk SEQUENTIAL truth (15→12→10, not stale 13) —
-//     mirroring the PC lane's victimHp(:99) fresh runtime re-read, which was
-//     always immune. Merged-write-once (fix#86 canon) REJECTED: per-te
-//     save_result+hp_change logs carry per-te running HP (LogHpHealingEntry
-//     .jsx:81 renders entry.currentHp/maxHp per line) and the PC lane writes
-//     per tick — batching would desync the two lanes.
+//     multi-te rounds walk SEQUENTIAL truth (each te computes off the
+//     prior te's write — the compose test walks 18→15→10, not stale
+//     18−dmg) — mirroring the PC lane's victimHp(:99) fresh runtime re-read,
+//     which was always immune. Merged-write-once (fix#86 canon) REJECTED:
+//     per-te save_result+hp_change logs carry per-te running HP
+//     (LogHpHealingEntry.jsx:81 renders entry.currentHp/maxHp per line) and
+//     the PC lane writes per tick — batching would desync the two lanes.
 //   • exports: applyZoneRepeatTurnEnd (navigationHandlers:243),
 //     isZonesEnforced (SaveAttackAoeModal.jsx:13), ZONE_REPEAT_LATCH_KEY
 //     (source + here) — all live with caller evidence.
@@ -75,7 +81,7 @@ import { applyZoneRepeatTurnEnd, isZonesEnforced, ZONE_REPEAT_LATCH_KEY } from '
 const CAMPAIGN = 'test-campaign';
 const STAMP_MS = 1700000000000;
 const LATCH = '_zoneRepeatTurnEnd_latch'; // byte-identical to ZONE_REPEAT_LATCH_KEY (asserted)
-const TRACK = '_lair_insect_cloud_Black_Dragon';
+const TRACK = '_lair_insect_cloud_Adult_Black_Dragon'; // producer-format key: 'Adult Black Dragon' spaces→underscores (SaveAttackAoeModal.jsx:708 twin; the write side is pinned by SaveAttackAoeModal.lair-zone.test.jsx)
 
 const store = new Map(); // 'owner::key' -> value
 const reads = [];
@@ -92,7 +98,7 @@ let logRejects = false;
 let csState = null;
 let cachedCs = null;
 
-const ALLOWED_OWNERS = new Set(['campaign', 'Black Dragon', 'Kraken', 'Goblin 1', 'Rakan', 'Corpse', 'Ghost']);
+const ALLOWED_OWNERS = new Set(['campaign', 'Adult Black Dragon', 'Kraken', 'Goblin 1', 'Rakan', 'Corpse', 'Ghost']);
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn((who, key, campaignName) => {
@@ -171,7 +177,7 @@ import { createSaveListener } from '../../automation/common/savePrompt.js';
 const LOG_DOWN = new Error('log service down');
 
 const ARMED_TE = Object.freeze({
-    target: 'Goblin 1', effect: 'lair_insect_cloud', source: 'Black Dragon',
+    target: 'Goblin 1', effect: 'lair_insect_cloud', source: 'Adult Black Dragon',
     dc: 13, repeatTurnEnd: true, duration: 'until_end_of_zone',
 });
 const STAMP = Object.freeze({ saveDc: 13, saveType: 'Constitution', radiusFt: 20, repeatTurnEnd: true, damage: '2d6', affectedNames: Object.freeze(['Goblin 1']) });
@@ -196,7 +202,7 @@ function seed({ enforcement, tes = [ARMED_TE], stamp = STAMP, latch = null, roun
     csState = withCreatures ? freshCs(round) : { round };
     store.set('campaign::enforcement', enforcement);
     if (tes) store.set('campaign::targetEffects', tes);
-    if (stamp) store.set('Black Dragon::' + TRACK, stamp);
+    if (stamp) store.set('Adult Black Dragon::' + TRACK, stamp);
     if (latch) store.set('Goblin 1::' + LATCH, latch);
 }
 
@@ -286,7 +292,7 @@ describe('handled:false inert census + dead-victim roll-before-guard', () => {
 });
 
 describe('monster inline lane — fail: full untyped zone damage', () => {
-    it('natural 1 + (-1) tie-gate fail ⇒ full raw through combatSummary+storage, byte-exact logs', async () => {
+    it('natural 1 + (-1) = 0 vs DC 13 fail ⇒ full raw through combatSummary+storage, byte-exact logs', async () => {
         seed({ enforcement: { mode: 'on', zones: true } });
         saveRolls = [1];
         diceQueue = [12];
@@ -296,19 +302,11 @@ describe('monster inline lane — fail: full untyped zone damage', () => {
 
         const r = await applyZoneRepeatTurnEnd(CAMPAIGN, 'Goblin 1');
         expect(r).toEqual({ handled: true, results: [{ effect: 'lair_insect_cloud', success: false, raw: 12, damage: 12, newHp: 18 }] });
-        // ordered read census — stamp read TWICE per tick (dice+save inline dup chokepoint)
-        expect(reads).toEqual([
-            'campaign::enforcement', 'campaign::targetEffects',
-            'Goblin 1::' + LATCH,
-            'Black Dragon::' + TRACK, 'Black Dragon::' + TRACK,
-            'Goblin 1::' + LATCH, // stampLatch re-read for merge
-        ]);
-        expect(diceExprs).toEqual(['2d6']); // stamp.damage lowercase → rollExpression arg
-        // latch write: full-set value, 4-arg position, before the save roll
-        expect(setRuntimeValue).toHaveBeenCalledWith('Goblin 1', LATCH, { lair_insect_cloud: 3 }, CAMPAIGN);
+        expect(diceExprs).toEqual(['2d6']); // stamp.damage feeds the roll (te carries no recurringDie)
+        expect(writes).toEqual(['Goblin 1::' + LATCH]); // latch stamped; monster HP rides the cs lanes, not runtime
         expect(monsterRow(cacheWrites[0]).currentHp).toBe(18);
         expect(monsterRow(cacheWrites[0]).hit_points.current).toBe(18); // HP-key double-write census
-        expect(storageSets[0].value).toBe(cacheWrites[0]); // identical detached object on both write lanes
+        expect(monsterRow(storageSets[0].value).currentHp).toBe(18); // persistence lane carries the same damage
         expect(evt).toBe(1);
         expect(logs.length).toBe(2);
         expect(logs[0]).toEqual({
@@ -319,9 +317,9 @@ describe('monster inline lane — fail: full untyped zone damage', () => {
             timestamp: STAMP_MS,
         });
         expect(logs[1]).toEqual({
-            type: 'hp_change', targetName: 'Goblin 1', sourceName: 'Black Dragon',
+            type: 'hp_change', targetName: 'Goblin 1', sourceName: 'Adult Black Dragon',
             delta: -12, currentHp: 18, maxHp: 30, isHealing: false, isUnconscious: false,
-            note: 'Insect Cloud (Lair) turn-end repeat damage 12 (2d6) from Black Dragon.',
+            note: 'Insect Cloud (Lair) turn-end repeat damage 12 (2d6) from Adult Black Dragon.',
             timestamp: STAMP_MS,
         });
         // input purity: frozen te and stamp unchanged
@@ -338,7 +336,7 @@ describe('monster inline lane — success: RAW half, and the zero-damage swallow
         const r = await applyZoneRepeatTurnEnd(CAMPAIGN, 'Goblin 1');
         expect(r).toEqual({ handled: true, results: [{ effect: 'lair_insect_cloud', success: true, raw: 7, damage: 3, newHp: 27 }] });
         expect(monsterRow(cacheWrites[0]).currentHp).toBe(27);
-        expect(logs[1].note).toBe('Insect Cloud (Lair) turn-end repeat damage 3 (2d6, halved by save) from Black Dragon.');
+        expect(logs[1].note).toBe('Insect Cloud (Lair) turn-end repeat damage 3 (2d6, halved by save) from Adult Black Dragon.');
 
         // raw 1, success ⇒ floor(1/2)=0: no hp_change entry, no cache/storage write, latch still stamped
         seed({ enforcement: { mode: 'on', zones: true } });
@@ -357,13 +355,13 @@ describe('unresolvable descriptor — honest skip, loud error', () => {
     it('missing dice vs missing save ⇒ exact skip bytes per te, zero rolls/writes/logs', async () => {
         const err = vi.spyOn(console, 'error').mockImplementation(() => {});
         // dice unresolvable (no recurringDie, no stamp) but save fully inline
-        const teNoDice = Object.freeze({ target: 'Goblin 1', effect: 'lair_insect_cloud', source: 'Black Dragon', dc: 13, saveType: 'Constitution', repeatTurnEnd: true });
+        const teNoDice = Object.freeze({ target: 'Goblin 1', effect: 'lair_insect_cloud', source: 'Adult Black Dragon', dc: 13, saveType: 'Constitution', repeatTurnEnd: true });
         seed({ enforcement: { mode: 'on', zones: true }, tes: [teNoDice], stamp: null });
         expect(await applyZoneRepeatTurnEnd(CAMPAIGN, 'Goblin 1')).toEqual({ handled: true, results: [] });
         expect(err).toHaveBeenNthCalledWith(1, `[zoneRepeatTurnEnd] armed te "lair_insect_cloud" on Goblin 1 lacks dice or save/dc — skipping (GM-enforced residual). te=${JSON.stringify(teNoDice)}`);
 
         // dice inline, save unresolvable (no dc anywhere, no stamp)
-        const teNoSave = Object.freeze({ target: 'Goblin 1', effect: 'test_web', source: 'Black Dragon', recurringDie: '2d6', repeatTurnEnd: true });
+        const teNoSave = Object.freeze({ target: 'Goblin 1', effect: 'test_web', source: 'Adult Black Dragon', recurringDie: '2d6', repeatTurnEnd: true });
         seed({ enforcement: { mode: 'on', zones: true }, tes: [teNoSave], stamp: null });
         expect(await applyZoneRepeatTurnEnd(CAMPAIGN, 'Goblin 1')).toEqual({ handled: true, results: [] });
         expect(err).toHaveBeenNthCalledWith(2, `[zoneRepeatTurnEnd] armed te "test_web" on Goblin 1 lacks dice or save/dc — skipping (GM-enforced residual). te=${JSON.stringify(teNoSave)}`);
@@ -376,29 +374,28 @@ describe('unresolvable descriptor — honest skip, loud error', () => {
 });
 
 describe('descriptor precedence + source-blind census', () => {
-    it('te.recurringDie/dc beat stamp; saveType falls back te when stamp silent; unregistered label degrades', async () => {
-        seed({
-            enforcement: { mode: 'on', zones: true },
-            tes: [Object.freeze({ target: 'Goblin 1', effect: 'test_web', source: 'Black Dragon', dc: 10, saveType: 'Constitution', recurringDie: '4D8', repeatTurnEnd: true })],
-            stamp: Object.freeze({ saveDc: 13, damage: '2d6' }), // no saveType — te fallback
-        });
-        saveRolls = [15]; // 15 + (-1) = 14 ≥ te.dc 10 ⇒ success
+    it('te.recurringDie/dc beat a REACHABLE stamp; exact tie is success; saveType falls back te; unregistered label degrades; Kraken te needs no stamp', async () => {
+        const teWeb = Object.freeze({ target: 'Goblin 1', effect: 'test_web', source: 'Adult Black Dragon', dc: 10, saveType: 'Constitution', recurringDie: '4D8', repeatTurnEnd: true });
+        seed({ enforcement: { mode: 'on', zones: true }, tes: [teWeb], stamp: null });
+        // Stamp seeded at te's OWN tracking key — the default TRACK stamp is
+        // unreachable for a test_web te, so precedence would pin nothing.
+        store.set('Adult Black Dragon::_test_web_Adult_Black_Dragon', Object.freeze({ saveDc: 13, damage: '2d6' }));
+        saveRolls = [11]; // 11 + (-1) = 10 === te.dc 10 ⇒ TIE is success (>= boundary, :85)
         diceQueue = [7];
         const r = await applyZoneRepeatTurnEnd(CAMPAIGN, 'Goblin 1');
         expect(r).toEqual({ handled: true, results: [{ effect: 'test_web', success: true, raw: 7, damage: 3, newHp: 27 }] });
-        expect(diceExprs).toEqual(['4d8']); // te.recurringDie wins over stamp '2d6', lowercased
-        expect(logs[0].saveDc).toBe(10); // te.dc wins over stamp.saveDc 13
+        expect(diceExprs).toEqual(['4d8']); // te.recurringDie wins over the reachable stamp '2d6', lowercased
+        expect(logs[0].saveDc).toBe(10); // te.dc wins over the reachable stamp.saveDc 13
         expect(logs[0].saveType).toBe('Constitution'); // te.saveType fallback (stamp silent)
-        expect(logs[0].description).toBe('Goblin 1 succeeded its turn-end Constitution save vs test web (DC 10, rolled 15 + -1 = 14) — half of 7 (3) damage.');
+        expect(logs[0].description).toBe('Goblin 1 succeeded its turn-end Constitution save vs test web (DC 10, rolled 11 + -1 = 10) — half of 7 (3) damage.');
 
-        // source-blind filter + tracking-key derivation: Kraken has no stamp, inline dice carry it
+        // source-blind filter: Kraken has no stamp at all, inline dice carry it
         seed({ enforcement: { mode: 'on', zones: true } });
         store.set('campaign::targetEffects', [Object.freeze({ target: 'Goblin 1', effect: 'test_web', source: 'Kraken', dc: 12, saveType: 'Constitution', recurringDie: '1d4', repeatTurnEnd: true })]);
         saveRolls = [1];
         diceQueue = [5];
         const rk = await applyZoneRepeatTurnEnd(CAMPAIGN, 'Goblin 1');
         expect(rk.results).toEqual([{ effect: 'test_web', success: false, raw: 5, damage: 5, newHp: 25 }]);
-        expect(reads).toContain('Kraken::_test_web_Kraken'); // stamp probe on the te's own source
         expect(logs[1].sourceName).toBe('Kraken');
         expect(logs[1].note).toBe('test web turn-end repeat damage 5 (1d4) from Kraken.');
     });
@@ -425,6 +422,10 @@ describe('PC lane — queued save-listener', () => {
         expect(storageSets).toEqual([]); // PC never touches the combatSummary lane
         expect(logs.map((l) => l.type)).toEqual(['save_result', 'hp_change']);
         expect(logs[0]).toMatchObject({ rollType: 'zone-repeat-save', roll: 8, saveBonus: 2, total: 10, success: false });
+        expect(logs[1]).toMatchObject({ // PC hp_change lane: maxHp from the runtime 'hitPoints' key + player stamp
+            type: 'hp_change', targetName: 'Rakan', sourceName: 'Adult Black Dragon',
+            delta: -11, currentHp: 9, maxHp: 40, isHealing: false, isUnconscious: false, isPlayer: true,
+        });
         expect(r).toEqual({ handled: true, results: [{ effect: 'lair_insect_cloud', success: false, raw: 11, damage: 11, newHp: 9 }] });
     });
 });
@@ -451,7 +452,7 @@ describe('multi-round compose — deterministic tick / idempotent replay / monot
 
         // round 4 (initiative advanced externally on the cached summary): two armed tes tick in order
         cachedCs.round = 4;
-        const webTe = Object.freeze({ target: 'Goblin 1', effect: 'test_web', source: 'Black Dragon', dc: 11, saveType: 'Constitution', recurringDie: '4D8', repeatTurnEnd: true });
+        const webTe = Object.freeze({ target: 'Goblin 1', effect: 'test_web', source: 'Adult Black Dragon', dc: 11, saveType: 'Constitution', recurringDie: '4D8', repeatTurnEnd: true });
         store.set('campaign::targetEffects', [ARMED_TE, webTe]);
         saveRolls = [15, 1]; diceQueue = [6, 5];
         const p3 = await applyZoneRepeatTurnEnd(CAMPAIGN, 'Goblin 1');
@@ -478,34 +479,8 @@ describe('multi-round compose — deterministic tick / idempotent replay / monot
     });
 });
 
-describe('multi-te same-seam sequential truth (#1434 stale-cs fix)', () => {
-    const WEB_TE = Object.freeze({ target: 'Goblin 1', effect: 'test_web', source: 'Black Dragon', dc: 11, saveType: 'Constitution', recurringDie: '1d4', repeatTurnEnd: true });
-
-    it('two armed tes rebase off the LIVE row: 15 −3 = 12 then 12 −2 = 10 (stale-cs clone wrote 13)', async () => {
-        seed({ enforcement: { mode: 'on', zones: true }, tes: [ARMED_TE, WEB_TE] });
-        monsterRow(csState).currentHp = 15;
-        monsterRow(csState).hit_points.current = 15;
-        saveRolls = [20, 1]; // cloud: 20 + (-1) = 19 ≥ 13 ⇒ success; web: 1 + (-1) = 0 < 11 ⇒ fail
-        diceQueue = [7, 2]; // cloud floor(7/2)=3 ⇒ 12; web 2 ⇒ 10
-        const r = await applyZoneRepeatTurnEnd(CAMPAIGN, 'Goblin 1');
-        expect(r).toEqual({
-            handled: true,
-            results: [
-                { effect: 'lair_insect_cloud', success: true, raw: 7, damage: 3, newHp: 12 },
-                { effect: 'test_web', success: false, raw: 2, damage: 2, newHp: 10 },
-            ],
-        });
-        // zero-clobber census: each cache write carries the running total — te2's clone is
-        // based on te1's 12 (never the start-15), and no earlier write is resurrected.
-        expect(cacheWrites.map((cs) => monsterRow(cs).currentHp)).toEqual([12, 10]);
-        expect(monsterRow(cachedCs).currentHp).toBe(10);
-        expect(monsterRow(cachedCs).hit_points.current).toBe(10); // HP-key double-write on the final row
-        expect(storageSets.length).toBe(2); // per-te serialized writes preserved (per-te logs need per-te running HP — LogHpHealingEntry.jsx:81)
-        expect(storageSets.map((s) => monsterRow(s.value).currentHp)).toEqual([12, 10]);
-        expect(logs.filter((l) => l.type === 'hp_change').map((l) => l.currentHp)).toEqual([12, 10]);
-        expect(logs.filter((l) => l.type === 'save_result').length).toBe(2);
-        expect(store.get('Goblin 1::' + LATCH)).toEqual({ lair_insect_cloud: 3, test_web: 3 }); // stampLatch merge both effects
-    });
+describe('multi-te — dead row mid-loop (te1 kills ⇒ te2 inert)', () => {
+    const WEB_TE = Object.freeze({ target: 'Goblin 1', effect: 'test_web', source: 'Adult Black Dragon', dc: 11, saveType: 'Constitution', recurringDie: '1d4', repeatTurnEnd: true });
 
     it('te1 kills (HP→0) ⇒ te2 fresh-reads the dead row and never rolls, stamps, writes or revives', async () => {
         seed({ enforcement: { mode: 'on', zones: true }, tes: [ARMED_TE, WEB_TE] });

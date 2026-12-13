@@ -1,16 +1,17 @@
-// @maintained-by-ai 2026-10-29: 2026-10-29
+// @maintained-by-ai 2026-12-12
 // Picker-list cache contract (improve 2026-10-29-W backlog): the six link-picker
 // lists (maps/encounters/npcs/quests/settlements/notes) used to re-fetch on
 // EVERY planner open. Now the first open per view mount fetches each exactly
 // once, a reopen with nothing changed fetches NOTHING, and a fresh mount
 // re-fetches (component-scope freshness contract — a view switch remounts
 // Sessions). Stale-data safety: any `<entity>-list-<campaign>` SSE broadcast
-// invalidates the cache so the NEXT open re-fetches fresh options; events for
-// other lanes (sessions/factions), other campaigns, and the sessions list
-// itself never touch the picker cache. A failed batch is never cached
-// (dataLoader's "failure is a cache miss by law") and surfaces ONE inline
-// hint in the modal — the batch wrapper itself logs NOTHING (1-service/
-// 0-wrapper canon, 0a026c804), and campaign switches re-fetch.
+// invalidates the cache so the NEXT open re-fetches fresh options (never
+// disturbing an open draft); events for other lanes (sessions/factions),
+// other campaigns, and the sessions list itself never touch the picker cache.
+// A failed batch is never cached (dataLoader's "failure is a cache miss by
+// law") and surfaces ONE inline hint in the modal — the batch wrapper itself
+// logs NOTHING (1-service/0-wrapper canon, 0a026c804), and campaign switches
+// re-fetch.
 // Mocks mirror Sessions.sse-sync.test.jsx; the REAL planner modal is
 // rendered so option population is pinned, not just the call counts.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
@@ -94,7 +95,6 @@ const renderSessions = (campaignName = 'test-campaign') =>
       campaignName={campaignName}
       characters={[]}
       isLocalhost={true}
-     
       onViewInitiative={vi.fn()}
     />
   );
@@ -152,9 +152,8 @@ describe('Sessions link-picker list cache', () => {
 
     openPlanner();
     await expectAllPickersPopulated();
-    expect(totalPickerCalls()).toBe(6); // still exactly one fetch per list
     for (const fn of Object.values(PICKER_LOADERS)) {
-      expect(fn).toHaveBeenCalledTimes(1);
+      expect(fn).toHaveBeenCalledTimes(1); // still exactly one fetch per list
     }
   });
 
@@ -173,33 +172,29 @@ describe('Sessions link-picker list cache', () => {
     }
   });
 
-  it('an entity-list SSE event invalidates the cache so the next open re-fetches', async () => {
+  it('an entity-list SSE event leaves the open draft untouched and re-fetches on the NEXT open', async () => {
     renderSessions();
     openPlanner();
     await expectAllPickersPopulated();
-    await closePlanner();
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'Draft in progress' } });
 
-    capturedHandler({ key: 'quests-list-test-campaign', data: { action: 'created' } });
+    capturedHandler({ key: 'settlements-list-test-campaign', data: { action: 'created' } });
+    // Invalidation never yanks the open planner, refetches under the draft,
+    // or disturbs what the user is typing.
+    expect(screen.getByLabelText(/^Name/)).toHaveValue('Draft in progress');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(totalPickerCalls()).toBe(6);
 
+    // The typed draft makes this close pay the house NAMED discard toll
+    // (improve 2026-10-29-V) — answer it so the reopen reaches the refetch.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Yes, Discard' }));
+    await waitFor(() =>
+      expect(screen.queryByLabelText('Link Maps')).not.toBeInTheDocument()
+    );
     openPlanner();
     await expectAllPickersPopulated();
     expect(totalPickerCalls()).toBe(12); // whole batch refreshed on next open
-  });
-
-  it('invalidation while the planner is open leaves the draft untouched and applies on the next open', async () => {
-    renderSessions();
-    openPlanner();
-    await expectAllPickersPopulated();
-
-    capturedHandler({ key: 'settlements-list-test-campaign', data: { action: 'created' } });
-    // Open picker not disturbed.
-    expect(screen.getByRole('button', { name: /new session/i })).toBeInTheDocument();
-    expect(totalPickerCalls()).toBe(6);
-
-    await closePlanner();
-    openPlanner();
-    await expectAllPickersPopulated();
-    expect(totalPickerCalls()).toBe(12);
   });
 
   it('sessions-list, factions-list, and other-campaign events never invalidate the picker cache', async () => {
@@ -260,7 +255,6 @@ describe('Sessions link-picker list cache', () => {
         campaignName="other-campaign"
         characters={[]}
         isLocalhost={true}
-       
         onViewInitiative={vi.fn()}
       />
     );

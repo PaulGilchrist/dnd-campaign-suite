@@ -1,6 +1,6 @@
-// @maintained-by-ai 2026-10-27
+// @maintained-by-ai 2026-12-12
 /*
- * useTravelManagement — trip-owner stamp release lanes (backlog 2026-10-27).
+ * useTravelManagement — trip-owner ARRIVAL release lane (backlog 2026-10-27).
  *
  * Live defect: releaseTripOwner was wired ONLY into cancelTravel; the code
  * comment claimed "arrival lands through the same inactive seam" but the
@@ -8,26 +8,29 @@
  * held the finished trip's owner uuid until the NEXT trip's startPlanning
  * re-stamped it (live read 27-L: key still holds the owner uuid post-arrival).
  *
- * Pinned contract:
- * - startPlanning claims: the store carries this tab's { token, label }
- *   proposer stamp (quiet arming, improve 2026-12-05 run-AY — the claim
- *   rides the ONE batched travel-mode write);
- * - ARRIVAL (final-hex advance) releases through cancel's EXACT lane: the
- *   shared releaseTripOwner null-write (setRuntimeValue('campaign',
- *   'travel-started-by', null) → server POST {value:null}) — the key parks
- *   on null, it is NEVER added to the per-key DELETE trio (that lane is the
- *   hex-editor null-echo crash path, travel keys only);
- * - cancel still releases (since the run-AZ quiet-cancel improve the null
- *   byte rides cancel's ONE batched bucket write instead of its own POST —
- *   arrival keeps the releaseTripOwner per-key lane above; useTravelManagement
- *   .quiet-cancel.test.js owns the cancel exit census);
- * - a fresh trip after arrival re-claims a live owner;
- * - the arrival trip-key DELETE trio (destination/path/pathIndex) is
- *   byte-identical to before the fix.
+ * Pinned contract (this file owns the ARRIVAL release lane ONLY):
+ * - arrival (final-hex advance) releases a claimed stamp through the shared
+ *   releaseTripOwner null-write — setRuntimeValue('campaign',
+ *   'travel-started-by', null) → server POST {value:null} — and the key
+ *   parks on null. The seed carries the claim so the release assertion is
+ *   non-vacuous even if the claim lane regresses.
  *
- * travelSession.js is NOT mocked: its claim/release ride the mocked
- * runtime-store lane below (same rig as useTravelManagement.null-echo.test.js),
- * so the observable write on the campaign store IS the release mechanism.
+ * Ownership map — do NOT re-add duplicates here:
+ * - startPlanning claim (batched stamp + label):
+ *   useTravelManagement.quiet-arming.test.js (+ arm-budget.test.js for the
+ *   batch value law);
+ * - cancel exit census (batched null stamp, zero per-key POSTs, DELETE trio)
+ *   AND arrival's DELETE trio via the UI-flow convergence test:
+ *   useTravelManagement.quiet-cancel.test.js;
+ * - re-claim after arrival: startPlanning's claim is UNCONDITIONAL
+ *   (useTravelManagement.js — no branch on prior stamp), covered by the
+ *   claim tests above;
+ * - day-state keys (accruedCost/dailyBudget) surviving arrival:
+ *   useTravelManagement.day-exhausted-init.test.js.
+ *
+ * travelSession.js is NOT mocked: the release rides the mocked runtime-store
+ * lane below (same rig as useTravelManagement.null-echo.test.js), so the
+ * observable write on the campaign store IS the release mechanism.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -140,7 +143,7 @@ const seedOwnedTrip = () => {
   return store;
 };
 
-describe('useTravelManagement — trip-owner claim/release lanes', () => {
+describe('useTravelManagement — trip-owner arrival release lane', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     _stores.clear();
@@ -152,16 +155,7 @@ describe('useTravelManagement — trip-owner claim/release lanes', () => {
     delete global.fetch;
   });
 
-  it('startPlanning claims ownership with this tab\'s live session stamp', () => {
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
-    act(() => { result.current.startPlanning(); });
-
-    // Quiet-arming batches the claim into the ONE travel-mode write; the
-    // stored value is the { token, label } record the panel attributes from.
-    expect(getStore('campaign').get(TRIP_OWNER_KEY)).toEqual(tripOwnerStamp());
-  });
-
-  it('arrival (final-hex advance) releases the stamp via cancel\'s null-write lane', () => {
+  it('arrival (final-hex advance) releases the claimed stamp via the shared null-write lane', () => {
     const store = seedOwnedTrip();
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
 
@@ -169,61 +163,12 @@ describe('useTravelManagement — trip-owner claim/release lanes', () => {
     act(() => { moved = result.current.advanceOneHex(); });
     expect(moved).toEqual({ moved: true, arrived: true });
 
-    // Release rides setRuntimeValue('campaign', 'travel-started-by', null)
-    // — the same shared lane cancelTravel uses (server POST {value:null}).
+    // Release rides setRuntimeValue('campaign', 'travel-started-by', null) —
+    // the shared releaseTripOwner lane (server POST {value:null}) — and the
+    // key parks on null. (The stamp must NEVER join the per-key DELETE trio —
+    // that lane is the hex-editor null-echo crash path; quiet-cancel.test.js
+    // censuses the arrival exit's DELETEs against the UI flow.)
     expect(OWNER_NULL_WRITE(setRuntimeValue.mock.calls)).toBe(true);
     expect(store.get(TRIP_OWNER_KEY)).toBeNull();
-
-    // NOT the per-key DELETE lane (that path is reserved for the completed
-    // trip keys; the owner stamp must never join it — hex-editor null-echo).
-    const deleted = global.fetch.mock.calls
-      .filter(([, init]) => init?.method === 'DELETE')
-      .map(([url]) => decodeURIComponent(url));
-    expect(deleted).toEqual([
-      '/api/campaigns/test-campaign/travel-destination',
-      '/api/campaigns/test-campaign/travel-path',
-      '/api/campaigns/test-campaign/travel-pathIndex',
-    ]);
-
-    // Trip semantics untouched: idle park + day-state keys survive arrival.
-    expect(store.get('travel-destination')).toBeNull();
-    expect(store.get('travel-path')).toEqual([]);
-    expect(store.get('travel-pathIndex')).toBe(0);
-    expect(store.get('travel-accruedCost')).toBeDefined();
-    expect(store.get('travel-dailyBudget')).toBeDefined();
-  });
-
-  it('cancelTravel still releases the stamp (via the batched exit write)', () => {
-    const store = seedOwnedTrip();
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
-
-    act(() => { result.current.cancelTravel(); });
-
-    // The run-AZ quiet-cancel exit releases the stamp INSIDE its one batched
-    // bucket write (same null byte the releaseTripOwner POST carried), so no
-    // setRuntimeValue call rides the cancel lane anymore…
-    expect(OWNER_NULL_WRITE(setRuntimeValue.mock.calls)).toBe(false);
-    expect(store.get(TRIP_OWNER_KEY)).toBeNull();
-    // …and cancel now converges with arrival: the route trio leaves through
-    // the shared DELETE lane (the seed carries live route keys).
-    const deleted = global.fetch.mock.calls
-      .filter(([, init]) => init?.method === 'DELETE')
-      .map(([url]) => decodeURIComponent(url));
-    expect(deleted).toEqual([
-      '/api/campaigns/test-campaign/travel-destination',
-      '/api/campaigns/test-campaign/travel-path',
-      '/api/campaigns/test-campaign/travel-pathIndex',
-    ]);
-  });
-
-  it('a fresh trip after arrival re-claims a live owner', () => {
-    seedOwnedTrip();
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
-
-    act(() => { result.current.advanceOneHex(); });
-    expect(getStore('campaign').get(TRIP_OWNER_KEY)).toBeNull();
-
-    act(() => { result.current.startPlanning(); });
-    expect(getStore('campaign').get(TRIP_OWNER_KEY)).toEqual(tripOwnerStamp());
   });
 });

@@ -1,8 +1,12 @@
-// @maintained-by-ai 2026-10-24
+// @maintained-by-ai 2026-12-12
 /* Lane: save/load confirmation toasts (backlog 2026-10-13 — silent save/load).
- * Success paths toast after the POST/GET resolves; failure paths surface an
- * error toast instead of silence; the toast auto-hides on a display-only
- * timer (no game state). Mirrors the .sessions-toast pattern in Sessions.jsx. */
+ * Owned here: the FAILURE lanes (create-save and load GET each surface an
+ * error toast instead of silence) and the load SUCCESS toast incl. its
+ * display-only auto-hide timer. The create/update SUCCESS toasts, the
+ * overwrite-confirm copy, and the save payload are owned by sibling files
+ * (update-save-confirm / update-save-404 / additional-interactions) and are
+ * deliberately NOT duplicated here. Mirrors the .sessions-toast pattern in
+ * Sessions.jsx. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import EncounterBuilder from './EncounterBuilder.jsx';
@@ -176,21 +180,7 @@ describe('EncounterBuilder - save/load toasts', () => {
     vi.restoreAllMocks();
   });
 
-  it('toasts "Encounter saved" after a new-encounter save resolves', async () => {
-    const management = renderBuilder();
-    fireEvent.click(screen.getByTestId('monster-checkbox-goblin'));
-    await clickSaveThroughModal();
-
-    await waitFor(() => {
-      expect(toastNode()).toHaveTextContent('Encounter saved');
-    });
-    expect(toastNode()).not.toHaveClass('encounter-toast-error');
-    expect(management.saveEncounter).toHaveBeenCalledWith('new-encounter', expect.objectContaining({
-      selectedMonsters: [{ index: 'goblin', name: 'Goblin', qty: 1 }],
-    }));
-  });
-
-  it('toasts an error instead of silence when the save POST fails', async () => {
+  it('toasts an error instead of silence when the create save fails', async () => {
     renderBuilder({ saveEncounter: vi.fn().mockRejectedValue(new Error('server unavailable')) });
     // Draft must be non-empty — the empty-draft gate blocks the save flow itself.
     fireEvent.click(screen.getByTestId('monster-checkbox-goblin'));
@@ -202,41 +192,7 @@ describe('EncounterBuilder - save/load toasts', () => {
     expect(toastNode()).toHaveClass('encounter-toast-error');
   });
 
-  it('toasts "Encounter updated" when updating an already-loaded encounter (confirm accepted)', async () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const management = renderBuilder();
-    await clickLoadRow();
-    await waitFor(() => expect(screen.getByText('Encounter: test-encounter')).toBeInTheDocument());
-
-    fireEvent.click(screen.getByTitle('Update encounter'));
-    await waitFor(() => {
-      expect(toastNode()).toHaveTextContent('Encounter updated');
-    });
-    // Toast honesty: the update lane never claims the create copy.
-    expect(toastNode()).not.toHaveTextContent('Encounter saved');
-    // Exact formatted copy pinned byte-identically in update-save-confirm lane;
-    // here formatEncounterName is mocked to `Encounter: <name>`.
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(confirmSpy.mock.calls[0][0]).toMatch(/^Overwrite encounter ".*test-encounter"\? This replaces the saved encounter\.$/);
-    expect(management.updateEncounter).toHaveBeenCalledWith('test-encounter', expect.anything());
-  });
-
-  it('toasts an error when the update PUT fails', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    const failingUpdate = vi.fn().mockResolvedValue(undefined);
-    renderBuilder({ updateEncounter: failingUpdate });
-    await clickLoadRow();
-    await waitFor(() => expect(screen.getByText('Encounter: test-encounter')).toBeInTheDocument());
-
-    failingUpdate.mockRejectedValue(new Error('put failed'));
-    fireEvent.click(screen.getByTitle('Update encounter'));
-    await waitFor(() => {
-      expect(toastNode()).toHaveTextContent('Failed to save encounter');
-    });
-    expect(toastNode()).toHaveClass('encounter-toast-error');
-  });
-
-  it('toasts "Encounter loaded" after a successful load', async () => {
+  it('toasts "Encounter loaded" on success, then auto-hides on the display-only timer', async () => {
     renderBuilder();
     await clickLoadRow();
 
@@ -244,6 +200,8 @@ describe('EncounterBuilder - save/load toasts', () => {
       expect(toastNode()).toHaveTextContent('Encounter loaded');
     });
     expect(toastNode()).not.toHaveClass('encounter-toast-error');
+    // Display-only auto-hide timer (showToast, 2500ms) — real timers, generous bound.
+    await waitFor(() => expect(toastNode()).not.toBeInTheDocument(), { timeout: 3500 });
   });
 
   it('toasts an error instead of silence when the load GET fails', async () => {
@@ -254,14 +212,5 @@ describe('EncounterBuilder - save/load toasts', () => {
       expect(toastNode()).toHaveTextContent('Failed to load encounter');
     });
     expect(toastNode()).toHaveClass('encounter-toast-error');
-  });
-
-  it('auto-hides the toast after ~2.5s without interaction', async () => {
-    renderBuilder();
-    await clickLoadRow();
-
-    await waitFor(() => expect(toastNode()).toHaveTextContent('Encounter loaded'));
-    // Display-only auto-hide timer — real timers, generous bound.
-    await waitFor(() => expect(toastNode()).not.toBeInTheDocument(), { timeout: 3500 });
   });
 });

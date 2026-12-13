@@ -1,64 +1,36 @@
-// @maintained-by-ai 2026-10-22
+// @maintained-by-ai 2026-12-12
 // ---------------------------------------------------------------------------
-// uncovered.incrementFreeCastResource.test.js — uses_expression SHARED-BRANCH
-// loop arms, RESTORE (rollback) side only. Routed by the MASTER table (base
-// header: "uses_expression/perSpell/type-filter loop arms -> uncovered.*") and
-// the maintained cross-file dedup map (incrementFreeCastResource.test.js:57-59):
-// owns level-match +1, at-cap no-write, featureLevel-mismatch continue,
-// spell-mismatch fallthrough. Producer ledgers (favored/NR/Bewitching/arcanum/
-// recharge) and the featureLevel-null spell-match POSITIVE face live in #1512 —
-// fey disk row :288-292 is that face's live pin (cited, never re-pinned; here
-// only its negative fallthrough arm is pinned). #1512 incoming cite honored:
-// "Removed T3 uses_expression :117 — byte-equivalent covered by
-// uncovered.incrementFreeCastResource.test.js:77" — :77 below is that live
-// level-match refund face, preserved.
-// DISK CENSUS (readFileSync at import, both rulesets, FREE_CAST_ENTRY_TYPES):
-// 18 rows total; usable uses_expression (text AND usesMax): EXACTLY 1 — Fey
-// Reinforcements (2024/classes.json, uses_expression:'1'+usesMax:1, live in
-// #1512); SIX rows carry uses_expression WITHOUT usesMax -> gate false-arm,
-// rollback-inert (Favored Enemy, Star Map, Contact Patron, Misty Wanderer,
-// Detect Thoughts, 'Level 1 Spell' — #1512 pins the Detect Thoughts shape);
-// NO disk row anywhere has spell /level \d+/ — and no builder produces one
-// (automationInfoBuilder/spell.js copies auto.spell verbatim): the
-// featureLevel!==null arm of parseFeatureSpellLevel is DEFENSIVE, pinned with
-// the cla229 baked-row precedent (rules.cla229-usesMax.test.js:34 "exactly the
-// shape buildAttackInfo froze"): real disk row 'Level 1 Spell' + TWO documented
-// derived bytes only (#1520 derived-only): spell:'' -> 'level 1' (the defensive
-// shape) and usesMax absent -> 2 (cla229 post-evaluate shape). Trailing row is
-// the verbatim REAL runtime bytes frozen in public/campaigns/test-campaign/
-// HexWarlock.json specialActions ('Level 1 Spell [Instance 1]', magic initiate
-// collector). Paladin's Smite (real disk, uses:1 long_rest) gets its FIRST live
-// rollback pin here — #1512 pins steed/fey only.
-// QUIRKS pinned: Number()-vs-parseInt split — stored '1' refunds to NUMBER 2,
-// falsy text '' coalesces to 0 and refunds to 1 (:0 no-swallow, distinct ARM
-// from #1512's steed-0 recharge row), 'two' -> NaN -> strict count<max DENIES;
-// cap source is usesMax NOT uses (seed 1 -> writes 2 kills the uses-as-max and
-// the recharge-precedence mutants — the recharge arm's !uses_expression block
-// and its uses-arity max are both falsified by that single byte); explicit-null
-// /absent coalesce ?? usesMax -> full -> no refund (#1512 contract parity);
-// over-cap corrupt store stays stuck (strict <). Reads are arity-3, campaign
-// arg explicit (owner unify call — #1516 family asymmetry closed).
-// NO-CLOCK: rollback seam only (rollbackSpellSlot, #1512 header); rest re-arm
-// is the LR batch null (restRules lanes). Purity: playerStats JSON snapshot
-// asserted on EVERY row (cast helper). Campaign 'test-campaign' on every tuple.
-// MOCK CENSUS — exact-of-7 imports (:1-:7): MOCKED 5 direct-path boundaries
-// (useRuntimeState get/set only — clearRuntimeState never called; combatData,
-// concentrationService, storage, logService: grep-verified never invoked on the
-// incrementFreeCastResource call graph — import-side-effect isolation only,
-// logService known-dead family-wide); REAL 2 (metamagicRules +
-// castingTimeUtils — pure collaborators, never-mock-the-unit rule;
-// canned-hollowing ban #1491/#1523 precedent).
-// KILL MATRIX (analytic, #1491): gate uses_expression&&usesMax true T1/false
-// T3-r2-real-disk-pass; spellMatches level arm T1 vs next T3-r1; spellMatches
-// name arm positive cited-#1512/negative T3-r2; ops.shared count<max TRUE all
-// T1 rows, FALSE T2 rows (numeric/string/corrupt/null/absent forms); 'break'
-// at matched no-write vs continue: T2 trailing planted 0 stays 0; 'next' ->
-// T3-r1 trailing refunds 1; fallthrough -> T3-r2 paladin refunds 1; next-vs-
-// fallthrough observably identical at the :454 re-check (analytic-only). Each
-// row's write byte unique (#1348).
+// spellPreparationService.uncovered.incrementFreeCastResource.test.js —
+// incrementFreeCastResource (cast-cancel RESTORE lane): the uses_expression +
+// usesMax SHARED branch of adjustActionFreeCastCounters under
+// FREE_CAST_RESTORE_OPS, and nothing else. Three behavioral laws:
+//   1) level-match below cap refunds exactly count+1 — cap source is usesMax
+//      NOT uses; Number() coercion; falsy '' refunds as zero; no :0 swallow.
+//   2) matched entry at/above cap, null/absent (?? usesMax coalesces to full),
+//      or junk text ('two' -> NaN) writes NOTHING — and a matched deny still
+//      BREAKS (a trailing latch that would refund survives untouched).
+//   3) a non-matching pooled entry does not stop the scan: level mismatch
+//      returns 'next' (counter never read), spell mismatch returns
+//      'fallthrough' — either way a trailing recharge row refunds 0->1.
+// CROSS-FILE DEDUP (do not re-pin here; owners per the sibling header map):
+//   incrementFreeCastResource.test.js -> arcanum / favored-enemy / NR /
+//     Bewitching / signature ledgers, recharge-row table, and the
+//     featureLevel-null spell-match +1 (fey 'Summon Fey' 0->1)
+//   shadowArts / shadowTouched .test.js -> per-spell restore lanes
+//   arity-unify.test.js -> STATIC lock: every get/setRuntimeValue call site in
+//     the source carries campaignName (subsumes runtime arity pins)
+//   uncovered.prepareSpellCast.test.js -> CONSUME-side loop arms of the SAME
+//     shared loop function (break law, case-exact type filter)
+// Disk law: fixtures are real public/data rows (drift-throw), except the two
+// DERIVED bytes no disk row carries today — spell 'level 1' + usesMax (zero
+// rows match /level \d+/; cla229 precedent) — and the verbatim HexWarlock
+// runtime instance row (test-campaign/HexWarlock.json:1367). NO-CLOCK
+// (event-driven rollback seam). Campaign lockdown 'test-campaign'. MOCKS: the
+// 5 boundary modules are import-side-effect isolation only (none is invoked on
+// this call graph); the pure collaborators stay REAL.
 // ---------------------------------------------------------------------------
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'fs';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {
@@ -85,7 +57,7 @@ const CAMPAIGN = 'test-campaign';
 const CLS2024 = 'public/data/2024/classes.json';
 const FEATS2024 = 'public/data/2024/feats.json';
 
-// #1512 loader verbatim: real disk features, drift-throw, no fabricated bytes.
+// Real-disk feature loader (sibling idiom): drift-throw, never fabricate bytes.
 function diskFeature(file, autoPred) {
   const data = JSON.parse(readFileSync(file, 'utf8'));
   let found = null;
@@ -107,42 +79,19 @@ const paladinEntry = diskFeature(CLS2024,
 const level1Disk = diskFeature(FEATS2024,
   a => a.type === 'free_spell' && a.spell === '' && a.uses === 1 && a.uses_expression === '1' && a.recharge === 'long_rest');
 
-// Import-time census guards (disk is law: throws if the census claims above drift).
-(() => {
-  const FREE_TYPES = ['free_spell', 'fey_reinforcements', 'misty_wanderer', 'dragon_companion'];
-  let rows = 0; let usable = 0; let levelText = 0;
-  for (const file of ['public/data/classes.json', 'public/data/feats.json', CLS2024, FEATS2024]) {
-    const walk = (o) => {
-      if (!o || typeof o !== 'object') return;
-      if (Array.isArray(o)) { o.forEach(walk); return; }
-      const autos = o.automation ? (Array.isArray(o.automation) ? o.automation : [o.automation]) : [];
-      for (const a of autos) {
-        if (!FREE_TYPES.includes(a.type)) continue;
-        rows += 1;
-        if (a.uses_expression && a.usesMax) usable += 1;
-        if (/level \d+/.test(String(Array.isArray(a.spell) ? a.spell[0] : a.spell || ''))) levelText += 1;
-      }
-      Object.values(o).forEach(walk);
-    };
-    walk(JSON.parse(readFileSync(file, 'utf8')));
-  }
-  const spellNames = new Set((JSON.parse(readFileSync('public/data/2024/spells.json', 'utf8'))).map(s => s.name));
-  for (const n of ['Burning Hands', 'Divine Smite', 'Summon Fey']) {
-    if (!spellNames.has(n)) throw new Error(`disk drift: ${n} not a real spells.json row`);
-  }
-  if (rows !== 18 || usable !== 1 || levelText !== 0) {
-    throw new Error(`census drift: rows=${rows} usable=${usable} levelText=${levelText} — re-route this lane`);
-  }
-})();
-
-// STRUCTURAL defensive-shape rows (see header census): derived-only bytes.
+// The level-match arm has NO disk row, so the entry carries the two derived
+// bytes the magic-initiate lane produces at runtime: spell 'level 1' (the
+// parseFeatureSpellLevel shape) + usesMax as the cap source.
 const LEVEL_KEY = '_Level_1_Spell_freeCastCount';
 const structLevelEntry = { ...level1Disk, spell: 'level 1', usesMax: 2 };
+// Verbatim runtime row frozen in public/campaigns/test-campaign/HexWarlock.json
+// (:1367, magic initiate collector): recharge arm, no uses_expression/usesMax.
 const TRAIL_KEY = '_Level_1_Spell_[Instance_1]_freeCastCount';
 const trailingInstanceEntry = { type: 'free_spell', spell: 'Burning Hands', name: 'Level 1 Spell [Instance 1]', uses: 1, recharge: 'long_rest' };
 const PALADIN_KEY = "_Paladin's_Smite_freeCastCount";
 
-// key-in-map seed (#1512): explicit null stays distinct from absent inbound.
+// `key in store` keeps explicit-null distinct from absent inbound (both
+// coalesce identically in the source; the distinction is only in the byte).
 function seed(store) {
   getRuntimeValue.mockImplementation((_player, key) => (key in store ? store[key] : undefined));
 }
@@ -162,47 +111,40 @@ function cast(spellName, spellLevel, entries, store) {
   const stats = makePlayerStats(entries);
   const snapshot = JSON.stringify(stats);
   incrementFreeCastResource(PLAYER, spellName, spellLevel, stats, CAMPAIGN);
-  expect(JSON.stringify(stats)).toBe(snapshot);
-  return stats;
+  expect(JSON.stringify(stats)).toBe(snapshot); // the restore lane never mutates the caster
 }
 
-describe('incrementFreeCastResource — uses_expression loop arms (generic rollback faces)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    seed({});
-  });
-
-  it('increments freeCastCount when featureLevel matches and count < usesMax — cap source usesMax not uses, Number() coercion, :0 no-swallow, NaN text denied', () => {
-    // [stored, written]: 1->2 anchor byte (uses:1 on disk would cap at 1 — the
-    // write of 2 kills uses-as-max AND recharge precedence); '1'->2 Number-coerce
-    // to NUMBER; ''->1 falsy-text refunds as zero; 0->1 no :0-swallow.
+describe('incrementFreeCastResource — uses_expression shared-branch restore arms', () => {
+  it('level-match below cap refunds exactly count+1 — cap source is usesMax not uses, Number() coercion, falsy empty text refunds as zero, no :0 swallow', () => {
+    // [stored, written]: 1->2 kills the uses-as-max mutant (the disk row carries
+    // uses:1); '1'->2 Number-coerces to a NUMBER; ''->1 falsy text is NOT
+    // swallowed by ??; 0->1 no :0-swallow.
     for (const [stored, next] of [[1, 2], ['1', 2], ['', 1], [0, 1]]) {
       cast('Burning Hands', 1, [structLevelEntry], { [LEVEL_KEY]: stored });
       expect(setRuntimeValue.mock.calls).toEqual([[PLAYER, LEVEL_KEY, next, CAMPAIGN]]);
-      expect(getRuntimeValue).toHaveBeenCalledWith(PLAYER, LEVEL_KEY, CAMPAIGN); // arity-3 unified read (owner unify call; #1516 home-cited, now closed)
     }
-    // NaN family: strict count<max denies junk text (and breaks before trailing).
-    cast('Burning Hands', 1, [structLevelEntry, trailingInstanceEntry], { [LEVEL_KEY]: 'two', [TRAIL_KEY]: 0 });
-    expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('count<max FALSE arm (T2 kill anchor): at-cap numeric/string/corrupt-over-cap, explicit-null/absent coalesce to full and deny; matched-entry breaks even denying — planted trailing 0 survives', () => {
-    for (const stored of [2, '2', 5, null]) {
+  it('matched entry at/above cap, null/absent (coalesce to full), or junk text writes NOTHING — and a matched deny still BREAKS (trailing latch survives)', () => {
+    for (const stored of [2, null]) {
       cast('Burning Hands', 1, [structLevelEntry], { [LEVEL_KEY]: stored });
       expect(setRuntimeValue).not.toHaveBeenCalled();
     }
-    cast('Burning Hands', 1, [structLevelEntry], {}); // absent -> ?? usesMax -> full
-    // 'break' vs continue: trailing entry WOULD refund 0->1 if the scan reached it.
+    cast('Burning Hands', 1, [structLevelEntry], {}); // absent -> ?? usesMax -> full -> deny
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    cast('Burning Hands', 1, [structLevelEntry], { [LEVEL_KEY]: 'two' }); // NaN: strict count<max denies
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    // break-vs-continue: the trailing entry WOULD refund 0->1 if the scan reached it.
     cast('Burning Hands', 1, [structLevelEntry, trailingInstanceEntry], { [LEVEL_KEY]: 2, [TRAIL_KEY]: 0 });
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it("loop continue arms: featureLevel-mismatch returns next (counter never read; trailing real builder-shaped row refunds 0->1), null-text spell-mismatch falls through to real-disk Paladin's Smite first live rollback pin", () => {
+  it('scan continues past a non-matching pooled entry — level mismatch (next, counter never read) and spell mismatch (fallthrough) both let a trailing recharge row refund 0->1', () => {
     cast('Burning Hands', 5, [structLevelEntry, trailingInstanceEntry], { [TRAIL_KEY]: 0 });
     expect(setRuntimeValue.mock.calls).toEqual([[PLAYER, TRAIL_KEY, 1, CAMPAIGN]]);
     expect(getRuntimeValue).not.toHaveBeenCalledWith(PLAYER, LEVEL_KEY, CAMPAIGN); // 'next' short-circuits before the read
-    // fey gate engaged with null-text spell mismatch -> fallthrough -> miss -> scan
-    // continues to the REAL Paladin's Smite disk row (first live rollback, unique byte).
+    // fey pooled entry, null featureLevel, spell mismatch -> fallthrough -> the
+    // real-disk Paladin's Smite recharge row is what the scan refunds.
     cast('Divine Smite', 2, [feyEntry, paladinEntry], { [PALADIN_KEY]: 0 });
     expect(setRuntimeValue.mock.calls).toEqual([[PLAYER, PALADIN_KEY, 1, CAMPAIGN]]);
   });

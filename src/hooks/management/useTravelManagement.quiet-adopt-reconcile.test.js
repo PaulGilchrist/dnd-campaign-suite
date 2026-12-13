@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-27
+// @maintained-by-ai 2026-12-12
 /*
  * useTravelManagement — quiet-adopt reconciliation (bug-hex-quiet-adopt-stale-file-travelstate).
  *
@@ -23,7 +23,10 @@
  *   the file's own bytes after materialization, never a null wipe.
  * Lane map: snapshot shapes + mutation counts are owned by
  * useTravelManagement.map-writeback.test.js; this file owns the
- * store-vs-file settle reconciliation.
+ * store-vs-file settle reconciliation. Audited 2026-12-12: these four tests
+ * are the intentional minimum set — each pins one contract bullet above and
+ * no sibling (map-writeback, useMapLoader.quiet-adopt-reconcile,
+ * cross-client-advance) covers the same hook-side lane.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -191,6 +194,8 @@ describe('useTravelManagement — quiet-adopt reconciliation (store vs stale fil
     const { rerender, onTravelStateChange } = renderAsyncFile();
 
     expect(onTravelStateChange).not.toHaveBeenCalled();
+    // snapshot(trip) is a NEW object identity carrying the SAME bytes — the
+    // SSE-echo shape a settled document re-delivers on quiet resume.
     act(() => { rerender({ t: snapshot(trip) }); });
     // a2da687d7 zero-PUT contract: file == store ⇒ publish NOTHING.
     expect(onTravelStateChange).not.toHaveBeenCalled();
@@ -215,12 +220,13 @@ describe('useTravelManagement — quiet-adopt reconciliation (store vs stale fil
   });
 
   it('a file-less mount (fresh map) defers the resume publish but still publishes real mutations', () => {
-    const store = getStore('campaign');
-    store.set('travel-mode', 'traveling');
-    store.set('travel-path', [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }]);
-    store.set('travel-pathIndex', 1);
-    store.set('travel-accruedCost', 1);
-    store.set('travel-dailyBudget', 6);
+    seedStoreTrip(snapshot({
+      travelMode: 'traveling',
+      path: [{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }, { q: 3, r: 0 }],
+      pathIndex: 1,
+      accruedCost: 1,
+      dailyBudget: 6,
+    }));
     const { result, onTravelStateChange } = renderAsyncFile();
 
     // Resume bytes held while no document travelState ever arrives…

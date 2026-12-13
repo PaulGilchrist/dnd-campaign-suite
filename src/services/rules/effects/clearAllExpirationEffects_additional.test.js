@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -118,89 +118,69 @@ describe('clearAllExpirationEffects — expiration queues', () => {
 
   // FLIPPED 2026-11-29 for the OWNER SWEEP-CLASS LADDER (AGENTS.md duration
   // policy): the pre-ladder lane pinned "resolve EVERY entry + stamp []".
-  // The seam now dispatches only class-marked entries the seam drains;
-  // unmarked class-1/5 clocks SURVIVE and ride back into the merged write.
-  it('drains only the seam class: until:"combat" dispatches at the initiative seam, the unmarked finite clock SURVIVES into the merged self write', () => {
-    const survivor = { target: 'Orc', effects: [{ type: 'condition', condition: 'stunned' }], appliedRound: 2, expiryRounds: 2 };
-    const combat = { target: 'Human', effects: [{ type: 'tashas_laughter_expiration' }], appliedRound: 1, expiryRounds: Infinity, until: 'combat' };
+  // The seam now dispatches only class-marked entries the seam drains — the
+  // full class × seam matrix is pinned in the ladder describe below. This
+  // test owns the retired-sentinel tolerance: the MARKER, not the round
+  // count, drives the drain.
+  it('drains an until:combat entry carrying the retired Infinity expiryRounds sentinel — legacy disk shape still dispatches at the seam', () => {
+    const legacy = { target: 'Human', effects: [{ type: 'tashas_laughter_expiration' }], appliedRound: 1, expiryRounds: Infinity, until: 'combat' };
     getRuntimeValue.mockImplementation((name, key) => {
-      if (key === KEY && name === 'Goblin') return [survivor, combat];
+      if (key === KEY && name === 'Goblin') return [legacy];
       if (key === KEY) return [];
-      if (name === 'Orc' && key === 'activeConditions') return ['stunned', 'poisoned'];
       return null;
     });
 
     clearAllExpirationEffects('Goblin', 'MyCampaign'); // default seam 'newCombat'
 
-    // The combat-class entry dispatches even at Infinity rounds — the
-    // initiative seam drains it (marker + legacy-retired tolerance).
-    // Condition strip lands as the merged one-write lane (§5 MA-0809).
+    // Dispatched: the target's damage-trigger flag resets...
     expect(setRuntimeValue).toHaveBeenCalledWith('Human', 'tashas_laughter_Human_damageTrigger', false, 'MyCampaign');
-    // The unmarked class-1 clock is NEVER dispatched: no Orc write at all.
-    expect(objectWritesTo('Orc').length).toBe(0);
-    expect(setRuntimeObject).not.toHaveBeenCalledWith('Orc', expect.anything(), 'MyCampaign');
-    // Queue rewritten exactly once, folded into the seam's merged self
-    // write, carrying ONLY the survivor — raw-arg identity.
-    const pendingCalls = writesTo('Goblin', KEY);
-    expect(pendingCalls.length).toBe(0);
-    const selfWrites = objectWritesTo('Goblin');
-    expect(selfWrites.length).toBe(1);
-    expect(selfWrites[0][1][KEY]).toEqual([survivor]);
-    expect(selfWrites[0][1][KEY][0]).toBe(survivor);
-  });
-
-  it.each([
-    { label: 'empty array', stored: [] },
-    { label: 'null', stored: null },
-  ])('rewrites an outgoing queue that is $label to an empty array', ({ stored }) => {
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (key === KEY && name === 'Goblin') return stored;
-      if (key === KEY) return [];
-      return null;
-    });
-
-    clearAllExpirationEffects('Goblin', 'MyCampaign');
-
-    // The empty stamp rides the merged self write — no stale per-key
-    // full-store snapshot of my own bucket is issued (§5 MA-0809).
+    // ...and the drained entry leaves the queue via the merged self write.
     expect(writesTo('Goblin', KEY).length).toBe(0);
     const selfWrites = objectWritesTo('Goblin');
     expect(selfWrites.length).toBe(1);
     expect(selfWrites[0][1][KEY]).toEqual([]);
   });
 
-  it('clears "to me" entries the seam class drains, preserves foreign entries AND unmarked/higher-class survivors, ignores non-string stores', () => {
-    // Class-aware 2026-11-29: the initiative seam (default 'newCombat')
-    // drains only until:'combat' "to me" entries — the unmarked class-1
-    // clock and the class-'rest' clock (rests only) SURVIVE untouched.
-    const goblinCombat = { target: 'Goblin', effects: [{ type: 'condition', condition: 'frightened' }], appliedRound: 1, until: 'combat' };
-    const humanForeign = { target: 'Human', effects: [{ type: 'blinded' }], appliedRound: 2 };
-    const goblinUnmarked = { target: 'Goblin', effects: [{ type: 'condition', condition: 'blinded' }], appliedRound: 1 };
-    const goblinRest = { target: 'Goblin', effects: [{ type: 'condition', condition: 'paralyzed' }], appliedRound: 1, until: 'rest' };
-    getAllStoreKeys.mockReturnValue(['Orc', 'Human', 123, null]);
+  it('normalizes a null outgoing queue to [] in the merged self write', () => {
     getRuntimeValue.mockImplementation((name, key) => {
-      if (key === KEY && name === 'Goblin') return [];
-      if (key === KEY && name === 'Orc') return [goblinCombat, humanForeign, goblinUnmarked];
-      if (key === KEY && name === 'Human') return [goblinRest];
+      if (key === KEY && name === 'Goblin') return null;
       if (key === KEY) return [];
-      if (name === 'Goblin' && key === 'activeConditions') return ['frightened', 'poisoned', 'blinded', 'paralyzed'];
       return null;
     });
 
     clearAllExpirationEffects('Goblin', 'MyCampaign');
 
-    // Partial clear: Orc keeps the Human-targeted foreign entry and the
-    // unmarked 'to me' survivor, verbatim bytes.
+    // The non-array guard answers with an empty survivor list, so the empty
+    // stamp rides the merged self write — no stale per-key full-store
+    // snapshot of my own bucket is issued (§5 MA-0809).
+    expect(writesTo('Goblin', KEY).length).toBe(0);
+    const selfWrites = objectWritesTo('Goblin');
+    expect(selfWrites.length).toBe(1);
+    expect(selfWrites[0][1][KEY]).toEqual([]);
+  });
+
+  it('incoming scan: drains the case-insensitive "to me" match, preserves foreign targets verbatim, never writes non-string store keys', () => {
+    const humanForeign = { target: 'Human', effects: [{ type: 'blinded' }], appliedRound: 2 };
+    getAllStoreKeys.mockReturnValue(['Orc', 123, null]);
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === KEY && name === 'Orc') return [
+        // Lowercase target still matches "to me" at the seam.
+        { target: 'goblin', effects: [{ type: 'condition', condition: 'stunned' }], appliedRound: 1, until: 'combat' },
+        humanForeign,
+      ];
+      if (key === KEY) return [];
+      return null;
+    });
+
+    clearAllExpirationEffects('Goblin', 'MyCampaign');
+
+    // Partial clear: the drained entry is gone; the Human-targeted foreign
+    // entry stays, verbatim bytes. (Class survival of unmarked/higher-class
+    // entries is pinned by the ladder describe; the condition strip itself
+    // by clearExpirationEffects.test.js:152.)
     const orcCalls = writesTo('Orc', KEY);
     expect(orcCalls.length).toBe(1);
-    expect(orcCalls[0][2]).toEqual([humanForeign, goblinUnmarked]);
-    // Human's class-'rest' clock survives the initiative seam untouched.
-    const humanCalls = writesTo('Human', KEY);
-    expect(humanCalls.length).toBe(1);
-    expect(humanCalls[0][2]).toEqual([goblinRest]);
-    // ONLY the until:'combat' entry dispatched: frightened stripped; the
-    // unmarked (blinded) and rest-class (paralyzed) conditions stand.
-    expect(setRuntimeObject).toHaveBeenCalledWith('Goblin', { activeConditions: ['poisoned', 'blinded', 'paralyzed'] }, 'MyCampaign');
+    expect(orcCalls[0][2]).toEqual([humanForeign]);
     // Non-string store keys never become write targets.
     const junkCalls = setRuntimeValue.mock.calls.filter((c) => typeof c[0] !== 'string');
     expect(junkCalls.length).toBe(0);
@@ -218,24 +198,6 @@ describe('clearAllExpirationEffects — expiration queues', () => {
 
     expect(writesTo('Orc', KEY).length).toBe(0);
     expect(writesTo('Orc', 'activeConditions').length).toBe(0);
-  });
-
-  it('matches incoming entry targets case-insensitively', () => {
-    getAllStoreKeys.mockReturnValue(['Orc']);
-    getRuntimeValue.mockImplementation((name, key) => {
-      if (key === KEY && name === 'Goblin') return [];
-      if (key === KEY && name === 'Orc') return [
-        { target: 'goblin', effects: [{ type: 'condition', condition: 'stunned' }], appliedRound: 1, until: 'combat' },
-      ];
-      if (key === KEY) return [];
-      return null;
-    });
-
-    clearAllExpirationEffects('Goblin', 'MyCampaign');
-
-    const orcCalls = writesTo('Orc', KEY);
-    expect(orcCalls.length).toBe(1);
-    expect(orcCalls[0][2]).toEqual([]);
   });
 });
 
@@ -569,9 +531,12 @@ describe('clearAllExpirationEffects — per-creature sweep-class ladder (owner l
     emptyRuntime();
   });
 
+  // The three PRODUCTION seam signatures. The default-seam parameter
+  // (seam omitted → 'newCombat') is pinned by every unseamed call in the
+  // describes above; the drain sets themselves are the law table verbatim
+  // (expirationQueue.test.js SWEEP_CLASS_SEAMS).
   const seams = [
-    { label: 'initiative-per-creature (default seam)', seam: undefined, drains: ['combat'] },
-    { label: 'board-class seam newCombat', seam: 'newCombat', drains: ['combat'] },
+    { label: 'initiative-per-creature (explicit newCombat, the production call)', seam: 'newCombat', drains: ['combat'] },
     { label: 'short rest', seam: 'shortRest', drains: ['combat', 'rest'] },
     { label: 'long rest', seam: 'longRest', drains: ['combat', 'rest', 'longRest'] },
   ];

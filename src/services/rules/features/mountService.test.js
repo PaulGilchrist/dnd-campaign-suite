@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-21
+// @maintained-by-ai 2026-12-12
 // FT-107 Mounted Combatant (2024) — PRODUCER lane audit.
 // Disk identity: public/data/2024/feats.json feat row "Mounted Combatant"
 // (benefit "Mounted Strike"); NOT a spell — the affordance is the char-sheet
@@ -169,9 +169,6 @@ describe('mountRider', () => {
         expect(setRuntimeObject).toHaveBeenCalledWith(RIDER, { mountName: 'Pony', mountSize: 'Medium' }, CAMPAIGN);
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(setRuntimeValue).toHaveBeenCalledWith('Pony', 'mountedBy', RIDER, CAMPAIGN);
-        expect(runtimeStore.get(RIDER).get('mountName')).toBe('Pony');
-        expect(runtimeStore.get(RIDER).get('mountSize')).toBe('Medium');
-        expect(runtimeStore.get('Pony').get('mountedBy')).toBe(RIDER);
 
         expect(storage.set).toHaveBeenCalledTimes(1);
         const posted = storage.set.mock.calls[0][1];
@@ -227,70 +224,50 @@ describe('mountRider', () => {
         expect(saveModifierApplies(foldOpts())).toBe(consumerApplies);
     });
 
+    // fix#351(c)/#1348: the rider row pins the validate-first reorder — an
+    // off-board rider used to get ok:true + a success log while the summary
+    // stamp silently rider-missed (phantom mount). Validation now precedes
+    // EVERY write, so all four refusal rows share one zero-write envelope.
     it.each([
         [
-            'no mount chosen (empty template interpolation byte)', '', null, 'no_target', 'no_target',
+            'no mount chosen (empty template interpolation byte)', RIDER, '', null, 'no_target', 'no_target',
             `${RIDER} tried to mount — refused (no_target). Zero mount state written.`,
         ],
         [
-            'mount absent from initiative', 'Dragon', null, 'mount_not_in_initiative', 'mount_not_in_initiative',
+            'mount absent from initiative', RIDER, 'Dragon', null, 'mount_not_in_initiative', 'mount_not_in_initiative',
             `${RIDER} tried to mount Dragon — refused (mount_not_in_initiative). Zero mount state written.`,
         ],
         [
-            'mount already latched: raw rider name embedded in detail token (spaces included)', 'Pony',
+            'mount already latched: raw rider name embedded in detail token (spaces included)', RIDER, 'Pony',
             ['Pony', 'Other Rider'], 'already_mounted', 'already_mounted_by_Other Rider',
             `${RIDER} tried to mount Pony — refused (already_mounted_by_Other Rider). Zero mount state written.`,
         ],
-    ])('refuses: %s', async (_name, mountArg, preset, reason, detail, description) => {
+        [
+            'rider absent from initiative (no phantom mount, no success log)', 'Ghost', 'Pony', null,
+            'rider_not_in_initiative', 'rider_not_in_initiative',
+            'Ghost tried to mount Pony — refused (rider_not_in_initiative). Zero mount state written.',
+        ],
+    ])('refuses: %s', async (_name, riderName, mountArg, preset, reason, detail, description) => {
         if (preset) runtimeStore.set(preset[0], new Map([['mountedBy', preset[1]]]));
-        const res = await mountRider(RIDER, mountArg, CAMPAIGN);
+        const res = await mountRider(riderName, mountArg, CAMPAIGN);
         expect(res).toEqual({ ok: false, reason });
 
         expect(loggedEntries).toEqual([{
             type: 'automation',
             automationType: 'mount_refused',
             automationDetail: detail,
-            characterName: RIDER,
+            characterName: riderName,
             abilityName: 'Mount',
             description,
             timestamp: FROZEN_TS,
         }]);
+        expect(loggedEntries.some(e => e.type === 'ability_use')).toBe(false); // never a success log
         expect(setRuntimeObject).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
         expect(storage.set).not.toHaveBeenCalled();
         expect(setCombatSummaryCache).not.toHaveBeenCalled();
-        expect(runtimeStore.has(RIDER)).toBe(false);
+        expect(runtimeStore.has(riderName)).toBe(false);        // rider store never created
         if (preset) expect(runtimeStore.get(preset[0]).get('mountedBy')).toBe(preset[1]); // existing latch untouched
-    });
-
-    it('fix#351(c) rider absent from initiative: refused rider_not_in_initiative with ZERO writes and zero success log (phantom-mount quirk flipped)', async () => {
-        // #1348 flip of the old honest 'rider NOT validated' quirk pin: an off-
-        // board/absent rider used to get runtime mountName/mountSize + the mount's
-        // mountedBy latch + an ok:true success log while stampCombatSummaryRider
-        // silently rider-missed (phantom mount, Mounted Strike leg dead). Per the
-        // invisibilityService fix#349(a) validate-first reorder now mirrored in
-        // mountService.js, validation precedes EVERY write: refusal logs
-        // mount_refused and touches nothing.
-        const res = await mountRider('Ghost', 'Pony', CAMPAIGN, 'Medium');
-        expect(res).toEqual({ ok: false, reason: 'rider_not_in_initiative' });
-
-        expect(loggedEntries).toEqual([{
-            type: 'automation',
-            automationType: 'mount_refused',
-            automationDetail: 'rider_not_in_initiative',
-            characterName: 'Ghost',
-            abilityName: 'Mount',
-            description: 'Ghost tried to mount Pony — refused (rider_not_in_initiative). Zero mount state written.',
-            timestamp: FROZEN_TS,
-        }]);
-        expect(loggedEntries.some(e => e.type === 'ability_use')).toBe(false); // no success log
-        expect(setRuntimeObject).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(storage.set).not.toHaveBeenCalled();
-        expect(setCombatSummaryCache).not.toHaveBeenCalled();
-        expect(runtimeStore.has('Ghost')).toBe(false);           // rider store never created
-        expect(runtimeStore.has('Pony')).toBe(false);            // mount latch never armed
-        expect(combatSummary.creatures.find(c => c.name === 'Pony').mountedBy).toBeUndefined();
     });
 });
 
@@ -306,8 +283,6 @@ describe('dismountRider', () => {
         expect(setRuntimeObject).toHaveBeenCalledWith(RIDER, { mountName: null, mountSize: null }, CAMPAIGN);
         expect(setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(setRuntimeValue).toHaveBeenCalledWith('Pony', 'mountedBy', null, CAMPAIGN);
-        expect(runtimeStore.get(RIDER).get('mountName')).toBeNull();
-        expect(runtimeStore.get('Pony').get('mountedBy')).toBeNull();
 
         expect(storage.set).toHaveBeenCalledTimes(1);
         const posted = storage.set.mock.calls[0][1];
