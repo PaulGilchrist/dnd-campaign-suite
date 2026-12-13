@@ -4613,7 +4613,7 @@
           {
             "name": "Ability Score Improvement",
             "description": "You gain the Ability Score Improvement feat. You gain this feature again at Fighter levels 6, 8, 12, 14, and 16.",
-            "level": 5,
+            "level": 4,
             "type": "class_feature"
           }
         ],
@@ -6106,7 +6106,7 @@
           {
             "name": "Heightened Flurry of Blows",
             "description": "Expend 1 Focus Point to make three Unarmed Strikes as Bonus Action.",
-            "level": 2,
+            "level": 10,
             "type": "class_feature",
             "automation": {
               "type": "bonus_attacks",
@@ -6123,7 +6123,7 @@
           {
             "name": "Heightened Patient Defense",
             "description": "Take Disengage as Bonus Action, or expend 1 Focus Point for Disengage, Dodge, and Temporary Hit Points equal to two Martial Arts die rolls.",
-            "level": 2,
+            "level": 10,
             "type": "class_feature",
             "automation": {
               "type": "patient_defense",
@@ -6138,7 +6138,7 @@
           {
             "name": "Heightened Step of the Wind",
             "description": "Take Dash as Bonus Action, or expend 1 Focus Point for Disengage + Dash with doubled jump distance, moving a willing creature within 5 feet (Large or smaller) with you.",
-            "level": 2,
+            "level": 10,
             "type": "class_feature",
             "automation": {
               "type": "step_of_the_wind",
