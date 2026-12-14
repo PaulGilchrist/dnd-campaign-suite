@@ -1,12 +1,15 @@
-// @maintained-by-ai 2026-12-07
+// @maintained-by-ai 2026-12-13
 // ─── Lane: keyboard-camera hint chip copy (run-BO hint clarity, 2026-12-07) ─
 // The chip's `Shift 2×` clause used to sit bare between the pan and reset
 // clauses and read as a ZOOM modifier — but on the hex board Shift only
 // doubles the keyboard-PAN step (useZoomPan keyPanStep); wheel and toolbar
 // zoom honestly ignore it. This test pins the clarified copy at the full-mount
 // seam (same self-contained mock harness as HexMap.mount-fit.test.jsx), in the
-// spirit of the Map3D/HexMap3D hint toBe pins. Copy-only law: no behavior here
-// is exercised — the pan/zoom lanes are pinned in hooks/useZoomPan tests.
+// spirit of the Map3D/HexMap3D hint toBe pins. The chip's SECOND behavioral
+// lane lives here too: the pan clause's pinned-dim class, wired from live zoom
+// (pure predicate pinned in hexViewMath.test.js; this file owns the wiring).
+// Copy-only law applies to the chip copy: no pan/zoom behavior here — those
+// lanes are pinned in hooks/useZoomPan tests.
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -73,10 +76,13 @@ import HexMap from './HexMap.jsx';
 const RECT = { width: 1039, height: 519 };
 const GRID_SIZE = 8;
 
-function setupMocks() {
+function setupMocks(overrides = {}) {
     useMapLoader.mockReturnValue({
         loading: false, setMapData: vi.fn(),
         gridSize: GRID_SIZE, setGridSize: vi.fn(),
+        // Real column count so the hint chip's pan-clause dim predicate
+        // (hintPanClauseClass → isHexPanClampPinned) gets honest geometry.
+        hexCols: 20,
         terrain: {}, setTerrain: vi.fn(),
         rivers: [], setRivers: vi.fn(),
         roads: [], setRoads: vi.fn(),
@@ -101,6 +107,7 @@ function setupMocks() {
         storedViewRef: { current: null },
         hexMapNameRef: { current: 'hint-map' },
         hexMapDisplayNameRef: { current: 'Hint Map' },
+        ...overrides,
     });
     useZoomPan.mockReturnValue({
         svgWidth: RECT.width, svgHeight: RECT.height,
@@ -158,5 +165,22 @@ describe('HexMap keyboard-hint chip copy', () => {
         expect(hint.textContent).toBe(
             'WASD/arrows to pan· Scroll or +/- to zoom · Right-drag to pan · Shift 2× pan · R to reset view',
         );
+    });
+
+    it('dims the pan clause while the whole board fits the viewport (fit-regime zoom) and un-dims when zooming in', () => {
+        // 20×8 board (≈1065×375 SVG units) at zoom 0.5: the viewport is wider
+        // than the board on BOTH axes, both clamp brackets invert, WASD/arrows
+        // move nothing → clause dims. Pure predicate pinned in
+        // hexViewMath.test.js; this is the WIRING: the chip's pan-clause span
+        // carries the pinned class from live zoom.
+        setupMocks({ zoom: 0.5 });
+        const { container } = render(<HexMap campaignName="test" mapName="hint-map" />);
+        expect(container.querySelector('.hex-map-hint-pan').className).toContain('hex-map-hint-pan-pinned');
+
+        // Zoomed in past fit (default fixture zoom 3): the pan axes free up
+        // and the clause un-dims.
+        setupMocks();
+        const { container: zoomedContainer } = render(<HexMap campaignName="test" mapName="hint-map" />);
+        expect(zoomedContainer.querySelector('.hex-map-hint-pan').className).toBe('hex-map-hint-pan');
     });
 });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // LANE: useSpellOverlay hook (map) — ownership contract for the hook instance itself:
 // mount-load adoption via spellOverlayService, local mutation immediacy, outbound
 // POST transport exact URL+body, debounce window semantics, destructive-lane
@@ -18,9 +18,15 @@
 //   sseHandlers-overlay.test.jsx #873 — initiative createOverlayHandler BODY (different module)
 //   Map*.test.jsx / container #865    — wiring + DOM routing (mock this hook entirely)
 //   useSpellOverlay.null-row.test.js  — null-row fail-soft in the merge lanes
+//   useSpellOverlay.map-scope.test.js — per-active-map scope law (slug stamp, view
+//                                     filter, board-scoped clear + SSE clear frames)
+//   useSpellOverlay.refusal-rollback.test.js — named-refusal rollback AND the
+//                                     transport-failure keep-optimistic law (row kept +
+//                                     console error + no notice — the strongest copy of
+//                                     that law lives there; not duplicated here)
 //   useSpellHandlers.test.js #913     — explicitly defers overlay persistence/SSE to this file
 //   THIS FILE                         — hook state adoption, POST bytes, debounce, guards,
-//                                       descriptor derivation, error-keep, SSE consumer seam.
+//                                       descriptor derivation, SSE consumer seam.
 //                                       Transport bytes pinned HERE only: the lane is
 //                                       visitor-writable shared-table authoring BY DESIGN
 //                                       (owner ruling 2026-11-08) — no GM/localhost gate to
@@ -32,12 +38,17 @@
 // flush via advanceTimersByTime, no sleeps); state asserted with exact literals, not
 // memo identity (#796).
 //
-// Old→new map (13→10): local-mutations + per-item-remove-descriptor + clear-descriptor +
-// count-1-vs-2 ×4 → T2 (one exact descriptor-derivation test; cancel-inert/accept-once
-// mechanics dropped as useDeleteRequest-owned, count-noun copy dropped as modal-owned,
-// count is just board length so one count-2 arm pins the derivation; accept POST bytes
-// were already T3). Mount-adoption, POST-bytes, error-keep, debounce-window,
-// unmount-cancel, immediate-flush, SSE-lifecycle, SSE-guards, pendingOverlay kept.
+// Old→new map (13→10→8): the 2026-11-28 pass folded local-mutations +
+// per-item-remove-descriptor + clear-descriptor + count-1-vs-2 ×4 → T2 (one exact
+// descriptor-derivation test; cancel-inert/accept-once mechanics dropped as
+// useDeleteRequest-owned, count-noun copy dropped as modal-owned, count is just
+// board length so one count-2 arm pins the derivation; accept POST bytes were
+// already T3). The 2026-12-13 pass trimmed two more: transport-failure error-keep
+// (strict-subset duplicate of the superset pinned in .refusal-rollback.test.js) and
+// the pendingOverlay round-trip (dead export — zero production consumers; Map.jsx
+// builds the renderer's pendingOverlay from spellDraft). Kept: mount-adoption,
+// POST-bytes, debounce-window, unmount-cancel, immediate-flush, SSE-lifecycle,
+// SSE-guards.
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import useSpellOverlay from './useSpellOverlay.js';
@@ -173,18 +184,6 @@ describe('useSpellOverlay', () => {
     expect(confirmSpy).not.toHaveBeenCalled();
   });
 
-  it('logs and keeps optimistic state when the transport fails', async () => {
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    fetchSpy.mockRejectedValue(new Error('API fail'));
-    const { result } = getHook();
-    act(() => {
-      result.current.addOverlay(o1);
-    });
-    await act(async () => {});
-    expect(consoleSpy).toHaveBeenCalledWith('Spell overlay API error:', expect.any(Error));
-    expect(result.current.overlays).toEqual([o1]);
-  });
-
   it('debounces updateOverlay and coalesces rapid updates to the latest', () => {
     const { result } = getHook();
     act(() => {
@@ -312,20 +311,5 @@ describe('useSpellOverlay', () => {
       });
       expect(result.current.overlays, label).toEqual([o1]);
     }
-  });
-
-  it('round-trips pendingOverlay locally without touching the transport', () => {
-    const { result } = getHook();
-    expect(result.current.pendingOverlay).toBeNull();
-    const pending = { id: 'new', name: 'Placement', radius: 10 };
-    act(() => {
-      result.current.setPendingOverlay(pending);
-    });
-    expect(result.current.pendingOverlay).toEqual(pending);
-    expect(fetchSpy).not.toHaveBeenCalled();
-    act(() => {
-      result.current.setPendingOverlay(null);
-    });
-    expect(result.current.pendingOverlay).toBeNull();
   });
 });

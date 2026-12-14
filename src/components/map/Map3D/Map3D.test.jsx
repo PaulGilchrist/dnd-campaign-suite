@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Map3D from './Map3D.jsx';
@@ -13,11 +13,13 @@ import Map3D from './Map3D.jsx';
 // loading/error states, dispose incl. unmount-during-init), the exact
 // mapData→buildMap payload transform, toggle and top-down forwarding, the
 // overlays → updateSpellOverlays patch lane (an overlays prop change must
-// NEVER reach buildMap — camera-reset bug 2026-10-30), and the keyboard
-// camera-lane arming. Overlay SHAPE geometry is owned by ./map3dSpellOverlays
-// .test.js — only overlay forwarding is pinned here. Map3DScene is
-// mocked with a full call-arg census surface (no undefined proxies); three.js
-// is never loaded in this file.
+// NEVER reach buildMap — camera-reset bug 2026-10-30), the keyboard
+// camera-lane arming, and dispose-on-unmount (incl. the mid-init race).
+// Overlay SHAPE geometry is owned by ./map3dSpellOverlays.test.js, the
+// census-line bytes and .map3d-counts wiring by Map3D.visitor-census.test.jsx
+// (+ map3dCensus.test.js for the rules) — only overlay forwarding and the
+// toolbar title/exit lane are pinned here. Map3DScene is mocked with a full
+// call-arg census surface (no undefined proxies); three.js is never loaded.
 
 const buildMapMock = vi.fn();
 const setTogglesMock = vi.fn();
@@ -108,10 +110,9 @@ describe('Map3D', () => {
         constructedContainers.length = 0;
     });
 
-    it('renders toolbar name, exact counts, and fires onExit from the 2D button, falling back to "3D Map"', () => {
+    it('renders the toolbar title (falling back to "3D Map") and fires onExit from the 2D button', () => {
         const { props } = renderMap3D();
         expect(screen.getByText('Test Map')).toBeInTheDocument();
-        expect(screen.getByText('2 walls · 1 item · 1 player · 1 npc · 0 monsters')).toBeInTheDocument();
         fireEvent.click(screen.getByTitle('Back to 2D map'));
         expect(props.onExit).toHaveBeenCalledTimes(1);
 
@@ -269,14 +270,6 @@ describe('Map3D', () => {
         await act(async () => {});
         fireEvent.click(screen.getByRole('button', { name: 'Top-down view' }));
         expect(topDownMock).toHaveBeenCalledTimes(1);
-    });
-
-    it('disposes the scene exactly once on unmount', async () => {
-        const { unmount } = renderMap3D();
-        await act(async () => {});
-        disposeMock.mockClear();
-        unmount();
-        expect(disposeMock).toHaveBeenCalledTimes(1);
     });
 
     it('arms the keyboard camera lane only once the scene is ready, routing frames to stepCamera and R to top-down', async () => {

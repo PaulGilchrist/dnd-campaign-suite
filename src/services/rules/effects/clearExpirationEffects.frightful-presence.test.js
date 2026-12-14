@@ -1,29 +1,28 @@
-// @maintained-by-ai 2026-11-29
+// @maintained-by-ai 2026-12-13
 /**
  * MA-0048 lane: frightful_presence_immunity_grant expiration type ONLY —
  * the FP ladder clock's grant leg. NB-1 (lane B, 2026-11-29): the leg no
- * longer writes the te inline clockless ("te stands until admin clear" was
- * an ACCIDENTAL class-5 hold for a DAY-SCALE authored immunity — an
- * AGENTS.md Duration-policy violation). It now ROUTES through the single
- * canonical emitter, frightfulPresenceService.grantFrightfulPresenceImmunity:
- * immunity te (24_hours / 14400 / until:'longRest') + ONE pendingExpirations
- * clock carrying the DAY-SCALE until:'longRest' marker + the #1368(c) re-grant
- * dedup + the granted log. The mid-expiry nested-addExpiration race the old
- * inline comment avoided is fixed by the reload-merge writers
- * (expirationQueue mergeAfterDispatch) — the drain-leg regression below feeds
- * a maturing FP ladder clock through the REAL queue and proves the
- * just-armed immunity clock SURVIVES the outer stale-snapshot rewrite AND
- * drains at NO seam except a long rest.
- *
- * Pins below keep the #1207 guard: this lane NEVER touches activeConditions
- * (the grant side stays te+queue+log only).
+ * longer writes the te inline clockless; it ROUTES through the single
+ * canonical emitter frightfulPresenceService.grantFrightfulPresenceImmunity
+ * (delegated via registerExpiryLegHandler to keep the ESM graph acyclic).
+ * This file pins the DELEGATION lane itself:
+ *   - grant fire ⇒ immunity te (24_hours / 14400 / until:'longRest') + ONE
+ *     DAY-SCALE pendingExpirations clock + granted log, with foreign te and
+ *     activeConditions untouched (#1207 write budget) and the #1368(c)
+ *     re-fire dedup;
+ *   - the reload-merge RACE REGRESSION: a clock armed mid-dispatch survives
+ *     the caller's stale-snapshot rewrite (expirationQueue mergeAfterDispatch);
+ *   - an UNREGISTERED fire is a wiring hole: LOUD throw, never a silent skip.
  *
  * Owned elsewhere — do not duplicate here:
+ *   - emitter te/clock/log exact bytes + the seam drain matrix
+ *     (entryDrainsAtSweepSeam: newCombat/shortRest false, longRest true) and
+ *     emitter-level re-grant dedup:
+ *     services/rules/features/frightfulPresenceService.test.js
+ *   - finite-clock count maturity held/matured silently for every marker
+ *     class: expirationQueue.test.js
  *   - FP te/frightened strip + clock wiring on the same expiry list:
- *     hooks/combat/saveProcessing.frightful-presence.test.js (track FP),
- *     services/rules/features/frightfulPresenceService.test.js (turn-END
- *     consumer + the emitter's exact te/clock/log bytes)
- *   - registerTargetEffect merge semantics themselves: targetEffectDefinitions.test.js
+ *     hooks/combat/saveProcessing.frightful-presence.test.js (track FP)
  *
  * Cited by: hooks/combat/saveProcessing.frightful-presence.test.js
  * ("immunity_grant expiry — services/rules/effects/
@@ -63,7 +62,7 @@ vi.mock('../../automation/common/savePrompt.js', () => ({
 }));
 
 import { clearExpirationEffects } from './clearExpirationEffects.js';
-import { entryDrainsAtSweepSeam, expireForCreature } from './expirationQueue.js';
+import { expireForCreature } from './expirationQueue.js';
 // NB-1 delegation: the immunity-grant leg fires the emitter the FP service
 // registers at module init (registerExpiryLegHandler) — side-effect load so
 // the leg is wired.
@@ -77,8 +76,8 @@ const TARGET = 'ElderPaladin';
 // byte was an unread duplicate of the service's FP_IMMUNITY_TE constant and
 // was deleted with the routing (no dead-shape authoring).
 const GRANT = { type: 'frightful_presence_immunity_grant' };
-// The service's canonical immunity te (frightfulPresenceService.js
-// :145-149 — duration/rounds/until bytes).
+// The service's canonical immunity te (grantFrightfulPresenceImmunity —
+// duration/rounds/until bytes).
 const IMMUNITY_TE = { target: TARGET, effect: 'frightful_presence_immunity', source: DRACOLICH, duration: '24_hours', rounds: 14400, until: 'longRest' };
 const GRANT_LOG = {
     type: 'automation',
@@ -100,7 +99,7 @@ beforeEach(() => {
 });
 
 describe('MA-0048 / NB-1 frightful_presence_immunity_grant expiration type', () => {
-    it('expiry routes the grant through the single canonical emitter: immunity te + ONE until:longRest clock + granted log; foreign te and conditions untouched', () => {
+    it('grant routes through the canonical emitter — immunity te + ONE until:longRest clock + granted log; foreign te and conditions untouched; re-fire DEDUPES with zero writes', () => {
         // Foreign survivors: the active frightful_presence te (stripped by
         // the clock's other leg, not this one) and another creature's
         // immunity from another source must both survive verbatim.
@@ -127,45 +126,22 @@ describe('MA-0048 / NB-1 frightful_presence_immunity_grant expiration type', () 
         // queue — activeConditions is never written from this lane.
         expect(writes).toEqual(['campaign.targetEffects', `${DRACOLICH}.pendingExpirations`]);
         expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['frightened', 'charmed']);
-    });
 
-    it('re-fire while the immunity te is live is DEDUPED (no duplicate te, clock, or log) — #1368(c) posture replaces the old unconditional-write pin', () => {
+        // #1368(c) re-fire dedup (e.g. a twin clock's grant leg): the
+        // emitter's live-te guard skips ALL writes — no duplicate te, clock,
+        // or log. The pre-fix unconditional two-fire posture stacked
+        // duplicate clocks + granted logs; dedup is the strongest form.
         clearExpirationEffects([GRANT], TARGET, DRACOLICH, CAMPAIGN);
-        // Second fire (e.g. a twin clock's grant leg): the service's live-te
-        // guard skips ALL writes — #1368(c): the te write dedup paired with
-        // append-on-write addExpiration meant twins stacked duplicate clocks
-        // + duplicate granted logs. The fix#40-era unconditional two-fire pin
-        // was retired WITH that defect; dedup is the strongest form.
-        clearExpirationEffects([GRANT], TARGET, DRACOLICH, CAMPAIGN);
-
-        expect(runtimeStore['campaign.targetEffects']).toEqual([IMMUNITY_TE]);
+        expect(runtimeStore['campaign.targetEffects']).toEqual([foreignFp, foreignImmunity, IMMUNITY_TE]);
         expect(immunityQueue()).toHaveLength(1);
         expect(logs).toEqual([GRANT_LOG]);
         expect(writes).toEqual(['campaign.targetEffects', `${DRACOLICH}.pendingExpirations`]);
     });
 
-    it('DRAIN MATRIX: the granted immunity clock survives newCombat + shortRest and never ticks early; it drains ONLY at the longRest seam (AGENTS.md day-scale class)', async () => {
-        clearExpirationEffects([GRANT], TARGET, DRACOLICH, CAMPAIGN);
-        const entry = immunityQueue()[0];
-
-        // Class ladder (expirationQueue SWEEP_CLASS_SEAMS, fix#40): day-scale
-        // ⇒ long rest ONLY. An initiative roll or a short rest must NEVER
-        // drain it; nor may a round tick before its 14,400 count matures.
-        expect(entryDrainsAtSweepSeam(entry, 'newCombat')).toBe(false);
-        expect(entryDrainsAtSweepSeam(entry, 'shortRest')).toBe(false);
-        expect(entryDrainsAtSweepSeam(entry, 'longRest')).toBe(true);
-
-        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        expect(expireForCreature(DRACOLICH, 9999, CAMPAIGN)).toBe(false);
-        expect(spy).not.toHaveBeenCalled();
-        spy.mockRestore();
-        expect(immunityQueue()).toHaveLength(1); // still armed — never ticked, never swept
-    });
-
     it('RACE REGRESSION: a maturing FP ladder clock drains its legs AND the immunity clock its grant leg arms mid-dispatch SURVIVES the queue rewrite (reload-merge, mergeAfterDispatch)', () => {
-        // The exact ladder entry trackFrightfulPresence arms
-        // (saveProcessing.frightful-presence.test.js:149-157 bytes): FINITE
-        // 10 rounds + until:combat, three legs ending in the immunity grant.
+        // The exact ladder entry trackFrightfulPresence arms (bytes pinned in
+        // saveProcessing.frightful-presence.test.js): FINITE 10 rounds +
+        // until:combat, three legs ending in the immunity grant.
         const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const ladderEntry = {
             target: TARGET,
@@ -202,5 +178,19 @@ describe('MA-0048 / NB-1 frightful_presence_immunity_grant expiration type', () 
         // The fired ladder entry's other legs landed too: FP te stripped,
         // immunity te registered.
         expect(runtimeStore['campaign.targetEffects']).toEqual([IMMUNITY_TE]);
+    });
+
+    // LAST in the file: vi.resetModules hands back a FRESH module graph in
+    // which frightfulPresenceService never loaded, so the delegated-leg
+    // registry is empty. The leg must refuse LOUDLY (clearExpirationEffects
+    // design law: "an unregistered fire is a wiring hole: LOUD, never
+    // silent") instead of dropping the 24h immunity without a trace.
+    it('unregistered fire is LOUD — a wiring hole throws, never a silent skip', async () => {
+        vi.resetModules();
+        const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const fresh = await import('./clearExpirationEffects.js');
+        expect(() => fresh.clearExpirationEffects([GRANT], TARGET, DRACOLICH, CAMPAIGN)).toThrow(/unregistered/);
+        expect(spy).toHaveBeenCalled();
+        spy.mockRestore();
     });
 });

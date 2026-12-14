@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // LANE — WARDING BOND CHOKEPOINT WIRING: the end-to-end disk-law chain through
 // the REAL (unmocked) wardingBondService inside applyDamageToTarget: buff
 // resistanceTypes fold → halved target damage → wardDamage > 0 gate dispatch →
@@ -6,31 +6,27 @@
 // DISK LAW (both rulesets, verbatim, public/data/spells.json + public/data/
 // 2024/spells.json 'Warding Bond'): "it gains a +1 bonus to AC and saving
 // throws, and it has resistance to all damage. Also, each time it takes
-// damage, you take the same amount of damage." NOT a halve-and-remainder split:
-// the /2 lives ONLY in the ward's all-damage resistance on the TARGET; the
-// caster mirrors the SAME POST-MITIGATION amount (raw 11 slashing → target 5,
-// caster 5 — the caster byte 5 discriminates against the raw mirror (11) and
-// against the remainder-split misreading (6)).
+// damage, you take the same amount of damage." NOT a halve-and-remainder
+// split: the /2 lives ONLY in the ward's all-damage resistance on the TARGET;
+// the caster mirrors the SAME POST-MITIGATION amount (raw 11 slashing → target
+// 5, caster 5 — the caster byte 5 discriminates against the raw mirror (11)
+// and against the remainder-split misreading (6)).
 // Faces owned elsewhere, NEVER re-grown here:
 // - Service-internal HP arithmetic / full caster envelope census / dead-caster
-//   casterHp>0 gate (:81) — wardingBondService.damage.test.js (#1425 split table)
-// - Sign convention + refuse arms — wardingBondService.edgeCases.test.js (#1427)
-// - Buff stamp payloads + combat-scoped sentinel clocks — wardingBondHandler.test.js
-// - AC/save bonus folds — loggedDiceRollUtils.warding-bond.test.js, saveProcessing
-// - Generic buff resistanceTypes merge arithmetic — applyDamage.buffs.test.js T1
+//   casterHp>0 gate — wardingBondService.damage.test.js; sign convention +
+//   refuse arms — wardingBondService.edgeCases.test.js
+// - Buff stamp payloads + sentinel clocks — wardingBondHandler.test.js
+// - AC/save bonus folds — loggedDiceRollUtils.warding-bond.test.js
+// - Generic buff resistanceTypes merge — applyDamage.buffs.test.js
 // - Distance gate/end envelopes — wardingBondService.test.js
-// Force-type row (T2) is the regression pin for the 13th canonical type added to
-// the handler's ALL_DAMAGES (disk: "resistance to ALL damage"; 'force' missing
-// let Magic Missile-style damage sail through the ward unresisted).
 // ZERO-DICE DECLARATION: rawDamage arrives pre-rolled as a parameter — no RNG
 // in this chain, nothing to stub. addEntry resolves; hp_change rows carry no
 // timestamp key (service envelope), so filtered rows are byte-deterministic.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks BEFORE imports (hoisted by vitest) ───────────────────
-// Mirrors the applyDamage.buffs.test.js harness (that lane runs the SAME
-// graph with the warding service live: "rangeValidation: live via
-// silenceService/wardingBondService"). wardingBondService itself stays REAL.
+// Mirrors the applyDamage.buffs.test.js harness. wardingBondService itself
+// stays REAL — this lane is its chokepoint wiring, not its internals.
 
 vi.mock('../../dice/diceRoller.js', () => ({
   rollD20: vi.fn(),
@@ -152,8 +148,6 @@ function seedCaster(casterName, hp, maxHp) {
 
 const casterLogRows = () =>
   addEntry.mock.calls.map(c => c[1]).filter(e => e.abilityName === 'Warding Bond');
-const casterStoreWrites = () =>
-  setRuntimeValue.mock.calls.filter(c => c[0] === 'Cleric');
 
 // ── Tests ───────────────────────────────────────────────────────
 
@@ -161,7 +155,14 @@ describe('applyDamageToTarget — Warding Bond chokepoint wiring (disk: resistan
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.restoreAllMocks());
 
-  it('11 slashing on the wardee: target pays floor(11/2)=5, the player caster mirrors the SAME 5 via store writes, and BOTH hp_change legs log', async () => {
+  // The two damage types discriminate distinct breakages: slashing proves the
+  // halve-and-mirror arithmetic (byte 5 kills both the raw mirror 11 and the
+  // remainder split 6), force proves 'force' is in the ward's ALL_DAMAGES
+  // (pre-fix it was missing and Magic-Missile-style damage paid full 7).
+  it.each([
+    { type: 'Slashing', raw: 11, halved: 5, targetHp: 25, casterHp: 15 },
+    { type: 'Force', raw: 7, halved: 3, targetHp: 27, casterHp: 17 },
+  ])('$type $raw on the wardee: target pays floor($raw/2)=$halved, the player caster mirrors the SAME $halved via store writes, and BOTH hp_change legs log', async ({ type, raw, halved, targetHp, casterHp }) => {
     stubRuntime({
       'Warded.activeBuffs': wardingBondBuff('Cleric'),
       'Warded.currentHitPoints': 30,
@@ -169,20 +170,19 @@ describe('applyDamageToTarget — Warding Bond chokepoint wiring (disk: resistan
     });
     const cs = summary(playerCreature('Warded', 30), playerCreature('Cleric', 20));
 
-    const result = await applyDamageToTarget(cs, 'Warded', 11, ['Slashing'], {
+    const result = await applyDamageToTarget(cs, 'Warded', raw, [type], {
       campaignName: CAMPAIGN,
       characters: [character('Warded')],
     });
 
     // Target leg: the ward's all-damage resistance halves at the chokepoint.
-    expect(result.finalDamage).toBe(5);
-    expect(result.newHp).toBe(25);
-    expect(setRuntimeValue).toHaveBeenCalledWith('Warded', 'currentHitPoints', 25, CAMPAIGN);
+    expect(result.finalDamage).toBe(halved);
+    expect(result.newHp).toBe(targetHp);
+    expect(setRuntimeValue).toHaveBeenCalledWith('Warded', 'currentHitPoints', targetHp, CAMPAIGN);
 
-    // Caster leg: SAME post-mitigation amount — byte 5 discriminates against a
-    // raw mirror (15→10 would be 10) and a remainder split (11−5=6 would be 14).
-    // Player caster lands through the server-first store, never the summary.
-    expect(setRuntimeValue).toHaveBeenCalledWith('Cleric', 'currentHitPoints', 15, CAMPAIGN);
+    // Caster leg: SAME post-mitigation amount. Player caster lands through the
+    // server-first store, never the summary.
+    expect(setRuntimeValue).toHaveBeenCalledWith('Cleric', 'currentHitPoints', casterHp, CAMPAIGN);
     expect(cs.creatures.find(c => c.name === 'Cleric').currentHp).toBe(20); // summary stays untouched
 
     // Both legs log: exactly one caster hp_change row, full exact payload.
@@ -191,8 +191,8 @@ describe('applyDamageToTarget — Warding Bond chokepoint wiring (disk: resistan
     expect(rows[0]).toEqual({
       type: 'hp_change',
       targetName: 'Cleric',
-      delta: -5,
-      currentHp: 15,
+      delta: -halved,
+      currentHp: casterHp,
       maxHp: 36,
       isHealing: false,
       isUnconscious: false,
@@ -203,28 +203,7 @@ describe('applyDamageToTarget — Warding Bond chokepoint wiring (disk: resistan
     const targetRow = addEntry.mock.calls
       .map(c => c[1])
       .find(e => e.type === 'hp_change' && e.targetName === 'Warded');
-    expect(targetRow).toMatchObject({ delta: -5, currentHp: 25, isPlayer: true });
-  });
-
-  it('Force 7 is resisted too (13/13 canonical types): target pays 3, caster takes 3 — the pre-fix ALL_DAMAGES missed force and paid full 7', async () => {
-    stubRuntime({
-      'Warded.activeBuffs': wardingBondBuff('Cleric'),
-      'Warded.currentHitPoints': 30,
-      ...seedCaster('Cleric', 20, 36),
-    });
-    const cs = summary(playerCreature('Warded', 30), playerCreature('Cleric', 20));
-
-    const result = await applyDamageToTarget(cs, 'Warded', 7, ['Force'], {
-      campaignName: CAMPAIGN,
-      characters: [character('Warded')],
-    });
-
-    expect(result.finalDamage).toBe(3); // floor(7/2) — byte-distinct from unresisted 7
-    expect(result.newHp).toBe(27);
-    expect(setRuntimeValue).toHaveBeenCalledWith('Cleric', 'currentHitPoints', 17, CAMPAIGN);
-    const rows = casterLogRows();
-    expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ targetName: 'Cleric', delta: -3, currentHp: 17 });
+    expect(targetRow).toMatchObject({ delta: -halved, currentHp: targetHp, isPlayer: true });
   });
 
   it('immunity zeroes wardDamage — the wardDamage > 0 gate never dispatches the mirror (zero caster writes, zero Warding Bond rows)', async () => {
@@ -242,8 +221,8 @@ describe('applyDamageToTarget — Warding Bond chokepoint wiring (disk: resistan
 
     expect(result.finalDamage).toBe(0);
     expect(result.newHp).toBe(30);
-    expect(casterStoreWrites()).toEqual([]); // caster store never touched
-    expect(casterLogRows()).toEqual([]);     // "takes damage" never happened
+    expect(setRuntimeValue.mock.calls.filter(c => c[0] === 'Cleric')).toEqual([]); // caster store never touched
+    expect(casterLogRows()).toEqual([]); // "takes damage" never happened
   });
 
   it('temp HP absorbs the whole halved hit — target HP untouched, but the caster still mirrors: disk says "each time it takes damage", not "each time it loses HP"', async () => {

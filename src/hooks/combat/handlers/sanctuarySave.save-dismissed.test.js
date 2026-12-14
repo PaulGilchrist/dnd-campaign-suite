@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Stuck-listener rollback leak (consolidated item 13 facet): the ATTACK-path
 // Sanctuary WIS-save gate awaited a RAW `save-result` window listener with no
 // `save-dismissed` companion — the 2026-11-05 sweep family (saveOnlyHandler,
@@ -6,20 +6,20 @@
 // sibling site; this pipeline-waiting lane was missed. An un-rolled GM Dismiss
 // (SavePromptModal broadcasts ONLY save-dismissed, never a save-result)
 // stranded the attack pipeline forever AND leaked both window listeners.
-// Pins (house ledger idiom, same shape as the modal family's
-// .save-dismissed.test lanes):
-//  • confirm arms exactly ONE save-result + ONE save-dismissed companion;
-//  • matching save-dismissed detaches BOTH under byte-identical handler
+// Pins (house ledger idiom, twin of handleSanctuarySave.save-dismissed.test.js
+// on the damage-path sibling):
+//  • the gate arms exactly ONE save-result + ONE save-dismissed companion;
+//  • a matching save-dismissed detaches BOTH under byte-identical handler
 //    identities and un-strands with the NEUTRAL outcome (attack proceeds —
-//    nothing adjudicated cannot block it) with ZERO state writes (the modal's
-//    Dismiss seam already dropPendingSavePrompt'd the row) and the shared
-//    logSaveDismissed refusal row;
-//  • stale save-result after the dismiss is ZERO-EFFECT (no lost-attack popup,
-//    no success/failure rows);
-//  • mismatched promptId stays inert; a resolved save detaches the companion
-//    so a trailing save-dismissed cannot log a phantom refusal.
-// The rolled save faces (fail → attack lost, success → proceeds) stay owned
-// by the useLoggedDiceRollAttack lanes; this file owns only the dismiss path.
+//    nothing adjudicated cannot block it) with zero post-arm state writes
+//    (the modal's Dismiss seam already dropPendingSavePrompt'd the row) and
+//    the shared logSaveDismissed refusal row (never a fabricated verdict);
+//    a stale save-result afterwards is ZERO-EFFECT;
+//  • a mismatched promptId stays inert; a resolved save detaches the
+//    companion so a trailing save-dismissed cannot log a phantom refusal.
+// This file owns ONLY the dismiss path. The no-sanctuary early return and the
+// rolled save faces are NOT exercised here — the useLoggedDiceRollAttack
+// lanes mock this module, so those faces await their own dedicated lane.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../runtime/useRuntimeState.js', () => ({
@@ -30,7 +30,6 @@ vi.mock('../../runtime/useRuntimeState.js', () => ({
 vi.mock('../../../services/automation/common/savePrompt.js', () => ({
     setSavePromptBucket: vi.fn(),
     logSaveDismissed: vi.fn(() => Promise.resolve()),
-    createSaveListener: vi.fn(() => ({ promptId: 'mock-p', promise: new Promise(() => {}) })),
 }));
 
 vi.mock('../../../services/combat/conditions/savePromptService.js', () => ({
@@ -95,11 +94,12 @@ function installListenerLedger() {
 }
 
 // Arms the lane (synchronous until its save-prompt wait), then bounded-polls
-// the ledger until both listeners are visible. Returns NOTHING: an async
-// helper that RETURNED the pending lane would have it adopted, and awaiting
-// the helper could never hand control back before the dispatch settles the
-// lane (async-return thenable adoption). No game timers; the poll is a
-// test-harness yield only.
+// the ledger until both listeners are visible — which also pins EXACTLY ONE
+// save-result + ONE save-dismissed add (sorted equality fails on any extra).
+// Returns NOTHING: an async helper that RETURNED the pending lane would have
+// it adopted, and awaiting the helper could never hand control back before
+// the dispatch settles the lane (async-return thenable adoption). No game
+// timers; the poll is a test-harness yield only.
 async function armLane() {
     for (let i = 0; i < 50 && ledger.adds.length < 2; i++) {
         await new Promise((resolve) => setTimeout(resolve, 2));
@@ -130,15 +130,7 @@ describe('sanctuarySave (attack path) — save-dismissed detach', () => {
         removeSpy.mockRestore();
     });
 
-    it('arms exactly ONE save-result + ONE save-dismissed companion for the prompt', async () => {
-        const lane = handleSanctuarySave('Paladin', 'Goblin', 'test-campaign', vi.fn(), vi.fn());
-        await armLane();
-        dispatch('save-dismissed', { promptId: PROMPT_ID, targetName: 'Paladin' });
-        await lane;
-        expectSymmetricPair();
-    });
-
-    it('matching save-dismissed detaches BOTH, un-strands NEUTRAL (attack proceeds) with zero state writes', async () => {
+    it('matching save-dismissed detaches BOTH, un-strands NEUTRAL (attack proceeds) with zero post-arm writes; a stale save-result is zero-effect', async () => {
         const setPopupHtml = vi.fn();
         const lane = handleSanctuarySave('Paladin', 'Goblin', 'test-campaign', setPopupHtml, vi.fn());
         // The prompt's own pendingSavePrompts registration writes once BEFORE
@@ -152,7 +144,7 @@ describe('sanctuarySave (attack path) — save-dismissed detach', () => {
 
         expectSymmetricPair();
         // Zero state writes on refusal: no bucket drain, no further runtime
-        // write, no target-result row.
+        // write, no target-result row, no lost-attack popup.
         expect(setRuntimeValue).toHaveBeenCalledTimes(writesAtArm);
         expect(setSavePromptBucket).not.toHaveBeenCalled();
         expect(addTargetResult).not.toHaveBeenCalled();
@@ -168,21 +160,15 @@ describe('sanctuarySave (attack path) — save-dismissed detach', () => {
         }));
         const verdictRows = addEntry.mock.calls.map((c) => c[1]).filter((e) => e?.type === 'save_result');
         expect(verdictRows).toHaveLength(0);
-    });
 
-    it('a stale save-result after the dismiss is ZERO-EFFECT (no lost-attack popup, no rows)', async () => {
-        const setPopupHtml = vi.fn();
-        const lane = handleSanctuarySave('Paladin', 'Goblin', 'test-campaign', setPopupHtml, vi.fn());
-        await armLane();
-        dispatch('save-dismissed', { promptId: PROMPT_ID, targetName: 'Paladin' });
-        await lane;
-
+        // Stale save-result after the dismiss: both listeners are gone, so the
+        // event is a synchronous no-op — a leak would drain the bucket
+        // synchronously, caught without any timer wait.
         dispatch('save-result', { promptId: PROMPT_ID, success: false, roll: 4, total: 6, bonus: 2 });
-        await new Promise((resolve) => setTimeout(resolve, 5));
-
         expect(ledger.open).toBe(0);
-        expect(setPopupHtml).not.toHaveBeenCalled();
+        expect(setSavePromptBucket).not.toHaveBeenCalled();
         expect(addTargetResult).not.toHaveBeenCalled();
+        expect(setPopupHtml).not.toHaveBeenCalled();
         expect(logSaveDismissed).toHaveBeenCalledTimes(1);
     });
 
@@ -197,7 +183,6 @@ describe('sanctuarySave (attack path) — save-dismissed detach', () => {
         expectSymmetricPair();
 
         dispatch('save-dismissed', { promptId: PROMPT_ID, targetName: 'Paladin' });
-        await new Promise((resolve) => setTimeout(resolve, 5));
         expect(logSaveDismissed).not.toHaveBeenCalled();
     });
 });

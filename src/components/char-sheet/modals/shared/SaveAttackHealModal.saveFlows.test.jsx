@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Save-routing lane for SaveAttackHealModal: NPC auto-resolve vs player prompt routing,
 // the selection→results phase swap, NPC save arithmetic (lowercase saveBonuses key,
 // total = roll + bonus vs DC, honest half-on-success / full-on-failure), pending-player
@@ -177,12 +177,16 @@ describe('SaveAttackHealModal — save flows', () => {
     window.removeEventListener('combat-summary-updated', listener);
   });
 
-  // ── NPC save arithmetic (saveBonuses lookup, DC comparison, damage halving) ──
+  // ── NPC save arithmetic (saveBonuses lookup, DC comparison, halving — and the
+  // adjudicated amount is what actually reaches the damage engine) ──
 
   it.each([
-    { label: 'meets DC exactly', roll: 7, saveBonus: 3, expectedSuccess: true, expectedText: 'Saved — takes 5 Radiant damage (rolled 10, halved)' },
-    { label: 'misses DC', roll: 6, saveBonus: 3, expectedSuccess: false, expectedText: 'Failed — takes 10 Radiant damage (rolled 10)' },
-  ])('NPC save %s: total = roll + saveBonus vs DC 10', async ({ roll, saveBonus, expectedSuccess, expectedText }) => {
+    { label: 'meets DC exactly', roll: 7, saveBonus: 3, expectedSuccess: true, expectedText: 'Saved — takes 5 Radiant damage (rolled 10, halved)', expectedApplied: 5 },
+    { label: 'misses DC', roll: 6, saveBonus: 3, expectedSuccess: false, expectedText: 'Failed — takes 10 Radiant damage (rolled 10)', expectedApplied: 10 },
+  ])('NPC save %s: total = roll + saveBonus vs DC 10, adjudicated amount reaches the engine', async ({ roll, saveBonus, expectedSuccess, expectedText, expectedApplied }) => {
+    // Echoing sink: the row text is computed from the result object, so without
+    // this pin a raw-vs-adjudicated split error would pass silently.
+    const applySpy = spyOnDamageSink();
     diceRoller.rollExpression.mockImplementation(diceFor(roll));
     const { getByRole } = render(<SaveAttackHealModal {...makeProps({
       // saveBonuses keys are lowercase by contract — uppercase 'CON' lookup must not silently +0.
@@ -200,6 +204,11 @@ describe('SaveAttackHealModal — save flows', () => {
 
     getResultRow('Goblin A', expectedText);
 
+    // The adjudicated amount (halved on success, full on failure) is what the
+    // engine receives — not the raw roll.
+    expect(applySpy).toHaveBeenCalledTimes(1);
+    expect(applySpy).toHaveBeenCalledWith(expect.any(Object), 'Goblin A', expectedApplied, ['Radiant'], expect.objectContaining({ campaignName: 'test-campaign' }));
+
     expect(logService.addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
       type: 'roll',
       rollType: 'save-damage',
@@ -209,7 +218,10 @@ describe('SaveAttackHealModal — save flows', () => {
       saveType: 'CON',
       saveDc: 10,
       saveResult: expectedSuccess ? 'success' : 'failure',
+      finalDamage: expectedApplied,
     }));
+
+    applySpy.mockRestore();
   });
 
   // ── Save-result events: pending player resolution ──

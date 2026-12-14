@@ -1,22 +1,23 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // MA-0904: Gorgon "Petrifying Breath" 30-ft Cone picker — the MA-0501
 // staged-petrify ladder (cockatricePetrifyService, ONE shared ladder, no
 // fork) rides the cone picker via the stagedPetrify PROP (parse/transport
-// pinned in MonsterCardModal.gorgon-breath.test.jsx; extractor word-scan and
-// ladder internals incl. the turn-END repeater pinned in their own lanes).
-// This lane pins only the picker seam: armed, the ladder OWNS the fail leg —
-// fail#1 lands RESTRAINED ONLY + petrifying_bite_staged te (label
-// discriminator 'Petrifying Breath', dc 15 — the generic saveConditions
-// auto-grant is SUPPRESSED, §108 clause-supersedes); a successful save
-// grants nothing; disarmed, the MA-0063 flat grant stays byte-inert.
-// DURATION POLICY (owner petrification ruling, lane B, 2026-11-29):
-// the prop shape is the class-5 transport { indefinite: true } — the retired
-// CLA-334 { petrifiedRounds: 14400 } and Policy-T3 { until: 'combat',
-// petrifiedHours: 24 } bytes are GONE from the transport; textbook
-// petrification is "until cured": the escalation arms NO expiration clock and
-// NO sweep marker (cockatricePetrifyService class-5 posture) — a new
-// initiative roll, a short rest, or a long rest never ends it; only a manual
-// GM action (or a future stone-to-flesh cure) clears the victim.
+// pinned in MonsterCardModal.gorgon-breath.test.jsx; the service ladder and
+// turn-END repeater are pinned in cockatricePetrifyService.test.js). This
+// lane owns ONLY the picker seam — four scenarios:
+//   • armed fail — fail#1 lands RESTRAINED ONLY + petrifying_bite_staged te
+//     (label discriminator 'Petrifying Breath', dc 15 — the generic
+//     saveConditions auto-grant is SUPPRESSED, §108 clause-supersedes), and
+//     the result row states the staged ladder copy (fix#347);
+//   • armed success — zero grants, the ladder never arms;
+//   • armed copy — the picker states the live ladder truth, never the
+//     MA-0063 flat "Petrified, Restrained." lie (fix#240);
+//   • disarmed — the MA-0063 flat grant stays byte-intact (copy + grant).
+// DURATION POLICY (owner petrification ruling, lane B, 2026-11-29): the
+// prop shape is the class-5 transport { indefinite: true } — textbook
+// petrification is "until cured": the escalation arms NO expiration clock
+// and NO sweep marker, the copy promises no auto-end, and the retired
+// '24 hours' promise is a regression pin.
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -75,6 +76,9 @@ vi.mock('../../../../services/rules/features/weakeningBreathService.js', () => (
 
 const seenTargets = vi.hoisted(() => ({ current: [] }));
 const seenPicker = vi.hoisted(() => ({ current: null }));
+// Lane-distinctive picker stub (test-utils.jsx :11 NOT-IN-KIT note): this
+// lane captures icon + description + note alongside the targets, and Confirm
+// submits the captured targets.
 vi.mock('./CreatureSelectionModal.jsx', () => ({
   default: ({ title, icon, description, note, targets, onConfirm, onSkip }) => {
     seenTargets.current = targets;
@@ -146,9 +150,9 @@ const conditionLogs = () => addEntry.mock.calls.map(c => c[1]).filter(e => e.typ
 const ladderTes = () => (runtime.store['campaign.targetEffects'] || []).filter(t => t.effect === 'petrifying_bite_staged');
 
 describe('MA-0904 Gorgon Petrifying Breath picker — MA-0501 shared ladder', () => {
-  it('picker inert until Confirm; failed save arms the ladder: RESTRAINED ONLY + petrifying_bite_staged te, flat saveConditions grant suppressed', async () => {
+  it('armed fail: inert until Confirm, then fail#1 lands RESTRAINED ONLY + petrifying_bite_staged te with the flat spray suppressed, and the result row states the ladder copy', async () => {
     spyRandom(0.01); // nat 1 + con +2 = 3 < DC 15 → fail
-    const { getByText } = renderBreath();
+    const { getByText, container } = renderBreath();
     await waitFor(() => expect(seenTargets.current.map(t => t.name)).toEqual([TARGET]));
 
     // Pre-confirm inertness: the picker grants nothing before Confirm.
@@ -180,6 +184,16 @@ describe('MA-0904 Gorgon Petrifying Breath picker — MA-0501 shared ladder', ()
     // cockatricePetrifyService's own lane, not re-pinned here.
     const condLog = conditionLogs().find(e => e.characterName === TARGET);
     expect(condLog).toMatchObject({ condition: 'Restrained', reason: 'Petrifying Breath (failed save)', sourceName: GORGON });
+
+    // fix#347 result face: the damageless armed fail row renders the staged
+    // ladder copy with the registry label BY-name (targetEffectDefinitions
+    // 'petrifying_bite_staged' → 'Petrifying Bite') — never the generic
+    // 'Failed the save' prose. The equation suffix belongs to the
+    // results-face-equation lane, not re-pinned here.
+    await waitFor(() => expect(container.textContent).toContain(
+      'Failed — Restrained until the end of its next turn, then repeats the save (Petrifying Bite)'
+    ));
+    expect(container.textContent).not.toContain('Failed the save (rolled');
 
     // Gated absence proofs: armed ladder OWNS the fail leg — the extractor's
     // flat ['petrified','restrained'] spray never lands, and no other lane stirs.
@@ -221,7 +235,7 @@ describe('MA-0904 Gorgon Petrifying Breath picker — MA-0501 shared ladder', ()
   // cockatricePetrifyService (:129 "First failure — Restrained; repeats…
   // a second failure Petrifies it — the petrification persists until cured";
   // class-5 lane-B copy) and the MA-0248 stagedParalysisPickerCopy phrase
-  // shape.
+  // shape. Pre-confirm inertness is owned by the armed-fail test above.
   it('armed picker copy states the staged ladder: Restrained-staged truth, never the MA-0063 flat Petrified+Restrained grant text', () => {
     renderBreath();
     // Positive leg first: the picker rendered with the full ladder copy.
@@ -240,56 +254,22 @@ describe('MA-0904 Gorgon Petrifying Breath picker — MA-0501 shared ladder', ()
     expect(seenPicker.current.note).not.toContain('Petrified, Restrained');
     expect(seenPicker.current.note.toLowerCase()).not.toContain('half damage');
     expect(seenPicker.current.note).not.toContain('null');
-    // Copy is advisory only: nothing staged before Confirm.
-    expect(ladderTes()).toHaveLength(0);
-    expect(runtime.store[`${TARGET}.activeConditions`]).toBeUndefined();
   });
 
-  // fix#347 (#1725-era): resultRowText now RECEIVES stagedPetrify — a
-  // damageless armed fail renders the ladder's Restrained stage-1 row with
-  // the registry label BY-name (targetEffectDefinitions.js:560-561
-  // 'petrifying_bite_staged' → 'Petrifying Bite', cockatricePetrifyService
-  // stage-1 vocabulary) instead of the generic 'Failed the save' prose.
-  it('armed fail result row renders the staged-petrify ladder copy with the registry label, never generic prose', async () => {
-    spyRandom(0.01); // nat 1 + con +2 = 3 < DC 15 → fail
-    const { getByText, container } = renderBreath();
-    await waitFor(() => expect(seenTargets.current.map(t => t.name)).toEqual([TARGET]));
-    fireEvent.click(getByText('Confirm'));
-
-    // '(Petrifying Bite)' is the registry label rendered BY-name into the
-    // row (targetEffectDefinitions 'petrifying_bite_staged'); the registry
-    // value itself is pinned in its own lane, not re-pinned here.
-    await waitFor(() => expect(container.textContent).toContain(
-      'Failed — Restrained until the end of its next turn, then repeats the save (Petrifying Bite)'
-    ));
-    // Gated absence proof: the generic fail prose never shows for an armed row.
-    expect(container.textContent).not.toContain('Failed the save (rolled');
-  });
-
-  // One branch, two witnesses: with no ladder armed, buildPickerCopy takes
-  // the byte-exact MA-0063 flat-grant text — for a gorgon row whose ladder
-  // words were NOT armed, and for an unrelated condition row alike. The
-  // fa-smog-vs-fa-diamond icon is the armed/disarmed discriminator (armed
-  // face pinned by the copy test above).
-  it('disarmed picker copy keeps the MA-0063 flat grant byte-intact (gorgon-unarmed and non-gorgon alike)', () => {
-    const { unmount } = renderBreath(null);
+  // One branch, one witness: with the ladder DISARMED the picker keeps the
+  // byte-exact MA-0063 flat-grant copy (fa-smog is the armed/disarmed
+  // discriminator — the armed fa-diamond face is pinned by the copy test
+  // above) AND the failed-save grant lands BOTH extractor conditions
+  // untouched with no te. The generic damageless flat branch for unrelated
+  // rows (Prone + fa-smog, real mount) is pinned by repulsion-breath — not
+  // re-witnessed here.
+  it('disarmed: stagedPetrify null keeps the MA-0063 flat grant byte-intact — copy AND both conditions land, no te', async () => {
+    spyRandom(0.01);
+    const { getByText } = renderBreath(null);
     expect(seenPicker.current).toBeTruthy();
     expect(seenPicker.current.note).toBe('On a failed save, target is Petrified, Restrained.');
     expect(seenPicker.current.icon).toBe('fa-smog');
 
-    unmount();
-    seenPicker.current = null;
-    renderBreath(null, { saveConditions: ['blinded'], saveType: 'Dexterity', saveDc: 12 });
-    expect(seenPicker.current).toBeTruthy();
-    expect(seenPicker.current.note).toBe('On a failed save, target is Blinded.');
-    expect(seenPicker.current.description).toContain('<strong>Dexterity</strong> saving throw (DC 12)');
-    // No ladder vocabulary leaks onto un-armed rows.
-    expect(seenPicker.current.note).not.toContain('Second failure');
-  });
-
-  it('byte-inert disarmed: stagedPetrify null keeps the MA-0063 flat saveConditions grant untouched (both conditions land, no te)', async () => {
-    spyRandom(0.01);
-    const { getByText } = renderBreath(null);
     await waitFor(() => expect(seenTargets.current.map(t => t.name)).toEqual([TARGET]));
     fireEvent.click(getByText('Confirm'));
 

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-13
 /**
  * Lane: hex map loader — pagehide keepalive flush (bug-hex-map-unload-drops-
  * pending-autosave, hex twin of the indoor backlog 2026-11-24 QE law).
@@ -7,12 +7,19 @@
  * disk kept the OLD order. The hex lane's only flushes were the 1 s debounce
  * and the SPA unmount, so a reload/tab-close inside the debounce window
  * silently dropped the pending document — on the shared travel doc that rolls
- * back party position/marching order for every connected tab. The `pagehide`
- * listener must push the pending dirty doc through the unload-twin keepalive
- * PUT lane (mapsService.saveMapDataKeepalive — the SAME lane the indoor board
- * rides), stay SILENT when nothing is dirty (zero extra traffic on an idle
- * mount + reload), and stay idempotent with the debounce/unmount flushes (a
- * doc already flushed must never double-PUT on pagehide).
+ * back party position/marching order for every connected tab.
+ *
+ * Four laws pinned here (the flush effect, useMapLoader.js):
+ *  1. pagehide inside the debounce window pushes the pending dirty doc
+ *     through the unload-twin keepalive PUT lane (mapsService.
+ *     saveMapDataKeepalive — the SAME lane the indoor board rides) with the
+ *     NEW bytes; the normal lane is untouched.
+ *  2. A consumed doc is never re-flushed by ANY lane: debounce flush ⇒
+ *     pagehide silent; pagehide flush ⇒ second pagehide + elapsed debounce
+ *     silent.
+ *  3. Clean mount + reload: ZERO pagehide traffic (idle network census).
+ *  4. SPA unmount lands the pending edit through the NORMAL lane (a
+ *     navigation never fires pagehide), and the tab stays silent afterwards.
  *
  * Authored debounce timers = permitted save-debounce category (No-Game-Timers
  * allowlist); vi.useFakeTimers flushed deterministically like the sibling
@@ -116,18 +123,30 @@ describe('hex useMapLoader — pagehide keepalive flush', () => {
         expect(saveMapDataSpy).not.toHaveBeenCalled();
     });
 
-    it('is idempotent: consume + baseline move means a second pagehide (and the elapsed debounce) write nothing', async () => {
+    it('never re-flushes a consumed doc: a debounce-flushed doc survives a pagehide, and a pagehide-flushed doc survives a second pagehide + the elapsed debounce', async () => {
         const { result } = renderHexLoader();
         await loadQuiet();
 
-        editWithinDebounce(result);
+        // Normal-lane (debounce) flush consumes the pending doc…
+        act(() => result.current.setPois(OUTDOOR_DOC.pois.map(p => ({ ...p, visible: false }))));
+        await act(async () => { vi.advanceTimersByTime(1000); });
+        expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
+
+        // …so a reload now finds nothing pending.
+        dispatchPageHide();
+        expect(keepaliveSpy).not.toHaveBeenCalled();
+
+        // A fresh edit claimed by pagehide rides the keepalive lane with the
+        // NEW bytes; a second pagehide (and any elapsed debounce) never re-PUTs.
+        act(() => result.current.setPois([]));
         dispatchPageHide();
         expect(keepaliveSpy).toHaveBeenCalledTimes(1);
+        expect(keepaliveSpy).toHaveBeenCalledWith(CAMPAIGN, MAP, expect.objectContaining({ pois: [] }));
 
         dispatchPageHide();
         await act(async () => { vi.advanceTimersByTime(3000); });
         expect(keepaliveSpy).toHaveBeenCalledTimes(1);
-        expect(saveMapDataSpy).not.toHaveBeenCalled();
+        expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
     });
 
     it('issues ZERO pagehide traffic when nothing is dirty (idle mount + reload network census)', async () => {
@@ -141,28 +160,18 @@ describe('hex useMapLoader — pagehide keepalive flush', () => {
         expect(result.current.saveFailed).toBe(false);
     });
 
-    it('does not double-PUT when the 1 s debounce already flushed before the reload', async () => {
-        const { result } = renderHexLoader();
-        await loadQuiet();
-
-        act(() => result.current.setPois(OUTDOOR_DOC.pois.map(p => ({ ...p, visible: false }))));
-        await act(async () => { vi.advanceTimersByTime(1000); });
-        expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-
-        dispatchPageHide();
-        expect(keepaliveSpy).not.toHaveBeenCalled();
-        expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-    });
-
-    it('unmounting removes the pagehide listener (no stale-hook flushes after SPA navigation)', async () => {
+    it('SPA unmount flushes the pending edit through the NORMAL lane, and the tab stays silent to pagehide afterwards', async () => {
         const { result, unmount } = renderHexLoader();
         await loadQuiet();
 
         editWithinDebounce(result);
         unmount();
-        // The unmount flush consumed the pending doc through the NORMAL lane.
+        // The unmount flush is the last seam on SPA navigation (pagehide never
+        // fires): it lands the pending doc through the normal PUT lane.
         expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
+        expect(keepaliveSpy).not.toHaveBeenCalled();
 
+        // A stale listener could only ever re-PUT a consumed doc: silence both ways.
         dispatchPageHide();
         expect(keepaliveSpy).not.toHaveBeenCalled();
         expect(saveMapDataSpy).toHaveBeenCalledTimes(1);

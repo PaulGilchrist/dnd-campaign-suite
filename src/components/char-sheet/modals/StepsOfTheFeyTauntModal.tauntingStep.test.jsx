@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Taunting Step confirm lane only (handleTauntConfirm) — the one lane no sibling
 // covers: save dispatch via createSaveListener, taunting_step targetEffects upsert
 // (in-place replace, other effects preserved, null seed, cross-failure merged
@@ -20,6 +20,14 @@
 //    with null pins the single-row seed byte-for-byte on teWrites[0] while the
 //    second write still proves fix#86 (first row carried, never clobbered —
 //    needs the key-aware store-backed runtime mock below).
+//  2026-12-13 pass: the all-saving inert test was REMOVED as fully subsumed —
+//    saved-target inertness is pinned by test 1's negative pins (setRuntimeValue
+//    exactly 2×, addExpiration once for the failure only, Orc1's success log
+//    byte-exact: a success-arm writer bug fails test 1), the foreign-promptId
+//    guard is the same single `promptId !== promptId` line in waitForSaveResult
+//    that test 1's cross-ID pin proves (event G must not resolve Orc's handler
+//    — both handlers come from the one factory, so asymmetric guard loss is
+//    impossible), and the decrement + summary template are identical code.
 // Ships-truth for the expiration row: the modal calls addExpiration with
 // rounds: undefined and NO until field → expirationQueue.js:23 stamps
 // expiryRounds: Infinity, :24-26 omits until entirely (until:'combat' rides
@@ -259,61 +267,6 @@ describe('StepsOfTheFeyTauntModal - Taunting Step', () => {
         // The lane parks on the result view for an explicit Done click (Done→onClose
         // itself is owned by save-dismissed.test.jsx — one pin across the family).
         expect(onClose).not.toHaveBeenCalled();
-    });
-
-    it('all targets saving resolves the lane inertly — uses spent, no taunting_step, no expiration — and ignores foreign promptId events', async () => {
-        render(<StepsOfTheFeyTauntModal {...makeProps({ newCount: 2 })} />);
-        openTauntingSelection();
-        checkTarget('Goblin1');
-        checkTarget('Orc1');
-        await act(async () => { fireEvent.click(getTauntButton()); });
-
-        const [goblinPrompt, orcPrompt] = createSaveListener.mock.results.map(r => r.value.promptId);
-
-        // An unrelated save-result event must not resolve or advance anything.
-        await dispatchSave('someone-elses-prompt', false);
-        expect(screen.queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
-        expect(setRuntimeValue).toHaveBeenCalledTimes(1); // decrement only
-
-        await dispatchSave(goblinPrompt, true);
-        await dispatchSave(orcPrompt, true);
-
-        await waitFor(() => {
-            expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
-        });
-
-        // The use was consumed but the effect lane stayed completely inert.
-        expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(setRuntimeValue).toHaveBeenCalledWith('FeyTrickster', 'stepsRemaining', 1, 'test-campaign');
-        expect(addExpiration).not.toHaveBeenCalled();
-        expect(applyDamageToTarget).not.toHaveBeenCalled();
-
-        // 2 ability_use + 2 save_result successes, exact payloads.
-        expect(addEntry).toHaveBeenCalledTimes(4);
-        expect(addEntry).toHaveBeenCalledWith('test-campaign', {
-            type: 'save_result',
-            characterName: 'FeyTrickster',
-            rollType: 'save-class_feature',
-            targetName: 'Goblin1',
-            saveDc: 14,
-            saveType: 'WIS',
-            success: true,
-            description: 'Goblin1 succeeded on WIS save from Steps of the Fey. No effect.',
-        });
-        expect(addEntry).toHaveBeenCalledWith('test-campaign', {
-            type: 'save_result',
-            characterName: 'FeyTrickster',
-            rollType: 'save-class_feature',
-            targetName: 'Orc1',
-            saveDc: 14,
-            saveType: 'WIS',
-            success: true,
-            description: 'Orc1 succeeded on WIS save from Steps of the Fey. No effect.',
-        });
-
-        const body = screen.getByRole('button', { name: 'Done' }).closest('.sp-modal').querySelector('.sp-body');
-        expect(body.textContent).toContain('0 failed save');
-        expect(body.textContent).toContain('1 remaining');
     });
 
     it('null-seed store + two failures: first write seeds exactly [row] (#1517), second carries the first row byte-for-byte (fix#86), two latches stamped', async () => {

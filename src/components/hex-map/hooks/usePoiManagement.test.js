@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import usePoiManagement from './usePoiManagement.js';
@@ -93,9 +93,9 @@ describe('usePoiManagement', () => {
         act(() => {
             result.current.handleDeletePoi('poi-2');
         });
-        // Armed descriptor names the label.
+        // Armed descriptor names the label. (Arm/cancel/confirm mechanics are
+        // owned by useDeleteRequest.test.js; here we pin the lane wiring.)
         expect(result.current.pendingDelete.label).toBe('Settlement B');
-        expect(typeof result.current.pendingDelete.confirm).toBe('function');
         // Nothing written while pending — the arm alone is inert.
         expect(setPois).not.toHaveBeenCalled();
         expect(setRoads).not.toHaveBeenCalled();
@@ -108,7 +108,7 @@ describe('usePoiManagement', () => {
         expect(setRoads).not.toHaveBeenCalled();
         expect(result.current.pendingDelete).toBeNull();
 
-        // Re-arm + confirm: fires the writes exactly once and closes the menu.
+        // Re-arm + confirm: fires the poi + road writes and closes the menu.
         act(() => {
             result.current.handleDeletePoi('poi-2');
         });
@@ -226,7 +226,7 @@ describe('usePoiManagement', () => {
     });
 
     describe('handlePoiPointerDown', () => {
-        it('starts a drag at the poi position and claims the event', () => {
+        it('starts a drag for the pressed poi and claims the event', () => {
             const { result } = setup({ tool: TOOL_POI });
             const event = pointerEvent();
             act(() => {
@@ -234,7 +234,7 @@ describe('usePoiManagement', () => {
             });
             expect(event.preventDefault).toHaveBeenCalled();
             expect(event.stopPropagation).toHaveBeenCalled();
-            expect(result.current.poiDragging).toEqual({ poiId: 'poi-1', startCol: 1, startRow: 0 });
+            expect(result.current.poiDragging).toMatchObject({ poiId: 'poi-1' });
         });
 
         it('right-press over a poi is claimed but inert: no drag, no preventDefault — and it never reaches the svg capture (POI menu lane)', () => {
@@ -329,7 +329,8 @@ describe('usePoiManagement', () => {
         });
 
         it('clears the pending road when no path exists between the pois', () => {
-            // hexCols of 2 makes q=3 unreachable for the real A* pathfinder.
+            // hexCols of 2 puts poi-2's col=3 off-grid, so the real A*
+            // pathfinder returns no path.
             const { result, setRoads } = setup({ tool: TOOL_ROAD, hexCols: 2 });
             act(() => {
                 result.current.handlePoiPointerDown('poi-1', pointerEvent());

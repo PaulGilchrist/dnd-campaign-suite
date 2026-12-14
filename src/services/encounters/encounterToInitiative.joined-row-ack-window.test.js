@@ -1,26 +1,27 @@
-// @maintained-by-ai 2026-12-04
-// Regression: bug-quick-spawn-preack-tear-board-commits-with-zero-log-rows
-// (supersedes the keepalive fan-out shape pinned for its predecessor,
-// bug-quick-spawn-encounter-joined-row-lost-mid-ack-window).
-// A quick-spawn whose tab reloaded PRE-ACK (board POST already flushed,
-// response never processed) committed the combatSummary rows while the whole
-// join trio was never even issued — the client fires rows only after the ack
-// resolves, and keepalive can only carry POSTs that were already built.
-// Fix law pinned here:
-//   1. The trio (per-instance roll rows + ONE party disclosure + the
-//      producer's `joined` entry) rides the board write's OWN request as the
-//      storage.set('combatSummary', …, { logEntries }) companion — the server
-//      commits board + rows in one synchronous tick, so no tear can split
-//      them: the single POST either reaches the server (all land) or is
-//      aborted (nothing lands).
-//   2. The join lane issues ZERO separate per-row POSTs (addEntry is not
-//      called at all); the companion is a direct write, so every row passes
-//      through the stampAuditText funnel (log POST schema-gate law).
-//   3. The post-ack law holds: a board write the transport never acked
-//      resolves false and throws — and the trio rode that same refused
-//      request, so nothing lands anywhere.
-// Harness mirrors the predecessor file (same mocked boundaries; the join lane
-// and the spawn service are the REAL modules under test).
+// @maintained-by-ai 2026-12-13
+// Lane: the torn-window companion law, END-TO-END through its motivating
+// producer (Quick spawn). Regression: bug-quick-spawn-preack-tear-board-
+// commits-with-zero-log-rows (supersedes bug-quick-spawn-encounter-joined-
+// row-lost-mid-ack-window): a quick-spawn whose tab reloaded PRE-ACK (board
+// POST already flushed, response never processed) committed the combatSummary
+// rows while the whole join trio was never even issued — the client fired rows
+// only after the ack resolves, and keepalive can only carry POSTs that were
+// already built. Fix law pinned here: the trio (per-instance roll rows + ONE
+// party disclosure + the seam opener + the producer's EB-shaped `joined`
+// entry) rides the board write's OWN request as the storage.set('combatSummary',
+// …, { logEntries }) companion — the server commits board + rows in one
+// synchronous tick, so the single POST either reaches the server (all land) or
+// is aborted (nothing lands); the join lane issues ZERO separate per-row POSTs.
+//
+// 2026-12-13 trim: the sibling suite now owns the lane-by-lane pins — the join
+// lane's trio order + stamp-funnel census (encounter-seam.test.js), the party-
+// disclosure row law (party-fanout.test.js), the refused-write throw
+// (party-fanout + join-race), the 3-arg no-disclosure caller (encounter-seam),
+// the replace-lane companion (party-fanout's replace describe), the quick-
+// spawn seam shape (quickMonsterSpawn.test.js), qty-expanded roll rows
+// (join-log-honesty). What ONLY this file pins is the end-to-end atomicity of
+// the regression scenario itself: ONE quick spawn = ONE combatSummary POST
+// carrying the WHOLE trio.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../dice/diceRoller.js', () => ({ rollD20: vi.fn() }));
@@ -47,7 +48,6 @@ vi.mock('../maps/mapsService.js', () => ({
   saveMapData: vi.fn(),
 }));
 
-import { addMonstersToInitiative, loadEncounterToInitiative } from './encounterToInitiative.js';
 import { quickSpawnMonster, QUICK_SPAWN_ENCOUNTER_NAME } from './quickMonsterSpawn.js';
 import { rollD20 } from '../dice/diceRoller.js';
 import storage from '../ui/storage.js';
@@ -62,112 +62,47 @@ const GOBLIN = {
   hit_points: 7, armor_class: 15, initiative_details: '+2',
 };
 
-const JOINED = {
-  type: 'encounter',
-  action: 'joined',
-  encounterName: QUICK_SPAWN_ENCOUNTER_NAME,
-  monsters: ['2x Goblin'],
-};
-
-// Board carrying a saved PC row so the party fan-out row also fires — the
-// full trio (rolls + party + joined) must share the ONE committed request.
+// Board carrying a saved PC so the party fan-out row also fires — the FULL
+// trio (rolls + party + seam opener + joined) must share the ONE request.
 const liveBoard = () => ({
   round: 1,
   creatures: [{ name: 'Alice', type: 'player', initiative: '15', targetName: null }],
 });
-
-const boardWriteCall = () =>
-  storage.set.mock.calls.find(([key]) => key === 'combatSummary');
 
 beforeEach(() => {
   vi.clearAllMocks();
   rollD20.mockReturnValue(10);
   addEntry.mockResolvedValue(undefined);
   stampAuditText.mockImplementation((entry) => entry);
-  loadCombatSummary.mockResolvedValue(null);
+  loadCombatSummary.mockResolvedValue(liveBoard());
   storage.set.mockImplementation((key) => Promise.resolve(key === 'combatSummary'));
 });
 
-describe('addMonstersToInitiative — the trio commits INSIDE the board write', () => {
-  it('rides the full trio as the { logEntries } companion of the ONE combatSummary POST, joined row last', async () => {
-    loadCombatSummary.mockResolvedValue(liveBoard());
+describe('quickSpawnMonster — the join is atomic with its board (pre-ack tear law)', () => {
+  it('ONE quick spawn = ONE combatSummary POST whose { logEntries } companion carries the whole trio — rolls + party disclosure + seam opener + the producer\'s EB-shaped joined row LAST, and zero separate per-row POSTs', async () => {
+    await quickSpawnMonster(GOBLIN, 2, [{ name: 'Alice' }], CAMPAIGN);
 
-    await addMonstersToInitiative(
-      [{ ...GOBLIN, qty: 2 }], [{ name: 'Alice' }], CAMPAIGN, JOINED);
-
-    const call = boardWriteCall();
-    expect(call).toBeTruthy();
-    const entries = call[3].logEntries;
-    // Per-instance roll rows + ONE party row + the producer's joined row,
-    // in the trio's historical log order.
+    const writes = storage.set.mock.calls.filter(([key]) => key === 'combatSummary');
+    // Atomicity: the trio rides the board's OWN request — no second request
+    // exists for a pre-ack tear to split off.
+    expect(writes).toHaveLength(1);
+    const entries = writes[0][3].logEntries;
+    // Per-instance roll rows (qty 2) + ONE party disclosure row.
     expect(entries.filter((e) => e.rollType === 'initiative')).toHaveLength(2);
     expect(entries.filter((e) => e.type === 'automation')).toHaveLength(1);
-    expect(entries.at(-1)).toEqual(JOINED);
-    // Every companion row passes through the stampAuditText funnel.
+    // The foe-free board opens the seam, and the producer's joined row rides
+    // LAST, byte-identical to the EB shape the service mints.
+    expect(entries.filter((e) => e.type === 'encounter').map((e) => e.action))
+      .toEqual(['started', 'joined']);
+    expect(entries.at(-1)).toEqual({
+      type: 'encounter',
+      action: 'joined',
+      encounterName: QUICK_SPAWN_ENCOUNTER_NAME,
+      monsters: ['2x Goblin'],
+    });
+    // Every companion row pays the stampAuditText funnel (log POST schema-
+    // gate law) and NO separate per-row POST lane survives.
     expect(stampAuditText).toHaveBeenCalledTimes(entries.length);
-  });
-
-  it('issues ZERO separate per-row POSTs (no fan-out lane survives the tear)', async () => {
-    loadCombatSummary.mockResolvedValue(liveBoard());
-
-    await addMonstersToInitiative(
-      [{ ...GOBLIN, qty: 2 }], [{ name: 'Alice' }], CAMPAIGN, JOINED);
-
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('a board write the server refused (transport false) THROWS — the trio rode that same never-committed request (post-ack law)', async () => {
-    storage.set.mockImplementation((key) => Promise.resolve(key !== 'combatSummary'));
-
-    await expect(addMonstersToInitiative(
-      [{ ...GOBLIN, qty: 2 }], [{ name: 'Alice' }], CAMPAIGN, JOINED)).rejects.toThrow();
-
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-
-  it('3-arg callers (no join entry) ride roll + party rows only', async () => {
-    loadCombatSummary.mockResolvedValue(liveBoard());
-
-    await addMonstersToInitiative([{ ...GOBLIN, qty: 1 }], [{ name: 'Alice' }], CAMPAIGN);
-
-    const entries = boardWriteCall()[3].logEntries;
-    expect(entries.some((e) => e.type === 'encounter')).toBe(false);
-    expect(entries.filter((e) => e.rollType === 'initiative')).toHaveLength(1);
-    expect(entries.filter((e) => e.type === 'automation')).toHaveLength(1);
-  });
-});
-
-describe('loadEncounterToInitiative — the fresh-load lane rides the same companion', () => {
-  it('roll rows + the party disclosure commit inside the ONE board POST, not as pre-ack per-row POSTs (disclosure parity, backlog 2026-12-08 run CD)', async () => {
-    await loadEncounterToInitiative(
-      [{ ...GOBLIN, qty: 2 }], [{ name: 'Alice' }], CAMPAIGN);
-
-    const call = boardWriteCall();
-    expect(call).toBeTruthy();
-    const entries = call[3].logEntries;
-    expect(entries.filter((e) => e.rollType === 'initiative')).toHaveLength(2);
-    // The replace seeds the saved PC party like a join — the SAME
-    // party_joined_initiative row the join lanes mint rides this companion.
-    expect(entries.filter((e) => e.type === 'automation')).toHaveLength(1);
-    expect(entries.find((e) => e.type === 'automation').description)
-      .toContain('Party joined initiative (1 members)');
-    expect(addEntry).not.toHaveBeenCalled();
-  });
-});
-
-describe('quickSpawnMonster — the Quick spawn join is atomic with its board', () => {
-  it('hands the EB-shaped joined entry into the board write companion (pre-ack tear can no longer lose the trio)', async () => {
-    loadCombatSummary.mockResolvedValue(liveBoard());
-
-    quickSpawnMonster(GOBLIN, 2, [{ name: 'Alice' }], CAMPAIGN);
-    for (let i = 0; i < 40; i++) await Promise.resolve();
-
-    // Even if the tab dies before any ack is processed, the trio already
-    // rode the single durable request the server commits atomically.
-    const entries = boardWriteCall()[3].logEntries;
-    expect(entries.at(-1)).toEqual(JOINED);
-    expect(entries.filter((e) => e.rollType === 'initiative')).toHaveLength(2);
-    expect(entries.filter((e) => e.type === 'automation')).toHaveLength(1);
     expect(addEntry).not.toHaveBeenCalled();
   });
 });

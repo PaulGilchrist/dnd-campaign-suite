@@ -1,10 +1,10 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Owned contract: Initiative.jsx's INLINE window-event listeners —
-//   concentration-result (Initiative.jsx:867-873 NOTE: regression-pinned as
+//   concentration-result (Initiative.jsx:876-882 NOTE: regression-pinned as
 //   ABSENT per bug-concentration-broken-double-log-rows — the page-singleton
 //   consumer in useLoggedDiceRollEventHandlers is the ONE adjudicator),
-//   death-save-result (Initiative.jsx:875-905), and the keydown navigation
-//   block (Initiative.jsx:973-993, fix#362 — re-homed here per the
+//   death-save-result (Initiative.jsx:884-913), and the keydown navigation
+//   block (Initiative.jsx:981-1003, fix#362 — re-homed here per the
 //   navigationHandlers.test.jsx:16-20 ruling; factory lanes have no DOM).
 //   These listeners are not factory-owned: no lane in createConcentrationHandlers,
 //   createCreatureHandlers, createEffectAdderHandlers, createNpcClickHandler or
@@ -29,7 +29,6 @@ import Initiative from './Initiative.jsx';
 import { loadCombatSummary } from '../../services/encounters/combatData.js';
 import { setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { getNextCreatureName, getPreviousCreatureName, addNpc, isPreviousDisabled } from '../../services/encounters/initiativeService.js';
-import { expireStaleEffects } from '../../services/rules/effects/expirations.js';
 import storage from '../../services/ui/storage.js';
 import { cleanupConcentrationEffects } from '../../services/combat/concentration/concentrationService.js';
 
@@ -248,10 +247,13 @@ describe('Initiative window-event listeners', () => {
 
     // fix#362: keydown→Prev/Next/+ wiring, re-homed here per the
     // navigationHandlers.test.jsx:16-20 ruling — the listener lives on window
-    // inside the container (Initiative.jsx:991), unreachable from the
+    // inside the container (Initiative.jsx:1000), unreachable from the
     // factory-level lanes. The visitor-side gate (isLocalhost false ⇒ every
     // keydown inert) is owned by initiative.localhost-gate.test.jsx.
-    describe('window keydown navigation (Initiative.jsx:973-993)', () => {
+    // Wiring-only lane: the factory dispatch contract the keys cascade into
+    // (expiry sweep, stamp bytes, round housekeeping) is owned by
+    // navigationHandlers.test.jsx — asserted there, not re-proven through DOM.
+    describe('window keydown navigation (Initiative.jsx:981-1003)', () => {
         const pressKey = async (key) => {
             await act(async () => {
                 fireEvent.keyDown(window, { key });
@@ -267,7 +269,7 @@ describe('Initiative window-event listeners', () => {
             ],
         });
 
-        it('arrow keys walk the tracker: ArrowRight advances (with the expiry sweep seam), ArrowLeft rewinds from the NEW active', async () => {
+        it('arrow keys walk the tracker: ArrowRight advances, ArrowLeft rewinds from the NEW active (fresh listener closure per seam)', async () => {
             vi.mocked(getNextCreatureName).mockReturnValue({ newActiveName: 'Bob', roundIncrement: false });
             vi.mocked(getPreviousCreatureName).mockReturnValue({ newActiveName: 'Alice', roundDecrement: false });
             await renderWithSummary(twoCreatures(), 'Alice', 'Bob');
@@ -276,9 +278,6 @@ describe('Initiative window-event listeners', () => {
             await pressKey('ArrowRight');
 
             expect(getNextCreatureName).toHaveBeenCalledWith(expect.objectContaining({ round: 1 }), 'Alice');
-            expect(expireStaleEffects).toHaveBeenCalledWith('test-campaign', 'Bob', expect.arrayContaining([
-                expect.objectContaining({ name: 'Bob' }),
-            ]));
             expect(latestStoredSummary().activeCreatureName).toBe('Bob');
 
             await pressKey('ArrowLeft');
@@ -292,7 +291,7 @@ describe('Initiative window-event listeners', () => {
             ]);
         });
 
-        it('ArrowLeft at the :980 disabled gate stays silent — getPreviousCreatureName never runs, zero activeCreature writes', async () => {
+        it('ArrowLeft at the :991 disabled gate stays silent — getPreviousCreatureName never runs, zero activeCreature writes', async () => {
             vi.mocked(isPreviousDisabled).mockReturnValue(true);
             await renderWithSummary(twoCreatures(), 'Alice', 'Bob');
             const before = activeNameWrites().length;
@@ -303,32 +302,27 @@ describe('Initiative window-event listeners', () => {
             expect(activeNameWrites()).toHaveLength(before);
         });
 
-        it('"+" routes to handleAddNpc: the accepted spawn persists with NPC 1 as the appended row', async () => {
+        // Both DOM faces of +NPC route to handleAddNpc (owner decision
+        // 2026-10-24: a native confirm states the placeholder defaults — the
+        // exact copy and the accept-leg write shape are pinned in
+        // createCreatureHandlers.test.jsx (#2213), which cites this DOM leg;
+        // the adoption census is owned by initiative.test.jsx (#2199)). This
+        // lane pins the wiring only: keydown-accept persists NPC 1, the
+        // button's declined confirm spawns nothing.
+        it('"+" keydown and the + NPC button both route to handleAddNpc: accept persists NPC 1, declined confirm spawns nothing', async () => {
             await renderWithSummary({ round: 1, creatures: [{ name: 'Alice', type: 'player' }] }, 'Alice');
 
             await pressKey('+');
 
-            // Adoption census ('Bob' adoption) is owned by initiative.test.jsx
-            // (#2199); the spawned row's write shape by createCreatureHandlers
-            // (#2213). This lane pins only keydown→handleAddNpc→persist.
             expect(addNpc).toHaveBeenCalledTimes(1);
             expect(latestStoredSummary().creatures.at(-1).name).toBe('NPC 1');
-        });
 
-        // Owner decision 2026-10-24: +NPC must state its placeholder defaults in a
-        // native confirm; Cancel spawns nothing (accept-leg write asserts are owned
-        // by createCreatureHandlers.test.jsx — factory lane; it cites this DOM leg).
-        it('clicking + NPC opens the explicit-defaults confirm; declined spawns nothing', async () => {
-            await renderWithSummary({ round: 1, creatures: [{ name: 'Alice', type: 'player' }] }, 'Alice');
             window.confirm.mockReturnValueOnce(false);
-
             fireEvent.click(screen.getByText('+ NPC'));
 
-            const msg = window.confirm.mock.calls[0][0];
-            expect(msg).toMatch(/AC 10/);
-            expect(msg).toMatch(/HP 10/);
-            expect(addNpc).not.toHaveBeenCalled();
-            expect((latestStoredSummary()?.creatures ?? []).map(c => c.name)).not.toContain('NPC 1');
+            expect(window.confirm).toHaveBeenCalledTimes(2);
+            expect(addNpc).toHaveBeenCalledTimes(1);
+            expect(latestStoredSummary().creatures.filter(c => c.name === 'NPC 1')).toHaveLength(1);
         });
     });
 });

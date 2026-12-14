@@ -1,26 +1,29 @@
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-13
 // Regression: bug-two-tab-quick-spawn-lost-update-audit-divergence — two GM tabs
 // clicking `Spawn 1× Goblin` in the same millisecond both read-modify-wrote the
-// FULL combatSummary off pre-commit boards with NO baseVersion stamp, so each
-// full-board POST committed WITH its own `{ logEntries }` audit trio attached:
-// the last write won the board (ONE goblin) while the server appended BOTH trios
-// — the chronicle permanently claimed two joins + an initiative roll for a
-// creature that never landed, and the loser saw success (zero toast, zero 409).
-// Fix: the join and the encounter-load replace are now GUARDED writers, mirroring
-// the +NPC lane's doctrine (createCreatureHandlers.js spawnNpc + the server's
-// staleCombatSummaryBase): strict read → derive baseVersion → mutate a clone →
-// stamp boardVersion+1 → POST with baseVersion; a stale base 409s with NOTHING
-// committed server-side, the loser re-reads and re-applies ONCE (the numbering
-// helpers continue the series off the fresh names), a second conflict or any
-// transport failure THROWS into the callers' honest failure toasts.
+// FULL combatSummary off pre-commit boards with NO baseVersion stamp: the last
+// write won the board (ONE goblin) while the server appended BOTH audit trios —
+// the chronicle claimed two joins + an initiative roll for a creature that never
+// landed, and the loser saw success. Fix: the join and the encounter-load
+// replace are GUARDED writers (same doctrine as the +NPC lane's spawnNpc and
+// the server's staleCombatSummaryBase): strict read → derive baseVersion →
+// mutate a clone → stamp boardVersion+1 → POST with baseVersion; a stale base
+// 409s with NOTHING committed server-side, the loser re-applies ONCE, and a
+// second conflict or any transport failure THROWS into the callers' honest
+// failure toasts. The JOIN lane's strict-read abort, false-throw side effects
+// and phantom-row immunity live in join-write-failure.test.js; the companion
+// trio's row shape lives in joined-row-ack-window / encounter-seam.
 //
-// Deterministic simulation: loadCombatSummary/storage.set mock a fake server with
-// jsonEntityCrud semantics (stale baseVersion ⇒ 409, match ⇒ store board AND
-// append the companion rows — campaigns-changedata.js atomic-commit semantics).
-// Both tabs run concurrently via the awaited pair; mocked promises are microtask-
-// resolved, so the interleave is fixed: both reads see v0, A's POST commits (v1),
-// B's POST 409s (its trio NEVER appends), B re-reads the FRESH board, renames the
-// plain 'Goblin' → 'Goblin 1' (series-renumber law), lands 'Goblin 2' (v2).
+// Deterministic simulation: loadCombatSummary/storage.set mocks are a fake
+// server with jsonEntityCrud semantics (stale baseVersion ⇒ 409, match ⇒ store
+// board AND append the companion rows — campaigns-changedata.js atomic-commit).
+// Response shapes mirror production storage.js:184-187 — a guarded write
+// resolves { ok, status }, a network failure { ok:false, status:0 }; a
+// structured-less ack (fire-and-forget) still means success. Both racers run
+// concurrently via the awaited pair; mocked promises are microtask-resolved, so
+// the interleave is fixed: both reads see v0, A's POST commits (v1), B's 409s
+// (its trio NEVER appends), B re-reads the FRESH board, renames the plain
+// 'Goblin' → 'Goblin 1' (series-renumber law), lands 'Goblin 2' (v2).
 import { cloneDeep } from 'lodash';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -45,7 +48,6 @@ vi.mock('./combatData.js', () => ({
 import { addMonstersToInitiative, loadEncounterToInitiative } from './encounterToInitiative.js';
 import { rollD20 } from '../dice/diceRoller.js';
 import storage from '../ui/storage.js';
-import { addEntry } from '../ui/logService.js';
 import { loadCombatSummary, setCombatSummaryCacheIfCurrent } from './combatData.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -73,7 +75,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   let nextRoll = 10;
   rollD20.mockImplementation(() => nextRoll++);
-  addEntry.mockResolvedValue(undefined);
   server = { board: { round: 1, creatures: [alice()] }, log: [] };
   loadCombatSummary.mockImplementation(async () => cloneDeep(server.board));
   storage.set.mockImplementation(async (key, value, _campaign, opts) => {
@@ -122,55 +123,51 @@ describe('addMonstersToInitiative — two-tab simultaneous join race (bug-two-ta
     }
   });
 
-  it('a single join carries baseVersion + stamps the successor boardVersion on the ONE guarded POST', async () => {
+  it('a join onto a versioned board derives its base from the CURRENT version — commits on the FIRST write, stamps boardVersion+1', async () => {
     server.board = { round: 1, creatures: [alice()], boardVersion: 4 };
 
     await addMonstersToInitiative([{ ...GOBLIN, qty: 1 }], [], CAMPAIGN);
 
-    expect(storage.set).toHaveBeenCalledWith(
-      'combatSummary',
-      expect.objectContaining({ boardVersion: 5 }),
-      CAMPAIGN,
-      expect.objectContaining({ baseVersion: 4, logEntries: expect.any(Array) }),
-    );
+    // A correctly derived base (4) matches the server, so no stale-409 rebase
+    // is needed; a hardcoded or stale base would 409 here and the bounded
+    // retry would then throw.
+    expect(boardWriteCalls()).toHaveLength(1);
     expect(server.board.boardVersion).toBe(5);
+    expect(server.board.creatures).toHaveLength(2); // the join itself committed
   });
 
   it('a board that keeps changing 409s twice, re-applies ONCE, then THROWS into the caller toast — never silently', async () => {
     storage.set.mockImplementation(async () => ({ ok: false, status: 409 }));
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     await expect(
       addMonstersToInitiative([{ ...GOBLIN, qty: 1 }], [], CAMPAIGN, JOINED),
     ).rejects.toThrow('kept changing in another tab');
 
     expect(boardWriteCalls()).toHaveLength(2); // initial + single retry — bounded
-    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('kept changing in another tab (409)'));
     // Nothing was published client-side — the tab never claims an unacknowledged join.
     expect(setCombatSummaryCacheIfCurrent).not.toHaveBeenCalled();
     expect(server.log).toHaveLength(0);
-    errorSpy.mockRestore();
   });
 
-  it('a transport/HTTP failure (non-409) throws with zero retry (EB-join honest-failure contract)', async () => {
+  it('a transport failure (non-409) throws with zero retry — the join never claims creatures the server never received', async () => {
+    // Production guarded-write network-failure shape (storage.js:187).
     storage.set.mockImplementation(async () => ({ ok: false, status: 0 }));
 
     await expect(
       addMonstersToInitiative([{ ...GOBLIN, qty: 1 }], [], CAMPAIGN),
-    ).rejects.toThrow('combatSummary board write failed');
+    ).rejects.toThrow('the server never received the joined creatures');
 
-    expect(boardWriteCalls()).toHaveLength(1);
+    expect(boardWriteCalls()).toHaveLength(1); // non-409 is NOT retried
     expect(setCombatSummaryCacheIfCurrent).not.toHaveBeenCalled();
     expect(server.log).toHaveLength(0);
   });
 
-  it('legacy mocks resolving TRUE keep the historical success semantics', async () => {
+  it('a structured-less ack (fire-and-forget TRUE) still counts as success — the join publishes exactly once', async () => {
     storage.set.mockImplementation(async (key) => key === 'combatSummary');
 
     await addMonstersToInitiative([{ ...GOBLIN, qty: 1 }], [], CAMPAIGN);
 
-    expect(setCombatSummaryCacheIfCurrent).toHaveBeenCalled();
-    expect(server.log).toHaveLength(0); // mock server stores nothing
+    expect(setCombatSummaryCacheIfCurrent).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -196,6 +193,11 @@ describe('loadEncounterToInitiative — the whole-board replace is a guarded wri
     // resent, committed EXACTLY once (no duplicate roll rows).
     expect(server.log.filter((e) => e.rollType === 'initiative')).toHaveLength(2);
     expect(combatSummary.creatures).toHaveLength(2);
+    // Ack-then-publish: the cache sees the ACCEPTED (rebased) board exactly
+    // once — the 409 attempt publishes nothing.
+    expect(setCombatSummaryCacheIfCurrent).toHaveBeenCalledTimes(1);
+    expect(setCombatSummaryCacheIfCurrent).toHaveBeenCalledWith(
+      expect.objectContaining({ boardVersion: 4 }), CAMPAIGN);
   });
 
   it('a failed strict version read aborts honestly — zero writes (EB-join read-blip doctrine)', async () => {
@@ -209,14 +211,16 @@ describe('loadEncounterToInitiative — the whole-board replace is a guarded wri
     expect(server.log).toHaveLength(0);
   });
 
-  it('a board write the server refused (transport false) throws — the roll trio rode that same never-committed request', async () => {
-    storage.set.mockImplementation(async (key) => key !== 'combatSummary');
+  it('a board write the server refused (transport failure) throws — the roll trio rode that same never-committed request', async () => {
+    // Production guarded-write network-failure shape (storage.js:187).
+    storage.set.mockImplementation(async (key) =>
+      key === 'combatSummary' ? { ok: false, status: 0 } : true);
 
     await expect(
       loadEncounterToInitiative([{ ...GOBLIN, qty: 1 }], [], CAMPAIGN),
-    ).rejects.toThrow('combatSummary board write failed');
+    ).rejects.toThrow('the server never received the loaded encounter');
 
-    expect(addEntry).not.toHaveBeenCalled();
+    expect(boardWriteCalls()).toHaveLength(1); // non-409 is NOT retried
     expect(server.log).toHaveLength(0);
     expect(setCombatSummaryCacheIfCurrent).not.toHaveBeenCalled();
   });

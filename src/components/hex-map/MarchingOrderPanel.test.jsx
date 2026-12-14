@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Lanes owned here: the panel's prop-driven ordering surface only — exact
 // dispatch payloads, ranks, leader promotion, add/remove, and the insert-
 // before picker. Token-face cosmetics live in MarchingOrderPanel.cosmetics
@@ -6,7 +6,10 @@
 // writable all-tab) is pinned end-to-end by HexMap.travel-toggle-adoption
 // .test.jsx and hooks/useMapLoader.travelState.test.js — nothing here
 // restates it. No clocks; rows/pickers are plain divs (no roles), so only
-// structure-only queries use classes; controls go by accessible name.
+// structure-only queries use classes; controls go by accessible name — the
+// `verb + Name` aria-label idiom is itself verified behaviorally: every
+// mutator test locates its button that way, so a lost/anonymous label fails
+// those tests (no separate attribute-pin test needed).
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import MarchingOrderPanel from './MarchingOrderPanel.jsx';
@@ -59,9 +62,8 @@ describe('MarchingOrderPanel', () => {
     const leaderName = container => container.querySelector('.marching-order-leader .marching-order-name')?.textContent ?? null;
     const addButtons = container => [...container.querySelectorAll('.marching-order-add-btn')].map(el => el.textContent);
     // Rows are plain divs with no role; controls inside are buttons named by
-    // their row-differentiated aria-label (`Move up <Name>` idiom — the title
-    // attribute stays the short generic tooltip), so locate the row by its
-    // name text and query by accessible role/composed name.
+    // their row-differentiated aria-label (`Move up <Name>` idiom), so locate
+    // the row by its name text and query by accessible role/composed name.
     const rowControl = (container, name, controlName) => {
         const row = [...container.querySelectorAll('.marching-order-row')]
             .find(r => within(r).queryByText(name));
@@ -80,32 +82,6 @@ describe('MarchingOrderPanel', () => {
         fireEvent.click(screen.getByLabelText('Close marching order'));
         expect(onClose).toHaveBeenCalledTimes(1);
         expect(setMarchingOrder).not.toHaveBeenCalled();
-    });
-
-    it('every row button carries a row-differentiated aria-label embedding the character name, titles intact, unique panel-wide', () => {
-        const { container } = renderPanel({ initialOrder: ['Alice', 'Bob'], roster: fullRoster });
-        // The four actions per row: short generic title tooltip preserved,
-        // accessible name is the verb + row character (app-wide idiom).
-        const ROW_ACTIONS = [
-            ['Insert before', 'Insert before'],
-            ['Move up', 'Move up'],
-            ['Move down', 'Move down'],
-            ['Remove from order', 'Remove from order'],
-        ];
-        for (const name of ['Alice', 'Bob']) {
-            for (const [title, verb] of ROW_ACTIONS) {
-                const label = `${verb} ${name}`;
-                const btn = rowControl(container, name, verb);
-                expect(btn).toHaveAttribute('aria-label', label);
-                expect(btn).toHaveAttribute('title', title);
-                // Unique across the whole panel: exactly one button per label.
-                expect(within(container).getAllByRole('button', { name: label })).toHaveLength(1);
-            }
-        }
-        // No anonymous (title-only) duplicates of the four verbs remain.
-        for (const [, verb] of ROW_ACTIONS) {
-            expect(within(container).queryAllByRole('button', { name: verb })).toHaveLength(0);
-        }
     });
 
     it('renders rows in exact order with contiguous ranks, exactly one leader mark, images and initials — tolerating stale names', () => {
@@ -235,17 +211,22 @@ describe('MarchingOrderPanel', () => {
     it('every mutator (move up, move down, remove) closes the open picker and keeps its payload exact', () => {
         const { container, lastWrite } = renderPanel({ initialOrder: ['Alice', 'Bob'] });
 
+        // Assert the picker is OPEN before each mutator click, so the closed
+        // assertion below can never pass vacuously.
         fireEvent.click(rowControl(container, 'Bob', 'Insert before'));
+        expect(pickerLists(container)).toHaveLength(1);
         fireEvent.click(rowControl(container, 'Bob', 'Move up'));
         expect(lastWrite()).toEqual(['Bob', 'Alice']);
         expect(pickerLists(container)).toHaveLength(0);
 
         fireEvent.click(rowControl(container, 'Alice', 'Insert before'));
+        expect(pickerLists(container)).toHaveLength(1);
         fireEvent.click(rowControl(container, 'Bob', 'Move down'));
         expect(lastWrite()).toEqual(['Alice', 'Bob']);
         expect(pickerLists(container)).toHaveLength(0);
 
         fireEvent.click(rowControl(container, 'Bob', 'Insert before'));
+        expect(pickerLists(container)).toHaveLength(1);
         fireEvent.click(rowControl(container, 'Alice', 'Remove from order'));
         expect(lastWrite()).toEqual(['Bob']);
         expect(pickerLists(container)).toHaveLength(0);

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Stuck-listener rollback leak (consolidated item 13 facet): Death Strike's
 // resolveDeathStrike waited on a RAW `save-result` window listener with no
 // `save-dismissed` companion — the 2026-11-05 sweep family (saveOnlyHandler,
@@ -11,8 +11,8 @@
 //    companion, both under byte-identical handler identities on removal;
 //  • matching save-dismissed detaches BOTH, un-strands the lane with the
 //    NEUTRAL outcome (damage NOT doubled, no fabricated save_result row,
-//    no delta damage leg) and leaves the shared logSaveDismissed trace;
-//  • stale save-result dispatch after the dismiss is ZERO-EFFECT;
+//    no delta damage leg), leaves the shared logSaveDismissed trace, and is
+//    TERMINAL — a stale save-result for the same promptId is ZERO-EFFECT;
 //  • mismatched promptId stays inert; a resolved save detaches the
 //    companion so a trailing save-dismissed cannot log a phantom refusal.
 // Happy-path save faces stay owned by useLoggedDiceRollDamage.death-strike
@@ -199,21 +199,14 @@ describe('Death Strike waitForSaveResult — save-dismissed detach', () => {
         .map((call) => call[0])
         .filter((entry) => entry?.type === 'save_result' || entry?.note === 'death_strike_double_delta');
 
-    it('arms exactly ONE save-result + ONE save-dismissed companion for the prompt', async () => {
-        const run = createLogDamageAndShow(deps)(HIT);
-        await waitForArm();
-        dispatch('save-dismissed', { promptId: PROMPT_ID, targetName: 'Goblin' });
-        await run;
-
-        expectSymmetricPair();
-    });
-
-    it('matching save-dismissed detaches BOTH, un-strands the lane with the NEUTRAL outcome, and leaves only the honest refusal row', async () => {
+    it('matching save-dismissed detaches BOTH, un-strands the lane with the NEUTRAL outcome, leaves only the honest refusal row, and is terminal against a stale save-result', async () => {
         const run = createLogDamageAndShow(deps)(HIT);
         await waitForArm();
         dispatch('save-dismissed', { promptId: PROMPT_ID, targetName: 'Goblin' });
         await run; // must settle — pre-fix this hung forever
 
+        // Exactly one save-result + one save-dismissed armed; both detached
+        // under their own byte-identical handler identities (no leak).
         expectSymmetricPair();
         // Neutral: base damage leg only, never the CLA-080 doubling delta leg.
         expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
@@ -228,24 +221,18 @@ describe('Death Strike waitForSaveResult — save-dismissed detach', () => {
             saveType: 'CON',
             abilityName: 'Death Strike',
         });
-    });
 
-    it('a stale save-result after the dismiss is ZERO-EFFECT (no delta leg, no second row)', async () => {
-        const run = createLogDamageAndShow(deps)(HIT);
-        await waitForArm();
-        dispatch('save-dismissed', { promptId: PROMPT_ID, targetName: 'Goblin' });
-        await run;
-
+        // Terminal: a stale save-result for the SAME promptId cannot
+        // resurrect the lane — no delta leg, no second row.
         dispatch('save-result', { promptId: PROMPT_ID, success: false, roll: 4, total: 6, saveBonus: 2, rawRolls: [4] });
         await new Promise((resolve) => setTimeout(resolve, 5));
-
         expect(ledger.open).toBe(0);
         expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
         expect(saveVerdictRows()).toHaveLength(0);
         expect(refusalRows()).toHaveLength(1);
     });
 
-    it('save-dismissed for a different promptId stays inert; the real save still resolves and detaches the companion', async () => {
+    it('save-dismissed for a different promptId stays inert; the real save still resolves and detaches the companion (trailing dismiss: no phantom refusal)', async () => {
         const run = createLogDamageAndShow(deps)(HIT);
         await waitForArm();
         dispatch('save-dismissed', { promptId: 'someone-else', targetName: 'Goblin' });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Initiative CONTAINER lane: proves only what the real Initiative.jsx wiring can prove —
 // (1) mount census: exact card set per combatSummary roster, ONE shared Subscriber (app SSE
 // mandate), the + NPC auto-naming/10-HP contract tooltip, onNpcsChange push to the parent;
@@ -13,12 +13,21 @@
 // internals (no-native-dialog, zero-writes-pending, clearCombat args, no carry-over count)
 // → createCreatureHandlers.test.jsx "handleClear / confirmClear"; real clearCombat
 // players-only re-seed (placeholder eviction / monster no-resurrect — a former mount test
-// here only echoed the mocked service) → initiativeService.test.js "re-seeds players
-// only"; handler internals #833-#847, inline concentration/death-save listeners #863,
+// here only echoed the mocked service) → initiativeService.test.js "builds a fresh
+// round-1 summary of sorted players"; handler internals #833-#847, inline
+// concentration/death-save listeners #863,
 // initiative-rolled seam #864, card render/dispatch/prompts #848-#853,
 // EffectAdder #855-#861/#838-#839, HpBar #862, keydown/nav seams → navigationHandlers
 // lanes. Boundary-mocked per REC #837 + zero-network guard #841:
 // sessionService, autoRewardService, zoneDurationClock, spellOverlayService (mount fetch).
+// 2026-12-13 audit pass: 3 → 3 — every lane verified delegation-owned by its
+// siblings (adoption roster semantics ← initiative-init-rolled-handler.test.jsx
+// #2199; end-to-end Clear faces ← ClearCombatConfirmModal.test.jsx; +NPC click
+// wiring ← initiative-callbacks.test.jsx — the auto-naming tooltip contract stays
+// here, toolbar-kit pins only kit classes). Trimmed the dead scrollIntoView stub
+// (the sole call site, Initiative.jsx:1010, is gated on activeCreatureName, which
+// every test here pins to null) and fixed the stale initiativeService.test.js
+// cross-reference.
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
@@ -118,7 +127,6 @@ describe('Initiative', () => {
         vi.clearAllMocks();
         syncStateStore.clear();
         window.confirm = vi.fn(() => true);
-        Element.prototype.scrollIntoView = vi.fn();
         // Determinism #827: every summary source re-pinned per test, no cross-test leak.
         vi.mocked(combatData.loadCombatSummary).mockResolvedValue({ round: 3, creatures: [
             { name: 'Alice', type: 'player', initiative: '18', targetName: null, concentration: null },

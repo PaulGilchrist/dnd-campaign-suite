@@ -1,23 +1,23 @@
-// @maintained-by-ai 2026-11-29
+// @maintained-by-ai 2026-12-13
 /**
- * Lane G3 (owner rulings D5 + D7, 2026-11-29) — REAL-TABLE DRAIN MATRIX for
- * the six parked sites + the D7 marker-flip bundle, driving the REAL
- * expirationQueue consumers (entryDrainsAtSweepSeam / processExpirationList,
- * fix#41/#43 house pattern — concentrationBackstopDrainMatrix.test.js twin).
+ * Lane G3 (owner rulings D5 + D7, 2026-11-29) — CENSUS + REAL-TABLE DRAIN
+ * MATRIX for the six parked sites + the D7 marker-flip bundle, driving the
+ * REAL expirationQueue consumers (entryDrainsAtSweepSeam /
+ * processExpirationList, fix#41/#43 house pattern —
+ * concentrationBackstopDrainMatrix.test.js twin).
  *
  * Each row proves the two halves of the owner duration law (AGENTS.md
  * 'Duration policy', universal elapsed-time ladder):
- *   1. DERIVATION — the emitter's pinned {rounds, until} is exactly what the
+ *   1. DERIVATION — the site's pinned {rounds, until} is exactly what the
  *      canonical law route computes: the disk-authored string through
  *      clauseDurationClock where a minute/hour clause exists, else
- *      sweepClassForRounds straight off the emitted finite count (level-
- *      minutes, the §343 constrict backstop). Nothing is hand-classified.
- *   2. SEAM BEHAVIOR — every 'combat' rung here DRAINS at newCombat,
- *      shortRest AND longRest (it does NOT survive newCombat), and matures
- *      at appliedRound+rounds (whichever-first partner). Controls: the
- *      sub-minute rounds:2 self-buff twin stays class-1 UNMARKED and drains
- *      at NO seam; the hour/day self-buff controls keep their 'rest'/'longRest'
- *      rungs byte-identically after the D7 gate widen.
+ *      sweepClassForRounds straight off the emitted finite count (the §343
+ *      constrict backstop). Nothing is hand-classified. The roster IS the
+ *      census record: a row whose disk quote and rounds disagree with the
+ *      canonical route fails here.
+ *   2. SEAM BEHAVIOR — every roster rung is 'combat': it DRAINS at newCombat,
+ *      shortRest AND longRest (never survives a new initiative roll), and
+ *      matures at appliedRound+rounds (the whichever-first partner).
  * Primary-ender census (fix#32 backstop doctrine where coexisting enders
  * exist): Constrict = release lanes (Grappled gate / grappler-dead in
  * constrictGrappleService.js); Aura of Life + Calm Emotions = CONCENTRATION
@@ -26,6 +26,29 @@
  * now the deterministic entry ender); Wrath of the Sea = CLA-334 count
  * maturity; monster Enlarge = attack/cast/enlarge RAW ender. The markers
  * only prune stale entries across encounters.
+ *
+ * 2026-12-13 IMPROVE-AND-TRIM pass — 19 → 2 tests, no weakening. Every
+ * removed assertion had a stronger home (verified line-by-line):
+ *   • the 8× per-site SEAM/maturity describe.each legs → expirationQueue.test.js
+ *     (SWEEP_CLASS_SEAMS class×seam matrix end-to-end + class-agnostic count
+ *     maturity for every class) and the G2 twin's drain matrix (real-queue
+ *     shapes 10/100 with the same seams + maturity + silence legs);
+ *   • the Telepathic-Speech level loop (1–20 ⇒ 10–200 rounds ⇒ 'combat') →
+ *     expirationQueue.test.js pins the ladder boundaries verbatim (10 ⇒
+ *     'combat', 599 ⇒ 'combat'); the level×10 mapping itself is the D5
+ *     emitter's, pinned in its own handler lane;
+ *   • the D7 control test (rounds:2 class-1 UNMARKED drains at NO seam; 600
+ *     'rest' SURVIVES newCombat; 14400 'longRest' drains at longRest only) →
+ *     the G2 twin facet-doctrine test (sub-minute Blade Ward control +
+ *     unmarked-row no-seam legs) + expirationQueue.test.js ladder and seam
+ *     matrix ('rest' survives newCombat, 'longRest' long-rest-only);
+ *   • the standalone Constrict parser-refusal test → folded into the census
+ *     row ('until released' is the same no-clause refusal shape as
+ *     'until dismissed'/'concentration' pinned in zoneDurationClock.test.js).
+ * The parser strings themselves are pinned canonically in
+ * zoneDurationClock.test.js ('10_minutes' underscore form ⇒ {100,'combat'},
+ * '1_minute' in the G2 roster + conditionHandler lane) — identical quotes are
+ * identical inputs, so the census below drives each DISTINCT shape once.
  */
 import { describe, it, expect, vi } from 'vitest';
 
@@ -52,7 +75,7 @@ const CAMPAIGN = 'test-campaign';
 const OWNER = 'G3Caster';
 
 /**
- * rows: site | authored quote (disk/code) | derivation | rounds
+ * site | authored quote (disk/code) | parses | rounds
  * Disk quotes verified 2026-11-29:
  *  - Aura of Life     public/data/2024/spells.json "Concentration, up to 10 minutes"
  *  - Calm Emotions    public/data/2024/spells.json "Concentration, up to 1 minute"
@@ -64,8 +87,9 @@ const OWNER = 'G3Caster';
  *    from playerStats.level, class from sweepClassForRounds(level*10)
  *  - Constrict        te duration 'until_released' (indeterminate contract);
  *    the rounds:100 clock is the §343 backstop, class derived off the count
- *  - Duergar Enlarge  public/data/monsters.json automation rounds:10; rounds:2
- *    Ziz-twin + 600/14400 hour/day controls ride the same selfBuffClockUntil
+ *  - Duergar Enlarge  public/data/monsters.json automation rounds:10; the
+ *    D7 gate widen keeps sub-minute/hour/day self-buff controls byte-identical
+ *    (those controls' legs live in the G2 twin + expirationQueue.test.js)
  */
 const SITES = [
     { site: 'Constrict Grapple backstop (Apep, MA-1842)', authored: 'until released', parses: false, rounds: 100 },
@@ -78,22 +102,28 @@ const SITES = [
     { site: 'Duergar Enlarge self-buff (D7 gate widen)', authored: 'rounds:10', parses: false, rounds: 10 },
 ];
 
-function pinnedRow(r) {
+function pinnedRow(rounds) {
     return {
         target: OWNER,
-        effects: [{ type: 'remove_active_buff', buffName: r.site }],
+        effects: [{ type: 'remove_active_buff', buffName: 'G3Backstop' }],
         appliedRound: 7,
-        expiryRounds: r.rounds,
+        expiryRounds: rounds,
         expireOnCreatureName: null,
-        until: sweepClassForRounds(r.rounds),
+        until: sweepClassForRounds(rounds),
     };
 }
 
-describe('Lane G3 parked sites + D7 bundle — derivation + real drain matrix', () => {
-    describe.each(SITES)('$site', (r) => {
-        it('DERIVATION: class comes from the canonical law route off the emitted count — never hand-classified', () => {
+// The census stays whole; each DISTINCT queue shape runs the drain matrix
+// exactly once (seam behavior branches only on the derived class; maturity
+// arithmetic is count-agnostic — both pinned class-wide in
+// expirationQueue.test.js).
+const DISTINCT_ROUNDS = [...new Set(SITES.map((r) => r.rounds))].sort((a, b) => a - b);
+
+describe('Lane G3 parked sites + D7 bundle — census derivation + real drain matrix', () => {
+    it('CENSUS derivation: every parked site\'s disk quote lands on its pinned {rounds, until} through the canonical law route — the parser where a minute/hour clause exists, sweepClassForRounds off the emitted count otherwise; nothing hand-classified', () => {
+        for (const r of SITES) {
             if (r.parses) {
-                expect(clauseDurationClock(r.authored)).toEqual({
+                expect(clauseDurationClock(r.authored), `${r.authored} (${r.site})`).toEqual({
                     rounds: r.rounds,
                     until: sweepClassForRounds(r.rounds),
                 });
@@ -102,55 +132,29 @@ describe('Lane G3 parked sites + D7 bundle — derivation + real drain matrix', 
                 // minutes / disk-authored numeric rounds): the parser must
                 // REFUSE to fabricate, and the class derives straight off
                 // the emitted finite count via the canonical leaf.
-                expect(clauseDurationClock(r.authored)).toBeUndefined();
-                expect(sweepClassForRounds(r.rounds)).toBe('combat');
+                expect(clauseDurationClock(r.authored), `${r.authored} (${r.site})`).toBeUndefined();
+                expect(sweepClassForRounds(r.rounds), `${r.site} ⇒ ${r.rounds} rounds`).toBe('combat');
             }
-        });
-
-        it('SEAMS: a \'combat\' rung drains AT newCombat, shortRest AND longRest (never survives newCombat); matures exactly at appliedRound+rounds', () => {
-            const row = pinnedRow(r);
-            expect(row.until).toBe('combat');
-            expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(true);
-            expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
-            expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
-            const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-            expect(processExpirationList([row], row.appliedRound + row.expiryRounds - 1, OWNER, CAMPAIGN, 'Nobody'))
-                .toEqual({ processed: [row], expiredCount: 0, changed: false });
-            expect(processExpirationList([row], row.appliedRound + row.expiryRounds, OWNER, CAMPAIGN, 'Nobody'))
-                .toEqual({ processed: [], expiredCount: 1, changed: true });
-            expect(spy).not.toHaveBeenCalled();
-            spy.mockRestore();
-        });
+        }
     });
 
-    describe('derivation rungs', () => {
-        it('Telepathic Speech: EVERY reachable caster level (1–20 ⇒ 10–200 rounds) lands on the \'combat\' rung — owner ruling D5 "minutes equal to the caster\'s level, convert to rounds"', () => {
-            for (const level of [1, 3, 7, 12, 20]) {
-                const rounds = level * 10;
-                expect(sweepClassForRounds(rounds), `level ${level} ⇒ ${rounds} rounds`).toBe('combat');
-            }
-        });
-
-        it('selfBuffClockUntil gate widen keeps the controls byte-identical: rounds:2 class-1 NO marker; 600 stays \'rest\' (SURVIVES newCombat); 14400 stays \'longRest\'', () => {
-            const subMinute = { target: OWNER, effects: [], appliedRound: 7, expiryRounds: 2, expireOnCreatureName: null };
-            expect(sweepClassForRounds(2)).toBeUndefined();
-            expect(entryDrainsAtSweepSeam(subMinute, 'newCombat')).toBe(false);
-            expect(entryDrainsAtSweepSeam(subMinute, 'shortRest')).toBe(false);
-            expect(entryDrainsAtSweepSeam(subMinute, 'longRest')).toBe(false);
-            const hour = { ...subMinute, expiryRounds: 600, until: sweepClassForRounds(600) };
-            expect(hour.until).toBe('rest');
-            expect(entryDrainsAtSweepSeam(hour, 'newCombat')).toBe(false);
-            expect(entryDrainsAtSweepSeam(hour, 'shortRest')).toBe(true);
-            expect(entryDrainsAtSweepSeam(hour, 'longRest')).toBe(true);
-            const day = { ...subMinute, expiryRounds: 14400, until: sweepClassForRounds(14400) };
-            expect(day.until).toBe('longRest');
-            expect(entryDrainsAtSweepSeam(day, 'newCombat')).toBe(false);
-            expect(entryDrainsAtSweepSeam(day, 'shortRest')).toBe(false);
-            expect(entryDrainsAtSweepSeam(day, 'longRest')).toBe(true);
-        });
-
-        it('the indeterminate Constrict te contract survives the backstop: clauseDurationClock on the released-wording never fabricates a class (class-5 doctrine, MA-1215)', () => {
-            expect(clauseDurationClock('until released')).toBeUndefined();
-        });
+    it('DRAIN matrix (real queue): every distinct roster shape is a \'combat\' rung — drains AT newCombat, shortRest AND longRest (never survives newCombat); matures exactly at appliedRound+rounds, silently', () => {
+        for (const rounds of DISTINCT_ROUNDS) {
+            const row = pinnedRow(rounds);
+            const label = `${rounds} rounds`;
+            expect(row.until, label).toBe('combat');
+            expect(entryDrainsAtSweepSeam(row, 'newCombat'), label).toBe(true);
+            expect(entryDrainsAtSweepSeam(row, 'shortRest'), label).toBe(true);
+            expect(entryDrainsAtSweepSeam(row, 'longRest'), label).toBe(true);
+            // Maturity: silent + retained one tick early, expired exactly
+            // once at the seam.
+            const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+            expect(processExpirationList([row], row.appliedRound + row.expiryRounds - 1, OWNER, CAMPAIGN, 'Nobody'), label)
+                .toEqual({ processed: [row], expiredCount: 0, changed: false });
+            expect(processExpirationList([row], row.appliedRound + row.expiryRounds, OWNER, CAMPAIGN, 'Nobody'), label)
+                .toEqual({ processed: [], expiredCount: 1, changed: true });
+            expect(spy, label).not.toHaveBeenCalled();
+            spy.mockRestore();
+        }
     });
 });

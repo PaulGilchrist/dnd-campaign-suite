@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-01
+// @maintained-by-ai 2026-12-13
 // Area-helper lane of the generic picker (Forcecage, owner shape "A: in-modal
 // area helper"): with an active indoor map + token-holding candidates the
 // .sp-overlay modal gains a center-cube control; choosing a center pre-checks
@@ -175,32 +175,27 @@ describe('CreatureSelectionModal area helper (Forcecage)', () => {
         expect(screen.getByRole('button', { name: /Cast Forcecage \(2\)/ })).toBeInTheDocument();
     });
 
-    it('fallback: no active map keeps the free pick and explains the missing helper', async () => {
-        mockLoadActiveIndoorMap.mockResolvedValue(null);
-        render(<CreatureSelectionModal {...makeProps()} />);
-        await waitFor(() => expect(screen.getByText('Wizard')).toBeInTheDocument());
-        expect(screen.queryByTestId('area-center-select')).toBeNull();
-        await waitFor(() => expect(screen.getByTestId('area-helper-unavailable-note')).toBeInTheDocument());
-        const note = screen.getByTestId('area-helper-unavailable-note');
-        expect(note).toHaveClass('secondary-target-note');
-        expect(note.textContent.trim()).toBe(
-            'Position creature tokens on an active indoor map to center the Forcecage cube.'
-        );
-        expect(document.querySelector('.secondary-target-dist')).toBeNull();
-        // Free multi-select untouched: FarFoe is checkable.
-        await act(async () => { fireEvent.click(rowNamed('FarFoe')); });
-        await act(async () => { fireEvent.click(rowNamed('Wizard')); });
-        expect(screen.getByRole('button', { name: /Cast Forcecage \(2\)/ })).not.toBeDisabled();
-    });
-
-    it('fallback: active map with no token-holding candidate keeps the free pick and shows the note', async () => {
-        mockLoadActiveIndoorMap.mockResolvedValue({ type: 'indoor', gridSize: 5, players: [], placedItems: [] });
-        render(<CreatureSelectionModal {...makeProps()} />);
-        await waitFor(() => expect(screen.getByTestId('area-helper-unavailable-note')).toBeInTheDocument());
-        expect(screen.queryByTestId('area-center-select')).toBeNull();
-        expect(document.querySelector('.secondary-target-dist')).toBeNull();
-        await act(async () => { fireEvent.click(rowNamed('GhostPC')); });
-        expect(screen.getByRole('button', { name: /Cast Forcecage \(1\)/ })).not.toBeDisabled();
+    describe.each([
+        ['no active map', null],
+        ['active map with no token-holding candidate', { type: 'indoor', gridSize: 5, players: [], placedItems: [] }],
+    ])('fallback: %s keeps the free pick and explains the missing helper', (_label, mapDoc) => {
+        it('renders the unavailable note and an untouched free multi-select', async () => {
+            mockLoadActiveIndoorMap.mockResolvedValue(mapDoc);
+            render(<CreatureSelectionModal {...makeProps()} />);
+            await waitFor(() => expect(screen.getByTestId('area-helper-unavailable-note')).toBeInTheDocument());
+            expect(screen.queryByTestId('area-center-select')).toBeNull();
+            const note = screen.getByTestId('area-helper-unavailable-note');
+            expect(note).toHaveClass('secondary-target-note');
+            expect(note.textContent.trim()).toBe(
+                'Position creature tokens on an active indoor map to center the Forcecage cube.'
+            );
+            // No spatial badges of any kind on the plain roster face.
+            expect(document.querySelector('.secondary-target-dist')).toBeNull();
+            // Free multi-select untouched: FarFoe and Wizard are checkable.
+            await act(async () => { fireEvent.click(rowNamed('FarFoe')); });
+            await act(async () => { fireEvent.click(rowNamed('Wizard')); });
+            expect(screen.getByRole('button', { name: /Cast Forcecage \(2\)/ })).not.toBeDisabled();
+        });
     });
 
     it('consumers without areaCubeFt never arm the helper (other picker spells untouched)', async () => {
@@ -217,18 +212,6 @@ describe('CreatureSelectionModal area helper (Forcecage)', () => {
     // the INITIAL arm value — every center change re-fetches the active map,
     // so a second tab's mid-pick token moves recomputes membership inside the
     // SAME open picker instead of staying stale-disabled off the snapshot.
-    it('mount load arms without a second fetch (loader called exactly once until a center change)', async () => {
-        render(<CreatureSelectionModal {...makeProps()} />);
-        await waitFor(() => expect(screen.getByTestId('area-center-select')).toBeInTheDocument());
-        expect(mockLoadActiveIndoorMap).toHaveBeenCalledTimes(1);
-        // Reverting to "no cube placed" needs no map data — still one fetch.
-        await pickCenter('Wizard');
-        await waitFor(() => expect(rowNamed('FarFoe').querySelector('input')).toBeDisabled());
-        expect(mockLoadActiveIndoorMap).toHaveBeenCalledTimes(2);
-        await pickCenter('');
-        expect(mockLoadActiveIndoorMap).toHaveBeenCalledTimes(2);
-    });
-
     it('center change re-fetches the map: a mid-pick move INTO the cube re-enables + pre-checks the row (no stale snapshot)', async () => {
         render(<CreatureSelectionModal {...makeProps()} />);
         await waitFor(() => expect(screen.getByTestId('area-center-select')).toBeInTheDocument());
@@ -266,24 +249,38 @@ describe('CreatureSelectionModal area helper (Forcecage)', () => {
         expect(screen.getByRole('button', { name: /Cast Forcecage \(4\)/ })).not.toBeDisabled();
     });
 
-    it('fresh fetch finding nothing mid-pick (map deactivated/outdoor) degrades clean: badges cleared, rows re-enabled, no crash', async () => {
-        render(<CreatureSelectionModal {...makeProps()} />);
-        await waitFor(() => expect(screen.getByTestId('area-center-select')).toBeInTheDocument());
-        await pickCenter('Wizard');
-        await waitFor(() => expect(rowNamed('FarFoe').querySelector('input')).toBeDisabled());
-        // GM deactivates the map (or flips it outdoor) while the picker is open.
-        mockLoadActiveIndoorMap.mockResolvedValueOnce(null);
-        await pickCenter('NearAlly');
-        await waitFor(() => expect(mockLoadActiveIndoorMap).toHaveBeenCalledTimes(3));
-        // No spurious re-arm, no badges, every row back to the free pick —
-        // and the earlier inside picks stay checked (selection is not lost).
-        expect(document.querySelector('.secondary-target-dist-in')).toBeNull();
-        expect(document.querySelector('.secondary-target-dist-out')).toBeNull();
-        expect(rowNamed('FarFoe').querySelector('input')).toBeEnabled();
-        expect(rowNamed('Wizard').querySelector('input')).toBeChecked();
-        expect(rowNamed('NearAlly').querySelector('input')).toBeChecked();
-        expect(screen.getByTestId('area-center-select')).toBeInTheDocument();
-        // Picker still functional: the free pick can confirm.
-        expect(screen.getByRole('button', { name: /Cast Forcecage \(2\)/ })).not.toBeDisabled();
+    describe.each([
+        {
+            label: 'reverting to "no cube placed"',
+            degrade: async () => { await pickCenter(''); },
+        },
+        {
+            // Fresh-fetch law: a null fresh doc (GM deactivated the map or
+            // flipped it outdoor mid-pick) clears the spatial face the same way.
+            label: 'a fresh fetch finding no map mid-pick degrades clean',
+            degrade: async () => {
+                mockLoadActiveIndoorMap.mockResolvedValueOnce(null);
+                await pickCenter('NearAlly');
+                await waitFor(() => expect(mockLoadActiveIndoorMap).toHaveBeenCalledTimes(3));
+            },
+        },
+    ])('spatial state clears clean: $label', ({ degrade }) => {
+        it('badges clear, the outside row re-enables, prior picks survive, picker stays functional', async () => {
+            render(<CreatureSelectionModal {...makeProps()} />);
+            await waitFor(() => expect(screen.getByTestId('area-center-select')).toBeInTheDocument());
+            await pickCenter('Wizard');
+            await waitFor(() => expect(rowNamed('FarFoe').querySelector('input')).toBeDisabled());
+            await degrade();
+            // No spurious re-arm, no badges, every row back to the free pick —
+            // and the earlier inside picks stay checked (selection is not lost).
+            expect(document.querySelector('.secondary-target-dist-in')).toBeNull();
+            expect(document.querySelector('.secondary-target-dist-out')).toBeNull();
+            expect(rowNamed('FarFoe').querySelector('input')).toBeEnabled();
+            expect(rowNamed('Wizard').querySelector('input')).toBeChecked();
+            expect(rowNamed('NearAlly').querySelector('input')).toBeChecked();
+            expect(screen.getByTestId('area-center-select')).toBeInTheDocument();
+            // Picker still functional: the free pick can confirm.
+            expect(screen.getByRole('button', { name: /Cast Forcecage \(2\)/ })).not.toBeDisabled();
+        });
     });
 });

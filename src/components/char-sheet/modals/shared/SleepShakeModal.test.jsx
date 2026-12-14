@@ -1,35 +1,40 @@
-// @maintained-by-ai 2026-11-30
+// @maintained-by-ai 2026-12-13
 /**
  * SleepShakeModal.test.jsx — the Q5-C sleep-shake DOOR (owner ruling 2026-11-29,
- * Option C wire-up of the #1957–#1959 sleep_shake family).
+ * Option C wire-up of the #1957–#1959 sleep_shake family). Mirror of
+ * HypnoticPatternShakeModal.test.jsx (the sibling chooser).
  *
- * Mirror of HypnoticPatternShakeModal.test.jsx (the sibling chooser), plus the
- * legs the sibling has NOT earned (its confirm is the advisory re-run residual;
- * this door rides the real lane).
+ * NOT owned here (do NOT re-grow): the economy legs — charge order,
+ * no-double-spend, Cancel-spends-nothing and the mocked-chargeSlotState
+ * exhausted deny — live in SleepShakeModal.economy-charge.test.jsx; the
+ * chargeEconomy off-switch zero-write guarantee lives in chargeEconomy.test.js;
+ * opener-chain gate in CharActions.sleepShakeRow.test.jsx, routing in
+ * useCharActionsAutomation.test.condition-modals.js, mount key in
+ * CharActionModals.secondary-targets.test.jsx.
  *
  * OWNED HERE:
- * - chooser render/gating (radios, disabled button, processing face, Cancel).
+ * - chooser render/gating (radios, disabled button, selection label, the
+ *   featureName fallback single-source pin — G12a unified it to 'Shake Awake',
+ *   processing face, rejected-confirm error face).
  * - confirm raw-arg capture: wakeSleepTarget(campaign, target, 'shaken awake')
  *   BEFORE handleConfirm(action, {name}, campaign, null, target) — order is
- *   load-bearing (one condition log only; #1413 te-strip seam).
- * - regression leg: wakeSleepOnDamage (the damage lane, OFF-LIMITS to this
- *   door) is NEVER called by any press.
+ *   load-bearing (one condition log only; #1413 te-strip seam) — plus the two
+ *   inertness pins on the same press: the damage lane (wakeSleepOnDamage) and
+ *   the modal's own log rows (handleConfirm owns ability_use) are never touched.
  * - REAL-lane end-to-end strip: the real sleepShakeHandler.handleConfirm + the
  *   real sleepService.wakeSleepTarget (vi.importActual delegation over the
  *   mocked seams — wakeOnDamageShake.js:8 'strict-mock test suites keep
  *   intercepting the same module identities') strip the sleep_staged te, wake
- *   the condition exactly once, and compose the wake + ability_use log rows.
+ *   the condition exactly once, compose the wake + ability_use log rows, and
+ *   run the REAL chargeSlot over the flag-less store as a zero-write no-op.
  * - W8 te-absent end-to-end (owner ruling 2026-11-30 W8=A): with NO
  *   sleep_staged te, the real wakeSleepTarget no-ops (false, ZERO campaign
  *   writes, never a throw) and handleConfirm is the real worker — condition
  *   strip + exactly one condition-removed row + one ability_use row.
- * G12a (ledger 2026-11-30): the 'Shake Asleep' literal era is CLOSED — the factory
- * default and this modal's fallback are unified to 'Shake Awake' (matches the header,
- * the CharActions row, and the shake_awake_refused row); the fallback-single-source pin
- * flipped literal-only.
- * Opener-chain gate lives in CharActions.sleepShakeRow.test.jsx; routing in
- * useCharActionsAutomation.test.condition-modals.js; mount key in
- * CharActionModals.secondary-targets.test.jsx.
+ * - G8a=B (lane GY, owner ruling 2026-11-30): the ONLY real-stack deny pin —
+ *   enforcement ON + spent Action over the REAL chargeEconomy + REAL
+ *   logFeatureRefusal: zero store writes, real shake_awake_refused row, error
+ *   face, modal stays open.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
@@ -48,7 +53,7 @@ vi.mock('../../../../services/automation/handlers/spells/sleepShakeHandler.js', 
 }));
 vi.mock('../../../../services/rules/features/sleepService.js', () => ({
   wakeSleepTarget: vi.fn(() => true),
-  // The damage lane — present only so the regression leg can prove the door
+  // The damage lane — present only so the inertness pin can prove the door
   // never routes through it.
   wakeSleepOnDamage: vi.fn(() => false),
 }));
@@ -173,15 +178,6 @@ describe('SleepShakeModal — chooser render (sibling mirror)', () => {
     expect(screen.getByRole('button', { name: 'Shake Awake (Goblin A)' })).toBeEnabled();
   });
 
-  it('Cancel closes exactly once without dispatching anything', () => {
-    const onClose = vi.fn();
-    render(<SleepShakeModal {...makeProps({ onClose, featureName: 'Shake Awake' })} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(handleConfirm).not.toHaveBeenCalled();
-    expect(wakeSleepTarget).not.toHaveBeenCalled();
-  });
-
   it('featureName fallback single-source: header and dispatched action.name both default to "Shake Awake"', async () => {
     const onClose = vi.fn();
     render(<SleepShakeModal {...makeProps({ onClose })} />);
@@ -192,12 +188,12 @@ describe('SleepShakeModal — chooser render (sibling mirror)', () => {
   });
 });
 
-describe('SleepShakeModal — confirm lane (raw-arg capture + ordering)', () => {
+describe('SleepShakeModal — confirm lane (raw-arg capture + inertness)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it('press wakes FIRST with the exact 3 raw args, then confirms with the handler-contract 5 args', async () => {
+  it('press wakes FIRST with the exact 3 raw args, then confirms with the handler-contract 5 args; the damage lane and the modal\'s own log rows are never touched', async () => {
     const order = [];
     wakeSleepTarget.mockImplementationOnce(() => { order.push('wake'); return true; });
     handleConfirm.mockImplementationOnce(async () => { order.push('confirm'); return { type: 'popup', payload: {} }; });
@@ -217,21 +213,11 @@ describe('SleepShakeModal — confirm lane (raw-arg capture + ordering)', () => 
       null,
       'Goblin A',
     );
-  });
-
-  it('the door never touches the damage-wake lane: wakeSleepOnDamage zero calls across the whole press', async () => {
-    const onClose = vi.fn();
-    render(<SleepShakeModal {...makeProps({ onClose, featureName: 'Shake Awake' })} />);
-    selectAndShake();
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    // Inertness pins on the same press: the door NEVER routes through the
+    // damage-wake lane, and NEVER writes its own log rows (handleConfirm owns
+    // ability_use — the sibling advisory path is NOT mirrored; a duplicate
+    // would double-log).
     expect(wakeSleepOnDamage).not.toHaveBeenCalled();
-  });
-
-  it('the modal never writes its own log rows (handleConfirm owns ability_use — sibling advisory path NOT mirrored)', async () => {
-    const onClose = vi.fn();
-    render(<SleepShakeModal {...makeProps({ onClose, featureName: 'Shake Awake' })} />);
-    selectAndShake();
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(addEntry).not.toHaveBeenCalled();
   });
 
@@ -319,7 +305,11 @@ describe('SleepShakeModal — real-lane end-to-end strip (te + condition + logs)
       description: 'Hero used an action to shake Goblin A out of its magical slumber.',
     }));
     expect(addEntry).toHaveBeenCalledTimes(2);
-    // Damage lane untouched end-to-end too.
+    // W9=B confirm-time charge over the REAL chargeEconomy: enforcement is
+    // absent from the fake store ⇒ chargeSlotState is 'inactive', never a
+    // deny, and the charge is a zero-write no-op — the wake side-effects above
+    // complete byte-identical to pre-G8.
+    expect(runtimeState.__writes.filter(w => w[0] === 'campaign' && w[1] === 'turnState')).toHaveLength(0);
     expect(consoleSpy).not.toHaveBeenCalled();
   });
 
@@ -361,41 +351,6 @@ describe('SleepShakeModal — real-lane end-to-end strip (te + condition + logs)
     }));
     expect(addEntry).toHaveBeenCalledTimes(2);
     expect(consoleSpy).not.toHaveBeenCalled();
-  });
-
-  it('W9=B enforcement OFF: the confirm-seam charge runs on REAL chargeEconomy over the fake store (no enforcement flag ⇒ off) and is a zero-write no-op — wake side-effects fully intact', async () => {
-    // chargeEconomy is NOT mocked in this file: the W9=B charge added to
-    // SleepShakeModal executes for real here. enforcement absent from the
-    // fake store ⇒ chargeSlot returns false with ZERO turnState writes,
-    // while the wake lane still sheds the te and the condition.
-    runtimeState.__store.campaign = { targetEffects: [{
-      target: 'Goblin A', effect: 'sleep_staged', source: 'EvilMage',
-      condition: 'unconscious', stage: 'unconscious', dc: 15, saveType: 'WIS',
-      duration: 'concentration', label: 'Sleep', logLabel: 'Sleep spell',
-      unconsciousMinutes: 1, until: 'combat',
-    }] };
-    runtimeState.__store['Goblin A'] = { activeConditions: ['unconscious', 'poisoned'] };
-
-    const onClose = vi.fn();
-    render(<SleepShakeModal {...makeProps({ onClose, targets: ['Goblin A'], featureName: 'Shake Awake' })} />);
-    selectAndShake();
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-
-    // Zero economy writes (the charge no-oped).
-    expect(runtimeState.__writes.filter(w => w[0] === 'campaign' && w[1] === 'turnState')).toHaveLength(0);
-    // Wake still happened: te EVICTED (drain-to-evict DELETE) + exactly one
-    // activeConditions write.
-    expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', 'test-campaign');
-    expect(runtimeState.__writes.filter(w => w[0] === 'campaign' && w[1] === 'targetEffects')).toHaveLength(0);
-    expect(runtimeState.__store.campaign?.targetEffects).toBeUndefined();
-    const condWrites = runtimeState.__writes.filter(w => w[0] === 'Goblin A' && w[1] === 'activeConditions');
-    expect(condWrites).toHaveLength(1);
-    expect(condWrites[0][2]).toEqual(['poisoned']);
-    expect(consoleSpy).not.toHaveBeenCalled();
-    // G8a=B contrast: enforcement OFF must never deny — no refusal row, no
-    // error face, the wake completed exactly as pre-G8.
-    expect(addEntry.mock.calls.filter(c => /^shake_/.test(String(c[1]?.automationType || '')))).toHaveLength(0);
-    expect(screen.queryByText(/no Action remaining/)).not.toBeInTheDocument();
   });
 
   // G8a=B (lane GY, owner ruling 2026-11-30) — confirm-time DENY over the

@@ -1,15 +1,17 @@
-// @maintained-by-ai 2026-11-30
-// W22=A (owner ruling 2026-11-30): hp_max_reduce is class 5 (RAW row states
-// no end ⇒ indeterminate ⇒ MANUAL GM ONLY — AGENTS.md duration law). The
-// long-rest auto-restore lane in restRules-longRest.js is removed; its
-// refund math moved VERBATIM into manualEndHpMaxReduce (this zero-damage-
-// engine leaf) so the badge-✕ manual cure reverses real cs/char state
-// honestly. This file owns that refund lane: NPC cs variants + clamp, PC
-// hitPoints/hpMaxReduction pair, ledger eviction, per-creature isolation,
-// and the no-ledger no-write negatives. The badge dispatch (click → service
-// + audit row) is owned by ConditionEffectBadges.hp-max-reduce-removal.
-// test.jsx; the producers (register stamp, Aura-of-Life gate) stay in the
-// hpMaxReduceService sibling pins.
+// @maintained-by-ai 2026-12-13
+// W22=A (owner ruling 2026-11-30): hp_max_reduce is class 5 (no authored end
+// ⇒ indeterminate ⇒ MANUAL GM ONLY — AGENTS.md duration law). This file owns
+// the refund lane of manualEndHpMaxReduce: NPC cs refund + §296 variant
+// discipline + currentHp re-fit, the PC hitPoints/hpMaxReduction pair,
+// per-target isolation, ledger eviction wiring, the invalid-baseMax negative,
+// and the no-ledger false branch. Sibling ownership: badge ✕ dispatch lives
+// in ConditionEffectBadges.hp-max-reduce-removal.test.jsx; producers (register
+// stamp, Aura-of-Life gate) in hpMaxReduceService.aura-of-life.test.js; the
+// row→subject resolution law (scalar/array/targetName shapes) and the
+// drain-to-evict bucket writer are unit-owned by targetEffectsBucket.test.js,
+// so this file witnesses ONE regression shape (targetName-only, the live bug
+// bug-te-badge-removal-inert-on-target-name-only-rows) instead of re-proving
+// every shape through the service.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -46,8 +48,6 @@ describe('manualEndHpMaxReduce — W22=A manual GM cure of the class-5 HP-max dr
         });
         setRuntimeValue.mockImplementation(() => {});
         getCombatSummary.mockReturnValue(cs);
-        storage.set.mockClear();
-        setCombatSummaryCache.mockClear();
     });
 
     const te = (overrides = {}) => ({
@@ -58,11 +58,17 @@ describe('manualEndHpMaxReduce — W22=A manual GM cure of the class-5 HP-max dr
     const writes = (name, key) =>
         setRuntimeValue.mock.calls.filter(([n, k]) => n === name && k === key);
 
-    it('refunds the NPC cs entry and evicts the ledger; non-carried HP variants stay absent', () => {
+    it('refunds the NPC cs entry, leaves other rows and creatures untouched, and persists the summary', () => {
         const bandit = { name: 'Bandit 1', type: 'monster', maxHp: 4, currentHp: 3 };
-        cs.creatures = [bandit];
+        const theirs = { name: 'Bandit 2', type: 'monster', maxHp: 3, currentHp: 3 };
+        cs.creatures = [bandit, theirs];
+        // Scoping witnesses: a foreign EFFECT on the same victim (blur) and a
+        // foreign hp_max_reduce row on ANOTHER victim — both must survive the
+        // eviction POST byte-shape (4-arg SYNCED write; every seat sees the
+        // cure and keeps its own effects).
         const other = { effect: 'blur', target: 'Bandit 1', source: 'Other' };
-        effects = [te(), other];
+        const foreign = te({ target: 'Bandit 2', baseMax: 10, reduced: 7, max: 3 });
+        effects = [te(), other, foreign];
 
         expect(manualEndHpMaxReduce(CAMPAIGN, 'Bandit 1')).toBe(true);
         expect(bandit).toMatchObject({ maxHp: 11, currentHp: 3 });
@@ -70,16 +76,16 @@ describe('manualEndHpMaxReduce — W22=A manual GM cure of the class-5 HP-max dr
         // re-stamped — currentHp 3 ≤ baseMax stays, phantom keys never appear.
         expect('maxHitPoints' in bandit).toBe(false);
         expect('currentHitPoints' in bandit).toBe(false);
+        // Per-creature isolation: Bandit 2's cs entry is untouched.
+        expect(theirs).toMatchObject({ maxHp: 3, currentHp: 3 });
         expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, CAMPAIGN);
         expect(setCombatSummaryCache).toHaveBeenCalledWith(cs, CAMPAIGN);
-        // Eviction matches the badge-lane filter byte-shape (4-arg SYNCED
-        // write — every seat must see the cure).
         expect(writes('campaign', 'targetEffects')).toEqual([
-            ['campaign', 'targetEffects', [other], CAMPAIGN],
+            ['campaign', 'targetEffects', [other, foreign], CAMPAIGN],
         ]);
     });
 
-    it('re-fits currentHp under the restored maximum (both variants)', () => {
+    it('re-fits currentHp under the restored maximum and re-stamps the carried variants', () => {
         const bandit = {
             name: 'Bandit 1', type: 'monster',
             maxHp: 4, maxHitPoints: 11, currentHp: 12, currentHitPoints: 12,
@@ -104,32 +110,17 @@ describe('manualEndHpMaxReduce — W22=A manual GM cure of the class-5 HP-max dr
         expect(writes('hero', 'hpMaxReduction')).toEqual([['hero', 'hpMaxReduction', 0, CAMPAIGN]]);
     });
 
-    it('accumulates across two ledgers on the same victim (refund runs per ledger)', () => {
+    it('every drain row on the same victim is evicted; the emptied bucket DELETEs the key, never an [] ghost', () => {
         const bandit = { name: 'Bandit 1', type: 'monster', maxHp: 2, currentHp: 9 };
         cs.creatures = [bandit];
         effects = [te({ reduced: 9, max: 2 }), te({ reduced: 5, max: 6, source: 'Specter 2' })];
 
         expect(manualEndHpMaxReduce(CAMPAIGN, 'Bandit 1')).toBe(true);
+        // Refund runs per ledger row (the loop does not stop at the first).
         expect(bandit).toMatchObject({ maxHp: 11, currentHp: 9 });
-        // Draining the bucket's last rows EVICTS the key (drain-to-evict),
-        // never POSTs the empty `[]` ghost bucket.
         expect(writes('campaign', 'targetEffects')).toEqual([]);
         expect(deleteRuntimeKey).toHaveBeenCalledTimes(1);
         expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
-    });
-
-    it('SURVIVES-SEAM companion: another creature\'s ledger and cs entry are untouched', () => {
-        const mine = { name: 'Bandit 1', type: 'monster', maxHp: 4, currentHp: 4 };
-        const theirs = { name: 'Bandit 2', type: 'monster', maxHp: 3, currentHp: 3 };
-        cs.creatures = [mine, theirs];
-        const foreign = te({ target: 'Bandit 2', baseMax: 10, reduced: 7, max: 3 });
-        effects = [te(), foreign];
-
-        expect(manualEndHpMaxReduce(CAMPAIGN, 'Bandit 1')).toBe(true);
-        expect(theirs).toMatchObject({ maxHp: 3, currentHp: 3 });
-        expect(writes('campaign', 'targetEffects')).toEqual([
-            ['campaign', 'targetEffects', [foreign], CAMPAIGN],
-        ]);
     });
 
     it('unresolvable baseMax evicts the ledger honestly without fabricating a refund', () => {
@@ -162,7 +153,8 @@ describe('manualEndHpMaxReduce — W22=A manual GM cure of the class-5 HP-max dr
     // targetName-only row (wildcard change-data writes skip the write-seam
     // normalizer) that DISPLAYS a badge must be refundable+evictable by the
     // same ✕ — previously both raw te.target filters treated it as invisible
-    // and the click was a silent zero-delta no-op.
+    // and the click was a silent zero-delta no-op. ONE witness shape here;
+    // the full shape matrix is unit-owned by targetEffectsBucket.test.js.
     it('targetName-only row (no target key) refunds the cs entry and evicts the ledger', () => {
         const bandit = { name: 'Bandit 1', type: 'monster', maxHp: 4, currentHp: 3 };
         cs.creatures = [bandit];
@@ -173,28 +165,6 @@ describe('manualEndHpMaxReduce — W22=A manual GM cure of the class-5 HP-max dr
         expect(storage.set).toHaveBeenCalledWith('combatSummary', cs, CAMPAIGN);
         // Sole ledger evicted → drain-to-evict, never the `[]` ghost bucket.
         expect(writes('campaign', 'targetEffects')).toEqual([]);
-        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
-    });
-
-    it('targetName-only PC row writes the refund pair under the resolved subject, not undefined', () => {
-        const hero = { name: 'hero', type: 'player', maxHp: 20, currentHp: 8 };
-        cs.creatures = [hero];
-        effects = [{ effect: 'hp_max_reduce', targetName: 'hero', source: 'QA', baseMax: 30, reduced: 10, max: 20 }];
-
-        expect(manualEndHpMaxReduce(CAMPAIGN, 'hero')).toBe(true);
-        expect(hero).toMatchObject({ maxHp: 30, currentHp: 8 });
-        expect(writes('hero', 'hitPoints')).toEqual([['hero', 'hitPoints', 30, CAMPAIGN]]);
-        expect(writes('hero', 'hpMaxReduction')).toEqual([['hero', 'hpMaxReduction', 0, CAMPAIGN]]);
-        expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
-    });
-
-    it('array-target row (first entry is the subject) refunds and evicts like its scalar twin', () => {
-        const bandit = { name: 'Bandit 1', type: 'monster', maxHp: 4, currentHp: 4 };
-        cs.creatures = [bandit];
-        effects = [{ effect: 'hp_max_reduce', target: ['Bandit 1'], source: 'QA', baseMax: 11 }];
-
-        expect(manualEndHpMaxReduce(CAMPAIGN, 'Bandit 1')).toBe(true);
-        expect(bandit).toMatchObject({ maxHp: 11 });
         expect(deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);
     });
 });

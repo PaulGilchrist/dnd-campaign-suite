@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useTravelToolSync from './useTravelToolSync.js';
@@ -6,12 +6,13 @@ import { TOOL_TRAVEL, TOOL_NONE, TOOL_PAINT } from '../../../config/outdoorConfi
 
 // This file owns the LEGACY no-lane seam (campaignName empty ⇒ the shared-trip
 // authority is never consulted): the mount guard, the activation/weather lane,
-// the no-lane cancel + toggle-mirror laws, and the two resume gates
+// the tool-switch cancel law, the toggle-mirror law, and the two resume gates
 // (hasLoadedTrip / mounted-live). Sibling owners: useTravelToolSync.shared-trip
-// .test.js and .mount-window.test.js own the wired-lane authority (foreign
-// adopt/hold, UNKNOWN-authority adopt); .parity.test.js owns the committed
-// travelPanelOpen face, including the arrival auto-unpress that force-toggles
-// the tool to TOOL_NONE and the single-press re-entry it arms.
+// .test.js owns the wired-lane authority (foreign adopt/hold) AND the no-lane
+// external-start cancel contrast; .mount-window.test.js owns the UNKNOWN-
+// authority sightings; .parity.test.js owns the committed travelPanelOpen
+// face, including the arrival auto-unpress that force-toggles the tool to
+// TOOL_NONE and the single-press re-entry it arms.
 //
 // Source contract (useTravelToolSync.js): one effect with three top-level
 // branches after a mount guard, keyed ONLY on tool === TOOL_TRAVEL,
@@ -20,10 +21,12 @@ import { TOOL_TRAVEL, TOOL_NONE, TOOL_PAINT } from '../../../config/outdoorConfi
 // identities and other travelMode values are indistinguishable to the source,
 // so each branch is pinned once instead of per-permutation.
 describe('useTravelToolSync — no-lane travel<->tool sync seam', () => {
-    // Mirrors useTravelManagement: isTravelActive is derived from travelMode.
-    const createTravelMgmt = (travelMode = 'inactive', isTravelActive = travelMode !== 'inactive') => ({
+    // Mirrors useTravelManagement: isTravelActive is DERIVED from travelMode
+    // (travelMode !== 'inactive') — the two are one concept, never independent,
+    // so the fixture derives it instead of allowing contradictory combinations.
+    const createTravelMgmt = (travelMode = 'inactive') => ({
         travelMode,
-        isTravelActive,
+        isTravelActive: travelMode !== 'inactive',
         startPlanning: vi.fn(),
         cancelTravel: vi.fn(),
     });
@@ -129,14 +132,14 @@ describe('useTravelToolSync — no-lane travel<->tool sync seam', () => {
         noCalls(travelMgmt, handleGenerateWeather, setTool);
     });
 
+    // Cancel keys on isTravelActive (derived from travelMode): a live trip
+    // cancelled on the tool switch; an inactive trip untouched.
     it.each`
-        travelMode    | isTravelActive | expectedCancelCalls | expectedTo
-        ${'active'}   | ${true}        | ${1}                | ${'cancels running travel'}
-        ${'inactive'} | ${false}       | ${0}                | ${'does nothing when travel is inactive'}
-        ${'active'}   | ${false}       | ${0}                | ${'does not cancel on travelMode alone'}
-        ${'inactive'} | ${true}        | ${1}                | ${'cancels on isTravelActive alone'}
-    `('switching travel -> paint $expectedTo ($travelMode/$isTravelActive)', ({ travelMode, isTravelActive, expectedCancelCalls }) => {
-        const travelMgmt = createTravelMgmt(travelMode, isTravelActive);
+        travelMode | expectedCancelCalls
+        ${'active'}   | ${1}
+        ${'inactive'} | ${0}
+    `('switching travel -> paint cancels $expectedCancelCalls time(s) ($travelMode)', ({ travelMode, expectedCancelCalls }) => {
+        const travelMgmt = createTravelMgmt(travelMode);
         const handleGenerateWeather = vi.fn();
         const setTool = vi.fn();
 
@@ -202,26 +205,5 @@ describe('useTravelToolSync — no-lane travel<->tool sync seam', () => {
         rerender({ tool: TOOL_TRAVEL, travelMgmt: adopted });
         rerender({ tool: TOOL_PAINT, travelMgmt: adopted });
         expect(adopted.cancelTravel).toHaveBeenCalledTimes(1);
-    });
-
-    it('cancels externally-started travel when a non-travel tool is selected (no-lane legacy contract)', () => {
-        // The cancel branch triggered by travelMgmt identity (SSE-driven
-        // travel start) rather than a tool switch. Wired-lane counterparts
-        // (confirmed-inactive still cancels; UNKNOWN adopts) are pinned in
-        // useTravelToolSync.mount-window.test.js.
-        const initialTravelMgmt = createTravelMgmt('inactive');
-        const handleGenerateWeather = vi.fn();
-        const setTool = vi.fn();
-
-        const { rerender } = renderSync({ tool: TOOL_PAINT, travelMgmt: initialTravelMgmt, handleGenerateWeather, setTool });
-
-        const startedTravelMgmt = createTravelMgmt('planning');
-        rerender({ travelMgmt: startedTravelMgmt });
-
-        expect(startedTravelMgmt.cancelTravel).toHaveBeenCalledTimes(1);
-        expect(startedTravelMgmt.startPlanning).not.toHaveBeenCalled();
-        expect(initialTravelMgmt.cancelTravel).not.toHaveBeenCalled();
-        expect(handleGenerateWeather).not.toHaveBeenCalled();
-        expect(setTool).not.toHaveBeenCalled();
     });
 });

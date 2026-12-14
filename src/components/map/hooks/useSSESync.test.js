@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Lane: useSSESync = the map's handleSSEEvent input->output contract, bytes pinned here
 // (key filter + campaign/map retarget, field dispatch, the present-lands merge law
 // with per-field coercion, guarded echo suppression, foreign-row skip).
@@ -17,10 +17,10 @@
 // parameterized law blocks — key filter + positive control (1), falsy-boundary and
 // dispatch-all field landing (1 it.each), present-lands merge law incl. absent-
 // preserves and unrelated-key survival (1 it.each), items/pois conditional lanes,
-// lastKnownMode strict boolean, foreign wall-row skip, echo suppression, key
-// retarget. "Exposes exactly {handleSSEEvent}" shape test removed — every block
-// here already calls result.current.handleSSEEvent, so a changed return contract
-// fails the whole file, not a tautology.
+// lastKnownMode/lighting strict-boolean flags (1 it.each), foreign wall-row skip,
+// echo suppression, key retarget. "Exposes exactly {handleSSEEvent}" shape test
+// removed — every block here already calls result.current.handleSSEEvent, so a
+// changed return contract fails the whole file, not a tautology.
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import useSSESync from './useSSESync.js';
@@ -95,8 +95,15 @@ describe('useSSESync', () => {
                 placedItems: [{ id: 'item1', x: 1, y: 2 }],
                 revealed: ['r1'],
             },
+            // The only case carrying merge fields: one event lands players/
+            // walls/revealed together with their coercions over an empty prev.
+            merged: {
+                players: [{ id: 'p1' }],
+                walls: new Set(['w1']),
+                revealed: ['r1'],
+            },
         },
-    ])('$title', ({ data }) => {
+    ])('$title', ({ data, merged }) => {
         const { args, result } = renderSync();
         act(() => { result.current.handleSSEEvent(mapEvent(data)); });
         for (const [field, setter] of [['gridSize', 'setGridSize'], ['placedItems', 'setPlacedItems']]) {
@@ -107,15 +114,13 @@ describe('useSSESync', () => {
                 expect(args[setter]).not.toHaveBeenCalled();
             }
         }
+        // Every accepted event feeds the guarded setMapData merge sink exactly
+        // once; the sink's field-content law is pinned by the merge-law test.
         expect(args.setMapData).toHaveBeenCalledTimes(1);
-        // The merge sink lands the snapshot's players/walls/revealed with their
-        // coercions (players cloned, walls Set-ified) over an empty prev.
-        expect(args.setMapData.mock.calls[0][0]({ players: [], walls: new Set(), revealed: [] }))
-            .toEqual({
-                players: data.players ?? [],
-                walls: new Set(data.walls ?? []),
-                revealed: data.revealed ?? [],
-            });
+        if (merged) {
+            expect(args.setMapData.mock.calls[0][0]({ players: [], walls: new Set(), revealed: [] }))
+                .toEqual(merged);
+        }
     });
 
     it('merges the snapshot with the present-lands, absent-preserves law', () => {
@@ -214,52 +219,37 @@ describe('useSSESync', () => {
             .toEqual({ players: [], walls: new Set(), revealed: [] });
     });
 
-    it('lands a present lastKnownMode flag (strict boolean); absence preserves the prev rule', () => {
-        const { args, result } = renderSync();
-        const prev = { players: [], walls: new Set(), revealed: [], lastKnownMode: true };
+    // GM-authored boolean document flags — the last-known-position mode
+    // (roadmap Item 7) and the Torchlight dynamic lighting veil
+    // (bug-veil-toggles-poison-map-doc-save-lane: a flag left out of this seam
+    // keeps a stale value in the mounted tab's mapData, which its next
+    // autosave PUT writes back over the GM's press — the items/pois stomp
+    // class — and the veil never reaches that tab live). One law, both flags:
+    // present lands normalized to a strict boolean; absence preserves the
+    // client's current rule and a flag-less document never grows a phantom key.
+    it.each(['lastKnownMode', 'lighting'])(
+        'lands a present %s flag (strict boolean); absence preserves the prev rule',
+        (flag) => {
+            const { args, result } = renderSync();
+            const prev = { players: [], walls: new Set(), revealed: [], [flag]: true };
 
-        act(() => { result.current.handleSSEEvent(mapEvent({ lastKnownMode: false })); });
-        expect(args.setMapData.mock.calls[0][0](prev).lastKnownMode).toBe(false);
+            act(() => { result.current.handleSSEEvent(mapEvent({ [flag]: false })); });
+            expect(args.setMapData.mock.calls[0][0](prev)[flag]).toBe(false);
 
-        // Non-boolean document bytes normalize to a strict boolean.
-        act(() => { result.current.handleSSEEvent(mapEvent({ lastKnownMode: 1 })); });
-        expect(args.setMapData.mock.calls[1][0](prev).lastKnownMode).toBe(true);
+            // Non-boolean document bytes normalize to a strict boolean.
+            act(() => { result.current.handleSSEEvent(mapEvent({ [flag]: 1 })); });
+            expect(args.setMapData.mock.calls[1][0](prev)[flag]).toBe(true);
 
-        // Snapshot without the key (e.g. an outdoor doc or a pre-toggle-era
-        // broadcast) → the client keeps its current rule untouched, and a
-        // flag-less document never grows a phantom lastKnownMode key (false is
-        // not undefined, so toEqual here would catch an emitted flag).
-        act(() => { result.current.handleSSEEvent(mapEvent({ gridSize: 5 })); });
-        expect(args.setMapData.mock.calls[2][0](prev)).toEqual(prev);
-        act(() => { result.current.handleSSEEvent(mapEvent({ gridSize: 6 })); });
-        expect(args.setMapData.mock.calls[3][0]({ players: [], walls: new Set(), revealed: [] }))
-            .toEqual({ players: [], walls: new Set(), revealed: [] });
-    });
-
-    // bug-veil-toggles-poison-map-doc-save-lane: the Torchlight document flag
-    // must adopt on the map-data echo exactly like lastKnownMode. Left out of
-    // this seam, a mounted tab kept a stale `lighting` in its mapData — so the
-    // veil never appeared live AND the tab's next autosave PUT wrote the stale
-    // value back over the GM's press (the items/pois stomp class).
-    it('lands a present lighting flag (strict boolean); absence preserves the prev rule', () => {
-        const { args, result } = renderSync();
-        const prev = { players: [], walls: new Set(), revealed: [], lighting: true };
-
-        act(() => { result.current.handleSSEEvent(mapEvent({ lighting: false })); });
-        expect(args.setMapData.mock.calls[0][0](prev).lighting).toBe(false);
-
-        // Non-boolean document bytes normalize to a strict boolean.
-        act(() => { result.current.handleSSEEvent(mapEvent({ lighting: 1 })); });
-        expect(args.setMapData.mock.calls[1][0](prev).lighting).toBe(true);
-
-        // Snapshot without the key → prev rule survives untouched, and a
-        // flag-less document never grows a phantom lighting key.
-        act(() => { result.current.handleSSEEvent(mapEvent({ gridSize: 5 })); });
-        expect(args.setMapData.mock.calls[2][0](prev)).toEqual(prev);
-        act(() => { result.current.handleSSEEvent(mapEvent({ gridSize: 6 })); });
-        expect(args.setMapData.mock.calls[3][0]({ players: [], walls: new Set(), revealed: [] }))
-            .toEqual({ players: [], walls: new Set(), revealed: [] });
-    });
+            // Snapshot without the key (e.g. a pre-toggle-era broadcast) → the
+            // client keeps its current rule untouched; false is not undefined,
+            // so toEqual here would catch a phantom emitted flag.
+            act(() => { result.current.handleSSEEvent(mapEvent({ gridSize: 5 })); });
+            expect(args.setMapData.mock.calls[2][0](prev)).toEqual(prev);
+            act(() => { result.current.handleSSEEvent(mapEvent({ gridSize: 6 })); });
+            expect(args.setMapData.mock.calls[3][0]({ players: [], walls: new Set(), revealed: [] }))
+                .toEqual({ players: [], walls: new Set(), revealed: [] });
+        }
+    );
 
     // bug-map-walls-unvalidated-nonstring-row-bricks-map-view: the echo seam
     // is the twin of the useMapLoader load seam — a snapshot carrying foreign

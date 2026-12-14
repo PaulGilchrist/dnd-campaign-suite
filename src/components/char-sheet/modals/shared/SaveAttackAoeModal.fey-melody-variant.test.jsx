@@ -1,22 +1,25 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // MA-1436: Fey Melody variant picker — the GM-chosen variant threaded via the
 // saveVariant prop drives per-variant outcomes on the emanation picker:
-// Charming fail = charmed+incapacitated + ONE rounds:10 §37 clock + ZERO
-// damage (dc_success none, no formula); Frightening fail = full 2d6+3 Psychic
-// + frightened only + clock. The saved-target face of both variants (nothing
-// granted / HALF damage, clock inert via the success short-circuit) rides the
-// mixed-confirm Bandit 2 leg inside each test. The chooserless-row guardrail
-// (saveVariant falsy → condition granted, NO clock) is pinned by the sibling
-// SaveAttackAoeModal.kraken-toxic-ink.test.jsx (MA-1058 harness mirrored
-// here).
-// Q3 LADDER (2026-11-29, owner ruling — AGENTS.md 'Duration policy'): the
-// emitted marker is sweepClassForRounds(variant.rounds) — rounds:10 = 1
-// minute ⇒ until:'combat'. The pre-ladder 'no until marker' pins are
-// RETIRED: both clock pins now demand the exact {rounds:10, until:'combat'}
-// bytes, and the whichever-first legs below drive the PRODUCED stamp through
-// the REAL expirationQueue seam table (drains at newCombat/shortRest/
-// longRest; count matures at EXACTLY appliedRound+10 — the earlier seam
-// wins).
+// Charming fail = charmed+incapacitated + ONE rounds:10 clock + ZERO damage
+// (dc_success none, no formula); Frightening fail = full Psychic damage +
+// frightened ONLY + clock. The saved-target face of both variants (nothing
+// granted / HALF damage) rides the mixed-confirm Bandit 2 leg inside each
+// test. Coverage split (do NOT re-grow here):
+//   • chooserless-row guardrail (saveVariant falsy → conditions granted, NO
+//     clock) — SaveAttackAoeModal.kraken-toxic-ink.test.jsx (MA-1058 canon);
+//   • loud-throw on absent/non-finite rounds + sub-minute rounds:2 face —
+//     SaveAttackAoeModal.save-variant-clock.test.jsx;
+//   • disk byte locks (DC/formula/range; the charming rounds:10 stamp) —
+//     MonsterCardHelpers.save-variant-chooser.test.js +
+//     MonsterCardModal.save-variant-stamp.test.js;
+//   • the emitted {rounds:10, until:'combat'} stamp's queue behaviour —
+//     expirationQueue.test.js (ladder classifier, seam-drain matrix, maturity
+//     at exactly appliedRound+expiryRounds for EVERY class) and
+//     addExpiration.ba001-single-write.test.js (byte-exact producer→armed
+//     mapping incl. the until marker). The retired Q3 whichever-first /
+//     sweep-early legs were pure compositions of those proofs riding bytes
+//     the two tests below already pin exactly (trim 2026-12-13).
 import { render, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SaveAttackAoeModal from './SaveAttackAoeModal.jsx';
@@ -79,12 +82,15 @@ vi.mock('../../../../services/rules/combat/rangeCheck.js', () => ({
 }));
 vi.mock('../../../../services/rules/features/sleepService.js', () => ({ stageSleepTargets: vi.fn() }));
 
+// The modal derives the sweep marker via sweepClassForRounds(saveVariant.rounds)
+// (SaveAttackAoeModal.jsx:1000) — this mirror carries that derivation; the
+// exhaustive ladder proofs live in expirationQueue.test.js and the byte-exact
+// producer→armed mapping (incl. the until marker) in
+// addExpiration.ba001-single-write.test.js. sweepClassEarlyEndCopy stays on
+// the mock surface for the modal's transitive graph (postCastRiderHandler).
 const expirations = vi.hoisted(() => ({ current: [] }));
 vi.mock('../../../../services/rules/effects/expirationQueue.js', () => ({
   addExpiration: vi.fn((arg) => { expirations.current.push(arg); }),
-  // Mirror of the real universal-ladder classifier + copy (lane C); the
-  // exhaustive ladder proofs live in expirationQueue.test.js and the
-  // whichever-first legs below ride the REAL importActual seam table.
   sweepClassForRounds: (rounds) => {
     if (!Number.isFinite(rounds)) return undefined;
     if (rounds < 10) return undefined;
@@ -98,16 +104,6 @@ vi.mock('../../../../services/rules/effects/expirationQueue.js', () => ({
     if (until === 'longRest') return 'a long rest ends it earlier';
     return null;
   },
-}));
-
-// The whichever-first legs feed the PRODUCED stamp through the REAL
-// expirationQueue (vi.importActual); its clearExpirationEffects import goes
-// through this spy so the heavy ~45-handler consumer never loads
-// (saveProcessing.euphoria-breath pattern).
-const clearExpirationEffects = vi.hoisted(() => vi.fn());
-vi.mock('../../../../services/rules/effects/clearExpirationEffects.js', () => ({
-  clearExpirationEffects: (...args) => clearExpirationEffects(...args),
-  registerExpiryLegHandler: vi.fn(),
 }));
 
 const seenTargets = vi.hoisted(() => ({ current: [] }));
@@ -178,17 +174,10 @@ beforeEach(() => {
 });
 
 describe('MA-1436 Fey Melody variant picker', () => {
-  // Lane-1 (2026-11-29): the modal's `saveVariant.rounds ?? 10` lenient
-  // default was unreachable — these REAL disk variants stamp their own
-  // finite clocks, which the legs below now pass through unchanged (the
-  // absent-key loud-throw + Demogorgon rounds:2 legs live in
-  // SaveAttackAoeModal.save-variant-clock.test.jsx).
-  it('disk canaries: both Fey Melody variants stamp rounds:10 (no consumer fallback remains)', () => {
-    expect(byKey.charming.rounds).toBe(10);
-    expect(byKey.frightening.rounds).toBe(10);
-  });
-
-  it('Charming FAIL: charmed+incapacitated w/ meta + ONE rounds:10 clock carrying the Q3-ladder until:combat marker, ZERO damage; the saving target gets NOTHING', async () => {
+  // Both legs render the REAL disk variants, so the authored rounds:10 clock
+  // is pinned behaviorally here (exact clock bytes below) on top of the disk
+  // locks in the save-variant-stamp / save-variant-chooser siblings.
+  it('Charming FAIL: charmed+incapacitated w/ meta + ONE rounds:10 clock carrying the until:combat marker, ZERO damage; the saving target gets NOTHING', async () => {
     spyRandom([0.01, 0.01]);
     const { getByText } = renderVariant(byKey.charming);
     await confirmPicker(getByText);
@@ -199,11 +188,10 @@ describe('MA-1436 Fey Melody variant picker', () => {
 
     const clocks = clocksFor('Bandit 1');
     expect(clocks).toHaveLength(1);
-    // Q3 LADDER pin flip (owner ruling 2026-11-29, AGENTS.md 'Duration
-    // policy'): rounds:10 = 1 minute at 1 round = 6 seconds ⇒ class
-    // 'combat'. The pre-ladder 'no until marker' pin is RETIRED — finite
-    // count + marker, maturity OR sweep, whichever seam hits first
-    // (whichever-first legs at the foot of this lane).
+    // Q3 LADDER (owner ruling 2026-11-29, AGENTS.md 'Duration policy'):
+    // rounds:10 = 1 minute at 1 round = 6 seconds ⇒ class 'combat' — finite
+    // count + marker. The queue-side behaviour of this exact stamp (seam
+    // drains, maturity at appliedRound+10) is owned by expirationQueue.test.js.
     expect(clocks[0]).toEqual({
       attackerName: 'Satyr Revelmaster 1',
       targetName: 'Bandit 1',
@@ -221,8 +209,10 @@ describe('MA-1436 Fey Melody variant picker', () => {
     const logs = addEntry.mock.calls.map(c => c[1]);
     expect(logs.filter(e => e.rollType === 'save-damage' && (e.finalDamage ?? 0) > 0)).toHaveLength(0);
 
-    // Mixed-confirm: Bandit 2 saved (dc_success none) — nothing granted.
+    // Mixed-confirm: Bandit 2 saved (dc_success none) — NOTHING granted, not
+    // even orphaned meta (kraken-toxic-ink success-leg canon).
     expect(runtime.store['Bandit 2.activeConditions'] ?? null).toBeNull();
+    expect(runtime.store['Bandit 2.activeConditionMeta'] ?? null).toBeNull();
     expect(clocksFor('Bandit 2')).toHaveLength(0);
   });
 
@@ -239,64 +229,15 @@ describe('MA-1436 Fey Melody variant picker', () => {
 
     const clocks = clocksFor('Bandit 1');
     expect(clocks).toHaveLength(1);
-    // Q3 LADDER pin flip: the Frightening clock carries the same
-    // rounds:10 + until:'combat' exact bytes (see Charming leg).
     expect(clocks[0]).toMatchObject({ rounds: 10, until: 'combat' });
     expect(clocks[0].effects).toEqual([{ type: 'condition', condition: 'frightened' }]);
 
     // Mixed-confirm: Bandit 2 saved — HALF damage (5), no frightened, no clock.
+    // The damage call doubles as the adjudication proof for the success leg.
     expect(runtime.store['Bandit 2.activeConditions'] ?? null).toBeNull();
     expect(damageCallsFor('Bandit 2')).toEqual([
       [expect.anything(), 'Bandit 2', 5, ['Psychic'], expect.objectContaining({ attackerName: 'Satyr Revelmaster 1' })],
     ]);
     expect(clocksFor('Bandit 2')).toHaveLength(0);
-  });
-
-  // Q3 whichever-first legs (saveProcessing.euphoria-breath pattern): route
-  // the PRODUCED stamp through the REAL expirationQueue consumer. The
-  // marker drains at ALL THREE combat-class seams (SWEEP_CLASS_SEAMS.combat
-  // = newCombat/shortRest/longRest); the finite count matures at EXACTLY
-  // appliedRound+10 (getCurrentCombatRound() === 1) — whichever seam hits
-  // first wins (owner ruling 2026-11-29, AGENTS.md 'Duration policy').
-  it('Q3 real-table whichever-first leg: the emitted rounds:10+until:combat stamp drains at newCombat/shortRest/longRest seams and matures at EXACTLY appliedRound+10 when no seam hits first', async () => {
-    const queue = await vi.importActual('../../../../services/rules/effects/expirationQueue.js');
-    spyRandom([0.01, 0.01]);
-    const { getByText } = renderVariant(byKey.charming);
-    await confirmPicker(getByText);
-
-    const args = clocksFor('Bandit 1')[0];
-    expect(args).toMatchObject({ rounds: 10, until: 'combat' });
-    expect(queue.entryDrainsAtSweepSeam(args, 'newCombat')).toBe(true);
-    expect(queue.entryDrainsAtSweepSeam(args, 'shortRest')).toBe(true);
-    expect(queue.entryDrainsAtSweepSeam(args, 'longRest')).toBe(true);
-
-    queue.addExpiration(args);
-    const armed = runtime.store['Satyr Revelmaster 1.pendingExpirations'];
-    expect(armed).toHaveLength(1);
-    expect(armed[0]).toMatchObject({ target: 'Bandit 1', appliedRound: 1, expiryRounds: 10, until: 'combat', expireOnCreatureName: null });
-
-    expect(queue.processExpirationList(armed, 10, 'Satyr Revelmaster 1', 'test-campaign', 'Bandit 1'))
-      .toEqual({ processed: armed, expiredCount: 0, changed: false });
-    expect(clearExpirationEffects).not.toHaveBeenCalled();
-
-    const result = queue.processExpirationList(armed, 11, 'Satyr Revelmaster 1', 'test-campaign', 'Bandit 1');
-    expect(result).toMatchObject({ expiredCount: 1, changed: true });
-    expect(result.processed).toEqual([]);
-    expect(clearExpirationEffects).toHaveBeenCalledTimes(1);
-    expect(clearExpirationEffects).toHaveBeenCalledWith(args.effects, 'Bandit 1', 'Satyr Revelmaster 1', 'test-campaign', armed[0]);
-  });
-
-  it('Q3 sweep-early leg: a new initiative roll drains the same stamp BEFORE its 10-round count matures', async () => {
-    const queue = await vi.importActual('../../../../services/rules/effects/expirationQueue.js');
-    spyRandom([0.01, 0.01]);
-    const { getByText } = renderVariant(byKey.frightening);
-    await confirmPicker(getByText);
-
-    const args = clocksFor('Bandit 1')[0];
-    queue.addExpiration(args);
-    expect(queue.sweepCombatScopedExpirations({ campaignName: 'test-campaign', ownerName: 'Satyr Revelmaster 1', seam: 'newCombat' })).toBe(1);
-    expect(runtime.store['Satyr Revelmaster 1.pendingExpirations']).toEqual([]);
-    expect(clearExpirationEffects).toHaveBeenCalledTimes(1);
-    expect(clearExpirationEffects).toHaveBeenCalledWith(args.effects, 'Bandit 1', 'Satyr Revelmaster 1', 'test-campaign', expect.objectContaining({ expiryRounds: 10, until: 'combat' }));
   });
 });

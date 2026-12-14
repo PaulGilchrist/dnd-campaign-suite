@@ -1,11 +1,15 @@
-// @maintained-by-ai 2026-11-30
+// @maintained-by-ai 2026-12-13
 /**
- * Improvement 2026-11-30 run C — Pact Magic effective-cast popup copy.
+ * Pact Magic effective-cast popup copy — maintained 2026-12-13, trimmed from
+ * 10 to 7 tests (generic rung-copy family and silent-null family
+ * consolidated; every source branch in pactMagicCastCopy.js still pinned).
+ *
  * The warlock spell-detail popup must disclose the slot level a ladder spell
  * ACTUALLY resolves at (Armor of Agathys for a lv5-slot warlock → 25 temp HP),
  * derived from the spell row's own damage_at_slot_level ladder.
  * Disk anchor read BY-name like the CreatureTargetPopups.animal-shapes-copy
  * precedent — the copy template quotes the row's Cold damage type.
+ * (Component-side gating lives in SpellDetailPopup.pactMagicNotice.test.jsx.)
  */
 import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -44,9 +48,20 @@ describe('pactMagicCastCopy — warlock effective-cast popup line', () => {
     expect(copy).not.toMatch(/\b5 temporary\b/);
   });
 
-  it('generic ladder spell: discloses the resolved rung against the base-level value', () => {
-    expect(getPactMagicEffectiveCastCopy(LADDER_SPELL(), 5))
-      .toBe('Cast at slot level 5: 25 instead of the base level-1 5.');
+  it('generic ladder: the resolved rung is disclosed verbatim — exact rung, highest-below fallback, dice formulas', () => {
+    const cases = [
+      ['exact rung', LADDER_SPELL(), 5,
+        'Cast at slot level 5: 25 instead of the base level-1 5.'],
+      // Ladder has 1/2/5 — level 4 resolves from the level-2 rung.
+      ['highest-below fallback', LADDER_SPELL(), 4,
+        'Cast at slot level 4: 10 instead of the base level-1 5.'],
+      ['dice formulas pass through (no numeric coercion)',
+        LADDER_SPELL({ damage: { damage_at_slot_level: { '1': '3d6+1', '3': '5d6+1' } } }), 3,
+        'Cast at slot level 3: 5d6+1 instead of the base level-1 3d6+1.'],
+    ];
+    for (const [label, spell, slot, expected] of cases) {
+      expect(getPactMagicEffectiveCastCopy(spell, slot), label).toBe(expected);
+    }
   });
 
   it('base-level rung missing: discloses the resolved rung alone (Summon Undead face)', () => {
@@ -79,31 +94,24 @@ describe('pactMagicCastCopy — warlock effective-cast popup line', () => {
     expect(getPactMagicEffectiveCastCopy(hex2024Like, 5)).toBeNull();
   });
 
-  it('dice-formula ladders pass through verbatim (no numeric coercion)', () => {
-    const spell = LADDER_SPELL({
-      damage: { damage_at_slot_level: { '1': '3d6+1', '3': '5d6+1' } },
-    });
-    expect(getPactMagicEffectiveCastCopy(spell, 3))
-      .toBe('Cast at slot level 3: 5d6+1 instead of the base level-1 3d6+1.');
-  });
-
-  it('highest-below fallback: an unauthored rung resolves to the highest level at or below it', () => {
-    // Ladder has 1/2/5 — level 4 resolves from the level-2 rung.
-    expect(getPactMagicEffectiveCastCopy(LADDER_SPELL(), 4))
-      .toBe('Cast at slot level 4: 10 instead of the base level-1 5.');
-  });
-
-  it('no disclosure when there is nothing escalated: equal/lower level, cantrip, missing spell', () => {
-    expect(getPactMagicEffectiveCastCopy(LADDER_SPELL(), 1)).toBeNull();
-    expect(getPactMagicEffectiveCastCopy(LADDER_SPELL({ level: 5 }), 2)).toBeNull();
-    expect(getPactMagicEffectiveCastCopy(LADDER_SPELL({ level: 0 }), 5)).toBeNull();
-    expect(getPactMagicEffectiveCastCopy(null, 5)).toBeNull();
-    expect(getPactMagicEffectiveCastCopy(LADDER_SPELL(), null)).toBeNull();
-  });
-
-  it('non-ladder spells stay silent — a higher-slot payment does not scale them', () => {
-    const flat = { name: 'Magic Missile', level: 1, damage: {} };
-    expect(getPactMagicEffectiveCastCopy(flat, 5)).toBeNull();
+  it('silent null whenever there is nothing to disclose — gate, invalid input, or ladder shape', () => {
+    const cases = [
+      ['slot equals base level', LADDER_SPELL(), 1],
+      ['slot below base level', LADDER_SPELL({ level: 5 }), 2],
+      ['cantrip', LADDER_SPELL({ level: 0 }), 5],
+      ['missing spell', null, 5],
+      // undefined hits the Number.isFinite guard (NaN); null coerces to 0 and
+      // falls out of the escalation comparison — both must stay silent.
+      ['undefined slot level', LADDER_SPELL(), undefined],
+      ['null slot level', LADDER_SPELL(), null],
+      // No slot ladder at all: paid from a higher slot, it still resolves at
+      // base level — nothing to disclose (also the summon-HP-ladder face that
+      // passes the component gate with no slot ladder).
+      ['no slot ladder (flat damage)', { name: 'Magic Missile', level: 1, damage: {} }, 5],
+    ];
+    for (const [label, spell, slot] of cases) {
+      expect(getPactMagicEffectiveCastCopy(spell, slot), label).toBeNull();
+    }
   });
 
   it('unresolvable effective rung: LOUD console.error and no copy (MA-1215: never fabricate)', () => {

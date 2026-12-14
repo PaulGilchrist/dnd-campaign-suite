@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // ─── Lane: Map container composite event-handler ROUTING (dispatch bytes) ───
 // OWNED here: Map.jsx's SVG + toolbar dispatchers. Click tool button →
 // active-tool byte → EXACTLY ONE tool handler receives the pointerdown with
@@ -26,21 +26,15 @@
 //   ItemsPanel + SpellOverlayControls palette contents → their own tests
 //     (this file owns only the container's open/close + variant selection)
 //
-// Old→new (this pass): 16 blocks / 15 cases → 12 blocks / 17 cases.
-//   'ruler mode on rides ruler bytes' + 'Spell arms sphere/disarms null'
-//     → folded into the pointerdown matrix as parameterized rows (ruler-armed
-//     back-stop suppression legs stay owned by Map.tool-interlock; spell
-//     double-click disarm dispatch is owned by MapToolbar unit census).
-//   'Ruler toggle on resets and clears spell' trimmed to the OFF direction
-//     only — the ON-direction setRulerMode(true)+resetRuler-once +
-//     wand-clears bytes are verbatim in Map.tool-interlock face (b).
-//   last-known player-ghost + GM-never-ghosts tests CUT → Map.ghost-flip
-//     .test.jsx drives the identical mapData.lastKnownMode → token-layer
-//     bytes through the real loader/fog/hook composition (stronger); the GM
-//     press → setMapData updater seam stays owned here.
-//   Three duplicated describe-level beforeEach resets → one root-level reset
-//     (kills cross-describe state leaks, e.g. dragging set by the stale-echo
-//     test bled into later describes before).
+// Old→new (this pass): 14 blocks / 19 cases → 13 blocks / 19 cases.
+//   The two mid-stroke pointerleave flush tests (wall-painting leg +
+//     token-drag leg — same OR-gate, same flush-once output) → ONE
+//     parameterized law with two witness rows; the stale "idle leave does
+//     not" tail of the drag title duplicated the idle-leave test above it.
+//   Ruler-toggle-off: pinned ONE dispatch per press (count) alongside the
+//     false byte — the disarm twin of the MapToolbar unit census idiom.
+//   Selection-preview absence pin: toBeNull (was toFalsy — same verdict,
+//     exact intent).
 
 import { render, fireEvent, act, screen, createEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -501,23 +495,23 @@ describe('Map container - tool routing on pointerdown', () => {
         expect(handlers.rulerPointerUp).not.toHaveBeenCalled();
     });
 
-    it('mid-stroke pointerleave (capture-loss fallback) flushes exactly once before ending the gestures', async () => {
-        // The leave lane stays the commit seam for a gesture that is STILL live
-        // when the pointer leaves the canvas — flush once, then hand the
-        // gesture hooks their leave/up calls.
-        mockState.painting = { gridX: 1, gridY: 2 };
+    // The leave lane stays the commit seam for a gesture that is STILL live
+    // when the pointer leaves the canvas — flush once, then hand the gesture
+    // hooks their leave/up calls. Two witness legs of the same OR-gate: the
+    // wall-painting stroke and the token drag (the drag leg is the Item-6
+    // commit seam — its up-leg skips the flush, see the token-drag row above,
+    // so the leave flush is the only seam that can commit a drag-ended-
+    // outside-canvas stroke at gesture time).
+    it.each([
+        { label: 'wall-painting stroke', stroke: { painting: { gridX: 1, gridY: 2 } } },
+        { label: 'token drag', stroke: { dragging: { playerId: 'p1', pointerId: 1 } } },
+    ])('mid-stroke pointerleave with a live $label flushes exactly once', async ({ stroke }) => {
+        Object.assign(mockState, stroke);
         const { container } = await act(async () => renderMap());
         fireEvent.pointerLeave(container.querySelector('svg'));
 
         expect(handlers.flushSave).toHaveBeenCalledTimes(1);
         expect(handlers.gridPointerLeave).toHaveBeenCalledTimes(1);
-    });
-
-    it('pointerleave with a live token drag flushes once (gesture-commit seam), idle leave does not', async () => {
-        mockState.dragging = { playerId: 'p1', pointerId: 1 };
-        const { container } = await act(async () => renderMap());
-        fireEvent.pointerLeave(container.querySelector('svg'));
-        expect(handlers.flushSave).toHaveBeenCalledTimes(1);
     });
 
     it('suppresses native context menu and drag-over defaults and routes drop to useMapDrops', async () => {
@@ -563,6 +557,7 @@ describe('Map container - toolbar routing', () => {
         await act(async () => renderMap());
 
         fireEvent.click(screen.getByRole('button', { name: /ruler/i }));
+        expect(handlers.setRulerMode).toHaveBeenCalledTimes(1);
         expect(handlers.setRulerMode).toHaveBeenCalledWith(false);
         expect(handlers.resetRuler).not.toHaveBeenCalled();
     });
@@ -598,7 +593,7 @@ describe('Map container - selection preview bytes', () => {
         // Honest zero: rect data present but the selectStart flag is off
         mockState.selectionRect = { minX: 2, maxX: 4, minY: 3, maxY: 5 };
         const { container, rerender } = await act(async () => renderMap());
-        expect(container.querySelector('rect.selection-preview')).toBeFalsy();
+        expect(container.querySelector('rect.selection-preview')).toBeNull();
 
         mockState.selectStart.current = { gridX: 2, gridY: 3 };
         rerender(<Map campaignName="test-campaign" characters={[]} isLocalhost

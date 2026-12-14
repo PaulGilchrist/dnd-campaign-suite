@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // EncounterBuilder lane: interactions NOT owned by sibling files.
 // Owned elsewhere (do NOT duplicate here):
 //   - panel-interactions.test.jsx  — checkbox toggle, qty +/-, remove, clear all,
@@ -11,11 +11,10 @@
 //     @#406, description editing by PreviewToggle.test.jsx)
 //   - load-encounter.test.jsx      — handleLoadEncounter resolution + XP reconcile
 //   - reset-encounter.test.jsx     — handleReset
-//   - uncovered-handlers.test.jsx  — delete/rename builder dispatch passthrough at
-//     the management-hook seam, UNCONFIRMED since fix#410 (renames never confirmed;
-//     the real delete confirm lives in the leaf — single-confirm count owned by
-//     delete-confirmation.test.jsx, rename reachability/service bytes by
-//     EncounterModal.rename-flow.test.jsx)
+//   - delete-confirmation.test.jsx / EncounterModal.rename-flow.test.jsx — delete
+//     single-confirm count and rename reachability/service bytes (the retired
+//     uncovered-handlers.test.jsx passthrough claims were UNCONFIRMED since fix#410;
+//     the real behaviors live in these leaves)
 //   - EncounterMonsterTable.test.jsx / EncounterFilterPanel.test.jsx — child-level
 //     header onSort calls and panel player-callback calls (no builder state wiring)
 // This file uniquely covers:
@@ -127,7 +126,8 @@ beforeEach(() => {
   manageSpies.saveEncounter = vi.fn(async () => {});
   manageSpies.updateEncounter = vi.fn(async () => {});
   addMonstersToInitiative.mockClear();
-  addEntry.mockClear();  // Deterministic filter persistence across tests (localStorage is mocked in setup.js).
+  addEntry.mockClear();
+  // Deterministic filter persistence across tests (localStorage is mocked in setup.js).
   localStorage.removeItem('encounterFilter-2024');
 });
 
@@ -262,7 +262,8 @@ describe('EncounterBuilder - additional interactions', () => {
       expect(screen.getByRole('heading', { level: 2, name: /Crag Mole Lair/ })).toBeInTheDocument();
     });
     expect(screen.queryByLabelText('Encounter Name')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Update' })).toHaveTextContent('Update');
+    // The accessible-name query IS the text check — button flipped Save → Update.
+    expect(screen.getByRole('button', { name: 'Update' })).toBeInTheDocument();
 
     // Edit-in-place: second save updates directly — no modal, no new saveEncounter —
     // the update lane gates the PUT behind a native overwrite confirm (its

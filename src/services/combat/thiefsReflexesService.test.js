@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // LANE: Thief's Reflexes (2024 Thief master's option, public/data/2024/classes.json)
 // SECOND-TURN GRANT service. This file owns the ONLY real implementation coverage:
 // every consumer lane (createCreatureHandlers, initiativeProcessing, Initiative,
@@ -169,6 +169,8 @@ describe("Thief's Reflexes second-turn service", () => {
     expect(h.values.get(HOLDER)).toBe(0);
   });
 
+  // Every rejection cause in one table: a declined grant NEVER pushes an entry
+  // (a grant always pushes exactly one), never spends, never logs.
   it.each([
     ['round 2+ (first-round-only law)', () => ({ cs: makeSummary(2), characters: makeCharacters(), name: HOLDER })],
     ['extra_action without firstRoundOnly (Action Surge-style)', () => ({
@@ -190,26 +192,24 @@ describe("Thief's Reflexes second-turn service", () => {
       cs.creatures.push(twin('8'));
       return { cs, characters: makeCharacters(), name: TWIN_NAME };
     }],
+    ...[[''], [null], ['abc']].map(([initiative]) => [
+      `holder initiative ${JSON.stringify(initiative)} is not a number`,
+      () => {
+        const cs = makeSummary();
+        cs.creatures.find(c => c.name === HOLDER).initiative = initiative;
+        return { cs, characters: makeCharacters(), name: HOLDER };
+      },
+    ]),
   ])('never grants for %s', (_label, setup) => {
     const { cs, characters, name } = setup();
     const before = cs.creatures.length;
     expect(maybeGrantThiefsReflexesSecondTurn(cs, name, campaignName, characters)).toBe(false);
-    expect(cs.creatures.length).toBe(before); // a grant always pushes one entry
-    expect(cs.creatures.some(c => c.name.endsWith(' (Second Turn) (Second Turn)'))).toBe(false);
+    expect(cs.creatures.length).toBe(before);
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(h.logs).toHaveLength(0);
   });
 
-  it.each([[''], [null], ['abc']])('rejects holder initiative %s (no entry, no spend)', (initiative) => {
-    const cs = makeSummary();
-    cs.creatures.find(c => c.name === HOLDER).initiative = initiative;
-    expect(maybeGrantThiefsReflexesSecondTurn(cs, HOLDER, campaignName, makeCharacters())).toBe(false);
-    expect(cs.creatures.some(c => c.secondTurn)).toBe(false);
-    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(h.logs).toHaveLength(0);
-  });
-
-  it('is idempotent, and re-syncs the existing twin when the holder initiative moves', () => {
+  it('is idempotent, re-syncs the twin on holder moves and voids stale arrival keys', () => {
     const cs = makeSummary();
     const characters = makeCharacters();
     expect(maybeGrantThiefsReflexesSecondTurn(cs, HOLDER, campaignName, characters)).toBe(true);
@@ -218,11 +218,18 @@ describe("Thief's Reflexes second-turn service", () => {
 
     // Same initiative: no re-grant, no re-spend.
     expect(maybeGrantThiefsReflexesSecondTurn(cs, HOLDER, campaignName, characters)).toBe(false);
-    // Holder moves to 20 -> twin follows to 10, list re-sorted, still one twin, no spend, no log.
+    // Stale-key seam law (ruling 2026-12-09): a resync re-write is not a rejoin
+    // landing — a leftover `initiativeArrival` from an earlier anchored rejoin
+    // must not silently bend a later tie.
+    const twinRow = cs.creatures.find(c => c.name === TWIN_NAME);
+    twinRow.initiativeArrival = 3;
+    // Holder moves to 20 -> twin follows to 10, list re-sorted, still one twin,
+    // arrival key voided, no spend, no log.
     cs.creatures.find(c => c.name === HOLDER).initiative = '20';
     expect(maybeGrantThiefsReflexesSecondTurn(cs, HOLDER, campaignName, characters)).toBe(false);
     expect(cs.creatures.filter(c => c.secondTurn).length).toBe(1);
-    expect(cs.creatures.find(c => c.name === TWIN_NAME)).toEqual(twin('10'));
+    expect(twinRow).toEqual(twin('10'));
+    expect(twinRow.initiativeArrival).toBeUndefined();
     expect(cs.creatures.map(c => c.name)).toEqual([HOLDER, 'NPC 1', TWIN_NAME, 'NPC 2']);
     expect(h.values.get(HOLDER)).toBe(0);
     expect(h.logs).toHaveLength(0);
@@ -232,20 +239,5 @@ describe("Thief's Reflexes second-turn service", () => {
     expect(isSecondTurnEntry({ secondTurn: true })).toBe(true);
     expect(isSecondTurnEntry({ name: HOLDER })).toBe(false);
     expect(isSecondTurnEntry(null)).toBe(false);
-  });
-
-  // Stale-key seam law (ruling 2026-12-09): a resync re-write is not a rejoin
-  // landing — a leftover `initiativeArrival` from an earlier anchored rejoin
-  // must not silently bend a later tie.
-  it('resync voids a leftover arrival tie key on the twin row', () => {
-    const cs = makeSummary();
-    const characters = makeCharacters();
-    maybeGrantThiefsReflexesSecondTurn(cs, HOLDER, campaignName, characters);
-    const twinRow = cs.creatures.find(c => c.name === TWIN_NAME);
-    twinRow.initiativeArrival = 3;
-    cs.creatures.find(c => c.name === HOLDER).initiative = '25';
-    expect(maybeGrantThiefsReflexesSecondTurn(cs, HOLDER, campaignName, characters)).toBe(false);
-    expect(twinRow.initiative).toBe('15');
-    expect(twinRow.initiativeArrival).toBeUndefined();
   });
 });

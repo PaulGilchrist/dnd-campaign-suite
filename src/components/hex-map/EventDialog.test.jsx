@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Scope: the dialog's OWN internals (content, type mapping, encounter block,
 // re-roll budget copy, hint gating, prop wiring). Whether HexMap MOUNTS the
 // dialog and what Accept/Skip/Re-roll do to the engine is owned by
@@ -105,18 +105,14 @@ describe('EventDialog', () => {
 
     // #790 regression: pendingEvent rides the persisted campaign runtime store
     // ('travel-pendingEvent'), and a combat event WITHOUT encounter.monsters is a
-    // legal shape (HexMap's accept lane already guards it). The optional-chained
-    // map treats absent/null/empty identically, so one null arm pins the guard:
-    // the dialog renders its empty state, never throws, and populated lists are
-    // unaffected (pinned by the row test above).
-    it('completes the render with an empty monster list when encounter.monsters is null', () => {
+    // legal shape (HexMap's accept lane already guards it). The null arm pins the
+    // optional-chained map: zero rows, render completes, no throw (populated
+    // lists are pinned by the row test above).
+    it('renders an empty monster list when encounter.monsters is null', () => {
         renderDialog({
             ...baseEvent,
             encounter: { difficultyLabel: 'Hard', totalXP: 400, monsters: null },
         });
-        expect(screen.getByText('Goblin Ambush')).toBeInTheDocument();
-        expect(screen.getByText('Hard')).toBeInTheDocument();
-        expect(screen.getByText('400 XP')).toBeInTheDocument();
         expect(screen.queryAllByRole('listitem')).toHaveLength(0);
         expect(screen.getByRole('button', { name: /accept/i })).toBeEnabled();
     });
@@ -125,8 +121,9 @@ describe('EventDialog', () => {
         renderDialog(baseEvent);
         expect(screen.queryByText('Hard')).not.toBeInTheDocument();
         expect(screen.queryByText(/XP/)).not.toBeInTheDocument();
-        // Positive arm: the dialog itself still rendered normally.
-        expect(screen.getByRole('button', { name: /accept/i })).toBeEnabled();
+        // Vacuity guard: the dialog itself rendered (an unconditional encounter
+        // block would have thrown on baseEvent's missing .encounter).
+        expect(screen.getByRole('button', { name: /accept/i })).toBeInTheDocument();
     });
 
     // Backlog 2026-10-25 (pm): the budget is per-day (reset by Camp, 3/day in
@@ -149,8 +146,8 @@ describe('EventDialog', () => {
 
     // Backlog 2026-10-25 (eve): accepting an npc event is advisory-only (just
     // logs travel/event_accept), while combat/weatherChange accept lanes have
-    // auto-effects — the hint is gated to npc. One non-npc arm pins the gate;
-    // the hint renders on no other type (single `type === 'npc'` branch).
+    // auto-effects — the hint is gated to npc. The negative arm (no leak onto
+    // other types) is pinned by the consolidated hint-gating it.each below.
     it('shows the exact GM-adjudicates-off-map hint on npc events', () => {
         renderDialog({ ...baseEvent, type: 'npc' });
         expect(
@@ -158,13 +155,6 @@ describe('EventDialog', () => {
                 'Accepting only records this encounter — the GM adjudicates it off-map. Nothing spawns automatically.'
             )
         ).toBeInTheDocument();
-    });
-
-    it('does not show the off-map hint on combat events (they spawn an arena on Accept)', () => {
-        renderDialog(baseEvent, 2, { isLocalhost: true });
-        expect(screen.queryByText(/GM adjudicates/)).not.toBeInTheDocument();
-        // Positive arm: the dialog itself still rendered normally.
-        expect(screen.getByText('Combat Encounter')).toBeInTheDocument();
     });
 
     // Visitor combat-accept advisory (bug-visitor-travel-event-accept-half-
@@ -181,15 +171,17 @@ describe('EventDialog', () => {
         expect(screen.getByRole('button', { name: /accept/i })).toBeEnabled();
     });
 
-    it('shows no visitor combat advisory on GM tabs or on non-combat visitor events', () => {
-        expect(renderDialog(baseEvent, 2, { isLocalhost: true }).queryByText(
-            /Only the GM can Accept a combat encounter/
-        )).not.toBeInTheDocument();
-        const { unmount } = renderDialog({ ...baseEvent, type: 'discovery' });
-        expect(screen.queryByText(/Only the GM can Accept/)).not.toBeInTheDocument();
-        unmount();
-        // Positive arm: the visitor hint lane itself works (combat visitor arm above).
-        const { container } = renderDialog(baseEvent);
-        expect(container.querySelector('.event-dialog-overlay')).toBeInTheDocument();
+    // Both hint lanes are single-branch gates; these arms pin that neither leaks
+    // onto an event outside its lane. The title check keeps each arm from
+    // passing vacuously if the dialog fails to render.
+    it.each`
+        lane                | event                 | isLocalhost | absent
+        ${'npc off-map'}    | ${{ type: 'combat' }} | ${true}     | ${/GM adjudicates/}
+        ${'visitor GM tab'} | ${{}}                 | ${true}     | ${/Only the GM can Accept/}
+        ${'visitor non-combat'} | ${{ type: 'discovery' }} | ${false} | ${/Only the GM can Accept/}
+    `('does not show the $lane hint outside its lane', ({ event, isLocalhost, absent }) => {
+        renderDialog({ ...baseEvent, ...event }, 2, { isLocalhost });
+        expect(screen.getByText('Goblin Ambush')).toBeInTheDocument();
+        expect(screen.queryByText(absent)).not.toBeInTheDocument();
     });
 });

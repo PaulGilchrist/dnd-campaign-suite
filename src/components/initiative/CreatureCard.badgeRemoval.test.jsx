@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // CreatureCard's OWN feature badges (the *Badge components in CreatureCard.jsx) —
 // removal dispatch per kind. Card-tier law only: WHICH creature's store key the
 // card's click routes to, per-card skipSync/echo behavior, and the revert-service
@@ -182,25 +182,24 @@ describe('CreatureCard - badge removal dispatch', () => {
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('filters only its own targetEffect when each campaign-effect badge is removed', () => {
+    it('filters only its own targetEffect row per badge — Summoned rows disambiguated by source', () => {
+        // Resilient Sphere is deliberately NOT here: its te predicate, buff-guard
+        // no-op, and drain-to-evict are owned more deeply by the two sphere tests
+        // below. Each click filters the SAME static fixture, so every assertion
+        // pins exactly one badge's predicate: its own row evicted, bystanders kept.
         const reckless = { id: 'te-reckless', target: 'Alice', effect: 'reckless_attack' };
-        const sphere = { id: 'te-sphere', target: 'Alice', effect: 'resilient_sphere' };
         const summonBob = { id: 'te-summon-bob', target: 'Alice', effect: 'summoned', source: 'Bob' };
         const summonCarol = { id: 'te-summon-carol', target: 'Alice', effect: 'summoned', source: 'Carol' };
-        automationPassives.isResilientSphereActive.mockReturnValue(true);
-        automationPassives.getResilientSphereSource.mockReturnValue('Wizard');
-        setState({ campaignEffects: [reckless, sphere, summonBob, summonCarol] });
+        setState({ campaignEffects: [reckless, summonBob, summonCarol] });
         render(<CreatureCard {...props} />);
 
         fireEvent.click(removeBtnFor('Reckless Attack'));
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [sphere, summonBob, summonCarol], CAMPAIGN);
-        fireEvent.click(removeBtnFor('Resilient Sphere'));
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [reckless, summonBob, summonCarol], CAMPAIGN);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [summonBob, summonCarol], CAMPAIGN);
         fireEvent.click(removeBtnFor('Summoned (Bob)'));
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [reckless, sphere, summonCarol], CAMPAIGN);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [reckless, summonCarol], CAMPAIGN);
         fireEvent.click(removeBtnFor('Summoned (Carol)'));
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [reckless, sphere, summonBob], CAMPAIGN);
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(4);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [reckless, summonBob], CAMPAIGN);
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(3);
     });
 
     it('Resilient Sphere removal clears BOTH grant channels — buff mirror and campaign targetEffect (toggle-off defect fix)', () => {
@@ -229,7 +228,7 @@ describe('CreatureCard - badge removal dispatch', () => {
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [hexTe], CAMPAIGN);
     });
 
-    it('Resilient Sphere removal never echoes an unchanged channel when only one holds the sphere', () => {
+    it('Resilient Sphere removal touches only the channel that holds it — and drains the last te row to a key delete', () => {
         const bless = { name: 'Bless' };
         const sphereBuff = { name: 'Resilient Sphere', effect: 'resilient_sphere', sourceCharacter: 'Wizard' };
         const sphereTe = { id: 'te-sphere', target: 'Alice', effect: 'resilient_sphere', source: 'Wizard', duration: 'concentration' };
@@ -239,21 +238,20 @@ describe('CreatureCard - badge removal dispatch', () => {
         automationPassives.isResilientSphereActive.mockReturnValue(true);
         automationPassives.getResilientSphereSource.mockReturnValue('Wizard');
         setState({ runtime: { 'Alice.activeBuffs': [sphereBuff, bless] }, campaignEffects: [] });
-        render(<CreatureCard {...props} />);
+        const aliceView = render(<CreatureCard {...props} />);
         fireEvent.click(removeBtnFor('Resilient Sphere'));
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('Alice', 'activeBuffs', [bless], CAMPAIGN);
 
-        // te-only (GM manual add via EffectAdder): the buffs lane stays silent.
+        // te-only (GM manual add via EffectAdder): the buffs lane stays silent,
+        // and draining the bucket to zero DELETEs the key instead of POSTing [].
+        // Unmount Alice's card first so Zara's badge is the only one in the DOM.
+        aliceView.unmount();
         runtimeState.setRuntimeValue.mockClear();
         const zara = { ...alice, name: 'Zara' };
         setState({ runtime: { 'Zara.activeBuffs': [] }, campaignEffects: [{ ...sphereTe, target: 'Zara' }] });
-        render(<CreatureCard {...props} creature={zara} allCreatures={[alice, zara]} />);
-        // Both mounted cards show a 'Resilient Sphere' badge (Alice's from the
-        // buff, Zara's from the te) — the last one is Zara's card.
-        const zaraBadge = screen.getAllByText('Resilient Sphere', { selector: '.creature-badge' }).at(-1);
-        fireEvent.click(within(zaraBadge.parentElement).getByTitle('Remove effect'));
-        // Drain-to-evict: the last te row DELETEs the key — zero POSTs.
+        render(<CreatureCard {...props} creature={zara} allCreatures={[zara]} />);
+        fireEvent.click(removeBtnFor('Resilient Sphere'));
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledTimes(1);
         expect(runtimeState.deleteRuntimeKey).toHaveBeenCalledWith('campaign', 'targetEffects', CAMPAIGN);

@@ -1,20 +1,23 @@
-// @maintained-by-ai 2026-12-03
+// @maintained-by-ai 2026-12-13
 /**
- * CreatureTargetPopups — toggleBuff re-cast disclosure (owner ruling 2026-12-03).
+ * CreatureTargetPopups — toggleBuff re-cast disclosure WIRING (owner ruling 2026-12-03).
  *
  * The Globe of Invulnerability / Antimagic Field confirm lanes pay the spell
  * slot at the confirm press (shared useConfirmableFlow.createConfirmHandler
  * seam fires BEFORE executeHandler), and each handler's wasActive branch only
- * ENDS the standing
- * effect. The picker is therefore the last pre-pay face: while the caster's
- * buff is active it must carry the shared RECAST_TOGGLE_OFF_DISCLOSURE copy
+ * ENDS the standing effect. The picker is therefore the last pre-pay face:
+ * while the caster's buff is active it must carry the shared disclosure
  * (buffToggle.recastToggleOffDisclosure) BEFORE any resource is spent — no
  * face may promise activation and deliver an undisclosed deactivation-with-
  * spend (bug: `Activate Globe (2)` confirm paid the lv6 slot and only ended
  * the globe).
  *
- * Inverse pin (criterion 4): while the buff is NOT active the description is
- * byte-unchanged — the normal activation face, normal pay.
+ * Division of labor: the leaf (per-name authority + sentence content) is
+ * pinned in services/automation/common/buffToggle.test.js. This file pins
+ * each renderer's description WIRING — the disclosure must key off the
+ * pending's OWN spellName and the caster's activeBuffs, on BOTH toggle lanes:
+ * active buff ⇒ base + RECAST_TOGGLE_OFF_DISCLOSURE; inactive (or a FOREIGN
+ * buff active) ⇒ byte-unchanged base (normal activation face, normal pay).
  */
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -22,9 +25,9 @@ import CreatureTargetPopups from './CreatureTargetPopups.jsx';
 import { RECAST_TOGGLE_OFF_DISCLOSURE } from '../../../services/automation/common/buffToggle.js';
 
 vi.mock('../modals/shared/CreatureSelectionModal.jsx', () => ({
-    default: function CreatureSelectionModalStub({ title, description, confirmLabel }) {
+    default: function CreatureSelectionModalStub({ title, description }) {
         return (
-            <div data-testid="creature-modal" data-title={title} data-confirm={confirmLabel}>
+            <div data-testid="creature-modal" data-title={title}>
                 {description}
             </div>
         );
@@ -68,49 +71,41 @@ function pending(spellName, level) {
     };
 }
 
-function renderPopups({ globe = null, antimagicField = null } = {}) {
+// Both toggle lanes armed in ONE render: two independent faces, each built by
+// its own renderer's description function. The foreign-buff cases then prove
+// per-name authority AT THE WIRING — one lane's active buff must never trip
+// the other lane's face, and a hardcoded spellName in either renderer would
+// disclose the wrong face in exactly one case below.
+function renderBothLanes() {
     return render(
         <CreatureTargetPopups
             playerStats={{ name: CASTER, level: 17 }}
             campaignName={CAMPAIGN}
-            pendingGlobe={globe}
-            pendingAntimagicField={antimagicField}
+            pendingGlobe={pending('Globe of Invulnerability', 6)}
+            pendingAntimagicField={pending('Antimagic Field', 8)}
         />
     );
 }
+
+const GLOBE_BUFF = { name: 'Globe of Invulnerability', effect: 'globe_of_invulnerability' };
+const AMF_BUFF = { name: 'Antimagic Field', effect: 'antimagic_field' };
+const GLOBE_DISCLOSED = `${GLOBE_BASE} ${RECAST_TOGGLE_OFF_DISCLOSURE}`;
+const AMF_DISCLOSED = `${AMF_BASE} ${RECAST_TOGGLE_OFF_DISCLOSURE}`;
 
 beforeEach(() => {
     activeBuffsFixture = [];
 });
 
-describe('Globe of Invulnerability confirm modal — pre-pay re-cast disclosure', () => {
-    it('while the globe buff is ACTIVE the picker carries the shared disclosure copy before any spend', () => {
-        activeBuffsFixture = [{ name: 'Globe of Invulnerability', effect: 'globe_of_invulnerability' }];
-        const { getByTestId } = renderPopups({ globe: pending('Globe of Invulnerability', 6) });
-        const modal = getByTestId('creature-modal');
-        expect(modal.dataset.title).toBe('Globe of Invulnerability');
-        expect(modal.textContent).toBe(`${GLOBE_BASE} ${RECAST_TOGGLE_OFF_DISCLOSURE}`);
-        expect(modal.textContent).toContain('re-cast ends it');
-    });
-
-    it('while INACTIVE the description is byte-unchanged (normal activation face, criterion 4)', () => {
-        const { getByTestId } = renderPopups({ globe: pending('Globe of Invulnerability', 6) });
-        expect(getByTestId('creature-modal').textContent).toBe(GLOBE_BASE);
-    });
-});
-
-describe('Antimagic Field confirm modal — pre-pay re-cast disclosure', () => {
-    it('while the AMF buff is ACTIVE the picker carries the same shared disclosure copy', () => {
-        activeBuffsFixture = [{ name: 'Antimagic Field', effect: 'antimagic_field' }];
-        const { getByTestId } = renderPopups({ antimagicField: pending('Antimagic Field', 8) });
-        const modal = getByTestId('creature-modal');
-        expect(modal.dataset.title).toBe('Antimagic Field');
-        expect(modal.textContent).toBe(`${AMF_BASE} ${RECAST_TOGGLE_OFF_DISCLOSURE}`);
-    });
-
-    it('while INACTIVE the description is byte-unchanged, and a foreign active buff never trips it', () => {
-        activeBuffsFixture = [{ name: 'Globe of Invulnerability', effect: 'globe_of_invulnerability' }];
-        const { getByTestId } = renderPopups({ antimagicField: pending('Antimagic Field', 8) });
-        expect(getByTestId('creature-modal').textContent).toBe(AMF_BASE);
+describe('toggle-lane picker disclosure wiring (Globe of Invulnerability + Antimagic Field)', () => {
+    it.each([
+        ['no buff active — both faces byte-unchanged (normal activation face, normal pay)', [], GLOBE_BASE, AMF_BASE],
+        ['globe buff active — the globe face discloses; the AMF face stays byte-unchanged (a foreign buff never trips it)', [GLOBE_BUFF], GLOBE_DISCLOSED, AMF_BASE],
+        ['AMF buff active — the AMF face discloses; the globe face stays byte-unchanged (a foreign buff never trips it)', [AMF_BUFF], GLOBE_BASE, AMF_DISCLOSED],
+    ])('%s', (_caseName, buffs, expectedGlobe, expectedAmf) => {
+        activeBuffsFixture = buffs;
+        const { getAllByTestId } = renderBothLanes();
+        const faceFor = (title) => getAllByTestId('creature-modal').find((m) => m.dataset.title === title);
+        expect(faceFor('Globe of Invulnerability')?.textContent).toBe(expectedGlobe);
+        expect(faceFor('Antimagic Field')?.textContent).toBe(expectedAmf);
     });
 });

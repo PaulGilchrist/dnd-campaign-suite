@@ -1,34 +1,34 @@
-// @maintained-by-ai 2026-12-01
+// @maintained-by-ai 2026-12-13
 /**
  * Regression: bug-reload-sheet-mount-seed-wipes-auto-mounted-chars-runtime-bucket.
  *
  * After a reload + re-select, the auto-mounted sheet's mount seed
  * (CharSheet's setRuntimeValue(name, 'hitPoints', max)) serialized
  * Object.fromEntries(store) from a FRESHLY-EVICTED, never-hydrated character
- * store — a one-key body ({hitPoints:143}) the server treats as a WHOLE-BUCKET
- * REPLACE — silently evicting every parked runtime key (currentHitPoints,
- * gold, deathSaves/deathFailures/isDead) from the SERVER bucket. The parked
- * death-save ladder re-appeared as nothing, so the next Roll Death Save logged
- * totalFailures:1 instead of finality.
+ * store — a one-key body the server treated as a WHOLE-BUCKET REPLACE,
+ * silently evicting every parked runtime key (currentHitPoints, gold,
+ * death-saves) from the SERVER bucket.
  *
  * The fix is the enter-seam ORDERING LAW: runEnter adopts every roster
  * character's server bucket from the ONE entry snapshot (adoptCharBuckets-
  * FromEntry → seedCharServerKeys, memory-only set-if-absent, zero extra GETs)
  * BEFORE the gate opens, so no sheet-mount seed can ever flush a partially-
- * hydrated store.
+ * hydrated store. The same walk feeds the entry-bucket census (known-absent
+ * keys skip the doomed PATCH probe) and adopts every board-creature bucket
+ * (second describe below).
  *
- * Pins:
- *  - after the enter seam, the character store holds EVERY parked server key
- *    byte-intact (the adoption precedes any sheet mount — the gate is the
- *    ordering barrier), and the adoption itself is POST-free (skipSync law);
- *  - a CharSheet-style hitPoints seed with the server-matching value is a
- *    valuesEqual NO-OP — the bucket-wiping wire is never issued at all;
- *  - a seed whose value legitimately DIFFERS (level-up max) PATCHes the one
- *    changed field — parked siblings are never evicted (the server merge keeps
- *    them; lane amended by the two-tab field-merge fix 2026-12-06);
- *  - the enter seam still issues exactly ONE change-data GET (single-GET law
- *    unchanged by the adoption);
- *  - a snapshot without a character bucket seeds nothing (no phantom store).
+ * Pins (App-level wiring only — the wire shapes themselves are pinned in
+ * hooks/runtime/useRuntimeState.charBucketWrites.test.js):
+ *  - after the enter seam the store holds EVERY parked server key byte-intact
+ *    (the adoption precedes any sheet mount), POST-free, on exactly ONE
+ *    change-data GET;
+ *  - the sheet-mount seed on the adopted store is a valuesEqual NO-OP (the
+ *    bucket-wiping wire is never issued); a legitimately different value
+ *    PATCHes only the changed field;
+ *  - a snapshot without a character bucket seeds nothing (no phantom store)
+ *    and the first seed rides ONE creation POST with zero probe traffic;
+ *  - the census is fed by the snapshot: mid-session creations for keys the
+ *    census never saw skip the probe; census-listed keys keep the PATCH lane.
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -186,12 +186,17 @@ const DEFAULT_SNAPSHOT = {
   AasimarTest: { ...PARKED_BUCKET },
 };
 
+const CAMPAIGN = 'test-campaign';
+
 let SNAPSHOTS;
-let posts; // non-GET /api calls captured per test: { url, body }
+let requests; // EVERY fetch captured per test: { url, method, body }
 
 function jsonResponse(body) {
   return { ok: true, json: () => Promise.resolve(body) };
 }
+
+const bucketReqs = (name) =>
+  requests.filter((r) => r.url === `/api/campaigns/${CAMPAIGN}/${encodeURIComponent(name)}`);
 
 async function flushEffects() {
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -214,64 +219,73 @@ async function selectCampaign() {
   await settle();
 }
 
+// Exactly what CharSheet.jsx's mount effect does once its stats compute.
+async function sheetSeed(key, value) {
+  await act(async () => {
+    setRuntimeValue('AasimarTest', key, value, CAMPAIGN);
+    await flushEffects();
+  });
+}
+
+// --- Shared harness (both describes enter through this ONE lane) ---
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  SNAPSHOTS = { [CAMPAIGN]: JSON.parse(JSON.stringify(DEFAULT_SNAPSHOT)) };
+  requests = [];
+
+  for (const name of ['campaign', 'AasimarTest', 'FeyRanger', 'Goblin', 'AasimarTest (Second Turn)', 'Thug 1', '__initiative__']) {
+    clearRuntimeState(name);
+  }
+
+  _appDataRef.value = {
+    abilityScores: [{ full_name: 'Strength' }],
+    classes: [{ name: 'Fighter' }],
+    classes2024: [{ name: 'Fighter 2024' }],
+    equipment: [{ name: 'Longsword' }],
+    magicItems: [{ name: 'Wand' }],
+    magicItems2024: [{ name: 'Wand 2024' }],
+    monsters: [],
+    races: [{ name: 'Human' }],
+    races2024: [{ name: 'Human 2024' }],
+    spells: [{ name: 'Fireball' }],
+    spells2024: [{ name: 'Fireball 2024' }],
+    isLoading: false,
+  };
+
+  mockState.campaignName = CAMPAIGN;
+  // The roster the enter seam adopts buckets FOR (runEnter's `loaded`).
+  mockState.characters = [{ name: 'AasimarTest', level: 20 }];
+
+  window.alert = vi.fn();
+  window.confirm = vi.fn(() => true);
+
+  Object.defineProperty(window, 'location', {
+    value: { hostname: 'localhost', reload: vi.fn() },
+    writable: true,
+    configurable: true,
+  });
+
+  global.fetch = vi.fn((url, init = {}) => {
+    const method = init.method || 'GET';
+    requests.push({ url: String(url), method, body: init.body });
+    const match = String(url).match(/\/api\/campaigns\/([^/]+)\/change-data/);
+    if (match) {
+      const snap = SNAPSHOTS[decodeURIComponent(match[1])];
+      return Promise.resolve(jsonResponse(snap ?? {}));
+    }
+    return Promise.resolve(jsonResponse({}));
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 // --- Test suite ---
 
 describe('App — enter-seam character-bucket adoption (reload must never mutate the bucket)', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    SNAPSHOTS = { 'test-campaign': JSON.parse(JSON.stringify(DEFAULT_SNAPSHOT)) };
-    posts = [];
-    clearRuntimeState('campaign');
-    clearRuntimeState('AasimarTest');
-    clearRuntimeState('FeyRanger');
-
-    _appDataRef.value = {
-      abilityScores: [{ full_name: 'Strength' }],
-      classes: [{ name: 'Fighter' }],
-      classes2024: [{ name: 'Fighter 2024' }],
-      equipment: [{ name: 'Longsword' }],
-      magicItems: [{ name: 'Wand' }],
-      magicItems2024: [{ name: 'Wand 2024' }],
-      monsters: [],
-      races: [{ name: 'Human' }],
-      races2024: [{ name: 'Human 2024' }],
-      spells: [{ name: 'Fireball' }],
-      spells2024: [{ name: 'Fireball 2024' }],
-      isLoading: false,
-    };
-
-    mockState.campaignName = 'test-campaign';
-    // The roster the enter seam adopts buckets FOR (runEnter's `loaded`).
-    mockState.characters = [{ name: 'AasimarTest', level: 20 }];
-
-    window.alert = vi.fn();
-    window.confirm = vi.fn(() => true);
-
-    Object.defineProperty(window, 'location', {
-      value: { hostname: 'localhost', reload: vi.fn() },
-      writable: true,
-      configurable: true,
-    });
-
-    global.fetch = vi.fn((url, init = {}) => {
-      const method = init.method || 'GET';
-      if (method !== 'GET') {
-        posts.push({ url: String(url), body: init.body });
-      }
-      const match = String(url).match(/\/api\/campaigns\/([^/]+)\/change-data/);
-      if (match) {
-        const snap = SNAPSHOTS[decodeURIComponent(match[1])];
-        return Promise.resolve(jsonResponse(snap ?? {}));
-      }
-      return Promise.resolve(jsonResponse({}));
-    });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  it('the enter seam adopts the parked character bucket into the store BEFORE any sheet can flush — every parked key survives byte-intact, POST-free', async () => {
+  it('the enter seam adopts the parked bucket BEFORE any sheet can flush — every key survives byte-intact, POST-free, on exactly ONE change-data GET', async () => {
     render(<App />);
     await selectCampaign();
 
@@ -286,51 +300,34 @@ describe('App — enter-seam character-bucket adoption (reload must never mutate
     expect(store.get('isDead')).toBe(0);
     expect(store.get('hitPoints')).toBe(143);
 
-    // The adoption is memory-only (skipSync law): the enter seam POSTs no
-    // character bucket at all.
-    expect(posts.filter((p) => p.url.endsWith('/AasimarTest'))).toHaveLength(0);
+    // The adoption is memory-only (skipSync law) and JOINS the settled entry
+    // read: the seam issues exactly ONE change-data GET and never POSTs the
+    // character bucket it merely read.
+    expect(requests.filter((r) => r.url.includes('/change-data'))).toHaveLength(1);
+    expect(bucketReqs('AasimarTest').filter((r) => r.method !== 'GET')).toHaveLength(0);
   });
 
-  it('the sheet-mount hitPoints seed on the hydrated store is a valuesEqual NO-OP — the bucket-wiping wire is never issued', async () => {
+  it('the sheet-mount seed on the adopted store is a valuesEqual NO-OP; a legitimately different value PATCHes only the changed field — parked siblings stay', async () => {
     render(<App />);
     await selectCampaign();
-
-    // Exactly what CharSheet.jsx's mount effect does once its stats compute.
-    await act(async () => {
-      setRuntimeValue('AasimarTest', 'hitPoints', 143, 'test-campaign');
-      await flushEffects();
-    });
 
     // Pre-fix this POSTed {"value":{"hitPoints":143}} — a whole-bucket
     // REPLACE that evicted currentHitPoints/deathSaves/deathFailures/isDead
-    // server-side. Post-fix: zero writes, bucket intact.
-    expect(posts.filter((p) => p.url.endsWith('/AasimarTest'))).toHaveLength(0);
-    const store = getStore('AasimarTest');
-    expect(store.get('deathFailures')).toEqual([true, true, false]);
-    expect(store.get('currentHitPoints')).toBe(0);
-  });
+    // server-side. Post-fix the adopted value matches the seed, so the
+    // valuesEqual short-circuit means zero writes, bucket intact.
+    await sheetSeed('hitPoints', 143);
+    expect(bucketReqs('AasimarTest')).toHaveLength(0);
+    expect(getStore('AasimarTest').get('deathFailures')).toEqual([true, true, false]);
+    expect(getStore('AasimarTest').get('currentHitPoints')).toBe(0);
 
-  it('a seed whose value legitimately differs PATCHes the changed field — parked siblings stay server-side via the merge, nothing evicted', async () => {
-    render(<App />);
-    await selectCampaign();
-
-    // Level-up face: the recomputed max differs from the stored one, so the
-    // write DOES flush. Lane amended 2026-12-06 (two-tab field-merge fix,
-    // bug-two-tab-char-bucket-post-reverts-acked-field-edit): it rides the
-    // scoped PATCH lane as a changed-field slice — parked siblings no longer
-    // need to ride the wire, because the SERVER merges the slice into its own
-    // bucket and can never be evicted by an absent key (server half pinned in
-    // campaigns-changedata.char-bucket-concurrent-merge.test.js). The thin-
-    // bucket eviction this file regresses stays structurally impossible.
-    await act(async () => {
-      setRuntimeValue('AasimarTest', 'hitPoints', 150, 'test-campaign');
-      await flushEffects();
-    });
-
-    const bucketPosts = posts.filter((p) => p.url.endsWith('/AasimarTest'));
-    expect(bucketPosts).toHaveLength(1);
-    expect(JSON.parse(bucketPosts[0].body)).toEqual({ value: { hitPoints: 150 } });
-    // The local mirror still carries every parked sibling byte-intact.
+    // Level-up face: the recomputed max DIFFERS from the stored one, so the
+    // write DOES flush — as the scoped changed-field PATCH (server merges the
+    // slice; the thin-bucket eviction this file regresses stays structurally
+    // impossible) and the local mirror keeps every parked sibling.
+    await sheetSeed('hitPoints', 150);
+    const bucket = bucketReqs('AasimarTest');
+    expect(bucket.map((r) => r.method)).toEqual(['PATCH']);
+    expect(JSON.parse(bucket[0].body)).toEqual({ value: { hitPoints: 150 } });
     const store = getStore('AasimarTest');
     expect(store.get('hitPoints')).toBe(150);
     expect(store.get('currentHitPoints')).toBe(0);
@@ -339,102 +336,53 @@ describe('App — enter-seam character-bucket adoption (reload must never mutate
     expect(store.get('isDead')).toBe(0);
   });
 
-  it('the adoption JOINs the settled entry read — the seam still issues exactly ONE change-data GET', async () => {
-    render(<App />);
-    let changeDataGets = 0;
-    const baseFetch = global.fetch;
-    global.fetch = vi.fn((url, init) => {
-      const method = (init && init.method) || 'GET';
-      if (String(url).includes('/change-data') && method === 'GET') changeDataGets += 1;
-      return baseFetch(url, init);
-    });
-    await selectCampaign();
-
-    expect(changeDataGets).toBe(1);
-  });
-
-  it('a snapshot without a character bucket seeds nothing — no phantom store is created', async () => {
-    SNAPSHOTS['test-campaign'] = {};
+  it('a snapshot that holds no character bucket seeds nothing — no phantom store, and the first seed rides ONE creation POST with zero probe GETs/PATCHes', async () => {
+    // Benign-404-noise improve (2026-12-06): cold-enter census witness — the
+    // auto-mounted sheet's first bucket commit used to PATCH the absent
+    // bucket, eat the server's honest 404, then fall back to the whole-
+    // mirror POST. The enter snapshot carries the existence truth
+    // (single-GET law), so the adopt marks it and the write lane skips the
+    // probe entirely.
+    SNAPSHOTS[CAMPAIGN] = {};
     render(<App />);
     await selectCampaign();
 
     // Store absent (never created) — the sheet's own seed still owns the key.
     expect(getStore('AasimarTest').has('currentHitPoints')).toBe(false);
     expect(getStore('AasimarTest').has('hitPoints')).toBe(false);
-  });
 
-  it('the adopt marks a snapshot-absent bucket ABSENT — the mount lane issues ZERO bare-<Name> GETs and ZERO doomed PATCH probes, one creation POST instead', async () => {
-    // Benign-404-noise improve (2026-12-06): cold-enter census witness — the
-    // auto-mounted sheet's first bucket commit used to PATCH the absent bucket,
-    // eat the server's honest 404 (red console line every QA run), then fall
-    // back to the whole-mirror POST. The enter snapshot already carries the
-    // existence truth (single-GET law), so the adopt marks it and the write
-    // lane skips the probe entirely.
-    SNAPSHOTS['test-campaign'] = {};
-    const requests = [];
-    const baseFetch = global.fetch;
-    global.fetch = vi.fn((url, init = {}) => {
-      requests.push({ url: String(url), method: (init && init.method) || 'GET' });
-      return baseFetch(url, init);
-    });
-    render(<App />);
-    await selectCampaign();
+    await sheetSeed('hitPoints', 143);
 
-    // Exactly what CharSheet.jsx's mount effect does once its stats compute.
-    await act(async () => {
-      setRuntimeValue('AasimarTest', 'hitPoints', 143, 'test-campaign');
-      await flushEffects();
-    });
-
-    const bare = requests.filter((r) => r.url === '/api/campaigns/test-campaign/AasimarTest');
-    expect(bare.filter((r) => r.method === 'GET')).toHaveLength(0);
-    expect(bare.filter((r) => r.method === 'PATCH')).toHaveLength(0);
-    expect(bare.map((r) => r.method)).toEqual(['POST']);
+    expect(bucketReqs('AasimarTest').map((r) => r.method)).toEqual(['POST']);
     // The creation body is the byte-identical whole-mirror POST the 404
     // fallback always shipped — creation semantics unchanged, only the probe
     // is gone.
-    const created = posts.find((p) => p.url.endsWith('/AasimarTest'));
-    expect(JSON.parse(created.body)).toEqual({ value: { hitPoints: 143 } });
+    expect(JSON.parse(requests.find((r) => r.method === 'POST' && r.url.endsWith('/AasimarTest')).body))
+      .toEqual({ value: { hitPoints: 143 } });
   });
 
-  it('the enter snapshot also feeds the campaign ENTRY CENSUS — a mid-session creation for an un-named key (monster sweep, __initiative__ stamp) skips the probe too (run BK)', async () => {
+  it('the entry census is fed by the snapshot — mid-session creations for never-seen keys (monster sweep, gate stamp) skip the probe; a census-listed key keeps the PATCH lane', async () => {
     // Snapshot carries AasimarTest + combatSummary as objects; 'Thug 1' and
-    // '__initiative__' were never created. Pre-fix these two first writes each
+    // '__initiative__' were never created. Pre-fix these first writes each
     // ate the PATCH probe's honest-404 console line (one red per new key).
-    SNAPSHOTS['test-campaign'] = DEFAULT_SNAPSHOT;
-    clearRuntimeState('Thug 1');
-    clearRuntimeState('__initiative__');
-    const bucketReqs = [];
-    const baseFetch = global.fetch;
-    global.fetch = vi.fn((url, init = {}) => {
-      bucketReqs.push({ url: String(url), method: (init && init.method) || 'GET' });
-      return baseFetch(url, init);
-    });
     render(<App />);
     await selectCampaign();
-    bucketReqs.length = 0;
+    requests.length = 0;
 
     // Monster first turn-start expiration sweep + first gate stamp + a
     // census-listed roster write, all mid-session.
     await act(async () => {
-      setRuntimeValue('Thug 1', 'pendingExpirations', [], 'test-campaign');
-      setRuntimeValue('__initiative__', 'lastAppliedTurnStartCreature', '1:Thug 1', 'test-campaign');
-      setRuntimeValue('AasimarTest', 'gold', 42, 'test-campaign');
+      setRuntimeValue('Thug 1', 'pendingExpirations', [], CAMPAIGN);
+      setRuntimeValue('__initiative__', 'lastAppliedTurnStartCreature', '1:Thug 1', CAMPAIGN);
+      setRuntimeValue('AasimarTest', 'gold', 42, CAMPAIGN);
       await flushEffects();
     });
 
-    const thug = bucketReqs.filter((r) => r.url === '/api/campaigns/test-campaign/Thug%201');
-    expect(thug.map((r) => r.method)).toEqual(['POST']);
-    const gate = bucketReqs.filter((r) => r.url === '/api/campaigns/test-campaign/__initiative__');
-    expect(gate.map((r) => r.method)).toEqual(['POST']);
+    // Census-absent keys: creations landed exactly once each, no probe.
+    expect(bucketReqs('Thug 1').map((r) => r.method)).toEqual(['POST']);
+    expect(bucketReqs('__initiative__').map((r) => r.method)).toEqual(['POST']);
     // Census-proven-present roster char stays on the merge lane.
-    const roster = bucketReqs.filter((r) => r.url === '/api/campaigns/test-campaign/AasimarTest');
-    expect(roster.map((r) => r.method)).toEqual(['PATCH']);
-    // The creations landed exactly once each, whole-mirror bytes.
-    const thugPost = posts.find((p) => p.url.endsWith('/Thug%201'));
-    expect(JSON.parse(thugPost.body)).toEqual({ value: { pendingExpirations: [] } });
-    const gatePost = posts.find((p) => p.url.endsWith('/__initiative__'));
-    expect(JSON.parse(gatePost.body)).toEqual({ value: { lastAppliedTurnStartCreature: '1:Thug 1' } });
+    expect(bucketReqs('AasimarTest').map((r) => r.method)).toEqual(['PATCH']);
   });
 });
 
@@ -445,30 +393,18 @@ describe('App — enter-seam character-bucket adoption (reload must never mutate
  * `loaded`, so its per-creature change-data bucket — the GM-authored
  * `selectedAllies` list — never entered the runtime mirror at the enter
  * seam. The SSE CONNECT replay that does carry it is dispatched while the
- * enter gate still holds the root mirror Subscriber unmounted (sseClient
- * keeps no late-subscriber buffer — the save-prompt replay-miss family,
- * 56d2db595), so a fresh delegated-runner (LAN) tab read
- * getAllyList(monster) as self-only: arming a LISTED ally bypassed the
- * Friendly Fire confirm fail-open (witnessed live 2026-12-02 run P: the
- * GM tab raises #friendly-fire-confirm-title, the runner tab writes
- * combatSummary.targetName on the first shot), and the monster stat modal
- * showed "Allies (1)" against the server's 16-name list. The GM tab only
- * looked correct because its OWN editor write hydrated its mirror.
- *
- * The fix adopts every present board row's server bucket through the same
- * enter-seam lane as the roster (memory-only set-if-absent, zero extra
- * GETs) so the FF gate, the Allies badge, and the allegiance lanes read
- * one truth on EVERY tab. Second-Twin synthetic rows are skipped (they
- * keep no bucket of their own — the ST candidate-list law).
+ * enter gate still holds the root mirror Subscriber unmounted, so a fresh
+ * delegated-runner (LAN) tab read getAllyList(monster) as self-only: arming
+ * a LISTED ally bypassed the Friendly Fire confirm fail-open. The fix adopts
+ * every present board row's server bucket through the same enter-seam lane
+ * as the roster. Second-Twin synthetic rows are skipped (they keep no bucket
+ * of their own — the ST candidate-list law).
  */
 describe('App — enter-seam board-creature bucket adoption (delegated runner sees the ally list)', () => {
   const GOBLIN_ALLIES = ['Goblin', 'AasimarTest', 'FeyRanger', 'ElderPaladin'];
 
   beforeEach(() => {
-    // Goblin + twin stores are outside the outer harness's clear list.
-    clearRuntimeState('Goblin');
-    clearRuntimeState('AasimarTest (Second Turn)');
-    SNAPSHOTS['test-campaign'] = {
+    SNAPSHOTS[CAMPAIGN] = {
       combatSummary: {
         round: 1,
         creatures: [
@@ -481,38 +417,29 @@ describe('App — enter-seam board-creature bucket adoption (delegated runner se
     };
   });
 
-  it('a fresh entering tab adopts the monster\u2019s selectedAllies bucket before the gate opens — the FF gate premise holds on the runner lane', async () => {
+  it('a fresh entering tab adopts the monster’s selectedAllies bucket before the gate opens — the FF gate premise holds on the runner lane', async () => {
     render(<App />);
     await selectCampaign();
 
     // getAllyList (src/hooks/useAllySelection.js, the isFriendlyFireTarget
-    // predicate's ONLY data source) now resolves the stored 16-style list
-    // instead of the [creatureName] self-only fallback: arming AasimarTest
-    // on any tab routes through the friendly-fire confirm gate.
+    // predicate's ONLY data source) now resolves the stored list instead of
+    // the [creatureName] self-only fallback: arming AasimarTest on any tab
+    // routes through the friendly-fire confirm gate.
     expect(hasRuntimeValue('Goblin', 'selectedAllies')).toBe(true);
     expect(getRuntimeValue('Goblin', 'selectedAllies')).toEqual(GOBLIN_ALLIES);
     expect(getAllyList('Goblin')).toEqual(GOBLIN_ALLIES);
-    expect(getAllyList('Goblin')).toContain('AasimarTest');
 
     // Adoption is memory-only (skipSync law): the runner tab never re-POSTs
     // the bucket it merely read.
-    expect(posts.filter((p) => p.url.endsWith('/Goblin'))).toHaveLength(0);
+    expect(bucketReqs('Goblin')).toHaveLength(0);
   });
 
-  it('a board row whose bucket the server does not hold materializes nothing — no phantom monster store', async () => {
-    delete SNAPSHOTS['test-campaign'].Goblin;
-    render(<App />);
-    await selectCampaign();
-
-    // The unconfigured monster keeps getAllyList's honest self-only default
-    // (no editor-confirmed list exists yet — arming any target is silent by
-    // design until the GM confirms allies).
-    expect(hasRuntimeValue('Goblin', 'selectedAllies')).toBe(false);
-    expect(getAllyList('Goblin')).toEqual(['Goblin']);
-  });
-
-  it('Second-Twin synthetic rows are skipped — the adoption never materializes a phantom (Second Turn) store', async () => {
-    SNAPSHOTS['test-campaign'].combatSummary.creatures.push({
+  it('a board row the server holds no bucket for AND Second-Twin synthetic rows materialize nothing — no phantom stores; the holder’s own lane is untouched', async () => {
+    // The Goblin row is present but its server bucket is absent (unconfigured
+    // monster); the Second-Twin row is synthetic (state lives under the
+    // holder). Neither may materialize a store.
+    delete SNAPSHOTS[CAMPAIGN].Goblin;
+    SNAPSHOTS[CAMPAIGN].combatSummary.creatures.push({
       name: 'AasimarTest (Second Turn)',
       type: 'player',
       secondTurn: true,
@@ -521,8 +448,11 @@ describe('App — enter-seam board-creature bucket adoption (delegated runner se
     render(<App />);
     await selectCampaign();
 
+    // The unconfigured monster keeps getAllyList's honest self-only default.
+    expect(hasRuntimeValue('Goblin', 'selectedAllies')).toBe(false);
+    expect(getAllyList('Goblin')).toEqual(['Goblin']);
     expect(getAllStoreKeys()).not.toContain('AasimarTest (Second Turn)');
-    // The holder's own bucket lane (roster + normal row) is untouched.
+    // The holder's own bucket lane (roster + normal row) is adopted normally.
     expect(getStore('AasimarTest').has('hitPoints')).toBe(true);
   });
 
@@ -535,7 +465,7 @@ describe('App — enter-seam board-creature bucket adoption (delegated runner se
     // author's mirror); a same-campaign re-select must keep the local bytes
     // — the same mirror law the roster lane follows (re-select keeps live
     // character bytes).
-    setRuntimeValue('Goblin', 'selectedAllies', ['Goblin'], 'test-campaign');
+    setRuntimeValue('Goblin', 'selectedAllies', ['Goblin'], CAMPAIGN);
     fireEvent.click(screen.getByTestId('back-to-campaigns-btn'));
     await waitFor(() => {
       expect(screen.getByTestId('campaign-selection')).toBeInTheDocument();

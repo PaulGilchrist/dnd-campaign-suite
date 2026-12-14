@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-13
 /**
  * Regression lock for the HEX twin of bug-map-autosave-silent-write-loss
  * (filed as bug-hex-map-unload-drops-pending-autosave's sibling face): the
@@ -11,18 +11,26 @@
  * useMapLoader.pagehide-flush.test.js; THIS file locks the failure face:
  *
  *  1. a rejected document stays queued and is re-attempted on a bounded
- *     backoff ladder (2s, 4s, … capped) until a flush succeeds;
- *  2. the lane surfaces a visible failure state (saveFailed → the board's
- *     shared MapSaveStatus strip) that clears on the next successful flush;
- *  3. the baseline moves ONLY on success — reverting a rejected edit back to
- *     the bytes the server actually holds writes nothing (the old pre-resolution
- *     claim made the unsaved doc look saved);
- *  4. the loader logs NOTHING on a failed leg: mapsService owns the single
- *     service line (planner dedupe law 7e7e872ac / 0ed1f5bb8 — the old second
- *     line "Failed to save hex map data:" is dead);
- *  5. the ladder is bounded — past the cap no timer fires, and retrySave()
+ *     backoff ladder (2s, 4s, … capped) until a flush succeeds — the strip
+ *     carries the generic transient copy, the loader itself logs NOTHING on a
+ *     failed leg (mapsService owns the single service line, planner dedupe
+ *     law 7e7e872ac / 0ed1f5bb8), and every failure state clears on the
+ *     successful flush;
+ *  2. the baseline moves ONLY on success — reverting a rejected edit back to
+ *     the bytes the server actually holds writes nothing (the old pre-
+ *     resolution claim made the unsaved doc look saved);
+ *  3. the ladder is bounded — past the cap no timer fires (saveRetryExhausted
+ *     flips, the strip's stopped-retries copy branches on it), and retrySave()
  *     (the strip's Retry control) forces one more attempt through the same
- *     chokepoint.
+ *     chokepoint and restarts the ladder;
+ *  4. a deterministic 4xx validator refusal fail-fasts (shared decision,
+ *     services/maps/mapSaveFailure.js): zero ladder re-knocks, the strip
+ *     names the server's refusal, Retry re-PUTs exactly once, and the next
+ *     real edit supersedes the poisoned queue and clears the strip.
+ *
+ * The decision functions themselves are pinned at services/maps/
+ * mapSaveFailure.test.js — the hook tests here pin the WIRING: which copy the
+ * strip state carries and which lanes re-knock.
  *
  * Harness mirrors the sibling hex loader tests (fake timers — authored
  * debounce timers are the permitted save-debounce category; settled-doc
@@ -35,6 +43,7 @@ import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import useMapLoader from './useMapLoader.js';
 import * as mapsService from '../../../services/maps/mapsService.js';
+import { SAVE_FAILED_COPY } from '../../../services/ui/saveErrorCopy.js';
 import { hexGridPixelBounds, clampHexPan } from '../../../services/maps/hexViewMath.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -99,7 +108,7 @@ describe('hex useMapLoader — rejected autosave retries, stays visible, single 
         }
     };
 
-    it('keeps a rejected document queued and retries it on the backoff ladder until a flush lands', async () => {
+    it('keeps a rejected document queued and retries it on the backoff ladder until a flush lands — silently (mapsService owns the one log line)', async () => {
         const { result } = renderHexLoader();
         await loadQuiet();
         failNextSaves();
@@ -107,8 +116,11 @@ describe('hex useMapLoader — rejected autosave retries, stays visible, single 
         reorder(result, ['Gandalf', 'Thorin']);
         await act(async () => { vi.advanceTimersByTime(1000); });
         expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-        // The board's honest flag: the disk does NOT hold what it renders.
+        // The board's honest flag: the disk does NOT hold what it renders, and
+        // the strip carries the GENERIC transient copy (a transport reject's
+        // raw string never renders — saveErrorCopy doctrine).
         expect(result.current.saveFailed).toBe(true);
+        expect(result.current.saveFailureCopy).toBe(SAVE_FAILED_COPY);
         // Mid-ladder (rung 1 of 6): still the generic "still trying" face
         // (backlog 2026-12-05 run BE, indoor twin).
         expect(result.current.saveRetryExhausted).toBe(false);
@@ -125,11 +137,20 @@ describe('hex useMapLoader — rejected autosave retries, stays visible, single 
         await act(async () => { vi.advanceTimersByTime(1); });
         expect(saveMapDataSpy).toHaveBeenCalledTimes(3);
 
+        // The loader logs NOTHING on the failed legs above — mapsService owns
+        // the single service line (planner dedupe law 7e7e872ac / 0ed1f5bb8;
+        // the old second line "Failed to save hex map data:" is dead).
+        const loaderLines = consoleErrorSpy.mock.calls
+            .map(args => args.join(' '))
+            .filter(line => /Failed to save (initial )?(hex )?map data/i.test(line));
+        expect(loaderLines).toEqual([]);
+
         // Server comes back: the retry lands and the failure state clears itself.
         saveMapDataSpy.mockResolvedValue({});
         await walkTimers(8000);
         expect(saveMapDataSpy.mock.calls.length).toBeGreaterThan(3);
         expect(result.current.saveFailed).toBe(false);
+        expect(result.current.saveFailureCopy).toBeNull();
         expect(result.current.saveRetryExhausted).toBe(false);
 
         // Settled: the saved document replays nothing.
@@ -154,22 +175,6 @@ describe('hex useMapLoader — rejected autosave retries, stays visible, single 
         await walkTimers(60000);
         expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
         // The strip stays until a flush succeeds — a revert is not an ack.
-        expect(result.current.saveFailed).toBe(true);
-    });
-
-    it('logs nothing from the loader on a failed leg — mapsService owns the one console line', async () => {
-        const { result } = renderHexLoader();
-        await loadQuiet();
-        failNextSaves();
-
-        reorder(result, ['Gandalf', 'Thorin']);
-        await walkTimers(30000);
-
-        expect(saveMapDataSpy.mock.calls.length).toBeGreaterThan(1);
-        const loaderLines = consoleErrorSpy.mock.calls
-            .map(args => args.join(' '))
-            .filter(line => /Failed to save (initial )?(hex )?map data/i.test(line));
-        expect(loaderLines).toEqual([]);
         expect(result.current.saveFailed).toBe(true);
     });
 
@@ -224,16 +229,19 @@ describe('hex useMapLoader — rejected autosave retries, stays visible, single 
     const rejectSavesWith4xx = () =>
         saveMapDataSpy.mockRejectedValue(Object.assign(new Error(REJECTION_400), { status: 400 }));
 
-    it('fail-fasts a deterministic 4xx refusal: zero ladder re-knocks, strip names the server refusal', async () => {
+    // One narrative, three faces of the same decision: a deterministic refusal
+    // is never re-knocked automatically — only an explicit Retry or a newer
+    // edit moves the lane, and each carries its own clear-strip law.
+    it('fail-fasts a deterministic 4xx refusal: no ladder re-knock, Retry re-PUTs once, and the next real edit clears the strip', async () => {
         const { result } = renderHexLoader();
         await loadQuiet();
         rejectSavesWith4xx();
 
+        // The strip stays visible and says WHY: the server copy naming the
+        // rejected field, not the generic transient-failure string.
         reorder(result, ['Gandalf', 'Thorin']);
         await act(async () => { vi.advanceTimersByTime(1000); });
         expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-        // The strip stays visible and says WHY: the server copy naming the
-        // rejected field, not the generic transient-failure string.
         expect(result.current.saveFailed).toBe(true);
         expect(result.current.saveFailureCopy).toBe(REJECTION_400);
 
@@ -241,47 +249,28 @@ describe('hex useMapLoader — rejected autosave retries, stays visible, single 
         // never re-PUT on its own.
         await walkTimers(120000);
         expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-    });
 
-    it('the 4xx strip’s Retry re-PUTs exactly once and keeps the fail-fast face', async () => {
-        const { result } = renderHexLoader();
-        await loadQuiet();
-        rejectSavesWith4xx();
-
-        reorder(result, ['Gandalf', 'Thorin']);
-        await act(async () => { vi.advanceTimersByTime(1000); });
-        expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-
-        result.current.retrySave();
+        // The strip's Retry re-PUTs exactly once through the same chokepoint
+        // and keeps the fail-fast face — the refusal does NOT restart the
+        // ladder (walking past every rung window adds nothing).
+        await act(async () => { result.current.retrySave(); });
         expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
-        // Still refused (same mapSaveFailureCopy face), and the refusal did
-        // NOT restart the ladder — walking past every rung window adds nothing.
         expect(result.current.saveFailed).toBe(true);
         expect(result.current.saveFailureCopy).toBe(REJECTION_400);
         await walkTimers(120000);
         expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
-    });
 
-    it('a 4xx fail-fast never wedges the lane — the next real edit flushes the latest bytes and clears the strip', async () => {
-        const { result } = renderHexLoader();
-        await loadQuiet();
-        rejectSavesWith4xx();
-
-        reorder(result, ['Gandalf', 'Thorin']);
-        await act(async () => { vi.advanceTimersByTime(1000); });
-        expect(saveMapDataSpy).toHaveBeenCalledTimes(1);
-
-        // The refusal stands, but the author's next mutation supersedes the
-        // poisoned queue: one debounced PUT carrying the NEW bytes lands, and
+        // The lane never wedges: the author's next mutation supersedes the
+        // poisoned queue — one debounced PUT carrying the NEW bytes lands, and
         // the failure state (flag + copy) clears with it.
         saveMapDataSpy.mockResolvedValue({});
         reorder(result, ['Gandalf', 'Vax']);
         await act(async () => { vi.advanceTimersByTime(1000); });
-        expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
-        expect(saveMapDataSpy.mock.calls[1][2].marchingOrder).toEqual(['Gandalf', 'Vax']);
+        expect(saveMapDataSpy).toHaveBeenCalledTimes(3);
+        expect(saveMapDataSpy.mock.calls.at(-1)[2].marchingOrder).toEqual(['Gandalf', 'Vax']);
         expect(result.current.saveFailed).toBe(false);
         expect(result.current.saveFailureCopy).toBeNull();
         await walkTimers(30000);
-        expect(saveMapDataSpy).toHaveBeenCalledTimes(2);
+        expect(saveMapDataSpy).toHaveBeenCalledTimes(3);
     });
 });

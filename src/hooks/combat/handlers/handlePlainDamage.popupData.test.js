@@ -1,56 +1,38 @@
-// @maintained-by-ai 2026-11-28
-// Lane: handlePlainDamage — popup PAYLOAD BYTES owner (#744 write count, #789/#825 byte-exact census).
-// Module under test: src/hooks/combat/handlers/handlePlainDamage.js (reached via createLogDamageAndShow,
-// src/hooks/combat/useLoggedDiceRollDamage.js). The automation-side handler
-// services/automation/handlers/combat/multiTargetHandler.js (the #880 note's old home, #941 module-identity)
-// was deleted 2026-11-29 (fix#25) — this lane owns the popup-bytes coverage outright.
-// Owned here: every byte the plain popup carries — roll detail (formula/rolls/total/adjustedTotal),
-// target + hp bytes, crit styling flag, dc/tavern/spell/bardic/empowered passthrough, piercer/savage
-// availability + weaponType, applyResult-derived bytes (finalDamage overwrite on intercept, holyAura),
-// twin/secondary popup bytes — multi publishes NOTHING since the #941 fix (it used to clobber twinTarget*);
-// the zero-byte multi row pins that honestly.
-// Owned elsewhere (not re-driven): fan-out order, per-target apply payloads, write counts and log notes
-// (.multiTarget #941); MA-0010 grants (.hitClause); base hp/lastAttack resolution (.test.js — its :154
-// already pins the apply args, so the old args test here is cut); min-damage/zero-damage seams
-// (.ma1400/.ma1402); secondary-damage feature bytes (.secondaryDamage); weakening/ray/seeding te bytes
-// (.weakening-breath et al).
-// Old -> new: 20 -> 18. core+gwf+elementalAdept+tavernNull+spellNameEmpty -> one byte-exact census (#1);
-// elementalAdeptBonus was mis-titled ("exceeds total") but asserted 0 — honest now: the unmocked
-// min-damage seam keeps adjustedTotal == total, so the byte is 0 as-authored. isCrit/dc/tavern/spell/
-// bardic/empowered -> 5-row passthrough table; piercer(4)+savage(5)+weaponType(4) -> 5-row gate table
-// (true gates co-assert on one rapier attack; each false-conjunct stays falsifiable);
-// intercepted+holyAura -> applyResult-derived table (secondaryDamage:383 covers the same intercept byte
-// via secondary context — the FINAL-damage-overwrite + hp bytes here are primary-payload, kept);
-// twin/secondary popup bytes are NEW here — .multiTarget :9 cited them "queued NEXT"; its :181 fold
-// keeps order, the full bytes land now.
-// 2026-11-28 pass: dead module mocks cut with live proof — aoeService (imported only by handleAoeDamage,
-// never reached: readAoeContext is mocked null) and savePromptService (its lone call site :235 sits behind
-// a death_strike targetEffect, impossible while campaign reads return []). Builder line cites refreshed
-// (source drifted); the census count includes the BI arg-shape pin added after the 2026-10-19 fold.
+// @maintained-by-ai 2026-12-13
+// Lane: handlePlainDamage — popup PAYLOAD BYTES owner for the primary census + the
+// twin/multi secondary namespace. Module under test: src/hooks/combat/handlers/
+// handlePlainDamage.js (reached via createLogDamageAndShow, src/hooks/combat/
+// useLoggedDiceRollDamage.js).
+// Owned here: the byte-exact PRIMARY plain-popup census (exact key set — pins the
+// authored-default bytes AND the absence of dead payload keys); the BI offense-gate
+// ARG-SHAPE pin for the DAMAGE-lane call site (handlePlainDamage resolveBardicInspirationFlags);
+// the primary-payload intercept row (finalDamage overwrite + hp bytes); the twin/multi
+// SECONDARY popup bytes — .multiTarget.test.js's header defers payload bytes here (its
+// fan-out census pins order/apply/log/write-count only), and each secondary row kills a
+// distinct mutant: npc maxHp from the roster, player maxHp from runtime hitPoints, the
+// ??-0 collapse, and multi-alone publishing nothing.
+// Owned elsewhere (not re-driven): core popup field defaults, context passthrough (dc/tavern/
+// spellName/bardic/empowered pairs), isCrit, piercer/savage/weaponType truth tables,
+// holyAuraSaveResult, BI/empowered service derivation, routing — all in the sibling
+// useLoggedDiceRollDamage.popup-data.test.js ("authoritative popup-data lane"); fan-out
+// order, per-target apply payloads, write counts and log notes (.multiTarget); base hp/
+// lastAttack resolution + apply args (.test.js:154); min-damage/zero-damage seams
+// (.ma1400/.ma1402); secondary-damage feature bytes (.secondaryDamage — its :383 pins the
+// intercept shape via the SECONDARY context); weakening/ray/seeding te bytes (.weakening-breath et al).
+// 2026-12-13 pass (18 -> 7 runs): cut the passthrough table (5 rows), the feat-gate table
+// (5 rows) and the holyAura applyResult row — each fully covered by the sibling popup-data
+// lane's STRONGER tables (16 piercer/savage/weaponType cases; one all-flags passthrough run;
+// the exact holyAura pin — verified passing, so no coverage was lost, only de-duplicated).
+// The diceRoller crit-format sim is cut with them (no remaining run crits; identity suffices).
+// The BI arg-shape pin stays despite the identical pin in useLoggedDiceRollAttack.misc-effects
+// .test.js:482 — that one guards the ATTACK-lane caller (useLoggedDiceRollAttack.js), this one
+// the DAMAGE-lane caller; a string-arg regression at either call site must fail its own pin.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
     rollExpression: vi.fn(),
     rollExpressionDoubled: vi.fn(),
-    formatDamageFormula: vi.fn((formula, rolls, isCrit) => {
-        if (!isCrit) return formula;
-        const parsed = formula.match(/^(\d+)?d(\d+)((?:[+-]\d+)+)?$/i);
-        if (!parsed) return formula;
-        const count = parsed[1] || 1;
-        const sides = parsed[2];
-        const modifierStr = parsed[3];
-        let modifier = 0;
-        if (modifierStr) {
-            const segments = modifierStr.match(/([+-]\d+)/g);
-            for (const seg of segments) { modifier += parseInt(seg, 10); }
-        }
-        const dicePart = count === 1 ? `d${sides}` : `${count}d${sides}`;
-        const rollStr = rolls && rolls.length > 0 ? ` (${rolls.join(', ')})` : '';
-        let result = `${dicePart}*2${rollStr}`;
-        if (modifier > 0) result += `+${modifier}`;
-        else if (modifier < 0) result += `${modifier}`;
-        return result;
-    }),
+    formatDamageFormula: vi.fn((formula) => formula),
 }));
 
 vi.mock('../../../services/ui/utils.js', () => ({
@@ -151,8 +133,8 @@ describe('handlePlainDamage — popup payload bytes', () => {
     };
 
     beforeEach(() => {
-        // Campaign-scoped reads answer empty; creature-scoped runtime values default null (#872 explicit
-        // consumer-exact defaults): no te reductions, feats unused, lastAttack absent.
+        // Campaign-scoped reads answer empty; creature-scoped runtime values default null
+        // (explicit consumer-exact defaults): no te reductions, feats unused, lastAttack absent.
         getRuntimeValue.mockReset().mockImplementation((key) => (key === 'campaign' ? [] : null));
         applyDamageToTarget.mockReset().mockReturnValue({ finalDamage: 8, newHp: 5, damageReduced: false });
         loadCombatSummary.mockReset().mockResolvedValue(roster);
@@ -165,19 +147,21 @@ describe('handlePlainDamage — popup payload bytes', () => {
         context: { targetName: 'Goblin', damageType: 'slashing', ...context },
     });
 
-    // Fold updater-style writes onto the primary popup (#941 robust fold — no index digging).
+    // Fold updater-style writes onto the primary popup (the twin handler writes via an
+    // updater — no index digging).
     const finalPopup = () => deps.setPopupHtml.mock.calls.reduce((acc, [arg]) => (typeof arg === 'function' ? arg(acc) : arg), {});
     const run = async (roll) => {
         await createLogDamageAndShow(deps)(roll);
         return finalPopup();
     };
 
-    // Census of every byte buildPlainPopupData (:452-480) + attachPopupHpFallbacks (:1149-1152) +
-    // applyPopupApplyResult (:482-496) + attachPopupFeatureFlags (:393-399) leave on a plain hit.
-    // Note the authored defaults: bonus 0, elementalAdeptBonus 0 (applyMinDamageAdjustment is the
-    // identity seam owned by .ma1400/.ma1402, so adjustedTotal stays == total), gwf untouched,
-    // ray/weakening/resistance te bytes 0/null (te lanes owned elsewhere), 'no feat' flag bytes
-    // false, spellName ''.
+    // Census of every byte buildPlainPopupData + attachPopupHpFallbacks +
+    // applyPopupApplyResult + attachPopupFeatureFlags leave on a plain hit, written once.
+    // Unique against the sibling lane's field-by-field defaults test: the exact key set
+    // pins the authored-default bytes the sibling never asserts (bonus 0, ray/weakening/
+    // resistance 0/null, empoweredSpellChaMod 0, dieSize null) AND the absence of dead
+    // payload keys. applyMinDamageAdjustment is the identity seam owned by .ma1400/.ma1402,
+    // so adjustedTotal stays == total and elementalAdeptBonus is 0 as-authored.
     it('writes the FULL plain popup byte-exactly, once', async () => {
         await run(longsword());
 
@@ -221,133 +205,43 @@ describe('handlePlainDamage — popup payload bytes', () => {
         });
     });
 
-    const passthroughBytes = [
-        {
-            label: 'auto-crit flag (formula bytes stay unmultiplied — crit display lives on the log lane)',
-            context: { isAutoCrit: true },
-            bytes: { isCrit: true },
-        },
-        {
-            label: 'save dc triple',
-            context: { dc: 15, dcType: 'strength', dcSuccess: false },
-            bytes: { dc: 15, dcType: 'strength', dcSuccess: false },
-        },
-        {
-            label: 'tavern brawler rerolls',
-            context: { tavernBrawlerRerolls: [1, 2] },
-            bytes: { tavernBrawlerRerolls: [1, 2] },
-        },
-        {
-            label: 'spellName',
-            context: { spellName: 'Fire Bolt' },
-            bytes: { spellName: 'Fire Bolt' },
-        },
-        {
-            label: 'bardic inspiration and empowered spell pairs',
-            context: { bardicInspirationOffense: true, bardicInspirationOffenseDieSize: 6, empoweredSpell: true, empoweredSpellChaMod: 2 },
-            bytes: { bardicInspirationOffense: true, bardicInspirationOffenseDieSize: 6, empoweredSpell: true, empoweredSpellChaMod: 2 },
-        },
-    ];
-
-    it.each(passthroughBytes)('surfaces context passthrough bytes verbatim — $label', async ({ context, bytes }) => {
-        expect(await run(longsword(context))).toMatchObject(bytes);
-    });
-
-    // ARG-SHAPE caller pin (bug-bi-offense-modal-rider-gate-arg-shape): with no
-    // pre-baked offense byte, resolveBardicInspirationFlags must consult the
-    // offense gate with the FULL playerStats object. The deleted modal rider
-    // passed the name STRING instead — the gate read .name off it, every runtime
-    // lookup missed, and the whole offer lane died silently while its own
-    // mocked-gate tests stayed green. Any caller regression to the string shape
-    // fails this pin.
+    // ARG-SHAPE caller pin (bug-bi-offense-modal-rider-gate-arg-shape), DAMAGE-lane call
+    // site: with no pre-baked offense byte, resolveBardicInspirationFlags must consult the
+    // offense gate with the FULL playerStats object. The deleted modal rider passed the
+    // name STRING instead — the gate read .name off it, every runtime lookup missed, and
+    // the whole offer lane died silently while its own mocked-gate tests stayed green.
+    // The identical pin for the ATTACK-lane caller lives in
+    // useLoggedDiceRollAttack.misc-effects.test.js; a string-arg regression at either
+    // call site must fail its own pin, so this one stays.
     it('consults the BI offense gate with the full playerStats object, never the name string', async () => {
         const playerStats = { name: 'TestFighter', class: { name: 'Fighter' } };
         await run(longsword({ playerStats }));
         expect(hasBardicInspirationOffense).toHaveBeenCalledWith(playerStats, 'test-campaign');
     });
 
-    const featGateBytes = [
-        {
-            label: 'rapier with Piercer + Savage Attacker unused grants both flag bytes',
-            roll: { name: 'Rapier', damageType: 'piercing' },
-            playerStats: {
-                reactions: [{ automation: { type: 'piercer_puncture' } }],
-                automation: { passives: [{ type: 'passive_rule', effect: 'reroll_damage_once_per_turn' }] },
-            },
-            used: { piercer: false, savage: false },
-            bytes: { weaponType: 'melee', piercerPuncture: true, savageAttacker: true },
-        },
-        {
-            label: 'same attack with both feats already used zeroes both flag bytes',
-            roll: { name: 'Rapier', damageType: 'piercing' },
-            playerStats: {
-                reactions: [{ automation: { type: 'piercer_puncture' } }],
-                automation: { passives: [{ type: 'passive_rule', effect: 'reroll_damage_once_per_turn' }] },
-            },
-            used: { piercer: true, savage: true },
-            bytes: { weaponType: 'melee', piercerPuncture: false, savageAttacker: false },
-        },
-        {
-            label: 'ranged fire bolt zeroes piercer (type gate) and savage (range gate) even with both feats',
-            roll: { name: 'Fire Bolt', formula: '1d10', total: 8, rolls: [8], modifier: 0, damageType: 'fire', isMelee: false },
-            playerStats: {
-                reactions: [{ automation: { type: 'piercer_puncture' } }],
-                automation: { passives: [{ type: 'passive_rule', effect: 'reroll_damage_once_per_turn' }] },
-            },
-            used: { piercer: false, savage: false },
-            bytes: { weaponType: 'ranged', piercerPuncture: false, savageAttacker: false },
-        },
-        {
-            label: 'unarmed strike classifies unarmed and keeps savage eligible',
-            roll: { name: 'Unarmed Strike', formula: '1d4', total: 4, rolls: [4], modifier: 0, damageType: 'bludgeoning', isUnarmedStrike: true },
-            playerStats: {
-                automation: { passives: [{ type: 'passive_rule', effect: 'reroll_damage_once_per_turn' }] },
-            },
-            used: { piercer: false, savage: false },
-            bytes: { weaponType: 'unarmed', savageAttacker: true },
-        },
-        {
-            label: 'piercing without the Piercer feat zeroes piercerPuncture',
-            roll: { name: 'Rapier', damageType: 'piercing' },
-            playerStats: {},
-            used: { piercer: false, savage: false },
-            bytes: { weaponType: 'melee', piercerPuncture: false, savageAttacker: false },
-        },
-    ];
+    // PRIMARY-payload intercept row (the old applyResult table's keep). applyPopupApplyResult
+    // overwrites finalDamage with damageDealt on intercept but keeps applyResult's hp bytes —
+    // .secondaryDamage :383 pins the intercept shape via the SECONDARY context and the sibling
+    // popup-data lane pins interceptedFeature+finalDamage only; the targetCurrentHp/hp bytes
+    // are asserted nowhere else, so this row is the superset.
+    it('intercepted hit rewrites FINAL damage to damageDealt and keeps the applyResult hp bytes', async () => {
+        applyDamageToTarget.mockReturnValue({ finalDamage: 5, newHp: 8, damageReduced: false, intercepted: true, interceptedFeature: 'Shield Boy', damageDealt: 3, oldHp: 11 });
 
-    it.each(featGateBytes)('feature availability + weaponType bytes — $label', async ({ roll, playerStats, used, bytes }) => {
-        getRuntimeValue.mockImplementation((key, prop) => {
-            if (key === 'campaign') return [];
-            if (prop === 'piercerPunctureUsedThisTurn') return used.piercer;
-            if (prop === '_Savage_Attacker_usedRound') return used.savage;
-            return null;
+        expect(await run(longsword())).toMatchObject({
+            interceptedFeature: 'Shield Boy',
+            finalDamage: 3,
+            targetCurrentHp: 8,
+            damageApplied: true,
         });
-        expect(await run(longsword({ ...roll, playerStats }))).toMatchObject(bytes);
     });
 
-    const applyResultBytes = [
-        {
-            label: 'intercepted hit rewrites FINAL damage to damageDealt and names the feature (:490-492)',
-            applyResult: { finalDamage: 5, newHp: 8, damageReduced: false, intercepted: true, interceptedFeature: 'Shield Boy', damageDealt: 3, oldHp: 11 },
-            bytes: { interceptedFeature: 'Shield Boy', finalDamage: 3, targetCurrentHp: 8, damageApplied: true },
-        },
-        {
-            label: 'holy aura save result object lands whole from applyResult (:493-495)',
-            applyResult: { finalDamage: 8, newHp: 5, damageReduced: false, holyAuraSaveResult: { success: true, saveType: 'wisdom' } },
-            bytes: { holyAuraSaveResult: { success: true, saveType: 'wisdom' } },
-        },
-    ];
-
-    it.each(applyResultBytes)('applyResult-derived popup bytes — $label', async ({ applyResult, bytes }) => {
-        applyDamageToTarget.mockReturnValue(applyResult);
-        expect(await run(longsword())).toMatchObject(bytes);
-    });
-
-    // FIXED (#941): the two secondary handlers no longer SHARE the twinTarget* namespace. The twin handler's
-    // popup write (:548-556) owns twinTarget* bytes; the multi handler publishes NOTHING into popup (renderer
-    // Venn: no consumer honors any multi-target second-target key, so per the honest-minimal verdict it stops
-    // clobbering twin bytes and invents no keys). .multiTarget #941 owns the fan-out ORDER and the
-    // characters-threading arms; here each lane's payload bytes are pinned without re-driving order.
+    // FIXED (#941): the two secondary handlers no longer SHARE the twinTarget* namespace. The
+    // twin handler's popup write owns twinTarget* bytes; the multi handler publishes NOTHING
+    // into popup (renderer Venn: no consumer honors any multi-target second-target key, so it
+    // stops clobbering twin bytes and invents no keys). .multiTarget #941 owns the fan-out
+    // ORDER and the characters-threading arms and defers these payload bytes here; each row
+    // kills a distinct mutant (npc maxHp from the roster / player maxHp from runtime hitPoints
+    // / the ??-0 collapse / multi-alone zero bytes).
     const secondaryPopupBytes = [
         {
             label: 'twin npc copies secondary apply bytes with maxHp from the roster',
@@ -366,7 +260,7 @@ describe('handlePlainDamage — popup payload bytes', () => {
             bytes: { twinTargetName: 'Alistair', twinFinalDamage: 4, twinTargetCurrentHp: 26, twinTargetMaxHp: 22 },
         },
         {
-            label: 'twin player with no runtime hitPoints collapses maxHp byte to 0 (:553-554 ?? 0)',
+            label: 'twin player with no runtime hitPoints collapses maxHp byte to 0 (?? 0)',
             rosterCreature: { name: 'Alistair', type: 'player', ac: 17, currentHp: 27, maxHp: 30 },
             context: { metamagicTwinTarget: 'Alistair' },
             secondary: { finalDamage: 4, newHp: 26, damageReduced: false },

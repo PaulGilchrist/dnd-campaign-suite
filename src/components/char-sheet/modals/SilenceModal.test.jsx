@@ -1,13 +1,16 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 /**
  * SilenceModal — execution owner for the Silence spell popup.
- * Lane map (verified 2026-11-28):
+ * Lane map (re-verified 2026-12-13):
  *   - Routing into this modal: silenceHandler.test.js (opens silence_target_selection).
  *   - Shared picker UI (rows, toggle, count label, confirm-disabled-at-0,
  *     empty state incl. absent targets, Skip, string targets, pre-confirm inertness):
  *     shared/CreatureSelectionModal.test.jsx — not re-tested here.
  *   - Zone consumption after the cast: silenceService.test.js,
  *     clearExpirationEffects_additional_types.test.js (clear_silence_zone).
+ *   - Drain/maturity behavior of the expiration payloads dispatched here
+ *     (combat-class seams, round-count maturity, sweepClassForRounds ladder):
+ *     expirationQueue.test.js — not re-tested here.
  * This file owns the modal's confirm dispatch: the Silence config forwarded to
  * the REAL picker (title, icon, description, confirmLabel, target rows), the
  * zone triple (silenceCaster/silenceCenter/silenceRadius), point-model center
@@ -23,10 +26,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(() => null),
     setRuntimeValue: vi.fn(),
-    // G2 drain-matrix legs drive the REAL expirationQueue/clearExpirationEffects
-    // dispatcher; its merged-write lane needs setRuntimeObject (+ getAllStoreKeys).
-    setRuntimeObject: vi.fn(),
-    getAllStoreKeys: vi.fn(() => []),
 }));
 
 vi.mock('../../../services/ui/logService.js', () => ({
@@ -51,8 +50,6 @@ import { addEntry } from '../../../services/ui/logService.js';
 import { addExpiration } from '../../../services/rules/effects/expirations.js';
 import { addSilencedTarget } from '../../../services/rules/features/silenceService.js';
 import { getCombatContext } from '../../../services/rules/combat/damageUtils.js';
-// G2 drain-matrix legs drive the REAL queue predicates (module unmocked here).
-import { entryDrainsAtSweepSeam, processExpirationList } from '../../../services/rules/effects/expirationQueue.js';
 
 const CAMPAIGN = 'test-campaign';
 
@@ -112,27 +109,25 @@ describe('SilenceModal', () => {
     // fix#155 truth-law: the picker description must show the SAME radius the
     // write side uses (silenceRadius zone write, refusal check, ability_use log)
     // — never a hardcoded 20 while the flow casts a wider or narrower sphere.
-    // Only non-default radii are swept here: a 20 case would pass even with the
-    // copy hardcoded to 20; the default-20 lane is pinned separately below.
+    // One non-default radius suffices: any value ≠ 20 breaks a hardcoded copy.
+    // The default-20 lane is pinned separately below.
     describe('description radius is coupled to the write-side aoeRadius', () => {
         const descriptionText = () => screen.getByText(/no sound can be created/).textContent;
         const shownRadius = () => Number(descriptionText().match(/(\d+)-foot-radius/)[1]);
 
-        for (const radius of [5, 30]) {
-            it(`displays the ${radius}-foot radius it will write, never a stale 20`, async () => {
-                const view = renderModal({ aoeRadius: radius });
-                expect(descriptionText()).toContain(`${radius}-foot-radius sphere`);
-                expect(descriptionText()).not.toContain('20-foot-radius');
-                selectTarget('Goblin1');
-                await confirm(1);
+        it('displays the 30-foot radius it will write, never a stale 20', async () => {
+            const view = renderModal({ aoeRadius: 30 });
+            expect(descriptionText()).toContain('30-foot-radius sphere');
+            expect(descriptionText()).not.toContain('20-foot-radius');
+            selectTarget('Goblin1');
+            await confirm(1);
 
-                // Same-source coupling pin: displayed number == zone-written number
-                // == number in the ability_use log.
-                expect(shownRadius()).toBe(runtimeWrites('silenceRadius')[0][2]);
-                expect(logsOfType('ability_use')[0][1].description).toContain(`${radius}-foot-radius sphere`);
-                view.unmount();
-            });
-        }
+            // Same-source coupling pin: displayed number == zone-written number
+            // == number in the ability_use log.
+            expect(shownRadius()).toBe(runtimeWrites('silenceRadius')[0][2]);
+            expect(logsOfType('ability_use')[0][1].description).toContain('30-foot-radius sphere');
+            view.unmount();
+        });
 
         it('prop absent: display default == write default (documented RAW 20-ft sphere)', async () => {
             const view = renderModal({ aoeRadius: undefined });
@@ -318,6 +313,8 @@ describe('SilenceModal', () => {
         // G2 D1=B fix#32-Hex backstop clocks: authored 'Up to 10 minutes' ⇒
         // {rounds:100, until:'combat'} derived via sweepClassForRounds at the
         // site. Concentration remains the primary ender; clock is backstop.
+        // How those payloads drain/mature is the queue module's contract,
+        // pinned exhaustively in expirationQueue.test.js — not re-proven here.
         expect(addExpiration).toHaveBeenCalledWith({
             attackerName: 'Wizard1',
             targetName: 'Goblin1',
@@ -343,17 +340,6 @@ describe('SilenceModal', () => {
             rounds: 100,
             until: 'combat',
         });
-
-        // Drain matrix (fix#41/#43 house pattern): combat class drains at
-        // newCombat/shortRest/longRest; matures exactly at appliedRound + 100.
-        const row = { target: 'Goblin1', effects: [{ type: 'condition', condition: 'deafened' }], appliedRound: 7, expiryRounds: 100, expireOnCreatureName: null, until: 'combat' };
-        expect(entryDrainsAtSweepSeam(row, 'newCombat')).toBe(true);
-        expect(entryDrainsAtSweepSeam(row, 'shortRest')).toBe(true);
-        expect(entryDrainsAtSweepSeam(row, 'longRest')).toBe(true);
-        expect(processExpirationList([row], 106, 'Goblin1', CAMPAIGN, 'Nobody'))
-            .toEqual({ processed: [row], expiredCount: 0, changed: false });
-        expect(processExpirationList([row], 107, 'Goblin1', CAMPAIGN, 'Nobody'))
-            .toEqual({ processed: [], expiredCount: 1, changed: true });
     });
 
     it('logs a condition entry per target plus a final ability_use carrying radius and accepted names, then refreshes and closes', async () => {
@@ -394,7 +380,9 @@ describe('SilenceModal', () => {
         selectTarget('Orc Warrior');
         await confirm(2);
 
-        expect(consoleSpy).toHaveBeenCalled();
+        // Loud, not silent: the swallowed rejection is surfaced with the
+        // [silence] tag and the original Error — while the cast itself completes.
+        expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('[silence]'), expect.any(Error));
         expect(addSilencedTarget).toHaveBeenCalledTimes(2);
         expect(logsOfType('ability_use')).toHaveLength(1);
         expect(baseProps.onClose).toHaveBeenCalledTimes(1);

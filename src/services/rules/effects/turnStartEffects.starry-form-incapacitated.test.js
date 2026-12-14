@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-30
+// @maintained-by-ai 2026-12-13
 // SF2 lane (fix#48 NEW QUEUE, owner ruling 2026-11-30): the TURN-START
 // incapacitated face of Starry Form. 2024 classes.json Starry Form row,
 // verbatim: "It ends early if you dismiss it (no action required), have the
@@ -19,9 +19,12 @@
 // dismiss stays a manual GM removal (badge lane owns removal UI).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Mock surface = the direct imports of turnStartEffects.js, 1:1 (draconic
-// template). Only applyTurnStartEffects dispatch + the incapacitated
-// end-clauses run for real; every collaborator is inert.
+// Mock surface = the direct imports of turnStartEffects.js EXCEPT two that
+// run for real: guardianOfFaithHandler (inert — characters=[] yields no
+// holders) and targetEffectsBucket (the canonical drain-to-evict writer over
+// the mocked store, so deleteRuntimeKey eviction is observable, not mocked).
+// Only applyTurnStartEffects dispatch + the incapacitated end-clauses run for
+// real; every other collaborator is inert.
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     deleteRuntimeKey: vi.fn(),
   getRuntimeValue: vi.fn(() => null),
@@ -207,29 +210,38 @@ describe('SF2 endStarryFormIfIncapacitated turn-start lane', () => {
     expect(setRuntimeValue).not.toHaveBeenCalledWith(holder, 'pendingExpirations', expect.anything(), campaignName);
   });
 
-  it('leaves the form standing when the holder is not incapacitated (zero writes, zero logs)', async () => {
-    const buffs = [STARRY_BUFF, UNRELATED_BUFF];
-    const queue = [starryClock(holder)];
-    stubStore({ buffs, conditions: ['Poisoned'], targetEffects: [STARRY_TE], queue });
+  it.each([
+    {
+      // Everything armed (buff, own te, own clock) — only the condition is
+      // missing: pins the condition guard's early return.
+      label: 'holder is not incapacitated',
+      buffs: [STARRY_BUFF, UNRELATED_BUFF],
+      conditions: ['Poisoned'],
+      targetEffects: [STARRY_TE],
+      queue: [starryClock(holder)],
+    },
+    {
+      // Incapacitated, but no Starry Form buff of their own: pins the
+      // buff-presence guard's early return (foreign te bait must survive).
+      label: 'foreign holder bait (incapacitated, no Starry Form buff of their own)',
+      buffs: [UNRELATED_BUFF],
+      conditions: ['Incapacitated'],
+      targetEffects: [STARRY_TE, OTHER_TE],
+      queue: [],
+    },
+  ])('leaves the form standing — $label (zero writes, zero logs)', async ({ buffs, conditions, targetEffects, queue }) => {
+    const store = stubStore({ buffs, conditions, targetEffects, queue });
 
     await applyTurnStartEffects(holder, { turnStartEffects: [] }, campaignName, []);
 
     expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(deleteRuntimeKey).not.toHaveBeenCalled();
     expect(addEntry).not.toHaveBeenCalled();
+    expect(store.activeBuffs).toEqual(buffs);
+    expect(store.targetEffects).toEqual(targetEffects);
   });
 
-  it('is inert for a foreign holder bait (incapacitated, no Starry Form buff of their own)', async () => {
-    const buffs = [UNRELATED_BUFF];
-    stubStore({ buffs, conditions: ['Incapacitated'], targetEffects: [STARRY_TE, OTHER_TE], queue: [] });
-
-    await applyTurnStartEffects(holder, { turnStartEffects: [] }, campaignName, []);
-
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(buffs).toEqual([UNRELATED_BUFF]);
-  });
-
-  it('tolerates a malformed/corrupt queue (non-array or null entry) without throwing and keeps it out of the write set', async () => {
+  it('tolerates a corrupt (non-array) clock queue: buff still stripped, no throw, no fabricated queue write', async () => {
     const store = stubStore({
       buffs: [STARRY_BUFF],
       conditions: ['incapacitated'],

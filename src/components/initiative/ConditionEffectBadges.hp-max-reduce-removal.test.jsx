@@ -1,13 +1,17 @@
-// @maintained-by-ai 2026-11-30
-// W22=A (owner ruling 2026-11-30) badge-✕ lane: the hp_max_reduce badge no
-// longer routes through the plain 'target_effect' arm (that would evict the
-// ledger and STRAND the numeric reduction — the drain is real cs maxHp /
-// PC hitPoints state). It runs the dedicated REMOVE_HANDLERS
-// 'remove_hp_max_reduce' entry: manualEndHpMaxReduce (refund + eviction,
+// @maintained-by-ai 2026-12-13
+// W22=A (owner ruling 2026-11-30) badge-✕ dispatch lane for the class-5
+// hp_max_reduce drain: the badge must run the dedicated REMOVE_HANDLERS
+// 'remove_hp_max_reduce' entry — manualEndHpMaxReduce (refund + eviction;
 // service behavior owned by hpMaxReduceManualEnd.test.js) plus the
-// audit-symmetry log row of the generic arm (target-effect-removed, registry
-// label) — so this file sits OUTSIDE the effect-removal suite's
-// audit-SILENCE contract on purpose.
+// audit-symmetry row of the generic arm — because the plain 'target_effect'
+// arm would evict the ledger and STRAND the numeric reduction (the drain is
+// real cs maxHp / PC hitPoints state). Sits OUTSIDE the effect-removal
+// suite's audit-SILENCE contract on purpose (the generic arm's own audit row
+// is owned by target-effect-removal.test.jsx). Faces: (1) the ✕ click
+// contract — service lane + exactly one audit row, no direct store eviction;
+// (2) the class-5 tooltip copy; (3) the refund-less false branch — loud,
+// never a phantom removal row (regression
+// bug-te-badge-removal-inert-on-target-name-only-rows).
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import ConditionEffectBadges from './ConditionEffectBadges.jsx';
@@ -55,21 +59,23 @@ describe('ConditionEffectBadges — hp_max_reduce manual cure (W22=A)', () => {
         );
     }
 
-    it('clicking ✕ runs the refund service lane, NOT the plain target-effect evict', () => {
-        renderLedger();
+    function clickBadgeRemove() {
         const wrapper = screen.getByText('Max HP −7', { selector: '.creature-badge' }).parentElement;
         fireEvent.click(within(wrapper).getByTitle('Remove effect'));
+    }
+
+    it('the ✕ click runs the refund service lane with the generic arm\'s audit row — never a direct ledger eviction', () => {
+        renderLedger();
+        clickBadgeRemove();
         // The service owns cs/char refund + ledger eviction; the badge lane
-        // must NOT additionally evict through the runtime store itself.
+        // must NOT additionally evict through the runtime store itself (the
+        // plain target_effect arm would strand the numeric reduction).
         expect(manualEndHpMaxReduce).toHaveBeenCalledTimes(1);
         expect(manualEndHpMaxReduce).toHaveBeenCalledWith('test-campaign', 'Alice');
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('keeps the generic arm\'s audit row: target-effect-removed, registry label', () => {
-        renderLedger();
-        const wrapper = screen.getByText('Max HP −7', { selector: '.creature-badge' }).parentElement;
-        fireEvent.click(within(wrapper).getByTitle('Remove effect'));
+        // Audit symmetry with the generic arm: EXACTLY ONE removal row naming
+        // creature + registry label.
+        expect(logConditionEvent).toHaveBeenCalledTimes(1);
         expect(logConditionEvent).toHaveBeenCalledWith({
             campaignName: 'test-campaign',
             action: 'target-effect-removed',
@@ -78,7 +84,7 @@ describe('ConditionEffectBadges — hp_max_reduce manual cure (W22=A)', () => {
         });
     });
 
-    it('the badge copy no longer claims a long-rest ender (W22=A class-5 truth)', () => {
+    it('the badge tooltip states the class-5 truth — persists until cured, no rest ender claimed', () => {
         renderLedger();
         const badge = screen.getByText('Max HP −7', { selector: '.creature-badge' });
         expect(badge.getAttribute('title')).toMatch(/persists until cured/i);
@@ -94,8 +100,7 @@ describe('ConditionEffectBadges — hp_max_reduce manual cure (W22=A)', () => {
         manualEndHpMaxReduce.mockReturnValueOnce(false);
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         renderLedger();
-        const wrapper = screen.getByText('Max HP −7', { selector: '.creature-badge' }).parentElement;
-        fireEvent.click(within(wrapper).getByTitle('Remove effect'));
+        clickBadgeRemove();
         expect(manualEndHpMaxReduce).toHaveBeenCalledTimes(1);
         expect(logConditionEvent).not.toHaveBeenCalled();
         expect(errorSpy).toHaveBeenCalledWith(

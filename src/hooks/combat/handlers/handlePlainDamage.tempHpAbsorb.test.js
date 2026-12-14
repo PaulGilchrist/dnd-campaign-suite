@@ -1,11 +1,15 @@
-// @maintained-by-ai 2026-11-30
+// @maintained-by-ai 2026-12-13
 // Plain-damage combined-row temp-HP absorb disclosure (2026-11-30
 // temp-HP-absorb-copy backlog): writePlainHpResults stamps the honest real-HP
 // delta plus tempHpAbsorbed/tempHpBefore/tempHpAfter so a fully THP-eaten hit
 // never renders 'X takes 8 damage (103/103 HP)' against untouched HP.
+// The combined two-leg case pins the merge ARGUMENT ORDER (secondary frame
+// first) — the only lane-seam coverage of that wiring.
 // Lane owners elsewhere: absorb producer + audit-message copy →
-// applyDamage.tempHpAbsorb.test.js / logService.test.js; base hp_change shape →
-// handlePlainDamage.hpEffects.test.js.
+// applyDamage.tempHpAbsorb.test.js / logService.test.js; merge semantics →
+// damageHandlerUtils.tempHpAbsorb.test.js; base hp_change shape →
+// handlePlainDamage.hpEffects.test.js; rider mechanics →
+// handlePlainDamage.secondaryDamage.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../services/dice/diceRoller.js', () => ({
@@ -85,6 +89,7 @@ vi.mock('./handleOverchannelSelfDamage.js', () => ({
 }));
 
 import { getRuntimeValue, setRuntimeValue } from '../../runtime/useRuntimeState.js';
+import { rollExpression } from '../../../services/dice/diceRoller.js';
 import { loadCombatSummary } from '../../../services/encounters/combatData.js';
 import { applyDamageToTarget } from '../../../services/rules/combat/applyDamage.js';
 import { addEntry } from '../../../services/ui/logService.js';
@@ -112,10 +117,10 @@ describe('Plain damage — temp-HP absorb disclosure', () => {
         applyDamageToTarget.mockReturnValue(applyResult);
     }
 
-    function attack({ total = 8, rolls = [6], modifier = 2 } = {}) {
+    function attack({ total = 8, rolls = [6], modifier = 2, context: contextOverrides } = {}) {
         return createLogDamageAndShow(deps)({
             name: 'Scimitar', formula: '1d6+2', total, rolls, modifier,
-            context: { targetName: 'HexWarlock', damageType: 'slashing' },
+            context: { targetName: 'HexWarlock', damageType: 'slashing', ...contextOverrides },
         });
     }
 
@@ -139,8 +144,6 @@ describe('Plain damage — temp-HP absorb disclosure', () => {
             damageBreakdown: [{ damageType: 'slashing', amount: 8, resisted: false, status: null }],
             tempHpAbsorbed: 8, tempHpBefore: 25, tempHpAfter: 17,
         });
-        // Threshold face never fires off the inflated pre-absorb oldHp.
-        expect(hpEntry().threshold).toBeUndefined();
     });
 
     it('PARTIALLY absorbed hit (THP 5, damage 8): delta is the real HP loss, absorb stamp discloses the eaten leg', async () => {
@@ -159,6 +162,26 @@ describe('Plain damage — temp-HP absorb disclosure', () => {
             tempHpAbsorbed: 5, tempHpBefore: 5, tempHpAfter: 0,
         });
         expect(setRuntimeValue).toHaveBeenCalledWith('HexWarlock', 'currentHitPoints', 100, 'test-campaign');
+    });
+
+    it('COMBINED two-leg hit (secondary eats THP 10→4, primary eats THP 4→0): ONE row, merged absorbed 10, before from the first leg, after from the last', async () => {
+        loadCombatSummary.mockResolvedValue({
+            creatures: [{ name: 'HexWarlock', type: 'player', ac: 12, currentHp: 103, maxHp: 103 }],
+        });
+        getRuntimeValue.mockImplementation((_key, prop) => (prop === 'hitPoints' ? 103 : null));
+        rollExpression.mockReturnValueOnce({ total: 6, rolls: [6], modifier: 0 });
+        // The secondary leg applies FIRST, then the primary — frame order is the merge contract.
+        applyDamageToTarget
+            .mockReturnValueOnce({ finalDamage: 6, oldHp: 103, newHp: 103, damageReduced: false, tempHpAbsorb: { absorbed: 6, before: 10, after: 4 } })
+            .mockReturnValueOnce({ finalDamage: 8, oldHp: 103, newHp: 99, damageReduced: false, tempHpAbsorb: { absorbed: 4, before: 4, after: 0 } });
+
+        await attack({ context: { autoDamageSecondaryFormula: '1d6', autoDamageSecondaryName: 'Rider', autoDamageSecondaryDamageType: 'piercing' } });
+
+        const entry = hpEntry();
+        expect(entry).toMatchObject({
+            delta: -4, currentHp: 99, maxHp: 103,
+            tempHpAbsorbed: 10, tempHpBefore: 10, tempHpAfter: 0,
+        });
     });
 
     it('NO temp HP: hp_change bytes identical to the legacy face (no absorb keys stamped)', async () => {

@@ -1,28 +1,34 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Registry canon owner (#820 golden-once): TARGET_EFFECT_DEFINITIONS is imported by the
-// entire conditions family (#995-#1011, all maintained: base #998 dispatch, compute #1000
-// fold bytes, combine #999, internal #1001, tickets, saveService quad, utils #1006,
-// rules #1007-#1008, restoreBalance #1009, savePrompt #1010, slow #1011), the engine
-// dispatch census (#998), and the GM manual-add UI (EffectAdder reads SOLELY
-// from this registry — #app mandate: label/description/icon/group on every entry).
-// A data typo here propagates app-wide, so the full golden census IS the test:
-// every key's label/icon/cls/group/fields/defaults bytes pinned once (#815/#985 pattern,
-// transcribed verbatim from the running module). Descriptions are long advisory prose —
-// pinned non-empty here, with ticket-copy guard phrases for the ones consumers quote.
-// Fold bytes → #1000 · dispatch → #998 · UI render → EffectAdder lanes · Defensive
-// label sort → healingBlock.test.js:28. Consumers (registerTargetEffect writers,
-// badge renderers) pin their own usage in their own lanes.
-// Old→new map: 40 loose blocks → goldenCensus + roster + goldenSelfConsistency +
-// getEffectDefinition-honesty + register-table + getActive-pin + matcher-truth-table +
-// description-copy-guards.
-// Census re-verified 2026-11-28 programmatically against the live module: 136 defs,
-// zero shape drift, castArmedSaves set and group set match.
+// entire conditions family, the engine dispatch census, the save-roll seams, and the GM
+// manual-add UI (EffectAdder reads SOLELY from this registry). Dozens of consumer test
+// lanes explicitly delegate registry bytes here ("golden owner targetEffectDefinitions.
+// test.js"), so the full golden census IS the test: every key's label/icon/cls/group/
+// fields/defaults pinned once. A data typo here propagates app-wide; the roster test is
+// the intended friction for adding/removing an effect. Descriptions are long advisory
+// prose — pinned non-empty with ticket-copy guard phrases for the ones consumers quote.
+// getEffectAdvisory is NOT re-pinned here — the badge lane owns it
+// (ConditionEffectBadges.save-lapsed-advisory.test.jsx). Bucket write mechanics
+// (deleteRuntimeKey eviction, row normalization, skipSync forwarding) are owned by
+// targetEffectsBucket.test.js; the register lane below pins only merge semantics +
+// the setRuntimeValue arg tuple.
+// Census re-verified 2026-12-13 programmatically against the live module: 139 defs,
+// zero shape drift, castArmedSaves set {grease, sleet_storm, stinking_cloud, web}
+// and group set match.
+// Trim 2026-12-13: merged the empty-[]/null store register rows (identical `|| []`
+// fallback path); dropped 3 abilitySaveDisadvantageActive rows whose branch a sibling
+// row already pins (lowercase-saveType fold, worded-ability mismatch, '' saveType
+// guard). Mock factory completed with deleteRuntimeKey (bucket module import surface).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { TARGET_EFFECT_DEFINITIONS, getEffectDefinition, registerTargetEffect, getActiveTargetEffect, abilitySaveDisadvantageActive } from './targetEffectDefinitions.js';
 
+// Mock surface = the bucket module's full import of useRuntimeState
+// (registerTargetEffect writes through writeTargetEffectsBucket, which also
+// imports deleteRuntimeKey — kept here so the mock never drifts stale).
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  deleteRuntimeKey: vi.fn(),
 }));
 
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
@@ -254,19 +260,16 @@ describe('registerTargetEffect', () => {
     vi.clearAllMocks();
   });
 
-  // Full written-array + full setRuntimeValue arg-tuple pins (skipSync=true baked in).
+  // Full written-array + full setRuntimeValue arg-tuple pins (skipSync=true baked
+  // in). The findIndex key is target+effect+source: the overwrite row pins all
+  // three matching, the two append rows pin each mismatch conjunct (two casters'
+  // resistances stack; one caster on two targets does not collapse).
   it.each([
     {
-      name: 'creates a concentration entry on an empty store',
-      stored: [],
+      name: 'creates a single-entry bucket on an empty or absent store',
+      stored: null,
       call: ['Ally1', 'holy_aura', 'Paladin', undefined],
       expected: [{ target: 'Ally1', effect: 'holy_aura', source: 'Paladin', duration: 'concentration' }],
-    },
-    {
-      name: 'creates a concentration entry on a null store',
-      stored: null,
-      call: ['Ally1', 'aura_of_life', 'Cleric', undefined],
-      expected: [{ target: 'Ally1', effect: 'aura_of_life', source: 'Cleric', duration: 'concentration' }],
     },
     {
       name: 'same target+effect+source overwrites in place, extraProps replacing values',
@@ -312,6 +315,12 @@ describe('getActiveTargetEffect', () => {
     const te = { target: 'Ally1', effect: 'concentration_disadvantage', source: 'Adult Black Dragon 1', duration: 'until_end_of_next_turn' };
     getRuntimeValue.mockReturnValue([te]);
     expect(getActiveTargetEffect(campaignName, 'Ally1', 'concentration_disadvantage')).toBe(te);
+    // Read key is target+effect ONLY (asymmetric with the write key): a row
+    // from any source is found — MA-0038 consumers must see whoever stamped it.
+    const otherSourceTe = { ...te, source: 'Someone Else' };
+    getRuntimeValue.mockReturnValue([otherSourceTe]);
+    expect(getActiveTargetEffect(campaignName, 'Ally1', 'concentration_disadvantage')).toBe(otherSourceTe);
+    getRuntimeValue.mockReturnValue([te]);
     expect(getActiveTargetEffect(campaignName, 'Ally2', 'concentration_disadvantage')).toBeNull();
     expect(getActiveTargetEffect(campaignName, 'Ally1', 'holy_aura')).toBeNull();
     getRuntimeValue.mockReturnValue(undefined);
@@ -340,9 +349,7 @@ describe('abilitySaveDisadvantageActive', () => {
   it.each([
     ['full-word save type matches the int te', [abilityTe()], 'Bandit 1', 'Intelligence', true],
     ['uppercase abbreviation matches', [abilityTe()], 'Bandit 1', 'INT', true],
-    ['lowercase abbreviation matches', [abilityTe()], 'Bandit 1', 'int', true],
     ['other save type stays unaffected', [abilityTe()], 'Bandit 1', 'DEX', false],
-    ['other worded save type stays unaffected', [abilityTe()], 'Bandit 1', 'Wisdom', false],
     ['other target stays unaffected', [abilityTe()], 'Other 1', 'Intelligence', false],
     ['te without an ability never matches', [{ target: 'Bandit 1', effect: 'ability_save_disadvantage', source: 'X' }], 'Bandit 1', 'Intelligence', false],
     ['te with the wrong ability never matches', [abilityTe({ ability: 'dex' })], 'Bandit 1', 'Intelligence', false],
@@ -354,7 +361,6 @@ describe('abilitySaveDisadvantageActive', () => {
     ['next_save te does not leak into the ability-scoped lane', [{ target: 'Bandit 1', effect: 'disadvantage_on_next_save', source: 'X' }], 'Bandit 1', 'Intelligence', false],
     ['empty te-list is inert', [], 'Bandit 1', 'Intelligence', false],
     ['undefined te-list is inert', undefined, 'Bandit 1', 'Intelligence', false],
-    ['empty saveType is inert', [abilityTe()], 'Bandit 1', '', false],
     ['undefined saveType is inert', [abilityTe()], 'Bandit 1', undefined, false],
   ])('%s', (_name, targetEffects, target, saveType, expected) => {
     expect(abilitySaveDisadvantageActive(targetEffects, target, saveType)).toBe(expected);

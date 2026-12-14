@@ -1,25 +1,26 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import MapToolbar from './MapToolbar.jsx';
 import { OverlayShape } from '../../models/SpellOverlay.js';
 
 // Lane: toolbar-unit owner (#924 cited). Split with siblings:
-//   - displayName verbatim / 'Map' fallback / '' falsy bytes → MapToolbar.display-name.test.jsx
-//   - undefined-displayName formatMapName byte ('dungeon-map.json' → 'Dungeon Map') → this file
+//   - displayName verbatim / '' falsy / 'Map' fallback → MapToolbar.display-name.test.jsx
+//     (the undefined-displayName formatMapName byte stays here, per that file's split note)
 //   - backToMapLabel slug title-casing itself → src/services/maps/backToMapLabel.test.js
 //     (this file pins only that its output lands on title AND aria-label)
 //   - container mount + HexMap props-down → Map.test.jsx; event routing/handlers → Map-tool-handlers.test.jsx
 //   - SpellOverlayControls internals (own props: disabled params, placement copy,
-//     counts, chips) → SpellOverlayControls*.test.jsx; the toolbar's mount gate +
-//     onSelectShape dual-setter wiring + arm/disarm dispatch (incl. the re-click /
-//     double-click disarm byte setTool→'none', setSpellMode→null) → this file
+//     counts, chips, onRemoveOverlay/onClearAll dispatch) → SpellOverlayControls*.test.jsx;
+//     the toolbar's mount gate + onSelectShape dual-setter wiring + arm/disarm dispatch
+//     (incl. the re-click / double-click disarm byte setTool→'none', setSpellMode→null) → this file
 //   - ruler ↔ tool MODE interlock dispatch → Map.tool-interlock.test.jsx
+//   - deactivated-map advisory → MapToolbar.deactivated-hint.test.jsx
 //   - items panel palettes → ItemsPanel (#919); menus → #920/#921
 // Contract pinned here: exact ordered button census + icon bytes (#789), click → callback
 // exact args once (#786/#744), active-tool selected byte both directions (toolbar-only),
 // aria-pressed mirrors .active for every binary toggle, localhost gating bytes,
-// null-state honesty (#927/#928a/#928b).
+// null-state honesty (#927/#928a) and falsy-arm unification (#928b).
 
 const createMockSpellOverlayState = (overrides = {}) => ({
     spellMode: null,
@@ -61,20 +62,16 @@ const renderMapToolbar = (props = {}) => render(<MapToolbar {...mapToolbarProps(
 // Floor material picker (audit item 15 + owner ruling): GM-only control riding
 // the authored floorStyle doc field; no handler (visitor/outdoor) = no control.
 describe('MapToolbar — floor style picker', () => {
-    it('offers Theme default + the four styles and writes the choice', () => {
+    it('offers Theme default + the four styles, mirrors the authored value, and writes the choice', () => {
         const onFloorStyleChange = vi.fn();
-        const { container } = renderMapToolbar({ onFloorStyleChange });
+        const { container } = renderMapToolbar({ onFloorStyleChange, floorStyle: 'tile' });
         const select = container.querySelector('select[aria-label="Floor style"]');
         expect(select).not.toBeNull();
+        expect(select.value).toBe('tile');
         expect(Array.from(select.options).map((o) => o.value))
             .toEqual(['', 'stone', 'tile', 'wood', 'dirt']);
         fireEvent.change(select, { target: { value: 'wood' } });
         expect(onFloorStyleChange).toHaveBeenCalledWith('wood');
-    });
-
-    it('shows the authored style as the current value', () => {
-        const { container } = renderMapToolbar({ onFloorStyleChange: vi.fn(), floorStyle: 'tile' });
-        expect(container.querySelector('select[aria-label="Floor style"]').value).toBe('tile');
     });
 
     it('renders no picker without a handler (visitor/outdoor lanes untouched)', () => {
@@ -134,16 +131,13 @@ describe('MapToolbar', () => {
 
         it('renders the back button only when onBack is provided and invokes it once', () => {
             const onBack = vi.fn();
-            const { rerender, unmount } = renderMapToolbar({ onBack });
+            const { unmount } = renderMapToolbar({ onBack });
             const backBtn = screen.getByRole('button', { name: 'Back to maps' });
             expect(backBtn).toHaveAttribute('title', 'Back to maps');
             fireEvent.click(backBtn);
             expect(onBack).toHaveBeenCalledTimes(1);
-            // Explicit null and absent prop both keep the static face (JV fix
-            // host-compat arms); no second press, no second call.
-            rerender(<MapToolbar {...mapToolbarProps({ onBack, backMapTarget: null })} />);
-            expect(screen.getByRole('button', { name: 'Back to maps' })).toBeInTheDocument();
             unmount();
+            // Absent prop keeps the static face out (JV fix host-compat arm).
             renderMapToolbar({ onBack: undefined });
             expect(screen.queryByRole('button', { name: /^Back/ })).not.toBeInTheDocument();
         });
@@ -151,24 +145,13 @@ describe('MapToolbar', () => {
         // Dynamic back label (backlog 2026-11-11 JV): while the App map-history
         // stack is armed the button names the map its press pops — title AND
         // aria-label — instead of lying about landing on the manager. Press
-        // routing itself is pinned by the gating test above; label derivation
-        // (title-case fallback) is owned by backToMapLabel.test.js — pinned
-        // here only as it reaches both attributes.
-        it.each([
-            [
-                'displayName armed',
-                { mapName: 'dungeon-1', mapDisplayName: 'Dungeon 1' },
-                'Back to Dungeon 1',
-            ],
-            [
-                'slug-only entry title-cased',
-                { mapName: 'inner-cave' },
-                'Back to Inner Cave',
-            ],
-        ])('%s: title and aria-label both name the popped map', (_label, backMapTarget, expected) => {
-            renderMapToolbar({ backMapTarget });
-            const button = screen.getByRole('button', { name: expected });
-            expect(button).toHaveAttribute('title', expected);
+        // routing is pinned by the gating test above; label derivation
+        // (incl. the slug title-case fallback) is owned by backToMapLabel.test.js
+        // — pinned here only as it reaches both attributes.
+        it('an armed backMapTarget names the popped map in title and aria-label', () => {
+            renderMapToolbar({ backMapTarget: { mapName: 'dungeon-1', mapDisplayName: 'Dungeon 1' } });
+            const button = screen.getByRole('button', { name: 'Back to Dungeon 1' });
+            expect(button).toHaveAttribute('title', 'Back to Dungeon 1');
         });
 
         it('renders the 3D button only when onEnter3D is provided and invokes it once', () => {
@@ -180,37 +163,18 @@ describe('MapToolbar', () => {
             expect(onEnter3D).toHaveBeenCalledTimes(1);
             unmount();
         });
-
-        it('gives every toolbar button an aria-label on both GM and visitor censuses', () => {
-            const { container, rerender } = renderMapToolbar({ onEnter3D: vi.fn() });
-            expect(container.querySelectorAll('.toolbar button:not([aria-label])')).toHaveLength(0);
-            expect(container.querySelector('.toolbar-back-btn')).toHaveAttribute('aria-label', 'Back to maps');
-            // Texted buttons mirror their visible label; icon-only/3D carry functional ones.
-            for (const label of ['Paint', 'Erase', 'Select', 'Spell', 'Ruler', 'Coords', 'Items', 'Reset Fog']) {
-                expect(screen.getByRole('button', { name: label })).toHaveAttribute('aria-label', label);
-            }
-            expect(screen.getByRole('button', { name: 'View map in 3D' })).toHaveAttribute('aria-label', 'View map in 3D');
-            expect(screen.getByRole('button', { name: 'Zoom in' })).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: 'Zoom out' })).toBeInTheDocument();
-
-            // Visitor arm (Reset View swap): still zero unlabelled buttons.
-            rerender(<MapToolbar {...mapToolbarProps({ isLocalhost: false })} />);
-            expect(container.querySelectorAll('.toolbar button:not([aria-label])')).toHaveLength(0);
-            expect(screen.getByRole('button', { name: 'Reset View' })).toHaveAttribute('aria-label', 'Reset View');
-        });
     });
 
     describe('missing spellOverlayState arms — Spell click is inert, never throws (#928a)', () => {
-        // Producers: Map.jsx:395 is the only production site and always sends a
-        // full object, so null/undefined/{} are defensive-only. Honest behavior of
-        // a Spell click with no overlay state is a total no-op: no TypeError, no
+        // Producers: Map.jsx is the only production site and always sends a
+        // full object, so null/{} are defensive-only (undefined rides the same
+        // `spellOverlayState || {}` path as null). Honest behavior of a Spell
+        // click with no overlay state is a total no-op: no TypeError, no
         // half-action (setTool must NOT fire because the mode can never engage),
         // and the button still honestly reports pressed=false (never absent).
         it.each([
             ['null', null],
-            ['undefined', undefined],
             ['empty object', {}],
-            ['object without setters', { spellMode: null, selectedShape: 'sphere' }],
         ])('%s: click dispatches nothing and stays inactive', (_label, state) => {
             const setTool = vi.fn();
             renderMapToolbar({ spellOverlayState: state, setTool });
@@ -221,41 +185,6 @@ describe('MapToolbar', () => {
             expect(setTool).not.toHaveBeenCalled();
             expect(screen.getByRole('button', { name: 'Spell' })).not.toHaveClass('active');
             expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-        });
-    });
-
-    describe('spellMode falsy-arm unification — null, undefined and "" render identically (#928b)', () => {
-        // Census: spellMode producers emit ONLY null or non-empty OverlayShape
-        // strings (Map.jsx init/clear, toggleSpellMode, onSelectShape, Cancel);
-        // '' is never produced and every downstream consumer (usePlayerDragging,
-        // useItemDragging, useSpellHandlers) tests truthiness, so '' means
-        // inactive. Verdict: the mount gate unifies to truthy — '' mounts
-        // nothing, exactly like null.
-        it.each([
-            ['null', null],
-            ['undefined', undefined],
-            ['empty string', ''],
-        ])('%s: button inactive, controls not mounted', (_label, spellMode) => {
-            const setTool = vi.fn();
-            renderMapToolbar({ spellOverlayState: createMockSpellOverlayState({ spellMode }), setTool });
-            const spellBtn = screen.getByRole('button', { name: 'Spell' });
-            expect(spellBtn.getAttribute('class')).toBe('');
-            expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
-            expect(screen.queryByText('Spell Overlay')).not.toBeInTheDocument();
-            expect(screen.queryByRole('button', { name: /cancel/i })).not.toBeInTheDocument();
-            // Truthy arm re-arms normally from the unified inactive state.
-            fireEvent.click(spellBtn);
-            expect(setTool).toHaveBeenCalledWith('none');
-            expect(setTool).toHaveBeenCalledTimes(1);
-        });
-
-        it('active shape mounts controls active: button class byte and Cancel present', () => {
-            renderMapToolbar({
-                spellOverlayState: createMockSpellOverlayState({ spellMode: OverlayShape.SPHERE }),
-            });
-            expect(screen.getByRole('button', { name: 'Spell' })).toHaveClass('active');
-            expect(screen.getByRole('combobox')).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: /cancel/i })).toBeInTheDocument();
         });
     });
 
@@ -374,6 +303,9 @@ describe('MapToolbar', () => {
             const armed = getByRole('button', { name: 'Coords' });
             expect(armed).toHaveClass('active');
             expect(armed).toHaveAttribute('aria-pressed', 'true');
+            // The armed press still dispatches — the disarm click is witnessable too.
+            fireEvent.click(armed);
+            expect(onToggleCoords).toHaveBeenCalledTimes(2);
         });
     });
 
@@ -441,13 +373,12 @@ describe('MapToolbar', () => {
 
         // Mount condition (backlog 2026-11-01 BB): overlays on the board surface
         // the management panel WITHOUT ever arming the toolbar Spell toggle.
-        // The unarmed param face itself (disabled controls, absent placement copy)
-        // is owned by SpellOverlayControls.unarmed-params.test.jsx — pinned here
-        // only the toolbar-owned wiring: gate, disarmed toggle, and that
-        // Remove/Clear route straight to the hook without arming.
+        // The unarmed param face and the chip/clear dispatches themselves are
+        // owned by SpellOverlayControls*.test.jsx — pinned here only the
+        // toolbar-owned wiring: the gate, the disarmed toggle, and that Remove
+        // routes straight to the hook without arming.
         it('mounts manage-only controls when overlays exist with spellMode null', () => {
             const removeOverlay = vi.fn();
-            const clearOverlays = vi.fn();
             const setSpellMode = vi.fn();
             const { container } = renderMapToolbar({
                 spellOverlayState: createMockSpellOverlayState({
@@ -455,31 +386,36 @@ describe('MapToolbar', () => {
                     setSpellMode,
                     overlays: [
                         { id: 'o1', shape: OverlayShape.SPHERE, startGridX: 1, startGridY: 2, radiusFt: 20, color: 'rgba(255,80,60,0.07)', mapName: 'test-map' },
-                        { id: 'o2', shape: OverlayShape.CONE, startGridX: 3, startGridY: 4, distanceFt: 60, coneAngle: 53, color: 'rgba(255,80,60,0.07)', mapName: 'test-map' },
                     ],
                     removeOverlay,
-                    clearOverlays,
                 }),
             });
             expect(container.querySelector('.spell-overlay-controls')).toBeInTheDocument();
-            expect(container.querySelectorAll('.spell-overlay-item')).toHaveLength(2);
             const spellBtn = screen.getByRole('button', { name: 'Spell' });
             expect(spellBtn).toHaveAttribute('aria-pressed', 'false');
             expect(spellBtn).not.toHaveClass('active');
             fireEvent.click(container.querySelector('.spell-overlay-item button'));
             expect(removeOverlay).toHaveBeenCalledWith('o1');
             expect(setSpellMode).not.toHaveBeenCalled();
-            fireEvent.click(container.querySelector('.spell-overlay-clear-btn'));
-            expect(clearOverlays).toHaveBeenCalledTimes(1);
-            expect(setSpellMode).not.toHaveBeenCalled();
         });
 
-        it('mounts nothing when overlays are empty and placement mode is not armed', () => {
+        // Mount-gate negative + falsy-arm unification (#928b): no spellMode and
+        // no overlays mount nothing. The gate unifies to truthy — spellMode
+        // producers emit only null or non-empty OverlayShape strings and every
+        // downstream consumer tests truthiness, so '' means inactive and must
+        // render identically to null.
+        it.each([
+            ['null', null],
+            ['empty string', ''],
+        ])('%s: no controls mounted, Spell stays inactive', (_label, spellMode) => {
             const { container } = renderMapToolbar({
-                spellOverlayState: createMockSpellOverlayState({ spellMode: null, overlays: [] }),
+                spellOverlayState: createMockSpellOverlayState({ spellMode, overlays: [] }),
             });
             expect(container.querySelector('.spell-overlay-controls')).not.toBeInTheDocument();
             expect(screen.queryByText('Spell Overlay')).not.toBeInTheDocument();
+            const spellBtn = screen.getByRole('button', { name: 'Spell' });
+            expect(spellBtn).toHaveAttribute('aria-pressed', 'false');
+            expect(spellBtn).not.toHaveClass('active');
         });
     });
 

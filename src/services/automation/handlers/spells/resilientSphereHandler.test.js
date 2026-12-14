@@ -1,41 +1,47 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// ── Liveness verification (2026-10-16) ─────────────────────────────
-// handle: LIVE — public/data/spells.json (:8239, 5e "Resilient Sphere") and
-//   public/data/2024/spells.json (:9698, "Otiluke's Resilient Sphere") both
+// ── Liveness (verified 2026-10-16, re-verified 2026-12-13) ──────────
+// handle: LIVE — public/data/spells.json (5e "Resilient Sphere") and
+//   public/data/2024/spells.json ("Otiluke's Resilient Sphere") both
 //   declare automation.type "resilient_sphere" → HANDLER_MAP
-//   (automation/index.js:579) → executeHandler (:699) on cast.
-//
-// Handler findings reported for owner follow-up (current defective behavior
-// is pinned as-is below where relevant, marked DEFECT):
-// 1. Arity-error class (cf. removeCurse): getRuntimeValue is 2-arg
-//    (characterKey, propertyName) — handler calls it with a 3rd campaignName
-//    arg at :34, :192, :212, :216, :223, :229. The extra arg is silently
-//    ignored (store is characterKey-scoped), so behavior is correct today.
-// 2. Toggle-off recast (FIXED 2026-11-28, resilientSphere toggle-off defect): the
-//    targetEffect lane was previously an unconditional re-add with no filter-first
-//    (unlike sanctuary/compelledDuel), so automationPassives.isResilientSphereActive
-//    kept the barrier up on toggle-off and repeat casts accumulated duplicate
-//    targetEffect entries. The handler now filters the sphere te when the recast
-//    toggles the enclosure off and logs an honest "removed" row.
-// 3. Name identity split (cf. antimagicField Q1): 5e data names the spell
-//    "Resilient Sphere", 2024 data "Otiluke's Resilient Sphere". The buff
-//    toggle keys on action.name, and the condition log hardcodes
-//    'Resilient Sphere' regardless of action.name.
-//
-// The handler's isResilientSphereActive/getResilientSphereSource exports
-// (:210-231) are DEAD verbatim duplicates of automationPassives.js:362/:374.
-// Every production consumer (CreatureCard.jsx:21, useLoggedDiceRollAttack.js:16,
-// contextBuilder-sync.js:18, d20RollComputation.js arg-injection) imports the
-// automationPassives copies, covered by automationPassives.test.js:457-520.
-// Those duplicate tests were trimmed here; recommend deleting the exports.
+//   (automation/index.js) → executeHandler on cast.
+
+// ── Findings for owner follow-up (reported, not fixed here) ─────────
+// 1. DEAD duplicate exports: isResilientSphereActive / getResilientSphereSource
+//    at the tail of resilientSphereHandler.js are verbatim duplicates of
+//    automationPassives.js. Every production consumer (CreatureCard.jsx,
+//    useLoggedDiceRollAttack.js, useLoggedDiceRollEventHandlers.js,
+//    contextBuilder-sync.js, d20RollComputation.js) imports the
+//    automationPassives copies — covered by automationPassives.test.js.
+//    Only `handle` is ever imported (automation/index.js). Recommend
+//    deleting the dead exports.
+// 2. Benign arity: getRuntimeValue is 2-arg (characterKey, propertyName) but
+//    the handler passes a 3rd campaignName arg. Silently ignored (the store
+//    is characterKey-scoped), so behavior is correct today.
+// 3. Name identity split: 5e data names the spell "Resilient Sphere", 2024
+//    data "Otiluke's Resilient Sphere". The buff toggle keys on action.name;
+//    the condition log hardcodes 'Resilient Sphere'.
+
+// ── Coverage notes ──────────────────────────────────────────────────
+// The targetEffects write lane routes through writeTargetEffectsBucket —
+// its own delete-vs-POST law is covered by targetEffectsBucket.test.js, so
+// the tests here pin only the handler's row shapes. The duration backstop
+// uses the REAL clauseDurationClock (pure parser: 'Up to 1 minute' ⇒
+// {rounds: 10, until: 'combat'} per the owner duration law). The
+// toggle-off recast defect (fixed 2026-11-28 — the te lane used to
+// re-add unconditionally, keeping the barrier stuck up) is pinned by the
+// toggle-off test below.
 
 // ── Mocks BEFORE imports ───────────────────────────────────────────
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn(),
   setRuntimeValue: vi.fn(),
+  // Completes the module surface for targetEffectsBucket.js, which imports
+  // it for the drained-bucket eviction branch (never exercised here — that
+  // law lives in targetEffectsBucket.test.js).
+  deleteRuntimeKey: vi.fn(),
 }));
 
 vi.mock('../../common/damageRollback.js', () => ({
@@ -138,13 +144,14 @@ describe('resilientSphereHandler', () => {
     savePrompt.buildSaveDc.mockReturnValue(13);
     targetResolver.resolveTarget.mockResolvedValue({ target: { name: targetName } });
     mockSaveResult(false);
+    mockStore();
     damageUtils.getCombatContext.mockResolvedValue({
       creatures: [{ name: targetName }],
     });
   });
 
   describe('handle', () => {
-    it('returns popup and writes nothing when combat context has no creatures (null, missing prop, or empty array)', async () => {
+    it('returns an info popup and writes nothing when combat context has no creatures (null, missing prop, or empty array)', async () => {
       for (const cs of [null, {}, { creatures: [] }]) {
         damageUtils.getCombatContext.mockResolvedValue(cs);
 
@@ -160,7 +167,7 @@ describe('resilientSphereHandler', () => {
       expect(expirations.addExpiration).not.toHaveBeenCalled();
     });
 
-    it('returns popup and writes nothing when target unresolved (null, undefined, or empty object)', async () => {
+    it('returns an info popup and writes nothing when no target resolves (null, undefined, or empty object)', async () => {
       for (const resolved of [null, undefined, {}]) {
         targetResolver.resolveTarget.mockResolvedValue(resolved);
 
@@ -173,8 +180,9 @@ describe('resilientSphereHandler', () => {
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('stores spell last-attack rollback context and prompts DEX save with exact config', async () => {
+    it('prompts the DEX save with exact config; heightened casting flips disadvantage on', async () => {
       await handle(makeAction(), makePlayerStats(), campaignName, null);
+      await handle(makeAction({}, { metamagicHeighten: true }), makePlayerStats(), campaignName, null);
 
       expect(savePrompt.buildSaveDc).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'spell', saveDc: 'ability', saveType: 'DEX' }),
@@ -187,251 +195,235 @@ describe('resilientSphereHandler', () => {
         saveDc: 13,
         attackScope: 'single',
       });
-      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, {
+      expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(1, campaignName, {
         targetName,
         saveType: 'DEX',
         saveDc: 13,
         dcSuccess: 'none',
         disadvantage: false,
       });
+      expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(2, campaignName,
+        expect.objectContaining({ targetName, saveType: 'DEX', saveDc: 13, disadvantage: true }));
     });
 
-    it('applies disadvantage on the save prompt when heightened', async () => {
-      await handle(makeAction({}, { metamagicHeighten: true }), makePlayerStats(), campaignName, null);
+    it('save success: popup, ability_use + save_result only, zero-damage rollback record, no buff or expiration writes', async () => {
+      mockSaveResult(true);
 
-      expect(savePrompt.createSaveListener).toHaveBeenCalledWith(
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe(
+        `${targetName} succeeded on DEX save against Resilient Sphere.`
+      );
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'ability_use',
+        characterName: casterName,
+        abilityName: 'Resilient Sphere',
+        description: `${casterName} casts Resilient Sphere on ${targetName}! ${targetName} must make a DEX save (DC 13) or be enclosed in a Resilient Sphere.`,
+        promptId: 'test-prompt-id',
+      });
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'save_result',
+        characterName: casterName,
+        rollType: 'save-resilient-sphere',
+        targetName,
+        saveDc: 13,
+        saveType: 'DEX',
+        success: true,
+        description: `${targetName} succeeded on DEX save against Resilient Sphere.`,
+      });
+      expect(damageRollback.addTargetResult).toHaveBeenCalledWith(campaignName, {
+        targetName,
+        saveResult: 'success',
+        roll: 1,
+        total: 14,
+        conditions: [],
+        appliedDamage: 0,
+      });
+      // Exactly two log entries (no condition entry), no buff, no expiration.
+      expect(logService.addEntry).toHaveBeenCalledTimes(2);
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+    });
+
+    it('save failure (fresh enclosure): writes buff + targetEffect, queues the 10-round combat backstop, logs the ledger, records the failure rollback, returns the enclosure toast', async () => {
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+      // ── Toast ──
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe(
+        `${targetName} failed DEX save and is enclosed in a Resilient Sphere. Nothing passes through the barrier. The sphere is immune to all damage. Inside can't be damaged from outside; inside can't damage outside. Creature can use action to roll sphere at half speed. Others can move it. Disintegrate destroys it.`
+      );
+
+      // ── Grant channels: target-side buff mirror + campaign targetEffect ──
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(targetName, 'activeBuffs', [
+        {
+          name: 'Resilient Sphere',
+          effect: 'resilient_sphere',
+          duration: 'Concentration, up to 1 minute',
+          sourceCharacter: casterName,
+        },
+      ], campaignName);
+      // writeTargetEffectsBucket forwards the 5th `true` arg verbatim
+      // (repo-wide targetEffects-write convention).
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
+        {
+          target: targetName,
+          effect: 'resilient_sphere',
+          source: casterName,
+          duration: 'concentration',
+        },
+      ], campaignName, true);
+
+      // ── Concentration backstop expiration (exact removal pair, canonical
+      // 1-minute ⇒ 10-round 'combat'-class clock) ──
+      expect(expirations.addExpiration).toHaveBeenCalledWith({
+        attackerName: casterName,
+        targetName,
+        effects: [
+          { type: 'remove_active_buff', buffName: 'Resilient Sphere', effect: 'resilient_sphere' },
+          { type: 'remove_target_effect', effectKey: 'resilient_sphere', target: targetName, source: casterName },
+        ],
         campaignName,
-        expect.objectContaining({ disadvantage: true }),
+        rounds: 10,
+        until: 'combat',
+      });
+
+      // ── Ledger: cast, failed save, condition applied ──
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'ability_use',
+        characterName: casterName,
+        abilityName: 'Resilient Sphere',
+        description: `${casterName} casts Resilient Sphere on ${targetName}! ${targetName} must make a DEX save (DC 13) or be enclosed in a Resilient Sphere.`,
+        promptId: 'test-prompt-id',
+      });
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'save_result',
+        characterName: casterName,
+        rollType: 'save-resilient-sphere',
+        targetName,
+        saveDc: 13,
+        saveType: 'DEX',
+        success: false,
+        description: `${targetName} failed DEX save against Resilient Sphere and is enclosed in a Resilient Sphere.`,
+      });
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'condition',
+        action: 'applied',
+        characterName: targetName,
+        condition: 'Resilient Sphere',
+        reason: 'Resilient Sphere',
+        note: expect.stringContaining('enclosed in Otiluke\'s Resilient Sphere'),
+        timestamp: expect.any(Number),
+      });
+
+      // ── Rollback record ──
+      expect(damageRollback.addTargetResult).toHaveBeenCalledWith(campaignName, {
+        targetName,
+        saveResult: 'failure',
+        roll: 1,
+        total: 5,
+        conditions: ['resilient_sphere'],
+        appliedDamage: 0,
+      });
+    });
+
+    it('custom automation duration flows onto the buff', async () => {
+      const action = makeAction({ duration: 'Concentration, up to 2 minutes' });
+
+      await handle(action, makePlayerStats(), campaignName, null);
+
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        targetName,
+        'activeBuffs',
+        expect.arrayContaining([
+          expect.objectContaining({ duration: 'Concentration, up to 2 minutes' }),
+        ]),
+        campaignName,
       );
     });
 
-    describe('save success path', () => {
-      it('returns popup, logs ability_use + save_result only, records zero-damage success, writes no buff', async () => {
-        mockSaveResult(true);
+    it('ally target auto-fails: no prompt, no target resolution, encloses via both grant channels', async () => {
+      const action = makeAction({}, { resilientSphereTargetName: 'AllyPlayer' });
 
-        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+      const result = await handle(action, makePlayerStats(), campaignName, null);
 
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe(
-          `${targetName} succeeded on DEX save against Resilient Sphere.`
-        );
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-          type: 'ability_use',
-          characterName: casterName,
-          abilityName: 'Resilient Sphere',
-          description: `${casterName} casts Resilient Sphere on ${targetName}! ${targetName} must make a DEX save (DC 13) or be enclosed in a Resilient Sphere.`,
-          promptId: 'test-prompt-id',
-        });
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-          type: 'save_result',
-          characterName: casterName,
-          rollType: 'save-resilient-sphere',
-          targetName,
-          saveDc: 13,
-          saveType: 'DEX',
-          success: true,
-          description: `${targetName} succeeded on DEX save against Resilient Sphere.`,
-        });
-        expect(damageRollback.addTargetResult).toHaveBeenCalledWith(campaignName, {
-          targetName,
-          saveResult: 'success',
-          roll: 1,
-          total: 14,
-          conditions: [],
-          appliedDamage: 0,
-        });
-        // Exactly two log entries (no condition entry), no buff, no expiration.
-        expect(logService.addEntry).toHaveBeenCalledTimes(2);
-        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-      });
-    });
-
-    describe('save failure path', () => {
-      it('returns popup with the exact enclosure toast text', async () => {
-        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toBe(
-          `${targetName} failed DEX save and is enclosed in a Resilient Sphere. Nothing passes through the barrier. The sphere is immune to all damage. Inside can't be damaged from outside; inside can't damage outside. Creature can use action to roll sphere at half speed. Others can move it. Disintegrate destroys it.`
-        );
-      });
-
-      it('writes buff and campaign targetEffect with full shapes', async () => {
-        mockStore();
-
-        await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(targetName, 'activeBuffs', [
-          {
-            name: 'Resilient Sphere',
-            effect: 'resilient_sphere',
-            duration: 'Concentration, up to 1 minute',
-            sourceCharacter: casterName,
-          },
-        ], campaignName);
-        // 5th `true` arg is repo-wide targetEffects-write convention
-        // (sanctuary, compelledDuel, polymorph services do the same).
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
-          {
-            target: targetName,
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toContain('failed DEX save');
+      expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
+      expect(targetResolver.resolveTarget).not.toHaveBeenCalled();
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'AllyPlayer',
+        'activeBuffs',
+        expect.arrayContaining([
+          expect.objectContaining({ effect: 'resilient_sphere', sourceCharacter: casterName }),
+        ]),
+        campaignName,
+      );
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'campaign',
+        'targetEffects',
+        expect.arrayContaining([
+          expect.objectContaining({
+            target: 'AllyPlayer',
             effect: 'resilient_sphere',
             source: casterName,
-            duration: 'concentration',
-          },
-        ], campaignName, true);
-      });
-
-      it('queues concentration expiration with the exact removal pair', async () => {
-        await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-        // Exact array (not arrayContaining): handler emits precisely these two removals.
-        expect(expirations.addExpiration).toHaveBeenCalledWith({
-          attackerName: casterName,
-          targetName,
-          effects: [
-            { type: 'remove_active_buff', buffName: 'Resilient Sphere', effect: 'resilient_sphere' },
-            { type: 'remove_target_effect', effectKey: 'resilient_sphere', target: targetName, source: casterName },
-          ],
-          campaignName,
-          rounds: 10,
-          until: 'combat',
-        });
-      });
-
-      it('uses custom duration from automation config on the buff', async () => {
-        const action = makeAction({ duration: 'Concentration, up to 2 minutes' });
-
-        await handle(action, makePlayerStats(), campaignName, null);
-
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-          targetName,
-          'activeBuffs',
-          expect.arrayContaining([
-            expect.objectContaining({ duration: 'Concentration, up to 2 minutes' }),
-          ]),
-          campaignName,
-        );
-      });
-
-      it('logs ability_use, save_result failure, and condition-applied entries', async () => {
-        await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-          type: 'ability_use',
-          characterName: casterName,
-          abilityName: 'Resilient Sphere',
-          description: `${casterName} casts Resilient Sphere on ${targetName}! ${targetName} must make a DEX save (DC 13) or be enclosed in a Resilient Sphere.`,
-          promptId: 'test-prompt-id',
-        });
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-          type: 'save_result',
-          characterName: casterName,
-          rollType: 'save-resilient-sphere',
-          targetName,
-          saveDc: 13,
-          saveType: 'DEX',
-          success: false,
-          description: `${targetName} failed DEX save against Resilient Sphere and is enclosed in a Resilient Sphere.`,
-        });
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
-          type: 'condition',
-          action: 'applied',
-          characterName: targetName,
-          condition: 'Resilient Sphere',
-          reason: 'Resilient Sphere',
-          note: expect.stringContaining('enclosed in Otiluke\'s Resilient Sphere'),
-          timestamp: expect.any(Number),
-        });
-        expect(damageRollback.addTargetResult).toHaveBeenCalledWith(campaignName, {
-          targetName,
-          saveResult: 'failure',
-          roll: 1,
-          total: 5,
-          conditions: ['resilient_sphere'],
-          appliedDamage: 0,
-        });
+          }),
+        ]),
+        campaignName,
+        true,
+      );
+      expect(expirations.addExpiration).toHaveBeenCalledWith({
+        attackerName: casterName,
+        targetName: 'AllyPlayer',
+        effects: [
+          { type: 'remove_active_buff', buffName: 'Resilient Sphere', effect: 'resilient_sphere' },
+          { type: 'remove_target_effect', effectKey: 'resilient_sphere', target: 'AllyPlayer', source: casterName },
+        ],
+        campaignName,
+        rounds: 10,
+        until: 'combat',
       });
     });
 
-    describe('ally auto-fail (2024 rules)', () => {
-      it('auto-fails without prompt or target resolution and encloses ally with targetEffect', async () => {
-        mockStore();
-        const action = makeAction({}, { resilientSphereTargetName: 'AllyPlayer' });
-
-        const result = await handle(action, makePlayerStats(), campaignName, null);
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.description).toContain('failed DEX save');
-        expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
-        expect(targetResolver.resolveTarget).not.toHaveBeenCalled();
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-          'campaign',
-          'targetEffects',
-          expect.arrayContaining([
-            expect.objectContaining({
-              target: 'AllyPlayer',
-              effect: 'resilient_sphere',
-              source: casterName,
-            }),
-          ]),
-          campaignName,
-          true,
-        );
-        expect(expirations.addExpiration).toHaveBeenCalledWith({
-          attackerName: casterName,
-          targetName: 'AllyPlayer',
-          effects: expect.arrayContaining([
-            expect.objectContaining({ type: 'remove_target_effect', effectKey: 'resilient_sphere' }),
-          ]),
-          campaignName,
-          rounds: 10,
-          until: 'combat',
-        });
+    it('toggle-off recast clears BOTH grant channels and skips the expiration — the barrier opens', async () => {
+      const sphereTe = { target: targetName, effect: 'resilient_sphere', source: casterName, duration: 'concentration' };
+      const hexTe = { target: targetName, effect: 'hex', source: 'OtherCaster' };
+      mockStore({
+        buffs: [{ name: 'Resilient Sphere', effect: 'resilient_sphere', sourceCharacter: casterName }],
+        targetEffects: [sphereTe, hexTe],
       });
-    });
 
-    describe('toggle behavior (re-cast)', () => {
-      it('toggle-off clears BOTH grant channels and skips the expiration — the barrier opens (fixed resilientSphere toggle-off defect)', async () => {
-        const sphereTe = { target: targetName, effect: 'resilient_sphere', source: casterName, duration: 'concentration' };
-        const hexTe = { target: targetName, effect: 'hex', source: 'OtherCaster' };
-        mockStore({
-          buffs: [{ name: 'Resilient Sphere', effect: 'resilient_sphere', sourceCharacter: casterName }],
-          targetEffects: [sphereTe, hexTe],
-        });
+      const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
-        const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
-
-        // Buff mirror removed.
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-          targetName,
-          'activeBuffs',
-          [],
-          campaignName,
-        );
-        // FIX: the targetEffect lane is filter-first on toggle-off — the
-        // sphere te is evicted byte-exactly around the hex bystander, so
-        // automationPassives.isResilientSphereActive reports the barrier DOWN
-        // (previously the unfiltered re-add kept it stuck up forever).
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-          'campaign',
-          'targetEffects',
-          [hexTe],
-          campaignName,
-          true,
-        );
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(2);
-        expect(expirations.addExpiration).not.toHaveBeenCalled();
-        // Honest ledger + toast: a release row, not an "applied" row, and no
-        // phantom condition on the recorded target result.
-        expect(logService.addEntry).toHaveBeenCalledWith(campaignName,
-          expect.objectContaining({ type: 'condition', action: 'removed', characterName: targetName, condition: 'Resilient Sphere' }));
-        expect(logService.addEntry).not.toHaveBeenCalledWith(campaignName,
-          expect.objectContaining({ type: 'condition', action: 'applied', characterName: targetName }));
-        expect(result.payload.description).toContain('collapses');
-        expect(damageRollback.addTargetResult).toHaveBeenCalledWith(campaignName,
-          expect.objectContaining({ conditions: [] }));
-      });
+      // Buff mirror removed.
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        targetName,
+        'activeBuffs',
+        [],
+        campaignName,
+      );
+      // The targetEffect lane is filter-first on toggle-off — the sphere te
+      // is evicted byte-exactly around the hex bystander, so
+      // automationPassives.isResilientSphereActive reports the barrier DOWN.
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
+        'campaign',
+        'targetEffects',
+        [hexTe],
+        campaignName,
+        true,
+      );
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(2);
+      expect(expirations.addExpiration).not.toHaveBeenCalled();
+      // Honest ledger + toast: a release row, not an "applied" row, and no
+      // phantom condition on the recorded target result.
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName,
+        expect.objectContaining({ type: 'condition', action: 'removed', characterName: targetName, condition: 'Resilient Sphere' }));
+      expect(logService.addEntry).not.toHaveBeenCalledWith(campaignName,
+        expect.objectContaining({ type: 'condition', action: 'applied', characterName: targetName }));
+      expect(result.payload.description).toContain('collapses');
+      expect(damageRollback.addTargetResult).toHaveBeenCalledWith(campaignName,
+        expect.objectContaining({ conditions: [] }));
     });
   });
 });

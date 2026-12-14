@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // MA-1818 data lock: Yuan-ti Infiltrator Spellcasting rode the MA-0421 /
 // MA-1742 / MA-1814 markup-gap family — plain-text spell names (zero
 // affordances, row inert) while the save_dc 12 + save_type Wisdom pair sat
@@ -24,7 +24,7 @@
 // the Suggestion spend ladder: exact record-log + store bytes, the gated lane
 // never rolling, exhausted third press refused spell-named with zero extra
 // spend, store write, or roll). Generic lanes cited, not duplicated:
-// counter badge render → spellcasting.test.jsx "renders per-day uses counter
+// counter badge render → spellcasting.test.jsx "renders a per-day uses counter
 // on limited spells only"; exhausted spend + spell-named refusal shape →
 // "spends the 1/Day use on cast and refuses a second same-day cast with a
 // spell-named refusal log"; At Will null monsterSpellUses store → "At Will
@@ -223,6 +223,8 @@ describe('MA-1818 MonsterCardModal Yuan-ti Infiltrator Spellcasting chips', () =
     expect(context.saveDc).toBe(12);
     expect(context.saveType).toBe('WIS');
     expect(context.dcSuccess).toBe('none');
+    // The recast rides the same seam at the same row bytes (At Will never gates).
+    expect(rollSavingThrow.mock.calls[1][2]).toMatchObject({ spellName: 'Animal Friendship', saveDc: 12, saveType: 'WIS' });
     expect(refusals()).toHaveLength(0);
 
     // Gated Suggestion: record lane logs the DC bytes, never rolls.

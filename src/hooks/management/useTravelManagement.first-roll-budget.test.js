@@ -1,36 +1,37 @@
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-13
 /*
  * useTravelManagement — first-travel auto-roll lands INSIDE the arm batch
- * (bug-hex-first-roll-unseeded-budget, reforged by the day-pool fold of
- * improve 2026-12-05 run-BA backlog).
+ * (bug-hex-first-roll-unseeded-budget; trimmed by improve 2026-12-13).
  *
  * History: on a fresh outdoor map with NO persisted weather, pressing the
  * travel tool armed planning and the auto-roll landed one render LATER; the
  * old mount weather-seed effect then paid a per-key POST /travel-dailyBudget
  * beside the arm batch (run-BA witness: the press was only HALF quiet). The
- * fold moves the stamp into the arm batch itself: useTravelToolSync rolls the
- * weather FIRST and hands it to startPlanning EXPLICITLY (setWeather is
+ * fold moves the stamp into the arm batch itself: useTravelToolSync rolls
+ * the weather FIRST and hands it to startPlanning EXPLICITLY (setWeather is
  * invisible to the hook's weather closure this tick — same law as
  * camp-reroll-stale-weather-budget), so a forced storm roll (budgetMod 0.75)
  * arms on floor(4×0.75)=3, not the un-modded base 4. The seed effect is
  * REMOVED (no-legacy): the value law stands, the write lane is the batch.
  *
- * Pinned contract:
- * - press with the storm/wind auto-roll → the ONE arm batch carries the
- *   weather-modded budget (3, floor(4×0.75) / floor(4×0.8)); ZERO standalone
- *   per-key budget writes;
- * - clear-weather roll → the base 4 rides the batch (key explicit, store
- *   consistent);
- * - store-first on the press lane: a carried travel-dailyBudget survives the
- *   first roll untouched (spent day stays spent BY DESIGN) — the batch omits
- *   the key entirely;
+ * Pinned contract (this file's lanes only — see lane map):
+ * - press with the auto-roll arg → the ONE arm batch carries the
+ *   weather-modded budget (storm floor(4×0.75)=3) with ZERO standalone
+ *   per-key writes, and the arg WINS over a stale closure weather
+ *   (`rolledWeather ?? weather` — the stamp rides the weather the panel
+ *   will show, not the pre-roll one);
+ * - store-first carry guard: a travel-dailyBudget key that pre-exists in
+ *   change-data (spent day / resume) makes the batch OMIT the key — the
+ *   carried value rides untouched (spent day stays spent BY DESIGN);
  * - file trip (initialTravelState) keeps the adoption lane: the stamped
- *   budget is never overwritten, and later weather churn never re-derives
- *   (camp / manual re-roll / pace seams own it — ff52b0907).
+ *   budget is written once from the file, and later weather churn never
+ *   re-derives it (camp / manual re-roll / pace seams own it — ff52b0907).
  *
- * Lane map: the fold's key-presence law is pinned by
- * useTravelManagement.arm-budget.test.js; THIS file owns the roll-override
- * derivation and the resume/carry guards.
+ * Lane map (sibling owners — do NOT re-pin here):
+ * - persisted-weather value table (wind 0.8→3 / clear 1.0→4), quiet mount,
+ *   late weather arrival, pace/camp seams: weather-budget-init.test.js;
+ * - arm batch census + the guard reading the batch's OWN write across the
+ *   arm/cancel seam: arm-budget.test.js, quiet-arming.test.js.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -104,10 +105,11 @@ vi.mock('../runtime/useRuntimeState.js', () => {
 
 const { setRuntimeValue, setRuntimeObject, getStore } = await import('../runtime/useRuntimeState.js');
 
-// Canonical storm / wind / clear rows from weatherService.js WEATHER_EFFECTS
-// (TRUST SOURCE TABLE: storm 0.75, wind 0.8, clear 1.0).
+// Canonical storm / clear rows from weatherService.js WEATHER_EFFECTS
+// (TRUST SOURCE TABLE: storm 0.75, clear 1.0). The wind row (0.8→3) rides
+// the SAME effectiveBudgetForPace helper and is pinned through the
+// persisted-weather lane in weather-budget-init.test.js — not re-tested here.
 const STORM = { condition: 'storm', label: 'Storm', icon: 'bolt', moveCostMod: 1.5, budgetMod: 0.75 };
-const WIND = { condition: 'wind', label: 'High Wind', icon: 'wind', moveCostMod: 1.0, budgetMod: 0.8 };
 const CLEAR = { condition: 'clear', label: 'Clear', icon: 'sun', moveCostMod: 1.0, budgetMod: 1.0 };
 
 const baseArgs = (overrides = {}) => ({
@@ -140,37 +142,39 @@ describe('useTravelManagement — first-travel auto-roll folds into the arm batc
     _listeners.clear();
   });
 
-  it('press with a storm auto-roll override → the ONE batch stamps floor(4×0.75)=3 (no solo POST)', () => {
+  it('the auto-roll arg rides the ONE arm batch: it modulates the base and WINS over a stale closure weather', () => {
+    // ── Lane 1: fresh map, NO persisted weather — the exact
+    // bug-hex-first-roll-unseeded-budget shape. The press (useTravelToolSync
+    // rolls FIRST, then arms) stamps floor(4×0.75)=3 in the SAME tick;
+    // pre-fold this lane needed the weather one render later plus a solo
+    // per-key POST beside the batch.
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
     // Fresh map, no travel keys: base 4 lazy, nothing written.
     expect(result.current.dailyBudget).toBe(4);
     expect(budgetWrites()).toEqual([]);
 
-    // The travel-tool press (useTravelToolSync rolls FIRST, then arms):
     act(() => { result.current.startPlanning(STORM); });
 
     expect(armWrites()).toHaveLength(1);
     expect(armWrites()[0][1]['travel-dailyBudget']).toBe(3);
-    expect(budgetWrites()).toEqual([]);
-    // Pre-fold this lane needed the weather to arrive one render later;
-    // now the armed panel reads the modded budget the SAME tick.
+    expect(budgetWrites()).toEqual([]); // ZERO standalone per-key writes
+    // The armed panel reads the modded budget the SAME tick.
     expect(result.current.dailyBudget).toBe(3);
     expect(getStore('campaign').get('travel-dailyBudget')).toBe(3);
-  });
 
-  it('wind auto-roll override stamps floor(4×0.8)=3 (same helper, other sub-1.0 mod)', () => {
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
-    act(() => { result.current.startPlanning(WIND); });
-    expect(armWrites()[0][1]['travel-dailyBudget']).toBe(3);
-    expect(budgetWrites()).toEqual([]);
-  });
-
-  it('clear-weather roll folds the base 4 into the batch (key becomes explicit)', () => {
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
-    act(() => { result.current.startPlanning(CLEAR); });
+    // ── Lane 2: PRECEDENCE — a persisted storm closure with a CLEAR fresh
+    // roll (`rolledWeather ?? weather`). The arg must win: the stamp is 4,
+    // not the stale closure's 3. (HexMap's hex-click lane passes no arg and
+    // legitimately rides the closure; this is the roll-before-arm lane.)
+    _stores.clear();
+    setRuntimeObject.mockClear();
+    setRuntimeValue.mockClear();
+    const stale = renderHook(() => useTravelManagement(baseArgs({ weather: STORM })));
+    act(() => { stale.result.current.startPlanning(CLEAR); });
+    expect(armWrites()).toHaveLength(1);
     expect(armWrites()[0][1]['travel-dailyBudget']).toBe(4);
-    expect(result.current.dailyBudget).toBe(4);
-    expect(getStore('campaign').get('travel-dailyBudget')).toBe(4);
+    expect(stale.result.current.dailyBudget).toBe(4);
+    expect(budgetWrites()).toEqual([]);
   });
 
   it('store-first on the press lane: a carried travel-dailyBudget survives the first roll untouched', () => {
@@ -209,23 +213,5 @@ describe('useTravelManagement — first-travel auto-roll folds into the arm batc
     // camp/re-roll/pace seams write their own budget from their own rolls.
     expect(result.current.dailyBudget).toBe(6);
     expect(budgetWrites()).toEqual([]);
-  });
-
-  it('later weather churn after the folded arm never re-derives (seams own it)', () => {
-    const { rerender, result } = renderHook(
-      ({ w }) => useTravelManagement(baseArgs({ weather: w })),
-      { initialProps: { w: STORM } },
-    );
-    act(() => { result.current.startPlanning(); });
-    expect(result.current.dailyBudget).toBe(3);
-    setRuntimeValue.mockClear();
-    setRuntimeObject.mockClear();
-
-    // Another tab's camp echo rolls the day's weather to clear — nothing
-    // re-stamps (the camp seam wrote its own budget).
-    act(() => { rerender({ w: CLEAR }); });
-    expect(result.current.dailyBudget).toBe(3);
-    expect(budgetWrites()).toEqual([]);
-    expect(armWrites()).toHaveLength(0);
   });
 });

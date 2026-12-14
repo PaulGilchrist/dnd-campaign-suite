@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 /*
  * useMapLoader — existing-map load lane (applyExistingMap path).
  *
@@ -7,11 +7,14 @@
  * payload (one exact full toEqual, #786) with the VIEW pre-settled: the loader
  * now applies the old-default centering / clamp normalization itself (shared
  * hexViewMath, backlog 2026-11-12 VX) so HexMap's post-flip layout pass can no
- * longer re-dirty the baseline. Missing optional fields
- * land on the REAL config defaults (#800 pattern: config is un-mocked);
- * zoom clamps up to MIN_ZOOM; the needsResetViewRef old-default quirk and
- * blank-displayName fallback behave as documented; the loaded flag flips as
- * part of the applied-state assertion.
+ * longer re-dirty the baseline. The doc's OWN hexCols rides the same
+ * assertion (a non-derived count proves adoption, §5=C), and the session seeds
+ * storedViewRef with the settled bytes (the R-reset target). Missing optional
+ * fields land on the REAL config defaults (#800 pattern: config is un-mocked)
+ * — including the square-law hexCols fallback and the deliberate miPerHex
+ * no-invention; zoom clamps up to MIN_ZOOM; the needsResetViewRef old-default
+ * quirk and blank-displayName fallback behave as documented; the loaded flag
+ * flips as part of the applied-state assertion.
  *
  * Lane map (do NOT duplicate across these files):
  * - post-load setters + envelope persistence        -> useMapLoader.api.test.js
@@ -51,10 +54,14 @@ const characters = [
     { name: 'Gandalf' },
 ];
 
+// Real-config square-law column count for DEFAULT_GRID_SIZE (30 → 26): the
+// hexCols a doc WITHOUT a stored hexCols falls back to (§5=C).
+const DEFAULT_HEX_COLS = hexColsForSquare(DEFAULT_GRID_SIZE);
+
 // Real-config grid center for maps with no saved partyPosition (OFFSET
 // {col,row} — the square-law board's centre).
 const CENTER_POS = {
-    col: Math.floor(hexColsForSquare(DEFAULT_GRID_SIZE) / 2),
+    col: Math.floor(DEFAULT_HEX_COLS / 2),
     row: Math.floor(DEFAULT_GRID_SIZE / 2),
 };
 
@@ -62,13 +69,15 @@ const CENTER_POS = {
 // old-default (0,0) pan settles to the shared centerHexView reset, everything
 // else to the clamp — bit-identical to what HexMap's post-flip layout pass
 // computes, so the view leg no longer re-dirties the baseline one commit late.
-const settledView = (gridSize, zoom, panX, panY) => {
+// hexCols is an EXPLICIT argument because the loader settles the view against
+// the doc's own column count, never a gridSize derivation.
+const settledView = (gridSize, hexCols, zoom, panX, panY) => {
     const z = Math.max(MIN_ZOOM, zoom);
-    const p = clampHexPan(hexGridPixelBounds(hexColsForSquare(gridSize), gridSize), z, panX, panY);
+    const p = clampHexPan(hexGridPixelBounds(hexCols, gridSize), z, panX, panY);
     return { zoom: z, panX: p.x, panY: p.y };
 };
-const centeredView = (gridSize) => {
-    const p = centerHexView(hexColsForSquare(gridSize), gridSize, VIEW_RESET_ZOOM);
+const centeredView = (gridSize, hexCols) => {
+    const p = centerHexView(hexCols, gridSize, VIEW_RESET_ZOOM);
     return { zoom: VIEW_RESET_ZOOM, panX: p.x, panY: p.y };
 };
 
@@ -91,6 +100,7 @@ const appliedState = (result) => ({
     loading: result.loading,
     mapData: result.mapData,
     gridSize: result.gridSize,
+    hexCols: result.hexCols,
     miPerHex: result.miPerHex,
     terrain: result.terrain,
     rivers: result.rivers,
@@ -127,6 +137,10 @@ describe('useMapLoader - load existing map data', () => {
             roads: [{ hexes: ['3,3'] }],
             pois: [{ name: 'Watchtower' }],
             gridSize: 12,
+            // The doc's OWN column count — deliberately NOT hexColsForSquare(12)
+            // (=10): proves the loader adopts the stored hexCols instead of
+            // deriving it from gridSize (§5=C; the overview keeps its aspect).
+            hexCols: 14,
             miPerHex: 6,
             zoom: 5,
             panX: 100,
@@ -141,6 +155,7 @@ describe('useMapLoader - load existing map data', () => {
             loading: false,
             mapData: expected,
             gridSize: 12,
+            hexCols: 14,
             miPerHex: 6,
             terrain: { '1,1': 'hills', '2,3': 'forest' },
             rivers: [{ hexes: ['2,2'] }],
@@ -148,8 +163,9 @@ describe('useMapLoader - load existing map data', () => {
             pois: [{ name: 'Watchtower' }],
             // Every field lands verbatim EXCEPT the view, which the loader
             // pre-settles (clamp pass) to what HexMap's layout pass would
-            // have normalized to one commit later.
-            ...settledView(12, 5, 100, 200),
+            // have normalized to one commit later — against the doc's OWN
+            // hexCols (14), not a gridSize derivation.
+            ...settledView(12, 14, 5, 100, 200),
             marchingOrder: ['Alaric', 'Serena'],
             partyPosition: { q: 7, r: 4 },
             weather: 'stormy',
@@ -157,6 +173,9 @@ describe('useMapLoader - load existing map data', () => {
         expect(result.current.hexMapDisplayNameRef.current).toBe('Frostpeak Wilderness');
         // A saved non-(0, 0) pan is restored, so no view reset is requested.
         expect(result.current.needsResetViewRef.current).toBe(false);
+        // R-reset target: the session seeds the settled view bytes the board
+        // mounted on (the consumer contract is useZoomPan's resetView).
+        expect(result.current.storedViewRef.current).toEqual(settledView(12, 14, 5, 100, 200));
     });
 
     // View-settling branches in one table. The all-fields-missing fixture is
@@ -166,7 +185,7 @@ describe('useMapLoader - load existing map data', () => {
         {
             label: 'old default pan (0, 0): centers and keeps the reset pass armed',
             loaded: { panX: 0, panY: 0 },
-            expectedView: centeredView(DEFAULT_GRID_SIZE),
+            expectedView: centeredView(DEFAULT_GRID_SIZE, DEFAULT_HEX_COLS),
             expectedReset: true,
         },
         {
@@ -174,13 +193,13 @@ describe('useMapLoader - load existing map data', () => {
             // pan is a saved view, restored then clamped into coverage.
             label: 'saved single-axis pan: clamped, no reset',
             loaded: { panX: 0, panY: 75 },
-            expectedView: settledView(DEFAULT_GRID_SIZE, MIN_ZOOM, 0, 75),
+            expectedView: settledView(DEFAULT_GRID_SIZE, DEFAULT_HEX_COLS, MIN_ZOOM, 0, 75),
             expectedReset: false,
         },
         {
             label: 'saved zoom below MIN_ZOOM: clamped up, no reset',
             loaded: { zoom: MIN_ZOOM - 1, panX: 40, panY: 60 },
-            expectedView: settledView(DEFAULT_GRID_SIZE, MIN_ZOOM - 1, 40, 60),
+            expectedView: settledView(DEFAULT_GRID_SIZE, DEFAULT_HEX_COLS, MIN_ZOOM - 1, 40, 60),
             expectedReset: false,
         },
         {
@@ -188,7 +207,7 @@ describe('useMapLoader - load existing map data', () => {
             // a missing one (pinned by the full-default test below).
             label: 'blank displayName: falls back to the map name',
             loaded: { displayName: '' },
-            expectedView: settledView(DEFAULT_GRID_SIZE, MIN_ZOOM, 0, 0),
+            expectedView: settledView(DEFAULT_GRID_SIZE, DEFAULT_HEX_COLS, MIN_ZOOM, 0, 0),
             expectedReset: false,
         },
     ])('$label', ({ loaded, expectedView, expectedReset }) => {
@@ -210,11 +229,18 @@ describe('useMapLoader - load existing map data', () => {
                 loading: false,
                 mapData: { type: 'outdoor' },
                 gridSize: DEFAULT_GRID_SIZE,
+                // No stored hexCols → the rules-defined square-law default (§5=C).
+                hexCols: DEFAULT_HEX_COLS,
+                // miPerHex deliberately stays undefined: every stored doc
+                // carries its scale and the loader invents none (no-legacy
+                // law, 2026-12-08) — pinned explicitly, not by toEqual's
+                // undefined-≡-missing leniency.
+                miPerHex: undefined,
                 terrain: {},
                 rivers: [],
                 roads: [],
                 pois: [],
-                ...settledView(DEFAULT_GRID_SIZE, MIN_ZOOM, 0, 0),
+                ...settledView(DEFAULT_GRID_SIZE, DEFAULT_HEX_COLS, MIN_ZOOM, 0, 0),
                 marchingOrder: ['Thorin', 'Gandalf'],
                 partyPosition: CENTER_POS,
                 weather: null,

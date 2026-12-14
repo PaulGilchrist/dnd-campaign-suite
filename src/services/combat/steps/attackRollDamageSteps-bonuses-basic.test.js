@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // attackRollDamageSteps basic-bonus lane: owns the three calc steps composed by
 // attackRollDamageSteps.js — twoWeaponFighting, targetEffects, superiorityDieBonuses.
 // Names, index order, and the subscribe/emit chain are pinned by attackRollDamageSteps.test.js
@@ -15,14 +15,15 @@
 // labels distinguishable-bytes (#1022); honest titles (#910); falsifiable (#842);
 // no wall-clock (#app). No disk fixtures: these steps read no public/data rules files.
 //
-// test map (12→11: old t1 condition truth-table + old t4 always-run pins merged into t1):
+// test map (12→11→10: old t7 null-roll leg folded into t5's seed — the dice stub's
+// unparseable→null contract drives the identical `if (r)` skip branch, no override):
 // t1 all three conditions in one table; t2 TWF guard-arm table ×6 + zero-writes;
-// t3 TWF gain exact full-acc; t4 targetEffects guard table ×3 + zero-writes;
-// t5 targetEffects label-ladder incl. expressionless damage_bonus drop leg, exact full-acc
-// + exact consumed-clear write; t6 same_as_weapon fallback + full-clear;
-// t7 null-roll skip but still clear; t8 superiority consume-all exact acc + exact 7-writes
-// (#786); t9 lunging melee/unarmed-vs-ranged gate pair; t10 zero-store falsifier;
-// t11 commanderStrike default-label fallback vs t8's verbatim source stamp.
+// t3 TWF gain exact full-acc; t4 targetEffects guard table ×3 + BOTH write lanes silent;
+// t5 targetEffects label-ladder incl. expressionless drop leg + null-roll skip leg, exact
+// full-acc + exact consumed-clear write; t6 same_as_weapon fallback + drain-to-evict;
+// t7 superiority consume-all exact acc + exact 7-writes (#786); t8 lunging
+// melee/unarmed-vs-ranged gate pair; t9 zero-value falsifier; t10 commanderStrike
+// default-label fallback vs t7's verbatim source stamp.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // ── Mocks ────────────────────────────────────────────────────────
@@ -128,7 +129,6 @@ vi.mock('../../automation/common/savePrompt.js', () => ({
 // ── Imports ──────────────────────────────────────────────────────
 
 const { buildAttackRollDamageSteps } = await import('./attackRollDamageSteps.js');
-const { rollExpression } = await import('../../dice/diceRoller.js');
 const { hasTwoWeaponFighting } = await import('../../combat/automation/automationService.js');
 const { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } = await import('../../../hooks/runtime/useRuntimeState.js');
 
@@ -279,8 +279,9 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  // t4: guards return exact {} and short-circuit BEFORE the cleanup write —
-  // zero-writes pin is the latch falsifier of the riders.length===0 early return.
+  // t4: guards return exact {} and short-circuit BEFORE the cleanup — BOTH write lanes
+  // pinned silent (a removed guard would fall through to writeTargetEffectsBucket([]),
+  // which DELETEs the emptied bucket rather than POSTing it).
   it('t4: targetEffects writes nothing when empty store, non-array store, or no damage_bonus entries', async () => {
     const cases = [
       ['empty store', null],
@@ -295,16 +296,20 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
       expect(result.data, label).toEqual({});
     }
     expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(deleteRuntimeKey).not.toHaveBeenCalled();
   });
 
-  it('t5: targetEffects appends every rollable damage_bonus with exact labels and clears only damage_bonus entries', async () => {
+  it('t5: targetEffects appends rollable damage_bonus entries with exact labels, skips a null roll, and clears only damage_bonus entries', async () => {
     const push = { effect: 'push', value: 5 };
     seed('campaign', 'targetEffects', [
       { effect: 'damage_bonus', damageExpression: '1d4', label: 'Radiant Hex' },
       { effect: 'damage_bonus', damageExpression: '1d4', damageType: 'Cold' },
       { effect: 'damage_bonus', damageExpression: '1d4' },
-      // damage_bonus WITHOUT an expression must never roll AND never survive the clear.
+      // damage_bonus WITHOUT an expression must never roll AND never survive the clear;
+      // one WITH an unparseable expression rolls to null (stub contract) → skipped,
+      // yet still consumed by the clear.
       { effect: 'damage_bonus' },
+      { effect: 'damage_bonus', damageExpression: 'not-a-dice' },
       push,
     ]);
 
@@ -334,28 +339,12 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
     expect(deleteRuntimeKey.mock.calls).toEqual([['campaign', 'targetEffects', 'test-campaign']]);
   });
 
-  it('t7: targetEffects skips a bonus whose roll returns null but still clears damage_bonus entries', async () => {
-    seed('campaign', 'targetEffects', [
-      { effect: 'damage_bonus', damageExpression: '1d4' },
-      { effect: 'push', value: 5 },
-    ]);
-    rollExpression.mockReturnValue(null);
-
-    const ctx = makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-    const result = await targetEffects.handler(ctx);
-
-    expect(result.data).toEqual({ formula: '1d8+3', total: 11, rolls: [8, 3] });
-    expect(setRuntimeValue.mock.calls).toEqual([[
-      'campaign', 'targetEffects', [{ effect: 'push', value: 5 }], 'test-campaign',
-    ]]);
-  });
-
-  // t8: one call consumes ALL pending die stores in pipeline order with
+  // t7: one call consumes ALL pending die stores in pipeline order with
   // distinguishable bytes (2,4,5,6,7) — labels lowered, plus the verbatim
   // Commander's Strike source stamp read BEFORE its clear (#1022/#786).
   // (The 'Bardic Inspiration' fold rode the deleted modal-rider's
   // bardicInspirationOffenseValue stash — offense now folds on the popup face.)
-  it('t8: superiorityDieBonuses consumes every pending die in order, exact damage acc, then clears all seven store keys', async () => {
+  it('t7: superiorityDieBonuses consumes every pending die in order, exact damage acc, then clears all seven store keys', async () => {
     seedPending({
       feintingAttackDieValue: 2,
       pendingRiposteDieValue: 4,
@@ -390,9 +379,9 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
     ]);
   });
 
-  // t9: weaponType gate — ranged must NOT consume lunge (zero-writes falsifier);
+  // t8: weaponType gate — ranged must NOT consume lunge (zero-writes falsifier);
   // unarmed must consume, carrying its own bludgeoning label.
-  it('t9: lungingAttackDieValue is consumed only for melee/unarmed, never ranged', async () => {
+  it('t8: lungingAttackDieValue is consumed only for melee/unarmed, never ranged', async () => {
     seed('TestChar', 'lungingAttackDieValue', 6);
 
     const ranged = await superiority.handler(makeCtx({
@@ -409,7 +398,7 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
     expect(setRuntimeValue.mock.calls).toEqual([['TestChar', 'lungingAttackDieValue', null, 'test-campaign']]);
   });
 
-  it('t10: superiorityDieBonuses consumes nothing and writes nothing when every pending value is zero', async () => {
+  it('t9: superiorityDieBonuses consumes nothing and writes nothing when every pending value is zero', async () => {
     seedPending({
       feintingAttackDieValue: 0,
       pendingRiposteDieValue: 0,
@@ -425,9 +414,9 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  // t11: discriminator vs t8 — there the source stamp was read; here it is absent,
+  // t10: discriminator vs t7 — there the source stamp was read; here it is absent,
   // so the fallback label must appear while only the CS trio is cleared.
-  it('t11: commanderStrike folds with the default label when the source stamp is absent', async () => {
+  it('t10: commanderStrike folds with the default label when the source stamp is absent', async () => {
     seed('TestChar', 'commanderStrikeBonus', 7);
 
     const ctx = makeCtx({ formula: '1d8+3', total: 11, rolls: [8, 3] });

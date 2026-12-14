@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-11-29
+// @maintained-by-ai 2026-12-13
 // Owner of the Stone Skin automation handler contract: activeBuffs/stoneSkinDamageTypes
-// runtime writes, buff replace/append semantics, expiry registration, concentration
-// save-DC sourcing, and logging. Fully mocked and deterministic. Two-stage flow wiring
-// lives in useSpellMetamagicFlow suites (which mock this handler); concentration
-// clearing lives in cleanupConcentrationEffects; CharSummary resistance merging reads
-// the real getter but owns display-side dedup.
+// runtime writes, buff replace/append semantics, the expiry backstop clock wiring
+// (authored duration → clauseDurationClock, owner duration law), concentration
+// save-DC sourcing, and the cast log row. Fully mocked and deterministic.
+// Two-stage flow wiring lives in useSpellMetamagicFlow suites (which mock this
+// handler); concentration clearing lives in cleanupConcentrationEffects;
+// CharSummary resistance merging reads the real getter but owns display-side
+// dedup; clauseDurationClock's own parsing is owned by zoneDurationClock.test.js.
 // (2026-11-29 dead-purge: the unregistered handle() export — no HANDLER_MAP key, no
 // producer ever declaring type 'stone_skin' — and its target-selection-popup legs were
 // DEAD-DELETED; the live lane is useCustomHandlers -> applyStoneSkin via the
@@ -78,6 +80,18 @@ function makeCombatContext(creatureNames = []) {
   };
 }
 
+// Canonical buff shape the handler writes for the default (unspecified) case.
+function makeExpectedBuff(overrides = {}) {
+  return {
+    name: 'Stone Skin',
+    effect: 'damage_resistance',
+    duration: 'Concentration, up to 1 hour',
+    resistanceTypes: DEFAULT_DAMAGE_TYPES,
+    sourceCharacter: PLAYER_NAME,
+    ...overrides,
+  };
+}
+
 function activeBuffsWritten() {
   const callArgs = useRuntimeState.setRuntimeValue.mock.calls.find(
     (c) => c[1] === 'activeBuffs'
@@ -109,7 +123,7 @@ describe('stoneSkinHandler', () => {
       expect(logService.addEntry).not.toHaveBeenCalled();
     });
 
-    it('writes resistance buff, damage-type key, expiry, and confirmation popup for a fresh target', async () => {
+    it('writes the resistance buff, damage-type key, hour-scale expiry backstop, and confirmation popup for a fresh target', async () => {
       const action = makeAction();
       stubApplyReads([]);
 
@@ -129,13 +143,7 @@ describe('stoneSkinHandler', () => {
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         TARGET_NAME,
         'activeBuffs',
-        [{
-          name: 'Stone Skin',
-          effect: 'damage_resistance',
-          duration: 'Concentration, up to 1 hour',
-          resistanceTypes: DEFAULT_DAMAGE_TYPES,
-          sourceCharacter: PLAYER_NAME,
-        }],
+        [makeExpectedBuff()],
         CAMPAIGN_NAME,
       );
 
@@ -157,40 +165,34 @@ describe('stoneSkinHandler', () => {
       });
     });
 
-    it('defaults damage types and duration to Bludgeoning/Piercing/Slashing, Concentration up to 1 hour, when automation omits them', async () => {
-      const actions = [
-        makeAction({ damageTypes: undefined, duration: undefined }),
-        makeAction({}), // automation present but empty after stripping
-        { name: 'Stone Skin' },
-      ];
-      for (const action of actions) {
-        useRuntimeState.setRuntimeValue.mockClear();
-        stubApplyReads([]);
-        await applyStoneSkin(action, makePlayerStats(), CAMPAIGN_NAME, TARGET_NAME);
-
-        const buff = activeBuffsWritten().find((b) => b.name === 'Stone Skin');
-        expect(buff).toEqual({
-          name: 'Stone Skin',
-          effect: 'damage_resistance',
-          duration: 'Concentration, up to 1 hour',
-          resistanceTypes: DEFAULT_DAMAGE_TYPES,
-          sourceCharacter: PLAYER_NAME,
-        });
-      }
-    });
-
-    it('uses custom duration from automation when provided', async () => {
+    it('takes duration and damage types from the automation, falling back to the defaults when omitted', async () => {
+      // Custom values are honoured end-to-end: buff fields AND the expiry
+      // backstop clock re-derived from the authored duration.
+      useRuntimeState.setRuntimeValue.mockClear();
       stubApplyReads([]);
-
       await applyStoneSkin(
-        makeAction({ duration: 'Concentration, up to 10 minutes' }),
+        makeAction({ duration: 'Concentration, up to 10 minutes', damageTypes: ['Cold'] }),
         makePlayerStats(),
         CAMPAIGN_NAME,
         TARGET_NAME
       );
+      expect(activeBuffsWritten()).toEqual([
+        makeExpectedBuff({ duration: 'Concentration, up to 10 minutes', resistanceTypes: ['Cold'] }),
+      ]);
+      // Owner duration law ladder: 10 minutes ⇒ 100 rounds, combat-class sweep.
+      expect(expirations.addExpiration).toHaveBeenCalledWith(
+        expect.objectContaining({ rounds: 100, until: 'combat' })
+      );
 
-      const buff = activeBuffsWritten().find((b) => b.name === 'Stone Skin');
-      expect(buff.duration).toBe('Concentration, up to 10 minutes');
+      // Automation omitted entirely ⇒ default duration and damage types.
+      useRuntimeState.setRuntimeValue.mockClear();
+      expirations.addExpiration.mockClear();
+      stubApplyReads([]);
+      await applyStoneSkin({ name: 'Stone Skin' }, makePlayerStats(), CAMPAIGN_NAME, TARGET_NAME);
+      expect(activeBuffsWritten()).toEqual([makeExpectedBuff()]);
+      expect(expirations.addExpiration).toHaveBeenCalledWith(
+        expect.objectContaining({ rounds: 600, until: 'rest' })
+      );
     });
 
     it('replaces an existing Stone Skin buff at the tail, preserving unrelated buffs', async () => {
@@ -203,17 +205,11 @@ describe('stoneSkinHandler', () => {
 
       expect(activeBuffsWritten()).toEqual([
         { name: 'Mage Armor', effect: 'ac_bonus', acValue: 12 },
-        {
-          name: 'Stone Skin',
-          effect: 'damage_resistance',
-          duration: 'Concentration, up to 1 hour',
-          resistanceTypes: DEFAULT_DAMAGE_TYPES,
-          sourceCharacter: PLAYER_NAME,
-        },
+        makeExpectedBuff(),
       ]);
     });
 
-    it('appends the buff to existing unrelated buffs when no Stone Skin is present', async () => {
+    it('appends the buff after existing unrelated buffs when no Stone Skin is present', async () => {
       stubApplyReads([
         { name: 'Shield of Faith', effect: 'ac_bonus', acBonus: 2 },
         { name: 'Bless', effect: 'ability_check_bless' },
@@ -221,39 +217,25 @@ describe('stoneSkinHandler', () => {
 
       await applyStoneSkin(makeAction(), makePlayerStats(), CAMPAIGN_NAME, TARGET_NAME);
 
-      const buffs = activeBuffsWritten();
-      expect(buffs).toHaveLength(3);
-      expect(buffs[0]).toEqual({ name: 'Shield of Faith', effect: 'ac_bonus', acBonus: 2 });
-      expect(buffs[1]).toEqual({ name: 'Bless', effect: 'ability_check_bless' });
-      expect(buffs[2]).toEqual({
-        name: 'Stone Skin',
-        effect: 'damage_resistance',
-        duration: 'Concentration, up to 1 hour',
-        resistanceTypes: DEFAULT_DAMAGE_TYPES,
-        sourceCharacter: PLAYER_NAME,
-      });
+      expect(activeBuffsWritten()).toEqual([
+        { name: 'Shield of Faith', effect: 'ac_bonus', acBonus: 2 },
+        { name: 'Bless', effect: 'ability_check_bless' },
+        makeExpectedBuff(),
+      ]);
     });
 
-    it('treats missing or non-array activeBuffs store as empty', async () => {
+    it('treats a missing or non-array activeBuffs store as empty', async () => {
       for (const stored of [null, undefined, 'not-an-array']) {
         useRuntimeState.setRuntimeValue.mockClear();
         stubApplyReads(stored);
 
         await applyStoneSkin(makeAction(), makePlayerStats(), CAMPAIGN_NAME, TARGET_NAME);
 
-        expect(activeBuffsWritten()).toEqual([
-          {
-            name: 'Stone Skin',
-            effect: 'damage_resistance',
-            duration: 'Concentration, up to 1 hour',
-            resistanceTypes: DEFAULT_DAMAGE_TYPES,
-            sourceCharacter: PLAYER_NAME,
-          },
-        ]);
+        expect(activeBuffsWritten()).toEqual([makeExpectedBuff()]);
       }
     });
 
-    it('registers concentration with save DC from spellAbilities.saveDc', async () => {
+    it('registers concentration with the spell save DC, falling back to 8 + proficiency when spellAbilities is missing', async () => {
       const summary = makeCombatContext([PLAYER_NAME, TARGET_NAME]);
       stubApplyReads([]);
 
@@ -263,29 +245,27 @@ describe('stoneSkinHandler', () => {
         CAMPAIGN_NAME,
         TARGET_NAME
       );
-
-      expect(concentrationService.addConcentration).toHaveBeenCalledWith(
+      expect(concentrationService.addConcentration).toHaveBeenLastCalledWith(
         summary,
         PLAYER_NAME,
         'Stone Skin',
         15,
-        TARGET_NAME,
+        TARGET_NAME
       );
-    });
 
-    it('computes save DC as 8 + proficiency when spellAbilities is missing', async () => {
-      const summary = makeCombatContext([PLAYER_NAME, TARGET_NAME]);
-      stubApplyReads([]);
-
-      await applyStoneSkin(makeAction(), makePlayerStats({ proficiency: 4 }), CAMPAIGN_NAME, TARGET_NAME);
-
+      await applyStoneSkin(
+        makeAction(),
+        makePlayerStats({ proficiency: 4 }),
+        CAMPAIGN_NAME,
+        TARGET_NAME
+      );
       // 8 + 4 = 12
-      expect(concentrationService.addConcentration).toHaveBeenCalledWith(
+      expect(concentrationService.addConcentration).toHaveBeenLastCalledWith(
         summary,
         PLAYER_NAME,
         'Stone Skin',
         12,
-        TARGET_NAME,
+        TARGET_NAME
       );
     });
 
@@ -306,57 +286,41 @@ describe('stoneSkinHandler', () => {
   });
 
   describe('isStoneSkinActive', () => {
-    it('reads activeBuffs and returns true when Stone Skin damage_resistance buff is present, alone or among others', () => {
-      for (const buffs of [
-        [{ name: 'Stone Skin', effect: 'damage_resistance' }],
-        [
+    it('is true only for a Stone Skin damage_resistance buff in the target activeBuffs', () => {
+      const cases = [
+        [[{ name: 'Stone Skin', effect: 'damage_resistance' }], true],
+        [[
           { name: 'Mage Armor', effect: 'ac_bonus' },
           { name: 'Stone Skin', effect: 'damage_resistance' },
           { name: 'Shield', effect: 'ac_bonus' },
-        ],
-      ]) {
+        ], true],
+        [[{ name: 'Protection from Energy', effect: 'damage_resistance' }], false],
+        [[{ name: 'Stone Skin', effect: 'ac_bonus' }], false],
+        [[
+          { name: 'Mage Armor', effect: 'ac_bonus' },
+          { name: 'Shield', effect: 'ac_bonus' },
+        ], false],
+        [[], false],
+        [null, false],
+        [undefined, false],
+      ];
+      for (const [buffs, expected] of cases) {
         useRuntimeState.getRuntimeValue.mockReturnValue(buffs);
-        expect(isStoneSkinActive(TARGET_NAME, CAMPAIGN_NAME)).toBe(true);
+        expect(isStoneSkinActive(TARGET_NAME, CAMPAIGN_NAME)).toBe(expected);
       }
 
       expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith(TARGET_NAME, 'activeBuffs', CAMPAIGN_NAME);
     });
-
-    it('returns false when name or effect does not match', () => {
-      for (const buffs of [
-        [{ name: 'Protection from Energy', effect: 'damage_resistance' }],
-        [{ name: 'Stone Skin', effect: 'ac_bonus' }],
-        [
-          { name: 'Mage Armor', effect: 'ac_bonus' },
-          { name: 'Shield', effect: 'ac_bonus' },
-        ],
-      ]) {
-        useRuntimeState.getRuntimeValue.mockReturnValue(buffs);
-        expect(isStoneSkinActive(TARGET_NAME, CAMPAIGN_NAME)).toBe(false);
-      }
-    });
-
-    it('returns false when activeBuffs is empty, null, or undefined', () => {
-      for (const stored of [[], null, undefined]) {
-        useRuntimeState.getRuntimeValue.mockReturnValue(stored);
-        expect(isStoneSkinActive(TARGET_NAME, CAMPAIGN_NAME)).toBe(false);
-      }
-    });
   });
 
   describe('getStoneSkinDamageTypes', () => {
-    it('reads the stoneSkinDamageTypes key and passes the stored value through', () => {
-      useRuntimeState.getRuntimeValue.mockReturnValue(DEFAULT_DAMAGE_TYPES);
-
-      expect(getStoneSkinDamageTypes(TARGET_NAME, CAMPAIGN_NAME)).toEqual(DEFAULT_DAMAGE_TYPES);
-      expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith(TARGET_NAME, 'stoneSkinDamageTypes', CAMPAIGN_NAME);
-    });
-
-    it('passes through null or undefined when nothing is stored', () => {
-      for (const stored of [null, undefined]) {
+    it('passes the stored stoneSkinDamageTypes value through unchanged', () => {
+      for (const stored of [DEFAULT_DAMAGE_TYPES, null, undefined]) {
         useRuntimeState.getRuntimeValue.mockReturnValue(stored);
         expect(getStoneSkinDamageTypes(TARGET_NAME, CAMPAIGN_NAME)).toBe(stored);
       }
+
+      expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith(TARGET_NAME, 'stoneSkinDamageTypes', CAMPAIGN_NAME);
     });
   });
 });

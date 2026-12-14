@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-02
+// @maintained-by-ai 2026-12-13
 // Regression pin (bug-wildresurgence-reverse-conversion-wastes-use-at-full-slot):
 // a regain-direction conversion that would regain NOTHING (target level at max)
 // must be refused with ZERO bucket writes, ZERO log rows and no latch spend —
@@ -90,30 +90,28 @@ beforeEach(() => {
 // ── Reverse conversion: full level 1 slots refuse with zero writes ──
 
 describe('ResourcePoolModal reverse conversion at full slots', () => {
-  it('refuses the click face: explicit 4/4 runtime values write zero bucket keys and zero log rows', () => {
+  it('refuses at full level 1 slots — explicit 4/4 values and fresh-bucket null defaults — with zero writes', () => {
+    const expectFullRefusal = (handleClose) => {
+      expect(screen.getByText('Your level 1 spell slots are already full.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Convert .*Slot/i })).not.toBeInTheDocument();
+      // The pre-fix face burned wildShapeUses + the once-per-Long-Rest latch and
+      // logged a false "regain" row; nothing may be written or logged here.
+      expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
+      expect(logService.addEntry).not.toHaveBeenCalled();
+      expect(handleClose).not.toHaveBeenCalled();
+    };
+
+    // Face 1 — explicit click face: 4/4 runtime values with a use available.
     setupRuntimeMock({ wildShapeUses: 1, spell_slots_level_1: 4 });
-    const { handleClose } = renderModal(makePlayerStats(), REV);
+    const explicit = renderModal(makePlayerStats(), REV);
+    expectFullRefusal(explicit.handleClose);
+    explicit.unmount();
 
-    expect(screen.getByText('Your level 1 spell slots are already full.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Convert 1 Wild Shape.*Level 1 Slot/i })).not.toBeInTheDocument();
-    expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-    expect(handleClose).not.toHaveBeenCalled();
-  });
-
-  it('refuses the live repro face: fresh bucket (runtime null) defaults current slots to max, so the button never renders', () => {
-    // Live repro 2026-12-02: no stored keys at all — currentWS defaults to max
-    // (uses available) and spell_slots_level_1 defaults to 4/4 (full).
+    // Face 2 — live repro 2026-12-02: no stored keys at all — currentWS defaults
+    // to max (uses available) and spell_slots_level_1 defaults to 4/4 (full).
     setupRuntimeMock({});
-    const { handleClose } = renderModal(makePlayerStats(), REV);
-
-    expect(screen.getByText('Your level 1 spell slots are already full.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Convert .*Slot/i })).not.toBeInTheDocument();
-    // The pre-fix face burned wildShapeUses + the once-per-Long-Rest latch and
-    // logged a false "regain" row; nothing may be written or logged here.
-    expect(useRuntimeState.setRuntimeBatch).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
-    expect(handleClose).not.toHaveBeenCalled();
+    const fresh = renderModal(makePlayerStats(), REV);
+    expectFullRefusal(fresh.handleClose);
   });
 
   it('converts normally when a level 1 vacancy exists (adjacent behavior intact)', () => {

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-09
+// @maintained-by-ai 2026-12-13
 // TerrainDetailLayer (map-visual-polish Phase 1): the zoom-gated, viewport-culled
 // texture/decoration layer. Oracle discipline: ZERO module mocks — the rendered
 // node set is compared across two independent renders for determinism (the
@@ -10,7 +10,7 @@ import { render } from '@testing-library/react';
 import { describe, it, expect } from 'vitest';
 import TerrainDetailLayer from './TerrainDetailLayer.jsx';
 import { hexToPixel } from '../../services/maps/hexMapUtils.js';
-import { detailMotifsForHex } from '../../services/maps/terrainDetail.js';
+import { DETAIL_MIN_ZOOM, detailMotifsForHex } from '../../services/maps/terrainDetail.js';
 import { HEX_SIZE } from '../../config/outdoorConfig.js';
 
 const host = (props) => (
@@ -31,17 +31,20 @@ describe('TerrainDetailLayer', () => {
         expect(container.querySelector('.terrain-detail-layer')).toBeNull();
 
         const { container: low } = render(host({
-            hexCols: 3, hexRows: 2, terrain: { '0,0': 'forest' }, zoom: 1.09, viewBounds: BOARD_BOUNDS,
+            hexCols: 3, hexRows: 2, terrain: { '0,0': 'forest' },
+            zoom: DETAIL_MIN_ZOOM - 0.05, viewBounds: BOARD_BOUNDS,
         }));
         expect(low.querySelector('.terrain-detail-layer')).toBeNull();
     });
 
-    it('paints motifs at/above the gate and is byte-deterministic across renders', () => {
+    it('paints motifs at the zoom-gate boundary and is byte-deterministic across renders', () => {
         const props = {
             hexCols: 3,
             hexRows: 2,
             terrain: { '0,0': 'forest', '1,0': 'mountains', '2,0': 'water', '0,1': 'plains', '1,1': 'swamp' },
-            zoom: 2,
+            // Exactly at the gate pins the >= boundary; well-above zoom is
+            // covered by the culling/pointer/split tests below.
+            zoom: DETAIL_MIN_ZOOM,
             viewBounds: BOARD_BOUNDS,
         };
         const a = render(host(props));

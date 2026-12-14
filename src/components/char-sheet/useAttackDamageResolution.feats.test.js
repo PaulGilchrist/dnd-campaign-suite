@@ -1,19 +1,22 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 /**
  * Feats lane (#298-#303 family): which FEAT passives actually DISPATCH at the
- * hook seam of resolveAttackDamage — real buildPipelineForAction() wiring, mocked
- * services. Step internals are owned by co-located step tests and this lane does
- * NOT re-litigate them: shieldBash.test.js owns every gate branch
- * (attacker/weaponType/shield/range/oncePerTurn), crusher.test.js owns the
- * latch cycle and enhanced-critical non-crit silence, tavernBrawlerPush.test.js
- * owns the unarmed condition and exact latch-then-te tuples. What stays here is
- * the seam's unique value: positive dispatch per feat family, save-prompt
- * consumer args (DC branch: automation buildSaveDc vs STR+PB fallback), the
- * enhanced-critical crit gate for Slasher (slasher.js has no step test), the
- * Piercer formula token (piercer.js has no step test), and damage committing at
- * Done while rider modals hold only their rider (FT-074 lane, post
- * bug-sheet-attack-shield-bash-rider-drops-weapon-damage).
- * Re-anchor 2026-11-29 (owner pass): the two "no step test" claims above are RETIRED — steps/features/slasher.test.js and piercer.test.js now own the step internals; the slasher/piercer legs here stay as consumer-integration pins.
+ * hook seam of resolveAttackDamage — real buildPipelineForAction() wiring,
+ * mocked services. Step internals are owned by the co-located step tests and
+ * this lane does NOT re-litigate them: shieldBash.test.js owns every gate
+ * branch and both DC-resolution branches; crusher.test.js owns the latch
+ * cycle, push payload, and enhanced-critical silences; slasher.test.js owns
+ * the crit gate both faces; piercer.test.js owns the formula/die bytes and
+ * non-crit silence; tavernBrawlerPush.test.js owns the unarmed condition and
+ * exact latch-then-te tuples. What stays here is the seam's unique value:
+ * positive dispatch per feat family against fixtures mirroring what
+ * automationInfoBuilder collects from the authored 2024 feats.json rows, the
+ * Shield Bash save-prompt consumer args and failed-save chooser at the seam,
+ * and damage committing at Done while rider modals hold only their rider
+ * (FT-074 lane, post
+ * bug-sheet-attack-shield-bash-rider-drops-weapon-damage). The Charger row
+ * is the file's only full-lane test: pause → applyRiderOption → resume with
+ * the chosen die folded into the resumed formula.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import useAttackDamageResolution from './useAttackDamageResolution.js';
@@ -93,7 +96,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntime
 import { getActiveBuffs } from '../../services/automation/common/buffToggle.js';
 import { collectWeaponMastery, evaluateAutoExpression, hasTwoWeaponFighting } from '../../services/combat/automation/automationService.js';
 import { parseMagicItemName } from '../../services/rules/core/attackCalc.js';
-import { buildSaveDc, createSaveListener } from '../../services/automation/common/savePrompt.js';
+import { createSaveListener } from '../../services/automation/common/savePrompt.js';
 import { addEntry } from '../../services/ui/logService.js';
 import utils from '../../services/ui/utils.js';
 
@@ -228,7 +231,6 @@ describe('useAttackDamageResolution - feats', () => {
         getTargetFromAttacker.mockReturnValue({ name: 'Goblin' });
         getCurrentCombatRound.mockReturnValue(1);
         parseMagicItemName.mockImplementation((name) => ({ baseName: name }));
-        buildSaveDc.mockReturnValue(14);
         createSaveListener.mockReturnValue({
             promptId: 'test-prompt-id-12345',
             promise: Promise.resolve({ success: false, roll: 5, total: 8, saveBonus: 3 }),
@@ -247,38 +249,33 @@ describe('useAttackDamageResolution - feats', () => {
     });
 
     describe('Shield Master', () => {
-        // Both authored feat shapes (5e trigger rider / 2024 push_or_prone rider)
-        // must reach the STR save and surface the choice modal after a failed save.
-        // Gate refusals (attacker/shield/range/latch) are byte-owned by
-        // shieldBash.test.js — only the consumer args differ at this seam.
-        it.each([
-            {
-                branch: '5e trigger shape uses 8+STR+PB fallback DC',
-                passive: {
-                    type: 'attack_rider',
-                    trigger: 'melee_hit_with_shield_equipped',
-                    name: 'Shield Bash',
-                    options: [{ name: 'Push 5 ft', effect: 'push', value: 5 }],
-                },
-                expectedSaveDc: 19,
-            },
-            {
-                branch: '2024 push_or_prone shape resolves DC via its automation spec',
-                passive: {
-                    type: 'attack_rider',
-                    effect: 'push_or_prone',
-                    oncePerTurn: true,
-                    name: 'Shield Bash',
-                    automation: { saveType: 'STR', saveDc: 'ability', saveAbility: 'STR' },
-                },
-                expectedSaveDc: 14,
-            },
-        ])('sends the STR save and opens the choice modal on a failed save — $branch', async ({ passive, expectedSaveDc }) => {
+        // The only authored Shield Bash row in the rule data (2024 feats.json,
+        // "Shield Bash" benefit) collects into the passive shape pinned below —
+        // the automationInfoBuilder attack_rider output: trigger + push_or_prone
+        // + oncePerTurn + the synthesized Prone option. Collected passives carry
+        // NO .automation sub-object (the data's saveDcExpression is top-level and
+        // never read here), so the fallback 8+STR+PB is the branch real data
+        // reaches. Gate refusals (attacker/shield/range/oncePerTurn) and both
+        // DC-resolution branches are byte-owned by shieldBash.test.js — this
+        // seam pins the real shape's dispatch and consumer args, plus FT-074:
+        // the triggering hit's weapon damage commits synchronously at Done while
+        // the open chooser may only hold the push/prone rider, never the base
+        // damage (exactly one rollDamage — bug-sheet-attack-shield-bash-rider-
+        // drops-weapon-damage).
+        it('the authored 2024 shape sends the STR save (8+STR+PB fallback DC) and opens the chooser on a failed save', async () => {
             getRuntimeValue.mockImplementation((_name, key) =>
                 key === 'lastAttack' ? { ...playerMeleeHit } : null
             );
             const { resolveAttackDamage } = UseAttackDamageResolution({
-                playerStats: makeStats([passive]),
+                playerStats: makeStats([{
+                    type: 'attack_rider',
+                    name: 'Shield Bash',
+                    trigger: 'melee_hit_with_shield_equipped',
+                    effect: 'push_or_prone',
+                    options: [{ name: 'Prone', effect: 'prone', saveType: 'STR', saveDc: 'ability', saveAbility: 'STR' }],
+                    oncePerTurn: true,
+                    saveType: 'STR',
+                }]),
             });
 
             await resolveAttackDamage(makeAttack(), { hit: true });
@@ -289,32 +286,30 @@ describe('useAttackDamageResolution - feats', () => {
                 expect.objectContaining({
                     targetName: 'Goblin',
                     saveType: 'STR',
-                    saveDc: expectedSaveDc,
+                    saveDc: 19, // 8 + STR 5 + PB 6 — exactly the data's saveDcExpression
                     dcSuccess: false,
                     sourceName: 'Shield Bash',
                 })
             );
             expect(modalState.shieldBashModal).toEqual(
-                expect.objectContaining({ targetName: 'Goblin', saveDc: expectedSaveDc })
+                expect.objectContaining({ targetName: 'Goblin', saveDc: 19 })
             );
-            // bug-sheet-attack-shield-bash-rider-drops-weapon-damage: the
-            // triggering hit's weapon damage commits synchronously at Done —
-            // the open chooser may only hold the push/prone rider, never the
-            // base damage (exactly one rollDamage, no parked backlog).
             expect(mockRollDamage).toHaveBeenCalledTimes(1);
         });
     });
 
     describe('Enhanced critical (Crusher/Slasher)', () => {
-        // slasher.js has no step test, so the non-crit silence leg stays here;
-        // Crusher's non-crit/gate silences are owned by crusher.test.js.
+        // Step internals (effect/expiration/log bytes, non-crit silence) are
+        // owned by crusher.test.js and slasher.test.js; these rows pin the
+        // seam's unique value: the real pipeline dispatches each feat family's
+        // conditional_advantage passive on its crit trigger, and the feat gate
+        // never blocks the weapon damage itself.
         it.each([
             {
                 branch: 'bludgeoning crit rides advantage onto the target',
                 passiveName: 'Crusher Enhanced Critical',
                 trigger: 'critical_hit_bludgeoning',
                 attack: { name: 'Warhammer', damageType: 'Bludgeoning' },
-                isCrit: true,
                 expectedEffect: 'crusher_enhanced_critical',
             },
             {
@@ -322,101 +317,39 @@ describe('useAttackDamageResolution - feats', () => {
                 passiveName: 'Slasher Enhanced Critical',
                 trigger: 'critical_hit_slashing',
                 attack: {},
-                isCrit: true,
                 expectedEffect: 'slasher_enhanced_critical',
             },
-            {
-                branch: 'no enhanced-critical effect without a crit (Slasher gate)',
-                passiveName: 'Slasher Enhanced Critical',
-                trigger: 'critical_hit_slashing',
-                attack: {},
-                isCrit: false,
-                expectedEffect: null,
-            },
-        ])('$branch', async ({ passiveName, trigger, attack, isCrit, expectedEffect }) => {
+        ])('$branch', async ({ passiveName, trigger, attack, expectedEffect }) => {
             const { resolveAttackDamage } = UseAttackDamageResolution({
                 playerStats: makeStats([{
                     type: 'conditional_advantage',
                     trigger,
                     name: passiveName,
                 }]),
-                popupHtml: { isCrit },
+                popupHtml: { isCrit: true },
             });
 
             await resolveAttackDamage(makeAttack(attack), { hit: true });
             await tick();
 
             const effects = writtenEffects().filter((e) => e.source === passiveName);
-            if (expectedEffect) {
-                expect(effects).toEqual([{
-                    target: 'Goblin',
-                    source: passiveName,
-                    effect: expectedEffect,
-                    duration: 'until_start_of_next_turn',
-                }]);
-            } else {
-                expect(effects).toHaveLength(0);
-            }
+            expect(effects).toEqual([{
+                target: 'Goblin',
+                source: passiveName,
+                effect: expectedEffect,
+                duration: 'until_start_of_next_turn',
+            }]);
             // Positive leg: the feat gate never blocks the weapon damage itself.
             expect(mockRollDamage).toHaveBeenCalledTimes(1);
         });
     });
 
-    describe('Crusher', () => {
-        // Seam round-trip: the push payload and the latch write both flow through
-        // the real runtime-store reads/writes. Same-round refusal is owned by
-        // crusher.test.js's mocked-round latch cycle.
-        it('bludgeoning hit lands the push once and stamps the round latch', async () => {
-            const store = useKeyValueStore();
-            const { resolveAttackDamage } = UseAttackDamageResolution({
-                playerStats: makeStats([{
-                    type: 'attack_rider',
-                    trigger: 'bludgeoning_damage_hit',
-                    oncePerTurn: true,
-                    name: 'Crusher',
-                    options: [{ name: 'Push 5 ft', effect: 'push', value: 5 }],
-                }]),
-            });
-
-            await resolveAttackDamage(makeAttack({ name: 'Warhammer', damageType: 'Bludgeoning' }), { hit: true });
-            await tick();
-
-            expect(writtenEffects().filter((e) => e.source === 'Crusher')).toEqual([
-                {
-                    target: 'Goblin',
-                    source: 'Crusher',
-                    option: 'Push 5 ft',
-                    effect: 'push',
-                    value: 5,
-                    sizeLimit: null,
-                    noOpportunityAttacks: false,
-                    duration: 'until_start_of_next_turn',
-                },
-            ]);
-            expect(callsForKey('_Crusher_usedRound')).toEqual([
-                [attackerName, '_Crusher_usedRound', 1, mockCampaignName],
-            ]);
-            // Round-trip proof: the latch value is readable back from the store.
-            expect(store.get(`${attackerName}:_Crusher_usedRound`)).toBe(1);
-            expect(mockRollDamage).toHaveBeenCalledTimes(1);
-        });
-    });
-
     describe('Piercer', () => {
-        it.each([
-            {
-                branch: 'crit rides a bonus weapon die onto the formula',
-                popupHtml: { isCrit: true },
-                ctxOverrides: {},
-                expectBonus: true,
-            },
-            {
-                branch: 'non-crit formula stays plain',
-                popupHtml: { isCrit: false },
-                ctxOverrides: { hit: true },
-                expectBonus: false,
-            },
-        ])('$branch', async ({ popupHtml, ctxOverrides, expectBonus }) => {
+        // Step internals (formula/total/rolls/critLabels bytes, die-size parsing,
+        // non-crit silence) are owned by piercer.test.js; this row pins the seam:
+        // the real pipeline dispatches the damage_bonus passive on a piercing
+        // crit and the bonus-die token rides the resumed formula.
+        it('piercing crit rides a bonus weapon die onto the formula', async () => {
             const { resolveAttackDamage } = UseAttackDamageResolution({
                 playerStats: makeStats([{
                     type: 'damage_bonus',
@@ -424,31 +357,32 @@ describe('useAttackDamageResolution - feats', () => {
                     diceType: 'weapon_die',
                     name: 'Piercer Critical',
                 }]),
-                popupHtml,
+                popupHtml: { isCrit: true },
             });
 
-            await resolveAttackDamage(makeAttack({ name: 'Rapier', damageType: 'Piercing' }), ctxOverrides);
+            await resolveAttackDamage(makeAttack({ name: 'Rapier', damageType: 'Piercing' }), { hit: true });
             await tick();
 
             expect(mockRollDamage).toHaveBeenCalledTimes(1);
-            const formula = mockRollDamage.mock.calls[0][0].formula;
             // Bonus die VALUE is Math.random() inside the step — pin the token only.
-            if (expectBonus) {
-                expect(formula).toContain('plus 1d8 [Enhanced Critical]');
-            } else {
-                expect(formula).not.toContain('[Enhanced Critical]');
-            }
+            expect(mockRollDamage.mock.calls[0][0].formula).toContain('plus 1d8 [Enhanced Critical]');
         });
     });
 
     describe('Tavern Brawler', () => {
-        // Unarmed/armed condition gate is owned by tavernBrawlerPush.test.js;
-        // here the seam proves the effect-keyed passive dispatches and the
-        // push marker survives real wiring.
+        // Unarmed/armed condition gate and the exact latch-then-te tuples are
+        // owned by tavernBrawlerPush.test.js; here the seam proves the
+        // effect-keyed passive (the shape automationInfoBuilder collects from
+        // the 2024 feats.json Tavern Brawler row) dispatches through the real
+        // pipeline and the MA-0079 push marker + latch survive real wiring.
         it('unarmed strike lands the MA-0079 push marker through the seam', async () => {
-            useKeyValueStore();
             const { resolveAttackDamage } = UseAttackDamageResolution({
-                playerStats: makeStats([{ effect: 'tavern_brawler_push' }]),
+                playerStats: makeStats([{
+                    type: 'passive_rule',
+                    name: 'Tavern Brawler Push',
+                    effect: 'tavern_brawler_push',
+                    oncePerTurn: true,
+                }]),
             });
 
             await resolveAttackDamage(

@@ -1,9 +1,11 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Lane: SetConditionModal side effects only — immunity denial on the player-prompt
-// seam, Channel Divinity charge spend, and the roll/condition/expiration log seams on
-// both save legs. Render, target filtering, prompt payloads, and Turn Undead behavior
-// live in the sibling test files (SetConditionModal.test.jsx owns the sendSavePrompt
-// payload; SetConditionModal.turnUndead.test.jsx the TU contract).
+// seam (advisory, no ledger), Channel Divinity charge spend, and the apply/expiration
+// ledger on both save legs (multi-condition application, the until sweep marker).
+// Roll-row honesty (save row shape, no damage claims) is owned by
+// SetConditionModal.save-log-honesty.test.jsx; sendSavePrompt/sendSaveResult payloads
+// and base NPC/prompt flows by SetConditionModal.test.jsx; TU contract by
+// SetConditionModal.turnUndead.test.jsx; dismiss seam by SetConditionModal.save-dismissed.test.jsx.
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import SetConditionModal from './SetConditionModal.jsx';
@@ -118,7 +120,7 @@ describe('SetConditionModal - Side Effects', () => {
 
   // ── Immunity denial on the player-prompt seam ──
 
-  it('denies the condition to an immune player but applies it to a non-immune control', async () => {
+  it('denies the condition to an immune player (advisory, no ledger) and applies it to a non-immune control', async () => {
     automationService.playerIsImmuneToCondition.mockReturnValue(true);
     const characters = [{ name: 'Player Ally', computedStats: { name: 'Player Ally' } }];
 
@@ -133,8 +135,7 @@ describe('SetConditionModal - Side Effects', () => {
     await waitFor(() => expect(screen.queryByText(/Waiting for save roll/)).not.toBeInTheDocument());
     // …yet immunity means the condition never reaches the apply seam, and the denial
     // mints no ledger: no expiration clock, no 'applied' condition log —
-    // only the honest immunity advisory (phantom pin, bug ledger SetConditionModal —
-    // see logImmunity in SetConditionModal.jsx).
+    // only the honest immunity advisory (see logImmunity in SetConditionModal.jsx).
     expect(conditionSaveService.addCondition).not.toHaveBeenCalled();
     expect(expirations.addExpiration).not.toHaveBeenCalled();
     expect(entriesOf('condition')).toHaveLength(0);
@@ -149,8 +150,9 @@ describe('SetConditionModal - Side Effects', () => {
     });
     view.unmount();
 
-    // Positive leg gating the denial above: same failed prompt, not immune → applied once.
-    // saveBonus 2 distinguishes the player-prompt roll-log fold (detail.saveBonus → formula).
+    // Positive-leg-gated denial: same failed prompt, not immune → condition and
+    // ledger land, no advisory. (The prompt-lane roll row is pinned in
+    // SetConditionModal.save-log-honesty.test.jsx.)
     vi.clearAllMocks();
     automationService.playerIsImmuneToCondition.mockReturnValue(false);
     render(<SetConditionModal {...makeProps({ characters })} />);
@@ -160,43 +162,7 @@ describe('SetConditionModal - Side Effects', () => {
     }));
 
     await waitFor(() => expect(conditionSaveService.addCondition).toHaveBeenCalledTimes(1));
-    expect(conditionSaveService.addCondition).toHaveBeenCalledWith(expect.objectContaining({
-      creatureName: 'Player Ally',
-      conditionDef: { key: 'frightened', label: 'Frightened' },
-      dc: 14,
-      ability: 'WIS',
-      campaignName: 'test-campaign',
-    }));
-    // Applied leg keeps the full ledger: one expiration clock, one 'applied' log,
-    // one roll log on the save-result seam, no advisory.
     expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-    expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-      attackerName: 'Attacker',
-      targetName: 'Player Ally',
-      effects: [{ type: 'frightened', condition: 'frightened' }],
-    }));
-    const appliedLogs = entriesOf('condition');
-    expect(appliedLogs).toHaveLength(1);
-    expect(appliedLogs[0]).toEqual(expect.objectContaining({
-      action: 'applied',
-      characterName: 'Player Ally',
-      condition: 'Frightened',
-      dc: 14,
-      sourceName: 'Attacker',
-    }));
-    const promptRollLogs = entriesOf('roll');
-    expect(promptRollLogs).toHaveLength(1);
-    expect(promptRollLogs[0]).toEqual(expect.objectContaining({
-      rollType: 'save',
-      name: 'Abjure Foes',
-      characterName: 'Player Ally',
-      attackerName: 'Attacker',
-      targetName: 'Player Ally',
-      bonus: 2,
-      total: 10,
-      saveResult: 'failure',
-    }));
-    expect(promptRollLogs[0]).not.toHaveProperty('formula');
     expect(entriesOf('automation')).toHaveLength(0);
   });
 
@@ -227,98 +193,64 @@ describe('SetConditionModal - Side Effects', () => {
     expect(entriesOf('ability_use')).toHaveLength(0);
   });
 
-  // ── NPC auto-roll seam: roll log, application, expiry rounds, condition log ──
+  // ── NPC apply/expiration ledger: multi-condition application, success silence ──
 
-  it.each([
-    {
-      label: 'flat failure (no save bonus)',
-      target: 'Goblin A', targetIdx: 0, roll: 10, bonus: 0, additionalCondition: null,
-      applied: [{ key: 'frightened', label: 'Frightened' }],
-    },
-    {
-      label: 'failure with +2 and an additional condition',
-      target: 'Goblin B', targetIdx: 1, roll: 5, bonus: 2, additionalCondition: 'blinded',
-      applied: [{ key: 'frightened', label: 'Frightened' }, { key: 'blinded', label: 'Blinded' }],
-    },
-    {
-      label: 'success with +2 applies nothing',
-      target: 'Goblin B', targetIdx: 1, roll: 13, bonus: 2, additionalCondition: null,
-      applied: [],
-    },
-  ])('logs and applies on $label', ({ target, targetIdx, roll, bonus, additionalCondition, applied }) => {
-    diceRoller.rollD20.mockReturnValue(roll);
-    const total = roll + bonus;
-    const saved = total >= 14;
+  it('failed save lands every condition on one expiration ledger; a successful save applies nothing', () => {
+    // Failure leg: Goblin B (+2 WIS) rolls 5 → 7 < DC 14, frightened AND the
+    // additionalCondition blinded both land, on one clock carrying durationRounds.
+    diceRoller.rollD20.mockReturnValue(5);
 
-    render(<SetConditionModal {...makeProps({ additionalCondition, durationRounds: 4 })} />);
-    selectAndConfirm(targetIdx);
+    render(<SetConditionModal {...makeProps({ additionalCondition: 'blinded', durationRounds: 4 })} />);
+    selectAndConfirm(1); // Goblin B
 
-    expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
-    expect(savePromptService.sendSaveResult).toHaveBeenCalledWith('test-campaign', target, expect.objectContaining({
-      success: saved,
-      roll,
-      total,
-      saveBonus: bonus,
-    }));
-
-    // Honest save log: the roll row is the TARGET's saving throw (rollType
-    // 'save', actor = the saving creature, caster rides attackerName) — never
-    // a damage row (bug-setconditionmodal-saves-logged-as-caster-damage-rolls).
-    const rollLogs = entriesOf('roll');
-    expect(rollLogs).toHaveLength(1);
-    expect(rollLogs[0]).toEqual(expect.objectContaining({
-      type: 'roll',
-      rollType: 'save',
-      saveDc: 14,
-      saveType: 'WIS',
-      characterName: target,
-      attackerName: 'Attacker',
-      targetName: target,
-      bonus,
-      total,
-      saveResult: saved ? 'success' : 'failure',
-    }));
-    expect(rollLogs[0]).not.toHaveProperty('formula');
-
-    // Apply + expiry + condition log fire exactly for the failed saves.
     expect(conditionSaveService.addCondition.mock.calls.map(c => [c[0].creatureName, c[0].conditionDef.key, c[0].dc]))
-      .toEqual(applied.map(a => [target, a.key, 14]));
-
+      .toEqual([['Goblin B', 'frightened', 14], ['Goblin B', 'blinded', 14]]);
+    // One expiration clock for the failed save: durationRounds rides as rounds,
+    // exactly one effect per applied condition. With NO expirationUntil threaded
+    // (saveAttackHandler / celestial Revelation producers), the emitted entry
+    // stays the plain finite shape — the until key never rides.
+    expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
+    expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({
+      attackerName: 'Attacker',
+      targetName: 'Goblin B',
+      campaignName: 'test-campaign',
+      rounds: 4,
+      effects: [
+        { type: 'frightened', condition: 'frightened' },
+        { type: 'blinded', condition: 'blinded' },
+      ],
+    }));
+    expect(expirations.addExpiration.mock.calls[0][0]).not.toHaveProperty('until');
     const conditionLogs = entriesOf('condition');
-    if (applied.length > 0) {
-      expect(expirations.addExpiration).toHaveBeenCalledTimes(1);
-      expect(expirations.addExpiration).toHaveBeenCalledWith(expect.objectContaining({
-        attackerName: 'Attacker',
-        targetName: target,
-        rounds: 4,
-        effects: expect.arrayContaining(applied.map(a => expect.objectContaining({ type: a.key }))),
-      }));
-      // LANE 6 FACET 2 byte-parity leg: with NO expirationUntil threaded
-      // (saveAttackHandler / celestial Revelation producers), the emitted
-      // entry stays the plain finite L1–4 shape — the until key never rides.
-      expect(expirations.addExpiration.mock.calls[0][0]).not.toHaveProperty('until');
-      expect(expirations.addExpiration.mock.calls[0][0].effects).toHaveLength(applied.length);
-      expect(conditionLogs).toHaveLength(1);
-      expect(conditionLogs[0]).toEqual(expect.objectContaining({
-        action: 'applied',
-        characterName: target,
-        condition: applied.map(a => a.label).join(' & '),
-        dc: 14,
-        sourceName: 'Attacker',
-      }));
-    } else {
-      expect(expirations.addExpiration).not.toHaveBeenCalled();
-      expect(conditionLogs).toHaveLength(0);
-    }
+    expect(conditionLogs).toHaveLength(1);
+    expect(conditionLogs[0]).toEqual(expect.objectContaining({
+      action: 'applied',
+      characterName: 'Goblin B',
+      condition: 'Frightened & Blinded',
+      dc: 14,
+      sourceName: 'Attacker',
+    }));
+
+    // Positive-leg-gated absence: same flow, save succeeds (13 + 2 = 15 ≥ DC 14)
+    // → the save is broadcast, yet nothing lands: no condition, no clock, no
+    // condition log.
+    vi.clearAllMocks();
+    diceRoller.rollD20.mockReturnValue(13);
+    render(<SetConditionModal {...makeProps({ additionalCondition: 'blinded', durationRounds: 4 })} />);
+    selectAndConfirm(1);
+
+    expect(savePromptService.sendSaveResult).toHaveBeenCalledWith('test-campaign', 'Goblin B', expect.objectContaining({ success: true }));
+    expect(conditionSaveService.addCondition).not.toHaveBeenCalled();
+    expect(expirations.addExpiration).not.toHaveBeenCalled();
+    expect(entriesOf('condition')).toHaveLength(0);
   });
 
-  // LANE 6 FACET 2 (2026-11-29) thread leg: the conditionHandler
-  // ('1_minute'→10 Turn Undead/Abjure Foes recipe) and grease (zone Prone)
-  // payloads thread expirationUntil:'combat' for ≥1-minute combat durations;
-  // the modal rides it onto the entry as the until:'combat' sweep marker
-  // (expirationQueue.js:7-22) so a new initiative roll / rest drains it
-  // early — producer-decided, so the no-thread byte-parity leg above holds
-  // for every other modal consumer.
+  // Thread leg: the conditionHandler ('1_minute'→10 Turn Undead/Abjure Foes recipe)
+  // and grease (zone Prone) payloads thread expirationUntil:'combat' for ≥1-minute
+  // combat durations; the modal rides it onto the entry as the until:'combat' sweep
+  // marker (expirationQueue.js:7-22) so a new initiative roll / rest drains it early
+  // — producer-decided, so the no-thread plain shape above holds for every other
+  // modal consumer.
   it('rides a threaded expirationUntil onto the expiration entry as the until:combat sweep marker', () => {
     diceRoller.rollD20.mockReturnValue(10); // Goblin A: bonus 0, 10 < DC 14 → fails, frightened lands
 

@@ -1,35 +1,31 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Healing lane (LogHpHealingEntry.jsx): owned contract = HEALING-side entry CONTENT
 // bytes for the reachable arms of both exports — HpChangeEntry player-heal rows
 // (bare 'Healed', source-paren '(<sourceName>)', note span, '— Dice maximized by
 // Supreme Healing' suffix, rollInfo/formula/bonusDetails detail legs, '+N HP'
 // delta + current/max remaining bytes) and the hp_change resurrection face
 // ('Brought Back to Life' + fa-dove + Resurrection badge, HoUoM family since
-// 2026-11-14). HealingEntry (type healing) plain bytes + healingName fallback.
-// Trim pass 2026-11-28 (LogDeathSave #2203 pattern): heal-context and
-// detail-legs rows consolidated into one leg-rich matrix row with exact
-// className equality (pins sibling-class absence too, shedding the old
-// not.toHaveClass juggling and the tautological name-distinguishability
-// pins); exact resurrection-badge node lists per row; bare-zero row removed
-// as cross-file duplicate — LogHpChange.test.jsx already pins the bare
-// 'No HP Change' + log-hp-neutral + fa-circle-info branch (its :54-55 leg);
-// the zero arm here keeps only the with-source paren + rollInfo legs the
-// heal-clamp-at-full-HP producers actually send (#880: zero delta is honest
-// neutral, never 'Healed 0'). CUT as dead branches (live-proof bisect):
-// HealingEntry resurrection arm, popupText leg, and amount-absent leg —
-// since the 2026-11-14 resurrection family split no addEntry producer emits
-// type:'healing' with resurrection/popupText/healingName (HoUoM stamps
-// resurrection on hp_change — handOfUltimateMercyHandler.js:177-187; the
-// live type:'healing' producers giantAncestryDispatch.js:181 /
-// giantAncestryTraits.js:228 emit neither field; healingRoll.js:109-118 and
-// spellCast helpers.js:245-248 carry popupText/healingName on POPUP payloads
-// only; no disk campaign log holds healing-resurrection rows). Source-cleanup
-// recommendation filed; tests no longer pin unreachable chrome.
-// CUT (owners cited): damage/temp legs + zero-bare arm + breakdown matrix →
-// LogHpChange.test.jsx; type→component routing + healing vs healing_pool icon
-// disambiguation → LogEntryRendering.test.jsx (#879); metamagic/healing_pool
-// lanes → LogMetamagicPool.test.jsx; formatTimestamp bytes → log-utils.test.js;
-// producer payloads → healService/healingRoll tests.
+// 2026-11-14). HealingEntry (type healing) plain bytes.
+// Trim pass 2026-12-13: HealingEntry healingName-fallback row REMOVED as a dead
+// branch — the producer census (every addEntry call site emitting type:'healing')
+// is exactly giantAncestryDispatch.js:181 / giantAncestryTraits.js:228 (Stones of
+// Endurance, live via automation/index.js:496), and NEITHER emits healingName or
+// sourceName: both author `source`, a field HealingEntry never reads, so the live
+// row renders 'Healed (undefined)' — filed as a SOURCE BUG, deliberately not
+// pinned here (never enshrine broken bytes; the fix + its test land together).
+// The healingName leg of the label expression (LogHpHealingEntry.jsx:221) is dead
+// code pending that source cleanup. Prior cuts still stand: HealingEntry
+// resurrection arm, popupText leg, amount-absent leg (no producer emits them on
+// type:'healing'; HoUoM stamps resurrection on hp_change —
+// class-cleric-paladin/handOfUltimateMercyHandler.js:175-187; healingRoll.js:109-127
+// and spellCast helpers.js:245-251 carry popupText/healingName on POPUP payloads
+// only; no disk campaign log holds healing-resurrection rows).
+// CUT (owners cited): damage/temp legs + bare-zero arm + breakdown matrix →
+// LogHpChange.test.jsx; zero-with-source header bytes →
+// LogHpHealing.header-separators.test.jsx; type→component routing + healing vs
+// healing_pool icon disambiguation → LogEntryRendering.test.jsx (#879);
+// metamagic/healing_pool lanes → LogMetamagicPool.test.jsx; formatTimestamp bytes
+// → log-utils.test.js; producer payloads → healService/healingRoll tests.
 import { beforeEach } from 'vitest';
 import { hp, heal, q, setup, beforeEachSetup } from './log-test-utils.jsx';
 
@@ -46,8 +42,14 @@ describe('Log > healing lane (LogHpHealingEntry)', () => {
   // isTemp/resurrection): one row per reachable label branch, each leg-rich.
   // Exact root className equality simultaneously asserts the polarity class and
   // the absence of every sibling (log-hp-damage/log-temp-hp/log-hp-neutral) and
-  // of the resurrection chrome. Row 3 = clamp-at-full-HP producer shape (#880);
-  // its bare twin lives in LogHpChange.test.jsx (cross-file owner, see header).
+  // of the resurrection chrome. Row 2 is the SOLE owner of the maximize suffix
+  // and the rendered BonusHealing ' plus N [name]' lane (house-wide grep: no
+  // other test pins either). Row 3 = clamp-at-full-HP producer shape —
+  // healingRoll.js logHealingToSSE stamps rollInfo even when the heal clamps to
+  // zero, so the neutral arm must still carry it (#880: zero delta is honest
+  // neutral, never 'Healed 0'); the bare zero twin lives in LogHpChange.test.jsx
+  // and the with-source header bytes in LogHpHealing.header-separators.test.jsx
+  // (cross-file owners, see header).
   it.each([
     ['bare heal arm — empty sourceName byte survives (#842 falsy leg)',
       { delta: 8 },
@@ -79,7 +81,11 @@ describe('Log > healing lane (LogHpHealingEntry)', () => {
   // Resurrection face (2026-11-14 resurrection log-family split): HoUoM's audit
   // row rides the hp_change family with its resurrection:true discriminator —
   // the lane must carry the 'Brought Back to Life' chrome (dove + badge +
-  // log-resurrection class) beside the family delta/current-max bytes.
+  // log-resurrection class) beside the family delta/current-max bytes. Fixture
+  // mirrors the live producer shape (handOfUltimateMercyHandler.js:175-187:
+  // delta/currentHp/maxHp/sourceName/note/resurrection). Sole owner of the
+  // resurrection face in the suite (house-wide grep: 'Brought Back to Life'
+  // and 'Dice maximized' pinned nowhere else).
   it('renders HpChangeEntry resurrection rows with the dove + badge face', () => {
     setup(Log, [hp({
       timestamp: FIXED_TS, delta: 31, currentHp: 31, maxHp: 112,
@@ -94,20 +100,17 @@ describe('Log > healing lane (LogHpHealingEntry)', () => {
     expect(q('.log-hp-details').textContent).toBe('+31 HP 31/112 remaining');
   });
 
-  // HealingEntry (type healing) reachable arms only: the label expression's two
-  // legs (sourceName wins, healingName fallback on falsy sourceName) plus the
-  // 'Healed for N HP' byte. Exact root className excludes resurrection chrome.
-  it.each([
-    ['plain heal via sourceName', {}, 'Healed (Cleric)'],
-    ['falsy sourceName falls back to healingName',
-      { sourceName: '', healingName: 'Healing Word' }, 'Healed (Healing Word)'],
-  ])('renders HealingEntry: %s', (_label, overrides, name) => {
-    setup(Log, [heal({ timestamp: FIXED_TS, ...overrides })]);
+  // HealingEntry (type healing) reachable arm: plain heal bytes — source-paren
+  // label + 'Healed for N HP' details + no resurrection chrome. (The
+  // healingName-fallback row was removed 2026-12-13 as dead — see header census;
+  // the live producer shape is a filed source bug, not pinned here.)
+  it('renders HealingEntry plain heal bytes', () => {
+    setup(Log, [heal({ timestamp: FIXED_TS })]);
     expect(q('.log-entry').className).toBe('log-entry log-healing');
     expect(q('.log-icon i')).toHaveClass('fa-heart');
     expect(q('.log-character').textContent).toBe('Frodo');
     expect(q('.log-time').textContent).toMatch(/\d{2}:\d{2}:\d{2}/);
-    expect(q('.log-name').textContent).toBe(name);
+    expect(q('.log-name').textContent).toBe('Healed (Cleric)');
     expect([...document.querySelectorAll('.log-resurrection-badge')].map((n) => n.textContent))
       .toEqual([]);
     expect(q('.log-hp-details').textContent).toBe('Healed for 10 HP');

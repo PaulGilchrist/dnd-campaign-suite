@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // ─── Lane: Map CONTAINER — availability + composition seam ──────────────────
 // OWNED here (only the container can prove):
 //   • null-mapData honest empty container (loading/unresolved map)
@@ -33,14 +33,11 @@
 //   map-notice (rejected load / eviction) toast .. useMapLoader #907 +
 //     MapNoticeToast.test.jsx · unknown-type ghost row → Map.unknown-item
 //
-// Old→new (this pass): 11 tests → 9.
-//   T10 loader displayName leg → T7 (same props-threading seam, rerender
-//     face); T10 HexMap leg → T4; T11 characters leg → T7 (one seam test)
-//   T5 CUT two `.map3d-hint` absence pins — Map3D is mocked and never
-//     renders that class, so they could never fail (chrome owned by
-//     Map3D.test.jsx:121); ADDED the keyboardEnabled seam pin.
-//   T8 ADDED the non-localhost never-writes face (Map.jsx:419 gate,
-//     bug-player-clients-clobber-fog-reset).
+// Old→new (this pass): 10 tests → 10 — count unchanged; T5's manage-lane
+//   pin STRENGTHENED from a typeof check (which passed on any invented
+//   function) to handler-INSTANCE identity: the useSpellOverlay mocks tag
+//   their remove/clear handlers and the Map3D mock echoes the tags, so a
+//   3D-side copy machine can no longer pass the pin.
 
 import { render, act, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -187,15 +184,24 @@ vi.mock('./hooks/useRuler.js', () => ({
 }));
 
 vi.mock('./hooks/useSpellOverlay.js', () => ({
-    default: vi.fn(() => ({
-        overlays: mockState.overlays,
-        addOverlay: vi.fn(),
-        updateOverlay: vi.fn(),
-        updateOverlayImmediate: vi.fn(),
-        removeOverlay: vi.fn(),
-        clearOverlays: vi.fn(),
-        handleSSEEvent: vi.fn(),
-    })),
+    default: vi.fn(() => {
+        // Identity lane-tags: the manage-lane pin (T5) proves Map hands the
+        // EXACT hook handler instances down to Map3D, so each mock handler
+        // carries a tag the Map3D mock echoes back as text.
+        const removeOverlay = vi.fn();
+        const clearOverlays = vi.fn();
+        removeOverlay.laneTag = 'remove';
+        clearOverlays.laneTag = 'clear';
+        return {
+            overlays: mockState.overlays,
+            addOverlay: vi.fn(),
+            updateOverlay: vi.fn(),
+            updateOverlayImmediate: vi.fn(),
+            removeOverlay,
+            clearOverlays,
+            handleSSEEvent: vi.fn(),
+        };
+    }),
 }));
 
 vi.mock('./hooks/useSpellHandlers.js', () => ({
@@ -267,7 +273,7 @@ vi.mock('./Map3D/Map3D.jsx', () => ({
     default: ({ onExit, overlays, onRemoveOverlay, onClearOverlays }) => (
         <div data-testid="map3d">
             <span data-testid="map3d-overlays">{overlays ? overlays.length : 0}</span>
-            <span data-testid="map3d-manage-lane">{`${typeof onRemoveOverlay}+${typeof onClearOverlays}`}</span>
+            <span data-testid="map3d-manage-lane">{`${onRemoveOverlay?.laneTag}|${onClearOverlays?.laneTag}`}</span>
             <button data-testid="map3d-exit" onClick={onExit}>2D</button>
         </div>
     ),
@@ -410,9 +416,10 @@ describe('Map container — availability & composition', () => {
         expect(screen.getByTestId('map3d')).toBeInTheDocument();
         expect(screen.getByTestId('map3d-overlays')).toHaveTextContent('1');
         // Manage-lane handoff (backlog 2026-12-06 BI): Map hands the SAME hook
-        // handlers the 2D panel arms down to the 3D tier — real functions from
-        // the useSpellOverlay mock, never an invented 3D-side copy machine.
-        expect(screen.getByTestId('map3d-manage-lane')).toHaveTextContent('function+function');
+        // handler INSTANCES the 2D panel arms down to the 3D tier. The echoed
+        // lane tags prove identity — a typeof check passed on any invented
+        // 3D-side copy machine, this pin cannot.
+        expect(screen.getByTestId('map3d-manage-lane')).toHaveTextContent('remove|clear');
         expect(screen.queryByTitle('View map in 3D')).not.toBeInTheDocument();
         // Single-keyboard-camera law (WSAD seam): while 3D owns the view the
         // 2D svg lane is armed quiet — both views listening would double-pan.

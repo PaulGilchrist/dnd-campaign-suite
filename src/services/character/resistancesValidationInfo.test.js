@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // QUARTET lane (see resistancesValidation.test.js header seam map): getResistanceInfo granted/source API —
 // who-granted attribution (Race for resistances | Class for immunities | Unknown; #2051 fixed
 // resolveGrantedSources to run the race resistance extractor under the resistance category only, so the
 // old 'Race, Class' join is now unreachable) and the exact { isGranted, source,
 // isPreSelected } contract. Canonical extraction home is NOT here: race-side lives in
-// resistancesValidationLimits.test.js, class-side in resistancesValidationImmunities.test.js — per #2049 the
+// resistancesValidationLimits.test.js (which also pins the ruleset→dataLoader routing — not
+// re-proven here), class-side in resistancesValidationImmunities.test.js — per #2049 the
 // 2024 Aasimar/Dwarf extraction re-proofs were deleted here; only the attribution angle remains.
 // Dead-code flag (#1916): getResistanceInfo has ZERO external consumers — useWizardResistances.js imports only
 // validateResistances + getPreSelectedResistances. This file pins its API contract; source-side removal is
@@ -34,6 +35,13 @@ const emptyClassData = () => ({ class_levels: [] });
 const tieflingRaceData = () => ({
   name: 'Tiefling',
   traits: [{ name: 'Hellish Resistance', description: 'You have resistance to fire damage.' }],
+});
+
+// Verbatim from public/data/2024/races.json — capital-R "Resistance to" prose that ONLY the
+// 2024 extractor matches, so a ruleset misroute in resolveGrantedSources surfaces as a wrong source.
+const aasimarRaceData2024 = () => ({
+  name: 'Aasimar',
+  traits: [{ name: 'Celestial Resistance', description: 'You have Resistance to Necrotic damage and Radiant damage.' }],
 });
 
 // Synthetic: 5e base classes grant no damage immunities (Immunities-lane disk sweep).
@@ -69,6 +77,15 @@ describe('getResistanceInfo granted/source attribution', () => {
       raceData: tieflingRaceData(),
       classData: emptyClassData(),
       type: 'Fire',
+      category: 'resistance',
+      expected: { isGranted: true, source: 'Race', isPreSelected: true },
+    },
+    {
+      name: '2024 race-granted resistance → Race (2024 extractor path)',
+      rules: '2024',
+      raceData: aasimarRaceData2024(),
+      classData: emptyClassData(),
+      type: 'Necrotic',
       category: 'resistance',
       expected: { isGranted: true, source: 'Race', isPreSelected: true },
     },
@@ -112,13 +129,13 @@ describe('getResistanceInfo granted/source attribution', () => {
       category: 'resistance',
       expected: { isGranted: false, source: 'Unknown', isPreSelected: false },
     },
-  ])('$name', async ({ raceData, classData, type, category, expected }) => {
+  ])('$name', async ({ rules = '5e', raceData, classData, type, category, expected }) => {
     mockData(raceData, classData);
 
     const result = await getResistanceInfo(
       type,
       category,
-      baseArgs({ race: { name: raceData?.name || 'Human' }, class: { name: 'Fighter' } }),
+      baseArgs({ rules, race: { name: raceData?.name || 'Human' }, class: { name: 'Fighter' } }),
     );
 
     expect(result).toEqual(expected);
@@ -141,26 +158,5 @@ describe('getResistanceInfo granted/source attribution', () => {
 
     const resistance = await getResistanceInfo('Fire', 'resistance', formData);
     expect(resistance).toEqual({ isGranted: true, source: 'Race', isPreSelected: true });
-  });
-
-  it('attributes 2024 grants to Race and routes the 2024 ruleset to dataLoader', async () => {
-    // Attribution + routing angle only; 2024 extraction enumeration is pinned canonically in
-    // resistancesValidationLimits.test.js (#2049). Trait strings verbatim from public/data/2024/races.json.
-    mockData(
-      {
-        name: 'Aasimar',
-        traits: [{ name: 'Celestial Resistance', description: 'You have Resistance to Necrotic damage and Radiant damage.' }],
-      },
-      emptyClassData(),
-    );
-
-    const result = await getResistanceInfo(
-      'Necrotic',
-      'resistance',
-      baseArgs({ rules: '2024', race: { name: 'Aasimar' } }),
-    );
-
-    expect(result).toEqual({ isGranted: true, source: 'Race', isPreSelected: true });
-    expect(dataLoader.fetchRaceData).toHaveBeenCalledWith('Aasimar', '2024');
   });
 });

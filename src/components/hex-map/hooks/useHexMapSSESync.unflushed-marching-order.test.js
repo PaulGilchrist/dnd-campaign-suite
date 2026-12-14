@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-13
 /**
  * Regression lock for bug-hex-map-field-lanes-two-tab-lost-update (the hex
  * twin of bug-two-gm-tabs-map-doc-edit-silently-reverted, indoor-fixed by
@@ -20,7 +20,9 @@
  *     wire face that was broken — it replayed the winner's bytes);
  *  3. a clean board (no unflushed order edits) keeps the old wholesale-replace
  *     bytes, so echo suppression and foreign adoption are unchanged;
- *  4. an unwired merge prop (and malformed inputs) keep the pre-fix replace.
+ *  4. malformed inputs (null snapshot / non-array local order) keep the pre-fix
+ *     replace. The UNWIRED merge prop (snapshot dispatched verbatim) is pinned
+ *     by useHexMapSSESync.test.js's field-dispatch sweep — not re-pinned here.
  *
  * Sibling lanes (NOT re-pinned here): the present-lands field dispatch, key
  * filter and echo suppression → useHexMapSSESync.test.js; debounce/retry
@@ -181,9 +183,9 @@ describe('hex useHexMapSSESync + useMapLoader — unflushed marching-order edits
             // shifted names follow at their local slots, HexWarlock keeps its
             // snapshot slot, the local NewRecruit add lands at its local index,
             // and ForeignAdd (a baseline-unknown snapshot add) survives.
+            // ElderPaladin (locally removed, snapshot-carried) never resurrects —
+            // the exact toEqual above already excludes it.
             expect(merged).toEqual(['FeyRanger', 'AasimarTest', 'CelestialWarlock', 'HexWarlock', 'NewRecruit', 'ForeignAdd']);
-            // ElderPaladin (locally removed, snapshot-carried) never resurrects.
-            expect(merged).not.toContain('ElderPaladin');
         });
 
         it('returns the snapshot verbatim with no unflushed delta or no baseline', async () => {
@@ -195,19 +197,6 @@ describe('hex useHexMapSSESync + useMapLoader — unflushed marching-order edits
             expect(result.current.mergeUnflushedMarchingOrder(null, cloneBase())).toBe(null);
             expect(result.current.mergeUnflushedMarchingOrder(WINNER_ORDER, null)).toBe(WINNER_ORDER);
         });
-    });
-
-    it('routes marchingOrder through the merge only when wired; unwired lanes dispatch the snapshot value verbatim', async () => {
-        const setMarchingOrder = vi.fn();
-        const { result } = renderHook(() => useHexMapSSESync({
-            campaignName: CAMPAIGN, mapName: MAP,
-            setGridSize: () => {}, setTerrain: () => {}, setRivers: () => {},
-            setRoads: () => {}, setPois: () => {}, setZoom: () => {},
-            setPanX: () => {}, setPanY: () => {}, setMarchingOrder,
-            setPartyPosition: () => {}, setMapData: () => {}, setWeather: () => {},
-        }));
-        act(() => { result.current.handleSSEEvent(snapshotEvent({ marchingOrder: WINNER_ORDER })); });
-        expect(setMarchingOrder).toHaveBeenCalledWith(WINNER_ORDER);
     });
 });
 

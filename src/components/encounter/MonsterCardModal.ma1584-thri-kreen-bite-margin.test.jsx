@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // MA-1584: Thri-Kreen Bite — save_effect carried the deep-band word
 // "paralyzed" AND the repeat-save prose ungated, so extractConditionsFromSaveEffect
 // (§1105 whole-prose harvest) sprayed poisoned AND paralyzed on EVERY failed
@@ -22,12 +22,16 @@
 // ma1591 sibling. This file keeps: Bite two-band disk lock, buildSaveOptions/
 // saveChipPlan transport, sibling twin byte-locks (cite-skip owner, see
 // MonsterCardHelpers.save-margin.test.js header), success boundary (no te arm),
-// shallow fail arm, and the disk-row arm→turn-END-consume e2e.
+// and the shallow-fail arm → turn-END-consume e2e.
+// 2026-12-13 trim: byte-negatives subsumed by exact toBe/toEqual pins dropped
+// (save_effect 'paralyzed'/'repeat' negatives, save_margin.failsBy, 'DC 1 1');
+// shallow-fail arm + turn-END fail/success cycle consolidated into ONE e2e;
+// registry golden and duration/armed/removed log bytes cited, not re-pinned
+// (targetEffectDefinitions.test.js:46; repeatSaveService.test.js:350,359,166).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { extractConditionsFromSaveEffect } from './MonsterCardHelpers.js';
 import { buildSaveOptions, saveChipPlan } from './MonsterCardModal.jsx';
-import { getEffectDefinition } from '../../services/combat/conditions/targetEffectDefinitions.js';
 
 const runtimeStore = {};
 const logs = [];
@@ -118,16 +122,14 @@ beforeEach(() => {
 describe('MA-1584 monsters.json data lock: Thri-Kreen Bite two-band + generic repeat lane', () => {
   it('Bite disk row two-band shape: shallow save_effect harvests POISONED ONLY, deep band rides the structured save_margin key only, repeat_save names its te, dc_success none + placement, RAW prose intact', () => {
     const row = BITE();
-    // shallow band: NO "paralyzed" word and no repeat prose — the §1105
-    // whole-prose harvest must not spray the deep condition (live call)
+    // shallow band: NO "paralyzed" word and no repeat prose (exact byte lock) —
+    // the §1105 whole-prose harvest must not spray the deep condition (live call)
     expect(row.save_effect).toBe('Failure: poisoned for 1 minute.');
-    expect(row.save_effect.toLowerCase()).not.toContain('paralyzed');
-    expect(row.save_effect.toLowerCase()).not.toContain('repeat');
     expect(extractConditionsFromSaveEffect(row.save_effect)).toEqual(['poisoned']);
-    // deep band rides ONLY the structured snake_case key (twins §MA-1351/MA-0642);
-    // the live parse rides this file's buildSaveOptions transport test below
+    // deep band rides ONLY the structured snake_case key (twins §MA-1351/MA-0642;
+    // toEqual fails on any extra key, incl. a camelCase failsBy); the live parse
+    // rides this file's buildSaveOptions transport test below
     expect(row.save_margin).toEqual({ fails_by: 5, also: 'paralyzed' });
-    expect(row.save_margin.failsBy).toBeUndefined();
     // first-in-repo row-level repeat_save WITH effect key — the `effect`
     // fork separates it from the frightened-hardcoded FP legacy shape
     expect(row.repeat_save).toEqual({
@@ -144,7 +146,6 @@ describe('MA-1584 monsters.json data lock: Thri-Kreen Bite two-band + generic re
     expect(Object.keys(row).indexOf('dc_success')).toBe(Object.keys(row).indexOf('save_type') + 1);
     // housekeeping + rules provenance stay in the description
     expect(row.description).toContain('DC 11 Constitution');
-    expect(row.description).not.toContain('DC 1 1');
     expect(row.description).toMatch(/fails by 5 or more/);
     expect(row.description).toMatch(/repeat the saving throw at the end of each of its turns/);
   });
@@ -185,50 +186,43 @@ describe('MA-1584 margin bands via processSaveRoll (rider-only DC chip seam)', (
     expect(tes()).toHaveLength(0);
     expect(addExpiration).not.toHaveBeenCalled();
   });
+});
 
-  it('shallow FAIL margin 4 (total 7 vs DC 11): POISONED ONLY (no paralyzed over-grant, no clock) and arms repeat-save te thri_kreen_bite_poison', async () => {
+describe('MA-1584 generic repeat-save lane (shallow-fail arm through turn-END consumption)', () => {
+  it('FAIL total 7 vs DC 11: poisoned ONLY (no paralyzed over-grant, no clock) + repeat te armed; turn-END repeat FAIL keeps both, repeat SUCCESS strips te and ends Poisoned', async () => {
     await resolveNpcSave(7);
     expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual(['poisoned']);
     expect(appliedLogs().map(e => e.condition)).toEqual(['Poisoned']);
     expect(runtimeStore[`${TARGET}.activeConditionMeta`].poisoned).toMatchObject({ source: ATTACKER });
     expect(addExpiration).not.toHaveBeenCalled();
 
-    // the row-level repeat_save.effect fork grants the registered te
-    expect(getEffectDefinition('thri_kreen_bite_poison')).toBeTruthy();
-    const te = tes().find(t => t.effect === 'thri_kreen_bite_poison');
-    expect(te).toBeTruthy();
-    expect(te.target).toBe(TARGET);
-    expect(te.source).toBe(ATTACKER);
-    expect(te.dc).toBe(11);
-    expect(te.saveType).toBe('Constitution');
-    expect(te.repeatSave).toEqual({ saveType: 'Constitution', dc: 11, condition: 'poisoned' });
-    expect(te.duration).toBe('until_repeat_save_succeeds');
-    expect(logs.some(e => e.type === 'automation' && e.automationType === 'thri_kreen_bite_poison_repeat_save_armed')).toBe(true);
-  });
-});
-
-describe('MA-1584 generic repeat-save lane (disk-row arm through turn-END consumption)', () => {
-  it('full turn-END cycle: FAIL keeps te + Poisoned, SUCCESS strips te and ends Poisoned', async () => {
-    await resolveNpcSave(7);
+    // the row-level repeat_save.effect fork grants the registered te — the
+    // disk snake_case row normalizes into the shape repeatSaveService consumes
+    expect(tes()).toHaveLength(1);
+    expect(tes()[0]).toMatchObject({
+      effect: 'thri_kreen_bite_poison',
+      target: TARGET,
+      source: ATTACKER,
+      dc: 11,
+      saveType: 'Constitution',
+      repeatSave: { saveType: 'Constitution', dc: 11, condition: 'poisoned' },
+    });
 
     npcConBonus = -19; // any d20 totals ≤ 1 < DC 11 — owed repeat stays failed
     const fail = await applyRepeatSaveTurnEnd(campaignName, TARGET);
     expect(fail.handled).toBe(true);
     expect(fail.results[0]).toMatchObject({ effect: 'thri_kreen_bite_poison', success: false });
-    const failLog = logs.find(e => e.type === 'save_result' && e.rollType === 'save-repeat');
-    expect(failLog.success).toBe(false);
-    expect(tes().find(t => t.effect === 'thri_kreen_bite_poison')).toBeTruthy();
+    expect(tes()[0]).toMatchObject({ effect: 'thri_kreen_bite_poison' }); // failed repeat does NOT strip
     expect(runtimeStore[`${TARGET}.activeConditions`]).toContain('poisoned');
 
     npcConBonus = 19; // any d20 totals ≥ 11 — repeat succeeds, effect ends on itself
     const ok = await applyRepeatSaveTurnEnd(campaignName, TARGET);
     expect(ok.handled).toBe(true);
     expect(ok.results[0]).toMatchObject({ effect: 'thri_kreen_bite_poison', success: true });
+    // the disk row's DC 11 threads into the repeat roll
     const okLog = logs.filter(e => e.type === 'save_result' && e.rollType === 'save-repeat').at(-1);
-    expect(okLog.success).toBe(true);
     expect(okLog.saveDc).toBe(11);
-    expect(tes().find(t => t.effect === 'thri_kreen_bite_poison')).toBeUndefined();
+    expect(tes()).toHaveLength(0);
     expect(runtimeStore[`${TARGET}.activeConditions`]).toEqual([]);
-    expect(logs.some(e => e.type === 'condition' && e.action === 'removed' && e.condition === 'Poisoned')).toBe(true);
   });
 });

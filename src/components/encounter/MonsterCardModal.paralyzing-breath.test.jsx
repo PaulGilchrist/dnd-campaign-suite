@@ -1,37 +1,35 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // MA-0248 / MA-1469: Paralyzing Breath click-path enforcement for the Ancient
 // Silver Dragon (DC 24, prose-derived 90-ft Cone) and its byte-twin Silver
 // Dragon Wyrmling (authored '15-foot Cone' range, DC 13).
 // Covered here (both rows via it.each — one law, two byte twins):
-// • full-row data lock (Object.keys exact by name, incl. absences), dc_success
-//   'none' authored byte (its absence = 'half' default at
-//   resolveBlockSaveDcSuccess — the half-damage leak this row must never
-//   inherit), staged_paralysis 1 minute, ladder prose;
+// • full-row data lock against monsters.json (Object.keys exact by name,
+//   incl. absences — no recharge, no damage keys), dc_success 'none' authored
+//   byte (its absence = 'half' default at resolveBlockSaveDcSuccess — the
+//   half-damage leak this row must never inherit), staged_paralysis 1 minute,
+//   ladder prose. DESIGNATED DATA-PIN OWNER: the picker suite reads only
+//   props, never the disk row, and defers it here.
 // • press arms the SaveAttackAoeModal picker with the exact stagedParalysis
 //   contract — the #755 combat-scoped verdict { until: 'combat',
-//   paralyzedMinutes: 1 } verbatim (the retired CLA-334 minutes×10 round clock,
-//   paralyzedRounds:10, must never reappear: an extra round key fails the
-//   exact toEqual), zero inline save roll at press, and ungated re-arm (no
+//   paralyzedMinutes: 1 } verbatim (the retired CLA-334 minutes×10 round
+//   clock, paralyzedRounds:10, must never reappear: an extra round key fails
+//   the exact toEqual — the producer's x10-fatality pin lives in this
+//   assertion), zero inline save roll at press, and ungated re-arm (no
 //   recharge authored, no recharge writes ever).
-// • the until:'combat' sweeper seam (expirationQueue.js): the REAL
-//   sweepCombatScopedExpirations drains marked entries at the combat boundary
-//   and never touches unmarked clocks — this file is the designated owner
-//   (expirationQueue.test.js header defers here; zoneDurationClock.test.js
-//   mocks the sweeper and only wires the seams).
 // Cite-skips (covered elsewhere, never re-anchored here):
-// • failed-save ladder grant leg + picker copy (paralyzingBreathService
-//   routing, DC-13 twin transport): SaveAttackAoeModal.staged-paralysis.test.jsx
+// • failed-save ladder grant leg + picker copy + turn-END escalation clock:
+//   SaveAttackAoeModal.staged-paralysis.test.jsx (picker routing, retired
+//   transport refusals) + paralyzingBreathService.test.js (staging, ladder
+//   walk, 1 minute ⇒ 10 rounds + until:combat marker).
+// • until:'combat' sweep semantics: expirationQueue.test.js owns the real
+//   queue (seam-class matrix, retired-shape tolerance); the initiative/rest
+//   seam wiring is owned by zoneDurationClock.test.js (wrapper gates +
+//   delegation) and createCreatureHandlers.test.jsx / restRules-* (callers).
 // • extractConditionsFromSaveEffect truth tables: sibling extractor suites —
-//   here the flat ['incapacitated','paralyzed'] spray rides the props byte and
-//   is pinned only as the armed payload shape; with stagedParalysis non-null
+//   here the flat ['incapacitated','paralyzed'] spray rides the props byte
+//   and is pinned only as the armed payload shape; with stagedParalysis non-null
 //   the picker routes the fail leg to the staged service, so the flat spray
 //   never governs the grant.
-// • processExpirationList maturity (numeric clock matures at
-//   appliedRound+expiryRounds; rounds:Infinity / until:'combat' never matures
-//   at any round seam, incl. the retired rounds:10 contrast): OWNED by
-//   expirationQueue.test.js (#1298 designed-immortal) and
-//   expirations_expireStaleEffects.test.js (boundary table). The producer's
-//   x10-fatality lives HERE instead — the exact-shape armed-contract toEqual.
 // • recharge arm/spend/refusal machinery: monsterRecharge.test.js — this row
 //   authors NO recharge, so only the absence is pinned.
 import { render, fireEvent, waitFor } from '@testing-library/react';
@@ -90,18 +88,6 @@ const runtime = vi.hoisted(() => {
   };
 });
 
-// The sweep test drives the REAL expirationQueue; its clear side is recorded,
-// not executed — the ladder's te/condition removal bytes belong to the service
-// lanes.
-const cleared = vi.hoisted(() => []);
-
-vi.mock('../../services/rules/effects/clearExpirationEffects.js', () => ({
-  clearExpirationEffects: (...args) => { cleared.push(args); },
-  // §15 mock-surface: NB-1 (lane B 2026-11-29) added registerExpiryLegHandler
-  // (FP service registers its immunity-grant leg at module init).
-  registerExpiryLegHandler: vi.fn(),
-}));
-
 vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
   useRuntimeValue: runtime.useRuntimeValue,
   setRuntimeValue: runtime.setRuntimeValue,
@@ -110,7 +96,6 @@ vi.mock('../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 
 import * as useLoggedDiceRoll from '../../hooks/combat/useLoggedDiceRoll.js';
-import { sweepCombatScopedExpirations } from '../../services/rules/effects/expirationQueue.js';
 
 const rollSavingThrow = useLoggedDiceRoll._rollSavingThrow;
 
@@ -165,7 +150,6 @@ const LADDER_PROSE = [
 beforeEach(() => {
   vi.clearAllMocks();
   Object.keys(runtime.store).forEach(k => delete runtime.store[k]);
-  cleared.length = 0;
   aoeProps.current = null;
   aoeProps.onClose = null;
 });
@@ -232,8 +216,8 @@ describe('MA-0248/MA-1469 Paralyzing Breath rows', () => {
     expect(action.save_dc).toBe(saveDc);
     expect(action.save_type).toBe('Constitution');
     // Authored byte — unauthored rows default dc_success to 'half' at
-    // resolveBlockSaveDcSuccess (MonsterCardModal.jsx:292); this row must
-    // never pay half-damage on a save it has no damage for.
+    // resolveBlockSaveDcSuccess; this row must never pay half-damage on a
+    // save it has no damage for.
     expect(action.dc_success).toBe('none');
     expect(action.staged_paralysis).toEqual({ paralyzed_minutes: 1 });
     expect(action.range).toBe(range);
@@ -265,56 +249,9 @@ describe('MA-0248/MA-1469 Paralyzing Breath rows', () => {
     fireEvent.click(paralyzingBreathLink());
     await waitFor(() => expect(document.querySelectorAll('.cone-picker-stub').length).toBe(1));
     expect(pickedPickerProps()).toEqual(armed);
-    // ungated row: nothing ever arms or spends a recharge for it
-    expect(runtime.store[`${creatureName}.monsterRecharge`] == null).toBe(true);
+    // ungated row: nothing ever arms or spends a recharge for it — the store
+    // key is never written at all.
+    expect(runtime.store[`${creatureName}.monsterRecharge`]).toBeUndefined();
     expect(rollSavingThrow).not.toHaveBeenCalled();
-  });
-});
-
-/* ─#755 no-timers duration-owner adjudication (⚠ POLICY fix) ─────────────
- * The disk authors staged_paralysis.paralyzed_minutes:1 on both rows
- * (≥1 minute ⇒ COMBAT-SCOPED). The producer publishes ONLY the
- * { until: 'combat', paralyzedMinutes: 1 } verdict (pinned by the exact
- * armed-contract toEqual above — the retired CLA-334 paralyzedRounds:10
- * shape cannot slip through). Round-seam maturity semantics (finite clocks
- * mature at appliedRound+n; RETIRED-shape Infinity/null residues stay
- * silently retained) are owned by
- * expirationQueue.test.js and
- * expirations_expireStaleEffects.test.js. What only THIS lane executes is
- * the combat-boundary sweeper against the REAL expirationQueue:
- * sweepCombatScopedExpirations (expirationQueue.js:202) drains
- * until:'combat' entries at the combat boundaries (new initiative roll via
- * the initiative clearAllExpirationEffects/sweepNewCombatClocks lane,
- * short/long rest via sweepRestClocks — #1348 combat-end clear); entries
- * without the marker are NEVER touched (the filter at expirationQueue.js:214).
- * Downstream stamping of the FINITE escalation clock (authored 1 minute × 10
- * = 10 rounds at 1 round = 6 seconds) + the until:'combat' marker at the
- * escalation (SaveAttackAoeModal transport + paralyzingBreathService
- * .addExpiration) is
- * DONE (lane-1, 2026-11-29): the te/expiry `?? 10` numeric defaults are
- * deleted, so no vestigial producer-made clock survives downstream.
- */
-describe('#755 until:combat sweeper seam (owned here)', () => {
-  it('combat-end clear (#1348 seams): sweepCombatScopedExpirations drains until:combat entries at a new initiative roll; unmarked legacy clocks are never swept', () => {
-    const caster = 'Ancient Silver Dragon 1';
-    const effects = [{ type: 'condition', condition: 'paralyzed' }];
-    // Canonical owner-law shape: FINITE count + marker — the sweep drains it
-    // at the combat boundary, proving the marker still wins before maturity.
-    const sweptEntry = { target: 'ElderPaladin', effects, appliedRound: 3, expiryRounds: 10, until: 'combat' };
-    runtime.store[`${caster}.pendingExpirations`] = [sweptEntry];
-    expect(sweepCombatScopedExpirations({ campaignName: 'test-campaign', ownerName: caster })).toBe(1);
-    // The swept entry rides along as the 5th dispatch arg (clock-provenance
-    // logging in the condition legs).
-    expect(cleared).toEqual([[effects, 'ElderPaladin', caster, 'test-campaign', sweptEntry]]);
-    expect(runtime.store[`${caster}.pendingExpirations`]).toEqual([]);
-    // Legacy numeric-rounds entry WITHOUT the marker: sweep honors byte-parity
-    // and never touches it (expirationQueue.js:214-215).
-    runtime.store[`${caster}.pendingExpirations`] = [
-      { target: 'Bandit 1', effects, appliedRound: 3, expiryRounds: 2 },
-    ];
-    cleared.length = 0;
-    expect(sweepCombatScopedExpirations({ campaignName: 'test-campaign', ownerName: caster })).toBe(0);
-    expect(cleared).toHaveLength(0);
-    expect(runtime.store[`${caster}.pendingExpirations`]).toHaveLength(1);
   });
 });

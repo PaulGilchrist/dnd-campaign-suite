@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-06
+// @maintained-by-ai 2026-12-13
 // Wander-encounter prose propagation (owner ruling 2026-12-06,
 // bug-travel-wander-event-roster-ignores-description): once
 // enhanceCombatEvent substitutes the party-matched roster, the GENERATED
@@ -7,9 +7,12 @@
 // travel-pendingEvent bytes (cross-client adoption + the dialog), the
 // travel-lastMessage `⚡ <title>` header, the acceptEvent return (the
 // event_accept / auto-encounter audit source), and rerollEvent's
-// replacement. The event_skip/event_reroll rows log the SAME pendingEvent
-// object HexMap reads, so their eventTitle equals the generated title by
-// that mirror (HexMap's logTravel pin + these bytes are the closed chain).
+// replacement (a re-fire must tell the NEW roster's story).
+// Owned ELSEWHERE — do not duplicate here: the prose builder's wording
+// (services/campaign/travelEventProse.test.js); the encounter payload +
+// generator-arguments contract and the reroll budget
+// (useTravelManagement.test.js); the skip/clearEvent legs
+// (useTravelManagement.test.js + useTravelManagement.traveling-phase.test.js).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import useTravelManagement from './useTravelManagement.js';
@@ -75,7 +78,24 @@ vi.mock('../runtime/useRuntimeState.js', () => {
   }
   return {
     getRuntimeValue: vi.fn(() => null),
-    setRuntimeObject: vi.fn(),
+    // Faithful store-first simulation (useRuntimeState.js setRuntimeObject):
+    // commit each key locally AND notify listeners so useSyncedState re-reads.
+    // A no-op here would strand the plan-commit batch (travel-path/pathIndex)
+    // out of the synced state, leaving currentPosition null and the reroll's
+    // terrain lookup falling back to partyPosition.
+    setRuntimeObject: vi.fn((characterKey, fullObject) => {
+      if (!fullObject || typeof fullObject !== 'object') return;
+      if (!_stores.has(characterKey)) _stores.set(characterKey, new Map());
+      const store = _stores.get(characterKey);
+      let changed = false;
+      for (const [key, value] of Object.entries(fullObject)) {
+        if (!store.has(key) || store.get(key) !== value) {
+          store.set(key, value);
+          changed = true;
+        }
+      }
+      if (changed) notify(characterKey);
+    }),
     hasRuntimeValue: vi.fn(() => false),
     setRuntimeValue: vi.fn((characterKey, propertyName, value) => {
       if (!_stores.has(characterKey)) _stores.set(characterKey, new Map());
@@ -86,6 +106,7 @@ vi.mock('../runtime/useRuntimeState.js', () => {
       if (!_stores.has(key)) _stores.set(key, new Map());
       return _stores.get(key);
     }),
+    // useSyncedState (the hook's write lane) registers update listeners here.
     listeners: _listeners,
   };
 });
@@ -107,6 +128,19 @@ const HILL_GIANT_SEED = {
 const COCKATRICE_ROSTER = [
   { index: 'cockatrice', name: 'Cockatrice', qty: 4, type: 'Monstrosity', size: 'Small' },
 ];
+const COCKATRICE_SUGGESTION = {
+  monsters: COCKATRICE_ROSTER,
+  difficultyLabel: 'Easy',
+  totalXP: 176,
+};
+// The reroll's second draw — a DIFFERENT roster, so "regenerated prose"
+// is observable (two identical rosters would pass even if the reroll never
+// re-ran the suggestion lane).
+const WOLF_SUGGESTION = {
+  monsters: [{ index: 'wolf', name: 'Wolf', qty: 3, type: 'Beast' }],
+  difficultyLabel: 'Easy',
+  totalXP: 150,
+};
 
 describe('useTravelManagement — combat event prose follows the chosen roster', () => {
   const baseArgs = {
@@ -137,30 +171,21 @@ describe('useTravelManagement — combat event prose follows the chosen roster',
     _listeners.clear();
     shouldTriggerEvent.mockReturnValue(false);
     pickTravelEvent.mockReturnValue({ instance: HILL_GIANT_SEED, reskinned: false });
-    generateEncounterSuggestions.mockReturnValue([{
-      monsters: COCKATRICE_ROSTER,
-      difficultyLabel: 'Easy',
-      totalXP: 176,
-    }]);
+    generateEncounterSuggestions.mockReturnValue([COCKATRICE_SUGGESTION]);
   });
 
   it('advance result, pendingEvent bytes and lastMessage all carry the generated prose', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs));
     const res = advanceIntoEvent(result);
 
+    // The seed says "Hill Giant"; the party-matched roster says 4×
+    // cockatrice — the prose must tell the roster's story on the return
+    // bytes, the stored cross-client bytes AND the panel header at once.
     expect(res.event.title).toBe('Pack of Cockatrices');
     expect(res.event.description).toBe(
       'Four cockatrices appear among the rocky slopes, cutting off the path ahead.');
-    expect(res.event.title).not.toMatch(/hill giant/i);
-    expect(res.event.description).not.toMatch(/giant|tree/i);
-    // The roster stays the difficulty authority (generated from the CR suggestion).
-    expect(res.event.encounter.monsters).toEqual([
-      { index: 'cockatrice', name: 'Cockatrice', qty: 4 },
-    ]);
-    // Stored travel-pendingEvent bytes (cross-client tabs adopt the same story).
     expect(result.current.pendingEvent.title).toBe('Pack of Cockatrices');
     expect(result.current.pendingEvent.description).toBe(res.event.description);
-    // Travel panel header line.
     expect(result.current.lastMessage).toBe('⚡ Pack of Cockatrices');
   });
 
@@ -171,33 +196,26 @@ describe('useTravelManagement — combat event prose follows the chosen roster',
     let accepted;
     act(() => { accepted = result.current.acceptEvent(); });
     expect(accepted.title).toBe('Pack of Cockatrices');
-    expect(accepted.encounter.monsters.map(m => m.name)).toEqual(['Cockatrice']);
   });
 
-  it('rerollEvent replaces the pending event with regenerated prose, and skip clears it', () => {
+  it('rerollEvent replaces the pending event with the NEW roster\'s prose', () => {
+    // Advance draws the cockatrice roster; the reroll re-fires the lane and
+    // draws a DIFFERENT roster — every channel must tell the new story.
+    generateEncounterSuggestions
+      .mockReturnValueOnce([COCKATRICE_SUGGESTION])
+      .mockReturnValueOnce([WOLF_SUGGESTION]);
     const { result } = renderHook(() => useTravelManagement(baseArgs));
     advanceIntoEvent(result);
+    expect(result.current.pendingEvent.title).toBe('Pack of Cockatrices');
 
     act(() => { result.current.rerollEvent(); });
-    expect(result.current.pendingEvent.title).toBe('Pack of Cockatrices');
-    expect(result.current.lastMessage).toBe('⚡ Pack of Cockatrices');
-
-    act(() => { result.current.skipEvent(); });
-    expect(result.current.pendingEvent).toBeNull();
-  });
-
-  it('a single-monster roster reads singular', () => {
-    generateEncounterSuggestions.mockReturnValue([{
-      monsters: [{ index: 'hill-giant', name: 'Hill Giant', qty: 1, type: 'Giant', size: 'Huge' }],
-      difficultyLabel: 'Medium',
-      totalXP: 1100,
-    }]);
-    const { result } = renderHook(() => useTravelManagement(baseArgs));
-    const res = advanceIntoEvent(result);
-
-    expect(res.event.title).toBe('Hill Giant');
-    expect(res.event.description).toBe(
-      'A lone hill giant appears among the rocky slopes, cutting off the path ahead.');
+    expect(result.current.pendingEvent.title).toBe('Pack of Wolves');
+    expect(result.current.pendingEvent.description).toBe(
+      'Three wolves appear among the rocky slopes, cutting off the path ahead.');
+    expect(result.current.pendingEvent.encounter.monsters).toEqual([
+      { index: 'wolf', name: 'Wolf', qty: 3 },
+    ]);
+    expect(result.current.lastMessage).toBe('⚡ Pack of Wolves');
   });
 
   it('non-combat events keep their authored prose untouched', () => {
@@ -223,6 +241,7 @@ describe('useTravelManagement — combat event prose follows the chosen roster',
     const { result } = renderHook(() => useTravelManagement({ ...baseArgs, monsters: [] }));
     const res = advanceIntoEvent(result);
     expect(res.event.title).toBe('Hill Giant');
+    expect(res.event.description).toBe(HILL_GIANT_SEED.description);
     expect(res.event.encounter).toBeUndefined();
 
     // Suggestions empty for this terrain/party → the seed survives unchanged.

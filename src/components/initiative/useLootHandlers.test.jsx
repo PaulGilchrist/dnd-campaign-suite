@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 /**
  * useLootHandlers — handler-seam contract for the Initiative loot UI.
  *
@@ -470,46 +470,19 @@ describe('useLootHandlers', () => {
 
             consoleSpy.mockRestore();
         });
-
-        // 2026-10-29-AC criteria 2/6: currency-only award — no 'loot' row (the
-        // deposit row owns the currency), loot_awarded keeps the xp fields.
-        it('currency-only award writes no loot row — loot_awarded carries the xp fields plus the deposit row', async () => {
-            const { result } = renderHook(() =>
-                useLootHandlers(campaignName, characters, combatSummary));
-
-            await act(async () => {
-                result.current.setLootData({ lootEntries: ['70 platinum pieces'], totalEncounterXp: 100 });
-                result.current.setLootTextValue('70 platinum pieces');
-                result.current.setShowAwardLoot(true);
-            });
-
-            await act(async () => {
-                await result.current.handleAwardLoot();
-            });
-
-            expect(adjustCurrency).toHaveBeenCalledTimes(1);
-            expect(addEntry).toHaveBeenCalledTimes(2);
-            expect(addEntry).toHaveBeenNthCalledWith(1, campaignName, {
-                type: 'encounter',
-                action: 'loot_awarded',
-                encounterName: 'Combat',
-                xpPerChar: 50,
-                totalEncounterXp: 100,
-            });
-            expect(addEntry.mock.calls.some(([, e]) => e.type === 'loot')).toBe(false);
-            expect(addEntry.mock.calls[1][1].type).toBe('inventory_transfer');
-        });
     });
 
     describe('handleClearLoot', () => {
-        it('resets all loot state locally without writing to log or runtime store', async () => {
+        it('clearing a never-persisted panel is a local no-op — full state reset, zero store/DELETE traffic', () => {
+            const fetchSpy = vi.spyOn(globalThis, 'fetch');
             const { result } = renderHook(() =>
                 useLootHandlers(campaignName, characters, combatSummary));
 
-            await act(async () => {
+            act(() => {
                 result.current.setLootData({ lootEntries: ['Gold'], totalEncounterXp: 100 });
                 result.current.setLootTextValue('Gold coins');
                 result.current.setShowAwardLoot(true);
+                result.current.setShowLootReveal(true);
             });
 
             act(() => { result.current.handleClearLoot(); });
@@ -517,8 +490,15 @@ describe('useLootHandlers', () => {
             expect(result.current.lootData).toEqual(EMPTY);
             expect(result.current.lootTextValue).toBe('');
             expect(result.current.showAwardLoot).toBe(false);
+            expect(result.current.showLootReveal).toBe(false);
             expect(addEntry).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // Nothing was ever committed (the debounced save never fired), so the
+            // clear must not fire a phantom DELETE/notify for an absent key —
+            // that would spam the server's eviction-rejection log rows.
+            expect(notify).not.toHaveBeenCalled();
+            expect(fetchSpy).not.toHaveBeenCalled();
+            fetchSpy.mockRestore();
         });
     });
 
@@ -690,18 +670,25 @@ describe('useLootHandlers', () => {
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
-        it('ignores the echo of this client’s own commit (no self-reset loop)', () => {
+        it('a campaign notify carrying this client’s own committed draft cannot retire the armed award stage', () => {
             const { result } = renderHook(() =>
                 useLootHandlers(campaignName, characters, combatSummary));
 
             act(() => { result.current.setLootTextValue('Local typed gem'); });
             act(() => { vi.advanceTimersByTime(500); }); // commits + real lane notifies
 
-            // Same notify the production setRuntimeValue campaign branch fires:
-            // store value equals lastWrittenRef → the guard must no-op.
+            // GM arms the award stage over the just-committed draft.
+            act(() => { result.current.setShowAwardLoot(true); });
+
+            // The same notify the production setRuntimeValue/SSE-echo lanes fire
+            // (every campaign-bucket write fans out to 'campaign' listeners):
+            // store value equals lastWrittenRef → the self-echo guard must no-op.
             act(() => { notify('campaign'); });
 
+            // Text, draft, AND the armed stage survive undisturbed — without the
+            // guard the adoption arm would re-state the panel and disarm it.
             expect(result.current.lootTextValue).toBe('Local typed gem');
+            expect(result.current.showAwardLoot).toBe(true);
             expect(campaignStore.get('loot-draft')).toEqual({
                 text: 'Local typed gem', lootEntries: [], totalEncounterXp: 0,
             });

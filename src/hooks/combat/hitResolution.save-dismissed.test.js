@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Stuck-listener rollback leak (consolidated item 13 facet): the Unbreakable
 // Majesty CHA-save gate in hitResolution.runUnbreakableMajesty awaited a RAW
 // `save-result` window listener with no `save-dismissed` companion — the
@@ -18,8 +18,10 @@
 //  • mismatched promptId stays inert; a resolved save detaches the companion
 //    so a trailing save-dismissed cannot log a phantom refusal.
 // The rolled majesty faces live in
-// useLoggedDiceRollAttack.target-effects-majesty-save.test.js; this file owns
-// only the dismiss path. Harness mirrors hitResolution.death-strike.test.js.
+// useLoggedDiceRollAttack.target-effects-majesty-save.test.js and the
+// dispatch-prompt args (DC/promptId) in
+// useLoggedDiceRollAttack.target-effects-majesty.test.js; this file owns only
+// the dismiss path. Harness mirrors hitResolution.death-strike.test.js.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { resolveHit } from './hitResolution.js';
@@ -30,7 +32,6 @@ import {
     hasAttackerTriggeredMajesty,
     getUnbreakableMajestySaveDc,
 } from '../../services/combat/auras/unbreakableMajesty.js';
-import { dispatchUnbreakableMajestySave } from './loggedDiceRollUtils.js';
 import { addEntry } from '../../services/ui/logService.js';
 
 vi.mock('../runtime/useRuntimeState.js', () => ({
@@ -177,17 +178,7 @@ describe('hitResolution — Unbreakable Majesty save-dismissed detach', () => {
         removeSpy.mockRestore();
     });
 
-    it('arms exactly ONE save-result + ONE save-dismissed companion for the prompt', async () => {
-        const attack = callResolveHit(logEntry);
-        await armLane();
-        dispatch('save-dismissed', { promptId: MAJESTY_PROMPT_ID, targetName: characterName });
-        await attack;
-        expectSymmetricPair();
-        expect(dispatchUnbreakableMajestySave).toHaveBeenCalledWith(
-            campaignName, 'Goblin', characterName, MAJESTY_DC, MAJESTY_PROMPT_ID);
-    });
-
-    it('matching save-dismissed detaches BOTH, un-strands NEUTRAL (attacker keeps the hit) with only the honest refusal row', async () => {
+    it('matching save-dismissed detaches BOTH, un-strands NEUTRAL (attacker keeps the hit) with only the honest refusal row; a stale save-result after the dismiss is ZERO-EFFECT', async () => {
         const attack = callResolveHit(logEntry);
         await armLane();
         dispatch('save-dismissed', { promptId: MAJESTY_PROMPT_ID, targetName: characterName });
@@ -210,17 +201,13 @@ describe('hitResolution — Unbreakable Majesty save-dismissed detach', () => {
             saveType: 'CHA',
             abilityName: 'Unbreakable Majesty',
         });
-    });
 
-    it('a stale save-result (failure) after the dismiss is ZERO-EFFECT (no auto-miss rewrite, no second row)', async () => {
-        const attack = callResolveHit(logEntry);
-        await armLane();
-        dispatch('save-dismissed', { promptId: MAJESTY_PROMPT_ID, targetName: characterName });
-        await attack;
-
+        // Stale save-result (an un-rolled Dismiss never produces one):
+        // ZERO-EFFECT — no auto-miss rewrite of the settled result, no
+        // second row, no re-armed listeners.
         dispatch('save-result', { promptId: MAJESTY_PROMPT_ID, success: false });
         await new Promise((resolve) => setTimeout(resolve, 5));
-
+        expect(result.hit).toBe(true);
         expect(ledger.open).toBe(0);
         expect(majestyVerdictRows(logEntry)).toHaveLength(0);
         expect(refusalRows()).toHaveLength(1);

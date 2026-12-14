@@ -1,26 +1,40 @@
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-13
 /*
- * useTravelManagement — quiet cancel exit (improve 2026-12-05 run-AZ backlog).
+ * useTravelManagement — quiet cancel exit (improve 2026-12-05 run-AZ backlog;
+ * re-maintained 2026-12-13: 5 tests → 3, the two census halves consolidated).
+ *
  * The Cancel press used to fire the six-POST storm the quiet-arming press had
  * just retired: one wildcard POST per travel byte (mode/destination/path/
  * pathIndex/lastMessage/started-by), six SSE frames, and `key: null` ghosts
  * where the route had lived — asymmetric with arrival's proven key-removal
  * trio.
  *
- * Pinned contract (mirrors useTravelManagement.quiet-arming.test.js, which
- * owns the ARM leg of the same lane):
- * - cancelTravel issues EXACTLY ONE posting campaign-bucket write (the SAME
- *   setRuntimeObject batch lane quiet arming rides) carrying the mode
- *   retire + prose null + owner release, and ZERO setRuntimeValue per-key
- *   POSTs (the releaseTripOwner null byte now rides the batch, same value);
- * - the route trio (destination/path/pathIndex) leaves through arrival's
- *   DELETE lane — Cancel and Arrival converge on the same trip-key face;
- * - an arm-only Cancel (route never committed) DELETEs nothing: the server
- *   honestly 404s absent-key DELETEs (changedata honesty fix 2026-10-30-AO),
- *   so the exit probes the mirrored store and keeps its census at exactly
- *   one batch POST;
- * - the local store parks on the same idle bytes as before (panel retires,
- *   reload sees no stale route).
+ * Pinned contract — this file owns the CANCEL exit census and the exit-face
+ * convergence (the sibling ownership maps below name it as owner):
+ * - cancelTravel issues EXACTLY ONE posting campaign-bucket write carrying the
+ *   mode retire + prose null + owner release (the SAME setRuntimeObject batch
+ *   lane quiet arming rides), ZERO per-key setRuntimeValue POSTs, and its ONLY
+ *   network traffic is arrival's DELETE trio — the route keys ride the shared
+ *   proven removal lane, so Cancel and Arrival converge on the same trip-key
+ *   face;
+ * - the local store parks on ONE skipSync idle-face record (no POST), so the
+ *   panel retires and a reload sees no stale route;
+ * - an arm-only Cancel (route keys never committed) probes the mirrored store
+ *   and DELETEs nothing — the server honestly 404s absent-key DELETEs
+ *   (changedata honesty fix 2026-10-30-AO).
+ *
+ * Ownership map — do NOT re-add duplicates here:
+ * - the cancel retirement FACE (hook + store bytes: mode/destination/path/
+ *   pathIndex/lastMessage/owner): useTravelManagement.quiet-arming.test.js
+ *   "cancel still fully retires the armed+planned state" (this file's former
+ *   store-face test was its duplicate and was removed 2026-12-13; the unique
+ *   isTravelActive line moved into the census test below);
+ * - session-phase restore on cancel: useTravelManagement.session-phase.test.js;
+ * - committed-route DELETE lane (travel-route key, both exits):
+ *   useTravelManagement.travel-route.test.js;
+ * - arrival's owner release: useTravelManagement.trip-owner.test.js;
+ * - arrival's behavioral contract (return shape/prose/hook state):
+ *   useTravelManagement.test.js.
  *
  * Same rig as the trip-owner/quiet-arming siblings (module-level store
  * stand-ins; travelSession.js REAL).
@@ -156,7 +170,7 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
     delete global.fetch;
   });
 
-  it('Cancel after arm+plan issues EXACTLY ONE posting batch write covering the retired keys', () => {
+  it('Cancel is a quiet exit: one batched write, zero per-key POSTs, exactly the DELETE trio', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { result.current.startPlanning(); });
     act(() => { result.current.setDestinationAndPath({ q: 1, r: 0 }); });
@@ -166,25 +180,25 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
 
     act(() => { result.current.cancelTravel(); });
 
-    // ONE posting bucket write on the shared batch lane…
+    // ONE posting campaign-bucket record retires the mode, the prose, and the
+    // ownership stamp — the old six-POST storm stays dead…
     const posts = postingBucketWrites();
     expect(posts).toHaveLength(1);
     const [who, properties, campaign] = posts[0];
     expect(who).toBe('campaign');
     expect(campaign).toBe('test-campaign');
-    // …retiring the mode, the prose, and the ownership stamp in one record.
-    expect(Object.keys(properties).sort()).toEqual(
-      ['travel-mode', 'travel-lastMessage', TRIP_OWNER_KEY].sort(),
-    );
-    expect(properties['travel-mode']).toBe('inactive');
-    expect(properties['travel-lastMessage']).toBeNull();
-    expect(properties[TRIP_OWNER_KEY]).toBeNull();
-    // The route trio rides the SKIP_SYNC park (no POST) — the DELETEs below
-    // are its only server writes. The probe-first trip-scoped keys (route
-    // identity, the open challenge, the encounter-mod shift) park in the same
-    // batch but DELETE PROBE-FIRST (a journeyChoices-off trip never wrote the
-    // route; no challenge/shift is live here — this test commits no route, so
-    // the trio stands).
+    expect(properties).toEqual({
+      'travel-mode': 'inactive',
+      'travel-lastMessage': null,
+      [TRIP_OWNER_KEY]: null,
+    });
+    // …no per-key setRuntimeValue POSTs at all…
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    // …and the ONLY network traffic is arrival's DELETE trio (the route keys
+    // ride the shared proven removal lane; nothing else leaks out).
+    expect(fetchCensus()).toEqual(TRIO_DELETES);
+    // The route trio plus the probe-first route/challenge/shift keys park on
+    // the idle face in ONE skipSync record — local retirement, no POST.
     const parks = parkedBucketWrites();
     expect(parks).toHaveLength(1);
     expect(parks[0][1]).toEqual({
@@ -195,28 +209,12 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
       'travel-activeChallenge': null,
       'travel-eventModShift': null,
     });
-    // Batch partial + park together cover EVERY retired travel key.
-    expect([...Object.keys(properties), ...Object.keys(parks[0][1])].sort())
-      .toEqual([...ROUTE_KEYS, 'travel-route', 'travel-activeChallenge', 'travel-eventModShift', 'travel-lastMessage', 'travel-mode', TRIP_OWNER_KEY].sort());
+    // The panel face retires with it.
+    expect(result.current.travelMode).toBe('inactive');
+    expect(result.current.isTravelActive).toBe(false);
   });
 
-  it('Cancel writes ZERO per-key POSTs and fetches exactly arrival\'s DELETE trio', () => {
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
-    act(() => { result.current.startPlanning(); });
-    act(() => { result.current.setDestinationAndPath({ q: 1, r: 0 }); });
-    setRuntimeObject.mockClear();
-    setRuntimeValue.mockClear();
-    global.fetch.mockClear();
-
-    act(() => { result.current.cancelTravel(); });
-
-    // The old six-POST storm is dead: no per-key setRuntimeValue POSTs…
-    expect(setRuntimeValue).not.toHaveBeenCalled();
-    // …and the ONLY network requests are the three route-key DELETEs.
-    expect(fetchCensus()).toEqual(TRIO_DELETES);
-  });
-
-  it('arm-only Cancel (route never committed) writes one batch and DELETEs nothing', () => {
+  it('arm-only Cancel (route keys never committed) probes first: one batch, zero DELETEs', () => {
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { result.current.startPlanning(); });
     setRuntimeObject.mockClear();
@@ -225,9 +223,12 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
 
     act(() => { result.current.cancelTravel(); });
 
-    // Exactly one posting write, zero fetches: quiet arming deferred the
-    // route keys, so the present-only gate finds nothing to remove.
+    // Quiet arming deferred the route keys, so the present-only probe finds
+    // nothing to remove: exactly one batch write + one idle-face park, ZERO
+    // fetches (an absent-key DELETE would be honest 404 noise — changedata
+    // honesty fix 2026-10-30-AO).
     expect(postingBucketWrites()).toHaveLength(1);
+    expect(parkedBucketWrites()).toHaveLength(1);
     expect(setRuntimeValue).not.toHaveBeenCalled();
     expect(global.fetch).not.toHaveBeenCalled();
   });
@@ -237,7 +238,6 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
     const cancelled = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { cancelled.result.current.startPlanning(); });
     act(() => { cancelled.result.current.setDestinationAndPath({ q: 1, r: 0 }); });
-    setRuntimeObject.mockClear();
     global.fetch.mockClear();
     act(() => { cancelled.result.current.cancelTravel(); });
     const cancelDeletes = fetchCensus();
@@ -273,24 +273,5 @@ describe('useTravelManagement — quiet cancel exit (run-AZ backlog)', () => {
     // arrival sentence (the observer echo notice reads it by design).
     expect(cancelStore.get('travel-lastMessage')).toBeNull();
     expect(arrivalStore.get('travel-lastMessage')).not.toBeNull();
-  });
-
-  it('the local store retires: panel state inactive, route null/[]/0, owner released', () => {
-    const { result } = renderHook(() => useTravelManagement(baseArgs()));
-    act(() => { result.current.startPlanning(); });
-    act(() => { result.current.setDestinationAndPath({ q: 1, r: 0 }); });
-
-    act(() => { result.current.cancelTravel(); });
-
-    const store = getStore('campaign');
-    expect(result.current.travelMode).toBe('inactive');
-    expect(result.current.isTravelActive).toBe(false);
-    expect(result.current.destination).toBeNull();
-    expect(result.current.path).toEqual([]);
-    expect(result.current.pathIndex).toBe(0);
-    expect(result.current.lastMessage).toBeNull();
-    expect(store.get('travel-destination')).toBeNull();
-    expect(store.get('travel-path')).toEqual([]);
-    expect(store.get(TRIP_OWNER_KEY)).toBeNull();
   });
 });

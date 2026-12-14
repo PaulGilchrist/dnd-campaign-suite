@@ -1,26 +1,26 @@
-// @maintained-by-ai 2026-11-29
-// ASLAN-3 WITNESS (test-only, 2026-11-29): UI-level replace-before-arm proof for
-// the 5e Animal Shapes family. fix#45 landed the per-ruleset concentration
-// (service stamp guard animalShapesService.js stampAnimalShapesConcentration)
-// and noted NO live witness existed for the cast-lane replace cooperation —
-// this file is that witness. It drives the REAL gate/chooser machine
-// (gateMetamagic → createConfirmHandler → REAL prepareSpellCast — the unit
-// under test here, deliberately NOT mocked) with a faithful concentration-
-// service double, and pins both outcomes:
-//   * accept-replace: a caster holding a DIFFERENT concentration spell (Hex)
-//     arms the chooser UNPAID (old concentration untouched at arm time — the
-//     replace-before-arm seam is the CONFIRM leg), then target-confirm breaks
-//     the old spell, purges it via cleanupConcentrationEffects, and lands the
-//     Animal Shapes stamp on the caster's slot BEFORE the family's
-//     applyAnimalShapes runs (the fix#45 empty-slot guard therefore sees an
-//     already-armed slot and idempotently skips — the armed-face of the guard
-//     is pinned in the service suite; this lane proves the cooperation order).
-//   * cancel-preserve: Skip on the unpaid chooser never reaches
-//     prepareSpellCast — Hex survives intact, zero slot/concentration writes,
-//     zero cast row (unpaid-lane law, useConfirmableFlow.js :194).
-// Harness idiom copied from useSpellMetamagicFlow.multi-stage.test.js; the
-// disk 5e row is anchored BY-name with a drift throw (spellPreparationService
-// .test.js DISK idiom + fix#45 animalShapesSpellData anchor).
+// @maintained-by-ai 2026-12-13
+// ASLAN-3 WITNESS (test-only): UI-level replace-before-arm proof for the 5e
+// Animal Shapes family — the cast-lane cooperation that fix#45's service
+// guard (stampAnimalShapesConcentration) depends on but cannot witness from
+// the service side. Drives the REAL gate/chooser machine (gateMetamagic →
+// createConfirmHandler → REAL prepareSpellCast, deliberately NOT mocked) with
+// faithful concentration-service doubles:
+//   * unpaid chooser: the gate arms the replace chooser WITHOUT touching the
+//     caster's existing concentration (Hex), and Skip on it is a zero-write
+//     dismiss (§11 unpaid-lane law; the generic zero-write census lives in
+//     useConfirmableFlow.skip-paid-gate.test.js — this lane adds the
+//     concentration-preserve face).
+//   * accept-replace: target-confirm breaks Hex, purges it, and lands the
+//     Animal Shapes stamp + lv8 slot pay BEFORE the family's applyAnimalShapes
+//     runs — the armed-face order that makes the fix#45 service guard
+//     idempotently skip (guard face pinned in animalShapesService.test.js;
+//     the replace ledger's exact-of-2 write census in
+//     spellPreparationService.test.js T2 — not re-pinned here).
+// Popup payload authority lives in useSpellMetamagicFlow/confirm-payloads
+// .test.js and the beast-map threading + popup teardown in
+// useSpellMetamagicFlow.multi-stage.test.js — not re-pinned here. Harness
+// idiom from the multi-stage suite; the disk 5e row is anchored BY-name with
+// a drift throw (spellPreparationService.test.js DISK idiom).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -229,21 +229,9 @@ vi.mock('../../services/automation/handlers/spells/truePolymorphService.js', () 
   applyTruePolymorph: vi.fn(() => Promise.resolve({ payload: 'true-polymorph-popup' })),
 }));
 
-global.fetch = vi.fn((url) => {
-  if (url && url.includes('combat-summary')) {
-    return Promise.resolve({ ok: true, json: () => Promise.resolve({ creatures: [] }) });
-  }
-  return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}), text: () => Promise.resolve('') });
-});
-
-Object.defineProperty(window, 'dispatchEvent', {
-  value: vi.fn(),
-  writable: true,
-});
-
 // ── Factories ────────────────────────────────────────────────────────────────
 
-function makeClericStats(overrides = {}) {
+function makeCasterStats(overrides = {}) {
   return {
     name: CASTER,
     class: { name: 'Druid' },
@@ -256,7 +244,7 @@ function makeClericStats(overrides = {}) {
   };
 }
 
-function renderFlow(playerStats = makeClericStats()) {
+function renderFlow(playerStats = makeCasterStats()) {
   const setPopupHtml = vi.fn();
   const { result } = renderHook(() =>
     useSpellMetamagicFlow({
@@ -286,24 +274,39 @@ beforeEach(() => {
 });
 
 describe('ASLAN-3 — 5e Animal Shapes replace-before-arm witness (cast lane)', () => {
-  it('arm opens the chooser UNPAID: the old Hex concentration is NOT touched at arm time (replace is the confirm seam)', async () => {
-    const { result } = renderFlow();
+  it('unpaid replace chooser: the gate arms it WITHOUT touching Hex, and Skip dismisses with zero writes', async () => {
+    const { result, setPopupHtml } = renderFlow();
 
+    // Seam 1 — arm: the chooser opens while the caster still holds a DIFFERENT
+    // concentration; replace is the confirm seam, so the gate pays and breaks
+    // nothing.
     await gateAnimalShapes(result);
-
     expect(result.current.pendingAnimalShapes).not.toBeNull();
-    // replace-before-arm: nothing has broken or set yet — the chooser arms
-    // unpaid (gates short-circuit BEFORE every payment lane).
+    expect(casterRow().concentration.spell).toBe(OLD_CONC);
+    expect(breakConcentration).not.toHaveBeenCalled();
+    expect(addConcentration).not.toHaveBeenCalled();
+    expect(__mem.has('spell_slots_level_8')).toBe(false);
+    expect(addEntry).not.toHaveBeenCalled();
+
+    // Seam 2 — skip: nothing was ever paid, so the dismiss refunds nothing and
+    // stamps no cast row (§11 unpaid-lane law); Hex survives byte-identical.
+    await act(async () => {
+      result.current.handleAnimalShapesSkip();
+    });
+    expect(result.current.pendingAnimalShapes).toBeNull();
+    expect(casterRow().concentration).toStrictEqual({ id: 'old-stamp', spell: OLD_CONC, dc: 15, target: 'Goblin A' });
     expect(breakConcentration).not.toHaveBeenCalled();
     expect(cleanupConcentrationEffects).not.toHaveBeenCalled();
     expect(addConcentration).not.toHaveBeenCalled();
-    expect(casterRow().concentration.spell).toBe(OLD_CONC);
     expect(__mem.has('spell_slots_level_8')).toBe(false);
     expect(addEntry).not.toHaveBeenCalled();
+    expect(storageModule.default.set).not.toHaveBeenCalled();
+    expect(applyAnimalShapes).not.toHaveBeenCalled();
+    expect(setPopupHtml).not.toHaveBeenCalled();
   });
 
-  it('accept-replace: target-confirm breaks Hex, purges it, lands the Animal Shapes stamp, THEN the family applies (guard-cooperation order)', async () => {
-    const { result, setPopupHtml } = renderFlow();
+  it('accept-replace: target-confirm breaks Hex, purges it, lands the Animal Shapes stamp + slot pay BEFORE the family applies (guard-cooperation order)', async () => {
+    const { result } = renderFlow();
 
     await gateAnimalShapes(result);
 
@@ -330,48 +333,20 @@ describe('ASLAN-3 — 5e Animal Shapes replace-before-arm witness (cast lane)', 
     expect(getRuntimeValue(CASTER, 'spell_slots_level_8', CAMPAIGN)).toBe(0);
     expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({ type: 'spell', spellName: 'Animal Shapes' }));
     // Both replace persists ride the summary (break-persist + set-persist,
-    // the base-lane T2 twice-persist quipped quirk — same bytes here):
+    // the base-lane twice-persist quirk — exact-of-2 census pinned by
+    // spellPreparationService.test.js T2; here only "replace persists"):
     expect(storageModule.default.set).toHaveBeenCalledWith('combatSummary', csFixture, CAMPAIGN);
-
-    // Beast-picker popup opened — the family apply is still downstream:
-    expect(setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'animal_shapes_target_selection',
-      targets: ['Goblin A'],
-    }));
 
     // Stage-3 beast confirm: applyAnimalShapes runs with the stamp ALREADY
     // armed → the fix#45 service guard (casterCreature.concentration truthy)
     // idempotently skips its own addConcentration. That armed-face lives in
-    // the service suite; this pins the ORDER that makes it skip.
+    // the service suite; this pins the ORDER that makes it skip, and that
+    // nothing in the family apply clobbers the stamp. (The beast-map threading
+    // and popup teardown are owned by multi-stage.test.js.)
     await act(async () => {
       await result.current.handleAnimalShapesBeastConfirm({ 'Goblin A': 'Wolf' });
     });
-    expect(applyAnimalShapes).toHaveBeenCalledTimes(1);
+    expect(applyAnimalShapes).toHaveBeenCalledTimes(1); // anti-vacuity: the family actually ran
     expect(casterRow().concentration.spell).toBe('Animal Shapes');
-    expect(setPopupHtml).toHaveBeenLastCalledWith(null);
-  });
-
-  it('cancel-preserve: Skip on the unpaid chooser never consults prepareSpellCast — Hex survives, zero writes', async () => {
-    const { result, setPopupHtml } = renderFlow();
-
-    await gateAnimalShapes(result);
-
-    await act(async () => {
-      result.current.handleAnimalShapesSkip();
-    });
-
-    // The whole replace machine stays dark:
-    expect(breakConcentration).not.toHaveBeenCalled();
-    expect(cleanupConcentrationEffects).not.toHaveBeenCalled();
-    expect(addConcentration).not.toHaveBeenCalled();
-    // Old concentration PRESERVED byte-identical:
-    expect(casterRow().concentration).toStrictEqual({ id: 'old-stamp', spell: OLD_CONC, dc: 15, target: 'Goblin A' });
-    // Unpaid-lane law: Skip neither pays nor refunds (no slot write at all)
-    // and stamps no cast row for a cast that never happened:
-    expect(__mem.has('spell_slots_level_8')).toBe(false);
-    expect(addEntry).not.toHaveBeenCalled();
-    expect(applyAnimalShapes).not.toHaveBeenCalled();
-    expect(setPopupHtml).not.toHaveBeenCalled();
-    expect(result.current.pendingAnimalShapes).toBeNull();
   });
 });

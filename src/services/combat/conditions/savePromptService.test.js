@@ -1,25 +1,23 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // savePromptService lane: this file owns the transport bytes produced by the
 // service itself — exact POST/DELETE URLs (campaign encodeURIComponent'd,
 // '<family>-<targetName>' and per-promptId keys), exact { value } JSON
 // envelopes, DELETEs with no body/headers, fire-and-forget non-propagation,
-// and the post-POST CustomEvent envelopes (flesh-to-stone / prismatic indigo
-// / violet). Consumers (CreatureCard, SavePromptModal*, useLoggedDiceRollSaves,
-// automation savePrompt.js) all mock this module, so they verify CALL-ARGS
-// only (e.g. createRollConditionSaveHandler #1004 pins call-args through a
-// mock; buildConditionPopup envelope is @#1004). Endpoint bytes are here.
+// the result lanes' POST→ack→DELETE self-sweep ordering, the first-write-wins
+// 409 receipts, and the post-POST CustomEvent envelopes (flesh-to-stone /
+// prismatic indigo / violet). Consumers (CreatureCard, SavePromptModal*,
+// useLoggedDiceRollSaves, automation savePrompt.js) all mock this module, so
+// they verify CALL-ARGS only; endpoint bytes are here.
 // Turn-based canon: the source uses no timers — adjudication prompts wait
-// indefinitely and are removed only by explicit clear* calls; the exception-
-// shaped lane is the result keys' self-sweep (save 2026-11-03 + concentration
-// 2026-10-29-Z + death-save backlog death-save-result-key-never-deleted),
-// DELETEd event-driven on their own POST response (no timer).
-// Kill-matrix notes: the final sweep row (fetch rejects for every sender)
-// doubles as the failed-POST lane for ALL chained-delete senders — one fetch
-// per sender proves no chained DELETE fired — so only the save lane keeps a
-// dedicated per-lane failure test for localization. clearDeathSavePrompt's
-// mirror-gate faces are pinned in
-// savePromptService.death-save-evict-mirror.test.js; rows here run past the
-// gate via the seeded mirror key. Verified.
+// indefinitely and are removed only by explicit clear* calls; the result keys'
+// self-sweep is DELETEd event-driven on their own POST response (no timer).
+// clearDeathSavePrompt's mirror-gate faces are pinned in
+// savePromptService.death-save-evict-mirror.test.js; the CLEARS row here runs
+// past the gate via the seeded mirror key.
+// Kill-matrix note: the final never-throws sweep doubles as the failed-POST
+// lane for ALL chained-delete senders — one macrotask-flushed fetch count of
+// exactly one per sender proves no chained DELETE fired for any lane, so no
+// per-lane failure test is kept. Verified.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { getStore } from '../../../hooks/runtime/useRuntimeState.js';
@@ -73,7 +71,7 @@ const PROMPT_POSTS = [
 /** DELETE families: clears take (campaign, ...args). `args` is the exact
  * call; `key` is the byte the URL must end with. bare-target rows for
  * clearSaveResult/clearConcentrationResult live in the result-lane fallback
- * tests below (same bytes asserted there). */
+ * rows below (same bytes asserted there). */
 const CLEARS = [
   // Clear takes the arrival key verbatim ('<Target>-<promptId>') so a drained
   // queue never re-DELETEs a swept sibling key (no 404 orphan call).
@@ -86,6 +84,23 @@ const CLEARS = [
   { fn: clearFleshToStonePrompt, key: 'fleshToStonePrompt-Goblin', args: ['Goblin'] },
 ];
 
+/** Result self-sweep lanes: POST the result, then DELETE the same key ONLY
+ * after the POST's ack — never in parallel (a parallel DELETE could let the
+ * null echo outrank the value echo on any SSE socket). `receipt: true` lanes
+ * return a Promise<boolean> adjudication ticket; the save lane is
+ * fire-and-forget. The death-save key is target-wide: a promptId in the
+ * payload must NOT leak into the key. */
+const RESULT_SELF_SWEEPS = [
+  { lane: 'save', send: sendSaveResult, target: 'Goblin', result: { promptId: 'prompt-abc', success: true }, key: 'saveResult-Goblin-prompt-abc', receipt: false },
+  // promptId-less fallback (countercharm/staged results) — bare-target key.
+  { lane: 'save bare-target (promptId-less)', send: sendSaveResult, target: 'Goblin', result: { success: true }, key: 'saveResult-Goblin', receipt: false },
+  { lane: 'concentration', send: sendConcentrationResult, target: 'Wizard', result: { promptId: 'prompt-abc', success: false }, key: 'concentrationResult-Wizard-prompt-abc', receipt: true },
+  // promptId-less fallback (staged results) — bare-target key.
+  { lane: 'concentration bare-target (promptId-less)', send: sendConcentrationResult, target: 'Wizard', result: { success: true }, key: 'concentrationResult-Wizard', receipt: true },
+  // Target-wide key even when the payload carries a promptId.
+  { lane: 'death save (payload promptId never leaks into the key)', send: sendDeathSaveResult, target: 'Fighter', result: { promptId: 'stage-1', success: false }, key: 'deathSaveResult-Fighter', receipt: true },
+];
+
 /** POST families that dispatch a window CustomEvent once the POST resolves. */
 const RESULT_EVENTS = [
   { fn: sendFleshToStoneResult, key: 'fleshToStoneResult-Goblin', event: 'flesh-to-stone-result', result: { success: false } },
@@ -93,10 +108,19 @@ const RESULT_EVENTS = [
   { fn: sendPrismaticSprayVioletResult, key: 'prismaticSprayVioletResult-Goblin', event: 'prismatic-spray-violet-result', result: { transported: true } },
 ];
 
+/** Receipt-returning lanes only (bug-two-tab-simultaneous-roll-race): the
+ * server claims the first result POST per promptId in-process and 409s every
+ * later one; false tells the roller to void its roll locally — no log row, no
+ * counter write, no result face (pinned in the modal tests). */
+const STALE_RECEIPTS = [
+  { lane: 'concentration', send: sendConcentrationResult, target: 'Wizard', result: { promptId: 'prompt-abc', success: true } },
+  { lane: 'death save', send: sendDeathSaveResult, target: 'Fighter', result: { promptId: 'stage-1', success: false } },
+];
+
 /** Every exported entry point (17), for the never-throws sweep. Callers may
  * ignore the return value everywhere: classic senders stay undefined, the
  * two receipt-returning result lanes (concentration/death-save) resolve a
- * boolean adjudication ticket instead of rejecting — pinned per-lane below. */
+ * boolean adjudication ticket instead of rejecting — pinned per-lane above. */
 const ALL_SENDERS = [
   () => sendSavePrompt(CAMPAIGN, { targetName: 'Goblin', promptId: 'prompt-abc' }),
   () => sendSaveResult(CAMPAIGN, 'Goblin', { promptId: 'prompt-abc', success: true }),
@@ -153,122 +177,29 @@ describe('savePromptService', () => {
     }
   );
 
-  describe('save result hygiene lane (backlog 2026-11-03 save-prompt-queue-dismiss-orphan)', () => {
-    it('posts the result to its own promptId-scoped key, then self-sweeps it after the POST ack', async () => {
+  it.each(RESULT_SELF_SWEEPS)(
+    '$lane result: posts the exact envelope to $key, then self-sweeps it ONLY after the POST ack',
+    async ({ send, target, result, key, receipt }) => {
       let resolvePost;
       globalThis.fetch.mockImplementationOnce(() => new Promise((res) => { resolvePost = res; }));
 
-      const result = { promptId: 'prompt-abc', success: true };
-      sendSaveResult(CAMPAIGN, 'Goblin', result);
-      await Promise.resolve();
-      // No DELETE while the POST is still in flight — the value echo must
-      // lead the null echo on every SSE socket (double-roll guard order).
-      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
-
-      resolvePost({ ok: true, json: () => Promise.resolve({}) });
-      await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
-      expect(globalThis.fetch.mock.calls[0]).toEqual([
-        url('saveResult-Goblin-prompt-abc'),
-        postEnvelope(result),
-      ]);
-      // Chained clearSaveResult(campaign, target, promptId) — exact bytes.
-      expect(globalThis.fetch.mock.calls[1]).toEqual([
-        url('saveResult-Goblin-prompt-abc'),
-        { method: 'DELETE' },
-      ]);
-    });
-
-    it('falls back to the bare-target key for promptId-less (countercharm/staged) results', async () => {
-      const result = { success: true };
-      sendSaveResult(CAMPAIGN, 'Goblin', result);
-      await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
-      expect(globalThis.fetch.mock.calls[0]).toEqual([
-        url('saveResult-Goblin'),
-        postEnvelope(result),
-      ]);
-      expect(globalThis.fetch.mock.calls[1]).toEqual([
-        url('saveResult-Goblin'),
-        { method: 'DELETE' },
-      ]);
-    });
-
-    it('never deletes a result key when the POST fails (nothing was written)', async () => {
-      globalThis.fetch.mockRejectedValueOnce(new Error('network fail'));
-
-      sendSaveResult(CAMPAIGN, 'Goblin', { promptId: 'prompt-abc', success: true });
-      await new Promise((r) => setTimeout(r, 0));
-      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('concentration result hygiene lane (backlog 2026-10-29-Z)', () => {
-    it('posts the result to its own promptId-scoped key and self-sweeps after the POST ack (sibling multi-hit results never collide)', async () => {
-      let resolvePost;
-      globalThis.fetch.mockImplementationOnce(() => new Promise((res) => { resolvePost = res; }));
-
-      const result = { promptId: 'prompt-abc', success: false };
-      sendConcentrationResult(CAMPAIGN, 'Wizard', result);
+      const ticket = send(CAMPAIGN, target, result);
       await Promise.resolve();
       // No DELETE while the POST is still in flight — the server must publish
-      // the value echo before its null-echo can trail it on any SSE socket.
+      // the value echo before its null-echo can trail it on any SSE socket
+      // (double-roll guard order).
       expect(globalThis.fetch).toHaveBeenCalledTimes(1);
 
       resolvePost({ ok: true, json: () => Promise.resolve({}) });
+      if (receipt) await expect(ticket).resolves.toBe(true);
       await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
-      expect(globalThis.fetch.mock.calls[0]).toEqual([
-        url('concentrationResult-Wizard-prompt-abc'),
-        postEnvelope(result),
-      ]);
-      expect(globalThis.fetch.mock.calls[1]).toEqual([
-        url('concentrationResult-Wizard-prompt-abc'),
-        { method: 'DELETE' },
-      ]);
-    });
-
-    it('falls back to the bare-target key for promptId-less (staged) results', async () => {
-      const result = { success: true };
-      sendConcentrationResult(CAMPAIGN, 'Wizard', result);
-      await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
-      expect(globalThis.fetch.mock.calls[0]).toEqual([
-        url('concentrationResult-Wizard'),
-        postEnvelope(result),
-      ]);
-      expect(globalThis.fetch.mock.calls[1]).toEqual([
-        url('concentrationResult-Wizard'),
-        { method: 'DELETE' },
-      ]);
-    });
-  });
-
-  describe('death-save result hygiene lane (backlog death-save-result-key-never-deleted)', () => {
-    // Target-wide key: unlike the save/concentration lanes, a promptId in the
-    // result payload must NOT leak into the key (pinned by the row's payload).
-    it('posts the result to the bare-target key and self-sweeps after the POST ack', async () => {
-      let resolvePost;
-      globalThis.fetch.mockImplementationOnce(() => new Promise((res) => { resolvePost = res; }));
-
-      const result = { promptId: 'stage-1', success: false };
-      sendDeathSaveResult(CAMPAIGN, 'Fighter', result);
-      await Promise.resolve();
-      // No DELETE while the POST is still in flight — the server must publish
-      // the value echo before its null-echo can trail it on any SSE socket.
-      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
-
-      resolvePost({ ok: true, json: () => Promise.resolve({}) });
-      await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
-      expect(globalThis.fetch.mock.calls[0]).toEqual([
-        url('deathSaveResult-Fighter'),
-        postEnvelope(result),
-      ]);
-      expect(globalThis.fetch.mock.calls[1]).toEqual([
-        url('deathSaveResult-Fighter'),
-        { method: 'DELETE' },
-      ]);
-    });
-  });
+      expect(globalThis.fetch.mock.calls[0]).toEqual([url(key), postEnvelope(result)]);
+      expect(globalThis.fetch.mock.calls[1]).toEqual([url(key), { method: 'DELETE' }]);
+    }
+  );
 
   it.each(RESULT_EVENTS)(
-    'posts $key then dispatches exactly one $event with the full result envelope',
+    'posts $key with the exact envelope then dispatches exactly one $event with the full result envelope',
     async ({ fn, key, event, result }) => {
       const details = [];
       const handler = (e) => details.push(e.detail);
@@ -277,14 +208,27 @@ describe('savePromptService', () => {
       fn(CAMPAIGN, 'Goblin', result);
 
       await vi.waitFor(() => expect(details).toHaveLength(1));
-      expect(globalThis.fetch.mock.calls[0][0]).toBe(url(key));
+      expect(globalThis.fetch.mock.calls[0]).toEqual([url(key), postEnvelope(result)]);
       expect(details[0]).toEqual({ campaignName: CAMPAIGN, targetName: 'Goblin', result });
 
       window.removeEventListener(event, handler);
     }
   );
 
+  it.each(STALE_RECEIPTS)(
+    '$lane result: resolves false on the server 409 and sweeps NOTHING (the winning broadcast must survive)',
+    async ({ send, target, result }) => {
+      globalThis.fetch.mockResolvedValueOnce({ ok: false, status: 409, json: () => Promise.resolve({ staleAdjudication: true }) });
+
+      await expect(send(CAMPAIGN, target, result)).resolves.toBe(false);
+      // One request only: no chained hygiene DELETE (the loser never sweeps
+      // the WINNER's result key).
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    }
+  );
+
   it('never throws to the caller when the network fails (every entry point, fire-and-forget; rejected POSTs skip their chained DELETE)', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     globalThis.fetch.mockRejectedValue(new Error('network fail'));
 
     // Receipt-returning senders resolve true on transport failure (the modal
@@ -293,45 +237,11 @@ describe('savePromptService', () => {
     const settled = await Promise.all(ALL_SENDERS.map((call) => Promise.resolve(call())));
     expect(settled.filter((v) => v !== undefined)).toEqual([true, true]);
 
-    await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(ALL_SENDERS.length));
-  });
-
-  describe('first-write-wins adjudication receipts (bug-two-tab-simultaneous-roll-race)', () => {
-    // The server claims the first result POST per promptId in-process and 409s
-    // every later one; false tells the roller to void its roll locally — no
-    // log row, no counter write, no result face (pinned in the modal tests).
-    it('sendConcentrationResult resolves false on the server 409 and sweeps NOTHING (the winning broadcast must survive)', async () => {
-      globalThis.fetch.mockResolvedValueOnce({ ok: false, status: 409, json: () => Promise.resolve({ staleAdjudication: true }) });
-
-      await expect(
-        sendConcentrationResult(CAMPAIGN, 'Wizard', { promptId: 'prompt-abc', success: true })
-      ).resolves.toBe(false);
-      // One request only: no chained hygiene DELETE (the loser never sweeps
-      // the WINNER's result key).
-      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
-    });
-
-    it('sendConcentrationResult resolves true and self-sweeps on the accepted write', async () => {
-      await expect(
-        sendConcentrationResult(CAMPAIGN, 'Wizard', { promptId: 'prompt-abc', success: true })
-      ).resolves.toBe(true);
-      await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
-    });
-
-    it('sendDeathSaveResult resolves false on the server 409 and sweeps NOTHING', async () => {
-      globalThis.fetch.mockResolvedValueOnce({ ok: false, status: 409, json: () => Promise.resolve({ staleAdjudication: true }) });
-
-      await expect(
-        sendDeathSaveResult(CAMPAIGN, 'Fighter', { promptId: 'stage-1', success: false })
-      ).resolves.toBe(false);
-      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
-    });
-
-    it('sendDeathSaveResult resolves true and self-sweeps on the accepted write', async () => {
-      await expect(
-        sendDeathSaveResult(CAMPAIGN, 'Fighter', { promptId: 'stage-1', success: false })
-      ).resolves.toBe(true);
-      await vi.waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
-    });
+    // One macrotask flush settles EVERY rejection reaction (the microtask
+    // queue drains before the timer callback): exactly one fetch per sender
+    // proves no chained DELETE fired for ANY lane's failed POST.
+    await new Promise((r) => setTimeout(r, 0));
+    expect(globalThis.fetch).toHaveBeenCalledTimes(ALL_SENDERS.length);
+    expect(errSpy).toHaveBeenCalledTimes(ALL_SENDERS.length);
   });
 });

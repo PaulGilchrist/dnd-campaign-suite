@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-06
+// @maintained-by-ai 2026-12-13
 // Visitor-origin combat-accept gate (bug-visitor-travel-event-accept-half-
 // applies): a LAN visitor's Accept of a combat event used to half-apply —
 // the shared writes (travel-pendingEvent consume, combatSummary board
@@ -263,8 +263,6 @@ describe('HexMap visitor combat-accept refusal', () => {
         expect(lanes.skipEvent).toHaveBeenCalledTimes(1);
         expect(lanes.rerollEvent).toHaveBeenCalledTimes(1);
         expect(lanes.acceptEvent).not.toHaveBeenCalled();
-        const [skip, reroll] = rows(lanes.addEntry);
-        expect(skip.action).toBe('event_skip');
-        expect(reroll.action).toBe('event_reroll');
+        expect(rows(lanes.addEntry).map((r) => r.action)).toEqual(['event_skip', 'event_reroll']);
     });
 });

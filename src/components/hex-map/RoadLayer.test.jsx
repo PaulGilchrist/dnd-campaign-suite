@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 import { render } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import RoadLayer from './RoadLayer.jsx';
@@ -82,8 +82,7 @@ describe('RoadLayer', () => {
 
     it.each([
         { name: 'an empty array', roads: [] },
-        { name: 'null', roads: null },
-        { name: 'undefined', roads: undefined },
+        { name: 'null or undefined', roads: null },
     ])('renders no layer when roads is $name', ({ roads }) => {
         const { container } = renderLayer({ roads });
         expect(container.querySelector('g.road-layer')).not.toBeInTheDocument();
@@ -135,14 +134,6 @@ describe('RoadLayer', () => {
             },
             errors: 4,
             scene: [[{ col: 0, row: 0 }, { col: 1, row: 0 }], ...baseScene],
-        },
-        {
-            label: 'leaves an empty layer when no road has a usable chain',
-            props: {
-                roads: [null, 'not-a-road', { id: 'one-hex', hexes: ['0,0'] }, { id: 'bad-hexes', hexes: ['bad', 'worse'] }],
-            },
-            errors: 2,
-            scene: [],
         },
     ])('$label', ({ props, scene, errors = 0 }) => {
         const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});

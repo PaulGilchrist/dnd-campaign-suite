@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useInitiativeEffects from './useInitiativeEffects.js';
@@ -70,7 +70,7 @@ vi.mock('../../services/automation/handlers/spells/shapechangeService.js', () =>
     revertShapechange: vi.fn(),
 }));
 
-import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, setRuntimeBatch } from '../../hooks/runtime/useRuntimeState.js';
 
 describe('useInitiativeEffects - buff clearing mechanics', () => {
     const campaignName = 'test-campaign';
@@ -140,19 +140,10 @@ describe('useInitiativeEffects - buff clearing mechanics', () => {
         );
 
     describe('clearBuffByName exact-name matching', () => {
-        // One representative single-clear pass; the full set of cleared names
-        // (Revelation/Starry/Superior Defense/Haste) is pinned call-site by
-        // call-site in the multi-buff final-state test below.
-        it('clears an exact-name buff and writes the survivors byte-exactly', () => {
-            store.set(`TestMonk|${BUFFS_KEY}`, [buff('Superior Defense', 'superior_defense'), PRESERVED]);
-            renderHookWithStats();
-            rollInitiative();
-            expect(activeBuffsWrites()).toEqual([
-                ['TestMonk', BUFFS_KEY, [PRESERVED], campaignName],
-            ]);
-            expect(activeBuffs()).toEqual([PRESERVED]);
-        });
-
+        // The single-clear survivor bytes ride the first test below (two
+        // same-name rows + one survivor, one exact write); the full set of
+        // cleared names (Revelation/Starry/Superior Defense/Haste) is pinned
+        // call-site by call-site in the multi-buff final-state test below.
         it('removes every matching entry in one byte-exact write', () => {
             store.set(`TestMonk|${BUFFS_KEY}`, [
                 buff('Revelation in Flesh', 'revelation'),
@@ -185,6 +176,11 @@ describe('useInitiativeEffects - buff clearing mechanics', () => {
             renderHookWithStats();
             rollInitiative();
             expect(activeBuffsWrites()).toHaveLength(0);
+            // Completion proof: a dropped `|| []` in clearActiveBuffsWhere makes
+            // the first clear pass throw on null — and a mid-handler crash still
+            // reads as zero buff writes, passing the count above vacuously.
+            // setRuntimeBatch is the handler's LAST statement.
+            expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
         });
 
         it('writes a byte-exact empty array when the only buff is cleared', () => {
@@ -204,11 +200,12 @@ describe('useInitiativeEffects - buff clearing mechanics', () => {
         // spells.json 'See Invisibility' duration '1 hour' non-concentration
         // (2024 row identical) ⇒ 'rest' sweep class (AGENTS.md duration law):
         // an initiative roll must never end the buff — the removed lane was
-        // clearActiveBuffsWhere(b => b.effect !== 'see_invisibility') at
-        // useInitiativeEffects.js:446. Rest-side enders (shortRest.js:335-336
+        // clearActiveBuffsWhere(b => b.effect !== 'see_invisibility') (the
+        // removal note now lives at useInitiativeEffects.js:448-460).
+        // Rest-side enders (shortRest.js:335-336
         // buff sweep, longRest.js:108 full wipe) are the law's rung. The
         // predicate-clear MECHANICS stay exercised by the vow_of_enmity lane
-        // (useInitiativeEffects.js:185).
+        // (useInitiativeEffects.js:187).
         it('writes no activeBuffs when initiative rolls with see_invisibility buffs present', () => {
             const survivors = [
                 buff('See Invisibility', 'see_invisibility'),
@@ -229,9 +226,9 @@ describe('useInitiativeEffects - buff clearing mechanics', () => {
             store.set(`campaign|${TE_KEY}`, [OWN_STARRY_TE, ALLY_STARRY_TE]);
             renderHookWithStats();
             rollInitiative();
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestMonk', BUFFS_KEY, [PRESERVED], campaignName
-            );
+            expect(activeBuffsWrites()).toEqual([
+                ['TestMonk', BUFFS_KEY, [PRESERVED], campaignName],
+            ]);
             // Exact 4-arg tuple: the dead 5th skipSync arg must never reappear
             // (store arity is 4, useRuntimeState.js:78) — local clears POST.
             expect(targetEffectsWrites()).toEqual([
@@ -249,6 +246,11 @@ describe('useInitiativeEffects - buff clearing mechanics', () => {
             rollInitiative();
             expect(targetEffectsWrites()).toHaveLength(0);
             expect(targetEffects()).toEqual(stored);
+            // Completion proof: a dropped `|| []` in clearCampaignEffectsWith
+            // throws on the null-stored row — the zero-write assertions above
+            // would pass vacuously on that crash. setRuntimeBatch is the
+            // handler's LAST statement.
+            expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
         });
     });
 

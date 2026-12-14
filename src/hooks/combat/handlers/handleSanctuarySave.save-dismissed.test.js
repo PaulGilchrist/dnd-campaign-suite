@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Stuck-listener rollback leak (consolidated item 13 facet): the DAMAGE-path
 // Sanctuary WIS-save gate awaited a RAW `save-result` window listener with no
 // `save-dismissed` companion — the 2026-11-05 sweep family (saveOnlyHandler,
@@ -9,12 +9,12 @@
 // Pins (house ledger idiom, twin of sanctuarySave.save-dismissed.test.js on
 // the attack-path sibling):
 //  • the gate arms exactly ONE save-result + ONE save-dismissed companion;
-//  • matching save-dismissed detaches BOTH under byte-identical handler
-//    identities and un-strands NEUTRAL ({blocked:false} — nothing adjudicated
+//  • a matching save-dismissed detaches BOTH under byte-identical handler
+//    identities, un-strands NEUTRAL ({blocked:false} — nothing adjudicated
 //    cannot block the spell) with zero post-arm state writes and the shared
-//    logSaveDismissed refusal row;
-//  • stale save-result after the dismiss is ZERO-EFFECT (no blocked verdict);
-//  • mismatched promptId stays inert; a resolved save detaches the companion
+//    logSaveDismissed refusal row (never a fabricated save_result verdict),
+//    and a stale save-result afterwards is ZERO-EFFECT;
+//  • a mismatched promptId stays inert; a resolved save detaches the companion
 //    so a trailing save-dismissed cannot log a phantom refusal.
 // The rolled save faces stay owned by handleSanctuarySave.test.js and
 // useLoggedDiceRollDamage.sanctuary.test.js; this file owns the dismiss path.
@@ -28,7 +28,6 @@ vi.mock('../../runtime/useRuntimeState.js', () => ({
 vi.mock('../../../services/automation/common/savePrompt.js', () => ({
     setSavePromptBucket: vi.fn(),
     logSaveDismissed: vi.fn(() => Promise.resolve()),
-    createSaveListener: vi.fn(() => ({ promptId: 'mock-p', promise: new Promise(() => {}) })),
 }));
 
 vi.mock('../../../services/combat/conditions/savePromptService.js', () => ({
@@ -122,15 +121,7 @@ describe('handleSanctuarySave (damage path) — save-dismissed detach', () => {
         removeSpy.mockRestore();
     });
 
-    it('arms exactly ONE save-result + ONE save-dismissed companion for the prompt', async () => {
-        const gate = startGate();
-        await armLane();
-        dispatch('save-dismissed', { promptId: PROMPT_ID, targetName: 'Ranger' });
-        await gate;
-        expectSymmetricPair();
-    });
-
-    it('matching save-dismissed detaches BOTH, un-strands NEUTRAL (not blocked) with zero post-arm writes', async () => {
+    it('matching save-dismissed detaches BOTH, un-strands NEUTRAL (not blocked) with zero post-arm writes; a stale save-result is zero-effect', async () => {
         const gate = startGate();
         const writesAtArm = setRuntimeValue.mock.calls.length;
         await armLane();
@@ -151,17 +142,10 @@ describe('handleSanctuarySave (damage path) — save-dismissed detach', () => {
         }));
         const verdictRows = addEntry.mock.calls.map((c) => c[1]).filter((e) => e?.type === 'save_result');
         expect(verdictRows).toHaveLength(0);
-    });
 
-    it('a stale save-result after the dismiss is ZERO-EFFECT (no blocked verdict, no rows)', async () => {
-        const gate = startGate();
-        await armLane();
-        dispatch('save-dismissed', { promptId: PROMPT_ID, targetName: 'Ranger' });
-        await gate;
-
+        // Stale save-result after the dismiss: both listeners are gone, so the
+        // event is a synchronous no-op — no bucket drain, no second refusal.
         dispatch('save-result', { promptId: PROMPT_ID, success: false, roll: 4, total: 6, bonus: 2 });
-        await new Promise((resolve) => setTimeout(resolve, 5));
-
         expect(ledger.open).toBe(0);
         expect(setSavePromptBucket).not.toHaveBeenCalled();
         expect(logSaveDismissed).toHaveBeenCalledTimes(1);
@@ -178,7 +162,6 @@ describe('handleSanctuarySave (damage path) — save-dismissed detach', () => {
         expectSymmetricPair();
 
         dispatch('save-dismissed', { promptId: PROMPT_ID, targetName: 'Ranger' });
-        await new Promise((resolve) => setTimeout(resolve, 5));
         expect(logSaveDismissed).not.toHaveBeenCalled();
     });
 });

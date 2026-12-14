@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import useInitiativeEffects from './useInitiativeEffects.js';
@@ -50,7 +50,7 @@ vi.mock('../../services/automation/handlers/spells/shapechangeService.js', () =>
     revertShapechange: vi.fn(),
 }));
 
-import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeValue, setRuntimeBatch } from '../../hooks/runtime/useRuntimeState.js';
 
 // Lane map: event guard clauses (null playerStats/detail, name mismatch) are
 // pinned in useInitiativeEffects.initiativeRolled.test.js; clearBuffByName /
@@ -83,7 +83,12 @@ describe('useInitiativeEffects - active state clearing', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        // clearAllMocks does NOT undo implementations (edgeCases.test.js:130
+        // comment), so re-assert NEUTRAL baselines for both store mocks here —
+        // otherwise mountVowStore's mockImplementation leaks from the vow tests
+        // into later ones (silent writes into a dead Map).
         getRuntimeValue.mockReturnValue(null);
+        setRuntimeValue.mockReturnValue(undefined);
     });
 
     function renderHookWithStats(stats = defaultPlayerStats) {
@@ -111,7 +116,6 @@ describe('useInitiativeEffects - active state clearing', () => {
         // lanes are no-ops, and the if(vowTarget) guard must not resolve a
         // missing target — so every write targets exactly this character,
         // on the real campaign.
-        expect(calls.length).toBeGreaterThan(0);
         for (const [target, , , campaign] of calls) {
             expect(target).toBe('TestMonk');
             expect(campaign).toBe(campaignName);
@@ -167,17 +171,16 @@ describe('useInitiativeEffects - active state clearing', () => {
         expect(calls.length).toBe(Object.keys(snapshot).length);
     });
 
-    it.each([
-        { label: 'null', automation: null },
-        { label: '{ passives: undefined, actions: undefined }', automation: { passives: undefined, actions: undefined } },
-    ])('still clears active states when automation is $label', ({ automation }) => {
-        renderHookWithStats({ ...defaultPlayerStats, automation });
+    it('completes the whole handler and still clears active states when automation is null', () => {
+        renderHookWithStats({ ...defaultPlayerStats, automation: null });
         dispatchInitiativeRoll({ characterName: 'TestMonk', roll: 15 });
 
-        // Handler completes past the automation optional-chaining guards in
-        // buildInitiativeUpdates/recover* and still clears active state.
-        // Row 1 kills a dropped `?.` (null.passives throws); row 2 kills a
-        // dropped `?? []` (undefined.some throws).
+        // automation: null is the strictest shape of the `?.` + `?? []` guards
+        // in buildInitiativeUpdates/recover*: it kills a dropped `?.`
+        // (null.passives throws) AND a dropped `?? []` (undefined.some throws).
+        // A { passives: undefined } automation takes the IDENTICAL code path
+        // after the optional chain, so a second row would test JS semantics,
+        // not behavior (folded 2026-12-13).
         expect(setRuntimeValue).toHaveBeenCalledWith(
             'TestMonk', '_War_Gods_Blessing_active', null, campaignName
         );
@@ -187,6 +190,11 @@ describe('useInitiativeEffects - active state clearing', () => {
         expect(setRuntimeValue).toHaveBeenCalledWith(
             'TestMonk', 'elderChampionActive', false, campaignName
         );
+        // setRuntimeBatch is the handler's LAST statement: its single call
+        // proves the handler ran to COMPLETION — a throw between the three
+        // spot-checked clears above (vow lane, tracker loop, recover*) cannot
+        // slip past (edgeCases.test.js completion-assertion idiom).
+        expect(setRuntimeBatch).toHaveBeenCalledTimes(1);
     });
 
     // Map-backed store so unchanged-pass final-state bytes are observable

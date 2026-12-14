@@ -1,13 +1,13 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Lane: Memorize Spell swap (CLA-226) internals only. Render/gating of the
 // section entry from automation buckets lives in ShortRestModal.test.jsx;
 // completion flow in ShortRestModal.completionFlow.test.jsx; Natural Recovery in
-// ShortRestModal.naturalRecovery.test.jsx. Nothing here re-derives rest math.
-// 2026-11-28 sweep: dropped 7 dead mocks (empirical bisect — this lane never
-// rolls, completes, opens the ally picker, or touches hit-dice math, so the
-// real modules load untouched); merged the two render-gate faces into one
-// test; armed-leg completion for the disabled-button test; Cancel disambiguated
-// via the section heading instead of a class-name closest().
+// ShortRestModal.naturalRecovery.test.jsx; latch RE-ARM (rest reset lists) in
+// restRules-shortRest.cla226-memorize-spell.test.js. Nothing here re-derives
+// rest math. 2026-12-13 audit: all 6 tests kept (no sibling overlap — verified
+// against ShortRestModal*.test.jsx and the cla226 restRules lane); gate and
+// Cancel tests strengthened to assert the whole-section face, not just the
+// control inside it.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import ShortRestModal from './ShortRestModal.jsx';
@@ -120,14 +120,16 @@ describe('ShortRestModal - Memorize Spell Swap (CLA-226)', () => {
     vi.mocked(loadSpellData).mockResolvedValue(SPELLBOOK);
   });
 
-  it('gates the section faces: hidden with no prepared spells, used-state when opened already latched', () => {
+  it('gates the whole section: hidden with no prepared spells, used-face when opened already latched', () => {
     const { unmount } = renderWizard({ spellAbilities: { spells: [] } });
+    expect(screen.queryByText('Memorize Spell')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Swap Prepared Spell/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Already used this rest/)).not.toBeInTheDocument();
     unmount();
 
     runtimeStore.set('memorizeSpellUsedSinceRest', true);
     renderWizard();
+    // Latched: section stays visible but only as the used receipt — no entry button.
+    expect(screen.getByRole('heading', { name: 'Memorize Spell' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Swap Prepared Spell/ })).not.toBeInTheDocument();
     expect(screen.getByText(/Already used this rest/)).toBeInTheDocument();
   });
@@ -212,6 +214,8 @@ describe('ShortRestModal - Memorize Spell Swap (CLA-226)', () => {
     await act(() => Promise.resolve());
 
     expect(screen.queryByText(/Remove prepared spell:/)).not.toBeInTheDocument();
+    // Section returns to its entry face (latch untouched, so the button is back).
+    expect(screen.getByRole('button', { name: /Swap Prepared Spell/ })).toBeInTheDocument();
     expect(setRuntimeValueMock.mock.calls.filter(c => c[1] === 'preparedSpells')).toHaveLength(0);
     expect(setRuntimeBatchMock.mock.calls.filter(c => c[1] && 'preparedSpells' in c[1])).toHaveLength(0);
 

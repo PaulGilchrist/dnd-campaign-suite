@@ -1,17 +1,19 @@
-// @maintained-by-ai 2026-11-28
-// Lane: Initiative.jsx 'initiative-rolled' window-event listener (Initiative.jsx:906-946) —
+// @maintained-by-ai 2026-12-13
+// Lane: Initiative.jsx 'initiative-rolled' window-event listener (Initiative.jsx:915-955) —
 // the GM-side initiative seam. Owned contract (per-creature seam law, owner
 // ruling 2026-11-10 — a roll signals new combat ONLY for the creature that
 // rolled; detail-less join dispatches clear nobody):
 //   1. null-summary guard → zero store/log/expiry writes
 //   2. WM-008 campaign latch '_Vex_appliedTarget' + pendingOAs drop clear once
 //      per event (campaign-level seam laws, unconditional)
-//   3. ONLY the ROLLER's per-round latch resets (exact bytes); every other
-//      creature, NPCs and thief's-reflex second-turn entries get ZERO writes;
-//      a detail-less dispatch (EB Join / Add-to-Initiative join seam) and a
-//      roller absent from the board both clear nobody
-//   4. Hunter's Mark concentration cleared + persisted byte-exactly ONLY for the
-//      roller; other concentrations (other spells, other creatures) preserved
+//   3. ONLY the ROLLING PLAYER's per-round latch resets (exact bytes); every
+//      other creature, NPCs and thief's-reflex second-turn entries get ZERO
+//      writes; a detail-less dispatch (EB Join / Add-to-Initiative join seam),
+//      a roller absent from the board, and a roll by an ON-BOARD NON-PLAYER
+//      (the player type guard — NPCs hold no player latches) all clear nobody
+//   4. Hunter's Mark concentration cleared + persisted byte-exactly ONLY for
+//      the roller; a roll by a non-HM concentrator preserves the spell and
+//      persists NOTHING (no storage write rides that roll)
 //   5. dominated pendingExpirations cleared via clearExpirationEffects with exact
 //      args ONLY in the roller's queue; non-dominated entries survive in the
 //      filtered write; non-empty all-non-dominated list → zero rewrite
@@ -25,17 +27,20 @@
 //   - char-sheet per-character initiative resets → src/components/char-sheet/useInitiativeEffects.*.test.js
 //   - dispatch side of the event → initiativeProcessing.test.js, encounterToInitiative.test.js
 //   - combat-summary-updated adoption roster semantics → initiative.test.jsx (#2199)
-// Old→new map: 8 cases → 7. The two "clears nobody" guard branches (detail-less
-// join + roller-not-on-board, separate `if` branches at :927/:930) consolidated
-// into ONE mount with two sequential dispatches — identical observable
-// outcome, so one mount measures both. Dead-mock purge (live-proved by
-// initiative.test.jsx mounting this same component without them):
-// conditionUtils, npcStatBlockUtils, unbreakableMajesty, conditionSaveService,
+// 2026-12-13 pass: 7 → 7, two guards strengthened in place (no new mounts):
+// the "clears nobody" test also dispatches a roll by an ON-BOARD NPC (third
+// early-exit: the player type guard at Initiative.jsx:940), and the
+// Hunter's-Mark test also dispatches a second roll by the Shield concentrator
+// (a non-HM roll neither clears nor persists — proven by the single-write
+// payload equality). Dead-mock purge (live-proved by initiative.test.jsx
+// mounting this same component without them): conditionUtils,
+// npcStatBlockUtils, unbreakableMajesty, conditionSaveService,
 // concentrationService, combatLoggingService, logService — never called or
 // asserted on this lane. The clearAllPendingOas lane runs the REAL
 // pendingOpportunityAttacks module (never mocked here): null pendingOAs from
 // the seeded store must yield zero deleteRuntimeKey writes on guard tests, and
-// the t8 eviction arm pins the seeded-bucket delete exactly.
+// the combat-summary-updated test's eviction arm pins the seeded-bucket delete
+// exactly.
 // Determinism: vi.clearAllMocks() does NOT undo mid-test mockImplementation /
 // mockReturnValue on getRuntimeValue/getCombatSummary — every test re-seeds
 // these cold in beforeEach and mountAndBaseline re-pins the event-time summary.
@@ -208,22 +213,27 @@ describe('Initiative - initiative-rolled seam', () => {
         expect(expireAfter).toEqual([]);
     });
 
-    it('clears NO creature on a detail-less JOIN dispatch or a roll by an off-board creature (both :927/:930 guards)', async () => {
-        // One mount, both guard branches: join seam (no detail) then a roll by a
-        // name absent from the board. Identical observable law — campaign-level
-        // seam fires once per event, ZERO per-creature clears ever rides these.
+    it('clears NO creature on a detail-less JOIN, an off-board roller, or an on-board NON-PLAYER roller (all three early-exit guards)', async () => {
+        // One mount, all three early exits of the per-creature lane: join seam
+        // (no detail), a name absent from the board, and a roll by the ON-BOARD
+        // NPC — found as roller but refused by the player type guard, so NPCs
+        // never ride the player-latch batch. Identical observable law —
+        // campaign-level seam fires once per event, ZERO per-creature clears
+        // ever rides these.
         const { runtimeAfter, deleteAfter, storageAfter, expireAfter } = await mountAndBaseline({
             round: 1,
             creatures: [
                 { name: 'Alice', type: 'player', concentration: { spell: "Hunter's Mark", dc: 10 } },
                 { name: 'Bob', type: 'player' },
+                { name: 'Goblin', type: 'npc' },
             ],
-        }, { dispatches: [null, ' Stranger '] });
+        }, { dispatches: [null, 'Stranger', 'Goblin'] });
 
-        // Exactly one campaign Vex write per event (2 events), nothing else:
-        // Alice's Hunter's Mark and every latch survive; no summary persisted;
-        // null pendingOAs → zero deletes.
+        // Exactly one campaign Vex write per event (3 events), nothing else:
+        // Alice's Hunter's Mark and every latch survive the NPC roll; no
+        // summary persisted; null pendingOAs → zero deletes.
         expect(runtimeAfter).toEqual([
+            ['campaign', '_Vex_appliedTarget', null, 'test-campaign'],
             ['campaign', '_Vex_appliedTarget', null, 'test-campaign'],
             ['campaign', '_Vex_appliedTarget', null, 'test-campaign'],
         ]);
@@ -232,7 +242,7 @@ describe('Initiative - initiative-rolled seam', () => {
         expect(expireAfter).toEqual([]);
     });
 
-    it('clears Hunter\'s Mark concentration and persists the summary byte-exactly, preserving other concentrations', async () => {
+    it('clears the ROLLER\'s Hunter\'s Mark and persists byte-exactly; a second roll by a non-HM concentrator clears nothing and persists nothing', async () => {
         const { storageAfter, runtimeAfter } = await mountAndBaseline({
             round: 1,
             creatures: [
@@ -240,10 +250,14 @@ describe('Initiative - initiative-rolled seam', () => {
                 { name: 'Bob', type: 'player', concentration: { spell: 'Shield', dc: 10 } },
                 { name: 'Goblin', type: 'npc' },
             ],
-        });
+        }, { dispatches: ['Alice', 'Bob'] });
 
-        // One persistence write, whole payload exact: HM nulled, Shield and the
-        // concentration-less NPC preserved byte-for-byte (covers the old negative cases).
+        // ONE persistence write across BOTH rolls, whole payload exact: Alice's
+        // HM nulled, Shield and the concentration-less NPC preserved
+        // byte-for-byte. Bob's roll is the negative half of the HM law: a
+        // non-HM concentration is neither cleared nor re-persisted — the
+        // single-write equality IS the assertion (a second write would mean
+        // the HM lane fired for Shield).
         expect(storageAfter).toEqual([
             ['combatSummary', {
                 round: 1,
@@ -254,8 +268,13 @@ describe('Initiative - initiative-rolled seam', () => {
                 ],
             }, 'test-campaign'],
         ]);
-        // HM clearing must not hijack the per-round reset lane.
-        expect(runtimeAfter).toEqual(expect.arrayContaining([['Alice', 'activeBuffs', [], 'test-campaign']]));
+        // Both rolls ran the per-round reset lane (non-vacuous dispatches):
+        // HM clearing must not hijack it for the roller, and the second
+        // roller gets his own resets.
+        expect(runtimeAfter).toEqual(expect.arrayContaining([
+            ['Alice', 'activeBuffs', [], 'test-campaign'],
+            ['Bob', 'activeBuffs', [], 'test-campaign'],
+        ]));
     });
 
     it('clears dominated expirations with exact args in the ROLLER\'s queue only, preserving non-dominated entries and the non-roller\'s queue', async () => {

@@ -1,8 +1,15 @@
-// @maintained-by-ai 2026-12-05
+// @maintained-by-ai 2026-12-13
 /*
  * useTravelManagement — quiet arming + deferred resets (improve 2026-12-05
- * run-AY backlog). The Travel-mode toolbar press used to POST six change-data
- * keys at once — travel-mode:'planning' plus FOUR preemptive null/[] resets
+ * run-AY backlog; re-maintained 2026-12-13: 6 tests → 5 — the advance-seam
+ * test was removed as a duplicate of useTravelManagement.test.js "advances one
+ * hex and calls onPartyMove with the next hex" (advanceOneHex has no mode
+ * gate, so commit→refs→advance is the same path armed or not, and the
+ * traveling-mode leg is owned by traveling-phase.test.js), and the cancel
+ * test gave its DELETE-trio census back to quiet-cancel.test.js).
+ *
+ * The Travel-mode toolbar press used to POST six change-data keys at once —
+ * travel-mode:'planning' plus FOUR preemptive null/[] resets
  * (travel-destination/-path/-pathIndex/-travel-lastMessage) and the
  * travel-started-by claim — before any destination existed, fanning six SSE
  * frames across every mounted board.
@@ -10,17 +17,19 @@
  * Pinned contract (owner ruling Paul, this run):
  * - startPlanning issues EXACTLY ONE campaign-bucket write containing only
  *   REAL state: travel-mode 'planning' + this tab's { token, label } proposer
- *   stamp (+ the day-pool travel-dailyBudget fold when the key is absent,
- *   improve 2026-12-05 run-BA — arm-budget.test.js owns that leg). No
- *   null/[] resets, no setRuntimeValue per-key writes;
+ *   stamp (+ the day-pool travel-dailyBudget fold when the key is absent —
+ *   this file owns the arm batch CENSUS; arm-budget.test.js owns the fold's
+ *   value law and the guard cycle). No null/[] resets, no setRuntimeValue
+ *   per-key writes;
+ * - a surviving arrival sentence is never re-POSTed or nulled by arming — it
+ *   rides untouched until the plan commit retires it;
  * - the deferred resets land at the plan commit: setDestinationAndPath writes
  *   the full route in ONE batched write with real values (destination/path/
  *   pathIndex) + the honest lastMessage retire + mode planning;
- * - cancelTravel still fully retires the trip (one batched exit write: mode
- *   inactive + prose null + owner released, with the route trio removed by
- *   arrival's DELETE lane — pinned in useTravelManagement.quiet-cancel.test.js);
- * - advanceOneHex right after a plan commit works OFF THE LOCAL REFS (no
- *   waiting on the echo) — the Advance seam stays unregressed;
+ * - cancelTravel still fully retires the trip — this file owns the retirement
+ *   FACE (hook + store bytes per quiet-cancel.test.js's ownership map); the
+ *   exit CENSUS (one batched record, zero per-key POSTs, exactly the DELETE
+ *   trio) is pinned in useTravelManagement.quiet-cancel.test.js;
  * - proposedBy surfaces the stored stamp's label for the panel attribution.
  *
  * Same rig as useTravelManagement.trip-owner.test.js (module-level store
@@ -97,7 +106,6 @@ vi.mock('../runtime/useRuntimeState.js', () => {
 });
 
 const { getStore, setRuntimeValue, setRuntimeObject } = await import('../runtime/useRuntimeState.js');
-const { calculatePath } = await import('../../services/campaign/travelService.js');
 
 const RESET_KEYS = [
   'travel-destination',
@@ -176,10 +184,13 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
     const { result } = renderHook(() => useTravelManagement(baseArgs()));
     act(() => { result.current.startPlanning(); });
 
-    // Exactly one write, no null reset of travel-lastMessage anywhere…
+    // Exactly one write, no null reset of travel-lastMessage anywhere, and
+    // the surviving sentence stays UNTOUCHED in the store (neither re-POSTed
+    // nor nulled)…
     expect(setRuntimeObject).toHaveBeenCalledTimes(1);
     expect(setRuntimeObject.mock.calls[0][1]).not.toHaveProperty('travel-lastMessage');
     expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(store.get('travel-lastMessage')).toBe(TRIP_ARRIVAL_MESSAGE);
     // …the stale byte is retired at the plan commit instead.
     act(() => { result.current.setDestinationAndPath({ q: 1, r: 0 }); });
     const planProps = setRuntimeObject.mock.calls[1][1];
@@ -206,30 +217,11 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
       'travel-lastMessage': null,
       'travel-mode': 'planning',
     });
-    // The write carries REAL route state, not preemptive resets:
-    expect(properties['travel-destination']).not.toBeNull();
-    expect(properties['travel-path'].length).toBeGreaterThan(0);
     expect(result.current.destination).toEqual(to);
     expect(result.current.path).toEqual([{ q: 0, r: 0 }, { q: 1, r: 0 }]);
     expect(result.current.pathIndex).toBe(0);
     // No stray per-key writes alongside the batch.
     expect(setRuntimeValue).not.toHaveBeenCalled();
-  });
-
-  it('advance right after a plan commit moves off the local refs (echo-independent, seam unregressed)', () => {
-    calculatePath.mockReturnValue([{ q: 0, r: 0 }, { q: 1, r: 0 }, { q: 2, r: 0 }]);
-    const args = baseArgs();
-    const { result } = renderHook(() => useTravelManagement(args));
-    act(() => { result.current.startPlanning(); });
-    act(() => { result.current.setDestinationAndPath({ q: 2, r: 0 }); });
-
-    let res;
-    act(() => { res = result.current.advanceOneHex(); });
-
-    expect(res).toEqual({ moved: true });
-    expect(args.onPartyMove).toHaveBeenCalledWith({ q: 1, r: 0 });
-    expect(result.current.pathIndex).toBe(1);
-    expect(result.current.travelMode).toBe('traveling');
   });
 
   it('cancel still fully retires the armed+planned state', () => {
@@ -239,26 +231,23 @@ describe('useTravelManagement — quiet arming + deferred plan-commit resets', (
 
     act(() => { result.current.cancelTravel(); });
 
-    const store = getStore('campaign');
+    // The retirement FACE (hook + store bytes) — this file owns it per
+    // quiet-cancel.test.js's ownership map (its former store-face test was
+    // this duplicate). The exit's CENSUS — one batched record, zero per-key
+    // POSTs, exactly the DELETE trio — is pinned in quiet-cancel.test.js
+    // "Cancel is a quiet exit" off the same setup.
     expect(result.current.travelMode).toBe('inactive');
     expect(result.current.destination).toBeNull();
     expect(result.current.path).toEqual([]);
     expect(result.current.pathIndex).toBe(0);
     expect(result.current.lastMessage).toBeNull();
+    const store = getStore('campaign');
+    expect(store.get('travel-mode')).toBe('inactive');
     expect(store.get('travel-destination')).toBeNull();
     expect(store.get('travel-path')).toEqual([]);
+    expect(store.get('travel-pathIndex')).toBe(0);
+    expect(store.get('travel-lastMessage')).toBeNull();
     expect(store.get(TRIP_OWNER_KEY)).toBeNull();
-    // Quiet exit (improve 2026-12-05 run-AZ backlog): Cancel now CONVERGES
-    // with arrival — the route trio leaves through the shared DELETE lane
-    // (useTravelManagement.quiet-cancel.test.js owns the full census).
-    const deleted = global.fetch.mock.calls
-      .filter(([, init]) => init?.method === 'DELETE')
-      .map(([url]) => decodeURIComponent(url));
-    expect(deleted).toEqual([
-      '/api/campaigns/test-campaign/travel-destination',
-      '/api/campaigns/test-campaign/travel-path',
-      '/api/campaigns/test-campaign/travel-pathIndex',
-    ]);
   });
 
   it('proposedBy surfaces the stored stamp label so an auto-opened panel can attribute the press', () => {

@@ -1,28 +1,54 @@
-// @maintained-by-ai 2026-11-29
+// @maintained-by-ai 2026-12-13
 /**
  * ElementalAttunementModal — DURATION CLOCK lane (owner rulings Q1 + Q12,
  * 2026-11-29: Elemental Attunement = 10 MINUTES; prose, automation, engine
  * ALL match; universal elapsed-time ladder ⇒ class-2 {100,'combat'}).
  *
  * Ownership map (siblings, do not duplicate):
- * - .deactivation.test.jsx — the exact CLA-113 clear-list payload + write
- *   ORDER + double-fire defect pin (its raw-arg capture now pins
- *   {rounds:100, until:'combat'}, no expireOnCreatureName key).
+ * - .deactivation.test.jsx — the exact CLA-113 arm payload (its exact-payload
+ *   toEqual pins rounds:100, until:'combat', the ordered clear-list AND the
+ *   absence of any expireOnCreatureName key) + the default-Fire ability_use
+ *   log bytes + write ORDER + double-fire defect pin.
  * - .summary.test.jsx — onClose invocation + expiration log copy VARIANTS.
+ * - zoneDurationClock.test.js — clauseDurationClock parser semantics
+ *   ('10_minutes' ⇒ {rounds:100, until:'combat'} is pinned THERE; this lane
+ *   anchors only the disk→parser JOIN on the real row).
+ * - expirationQueue.test.js — queue mechanics: round-seam maturity (held at
+ *   appliedRound+expiryRounds−1, matures at exactly +expiryRounds, for EVERY
+ *   marker class), per-seam 'combat' drains (newCombat/shortRest/longRest,
+ *   once each, raw-arg capture + survivor rewrite), indeterminate shapes
+ *   survive every seam.
+ * - addExpiration.ba001-single-write.test.js / addExpiration.test.js — the
+ *   stamped entry bytes (FINITE expiryRounds + until marker; expireOnCreatureName
+ *   null default; no extra fields).
  * This lane owns:
  *   1. the DERIVATION proof — the arm rides the authored automation row
  *      through clauseDurationClock (a different authored duration must
  *      produce a different clock — proves nothing is hardcoded);
  *   2. LOUD refusal before any write when the row carries no parseable
  *      ≥1-minute duration (no-clock law; zero-write census);
- *   3. disk BY-name anchors: 2024/classes.json EA row (description 10-minute
- *      prose + automation.duration '10_minutes'), the 5e classes.json
- *      absence, and the parser passing through the EXACT disk enum;
- *   4. the release-clock DRAIN MATRIX on the real expirationQueue: the armed
- *      shape matures at appliedRound+100 (NOT at +99), no longer drains on
- *      the monk's own next turn (retired creature anchor), and drains at
- *      every 'combat' seam (newCombat / shortRest / longRest) FIRING the full
- *      Epitome/Stride/Destructive-Stride clear-list on each end path.
+ *   3. disk BY-name anchors: the 2024/classes.json EA row (prose + automation
+ *      both 10-minute, and its EXACT disk enum parsing through the canonical
+ *      parser to {100,'combat'}), and the 5e classes.json absence (no
+ *      counterpart to migrate);
+ *   4. the WHICHEVER-FIRST, EXACTLY-ONCE release law on the real queue: the
+ *      round seam matures the 100-round clock FIRING the full
+ *      Epitome/Stride/Destructive-Stride clear-list once, and a later
+ *      'combat' sweep seam is then a silent no-op (no double-fire).
+ *
+ * TRIMMED (2026-12-13 audit; 14 cases → 6, no coverage lost):
+ * - "Close arms the canonical class-2 clock DERIVED…" REMOVED — every
+ *   assertion there (rounds/until/no-anchor, clear-list, ability_use log
+ *   bytes) is superseded by .deactivation's exact-payload toEqual +
+ *   byte-exact log pin.
+ * - Drain-matrix legs REMOVED as queue-mechanics duplicates: stored entry
+ *   bytes (ba001/addExpiration lanes), +100 maturity / +99 hold and the
+ *   retired next-turn hold (expirationQueue "held at 12 / matures at 13 for
+ *   every class" + the indeterminate-shapes test), and the three-seam
+ *   it.each (expirationQueue's seam matrix drains until:'combat' once each
+ *   with raw-arg capture). The surviving whichever-first test keeps the one
+ *   property NO sibling pins — cross-path exactly-once — and re-absorbs the
+ *   "full clear-list fires at the maturity end path" leg.
  */
 import { readFileSync } from 'node:fs';
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
@@ -30,7 +56,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ElementalAttunementModal from './ElementalAttunementModal.jsx';
 
 // ── Live runtime store (same cell-store idiom as .deactivation) + the queue
-//    surface the DRAIN MATRIX legs drive through the REAL expirationQueue ──
+//    surface the whichever-first leg drives through the REAL expirationQueue ──
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {
     const cells = new Map();
     const read = (key, prop) => cells.get(`${key}|${prop}`) ?? null;
@@ -54,8 +80,8 @@ vi.mock('../../../services/rules/effects/expirations.js', () => {
     };
 });
 
-// Real expirationQueue.js (via zoneDurationClock + the drain-matrix imports)
-// pulls clearExpirationEffects — recorded, not executed: per-type clear bytes
+// Real expirationQueue.js (via the whichever-first imports) pulls
+// clearExpirationEffects — recorded, not executed: per-type clear bytes
 // are owned by the clearExpirationEffects*.test.js lanes (same posture as
 // expirationQueue.test.js). The queue drains themselves run for real.
 vi.mock('../../../services/rules/effects/clearExpirationEffects.js', () => ({
@@ -215,16 +241,14 @@ describe('Elemental Attunement duration — disk anchors (BY-name)', () => {
         return hit;
     }
 
-    it('2024/classes.json EA row is internally consistent: prose AND automation both say 10 minutes (Q1 ruling; no "1 minute" residue)', () => {
+    it('2024/classes.json EA row is internally consistent AND its exact disk enum parses to the class-2 law clock: prose + automation both say 10 minutes (Q1 ruling; no "1 minute" residue) and the row rides clauseDurationClock to {rounds:100, until:"combat"}', () => {
         const row = find2024EARow();
         expect(row, '2024 Elemental Attunement automation row').not.toBeNull();
         expect(row.description).toContain('The effects last for 10 minutes.');
         expect(row.description).not.toContain('The effects last for 1 minute.');
         expect(row.automation.duration).toBe('10_minutes');
-    });
-
-    it('the canonical parser passes the EXACT disk enum through to the class-2 law shape {100,combat}', () => {
-        const row = find2024EARow();
+        // The disk→parser JOIN on the real row (the parser semantics for the
+        // '10_minutes' enum byte itself are zoneDurationClock.test.js's pin).
         expect(clauseDurationClock(row.automation.duration)).toEqual({ rounds: 100, until: 'combat' });
     });
 
@@ -245,38 +269,9 @@ describe('Elemental Attunement duration — disk anchors (BY-name)', () => {
 // ── 1./2. Modal arm lanes ──
 
 describe('ElementalAttunementModal — duration-clock arm', () => {
-    it('Close arms the canonical class-2 clock DERIVED from the disk row: {rounds:100, until:"combat"} and NO expireOnCreatureName key', async () => {
-        const { closeBtn } = await armToSummary('Fire');
-        clickQuietly(closeBtn);
-
-        expect(arms).toHaveLength(1);
-        const arm = arms[0];
-        // Strongest-form raw-arg capture: 10 min × 10 rounds/min + the
-        // universal ladder class for ≥1 min <1 h.
-        expect(arm.rounds).toBe(100);
-        expect(arm.until).toBe('combat');
-        // The retired next-turn creature anchor NEVER rides a finite+marker arm.
-        expect(Object.keys(arm)).not.toContain('expireOnCreatureName');
-        // Shared lifecycle kept (owner Q1(3)): the clear-list still ends
-        // Stride/Epitome/Destructive Stride with the manifestation.
-        const clearedKeys = arm.effects.filter(e => e.type === 'clear_runtime_value').map(e => e.key);
-        expect(clearedKeys).toEqual(expect.arrayContaining([
-            'elementalAttunementActive', 'elementalAttunementElement',
-            'elementalEpitomeActive', 'epitomeResistanceType', 'epitomeEmpoweredUsedRound',
-            'destructiveStrideActive', 'destructiveStrideDamageType', '_Destructive_Stride_usedRound',
-        ]));
-        expect(arm.effects.filter(e => e.type === 'remove_active_buff').map(e => e.buffName).sort())
-            .toEqual(['Destructive Stride', 'Elemental Epitome', 'Stride of the Elements']);
-
-        // Log copy is duration-true, derived from the authored row (Q9).
-        const expirationLogs = logService.addEntry.mock.calls.filter(([, e]) => e.type === 'ability_use');
-        expect(expirationLogs).toEqual([[CAMPAIGN, {
-            type: 'ability_use',
-            characterName: PLAYER,
-            abilityName: 'Elemental Attunement',
-            description: `${PLAYER}'s <strong>Elemental Attunement (Fire)</strong> lasts 10 minutes.`,
-        }]]);
-    });
+    // The default-row arm payload ({rounds:100, until:'combat'}, ordered
+    // clear-list, NO expireOnCreatureName key) and the default-Fire ability_use
+    // log bytes are .deactivation's exact-payload pins — not re-walked here.
 
     it('DERIVATION proof: a re-authored automation row re-shapes the clock (parser is the single source, nothing hardcoded)', async () => {
         const action = Object.freeze({ ...baseAction, automation: Object.freeze({ ...DISK_AUTOMATION, duration: '1_minute' }) });
@@ -333,9 +328,9 @@ describe('ElementalAttunementModal — duration-clock arm', () => {
     });
 });
 
-// ── 4. Release-clock drain matrix on the REAL queue ──
+// ── 4. Release clock — WHICHEVER-FIRST, EXACTLY-ONCE on the REAL queue ──
 
-describe('Elemental Attunement release clock — drain matrix (real expirationQueue)', () => {
+describe('Elemental Attunement release clock — whichever-first, exactly once (real expirationQueue)', () => {
     const EA_EFFECTS = () => ([
         { type: 'clear_runtime_value', creatureName: PLAYER, key: 'elementalAttunementActive' },
         { type: 'clear_runtime_value', creatureName: PLAYER, key: 'elementalAttunementElement' },
@@ -350,7 +345,9 @@ describe('Elemental Attunement release clock — drain matrix (real expirationQu
         { type: 'clear_runtime_value', creatureName: PLAYER, key: '_Destructive_Stride_usedRound' },
     ]);
 
-    // Arm exactly the shape the modal emits (its raw args are pinned above).
+    // Arm exactly the shape the modal emits (its raw args are .deactivation's
+    // exact-payload pin). The entry lands in the live cells store via the REAL
+    // addExpiration, so the drain legs read back what was actually written.
     function armEAReleaseClock() {
         addExpiration({
             attackerName: PLAYER,
@@ -371,52 +368,23 @@ describe('Elemental Attunement release clock — drain matrix (real expirationQu
         expect(effects).toEqual(EA_EFFECTS());
     }
 
-    it('stores the canonical finite+marker bytes (expiryRounds 100, until combat, null creature anchor)', () => {
-        const entry = armEAReleaseClock();
-        expect(entry.expiryRounds).toBe(100);
-        expect(entry.until).toBe('combat');
-        expect(entry.expireOnCreatureName).toBeNull();
-    });
-
-    it('matures at appliedRound+100 and NOT before (10-minute clock, never a wall clock)', () => {
-        const entry = armEAReleaseClock();
-        const list = [entry];
-        // One round short of maturity: survives at the round seam.
-        const early = processExpirationList(list, entry.appliedRound + 99, PLAYER, CAMPAIGN, PLAYER);
-        expect(early.expiredCount).toBe(0);
-        expect(clearExpirationEffects).not.toHaveBeenCalled();
-        // Maturity seam: drains once, firing the FULL Epitome/Stride release.
-        const matured = processExpirationList(early.processed, entry.appliedRound + 100, PLAYER, CAMPAIGN, PLAYER);
-        expect(matured.expiredCount).toBe(1);
-        expect(matured.processed).toEqual([]);
-        expectFullReleaseFired();
-    });
-
-    it('RETIRED next-turn drain: the monk becoming active one round later never expires the 10-minute clock (creature anchor gone)', () => {
-        const entry = armEAReleaseClock();
-        const { expiredCount } = processExpirationList([entry], entry.appliedRound + 1, PLAYER, CAMPAIGN, PLAYER);
-        expect(expiredCount).toBe(0);
-        expect(clearExpirationEffects).not.toHaveBeenCalled();
-    });
-
-    it.each(['newCombat', 'shortRest', 'longRest'])("'combat' class drains early at the %s seam, firing the full Epitome/Stride clear-list", (seam) => {
-        armEAReleaseClock();
-        expect(sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: PLAYER, seam })).toBe(1);
-        expectFullReleaseFired();
-        // Entry is gone — a second sweep at any seam is a no-op (exactly once).
-        expect(sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: PLAYER, seam })).toBe(0);
-        expect(clearExpirationEffects).toHaveBeenCalledTimes(1);
-        expect(cells.get(`${PLAYER}|${KEY}`)).toEqual([]);
-    });
-
-    it('a round-matured entry is already gone before any later sweep sees it (whichever-first, once)', () => {
+    it('the round seam matures the 100-round clock and fires the FULL Epitome/Stride release ONCE; a later \'combat\' sweep seam is then a silent no-op (whichever-first, no double-fire)', () => {
         const entry = armEAReleaseClock();
         const matured = processExpirationList([entry], entry.appliedRound + 100, PLAYER, CAMPAIGN, PLAYER);
         expect(matured.expiredCount).toBe(1);
-        // Feed the SURVIVOR list back as the store: nothing left to sweep.
+        expect(matured.processed).toEqual([]);
+        expectFullReleaseFired();
+
+        // The production round-seam caller rewrites the store with the survivor
+        // list (here: empty). A 'combat'-class sweep arriving AFTER maturity
+        // finds nothing — the release fires exactly once, on whichever seam
+        // hit first (owner duration law: round maturity OR a sweep seam).
         cells.set(`${PLAYER}|${KEY}`, matured.processed);
         clearExpirationEffects.mockClear();
+        const writesAtSweep = runtime.setRuntimeValue.mock.calls.length;
         expect(sweepCombatScopedExpirations({ campaignName: CAMPAIGN, ownerName: PLAYER, seam: 'shortRest' })).toBe(0);
         expect(clearExpirationEffects).not.toHaveBeenCalled();
+        // Zero-sweep silence: no store rewrite either (queue-lane byte parity).
+        expect(runtime.setRuntimeValue.mock.calls).toHaveLength(writesAtSweep);
     });
 });

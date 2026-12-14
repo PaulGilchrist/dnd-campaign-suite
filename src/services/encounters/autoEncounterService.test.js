@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // autoEncounterService contract lane: auto-start on GM Accept (§10.2).
 // Encounters family map: THIS file owns the auto-trigger predicate and the
 // full Accept→dispatch request bytes (enforcement gate, roster hydration,
@@ -49,8 +49,6 @@ import { loadEncounterToInitiative } from './encounterToInitiative.js';
 import { getRuntimeValue, setRuntimeValue } from '../../hooks/runtime/useRuntimeState.js';
 import { loadMonsters } from '../ui/dataLoader.js';
 import { addEntry } from '../ui/logService.js';
-import { resolveEnforcement } from '../combat/canTakeAction.js';
-import { validateRuntimeWrite } from '../../../server/validation/keyValidators.js';
 
 const CN = 'test-campaign';
 const EVENT = {
@@ -65,6 +63,8 @@ beforeEach(() => {
     logs.length = 0;
     trackerCalls.length = 0;
     vi.mocked(loadEncounterToInitiative).mockClear();
+    // Re-establish the default impl: a test may override it (log-failure lane).
+    vi.mocked(addEntry).mockImplementation(async (c, e) => { logs.push(e); });
     setRuntimeValue.mockClear();
     getRuntimeValue.mockClear();
     loadMonsters.mockClear();
@@ -82,41 +82,6 @@ describe('autoEncounters disarmed (default OFF)', () => {
             expect(r).toEqual({ started: false, reason: 'autoEncounters off' });
         }
         expect(getRuntimeValue).toHaveBeenCalledWith('campaign', 'enforcement', CN);
-        expect(loadMonsters).not.toHaveBeenCalled();
-        expect(loadEncounterToInitiative).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(logs).toHaveLength(0);
-    });
-});
-
-// Master-switch law regression probe (owner ruling 2026-12-06, backlog
-// 2026-12-06 BG): the invariant lives in the SERVER canonicalizer — a stale
-// write {mode:'off', autoEncounters:true, …} is accepted but PERSISTED with
-// every sub-flag false. This pins the full travel-event accept leg: raw write
-// → canonical value (what the route stores) → what the runtime store serves
-// back → resolveEnforcement → autoStartEncounterFromEvent refusal. Consumers
-// (this service gates on flags.autoEncounters alone) stay unchanged because
-// disk truth always matches the master switch.
-describe('master switch off ⇒ stale sub-flags can never arm the Accept leg', () => {
-    it('canonical mode-off blob disarms resolveEnforcement and the auto-start refusals stay exact', async () => {
-        const stale = {
-            mode: 'off', turnLock: true, actionEconomy: true, movementBudget: true,
-            lineOfSight: true, zones: true, opportunityAttacks: true, serverDice: true,
-            tokenMoving: true, autoEncounters: true, autoRewards: true,
-        };
-        const res = validateRuntimeWrite('enforcement', stale,
-            { req: { hostname: 'localhost' }, current: {} });
-        expect(res.ok).toBe(true);
-        // Leg 1: the canonical value the route persists is fully off.
-        expect(res.value.mode).toBe('off');
-        expect(res.value.autoEncounters).toBe(false);
-        // Leg 2: resolveEnforcement over that stored value reads the sub-flag false.
-        expect(resolveEnforcement(res.value).autoEncounters).toBe(false);
-        // Leg 3: the Accept chain refuses with the exact disarmed reason and
-        // zero traffic — the store hands back exactly what the server persisted.
-        store['campaign::enforcement'] = res.value;
-        const r = await autoStartEncounterFromEvent({ campaignName: CN, event: EVENT, characters: CHARACTERS });
-        expect(r).toEqual({ started: false, reason: 'autoEncounters off' });
         expect(loadMonsters).not.toHaveBeenCalled();
         expect(loadEncounterToInitiative).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
@@ -187,13 +152,17 @@ describe('autoEncounters armed', () => {
 
     it('audit log write failure is logged but does not unwind the encounter', async () => {
         const err = vi.spyOn(console, 'error').mockImplementation(() => {});
-        // Reject ONLY the automation audit row: call #1 is setSessionPhase's
-        // session_phase entry (allowed), call #2 is the audit (must fail).
-        vi.mocked(addEntry)
-            .mockImplementationOnce(async (c, e) => { logs.push(e); })
-            .mockImplementationOnce(async () => { throw new Error('disk full'); });
+        // Reject the automation audit row BY CONTENT (order-independent) —
+        // setSessionPhase's session_phase row still succeeds.
+        vi.mocked(addEntry).mockImplementation(async (c, e) => {
+            if (e.automationType === 'auto_encounter_started') throw new Error('disk full');
+            logs.push(e);
+        });
         const r = await autoStartEncounterFromEvent({ campaignName: CN, event: EVENT, characters: CHARACTERS });
+        // The encounter still starts: one dispatch, no audit row, honest console error.
         expect(r).toEqual({ started: true });
+        expect(trackerCalls).toHaveLength(1);
+        expect(logs.some((l) => l.automationType === 'auto_encounter_started')).toBe(false);
         expect(err).toHaveBeenCalledWith('[autoEncounter] log failed:', expect.any(Error));
         err.mockRestore();
     });

@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 /*
  * useMapLoader — API & persistence lane (post-load public surface).
  *
@@ -254,7 +254,10 @@ describe('useMapLoader - API & persistence', () => {
     });
 
     // A byte-identical envelope re-computation (SSE echo of this tab's own
-    // write landing back in state) must not re-PUT.
+    // write landing back in state) must not re-PUT. The zero-save assertion
+    // waits OUTLASTING the debounce window: saves are deferred 1s, so a
+    // pre-flush check would pass even with a reference-equality dirty gate —
+    // the gate must hold deep equality across the flush seam.
     it('does not re-save when state churn produces a byte-identical envelope', async () => {
         const { result } = await renderLoadedHook();
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
@@ -263,13 +266,15 @@ describe('useMapLoader - API & persistence', () => {
         act(() => { result.current.setPois([{ name: 'Watchtower' }]); }); // same value, new object
         act(() => { result.current.setZoom(3); });                        // same primitive
 
-        await act(async () => {});
+        await settleAutosave();
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
 
         // A real deep change still lands exactly once.
         act(() => { result.current.setPois([{ name: 'Watchtower' }, { name: 'Camp' }]); });
         await settleAutosave();
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP,
+            savedSnapshot({ pois: [{ name: 'Watchtower' }, { name: 'Camp' }] }));
     });
 
     // #801 IN-PLACE mapName switch lane: the persistence guard (:201) compares
@@ -463,9 +468,10 @@ describe('useMapLoader - API & persistence', () => {
         await settleAutosave();
 
         expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
-        const body = mapsService.saveMapData.mock.calls[0][2];
-        expect(body.seed).toBe(7);
-        expect(body.generationOpts).toEqual(stamp);
-        expect(body.weather).toBe('rain');
+        // Exact envelope: the deliberate edit changes ONLY weather; the whole
+        // settled doc — stamps and carried fitVersion included — re-emits byte-
+        // for-byte (a partial field check would miss envelope drift).
+        expect(mapsService.saveMapData).toHaveBeenCalledWith(CAMPAIGN, MAP,
+            savedSnapshot({ weather: 'rain', seed: 7, generationOpts: stamp }));
     });
 });

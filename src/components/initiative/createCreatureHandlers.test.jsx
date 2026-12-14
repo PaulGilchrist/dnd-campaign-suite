@@ -1,24 +1,30 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 // Base lane for createCreatureHandlers.js: per-lane HP store writes (the hp-clamp and
-// sp069 lanes cite this file as their owner), death-save revival resets, initiative/name/
-// target/remove/add/clear contracts, plus the one component-level smoke that proves real
-// Initiative wires GM inputs to these handlers (only face in this suite that does —
-// CreatureCard.*.test.jsx render the card directly; initiative.test.jsx covers Clear/
-// render/+NPC titles; initiative-callbacks.test.jsx owns the keydown "+" and +NPC-confirm
-// DOM faces).
+// sp069 lanes cite this file as their owner), death-save revival resets (cited by
+// deathSaveRules.test.js), initiative/name/target/remove/add/clear contracts, plus the
+// one component-level smoke that proves real Initiative wires GM inputs to these
+// handlers (only face in this suite that does — CreatureCard.*.test.jsx render the card
+// directly; initiative.test.jsx covers Clear/render/+NPC titles; initiative-callbacks.
+// test.jsx owns the keydown "+" and +NPC-confirm DOM faces).
 // Lane split vs createCreatureHandlers.sp069.test.js: hypno-break wiring is THEIRS
 // exclusively — no hypno asserts here (breakHypnoticPatternOnDamage is a bare stub).
-// The sp069 header complements this file: base HP store writes / death-save resets / NPC
-// remove-name-target stay here ("complemented, not duplicated — keep as-is").
-// Adjacent lanes (cited, never recomputed): monster clamps + hp_change audit shape →
+// NOT re-pinned here — the strongest versions live in the sibling lanes: monster clamps,
+// max-edit clamp bypass + maxHp stamp, delta-0 silent no-ops and hp_change audit shape →
 // hp-clamp.test.js; player 0-floor + alive→down death-save prompt →
-// gm-hp-death-floor.test.js; visitor PC-row arming own/foreign + Target Selection audit →
-// target-ownership.test.js; 409 re-apply + toasts → npc-spawn-race.test.js; placeholder
-// bank math with the real clearCombat → placeholder-victory.test.js; latch-eviction seam →
-// clearCombatLatches.test.js. mergeCombatSummaryWithCharacters is LIVE here (the guarded
-// +NPC test pins the roster-PC re-merge), not the (s)=>s inert carried by the sp069-family
-// factory lanes. Filtered remove payload literal is pinned in the initiativeService
-// remove lane — cited, not recomputed here.
+// gm-hp-death-floor.test.js; visitor PC-row ownership + Target Selection audit +
+// overlay-hit arming + clear-transition bytes → target-ownership.test.js; victory bank
+// math (rounds/foes/defeated/survivors/partySize/wipe) with the REAL clearCombat →
+// placeholder-victory.test.js; 409 re-apply + toasts → npc-spawn-race.test.js;
+// latch-eviction seam + CLA-100 ordering → clearCombatLatches.test.js; encounter|
+// completed seam rows → createCreatureHandlers.encounter-completed.test.js.
+// Owned HERE (cited by siblings): +NPC happy-path spawn + confirm-cancel
+// (npc-spawn-race, initiative-callbacks); IMP-1 evidence gate + closing-roster rewards
+// (placeholder-victory); the unknown-overlay-id inert lane (friendly-fire); the GM
+// accept lane's scoped-PATCH bytes + no-full-POST law (arm-race-context).
+// mergeCombatSummaryWithCharacters is LIVE here (the guarded +NPC test pins the
+// roster-PC re-merge), not the (s)=>s inert carried by the sp069-family factory lanes.
+// Filtered remove payload literal is pinned in the initiativeService remove lane —
+// cited, not recomputed here.
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import Initiative from './Initiative.jsx';
@@ -204,11 +210,12 @@ beforeEach(() => {
     });
 });
 
+// The delta-0 no-op guard and the monster clamp/max-edit laws are pinned in
+// hp-clamp.test.js (zero writes AND zero log) — not re-run per lane here.
 describe('handleCreatureHpChange — store writes per lane', () => {
     it.each([
         { desc: 'player reduction writes runtime HP only, card untouched', name: 'Alice', type: 'player', oldHp: 20, newHp: 15, mode: 'runtime' },
         { desc: 'player revived from 0 resets all death-save state', name: 'Alice', type: 'player', oldHp: 0, newHp: 5, mode: 'revive' },
-        { desc: 'unchanged value hits the delta guard — zero writes', name: 'Alice', type: 'player', oldHp: 10, newHp: 10, mode: 'noop' },
         { desc: 'NPC reduction mutates the card, not the runtime store', name: 'Goblin', type: 'npc', oldHp: 10, newHp: 5, mode: 'card' },
         { desc: 'non-summon NPC dropped to 0 just mutates the card', name: 'Goblin', type: 'npc', oldHp: 3, newHp: 0, mode: 'card' },
         { desc: 'spell-summon zeroed at GM input vanishes (SP-114)', name: 'Sprite', type: 'npc', oldHp: 7, newHp: 0, summonedBy: 'Alice', summonSource: 'spell', mode: 'vanish' },
@@ -219,13 +226,6 @@ describe('handleCreatureHpChange — store writes per lane', () => {
         ]);
 
         handlers.handleCreatureHpChange(name, newHp);
-
-        if (mode === 'noop') {
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(storage.set).not.toHaveBeenCalled();
-            expect(setCombatSummary).not.toHaveBeenCalled();
-            return;
-        }
 
         expect(storage.set).toHaveBeenCalledWith('combatSummary', combatSummary, campaignName);
         if (type === 'player') {
@@ -259,22 +259,22 @@ describe('handleCreatureHpChange — store writes per lane', () => {
     });
 });
 
+// Clamp bypass + maxHp stamp + silent delta-0 no-ops are pinned in
+// hp-clamp.test.js; what stays here is the no-op guard's max-edit clause and the
+// two-arg/three-arg boundary.
 describe('handleCreatureHpChange — max-HP edit lane (#854, onChange third arg)', () => {
-    it.each([
-        { desc: 'clamp down: current follows new base max', oldHp: 8, newHp: 5, newMax: 5, expectedCurrent: 5 },
-        { desc: 'no clamp needed: current passes through, delta-0 no longer swallows the max write', oldHp: 3, newHp: 3, newMax: 5, expectedCurrent: 3 },
-    ])('$desc — persists on card and broadcasts', ({ oldHp, newHp, newMax, expectedCurrent }) => {
+    it('delta-0 current with a changed base max still writes — the no-op guard must not swallow the max stamp', () => {
         const { handlers, combatSummary, setCombatSummary } = makeHandlers([
-            { name: 'Goblin', type: 'npc', currentHp: oldHp, maxHp: 10 },
+            { name: 'Goblin', type: 'npc', currentHp: 3, maxHp: 10 },
         ]);
 
-        handlers.handleCreatureHpChange('Goblin', newHp, newMax);
+        handlers.handleCreatureHpChange('Goblin', 3, 5);
 
-        expect(combatSummary.creatures[0].currentHp).toBe(expectedCurrent);
-        expect(combatSummary.creatures[0].maxHp).toBe(newMax);
+        expect(combatSummary.creatures[0].currentHp).toBe(3);
+        expect(combatSummary.creatures[0].maxHp).toBe(5);
         expect(storage.set).toHaveBeenCalledWith('combatSummary', combatSummary, campaignName);
         expect(setCombatSummary).toHaveBeenCalledWith(expect.objectContaining({
-            creatures: [expect.objectContaining({ name: 'Goblin', currentHp: expectedCurrent, maxHp: newMax })],
+            creatures: [expect.objectContaining({ name: 'Goblin', currentHp: 3, maxHp: 5 })],
         }));
     });
 
@@ -357,32 +357,40 @@ describe('LAN client (isLocalhost:false) — tracker authorship refused', () => 
     });
 });
 
+// Ownership gate + Target Selection audit rows, overlay-hit arming and the
+// clear-transition bytes are pinned in target-ownership.test.js; the
+// friendly-fire gate in createCreatureHandlers.friendly-fire.test.js. What stays
+// here: the GM accept lane's write tail (scoped PATCH, never a full-board POST)
+// and the unknown-overlay-id inert lane (cited by friendly-fire).
 describe('handleTargetChange', () => {
-    it.each([
-        { desc: 'creature target', overlays: [], target: 'Bob', accepted: true },
-        { desc: 'overlay target with matching id', overlays: [{ id: 'fireball' }], target: 'overlay-fireball', accepted: true },
-        { desc: 'overlay target with unknown id is rejected', overlays: [], target: 'overlay-fireball', accepted: false },
-        { desc: 'empty target clears', overlays: [], target: '', accepted: true },
-    ])('$desc', ({ overlays, target, accepted }) => {
-        const { handlers, combatSummary, setCombatSummary } = makeHandlers(
-            [{ name: 'Alice', type: 'player', currentHp: 20 }],
-            { overlays },
-        );
+    it('creature target arms through the scoped PATCH tail — never a full-board POST', () => {
+        const { handlers, combatSummary, setCombatSummary } = makeHandlers([
+            { name: 'Alice', type: 'player', currentHp: 20 },
+        ]);
 
-        handlers.handleTargetChange('Alice', target);
+        handlers.handleTargetChange('Alice', 'Bob');
 
-        if (accepted) {
-            expect(setTarget).toHaveBeenCalledWith(combatSummary, 'Alice', target);
-            // Scoped arming write (backlog 2026-11-04 CR): the select's change
-            // ships ONLY {creatures:[{name,targetName}]} — never the full
-            // {round,creatures[…]} board snapshot.
-            expect(storage.patch).toHaveBeenCalledWith('combatSummary', { creatures: [{ name: 'Alice', targetName: target || null }] }, campaignName);
-        } else {
-            expect(setTarget).not.toHaveBeenCalled();
-            // Unknown overlay: nothing armed, nothing written (the legacy lane
-            // still POSTed an unchanged full-board snapshot here).
-            expect(storage.patch).not.toHaveBeenCalled();
-        }
+        expect(setTarget).toHaveBeenCalledWith(combatSummary, 'Alice', 'Bob');
+        // Scoped arming write (backlog 2026-11-04 CR): the select's change
+        // ships ONLY {creatures:[{name,targetName}]} — never the full
+        // {round,creatures[…]} board snapshot, and never a full storage.set.
+        expect(storage.patch).toHaveBeenCalledWith('combatSummary', { creatures: [{ name: 'Alice', targetName: 'Bob' }] }, campaignName);
+        expect(storage.set).not.toHaveBeenCalled();
+        expect(setCombatSummary).toHaveBeenCalledTimes(1);
+    });
+
+    it('unknown overlay id arms nothing — the untouched mirror is republished only', () => {
+        const { handlers, setCombatSummary } = makeHandlers([
+            { name: 'Alice', type: 'player', currentHp: 20 },
+        ]);
+
+        handlers.handleTargetChange('Alice', 'overlay-fireball');
+
+        // Nothing armed, nothing written (the legacy lane still POSTed an
+        // unchanged full-board snapshot here); the controlled select restores
+        // its previous value from the republished mirror.
+        expect(setTarget).not.toHaveBeenCalled();
+        expect(storage.patch).not.toHaveBeenCalled();
         expect(storage.set).not.toHaveBeenCalled();
         expect(setCombatSummary).toHaveBeenCalledTimes(1);
     });
@@ -541,17 +549,14 @@ describe('handleClear / confirmClear', () => {
         expect(setRuntimeValue).toHaveBeenCalledWith('Alice', 'dreadAmbushSpeedActive', null, campaignName);
         expect(setRuntimeValue).toHaveBeenCalledWith('Bob', 'dreadAmbushSpeedActive', null, campaignName);
         // TV-mode victory banner: the closing roster's outcome is stamped BEFORE
-        // the wipe (UI key; kills-only defeat count — Goblin at 5 HP fled, not fell).
-        // IMP-1 victory law: NOTHING attacked in this board-generation (the mock
-        // store has no campaign lastAttack) → the stamp is written silenced:
-        // celebrated:false advances the attack-evidence boundary without a banner.
+        // the wipe (UI key). IMP-1 victory law: NOTHING attacked in this
+        // board-generation (the mock store has no campaign lastAttack) → the
+        // stamp is written silenced: celebrated:false advances the
+        // attack-evidence boundary without a banner. The bank math itself
+        // (rounds/foes/defeated/survivors/partySize/wipe) is pinned end-to-end
+        // with the REAL clearCombat in placeholder-victory.test.js — not
+        // recomputed here.
         expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastCombatResult', expect.objectContaining({
-            rounds: expect.any(Number),
-            foes: 1,
-            defeated: 0,
-            survivors: expect.any(Number),
-            partySize: expect.any(Number),
-            wipe: false,
             celebrated: false,
             attackEvidence: null,
         }), campaignName);
@@ -687,7 +692,8 @@ describe('Initiative wiring (smoke)', () => {
         await act(async () => {
             fireEvent.change(screen.getByTestId('initiative-input-Alice'), { target: { value: '18' } });
         });
-        expect(setInitiative).toHaveBeenCalled();
+        // Wiring pin: the typed value reaches the service against the loaded board.
+        expect(setInitiative).toHaveBeenCalledWith(expect.objectContaining({ round: 1 }), 'Alice', '18');
         expect(storage.set).toHaveBeenCalledWith('combatSummary', expect.any(Object), campaignName);
 
         await act(async () => {

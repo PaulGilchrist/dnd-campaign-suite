@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-28
+// @maintained-by-ai 2026-12-13
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import useAttackDamageResolution, { normalizeAutoDamage } from './useAttackDamageResolution.js';
 
@@ -191,30 +191,17 @@ describe('useAttackDamageResolution — base hook seam', () => {
         // (directSpellDamageSteps.js:109), and a chain with no matching subscriber
         // runs ZERO steps (actionPipeline.js:27-28). Skip-proof: buildNormalizedAttack
         // stamps weaponType UNCONDITIONALLY, so steps/index.js forces the attack lane
-        // even for spell-flavoured autoDamage — the second case observes cleanup with
-        // the spell lane's subscriber absent.
-        it.each([
-            {
-                scenario: 'plain weapon attack clears every pending prompt key',
-                attack: () => makeAttack(),
-                context: undefined,
-                laneByte: false,
-            },
-            {
-                scenario: 'fix#344(b) spell-shaped autoDamage is forced onto the attack lane and clears every pending key',
-                attack: spellShapedAttack,
-                context: { hit: true, targetName: 'Goblin' },
-                laneByte: true,
-            },
-        ])('$scenario', async ({ attack, context, laneByte }) => {
-            const normalized = attack();
-            if (laneByte) {
-                // The non-skippable byte: attack-lane routing is unconditional post-normalize.
-                expect(normalized.weaponType).toBeTruthy();
-            }
+        // even for spell-flavoured autoDamage — this run observes the cleanup with the
+        // spell lane's subscriber absent. (The old plain-weapon arm was consolidated
+        // into this one: identical step body and four writes; the manual-click plain
+        // path is already proven end-to-end by the payload test above.)
+        it('fix#344(b) spell-shaped autoDamage is forced onto the attack lane and housekeeping clears every pending prompt key', async () => {
+            const normalized = spellShapedAttack();
+            // The non-skippable byte: attack-lane routing is unconditional post-normalize.
+            expect(normalized.weaponType).toBeTruthy();
             const { resolveAttackDamage } = useAttackDamageResolution(deps);
 
-            await resolveAttackDamage(normalized, context);
+            await resolveAttackDamage(normalized, { hit: true, targetName: 'Goblin' });
 
             expect(setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'pendingSuddenStrike', null, CAMPAIGN);
             expect(setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'pendingSuddenStrikeTarget', null, CAMPAIGN);
@@ -244,6 +231,12 @@ describe('useAttackDamageResolution — base hook seam', () => {
         });
 
         it('halts the chain when the damage roll returns null — no rebuild, no rollDamage', async () => {
+            // Census order: rollBaseDamage (#4) runs BEFORE buildContext (#5), so the
+            // null-return abort (attackRollDamageCalc.js:102 → actionPipeline.js:36)
+            // falsifies BOTH downstream legs: no ctx rebuild and no proceedWithDamage
+            // → rollDamage. Damage can never land without a valid roll. (Step-level
+            // twins own other null legs: damageRolling.test.js 'honest skip' is the
+            // sneak step, not this abort.)
             rollExpression.mockReturnValue(null);
             const { resolveAttackDamage } = useAttackDamageResolution(deps);
 
