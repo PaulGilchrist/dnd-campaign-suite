@@ -9,6 +9,13 @@ import React from 'react'
 function LongRestButton({ playerStats, campaignName, onLongRest }) {
   const hasTrance = hasTranceTrait(playerStats)
   const [celestialResilienceModal, setCelestialResilienceModal] = React.useState(null)
+  // In-flight double-click latch (run2#1976, confirmStartedRef idiom): one
+  // click = at most one long rest. Held from click until the flow SETTLES —
+  // the normal path's onLongRest tail, or the Celestial Resilience modal's
+  // confirm/skip when the grant defers the rest. The settle itself releases
+  // the latch (never a timer), so both a settled rest and a rejected rest
+  // re-arm the button for the next one.
+  const restInFlightRef = React.useRef(false)
 
   const handleCelestialResilienceConfirm = async (selectedAllies) => {
     if (!celestialResilienceModal) return;
@@ -27,6 +34,7 @@ function LongRestButton({ playerStats, campaignName, onLongRest }) {
     }).catch((e) => { console.error('[celestialResilience] Error logging:', e); });
     setCelestialResilienceModal(null);
     onLongRest && onLongRest();
+    restInFlightRef.current = false; // the modal settle releases the latch
   };
 
   const handleCelestialResilienceSkip = () => {
@@ -39,19 +47,30 @@ function LongRestButton({ playerStats, campaignName, onLongRest }) {
     }).catch((e) => { console.error('[celestialResilience] Error logging:', e); });
     setCelestialResilienceModal(null);
     onLongRest && onLongRest();
+    restInFlightRef.current = false; // the modal settle releases the latch
   };
 
   const handleLongRest = async () => {
-    const result = await applyLongRest(playerStats, campaignName)
-    if (result?.celestialResilienceAllies) {
-      setCelestialResilienceModal({
-        ...result.celestialResilienceAllies,
-        playerStats,
-        campaignName
-      });
-      return;
+    if (restInFlightRef.current) return; // in-flight double-click guard
+    restInFlightRef.current = true;
+    try {
+      const result = await applyLongRest(playerStats, campaignName)
+      if (result?.celestialResilienceAllies) {
+        setCelestialResilienceModal({
+          ...result.celestialResilienceAllies,
+          playerStats,
+          campaignName
+        });
+        return; // the picker owns the settle now: confirm/skip releases the latch
+      }
+      onLongRest && onLongRest();
+      restInFlightRef.current = false;
+    } catch (e) {
+      // A rejected rest releases the latch (a failure never bricks the
+      // button) and propagates exactly as the pre-latch handler did.
+      restInFlightRef.current = false;
+      throw e;
     }
-    onLongRest && onLongRest();
    };
 
   return (

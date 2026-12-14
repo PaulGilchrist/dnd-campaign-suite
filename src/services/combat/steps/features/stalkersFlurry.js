@@ -1,6 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
-import { checkOncePerTurnWithSkip, clearSkipFlag } from '../../../automation/common/oncePerTurn.js';
+import { checkOncePerTurnWithSkip, clearSkipFlag, markOncePerTurn } from '../../../automation/common/oncePerTurn.js';
 import { resolveMassFear } from '../../../automation/handlers/combat/massFearHandler.js';
 
 async function applyStalkersFlurryOption(ctx, opt, effectTarget, secondaryTarget) {
@@ -69,9 +69,7 @@ export const stalkersFlurry = {
       data: prevData,
       sideEffects: async () => {
         if (sf.oncePerTurn) {
-          const cs2 = await getCombatContext(ctx.campaignName);
-          const round = cs2?.round || 1;
-          setRuntimeValue(ctx.playerStats.name, key, round, ctx.campaignName);
+          await markOncePerTurn(sf.name, key, ctx.playerStats, ctx.campaignName);
         }
         await clearSkipFlag(skipKey, ctx.playerStats, ctx.campaignName);
         setRuntimeValue(ctx.playerStats.name, optKey, null, ctx.campaignName);

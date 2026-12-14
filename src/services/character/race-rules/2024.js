@@ -119,11 +119,21 @@ const raceRules = {
                 if (trait.description) {
                     // Skip Fiendish Legacies table when Tiefling subrace provides the resistance
                     if (trait.name === 'Fiendish Legacies' && fiendishLegacyName) return;
-                    const matches = [...trait.description.matchAll(/Resistance to ([^\s.]+)/gi)];
+                    // Capture the whole clause up to the sentence end: one prefix can
+                    // coordinate multiple types ("Resistance to Necrotic damage and
+                    // Radiant damage." — Aasimar, verbatim 2024 PHB). A single-token
+                    // capture silently drops every type after the first "and".
+                    const matches = [...trait.description.matchAll(/Resistance to ([^.]+)/gi)];
                     matches.forEach(match => {
-                        if (match[1].toLowerCase() !== 'the') {
-                            resistances.push(match[1]);
-                        }
+                        // 'the' guard: Dragonborn "Resistance to the damage type determined
+                        // by your Draconic Ancestry trait." names no explicit type
+                        if (/^the\b/i.test(match[1])) return;
+                        match[1]
+                            .split(/\s+and\s+/i)
+                            .forEach(part => {
+                                const type = part.replace(/\s+damage$/i, '');
+                                if (type) resistances.push(type);
+                            });
                     });
                 }
             });

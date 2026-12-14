@@ -23,7 +23,10 @@ async function removeConditionsOnTarget(targetName, campaignName, spell, reason)
     if (newConditions.length !== conditions.length) {
         setRuntimeValue(targetName, 'activeConditions', newConditions, campaignName);
         for (const removed of conditionsToRemove) {
-            if (!newConditions.some(c => String(c).toLowerCase() === removed)) {
+            // Membership must test the PRE-FILTER conditions — newConditions excludes
+            // the whole remove list by construction and can never answer this check
+            // (same pre-filter pattern as healService.js / spellCastService helpers).
+            if (conditions.some(c => String(c).toLowerCase() === removed)) {
                 await addEntry(campaignName, {
                     type: 'condition',
                     action: 'removed',

@@ -3,7 +3,8 @@
 // 2026-12-13 IMPROVE-AND-TRIM pass, 25->22 titles — see TRIM LOG below) —
 // summonSpiritHandler orchestration canonical: handle()/confirmSummonSpirit modal
 // dispatch, SP-015/SP-114 AC-HP ladder, CLA-066 Create Thrall rider, CLA-252
-// phantasmal free cast, SP-005 refusal + unique-name/markers, SP-120 Fey chooser.
+// phantasmal free cast, SP-005 refusal + unique-name/markers, SP-120 Fey chooser,
+// concentration-face absent/unparseable-duration LOUD refusal (run2#1930).
 // Trio split (siblings read-only, homes honored):
 //   cla138 #1976 = _noConcentrationChoice stamp lane ONLY + Instantaneous/unparseable
 //     no-Conc clock legs (verified there, lines 191-230) — no stamp pins here.
@@ -760,7 +761,10 @@ describe('summonSpiritHandler', () => {
 
             const freeCastAction = () => {
                 const action = makeAction({ metaCtx: { slotLevel: 2 } });
-                action.spell = { level: 2, school: 'Illusion', _phantasmalCreatures: true, _phantasmalHalvesHp: true };
+                // The free cast stamps the REAL disk spell (duration included) —
+                // only the HP/flags/log prose differ. Duration stays present so
+                // this fixture never exercises the absent-duration refusal lane.
+                action.spell = { level: 2, school: 'Illusion', duration: 'Concentration, up to 1 hour', _phantasmalCreatures: true, _phantasmalHalvesHp: true };
                 return action;
             };
 
@@ -870,6 +874,53 @@ describe('summonSpiritHandler', () => {
                 { target: 'Animated Object (Medium) 1', source: 'TestCaster', effect: 'summoned', summonSource: 'spell', duration: 'concentration' },
                 { target: 'Animated Object (Medium) 2', source: 'TestCaster', effect: 'summoned', summonSource: 'spell', duration: 'concentration' },
             ]);
+        });
+    });
+
+    describe('Concentration-face duration verdict — absent/unparseable ⇒ LOUD refusal, no clock', () => {
+        // The :355-era silent hold (bug run2#1930): the concentration face used
+        // to register addExpiration({ rounds: undefined }) with NO console noise —
+        // expirationQueue lands it as expiryRounds: Infinity with NO
+        // expireOnCreatureName anchor and NO sweep marker: a dead entry that never
+        // matures at a round seam, never sweeps, and never despawns the summon.
+        // The no-Concentration face already LOUD-refused the same defect (the
+        // cla138 sibling pins that seam). Symmetric verdict now: console.error +
+        // NO entry. cleanupConcentrationEffects removes the summon via
+        // removeSummonedCreatures (summonedBy/summonSource filter), which never
+        // reads pendingExpirations — the break-cleanup lane stays intact.
+
+        let consoleSpy;
+
+        beforeEach(() => {
+            consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        });
+
+        it.each([
+            { label: 'absent duration (spell AND automation both silent)', spell: { level: 4, concentration: true } },
+            { label: 'unparseable duration "Until dispelled"', spell: { level: 4, duration: 'Until dispelled', concentration: true } },
+        ])('$label ⇒ LOUD refusal, zero addExpiration, summon still commits + concentrates', async ({ spell }) => {
+            loadMonsters.mockResolvedValue(mockMonsters);
+            const combatSummary = getCombatSummary(mockCampaignName);
+            const action = makeAction({ spell });
+
+            const result = await confirmSummonSpirit(action, mockPlayerStats, mockCampaignName, 'Bestial Spirit (Air)');
+
+            // LOUD: the data defect is named in the console (no-fallback law).
+            expect(consoleSpy).toHaveBeenCalledWith(
+                expect.stringContaining(`Unparseable Concentration summon duration "${spell.duration || ''}" for Summon Beast`)
+            );
+            // NO silent registration: the dead Infinity hold is gone.
+            expect(addExpiration).not.toHaveBeenCalled();
+            // Concentration still registers — the spell is still a concentration spell.
+            expect(addConcentration).toHaveBeenCalledWith(combatSummary, 'TestCaster', 'Summon Beast', 13);
+            // The summon itself still commits (roster + te marker + summons log + popup).
+            expect(result.type).toBe('popup');
+            expect(combatSummary.creatures.some(c => c.name === 'Bestial Spirit (Air) 1')).toBe(true);
+            expect(getRuntimeValue('campaign', 'targetEffects')).toEqual([{
+                target: 'Bestial Spirit (Air) 1', source: 'TestCaster', effect: 'summoned', summonSource: 'spell', duration: 'concentration',
+            }]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry.mock.calls[0][1].type).toBe('summons');
         });
     });
 

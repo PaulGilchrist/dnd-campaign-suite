@@ -34,8 +34,8 @@
 // old "cuttingWords pins exact floor args" note pointed at a moved pin);
 // ordered stamp bake→flush commit censuses + budget arithmetic (.uses.test.js);
 // front-door guards + no-combat-context (.earlyExits.test.js); second-d20
-// rollD20 lane + reverseHitDamage 4-arg SOURCE BUG #2 (:132, reported) —
-// .attacksVsAlly.test.js owns handleDisadvantageDebuff.
+// rollD20 lane + the reverseHitDamage campaignName thread (former SOURCE BUG
+// #2, fixed 2026-12-14) — .attacksVsAlly.test.js owns handleDisadvantageDebuff.
 //
 // Deterministic: FROZEN Date.now in beforeEach + vi.resetAllMocks with ALL
 // lane defaults re-installed every test (bare vi.fn factories, no

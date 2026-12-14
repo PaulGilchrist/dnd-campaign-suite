@@ -185,8 +185,9 @@ describe('CharSummary - Display', () => {
     });
 
     // -------------------------------------------------------------------
-    // Subtitle row — fallback composition when subrace/type/subclass absent
-    // (exact full-line grammar of the default fixture → FixtureContract)
+    // Subtitle row — exact full-line grammar, both subclass faces (the
+    // subclass-PRESENT face of the untouched default fixture stays owned by
+    // FixtureContract; these two pins use explicit override fixtures)
     // -------------------------------------------------------------------
     describe('Subtitle', () => {
         it('falls back to the race name and opens no parentheticals when subrace, race type and subclass are absent', () => {
@@ -196,21 +197,27 @@ describe('CharSummary - Display', () => {
                 class: { name: 'Wizard', subclass: null },
             };
             renderSummary(stats);
-            const text = subtitleText();
-            expect(text).toContain('Elf, Wizard');
-            expect(text).toContain('Level 5');
-            expect(text).toContain('Lawful Good');
-            // No subclass/race-type parenthetical is OPENED without data to
-            // wrap. (The XP levelSuffix may legitimately add "(milestone)" —
-            // XPModes owns that content.) Known source defect, reported
-            // 2026-11-26: CharSummary.jsx renders the subclass group's
-            // closing ')' unconditionally, so a subclass-less character
-            // shows a stray ")" — not pinned as expected behavior; these
-            // assertions pass before and after that fix.
-            expect(text).not.toContain('Wizard (');
-            expect(text).not.toContain('Elf (');
-            expect(text).not.toContain('()');
-            expect(text).not.toContain('Dwarf');
+            // Exact full-line grammar (strongest form). The 2026-11-26
+            // stray-")" defect (run2#1677, re-confirmed run2#1690-94) is
+            // fixed 2026-12-13: the subclass group is now ONE conditional
+            // expression (mirroring the race-type idiom above it), so the
+            // closing ')' can never render without its opener — a
+            // subclass-less character gets no parenthetical at all. (The XP
+            // levelSuffix legitimately adds "(milestone)" — XPModes owns
+            // that content.)
+            expect(subtitleText()).toBe('Elf, Wizard, Level 5 (milestone), Lawful Good');
+        });
+
+        it('wraps the subclass name and type in a matched parenthetical when a subclass is present', () => {
+            const stats = {
+                ...mockPlayerStats,
+                race: { name: 'Elf', type: 'High Elf' },
+                class: { name: 'Wizard', subclass: { name: 'Evocation', type: 'Choice' } },
+            };
+            renderSummary(stats);
+            // The subclass-PRESENT face renders EXACTLY as before the fix —
+            // both parens present, the subclass type appended inside them.
+            expect(subtitleText()).toBe('Elf (high elf), Wizard (evocation-choice), Level 5 (milestone), Lawful Good');
         });
     });
 

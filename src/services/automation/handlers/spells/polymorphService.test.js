@@ -22,15 +22,20 @@
  *   CreatureCard.jsx, truePolymorphService.js, useInitiativeEffects.js.
  *
  * Merge semantics (as-shipped): confirm mutates the combat-summary creature IN
- * PLACE — object-level MERGE. Only maxHp/ac/speed/beastName/polymorphSource/
- * polymorphBeast/polymorphOriginal are replaced; currentHp and unrelated
- * fields (conditions, equipment) carry through untouched, with the beast HP
- * landing as the tempHp/polymorphTempHp buffer.
+ * PLACE — object-level MERGE. maxHp/ac/speed/beastName/polymorphSource/
+ * polymorphBeast are replaced; polymorphOriginal is snapshotted ONLY on the
+ * first transform (isFirstTransform guard — a recast preserves it); currentHp
+ * and unrelated fields (conditions, equipment) carry through untouched, with
+ * the beast HP landing as the tempHp/polymorphTempHp buffer.
  *
- * HONEST PIN (reported, production NOT touched): confirmPolymorphTransform
- * clobbers polymorphOriginal UNCONDITIONALLY on a recast — no isFirstTransform
- * guard like the canonical animalShapesService sibling — so a re-polymorph
- * snapshots the beast-form values and loses the true original.
+ * FIXED (recast-snapshot-clobber family, handoff #3, 2026-12-14):
+ * confirmPolymorphTransform now guards the polymorphOriginal write with the
+ * canonical animalShapesService isFirstTransform idiom — a recast updates the
+ * current form values but PRESERVES the first-transform snapshot, so revert
+ * restores the TRUE original, never the intermediate beast form. Regression:
+ * 'recast preserves the FIRST snapshot' below — full flow through the REAL
+ * revertPolymorph (this module), the same function the truePolymorph
+ * creature-form revert lane delegates to (revertTruePolymorph).
  *
  * Expiry is the owner-law FINITE 600-round backstop (authored "Concentration,
  * up to 1 hour" at 1 round = 6 seconds) + until:'rest' sweep marker. The queue
@@ -254,22 +259,52 @@ describe('polymorphService.confirmPolymorphTransform', () => {
     expect(creature.polymorphOriginal).toEqual({ maxHp: 7, ac: 15, speed: 30 });
   });
 
-  it('PIN: recast clobbers polymorphOriginal (unlike canonical animalShapes isFirstTransform merge)', async () => {
-    // FLAG FOR FINAL REPORT: a re-polymorph overwrites the snapshot with current
-    // BEAST-form values; the maintained sibling animalShapesService guards with
-    // isFirstTransform. Pinned honestly — production NOT touched.
+  it('recast preserves the FIRST snapshot (isFirstTransform guard) — current form updates and revertPolymorph restores the TRUE original', async () => {
+    // FIXED (recast-snapshot-clobber family, handoff #3): the snapshot write is
+    // now guarded by the canonical animalShapesService isFirstTransform idiom.
+    // The pre-fix PIN ('recast clobbers polymorphOriginal') pinned the clobber:
+    // the snapshot became the intermediate WOLF form { maxHp: 22, ac: 13,
+    // speed: '40 ft.' } and revert restored the wrong form, never the true
+    // original.
     cs.creatures[0] = makeTargetCreature({
       maxHp: 22, ac: 13, speed: '40 ft.', beastName: 'Wolf', polymorphSource: casterName,
       polymorphOriginal: { maxHp: 7, ac: 15, speed: 30 },
     });
-    const bear = { name: 'Bear', index: 'bear', size: 'Large', hit_points: 34, armor_class: 12, speed: '40 ft.', challenge_rating: '1/2' };
+    const bear = { name: 'Bear', index: 'bear', size: 'Large', hit_points: 34, armor_class: 12, speed: '50 ft.', challenge_rating: '1/2' };
 
     await confirmPolymorphTransform({ ...baseTransform, beast: bear });
 
     const creature = cs.creatures[0];
-    expect(creature.polymorphOriginal).toEqual({ maxHp: 22, ac: 13, speed: '40 ft.' });
+    // FIRST-transform snapshot PRESERVED (exact toEqual) — never the wolf form.
+    expect(creature.polymorphOriginal).toEqual({ maxHp: 7, ac: 15, speed: 30 });
+    // Current form values DO update to the new beast.
     expect(creature.maxHp).toBe(34);
+    expect(creature.ac).toBe(12);
+    expect(creature.speed).toBe('50 ft.');
     expect(creature.beastName).toBe('Bear');
+    expect(creature.polymorphBeast).toEqual({
+      name: 'Bear', index: 'bear', size: 'Large', hitPoints: 34, armorClass: 12, speed: '50 ft.', challengeRating: '1/2',
+    });
+    // Documented recast replacement semantics UNCHANGED: the new form's full
+    // HP re-anchors tempHp/polymorphTempHp; currentHp carries through.
+    expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'tempHp', 34, campaignName);
+    expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'polymorphTempHp', 34, campaignName);
+    expect(creature.currentHp).toBe(5);
+
+    // Revert leg: the REAL revertPolymorph (this module — the same function the
+    // truePolymorph creature-form revert lane delegates to via
+    // revertTruePolymorph) restores from the preserved snapshot: the TRUE
+    // original, not the wolf/bear forms.
+    getCombatSummary.mockReturnValue(cs);
+    const changed = revertPolymorph(targetName, campaignName);
+    expect(changed).toBe(true);
+    expect(creature.maxHp).toBe(7);
+    expect(creature.ac).toBe(15);
+    expect(creature.speed).toBe(30);
+    expect(creature.polymorphSource).toBeUndefined();
+    expect(creature.polymorphOriginal).toBeUndefined();
+    expect(creature.polymorphBeast).toBeUndefined();
+    expect(creature.beastName).toBeUndefined();
   });
 
   it('buffers the beast HP as tempHp/polymorphTempHp and persists the mutated summary by identity', async () => {

@@ -45,9 +45,18 @@ function computeTotalDamageModifier({ abilityBonus, magicBonus, includeAbilityBo
         totalDamageModifier += magicBonus;
     }
     if (extraDamage) {
-        const extraMatch = extraDamage.match(/([+-]?\d+)$/);
-        if (extraMatch) {
-            totalDamageModifier += parseInt(extraMatch[1], 10);
+        // extraDamage may be a ' + '-joined concatenation of independent flat
+        // bonuses (e.g. '+2 + +2' = Dueling + Druidic Warrior, '+3 + +2' = TWF
+        // off-hand + Druidic Warrior). Sum EVERY signed term so the total matches
+        // the full extraDamageLabel buildDamageDisplay appends to the formula.
+        // Single-term faces ('+2') are unchanged. No term overlaps the ability or
+        // magic bonus counted above: the sole ability-bearing term (the TWF
+        // off-hand '+bonus') is authored with includeAbilityBonusInDamage=false.
+        const extraTerms = extraDamage.match(/[+-]?\d+/g);
+        if (extraTerms) {
+            for (const term of extraTerms) {
+                totalDamageModifier += parseInt(term, 10);
+            }
         }
     }
     return totalDamageModifier;

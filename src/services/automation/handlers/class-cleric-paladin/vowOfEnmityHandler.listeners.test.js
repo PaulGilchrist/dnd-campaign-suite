@@ -1,14 +1,15 @@
 // @maintained-by-ai 2026-11-26
 // Deterministic: mocks the runtime-state, combat-context, and log seams at
-// module boundaries; vi.resetModules per test isolates the un-removable
-// window listener that setupVowTransferListener registers (SOURCE NOTE: the
-// source adds a listener per activation with NO removal handle — the listener
-// lane here pins the subscribe contract, one write-set per dispatch, and the
-// persisted re-fire; a teardown fix must re-seam these censuses). Listener
-// assertions use full-shape ordered mock.calls censuses so any double-dispatch
-// or extra write fails. Also pins the level/maxCharges/HP field-shape
-// fallbacks shared by handle() and applyTargetChoice(). Sibling lanes:
-// vowOfEnmityHandler.test.js owns handle() entry;
+// module boundaries; vi.resetModules per test gives each test a fresh module
+// instance (fresh listener registry + fresh spy attachments). Listener
+// lifecycle is FIXED (bug run2#1793): setupVowTransferListener REPLACES the
+// prior listener on re-cast (no stacking) and each listener REMOVES ITSELF
+// once the vow clears (no post-clear churn) — this lane pins the subscribe
+// contract, the replace-on-recast census, one write-set per dispatch, and the
+// self-removal. Listener assertions use full-shape ordered mock.calls censuses
+// so any double-dispatch or extra write fails. Also pins the level/maxCharges/
+// HP field-shape fallbacks shared by handle() and applyTargetChoice().
+// Sibling lanes: vowOfEnmityHandler.test.js owns handle() entry;
 // vowOfEnmityHandler.applyTargetChoice.test.js owns applyTargetChoice.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
@@ -92,8 +93,11 @@ async function dispatchSummaryUpdate() {
 }
 
 beforeEach(async () => {
-    // setupVowTransferListener adds a window listener with no removal handle;
-    // reload the handler module per test so listeners never leak across tests.
+    // Fresh module instance per test: fresh vowTransferListeners registry and
+    // fresh spy attachments. Listeners from activation-only tests remain
+    // attached to the persistent jsdom window but resolve against the prior
+    // module's restored real seams (getCombatContext fails leniently to null),
+    // so they never touch this test's census spies.
     vi.resetModules();
     vi.restoreAllMocks();
     ({ handle, applyTargetChoice } = await import('./vowOfEnmityHandler.js'));
@@ -251,9 +255,8 @@ describe('vowOfEnmityHandler setupVowTransferListener', () => {
     }
 
     it('activation subscribes exactly one combat-summary-updated window listener', async () => {
-        // Subscribe contract: registerVow-style activation adds one listener.
-        // SOURCE NOTE: there is no removal lane — repeat activations stack
-        // additional listeners (reported defect; not pinned as desired behavior).
+        // Subscribe contract: one activation adds exactly one listener.
+        // The re-cast test below pins replacement (no stacking).
         setupRuntime({ channelDivinityCharges: 2, activeBuffs: [] });
         mockCombat({ creatures: [{ name: 'Goblin', currentHp: 5 }] }, { name: 'Goblin' });
         const addSpy = vi.spyOn(window, 'addEventListener');
@@ -262,6 +265,51 @@ describe('vowOfEnmityHandler setupVowTransferListener', () => {
 
         expect(addSpy).toHaveBeenCalledTimes(1);
         expect(addSpy).toHaveBeenCalledWith('combat-summary-updated', expect.any(Function));
+    });
+
+    it('re-cast replaces the prior listener instead of stacking: one live listener, one clear write-set', async () => {
+        // Fixed lifecycle (bug run2#1793): pre-fix every activation stacked
+        // another permanent listener, so one dispatch re-ran the whole clear
+        // write-set per stacked listener. The add/remove census pins the
+        // replace; the both-targets-dead dispatch census proves only ONE
+        // listener survives (stacked listeners would double the writes).
+        setupRuntime({
+            channelDivinityCharges: 2,
+            'Paladin1:activeBuffs:test-campaign': [],
+            'Goblin:activeBuffs:test-campaign': [],
+            'Orc:activeBuffs:test-campaign': [],
+        });
+        mockCombat({ creatures: [{ name: 'Goblin', currentHp: 5 }] }, { name: 'Goblin' });
+        const addSpy = vi.spyOn(window, 'addEventListener');
+        const removeSpy = vi.spyOn(window, 'removeEventListener');
+
+        await handle(makeAction(), makePlayerStats(), campaignName);
+        expect(addSpy).toHaveBeenCalledTimes(1);
+        expect(removeSpy).not.toHaveBeenCalled();
+
+        // Second activation transfers the vow to Orc: the Goblin listener
+        // must be detached, not stacked beneath the new one.
+        mockCombat(
+            { creatures: [{ name: 'Goblin', currentHp: 5 }, { name: 'Orc', currentHp: 10 }] },
+            { name: 'Orc' },
+        );
+        await handle(makeAction(), makePlayerStats(), campaignName);
+        expect(addSpy).toHaveBeenCalledTimes(2);
+        expect(removeSpy).toHaveBeenCalledTimes(1);
+        expect(removeSpy).toHaveBeenCalledWith('combat-summary-updated', addSpy.mock.calls[0][1]);
+
+        runtimeState.setRuntimeValue.mockClear();
+        // Both targets at 0 HP: only the live (Orc) listener fires — exactly
+        // one clear write-set, no Goblin leg.
+        mockCombat({ creatures: [{ name: 'Goblin', currentHp: 0 }, { name: 'Orc', currentHp: 0 }] });
+        await dispatchSummaryUpdate();
+
+        expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+            ['Paladin1', 'vowOfEnmityTarget', null, campaignName],
+            ['Paladin1', 'vowOfEnmityCostPaid', null, campaignName],
+            ['Paladin1', 'activeBuffs', [], campaignName],
+            ['Orc', 'activeBuffs', [], campaignName],
+        ]);
     });
 
     it('clears vow and filters vow_of_enmity from attacker and target buffs, preserving unrelated buffs', async () => {
@@ -283,10 +331,14 @@ describe('vowOfEnmityHandler setupVowTransferListener', () => {
         ]);
     });
 
-    it('listener persists after clearing: re-fires once per dispatch for hit_points.current then missing-HP shapes', async () => {
+    it('clears ONCE then self-removes: hit_points.current shape fires a single clear set; later dispatches write nothing', async () => {
         // Pins the listener's `currentHp ?? hit_points?.current ?? 0` fallback
-        // chain and its no-teardown persistence: with no removal handle, each
-        // later dispatch re-writes exactly one clear set (never two).
+        // chain (middle arm here) AND its lifecycle: after the clear legs run
+        // the listener detaches itself, so later SSE dispatches while the
+        // ex-target sits at 0 HP are silent. Pre-fix (no removal handle) each
+        // later dispatch re-ran the full clear write-set — the churn defect.
+        const addSpy = vi.spyOn(window, 'addEventListener');
+        const removeSpy = vi.spyOn(window, 'removeEventListener');
         await registerVow({ 'Paladin1:activeBuffs:test-campaign': [vowBuff] });
         const expectedWrites = [
             ['Paladin1', 'vowOfEnmityTarget', null, campaignName],
@@ -298,11 +350,35 @@ describe('vowOfEnmityHandler setupVowTransferListener', () => {
         mockCombat({ creatures: [{ name: 'Goblin', hit_points: { current: 0 } }] });
         await dispatchSummaryUpdate();
         expect(runtimeState.setRuntimeValue.mock.calls).toEqual(expectedWrites);
+        expect(removeSpy).toHaveBeenCalledWith('combat-summary-updated', addSpy.mock.calls[0][1]);
 
+        // Listener is gone: the missing-HP shape (which reads as 0 HP via the
+        // final `?? 0` arm) no longer re-runs the clear legs.
         runtimeState.setRuntimeValue.mockClear();
         mockCombat({ creatures: [{ name: 'Goblin' }] });
         await dispatchSummaryUpdate();
-        expect(runtimeState.setRuntimeValue.mock.calls).toEqual(expectedWrites);
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    it('a fresh registration re-arms after self-removal: missing-HP shape (final ?? 0 arm) clears exactly once', async () => {
+        // The final `?? 0` arm of the HP fallback chain: a target present in
+        // combat with no HP fields reads as 0 HP. Also proves the post-clear
+        // detach does not poison re-activation — the new vow gets a new
+        // listener and fires exactly one clear set.
+        setupRuntime({ channelDivinityCharges: 2, 'Paladin1:activeBuffs:test-campaign': [vowBuff] });
+        mockCombat({ creatures: [{ name: 'Goblin', currentHp: 5 }] }, { name: 'Goblin' });
+        await handle(makeAction(), makePlayerStats(), campaignName);
+        runtimeState.setRuntimeValue.mockClear();
+
+        mockCombat({ creatures: [{ name: 'Goblin' }] });
+        await dispatchSummaryUpdate();
+
+        expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+            ['Paladin1', 'vowOfEnmityTarget', null, campaignName],
+            ['Paladin1', 'vowOfEnmityCostPaid', null, campaignName],
+            ['Paladin1', 'activeBuffs', [], campaignName],
+            ['Goblin', 'activeBuffs', [], campaignName],
+        ]);
     });
 
     it('FLIPPED #1348 (fix#354(b) sites 3+4/4): missing activeBuffs stores are LOUD-refused with ZERO writes — no more tolerant-clobber []', async () => {

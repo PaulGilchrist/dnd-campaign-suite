@@ -11,6 +11,25 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const storedRage = getRuntimeValue(playerName, 'ragePoints', campaignName);
     const currentRage = storedRage != null ? Number(storedRage) : 0;
+    // Validate-first guard (vowOfEnmityHandler fix#354(b) idiom): a
+    // non-numeric ragePoints bucket coerces to NaN through Number(), and
+    // `NaN <= 0` is FALSE — the exhaustion gate below would PASS and the
+    // commit would spend NaN into the runtime store (run2#1831). Refuse
+    // loudly naming the defect, ZERO writes; never repair or silently
+    // coerce the corrupt bucket. Finite faces (numeric strings included)
+    // are untouched — this checks finiteness, not typeof.
+    if (storedRage != null && !Number.isFinite(currentRage)) {
+        console.error('[revivification] Refusing Revivification — stored ragePoints is not a finite number:', playerName, storedRage);
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: action.name,
+                description: 'No Rage remaining to power Revivification.',
+                automation: auto,
+            },
+        };
+    }
     if (currentRage <= 0) {
         return {
             type: 'popup',

@@ -52,15 +52,27 @@
  * - Cold-failed's duplicate `summary.creatures[0].currentHp` pin dropped — seedNpc returns the
  *   creature INSIDE the frozen summary; `npc.currentHp` already pins the same object.
  *
- * FLAG (defect, pinned not fixed — found live, owned here as the resolution lane):
- * - ElementalAttunementModal.jsx:400-405 — Thunder push is DEAD CODE: the `elementData?.damage`
- *   dispatch runs BEFORE the `effect` dispatch, so every element WITH damage, including Thunder
- *   (effect:'push'), routes through resolveNpcDamageResult and the push lanes
- *   (resolveNpcPushDamage :148-154, applyNpcPush :162-174, resolveNpcPushResult :176-223) NEVER
- *   fire. A failed NPC CON save against Thunder takes the 1d6 but silently loses the 10 ft push.
- *   The Thunder arm below pins the ACTUAL current behavior (damage lands, cells stay EMPTY — the
- *   applyNpcPush targetEffects write never appears), not the intended push. Product fix: dispatch
- *   on `effect` before `damage` (or compose push with damage) at :400-405.
+ * FIXED (2026-12-14, Thunder dispatch fix + fixpass#35 canonical-push rewiring — was: FLAG
+ * dead code, pinned not fixed):
+ * - ElementalAttunementModal.jsx NPC dispatch USED TO run `elementData?.damage` BEFORE the
+ *   `effect` dispatch, so every element WITH damage — including Thunder (effect:'push') — routed
+ *   through resolveNpcDamageResult and the push chain (resolveNpcPushDamage, applyNpcPush,
+ *   resolveNpcPushResult) NEVER fired: a failed NPC CON save took the 1d6 and silently lost the
+ *   10 ft push. The dispatch now runs `effect` FIRST (resolveNpcEffectResult → push /
+ *   speed_reduction; an unrecognised effect falls through to damage), so Thunder resolves through
+ *   resolveNpcPushResult — damage + applyNpcPush composed in one lane.
+ * - fixpass#35 (this pass): applyNpcPush USED TO write the push record to a DEAD KEY in a
+ *   NON-CANONICAL SHAPE — `setRuntimeValue(targetName, 'targetEffects', …)` on a PER-CREATURE
+ *   key whose only reader app-wide was this modal, entry `{target, direction, distance, source,
+ *   feature}` with NO `effect:'push'` key — the record landed but no downstream consumer read
+ *   it. It now rides the CANONICAL push lane: `registerTargetEffect(campaignName, target,
+ *   'push', actionName, {value, movedDistanceFt, duration:'instant'})` (the REGISTERED 'push'
+ *   key; precedents WM-006 weaponMasteryHandler applyPushMastery + CLA-393
+ *   wrathOfTheSeaHandler), which lands the te row in the CAMPAIGN 'targetEffects' bucket —
+ *   consumed by computeConditionEffects' EARLY push handler (effects.pushEffect /
+ *   pushDistance = te.value || 10) and the badge lane. The Thunder arm below asserts the FIXED
+ *   behavior: the failed save lands the damage AND the canonical campaign-bucket push te; the
+ *   saved arm pins the `if (!success)` push gate (half damage, zero store writes).
  *
  * Anti-vacuity: live runtime store (cells inspected directly — a never-issued commit is a missing
  * cell, not a call-recorder echo); live applyDamage mock mutates the ONE by-identity combat
@@ -84,6 +96,12 @@ vi.mock('../../../hooks/runtime/useRuntimeState.js', () => {
         cells,
         getRuntimeValue: vi.fn(read),
         setRuntimeValue: vi.fn(write),
+        // The modal's canonical push lane loads the REAL targetEffectDefinitions →
+        // targetEffectsBucket chain, whose empty-bucket evict branch imports
+        // deleteRuntimeKey. This lane never empties the bucket (the push te is a
+        // one-row append), so it stays uncalled — declared so the mock stays
+        // store-faithful to the module surface instead of a missing-export undefined.
+        deleteRuntimeKey: vi.fn(),
     };
 });
 
@@ -234,6 +252,7 @@ afterEach(() => {
     vi.restoreAllMocks();
     runtime.getRuntimeValue.mockReset().mockImplementation((key, prop) => cells.get(`${key}|${prop}`) ?? null);
     runtime.setRuntimeValue.mockReset().mockImplementation((key, prop, value) => { cells.set(`${key}|${prop}`, value); return Promise.resolve(); });
+    runtime.deleteRuntimeKey.mockReset();
     diceRoller.rollExpression.mockReset().mockReturnValue({ total: 5, rolls: [5], modifier: 0 });
     const liveApply = applyDamageToTarget.getMockImplementation();
     applyDamageToTarget.mockReset().mockImplementation(liveApply);
@@ -250,20 +269,6 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
     describe('damage elements — failed saves', () => {
         it.each([
             { label: 'Fire (dex save)', element: 'Fire', seed: {}, saveBonus: -10, saveType: 'dex', formula: '1d10', damageType: 'fire' },
-            {
-                label: 'Thunder (con save, push silently dropped)',
-                element: 'Thunder',
-                seed: {},
-                saveBonus: -10,
-                saveType: 'con',
-                formula: '1d6',
-                damageType: 'thunder',
-                // FLAG (header): the failed CON save still owes a 10 ft push — the push lanes are
-                // DEAD CODE (jsx:400-405 routes Thunder through the damage branch), so the shared
-                // `cells.size === 0` pin below proves applyNpcPush's targetEffects write NEVER
-                // landed. Pinned as current behavior; a fix that dispatches effect-before-damage
-                // flips this pin.
-            },
             { label: 'Fire, NPC missing saveBonuses (defaults to 0)', element: 'Fire', seed: { omitSaveBonuses: true }, saveBonus: 0, saveType: 'dex', formula: '1d10', damageType: 'fire' },
         ])('$label: full damage THROUGH the live summary, exact roll row, no effect writes', async ({ element, seed, saveBonus, saveType, formula, damageType }) => {
             const { npc, summary } = seedNpc(seed);
@@ -299,8 +304,113 @@ describe('ElementalAttunementModal — NPC save resolution', () => {
             });
             expect(npc.currentHp).toBe(2);
             expect(diceRoller.rollExpression).toHaveBeenCalledWith(formula);
-            // The damage branch writes NOTHING to the store: no conditions, and (Thunder pin)
-            // no targetEffects push cell either — the live cells are the proof, not a call echo.
+            // The damage branch writes NOTHING to the store: no conditions, no targetEffects —
+            // the live cells are the proof, not a call echo.
+            expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
+            expect(cells.size).toBe(0);
+        });
+    });
+
+    // Thunder — the FIXED effect-before-damage dispatch (was: the dead-code FLAG arm inside the
+    // damage it.each above, pinned as "push silently dropped"). resolveNpcPushResult composes
+    // damage + push in one lane; applyNpcPush rides the canonical registerTargetEffect lane —
+    // the te row lands in the CAMPAIGN 'targetEffects' bucket (fixpass#35 rewiring; was: a dead
+    // per-creature key write in a non-canonical shape no consumer ever read).
+    describe('Thunder — effect-before-damage dispatch (FIXED)', () => {
+        it('failed save: full 1d6 damage AND the canonical campaign-bucket push te land, exact roll row, exact summary line', async () => {
+            const { npc, summary } = seedNpc();
+
+            render(<ElementalAttunementModal {...makeProps()} />);
+            clickElement('Thunder');
+
+            // Exact full row of the push resolver (resolveNpcPushResult) — byte-identical in
+            // shape to the damage resolver's row, every field.
+            await waitFor(() => expect(logService.addEntry).toHaveBeenCalled());
+            expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, {
+                type: 'roll',
+                characterName: PLAYER,
+                rollType: 'save-damage',
+                name: 'Elemental Attunement',
+                targetName: NPC,
+                saveType: 'con',
+                saveDc: 12,
+                saveResult: 'failure',
+                saveRoll: 11,
+                saveBonus: -10,
+                saveRawRolls: [11],
+                timestamp: FROZEN_TS,
+                formula: '1d6',
+                rolls: [5],
+                total: 5,
+                modifier: 0,
+                damageType: 'thunder',
+                finalDamage: 5,
+            }]]);
+            // Damage applied UNHALVED through the live mutator: exact call args AND the moved HP.
+            expect(applyDamageToTarget).toHaveBeenCalledWith(summary, NPC, 5, ['thunder'], {
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: false, attackerName: PLAYER, suppressHpLog: false,
+            });
+            expect(npc.currentHp).toBe(2);
+            expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d6');
+            // THE FLIPPED PIN (fixpass#35 canonical-push rewiring; was: the dead per-creature
+            // key write): the failed CON save OWES its 10 ft push — the CANONICAL
+            // registerTargetEffect write lands the REGISTERED 'push' te row in the CAMPAIGN
+            // 'targetEffects' bucket, the lane computeConditionEffects' EARLY push handler
+            // (te.value || 10) and the badge lane read. Source = the feature name (CLA-393 /
+            // WM-006 convention); value/movedDistanceFt = the authored effectValue '10' as a
+            // NUMBER; duration 'instant'. Written through the REAL registerTargetEffect
+            // (read-findIndex-merge + writeTargetEffectsBucket) onto the live cells — the
+            // stored row is inspected directly, not a call-recorder echo.
+            const pushEffect = {
+                target: NPC,
+                effect: 'push',
+                source: 'Elemental Attunement',
+                duration: 'instant',
+                value: 10,
+                movedDistanceFt: 10,
+            };
+            expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(1);
+            expect(runtime.setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [pushEffect], CAMPAIGN, true);
+            expect(cells.get('campaign|targetEffects')).toEqual([pushEffect]);
+            expect(cells.size).toBe(1);
+            // The whole click→log→store→rendered-line chain: the failed row renders the damage
+            // template (the push record is a store write, not a summary-line field).
+            await expectSingleSummaryRow('abjure-result-fail', 'Goblin1: Failed (d20 11+-10 = 1). 1d6 thunder: 1d6 [5] = 5 → 5 thunder damage');
+        });
+
+        it('saved save: HALF damage and NO push te write — the `if (!success)` push gate holds', async () => {
+            vi.spyOn(Math, 'random').mockReturnValue(0.9); // roll 19 + con 2 = 21 ≥ DC 12
+            const { npc, summary } = seedNpc({ saveBonuses: { dex: -10, con: 2 } });
+
+            render(<ElementalAttunementModal {...makeProps()} />);
+            clickElement('Thunder');
+
+            await waitFor(() => expect(logService.addEntry).toHaveBeenCalled());
+            expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, {
+                type: 'roll',
+                characterName: PLAYER,
+                rollType: 'save-damage',
+                name: 'Elemental Attunement',
+                targetName: NPC,
+                saveType: 'con',
+                saveDc: 12,
+                saveResult: 'success',
+                saveRoll: 19,
+                saveBonus: 2,
+                saveRawRolls: [19],
+                timestamp: FROZEN_TS,
+                formula: '1d6',
+                rolls: [5],
+                total: 5,
+                modifier: 0,
+                damageType: 'thunder',
+                finalDamage: 2,
+            }]]);
+            expect(applyDamageToTarget).toHaveBeenCalledWith(summary, NPC, 2, ['thunder'], {
+                campaignName: CAMPAIGN, characters: [], ignoreResistance: false, attackerName: PLAYER, suppressHpLog: false,
+            });
+            expect(npc.currentHp).toBe(5);
+            // The push gate: a saved target is pushed NOWHERE — zero store writes.
             expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
             expect(cells.size).toBe(0);
         });

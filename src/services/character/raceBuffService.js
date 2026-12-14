@@ -208,8 +208,17 @@ function addTraitSpeed(trait, result) {
 }
 
 function addSkillProficiencies2024(trait, result) {
+  // Structured proficiency_choices is the canonical shape and owns the skill
+  // semantics via addChoiceOptions2024 (isChoice option rows). Prose parsing
+  // below is the fallback for prose-only rows and must never double-grant on
+  // top of a choices row (Elf "Keen Senses" is choose-1-of-3, not 3 fixed).
+  if (trait.proficiency_choices) return;
   if (!trait.description) return;
-  const skillMatch = trait.description.match(/proficiency in the ([A-Z][a-z]+(?:,|[,\s]and[,\s]|[,\s]or[,\s]|,?)[A-Za-z\s]+?)\s*skill/i);
+  // The capture class includes commas so serial-comma lists ("Insight,
+  // Perception, or Survival") cross every separator; the splitter below
+  // normalizes and/or/commas. (bug-list serial-comma item: the class used to
+  // exclude commas, so a list could never match past its first separator.)
+  const skillMatch = trait.description.match(/proficiency in the ([A-Z][a-z]+(?:,|[,\s]and[,\s]|[,\s]or[,\s]|,?)[A-Za-z\s,]+?)\s*skill/i);
   if (!skillMatch) return;
   const skillsStr = skillMatch[1]
     .replace(/\s+and\s+/g, ',')
@@ -239,8 +248,23 @@ function addChoiceOptions2024(trait, result) {
 
 function add5eTraitResistances(trait, result) {
   if (!trait.description) return;
-  const resistMatches = [...trait.description.matchAll(/(?:resistance|resistant) to (\w+)/gi)];
+  // Capture the whole clause up to the sentence end: one prefix can coordinate
+  // multiple types ("resistance to acid and cold damage" — 5e Water Genasi
+  // "Water Walk", verbatim races.json). A single-token capture silently drops
+  // every type after the first "and" (fixpass#55 clause-capture idiom, sibling
+  // race-rules/2024.js getResistances lane).
+  const resistMatches = [...trait.description.matchAll(/(?:resistance|resistant) to ([^.]+)/gi)];
   resistMatches.forEach(match => {
-    result.resistances.push(match[1]);
+    // 'the' guard: Dragonborn "resistance to the damage type associated with
+    // your draconic ancestry" names no explicit type — the old \w+ capture
+    // granted the literal "the" (the ancestry choice owns the real type via
+    // the structured damage_resistance field).
+    if (/^the\b/i.test(match[1])) return;
+    match[1]
+      .split(/\s+and\s+/i)
+      .forEach(part => {
+        const type = part.replace(/\s+damage$/i, '');
+        if (type) result.resistances.push(type);
+      });
   });
 }

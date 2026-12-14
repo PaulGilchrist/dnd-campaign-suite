@@ -75,7 +75,14 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
     const pending = getPending('resistance')
     if (!pending) return
 
-    const targets = resistanceSelectedTargets.length > 0 ? resistanceSelectedTargets : [resistanceSelectedTargets]
+    // Resistance target normalization (test-maintain-bugs run2#1733): the selection
+    // state is ALWAYS an array ([] at rest, [targetName] after the stage-1 select),
+    // so the old length>0 else-wrap produced [[]] on the no-target face — the
+    // `targets[0] || null` cast-row fallback could never fire ([] is truthy) and the
+    // empty array leaked into the log row AND applyResistanceEffect's target loop.
+    // The no-target face now yields targets = []: cast row targetName null, the
+    // effect loop runs zero times. With-target face is unchanged.
+    const targets = resistanceSelectedTargets
     cfClearPending('resistance')
     setResistanceStage(null)
     setResistanceSelectedTargets([])
@@ -223,7 +230,19 @@ export function useTwoStageHandlers({ playerStats, campaignName, cfClearPending,
     const ability = enhanceAbilitySelectedAbility
     if (!ability) return
 
+    // No-target guard (EA no-target confirm misfire — twin of the filed
+    // Resistance [[]] defect): the wrap below folded a no-target confirm into
+    // [undefined], and the lane still logged the phantom cast row, PAID the lv2
+    // slot AND applied the effect — [undefined] slips past applyEnhanceAbility's
+    // length-0 guard and stamps target:undefined into the effects bucket: a paid
+    // slot spent on nothing. Enhance Ability targets a creature you can see: no
+    // target, no cast. Guard like the ability park above — zero writes, stage
+    // stays parked at 'target', pending stays armed, a real pick still completes
+    // once. With-target faces (array | {targetName} | bare string) are
+    // byte-identical.
     const targets = Array.isArray(result) ? result : [result?.targetName || result]
+    if (!targets.some(Boolean)) return
+
     cfClearPending('enhanceAbility')
     setEnhanceAbilityStage(null)
     setEnhanceAbilitySelectedAbility(null)

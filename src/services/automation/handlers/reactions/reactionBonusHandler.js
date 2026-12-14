@@ -154,9 +154,11 @@ async function applyNewHitDamage({ cs, action, lastAttack, playerName, attackerN
 }
 
 function attackOutcomeTail(oldHit, newHit) {
+    // newHit===null means the target AC is unknown — the outcome could NOT be
+    // recomputed, so no HIT/MISS face may be claimed (run2#1877).
+    if (newHit === null) return ' → The attack outcome could not be recomputed (AC unknown).';
     if (oldHit && newHit) return ' → The attack still hits.';
-    if (oldHit !== null && newHit !== null) return ' → The attack still misses.';
-    return ' → No change in outcome.';
+    return ' → The attack still misses.';
 }
 
 async function shiftAttackOutcome({ action, cs, lastAttack, playerName, attackerName, shift, campaignName }) {
@@ -168,7 +170,9 @@ async function shiftAttackOutcome({ action, cs, lastAttack, playerName, attacker
     const updatedLastAttack = {
         ...lastAttack,
         total: newTotal,
-        hit: newHit,
+        // null newHit = AC unknown → outcome not recomputed; the original hit
+        // outcome is preserved, never downgraded to unknown.
+        hit: newHit ?? lastAttack.hit,
         bendFateApplied: true,
         bendFateModifier: modifier,
         bendFateD4: diceValue,
@@ -177,7 +181,10 @@ async function shiftAttackOutcome({ action, cs, lastAttack, playerName, attacker
     };
     await setRuntimeValue('campaign', 'lastAttack', updatedLastAttack, campaignName);
 
-    if (oldHit && !newHit) return await undoHitDamage(cs, lastAttack, campaignName);
+    // Trist discipline (run2#1877): reversals fire ONLY on a DEFINITIVE flip —
+    // newHit===null (AC unknown) is not a miss, so a bonus can never roll back a
+    // hit or declare "The attack now misses!".
+    if (oldHit && newHit === false) return await undoHitDamage(cs, lastAttack, campaignName);
     if (!oldHit && newHit) return await applyNewHitDamage({ cs, action, lastAttack, playerName, attackerName, campaignName });
     return attackOutcomeTail(oldHit, newHit);
 }
@@ -235,8 +242,11 @@ function describeAttackShift(lastAttack, rollInfo, outcomeNote) {
     const { newTotal, d20, bonus, modifierLabel } = rollInfo;
     const acValue = lastAttack.targetAc || lastAttack.effectiveAc;
     const ac = acValue || '—';
-    const hitStatus = (newTotal >= acValue) ? 'HIT' : 'MISS';
-    let description = `Attack: d20(${d20}) + ${bonus}${modifierLabel} = <strong>${newTotal}</strong> vs AC ${ac} → ${hitStatus}${outcomeNote}`;
+    // AC unknown → no HIT/MISS verdict (newTotal >= undefined would falsely read
+    // MISS); the outcomeNote carries the honest not-recomputed face instead.
+    const hitStatus = acValue != null ? (newTotal >= acValue ? 'HIT' : 'MISS') : null;
+    const verdict = hitStatus != null ? ` → ${hitStatus}` : '';
+    let description = `Attack: d20(${d20}) + ${bonus}${modifierLabel} = <strong>${newTotal}</strong> vs AC ${ac}${verdict}${outcomeNote}`;
     if (lastAttack.targetAc == null && lastAttack.effectiveAc == null && lastAttack.hit) {
         description += ` (Original was a hit)`;
     }
@@ -303,14 +313,17 @@ export async function applyD20Modifier({ action, playerName, campaignName, diceV
     let conditionsRemoved = [];
 
     const shift = { originalTotal, newTotal, modifier, diceValue, mode };
+    let committed = false;
 
     if (isAttack && cs) {
         outcomeNote = await shiftAttackOutcome({ action, cs, lastAttack, playerName, attackerName, shift, campaignName });
+        committed = true;
     } else if (isSave && cs) {
         const saveShift = await shiftSaveOutcome(lastAttack, shift, campaignName);
         outcomeNote = saveShift.outcomeNote;
         conditionsAdded = saveShift.conditionsAdded;
         conditionsRemoved = saveShift.conditionsRemoved;
+        committed = true;
     } else if (isCheck) {
         const updatedLastAttack = {
             ...lastAttack,
@@ -323,6 +336,18 @@ export async function applyD20Modifier({ action, playerName, campaignName, diceV
         };
         await setRuntimeValue('campaign', 'lastAttack', updatedLastAttack, campaignName);
         outcomeNote = ` New total: ${newTotal}.`;
+        committed = true;
+    }
+
+    // Spend is PAIRED with a commit: every caller's onSpent pays a resource
+    // (Bend Luck: 1 Sorcery Point), so it fires ONLY when a branch above
+    // committed. The uncommitted face — an attack/save roll with null combat
+    // context, or a roll type matching no branch — commits nothing, so it
+    // refuses with ZERO spend and ZERO writes. This lane's pre-commit refusal
+    // idiom is popup-only (handleBendFate gates: no log row), so the 'used'
+    // row below must not fire either — no commit, no 'used' row.
+    if (!committed) {
+        return infoPopup(featureName, `${featureName}: This roll can no longer be modified.`, auto);
     }
 
     if (options.onSpent) {

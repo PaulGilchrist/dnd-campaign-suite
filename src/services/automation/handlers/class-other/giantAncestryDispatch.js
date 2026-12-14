@@ -182,7 +182,7 @@ async function applyStonesEnduranceHeal({ action, playerStats, campaignName, opt
         characterName: playerStats.name,
         targetName: playerStats.name,
         amount: finalHeal,
-        source: optName,
+        sourceName: optName,
         description: `${playerStats.name} used ${optName} to heal ${finalHeal} HP.`,
     }).catch((e) => { console.error("[giantAncestry] Error:", e); });
 
@@ -228,7 +228,7 @@ export async function handleStonesEndurance(action, playerStats, campaignName, o
     return applyStonesEnduranceHeal({ action, playerStats, campaignName, optName, opt, uses: { usesKey, currentUses, usedRoundKey, currentRound }, totalDamage });
 }
 
-export async function handleStormsThunder(action, playerStats, campaignName, _mapName, option) {
+export async function handleStormsThunder(action, playerStats, campaignName, option) {
     const optName = ((option && option.name) || action.name || "Storm's Thunder");
     const opt = option || action.automation;
     const { usesKey, currentUses } = resolveAncestryUses(playerStats, optName, campaignName);

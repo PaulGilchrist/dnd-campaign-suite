@@ -1,7 +1,7 @@
 // @maintained-by-ai 2026-11-27 — attacks-vs-ally lane over reactionDebuffHandler.js
 // (effect 'disadvantage_on_attacks_vs_ally' — the Protection fighting-style Reaction,
 // live from rules-fightingStyles.js 5e + 2024, dispatched via automation/index.js
-// `reaction_debuff` → handle → EFFECT_ROUTES). Test-trim audit 2026-11-27: the three
+// `reaction_debuff` → handle → EFFECT_ROUTES). Test-trim audit 2026-11-27: the four
 // gate refusals consolidated into one it.each family (full-shape popup toEqual +
 // full-array zero-commit censuses, NOT key-filtered + gate-ORDER short-circuit pins:
 // every refusal sits after exactly ONE findLastAttack read, so the debuff executor —
@@ -19,7 +19,7 @@
 // Nine-file seam map over reactionDebuffHandler.js (each lane owns what it pins;
 // do not duplicate across lanes):
 //  - attacksVsAlly (THIS file): handleAttacksVsAlly (findLastAttack gate, defender
-//      gate, range gate, protection-te upsert) + handleDisadvantageDebuff (second-d20
+//      gate, self-exclusion gate, range gate, protection-te upsert) + handleDisadvantageDebuff (second-d20
 //      sim + reverseHitDamage heal tail — this route is its ONLY caller) +
 //      logAttacksVsAllyTail + this route's spendUse channel (setRuntimeValue
 //      '<feature>Uses' — the NON-preSpent route; blessedDefenderUses is this lane's,
@@ -53,7 +53,8 @@
 //      ('spends one use and writes te disadvantage_next_attack...' — its own
 //      wardingFlareUses key; blessedDefenderUses stays this lane's).
 //
-// KNOWN PRODUCTION DEFECTS (reported, source NOT touched per task):
+// KNOWN PRODUCTION DEFECTS (#2/#3 FIXED in source 2026-12-14; #1 still open —
+// source NOT touched for it, per task):
 //  1. handleAttacksVsAlly calls resolveMapPositions(campaignName, playerName) — 2 args
 //     into the 3-arg signature (campaignName, mapName, attackerName)
 //     (reactionDebuffHandler.js:455), so live the gate lookup resolves null and the
@@ -61,15 +62,17 @@
 //     the INTENDED refusal behaviour is locked for whoever fixes the arity; it does
 //     NOT pin the broken argument order (cf. cuttingWords.latch pinning the correct
 //     3-arg call).
-//  2. handleDisadvantageDebuff calls reverseHitDamage with 4 args, dropping the
-//     5th `campaignName` param (reactionDebuffHandler.js:132; compare :74 which
-//     passes it) — the miss-reversal heal runs without campaign context. No test
-//     pins the missing arg; assert applyHealingToTarget call ARGS only after fixing.
-//  3. No ally/self-exclusion gate: Protection fires RAW only when a creature
-//     "attacks a target other than you", yet handleAttacksVsAlly accepts ANY
-//     defender, including the player themselves (cf. the sibling self-attack
-//     refusal in handleWardingFlare, reactionDebuffHandler.js:525). Unpinned by
-//     design — a fix must add the gate AND its refusal leg here.
+//  2. FIXED 2026-12-14 (was: handleDisadvantageDebuff called reverseHitDamage
+//     with 4 args, dropping the 5th `campaignName` param — reactionDebuffHandler.js:132;
+//     compare :74 which passes it — so the miss-reversal heal ran without
+//     campaign context). The call now threads campaignName and the success
+//     leg pins the exact applyHealingToTarget ARGS incl. the campaign context.
+//  3. FIXED 2026-12-14 (was: no ally/self-exclusion gate — Protection fires RAW
+//     only when a creature "attacks a target other than you", yet
+//     handleAttacksVsAlly accepted ANY defender, including the player themselves).
+//     The gate now refuses defender === playerName before any write (defender-side
+//     analog of handleWardingFlare's attacker-side self-attack refusal), and the
+//     refusal leg is pinned in the gate-refusals it.each table below.
 //
 // Deterministic: FROZEN Date.now (every timestamped te/log row full-shape pinned);
 // runtime/logService/range/rollback/healing/dice fully mocked with BARE vi.fn
@@ -300,6 +303,12 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
         reachedRangeGate: false,
       },
       {
+        title: 'the attack targeted the player themselves',
+        options: { attackEvent: { d20: 15, bonus: 5, targetName: 'Paladin', hit: true, timestamp: FROZEN_NOW } },
+        description: 'Blessed Defender cannot be used when you are the one attacked. It can only be used when a creature attacks a target other than you.',
+        reachedRangeGate: false,
+      },
+      {
         title: 'attacker out of the 30_ft range',
         options: {
           positions: {
@@ -411,9 +420,12 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
     // Only the seed-pinned second d20 rolls; no bardic d6 lane on this route.
     expect(diceRoller.rollD20).toHaveBeenCalledTimes(1);
     expect(diceRoller.rollDie.mock.calls).toEqual([]);
-    // HIT→MISS reversal attempts the damage rollback exactly once. (Call ARGS
-    // stay unpinned while source defect #2 — missing campaignName — is open.)
-    expect(applyHealing.applyHealingToTarget).toHaveBeenCalledTimes(1);
+    // HIT→MISS reversal heal: exactly ONE call with the FULL campaign context
+    // (fixed source defect #2 — campaignName now threads through
+    // reverseHitDamage): combatSummary, defender, damage, campaignName.
+    expect(applyHealing.applyHealingToTarget.mock.calls).toEqual([
+      [{ round: 1, creatures: [] }, 'Goblin', 10, campaignName],
+    ]);
 
     // Ordered full census of the two commits: protection te write FIRST, then
     // the non-preSpent spendUse (1 − 1 = 0 on the real getRuntimeUsesKey name).

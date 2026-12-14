@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-14
 //
 // MAIN lane for HandOfHealingModal: result-stage rendering via the NON-picker
 // entry (pending:false), Physician's Touch auto-cure/picker/merge semantics,
@@ -15,6 +15,10 @@
 // headers leg dropped (services/ui/logService.test.js is its canonical home)
 // in favor of the wire body the modal owns; the log-rejection leg strengthened
 // with the still-commits write check.
+// 2026-12-14 (bug ledger #28 / run2#1916): pinned the picker's FEATURE gate —
+// the source fix requires hasPhysiciansTouch at every condition count; this
+// lane gains the feature-less + ≥2-cureables zero-cure-surface pin (heal face
+// intact) and the picker-selection audit-row count leg.
 // Owned elsewhere, never restated here: pending picker flow (zero-silence
 // pre-commit, commit→swap payload render, 'Healing failed to resolve.' error
 // copy) — HandOfHealingModal.cla159.test.jsx; honest `Heal self`/`Cancel`
@@ -157,6 +161,26 @@ describe('HandOfHealingModal', () => {
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(global.fetch).not.toHaveBeenCalled();
     });
+
+    // bug ledger #28 / run2#1916 — the picker branch's `> 1` leg used to be
+    // MISSING the hasPhysiciansTouch guard the auto-cure path and the picker's
+    // single leg honor: a feature-less monk with ≥2 cureable conditions got
+    // the full picker and could cure conditions (write + 'condition broken'
+    // row) for a feature they don't have. The cure surface now requires the
+    // feature at EVERY condition count; the heal face is untouched.
+    it('feature-less monk with MULTIPLE cureable conditions: no picker, heal face intact, zero writes and zero audit rows', () => {
+      useRuntimeState.getRuntimeValue.mockReturnValue(['blinded', 'stunned']);
+      render(<HandOfHealingModal {...makeProps({ hasPhysiciansTouch: false })} />);
+      // Heal face unaffected — result stage renders as usual.
+      expect(screen.getByRole('heading', { level: 3, name: 'Monk' })).toBeInTheDocument();
+      expect(rollDetailsText()).toBe('1d4 + 2: 3 + 1 + 2 = 6 HP restored');
+      // No cure surface of any kind: no picker copy, no Remove buttons.
+      expect(screen.queryByText(/Physician|Condition Cleared|Select one/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Remove/ })).not.toBeInTheDocument();
+      // Zero condition-removal writes and zero 'condition broken' rows.
+      expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(logFetchCalls()).toHaveLength(0);
+    });
   });
 
   // The base mount auto-cure case (one clean lowercase condition) is pinned
@@ -209,6 +233,10 @@ describe('HandOfHealingModal', () => {
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Goblin', 'activeConditions', ['Blinded'], 'test-campaign'
       );
+      // The pick commits its own 'condition broken' row through the same
+      // funnel (bug ledger #28 face-3 pin: selection cures write + row as
+      // today — the wire-body shape itself is pinned by the log-entry tests).
+      expect(logFetchCalls()).toHaveLength(1);
       expect(screen.getByText(/Poisoned removed from Goblin \(Physician/)).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Remove Blinded/ })).not.toBeInTheDocument();
       expect(screen.queryByText(/Select one to remove/)).not.toBeInTheDocument();

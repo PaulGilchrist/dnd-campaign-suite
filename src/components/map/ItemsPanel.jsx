@@ -86,9 +86,10 @@ function ItemsPanel({ itemsPanelOpen, onClose, characters = [], players = [], ma
 
     if (!itemsPanelOpen) return null;
 
-    // players=null from a legacy map document slips past the [] prop default —
-    // degrade to no tokens (backlog 2026-10-27-M crash lane).
-    const playerNames = new Set((players || []).map(p => p.name));
+    // Canonical shape: players is always an array here — the prop default
+    // covers the absent-key face, and every mapData seam (loader, SSE merge,
+    // editor updaters) lands arrays.
+    const playerNames = new Set(players.map(p => p.name));
     const missingChars = characters.filter(c => !playerNames.has(c.name));
     const isOutdoor = mapVariant === 'outdoor';
 

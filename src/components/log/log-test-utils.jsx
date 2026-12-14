@@ -47,8 +47,10 @@ export const narrative = (o = {}) => ({
   description: 'The gate groans open.', ...o,
 });
 
+// hex is the canonical {col, row} travel-hex shape (HexMap logTravel +
+// TravelEntry renderer law).
 export const travel = (o = {}) => ({
-  id: 't', type: 'travel', action: 'advance', hex: { q: 3, r: -7 },
+  id: 't', type: 'travel', action: 'advance', hex: { col: 3, row: -7 },
   timestamp: Date.now(), terrain: '', weather: '', eventTitle: '', ...o,
 });
 

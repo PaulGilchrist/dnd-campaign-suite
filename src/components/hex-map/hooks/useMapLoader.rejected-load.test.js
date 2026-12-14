@@ -147,7 +147,9 @@ describe('hex useMapLoader — rejected-load fallback (notice + zero-PUT gate)',
     // lane-execution witnesses so a no-op hook cannot pass vacuously.
     it.each([
         ['falsy-resolve "no document yet" create lane', null, 1],
-        ['successful load', { type: 'outdoor', displayName: 'Good Map', terrain: {} }, null],
+        // A real doc shape: the census'd canonical geometry (gridSize + the
+        // doc's own hexCols) — the loader fabricates neither (fixpass#50).
+        ['successful load', { type: 'outdoor', displayName: 'Good Map', terrain: {}, gridSize: 12, hexCols: 10 }, null],
     ])('%s stays silent: no notice, no console error', async (_label, resolved, expectedSaves) => {
         mapsService.loadMapData.mockResolvedValue(resolved);
 

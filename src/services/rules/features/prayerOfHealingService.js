@@ -10,8 +10,16 @@ import { isAffectedByPrayerOfHealing, refusePrayerOfHealingTarget, applyPrayerOf
 
 const PRAYER_OF_HEALING_NAME = 'Prayer of Healing';
 
+// fix#349 family (#1385, sibling: healingWordService): handlePrayerOfHealing
+// in triggerSpells.js:449-455 admits ANY casing (spell.name.toLowerCase() ===
+// 'prayer of healing') and forwards the RAW spell bytes, so a case-drifted
+// cast PASSES the dispatcher and pays the slot; strict equality here then
+// silently nulled the service while the dispatcher still reported
+// { handled: true } and the heal was lost. Fold BOTH sides (fix#109
+// dual-literal-case-fold precedent): the constant stays disk-canonical
+// PascalCase, the comparison is case-insensitive.
 function isPrayerOfHealing(spell) {
-    return (spell.name || '') === PRAYER_OF_HEALING_NAME;
+    return (spell.name || '').toLowerCase() === PRAYER_OF_HEALING_NAME.toLowerCase();
 }
 
 function getSpellCastingMod(playerStats, spell) {

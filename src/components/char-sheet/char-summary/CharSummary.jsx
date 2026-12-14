@@ -306,9 +306,7 @@ function CharacterSummaryText({ playerStats, levelSuffix, handleXpModalOpen }) {
         <div className='summary' data-testid='char-summary-text'>
             {playerStats.race.subrace && playerStats.race.subrace.name ? playerStats.race.subrace.name : playerStats.race.name}
             {playerStats.race.type ? ` (${playerStats.race.type.toLowerCase()})` : ''},&nbsp;
-            {playerStats.class.name}{playerStats.class.subclass ? ` (${playerStats.class.subclass.name.toLowerCase()}` : ''}
-            {playerStats.class.subclass && playerStats.class.subclass.type ? `-${playerStats.class.subclass.type.toLowerCase()}` : ''}
-            ), Level {playerStats.level}<span className='clickable' onClick={handleXpModalOpen}>{levelSuffix}</span>, {playerStats.alignment}
+            {playerStats.class.name}{playerStats.class.subclass ? ` (${playerStats.class.subclass.name.toLowerCase()}${playerStats.class.subclass.type ? `-${playerStats.class.subclass.type.toLowerCase()}` : ''})` : ''}, Level {playerStats.level}<span className='clickable' onClick={handleXpModalOpen}>{levelSuffix}</span>, {playerStats.alignment}
         </div>
     );
 }

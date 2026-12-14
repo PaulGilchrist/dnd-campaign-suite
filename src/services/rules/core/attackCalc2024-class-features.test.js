@@ -234,6 +234,25 @@ describe('attackCalc2024 - class features', () => {
       expect(row.damage).toBe('1d4+5');
       expect(row.damageFormula).toContain('Druidic Warrior (2)');
     });
+
+    // Dueling × Druidic Warrior damage-join combine (attackCalc2024.js:169
+    // concat path) — the previously-UNPINNED combine row. Both styles fold an
+    // independent '+2' into the SAME extraDamage string ('+2 + +2'), which
+    // computeTotalDamageModifier must sum to +4 so the rendered damage number
+    // EQUALS the sum the formula claims (str 3 + Dueling 2 + Druidic 2 = 7).
+    // Deliberately not pinned while the parser kept only the trailing number
+    // (a pin would have enshrined the bug); source fixed 2026-12-14, combine
+    // pinned here with exact total + full formula for formula consistency.
+    it('Dueling + Druidic Warrior combine: both +2 damage labels sum into the total (1d4+7)', () => {
+      const result = getAttacks([DAGGER], [], armedChar({ name: 'Fighter', fightingStyles: ['Dueling', 'Druidic Warrior'] }));
+
+      expect(result).toHaveLength(1);
+      const row = result[0];
+      // Formula consistency: the damage modifier (7) is exactly the sum of the
+      // bonuses the formula names — Strength (3) + Dueling (2) + Druidic (2).
+      expect(row.damage).toBe('1d4+7');
+      expect(row.damageFormula).toBe('Damage Formula = Weapon (1d4) + Strength Bonus (3) + Dueling Fighting Style (2) + Druidic Warrior (2)');
+    });
   });
 
   describe('Blessed Warrior fighting style on fallback unarmed strikes', () => {

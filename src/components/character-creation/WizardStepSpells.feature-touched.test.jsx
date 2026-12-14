@@ -258,13 +258,13 @@ describe('WizardStepSpells feat wiring', () => {
     // Archived bytes (/tmp/batch183.log:36, 16ms — inside budget, so patience on the old anchor
     // alone cannot fix it): "AssertionError: expected 'Cantrips:0/0' to be 'Cantrips:0/2'" at
     // old :244. Gate on the SUCCESS commit carrying the exact bytes — fix#152 waitFor-causal-gate
-    // idiom, house pattern from sibling WizardStepSpells.test.jsx:108-115; all four toBe strings
-    // byte-identical to the original pins, zero weakening.
+    // idiom, house pattern from sibling WizardStepSpells.test.jsx:108-115; count strings unchanged,
+    // level-label ordinals corrected to 1st/2nd/3rd (WizardStepSpells.jsx copy fix).
     await waitFor(() => {
       expect(screen.getByText('Cantrips:').parentElement.textContent).toBe('Cantrips:0/2');
-      expect(screen.getByText('1th level:').parentElement.textContent).toBe('1th level:0/2');
-      expect(screen.getByText('2th level:').parentElement.textContent).toBe('2th level:0/2');
-      expect(screen.getByText('3th level:').parentElement.textContent).toBe('3th level:1/2');
+      expect(screen.getByText('1st level:').parentElement.textContent).toBe('1st level:0/2');
+      expect(screen.getByText('2nd level:').parentElement.textContent).toBe('2nd level:0/2');
+      expect(screen.getByText('3rd level:').parentElement.textContent).toBe('3rd level:1/2');
     });
   });
 });

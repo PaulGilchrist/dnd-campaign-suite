@@ -15,6 +15,19 @@
 // Sibling lanes: inspiring movement lives in reactionBonusHandler.inspiringMovement.test.js
 // (canonical for handle() default-fallthrough/applyInspiringMovement/resolveInspiringMovementUses/
 // appendAgileStrikes); Unbreakable Majesty lives in reactionBonusHandler.unbreakableMajesty.test.js.
+// @maintained-by-ai 2026-12-14 — applyD20Modifier spend paired with commit: the old
+// null-combat-context pin (success popup describing an uncommitted shift, spend +
+// 'used' row still firing) flipped to the refusal face (popup-only per this lane's
+// pre-commit idiom, zero spend/writes/log rows); null-cs save + unrecognized-rollType
+// refusals added; committed faces (attack+cs, save+cs, check) gained spend +
+// byte-identical 'used'-row pins.
+// @maintained-by-ai 2026-12-14 — run2#1877 null-AC miss fix: the attack reversal lane
+// treated newHit===null (unknown target AC) as a miss, so a +BONUS rolled back a known
+// hit and declared "The attack now misses!". Reversals now require a DEFINITIVE flip
+// (newHit===false); the null face preserves the original hit outcome (store + copy)
+// with "could not be recomputed (AC unknown)" wording, and describeAttackShift renders
+// no HIT/MISS verdict when AC is unknown. The old quirk pin flipped to the honest face;
+// the "unknown AC + unknown hit flag" no-shift case now expects the not-recomputed copy.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { handle, applyBendFateChoice } from './reactionBonusHandler.js';
@@ -481,6 +494,15 @@ describe('reactionBonusHandler main lane', () => {
             ]);
             expect(result.payload.description).toBe(
                 'Target: Goblin<br/>Rolled <b>3</b><br/>Applied as <b>bonus</b>: <b>+3</b><br/><br/>WISDOM: d20(8) + 3+3 = <strong>14</strong> vs DC 13 → Success → The save now succeeds!<br/><i>Conditions removed: charmed, incapacitated</i>');
+            // Committed face: the spend stays paired with the commit, and the
+            // 'used' log row is byte-identical to the pre-fix committed behavior.
+            expect(spendSorceryPoints).toHaveBeenCalledWith(HERO_NAME, 1, CAMPAIGN, 0);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                type: 'ability_use',
+                characterName: HERO_NAME,
+                abilityName: 'Bend Luck',
+                description: "TestHero used Bend Luck on Goblin. Dice: 3. Applied as bonus. Goblin's roll: d20(8) + 3 = 11 → 14. Outcome: The save now succeeds!. Removed: charmed, incapacitated.",
+            }));
         });
 
         it('save success→failure appends each save condition (exact write order)', async () => {
@@ -534,10 +556,10 @@ describe('reactionBonusHandler main lane', () => {
                 expected: 'The attack still misses.',
             },
             {
-                title: 'unknown AC and unknown hit flag report no change',
+                title: 'unknown AC and unknown hit flag report the outcome as not recomputed',
                 lastAttack: { ...baseLastAttack },
                 mode: 'bonus',
-                expected: 'No change in outcome.',
+                expected: 'The attack outcome could not be recomputed (AC unknown).',
             },
             {
                 title: 'save still succeeds (bonus side)',
@@ -581,34 +603,103 @@ describe('reactionBonusHandler main lane', () => {
                 CAMPAIGN,
             ]]);
             expect(spendSorceryPoints).toHaveBeenCalledWith(HERO_NAME, 1, CAMPAIGN, 0);
+            // Committed face: the 'used' log row is byte-identical to the
+            // pre-fix committed behavior. NOTE: the double space after
+            // "Outcome:" and trailing '..' are the handler's real bytes —
+            // outcomeNote carries a leading space and its own '.', and the
+            // log template appends another.
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                type: 'ability_use',
+                characterName: HERO_NAME,
+                abilityName: 'Bend Luck',
+                description: 'TestHero used Bend Luck on Goblin. Dice: 3. Applied as bonus. Goblin\'s roll: d20(15) + 4 = 19 → 22. Outcome:  New total: 22..',
+            }));
             expect(result.payload.description).toBe(
                 'Target: Goblin<br/>Rolled <b>3</b><br/>Applied as <b>bonus</b>: <b>+3</b><br/><br/>Stealth: d20(15) + 4+3 = <strong>22</strong> New total: 22.');
         });
 
-        it('null combat context: popup describes the shift but nothing is committed', async () => {
+        it('null combat context attack: refusal — zero spend, zero writes, no log row', async () => {
             const lastAttack = { ...baseLastAttack, targetAc: 20, hit: false };
 
             const result = await invokeChoice({ lastAttack });
 
             expect(result).toEqual(infoPopupShape('Bend Luck',
-                'Target: Goblin<br/>Rolled <b>3</b><br/>Applied as <b>bonus</b>: <b>+3</b><br/><br/>Attack: d20(12) + 5+3 = <strong>20</strong> vs AC 20 → HIT',
+                'Bend Luck: This roll can no longer be modified.',
                 { type: 'reaction_bonus' }));
+            // Spend-without-effect is gone: the SP spend is PAIRED with a commit.
+            expect(spendSorceryPoints.mock.calls).toEqual([]);
             expect(setRuntimeValue.mock.calls).toEqual([]);
             expect(applyDamageToTarget.mock.calls).toEqual([]);
             expect(applyHealingToTarget.mock.calls).toEqual([]);
+            // No commit → no 'used' row (this lane's pre-commit refusal idiom is popup-only).
+            expect(addEntry.mock.calls).toEqual([]);
         });
 
-        it('hit flag with unknown AC: penalty-less bonus still declares a miss (quirk pin)', async () => {
-            // Source quirk pinned honestly: newHit===null (AC unknown) falls into the
-            // oldHit&&!newHit branch, so a BONUS reports "now misses" with no damage known.
+        it('null combat context save: refusal — zero spend, zero writes, no log row', async () => {
+            const lastAttack = {
+                d20: 8, bonus: 3, targetName: 'Goblin', rollType: 'save', attackerName: 'Goblin',
+                saveType: 'wisdom', saveDc: 13, saveConditions: ['charmed'],
+            };
+
+            const result = await invokeChoice({ lastAttack });
+
+            expect(result).toEqual(infoPopupShape('Bend Luck',
+                'Bend Luck: This roll can no longer be modified.',
+                { type: 'reaction_bonus' }));
+            expect(spendSorceryPoints.mock.calls).toEqual([]);
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(addEntry.mock.calls).toEqual([]);
+        });
+
+        it('unrecognized roll type: refusal — zero spend, zero writes, no log row', async () => {
+            // A rollType matching no commit branch (attack/save need cs, check needs
+            // check/skill) is the same uncommitted face as null combat context —
+            // pinned WITH a live cs so the refusal is proven branch-driven, not
+            // context-driven.
+            const lastAttack = {
+                d20: 10, bonus: 2, targetName: 'Goblin', rollType: 'initiative', attackerName: 'Goblin',
+            };
+            getCombatContext.mockReturnValue({ lastAttack });
+
+            const result = await invokeChoice({ lastAttack });
+
+            expect(result).toEqual(infoPopupShape('Bend Luck',
+                'Bend Luck: This roll can no longer be modified.',
+                { type: 'reaction_bonus' }));
+            expect(spendSorceryPoints.mock.calls).toEqual([]);
+            expect(setRuntimeValue.mock.calls).toEqual([]);
+            expect(addEntry.mock.calls).toEqual([]);
+        });
+
+        it('hit flag with unknown AC: bonus preserves the hit outcome — no undo, no miss copy', async () => {
+            // run2#1877 fix (flipped from the old quirk pin): newHit===null (AC
+            // unknown) is NOT a miss — the outcome could not be recomputed, so the
+            // original hit outcome stands (store + copy) and the wording reports it
+            // as not recomputed instead of declaring "The attack now misses!".
             const lastAttack = { ...baseLastAttack, hit: true };
             getCombatContext.mockReturnValue({ lastAttack });
 
             const result = await invokeChoice({ lastAttack });
 
-            expect(result.payload.description).toBe(
-                'Target: Goblin<br/>Rolled <b>3</b><br/>Applied as <b>bonus</b>: <b>+3</b><br/><br/>Attack: d20(12) + 5+3 = <strong>20</strong> vs AC — → MISS → The attack now misses! (Original was a hit)');
+            // Zero rollback: the hit was never recomputed, so nothing is undone.
             expect(applyHealingToTarget.mock.calls).toEqual([]);
+            // Original hit outcome preserved in the store — not downgraded to null.
+            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack',
+                expect.objectContaining({ total: 20, hit: true }), CAMPAIGN);
+            // Committed face: the spend stays paired with the commit.
+            expect(spendSorceryPoints).toHaveBeenCalledWith(HERO_NAME, 1, CAMPAIGN, 0);
+            // Honest copy: no HIT/MISS verdict against an unknown AC, no miss claim,
+            // and the original hit is stated.
+            expect(result.payload.description).toBe(
+                'Target: Goblin<br/>Rolled <b>3</b><br/>Applied as <b>bonus</b>: <b>+3</b><br/><br/>Attack: d20(12) + 5+3 = <strong>20</strong> vs AC — → The attack outcome could not be recomputed (AC unknown). (Original was a hit)');
+            expect(result.payload.description).not.toContain('misses');
+            expect(result.payload.description).not.toContain('MISS');
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                type: 'ability_use',
+                characterName: HERO_NAME,
+                abilityName: 'Bend Luck',
+                description: "TestHero used Bend Luck on Goblin. Dice: 3. Applied as bonus. Goblin's roll: d20(12) + 5 = 17 → 20. Outcome: The attack outcome could not be recomputed (AC unknown)..",
+            }));
         });
     });
 

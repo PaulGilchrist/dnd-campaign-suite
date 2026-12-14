@@ -93,7 +93,9 @@ async function computeMapAwareContext({ mapData, npcs, attackContext, playerName
          }
      }
 
-    if (isRanged && targetPos && !rangeToFeet(attackContext.range)) {
+    // Cover determination (ranged only - melee always has no cover);
+    // isRanged already implies a parseable range, so no extra range guard.
+    if (isRanged && targetPos) {
         const coverAdjustment = computeCoverAdjustment(base, attackerPlayer, targetPos, mapData);
         if (coverAdjustment) return coverAdjustment;
     }

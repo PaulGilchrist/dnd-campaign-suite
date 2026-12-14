@@ -1567,7 +1567,7 @@ function buildSaveDamageLogData({ attackerName, context, damageFormula, damageRe
         damageType: damageType,
         targetName: applyTarget,
         finalDamage: applyResult?.finalDamage,
-        saveSuccess,
+        saveResult: saveSuccess ? 'success' : 'failure',
         timestamp: Date.now(),
         id: utils.guid(),
     };

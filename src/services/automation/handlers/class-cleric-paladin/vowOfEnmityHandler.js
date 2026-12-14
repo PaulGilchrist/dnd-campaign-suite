@@ -151,7 +151,28 @@ async function activateVowOfEnmity(action, playerStats, campaignName, targetName
     };
 }
 
+// One transfer listener per attacker (module-scoped, page lifetime — NOT game
+// state, so it stays out of the runtime store). A re-cast REPLACES the prior
+// listener instead of stacking duplicates, and each listener removes itself
+// once the vow has cleared — its job is done. Keyed by player name so two
+// paladins holding concurrent vows each keep their own listener.
+const vowTransferListeners = new Map();
+
+// Detach a player's transfer listener. When `listener` is passed, only that
+// exact listener is removed — a stale listener finishing its clear legs must
+// never kill the listener a newer activation just installed.
+function removeVowTransferListener(playerName, listener) {
+    const current = vowTransferListeners.get(playerName);
+    if (!current || (listener && current !== listener)) return;
+    window.removeEventListener('combat-summary-updated', current);
+    vowTransferListeners.delete(playerName);
+}
+
 function setupVowTransferListener(playerName, targetName, campaignName) {
+    // Re-cast: detach this attacker's prior listener before subscribing the
+    // new one — no stacking across activations.
+    removeVowTransferListener(playerName);
+
     const checkVowTarget = async () => {
         const cs = await getCombatContext(campaignName);
         if (!cs) return;
@@ -186,9 +207,15 @@ function setupVowTransferListener(playerName, targetName, campaignName) {
                     const filteredTargetBuffs = targetBuffs.filter(b => b.effect !== 'vow_of_enmity');
                     await setRuntimeValue(targetName, 'activeBuffs', filteredTargetBuffs, campaignName);
                 }
+
+                // The vow is cleared — this listener's job is done. Detach so
+                // later summary updates (SSE lane) never re-run the clear legs.
+                // Identity-guarded: a concurrent re-cast may have replaced it.
+                removeVowTransferListener(playerName, checkVowTarget);
             }
         }
     };
 
+    vowTransferListeners.set(playerName, checkVowTarget);
     window.addEventListener('combat-summary-updated', checkVowTarget);
 }

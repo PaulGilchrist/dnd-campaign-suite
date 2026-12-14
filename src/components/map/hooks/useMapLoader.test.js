@@ -145,9 +145,11 @@ describe('useMapLoader', () => {
     await act(async () => { vi.advanceTimersByTime(3000); });
     expect(saveMapDataSpy).not.toHaveBeenCalled();
 
-    // Missing fields default: empty walls Set, revealed [], placedItems [],
-    // gridSize falls back to DEFAULT_GRID_SIZE.
-    loadMapDataSpy.mockResolvedValue({});
+    // Missing fields default: empty walls Set, revealed [], placedItems [].
+    // gridSize is NOT defaulted anymore (no-legacy law: every creation path
+    // stamps it, the PUT erasure guard refuses its omission) — the probe
+    // carries one and the loader must adopt it verbatim.
+    loadMapDataSpy.mockResolvedValue({ gridSize: 40 });
     const sparse = renderLoader();
     await act(async () => {});
 
@@ -155,7 +157,7 @@ describe('useMapLoader', () => {
     expect(sparse.result.current.mapData.revealed).toEqual([]);
     expect(sparse.result.current.mapData.players).toBeUndefined();
     expect(sparse.result.current.placedItems).toEqual([]);
-    expect(sparse.result.current.gridSize).toBe(DEFAULT_GRID_SIZE);
+    expect(sparse.result.current.gridSize).toBe(40);
   });
 
   // bug-map-walls-unvalidated-nonstring-row-bricks-map-view: docs poisoned

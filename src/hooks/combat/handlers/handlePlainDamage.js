@@ -265,6 +265,11 @@ async function resolveDeathStrike({ applyResult, context, combatSummary, target,
             disadvantage: false,
         });
         const dsSaveResult = await waitForSaveResult(promptId);
+        // The live save-result dispatch (SavePromptModal buildResultDispatchDetail
+        // and the App.jsx redispatch) emits saveBonus — never a bare bonus.
+        // ONE read shape shared by the failure delta row, the popup updater,
+        // and the success-verdict row.
+        const dsSaveBonus = dsSaveResult.saveBonus ?? dsSaveResult.bonus;
         if (dsSaveResult.dismissed) {
             // Neutral refusal row (save-dismissed family): no roll was
             // adjudicated, so damage is NOT doubled and no fabricated
@@ -300,7 +305,7 @@ async function resolveDeathStrike({ applyResult, context, combatSummary, target,
                 saveDc: dsSaveDc,
                 saveResult: dsSaveResult.success ? 'success' : 'failure',
                 saveRoll: dsSaveResult.roll,
-                saveBonus: dsSaveResult.bonus,
+                saveBonus: dsSaveBonus,
                 saveRawRolls: dsSaveResult.rawRolls,
                 finalDamage: null,
                 description: `${target.name} failed the save — ${characterName}'s attack damage doubled (total ${doubledTotal}); extra ${deltaTotal} applied on top of the base already dealt.`,
@@ -316,7 +321,7 @@ async function resolveDeathStrike({ applyResult, context, combatSummary, target,
                 ...prev,
                 deathStrikeDoubled: true,
                 deathStrikeSaveRoll: dsSaveResult.roll,
-                deathStrikeSaveBonus: dsSaveResult.bonus,
+                deathStrikeSaveBonus: dsSaveBonus,
                 deathStrikeSaveDc: dsSaveDc,
                 deathStrikeFinalDamage: dsApplyResult?.finalDamage,
             }));
@@ -334,7 +339,7 @@ async function resolveDeathStrike({ applyResult, context, combatSummary, target,
                 success: true,
                 roll: dsSaveResult.roll,
                 total: dsSaveResult.total,
-                saveBonus: dsSaveResult.saveBonus ?? dsSaveResult.bonus,
+                saveBonus: dsSaveBonus,
                 description: `${target.name} succeeded on ${dsSaveType} save (DC ${dsSaveDc}) — Death Strike: ${characterName}'s attack damage is not doubled.`,
             });
         }

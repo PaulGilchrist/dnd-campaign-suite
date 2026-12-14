@@ -98,11 +98,21 @@ function applyCreatureForm(creatureObj, creature, targetName, casterName, campai
     const creatureHp = typeof creature.hit_points === 'number' ? creature.hit_points : 0;
     const creatureAc = typeof creature.armor_class === 'number' ? creature.armor_class : 10;
 
-    creatureObj.polymorphOriginal = {
-        maxHp: creatureObj.maxHp ?? creatureHp,
-        ac: creatureObj.ac ?? creatureAc,
-        speed: creatureObj.speed,
-    };
+    // Recast snapshot guard (canonical idiom: animalShapesService.js
+    // confirmAnimalShapesTransform isFirstTransform) — the snapshot is written
+    // ONLY on the first transform. A recast onto an already-transformed
+    // creature updates the current form values below but PRESERVES the first
+    // snapshot, so revert restores the creature's TRUE original, never an
+    // intermediate form. The tempHp/polymorphTempHp re-anchor below stays
+    // unconditional — the documented recast replacement semantics.
+    const isFirstTransform = !creatureObj.polymorphOriginal;
+    if (isFirstTransform) {
+        creatureObj.polymorphOriginal = {
+            maxHp: creatureObj.maxHp ?? creatureHp,
+            ac: creatureObj.ac ?? creatureAc,
+            speed: creatureObj.speed,
+        };
+    }
     creatureObj.polymorphSource = casterName;
     creatureObj.polymorphBeast = {
         name: creature.name,
@@ -234,11 +244,19 @@ export async function applyObjectTransform({ targetName, objectType, casterName,
     const originalSpeed = creatureObj.speed;
 
     creatureObj.polymorphSource = casterName;
-    creatureObj.polymorphOriginal = {
-        maxHp: originalHp,
-        ac: originalAc,
-        speed: originalSpeed,
-    };
+    // Recast snapshot guard (canonical idiom: animalShapesService.js
+    // confirmAnimalShapesTransform isFirstTransform) — snapshot ONLY on the
+    // first transform. A recast (e.g. an object transform landing on an
+    // already creature-transformed target) PRESERVES the first snapshot, so
+    // revert restores the TRUE original, never the intermediate form's stats.
+    const isFirstTransform = !creatureObj.polymorphOriginal;
+    if (isFirstTransform) {
+        creatureObj.polymorphOriginal = {
+            maxHp: originalHp,
+            ac: originalAc,
+            speed: originalSpeed,
+        };
+    }
     creatureObj.polymorphObject = {
         type: objectType,
         icon: objectIcons[objectType] || 'fa-circle',

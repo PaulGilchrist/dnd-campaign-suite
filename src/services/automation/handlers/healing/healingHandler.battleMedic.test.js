@@ -52,6 +52,14 @@
 //     queue): distinct modules, no shared seam.
 //   - tempHpService has no dedicated suite (earlier flag, still open).
 //
+// 2026-12-14 (bug-heal-ally-lane-healer-frame-clamp): the kit lane now
+//   resolves the ALLY's max HP (bucket 'hitPoints' via healingHandler.js
+//   resolveTargetMaxHp) and passes it as applyHealingDirectly's 5th argument
+//   — the old shape omitted it, clamping the ally's heal against the HEALER's
+//   frame. The runtime mock is key-based (shortRestHitDice + hitPoints) so
+//   the ally max is never the dice count, and the fixture returns / call
+//   censuses / SSE pin carry the ALLY max (ALLY_MAX_HP 14).
+//
 // Deterministic: all seams mocked, no timers, inert fetch from setup.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -148,6 +156,18 @@ function makeCharacters(targetName, hitDieSize) {
   ];
 }
 
+// The ALLY's bucket max-HP — the FIXED clamp source (healingHandler.js
+// resolveTargetMaxHp). Deliberately ≠ the healer's data max (20).
+const ALLY_MAX_HP = 14;
+
+// Key-based bucket mock: the kit lane reads the target's 'shortRestHitDice'
+// gate/consume AND (post-fix) the target's 'hitPoints' max-HP truth. The old
+// coarse mockReturnValue returned the dice count for BOTH keys.
+function kitRuntime(hitDice) {
+  runtimeState.getRuntimeValue.mockImplementation((_name, key) =>
+    key === 'hitPoints' ? ALLY_MAX_HP : key === 'shortRestHitDice' ? hitDice : undefined);
+}
+
 // ── Tests ──────────────────────────────────────────────────────
 
 describe('healingHandler battle medic (handleHealersKit seam)', () => {
@@ -160,9 +180,9 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
     automationService.hasHealingMaximization.mockReturnValue(false);
     automationService.hasHealingMaximizationForTarget.mockReturnValue(false);
     automationService.hasRerollHealingOnes.mockReturnValue(false);
-    healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 15, maxHp: 20, actualHeal: 5 });
+    healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 13, maxHp: ALLY_MAX_HP, actualHeal: 5 });
     targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Ally' } });
-    runtimeState.getRuntimeValue.mockReturnValue(2);
+    kitRuntime(2);
     restRules.getHitDieSize.mockReturnValue(8);
   });
 
@@ -190,14 +210,14 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
         inventory: { equipped: [], backpack: ["Healer's Kit"] },
       });
       const action = makeBattleMedicAction();
-      runtimeState.getRuntimeValue.mockReturnValue(1);
+      kitRuntime(1);
       restRules.getHitDieSize.mockReturnValue(6);
-      healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 12, maxHp: 20, actualHeal: 8 });
+      healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 12, maxHp: ALLY_MAX_HP, actualHeal: 8 });
 
       await handle(action, ps, campaignName, null, makeCharacters('Ally', 6));
 
       expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d6');
-      expect(healingRoll.applyHealingDirectly).toHaveBeenCalledWith(ps, 'Ally', 8, campaignName);
+      expect(healingRoll.applyHealingDirectly).toHaveBeenCalledWith(ps, 'Ally', 8, campaignName, ALLY_MAX_HP);
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Ally',
         'shortRestHitDice',
@@ -212,7 +232,7 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
         inventory: { equipped: ["Healer's Kit"], backpack: [] },
       });
       const action = makeBattleMedicAction();
-      runtimeState.getRuntimeValue.mockReturnValue(0);
+      kitRuntime(0);
 
       const result = await handle(action, ps, campaignName, null, makeCharacters('Ally', 8));
 
@@ -233,7 +253,7 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
       });
       const action = makeBattleMedicAction();
       diceRoller.rollExpression.mockReturnValue({ total: 6, rolls: [6], modifier: 0 });
-      healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 16, maxHp: 20, actualHeal: 10 });
+      healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 14, maxHp: ALLY_MAX_HP, actualHeal: 10 });
 
       const result = await handle(action, ps, campaignName, null, makeCharacters('Ally', 8));
 
@@ -243,7 +263,7 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
         'Battle Medic on Ally: 1d8 + 4 = 10 — Regained 10 HP (1 hit dice remaining).'
       );
       // prof applied once, no passive healing bonuses on this lane
-      expect(healingRoll.applyHealingDirectly).toHaveBeenCalledWith(ps, 'Ally', 10, campaignName);
+      expect(healingRoll.applyHealingDirectly).toHaveBeenCalledWith(ps, 'Ally', 10, campaignName, ALLY_MAX_HP);
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Ally',
         'shortRestHitDice',
@@ -260,7 +280,7 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
       const action = makeBattleMedicAction();
       restRules.getHitDieSize.mockReturnValue(10);
       diceRoller.rollExpression.mockReturnValue({ total: 7, rolls: [7], modifier: 0 });
-      healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 20, maxHp: 20, actualHeal: 10 });
+      healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 14, maxHp: ALLY_MAX_HP, actualHeal: 10 });
 
       const characters = makeCharacters('Ally', 10);
       await handle(action, ps, campaignName, null, characters);
@@ -292,9 +312,9 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
         proficiency: 3,
       });
       const action = makeBattleMedicAction();
-      runtimeState.getRuntimeValue.mockReturnValue(1);
+      kitRuntime(1);
       diceRoller.rollExpression.mockReturnValue({ total: 4, rolls: [4], modifier: 0 });
-      healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 20, maxHp: 20, actualHeal: 0 });
+      healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 14, maxHp: ALLY_MAX_HP, actualHeal: 0 });
 
       const result = await handle(action, ps, campaignName, null, makeCharacters('Ally', 8));
 
@@ -336,7 +356,7 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
       const action = makeBattleMedicAction();
       automationService.hasHealingMaximizationForTarget.mockReturnValue(true);
       diceRoller.rollExpressionMaximized.mockReturnValue({ total: 8, rolls: [8], modifier: 0 });
-      healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 11, maxHp: 20, actualHeal: 11 });
+      healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 11, maxHp: ALLY_MAX_HP, actualHeal: 11 });
 
       await handle(action, ps, campaignName, null, makeCharacters('Ally', 8));
 
@@ -369,7 +389,7 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
       });
       const action = makeBattleMedicAction();
       diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5], modifier: 0 });
-      healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 13, maxHp: 20, actualHeal: 8 });
+      healingRoll.applyHealingDirectly.mockReturnValue({ newHp: 13, maxHp: ALLY_MAX_HP, actualHeal: 8 });
 
       await handle(action, ps, campaignName, null, makeCharacters('Ally', 8));
 
@@ -381,7 +401,7 @@ describe('healingHandler battle medic (handleHealersKit seam)', () => {
         sourceName: 'Battle Medic',
         actualHeal: 8,
         newHp: 13,
-        maxHp: 20,
+        maxHp: ALLY_MAX_HP,
         rollInfo: '1d8=5 (5)',
         maximize: false,
         healingName: 'Battle Medic',

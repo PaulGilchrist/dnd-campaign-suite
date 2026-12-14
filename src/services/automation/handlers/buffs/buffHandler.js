@@ -2,6 +2,7 @@ import { toggleBuff, isBuffActive } from '../../common/buffToggle.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { armBuffBackstopClock } from '../../common/buffBackstopClock.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { handle as handleTeleport } from '../class-warlock/tempTeleportHandler.js';
 import { handle as handleVowOfEnmity } from '../class-cleric-paladin/vowOfEnmityHandler.js';
 import { handle as handleSacredWeapon } from '../class-cleric-paladin/sacredWeaponHandler.js';
@@ -542,6 +543,16 @@ async function gateBuffUses({ action, auto, playerStats, campaignName, usesMax, 
         return { popup: null, usesRemaining };
     }
 
+    // Economy-exhausted refusals leave a campaign log row (every-automation-
+    // logs constitution; W13=A fleet pattern via logFeatureRefusal — same
+    // no_uses_remaining token the sibling tracked-uses gates carry, why
+    // mirroring the popup's Long Rest copy).
+    logFeatureRefusal(campaignName, {
+        featureName: action.name,
+        characterName: playerStats.name,
+        reason: 'no_uses_remaining',
+        why: 'no uses remaining (recharges on a Long Rest).',
+    });
     return {
         popup: {
             type: 'popup',

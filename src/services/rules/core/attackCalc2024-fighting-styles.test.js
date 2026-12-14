@@ -17,10 +17,12 @@
 // - Light-seam row placement → attackCalc2024-light-melee/-light-ranged
 //   (their stub-echo Archery/Dueling legs were deleted citing this lane,
 //   #1237. Folded here: solo-Dueling fires, Dueling-silent-with-ranged.
-//   NOT folded: Dueling+Blessed/Druidic combine legs — blocked on a source
-//   bug, computeTotalDamageModifier (attackCalc.js) parses only the LAST
-//   number of concatenated extraDamage strings, so a combine row's total
-//   contradicts its own formula labels; reported 2026-12-11, do not pin.)
+//   NOT folded: Dueling+Blessed/Druidic combine legs — they live in
+//   attackCalc2024-class-features.test.js. They were previously blocked on a
+//   source bug (computeTotalDamageModifier parsed only the LAST number of a
+//   concatenated extraDamage string, so a combine row's total contradicted its
+//   own formula labels); the parser is fixed (2026-12-14) and the Dueling×
+//   Druidic combine row is now pinned there with exact total + formula.)
 // - Nick / Dual Wielder off-hand → attackCalc2024-nick-dual-wielder.test.js,
 //   attackCalc2024.wm003-nick.test.js (no Nick legs live here)
 // - Blessed/Druidic Warrior & class features → attackCalc2024-class-features.test.js

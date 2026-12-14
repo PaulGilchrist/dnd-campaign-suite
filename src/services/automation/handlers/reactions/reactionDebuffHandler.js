@@ -131,7 +131,7 @@ async function handleDisadvantageDebuff({ action, campaignName, attackerName, co
     const finalD20 = Math.min(d20, secondD20);
     const finalHit = ac != null ? (finalD20 + bonus >= ac) : null;
 
-    const { defenderHp, healedAmount } = reverseHitDamage(combatSummary, attackResult, defenderName, hit === true && finalHit === false);
+    const { defenderHp, healedAmount } = reverseHitDamage(combatSummary, attackResult, defenderName, hit === true && finalHit === false, campaignName);
 
     let description = `<b>${action.name}</b><br/>Attacker: ${attackerName}<br/>`;
     description += attackRollHtml('Attack roll:', d20, bonus, ac, hit ? 'HIT' : 'MISS');
@@ -439,18 +439,33 @@ function buildBardicStampPatch({ gate, auto, playerStats, playerName, featureNam
     return patch;
 }
 
-async function handleAttacksVsAlly({ action, auto, playerName, campaignName, _mapName, combatSummary }) {
-    const attackResult = await findLastAttack(campaignName);
-    const attackEvent = attackResult.attackEvent;
+// handleAttacksVsAlly preamble gate trio, in lane order, all evaluated BEFORE
+// any write: (1) no recent attack, (2) undeterminable defender, (3) self-
+// exclusion — Protection RAW fires only when a creature attacks "a target
+// other than you" (defender-side analog of handleWardingFlare's attacker-side
+// self-attack refusal). Returns the refusal, or null when all gates pass;
+// helper form keeps handleAttacksVsAlly inside the complexity budget.
+function attacksVsAllyPreambleRefusal({ action, auto, attackEvent, defenderName, playerName }) {
     if (!attackEvent) {
         return refused(infoPopup(action.name, `No recent attack found. ${action.name} can only be used after an attack roll.`, auto));
     }
-
-    const lastAttackerName = attackResult.attackerName;
-    const defenderName = attackEvent.targetName;
     if (!defenderName) {
         return refused(infoPopup(action.name, `Could not determine who was attacked. Cannot apply ${action.name}.`, auto));
     }
+    if (defenderName === playerName) {
+        return refused(infoPopup(action.name, `${action.name} cannot be used when you are the one attacked. It can only be used when a creature attacks a target other than you.`, auto));
+    }
+    return null;
+}
+
+async function handleAttacksVsAlly({ action, auto, playerName, campaignName, _mapName, combatSummary }) {
+    const attackResult = await findLastAttack(campaignName);
+    const attackEvent = attackResult.attackEvent;
+    const defenderName = attackEvent?.targetName;
+    const gateRefusal = attacksVsAllyPreambleRefusal({ action, auto, attackEvent, defenderName, playerName });
+    if (gateRefusal) return gateRefusal;
+
+    const lastAttackerName = attackResult.attackerName;
 
     const rangeFt = auto.range ? parseInt(auto.range.replace(/[^0-9]/g, '')) || 5 : 5;
     if (_mapName && rangeFt != null) {
@@ -570,14 +585,18 @@ async function handleWardingFlare({ action, auto, playerName, featureName, campa
     return applied(infoPopup(action.name, flareDescription, auto, { defenderName: flareDefenderName, attackerName: attackAttackerName }), attackAttackerName);
 }
 
-async function bardicRangeRefusal({ auto, campaignName, playerName, attackerName, _mapName, featureName }) {
+// CLA-071: range gate returns the refusal descriptor (gateBardicReaction shape) so
+// the caller routes it through bardicRefuse — out-of-range refusals log a
+// <feature>_refused row with the fleet 'out_of_range' reason token (branches lane
+// :298 / countercharmHandler.js:44 census), zero spend, zero stamp.
+async function bardicRangeRefusal({ auto, campaignName, playerName, attackerName, _mapName }) {
     const rangeFt = auto.range ? parseInt(auto.range.replace(/[^0-9]/g, '')) || 60 : 60;
     if (!_mapName) return null;
     const positions = await resolveMapPositions(campaignName, _mapName, playerName);
     if (!positions?.attackerPos || !positions?.targetPos) return null;
     const inRange = await isWithinRange(playerName, attackerName, rangeFt);
     if (inRange) return null;
-    return refused(infoPopup(featureName, `${attackerName} is out of range.`, auto));
+    return { description: `${attackerName} is out of range.`, reason: 'out_of_range' };
 }
 
 // CLA-071: attack-instance identity (CLA-310 shape) — the same resolved
@@ -631,8 +650,10 @@ async function handleBardicRoll({ action, auto, playerStats, playerName, feature
 
     const attackerName = targetInfo.target.name;
 
-    const rangeRefusal = await bardicRangeRefusal({ auto, campaignName, playerName, attackerName, _mapName, featureName });
-    if (rangeRefusal) return rangeRefusal;
+    const rangeRefusal = await bardicRangeRefusal({ auto, campaignName, playerName, attackerName, _mapName });
+    if (rangeRefusal) {
+        return bardicRefuse({ campaignName, playerName, featureName, action, auto, reason: rangeRefusal.reason, description: rangeRefusal.description });
+    }
 
     const attackResult = await findLastAttack(campaignName);
     const attackEvent = attackResult.attackEvent;

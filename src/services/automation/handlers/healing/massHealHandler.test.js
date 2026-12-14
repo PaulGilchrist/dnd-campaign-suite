@@ -377,18 +377,24 @@ describe('massHealHandler', () => {
             expect(result.payload.description).toBe('Mass Heal healed 15 HP across 3 target(s): Fighter, Rogue, Barbarian.');
         });
 
-        // Honest pin of the CURRENT source face (massHealHandler.js:25-31): once ANY
-        // removal happens, the loop logs EVERY name in the remove list — including
-        // 'deafened' the target never had. The surviving-conditions check compares
-        // against newConditions, which by construction excludes the whole list.
-        // Reported as a source defect; update this census if production fixes it.
+        // Census of the FIXED production face (massHealHandler.js:25-29): a 'removed'
+        // row is logged only for a remove-list name the target GENUINELY had — the
+        // membership check tests the pre-filter `conditions` case-insensitively, so
+        // never-held names (e.g. 'deafened' on a poisoned-only target) log nothing.
         it.each([
             {
                 title: 'default blinded/deafened/poisoned list on a default spell',
                 overrides: {},
                 stored: ['blinded', 'poisoned'],
                 expectedWrite: [],
-                expectedLogged: ['Blinded', 'Deafened', 'Poisoned'],
+                expectedLogged: ['Blinded', 'Poisoned'],
+            },
+            {
+                title: 'a single genuine condition logs exactly one row (no overcount)',
+                overrides: {},
+                stored: ['deafened'],
+                expectedWrite: [],
+                expectedLogged: ['Deafened'],
             },
             {
                 title: 'spell status_effects replace the default list (case-insensitive match)',

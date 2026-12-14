@@ -7,8 +7,9 @@
 // (_Cutting_Words_usedRound), the per-attack-instance marker
 // (_Cutting_Words_appliedAttack, timestamp identity AND the no-timestamp fallback
 // `d20:{d20}+{bonus}:{attacker}` — pinned NOWHERE else in the octet), the bardic
-// out-of-range refusal (zero-log contract: bardicRangeRefusal emits NO
-// cutting_words_refused row, unlike its bardicRefuse sibling :590 — reported), and
+// out-of-range refusal (routes through bardicRefuse: exactly one
+// cutting_words_refused row with the fleet 'out_of_range' reason token — the
+// zero-log contract it once carried is retired), and
 // the exact-arg rollback-heal complements to .cuttingWords.test.js's prose pins.
 //
 // Family seam map (nine lanes over reactionDebuffHandler.js; full map in
@@ -276,14 +277,14 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
       findLastAttackCalls: 1,
     },
     {
-      title: 'out of range: refuses before findLastAttack and both latch reads, and logs NOTHING',
+      title: 'out of range: refuses before findLastAttack and both latch reads, one cutting_words_refused row (reason out_of_range)',
       seed: {},
       round: 1,
       attack: null, // never reached — zero-read pin below proves it
       positions: { attackerPos: { gridX: 1, gridY: 1 }, targetPos: { gridX: 9, gridY: 9 } },
       inRange: false,
       description: 'Bandit 1 is out of range.',
-      reason: null, // bardicRangeRefusal (:571-579) has no bardicRefuse log channel
+      reason: 'out_of_range', // fleet token (branches lane :298 / countercharmHandler.js:44 census)
       expectedReads: [[playerName, 'bardicInspirationUses']],
       rangeCalls: [[playerName, attackerName, 60]], // '60 ft' parseInt + range checked vs attacker
       findLastAttackCalls: 0,
@@ -319,8 +320,8 @@ describe('CLA-071: Cutting Words — reaction latch', () => {
 
     // REAL infoPopup envelope: exact-shape also proves no defenderHp leak.
     expect(result).toEqual(popupFor(c.description));
-    // Full-array refusal-log census under the frozen clock (empty = the silent
-    // range-gate contract reported in the header).
+    // Full-array refusal-log census under the frozen clock (strongest form: every
+    // leg — range included — logs exactly one cutting_words_refused row).
     expect(logService.addEntry.mock.calls).toEqual(c.reason ? [[campaignName, {
       type: 'automation',
       characterName: playerName,

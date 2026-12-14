@@ -24,7 +24,7 @@
  * CLA-113 expiration payload (§39 — sequential clocks race; a single addExpiration carries every
  * epitome/stride key), activation-before-clock write ORDER through the live store, the single
  * expiration log entry, summary-face backdrop inertness, inertness on mid-processing unmount,
- * and the double-fire defect pin.
+ * and the exactly-once double-tap contract (the FIXED double-fire defect).
  *
  * Round-seam semantics (owner duration law, 2026-11-29 Q1 ruling): the arm is a
  * FINITE 100-round clock (10 minutes at 1 round = 6 seconds) carrying the
@@ -42,12 +42,12 @@
  * - ElementalAttunementModal.jsx:478-481 — unguarded .then(setResults): same unmount exposure.
  * - ElementalAttunementModal.jsx:128,305 — raw `<strong>${targetName}</strong>` HTML embedded in
  *   log entries; XSS safety depends entirely on downstream log-render sanitization of combat names.
- * - ElementalAttunementModal.jsx:360-364,636 — DOUBLE-COMMIT defect: the auto-summary effect flips
- *   'done' back to 'summary' (the `!phase.startsWith('summary')` guard also matches 'done'), so
- *   the Close button survives the commit and handleResultsClose (no self-guard) re-arms a
- *   DUPLICATE expiration + duplicate flag writes + duplicate log on a second tap. Pinned as
- *   current behavior; product fix: guard the effect with `phase === 'processing'` OR early-return
- *   in handleResultsClose when phase is already 'done'.
+ * FIXED (2026-12-14, was FLAGGED as the DOUBLE-COMMIT defect): the auto-summary effect gate
+ * was `!phase.startsWith('summary')`, which also matched 'done' — setPhase('done') instantly
+ * re-armed summary, the Close button survived the commit, and a second tap (handleResultsClose
+ * had no self-guard) re-committed a DUPLICATE expiration + flag writes + log. The fix guards the
+ * effect with `phase === 'processing'` AND self-guards handleResultsClose on `phase !== 'summary'`;
+ * 'done' is now terminal and the double-tap single-commit contract is pinned below.
  */
 import { render, screen, fireEvent, cleanup, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -305,30 +305,34 @@ describe('ElementalAttunementModal — deactivation commit (handleResultsClose)'
         expect(screen.getByRole('button', { name: /Close/ })).toBeInTheDocument();
     });
 
-    it('FLAG: commit does NOT unmount the summary — phase "done" flips back to "summary", so a second Close re-arms a duplicate clock (pinned as current behavior)', async () => {
+    it('Close is EXACTLY-ONCE: the "done" phase never re-arms summary, and a double-tap commits ONE expiration, ONE flag pair, ONE log', async () => {
         const props = makeProps({ activeOverlay: { type: 'sphere' } });
         render(<ElementalAttunementModal {...props} />);
         fireEvent.click(screen.getByRole('button', { name: /^Fire/ }));
         const closeBtn = await screen.findByRole('button', { name: /Close/ });
 
         fireEvent.click(closeBtn);
+
+        // First tap commits the full payload exactly once.
         expect(arms).toHaveLength(1);
+        expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(2); // the exact flag pair
         expect(props.onClose).toHaveBeenCalledTimes(1);
 
-        // DEFECT (jsx:360-364,636): the auto-summary effect's `!phase.startsWith('summary')`
-        // guard is also true for 'done', so setPhase('done') instantly re-arms summary —
-        // the Close button SURVIVES the commit even though onClose fired.
-        expect(screen.getByRole('button', { name: /Close/ })).toBeInTheDocument();
+        // FIXED (was the pinned DEFECT — jsx auto-summary effect matched 'done' via
+        // `!phase.startsWith('summary')` and flipped back to 'summary', so the Close
+        // button SURVIVED the commit): 'done' is now TERMINAL — the gate is
+        // `phase === 'processing'`, so the results face and its Close button are GONE.
+        expect(screen.queryByText('Elemental Attunement (Fire) — Results')).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: /Close/ })).not.toBeInTheDocument();
 
-        // Consequence: handleResultsClose has no self-guard, so a tap on the RE-MOUNTED
-        // button (the stale ref detached when 'done' rendered null at jsx:774) commits
-        // AGAIN — duplicate expiration queue entry, duplicate flag writes, duplicate log.
-        fireEvent.click(screen.getByRole('button', { name: /Close/ }));
-        expect(arms).toHaveLength(2);
-        expect(arms[1].effects).toEqual(arms[0].effects); // fresh clone of the same clear-list
-        expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(4); // two exact pairs, not one
-        expect(props.onClose).toHaveBeenCalledTimes(2);
-        expect(logService.addEntry.mock.calls.filter(([, e]) => e.type === 'ability_use')).toHaveLength(2);
+        // Double-tap contract: the stale reference (detached when 'done' rendered null)
+        // commits NOTHING further — plus the handler self-guard (`phase !== 'summary'`)
+        // makes any re-entrant call inert. ONE expiration, ONE flag pair, ONE log, ONE onClose.
+        fireEvent.click(closeBtn);
+        expect(arms).toHaveLength(1);
+        expect(runtime.setRuntimeValue).toHaveBeenCalledTimes(2);
+        expect(props.onClose).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry.mock.calls.filter(([, e]) => e.type === 'ability_use')).toHaveLength(1);
     });
 
     it('unmounting mid-processing never commits deactivation — no flags, no armed clock', async () => {

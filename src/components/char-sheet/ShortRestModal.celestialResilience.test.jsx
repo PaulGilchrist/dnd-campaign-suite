@@ -226,7 +226,13 @@ describe('ShortRestModal - Celestial Resilience', () => {
     expect(setTempHpMock).not.toHaveBeenCalledWith('Ally2', 7, mockCampaignName);
     expect(setTempHpMock).not.toHaveBeenCalledWith('Thorin', 8, mockCampaignName);
 
-    expect(addEntry).toHaveBeenCalledTimes(1);
+    // The commit lands its short_rest row BEFORE the picker opens (celestial
+    // commit-drop fix), so the log carries exactly two rows: the short_rest commit
+    // plus the ability_use grant.
+    expect(addEntry).toHaveBeenCalledTimes(2);
+    expect(addEntry).toHaveBeenCalledWith(mockCampaignName, expect.objectContaining({
+      type: 'short_rest',
+    }));
     expect(addEntry).toHaveBeenCalledWith(mockCampaignName, expect.objectContaining({
       type: 'ability_use',
       characterName: 'Thorin',
@@ -257,33 +263,93 @@ describe('ShortRestModal - Celestial Resilience', () => {
     expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
   });
 
-  // 🐛 HONEST PIN of broken behavior (reported to orchestrator): handleComplete
-  // early-returns when the grant is truthy, and confirm/skip only dispatch the ally
-  // grant + onComplete — the commit block below the branch (currentHitPoints write,
-  // shortRestHitDice write, short_rest log) never runs. A Celestial Patron's staged
-  // hit-dice recovery is silently dropped. Flip this pin when the source is fixed.
-  it('picker branch commits the ally grant but drops the rest own commit: staged hit dice, HP write, dice write, and short_rest log all lost', async () => {
+  // ✅ FLIPPED from the commit-drop HONEST PIN (bug list: handleComplete's celestial
+  // branch early-returned BEFORE the commit block, silently dropping a Celestial
+  // Patron's staged recovery). The commit now lands BEFORE the branch: with the
+  // picker open every commit leg has landed — exact HP write from the staged die,
+  // dice consumption, and the short_rest log row. Only onComplete is deferred to the
+  // picker's settle handlers, whose behavior is unchanged.
+  it('picker branch commits the rest before opening the picker: staged dice, exact HP write, dice consumption, and short_rest log all land while the picker waits, then the settle grants the ally and completes once', async () => {
+    // currentHitPoints 30 (under the 45 max) so the staged-die write is exact, not
+    // clamped to max.
+    getRuntimeValueMock.mockImplementation((_name, key) => (key === 'currentHitPoints' ? 30 : null));
     const { onComplete } = renderModal();
     const { applyShortRest } = await import('../../services/rules/effects/restRules.js');
     const { addEntry } = await import('../../services/ui/logService.js');
 
-    // Stage one d8 (rolls 4 + CON 2) before completing.
+    // Stage one d8 (rolls 4 + CON 2 = 6 HP) before completing.
     fireEvent.click(screen.getByRole('button', { name: /Roll One/ }));
 
     await completeShortRest(applyShortRest, { celestialResilienceAllies: celestialGrant() });
+
+    // The picker opened ...
+    expect(screen.getByTestId('creature-selection-modal')).toBeInTheDocument();
+    // ... completion is still gated on the picker outcome ...
+    expect(onComplete).not.toHaveBeenCalled();
+
+    // ... yet the commit legs HAVE landed while the picker waits: exact HP write from
+    // the staged die (30 + 6, under the 45 max), dice consumption (5 → 4), and the
+    // short_rest row carrying the die detail, the HP transition, and the celestial
+    // restored-resource label.
+    expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'currentHitPoints', 36, mockCampaignName);
+    expect(setRuntimeValueMock).toHaveBeenCalledWith('Thorin', 'shortRestHitDice', 4, mockCampaignName);
+    const shortRestCall = vi.mocked(addEntry).mock.calls.find((c) => c[1]?.type === 'short_rest');
+    expect(shortRestCall).toBeDefined();
+    expect(shortRestCall[1].message).toContain('Thorin takes a short rest.');
+    expect(shortRestCall[1].message).toContain('Hit Dice: 1d8 (4→6) = 6 HP recovered');
+    expect(shortRestCall[1].message).toContain('Current HP: 30 → 36');
+    expect(shortRestCall[1].message).toContain('Celestial Resilience (temp HP)');
+
+    // The settle handlers keep their unchanged behavior: the ally grant flows exactly,
+    // the ability_use logs, the picker closes, and onComplete fires exactly once.
     fireEvent.click(screen.getByRole('checkbox', { name: 'Ally1' }));
     fireEvent.click(screen.getByRole('button', { name: /Grant Resilience/ }));
     await flush();
 
-    // The ally grant itself flows...
+    expect(setTempHpMock).toHaveBeenCalledTimes(1);
     expect(setTempHpMock).toHaveBeenCalledWith('Ally1', 7, mockCampaignName);
+    expect(addEntry).toHaveBeenCalledWith(mockCampaignName, expect.objectContaining({
+      type: 'ability_use',
+      abilityName: 'Celestial Resilience',
+      description: expect.stringMatching(/grants 7 temporary hit points to Ally1/),
+    }));
+    expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
     expect(onComplete).toHaveBeenCalledTimes(1);
+  });
 
-    // ...yet the no-grant path commit block never executes.
-    const writtenKeys = setRuntimeValueMock.mock.calls.map((c) => c[1]);
-    expect(writtenKeys).not.toContain('currentHitPoints');
-    expect(writtenKeys).not.toContain('shortRestHitDice');
-    const loggedTypes = vi.mocked(addEntry).mock.calls.map((c) => c[1]?.type);
-    expect(loggedTypes).not.toContain('short_rest');
+  // The restoration legs of the commit ride the same pre-picker landing. This lane
+  // gates on the grant payload's truthiness only (class/feature gating lives in
+  // restRules), so a Wizard fixture with a requested Arcane Recovery exercises the
+  // commit's restoration writes behind an open picker — the early-return shape used
+  // to drop the CLA-011 merged batch write AND the short_rest detail line too.
+  it('picker branch commits requested restorations before opening the picker: Arcane Recovery batch write + consumption stamp land while the picker waits', async () => {
+    // Slots start at 0 of 1 so the recovery budget (ceil(5/2) = 3 levels) is spendable.
+    getRuntimeValueMock.mockImplementation((_name, key) => (
+      key === 'spell_slots_level_1' || key === 'spell_slots_level_2' ? 0 : null
+    ));
+    renderModal({
+      class: { name: 'Wizard', major: { name: 'Celestial Patron' } },
+      automation: { passives: [{ type: 'resource_restoration', resourceKey: 'arcaneRecoveryLevels', name: 'Arcane Recovery' }] },
+      spellAbilities: { spell_slots_level_1: 1, spell_slots_level_2: 1 },
+    });
+    const { applyShortRest } = await import('../../services/rules/effects/restRules.js');
+    const { addEntry } = await import('../../services/ui/logService.js');
+
+    fireEvent.click(screen.getByRole('button', { name: /Recover Spell Slots/ }));
+
+    await completeShortRest(applyShortRest, { celestialResilienceAllies: celestialGrant() });
+
+    expect(screen.getByTestId('creature-selection-modal')).toBeInTheDocument();
+
+    // CLA-011 merged batch: recovered slots + the once-per-long-rest consumption
+    // stamp (arcaneRecoveryLevels 0) in ONE write — landed while the picker waits.
+    expect(setRuntimeBatchMock).toHaveBeenCalledTimes(1);
+    expect(setRuntimeBatchMock).toHaveBeenCalledWith('Thorin', {
+      spell_slots_level_1: 1,
+      spell_slots_level_2: 1,
+      arcaneRecoveryLevels: 0,
+    }, mockCampaignName);
+    const shortRestCall = vi.mocked(addEntry).mock.calls.find((c) => c[1]?.type === 'short_rest');
+    expect(shortRestCall[1].message).toContain('Arcane Recovery: recovered 1x level 1, 1x level 2 (3/3 levels)');
   });
 });

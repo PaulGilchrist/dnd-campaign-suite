@@ -186,6 +186,35 @@ describe('clearAllExpirationEffects — expiration queues', () => {
     expect(junkCalls.length).toBe(0);
   });
 
+  // NB-1 on the INCOMING lane (the zero-doomed guard added 2026-12-14 must
+  // not erode it): the drained face keeps the exact reload-merge rewrite —
+  // an entry armed on the foreign store MID-DISPATCH (a grant leg's nested
+  // addExpiration, surfaced here as a second read differing from the first)
+  // survives because the merge re-reads and drops only the swept identities.
+  it('incoming scan NB-1: a clock armed on the foreign store mid-dispatch survives the reload-merge rewrite', () => {
+    const doomedEntry = { target: 'Goblin', effects: [{ type: 'condition', condition: 'stunned' }], appliedRound: 1, until: 'combat' };
+    const lateArrival = { target: 'Goblin', effects: [{ type: 'condition', condition: 'blinded' }], appliedRound: 2, until: 'combat' };
+    let orcReads = 0;
+    getAllStoreKeys.mockReturnValue(['Orc']);
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (key === KEY && name === 'Orc') {
+        // Read 1 (:105 scan) sees only the doomed entry; the dispatch leg
+        // arms the late clock before the :129 reload-merge re-read.
+        orcReads++;
+        return orcReads === 1 ? [doomedEntry] : [doomedEntry, lateArrival];
+      }
+      if (key === KEY) return [];
+      return null;
+    });
+
+    clearAllExpirationEffects('Goblin', 'MyCampaign');
+
+    const orcCalls = writesTo('Orc', KEY);
+    expect(orcCalls.length).toBe(1);
+    expect(orcCalls[0][2]).toEqual([lateArrival]);
+    expect(orcCalls[0][2].includes(lateArrival)).toBe(true); // raw identity, not a JSON flatten
+  });
+
   it('leaves a store with non-array pendingExpirations untouched', () => {
     getAllStoreKeys.mockReturnValue(['Orc']);
     getRuntimeValue.mockImplementation((name, key) => {
@@ -607,8 +636,13 @@ describe('clearAllExpirationEffects — per-creature sweep-class ladder (owner l
 
     for (const seam of ['newCombat', 'shortRest', 'longRest']) {
       clearAllExpirationEffects('Goblin', 'MyCampaign', seam);
-      const writes = writesTo('Beholder', KEY);
-      expect(writes.at(-1)[2]).toEqual([b2]); // rewritten byte-identical, never drained
+      // MIGRATED 2026-12-14 for the zero-doomed byte-parity fix (write
+      // amplification): pre-fix this pinned a byte-identical FULL-QUEUE
+      // rewrite per seam — the redundant setRuntimeValue calls were masked
+      // at the wire only by the runtime's deep valuesEqual gate. Zero
+      // drained ⇒ the queue is unchanged by construction ⇒ ZERO writes:
+      // the unmarked clock survives by never being touched.
+      expect(writesTo('Beholder', KEY).length).toBe(0);
       expect(live.targetEffects).toEqual([teRow('te_in', null)]); // its te was never dispatched away
     }
     expect(writesTo('campaign', 'targetEffects').length).toBe(0);

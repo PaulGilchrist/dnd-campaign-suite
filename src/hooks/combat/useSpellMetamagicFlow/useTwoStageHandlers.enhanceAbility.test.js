@@ -5,8 +5,10 @@
 // campaignName, targetNames, ability}); the old positional call sent
 // targetNames/ability as undefined, the handler silently returned null and the
 // targetEffect was never stamped. Also owns: confirm target normalization (array |
-// {targetName} | bare string), the ability-guard park (guard runs BEFORE any
-// clear/write and is non-destructive), the confirm pay seam's CALL SHAPE
+// {targetName} | bare string) with the no-target guard (zero-write park — the
+// former [undefined] misfire paid the slot for nothing), the ability-guard park
+// (guard runs BEFORE any clear/write and is non-destructive), the confirm pay
+// seam's CALL SHAPE
 // (prepareSpellCast options, CLA-312 effective-level gate, slotConsumed stamp,
 // row→pay→apply ordering), the stage-internal PAID-skip refund, and popup
 // pass-through.
@@ -106,15 +108,16 @@ async function selectAndConfirm(result, ability, confirmResult) {
 // Confirm normalizes its modal result into targetNames and always calls
 // applyEnhanceAbilityEffect with ONE object argument — never positional args
 // (SP-039/CLA-113). toHaveBeenCalledWith asserts the FULL argument list, so a
-// positional regression fails on arity as well as shape. The last row pins the
-// no-target misfire honestly: `result?.targetName || result` wraps undefined into
-// [undefined] and the lane still pays + applies — the same no-target defect shape
-// as the filed Resistance bug (useTwoStageHandlers.js:78-79, targets=[[]]).
+// positional regression fails on arity as well as shape. The no-target face is
+// no longer a normalization case: it guards zero-write (dedicated test below).
+// The old `result?.targetName || result` wrap folded undefined into
+// [undefined] and the lane still paid + applied — the twin of the filed
+// Resistance defect (handleResistanceTypeSelect's [[ ]] wrap, since fixed by
+// selection normalization).
 const confirmCases = [
   { name: 'array confirm result', ability: 'CHA', confirmResult: [TARGET], targetNames: [TARGET] },
   { name: 'object confirm result', ability: 'STR', confirmResult: { targetName: 'HexWarlock' }, targetNames: ['HexWarlock'] },
   { name: 'bare-string confirm result', ability: 'DEX', confirmResult: 'HexWarlock', targetNames: ['HexWarlock'] },
-  { name: 'undefined confirm result (no-target misfire — [undefined] twin of the filed useTwoStageHandlers.js:78-79 defect)', ability: 'CON', confirmResult: undefined, targetNames: [undefined] },
 ]
 
 describe('handleEnhanceAbilityConfirm — single-object call shape into applyEnhanceAbilityEffect (SP-039/CLA-113)', () => {
@@ -177,6 +180,52 @@ describe('handleEnhanceAbilityConfirm — single-object call shape into applyEnh
     await selectAndConfirm(result, 'CHA', [TARGET])
     expect(applyEnhanceAbilityEffect).toHaveBeenCalledTimes(1)
     expect(result.current.enhanceAbilityStage).toBeNull()
+  })
+
+  it('a confirm with no target is guarded zero-write, parks at the target stage, and stays recoverable', async () => {
+    // EA no-target confirm misfire (twin of the filed Resistance [[]] defect):
+    // the old wrap folded undefined into [undefined] and the lane still logged
+    // the cast row, PAID the lv2 slot and applied the effect to a nameless
+    // target — a paid slot spent on nothing. The guard now returns before any
+    // clear/write, mirroring the ability park above. (Production reachability:
+    // the SecondaryTargetModal confirm CTA is disabled until a row is picked and
+    // handleConfirm guards !selected, and the only caller wraps the pick —
+    // [targetName] — so this face is defense-in-depth, not a user-reachable path.)
+    const { result, playerStats, pending } = renderEA()
+
+    await act(async () => {
+      result.current.handleEnhanceAbilityAbilitySelect('CON')
+    })
+    await act(async () => {
+      await result.current.handleEnhanceAbilityConfirm(undefined)
+    })
+
+    expect(applyEnhanceAbilityEffect).not.toHaveBeenCalled()
+    expect(addEntry).not.toHaveBeenCalled()
+    expect(prepareSpellCast).not.toHaveBeenCalled()
+    expect(rollbackSpellSlot).not.toHaveBeenCalled()
+    expect(pending.slotConsumed).toBeUndefined()
+    // Parked at 'target' with the ability retained: the guard returned before
+    // any clear (a nulled stage would let the arm effect re-arm to 'ability'
+    // while pending is still armed; a cleared pending would fail the recovery
+    // leg below on !pending).
+    expect(result.current.enhanceAbilityStage).toBe('target')
+    expect(result.current.enhanceAbilitySelectedAbility).toBe('CON')
+
+    // Non-destructive: a real pick completes once with the retained ability.
+    await act(async () => {
+      await result.current.handleEnhanceAbilityConfirm([TARGET])
+    })
+    expect(applyEnhanceAbilityEffect).toHaveBeenCalledTimes(1)
+    expect(applyEnhanceAbilityEffect).toHaveBeenCalledWith({
+      action: { name: 'Enhance Ability', spell: eaSpell, automation: { type: 'enhance_ability', range: 'Touch' } },
+      playerStats,
+      campaignName: CAMPAIGN,
+      targetNames: [TARGET],
+      ability: 'CON',
+    })
+    expect(result.current.enhanceAbilityStage).toBeNull()
+    expect(result.current.enhanceAbilitySelectedAbility).toBeNull()
   })
 
   it('skip on a PAID pending keeps the byte-identical lv2 refund — rollback-only, no cast row', () => {

@@ -1,10 +1,10 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-14
 // Generic temp_buff tracked-uses lane of buffHandler.handle: the
 // gateTrackedBuffUses / gateBuffUses / consumeBuffUse / resolveBuffUsesMax
 // contract (Psychic Veil once-per-long-rest gate, psionic-energy-die escape
-// hatch incl. both getPsionicEnergy sources, OFF-leg no-refund/no-log,
-// no-uses gate skip, all five resolveBuffUsesMax branches, stored-uses
-// decrement). This lane never reaches buffDurationToExpiry (that
+// hatch incl. both getPsionicEnergy sources, exhausted-refusal log row,
+// OFF-leg no-refund/no-log, no-uses gate skip, all five resolveBuffUsesMax
+// branches, stored-uses decrement). This lane never reaches buffDurationToExpiry (that
 // duration-clock helper is flight-lane only) — no clock pin here.
 // Adrenaline Rush's parallel uses lane (resolveAdrenalineUsesMax via the
 // bonus_action_dash delegate — a DIFFERENT resolver without the
@@ -149,10 +149,10 @@ describe('buffHandler.handle - Psychic Veil once-per-long-rest gate', () => {
     );
   });
 
-  // NOTE: the tracked-uses refusal popup path in gateBuffUses does NOT log
-  // to the campaign log, unlike the parallel no-uses long-rest refusal —
-  // reported as a source divergence; deliberately not pinned either way.
-  it('refuses re-activation at 0 uses with gate popup and no buff write', async () => {
+  // The tracked-uses refusal popup path in gateBuffUses logs a fleet refusal
+  // row (logFeatureRefusal → <feature-slug>_refused, reason no_uses_remaining)
+  // alongside the popup — every player-facing refusal leaves a log row.
+  it('refuses re-activation at 0 uses with gate popup, refusal log row, and no buff write', async () => {
     const ps = makeSoulknife();
     const action = makePsychicVeil();
     runtimeState.getRuntimeValue.mockImplementation((name, key) => {
@@ -169,6 +169,20 @@ describe('buffHandler.handle - Psychic Veil once-per-long-rest gate', () => {
     );
     expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+    // The refusal writes exactly ONE log row — the fleet refusal row, not an
+    // activation and not a psionic restore (the escape hatch is exhausted too).
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    expect(logService.addEntry).toHaveBeenCalledWith(
+      campaignName,
+      expect.objectContaining({
+        type: 'automation',
+        automationType: 'psychic_veil_refused',
+        reason: 'no_uses_remaining',
+        characterName: ps.name,
+        abilityName: 'Psychic Veil',
+        description: 'Psychic Veil refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+      }),
+    );
   });
 
   // Escape hatch: at 0 uses, resourceCost 'psionic_energy' pays one die and

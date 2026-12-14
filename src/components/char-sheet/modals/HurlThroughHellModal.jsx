@@ -306,8 +306,11 @@ function HurlThroughHellModal({ action, playerStats, campaignName, targetName, s
                     <div className="sp-header">
                         <i className="fa-solid fa-dragon"></i> {featureName}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: description }}>
-                    </div>
+                    {/* JSX text render — description carries no markup; the info
+                        screen's escape pattern (:246-252) is the anchor. Never
+                        dangerouslySetInnerHTML: targetName/saveType are
+                        GM-authored-data face (#1957). */}
+                    <div className="sp-body">{description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

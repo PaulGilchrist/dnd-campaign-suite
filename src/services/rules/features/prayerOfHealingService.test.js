@@ -270,13 +270,17 @@ describe('prayerOfHealingService (base, 2024 lane)', () => {
         expect(modSpell(LADDER_MOD).name).toBe(SPELL_2024.name);
     });
 
-    it('name gate: exact "Prayer of Healing" only — near-miss names return null before ANY downstream call', async () => {
+    // fix#349 family (#1385): the gate folds case on BOTH sides, so the reject
+    // rows are TRUE near-misses only — a different name, a missing name, or
+    // trailing whitespace (the fold is case-only, never a trim). The old honest
+    // case-drift row ('prayer of healing') flipped per the MHW playbook: every
+    // casing the dispatcher admits must LAND (admit table below).
+    it('name gate: case-folded exact match — true near-miss names return null before ANY downstream call', async () => {
         const nearMisses = [
             { name: 'Cure Wounds', level: 1 },
             { level: 1 },
             { name: '', level: 2 },
-            { name: 'prayer of healing', level: 2 },
-            { name: 'Prayer of Healing ', level: 2 },
+            { name: 'Prayer of Healing ', level: 2 }, // trailing space: the case-fold is not a trim
         ];
         for (const spell of nearMisses) {
             clearCalls();
@@ -287,6 +291,32 @@ describe('prayerOfHealingService (base, 2024 lane)', () => {
         expect(rollExpression).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
     });
+
+    // fix#349 family (#1385): handlePrayerOfHealing (triggerSpells.js:449-455)
+    // admits ANY casing (spell.name.toLowerCase() === 'prayer of healing') and
+    // forwards the RAW spell bytes; strict equality at the service gate then
+    // silently nulled the service while the dispatcher still reported
+    // { handled: true } — slot paid, heal lost. Every admitted casing must
+    // LAND the service, not silently null (the old honest reject row for the
+    // case-drifted name flipped here per the MHW playbook). Canonical +
+    // drifted casings pin the constant; the canonical face stays
+    // byte-identical to the main-path pins below.
+    it.each(['prayer of healing', 'PRAYER OF HEALING', 'Prayer of Healing'])(
+        'admitted casing %s reaches the engine and heals (folded gate parity with dispatcher)',
+        async (name) => {
+            const ctx = buildParty([['Cleric', 60], ['Ally1', 50]], 1);
+            getCombatContext.mockResolvedValue(ctx);
+            seedStore({ Ally1: 40 });
+            rollExpression.mockImplementation(seedDice([{ total: 8, rolls: [4, 4] }]));
+
+            const result = await triggerPrayerOfHealing(modSpell(LADDER_LOW, { name }), {}, CLERIC, CAMPAIGN_NAME, MAP_NAME);
+
+            expect(result).not.toBeNull();
+            expect(result.formula).toBe('2d8 + 3');
+            expect(result.totalHealed).toBe(8);
+            expect(applyHealingToTarget).toHaveBeenCalledWith(ctx, 'Ally1', 8, CAMPAIGN_NAME);
+            expect(rollExpression).toHaveBeenCalledTimes(1);
+        });
 
     it('returns null before combat when no heal expression resolves (:33/:38/:43)', async () => {
         const rows = [

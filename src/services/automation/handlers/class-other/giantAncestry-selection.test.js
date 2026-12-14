@@ -58,6 +58,7 @@ import {
     getGiantAncestryOptions,
 } from './giantAncestryHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { rollExpression } from '../../../dice/diceRoller.js';
 import { findLastAttack } from '../../common/damageRollback.js';
 import { makeAction, makePlayerStats } from './giantAncestry.test.setup.js';
 
@@ -92,18 +93,19 @@ describe('handle (selection routing)', () => {
     // Full routing table of handle()'s option.type switch: every stored selection
     // reaches its sub-handler popup. Entry routing only — trait behaviour is pinned
     // by the per-trait lanes.
-    // SEAM DEFECT PIN (2026-10-15): handle() passes `option` as the 4th arg, but
-    // dispatch's handleStormsThunder is (action, stats, campaign, _mapName, option) —
-    // option lands in the _mapName slot, so the storm popup name falls back to
-    // action.name. Pinned as-is; update this row when the arg-slot is fixed upstream.
+    // FIXED (2026-12-13): the old seam defect (handle() passed `option` as the 4th
+    // arg into handleStormsThunder's vestigial _mapName slot, so the storm popup
+    // name fell back to action.name) was fixed upstream by dropping _mapName from
+    // the dispatch signature — all six dispatch handlers now take (action, stats,
+    // campaign, option). Every row routes to its option-named popup.
     it.each([
         { selection: "Cloud's Jaunt", payloadType: 'automation_info' },
         { selection: "Fire's Burn", payloadType: 'damage' },
         { selection: "Frost's Chill", payloadType: 'damage' },
         { selection: "Hill's Tumble", payloadType: 'automation_info' },
         { selection: "Stone's Endurance", payloadType: 'automation_info' },
-        { selection: "Storm's Thunder", payloadType: 'damage', popupName: 'Giant Ancestry' },
-    ])('routes stored selection "$selection" to its sub-handler popup', async ({ selection, payloadType, popupName }) => {
+        { selection: "Storm's Thunder", payloadType: 'damage' },
+    ])('routes stored selection "$selection" to its sub-handler popup', async ({ selection, payloadType }) => {
         getRuntimeValue.mockImplementation((_name, key) =>
             key === 'giantAncestrySelection' ? selection : null);
         findLastAttack.mockResolvedValue(triggerFor(selection));
@@ -112,7 +114,27 @@ describe('handle (selection routing)', () => {
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe(payloadType);
-        expect(result.payload.name).toBe(popupName ?? selection);
+        expect(result.payload.name).toBe(selection);
+    });
+
+    // FIXED regression (2026-12-13): the Storm's Thunder press-path must roll the
+    // OPTION's damage formula (not the resource_pool automation's undefined one),
+    // spend under stormsThunderUses (not giantAncestryUses), and name the option.
+    // The per-trait lanes call the dispatch handler directly; only this test walks
+    // the real entry-point press-path end-to-end.
+    it('press-path fix: Storm\'s Thunder rolls the option formula, spends stormsThunderUses, and names the option', async () => {
+        getRuntimeValue.mockImplementation((_name, key) =>
+            key === 'giantAncestrySelection' ? "Storm's Thunder" : null);
+        findLastAttack.mockResolvedValue(triggerFor("Storm's Thunder"));
+
+        const result = await handle(makeAction(), makePlayerStats(), 'campaign', 'map');
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.type).toBe('damage');
+        expect(result.payload.name).toBe("Storm's Thunder");
+        expect(result.payload.formula).toBe('1d8');
+        expect(rollExpression).toHaveBeenCalledWith('1d8');
+        expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'stormsThunderUses', 2, 'campaign');
     });
 
     it('returns info popup when stored selection is unknown', async () => {

@@ -6,9 +6,9 @@
 // the FINAL verdict into the graze guard's EXACT predicate — the real guard
 // (attackPostProcessing.js:60) reads finalHit/finalAutoMiss from `state` and
 // grazeDamage from `context`, not the top-level hit/isAutoMiss args; a
-// homing-converted hit or veer-decline auto-miss disarms it. Also uniquely
-// owned here: homing popup flag normalization (homingStrikesUsed === true /
-// homingStrikesBonus || 0 — the only family file pinning it), the
+// homing-converted hit, veer-decline hit, or auto-miss verdict disarms it.
+// Also uniquely owned here: homing popup flag normalization (homingStrikesUsed
+// === true / homingStrikesBonus || 0 — the only family file pinning it), the
 // save-prompt popup skip (player target + saveDc), and BI-offense threading
 // through the ATTACK hook (popup-data sibling covers the damage hook only).
 // Real graze consumption lives in the graze sibling; blocker aborts are owned
@@ -216,10 +216,12 @@ describe('createLogAndShow — veer→homing→graze seam wiring', () => {
             expect: { hit: false, isAutoMiss: false },
         },
         {
-            label: 'a veer-decline auto-miss (keeps graze suppressed)',
-            // Declined veer leaves hit:false + isAutoMiss:true (asserted live
-            // in the living-legend-veer sibling) — the auto-miss half must
-            // reach the guard's finalAutoMiss read.
+            label: 'an auto-miss verdict (keeps graze suppressed)',
+            // Auto-miss family (e.g. a failed Unbreakable Majesty save sets
+            // hit:false + isAutoMiss:true) — the auto-miss half must reach
+            // the guard's finalAutoMiss read. A DECLINED veer is no longer
+            // this shape: post-fix it leaves the landed hit (hit:true,
+            // pinned live by the living-legend-veer sibling).
             verdict: { hit: false, isAutoMiss: true },
             expect: { hit: false, isAutoMiss: true },
         },

@@ -556,7 +556,7 @@ describe('useAttackDamageResolution - class features', () => {
             await resolveAttackDamage(makeAttack());
             await tick();
 
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestRogue', "_Stalker's_Flurry_usedRound", 1, 'test-campaign');
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestRogue', "_Stalker's_Flurry_usedRound", { round: 1, activeCreature: 'TestRogue' }, 'test-campaign');
             expect(setRuntimeValue.mock.calls.filter((c) => c[1] === 'pendingSuddenStrike' && c[2] === true)).toHaveLength(1);
             // the other lane stays closed: no Fear condition write
             expect(callsForKey('activeConditions')).toHaveLength(0);
@@ -569,6 +569,65 @@ describe('useAttackDamageResolution - class features', () => {
                 modifier: 5,
                 context: expect.any(Object),
             });
+        });
+
+        // fixpass#42: the lane's latch migrated from a bare-number write to the
+        // canonical markOncePerTurn object stamp. This seam runs the REAL
+        // checkOncePerTurnWithSkip, so the object faces are pinned here:
+        // same-round used-stamp blocks (hit still lands), the skip-flag stamp
+        // blocks with its own copy, and a stale-round stamp re-arms and
+        // re-stamps at the new round.
+        it('object-stamp latch faces: same-round used blocks, skip flag blocks, stale round re-arms and re-stamps', async () => {
+            const usedMock = (_name, key) => {
+                if (key === 'resumeRef') return {};
+                if (key === "_Stalker's_Flurry_option") return 'Sudden Strike';
+                if (key === "_Stalker's_Flurry_usedRound") return { round: 1, activeCreature: 'TestRogue' };
+                return null;
+            };
+            getRuntimeValue.mockImplementation(usedMock);
+
+            const { resolveAttackDamage } = UseAttackDamageResolution({ playerStats: makeStalkersFlurryStats() });
+            // housekeeping clears pendingSuddenStrike on every run — count only
+            // the ARM (true) writes, same filter as the resolved-lane pin above.
+            const armedTrue = () => setRuntimeValue.mock.calls.filter((c) => c[1] === 'pendingSuddenStrike' && c[2] === true);
+
+            // Phase 1 — same-round used-stamp: the gate refuses the rider, the
+            // hit still lands, and nothing rewrites the latch.
+            await resolveAttackDamage(makeAttack());
+            await tick();
+            expect(callsForKey("_Stalker's_Flurry_usedRound")).toHaveLength(0);
+            expect(armedTrue()).toHaveLength(0);
+            expect(mockRollDamage).toHaveBeenCalledTimes(1);
+
+            // Phase 2 — skip-flag stamp (the decline face): blocks with its own copy.
+            getRuntimeValue.mockImplementation((_name, key) => {
+                if (key === 'resumeRef') return {};
+                if (key === "_Stalker's_Flurry_option") return 'Sudden Strike';
+                if (key === "_Stalker's_Flurry_skippedRound") return { round: 1, activeCreature: 'TestRogue' };
+                return null;
+            });
+            await resolveAttackDamage(makeAttack());
+            await tick();
+            expect(callsForKey("_Stalker's_Flurry_usedRound")).toHaveLength(0);
+            expect(armedTrue()).toHaveLength(0);
+            expect(mockRollDamage).toHaveBeenCalledTimes(2);
+
+            // Phase 3 — stale round: the object face re-arms (currentRound >
+            // stamp), the resolved lane runs, and the canonical stamper rewrites
+            // the object at the new round.
+            getRuntimeValue.mockImplementation(usedMock);
+            getCombatContext.mockResolvedValue({
+                round: 2,
+                creatures: [
+                    { name: 'TestRogue', type: 'player' },
+                    { name: 'Bugbear', type: 'npc' },
+                ],
+            });
+            await resolveAttackDamage(makeAttack());
+            await tick();
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestRogue', "_Stalker's_Flurry_usedRound", { round: 2, activeCreature: 'TestRogue' }, 'test-campaign');
+            expect(armedTrue()).toHaveLength(1);
+            expect(mockRollDamage).toHaveBeenCalledTimes(3);
         });
 
         it('opens the attackRider chooser and pauses BEFORE damage when no option is saved', async () => {

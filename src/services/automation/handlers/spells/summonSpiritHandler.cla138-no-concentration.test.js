@@ -295,8 +295,8 @@ describe('CLA-138 summonSpirit honors runtime no-Concentration choice', () => {
         // The loud seam: an unparseable, NON-instantaneous duration on the no-Conc
         // lane must console.error the refusal verdict and clock NOTHING (the
         // deleted `|| 10` must not resurrect) while the summon itself still
-        // commits. The SILENT :355 concentration-path counterpart stays unpinned
-        // by main's policy — this is a different seam.
+        // commits. The :355-era SILENT concentration-path counterpart is now a
+        // LOUD refusal pinned in main — this is a different seam.
         const action = summonFeyAction(
             { concentration: false, duration: 'Until dispelled', _noConcentrationChoice: true },
             { freeCastUsed: true }

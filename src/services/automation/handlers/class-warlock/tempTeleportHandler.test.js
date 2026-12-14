@@ -451,6 +451,10 @@ describe('tempTeleportHandler', () => {
             }
         });
 
+        // The default applyTeleportTokenMove mock reports moved:false, so the
+        // exact-one-call pin here ALSO guards the moved:false no-double-row
+        // exemption: these three effects log their own cast row and must NOT
+        // additionally write the plain leg's teleport_no_token_move row.
         it.each([
             ['shadow_step', { effect: 'shadow_step_teleport' }, undefined,
                 `${PLAYER_NAME} used Shadow of Moil to teleport 60 ft. Gains Advantage on next attack roll.`],
@@ -629,14 +633,48 @@ describe('tempTeleportHandler', () => {
             });
         });
 
-        it('seam OFF leaves the legacy prose byte-identical and fires no token log', async () => {
+        it('seam OFF leaves the legacy prose byte-identical and logs one no-move cast row', async () => {
             applyTeleportTokenMove.mockResolvedValue({ moved: false, reason: 'no-target-selected' });
             const result = await confirmTeleport(makeAction(), makePlayerStats(), CAMPAIGN_NAME, false);
 
             expect(result.payload.description).toBe(
                 'Shadow of Moil: Teleported 60 ft to an unoccupied space you can see.'
             );
-            expect(addEntry).not.toHaveBeenCalled();
+            // Every-automation-logs regression (run2#1795): the moved:false
+            // face must still leave a campaign log trace — exactly one row,
+            // never a second token-move row.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
+                type: 'automation',
+                characterName: PLAYER_NAME,
+                automationType: 'teleport_no_token_move',
+                name: 'Shadow of Moil',
+                description: 'Shadow of Moil: teleport resolved without token movement (no-target-selected).',
+                timestamp: FROZEN_NOW,
+            });
+        });
+
+        it('moved:false with a consumed slot still logs the cast row and the slot write is unchanged', async () => {
+            applyTeleportTokenMove.mockResolvedValue({ moved: false, reason: 'token-moving-off' });
+            getRuntimeValue.mockImplementation((_name, key) =>
+                key === 'spell_slots_level_3' ? 2 : null
+            );
+            const stats = makePlayerStats({ spellAbilities: { spell_slots_level_3: 3 } });
+
+            await confirmTeleport(makeAction(), stats, CAMPAIGN_NAME, false, 3);
+
+            expect(writesFor('spell_slots_level_3')).toEqual([
+                [PLAYER_NAME, 'spell_slots_level_3', 1, CAMPAIGN_NAME],
+            ]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
+                type: 'automation',
+                characterName: PLAYER_NAME,
+                automationType: 'teleport_no_token_move',
+                name: 'Shadow of Moil',
+                description: 'Shadow of Moil: teleport resolved without token movement (token-moving-off).',
+                timestamp: FROZEN_NOW,
+            });
         });
 
         it('seam ON appends rounded coordinates to the prose and logs a full-shape token-move row', async () => {

@@ -8,9 +8,9 @@
  * triggering hit's damage waits at the resume seam), resolved-option lanes
  * (Mass Fear call bytes incl. the secondary-target effectTarget byte-swap;
  * Sudden Strike pendingSuddenStrike arm + pendingSuddenStrikeTarget verbatim),
- * exact sideEffects write sequence (latch stamp + clearSkipFlag + five null
- * clears), round fallback to 1 when the second context read is empty, and the
- * armed/unarmed oncePerTurn pair (#903/#936).
+ * exact sideEffects write sequence (canonical markOncePerTurn delegation +
+ * clearSkipFlag + five null clears), armed/unarmed oncePerTurn pair (#903/#936),
+ * and the real-helper object-stamp round-trip (fixpass#42).
  *
  * Lane map (cited, not re-pinned here):
  *  - Pipeline wiring of stalkersFlurryPostDamage (idx 19, damage:applied→
@@ -39,7 +39,12 @@
  * gate-arg pins + zero-store-read reach proof (#1035/#1026); sudden-strike
  * folded a secondary-target arm/no-arm pair; added contract+condition table,
  * rider-shape filter table, target-gate table, bogus-choice latch honesty
- * (#950), round-fallback WATCH, and the unarmed gate pair.
+ * (#950), and the unarmed gate pair.
+ * fixpass#42 (census blocker): the sideEffects bare-number latch write migrated
+ * to the canonical markOncePerTurn object stamp — ARMED_SIDE_BYTES is now the
+ * five null clears, the stamp is pinned as the delegation call, and the retired
+ * round-fallback watch (the lane's own second context read) is replaced by the
+ * write-side unarmed face + a real-helper round-trip on this lane's key.
  * All 4 mocked modules are imported by stalkersFlurry.js — verified, no dead
  * mocks (#1049).
  */
@@ -60,6 +65,7 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
 vi.mock('../../../automation/common/oncePerTurn.js', () => ({
   checkOncePerTurnWithSkip: vi.fn(),
   clearSkipFlag: vi.fn(),
+  markOncePerTurn: vi.fn(),
 }));
 
 vi.mock('../../../automation/handlers/combat/massFearHandler.js', () => ({
@@ -71,7 +77,7 @@ vi.mock('../../../automation/handlers/combat/massFearHandler.js', () => ({
 import { stalkersFlurry } from './stalkersFlurry.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
-import { checkOncePerTurnWithSkip, clearSkipFlag } from '../../../automation/common/oncePerTurn.js';
+import { checkOncePerTurnWithSkip, clearSkipFlag, markOncePerTurn } from '../../../automation/common/oncePerTurn.js';
 import { resolveMassFear } from '../../../automation/handlers/combat/massFearHandler.js';
 
 // ── Fixtures ─────────────────────────────────────────────────────
@@ -101,15 +107,19 @@ const KEY_USED = "_Stalker's_Flurry_usedRound";
 const KEY_SKIP = "_Stalker's_Flurry_skippedRound";
 const KEY_OPT = "_Stalker's_Flurry_option";
 
-// Full armed sideEffects write sequence (latch + option/target nulls).
+// Full armed sideEffects write sequence (the five null clears; the latch stamp
+// is delegated to markOncePerTurn — pinned separately as the canonical object).
 const ARMED_SIDE_BYTES = [
-  ['FeyRanger', KEY_USED, 2, CAMPAIGN],
   ['FeyRanger', KEY_OPT, null, CAMPAIGN],
   ['FeyRanger', 'stalkersFlurryChosenTarget', null, CAMPAIGN],
   ['FeyRanger', 'stalkersFlurrySecondaryTargets', null, CAMPAIGN],
   ['FeyRanger', 'stalkersFlurryPrimaryTarget', null, CAMPAIGN],
   ['FeyRanger', 'stalkersFlurryOptions', null, CAMPAIGN],
 ];
+
+// The canonical object stamp markOncePerTurn writes (fixpass#42: the lane's
+// former bare-number write migrated to the family's markOncePerTurn contract).
+const LATCH_STAMP_ARGS = ["Stalker's Flurry", KEY_USED];
 
 function makeCtx(passives = [SF]) {
   return {
@@ -274,9 +284,13 @@ describe('resolved option lanes', () => {
 
     await result.sideEffects();
 
-    expect(getCombatContext.mock.calls).toEqual([[CAMPAIGN], [CAMPAIGN]]);
+    // The lane's own context reads stop at the entry read — the sideEffects
+    // round read moved inside markOncePerTurn (canonical writer, mocked here).
+    expect(getCombatContext.mock.calls).toEqual([[CAMPAIGN]]);
     expect(clearSkipFlag).toHaveBeenCalledWith(KEY_SKIP, ctx.playerStats, CAMPAIGN);
-    // FT-082: latch stamped to the HOLDER name, not the cs.activeCreatureName mirror.
+    // FT-082: the latch is delegated to the canonical stamper with the HOLDER's
+    // stats — never the cs.activeCreatureName mirror, never a bare-number write.
+    expect(markOncePerTurn).toHaveBeenCalledWith(...LATCH_STAMP_ARGS, ctx.playerStats, CAMPAIGN);
     expect(setRuntimeValue.mock.calls).toEqual(ARMED_SIDE_BYTES);
   });
 
@@ -305,6 +319,7 @@ describe('resolved option lanes', () => {
     await result.sideEffects();
 
     expect(setRuntimeValue.mock.calls).toEqual([...preBytes, ...ARMED_SIDE_BYTES]);
+    expect(markOncePerTurn).toHaveBeenCalledWith(...LATCH_STAMP_ARGS, ctx.playerStats, CAMPAIGN);
     expect(clearSkipFlag).toHaveBeenCalledWith(KEY_SKIP, ctx.playerStats, CAMPAIGN);
   });
 
@@ -319,21 +334,63 @@ describe('resolved option lanes', () => {
 
     await result.sideEffects();
 
+    // honest latch: the bogus choice still consumes the once-per-turn slot —
+    // via the canonical stamper, same as every resolved lane.
+    expect(markOncePerTurn).toHaveBeenCalledWith(...LATCH_STAMP_ARGS, ctx.playerStats, CAMPAIGN);
     expect(setRuntimeValue.mock.calls).toEqual(ARMED_SIDE_BYTES);
     expect(clearSkipFlag).toHaveBeenCalledWith(KEY_SKIP, ctx.playerStats, CAMPAIGN);
   });
 
-  it('missing combat context on the latch read → round falls back to 1, still stamped to the holder', async () => {
-    getCombatContext.mockResolvedValueOnce(CS).mockResolvedValueOnce(null);
+  it('oncePerTurn:false never stamps the latch — markOncePerTurn skipped, the five null clears still run', async () => {
     stubStore({ [`FeyRanger.${KEY_OPT}`]: 'Mass Fear' });
-    const ctx = makeCtx();
+    const ctx = makeCtx([{ ...SF, oncePerTurn: false }]);
 
     const result = await stalkersFlurry.handler(ctx, PREV);
     await result.sideEffects();
 
-    expect(setRuntimeValue.mock.calls).toEqual([
-      ['FeyRanger', KEY_USED, 1, CAMPAIGN],
-      ...ARMED_SIDE_BYTES.slice(1),
-    ]);
+    expect(markOncePerTurn).not.toHaveBeenCalled();
+    expect(setRuntimeValue.mock.calls).toEqual(ARMED_SIDE_BYTES);
+  });
+});
+
+// fixpass#42 census blocker: this lane used to write a BARE NUMBER to the
+// usedRound key, keeping oncePerTurn.js's legacy numeric read branches live.
+// The writer now delegates to markOncePerTurn — the faces below run the REAL
+// helper functions (importActual past the file mock) against a stub store on
+// this lane's own key/holder, proving the object stamp the lane writes is the
+// object stamp the lane's gate consumes: same-round block, next-round re-arm,
+// and the skip face. (Helper-internal bytes stay owned by oncePerTurn.test.js.)
+describe('canonical object-stamp round-trip (real oncePerTurn helpers)', () => {
+  it('markOncePerTurn stamp blocks the same round, re-arms the next round, and the skip face blocks then clears', async () => {
+    const real = await vi.importActual('../../../automation/common/oncePerTurn.js');
+    const store = {};
+    getRuntimeValue.mockImplementation((character, key) => store[`${character}.${key}`] ?? null);
+    setRuntimeValue.mockImplementation((character, key, value) => { store[`${character}.${key}`] = value; });
+    getCombatContext.mockResolvedValue({ round: 3 });
+
+    const gate = () => real.checkOncePerTurnWithSkip(SF.name, KEY_USED, KEY_SKIP, STATS, CAMPAIGN);
+
+    // First use in the round: gate clear, then the canonical stamp lands as
+    // the { round, activeCreature } object — holder-scoped off its own store.
+    expect(await gate()).toBeNull();
+    await real.markOncePerTurn(SF.name, KEY_USED, STATS, CAMPAIGN);
+    expect(store[`FeyRanger.${KEY_USED}`]).toEqual({ round: 3, activeCreature: 'FeyRanger' });
+
+    // Same round: the object face blocks a second trigger.
+    const blocked = await gate();
+    expect(blocked.payload.description).toBe(`${SF.name} can only be used once per turn.`);
+
+    // Next round: re-arms — forward-progressing rounds are the equivalence the
+    // numeric→object migration relies on (rounds never run backwards).
+    getCombatContext.mockResolvedValue({ round: 4 });
+    expect(await gate()).toBeNull();
+
+    // Skip face (the lane's decline flag): object stamp blocks the same round;
+    // clearSkipFlag — which the lane's sideEffects call — re-opens it.
+    await real.setSkipFlag(KEY_SKIP, STATS, CAMPAIGN);
+    const skipBlocked = await gate();
+    expect(skipBlocked.payload.description).toBe(`${SF.name} was not used this turn.`);
+    await real.clearSkipFlag(KEY_SKIP, STATS, CAMPAIGN);
+    expect(await gate()).toBeNull();
   });
 });

@@ -1,6 +1,7 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-14
 // Deterministic contract suite for radianceOfDawnHandler: Channel Divinity charge
 // gate (zero-spend census), full-shape modal payload, level-resolved damage,
+// ruleset-dependent dcSuccess (5e 'half' vs 2024 'none' success damage),
 // ordered NPC save/damage/log commit censuses, player save-prompt registry + SSE
 // POST bodies, persistence, and popup HTML. Dice, damage application, storage, and
 // network are mocked; the real pure helpers (buildSaveDc, computeDamageAfterSave,
@@ -74,11 +75,14 @@ import storage from '../../../ui/storage.js';
 const campaignName = 'TestCampaign';
 const FROZEN_NOW = 1700000000000;
 
+// Default face is 5e (rules: '5e' — the rulesFactory default for a missing
+// rules field); the 2024-face dcSuccess pin overrides to rules: '2024'.
 function makePlayerStats(overrides = {}) {
   return {
     name: 'TestCleric',
     level: 5,
     proficiency: 3,
+    rules: '5e',
     abilities: [
       { name: 'Wisdom', bonus: 2 },
       { name: 'Constitution', bonus: 2 },
@@ -91,7 +95,7 @@ function makePlayerStats(overrides = {}) {
 // Fixture mirrors the real 2024 classes.json Radiance row: type radiance_of_dawn,
 // emanation_30ft, saveDc 'ability'/saveAbility 'WIS', "2d10 + cleric level" scaled
 // up to 6d10 here. The 5e row omits saveDc/saveAbility entirely (see the
-// pinned-divergence test in the confirm suite).
+// seam-parity test in the confirm suite).
 function makeAction(automation = {}) {
   return {
     name: 'Radiance of the Dawn',
@@ -317,8 +321,8 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
 
     // "cleric level" resolved to 5, whitespace stripped; rolled exactly once.
     expect(diceRoller.rollExpression.mock.calls).toEqual([['6d10+5']]);
-    // Ordered per-target damage commits (real computeDamageAfterSave: failed
-    // save + dcSuccess 'none' → full raw damage).
+    // Ordered per-target damage commits (real computeDamageAfterSave: a FAILED
+    // save pays full raw damage regardless of the 5e 'half' token).
     expect(applyDamage.applyDamageToTarget.mock.calls.map(([, name, dmg]) => [name, dmg])).toEqual([
       ['Goblin', 20],
       ['Orc', 20],
@@ -340,7 +344,7 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
         targetName: 'Goblin',
         saveType: 'CON',
         saveDc: 13,
-        dcSuccess: 'none',
+        dcSuccess: 'half',
         saveResult: 'failure',
         saveRoll: 1,
         saveBonus: 0,
@@ -378,19 +382,23 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
     });
   });
 
-  it('applies zero damage on a successful NPC save and never breaks invisibility', async () => {
+  it('2024 face: applies zero damage on a successful NPC save (the 2024 disk row carries no half clause) and never breaks invisibility', async () => {
     Math.random.mockReturnValue(0.99); // raw 20 beats DC 13
     seedSummary([makeCreature('Goblin', 'npc', { saveBonuses: { con: 5 } })]);
 
-    const result = await confirmRadianceOfDawn(makeAction(), makePlayerStats(), campaignName, ['Goblin']);
+    const result = await confirmRadianceOfDawn(makeAction(), makePlayerStats({ rules: '2024' }), campaignName, ['Goblin']);
 
-    // Real computeDamageAfterSave(raw, success, 'none') → 0.
+    // 2024 disk row omits the half clause → dcSuccess 'none'; real
+    // computeDamageAfterSave(raw, success, 'none') → 0.
     expect(applyDamage.applyDamageToTarget.mock.calls).toEqual([
       [expect.any(Object), 'Goblin', 0, ['Radiant'], {
         campaignName, characters: expect.any(Array), ignoreResistance: false,
         attackerName: 'TestCleric', suppressHpLog: true,
       }],
     ]);
+    expect(logService.addEntry.mock.calls[0][1]).toMatchObject({
+      rollType: 'save-damage', dcSuccess: 'none', saveResult: 'success', finalDamage: 0,
+    });
     expect(invisibilityService.endInvisibilityOnHostileAction.mock.calls).toEqual([]);
     expect(result.payload.results).toEqual([
       { targetName: 'Goblin', success: true, roll: 20, total: 25, saveBonus: 5, damage: 0, newHp: 30 },
@@ -418,21 +426,34 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
     expect(diceRoller.rollExpression.mock.calls).toEqual([['2d10+1']]);
   });
 
-  it('pinned divergence: confirm builds the DC from raw auto, so a missing saveDc falls to 10 (buildSaveDc error path), not handle\'s ability DC', async () => {
-    // handle() coerces `auto.saveDc || 'ability'` before buildSaveDc, but confirm
-    // passes auto raw — and the real 5e classes.json Radiance row carries NEITHER
-    // saveDc NOR saveAbility (only the 2024 row does), so with 5e data the modal
-    // announces an ability DC while saves resolve vs the error-path 10. Fixing the
-    // source must update this pin.
+  it('seam parity: a disk-shaped row lacking saveDc resolves the SAME ability DC on modal-announce and save-resolution (the 5e classes.json shape)', async () => {
+    // The real 5e classes.json Radiance row carries NEITHER saveDc NOR
+    // saveAbility (only the 2024 row does). Both seams must feed buildSaveDc
+    // the same coerced input: a missing saveDc becomes the ability DC (CON via
+    // buildSaveDc's default) — never the error-path 10 on one seam while the
+    // other announces the ability DC.
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    Math.random.mockReturnValue(0.55); // raw 12 + 0 ≥ DC 10 → success
+    useRuntimeState.getRuntimeValue.mockReturnValue(2);
     seedSummary([makeCreature('Goblin')]);
+    // Asymmetric scores make the DC discriminating: 9 (8 + CON −2 + prof 3) is
+    // only reachable via the coerced ability path; the raw error-path 10 and a
+    // WIS-based 13 both fail this pin.
+    const stats = makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: 2 }, { name: 'Constitution', bonus: -2 }] });
+    const action = makeAction({ saveDc: undefined, saveAbility: undefined });
 
-    const result = await confirmRadianceOfDawn(makeAction({ saveDc: undefined, saveAbility: undefined }), makePlayerStats(), campaignName, ['Goblin']);
+    const modal = await handle(action, stats, campaignName, null);
+    expect(modal.payload.saveDc).toBe(9);
 
-    expect(result.payload.results[0]).toMatchObject({ success: true, roll: 12, total: 12 });
-    expect(result.payload.description).toContain('vs DC 10');
-    expect(consoleSpy).toHaveBeenCalledWith(expect.stringContaining('no saveDc defined'));
+    // Raw roll 9 + 0 ≥ DC 9 → success; the 5e face's dcSuccess 'half' (5e disk
+    // row: "half as much damage on a successful one") → floor(20/2) = 10. Under
+    // the old divergence the same roll FAILED vs the error-path DC 10.
+    Math.random.mockReturnValue(0.42); // floor(0.42*20)+1 = 9
+
+    const result = await confirmRadianceOfDawn(action, stats, campaignName, ['Goblin']);
+
+    expect(result.payload.results[0]).toMatchObject({ success: true, roll: 9, total: 9, saveBonus: 0, damage: 10, newHp: 20 });
+    expect(result.payload.description).toContain('(9+0=9 vs DC 9)');
+    expect(consoleSpy).not.toHaveBeenCalledWith(expect.stringContaining('no saveDc defined'));
   });
 
   it('registers the save prompt, POSTs the SSE body, and logs save-prompt rows per player target', async () => {
@@ -449,7 +470,7 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
         rawDamage: 20,
         saveDc: 13,
         saveType: 'CON',
-        dcSuccess: 'none',
+        dcSuccess: 'half',
         damageType: 'Radiant',
         attackerName: 'TestCleric',
         name: 'Radiance of the Dawn',
@@ -471,7 +492,7 @@ describe('radianceOfDawnHandler.confirmRadianceOfDawn', () => {
               targetName,
               saveType: 'CON',
               saveDc: 13,
-              dcSuccess: 'none',
+              dcSuccess: 'half',
               damageFormula: '6d10 + cleric level',
               damageType: 'Radiant',
               sourceName: 'Radiance of the Dawn',

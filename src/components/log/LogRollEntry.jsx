@@ -97,6 +97,18 @@ function RollModeBadges({ entry }) {
   );
 }
 
+// CLA-321 Soulstitch: producers stamp 'soulstitch_auto_success' (saveResultLabel,
+// SaveAttackAoeModal.jsx) on saves the protection resolves in the target's favor —
+// a real success, so the badge renders the SUCCESS face, never FAILURE. The auto
+// origin is carried by the '(Soulstitch)' row name and the null saveRoll (which
+// omits the dice annotation); the lastAttack lane collapses the same fact to plain
+// 'success' (handleNpcSaveDamage.js buildSaveLastAttackEntry).
+const SAVE_SUCCESS_RESULTS = ['success', 'soulstitch_auto_success'];
+
+function isSaveSuccess(saveResult) {
+  return SAVE_SUCCESS_RESULTS.includes(saveResult);
+}
+
 function SaveResultBadge({ success, roll, bonus }) {
   return (
     <span className={`log-save-result ${success ? 'log-condition-success' : 'log-condition-failure'}`}>
@@ -120,10 +132,7 @@ function SaveInfoBadge({ entry }) {
 
 function SaveOutcomeBadge({ entry }) {
   if (entry.saveResult) {
-    return <SaveResultBadge success={entry.saveResult === 'success'} roll={entry.saveRoll} bonus={entry.saveBonus} />;
-  }
-  if (entry.saveSuccess != null) {
-    return <SaveResultBadge success={!!entry.saveSuccess} />;
+    return <SaveResultBadge success={isSaveSuccess(entry.saveResult)} roll={entry.saveRoll} bonus={entry.saveBonus} />;
   }
   return null;
 }
@@ -144,11 +153,10 @@ function RollSaveBadges({ entry }) {
   const isSaveDamage = entry.rollType === 'save-damage';
   const isAoeDamage = entry.rollType === 'aoe-damage';
   const showsOutcome = (isSave || isSaveDamage) && !!entry.saveResult;
-  const showsLegacyOutcome = isSaveDamage && !entry.saveResult && entry.saveSuccess != null;
   return (
     <>
       {(isSave || isSaveDamage || isAoeDamage) && <SaveInfoBadge entry={entry} />}
-      {(showsOutcome || showsLegacyOutcome) && <SaveOutcomeBadge entry={entry} />}
+      {showsOutcome && <SaveOutcomeBadge entry={entry} />}
       <SaveTargetBadge entry={entry} />
     </>
   );
@@ -253,7 +261,7 @@ function RollSecondaryDamage({ entry }) {
       <span className="log-total"><b>{entry.secondaryTotal}</b></span>
       {entry.secondaryDamageType && <span className="log-damage-type">{entry.secondaryDamageType}</span>}
       {entry.secondarySaveResult && (
-        <SaveResultBadge success={entry.secondarySaveResult === 'success'} roll={entry.secondarySaveRoll} bonus={entry.secondarySaveBonus} />
+        <SaveResultBadge success={isSaveSuccess(entry.secondarySaveResult)} roll={entry.secondarySaveRoll} bonus={entry.secondarySaveBonus} />
       )}
     </div>
   );

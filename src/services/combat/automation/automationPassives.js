@@ -159,7 +159,6 @@ function fortifiedHealthLatchBlocks(statsName, campaignName) {
     const stored = getRuntimeValue(statsName, '_fortifiedHealth_usedRound');
     if (!stored) return false;
     const currentRound = getCombatSummary(campaignName)?.round || 1;
-    if (typeof stored === 'number') return stored === currentRound;
     return !(currentRound > stored?.round);
 }
 

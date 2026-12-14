@@ -9,7 +9,9 @@
  *    modal, no game-state writes); truthy payload opens the Celestial
  *    Resilience modal with the FULL prop set (prose interpolated from the
  *    grant's own maxTargets/tempHp data, fix#164) and defers everything
- *    else. Also pins in-flight double-click behavior (no latch).
+ *    else. Also pins the in-flight double-click latch (run2#1976): a second
+ *    click while a rest is in flight — or while the celestial picker defers
+ *    the settle — is inert, and the button re-arms once the flow settles.
  *  - LongRestButton.modalInteractions.test.jsx: everything AFTER the modal
  *    opens (confirm/skip flows, setTempHp per ally, log payloads).
  *  - LongRestButton.rendering.test.jsx: DOM contract (button text, title,
@@ -174,16 +176,16 @@ describe('LongRestButton - click dispatch', () => {
     expect(logService.addEntry).not.toHaveBeenCalled();
   });
 
-  // Double-fire detector: the button has NO in-flight latch, so a rapid
-  // second click dispatches a SECOND full rest — double resource refund is
-  // the current honest behavior and is pinned here. If source ever adds a
-  // guard, this pin must flip to a single dispatch.
-  it('dispatches a second rest when clicked again while the first is in flight (no latch)', async () => {
+  // Double-fire detector (run2#1976): the button carries an in-flight latch,
+  // so a rapid second click while the first rest is still in flight is INERT
+  // — exactly one dispatch, no second resource refund. The pin also asserts
+  // the RE-ARM face: the settle itself releases the latch (never a timer), so
+  // a fresh click afterwards dispatches a fresh rest. A permanent latch would
+  // brick the button and fail the re-arm leg.
+  it('dispatches exactly one rest when clicked again while the first is in flight, and re-arms after the settle', async () => {
     let resolveFirst;
-    let resolveSecond;
     restRules.applyLongRest
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecond = resolve; }));
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
     const onLongRest = vi.fn();
 
     render(<LongRestButton {...makeProps({ onLongRest })} />);
@@ -192,23 +194,81 @@ describe('LongRestButton - click dispatch', () => {
     fireEvent.click(button);
     fireEvent.click(button);
 
-    // Both clicks passed through with full args while nothing had resolved.
-    expect(restRules.applyLongRest.mock.calls).toEqual([
-      [basePlayerStats, mockCampaignName],
-      [basePlayerStats, mockCampaignName],
-    ]);
+    // Only the first click dispatched, with full args; the in-flight second
+    // click hit the latch and was inert.
+    expect(restRules.applyLongRest.mock.calls).toEqual([[basePlayerStats, mockCampaignName]]);
     expect(onLongRest).not.toHaveBeenCalled();
 
     await act(async () => {
       resolveFirst({});
-      resolveSecond({});
     });
 
-    // Both rests completed: two zero-arg onLongRest calls, and still no
-    // modal and no game-state writes beyond the double completion.
-    expect(onLongRest.mock.calls).toEqual([[], []]);
+    // The first rest completed exactly once with a zero-arg onLongRest; still
+    // no modal and no game-state writes.
+    expect(onLongRest.mock.calls).toEqual([[]]);
     expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
+
+    // Re-arm face: the settle released the latch, so a fresh click dispatches
+    // a fresh rest (the beforeEach default mock resolves it immediately).
+    await act(async () => {
+      fireEvent.click(button);
+    });
+
+    expect(restRules.applyLongRest.mock.calls).toEqual([
+      [basePlayerStats, mockCampaignName],
+      [basePlayerStats, mockCampaignName],
+    ]);
+    expect(onLongRest.mock.calls).toEqual([[], []]);
     expect(tempHpService.setTempHp).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
+  });
+
+  // Celestial settle face (run2#1976): the grant defers the rest until the
+  // picker settles, so the latch must stay HELD while the Celestial Resilience
+  // modal is open — a click in that window is inert, exactly one rest — and
+  // release only when the modal's confirm or skip completes the rest. Both
+  // settle routes are pinned; the re-arm leg fails a permanent latch.
+  describe.each([
+    ['skip', (modalProps) => modalProps.onSkip()],
+    ['confirm', (modalProps) => modalProps.onConfirm([celestialData.creatureTargets[0].name])],
+  ])('while the Celestial Resilience modal is open (settle via %s)', (_label, settle) => {
+    it('keeps the second click inert and re-arms the button after the modal settles', async () => {
+      const grant = { ...celestialData, maxTargets: 3 };
+      restRules.applyLongRest.mockResolvedValue({ celestialResilienceAllies: grant });
+      const onLongRest = vi.fn();
+
+      render(<LongRestButton {...makeProps({ onLongRest })} />);
+
+      const button = screen.getByRole('button');
+      await act(async () => {
+        fireEvent.click(button);
+      });
+      await screen.findByTestId('creature-selection-modal');
+
+      // The rest is deferred behind the picker: a click in that window must
+      // not dispatch a second rest.
+      fireEvent.click(button);
+      expect(restRules.applyLongRest.mock.calls).toEqual([[basePlayerStats, mockCampaignName]]);
+      expect(onLongRest).not.toHaveBeenCalled();
+
+      // The modal's settle completes the rest exactly once and releases the
+      // latch.
+      await act(async () => {
+        settle(captured.props);
+      });
+      expect(onLongRest.mock.calls).toEqual([[]]);
+      expect(screen.queryByTestId('creature-selection-modal')).not.toBeInTheDocument();
+
+      // Re-arm face: a fresh click dispatches a fresh rest (plain resolve).
+      restRules.applyLongRest.mockResolvedValue({});
+      await act(async () => {
+        fireEvent.click(button);
+      });
+      expect(restRules.applyLongRest.mock.calls).toEqual([
+        [basePlayerStats, mockCampaignName],
+        [basePlayerStats, mockCampaignName],
+      ]);
+      expect(onLongRest.mock.calls).toEqual([[], []]);
+    });
   });
 });

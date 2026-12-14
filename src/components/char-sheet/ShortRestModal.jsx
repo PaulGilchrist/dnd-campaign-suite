@@ -565,6 +565,17 @@ function ShortRestModal({ playerStats, campaignName, onClose, onComplete }) {
     const [songOfRestApplied, setSongOfRestApplied] = React.useState(false);
     const [restorationRequested, setRestorationRequested] = React.useState(false);
     const [celestialResilienceModal, setCelestialResilienceModal] = React.useState(null);
+    // In-flight double-click latch (fixpass#33 LongRestButton restInFlightRef idiom,
+    // family of run2#1976 long-rest double-refund): one click = at most one short
+    // rest. Held from the Complete click until the flow SETTLES — the non-celestial
+    // path's tail, or the Celestial Resilience picker's confirm/skip when the grant
+    // defers the completion. The settle itself releases the latch (never a timer),
+    // so both a settled rest and a rejected rest re-arm the flow. Stranding census:
+    // the picker's only mounted-close paths are confirm and skip (its window-lane
+    // Escape stands down behind this modal's document-lane preventDefault;
+    // Escape/Cancel close the whole modal and the parent unmounts it), so the two
+    // settle handlers plus the async tails cover every close.
+    const restInFlightRef = React.useRef(false);
 
     const replenishingMeals = useRuntimeValue(playerStats.name, 'replenishingMeals', campaignName);
     const hasMeal = Number(replenishingMeals ?? 0) > 0;
@@ -781,6 +792,7 @@ function ShortRestModal({ playerStats, campaignName, onClose, onComplete }) {
         }).catch((e) => { console.error('[celestialResilience] Error logging:', e); });
         setCelestialResilienceModal(null);
         onComplete && onComplete();
+        restInFlightRef.current = false; // the modal settle releases the latch
     };
 
     const handleCelestialResilienceSkip = () => {
@@ -793,78 +805,96 @@ function ShortRestModal({ playerStats, campaignName, onClose, onComplete }) {
         }).catch((e) => { console.error('[celestialResilience] Error logging:', e); });
         setCelestialResilienceModal(null);
         onComplete && onComplete();
+        restInFlightRef.current = false; // the modal settle releases the latch
     };
 
     const handleComplete = async () => {
-        const hpBeforeRest = Number(getRuntimeValue(playerStats.name, 'currentHitPoints') ?? playerStats.hitPoints);
+        if (restInFlightRef.current) return; // in-flight double-click guard
+        restInFlightRef.current = true;
+        try {
+            const hpBeforeRest = Number(getRuntimeValue(playerStats.name, 'currentHitPoints') ?? playerStats.hitPoints);
 
-        // Apply base short rest logic (resource clearing, feature clearing, expiration)
-        const restResult = await applyShortRest(playerStats, campaignName, { skipAutoRecovery: true });
+            // Apply base short rest logic (resource clearing, feature clearing, expiration)
+            const restResult = await applyShortRest(playerStats, campaignName, { skipAutoRecovery: true });
 
-        // run2#297 SINGLE owner of the Replenishing Meal spend. Disk law (feats.json Chef
-        // > Replenishing Meal): consumed "At the end of the Short Rest ... spends one or
-        // more Hit Dice" — end-of-rest is the commit point, where HP and hit dice land
-        // below. Rolls no longer decrement (they stage locally and Cancel discards them).
-        // Fresh-read AFTER applyShortRest (a Chef's pool refills to 4+prof inside it) and
-        // subtract exactly 1, floored at 0 (mirrors CharSpecialActions' distribute clamp —
-        // a distributed-meal recipient with no refill must not go negative).
-        if (mealConsumed) {
-            const mealsNow = Number(getRuntimeValue(playerStats.name, 'replenishingMeals', campaignName) ?? 0);
-            setRuntimeValue(playerStats.name, 'replenishingMeals', Math.max(0, mealsNow - 1), campaignName);
-        }
+            // run2#297 SINGLE owner of the Replenishing Meal spend. Disk law (feats.json Chef
+            // > Replenishing Meal): consumed "At the end of the Short Rest ... spends one or
+            // more Hit Dice" — end-of-rest is the commit point, where HP and hit dice land
+            // below. Rolls no longer decrement (they stage locally and Cancel discards them).
+            // Fresh-read AFTER applyShortRest (a Chef's pool refills to 4+prof inside it) and
+            // subtract exactly 1, floored at 0 (mirrors CharSpecialActions' distribute clamp —
+            // a distributed-meal recipient with no refill must not go negative).
+            if (mealConsumed) {
+                const mealsNow = Number(getRuntimeValue(playerStats.name, 'replenishingMeals', campaignName) ?? 0);
+                setRuntimeValue(playerStats.name, 'replenishingMeals', Math.max(0, mealsNow - 1), campaignName);
+            }
 
-        // Check if Celestial Resilience needs ally selection
-        if (restResult?.celestialResilienceAllies) {
-            setCelestialResilienceModal({
-                ...restResult.celestialResilienceAllies,
-                playerStats,
-                campaignName
+            // Layer on UI-driven updates: hit dice healing
+            let currentHp = hpBeforeRest + recoveredHp;
+            setRuntimeValue(playerStats.name, 'currentHitPoints', Math.min(playerStats.hitPoints, currentHp), campaignName);
+            setRuntimeValue(playerStats.name, 'shortRestHitDice', remainingHitDice, campaignName);
+
+            const { arcaneRecoveryResult, naturalRecoveryApplied } = applyRequestedRestorations({
+                playerStats, campaignName, restoreAmount,
+                sorcRestoration, restorationAvailable, restorationRequested,
+                arcaneRecovery, arcaneRecoveryAvailable, arcaneRecoveryRequested,
+                naturalRecovery, naturalRecoveryAvailable, naturalRecoverySelections,
             });
-            return;
+
+            // CLA-011: refusal must be visible — feature is once per long rest (uses_max:1).
+            if (arcaneRecovery && !arcaneRecoveryAvailable) {
+                addEntry(campaignName, {
+                    type: 'automation',
+                    automationType: 'arcane_recovery_refused',
+                    characterName: playerStats.name,
+                    description: `${playerStats.name} cannot use Arcane Recovery — already used since the last long rest.`,
+                    timestamp: Date.now(),
+                }).catch((e) => { console.error('[ShortRestModal] Error logging Arcane Recovery refusal:', e); });
+            }
+
+            const arcaneRecoveryDetail = arcaneRecoveryResult && arcaneRecoveryResult.slotsRecovered > 0
+                ? `recovered ${arcaneRecoveryResult.detail.join(', ')} (${arcaneRecoveryResult.slotsRecovered}/${arcaneRecoveryMaxSlots} levels)`
+                : null;
+
+            const { restoredResources, naturalRecoveryDetail } = collectRestoredResources(playerStats, campaignName, {
+                arcaneRecoveryRequested, restorationRequested, naturalRecovery, naturalRecoveryAvailable, naturalRecoverySelections,
+                naturalRecoveryApplied,
+                fontOfInspirationRestored: !!restResult?.fontOfInspirationRestored,
+            });
+            const logEntries = buildShortRestLogEntries({
+                playerStats, hitDie, rollLog, hpBeforeRest,
+                displayHp: Math.min(playerStats.hitPoints, currentHp),
+                naturalRecoveryDetail, arcaneRecoveryDetail, mealConsumed, restoredResources,
+            });
+            addEntry(campaignName, { type: 'short_rest', message: logEntries.join(' | ') }).catch(err => {
+                console.error('[ShortRestModal] Failed to log short rest:', err);
+            });
+
+            // Check if Celestial Resilience needs ally selection. The commit above MUST
+            // land first (celestial commit-drop fix): applyShortRest has already run and
+            // every value it consumed (hpBeforeRest, staged rolls, restoration flags) is
+            // pre-branch state, so committing before opening the picker keeps a Celestial
+            // Patron's staged recovery from being silently dropped. Only onComplete is
+            // deferred — the picker's confirm/skip handlers grant the ally temp HP and
+            // fire onComplete themselves, so completion stays gated on the picker outcome
+            // with byte-identical settle behavior.
+            if (restResult?.celestialResilienceAllies) {
+                setCelestialResilienceModal({
+                    ...restResult.celestialResilienceAllies,
+                    playerStats,
+                    campaignName
+                });
+                return; // the picker owns the settle now: confirm/skip releases the latch
+            }
+
+            onComplete && onComplete();
+            restInFlightRef.current = false;
+        } catch (e) {
+            // A rejected rest releases the latch (a failure never bricks the flow)
+            // and propagates exactly as the pre-latch handler did.
+            restInFlightRef.current = false;
+            throw e;
         }
-
-        // Layer on UI-driven updates: hit dice healing
-        let currentHp = hpBeforeRest + recoveredHp;
-        setRuntimeValue(playerStats.name, 'currentHitPoints', Math.min(playerStats.hitPoints, currentHp), campaignName);
-        setRuntimeValue(playerStats.name, 'shortRestHitDice', remainingHitDice, campaignName);
-
-        const { arcaneRecoveryResult, naturalRecoveryApplied } = applyRequestedRestorations({
-            playerStats, campaignName, restoreAmount,
-            sorcRestoration, restorationAvailable, restorationRequested,
-            arcaneRecovery, arcaneRecoveryAvailable, arcaneRecoveryRequested,
-            naturalRecovery, naturalRecoveryAvailable, naturalRecoverySelections,
-        });
-
-        // CLA-011: refusal must be visible — feature is once per long rest (uses_max:1).
-        if (arcaneRecovery && !arcaneRecoveryAvailable) {
-            addEntry(campaignName, {
-                type: 'automation',
-                automationType: 'arcane_recovery_refused',
-                characterName: playerStats.name,
-                description: `${playerStats.name} cannot use Arcane Recovery — already used since the last long rest.`,
-                timestamp: Date.now(),
-            }).catch((e) => { console.error('[ShortRestModal] Error logging Arcane Recovery refusal:', e); });
-        }
-
-        const arcaneRecoveryDetail = arcaneRecoveryResult && arcaneRecoveryResult.slotsRecovered > 0
-            ? `recovered ${arcaneRecoveryResult.detail.join(', ')} (${arcaneRecoveryResult.slotsRecovered}/${arcaneRecoveryMaxSlots} levels)`
-            : null;
-
-        const { restoredResources, naturalRecoveryDetail } = collectRestoredResources(playerStats, campaignName, {
-            arcaneRecoveryRequested, restorationRequested, naturalRecovery, naturalRecoveryAvailable, naturalRecoverySelections,
-            naturalRecoveryApplied,
-            fontOfInspirationRestored: !!restResult?.fontOfInspirationRestored,
-        });
-        const logEntries = buildShortRestLogEntries({
-            playerStats, hitDie, rollLog, hpBeforeRest,
-            displayHp: Math.min(playerStats.hitPoints, currentHp),
-            naturalRecoveryDetail, arcaneRecoveryDetail, mealConsumed, restoredResources,
-        });
-        addEntry(campaignName, { type: 'short_rest', message: logEntries.join(' | ') }).catch(err => {
-            console.error('[ShortRestModal] Failed to log short rest:', err);
-        });
-
-        onComplete && onComplete();
     };
 
     React.useEffect(() => {

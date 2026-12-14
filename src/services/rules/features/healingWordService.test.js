@@ -155,11 +155,6 @@ describe('triggerHealingWord', () => {
     it.each([
         ['disk near-miss Cure Wounds (has heal tiers, 1 action)', diskRow(spells5e, 'Cure Wounds'), {}],
         ['disk family twin Mass Healing Word (bonus action)', diskRow(spells5e, 'Mass Healing Word'), {}],
-        // honest pin of the CURRENT case-strict gate (:11 `=== 'Healing Word'`) while
-        // tryGateSpell (spellGates.js:950) admits any casing — the sibling
-        // massHealingWordService folded its gate under fix#349/#1385 for exactly this
-        // exposure; if the source folds, this row flips to an admit row (MHW playbook).
-        ['case-drift name', { name: 'healing word', level: 1, heal_at_slot_level: { '1': '1d4 + MOD' } }, {}],
         ['heal_at_slot_level null', { name: 'Healing Word', level: 1, heal_at_slot_level: null }, {}],
         ['slot key absent for cast level', { name: 'Healing Word', level: 1, heal_at_slot_level: { '1': '1d4 + MOD' } }, { slotLevel: 2 }],
     ])('name/expression gate rejects %s before any engine work', async (_label, spell, metaCtx) => {
@@ -170,6 +165,26 @@ describe('triggerHealingWord', () => {
         expect(addEntry).not.toHaveBeenCalled();
         expect(dispatchSpy).not.toHaveBeenCalled();
     });
+
+    // fix#349 family (#1385): tryGateSpell (spellGates.js:950) lowercases the
+    // spell name before the 'healing word' gate-map lookup, so every casing it
+    // admits PAYS the slot; the gate folds case on BOTH sides, so each admitted
+    // casing must LAND the service, not silently null (the old honest reject row
+    // for the case-drifted name flipped here per the MHW playbook). Canonical
+    // + drifted casings pin the constant (massHealingWordService.test.js shape).
+    it.each(['healing word', 'HEALING WORD', 'Healing Word'])(
+        'admitted casing %s reaches the engine and heals (folded gate parity with dispatcher)',
+        async (name) => {
+            rollExpression.mockReturnValueOnce({ total: 5, rolls: [4, 1], modifier: 3 });
+
+            const result = await triggerHealingWord({ ...hw5e, name }, {}, makePlayerStats(), CAMPAIGN, 'testMap');
+
+            expect(result).not.toBeNull();
+            expect(result.formula).toBe('1d4 + 3');
+            expect(result.healAmount).toBe(5);
+            expect(applyHealingToTarget).toHaveBeenCalledWith(csFull(), 'Ally', 5, CAMPAIGN);
+            expect(rollExpression).toHaveBeenCalledTimes(1);
+        });
 
     it('short-circuits downstream: null context, null target, null roll', async () => {
         getCombatContext.mockResolvedValueOnce(null);

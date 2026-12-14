@@ -728,7 +728,7 @@ async function castHex(spell, metaCtx, playerStats, campaignName, getTargetInfo)
     applyHexEffects(spell, playerStats, campaignName, hexTarget, ability);
     const hasEldritchHex = playerStats.automation?.passives?.some(p => p.name === 'Eldritch Hex' && p.type === 'conditional_disadvantage');
     const effects = hasEldritchHex ? 'ability check disadvantage + saving throw disadvantage' : 'ability check disadvantage';
-    addEntry(campaignName, { type: 'spell', characterName: playerStats.name, targetName: hexTarget, spellName: 'Hex', spellLevel: 1, castingTime: '1 bonus action', hexAbility: ability, effectsApplied: effects }).catch((e) => { console.error("[index:log-error]", e); });
+    addEntry(campaignName, { type: 'spell', characterName: playerStats.name, targetName: hexTarget, spellName: 'Hex', spellLevel: 1, castingTime: '1 bonus action', hexAbility: ability, effectsApplied: effects, timestamp: Date.now() }).catch((e) => { console.error("[index:log-error]", e); });
 }
 
 // --- Post-cast triggers — returns the Wild Magic Surge popup (if any).
@@ -742,11 +742,8 @@ async function runPostCastTriggers({ spell, metaCtx, playerStats, campaignName, 
 
     const hexTarget = metaCtx?.targetName || (await getTargetInfo())?.name;
     // CLA-389: Hex/Hunter's Mark are resolved by runMarkedTargetSpell (castHex owns
-    // the hex write + cast log) before this block can run — skip the duplicate
-    // applyHexEffects here so the marked-target lane never double-writes targetEffects.
-    if (spell.name !== 'Hex' && spell.name !== "Hunter's Mark") {
-        applyHexEffects(spell, playerStats, campaignName, hexTarget, metaCtx?.hexAbility);
-    }
+    // the hex write + cast log) before this block can run — castHex is the SOLE
+    // applyHexEffects dispatcher, so this lane never double-writes targetEffects.
 
     // fix#121(b): the heal-rider pair used to fire a second time here for every
     // generic heal (runGenericHealPath :472/:475 + this block) — single-owner split

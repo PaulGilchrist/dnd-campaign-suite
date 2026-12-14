@@ -17,12 +17,13 @@
 // The legacy 'max_hp_increase' acceptance (#966 dual-literal) was RETIRED by
 // the no-legacy sweep (2026-11-16): read and mark lanes both carry the single
 // 'fortified_health' literal — legacy bytes contribute nothing and never mark.
-// OPEN SOURCE DEFECT (reported, not fixed here): automationPassives.js:162
-// still reads a legacy NUMERIC latch stamp, but markOncePerTurn only ever
-// writes { round, activeCreature } (or null clears) — dead-writer compat
-// branch. The two 'legacy numeric stamp' rows below are honest pins of that
-// live branch and must be deleted with it. Turn-based latch: no wall-clock,
-// no timers; consumers log at their own seams.
+// The legacy NUMERIC latch stamp reader (automationPassives.js's typeof-number
+// branch in fortifiedHealthLatchBlocks) was RETIRED 2026-12-14 with the
+// no-legacy policy: markOncePerTurn is the only stamp writer and emits
+// { round, activeCreature } objects (clears write null), so the branch had no
+// live writer; its two honest-pin rows were deleted with it (19 -> 17 tests,
+// same 9 blocks). Turn-based latch: no wall-clock, no timers; consumers log
+// at their own seams.
 // Old -> new: 10 blocks (21 tests) -> 9 blocks (19 tests). Replaced the
 // (latched,latched) matrix cell with the missing (self-armed, target-latched)
 // cell — the only row that exercised the TARGET's own latch gate; the
@@ -138,10 +139,6 @@ describe('resolveHealingBonusesWithDetails — fortified contribution and latch'
   it.each([
     ['object stamp blocks on its round', { round: 4 }, 4, 0],
     ['object stamp re-arms once round exceeds it', { round: 4 }, 5, 2],
-    // Honest pins of the retired legacy reader at automationPassives.js:162
-    // (no live writer emits numeric stamps) — delete with the branch.
-    ['legacy numeric stamp blocks on exact match', 3, 3, 0],
-    ['legacy numeric stamp re-arms past its round', 3, 4, 2],
   ])('%s', (_desc, stamp, round, expected) => {
     getRuntimeValue.mockImplementation(latchStore({ TestChar: stamp }))
     currentRound = round

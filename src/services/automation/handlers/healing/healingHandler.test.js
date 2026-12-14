@@ -91,10 +91,12 @@
 // PROD FLAGS (test-only task, prod untouched):
 //   - healingHandler.js exports only `handle` — no dead exports on this
 //     module (applyPostDamageMasteryEffects orphan precedent checked).
-//   - known defects NOT laundered here (unreachable from the self lane;
-//     pinned/flagged by siblings): ally heals clamp against HEALER max HP
-//     (handleFlatHeal/handleUsesExpressionHealing → healingRoll.js), Healer
-//     feat passes the raw expression STRING as apply amount — targeted lane.
+//   - former defects NOT laundered here (unreachable from the self lane) are
+//     FIXED and pinned by the targeted lane: ally heals used to clamp against
+//     the HEALER max HP (healingHandler.js now resolves the ALLY max via
+//     resolveTargetMaxHp — targeted pins the ally frame), and the Healer feat
+//     used to pass the raw expression STRING as the apply amount (now
+//     resolves-or-refuses to a number).
 //   - battleMedic's broken /api/data/classes fetch fallback flag stands;
 //     unreachable from this lane (kit path only).
 //

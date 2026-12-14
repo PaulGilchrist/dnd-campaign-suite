@@ -25,10 +25,13 @@
 //   #1986 .transforms.
 //
 // FLAGS (production NOT touched; all filed in .opencode/plans/test-maintain-bugs.md):
-// 1. recast-snapshot-clobber — apply lanes clobber polymorphOriginal
-//    UNCONDITIONALLY (#1983 flag 2); revertObjectTruePolymorph restores
-//    whatever the LAST snapshot held — pinned as the CONSEQUENCE in the
-//    object-revert full-shape test (restore-follows-snapshot), not a twin.
+// 1. FIXED (2026-12-14, recast-snapshot-clobber family, handoff #3) — the apply
+//    lanes now guard polymorphOriginal with the canonical animalShapesService
+//    isFirstTransform idiom (#1983 flag 2), so the snapshot is ALWAYS the first
+//    transform's; revertObjectTruePolymorph still restores whatever the snapshot
+//    holds (correct revert behavior), but those bytes are now GUARANTEED to be
+//    the TRUE original even after a recast. Consequence pinned in the
+//    object-revert full-shape test + the new recast→object→revert full flow.
 // 2. NAME COLLISION: this summon lane never uniquifies — name: monster.name
 //    verbatim. Siblings suffix via getNextUniqueMonsterName. Shipped
 //    duplicate-name behavior pinned honestly.
@@ -101,6 +104,7 @@ import {
   summonCreatureFromObject,
   revertTruePolymorph,
   confirmTruePolymorphTransform,
+  applyObjectTransform,
 } from './truePolymorphService.js';
 import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary, setCombatSummaryCache } from '../../../encounters/combatData.js';
@@ -520,11 +524,13 @@ describe('truePolymorphService.revertTruePolymorph', () => {
     expect(revertPolymorph).not.toHaveBeenCalled();
   });
 
-  it('object revert: restores whatever polymorphOriginal holds (flag 1 consequence — after a recast that is the LAST snapshot, never the true original), strips all four bookkeeping keys, currentHp untouched, filters the object_transform te past unrelated effects, persists and logs', () => {
-    // revertObjectTruePolymorph copies the snapshot verbatim — the CAUSE
-    // (unguarded clobber at applyCreatureForm/polymorphObject) is #1983 flag 2;
-    // the revert-lane consequence is that restoration strictly follows snapshot
-    // bytes, pinned by this single full-shape toEqual on the whole reverted creature.
+  it('object revert: restores the snapshot verbatim (post-fix the snapshot is GUARANTEED first-transform — the apply-lane isFirstTransform guard — so this restores the TRUE original even after a recast), strips all four bookkeeping keys, currentHp untouched, filters the object_transform te past unrelated effects, persists and logs', () => {
+    // revertObjectTruePolymorph copies the snapshot verbatim — restoration
+    // strictly follows snapshot bytes, pinned by this single full-shape toEqual
+    // on the whole reverted creature. The CAUSE of the old clobber (#1983 flag
+    // 2 / handoff #3) is FIXED at the apply lanes, so those bytes are now
+    // guaranteed to be the first transform's TRUE original; the end-to-end
+    // recast→object→revert flow in the next test proves it.
     getCombatSummary.mockReturnValue({
       creatures: [{
         name: targetName,
@@ -579,6 +585,70 @@ describe('truePolymorphService.revertTruePolymorph', () => {
       description: `${targetName} reverts to their normal form.`,
     });
     expect(revertPolymorph).not.toHaveBeenCalled();
+  });
+
+  it('recast into OBJECT form preserves the creature-form FIRST snapshot — revertTruePolymorph restores the TRUE original, not the intermediate beast form (flag 1 FIXED full flow)', async () => {
+    // Full flow through the REAL apply lanes: goblin → bear via
+    // confirmTruePolymorphTransform, then an object recast via
+    // applyObjectTransform (canonical apply-side pins live in #1983/#1986 —
+    // used HERE as the recast VEHICLE for the flag-1 regression). Pre-fix the
+    // object leg clobbered polymorphOriginal with the BEAR's live stats
+    // (34/11/40); the isFirstTransform guard keeps the goblin's true original
+    // and the object revert lane restores it.
+    const csRecast = {
+      round: 7,
+      creatures: [
+        { name: targetName, type: 'npc', currentHp: 5, maxHp: 15, ac: 13, speed: '30 ft.' },
+        { name: casterName, type: 'player' },
+      ],
+    };
+    getCombatContext.mockResolvedValue(csRecast);
+    getCombatSummary.mockReturnValue(csRecast);
+    const bear = { name: 'Bear', index: 'bear', size: 'Large', hit_points: 34, armor_class: 11, speed: '40 ft.', challenge_rating: '1' };
+    const tpSpell = { name: 'True Polymorph', level: 9 };
+
+    // First transform (creature-form leg): the snapshot is the goblin's TRUE stats.
+    await confirmTruePolymorphTransform({
+      targetName,
+      creature: bear,
+      casterName,
+      spell: tpSpell,
+      playerStats: makePlayerStats(),
+      campaignName,
+      mode: 'creature_to_creature',
+    });
+    const creature = csRecast.creatures[0];
+    expect(creature.polymorphOriginal).toEqual({ maxHp: 15, ac: 13, speed: '30 ft.' });
+    expect(creature.maxHp).toBe(34); // bear form live
+
+    // Recast onto the already-transformed creature: object transform.
+    await applyObjectTransform({
+      targetName,
+      objectType: 'stone_block',
+      casterName,
+      spell: tpSpell,
+      campaignName,
+      playerStats: makePlayerStats(),
+    });
+    // FIRST snapshot PRESERVED (exact toEqual) — the pre-fix clobber wrote the
+    // intermediate bear form { maxHp: 34, ac: 11, speed: '40 ft.' } here.
+    expect(creature.polymorphOriginal).toEqual({ maxHp: 15, ac: 13, speed: '30 ft.' });
+    // Current form values reflect the new (object) form; the object side borrows
+    // no combat stats (#1986 contract) — the bear's stats ride until revert.
+    expect(creature.polymorphObject).toEqual({ type: 'stone_block', icon: 'fa-cube' });
+    expect(creature.objectType).toBe('stone_block');
+    expect(creature.maxHp).toBe(34);
+
+    // Revert (object lane): restores the TRUE original from the preserved snapshot.
+    expect(revertTruePolymorph(targetName, campaignName)).toBe(true);
+    expect(creature.maxHp).toBe(15);
+    expect(creature.ac).toBe(13);
+    expect(creature.speed).toBe('30 ft.');
+    expect(creature.currentHp).toBe(5); // currentHp untouched by revert
+    expect(creature.polymorphSource).toBeUndefined();
+    expect(creature.polymorphOriginal).toBeUndefined();
+    expect(creature.polymorphObject).toBeUndefined();
+    expect(creature.objectType).toBeUndefined();
   });
 
   it('partial snapshot: undefined keys leave maxHp/speed untouched', () => {

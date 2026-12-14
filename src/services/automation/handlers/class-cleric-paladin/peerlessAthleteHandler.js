@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
+import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { addEntry } from '../../../ui/logService.js';
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 
@@ -57,10 +58,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const newBuffs = [...activeBuffs, { name: action.name, effect: 'peerless_athlete', duration: auto.duration || '1_hour' }];
     await setRuntimeValue(playerName, 'activeBuffs', newBuffs, campaignName);
 
-    // Add expiration for 1 hour (6 rounds)
+    // Owner duration law: 1 hour = 600 rounds (1 round = 6 s); the class is
+    // DERIVED via sweepClassForRounds (600 ⇒ 'rest': a short or long rest
+    // sweeps the buff early, an initiative roll never does; or count maturity,
+    // whichever seam hits first).
     addExpiration({ attackerName: playerName, targetName: playerName, effects: [
         { type: 'peerless_athlete_end' }
-    ], campaignName, rounds: 6 });
+    ], campaignName, rounds: 600, until: sweepClassForRounds(600) });
 
     // Log the ability use
     await addEntry(campaignName, {

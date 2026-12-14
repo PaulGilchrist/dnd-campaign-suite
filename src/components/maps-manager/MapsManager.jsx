@@ -768,7 +768,7 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
                     campaignName={campaignName}
                     initialMapName={createName}
                     onClose={() => setShowTerrainModal(false)}
-                    onMapCreated={loadMapsList}
+                    onMapCreated={handleMapCreated}
                 />
             )}
 

@@ -229,7 +229,7 @@ export async function handleStonesEnduranceDirect(action, playerStats, campaignN
         characterName: playerStats.name,
         targetName: playerStats.name,
         amount: finalHeal,
-        source: optName,
+        sourceName: optName,
         description: `${playerStats.name} used ${optName} to heal ${finalHeal} HP.`,
     }).catch((e) => { console.error("[giantAncestry] Error:", e); });
 

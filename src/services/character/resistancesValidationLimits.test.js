@@ -17,11 +17,14 @@
 //   stores arrays (no-legacy policy) and the wrapper pin in resistancesValidation.test.js
 //   (array-form Tiefling fixture → preSelected ['Fire']) already exercises the branch — the
 //   tolerance itself is a #1916 legacy-shape candidate for the source owner.
-//   FLAG: disk stores subrace ancestry types ONLY in a structured damage_resistance field
-//   ('Fire'/'Poison') — the prose extractors never read it, so verbatim Dragonborn/Tiefling
-//   subrace data yields NO resistance today (pinned below). Any 'resistance to …' prose in a
-//   fixture below is SYNTHETIC (marked inline) and exercises the extractor path that future
-//   prose-based data would hit.
+//   FLAG: disk stores Dragonborn/Tiefling subrace ancestry types ONLY in a structured
+//   damage_resistance field ('Fire'/'Poison') — the prose extractors never read it, so
+//   verbatim Dragonborn/Tiefling subrace data yields NO resistance today (pinned below).
+//   'resistance to …' prose in a fixture below is SYNTHETIC (marked inline) EXCEPT the 5e
+//   Genasi rows — Genasi subrace racial_traits carry the resistance prose VERBATIM on disk
+//   (fixpass#57: Water Genasi "Water Walk" coordinates TWO types in ONE "resistance to …
+//   damage" clause, which the old /resistance to (\w+) damage/ adjacency matched ZERO times,
+//   dropping BOTH types; Fire/Air pin the single-type byte-identical path).
 // No spies (module-level vi.fn mocks only) → no restoreAllMocks needed (#2020); no timers.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -161,6 +164,73 @@ describe('getResistanceLimits — 5e race extraction (canonical)', () => {
         }],
       },
       expected: ['Poison'],
+    },
+    {
+      name: 'Water Genasi "Water Walk" — coordinated "and" clause grants BOTH types (disk verbatim, fixpass#57)',
+      race: { name: 'Genasi', subrace: { name: 'Water Genasi' } },
+      raceData: {
+        name: 'Genasi',
+        traits: [],
+        subraces: [{
+          name: 'Water Genasi',
+          racial_traits: [{
+            index: 'water-walk',
+            name: 'Water Walk',
+            description: 'You can swim at the end of your movement to enter water without the first 5 feet of it counting as difficult terrain. Additionally, you have resistance to acid and cold damage.',
+          }],
+        }],
+      },
+      expected: ['Acid', 'Cold'],
+    },
+    {
+      name: 'Fire Genasi "Fire Walk" — single-type disk verbatim stays byte-identical (fixpass#57)',
+      race: { name: 'Genasi', subrace: { name: 'Fire Genasi' } },
+      raceData: {
+        name: 'Genasi',
+        traits: [],
+        subraces: [{
+          name: 'Fire Genasi',
+          racial_traits: [{
+            index: 'fire-walk',
+            name: 'Fire Walk',
+            description: 'You can create or extinguish a flame no larger than 10 feet in any dimension as a bonus action. Additionally, you have resistance to fire damage.',
+          }],
+        }],
+      },
+      expected: ['Fire'],
+    },
+    {
+      name: 'Air Genasi "Air Walk" — single-type disk verbatim stays byte-identical (fixpass#57)',
+      race: { name: 'Genasi', subrace: { name: 'Air Genasi' } },
+      raceData: {
+        name: 'Genasi',
+        traits: [],
+        subraces: [{
+          name: 'Air Genasi',
+          racial_traits: [{
+            index: 'air-walk',
+            name: 'Air Walk',
+            description: 'You can create a gentle breeze as a bonus action. Additionally, you have resistance to lightning damage.',
+          }],
+        }],
+      },
+      expected: ['Lightning'],
+    },
+    {
+      name: "'the' guard drops an untyped 'resistance to the …' clause (SYNTHETIC prose; idiom element — the old adjacency regex granted the literal 'The' here)",
+      race: { name: 'Genasi', subrace: { name: 'Water Genasi' } },
+      raceData: {
+        name: 'Genasi',
+        traits: [],
+        subraces: [{
+          name: 'Water Genasi',
+          racial_traits: [{
+            name: 'Synthetic Untyped Resistance',
+            description: 'You have resistance to the damage type of your choice.',
+          }],
+        }],
+      },
+      expected: [],
     },
     {
       name: 'subrace racial_traits generic "resistance to X damage" prose (SYNTHETIC; disk keeps type in unread damage_resistance)',

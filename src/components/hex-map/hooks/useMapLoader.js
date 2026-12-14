@@ -186,15 +186,29 @@ function resolveLoadedCollections(existing) {
         loadedRivers: existing.rivers || [],
         loadedRoads: existing.roads || [],
         loadedPois: existing.pois || [],
-        loadedGridSize: existing.gridSize || DEFAULT_GRID_SIZE,
+        // Canonical read — NO fallback (no-legacy law; fixpass#50 hex twin of
+        // the indoor loader's deleted legacy-shape fallback). Census
+        // 2026-12-14: EVERY outdoor doc carries a numeric gridSize — all disk
+        // docs across all campaigns, and every producer stamps it (the
+        // buildHexEnvelope fresh lanes, the server create builder — absent
+        // takes ITS default — the AI authoring lane, the carve lane; the PUT
+        // erasure guard 400s a body that drops it from a stored outdoor doc).
+        // The deleted `|| DEFAULT_GRID_SIZE` was the #800 "missing optional
+        // field" contract for hand-authored fixtures — no live face produces
+        // such a doc — and it silently masked that this config default (30)
+        // diverges from the server create default (20). The loader never
+        // invents a doc's own geometry (same law as miPerHex in
+        // applyExistingMap).
+        loadedGridSize: existing.gridSize,
         // The document's OWN column count (plan hex-offset-rectangular-map.md
         // §5=C): square-law docs and the 2:1 Faerûn overview coexist, so the
         // board reads hexCols from the doc instead of deriving it from gridSize.
-        // A doc missing the key (hand-authored fixture) lands on the same
-        // rules-defined square-law default a fresh create stamps — the #800
-        // "missing optional field → real config default" contract, exactly as
-        // gridSize's DEFAULT_GRID_SIZE does.
-        loadedHexCols: existing.hexCols ?? hexColsForSquare(existing.gridSize || DEFAULT_GRID_SIZE),
+        // hexCols is COMPUTED data (derivable from gridSize), so a doc carrying
+        // gridSize but lacking the key derives the square-law count from its
+        // OWN grid — a legitimate computed default for an optional derived
+        // field, not legacy compat. (Census: every disk doc carries both keys;
+        // the derivation stays as hand-authored-doc insurance.)
+        loadedHexCols: existing.hexCols ?? hexColsForSquare(existing.gridSize),
     };
 }
 

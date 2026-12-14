@@ -7,7 +7,9 @@
 // (ShortRestModal.test.jsx), Natural Recovery (…naturalRecovery.test.jsx), Celestial
 // picker copy/grant/skip and single-click commit-drop (…celestialResilience.test.jsx),
 // Memorize Spell swap (…coverage.test.jsx), hit-dice math in the service lane
-// (restRules-shortRest*.test.js).
+// (restRules-shortRest*.test.js). This lane ALSO owns the completion in-flight LATCH
+// (fixpass#33 idiom, family of run2#1976): double-click inertness while the picker is
+// open, and the confirm/skip settle faces that release it.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import ShortRestModal from './ShortRestModal.jsx';
@@ -68,8 +70,23 @@ vi.mock('../../services/ui/logService.js', () => ({
   addEntry: addEntryMock,
 }));
 
+const setTempHpMock = vi.fn();
+vi.mock('../../services/automation/handlers/buffs/tempHpService.js', () => ({
+  setTempHp: (...args) => setTempHpMock(...args),
+}));
+
+// Prop-faithful minimal stub: the confirm/skip buttons surface ShortRestModal's
+// picker settle handlers (the latch-release faces pinned below); confirm passes
+// every target name, which the settle handlers resolve against creatureTargets
+// (the real picker's selection/cap contract is proven in its own lane).
 vi.mock('./modals/shared/CreatureSelectionModal.jsx', () => ({
-  default: () => <div>mock-creature-selection</div>,
+  default: ({ targets = [], onConfirm, onSkip }) => (
+    <div>
+      <div>mock-creature-selection</div>
+      <button onClick={() => onConfirm(targets.map(t => t.name || t))}>mock-grant-confirm</button>
+      <button onClick={onSkip}>mock-grant-skip</button>
+    </div>
+  ),
 }));
 
 const mockCampaignName = 'test-campaign';
@@ -284,15 +301,16 @@ describe('ShortRestModal - Completion Flow', () => {
     expect(message).toContain('Current HP: 30 → 45');
   });
 
-  // Standing rec from #2076: the base completion lane must pin the in-progress LATCH
-  // face. handleComplete has NO re-entry guard and the Complete button stays mounted
-  // while the Celestial Resilience picker is open (ShortRestModal.jsx:943-948), so a
-  // second click re-fires applyShortRest (double base-rest apply: resource clears,
-  // expirations, and any producer-side side effects run twice). This pins the shipped
-  // double-fire HONESTLY — when a latch is added, flip to toHaveBeenCalledTimes(1)
-  // and assert the picker stays open. Single-click commit-drop is pinned in the
-  // celestial lane (…celestialResilience.test.jsx); the double-fire face is unique here.
-  it('HONEST PIN: re-clicking Complete while the ally picker is open re-fires applyShortRest (no in-progress latch)', async () => {
+  // ✅ FLIPPED from the no-latch HONEST PIN (re-entry face of the ShortRestModal
+  // defect pair; family of run2#1976 long-rest double-refund, fixpass#33 idiom):
+  // handleComplete now holds an in-flight latch from click until the flow settles.
+  // Re-clicking Complete while the picker is open is INERT — the base rest applies
+  // exactly once, the pre-branch commit legs (fixpass#39) land exactly once, and
+  // completion stays gated on the picker outcome (the fixpass#39 invariant "onComplete
+  // not called while the picker is open" still holds). Single-click commit-drop is
+  // pinned in the celestial lane (…celestialResilience.test.jsx); the latch face is
+  // unique here.
+  it('LATCHED: re-clicking Complete while the ally picker is open is inert — one applyShortRest, one commit, onComplete deferred', async () => {
     const { applyShortRest } = await import('../../services/rules/effects/restRules.js');
     const grant = {
       celestialResilienceAllies: {
@@ -302,15 +320,76 @@ describe('ShortRestModal - Completion Flow', () => {
         creatureTargets: [{ name: 'Arrun' }],
       },
     };
-    applyShortRest.mockResolvedValueOnce(grant).mockResolvedValueOnce(grant);
+    applyShortRest.mockResolvedValue(grant);
     const { onComplete } = renderModal();
     await completeRest();
     expect(screen.getByText('mock-creature-selection')).toBeInTheDocument();
-    await completeRest(); // second click while the picker is open
+    await completeRest(); // second click while the picker is open — inert
+    await completeRest(); // third click — still inert
 
-    // 🔴 Source bug: the second click re-enters handleComplete and re-applies the base rest.
-    expect(applyShortRest).toHaveBeenCalledTimes(2);
-    // Neither click commits the rest — completion is gated on the picker outcome.
+    // One click = one base-rest apply. The commit that rides it (pre-branch, fixpass#39)
+    // landed exactly once: one short_rest row and one HP write — no double rest, no
+    // double commit.
+    expect(applyShortRest).toHaveBeenCalledTimes(1);
+    const shortRestEntries = addEntryMock.mock.calls.map(c => c[1]).filter(e => e && e.type === 'short_rest');
+    expect(shortRestEntries).toHaveLength(1);
+    expect(setRuntimeValueMock.mock.calls.filter(c => c[1] === 'currentHitPoints')).toHaveLength(1);
+    // Completion stays gated on the picker outcome — the picker is still open.
     expect(onComplete).not.toHaveBeenCalled();
+    expect(screen.getByText('mock-creature-selection')).toBeInTheDocument();
   });
+
+  // The latch's celestial settle faces (fixpass#33 stranding census): the picker's
+  // only mounted-close paths are confirm and skip — its window-lane Escape stands
+  // down behind this modal's document-lane preventDefault, and Escape/Cancel close
+  // the WHOLE modal (the parent unmounts it, taking the ref with it), so no latch
+  // can strand. Each settle handler releases the latch, re-arming the flow: after
+  // the settle, a fresh Complete click is a live rest again.
+  it.each(['confirm', 'skip'])(
+    'the picker %s settle releases the latch: picker closes, onComplete fires once, and a fresh Complete re-arms',
+    async (settle) => {
+      const { applyShortRest } = await import('../../services/rules/effects/restRules.js');
+      const { addEntry } = await import('../../services/ui/logService.js');
+      const grant = {
+        celestialResilienceAllies: {
+          selfTempHp: 7,
+          allyTempHp: 3,
+          maxTargets: 1,
+          creatureTargets: [{ name: 'Arrun' }],
+        },
+      };
+      // First click opens the picker (grant); the re-arm click settles the plain
+      // non-celestial path.
+      applyShortRest.mockResolvedValueOnce(grant).mockResolvedValueOnce({});
+      const { onComplete } = renderModal();
+      await completeRest();
+      expect(screen.getByText('mock-creature-selection')).toBeInTheDocument();
+
+      if (settle === 'confirm') {
+        fireEvent.click(screen.getByRole('button', { name: 'mock-grant-confirm' }));
+        await act(async () => {});
+        // The confirm settle grants the selected ally through the unchanged handler.
+        expect(setTempHpMock).toHaveBeenCalledWith('Arrun', 3, mockCampaignName);
+      } else {
+        fireEvent.click(screen.getByRole('button', { name: 'mock-grant-skip' }));
+        await act(async () => {});
+        expect(setTempHpMock).not.toHaveBeenCalled();
+      }
+      expect(addEntry).toHaveBeenCalledWith(mockCampaignName, expect.objectContaining({
+        type: 'ability_use',
+        abilityName: 'Celestial Resilience',
+      }));
+
+      // The settle closed the picker and completed the deferred rest — once.
+      expect(screen.queryByText('mock-creature-selection')).not.toBeInTheDocument();
+      expect(applyShortRest).toHaveBeenCalledTimes(1);
+      expect(onComplete).toHaveBeenCalledTimes(1);
+
+      // Re-arm: the latch released with the settle, so a fresh Complete click runs
+      // the rest again and the non-celestial path completes normally.
+      await completeRest();
+      expect(applyShortRest).toHaveBeenCalledTimes(2);
+      expect(onComplete).toHaveBeenCalledTimes(2);
+    }
+  );
 });

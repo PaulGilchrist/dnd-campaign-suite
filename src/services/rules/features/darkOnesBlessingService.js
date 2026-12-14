@@ -1,6 +1,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { getAllyList } from '../../../hooks/useAllySelection.js';
 import { addEntry } from '../../ui/logService.js';
+import { isWithinRange } from '../combat/rangeCheck.js';
 
 function findBlessingInBonusActions(computed) {
     // fix#221 (ledger :1325) carrier #2 — 5e sheet shape. The 5e disk row
@@ -92,7 +93,34 @@ function grantDarkOnesBlessing(charStats, creature, campaignName) {
     }).catch((e) => { console.error("[darkOnesBlessing] Error logging:", e); });
 }
 
-export function checkDarkOnesBlessing({ characters, creature, finalDamage, wasAlive, isNowUnconscious, campaignName }) {
+// 2024-ONLY proximity-clause distance. Disk law: the 5e row grants KILLER-ONLY
+// — "When you reduce a hostile creature to 0 hit points, you gain temporary hit
+// points..." (public/data/classes.json:12415). The 2024 row ADDS the proximity
+// clause — "Also gain this benefit if someone else reduces an enemy within 10
+// feet of you to 0 Hit Points." (public/data/2024/classes.json:12415), and its
+// automation carries the same figure on disk ("range": "10_ft", :12420).
+// Literal-with-citation matches this file's established disk-fact pattern
+// (patron names :33, feature name :17/:45) — no runtime disk read.
+const PROXIMITY_RANGE_FT = 10;
+
+// KILLER-ONLY gate, per-ruleset (bug-fix: pre-fix the call site's attackerName
+// was passed but NEVER destructured, so the loop granted EVERY Fiend-warlock in
+// the party on ANY kill — over-grant against both disk rows). Per-row ruleset
+// read: charStats.rules — roster rows carry the character JSON's top-level rules
+// field (App.jsx:963 `{ ...character, computedStats }`), '2024' vs default '5e'
+// (rulesFactory.js:27/41 idiom). attackerName == null = no attributable killer
+// (the lane's documented default, applyDamage.js:1150) — neither disk clause
+// ("you reduce" / "someone else reduces") can fire, so the whole loop no-ops.
+// Distance seam: isWithinRange (rangeCheck.js — the app's single distance law)
+// with the CLA-337 recipe (giantAncestryDispatch.js:245-249): strict token
+// distances on a mapped rig (an unplaced face cannot satisfy the check), lenient
+// true when gridless/unpositioned/no active map. The victim's player-vs-NPC type
+// is deliberately NOT consulted (the call site's isPlayer param was dead and is
+// dropped): hostility is enforced per-warlock by the ally list inside
+// grantDarkOnesBlessing (5e "hostile creature", 2024 "enemy"), and the killer's
+// player status is implicit — the loop walks the PLAYER roster, so an NPC
+// attacker can never match a warlock row.
+export async function checkDarkOnesBlessing({ characters, creature, finalDamage, wasAlive, isNowUnconscious, campaignName, attackerName }) {
     // #1188 finalDamage>0 KEEP-WITH-PROOF: provably always true whenever the other
     // two operands hold — wasAlive+isNowUnconscious ⇒ damageAfterTempHp ≥ oldHp ≥ 1
     // (applyDamage.js:1065/1077-1078), and damageAfterTempHp ≤ finalDamage by the
@@ -102,7 +130,17 @@ export function checkDarkOnesBlessing({ characters, creature, finalDamage, wasAl
     // (fix#143 family); the immune-victim leg in applyDamage.darkOnesBlessing.test.js
     // is its zero-damage byte pin, not an operand falsifier (#1035).
     if (!(wasAlive && isNowUnconscious && finalDamage > 0)) return;
+    if (attackerName == null) return;
     for (const charStats of characters) {
-        grantDarkOnesBlessing(charStats, creature, campaignName);
+        const charName = charStats.name;
+        if (attackerName === charName) {
+            grantDarkOnesBlessing(charStats, creature, campaignName);
+            continue;
+        }
+        // 2024 proximity clause: SOMEONE ELSE reduced the enemy within 10 ft of
+        // this warlock. 5e rows stop here (killer-only — no proximity clause).
+        if (charStats.rules !== '2024') continue;
+        const inProximity = await isWithinRange(charName, creature.name, PROXIMITY_RANGE_FT);
+        if (inProximity) grantDarkOnesBlessing(charStats, creature, campaignName);
     }
 }

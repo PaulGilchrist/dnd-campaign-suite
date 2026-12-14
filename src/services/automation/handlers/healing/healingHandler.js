@@ -100,6 +100,29 @@ async function resolveTargetHitDieSize(targetStats, targetName, playerStats, cam
     return hitDieSize || 8;
 }
 
+// Ally-lane max-HP truth (bug-heal-ally-lane-healer-frame-clamp): the ally
+// lanes of this file used to call applyHealingDirectly WITHOUT the 5th
+// targetMaxHp argument, so healingRoll.js's `targetMaxHp ?? playerStats.hitPoints`
+// fallback clamped the ALLY's heal against the HEALER's HP frame while
+// currentHp came from the ally's runtime bucket — over/under-heal, negative
+// delta possible. Resolution mirrors the canonical HP-truth order (hpModifier.js
+// modifyHitPoints + massHealHandler.js resolveTargetMaxHp): a PC's
+// combatSummary row is a 1/1 placeholder (campaign-select re-seed), so the
+// player max is the runtime 'hitPoints' bucket key with the row's maxHp as
+// fallback; monsters carry their max on the row. Returns undefined when
+// neither source carries a max — the caller passes that through and
+// healingRoll's SELF-law fallback governs (documented residual face; never
+// fabricate a fallback here).
+function resolveTargetMaxHp(targetName, campaignName) {
+    const row = getCombatSummary(campaignName)?.creatures?.find(c => c.name === targetName);
+    const rowMax = row?.maxHp != null ? Number(row.maxHp) : NaN;
+    if (row && row.type !== 'player' && Number.isFinite(rowMax)) return rowMax;
+    const storedMax = getRuntimeValue(targetName, 'hitPoints', campaignName);
+    if (storedMax != null && storedMax !== '' && Number.isFinite(Number(storedMax))) return Number(storedMax);
+    if (Number.isFinite(rowMax)) return rowMax;
+    return undefined;
+}
+
 async function handleHealersKit(action, auto, playerStats, campaignName, characters) {
     if (!hasHealersKit(playerStats)) {
         return infoPopup(action, `${action.name} requires a Healer's Kit.`);
@@ -129,7 +152,7 @@ async function handleHealersKit(action, auto, playerStats, campaignName, charact
     const profBonus = playerStats.proficiency || 0;
     const healAmount = rollResult.total + profBonus;
 
-    const { newHp, maxHp, actualHeal } = applyHealingDirectly(playerStats, targetName, healAmount, campaignName);
+    const { newHp, maxHp, actualHeal } = applyHealingDirectly(playerStats, targetName, healAmount, campaignName, resolveTargetMaxHp(targetName, campaignName));
 
     const rollInfo = `1d${hitDieSize}=${rollResult.total} (${rollDisplay(rollResult, maximize, rerollOnes)})`;
 
@@ -213,7 +236,7 @@ function applyMonkHeal({ cs, targetName, healAmount, playerStats, campaignName }
         const board = { ...cs, creatures: cs.creatures.map(c => (c.name === targetName ? row : c)) };
         return applyHealingToTarget(board, targetName, healAmount, campaignName);
     }
-    return applyHealingDirectly(playerStats, targetName, healAmount, campaignName);
+    return applyHealingDirectly(playerStats, targetName, healAmount, campaignName, resolveTargetMaxHp(targetName, campaignName));
 }
 
 // HoH pre-spend-at-full-HP improve (owner decision: REFUSE PRE-SPEND) — confirm-
@@ -637,7 +660,7 @@ async function handleUsesExpressionHealing({ action, auto, playerStats, campaign
     const { totalBonus: bonusHeal, details: bonusDetails } = resolveHealingBonusesWithDetails(playerStats, { prof: playerStats.proficiency || 0, level: playerStats.level || 1, slotLevel, campaignName });
     const healAmount = rollResult.total + bonusHeal;
 
-    const { newHp, maxHp, actualHeal } = applyHealingDirectly(playerStats, targetName, healAmount, campaignName);
+    const { newHp, maxHp, actualHeal } = applyHealingDirectly(playerStats, targetName, healAmount, campaignName, resolveTargetMaxHp(targetName, campaignName));
 
     if (actualHeal > 0) {
         const hasFortifiedHealth = bonusDetails.some(d => d.name === 'Fortified Health');
@@ -710,7 +733,7 @@ async function handleFlatHeal(action, auto, playerStats, campaignName, slotLevel
         return null;
     }
 
-    const { newHp, maxHp, actualHeal } = applyHealingDirectly(playerStats, targetName, totalHealAmount, campaignName);
+    const { newHp, maxHp, actualHeal } = applyHealingDirectly(playerStats, targetName, totalHealAmount, campaignName, resolveTargetMaxHp(targetName, campaignName));
 
     if (actualHeal > 0) {
         const hasFortifiedHealth = bonusDetails.some(d => d.name === 'Fortified Health');

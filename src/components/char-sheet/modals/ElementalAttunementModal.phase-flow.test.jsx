@@ -14,10 +14,10 @@
  * - .player-save.test.jsx     — save prompt payloads, save-result event handling, listener lifecycle.
  * - .summary.test.jsx         — onClose invocation on Close, expiration log DESCRIPTION variants.
  * - .deactivation.test.jsx    — handleResultsClose commit payloads, §39 single-clock order,
- *                                double-commit defect pin (payload side), inertness.
+ *                                exactly-once double-tap contract (payload side), inertness.
  * This lane owns ONLY the transitions: the full chain in one test with previous-control-gone
- * checks at every seam; the overlay auto-advance seam (no-mapName skip + commit + surviving-
- * summary UI in one test); the exact processing-phase line (save type + DC, which is DC MATH —
+ * checks at every seam; the overlay auto-advance seam (no-mapName skip + commit + terminal-done
+ * UI in one test); the exact processing-phase line (save type + DC, which is DC MATH —
  * owned here); the map-overlay loading seam (with mapName); the overlay click-to-close guard;
  * the stuck-phase pins (no-combat-summary, zero-target overlay); and the pending→summary gate.
  *
@@ -57,12 +57,12 @@
  *   (the DC-matrix idiom), and BOTH save-result dispatch sites carry the .player-save flush
  *   canon (`await act` before dispatch — CI #183/#184 dead-bus race).
  *
- * FLAG (cross-note, owned by .deactivation.test.jsx — line refs de-lined, the pin has moved):
- * the component does NOT render null after commit — the auto-summary effect (jsx:359-363,
- * `!phase.startsWith('summary')` also matches 'done') flips 'done' back to 'summary', so the
- * summary and its Close button SURVIVE onClose(). The commit-seam test below pins that
- * surviving-summary UI; the duplicate-clock payload consequence is pinned in the deactivation
- * lane (cite by test name, not line number — it re-lines on every pass).
+ * FIXED (2026-12-14; cross-note owned by .deactivation.test.jsx — cite by test name, not
+ * line number): the component NOW renders null after commit — the auto-summary effect gate
+ * is `phase === 'processing'` (it used to be `!phase.startsWith('summary')`, which also
+ * matched 'done' and flipped 'done' back to 'summary', so the results face + Close button
+ * SURVIVED onClose). 'done' is terminal; the commit-seam test below pins the terminal state
+ * and the exactly-once double-tap payload contract lives in the deactivation lane.
  * FLAG (this lane): zero-target overlay resolve strands the modal in 'processing' forever —
  * the resolve effect requires selectedTargets.size > 0, so no Close and no summary ever appear.
  * Pinned below; product fix: auto-advance (or surface a Cancel) when the overlay hits nothing.
@@ -311,7 +311,7 @@ describe('ElementalAttunementModal phase flow', () => {
     });
 
     describe('processing→summary seam', () => {
-        it('overlay with no mapName auto-advances to summary, commits through the LIVE store on Close — FLAG: summary and Close survive onClose (duplicate-clock consequence pinned in .deactivation.test.jsx, by test name)', async () => {
+        it('overlay with no mapName auto-advances to summary, commits through the LIVE store on Close — terminal "done": the results face and Close are GONE after the commit', async () => {
             aoeService.getAffectedCreatures.mockReturnValue([{ creature: goblinFixture.creatures[0] }]);
             const props = makeProps({ activeOverlay: OVERLAY });
             render(<ElementalAttunementModal {...props} />);
@@ -336,12 +336,12 @@ describe('ElementalAttunementModal phase flow', () => {
             expect(cells.get(`${PLAYER}|elementalAttunementElement`)).toBe('Fire');
             expect(props.onClose).toHaveBeenCalledTimes(1);
 
-            // PINNED SURVIVING BEHAVIOR (not the recommended null): the auto-summary effect
-            // (jsx:359-363) flips 'done' back to 'summary' instantly, so the results view and
-            // its Close button remain mounted after the parent was told to close. The
-            // deactivation lane pins the duplicate-clock consequence of a second tap.
-            expect(screen.getByText('Elemental Attunement (Fire) — Results')).toBeInTheDocument();
-            expect(screen.getByRole('button', { name: /Close/ })).toBeInTheDocument();
+            // FIXED (was PINNED SURVIVING BEHAVIOR): the auto-summary effect gate is now
+            // `phase === 'processing'`, so 'done' is TERMINAL — it no longer flips back to
+            // 'summary' and the results view + its Close button are GONE after the commit.
+            // The exactly-once double-tap payload contract is pinned in .deactivation.
+            expect(screen.queryByText('Elemental Attunement (Fire) — Results')).not.toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /Close/ })).not.toBeInTheDocument();
         });
 
         it('summary stays behind the pending gate while a player save is outstanding, and opens the moment it resolves', async () => {

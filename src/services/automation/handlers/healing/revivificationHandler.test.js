@@ -150,6 +150,58 @@ describe('revivificationHandler', () => {
     expectZeroSpend();
   });
 
+  // ── Corrupt ragePoints bucket (validate-first, run2#1831 face) ───
+
+  // Pre-fix quirk: `storedRage != null ? Number(storedRage) : 0` turned a
+  // non-numeric bucket into NaN, and `NaN <= 0` is FALSE — the exhaustion
+  // gate PASSED and the commit spent NaN-1 (NaN) into the runtime store.
+  // Validate-first idiom per vowOfEnmityHandler fix#354(b): invalid bucket
+  // → loud console.error naming the defect, exhaustion-shaped refusal popup,
+  // ZERO writes; the bucket is never repaired or silently coerced.
+  it.each([
+    ['a non-numeric string', 'abc'],
+    ['an object', {}],
+    ['a literal NaN', NaN],
+    ['an infinite number', Infinity],
+  ])('refuses loudly with zero writes when ragePoints is %s — NaN would sail past `<= 0` and be spent', async (_label, rage) => {
+    seedRuntime({ rage });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
+
+    // The refusal rides the file's own exhaustion popup shape — a corrupt
+    // store is NOT a uses-exhausted W13=A row, and no log row is added:
+    // the no-combat/no-target/living-target guards log nothing either.
+    expect(result).toEqual(infoPopup('No Rage remaining to power Revivification.'));
+    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      '[revivification] Refusing Revivification — stored ragePoints is not a finite number:',
+      playerName, rage,
+    );
+    // Zero writes AND combat never consulted: the corrupt bucket is refused
+    // before any gate interprets it, so no spend can land.
+    expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+    expectZeroSpend();
+  });
+
+  it('finite coercion faces are untouched: a numeric-string bucket still gates and spends exactly 1, silently', async () => {
+    // The new guard checks FINITENESS, not typeof — '2' coerces finite and
+    // must ride the historical path exactly (no over-refusal).
+    seedRuntime({ rage: '2', targetHp: 0 });
+    damageUtils.getTargetFromAttacker.mockReturnValue({ name: 'Ally', type: 'player' });
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const result = await handle(makeAction(), makePlayerStats({ level: 5 }), campaignName, null);
+
+    expect(result).toEqual(infoPopup(
+      'TestHero uses Revivification to save Ally, setting their Hit Points to 5 and expending 1 Rage.',
+    ));
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([
+      [playerName, 'ragePoints', 1, campaignName],
+    ]);
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
+  });
+
   it('refuses with "No combat active." before target resolution, paying nothing', async () => {
     seedRuntime({ rage: 1 });
     damageUtils.getCombatContext.mockResolvedValue(null);

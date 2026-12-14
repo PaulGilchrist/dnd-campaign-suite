@@ -128,9 +128,9 @@ describe('WizardStepSpells', () => {
         expect(screen.getByText('Spell Selection Summary')).toBeInTheDocument();
         expect(screen.getByText('Cantrips:')).toBeInTheDocument();
         expect(screen.getByText('1/3')).toBeInTheDocument();
-        expect(screen.getByText('1th level:')).toBeInTheDocument();
+        expect(screen.getByText('1st level:')).toBeInTheDocument();
         expect(screen.getByText('1/2')).toBeInTheDocument();
-        expect(screen.getByText('2th level:')).toBeInTheDocument();
+        expect(screen.getByText('2nd level:')).toBeInTheDocument();
         expect(screen.getByText('1/4')).toBeInTheDocument();
       });
       // Remaining seven levels render explicit zero counts; prepared mode is off
@@ -195,7 +195,7 @@ describe('WizardStepSpells', () => {
         expect(screen.getByText('2/1')).toHaveClass('exceeded');
         expect(screen.getByText('1/3')).toBeInTheDocument();
       });
-      expect(screen.queryByText('1th level:')).not.toBeInTheDocument();
+      expect(screen.queryByText('1st level:')).not.toBeInTheDocument();
     });
   });
 

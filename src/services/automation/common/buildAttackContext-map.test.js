@@ -213,16 +213,12 @@ describe('buildAttackContextForDamage (map present)', () => {
             expect(rangeValidation.computeMeleeProximityEffect).toHaveBeenCalledWith(true, attackerPlayer, [], {});
         });
 
-        // NOTE: damageRoll.js:96 re-calls rangeToFeet(attackContext.range) and
-        // requires it FALSY to enter the cover lane — with the real rangeToFeet
-        // that is unreachable for any ranged attack (isRanged implies > 8).
-        // Reported as a source defect; these two tests pin the unit behaviour of
-        // computeCoverAdjustment via the double-call mock sequence.
+        // Cover lane is ranged-only (original design: "melee always has no
+        // cover") and honestly reachable: isRanged (rangeToFeet > 8) with a
+        // positioned target enters computeCoverAdjustment directly.
         it('marks auto-miss on full cover, defaulting missing walls and placedItems', async () => {
             mapsService.loadMapData.mockResolvedValue({ players: [attackerPlayer, targetPlayer] });
-            rangeValidation.rangeToFeet
-                .mockReturnValueOnce(60)
-                .mockReturnValueOnce(0);
+            rangeValidation.rangeToFeet.mockReturnValue(60);
             coverService.computeCover.mockReturnValue({ level: 'full', acBonus: 0 });
 
             const result = await build({ range: '60 ft.' });
@@ -238,15 +234,32 @@ describe('buildAttackContextForDamage (map present)', () => {
         });
 
         it('applies cover AC bonus for half cover', async () => {
-            rangeValidation.rangeToFeet
-                .mockReturnValueOnce(60)
-                .mockReturnValueOnce(0);
+            rangeValidation.rangeToFeet.mockReturnValue(60);
             coverService.computeCover.mockReturnValue({ level: 'half', acBonus: 2 });
 
             const result = await build({ range: '60 ft.' });
 
             expect(result.coverAcBonus).toBe(2);
             expect(result.coverLevel).toBe('half');
+        });
+
+        it('skips the cover lane for melee and unparseable ranges with a positioned target', async () => {
+            // Real rangeToFeet: 'touch' → 5 (not > 8), unparseable → null.
+            // Neither face is ranged, so computeCover must not run.
+            const faces = [
+                { range: 'touch', feet: 5, why: 'melee' },
+                { range: 'blast wave', feet: null, why: 'unparseable range' },
+            ];
+
+            for (const { range, feet, why } of faces) {
+                rangeValidation.rangeToFeet.mockReturnValue(feet);
+
+                const result = await build({ range });
+
+                expect(coverService.computeCover, why).not.toHaveBeenCalled();
+                expect(result.isAutoMiss, why).toBeUndefined();
+                expect(result.coverAcBonus, why).toBeUndefined();
+            }
         });
 
         it('measures distance to the target player token and returns base context when nothing applies', async () => {
@@ -258,6 +271,9 @@ describe('buildAttackContextForDamage (map present)', () => {
             // Target position resolves from the players list, not placed items.
             expect(rangeValidation.getDistanceFeet).toHaveBeenCalledWith(attackerPos, { gridX: 10, gridY: 15 });
             expect(rangeValidation.getNearestPlacedItem).not.toHaveBeenCalled();
+            // Ranged + positioned target reaches the cover lane honestly; the
+            // 'none' result leaves the base context untouched.
+            expect(coverService.computeCover).toHaveBeenCalled();
             expect(result.forcedMode).toBeUndefined();
             expect(result.isAutoMiss).toBeUndefined();
             expect(result.coverAcBonus).toBeUndefined();

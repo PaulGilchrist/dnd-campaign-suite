@@ -127,22 +127,23 @@ describe('attackCalc getAttacks edge cases', () => {
 
   describe('Druidic Warrior fighting style', () => {
     // Disk law (public/data/fighting-styles.json): "+2 bonus to damage rolls
-    // you make with melee weapons." Honest pin: production numeric extraction
-    // from extraDamage keeps only the TRAILING number ('+2 + +2' → 2), so
-    // Druidic+Dueling still totals one +2 while damageFormula lists both
-    // labels — stacking divergence reported to the owner; pin stays until a
-    // ruling lands.
+    // you make with melee weapons." Druidic Warrior and Dueling are independent
+    // flat bonuses that STACK: their '+2 + +2' extraDamage concatenation sums
+    // to +4, matching the two labels buildDamageDisplay appends to the formula
+    // (str 3 + 2 + 2 = 7). computeTotalDamageModifier previously parsed only
+    // the TRAILING number (concat-parse bug, fixed 2026-12-14); this row pins
+    // the corrected total so the damage number equals the formula's claimed sum.
     it.each`
       fightingStyles                    | expectedDamage | expectedFormulaContains
       ${['Druidic Warrior']}          | ${'1d8+5'}     | ${['Druidic Warrior (2)']}
-      ${['Druidic Warrior', 'Dueling']} | ${'1d8+5'}  | ${['Dueling Fighting Style (2)', 'Druidic Warrior (2)']}
+      ${['Druidic Warrior', 'Dueling']} | ${'1d8+7'}  | ${['Dueling Fighting Style (2)', 'Druidic Warrior (2)']}
     `('should apply Druidic Warrior +2 damage on main hand with styles $fightingStyles', ({ fightingStyles, expectedDamage, expectedFormulaContains }) => {
       const playerStats = makePlayerStats({
         equipped: ['Longsword'],
         class: { name: 'Fighter', fightingStyles },
       });
       const result = getAttacks(allEquipment, [], playerStats);
-      // str(3) + druidic extra(2) = 5
+      // DW only: str(3) + druidic(2) = 5; DW + Dueling: str(3) + 2 + 2 = 7
       expect(result[0].damage).toBe(expectedDamage);
       for (const part of expectedFormulaContains) {
         expect(result[0].damageFormula).toContain(part);

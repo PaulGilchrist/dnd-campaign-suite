@@ -1,12 +1,12 @@
 // @maintained-by-ai 2026-10-15
 // CLA-337 regression: 60-ft isWithinRange gate wired + ability_use spend log + honest option text
 //
-// RANGE SEAM LANE. Selection lane (giantAncestry-selection.test.js) pins a live SEAM
-// DEFECT: entry-point handle()/handleDirectType pass `option` into the dispatch
-// handleStormsThunder _mapName slot (giantAncestryEntryPoints.js:54/:112), so range
-// falls back to rangeToFeet(undefined) ?? 60 silently. This lane calls the two
-// sub-handlers directly with proper args — the correct-behaviour counterpart of that
-// defect pin. Keep green: when the arg-slot is fixed upstream, these pins must stay.
+// RANGE SEAM LANE. The old entry-point arg-slot defect (handle()/handleDirectType
+// passing `option` into the dispatch handleStormsThunder _mapName slot, so range
+// silently fell back to rangeToFeet(undefined) ?? 60) was fixed 2026-12-13 by
+// dropping the vestigial param from the dispatch signature. This lane calls the two
+// sub-handlers directly — the correct-behaviour counterpart of the entry-point
+// routing pins in giantAncestry-selection.test.js. These pins must stay green.
 //
 // The two success lanes pin DIFFERENT range sources (not duplicates):
 //   - Direct lane:  rangeFt ← action.automation.range ('60_ft' → 60)
@@ -139,8 +139,8 @@ describe('CLA-337 Storms Thunder 60ft gate + spend log', () => {
         it('consults isWithinRange with attacker→self and 60ft, and logs ability_use spend on activation', async () => {
             makeUsesMock('stormsThunderUses', 3);
             // makeAction() automation carries NO range — 60 must come from option.range.
-            // Correct-behaviour counterpart of the entry-point arg-slot defect pin.
-            const result = await handleStormsThunder(makeAction(), makePlayerStats(), 'campaign', 'map', option);
+            // Correct-behaviour counterpart of the entry-point routing pins.
+            const result = await handleStormsThunder(makeAction(), makePlayerStats(), 'campaign', option);
 
             expect(isWithinRange).toHaveBeenCalledWith('Orc', 'TestHero', 60);
             expect(result.type).toBe('popup');
@@ -157,7 +157,7 @@ describe('CLA-337 Storms Thunder 60ft gate + spend log', () => {
         it('refuses and logs when attacker is out of range, consuming no use', async () => {
             makeUsesMock('stormsThunderUses', 3);
             isWithinRange.mockResolvedValueOnce(false);
-            const result = await handleStormsThunder(makeAction(), makePlayerStats(), 'campaign', 'map', option);
+            const result = await handleStormsThunder(makeAction(), makePlayerStats(), 'campaign', option);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');

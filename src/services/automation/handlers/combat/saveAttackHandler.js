@@ -34,8 +34,8 @@ function getEmanationRange(auto, playerStats, playerName, campaignName) {
 
 function isChannelDivinityExhausted(playerStats) {
     const storedCharges = getRuntimeValue(playerStats.name, 'channelDivinityCharges');
-    const classLevel = playerStats.class?.class_levels?.[(playerStats.level || 1) - 1];
-    const maxCharges = classLevel?.channel_divinity || classLevel?.class_specific?.channel_divinity_charges || 2;
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
     return currentCharges <= 0;
 }
@@ -122,8 +122,8 @@ function refusalPopup(action, auto, description) {
 
 async function consumeChannelDivinity(action, auto, playerStats, campaignName) {
     const storedCharges = getRuntimeValue(playerStats.name, 'channelDivinityCharges');
-    const classLevel = playerStats.class?.class_levels?.[(playerStats.level || 1) - 1];
-    const maxCharges = classLevel?.channel_divinity || classLevel?.class_specific?.channel_divinity_charges || 2;
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
     if (currentCharges <= 0) {

@@ -2,8 +2,8 @@
 /**
  * Lane: getResistances (2024.js) per FAMILY SEAM MAP in 2024-immunities.test.js —
  * subrace.damage_resistance, Fiendish Legacy map + runtime refinement (CLA-139),
- * "Resistance to X" regex, custom playerSummary.resistances merge. Do not re-pin
- * other lanes here.
+ * "Resistance to ..." clause regex (one prefix may coordinate several types),
+ * custom playerSummary.resistances merge. Do not re-pin other lanes here.
  *
  * DISK ANCHOR: public/data/2024/races.json (2024 phrasing IS "Resistance to", so
  * this lane is regex-native — unlike the immunities lane). Verbatim rows used:
@@ -11,9 +11,9 @@
  * 'resistances'), Dwarf race-level 'Poison' (which the code IGNORES — it reads
  * subrace.damage_resistance only; the Dwarf value flows via the trait regex),
  * Dwarf 'Dwarven Resilience', Dragonborn 'Damage Resistance' (the 'the' guard's
- * disk reason), Aasimar 'Celestial Resistance' (verbatim 2024 PHB — pinned code
- * defect, see test), Tiefling 'Fiendish Legacies' table + Abyssal/Chthonic/
- * Infernal subrace rows.
+ * disk reason), Aasimar 'Celestial Resistance' (verbatim 2024 PHB — one prefix
+ * coordinates two types, see test), Tiefling 'Fiendish Legacies' table +
+ * Abyssal/Chthonic/Infernal subrace rows.
  *
  * SHARED EXTRACTOR: subrace.damage_resistance normalization lives in
  * damageResistanceTypes.js (no dedicated test file). The 2024 wiring (scalar +
@@ -104,14 +104,30 @@ describe('raceRules 2024 - getResistances', () => {
     })).toEqual(['Acid', 'Cold']);
   });
 
-  it('Aasimar "Celestial Resistance" (verbatim PHB): regex drops "Radiant" — pinned code defect, the 2024 PHB grants BOTH', () => {
+  it('Aasimar "Celestial Resistance" (verbatim PHB): one prefix coordinating TWO types grants BOTH (FLIPPED from the pinned single-token defect, run2#2499)', () => {
     // Disk text is verbatim 2024 PHB and the rules grant necrotic AND radiant
-    // resistance; the single-phrase regex captures only 'Necrotic' because
-    // 'Radiant' shares the one "Resistance to" phrase. Pinned as a known code
-    // defect (Data Authority: code must follow the rules) — when extraction
-    // handles coordinated damage types, this must flip to ['Necrotic', 'Radiant'].
+    // resistance. ONE "Resistance to" prefix coordinates TWO types, so the clause
+    // capture splits on "and" and strips the trailing "damage" from each part —
+    // the 2024 PHB grants BOTH. This is the flip of the former known-defect pin
+    // (the single-token regex captured only 'Necrotic'); Data Authority: the code
+    // follows the rules. Order is prose order (Necrotic before Radiant).
     expect(raceRules.getResistances({ race: { traits: [CELESTIAL_RESISTANCE] } }))
-      .toEqual(['Necrotic']);
+      .toEqual(['Necrotic', 'Radiant']);
+  });
+
+  it('coordinated "and" list with a non-Aasimar type pair flattens to canonical individual strings', () => {
+    // Synthetic variant of the disk Aasimar shape (the only coordinated "and"
+    // phrasing disk carries): a DIFFERENT type pair proves the capture is
+    // generic, not pinned to Necrotic/Radiant. Each part keeps its own trailing
+    // "damage" stripped; individual title-case strings, prose order.
+    expect(raceRules.getResistances({
+      race: {
+        traits: [{
+          name: 'Synthetic Coordinated Resistance',
+          description: 'You have Resistance to Fire damage and Cold damage.'
+        }]
+      }
+    })).toEqual(['Fire', 'Cold']);
   });
 
   it('combines subrace, trait, and custom sources: case-insensitive keyword, dedup, ASCII sort', () => {

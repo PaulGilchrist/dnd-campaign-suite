@@ -1,5 +1,4 @@
 import { cloneDeep } from 'lodash';
-import classRules from '../../character/classRules2024.js';
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import utils from '../../ui/utils.js';
 
@@ -523,14 +522,14 @@ function stampRitualMasterRituals(spellAbilities, playerStats) {
 }
 
 // Resolve the character's spellcasting table: class_levels at the current level,
-// then the highest major's table, then the major's own table — gated on required_major.
+// then the resolved major's own table — gated on required_major. 2024 majors keep
+// spellcasting on the major itself; classRules2024.getHighestMajorLevel returns a
+// plain feature-level number with no table to read off it, so the former
+// `getHighestMajorLevel(...)?.spellcasting` step was dead on arrival (run2#1909).
 function resolveCharacterSpellcasting(playerStats) {
     const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
     let spellcasting = classLevel?.spellcasting;
 
-    if (!spellcasting) {
-        spellcasting = classRules.getHighestMajorLevel(playerStats)?.spellcasting;
-    }
     if (!spellcasting) {
         spellcasting = playerStats.class.major?.spellcasting;
     }

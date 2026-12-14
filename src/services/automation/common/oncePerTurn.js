@@ -35,22 +35,7 @@ export async function checkOncePerTurn(featureName, usedKey, characterName, camp
 
     if (!stored) return null;
 
-    // Legacy format: stored is just a number (old round-only tracking)
-    if (typeof stored === 'number') {
-        if (stored === currentRound) {
-            return {
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: featureName,
-                    description: `${featureName} can only be used once per turn.`,
-                },
-            };
-        }
-        return null;
-    }
-
-    // New format: stored is { round, activeCreature }. FT-082: availability
+    // Canonical format: stored is { round, activeCreature }. FT-082: availability
     // is round-scoped off the holder's own store — never off the (stale)
     // cs.activeCreatureName mirror.
     const storedRound = stored?.round;
@@ -86,62 +71,34 @@ export async function checkOncePerTurnWithSkip(featureName, usedKey, skipKey, pl
     const skipped = getRuntimeValue(playerStats.name, skipKey, campaignName);
 
     if (stored) {
-        // Legacy format: stored is just a number
-        if (typeof stored === 'number') {
-            if (stored === currentRound) {
-                return {
-                    type: 'popup',
-                    payload: {
-                        type: 'automation_info',
-                        name: featureName,
-                        description: `${featureName} can only be used once per turn.`,
-                    },
-                };
-            }
-        } else {
-            // New format: stored is { round, activeCreature }. FT-082:
-            // round-scoped re-arm off the holder's store only — the
-            // cs.activeCreatureName mirror is stale mid-combat (pitfall 30).
-            const storedRound = stored?.round;
-            if (!(currentRound > storedRound)) {
-                return {
-                    type: 'popup',
-                    payload: {
-                        type: 'automation_info',
-                        name: featureName,
-                        description: `${featureName} can only be used once per turn.`,
-                    },
-                };
-            }
+        // Canonical format: stored is { round, activeCreature }. FT-082:
+        // round-scoped re-arm off the holder's store only — the
+        // cs.activeCreatureName mirror is stale mid-combat (pitfall 30).
+        const storedRound = stored?.round;
+        if (!(currentRound > storedRound)) {
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: featureName,
+                    description: `${featureName} can only be used once per turn.`,
+                },
+            };
         }
     }
 
     if (skipped) {
-        // Legacy format: skipped is just a number
-        if (typeof skipped === 'number') {
-            if (skipped === currentRound) {
-                return {
-                    type: 'popup',
-                    payload: {
-                        type: 'automation_info',
-                        name: featureName,
-                        description: `${featureName} was not used this turn.`,
-                    },
-                };
-            }
-        } else {
-            // New format: skipped is { round, activeCreature } — round-scoped.
-            const skippedRound = skipped?.round;
-            if (!(currentRound > skippedRound)) {
-                return {
-                    type: 'popup',
-                    payload: {
-                        type: 'automation_info',
-                        name: featureName,
-                        description: `${featureName} was not used this turn.`,
-                    },
-                };
-            }
+        // Canonical format: skipped is { round, activeCreature } — round-scoped.
+        const skippedRound = skipped?.round;
+        if (!(currentRound > skippedRound)) {
+            return {
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: featureName,
+                    description: `${featureName} was not used this turn.`,
+                },
+            };
         }
     }
 

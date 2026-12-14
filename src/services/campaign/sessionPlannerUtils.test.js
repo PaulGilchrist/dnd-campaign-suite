@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27
+// @maintained-by-ai 2026-12-14
 /**
  * sessionPlannerUtils is a PURE data-shaping module (no fetch): GM session
  * drafts, link-bucket normalization, auto-checklist id/label recipes, the
@@ -141,6 +141,36 @@ describe('mergeChecklist', () => {
       { id: 'auto-baseline-chars', label: 'Player characters up to date', auto: true, done: false },
       { id: 'auto-baseline-init', label: 'Initiative and dice ready', auto: true, done: false },
       { id: 'auto-enc-e', label: 'E encounter saved and ready', auto: true, done: false },
+    ]);
+  });
+
+  it('drops null/undefined rows without throwing — survivor faces identical to the null-free merge', () => {
+    // Regression: the byId Map dereferenced item.id BEFORE any guard, so a
+    // null row threw a TypeError despite the null-tolerance intent; the rows
+    // are now filtered once at the top.
+    expect(() => mergeChecklist([null], { maps: ['New Map'] })).not.toThrow();
+    expect(mergeChecklist([null], { maps: ['New Map'] })).toEqual([
+      { id: 'auto-baseline-chars', label: 'Player characters up to date', auto: true, done: false },
+      { id: 'auto-baseline-init', label: 'Initiative and dice ready', auto: true, done: false },
+      { id: 'auto-map-new-map', label: 'New Map set as active map', auto: true, done: false },
+      { id: 'auto-map-new-map-fog', label: 'Fog of war reset', auto: true, done: false },
+    ]);
+    // Interleaved null/undefined: done-state preservation, the custom-items
+    // face, and stale-auto removal behave exactly as in the null-free merge.
+    const existing = [
+      null,
+      { id: 'auto-baseline-chars', label: 'Player characters up to date', auto: true, done: true },
+      undefined,
+      { id: 'custom-1', label: 'Print handouts', auto: false, done: true },
+      { id: 'auto-map-old', label: 'Old Map set as active map', auto: true, done: true },
+      null,
+    ];
+    expect(mergeChecklist(existing, { maps: ['New Map'] })).toEqual([
+      { id: 'auto-baseline-chars', label: 'Player characters up to date', auto: true, done: true },
+      { id: 'auto-baseline-init', label: 'Initiative and dice ready', auto: true, done: false },
+      { id: 'auto-map-new-map', label: 'New Map set as active map', auto: true, done: false },
+      { id: 'auto-map-new-map-fog', label: 'Fog of war reset', auto: true, done: false },
+      { id: 'custom-1', label: 'Print handouts', auto: false, done: true },
     ]);
   });
 });

@@ -1,6 +1,6 @@
 // @maintained-by-ai 2026-11-27
 /**
- * HurlThroughHellModal — result-screen lane (jsx :290-316).
+ * HurlThroughHellModal — result-screen lane (jsx :290-320).
  *
  * Ownership map (siblings — do not duplicate here):
  * - .test.jsx (base) — info-screen ternary arms, Cancel/Done close, confirm transition,
@@ -13,7 +13,10 @@
  *   there (findByText + zero-harm ledger); never re-pinned here.
  * This lane owns ONLY the user-facing fail/success result copy (:297/:299) plus the
  * Done-button contract — the copy closer + Done-click trimmed out of -branches.test.jsx's
- * save-arm ledger it.each (rec).
+ * save-arm ledger it.each (rec). It ALSO owns the fail/success arms' escaped-render
+ * regression (#1957): the result body is JSX text (:313), so markup-laden
+ * targetName/saveType render literally — never injected elements. The dismissed
+ * arm's escape regression rides its own lane (.save-dismissed.test.jsx).
  *
  * Trim pass 2026-11-27 (3 cases → 2): the old third arm 'failed save (fiend target)'
  * hit the SAME :297 branch as arm 1 with only the target name differing (the result
@@ -104,8 +107,10 @@ function makeProps(overrides = {}) {
 // Bounded microtask flushes — handleConfirm resolves on the microtask queue only.
 const flush = () => act(async () => { await Promise.resolve(); });
 
+// Returns the render result (additive — the copy arms ignore it; the escape lane
+// reads container to inspect the result body).
 async function resolveSave(props, detail) {
-  render(<HurlThroughHellModal {...props} />);
+  const renderResult = render(<HurlThroughHellModal {...props} />);
   fireEvent.click(screen.getByRole('button', { name: /Hurl Through Hell/ }));
   await flush();
   await act(async () => {
@@ -113,6 +118,7 @@ async function resolveSave(props, detail) {
     await Promise.resolve();
   });
   await flush();
+  return renderResult;
 }
 
 // ── Tests ──
@@ -148,5 +154,39 @@ describe('HurlThroughHellModal — result screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(props.onClose).toHaveBeenCalledTimes(1);
     expect(screen.getAllByRole('button')).toHaveLength(1);
+  });
+
+  // ── Escaped-render regression (#1957): the result face renders `description`
+  // as JSX text — a markup-laden targetName/saveType (GM-authored-data face)
+  // must render LITERALLY, never as injected elements. The old
+  // dangerouslySetInnerHTML sink (:309) parsed targetName markup as raw HTML;
+  // the info screen's JSX escape pattern (:246-252) is the in-file anchor.
+  // Both legs are mutant-discriminating against a sink regression: under the
+  // old sink getByText(full literal copy) fails (text split across injected
+  // elements) AND the element census bites independently.
+  it.each([
+    {
+      arm: 'failed save',
+      props: { targetName: '<b>Bolgor</b>', saveType: '<i>WIS</i>' },
+      detail: { roll: 8, total: 10, success: false },
+      copy: "<b>Bolgor</b> failed <i>WIS</i> save — hurled through the lower planes.",
+    },
+    {
+      arm: 'succeeded save',
+      props: { targetName: '<img src=x>', saveType: 'WIS' },
+      detail: { roll: 15, total: 17, success: true },
+      copy: '<img src=x> succeeded on WIS save — resists the effect and is not hurled through the lower planes.',
+    },
+  ])('result copy escapes markup in the $arm arm — literal text, zero element injection', async ({ props: overrides, detail, copy }) => {
+    const props = makeProps(overrides);
+    const { container } = await resolveSave(props, detail);
+
+    const body = container.querySelector('.sp-body');
+    expect(body).not.toBeNull();
+    // Literal render: the RAW markup string is one text node's content.
+    expect(screen.getByText(copy)).toBeInTheDocument();
+    // Escaped bytes present, and NO element was injected into the body.
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
   });
 });

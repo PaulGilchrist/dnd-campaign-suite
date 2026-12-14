@@ -101,7 +101,7 @@ describe('attackCalc', () => {
     });
 
     // Numeric combination table: magic, fighting-style extras, off-hand
-    // omission, negative modifier sign, trailing-number extraction.
+    // omission, negative modifier sign, concatenated-term summing.
     it.each([
       {
         label: 'magic bonus in damage and to-hit',
@@ -146,10 +146,12 @@ describe('attackCalc', () => {
         hitBonusFormulaContains: undefined,
       },
       {
-        label: 'extraDamage keeps only trailing number ("+1 + +2" → 2)',
-        opts: { weaponName: 'Longsword', extraDamage: '+1 + +2', extraDamageLabel: 'Combined (2)' },
-        damage: '1d8+5', hitBonus: 5,
-        damageFormulaContains: 'Combined (2)',
+        // Concat faces sum EVERY term (fix 2026-12-14): '+1 + +2' → 3, so the
+        // damage total (str 3 + 3 = 6) matches the full label in the formula.
+        label: 'extraDamage sums every concatenated term ("+1 + +2" → 3)',
+        opts: { weaponName: 'Longsword', extraDamage: '+1 + +2', extraDamageLabel: 'Combined (3)' },
+        damage: '1d8+6', hitBonus: 5,
+        damageFormulaContains: 'Combined (3)',
         hitBonusFormulaContains: undefined,
       },
     ])('$label', ({ opts, damage, hitBonus, damageFormulaContains, hitBonusFormulaContains }) => {

@@ -169,25 +169,43 @@ describe('Log > RollEntry', () => {
     expect(screen.getByText('DISADVANTAGE')).toBeInTheDocument();
   });
 
-  it('renders save outcome bytes: saveResult, legacy saveSuccess, dice, and null suppression', () => {
-    // NOTE: the saveSuccess arms pin a legacy-compat branch (LogRollEntry.jsx
-    // SaveOutcomeBadge) — no type:'roll' producer stamps saveSuccess anymore.
-    // Reported for the no-legacy sweep; delete these two arms with the branch.
+  it('renders save outcome bytes: saveResult, dice, and null suppression', () => {
+    // fixpass#47 migration record: the save-damage log-row shape is saveResult
+    // 'success'/'failure' ONLY. The census premise "no type:'roll' producer
+    // stamps saveSuccess anymore" was FALSE — saveProcessing.js
+    // buildSaveDamageLogData stamped the saveSuccess shorthand (live writer).
+    // The producer migrated to saveResult and the renderer's fallback branch +
+    // the sr3/sr4 legacy arms are deleted in this same change (no-legacy law).
     setup(Log, [
       roll({ id: 'sr1', rollType: 'save-damage', saveResult: 'success', saveRoll: 14, saveBonus: 3 }),
       roll({ id: 'sr2', rollType: 'save-damage', saveResult: 'failure' }),
-      roll({ id: 'sr3', rollType: 'save-damage', saveResult: null, saveSuccess: true }),
-      roll({ id: 'sr4', rollType: 'save-damage', saveResult: null, saveSuccess: false }),
       roll({ id: 'sr5', rollType: 'save-damage', saveResult: null }),
     ]);
     expect(textsOf('.log-save-result')).toEqual([
-      'SAVE FAILURE',
-      'SAVE SUCCESS',
       'SAVE FAILURE',
       'SAVE SUCCESS (d20 14+3)',
     ]);
     expect(q('.log-save-result.log-condition-success')).toBeInTheDocument();
     expect(q('.log-save-result.log-condition-failure')).toBeInTheDocument();
+  });
+
+  it('renders soulstitch auto-success rows with the SUCCESS face, never FAILURE', () => {
+    // bug-log-soulstitch-auto-success-badge: producers stamp
+    // 'soulstitch_auto_success' (CLA-321; saveResultLabel, SaveAttackAoeModal.jsx)
+    // on real saves resolved in the target's favor — the strict === 'success' test
+    // used to render them as 'SAVE FAILURE'. Plain success face: the '(Soulstitch)'
+    // row name carries the auto origin; a null saveRoll omits the dice annotation.
+    setup(Log, [
+      roll({ id: 'ss1', rollType: 'save-damage', saveResult: 'soulstitch_auto_success', saveRoll: null, saveBonus: 3 }),
+      roll({ id: 'ss2', rollType: 'save-damage', saveResult: 'soulstitch_auto_success', saveRoll: 12, saveBonus: 1 }),
+    ]);
+    // newest-first: ss2 first — numeric saveRoll keeps the dice annotation, null omits it
+    expect(textsOf('.log-save-result')).toEqual([
+      'SAVE SUCCESS (d20 12+1)',
+      'SAVE SUCCESS',
+    ]);
+    expect(document.querySelectorAll('.log-save-result.log-condition-success')).toHaveLength(2);
+    expect(document.querySelectorAll('.log-save-result.log-condition-failure')).toHaveLength(0);
   });
 
   it('renders final damage only when authored', () => {
@@ -250,6 +268,19 @@ describe('Log > RollEntry', () => {
       'Secondary:2d67coldSAVE SUCCESS (d20 14+2)',
     ]);
     expect(document.querySelectorAll('.log-secondary-damage .log-save-result')).toHaveLength(1);
+  });
+
+  it('renders soulstitch auto-success secondary save with the SUCCESS face', () => {
+    // Same defect class on the combined-row secondary leg: handleNpcSaveDamage's
+    // SECONDARY_LOG_SUFFIXES merge stamps 'soulstitch_auto_success' onto
+    // entry.secondarySaveResult — the secondary badge must not call it FAILURE.
+    setup(Log, [
+      roll({ id: 'ss-sec', secondaryFormula: '2d6', secondaryTotal: 7, secondaryDamageType: 'cold',
+        secondarySaveResult: 'soulstitch_auto_success', secondarySaveRoll: null, secondarySaveBonus: 2 }),
+    ]);
+    expect(textsOf('.log-secondary-damage .log-save-result')).toEqual(['SAVE SUCCESS']);
+    expect(q('.log-secondary-damage .log-save-result.log-condition-success')).toBeInTheDocument();
+    expect(document.querySelectorAll('.log-secondary-damage .log-save-result.log-condition-failure')).toHaveLength(0);
   });
 
   it('shows formula, dice values, and bonus-free total for damage rolls', () => {

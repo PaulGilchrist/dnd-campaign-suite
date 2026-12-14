@@ -7,11 +7,27 @@ function AvatarModal({ name, imagePath, campaignName, onClose }) {
     // Element that held focus when the zoom opened (the avatar that launched
     // it) — the focus-restore target on unmount.
     const openerRef = useRef(null);
+    // True once any close lane has fired in this mount (see handleOnClose).
+    const closedRef = useRef(false);
 
     const handleOnClose = useCallback((event) => {
         // Ignore keydown events for keys other than Escape (button clicks
         // carry no `key`, so they always close).
         if (event && event.type === 'keydown' && event.key !== 'Escape') return;
+        // Exactly-once guard (run2#1906): while the zoom is mounted, a
+        // body-targeted Escape is answered by BOTH this component's document-
+        // level lane AND useModalDismiss's window rescue in the SAME dispatch
+        // (React has not unmounted within the event, so the rescue's
+        // panelSelector query still matches). The hook's lanes (window rescue,
+        // backdrop click) invoke onCancel with NO event; this component's own
+        // lanes (document keydown, × click) always pass one. An event-less
+        // call after a close was already recorded is therefore the hook lane's
+        // second answer to a dispatch the component's lane already closed —
+        // no-op it. Event-carrying calls always close: the document lane
+        // self-removes after its first hit, and the × lane must stay alive
+        // for the mount's life (never a permanent kill switch).
+        if (!event && closedRef.current) return;
+        closedRef.current = true;
         document.removeEventListener("keydown", handleOnClose);
         onClose();
     }, [onClose]);

@@ -58,16 +58,20 @@
  *   imports getCombatSummary ONLY; nothing in this file touches the cache setter.
  *
  * FLAG (defects, pinned not fixed — found live, owned here as the player resolution lane;
- * line refs re-verified against current component bytes 2026-12-13):
- * - ElementalAttunementModal.jsx:225-254,:517-518 — Thunder push is DEAD CODE for PLAYERS too
- *   (mirrors the NPC flag in .npc-save.test.jsx, which additionally documents that the whole
- *   NPC push chain :148-223 is unreachable for EVERY element — the effect dispatch sits behind
- *   the damage dispatch): queuePlayerSavePrompt dispatches on `damage` first (:228) so Thunder
- *   (effect:'push') queues a plain damage prompt, and the listener routes it to
- *   applyAttunementSaveDamage (:517-518) — applyNpcPush NEVER runs, no 'targetEffects' cell
- *   ever appears. The Thunder arm below pins the ACTUAL behavior (damage lands, push silently
- *   dropped). Product fix: dispatch on `effect` alongside/before `damage`, or compose push
- *   with damage.
+ * line refs re-verified against current component bytes 2026-12-13, Thunder bullet re-verified
+ * post-fix 2026-12-14 — the other bullets' refs ride the queued stale-cross-ref cleanup):
+ * - ElementalAttunementModal.jsx:225-254,:532 — Thunder push has NO player-side
+ *   IMPLEMENTATION (ADJUDICATED 2026-12-14, Thunder dispatch fix): the NPC face was fixed by
+ *   dispatching `effect` before `damage` (see .npc-save FIXED note — resolveNpcPushResult now
+ *   composes damage + applyNpcPush), but the PLAYER chain (queuePlayerSavePrompt → save-result →
+ *   applyAttunementSaveDamage/applyAttunementSaveEffect) implements damage and speed_reduction
+ *   ONLY — no push resolver exists anywhere in it, and inventing one was ruled OUT OF SCOPE.
+ *   The player face therefore STAYS damage-first on purpose: Thunder queues the damage prompt
+ *   and the failed save lands the 1d6; the promised 10 ft push remains a DOCUMENTED GAP.
+ *   Reordering the player dispatch without a push implementation would route Thunder into the
+ *   speed_reduction lane and silently drop its damage — strictly worse. The Thunder arm below
+ *   pins this honest post-fix player behavior (damage lands, push still absent — a gap, not
+ *   dead-code dispatch ordering).
  * - ElementalAttunementModal.jsx:257 vs :267-268/:283 — DOUBLE-ROLL/divergence: the resolver
  *   re-rolls rollExpression(damage) for the log's `rolls` while `total`/damage math use the
  *   EVENT's echoed rawDamage (:497); with real dice the log row could contradict itself
@@ -526,8 +530,10 @@ describe('ElementalAttunementModal — player save resolution', () => {
             expect(cells.size).toBe(0);
         });
 
-        it('Thunder: prompt is a plain damage prompt and a failed save lands damage but NO push — push is DEAD CODE for players too', async () => {
-            // (header flag :225-254,:517-518 — mirrors the NPC dead-push pin in .npc-save)
+        it('Thunder: failed save lands damage; the 10 ft push stays a DOCUMENTED GAP — the player chain has NO push implementation (adjudicated 2026-12-14)', async () => {
+            // (header flag :225-254,:532 — the NPC face's dead-push FLAG is FIXED by
+            // effect-before-damage dispatch, see .npc-save; the player face deliberately keeps
+            // damage-first because no player-side push resolver exists to dispatch TO)
             const p1 = makePlayer('Player1', 20, 3);
             const summary = seedPlayers(p1);
 
@@ -554,7 +560,10 @@ describe('ElementalAttunementModal — player save resolution', () => {
                 campaignName: CAMPAIGN, characters: [p1], ignoreResistance: false, attackerName: PLAYER, suppressHpLog: false,
             });
             expect(p1.currentHp).toBe(15);
-            // THE PIN: the failed CON save still owes a 10 ft push — targetEffects NEVER appears.
+            // THE PIN (gap adjudication): the failed CON save still owes a 10 ft push, but the
+            // player chain has NO push implementation — targetEffects NEVER appears. This is a
+            // documented product gap, NOT dead-code dispatch ordering (the NPC face's ordering
+            // defect was fixed 2026-12-14; see .npc-save FIXED note).
             expect(cells.has('Player1|targetEffects')).toBe(false);
             expect(runtime.setRuntimeValue).not.toHaveBeenCalled();
         });

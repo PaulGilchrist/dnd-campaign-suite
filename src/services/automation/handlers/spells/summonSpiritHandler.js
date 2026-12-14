@@ -375,8 +375,21 @@ function applySummonDuration({ noConcentration, createThrall, casterName, action
     const effects = [{ type: 'remove_summoned_creatures', spell: action.name }];
     if (!noConcentration) {
         addConcentration(combatSummary, casterName, action.name, getSpellSaveDc(playerStats));
-        const expiry = summonDurationExpiry(action.spell?.duration || auto.duration);
-        addExpiration({ attackerName: casterName, targetName: casterName, effects, campaignName, rounds: expiry?.rounds, until: expiry?.until });
+        const durationText = String(action.spell?.duration || auto.duration || '');
+        const expiry = summonDurationExpiry(durationText);
+        // LOUD-refusal symmetry (no-fallback law / MA-1215, same verdict as the
+        // no-Concentration face below): an absent or unparseable duration must
+        // NOT silently register the undefined-rounds hold — addExpiration's
+        // `rounds ?? Infinity` would land a dead entry (no expireOnCreatureName
+        // anchor, no sweep marker) that never matures and never despawns. Refuse
+        // the clock LOUD; the summon is still removed on a concentration break by
+        // cleanupConcentrationEffects' removeSummonedCreatures (summonedBy /
+        // summonSource filter), which never reads pendingExpirations — no orphan.
+        if (!expiry) {
+            console.error(`[summonSpiritHandler] Unparseable Concentration summon duration "${durationText}" for ${action.name} — expiry clock refused, no fabricated default`);
+            return;
+        }
+        addExpiration({ attackerName: casterName, targetName: casterName, effects, campaignName, rounds: expiry.rounds, until: expiry.until });
         return;
     }
     // CLA-138: any no-Concentration summon with a FINITE duration carries a

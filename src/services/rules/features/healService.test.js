@@ -152,7 +152,6 @@ describe('healService.triggerHeal', () => {
         // shapes; every row fails the same isHealSpell gate, and undefined vs
         // '' targetName / {} vs {name:null} are the same falsy branches.
         ['real-disk near-miss Mass Heal', diskRow(spells5e, 'Mass Heal'), 'Target'],
-        ['lowercase name heal (case-sensitive gate)', { name: 'heal' }, 'Target'],
         ['missing name', {}, 'Target'],
         ['targetName empty string', heal5e, ''],
     ])('returns null for %s and touches nothing downstream', async (_label, spell, targetName) => {
@@ -166,6 +165,23 @@ describe('healService.triggerHeal', () => {
         expect(dispatchSpy).not.toHaveBeenCalled();
         expect(consoleSpy).not.toHaveBeenCalled();
     });
+
+    // fix#349 family (#1385): tryGateSpell (spellGates.js:950) lowercases the
+    // spell name before the 'heal' gate-map lookup, so every casing it admits
+    // PAYS the slot; the gate folds case on BOTH sides, so each admitted casing
+    // must LAND the service, not silently null (the old honest reject row for
+    // the case-drifted name flipped here per the MHW playbook). Canonical +
+    // drifted casings pin the constant; the canonical 'Heal' face stays
+    // byte-identical to the main-path pin below.
+    it.each(['heal', 'HEAL', 'Heal'])(
+        'admitted casing %s reaches the engine and heals (folded gate parity with dispatcher)',
+        async (name) => {
+            const result = await triggerHeal({ ...heal5e, name }, { targetName: 'Target' }, playerStats, CAMPAIGN, null);
+
+            expect(result).not.toBeNull();
+            expect(result.healAmount).toBe(70);
+            expect(applyHealingToTarget).toHaveBeenCalledWith(combatCtx, 'Target', 70, CAMPAIGN);
+        });
 
     it.each([
         ['null combat context', null],

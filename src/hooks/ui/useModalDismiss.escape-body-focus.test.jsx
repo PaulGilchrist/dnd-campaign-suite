@@ -110,14 +110,19 @@ describe('useModalDismiss: Escape rescue for focus stranded outside the panel', 
     expect(onCancel).not.toHaveBeenCalled();
   });
 
-  it('leaves document-targeted Escapes to the host lane (AvatarModal one-shot law — never double-fires)', () => {
+  it('leaves document-targeted Escapes to the host lane (rescue answers only body/html targets)', () => {
     const onCancel = vi.fn();
     render(<DismissHost onCancel={onCancel} />);
 
-    // AvatarModal.jsx carries its OWN document-level one-shot Escape listener;
-    // a rescue that acted on target=document would fire onClose twice per press
-    // (caught live by AvatarModal.test.jsx 'closes exactly once'). The rescue
-    // lane answers ONLY the <body>/<html> stranded-focus target.
+    // AvatarModal.jsx carries its OWN document-level one-shot Escape lane; a
+    // rescue that acted on target=document would fire onClose twice per press
+    // there, so this lane stays out of targets the consumer's own listeners
+    // already own. For the body/html targets this lane DOES answer, exactly-
+    // once is the close handler's job when the consumer runs a second lane
+    // (AvatarModal's handleOnClose collapses the event-less rescue call
+    // after a close — pinned in AvatarModal.test.jsx, run2#1906). The rescue
+    // lane answers ONLY the <body>/<html>
+    // stranded-focus target.
     fireEvent.keyDown(document, { key: 'Escape' });
 
     expect(onCancel).not.toHaveBeenCalled();

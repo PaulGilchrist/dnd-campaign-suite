@@ -128,8 +128,10 @@ async function runVeerRedirect({ target, combatSummary, campaignName, logEntry, 
         description: `${riderName} uses Veer to redirect the attack from ${target.name} to themselves.`,
     });
     await setRuntimeValue(riderName, 'veerActive', null, campaignName);
-    state.hit = false;
-    state.isAutoMiss = true;
+    // No pre-wait state stamp: `state` is a local of resolveHit and the whole
+    // chain is suspended at the await below, so nothing can read it mid-prompt
+    // — the verdicts mutate state only where they are adjudicated (the
+    // Unbreakable Majesty idiom).
     const redirectResult = await waitForVeerConfirm(target.name);
     if (redirectResult) {
         state.hit = true;
@@ -141,6 +143,9 @@ async function runVeerRedirect({ target, combatSummary, campaignName, logEntry, 
             description: `${riderName} redirects the attack — it now hits ${riderName} instead of ${target.name}.`,
         });
     } else {
+        // Decline = no redirect: the landed hit on the mount STANDS (2024
+        // feats.json "Veer" makes the force optional) — no mutation needed,
+        // state.hit already holds it (the runOnHitDefenses gate).
         logEntry({
             type: 'ability_use',
             characterName: riderName,

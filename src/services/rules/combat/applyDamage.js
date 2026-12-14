@@ -1196,7 +1196,7 @@ export async function applyDamageToTarget(combatSummary, targetName, rawDamage, 
 
   handleSummonVanishAndConcentrationDc({ creature, combatSummary, isPlayer, wasAlive, isNowUnconscious, options, actualDamageTaken, campaignName });
 
-  checkDarkOnesBlessing({ characters, creature, finalDamage, isPlayer, wasAlive, isNowUnconscious, campaignName, attackerName });
+  await checkDarkOnesBlessing({ characters, creature, finalDamage, wasAlive, isNowUnconscious, campaignName, attackerName });
 
   const outcome = resolveTargetDamageOutcome({ creature, combatSummary, characters, isPlayer, playerComputed, options, wasAlive, isNowUnconscious, oldHp, newHp, finalDamage, actualDamageTaken, attackerName, campaignName });
   if (outcome.interception) {

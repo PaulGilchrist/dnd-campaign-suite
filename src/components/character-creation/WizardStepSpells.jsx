@@ -23,6 +23,13 @@ function getQualifyingArcanumLevels(charLevel) {
   return ARCANUM_LEVEL_REQUIREMENTS.filter(req => charLevel >= req.charLevel);
 }
 
+// Spell-slot summary label with a proper English ordinal: 1st/2nd/3rd, 4th–9th
+function spellLevelLabel(levelKey) {
+  const n = Number(levelKey.replace('level', ''));
+  const ordinal = n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th';
+  return `${n}${ordinal} level:`;
+}
+
 // Banner offering to reopen a feat configuration modal
 function FeatEditBanner({ icon, children, onClick }) {
   return (
@@ -361,7 +368,7 @@ function WizardStepSpells({ stepNumber, formData, allSpells, onArrayFieldChange,
             </div>
            {['level1', 'level2', 'level3', 'level4', 'level5', 'level6', 'level7', 'level8', 'level9'].map(levelKey => (
              <div key={levelKey} className="level-summary-item">
-               <span className="level-label">{levelKey.replace('level', '')}th level:</span>
+               <span className="level-label">{spellLevelLabel(levelKey)}</span>
                 <span className={`level-count ${spellCounts[levelKey] > (spellLimits[levelKey] || 0) ? 'exceeded' : ''}`}>
                   {spellCounts[levelKey] || 0}/{spellLimits[levelKey] || 0}
                  </span>

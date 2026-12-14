@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-14
 // Deterministic mocked-seam lane; runtime store, combat summary, storage, dataLoader and
 // logService are module-mocked; Date.now frozen. Pins the handler's own contract: refusal
 // families with zero-spend write censuses, full caster-folded creature-row toEqual per beast,
-// ordered commit censuses (exact mock.calls), combat-summary-updated-only dispatch, and the
-// CLA-036 Bestial Fury double-strike gate + Hunter's Mark rider. Real diceRoller for
+// ordered commit censuses (exact mock.calls) — including the restore + bonus-action-command
+// one-row campaign-log pins (every-automation-logs) — combat-summary-updated-only dispatch,
+// and the CLA-036 Bestial Fury double-strike gate + Hunter's Mark rider. Real diceRoller for
 // rollExpression legs (totals unpinned via expect.any); rollD20 mocked for the fix#169
 // initiative fallback. Disk-row fingerprint owned by MonsterAction.ma1344 sibling.
 import { handle, confirmPrimalCompanionSummon, handleCommand, handleRestore, handleBonusActionCommand, applyBonusActionCommand, resolveBestialFuryStrikeGate, resolveBestialFuryMarkStrike, resolveBestialFuryBonus, BESTIAL_FURY_STRIKES_KEY, BESTIAL_FURY_MARK_LATCH_KEY } from './primalCompanionHandler.js';
@@ -579,11 +580,20 @@ describe('primalCompanionHandler', () => {
                     automation: action.automation,
                 },
             });
-            // Pin of record: the restore lane logs nothing to the campaign log.
-            expect(addEntry).not.toHaveBeenCalled();
+            // Pin of record (every-automation-logs): the restore commits exactly
+            // one campaign row — exact census, file idiom (automation row +
+            // event token + actor-named description + frozen timestamp).
+            expect(addEntry.mock.calls).toEqual([[mockCampaignName, {
+                type: 'automation',
+                automationType: 'primal_companion_restored',
+                characterName: 'TestRanger',
+                abilityName: 'Primal Companion',
+                description: 'TestRanger restores the Beast of the Land companion — it returns after 1 minute with all HP restored.',
+                timestamp: FROZEN_NOW,
+            }]]);
         });
 
-        it('refuses when no companion exists (zero writes)', async () => {
+        it('refuses when no companion exists (zero writes, zero logs)', async () => {
             const action = makeAction({ automation: { type: 'primal_companion_restore' } });
 
             const result = await handleRestore(action, mockPlayerStats, mockCampaignName);
@@ -598,6 +608,9 @@ describe('primalCompanionHandler', () => {
                 },
             });
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // Precondition guard (no companion summoned): zero-spend face stays
+            // zero-log — same census the sibling handleCommand guard carries.
+            expect(addEntry).not.toHaveBeenCalled();
         });
     });
 
@@ -618,9 +631,12 @@ describe('primalCompanionHandler', () => {
                 modalName: 'primalCompanionBonusActionCommand',
                 payload: { action, playerStats: mockPlayerStats, campaignName: mockCampaignName, companionType: 'Beast of the Land' },
             });
+            // Modal-open carries no row — the commit face (applyBonusActionCommand)
+            // owns the log, mirroring the summon lane's modal/confirm split.
+            expect(addEntry).not.toHaveBeenCalled();
         });
 
-        it('refuses both modal-open and apply when no companion is summoned (zero writes)', async () => {
+        it('refuses both modal-open and apply when no companion is summoned (zero writes, zero logs)', async () => {
             const refusal = {
                 type: 'popup',
                 payload: {
@@ -634,10 +650,14 @@ describe('primalCompanionHandler', () => {
             expect(await handleBonusActionCommand(trainingAction(), mockPlayerStats, mockCampaignName)).toEqual(refusal);
             expect(await applyBonusActionCommand(trainingAction(), mockPlayerStats, mockCampaignName, 'Dash', false)).toEqual(refusal);
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // Precondition guards (no companion summoned): zero-spend faces stay
+            // zero-log — same census the sibling handleCommand guard carries.
+            expect(addEntry).not.toHaveBeenCalled();
         });
 
         // Force-damage note matrix: note only when BOTH the toggle and the authored
-        // option are on. Full popup pins; nothing in this lane writes or logs.
+        // option are on. Full popup pins; the lane writes nothing but commits
+        // exactly one campaign row per apply (every-automation-logs).
         it.each([
             { type: 'Beast of the Land', option: true, useForce: false, command: 'Dash', forceNote: false },
             { type: 'Beast of the Sea', option: true, useForce: true, command: 'Dodge', forceNote: true },
@@ -660,7 +680,18 @@ describe('primalCompanionHandler', () => {
                 },
             });
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // Pin of record (every-automation-logs): exactly one actor-named row,
+            // Force clause folded only when BOTH the toggle and the authored option
+            // are on — exact census, frozen timestamp.
+            expect(addEntry.mock.calls).toEqual([[mockCampaignName, {
+                type: 'automation',
+                automationType: 'primal_companion_bonus_action_command',
+                characterName: 'TestRanger',
+                abilityName: 'Exceptional Training',
+                description: `TestRanger commands the ${type} companion to take a ${command} action as a Bonus Action.`
+                    + (forceNote ? ' The companion deals Force damage instead of its normal damage type.' : ''),
+                timestamp: FROZEN_NOW,
+            }]]);
         });
 
         it('rejects an unknown action name with "No action selected." (full shape)', async () => {
@@ -679,6 +710,8 @@ describe('primalCompanionHandler', () => {
                 },
             });
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // Invalid-input guard: zero-spend face stays zero-log.
+            expect(addEntry).not.toHaveBeenCalled();
         });
     });
 

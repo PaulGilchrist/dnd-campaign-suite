@@ -4,9 +4,18 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 
+// Stunning Strike's success lane speaks the EXPIRATION-side shape
+// ({ type: 'stunned', condition: 'speed_halved' }): clearExpirationEffects'
+// handleStunned is the only handler that clears the 'stunned_speedHalved'
+// latch and it keys off type 'stunned' (an unknown type is loud-skipped,
+// never silently cleaned), so the apply lane (applySuccessEffects' 'stunned'
+// case) and the expire lane must read ONE shape. The pre-fix success-leg
+// addExpiration hardcoded exactly these bytes, so routing the RESOLVED
+// effects through addExpiration keeps the default path byte-identical
+// (run2#1851: custom auto.effects now flow through instead).
 const STUNNING_STRIKE_EFFECTS = {
     success: [
-        { type: 'speed_halved', condition: 'speed_halved' },
+        { type: 'stunned', condition: 'speed_halved' },
         { type: 'advantage_on_target' },
     ],
     fail: [
@@ -25,6 +34,30 @@ function getDefaultEffects(automationName, auto) {
 // precedent — Stunning Strike → stunning_strike_refused).
 function refusalSlug(actionName) {
     return String(actionName || 'save_only').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+}
+
+// Log-copy condition phrase: 'speed_halved' → 'Speed halved', 'blinded' →
+// 'Blinded' (first word capitalized, rest verbatim — matches the pinned
+// Stunning-Strike copy bytes).
+function conditionPhrase(condition) {
+    return String(condition)
+        .split('_')
+        .map((word, i) => (i === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word))
+        .join(' ');
+}
+
+// "<Phrases> until start of next turn." naming a lane's conditions — as a
+// LEADING-SPACE clause ('' when the lane names none) so the save_result
+// descriptions append it verbatim after the base sentence with no ternary in
+// the commit handler. Both legs derive their copy from the RESOLVED effects
+// (pre-fix hardcoded 'Speed halved'/'Stunned' regardless of custom
+// auto.effects — run2#1851 sibling ⚠, same root cause as the hardcoded
+// expiration payloads). The clock is always the round-anchor
+// (expireOnCreatureName) seam, so the turn-anchored copy is lane-independent.
+function laneExpiryCopy(effects) {
+    if (!Array.isArray(effects)) return '';
+    const phrases = effects.map(e => e?.condition).filter(Boolean).map(conditionPhrase);
+    return phrases.length ? ` ${phrases.join(', ')} until start of next turn.` : '';
 }
 
 function saveOnlyRefusal(action, playerStats, campaignName, reason, message) {
@@ -108,13 +141,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 saveDc,
                 saveType: auto.saveType || 'CON',
                 success: true,
-                description: `${targetName} succeeded on ${auto.saveType || 'CON'} save. Speed halved until start of next turn.`,
+                description: `${targetName} succeeded on ${auto.saveType || 'CON'} save.${laneExpiryCopy(effects.success)}`,
             }).catch((e) => { console.error("[saveOnly] Error:", e); });
 
-            addExpiration({ attackerName: playerStats.name, targetName, effects: [
-                { type: 'stunned', condition: 'speed_halved' },
-                { type: 'advantage_on_target' }
-            ], campaignName, rounds: undefined, expireOnCreatureName: targetName });
+            // Payload rides the RESOLVED success lane (custom effects flow
+            // through; an absent lane arms an empty round-anchor clock that
+            // clears nothing — never the hardcoded Stunning-Strike bytes).
+            addExpiration({ attackerName: playerStats.name, targetName, effects: effects.success || [], campaignName, rounds: undefined, expireOnCreatureName: targetName });
         } else {
             const conditionKey = effects.fail?.[0]?.condition || 'stunned';
             const filtered = conditions.filter(c => String(c).toLowerCase() !== conditionKey.toLowerCase());
@@ -122,6 +155,17 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
             setRuntimeValue(targetName, 'activeConditions', newConditions, campaignName);
 
+            // Clock payload mirrors the RESOLVED fail lane (custom effects
+            // flow through — pre-fix hardcoded the Stunning-Strike bytes);
+            // when the lane is empty, the applied fallback condition rides a
+            // single stunned-shaped entry so the clock always removes what
+            // the save applied. Default path: effects.fail IS the pre-fix
+            // payload bytes, byte-identical.
+            const failEffects = effects.fail?.length
+                ? effects.fail
+                : [{ type: 'stunned', condition: conditionKey }];
+
+            const failCopy = laneExpiryCopy(failEffects);
             addEntry(campaignName, {
                 type: 'save_result',
                 characterName: playerStats.name,
@@ -130,12 +174,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 saveDc,
                 saveType: auto.saveType || 'CON',
                 success: false,
-                description: `${targetName} failed ${auto.saveType || 'CON'} save. Stunned until start of next turn.`,
+                description: `${targetName} failed ${auto.saveType || 'CON'} save.${failCopy}`,
             }).catch((e) => { console.error("[saveOnly] Error:", e); });
 
-            addExpiration({ attackerName: playerStats.name, targetName, effects: [
-                { type: 'stunned', condition: 'stunned' }
-            ], campaignName, rounds: undefined, expireOnCreatureName: targetName });
+            addExpiration({ attackerName: playerStats.name, targetName, effects: failEffects, campaignName, rounds: undefined, expireOnCreatureName: targetName });
         }
     };
 
@@ -176,6 +218,15 @@ function applySuccessEffects(effects, targetName, attackerName, campaignName) {
     if (!effects || !Array.isArray(effects)) return;
     for (const effect of effects) {
         switch (effect.type) {
+            case 'stunned': {
+                // Stunning Strike default success lane — the same shape the
+                // expiration side clears (handleStunned): latch the
+                // speed-halved flag.
+                if (effect.condition === 'speed_halved') {
+                    setRuntimeValue(targetName, 'stunned_speedHalved', true, campaignName);
+                }
+                break;
+            }
             case 'speed_halved': {
                 // CLA-342: canonical key consumed by CharSheet.conditionEffects and
                 // cleared by clearExpirationEffects — the old timestamped key was dead.

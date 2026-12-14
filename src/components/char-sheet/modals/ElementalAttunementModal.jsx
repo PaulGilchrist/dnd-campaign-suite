@@ -3,6 +3,7 @@ import { rollExpression } from '../../../services/dice/diceRoller.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { computeDamageAfterSave, computeDamageAfterResistancesWithDetails, applyDamageToTarget, normalizeSaveType } from '../../../services/rules/combat/applyDamage.js';
 import { sendSavePrompt } from '../../../services/combat/conditions/savePromptService.js';
+import { registerTargetEffect } from '../../../services/combat/conditions/targetEffectDefinitions.js';
 import { logSaveDismissed } from '../../../services/automation/common/savePrompt.js';
 import { dismissedNoEffectResult, saveEquationText } from './shared/AreaEffectSaveFlow.utils.js';
 import { getAffectedCreatures } from '../../../services/rules/combat/aoeService.js';
@@ -159,18 +160,19 @@ function resolveNpcEffectResult(elementData, npcCtx) {
     return null;
 }
 
-function applyNpcPush({ combatSummary, targetName, elementData, playerStatsName, actionName, campaignName }) {
-    const currentTarget = combatSummary.creatures.find(c => c.name === targetName);
-    if (!currentTarget) return;
-    const pushEffect = {
-        target: targetName,
-        direction: currentTarget.pushDirection || 'forward',
-        distance: elementData.effectValue,
-        source: playerStatsName,
-        feature: actionName,
-    };
-    const targetEffects = getRuntimeValue(targetName, 'targetEffects', campaignName) || [];
-    setRuntimeValue(targetName, 'targetEffects', [...targetEffects, pushEffect], campaignName);
+// Canonical push lane (fixpass#35; precedents WM-006 applyPushMastery + CLA-393
+// wrathOfTheSeaHandler): the REGISTERED 'push' te key via registerTargetEffect lands in the
+// CAMPAIGN 'targetEffects' bucket — the lane computeConditionEffects' EARLY push handler
+// (effects.pushEffect / pushDistance = te.value || 10) and the badge lane read. Was: a dead
+// PER-CREATURE 'targetEffects' key write in a non-canonical shape ({target, direction,
+// distance, source, feature}, no effect key) whose only reader app-wide was this modal.
+function applyNpcPush({ targetName, elementData, actionName, campaignName }) {
+    const pushDistanceFt = Number(elementData.effectValue);
+    registerTargetEffect(campaignName, targetName, 'push', actionName, {
+        value: pushDistanceFt,
+        movedDistanceFt: pushDistanceFt,
+        duration: 'instant',
+    });
 }
 
 function resolveNpcPushResult({ combatSummary, characters, target, targetName, saveRoll, saveTotal, saveBonus, success, saveType, saveDc, elementData, playerStatsName, campaignName, actionName }) {
@@ -194,7 +196,7 @@ function resolveNpcPushResult({ combatSummary, characters, target, targetName, s
     applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerStatsName, suppressHpLog: false });
 
     if (!success) {
-        applyNpcPush({ combatSummary, targetName, elementData, playerStatsName, actionName, campaignName });
+        applyNpcPush({ targetName, elementData, actionName, campaignName });
     }
 
     logEntry.formula = elementData.damage;
@@ -357,8 +359,12 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
     // fix#229 sweep: removed no-op unmount effect resetting six LOCAL useState values
     // (setState after unmount is a React no-op; phase transitions live in other effects).
 
+    // Auto-summary gate: ONLY the processing face may advance (results can only
+    // populate while resolving there). The retired `!phase.startsWith('summary')`
+    // also matched 'done', so handleResultsClose's setPhase('done') instantly
+    // re-armed summary and a second Close tap re-committed the deactivation.
     useEffect(() => {
-        if (pendingPrompts.length === 0 && results.length > 0 && !phase.startsWith('summary')) {
+        if (phase === 'processing' && pendingPrompts.length === 0 && results.length > 0) {
             setPhase('summary');
         }
     }, [pendingPrompts.length, results.length, phase]);
@@ -397,11 +403,16 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                 const saveTotal = saveRoll + saveBonus;
                 const success = saveTotal >= saveDc;
                 const npcCtx = { combatSummary, characters, target, targetName, saveRoll, saveTotal, saveBonus, success, saveType, saveDc, elementData, chosenElement, playerStatsName: playerStats.name, campaignName, actionName: action.name };
-                if (elementData?.damage) {
+                // Thunder dispatch fix (effect BEFORE damage): Thunder carries BOTH damage and
+                // effect:'push', and resolveNpcPushResult composes the two in one lane (damage
+                // roll + applyNpcPush on a failed save + the save-damage log row). Damage-first
+                // used to strand the whole push chain (:148-223) for EVERY element. An
+                // unrecognised effect falls through to the damage branch.
+                const effectResult = resolveNpcEffectResult(elementData, npcCtx);
+                if (effectResult) {
+                    results.push(effectResult);
+                } else if (elementData?.damage) {
                     results.push(resolveNpcDamageResult(npcCtx));
-                } else {
-                    const effectResult = resolveNpcEffectResult(elementData, npcCtx);
-                    if (effectResult) results.push(effectResult);
                 }
             } else {
                 const prompt = queuePlayerSavePrompt({ campaignName, targetName, saveType, saveDc, playerStatsName: playerStats.name, elementData });
@@ -514,6 +525,12 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                 timestamp: Date.now(),
             };
 
+            // PLAYER FACE stays damage-first ON PURPOSE (adjudicated 2026-12-14, Thunder
+            // dispatch fix): the player chain implements damage (applyAttunementSaveDamage)
+            // and speed_reduction (applyAttunementSaveEffect) ONLY — no player-side push
+            // resolver exists anywhere in it, and inventing one was ruled out of scope.
+            // Reordering here would route Thunder into the speed_reduction lane and drop its
+            // 1d6; Thunder's promised 10 ft push for player targets is a DOCUMENTED GAP.
             if (elementData?.damage) {
                 applyAttunementSaveDamage({ detail, targetName, success, saveBonus, rawDamage, combatSummary, logEntry, setResults, elementData, campaignName, playerName: playerStats.name });
             } else {
@@ -552,6 +569,10 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
     }, [onClose]);
 
     const handleResultsClose = useCallback(() => {
+        // Self-guard: the commit below is EXACTLY-ONCE per results face. Close is
+        // only reachable from 'summary' and 'done' is terminal (the processing-only
+        // summary gate can never re-arm it), so any re-entrant/stale tap is inert.
+        if (phase !== 'summary') return;
         // OWNER DURATION LAW — lane-5 RESOLVED (owner rulings Q1 + Q12,
         // 2026-11-29): Elemental Attunement is a 10-MINUTE manifestation.
         // The 2024 classes.json row is internally consistent now — prose
@@ -635,7 +656,7 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
 
         setPhase('done');
         onClose();
-    }, [playerStats.name, campaignName, chosenElement, action.name, action.automation?.duration, onClose]);
+    }, [phase, playerStats.name, campaignName, chosenElement, action.name, action.automation?.duration, onClose]);
     // Entrance focus + stranded-close restore (backlog 2026-11-17 sp-overlay adoption).
     const overlayRef = React.useRef(null);
     useOverlayEntranceFocus(overlayRef);
@@ -724,7 +745,7 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                                 </div>
                             ))}
                         </div>
-                        {pendingPrompts.length === 0 && results.length > 0 && !phase.startsWith('summary') && (
+                        {pendingPrompts.length === 0 && results.length > 0 && (
                             <p className="sp-note" style={{ marginTop: '8px' }}>All targets resolved.</p>
                         )}
                     </div>

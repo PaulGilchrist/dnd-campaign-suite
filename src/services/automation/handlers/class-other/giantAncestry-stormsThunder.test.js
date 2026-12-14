@@ -12,10 +12,11 @@
 // - Range lane: the range-arg pins (isWithinRange called with 60), the full
 //   stormsThunderRangeRefusal text and its storms_thunder_refused log row, and the
 //   ability_use spend-log content.
-// - Selection lane: the entry-point arg-slot seam defect (handle()/handleDirectType
-//   pass `option` into handleStormsThunder's _mapName slot —
-//   giantAncestryEntryPoints.js:54/:112), pinned there as-is; this lane therefore
-//   calls the two sub-handlers directly with correct args.
+// - Selection lane: the entry-point press-path (handle()/handleDirectType pass
+//   `option` as the dispatch handler's 4th arg). The old arg-slot defect (a
+//   vestigial _mapName param swallowing `option`) was fixed 2026-12-13 by
+//   dropping the param — the dispatch signature now matches its five siblings.
+//   This lane calls the two sub-handlers directly.
 // - This lane: the total damage-popup contract + applyDamageToTarget wiring, the
 //   exact-key spend including the no-clamp 1→0 edge, the four UNLOGGED
 //   stormsThunderTargetGate branches (one assertion-identical it.each table with
@@ -107,7 +108,7 @@ describe('giantAncestry Storm\'s Thunder (mocked findLastAttack seam)', () => {
     describe('handleStormsThunder (dispatch, option-driven)', () => {
         it.each([[3, 2], [1, 0]])('retaliates with option-derived 1d8 Thunder damage on the attacker, spends %i→%i on the exact key, and logs (real isWithinRange, lenient no-map fallback)', async (uses, remaining) => {
             makeUsesMock('stormsThunderUses', uses);
-            const result = await handleStormsThunder(makeAction(), makePlayerStats(), 'campaign', 'map', option);
+            const result = await handleStormsThunder(makeAction(), makePlayerStats(), 'campaign', option);
 
             expect(result).toEqual({
                 type: 'popup',
@@ -183,7 +184,7 @@ describe('giantAncestry Storm\'s Thunder (mocked findLastAttack seam)', () => {
             makeUsesMock('stormsThunderUses', 3);
             findLastAttack.mockResolvedValue(lastAttack);
 
-            const result = await handleStormsThunder(makeAction(), makePlayerStats(), 'campaign', 'map', option);
+            const result = await handleStormsThunder(makeAction(), makePlayerStats(), 'campaign', option);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
@@ -197,7 +198,7 @@ describe('giantAncestry Storm\'s Thunder (mocked findLastAttack seam)', () => {
 
         it('refuses with no gate probe and zero spend when no uses remain', async () => {
             makeUsesMock('stormsThunderUses', 0);
-            const result = await handleStormsThunder(makeAction(), makePlayerStats(), 'campaign', 'map', option);
+            const result = await handleStormsThunder(makeAction(), makePlayerStats(), 'campaign', option);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');

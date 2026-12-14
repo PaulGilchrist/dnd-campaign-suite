@@ -180,10 +180,10 @@ describe('Death Strike save face (plain damage lane)', () => {
         // delta — two legs summing to 20 = 2× base (never 10+20=30).
         expect(slashLegs()).toEqual([10, 10]);
 
-        // saveBonus is deliberately unasserted on the row and popup: the
-        // failure path reads dsSaveResult.bonus while the modal emits
-        // saveBonus (success path already reads `saveBonus ?? bonus`) —
-        // defect reported 2026-12-10, not pinned here.
+        // Both verdict paths share ONE `saveBonus ?? bonus` read (dsSaveBonus)
+        // — the modal's saveBonus field lands on the row (fixed 2026-12-13;
+        // previously the failure path read dsSaveResult.bonus and logged
+        // undefined under live dispatch).
         expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
             type: 'roll',
             rollType: 'save-damage',
@@ -196,6 +196,7 @@ describe('Death Strike save face (plain damage lane)', () => {
             saveDc: 15,
             saveResult: 'failure',
             saveRoll: 5,
+            saveBonus: 3,
             saveRawRolls: [5],
             finalDamage: null,
             description: expect.stringContaining('damage doubled (total 20)'),
@@ -207,6 +208,7 @@ describe('Death Strike save face (plain damage lane)', () => {
         expect(popupUpdater[0]({})).toMatchObject({
             deathStrikeDoubled: true,
             deathStrikeSaveRoll: 5,
+            deathStrikeSaveBonus: 3,
             deathStrikeSaveDc: 15,
             deathStrikeFinalDamage: 10,
         });

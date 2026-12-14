@@ -175,8 +175,8 @@ describe('MA-0427 save-path secondary damage (Smelting Charge)', () => {
 
         const entries = saveDamageEntries();
         expect(entries).toHaveLength(2);
-        expect(entries[0]).toMatchObject({ rollType: 'save-damage', characterName: 'Brazen Gorgon 1', name: 'Smelting Charge', targetName: 'HexWarlock', formula: '2d8 + 4', damageType: 'Piercing', total: primary, finalDamage: primary, saveSuccess });
-        expect(entries[1]).toMatchObject({ rollType: 'save-damage', characterName: 'Brazen Gorgon 1', name: 'Smelting Charge', targetName: 'HexWarlock', formula: '3d8', damageType: 'Fire', total: secondary, finalDamage: secondary, saveSuccess });
+        expect(entries[0]).toMatchObject({ rollType: 'save-damage', characterName: 'Brazen Gorgon 1', name: 'Smelting Charge', targetName: 'HexWarlock', formula: '2d8 + 4', damageType: 'Piercing', total: primary, finalDamage: primary, saveResult: saveSuccess ? 'success' : 'failure' });
+        expect(entries[1]).toMatchObject({ rollType: 'save-damage', characterName: 'Brazen Gorgon 1', name: 'Smelting Charge', targetName: 'HexWarlock', formula: '3d8', damageType: 'Fire', total: secondary, finalDamage: secondary, saveResult: saveSuccess ? 'success' : 'failure' });
 
         expect(damageCalls).toEqual([
             { damage: primary, damageTypes: ['Piercing'] },
@@ -214,7 +214,7 @@ describe('MA-0427 save-path secondary damage (Smelting Charge)', () => {
 
         const entries = saveDamageEntries();
         expect(entries).toHaveLength(1);
-        expect(entries[0]).toMatchObject({ formula: '2d8 + 4', damageType: 'Piercing', total: 15, finalDamage: 15, saveSuccess: false });
+        expect(entries[0]).toMatchObject({ formula: '2d8 + 4', damageType: 'Piercing', total: 15, finalDamage: 15, saveResult: 'failure' });
         expect(damageCalls).toEqual([{ damage: 15, damageTypes: ['Piercing'] }]);
         expect(popup.targetCurrentHp).toBe(54);
         expect(Object.keys(popup).filter(k => k.startsWith('secondary'))).toEqual([]);
@@ -230,7 +230,7 @@ describe('MA-0427 save-path secondary damage (Smelting Charge)', () => {
 
             const entries = saveDamageEntries();
             expect(entries).toHaveLength(1);
-            expect(entries[0]).toMatchObject({ formula: '2d8 + 4', finalDamage: 15, saveSuccess: false });
+            expect(entries[0]).toMatchObject({ formula: '2d8 + 4', finalDamage: 15, saveResult: 'failure' });
             expect(damageCalls).toEqual([{ damage: 15, damageTypes: ['Piercing'] }]);
             expect(popup.targetCurrentHp).toBe(54);
             expect(Object.keys(popup).filter(k => k.startsWith('secondary'))).toEqual([]);

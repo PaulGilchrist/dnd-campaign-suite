@@ -122,6 +122,19 @@ function clearIncomingExpirations(charLower, campaignName, seam) {
             kept.push(entry);
         }
 
+        // Zero-write byte-parity (sibling law: expirationQueue.js
+        // sweepCombatScopedExpirations — "no pendingExpirations list is
+        // rewritten when nothing matches"; this file's own
+        // removeTargetEffectsIfChanged only-if-changed idiom): zero drained
+        // ⇒ this store's queue is unchanged BY CONSTRUCTION. Dispatch legs
+        // only fire for doomed entries (:116) and the store loop is
+        // synchronous, so nothing can arm a mid-dispatch late arrival on
+        // THIS store between the :105 read and the rewrite below — the
+        // reload-merge only has something to protect on the drained face.
+        // Skipping avoids re-writing (and re-POSTing) an identical queue for
+        // EVERY foreign store on every seam.
+        if (!doomed.length) continue;
+
         // NB-1 reload-merge (lane B, 2026-11-29): a drained leg may arm a
         // fresh clock on THIS store mid-dispatch (immunity granted by the FP
         // clock's grant leg); re-read and drop only the swept entries by

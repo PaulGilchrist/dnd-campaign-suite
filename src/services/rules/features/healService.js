@@ -17,8 +17,16 @@ const HEAL_NAME = 'Heal';
 // always should have cleared Diseased (it never did).
 const CONDITIONS_TO_REMOVE_5E = ['blinded', 'deafened', 'diseased'];
 
+// fix#349 family (#1385, sibling: healingWordService): tryGateSpell in
+// spellGates.js lowercases the spell name before the 'heal' gate-map lookup
+// (spellGates.js:903), and runHeal forwards the RAW pending.spellName
+// (spellGateHelpers.js:103 keeps the original bytes), so a case-drifted cast
+// PASSES the gate and pays the slot; strict equality here then silently nulled
+// the service and the heal was lost. Fold BOTH sides (fix#109
+// dual-literal-case-fold precedent): the constant stays disk-canonical
+// PascalCase, the comparison is case-insensitive.
 function isHealSpell(spell) {
-    return (spell.name || '') === HEAL_NAME;
+    return (spell.name || '').toLowerCase() === HEAL_NAME.toLowerCase();
 }
 
 function getConditionsToRemove(spell) {

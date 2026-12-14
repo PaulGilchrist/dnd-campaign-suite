@@ -248,15 +248,25 @@ describe('saveAttackHandler - handle', () => {
   });
 
   describe('handle - resource cost refusal and consumption', () => {
-    // NOTE: consumeChannelDivinity looks up class data POSITIONALLY at
-    // class_levels[level - 1], so those fixtures use level 1 with the entry at
-    // index 0 (wild shape fixtures resolve via find by level).
+    // NOTE: consumeChannelDivinity resolves class data via the level-matched
+    // find() idiom (shared with wild shape); the channel-divinity fixtures use
+    // a level-1 row whose level field matches playerStats.level.
     it.each([
       {
         title: 'no channel divinity charges',
         ps: { level: 1, class: { class_levels: [{ level: 1, channel_divinity: 2 }] } },
         automation: { resourceCost: 'channel_divinity' },
         seed: { channelDivinityCharges: 0 },
+        description: 'No Channel Divinity charges remaining.',
+        refusal: { reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' },
+      },
+      {
+        // Disk-shaped 2024 Cleric L1 row: authored channel_divinity: 0 with
+        // nothing stored → max 0 → refusal, zero writes, never a negative pay.
+        title: 'authored channel_divinity: 0 class row (disk-shaped 2024 Cleric L1)',
+        ps: { level: 1, class: { class_levels: [{ level: 1, channel_divinity: 0 }] } },
+        automation: { resourceCost: 'channel_divinity' },
+        seed: {},
         description: 'No Channel Divinity charges remaining.',
         refusal: { reason: 'no_channel_divinity_charges', why: 'no Channel Divinity charges remaining.' },
       },
@@ -314,6 +324,16 @@ describe('saveAttackHandler - handle', () => {
         seed: { channelDivinityCharges: 2 },
         key: 'channelDivinityCharges',
         written: 1,
+      },
+      {
+        // Fallback retained for TRUE absence: absent channel_divinity falls
+        // through to class_specific (3) → pays down to 2.
+        title: 'absent channel_divinity falls through to class_specific charges',
+        ps: { level: 1, class: { class_levels: [{ level: 1, class_specific: { channel_divinity_charges: 3 } }] } },
+        automation: { resourceCost: 'channel_divinity' },
+        seed: {},
+        key: 'channelDivinityCharges',
+        written: 2,
       },
       {
         title: 'wild shape decrements by 1',

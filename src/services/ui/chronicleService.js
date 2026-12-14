@@ -163,7 +163,9 @@ function travelBeat(entry) {
     timestamp: Number(entry.timestamp),
     action: entry.action,
     label: TRAVEL_ACTION_LABELS[entry.action] || 'Travelled',
-    hex: entry.hex && Number.isFinite(entry.hex.q) && Number.isFinite(entry.hex.r) ? `(${entry.hex.q}, ${entry.hex.r})` : null,
+    // The canonical travel-hex shape is {col, row} — the bytes every producer
+    // writes (HexMap logTravel, route/challenge hooks) and LogTravelEntry reads.
+    hex: entry.hex && Number.isFinite(entry.hex.col) && Number.isFinite(entry.hex.row) ? `(${entry.hex.col}, ${entry.hex.row})` : null,
     terrain: entry.terrain || null,
     weather: entry.weather || null,
     eventTitle: entry.eventTitle || null,

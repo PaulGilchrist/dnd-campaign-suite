@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import { computeRaceBuffs } from './raceBuffService.js';
 import races5e from '../../../public/data/races.json';
+import races2024 from '../../../public/data/2024/races.json';
 
 // Coverage notes (audited 2026-11-27):
 // - This file is the sole behavioral home for computeRaceBuffs: consumers
@@ -16,12 +17,21 @@ import races5e from '../../../public/data/races.json';
 //   'Trance' trait, but L94 already pushed every trait unconditionally, so the
 //   some() guard can never fire. The traits test pins the observable outcome
 //   (exactly one Trance entry).
-// - Latent source-bug flag (reported, NOT pinned): the addSkillProficiencies2024
-//   regex cannot parse serial-comma lists ("Insight, Perception, or Survival
-//   skill") — the delimiter class cannot cross the second comma. The only 2024
-//   disk row in that shape (Elf "Keen Senses") carries proficiency_choices, so
-//   the choices lane ships its options regardless and no live data is lost. Do
-//   not pin the broken comma-list outcome; fix the regex instead.
+// - Serial-comma regex fix (bug-list item, fixed): the addSkillProficiencies2024
+//   capture class now includes commas, so serial-comma lists ("Insight,
+//   Perception, or Survival skill") parse. The prose lane is additionally
+//   GATED on the trait not carrying proficiency_choices — the structured
+//   choices shape is the sole canonical path when present, prose is the
+//   fallback for prose-only rows. Disk has ZERO prose-only rows (Elf "Keen
+//   Senses" is the only "proficiency in the" trait and carries choices), so
+//   the regex fix is latent-capability and the gate is double-grant
+//   prevention; the Elf disk-behavior-unchanged outcome is pinned below.
+// - fixpass#55 discovery, 5e side (fixed): add5eTraitResistances now uses the
+//   clause-capture idiom (whole clause to sentence end + 'the' guard + "and"
+//   split + trailing-"damage" strip), mirroring race-rules/2024.js. Pinned
+//   below: Water Genasi verbatim prose grants BOTH types (the disk row rides
+//   on subrace racial_traits, which bypass this tokenizer — reported, not
+//   fixed here); Tiefling unchanged; Dragonborn's garbage "the" grant dropped.
 
 const DEFAULT_BUFFS = {
   abilityScoreIncreases: [],
@@ -133,6 +143,51 @@ describe('raceBuffService', () => {
       expect(result.resistances).toEqual(['fire', 'cold']);
     });
 
+    it('fixpass#55 discovery: coordinated "and" clause grants BOTH types — Water Genasi "Water Walk" verbatim prose', () => {
+      // Verbatim races.json row (5e Water Genasi "Water Walk"): ONE "resistance
+      // to" prefix coordinates TWO types; the clause capture splits on "and"
+      // and strips each part's trailing "damage". NOTE (report-only): the disk
+      // row rides on subrace racial_traits, which applySubraceBuffs pushes RAW —
+      // the prose never reaches this tokenizer through the Genasi+subrace flow
+      // (empirically []). The pin exercises the fixed tokenizer on the verbatim
+      // prose through the lane's actual input shape (race-level traits); the
+      // subrace routing bypass is a separate reported finding, not fixed here.
+      const genasi = races5e.find(r => r.name === 'Genasi');
+      const waterGenasi = genasi.subraces.find(sr => sr.name === 'Water Genasi');
+      const waterWalk = waterGenasi.racial_traits.find(t => t.index === 'water-walk');
+      expect(waterWalk.description).toContain('resistance to acid and cold damage');
+      const result = computeRaceBuffs({ traits: [waterWalk] }, {}, '5e');
+      expect(result.resistances).toEqual(['acid', 'cold']);
+    });
+
+    it('disk grant faces: Tiefling "Hellish Resistance" stays byte-identical; Dragonborn "the damage type" garbage grant is dropped', () => {
+      // Tiefling is the only other live 5e disk face reaching this tokenizer
+      // (race-level trait): single type, prose case preserved, trailing " damage"
+      // stripped — unchanged by the fixpass#55 adaptation.
+      const tiefling = races5e.find(r => r.name === 'Tiefling');
+      expect(computeRaceBuffs(tiefling, {}, '5e').resistances).toEqual(['fire']);
+      // Dragonborn "Damage Resistance" (verbatim): the 'the' guard drops the
+      // literal "the" the old \w+ capture granted — the only face whose output
+      // changes, and a garbage-grant correction (the structured
+      // damage_resistance field owns the real type).
+      const dragonborn = races5e.find(r => r.name === 'Dragonborn');
+      expect(computeRaceBuffs(dragonborn, {}, '5e').resistances).toEqual([]);
+    });
+
+    it('coordinated "and" list with a different type pair proves the capture is generic (fixpass#55 pattern)', () => {
+      // Synthetic variant of the Water Genasi shape with a DIFFERENT pair, each
+      // part carrying its own trailing "damage": proves the splitter is generic,
+      // not pinned to acid/cold.
+      const race = {
+        traits: [{
+          name: 'Synthetic Coordinated Resistance',
+          description: 'You have resistance to poison damage and thunder damage.',
+        }],
+      };
+      const result = computeRaceBuffs(race, {}, '5e');
+      expect(result.resistances).toEqual(['poison', 'thunder']);
+    });
+
     it('builds 5e trait proficiencies from proficiencies arrays and the canonical single-object proficiency_choices', () => {
       // Canonical disk shape (public/data/races.json): ONE {choose, from}
       // object per trait — never an array (bug-racebuff-single-object-
@@ -227,6 +282,71 @@ describe('raceBuffService', () => {
         { name: 'Skill: Perception' },
         { name: 'Skill: Investigation' },
       ]);
+    });
+
+    it('Elf disk-behavior-unchanged pin: Keen Senses ships choose-1-of-3 choices and ZERO fixed prose grants', () => {
+      // The only 2024 disk trait with "proficiency in the" prose carries BOTH
+      // the serial-comma sentence AND proficiency_choices. The gate makes the
+      // structured choices the sole canonical path, so the prose lane must not
+      // also grant the three skills as fixed (pre-fix the regex never matched
+      // the serial comma, so this exact output is unchanged on disk).
+      const elf = races2024.find(r => r.name === 'Elf');
+      expect(elf).toBeTruthy();
+      const keenSenses = elf.traits.find(t => t.name === 'Keen Senses');
+      expect(keenSenses.description).toContain('Insight, Perception, or Survival');
+      expect(keenSenses.proficiency_choices).toBeTruthy();
+      expect(computeRaceBuffs(elf, {}, '2024').proficiencies).toEqual([
+        { name: 'Skill: Insight', isChoice: true, choose: 1 },
+        { name: 'Skill: Perception', isChoice: true, choose: 1 },
+        { name: 'Skill: Survival', isChoice: true, choose: 1 },
+      ]);
+    });
+
+    it('parses a prose-only serial-comma skill list into the fixed skills the splitter yields', () => {
+      // Latent-capability pin: zero prose-only rows exist on disk, so this
+      // fixture exercises the widened capture directly. NOTE (report-only):
+      // a prose-only "A, B, or C" row grants ALL as fixed — the splitter
+      // conflates and/or; future data must author proficiency_choices for
+      // pick-one semantics.
+      const race = {
+        traits: [
+          { name: 'Keen Senses', description: 'You have proficiency in the Insight, Perception, or Survival skill.' },
+        ],
+      };
+      const result = computeRaceBuffs(race, {}, '2024');
+      expect(result.proficiencies).toEqual([
+        { name: 'Skill: Insight' },
+        { name: 'Skill: Perception' },
+        { name: 'Skill: Survival' },
+      ]);
+    });
+
+    it('gate: prose + proficiency_choices on one trait emits ONLY the choices, never fixed prose grants', () => {
+      const race = {
+        traits: [
+          {
+            name: 'Keen Senses',
+            description: 'You have proficiency in the Insight, Perception, or Survival skill.',
+            proficiency_choices: { choose: 1, from: ['Skill: Insight', 'Skill: Perception', 'Skill: Survival'] },
+          },
+        ],
+      };
+      const result = computeRaceBuffs(race, {}, '2024');
+      expect(result.proficiencies).toEqual([
+        { name: 'Skill: Insight', isChoice: true, choose: 1 },
+        { name: 'Skill: Perception', isChoice: true, choose: 1 },
+        { name: 'Skill: Survival', isChoice: true, choose: 1 },
+      ]);
+    });
+
+    it('2024 prose skill parsing returns silently on non-matching or absent descriptions', () => {
+      const race = {
+        traits: [
+          { name: 'Darkvision', description: 'You have darkvision with a range of 60 feet.' },
+          { name: 'Bare', description: undefined },
+        ],
+      };
+      expect(computeRaceBuffs(race, {}, '2024').proficiencies).toEqual([]);
     });
 
     it('expands 2024 proficiency_choices per option and duplicates Versatile options into feats', () => {

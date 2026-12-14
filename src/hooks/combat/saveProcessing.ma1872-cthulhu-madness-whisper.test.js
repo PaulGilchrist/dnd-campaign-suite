@@ -153,7 +153,7 @@ describe('MA-1872 Cthulhu Madness Whisper save adjudication', () => {
         expect(dmg).toBeTruthy();
         expect(dmg.formula).toBe('4d6');
         expect(dmg.total).toBe(14);
-        expect(dmg.saveSuccess).toBe(false);
+        expect(dmg.saveResult).toBe('failure');
         expect(dmg.damageType).toBe('Psychic');
 
         // te leg: registered no_reactions, victim-anchored, MA-1863 byte-shape
@@ -196,7 +196,7 @@ describe('MA-1872 Cthulhu Madness Whisper save adjudication', () => {
         expect(finalDamage).toBe(0);
         const dmg = logEntryLogs.find(e => e.rollType === 'save-damage');
         expect(dmg).toBeTruthy();
-        expect(dmg.saveSuccess).toBe(true);
+        expect(dmg.saveResult).toBe('success');
         expect(dmg.total).toBe(0);
         expect(dmg.finalDamage).toBe(0);
 

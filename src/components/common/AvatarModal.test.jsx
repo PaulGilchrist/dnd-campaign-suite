@@ -6,8 +6,13 @@
 // arming decision lives at the CharSummary-AvatarZoomArming seam).
 // panelEl() queries the .avatar-modal class on purpose: it is a behavioral
 // contract (the panelSelector handed to useModalDismiss) as well as popup.css.
-// Escape legs dispatch AT document/panel targets: a keydown targeted at
-// document.body would also trip useModalDismiss's window-level rescue lane.
+// Escape legs pin the exactly-once law on EVERY target face: document/panel
+// targets ride the component's own one-shot document lane, while a
+// document.body target ALSO trips useModalDismiss's window rescue in the same
+// dispatch (the .avatar-modal query still matches — React has not unmounted
+// within the event dispatch). Both faces must fire onClose exactly once
+// (run2#1906 double-fire fix: AvatarModal's handleOnClose collapses the
+// hook's event-less rescue call once a close was already recorded.)
 import { useState } from 'react';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
@@ -186,6 +191,30 @@ describe('AvatarModal', () => {
 
       fireEvent.keyDown(document, { key: 'Enter' });
       expect(handleClose).not.toHaveBeenCalled();
+    });
+
+    // Two-lane exactly-once law (run2#1906): while the zoom is mounted, a
+    // keydown TARGETED at document.body is answered by BOTH lanes in one
+    // dispatch — this component's one-shot document-level listener AND
+    // useModalDismiss's window rescue (its panelSelector query still matches
+    // because React has not unmounted within the same event dispatch). The
+    // exactly-once guard in handleOnClose must collapse them to one onClose.
+    it('closes exactly once when Escape is dispatched at document.body (document lane + window rescue, one dispatch)', () => {
+      const handleClose = vi.fn();
+      renderModal({ onClose: handleClose });
+
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+
+      expect(handleClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes exactly once when Escape is dispatched at the panel itself', () => {
+      const handleClose = vi.fn();
+      renderModal({ onClose: handleClose });
+
+      fireEvent.keyDown(panelEl(), { key: 'Escape' });
+
+      expect(handleClose).toHaveBeenCalledTimes(1);
     });
 
     it('no longer responds to Escape after the modal is unmounted', () => {

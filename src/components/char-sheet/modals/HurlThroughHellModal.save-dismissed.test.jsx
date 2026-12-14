@@ -148,6 +148,23 @@ describe('HurlThroughHellModal — dismissed save prompt', () => {
     expect(ledger.open).toBe(0);
   });
 
+  // Escaped-render regression (#1957): the dismissed arm's copy shares the result
+  // face's JSX-text render (:313) — a markup-laden targetName (GM-authored-data
+  // face) must render LITERALLY, never as injected elements. Mutant-discriminating
+  // against a dangerouslySetInnerHTML sink regression: the raw literal copy fails
+  // getByText (text split across injected elements) and the element census bites.
+  it('the dismissed copy escapes markup in targetName — literal text, zero element injection', async () => {
+    const { container } = render(<HurlThroughHellModal {...makeProps({ targetName: '<b>Bolgor</b>' })} />);
+    const promptId = await armPrompt();
+
+    await dispatchDismissed(promptId);
+
+    const body = container.querySelector('.sp-body');
+    expect(await screen.findByText("<b>Bolgor</b>'s save was dismissed — not hurled through the lower planes.")).toBeInTheDocument();
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
+  });
+
   it('a save-dismissed for a DIFFERENT promptId stays inert (mismatch guard)', async () => {
     render(<HurlThroughHellModal {...makeProps()} />);
     await armPrompt();

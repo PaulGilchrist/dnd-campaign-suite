@@ -7,8 +7,14 @@ import { resolveHealingBonusesWithDetails, hasHealingMaximizationForTarget, hasR
 
 const HEALING_WORD_NAME = 'Healing Word';
 
+// fix#349 family (#1385, sibling: massHealingWordService): tryGateSpell in
+// spellGates.js lowercases the spell name before the 'healing word' gate-map
+// lookup, so a case-drifted cast PASSES the gate and pays the slot; strict
+// equality here then silently nulled the service and the heal was lost.
+// Fold BOTH sides (fix#109 dual-literal-case-fold precedent): the constant
+// stays disk-canonical PascalCase, the comparison is case-insensitive.
 function isHealingWord(spell) {
-    return (spell.name || '') === HEALING_WORD_NAME;
+    return (spell.name || '').toLowerCase() === HEALING_WORD_NAME.toLowerCase();
 }
 
 // Caster's spellcasting modifier for the Healing Word expression: named

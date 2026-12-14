@@ -242,6 +242,16 @@ function applyStepTeleportAdvantage({ action, playerStats, playerName, campaignN
     }
 }
 
+// Effects whose cast row is already logged elsewhere in confirmTeleport
+// (applyStepTeleportAdvantage's ability_use row, or the bonus_teleport row).
+// The plain leg's moved:false row below skips these so neither face
+// double-logs.
+const EFFECTS_WITH_OWN_CAST_LOG = new Set([
+    'shadow_step_teleport',
+    'moonlight_step_teleport',
+    'bonus_teleport',
+]);
+
 // Plain (non-transposition) teleport leg: legacy prose + the L5-003 §8.1
 // token-move seam. Destination anchor = the resolved combat target (same
 // trust this file places in resolveTarget for Improved Shadow Step).
@@ -270,6 +280,17 @@ async function applyPlainTeleport({ action, playerName, campaignName, distance, 
             description: `${action.name}: token relocated (${move.from.gridX},${move.from.gridY}) → (${move.to.gridX},${move.to.gridY}) within ${distance}.`,
             timestamp: Date.now(),
         }).catch((e) => { console.error("[tempTeleport] Error logging token move:", e); });
+    } else if (!EFFECTS_WITH_OWN_CAST_LOG.has(auto.effect)) {
+        // Every-automation-logs: a slot-spending plain teleport must leave a
+        // campaign log trace even when the seam could not move the token.
+        addEntry(campaignName, {
+            type: 'automation',
+            characterName: playerName,
+            automationType: 'teleport_no_token_move',
+            name: action.name,
+            description: `${action.name}: teleport resolved without token movement (${move.reason}).`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error("[tempTeleport] Error logging no-move teleport:", e); });
     }
     return description;
 }

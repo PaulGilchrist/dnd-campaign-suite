@@ -17,6 +17,25 @@
 //                                 retain write Math.max(existingTempHp, amount);
 //                                 ability_use log, description pinned byte-exact
 //   checkDarkOnesBlessing         guard wasAlive && isNowUnconscious && finalDamage > 0
+//                                 + attackerName==null no-killer no-op + KILLER-ONLY
+//                                 gate (attackerName === warlock name) + 2024-ONLY
+//                                 10-ft proximity gate (isWithinRange warlock→victim)
+// KILLER-ONLY gate, disk-cited (owner bug-fix): the 5e row (public/data/classes.json
+// :12415) grants "When YOU reduce a hostile creature to 0 hit points..." — killer-
+// only; the 2024 row (public/data/2024/classes.json:12415) ADDS "Also gain this
+// benefit if someone else reduces an enemy within 10 feet of you to 0 Hit Points"
+// (automation carries "range": "10_ft", :12420). Pre-fix the service ignored the
+// call site's attackerName entirely and granted EVERY Fiend-warlock in the party on
+// ANY kill. Per-row ruleset: charStats.rules ('2024' vs default '5e' — rulesFactory
+// .js:27/41 idiom; roster rows carry the character JSON's top-level rules, App.jsx
+// :963). Distance seam: isWithinRange (rangeCheck.js — the app's single distance
+// law) with CLA-337 semantics: strict on a mapped rig (unplaced faces cannot
+// satisfy), lenient-true when gridless/unpositioned. attackerName null (the lane
+// default) = no attributable killer → whole loop no-ops. The victim's
+// player-vs-NPC type is NOT consulted (the call site's isPlayer param was dead and
+// is dropped): hostility is the per-warlock ally list inside grantDarkOnesBlessing
+// (5e "hostile creature", 2024 "enemy"), and the killer's player status is implicit
+// — the loop walks the PLAYER roster, so an NPC attacker can never match a warlock.
 // Guard-reach census (#1035): each T2 leg kills exactly ONE guard clause/operand —
 // patron names, feature-not-found on either carrier, the bonusActions name filter,
 // automation:null, the ally block, wasAlive, isNowUnconscious. The finalDamage>0
@@ -27,7 +46,8 @@
 // writes + exact log bytes (campaign argument included); inactive legs census ZERO
 // tempHp writes AND ZERO blessing logs while damage bytes still land on the target.
 // Consume-vs-retain (#1183): the feature has no resource per the rules (unlimited
-// kills) — T3 pins repeat grants; no consumed stamp exists to decoy.
+// kills) — T3 pins KILLER-ONLY repeat grants (each kill credits its OWN killer;
+// the non-killer warlock gets NOTHING); no consumed stamp exists to decoy.
 // Dup map — cited owners, never re-driven here:
 //   resistance/immunity halving CANON → applyDamage.helpers.test.js
 //   generic activeBuffs merge + Arcane Ward consume → applyDamage.buffs.test.js
@@ -77,9 +97,18 @@ vi.mock('../../automation/handlers/spells/tashasLaughterHandler.js', () => ({
   handle: vi.fn(),
 }));
 
-// No rangeValidation mock in this lane: getDistanceFeet is reachable only via the
-// silence-buff path (activeBuffs stubbed empty here); it IS load-bearing in
+// CLA-337 recipe rangeCheck mock (giantAncestry-stormsThunder.range.test.js): the
+// 2024 proximity gate's distance seam is mocked wholesale — default TRUE (the
+// gridless-lentient face), per-leg mockResolvedValueOnce(false) pins the strict
+// out-of-proximity face, and the killer/5e/null legs pin isWithinRange NOT
+// consulted. rangeValidation stays UNmocked: getDistanceFeet is reachable only via
+// the silence-buff path (activeBuffs stubbed empty here); it IS load-bearing in
 // applyDamage.tempHpAbsorb.test.js.
+vi.mock('./rangeCheck.js', () => ({
+  isWithinRange: vi.fn(async () => true),
+  isWithinRangeOf: vi.fn(async () => true),
+  isDistanceInRange: vi.fn(() => true),
+}));
 
 vi.mock('../../ui/logService.js', () => ({
   addEntry: vi.fn(() => Promise.resolve()),
@@ -87,6 +116,7 @@ vi.mock('../../ui/logService.js', () => ({
 
 import { getAllyList } from '../../../hooks/useAllySelection.js';
 import { addEntry } from '../../ui/logService.js';
+import { isWithinRange } from './rangeCheck.js';
 
 const CAMPAIGN = 'TestCampaign';
 const BLESSING = "Dark One's Blessing";
@@ -99,10 +129,14 @@ function makeCreature(name, hp, extra = {}) {
 // service reads subclass name, specialActions[].automation truthiness, the Charisma
 // bonus, and computed.level — NOT class_levels (#1188 deleted the dead find;
 // omitClassLevels pins the legacy-save shape). bonusActions is the OPTIONAL 5e-shape
-// carrier (fix#221); default stays undefined = legacy shape.
-function makeFiendWarlock(name, chaBonus, level, { patron = 'Fiend Patron', classLevels, specialActions, bonusActions, omitClassLevels = false } = {}) {
+// carrier (fix#221); default stays undefined = legacy shape. Row-level `rules`
+// mirrors the real roster rows (character JSON top-level field, App.jsx:963 spread;
+// '5e' default = rulesFactory.js:27 idiom) — the killer/proximity gate discriminates
+// on it per character.
+function makeFiendWarlock(name, chaBonus, level, { patron = 'Fiend Patron', classLevels, specialActions, bonusActions, omitClassLevels = false, rules = '5e' } = {}) {
   return {
     name,
+    rules,
     computedStats: {
       level,
       class: { name: 'Warlock', subclass: { name: patron }, ...(omitClassLevels ? {} : { class_levels: classLevels ?? [{ level }] }) },
@@ -148,18 +182,20 @@ function logEntry(charName, amount, victimName) {
   };
 }
 
-function applyTo(target, raw, damageTypes, warlocks) {
+// attackerName defaults to null = the no-attributable-killer face (the service
+// no-ops the whole grant loop there); every grant leg passes its OWN killer.
+function applyTo(target, raw, damageTypes, warlocks, attackerName = null) {
   const combatSummary = { round: 1, creatures: [target] };
   return applyDamageToTarget(combatSummary, target.name, raw, damageTypes, {
     campaignName: CAMPAIGN,
     characters: warlocks,
     ignoreResistance: false,
-    attackerName: null,
+    attackerName,
     suppressHpLog: false,
   });
 }
 
-describe('Dark One\'s Blessing — rider ACTIVE (grant + log census)', () => {
+describe('Dark One\'s Blessing — rider ACTIVE: KILLER face (grant + log census)', () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.restoreAllMocks());
 
@@ -222,7 +258,8 @@ describe('Dark One\'s Blessing — rider ACTIVE (grant + log census)', () => {
     const goblin = makeCreature('Goblin', 5);
     const warlockChar = warlock();
 
-    await applyTo(goblin, 10, ['Slashing'], [warlockChar, { name: 'Goblin', computedStats: { resistances: [], immunities: [] } }]);
+    // KILLER face: the warlock IS the attackerName — the killer-only gate admits.
+    await applyTo(goblin, 10, ['Slashing'], [warlockChar, { name: 'Goblin', computedStats: { resistances: [], immunities: [] } }], warlockChar.name);
 
     expect(goblin.currentHp).toBe(0); // damage itself is unaffected by the rider
     expect(tempHpWrites()).toEqual([expectedWrite]); // full write census, campaign-keyed
@@ -295,8 +332,11 @@ describe('Dark One\'s Blessing — guard falsifiers (rider INACTIVE, byte-distin
     getAllyList.mockReturnValue(allyList);
     stubStore();
     const victim = target();
+    const warlockChar = warlock();
 
-    const result = await applyTo(victim, raw, types, [warlock(), { name: victim.name, computedStats: { resistances: [], immunities: [] } }]);
+    // The warlock IS the attacker (killer gate admitted) so each leg falsifies
+    // exactly ONE intended guard clause — the killer gate is never the blocker.
+    const result = await applyTo(victim, raw, types, [warlockChar, { name: victim.name, computedStats: { resistances: [], immunities: [] } }], warlockChar.name);
 
     expect(tempHpWrites()).toEqual([]);
     expect(blessingLogs()).toEqual([]);
@@ -308,7 +348,9 @@ describe('Dark One\'s Blessing — guard falsifiers (rider INACTIVE, byte-distin
     getAllyList.mockReturnValue([]);
     stubStore();
     const warlock = makeFiendWarlock('FiendWarlock', 3, 5, { specialActions: 'not-an-array' });
-    await expect(applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock])).rejects.toThrow('specialActions must be an array');
+    // Killer face: the throw lives INSIDE grantDarkOnesBlessing — the killer gate
+    // must admit for the loud refusal to be reachable.
+    await expect(applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock], 'FiendWarlock')).rejects.toThrow('specialActions must be an array');
     expect(tempHpWrites()).toEqual([]); // refusal is loud AND write-free
   });
 
@@ -316,46 +358,148 @@ describe('Dark One\'s Blessing — guard falsifiers (rider INACTIVE, byte-distin
     getAllyList.mockReturnValue([]);
     stubStore();
     const warlock = makeFiendWarlock('Fi5eWarlock', 3, 5, { patron: 'Fiend', specialActions: [], bonusActions: 'not-an-array' });
-    await expect(applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock])).rejects.toThrow('bonusActions must be an array');
+    await expect(applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock], 'Fi5eWarlock')).rejects.toThrow('bonusActions must be an array');
     expect(tempHpWrites()).toEqual([]); // refusal is loud AND write-free
   });
 });
 
-describe('Dark One\'s Blessing — loop + unlimited retain', () => {
+describe('Dark One\'s Blessing — loop + unlimited retain: KILLER-ONLY census (T3 flipped)', () => {
   beforeEach(() => vi.clearAllMocks());
   afterEach(() => vi.restoreAllMocks());
 
-  it('grants each Fiend warlock their own amount, and keeps granting on later kills (no resource consumed)', async () => {
+  // T3 HONESTLY PINNED the pre-fix all-warlock-grant semantics (every Fiend
+  // warlock in the party granted on ANY kill). Flipped to the disk law: the
+  // grant fires ONLY for the warlock whose name IS the attackerName; the
+  // non-killer warlock gets NOTHING (no write, no log). Unlimited-retain is
+  // preserved across the flip: each later kill credits ITS OWN killer.
+  it('grants ONLY the killer warlock their own amount; the non-killer warlock gets NOTHING; later kills follow their own killer (no resource consumed)', async () => {
     getAllyList.mockReturnValue([]);
     stubStore();
     const warlock1 = makeFiendWarlock('FiendWarlock1', 3, 5); // 3 + 5 = 8
     const warlock2 = makeFiendWarlock('FiendWarlock2', 0, 4); // 0 + 4 = 4
 
-    await applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock1, warlock2]);
+    // Kill 1 — FiendWarlock1 deals the killing blow.
+    await applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock1, warlock2], 'FiendWarlock1');
     expect(tempHpWrites()).toEqual([
       ['FiendWarlock1', 8, CAMPAIGN],
-      ['FiendWarlock2', 4, CAMPAIGN],
-    ]); // per-character math, loop census
+    ]); // killer-only write census: warlock2 gets NOTHING
     expect(blessingLogs()).toEqual([
       [CAMPAIGN, logEntry('FiendWarlock1', 8, 'Goblin')],
-      [CAMPAIGN, logEntry('FiendWarlock2', 4, 'Goblin')],
     ]);
 
     // Retain census (#1183, inverse): the blessing is unlimited — a second kill
-    // re-triggers both grants with identical bytes (stub keeps existing 0; a
-    // consumed-stamped mutant would drop this census to 2 writes / 2 logs).
-    await applyTo(makeCreature('Skeleton', 2), 10, ['Slashing'], [warlock1, warlock2]);
+    // re-triggers for ITS killer with identical bytes (a consumed-stamped mutant
+    // would drop this census to 1 write / 1 log total).
+    await applyTo(makeCreature('Skeleton', 2), 10, ['Slashing'], [warlock1, warlock2], 'FiendWarlock2');
     expect(tempHpWrites()).toEqual([
-      ['FiendWarlock1', 8, CAMPAIGN],
-      ['FiendWarlock2', 4, CAMPAIGN],
       ['FiendWarlock1', 8, CAMPAIGN],
       ['FiendWarlock2', 4, CAMPAIGN],
     ]);
     expect(blessingLogs()).toEqual([
       [CAMPAIGN, logEntry('FiendWarlock1', 8, 'Goblin')],
-      [CAMPAIGN, logEntry('FiendWarlock2', 4, 'Goblin')],
-      [CAMPAIGN, logEntry('FiendWarlock1', 8, 'Skeleton')],
       [CAMPAIGN, logEntry('FiendWarlock2', 4, 'Skeleton')],
-    ]); // exact bytes per kill, campaign-routed
+    ]); // exact bytes per kill, campaign-routed — killer follows the deed
+  });
+});
+
+describe('Dark One\'s Blessing — killer-only gate + 2024 proximity clause (per-ruleset)', () => {
+  // Deterministic range-face control: clearAllMocks alone does not guarantee the
+  // once-queue drains across tests; reset + re-default pins every leg to the
+  // gridless-lentient TRUE face unless the leg opts out with
+  // mockResolvedValueOnce(false) (CLA-337 lane idiom).
+  beforeEach(() => {
+    vi.clearAllMocks();
+    isWithinRange.mockReset();
+    isWithinRange.mockImplementation(async () => true);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  const victimDummy = { name: 'Goblin', computedStats: { resistances: [], immunities: [] } };
+
+  it('5e: NON-killer warlock gets NOTHING and isWithinRange is NEVER consulted (the 5e disk row has no proximity clause — killer-only)', async () => {
+    getAllyList.mockReturnValue([]);
+    stubStore();
+    const warlock = makeFiendWarlock('FiendWarlock', 3, 5); // rules default '5e'
+
+    await applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock, victimDummy], 'FighterAlly');
+
+    expect(tempHpWrites()).toEqual([]); // the non-killer warlock gets NOTHING
+    expect(blessingLogs()).toEqual([]);
+    expect(isWithinRange).not.toHaveBeenCalled(); // the killer-only face never measures distance
+  });
+
+  it('2024 killer face: the warlock IS the attacker -> grants; distance NOT consulted (the own-kill clause carries no range requirement)', async () => {
+    getAllyList.mockReturnValue([]);
+    stubStore();
+    const warlock = makeFiendWarlock('FiendWarlock', 3, 5, { rules: '2024' });
+
+    await applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock, victimDummy], 'FiendWarlock');
+
+    expect(tempHpWrites()).toEqual([['FiendWarlock', 8, CAMPAIGN]]);
+    expect(blessingLogs()).toEqual([[CAMPAIGN, logEntry('FiendWarlock', 8, 'Goblin')]]);
+    expect(isWithinRange).not.toHaveBeenCalled();
+  });
+
+  it('2024 proximity face: SOMEONE ELSE kills within 10 ft -> grants; the warlock→victim name pair + 10 ft are pinned (CLA-337 idiom)', async () => {
+    getAllyList.mockReturnValue([]);
+    stubStore();
+    const warlock = makeFiendWarlock('FiendWarlock', 3, 5, { rules: '2024' });
+
+    await applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock, victimDummy], 'FighterAlly');
+
+    expect(isWithinRange).toHaveBeenCalledWith('FiendWarlock', 'Goblin', 10);
+    expect(tempHpWrites()).toEqual([['FiendWarlock', 8, CAMPAIGN]]);
+    expect(blessingLogs()).toEqual([[CAMPAIGN, logEntry('FiendWarlock', 8, 'Goblin')]]);
+  });
+
+  it('2024 proximity face OUT of range -> no grant, no log (the strict mapped-rig face: isWithinRange false)', async () => {
+    getAllyList.mockReturnValue([]);
+    stubStore();
+    isWithinRange.mockResolvedValueOnce(false);
+    const warlock = makeFiendWarlock('FiendWarlock', 3, 5, { rules: '2024' });
+
+    await applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock, victimDummy], 'FighterAlly');
+
+    expect(isWithinRange).toHaveBeenCalledWith('FiendWarlock', 'Goblin', 10);
+    expect(tempHpWrites()).toEqual([]);
+    expect(blessingLogs()).toEqual([]);
+  });
+
+  it('2024 proximity face respects the ally guard: victim on the warlock\'s ally list -> no grant even in proximity (2024 disk: "an enemy")', async () => {
+    getAllyList.mockReturnValue(['Goblin']);
+    stubStore();
+    const warlock = makeFiendWarlock('FiendWarlock', 3, 5, { rules: '2024' });
+
+    await applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock, victimDummy], 'FighterAlly');
+
+    expect(isWithinRange).toHaveBeenCalledWith('FiendWarlock', 'Goblin', 10); // distance gate ran...
+    expect(tempHpWrites()).toEqual([]); // ...but the ally guard (hostility) still blocks the grant
+    expect(blessingLogs()).toEqual([]);
+  });
+
+  it('mixed ruleset party: someone else kills in proximity -> ONLY the 2024 warlock grants (per-row rules discrimination; the 5e row never reaches the distance seam)', async () => {
+    getAllyList.mockReturnValue([]);
+    stubStore();
+    const warlock5e = makeFiendWarlock('Warlock5e', 3, 5);
+    const warlock2024 = makeFiendWarlock('Warlock2024', 0, 4, { rules: '2024' });
+
+    await applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock5e, warlock2024, victimDummy], 'FighterAlly');
+
+    expect(isWithinRange).toHaveBeenCalledTimes(1);
+    expect(isWithinRange).toHaveBeenCalledWith('Warlock2024', 'Goblin', 10);
+    expect(tempHpWrites()).toEqual([['Warlock2024', 4, CAMPAIGN]]); // 0 + 4 = 4 — the 5e warlock gets NOTHING
+    expect(blessingLogs()).toEqual([[CAMPAIGN, logEntry('Warlock2024', 4, 'Goblin')]]);
+  });
+
+  it('null attackerName -> NO grant for anyone, proximity NEVER consulted (no attributable killer: neither disk clause can fire)', async () => {
+    getAllyList.mockReturnValue([]);
+    stubStore();
+    const warlock = makeFiendWarlock('FiendWarlock', 3, 5, { rules: '2024' });
+
+    await applyTo(makeCreature('Goblin', 5), 10, ['Slashing'], [warlock, victimDummy], null);
+
+    expect(isWithinRange).not.toHaveBeenCalled();
+    expect(tempHpWrites()).toEqual([]);
+    expect(blessingLogs()).toEqual([]);
   });
 });

@@ -2,9 +2,10 @@
 // Deterministic contract tests for the Encouraging Song buff handler: pure async
 // logic with all side-effecting dependencies (runtime store, log, combat context)
 // mocked. Stable behaviour — no churn expected as the app evolves.
-// NOTE (family divergence, pinned honestly): like buffHandler's tracked-uses refusal
-// (buffHandler.js:521-532), this handler's exhaustion refusal popups do NOT log to
-// the campaign log — the zero-write censuses below pin that, vs. every-automation-logs.
+// NOTE (W13=A fleet pattern, fixed): the exhaustion refusal popups now log exactly
+// one `<feature-slug>_refused` campaign row (logFeatureRefusal, reason
+// no_uses_remaining) alongside the popup — the census below pins the row fields;
+// game-state writes stay zero on refusal, and the non-refusal legs still log nothing.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -120,7 +121,7 @@ describe('encouragingSongHandler', () => {
     it.each([
       ['handle (before the modal opens)', (action, ps) => handle(action, ps, campaignName)],
       ['confirm (re-check at commit)', (action, ps) => confirmEncouragingSong(action, ps, campaignName, ['Ally1'])],
-    ])('%s: with no uses remaining, returns the exhausted popup (no automationType key) and neither writes nor logs', async (_label, invoke) => {
+    ])('%s: with no uses remaining, returns the exhausted popup (no automationType key), writes nothing, and logs the fleet refusal row', async (_label, invoke) => {
       runtimeState.getRuntimeValue.mockReturnValue(0);
 
       const action = makeAction();
@@ -135,11 +136,22 @@ describe('encouragingSongHandler', () => {
           automation: action.automation,
         },
       });
-      // Zero-write census: refusal latches nothing, grants nothing, logs nothing
-      // (family divergence: buffHandler.js:521-532 refusal also skips the log).
+      // Zero-write census holds (no latch, no grant); the refusal now logs
+      // exactly ONE fleet row — W13=A logFeatureRefusal, every player-facing
+      // refusal leaves a log row (same no_uses_remaining token as the sibling
+      // tracked-uses gates; why mirrors the popup's short-or-long-rest copy).
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(logService.addEntry).not.toHaveBeenCalled();
       expect(combatData.getCombatContext).not.toHaveBeenCalled();
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'automation',
+        automationType: 'encouraging_song_refused',
+        reason: 'no_uses_remaining',
+        characterName: 'Bard',
+        abilityName: 'Encouraging Song',
+        description: 'Encouraging Song refused: no uses remaining (recharges on a Short or Long Rest). Nothing spent.',
+        timestamp: expect.any(Number),
+      });
     });
 
     it('treats usesMax 0 as unlimited in handle (still reads the derived key, opens the modal, writes nothing)', async () => {

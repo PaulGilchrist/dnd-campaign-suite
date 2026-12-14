@@ -235,7 +235,10 @@ describe('healingHandler monk lane (self_healing martial_arts_die + WIS)', () =>
     expect(targetResolver.resolveTarget).not.toHaveBeenCalled();
     expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
     expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
-    expect(healingRoll.applyHealingDirectly).toHaveBeenCalledWith(ps, 'TestHealer', 8, campaignName);
+    // 5th argument = resolveTargetMaxHp('TestHealer') → undefined on this
+    // face (no bucket 'hitPoints' seed, no combat row) — healingRoll's
+    // SELF-law fallback (playerStats.hitPoints) governs the self clamp.
+    expect(healingRoll.applyHealingDirectly).toHaveBeenCalledWith(ps, 'TestHealer', 8, campaignName, undefined);
   });
 
   it('martialArtsDie ladder: uses the class-feature die, defaulting to d4 when class features return null', async () => {

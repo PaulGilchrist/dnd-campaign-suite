@@ -12,6 +12,15 @@ import { resolveChannelDivinityCharges } from '../healing/healingPoolHandler.js'
 import { logFeatureRefusal } from '../../common/refusalLog.js';
 import storage from '../../../../services/ui/storage.js';
 
+// ONE DC derivation shared by BOTH seams: handle()'s modal announce and
+// confirmRadianceOfDawn()'s save resolution must feed buildSaveDc the SAME
+// input. The real 5e classes.json Radiance row carries NO saveDc, so a missing
+// saveDc coerces to the ability DC here — once — instead of one seam coercing
+// while the other resolves raw against buildSaveDc's error-path 10.
+function resolveRadianceSaveDc(auto, playerStats) {
+    return buildSaveDc({ ...auto, saveDc: auto.saveDc || 'ability' }, playerStats);
+}
+
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;
@@ -55,7 +64,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             playerStats,
             campaignName,
             creatureTargets,
-            saveDc: buildSaveDc({ ...auto, saveDc: auto.saveDc || 'ability' }, playerStats),
+            saveDc: resolveRadianceSaveDc(auto, playerStats),
             featureName: action.name,
             saveType: auto.saveType || 'CON',
             rangeFeet,
@@ -250,8 +259,13 @@ export async function confirmRadianceOfDawn(action, playerStats, campaignName, s
         };
     }
 
-    const saveDc = buildSaveDc(auto, playerStats);
-    const dcSuccess = 'none';
+    const saveDc = resolveRadianceSaveDc(auto, playerStats);
+    // dcSuccess is ruleset-dependent per the disk text: the 5e classes.json row
+    // promises "half as much damage on a successful one" → 'half'; the 2024 row
+    // ("...saving throw or take Radiant damage equal to 2d10 plus your Cleric
+    // level") carries no half clause → 'none'. Canonical discriminator: the
+    // character rules field (rulesFactory defaults a missing rules to '5e').
+    const dcSuccess = playerStats.rules === '2024' ? 'none' : 'half';
     const ignoreResistance = hasIgnoreResistance(playerStats, damageType);
 
     const results = [];

@@ -28,16 +28,22 @@ import MapsManager from './MapsManager.jsx';
 // SSE handler captured from the mocked Subscriber, plus stub factories for
 // the generator modals. The stubs expose only the container wiring (seed
 // name, close, map-created) — generator internals live in the sibling tests.
+// createdHandlers records the onMapCreated prop each modal was WIRED to, so
+// the shared-handler law (run2#1594) can be pinned by reference.
 const mocks = vi.hoisted(() => ({
     handleEvent: null,
+    createdHandlers: {},
     modalStub: (testId) => ({
-        default: ({ initialMapName, onClose, onMapCreated }) => (
-            <div data-testid={testId}>
-                <span data-testid={`${testId}-seed-name`}>{initialMapName}</span>
-                <button data-testid={`${testId}-map-created`} onClick={onMapCreated}>created</button>
-                <button data-testid={`${testId}-close`} onClick={onClose}>close</button>
-            </div>
-        ),
+        default: ({ initialMapName, onClose, onMapCreated }) => {
+            mocks.createdHandlers[testId] = onMapCreated;
+            return (
+                <div data-testid={testId}>
+                    <span data-testid={`${testId}-seed-name`}>{initialMapName}</span>
+                    <button data-testid={`${testId}-map-created`} onClick={onMapCreated}>created</button>
+                    <button data-testid={`${testId}-close`} onClick={onClose}>close</button>
+                </div>
+            );
+        },
     }),
 }));
 
@@ -90,6 +96,7 @@ describe('MapsManager', () => {
     beforeEach(() => {
         vi.resetAllMocks();
         mocks.handleEvent = null;
+        mocks.createdHandlers = {};
         mapsService.loadMaps.mockResolvedValue({ maps: [] });
         mapsService.loadMapData.mockResolvedValue({ description: '' });
         props = {
@@ -320,6 +327,29 @@ describe('MapsManager', () => {
 
             fireEvent.click(screen.getByTestId(`${testId}-close`));
             expect(screen.queryByTestId(testId)).not.toBeInTheDocument();
+        });
+
+        // Regression (run2#1594): ONE handler serves BOTH generator modals.
+        // The dungeon twin was wired to handleMapCreated (clears a stale error
+        // banner, then re-fetches) while the terrain twin got the bare
+        // loadMapsList — the twins must never diverge on the post-creation
+        // lane (handleMapCreated is also the CarveWorldMapModal onCarved
+        // handler). The settled DOM is identical either way, so the honest
+        // pin is the wiring itself: both modals receive the same stable
+        // handler reference.
+        it('wires both generator modals to the same map-created handler', () => {
+            render(<MapsManager {...props} />);
+
+            fireEvent.click(screen.getByRole('button', { name: 'Generate Dungeon' }));
+            const dungeonHandler = mocks.createdHandlers['generate-dungeon-modal'];
+            fireEvent.click(screen.getByTestId('generate-dungeon-modal-close'));
+
+            selectMapType();
+            fireEvent.click(screen.getByRole('button', { name: 'Generate Terrain' }));
+            const terrainHandler = mocks.createdHandlers['generate-terrain-modal'];
+
+            expect(dungeonHandler).toBeTypeOf('function');
+            expect(terrainHandler).toBe(dungeonHandler);
         });
     });
 

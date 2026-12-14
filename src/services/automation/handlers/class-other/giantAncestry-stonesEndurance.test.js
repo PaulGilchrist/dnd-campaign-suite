@@ -109,9 +109,16 @@ describe('giantAncestry selection & dispatch', () => {
                 type: 'ability_use',
                 abilityName: "Stone's Endurance",
             }));
+            // Healing row: canonical sourceName stamp — HealingEntry renders
+            // 'Healed (<sourceName>)' (LogHpHealingEntry.jsx); a 'source' byte
+            // rendered literal 'Healed (undefined)'. Exact migrated row shape.
             expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
                 type: 'healing',
                 characterName: 'TestHero',
+                targetName: 'TestHero',
+                amount: 7,
+                sourceName: "Stone's Endurance",
+                description: "TestHero used Stone's Endurance to heal 7 HP.",
             }));
         });
 
@@ -210,11 +217,14 @@ describe('giantAncestry selection & dispatch', () => {
                 abilityName: "Stone's Endurance",
                 description: "TestHero used Stone's Endurance to heal 7 HP (rolled 5 + 2 CON modifier = 7).",
             }));
+            // Same canonical healing-row shape as the dispatch pin (sourceName).
             expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
                 type: 'healing',
                 characterName: 'TestHero',
+                targetName: 'TestHero',
                 amount: 7,
-                source: "Stone's Endurance",
+                sourceName: "Stone's Endurance",
+                description: "TestHero used Stone's Endurance to heal 7 HP.",
             }));
         });
 

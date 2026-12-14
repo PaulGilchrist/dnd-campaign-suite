@@ -538,6 +538,17 @@ export async function handleRestore(action, playerStats, campaignName) {
     }
 
     await setRuntimeValue(playerName, 'primalCompanionAlive', true, campaignName);
+    // Every-automation-logs: the restore's only write (the alive flip) gets its
+    // audit leg — event-token style like the Bestial Fury rows, description
+    // mirroring the feature copy ("returns after 1 minute with all HP restored").
+    await addEntry(campaignName, {
+        type: 'automation',
+        automationType: 'primal_companion_restored',
+        characterName: playerName,
+        abilityName: action.name,
+        description: `${playerName} restores the ${companionType} companion — it returns after 1 minute with all HP restored.`,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[primalCompanionHandler:restore-log-error]', e); });
     return {
         type: 'popup',
         payload: {
@@ -616,10 +627,24 @@ export async function applyBonusActionCommand(action, playerStats, campaignName,
         };
     }
 
+    const forceDamage = useForceDamage && auto.forceDamageOption;
     let message = `${action.name}: Commanded ${companionType} to take a ${selectedAction} action as a Bonus Action.`;
-    if (useForceDamage && auto.forceDamageOption) {
+    if (forceDamage) {
         message += ` Companion deals Force damage instead of its normal damage type.`;
     }
+
+    // Every-automation-logs: the applied command (chosen in the modal) commits
+    // a campaign row — actor-named like the bestial_fury_command grant row,
+    // Force note folded only when BOTH the toggle and the authored option are on.
+    await addEntry(campaignName, {
+        type: 'automation',
+        automationType: 'primal_companion_bonus_action_command',
+        characterName: playerName,
+        abilityName: action.name,
+        description: `${playerName} commands the ${companionType} companion to take a ${selectedAction} action as a Bonus Action.`
+            + (forceDamage ? ' The companion deals Force damage instead of its normal damage type.' : ''),
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[primalCompanionHandler:bonus-action-log-error]', e); });
 
     return {
         type: 'popup',

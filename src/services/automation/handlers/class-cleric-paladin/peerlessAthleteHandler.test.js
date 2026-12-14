@@ -119,12 +119,16 @@ describe('peerlessAthleteHandler', () => {
             [{ name: 'Existing Buff', effect: 'existing' }, PEERLESS_BUFF],
             campaignName,
         );
+        // Owner duration law (1 round = 6 s): 1 hour = 600 rounds with the
+        // DERIVED sweep class 'rest' (sweepClassForRounds(600)) — a short or
+        // long rest clears the buff early; an initiative roll never does.
         expect(addExpiration).toHaveBeenCalledWith({
             attackerName: 'TestCleric',
             targetName: 'TestCleric',
             effects: [{ type: 'peerless_athlete_end' }],
             campaignName,
-            rounds: 6,
+            rounds: 600,
+            until: 'rest',
         });
         expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
             type: 'ability_use',

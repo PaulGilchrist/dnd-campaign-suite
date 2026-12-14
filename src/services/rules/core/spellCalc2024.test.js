@@ -1,8 +1,10 @@
 // @maintained-by-ai 2026-10-21
 // spellCalc2024 BASE lane: getSpellAbilities dispatch orchestration + the container/
 // slot-math faces siblings cite. PRESERVED-CITED faces (verbatim names): null-chain :60
-// (-advanced), header/first-table :86 (-advanced/-automation), getHighestMajorLevel
-// fallback :120 (-advanced), Arcane Trickster grant-count :194 (-automation CLA-218),
+// (-advanced), header/first-table :86 (-advanced/-automation), major-spellcasting
+// fallback :114 (-advanced cites it under its pre-run2#1909 name 'getHighestMajorLevel
+// fallback' — the helper's number contract never carried a table), Arcane Trickster
+// grant-count :194 (-automation CLA-218),
 // non-Wizard Always :235 (-advanced), level-then-name sort :251 (-runtime). Containers
 // cited by -automation; slot tables cited by -psionic-tiers.
 // Fixture discipline: class ladders, required_major gates, PBs and spell rows are read
@@ -12,24 +14,18 @@
 // runtime-store picks are owned by their sibling lanes and NOT re-pinned here.
 import { describe, it, expect, vi } from 'vitest';
 import { cloneDeep } from 'lodash';
-import classRules from '../../character/classRules2024.js';
 import { getSpellAbilities } from './spellCalc2024.js';
 import classes2024 from '../../../../public/data/2024/classes.json';
 import spells2024 from '../../../../public/data/2024/spells.json';
 
 // ── Module-level mocks for ESM collaborators ──
-// getHighestMajorLevel defaults to undefined (no major table) and getRuntimeValue to
-// null; consumers override per-test and restore the default. No resetAllMocks — it
-// clears these factory implementations (#1270).
-vi.mock('../../character/classRules2024.js', () => ({
-  default: { getHighestMajorLevel: vi.fn(() => undefined) },
-}));
-
+// getRuntimeValue defaults to null; consumers override per-test and restore the
+// default. No resetAllMocks — it clears these factory implementations (#1270).
+// (The classRules2024 mock died with run2#1909: spellCalc2024 no longer calls
+// getHighestMajorLevel — its number contract never carried a spellcasting table.)
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
   getRuntimeValue: vi.fn((_key, _prop) => null),
 }));
-
-const getHighestMajorLevel = classRules.getHighestMajorLevel;
 
 // ── Disk fixtures ──
 
@@ -68,8 +64,7 @@ function makePlayerStats(overrides = {}) {
 describe('spellCalc2024', () => {
   // ── Null-container chain (resolveCharacterSpellcasting → null) ──
 
-  it('returns null when class level has no spellcasting and getHighestMajorLevel returns nothing', () => {
-    getHighestMajorLevel.mockReturnValue(undefined);
+  it('returns null when class level and the resolved major have no spellcasting', () => {
     const noTableAtLevel = makePlayerStats({ class: { class_levels: [{ level: 1 }] } });
     expect(getSpellAbilities([], noTableAtLevel)).toBeNull();
     // empty ladder: same null face via the missing class_levels index
@@ -111,27 +106,37 @@ describe('spellCalc2024', () => {
     expect(result.spells[0].name).toBe('Fire Bolt');
   });
 
-  // Chain level 2: nothing in class_levels for this level and the major-table helper
-  // answers — the highest major's spellcasting becomes the container. Disk-free here
-  // by design (the only disk classes exercising this lane pin it in -advanced).
-  it('falls back to getHighestMajorLevel when class_levels lack spellcasting', () => {
-    getHighestMajorLevel.mockReturnValue({
-      spellcasting: { cantrips_known: 2, spell_slots_level_1: 1, spell_type: 'known' },
+  // Chain level 2 (run2#1909 flip — the old lane mocked getHighestMajorLevel returning
+  // an OBJECT, a shape the real producer never returns; its NUMBER contract made the
+  // `?.spellcasting` read dead). Real disk shape: Monk L1-2 rows carry no spellcasting
+  // and Warrior of Mercy is the only 2024 major with a spellcasting table.
+  it('supplies the major spellcasting table when class_levels lack spellcasting', () => {
+    const monk = diskClass('Monk');
+    const warriorOfMercy = monk.majors.find(m => m.name === 'Warrior of Mercy');
+    const stats = makePlayerStats({
+      level: 2,
+      class: { name: 'Monk', class_levels: monk.class_levels.slice(0, 2), major: warriorOfMercy },
     });
-    const stats = makePlayerStats({ class: { class_levels: [{ level: 1 }] } });
 
     const result = getSpellAbilities([], stats);
 
-    expect(getHighestMajorLevel).toHaveBeenCalledWith(stats);
     expect(result).not.toBeNull();
-    expect(result.cantrips_known).toBe(2);
-    expect(result.spell_slots_level_1).toBe(1);
+    expect(result.cantrips_known).toBe(warriorOfMercy.spellcasting.cantrips_known);
+    expect(result.spell_type).toBe(warriorOfMercy.spellcasting.spell_type);
+    // the full disk spell_slots_level_* ladder is forwarded untouched (run2#1909)
+    const diskSlotKeys = Object.keys(warriorOfMercy.spellcasting).filter(k => k.startsWith('spell_slots_level_'));
+    expect(Object.keys(result).filter(k => k.startsWith('spell_slots_level_'))).toEqual(diskSlotKeys);
+    diskSlotKeys.forEach(k => expect(result[k]).toBe(warriorOfMercy.spellcasting[k]));
+    expect(result.spellCastingAbility).toBe('Wisdom');
+    expect(result.modifier).toBe(3);
+    expect(result.toHit).toBe(5); // disk Monk lv2 PB 2 + WIS 3
+    expect(result.saveDc).toBe(13); // 8 + 3 + 2
+    expect(result.spells).toEqual([]);
   });
 
-  // Chain level 3: class.major.spellcasting directly. Restore the mock default
-  // explicitly instead of resetAllMocks.
-  it('falls back to class.major.spellcasting when class_levels and getHighestMajorLevel have none', () => {
-    getHighestMajorLevel.mockReturnValue(undefined);
+  // The direct class.major.spellcasting read pinned with a minimal hand-shaped table
+  // (the disk-shaped face — full ladder, exact Warrior of Mercy values — lives above).
+  it('falls back to class.major.spellcasting when the class level has no table', () => {
     const stats = makePlayerStats({
       class: {
         class_levels: [{ level: 1 }],

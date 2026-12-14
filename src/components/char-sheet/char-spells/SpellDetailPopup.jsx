@@ -171,7 +171,12 @@ function OverchannelSection({ isOverchannelApplicable, useOverchannel, onToggleO
         />
         <span>Overchannel (Maximize Damage)&nbsp;</span>
       </label>
-      {overchannelDamage && overchannelDamage.expression && (
+      {/* run2#2373: the warning is the OBJECT face only. The producer's
+          first-use face is the NUMBER 0 (getOverchannelNecroticDamage), which
+          a bare `overchannelDamage && ...` gate short-circuits to — React
+          rendered a literal "0" beside the checkbox. The 0 face renders nothing
+          here; the zero-branch info below owns it. */}
+      {typeof overchannelDamage === 'object' && overchannelDamage !== null && overchannelDamage.expression && (
         <div className="spell-detail-overchannel-warning">
           <i className="fa-solid fa-skull"></i> Warning: Using Overchannel this time (use #{nextOverchannelUse}) will deal <strong>{overchannelDamage.expression}</strong> Necrotic damage to you (ignores resistance/immunity). First use deals no damage.
         </div>

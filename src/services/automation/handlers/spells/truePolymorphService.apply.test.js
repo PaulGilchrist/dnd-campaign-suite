@@ -10,7 +10,8 @@
  *   useComplexSpellHandlers.js (arity 5 at both call sites).
  * - confirmTruePolymorphTransform (:142) APPLICATION SEMANTICS — form-stat
  *   MERGE-vs-replace (truePolymorph merges stat blocks RAW; this engine
- *   replaces maxHp/ac/speed + polymorph* bookkeeping in place, carries
+ *   replaces maxHp/ac/speed + polymorph* bookkeeping in place — polymorphOriginal
+ *   is snapshotted ONLY on the FIRST transform, recasts preserve it — carries
  *   currentHp/name/initiative/size/senses/equipment untouched), tempHp FULL-form
  *   anchor, concentration DC math (:91), targetEffects stamp (:125), owner-law
  *   finite-clock pendingExpirations (:189: 1 hour ⇒ 600 rounds + until:'rest').
@@ -31,13 +32,15 @@
  *    "conc-DC cosmetic divergence 14v19"). Now reads the array via
  *    getAbilityModifier(abilities, 'CON'); the it.each below pins the FIXED math
  *    (array shape + CON bonus 2 → 8+prof+2 = 14; missing CON entry → +0).
- * 2. FLAG recast-snapshot-clobber (:101) — applyCreatureForm clobbers polymorphOriginal
- *    UNCONDITIONALLY (no isFirstTransform guard; canonical sibling animalShapesService
- *    .js:66-73 guards, polymorphService.js:78-82 same bug class, #1937). The handler's
- *    already-transformed gate (truePolymorphHandler.js:77-99) does NOT protect this lane:
- *    CharSheet.jsx calls confirmTruePolymorphTransform directly. Pinned honest 'PIN:'
- *    recast-overwrites-first-snapshot; revert after recast restores beast-form, not the
- *    true original.
+ * 2. FIXED (2026-12-14, recast-snapshot-clobber family, handoff #3) — applyCreatureForm
+ *    now guards the polymorphOriginal write with the canonical animalShapesService
+ *    isFirstTransform idiom (animalShapesService.js:108; the flag's old :66-73 cite had
+ *    drifted). The handler's already-transformed gate (truePolymorphHandler.js:77-99)
+ *    never protected this lane: CharSheet.jsx calls confirmTruePolymorphTransform
+ *    directly. Post-fix a recast updates the current form values but PRESERVES the
+ *    first-transform snapshot; revert restores the TRUE original. The regression below
+ *    runs the REAL revertPolymorph via importActual (the file-level mock only proves
+ *    the delegation seam — pinned in #1985).
  *
  * RAW gaps noted, not fixed (shipped-as-is): ability scores / size / senses are NOT
  * swapped onto the combat-summary creature (only recorded inside polymorphBeast); gear
@@ -65,6 +68,11 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 vi.mock('../../../encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(),
   setCombatSummaryCache: vi.fn(),
+  // Additive-only key for the importActual'd REAL polymorphService in the recast
+  // regression below (its confirm lane imports it at module scope; the revert lane
+  // never calls it). truePolymorphService.js uses its own LOCAL getCurrentCombatRound
+  // — no existing pin in this file consumes the mock.
+  getCurrentCombatRound: vi.fn(() => 7),
 }));
 
 vi.mock('../../../rules/combat/damageUtils.js', () => ({
@@ -84,6 +92,15 @@ vi.mock('../../../ui/storage.js', () => ({
 }));
 
 vi.mock('./truePolymorphHandler.js', () => ({
+  handle: vi.fn(),
+}));
+
+// Additive-only: keeps the importActual'd REAL polymorphService's module-scope
+// handler import off the real transitive graph (savePrompt/damageRollback/
+// useAllySelection/…). The revert lane never calls the handler.
+// truePolymorphService.js imports truePolymorphHandler.js (mocked above), NOT
+// this module — inert for every existing pin in this file.
+vi.mock('./polymorphHandler.js', () => ({
   handle: vi.fn(),
 }));
 
@@ -326,26 +343,51 @@ describe('truePolymorphService.confirmTruePolymorphTransform — application sem
     expect(creature.abilities).toBeUndefined();
   });
 
-  it('PIN: recast-overwrites-first-snapshot — polymorphOriginal is clobbered with beast-form values (no isFirstTransform guard)', async () => {
-    // FLAG FOR FINAL REPORT (:101) — applyCreatureForm clobbers polymorphOriginal
-    // unconditionally. Canonical sibling animalShapesService.js:66-73 guards with
-    // isFirstTransform; polymorphService.js:78-82 is the same bug class (#1937).
-    // The handler's already-transformed gate does NOT cover this lane: CharSheet
-    // calls confirmTruePolymorphTransform directly. Consequence: revert after
-    // recast restores the FIRST FORM, not the true original.
+  it('recast preserves the FIRST snapshot (isFirstTransform guard) — current form updates and the REAL revertPolymorph restores the TRUE original', async () => {
+    // FIXED recast-snapshot-clobber family (handoff #3): applyCreatureForm now
+    // guards the polymorphOriginal write with the canonical animalShapesService
+    // isFirstTransform idiom. The pre-fix PIN ('recast-overwrites-first-snapshot')
+    // pinned the clobber: recast overwrote the snapshot with the BEAR form's
+    // values, so revert after recast restored the intermediate form, never the
+    // true original.
     await confirm(); // goblin 15/13/30 → bear 34/11/40
     expect(cs.creatures[0].polymorphOriginal).toEqual({ maxHp: 15, ac: 13, speed: '30 ft.' });
 
     await confirm({ creature: WOLF }); // recast bear → wolf 22/12/35
 
     const creature = cs.creatures[0];
-    expect(creature.polymorphOriginal).toEqual({ maxHp: 34, ac: 11, speed: '40 ft.' });
+    // FIRST snapshot PRESERVED (exact toEqual) — the pre-fix clobber wrote the
+    // intermediate bear form { maxHp: 34, ac: 11, speed: '40 ft.' } here.
+    expect(creature.polymorphOriginal).toEqual({ maxHp: 15, ac: 13, speed: '30 ft.' });
+    // Current form values DO update to the new form.
     expect(creature.maxHp).toBe(22);
     expect(creature.ac).toBe(12);
+    expect(creature.speed).toBe('35 ft.');
     expect(creature.beastName).toBe('Wolf');
-    // THP anchor recast behavior: tempHp re-set to the NEW form's full HP.
+    expect(creature.polymorphBeast).toEqual({
+      name: 'Wolf', index: 'wolf', size: 'Medium',
+      hitPoints: 22, armorClass: 12, speed: '35 ft.', challengeRating: '1/2',
+    });
+    // THP anchor recast semantics UNCHANGED (documented replacement): tempHp
+    // re-set to the NEW form's full HP.
     expect(lastCall(setRuntimeValue, targetName, 'tempHp')[2]).toBe(22);
     expect(lastCall(setRuntimeValue, targetName, 'polymorphTempHp')[2]).toBe(22);
+
+    // Revert leg: the creature-form revert lane DELEGATES to polymorphService's
+    // revertPolymorph (revertTruePolymorph — the delegation seam itself is
+    // pinned in #1985 against the file-level mock). Pull the REAL one via
+    // importActual and prove the end-to-end restore: the preserved FIRST
+    // snapshot is what revert consumes — the TRUE original, not the bear form.
+    const { revertPolymorph: realRevertPolymorph } = await vi.importActual('./polymorphService.js');
+    expect(realRevertPolymorph(targetName, campaignName)).toBe(true);
+    expect(creature.maxHp).toBe(15);
+    expect(creature.ac).toBe(13);
+    expect(creature.speed).toBe('30 ft.');
+    expect(creature.polymorphSource).toBeUndefined();
+    expect(creature.polymorphOriginal).toBeUndefined();
+    expect(creature.polymorphBeast).toBeUndefined();
+    expect(creature.beastName).toBeUndefined();
+    expect(creature.currentHp).toBe(5);
   });
 
   it.each([

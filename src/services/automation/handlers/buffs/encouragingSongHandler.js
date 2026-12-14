@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../encounters/combatData.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 export async function handle(action, playerStats, campaignName) {
     const auto = action.automation;
@@ -13,6 +14,16 @@ export async function handle(action, playerStats, campaignName) {
     const currentUses = Number(rawValue ?? maxUses);
 
     if (maxUses > 0 && currentUses <= 0) {
+        // Economy-exhausted refusal leaves a campaign log row (every-automation-
+        // logs constitution; W13=A fleet pattern via logFeatureRefusal — same
+        // no_uses_remaining token the sibling tracked-uses gates carry, why
+        // mirroring the popup's short-or-long-rest recharge copy).
+        logFeatureRefusal(campaignName, {
+            featureName: action.name,
+            characterName: playerName,
+            reason: 'no_uses_remaining',
+            why: 'no uses remaining (recharges on a Short or Long Rest).',
+        });
         return {
             type: 'popup',
             payload: {
@@ -53,6 +64,14 @@ export async function confirmEncouragingSong(action, playerStats, campaignName, 
         const usesKey = auto.resourceKey || getRuntimeUsesKey(action.name);
         const currentUses = Number(getRuntimeValue(playerName, usesKey) ?? maxUses);
         if (currentUses <= 0) {
+            // Same fleet refusal row as handle()'s gate — the commit-time re-check
+            // is a player-facing refusal too (W13=A via logFeatureRefusal).
+            logFeatureRefusal(campaignName, {
+                featureName: action.name,
+                characterName: playerName,
+                reason: 'no_uses_remaining',
+                why: 'no uses remaining (recharges on a Short or Long Rest).',
+            });
             return {
                 type: 'popup',
                 payload: {

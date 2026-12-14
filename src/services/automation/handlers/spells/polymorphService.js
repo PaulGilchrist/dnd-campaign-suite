@@ -78,11 +78,21 @@ export async function confirmPolymorphTransform({ targetName, beast, casterName,
     const beastHp = numOr(beast.hit_points, 0);
     const beastAc = numOr(beast.armor_class, 10);
 
-    creature.polymorphOriginal = {
-        maxHp: creature.maxHp ?? beastHp,
-        ac: creature.ac ?? beastAc,
-        speed: creature.speed,
-    };
+    // Recast snapshot guard (canonical idiom: animalShapesService.js
+    // confirmAnimalShapesTransform isFirstTransform) — the snapshot is written
+    // ONLY on the first transform. A recast onto an already-polymorphed
+    // creature updates the current form values below but PRESERVES the first
+    // snapshot, so revert restores the creature's TRUE original, never the
+    // intermediate beast form. The tempHp/polymorphTempHp re-anchor below
+    // stays unconditional — the documented recast replacement semantics.
+    const isFirstTransform = !creature.polymorphOriginal;
+    if (isFirstTransform) {
+        creature.polymorphOriginal = {
+            maxHp: creature.maxHp ?? beastHp,
+            ac: creature.ac ?? beastAc,
+            speed: creature.speed,
+        };
+    }
     creature.polymorphSource = casterName;
     creature.polymorphBeast = {
         name: beast.name,

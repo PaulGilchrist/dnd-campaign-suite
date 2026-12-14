@@ -318,21 +318,23 @@ describe('createLogAndShow - Living Legend & Veer', () => {
             }));
         });
 
-        it('logs the decline when rider declines veer', async () => {
+        it('logs the decline and keeps the landed hit on the mount when rider declines veer', async () => {
             mockVeerSetup();
             await runAnsweringVeerPrompt(false);
 
             expect(deps.logEntry).toHaveBeenCalledWith(expect.objectContaining({
                 abilityName: 'Veer',
-                description: expect.stringContaining('declined to use Veer'),
+                description: expect.stringContaining('declined to use Veer. Attack hits Mount.'),
             }));
-            // HONEST PIN of current behaviour: the decline branch leaves
-            // hit:false/isAutoMiss:true even though its own log line says
-            // "Attack hits Mount" and the 2024 feat text makes the redirect
-            // optional (decline = the attack proceeds against the mount).
-            // Filed as a source bug — flip to hit:true/isAutoMiss:false when
-            // hitResolution.js is fixed.
-            expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({ hit: false, isAutoMiss: true }));
+            // 2024 feats.json "Veer": "you can FORCE an attack that hits your
+            // mount to hit you instead" — the redirect is the rider's choice,
+            // so declining leaves the rolled hit on the mount intact
+            // (hit:true / isAutoMiss:false), matching the log line.
+            expect(deps.setPopupHtml).toHaveBeenCalledWith(expect.objectContaining({
+                hit: true,
+                isAutoMiss: false,
+                targetName: 'Mount',
+            }));
         });
 
         // One row per runVeerRedirect early-return gate: no rider mounted,

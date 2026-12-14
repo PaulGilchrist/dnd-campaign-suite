@@ -10,7 +10,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 /* Cast casings (:84-86) + endFriends/endInvisibility transport        */
 /* (:76-80) (#1382), cast-log bytes (logGenericSpellCast :283-303),   */
 /* Hunter's Mark/Hex consumption exits + CLA-389 single-write         */
-/* (runMarkedTargetSpell :869-877, castHex :722-732, :747 skip gate). */
+/* (runMarkedTargetSpell :869-877, castHex :722-732 as the SOLE hex   */
+/* writer — the dead :747-749 post-cast call is deleted).             */
 /* FOLDED OUT (owners cited, never re-grown): silence popup/log bytes */
 /* + no-V guard -> spellCastService.execute.test.js:341-377 +         */
 /* noformula-modals.test.js:484-531 (SP-106); corrupt activeConditions */
@@ -28,8 +29,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 /* removed -> throw row; SP-002 null-tolerance removed -> console-     */
 /* absence row; == null -> corrupt-row absent-here (parent owns bytes); */
 /* normalize skipped -> 'Action' arm; === inverted -> Friends arm;     */
-/* includes('action') -> '1 reaction' arm; Hex skip and :747 guard     */
-/* removed -> addEntry/applyHexEffects singleton censuses. */
+/* includes('action') -> '1 reaction' arm; Hex generic-log skip and   */
+/* castHex sole-write removed -> addEntry/applyHexEffects censuses.    */
 
 /* Mocks — every dependency of execution/index.js. The barrel edge is */
 /* mocked at the REAL import path (compelledDuelHandler, index.js:7 — */
@@ -553,7 +554,7 @@ describe('executeSpellCast — early resolutions', () => {
 
   /* ---------------------------------------------------------------- */
   /*  Hunter's Mark / Hex consumption (runMarkedTargetSpell :1022,   */
-  /*  CLA-389 single-write :747)                                      */
+  /*  CLA-389 single-write — castHex is the sole hex writer)          */
   /* ---------------------------------------------------------------- */
 
   describe('Hunter\'s Mark / Hex', () => {
@@ -565,8 +566,9 @@ describe('executeSpellCast — early resolutions', () => {
       // (:1028) and save-path (:1052) seams — the damage path never runs.
       expect(checkCompelledDuelAttackExpiry.mock.calls).toEqual([]);
       expect(handleSavePath.mock.calls).toEqual([]);
-      // CLA-389 double-write guard (:747): marked-target spells never re-apply
-      // hex in the post-cast block — Hunter's Mark writes no hex at all.
+      // CLA-389: marked-target spells write no hex in the post-cast lane —
+      // Hunter's Mark is consumed by runMarkedTargetSpell and the post-cast
+      // block dispatches no applyHexEffects at all (the dead call is deleted).
       expect(applyHexEffects.mock.calls).toEqual([]);
       // The generic log RAN for Hunter's Mark (only Hex is skipped at :285);
       // the full key-set shape is pinned by the spell-cast-log test above.
@@ -596,7 +598,7 @@ describe('executeSpellCast — early resolutions', () => {
 
         expect(result, label).toBeUndefined();
         // Single-write census: castHex (:728) is the ONLY hex write — the
-        // CLA-389 post-cast guard (:747) skips its own applyHexEffects.
+        // post-cast lane dispatches no applyHexEffects (dead call deleted).
         expect(applyHexEffects.mock.calls, label).toEqual([
           [spell, playerStats, CAMPAIGN, 'Goblin', 'DEX'],
         ]);
@@ -604,10 +606,11 @@ describe('executeSpellCast — early resolutions', () => {
         expect(checkCompelledDuelAttackExpiry.mock.calls, label).toEqual([]);
         expect(handleSavePath.mock.calls, label).toEqual([]);
         // Exactly ONE log: castHex's own entry — the generic log (:285) is
-        // skipped for Hex. Full shape (no timestamp key) proves the generic
-        // shape is absent.
+        // skipped for Hex. withoutTimestamp asserts the row's stamp is an
+        // integer (this lane's frozen-clock idiom, sibling :536) and the
+        // rest-shape proves the generic keys are absent.
         expect(addEntry.mock.calls.length, label).toBe(1);
-        const [logCampaign, hexEntry] = addEntry.mock.calls[0];
+        const [logCampaign, hexEntry] = withoutTimestamp(...addEntry.mock.calls[0]);
         expect(logCampaign, label).toBe(CAMPAIGN);
         expect(hexEntry, label).toEqual({
           type: 'spell',

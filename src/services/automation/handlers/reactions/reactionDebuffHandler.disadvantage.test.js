@@ -37,13 +37,14 @@
 // no Improved WF feature, so there it pins zero dice AND an exact three-write
 // commit — strictly stronger than this file's old key-filtered find).
 //
-// KNOWN SOURCE DEFECTS (reported, source NOT touched — honest bytes only):
-//  - the :132 4-arg reverseHitDamage campaignName drop (attacksVsAlly header
-//    SOURCE BUG #2) is UNREACHABLE on this WF route — handleWardingFlare never
-//    calls reverseHitDamage — so every kept leg pins
+// KNOWN SOURCE DEFECTS (honest bytes only — the resolveMapPositions item below
+// is open; the former reverseHitDamage drop is FIXED in source 2026-12-14):
+//  - the former :132 4-arg reverseHitDamage campaignName drop (attacksVsAlly
+//    header SOURCE BUG #2) is FIXED — the call now threads campaignName — and
+//    is also UNREACHABLE on this WF route because handleWardingFlare never
+//    calls reverseHitDamage, so every kept leg still pins
 //    applyHealingToTarget.mock.calls === []: what the heal-reversal actually
-//    receives on this lane is NOTHING, and no obligation cements the dropped
-//    5th arg;
+//    receives on this lane is NOTHING;
 //  - wardingFlareRangeGate calls resolveMapPositions(campaignName, playerName) —
 //    2 args into the 3-arg signature — so live the lookup resolves null and the
 //    refusal is unreachable. The refusal leg installs positions at the MOCK

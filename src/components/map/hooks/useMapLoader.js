@@ -3,7 +3,6 @@ import { isEqual } from 'lodash';
 import * as mapsService from '../../../services/maps/mapsService';
 import { buildMapLoadRejectedNotice, buildTokenEvictionNotice } from '../../../services/maps/mapLoadNotice';
 import { isDeterministicSaveRejection, mapSaveFailureCopy } from '../../../services/maps/mapSaveFailure.js';
-import { DEFAULT_GRID_SIZE } from '../../../config/mapConfig';
 import { isWallRow } from '../../../services/maps/effectiveWalls.js';
 
 const AUTOSAVE_DEBOUNCE_MS = 1000;
@@ -302,7 +301,12 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
                 if (existing) {
                     const walls = wallSetFromDoc(existing.walls);
                     const loadedData = { ...existing, walls, revealed: existing.revealed || [] };
-                    const loadedGridSize = existing.gridSize || DEFAULT_GRID_SIZE;
+                    // Canonical read, no fallback (no-legacy law): EVERY creation
+                    // path stamps gridSize (server create builders clamp/default
+                    // it, the client fresh lane stamps the prop) and the PUT
+                    // erasure guard 400s its omission, so a loaded doc always
+                    // carries it — census 2026-12-14: 31/31 disk docs numeric.
+                    const loadedGridSize = existing.gridSize;
                     const loadedPlacedItems = existing.placedItems || [];
                     setMapData(loadedData);
                     setGridSize(loadedGridSize);

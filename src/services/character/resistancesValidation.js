@@ -58,14 +58,28 @@ function extract5eRaceResistances(raceData, subraceName) {
           resistances.add('Poison');
           }
           
-          // Check for damage resistance in subrace traits
-        if (desc.match(/resistance to (\w+) damage/i)) {
-          const match = desc.match(/resistance to (\w+) damage/i);
-          if (match) {
-            const resistanceType = match[1].charAt(0).toUpperCase() + match[1].slice(1).toLowerCase();
-            resistances.add(resistanceType);
-            }
-          }
+          // Check for damage resistance in subrace traits. Clause capture per the
+          // fixpass#55/#57 family idiom (siblings: raceBuffService.add5eTraitResistances
+          // and race-rules/2024.js getResistances): ONE "resistance to" prefix can
+          // coordinate multiple types — "resistance to acid and cold damage" (5e Water
+          // Genasi "Water Walk", verbatim races.json). The old /resistance to (\w+) damage/
+          // adjacency required "<word> damage" and matched the coordinated clause ZERO
+          // times, dropping BOTH types (fixpass#57).
+          const resistMatches = [...desc.matchAll(/(?:resistance|resistant) to ([^.]+)/gi)];
+          resistMatches.forEach(match => {
+            // 'the' guard: "resistance to the damage type …" names no explicit type
+            if (/^the\b/i.test(match[1])) return;
+            match[1]
+              .split(/\s+and\s+/i)
+              .forEach(part => {
+                const type = part.replace(/\s+damage$/i, '');
+                // This lane's grant shape is Capitalized type names ('Fire', 'Acid') —
+                // unlike the raceBuffService sibling's verbatim-case output.
+                if (type) {
+                  resistances.add(type.charAt(0).toUpperCase() + type.slice(1).toLowerCase());
+                }
+              });
+          });
           
           // For Dragonborn, read resistance from subrace description
         if (raceData.name === 'Dragonborn' && desc.match(/resistance to (\w+)/i)) {

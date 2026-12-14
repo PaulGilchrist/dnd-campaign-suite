@@ -94,16 +94,19 @@ export function buildAutoChecklist(links) {
 /**
  * Merge auto-generated items into an existing checklist, preserving the
  * done-state of items that survive and dropping stale auto items.
+ * Rows loaded from designer output can even be null/undefined — they are
+ * dropped once here, so the byId Map and the custom-items face both derive
+ * from the clean rows and neither can dereference a null.
  */
 export function mergeChecklist(existingChecklist, links) {
-  const existing = Array.isArray(existingChecklist) ? existingChecklist : [];
+  const existing = (Array.isArray(existingChecklist) ? existingChecklist : []).filter(item => item);
   const byId = new Map(existing.map(item => [item.id, item]));
   const merged = buildAutoChecklist(links).map(auto => {
     const prior = byId.get(auto.id);
     return { ...auto, done: prior ? !!prior.done : false };
   });
   const custom = existing
-    .filter(item => item && !item.auto)
+    .filter(item => !item.auto)
     .map(item => ({ id: item.id, label: item.label, done: !!item.done, auto: false }));
   return [...merged, ...custom];
 }

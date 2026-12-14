@@ -29,8 +29,10 @@ import spells2024 from '../../../../../../public/data/2024/spells.json';
 /*  :739-:795 -> invocationCallOrder ascension fails; M3 swallow<->    */
 /*  passThrough swap on :395 -> laneValue undefined vs popup flips;    */
 /*  M4 hasVisibleCastPayload drop of targetName check (:828) -> T4     */
-/*  result identity flips to surge; M5 :747 Hex/HM skip removed ->     */
-/*  applyHexEffects times(0) pin fails; M6 heal-rider guard removed    */
+/*  result identity flips to surge; M5 RETIRED — the dead :747-749     */
+/*  applyHexEffects call is deleted (call-site gate vs helpers.js:21   */
+/*  name gate were exact complements — a guaranteed no-op; castHex is  */
+/*  the sole hex writer per CLA-389); M6 heal-rider guard removed      */
 /*  (:755/:761) -> T4 self/ally times(1) pins fail loudly (fix#121(b)). */
 /*  No game clocks anywhere (surge fires only at the cast seam;         */
 /*  rest-seam owners #1302-#1312).                                     */
@@ -266,7 +268,7 @@ const { triggerInspiringSmite } = await import('../../../features/inspiringSmite
 const { triggerPrimalCompanionSpellShare } = await import('../../../features/primalCompanionSpellShareService.js');
 const { triggerWildMagicSurge: mockTriggerWildMagicSurge } = await import('../../../features/wildMagicSurgeService.js');
 const { triggerPostCastRiderSaves, triggerSpellThief, triggerBewitchingMagic } = await import('../../../../rules/spells/postCastRiderService.js');
-const { applyHexEffects, triggerExpertDivination, triggerArcaneWard } = await import('./helpers.js');
+const { triggerExpertDivination, triggerArcaneWard } = await import('./helpers.js');
 const { triggerHealingWord } = await import('../../../features/healingWordService.js');
 const { endSanctuary } = await import('../../../../automation/handlers/spells/sanctuaryHandler.js');
 const { applyHealingToTarget } = await import('../../../combat/applyHealing.js');
@@ -359,7 +361,6 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
       expect(mockHandleExpeditiousRetreat).toHaveBeenCalledTimes(1);
       expect(mockHandleExpeditiousRetreat).toHaveBeenCalledWith(spell, stamped, playerStats, 'test-campaign', undefined);
       expect(triggerPostCastRiderSaves).toHaveBeenCalledWith(spell, stamped, playerStats, 'test-campaign', undefined);
-      expect(applyHexEffects).toHaveBeenCalledWith(spell, playerStats, 'test-campaign', undefined, undefined);
       expect(triggerPostCastSelfHeals).toHaveBeenCalledWith(spell, { ...stamped, targetNames: undefined }, playerStats, 'test-campaign', undefined);
       expect(triggerPostCastAllyHeals).toHaveBeenCalledWith(spell, stamped, playerStats, 'test-campaign', undefined);
       expect(triggerSmiteOfProtection).toHaveBeenCalledWith(spell, stamped, playerStats, 'test-campaign', undefined);
@@ -376,7 +377,7 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
       expect(triggerPostCastAllyHeals).toHaveBeenCalledTimes(1);
       // Rider seam: lane consumes BEFORE any rider runs; canonical :739-:795 order.
       ascends([
-        mockHandleExpeditiousRetreat, triggerPostCastRiderSaves, applyHexEffects,
+        mockHandleExpeditiousRetreat, triggerPostCastRiderSaves,
         triggerPostCastSelfHeals, triggerPostCastAllyHeals, triggerSmiteOfProtection,
         triggerInspiringSmite, triggerPrimalCompanionSpellShare, triggerSpellThief,
         mockTriggerWildMagicSurge, triggerBewitchingMagic, triggerExpertDivination, triggerArcaneWard,
@@ -444,7 +445,6 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
       rollAttack: vi.fn(), rollDamage, playerStats, getTargetInfo: async () => ({ name: 'Goblin' }), campaignName: 'test-campaign',
     });
     expect(resultHM).toBe(GATE_POPUP); // lane undefined exit no longer swallows the gate
-    expect(applyHexEffects).toHaveBeenCalledTimes(0); // :747 marked-target skip — no hex bytes
     expect(mockHandleSavePath).toHaveBeenCalledTimes(0);
     expect(rollDamage).toHaveBeenCalledTimes(0); // :1028 damage lane never entered
     expect(checkCompelledDuelAttackExpiry).toHaveBeenCalledTimes(0); // consumed before :1028
@@ -517,7 +517,6 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
       triggerPostCastSelfHeals.mock.invocationCallOrder[0],
       triggerPostCastAllyHeals.mock.invocationCallOrder[0],
       triggerPostCastRiderSaves.mock.invocationCallOrder[0],
-      applyHexEffects.mock.invocationCallOrder[0],
       mockTriggerWildMagicSurge.mock.invocationCallOrder[0],
     ]);
     // :828 targetName != null → lane outranks surge: exact heal bytes, not the popup.
@@ -533,7 +532,6 @@ describe('executeSpellCast CLA-389 runPostCastTriggersMerged (:838) — post-pay
       healingRerollDisplayRolls: [5],
     });
     expect(result).not.toBe(GATE_POPUP);
-    expect(applyHexEffects).toHaveBeenCalledWith(spell, playerStats, 'test-campaign', 'Goblin', undefined);
     expect(applyHealingToTarget).toHaveBeenCalledTimes(0); // getCombatContext null — out-of-combat heal lane inert
     // Two logs only: generic cast log + hp_change log — no third double-log (#1449 family).
     expect(addEntry).toHaveBeenCalledTimes(2);

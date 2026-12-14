@@ -45,14 +45,19 @@
 //
 // Apply fixture honesty (run2#1828 lesson, swept here 11-27): the old fixed
 // {newHp:15, actualHeal:5} mirror return silently mispainted a maximized 8
-// and a rerolled 2 both as 'Regained 5 HP'. The fixture below now mirrors
-// the REAL healingRoll.applyHealingDirectly reads — max from
-// playerStats.hitPoints, current from the target's currentHitPoints runtime
-// bucket — so actualHeal/description/SSE rows compute per fixture. NOTE the
-// faithful quirk this exposes: the handler passes the HEALER's stats as the
-// max source for an ally target (healingHandler.js:640/713 → healingRoll.js
-// `maxHp = targetMaxHp ?? playerStats.hitPoints`), so ally heals clamp at
-// the HEALER's max — flagged, not laundered.
+// and a rerolled 2 both as 'Regained 5 HP'. The fixture below mirrors the
+// REAL healingRoll.applyHealingDirectly reads — max from the 5th targetMaxHp
+// argument (falling back to playerStats.hitPoints), current from the target's
+// currentHitPoints runtime bucket — so actualHeal/description/SSE rows
+// compute per fixture. FIXED (bug-heal-ally-lane-healer-frame-clamp, filed
+// run2#1829/#3406): the ally lanes used to OMIT the 5th argument, so
+// `targetMaxHp ?? playerStats.hitPoints` clamped the ALLY's heal against the
+// HEALER's HP frame (over/under-heal, negative delta). healingHandler.js now
+// resolves the ally's max (bucket 'hitPoints' → combatSummary row maxHp via
+// resolveTargetMaxHp) and passes it; the fixture seeds the ALLY's bucket max
+// (ALLY_MAX_HP, deliberately ≠ the healer's data max 20), and the clamp-frame
+// describe below pins the over-max clamp, the negative-delta residual face
+// and the row-max fallback.
 //
 // FIXED (string-amount HP bug, run2#1829 flag): the Healer feat (feats.json,
 // type 'healing', uses:null, healExpression '1d6 + 4 + healer_kit') used to
@@ -99,6 +104,12 @@
 //   - Header corrected: the uses lane's 4-arg setRuntimeValue write is NOT
 //     a skipSync divergence — setRuntimeValue takes exactly four parameters;
 //     the self lane's 5th argument is ignored by the implementation.
+// 2026-12-14 (healer-frame clamp fix): ally call censuses carry the
+//   resolved ALLY max as the 5th argument; the self-default face pins the
+//   explicit `undefined` 5th argument (vitest array-arg equality is
+//   length-strict — a 4-arg pin would not match the 5-arg call); combatData
+//   mocked so the no-row default is explicit and the row-fallback face can
+//   seed a live board.
 //
 // Deterministic: all seams mocked, no timers, inert fetch from setup.
 
@@ -143,6 +154,13 @@ vi.mock('../../../rules/effects/restRules.js', () => ({
   computeHitDieRecovery: vi.fn(),
 }));
 
+// The ally max-HP resolver reads the live combatSummary cache; mocked so the
+// default is the explicit out-of-combat (no row) face and the row-fallback
+// test can seed a board.
+vi.mock('../../../encounters/combatData.js', () => ({
+  getCombatSummary: vi.fn(),
+}));
+
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle } from './healingHandler.js';
@@ -151,6 +169,7 @@ import * as targetResolver from '../../common/targetResolver.js';
 import * as healingRoll from '../../common/healingRoll.js';
 import * as automationService from '../../../combat/automation/automationService.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
+import * as combatData from '../../../encounters/combatData.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -179,11 +198,23 @@ function makeHealingAction(name, automation = {}) {
   };
 }
 
+// The ALLY's bucket max-HP — the FIXED clamp source (healingHandler.js
+// resolveTargetMaxHp reads the TARGET's 'hitPoints' bucket key). Deliberately
+// ≠ the healer's data max (20) so a healer-frame clamp is visibly wrong in
+// every census below.
+const ALLY_MAX_HP = 30;
+
 // Runtime buckets the lane reads: 'currentHitPoints' (the apply fixture's
-// target-HP truth) and the feature uses key (undefined → the gate falls back
-// to maxUses, i.e. a fully-fresh day).
+// target-HP truth), 'hitPoints' (the target max-HP truth — keyed by target
+// name so the ally's max never leaks onto the healer's own reads: the
+// self-default face reads the healer's own (absent) bucket value and falls
+// back to the playerStats data max), and the feature uses key (undefined →
+// the gate falls back to maxUses, i.e. a fully-fresh day).
 function runtimeMap(map) {
-  runtimeState.getRuntimeValue.mockImplementation((name, key) => map[key]);
+  runtimeState.getRuntimeValue.mockImplementation((name, key) => {
+    if (key === 'hitPoints') return name === 'Ally' ? ALLY_MAX_HP : map.hitPoints;
+    return map[key];
+  });
 }
 
 // ── Tests ──────────────────────────────────────────────────────
@@ -196,16 +227,18 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
     automationService.resolveHealingBonusesWithDetails.mockReturnValue({ totalBonus: 0, details: [] });
     automationService.hasHealingMaximizationForTarget.mockReturnValue(false);
     automationService.hasRerollHealingOnes.mockReturnValue(false);
-    // Clamp against the stats and runtime bucket actually handed in —
-    // mirrors the real healingRoll.applyHealingDirectly reads, no hidden
-    // fixed actualHeal.
-    healingRoll.applyHealingDirectly.mockImplementation((ps, targetName, amount) => {
-      const maxHp = ps.hitPoints;
+    // Clamp against the 5th targetMaxHp argument the FIXED handler passes
+    // (the ally's resolved max) and the runtime bucket the real
+    // healingRoll.applyHealingDirectly reads — no hidden fixed actualHeal.
+    healingRoll.applyHealingDirectly.mockImplementation((ps, targetName, amount, _campaign, targetMaxHp) => {
+      const maxHp = targetMaxHp ?? ps.hitPoints;
       const stored = runtimeState.getRuntimeValue(targetName, 'currentHitPoints', campaignName);
       const currentHp = stored != null && stored !== '' ? Number(stored) : maxHp;
       const newHp = Math.min(maxHp, currentHp + amount);
       return { newHp, maxHp, actualHeal: newHp - currentHp };
     });
+    // Out-of-combat default: no live board row (the row-fallback test seeds one).
+    combatData.getCombatSummary.mockReturnValue(null);
     targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Ally' } });
     runtimeMap({ currentHitPoints: 10 });
   });
@@ -223,7 +256,7 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
       expect(targetResolver.resolveTarget.mock.calls).toEqual([[campaignName, 'TestHealer']]);
       expect(diceRoller.rollExpression.mock.calls).toEqual([['3d4']]);
       expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-        [ps, 'Ally', 5, campaignName],
+        [ps, 'Ally', 5, campaignName, ALLY_MAX_HP],
       ]);
       // Plain 4-arg uses write — setRuntimeValue takes exactly four
       // parameters (the self lane's 5th `skipSync` argument is a no-op
@@ -236,7 +269,7 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
         sourceName: 'Healing Hands',
         actualHeal: 5,
         newHp: 15,
-        maxHp: 20,
+        maxHp: ALLY_MAX_HP,
         rollInfo: '3d4=5 (5)',
         maximize: false,
         healingName: 'Healing Hands',
@@ -263,9 +296,12 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
       const result = await handle(action, ps, campaignName, null);
 
       // Quirk kept today by the uses/flat lanes (CLA-159 removed it only
-      // from the monk lane): no picker, no refusal — heals self.
+      // from the monk lane): no picker, no refusal — heals self. The 5th
+      // argument is the explicit `undefined` resolveTargetMaxHp returns for
+      // a target with no bucket max and no row — healingRoll's SELF-law
+      // fallback (playerStats.hitPoints) governs the clamp.
       expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-        [ps, 'TestHealer', 5, campaignName],
+        [ps, 'TestHealer', 5, campaignName, undefined],
       ]);
       expect(result.payload.description).toBe('Cure Wounds on TestHealer: 1d8=5 (5) — Regained 5 HP (no uses remaining).');
     });
@@ -312,7 +348,7 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
 
       // 5 (roll) + 2 (Disciple of Life) woven into ONE amount.
       expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-        [ps, 'Ally', 7, campaignName],
+        [ps, 'Ally', 7, campaignName, ALLY_MAX_HP],
       ]);
       expect(result.payload.description).toBe('Cure Wounds on Ally: 1d8=5 (5) — Regained 7 HP (no uses remaining).');
       expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
@@ -320,7 +356,7 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
         sourceName: 'Cure Wounds',
         actualHeal: 7,
         newHp: 17,
-        maxHp: 20,
+        maxHp: ALLY_MAX_HP,
         rollInfo: '1d8=5 (5)',
         maximize: false,
         healingName: 'Cure Wounds',
@@ -341,9 +377,10 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
       },
       {
         // THIS lane spends the use on a zero-delta heal — the self lane's
-        // CLA-305 no-spend law is NOT mirrored here.
+        // CLA-305 no-spend law is NOT mirrored here. "Full" is now the ALLY's
+        // bucket max (30), not the healer's data max (20).
         case: 'zero-delta heal — NOT marked, use still spent',
-        allyHp: 20,
+        allyHp: ALLY_MAX_HP,
         expectMarked: false,
         description: 'Cure Wounds on Ally: 1d8=5 (5) — Already at full HP (no uses remaining).',
       },
@@ -419,7 +456,7 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
       expect(diceRoller.rollExpression).not.toHaveBeenCalled();
       expect(diceRoller.rollExpressionMaximized).not.toHaveBeenCalled();
       expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-        [ps, 'Ally', 6, campaignName],
+        [ps, 'Ally', 6, campaignName, ALLY_MAX_HP],
       ]);
       expect(result.payload.description).toBe('Cure Wounds on Ally: 2 * 3=6 (6) — Regained 6 HP (2 uses remaining).');
     });
@@ -437,7 +474,7 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
 
       expect(targetResolver.resolveTarget.mock.calls).toEqual([[campaignName, 'TestHealer']]);
       expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-        [ps, 'Ally', 8, campaignName],
+        [ps, 'Ally', 8, campaignName, ALLY_MAX_HP],
       ]);
       // Flat path never touches tracked uses.
       expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
@@ -448,7 +485,7 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
         sourceName: 'Lay on Hands',
         actualHeal: 8,
         newHp: 18,
-        maxHp: 20,
+        maxHp: ALLY_MAX_HP,
         rollInfo: '5',
         maximize: false,
         healingName: 'Lay on Hands',
@@ -466,7 +503,8 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
     });
 
     it('uses-plus-flat: spends the tracked use even at full HP, and resolves the target twice (lane quirk)', async () => {
-      runtimeMap({ currentHitPoints: 20 });
+      // "Full" is the ALLY's bucket max (30) — the FIXED clamp frame.
+      runtimeMap({ currentHitPoints: ALLY_MAX_HP });
       const ps = makePlayerStats();
       const action = makeHealingAction('Stabilize', { uses: 1, healAmount: 1 });
 
@@ -482,15 +520,15 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
         ['TestHealer', 'stabilizeUses', 0, campaignName],
       ]);
       expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
-        [ps, 'Ally', 1, campaignName],
+        [ps, 'Ally', 1, campaignName, ALLY_MAX_HP],
       ]);
       expect(result.payload.description).toBe('Stabilize: 1 — Already at full HP');
       expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
         targetName: 'Ally',
         sourceName: 'Stabilize',
         actualHeal: 0,
-        newHp: 20,
-        maxHp: 20,
+        newHp: ALLY_MAX_HP,
+        maxHp: ALLY_MAX_HP,
         rollInfo: '1',
         maximize: false,
         healingName: 'Stabilize',
@@ -518,6 +556,107 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
       // The clamp fixture ran REAL arithmetic: 10 + 5 = 15 → 'Regained 5 HP',
       // not '101d8' NaN.
       expect(result.payload.description).toBe('Cure Wounds: 1d8=5 (5) — Regained 5 HP');
+    });
+  });
+
+  // ── Ally max-HP clamp frame (bug-heal-ally-lane-healer-frame-clamp) ──
+
+  // The FIXED lanes resolve the ALLY's max (healingHandler.js
+  // resolveTargetMaxHp: bucket 'hitPoints' → live combatSummary row maxHp)
+  // and pass it as applyHealingDirectly's 5th argument. The lane itself
+  // never branches on combat (the apply is always the direct write); the
+  // faces below are the resolver's SOURCES — seeded bucket (out-of-combat
+  // PC) vs live row (monster).
+  describe('ally max-HP clamp frame', () => {
+    it('over-max heal clamps at the ALLY max, not the healer frame — exact newHp/actualHeal', async () => {
+      // Ally bucket 28 of max 30; the healer's data max is 20. The old
+      // healer-frame clamp wrote min(20, 28+5) = 20 — a NEGATIVE -8 delta
+      // onto a damaged ally. The fixed frame clamps at the ally's 30.
+      runtimeMap({ currentHitPoints: 28 });
+      const ps = makePlayerStats();
+      const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: 1 });
+
+      const result = await handle(action, ps, campaignName, null);
+
+      expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
+        [ps, 'Ally', 5, campaignName, ALLY_MAX_HP],
+      ]);
+      expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
+        targetName: 'Ally',
+        sourceName: 'Cure Wounds',
+        actualHeal: 2,
+        newHp: 30,
+        maxHp: ALLY_MAX_HP,
+        rollInfo: '1d8=5 (5)',
+        maximize: false,
+        healingName: 'Cure Wounds',
+        remainingUses: 0,
+        maxUses: 1,
+        bonusDetails: [],
+      }]]);
+      expect(result.payload.description).toBe('Cure Wounds on Ally: 1d8=5 (5) — Regained 2 HP (no uses remaining).');
+    });
+
+    it('negative-delta residual: a bucket whose current EXCEEDS the ally max clamps to the ally max — the delta is negative against the ALLY frame, never fabricated on the healer frame', async () => {
+      // Stale/inconsistent bucket (GM max edit-down or a thin seed): current
+      // 35 vs ally max 30. applyHealingDirectly's existing math
+      // (min(max, current+amount) - current) yields -5 — the fix guarantees
+      // the frame is the ALLY's; the old healer-frame clamp instead "healed"
+      // this target UP to 20 (+5 over a bucket that already reads 35).
+      runtimeMap({ currentHitPoints: 35 });
+      const ps = makePlayerStats();
+      const action = makeHealingAction('Cure Wounds', { healExpression: '1d8', uses: 1 });
+
+      const result = await handle(action, ps, campaignName, null);
+
+      expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
+        [ps, 'Ally', 5, campaignName, ALLY_MAX_HP],
+      ]);
+      expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
+        targetName: 'Ally',
+        sourceName: 'Cure Wounds',
+        actualHeal: -5,
+        newHp: ALLY_MAX_HP,
+        maxHp: ALLY_MAX_HP,
+        rollInfo: '1d8=5 (5)',
+        maximize: false,
+        healingName: 'Cure Wounds',
+        remainingUses: 0,
+        maxUses: 1,
+        bonusDetails: [],
+      }]]);
+      expect(result.payload.description).toBe('Cure Wounds on Ally: 1d8=5 (5) — Already at full HP (no uses remaining).');
+    });
+
+    it('resolves the ally max from the live combatSummary row when the bucket carries no max (monster face)', async () => {
+      // No bucket 'hitPoints' for the monster, but the live board row carries
+      // maxHp 22 — the resolver's row leg (hpModifier's monster order). The
+      // SSE row must carry the ROW max, not the healer's 20.
+      combatData.getCombatSummary.mockReturnValue({
+        creatures: [{ name: 'Grimlock', type: 'monster', maxHp: 22 }],
+      });
+      targetResolver.resolveTarget.mockResolvedValue({ target: { name: 'Grimlock' } });
+      runtimeMap({ currentHitPoints: 10 });
+      const ps = makePlayerStats();
+      const action = makeHealingAction('Lay on Hands', { healAmount: 15 });
+
+      const result = await handle(action, ps, campaignName, null);
+
+      expect(healingRoll.applyHealingDirectly.mock.calls).toEqual([
+        [ps, 'Grimlock', 15, campaignName, 22],
+      ]);
+      expect(healingRoll.logHealingToSSE.mock.calls).toEqual([[campaignName, {
+        targetName: 'Grimlock',
+        sourceName: 'Lay on Hands',
+        actualHeal: 12,
+        newHp: 22,
+        maxHp: 22,
+        rollInfo: '15',
+        maximize: false,
+        healingName: 'Lay on Hands',
+        bonusDetails: [],
+      }]]);
+      expect(result.payload.description).toBe('Lay on Hands: 15 — Regained 12 HP');
     });
   });
 

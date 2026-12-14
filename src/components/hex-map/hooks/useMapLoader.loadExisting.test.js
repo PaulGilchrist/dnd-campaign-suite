@@ -9,12 +9,14 @@
  * hexViewMath, backlog 2026-11-12 VX) so HexMap's post-flip layout pass can no
  * longer re-dirty the baseline. The doc's OWN hexCols rides the same
  * assertion (a non-derived count proves adoption, §5=C), and the session seeds
- * storedViewRef with the settled bytes (the R-reset target). Missing optional
- * fields land on the REAL config defaults (#800 pattern: config is un-mocked)
- * — including the square-law hexCols fallback and the deliberate miPerHex
- * no-invention; zoom clamps up to MIN_ZOOM; the needsResetViewRef old-default
- * quirk and blank-displayName fallback behave as documented; the loaded flag
- * flips as part of the applied-state assertion.
+ * storedViewRef with the settled bytes (the R-reset target). gridSize is a
+ * canonical read — the doc's OWN field with NO fabricated default (fixpass#50
+ * removal; config stays un-mocked). A doc carrying gridSize but no stored
+ * hexCols derives the square-law count from its OWN grid (§5=C computed
+ * default), and miPerHex stays deliberately un-invented; zoom clamps up to
+ * MIN_ZOOM; the needsResetViewRef old-default quirk and blank-displayName
+ * fallback behave as documented; the loaded flag flips as part of the
+ * applied-state assertion.
  *
  * Lane map (do NOT duplicate across these files):
  * - post-load setters + envelope persistence        -> useMapLoader.api.test.js
@@ -55,7 +57,8 @@ const characters = [
 ];
 
 // Real-config square-law column count for DEFAULT_GRID_SIZE (30 → 26): the
-// hexCols a doc WITHOUT a stored hexCols falls back to (§5=C).
+// derivation a doc carrying gridSize but no stored hexCols lands on — driven
+// by the doc's OWN grid, never a fabricated size (§5=C computed default).
 const DEFAULT_HEX_COLS = hexColsForSquare(DEFAULT_GRID_SIZE);
 
 // Real-config grid center for maps with no saved partyPosition (OFFSET
@@ -120,7 +123,7 @@ describe('useMapLoader - load existing map data', () => {
     });
 
     it('requests the existing map once with campaign and map name, even across re-renders', async () => {
-        const { rerender } = await renderLoadedMap({});
+        const { rerender } = await renderLoadedMap({ gridSize: DEFAULT_GRID_SIZE });
 
         rerender();
 
@@ -178,13 +181,14 @@ describe('useMapLoader - load existing map data', () => {
         expect(result.current.storedViewRef.current).toEqual(settledView(12, 14, 5, 100, 200));
     });
 
-    // View-settling branches in one table. The all-fields-missing fixture is
-    // NOT a row here — the full-default test below pins its settled view and
-    // reset flag inside its one exact applied-state toEqual.
+    // View-settling branches in one table. The gridSize-carrying
+    // optional-fields-missing fixture is NOT a row here — the test below pins
+    // its settled view and reset flag inside its one exact applied-state
+    // toEqual.
     describe.each([
         {
             label: 'old default pan (0, 0): centers and keeps the reset pass armed',
-            loaded: { panX: 0, panY: 0 },
+            loaded: { gridSize: DEFAULT_GRID_SIZE, hexCols: DEFAULT_HEX_COLS, panX: 0, panY: 0 },
             expectedView: centeredView(DEFAULT_GRID_SIZE, DEFAULT_HEX_COLS),
             expectedReset: true,
         },
@@ -192,21 +196,21 @@ describe('useMapLoader - load existing map data', () => {
             // Only an EXPLICIT (0, 0) is the old default: a single-axis zero
             // pan is a saved view, restored then clamped into coverage.
             label: 'saved single-axis pan: clamped, no reset',
-            loaded: { panX: 0, panY: 75 },
+            loaded: { gridSize: DEFAULT_GRID_SIZE, hexCols: DEFAULT_HEX_COLS, panX: 0, panY: 75 },
             expectedView: settledView(DEFAULT_GRID_SIZE, DEFAULT_HEX_COLS, MIN_ZOOM, 0, 75),
             expectedReset: false,
         },
         {
             label: 'saved zoom below MIN_ZOOM: clamped up, no reset',
-            loaded: { zoom: MIN_ZOOM - 1, panX: 40, panY: 60 },
+            loaded: { gridSize: DEFAULT_GRID_SIZE, hexCols: DEFAULT_HEX_COLS, zoom: MIN_ZOOM - 1, panX: 40, panY: 60 },
             expectedView: settledView(DEFAULT_GRID_SIZE, DEFAULT_HEX_COLS, MIN_ZOOM - 1, 40, 60),
             expectedReset: false,
         },
         {
             // Blank-string displayName hits the same `|| mapName` fallback as
-            // a missing one (pinned by the full-default test below).
+            // a missing one (pinned by the optional-fields-missing test below).
             label: 'blank displayName: falls back to the map name',
-            loaded: { displayName: '' },
+            loaded: { gridSize: DEFAULT_GRID_SIZE, hexCols: DEFAULT_HEX_COLS, displayName: '' },
             expectedView: settledView(DEFAULT_GRID_SIZE, DEFAULT_HEX_COLS, MIN_ZOOM, 0, 0),
             expectedReset: false,
         },
@@ -221,15 +225,19 @@ describe('useMapLoader - load existing map data', () => {
         });
     });
 
-    describe('map with every optional field missing', () => {
-        it('applies the real-config default state and rebuilds the party from characters', async () => {
-            const { result } = await renderLoadedMap({});
+    describe('map carrying its gridSize with every other optional field missing', () => {
+        it('applies the geometry the doc carries, real-config defaults for the rest, and rebuilds the party from characters', async () => {
+            const { result } = await renderLoadedMap({ gridSize: DEFAULT_GRID_SIZE });
 
             expect(appliedState(result.current)).toEqual({
                 loading: false,
-                mapData: { type: 'outdoor' },
+                // The loader stamps `type` onto the doc it holds — the fixture
+                // carries its OWN gridSize (canonical read, no fabricated
+                // default), so the stored bytes ride mapData as-is.
+                mapData: { type: 'outdoor', gridSize: DEFAULT_GRID_SIZE },
                 gridSize: DEFAULT_GRID_SIZE,
-                // No stored hexCols → the rules-defined square-law default (§5=C).
+                // No stored hexCols → the square-law derivation from the doc's
+                // OWN gridSize (§5=C computed default — never a default size).
                 hexCols: DEFAULT_HEX_COLS,
                 // miPerHex deliberately stays undefined: every stored doc
                 // carries its scale and the loader invents none (no-legacy
@@ -252,7 +260,7 @@ describe('useMapLoader - load existing map data', () => {
         });
 
         it('leaves marchingOrder empty without characters, still centering partyPosition', async () => {
-            const { result } = await renderLoadedMap({}, []);
+            const { result } = await renderLoadedMap({ gridSize: DEFAULT_GRID_SIZE }, []);
 
             expect(result.current.marchingOrder).toEqual([]);
             // Existing-map path centers partyPosition from the grid even with

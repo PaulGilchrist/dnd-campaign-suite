@@ -45,17 +45,25 @@ export function useModalDismiss(onCancel, { disabled = false, panelSelector = '.
     // create attempt. Mirrors the map context-menu law ("the listener lives on
     // window because dismissal must answer with focus on the menu, the board
     // behind it, or nowhere"): window sees every keydown regardless of focus.
-    // The two lanes fire EXACTLY once, and the rescue only answers the
-    // documented stranded-focus face: a keydown TARGETED at <body>/<html> (the
-    // disabled-button focus drop). A keydown still targeted inside a panel is
-    // left to the subtree lane (which keeps stacked same-class dialogs
-    // per-dialog scoped), and any other target stays with elements' own
-    // handlers — notably AvatarModal's shipped one-shot document-level Escape
-    // lane, which this listener must never double-fire. It also acts only while
-    // a dialog with this panel class is mounted, and a persistent-host
-    // consumer (CampaignSelection calls the hook while its modal is closed
-    // too) must additionally pass `disabled` while ITS modal is unmounted:
-    // the panel-class query cannot tell two same-class dialogs apart, so an
+    // The rescue answers the documented stranded-focus face: a keydown
+    // TARGETED at <body>/<html> (the disabled-button focus drop). A keydown
+    // still targeted inside a panel is left to the subtree lane (which keeps
+    // stacked same-class dialogs per-dialog scoped), and any other target
+    // (e.g. document itself) stays with elements' own handlers. This lane
+    // CANNOT know whether a consumer also carries its own document-level
+    // Escape lane: while the panel class is mounted, a body/html-targeted
+    // Escape answers BOTH lanes in one dispatch (the consumer has not
+    // unmounted within the same event dispatch, so the querySelector gate
+    // matches) — run2#1906: AvatarModal's one-shot document listener and
+    // this window rescue both fired onClose for a single body-targeted
+    // Escape. Exactly-once per dispatch is therefore the CLOSE HANDLER's
+    // contract: a consumer running a second lane must collapse the hook's
+    // event-less onCancel call once it has already closed (AvatarModal's
+    // handleOnClose guard). It acts only while a dialog
+    // with this panel class is mounted, and a persistent-host consumer
+    // (CampaignSelection calls the hook while its modal is closed too) must
+    // additionally pass `disabled` while ITS modal is unmounted: the
+    // panel-class query cannot tell two same-class dialogs apart, so an
     // ungated persistent lane would answer Escapes aimed at a sibling modal
     // (live: a body-targeted Escape mid-seeded-create ran the STANDARD
     // modal's closeModal and wiped the shared typed name — SS 2026-11-22).

@@ -17,9 +17,9 @@ import spells2024 from '../../../../../../public/data/2024/spells.json';
 /*   - auto-miss dc-gate FALSE branch (no-dc spell skips the save       */
 /*     lane; the dc auto-miss face + roll bytes: cla389).               */
 /*   - runDispelMagicFallback dispatch + case-insensitive name gate.    */
-/*   - rider self-catch console census + the owner-pinned UNGUARDED     */
-/*     applyHexEffects sync throw (paid cast aborts; do NOT silence     */
-/*     without the owner).                                              */
+/*   - rider self-catch console census (the UNGUARDED applyHexEffects   */
+/*     throw leg RETIRED with the deleted dead :747-749 post-cast call  */
+/*     — castHex is the sole hex dispatcher per CLA-389).                */
 /*  SPLIT (not re-pinned here): execution-post-cast-lanes.cla389 owns   */
 /*  runPostCastTriggersMerged, the full rider TUPLE census + dispatch   */
 /*  order + caller-metaCtx purity; execution-early-resolutions owns     */
@@ -258,7 +258,7 @@ const { triggerPrimalCompanionSpellShare } = await import('../../../features/pri
 const { triggerWildMagicSurge } = await import('../../../features/wildMagicSurgeService.js');
 const { triggerBewitchingMagic, triggerPostCastRiderSaves, triggerSpellThief } = await import('../../../../rules/spells/postCastRiderService.js');
 const { triggerHealingWord } = await import('../../../features/healingWordService.js');
-const { applyHexEffects, triggerExpertDivination, triggerArcaneWard, triggerDispelMagic } = await import('./helpers.js');
+const { triggerExpertDivination, triggerArcaneWard, triggerDispelMagic } = await import('./helpers.js');
 const { handleSavePath: mockHandleSavePath } = await import('./savePath.js');
 const { handleNoSavePath: mockHandleNoSavePath } = await import('./noSavePath.js');
 const { resolveSpellDamageWithTypes } = await import('../../../core/spellDamageUtils.js');
@@ -297,11 +297,12 @@ function makePlayerStats(overrides = {}) {
   };
 }
 
-// The twelve post-cast riders runPostCastTriggers dispatches (applyHexEffects
-// included — the one UNGUARDED leg, pinned separately below). Tuple shapes +
+// The eleven post-cast riders runPostCastTriggers dispatches. Tuple shapes +
 // dispatch order are owned by cla389; this file owns SINGLE-FIRE on the tail.
+// (applyHexEffects retired from this census — its post-cast call was a
+// structurally dead no-op, deleted; castHex is the sole hex dispatcher.)
 const TAIL_RIDERS = [
-  triggerPostCastRiderSaves, applyHexEffects, triggerPostCastSelfHeals,
+  triggerPostCastRiderSaves, triggerPostCastSelfHeals,
   triggerPostCastAllyHeals, triggerSmiteOfProtection, triggerInspiringSmite,
   triggerPrimalCompanionSpellShare, triggerSpellThief, triggerWildMagicSurge,
   triggerBewitchingMagic, triggerExpertDivination, triggerArcaneWard,
@@ -581,11 +582,11 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
   });
 
   /* ---------------------------------------------------------------- */
-  /*  Rider self-catch bytes + the golden UNGUARDED applyHexEffects    */
-  /*  sync throw (a paid cast aborts — owner-pinned, do NOT silence).  */
+  /*  Rider self-catch bytes (the golden UNGUARDED applyHexEffects     */
+  /*  throw leg retired — its post-cast call was dead code, deleted).  */
   /* ---------------------------------------------------------------- */
 
-  it('each rejecting tail rider self-catches with its exact console byte and the paid cast still resolves null; applyHexEffects is the golden UNGUARDED throw', async () => {
+  it('each rejecting tail rider self-catches with its exact console byte and the paid cast still resolves null', async () => {
     const rows = [
       [triggerPostCastRiderSaves, '[spellCast] Post-cast rider save failed:'],
       [triggerPostCastSelfHeals, '[spellCast] Post-cast self-heal failed:'],
@@ -634,21 +635,5 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
       }
       expect(endSanctuary).toHaveBeenCalledTimes(0);
     }
-
-    // golden (#515 has NO catch): a synchronous hex throw ABORTS the cast —
-    // riderSaves already fired (order), surge never reached, no console byte.
-    vi.clearAllMocks();
-    getRuntimeValue.mockReturnValue([]);
-    computeRange.mockReturnValue({});
-    mockHandleSavePath.mockResolvedValue(null);
-    resolveSpellDamageWithTypes.mockReturnValue({ formula: '8d6', primaryType: 'Fire' });
-    triggerPostCastRiderSaves.mockResolvedValue(undefined);
-    const hexBoom = new Error('hex down');
-    applyHexEffects.mockImplementation(() => { throw hexBoom; });
-
-    await expect(cast()).rejects.toBe(hexBoom);
-    expect(triggerPostCastRiderSaves).toHaveBeenCalledTimes(1); // fired pre-abort
-    expect(triggerWildMagicSurge).toHaveBeenCalledTimes(0); // block never reached the surge leg
-    expect(consoleError).toHaveBeenCalledTimes(0); // no catch — golden unguarded byte
   });
 });

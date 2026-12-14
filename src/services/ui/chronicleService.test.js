@@ -38,8 +38,11 @@ const loot = (o = {}) => ({
 const rest = (o = {}) => ({
   id: 'r1', type: 'long_rest', message: 'The party rests at camp | HP restored', timestamp: T(1), session: null, ...o,
 });
+// Travel rows carry the canonical {col, row} hex — the same bytes HexMap's
+// logTravel writes and LogTravelEntry renders; a stale shape here would mask
+// a producer/reader mismatch instead of pinning one.
 const travel = (o = {}) => ({
-  id: 't1', type: 'travel', action: 'arrived', hex: { q: 3, r: -7 }, terrain: 'Hills',
+  id: 't1', type: 'travel', action: 'arrived', hex: { col: 3, row: -7 }, terrain: 'Hills',
   weather: 'Clear', timestamp: T(1), session: null, ...o,
 });
 
@@ -80,6 +83,9 @@ describe('chronicleBeatFor — the include list', () => {
 
   it('story travel legs become beats; event-menu/cancel plumbing does not', () => {
     expect(chronicleBeatFor(travel())).toMatchObject({ kind: 'travel', label: 'Arrived at', hex: '(3, -7)', terrain: 'Hills', weather: 'Clear' });
+    // Producers pass hex: null when the path ends (arrived-at-end bytes,
+    // HexMap.travel.test) — the beat renders no coordinates, never invents them.
+    expect(chronicleBeatFor(travel({ id: 't3', hex: null }))).toMatchObject({ kind: 'travel', hex: null });
     expect(chronicleBeatFor(travel({ id: 't2', action: 'advance_with_event', eventTitle: 'Bandar', eventType: 'ambush' }))).toMatchObject({ eventTitle: 'Bandar', eventType: 'ambush' });
     for (const action of ['event_accept', 'event_skip', 'event_reroll', 'cancel']) {
       expect(chronicleBeatFor(travel({ id: action, action }))).toBeNull();

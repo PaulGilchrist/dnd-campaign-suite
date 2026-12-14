@@ -177,7 +177,7 @@ describe('MA-1656 SUCCESS face: dc_success "none" pays ZERO (spell authority)', 
 
         const dmg = saveDamageLogs();
         expect(dmg).toHaveLength(1);
-        expect(dmg[0]).toMatchObject({ formula: '4d6', damageType: 'Acid', total: 0, finalDamage: 0, saveSuccess: true });
+        expect(dmg[0]).toMatchObject({ formula: '4d6', damageType: 'Acid', total: 0, finalDamage: 0, saveResult: 'success' });
         expect(csTarget().currentHp).toBe(999);
 
         expect(runtimeStore[`${TARGET}.activeConditions`]).toBeUndefined();

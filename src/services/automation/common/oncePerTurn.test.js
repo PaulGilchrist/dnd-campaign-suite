@@ -51,31 +51,6 @@ describe('checkOncePerTurn', () => {
         );
     });
 
-    it('returns popup when stored is a legacy number matching current round', async () => {
-        mockCombatContext({ round: 3, activeCreatureName: 'TestCharacter' });
-        runtimeState.getRuntimeValue.mockReturnValue(3);
-
-        const result = await checkOncePerTurn('Cunning Strike', '_CunningStrike_usedRound', 'TestCharacter', CAMPAIGN);
-
-        expect(result).toEqual({
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Cunning Strike',
-                description: 'Cunning Strike can only be used once per turn.',
-            },
-        });
-    });
-
-    it('returns null when stored is a legacy number from a previous round', async () => {
-        mockCombatContext({ round: 4, activeCreatureName: 'TestCharacter' });
-        runtimeState.getRuntimeValue.mockReturnValue(3);
-
-        const result = await checkOncePerTurn('Cunning Strike', '_CunningStrike_usedRound', 'TestCharacter', CAMPAIGN);
-
-        expect(result).toBeNull();
-    });
-
     it('returns popup when stored new-format round is the current round', async () => {
         mockCombatContext({ round: 3, activeCreatureName: 'OtherCreature' });
         runtimeState.getRuntimeValue.mockReturnValue({ round: 3, activeCreature: 'TestCharacter' });
@@ -131,47 +106,6 @@ describe('checkOncePerTurnWithSkip', () => {
         expect(result).toBeNull();
     });
 
-    it('returns popup when stored legacy number matches current round', async () => {
-        mockCombatContext({ round: 3, activeCreatureName: 'TestCharacter' });
-        runtimeState.getRuntimeValue
-            .mockReturnValueOnce(3)  // stored
-            .mockReturnValueOnce(null); // skipped
-
-        const result = await checkOncePerTurnWithSkip(
-            'Feature',
-            '_usedKey',
-            '_skipKey',
-            PLAYER_STATS,
-            CAMPAIGN
-        );
-
-        expect(result).toEqual({
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Feature',
-                description: 'Feature can only be used once per turn.',
-            },
-        });
-    });
-
-    it('returns null when stored legacy number is from previous round', async () => {
-        mockCombatContext({ round: 4, activeCreatureName: 'TestCharacter' });
-        runtimeState.getRuntimeValue
-            .mockReturnValueOnce(3)  // stored legacy
-            .mockReturnValueOnce(null); // skipped
-
-        const result = await checkOncePerTurnWithSkip(
-            'Feature',
-            '_usedKey',
-            '_skipKey',
-            PLAYER_STATS,
-            CAMPAIGN
-        );
-
-        expect(result).toBeNull();
-    });
-
     it('returns popup when stored new-format round is the current round', async () => {
         mockCombatContext({ round: 3, activeCreatureName: 'OtherCreature' });
         runtimeState.getRuntimeValue
@@ -203,47 +137,6 @@ describe('checkOncePerTurnWithSkip', () => {
         runtimeState.getRuntimeValue
             .mockReturnValueOnce({ round: 3, activeCreature: 'TestCharacter' })
             .mockReturnValueOnce(null);
-
-        const result = await checkOncePerTurnWithSkip(
-            'Feature',
-            '_usedKey',
-            '_skipKey',
-            PLAYER_STATS,
-            CAMPAIGN
-        );
-
-        expect(result).toBeNull();
-    });
-
-    it('returns popup when skip flag is legacy number matching current round', async () => {
-        mockCombatContext({ round: 3, activeCreatureName: 'TestCharacter' });
-        runtimeState.getRuntimeValue
-            .mockReturnValueOnce(null)    // stored (not used)
-            .mockReturnValueOnce(3);       // skipped legacy
-
-        const result = await checkOncePerTurnWithSkip(
-            'Feature',
-            '_usedKey',
-            '_skipKey',
-            PLAYER_STATS,
-            CAMPAIGN
-        );
-
-        expect(result).toEqual({
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: 'Feature',
-                description: 'Feature was not used this turn.',
-            },
-        });
-    });
-
-    it('returns null when skip flag is legacy number from previous round', async () => {
-        mockCombatContext({ round: 4, activeCreatureName: 'TestCharacter' });
-        runtimeState.getRuntimeValue
-            .mockReturnValueOnce(null)    // stored
-            .mockReturnValueOnce(3);       // skipped legacy
 
         const result = await checkOncePerTurnWithSkip(
             'Feature',
@@ -302,8 +195,8 @@ describe('checkOncePerTurnWithSkip', () => {
     it('returns popup when both stored and skipped are set and both block', async () => {
         mockCombatContext({ round: 3, activeCreatureName: 'TestCharacter' });
         runtimeState.getRuntimeValue
-            .mockReturnValueOnce(3)         // stored legacy
-            .mockReturnValueOnce(3);        // skipped legacy
+            .mockReturnValueOnce({ round: 3, activeCreature: 'TestCharacter' })  // stored
+            .mockReturnValueOnce({ round: 3, activeCreature: 'TestCharacter' }); // skipped
 
         const result = await checkOncePerTurnWithSkip(
             'Feature',

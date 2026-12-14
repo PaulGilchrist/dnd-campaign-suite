@@ -215,13 +215,16 @@ function PhysiciansTouchSection({ targetName, healName, monkName, campaignName, 
         );
     }
 
-    // Picker tier: multi → full option list (unchanged); exactly ONE curable
-    // with the touch still unspent reaches here only via an ECHO (a mount-time
-    // single was already auto-cured by the effect above) — surface the single
-    // `Remove <Label>` button instead of spending the free touch (owner
-    // decision 2026-11-14).
-    if (cureableConditions.length > 1 ||
-        (cureableConditions.length === 1 && hasPhysiciansTouch)) {
+    // Picker tier: THE ENTIRE CURE SURFACE REQUIRES THE FEATURE — the >1 leg
+    // used to lack the hasPhysiciansTouch guard the auto-cure effect and the
+    // single leg honor (bug ledger #28 / run2#1916): a feature-less monk with
+    // ≥2 cureable conditions got the full picker and could cure conditions for
+    // a feature they don't have (write + 'condition broken' row). Multi → full
+    // option list; exactly ONE curable with the touch still unspent reaches
+    // here only via an ECHO (a mount-time single was already auto-cured by the
+    // effect above) — surface the single `Remove <Label>` button instead of
+    // spending the free touch (owner decision 2026-11-14).
+    if (hasPhysiciansTouch && cureableConditions.length > 0) {
         return (
             <>
                 <div className="short-rest-section">
