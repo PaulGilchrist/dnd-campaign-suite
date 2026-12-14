@@ -447,13 +447,23 @@ export async function processPotentCantrip({ hit, isAutoMiss, targetName, charac
 
 // CLA-120: potentFormula rides the pre-baked autoDamageFormula, which cast-resolution
 // may already have folded with the INT term; append only when absent (CLA-279 shape).
+// fix#1468(a) signed-fold law (#67/#68 census follow-on, 2026-12-14): the gate is
+// `!== 0`, NEVER `> 0` (canonical sibling useAttackDamageResolution.js:147) — a
+// negative-INT Evoker's miss-half folds ' - N'; the old clamp silently buffed
+// weak-caster damage. The ' - N' rendering is load-bearing: diceRoller.js:87 parses
+// [+-]\d+ modifier segments only ('+-N' never rolls — #67 SaveAttackAoeModal lesson).
+// NO passives guard here (deliberate — #68 census adjudication): the sole path into
+// this helper runs behind processPotentCantrip's hasPotentCantrip gate (:433), which
+// requires automation.passives to be a non-null array containing the potent_cantrip
+// row — the selector's throw branch (postCastRiderService.js:243-246) is unreachable
+// from this lane, so a guard would be dead code.
 function buildPotentMissFormula(potentFormula, potentPlayerStats, context) {
     const hasEmpoweredEvoc = getEmpoweredEvocationFeatures(potentPlayerStats).length > 0;
     const empEvocIntMod = hasEmpoweredEvoc ? getEmpoweredEvocationIntModifier(potentPlayerStats) : 0;
     const spellSchool = (context?.autoDamageSchool || '').toLowerCase();
     const isEvocation = spellSchool === 'evocation';
-    const shouldApplyEmpoweredEvoc = hasEmpoweredEvoc && isEvocation && empEvocIntMod > 0 && !potentFormula.includes('[Empowered Evocation]');
-    return shouldApplyEmpoweredEvoc ? `${potentFormula} + ${empEvocIntMod} [Empowered Evocation]` : potentFormula;
+    const shouldApplyEmpoweredEvoc = hasEmpoweredEvoc && isEvocation && empEvocIntMod !== 0 && !potentFormula.includes('[Empowered Evocation]');
+    return shouldApplyEmpoweredEvoc ? `${potentFormula} ${empEvocIntMod > 0 ? '+' : '-'} ${Math.abs(empEvocIntMod)} [Empowered Evocation]` : potentFormula;
 }
 
 // Returns { aborted } when a fresh roll fails — preserves the original

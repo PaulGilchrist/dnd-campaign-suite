@@ -631,7 +631,11 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
         if (painting || dragging || itemDragging || selectStart.current || moveStartGrid.current) {
             flushSave();
         }
-        handleItemPointerLeave();
+        // The event must ride: useItemDragging's leave leg dereferences
+        // e.pointerId to release capture, so an eventless invocation
+        // TypeErrors whenever the pointer leaves mid-item-drag (the
+        // capture-loss fallback lane this flush exists for).
+        handleItemPointerLeave(e);
         handleGridPointerLeave(e);
         handleSelectPointerUp(e, placedItems, mapData, setMapData, setPlacedItems);
     }, [painting, dragging, itemDragging, selectStart, moveStartGrid, flushSave, handleItemPointerLeave, handleGridPointerLeave, handleSelectPointerUp, placedItems, mapData, setMapData, setPlacedItems]);

@@ -6,7 +6,10 @@
  * overwrite-confirm copy, and the save payload are owned by sibling files
  * (update-save-confirm / update-save-404 / additional-interactions) and are
  * deliberately NOT duplicated here. Mirrors the .sessions-toast pattern in
- * Sessions.jsx. */
+ * Sessions.jsx. 2026-12-14 (fixpass#74 follow-on): both FAILURE tests also
+ * census the wrapper silence — the save/load legs converged onto single-layer
+ * logging (c5d784d1f): the service owns the one console.error
+ * (encountersService.test.js), the builder logs NOTHING on top. */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import EncounterBuilder from './EncounterBuilder.jsx';
@@ -190,6 +193,12 @@ describe('EncounterBuilder - save/load toasts', () => {
       expect(toastNode()).toHaveTextContent('Failed to save encounter');
     });
     expect(toastNode()).toHaveClass('encounter-toast-error');
+    // Wrapper-silence census (c5d784d1f): the service owns the one
+    // console.error — the builder wrapper logs NOTHING on top of it.
+    // Targeted at the wrapper's own prefix: this un-act-wrapped async
+    // rejection flow also shares console.error with the rig's React act()
+    // warning, which is test-infrastructure noise, not an app line.
+    expect(console.error).not.toHaveBeenCalledWith('Failed to save encounter:', expect.any(Error));
   });
 
   it('toasts "Encounter loaded" on success, then auto-hides on the display-only timer', async () => {
@@ -212,5 +221,11 @@ describe('EncounterBuilder - save/load toasts', () => {
       expect(toastNode()).toHaveTextContent('Failed to load encounter');
     });
     expect(toastNode()).toHaveClass('encounter-toast-error');
+    // Wrapper-silence census (c5d784d1f): the service owns the one
+    // console.error — the builder wrapper logs NOTHING on top of it.
+    // Targeted at the wrapper's own prefix: this un-act-wrapped async
+    // rejection flow also shares console.error with the rig's React act()
+    // warning, which is test-infrastructure noise, not an app line.
+    expect(console.error).not.toHaveBeenCalledWith('Failed to load encounter:', expect.any(Error));
   });
 });

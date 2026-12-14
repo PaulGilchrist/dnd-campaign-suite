@@ -173,9 +173,11 @@ describe('primalCompanionHandler', () => {
         { name: 'Beast of the Sky', size: 'Small', hpBase: 4, hpPerLevel: 4, speed: '10 ft', specialSpeed: 'fly 60 ft', attacks: [{ name: "Beast's Strike", damageDice: '1d4', damageFlat: '3 + WIS modifier', damageType: 'Slashing' }] },
     ];
 
-    // Caster fold for mockPlayerStats (WIS 3, spell attack +6, saveDc 13, PB 3):
-    // every action row gains damage_dice_primary (empty string when the source row
-    // has none) and non-null attack_bonus — the save-row artifacts are pinned honestly.
+    // Caster fold for mockPlayerStats (WIS 3, spell attack +6, PB 3): authored
+    // attack rows (explicit attack_bonus: null placeholders) gain the caster
+    // stamp + WIS folds. MA-0551 byte-identity (run2#3423): PURE-SAVE rows fold
+    // UNTOUCHED — no fabricated attack_bonus, no invented damage_dice_primary,
+    // authored DC 20 wins (the save_dc===20 sentinel is retired).
     const exceptionalTrainingRow = {
         name: 'Exceptional Training',
         description: 'Bonus Action: The beast can take the Dash, Disengage, Dodge, or Help action. It can deal Force damage instead of its normal damage type.',
@@ -310,12 +312,13 @@ describe('primalCompanionHandler', () => {
                     },
                     {
                         // MA-1344 byte-inert: rows without authored hit_conditions never gain escape_dc.
+                        // MA-0551 byte-identity (run2#3423): the pure-save row
+                        // folds UNTOUCHED — authored DC 20 wins, no fabricated
+                        // attack_bonus, no invented damage_dice_primary.
                         name: "Beast's Strike — Charge",
                         description: 'The beast charges forward 20 ft. The target must succeed on a DC 20 Strength saving throw or be knocked prone.',
-                        save_dc: 13,
+                        save_dc: 20,
                         save_type: 'Str',
-                        damage_dice_primary: '',
-                        attack_bonus: 6,
                     },
                     exceptionalTrainingRow,
                 ],
@@ -338,12 +341,13 @@ describe('primalCompanionHandler', () => {
                         escape_dc: 14,
                     },
                     {
+                        // MA-0551 byte-identity (run2#3423): the pure-save row
+                        // folds UNTOUCHED — authored DC 20 wins, no fabricated
+                        // attack_bonus, no invented damage_dice_primary.
                         name: "Beast's Strike — Grapple",
                         description: 'The beast lunges to grapple the target. The target must succeed on a DC 20 Wisdom saving throw or become grappled.',
-                        save_dc: 13,
+                        save_dc: 20,
                         save_type: 'Wis',
-                        damage_dice_primary: '',
-                        attack_bonus: 6,
                     },
                     exceptionalTrainingRow,
                 ],
@@ -452,6 +456,36 @@ describe('primalCompanionHandler', () => {
                 window.removeEventListener('combat-summary-updated', updated);
                 window.removeEventListener('initiative-rolled', rolled);
             }
+        });
+
+        // run2#3423 / fixpass#9 twin dispatch (MA-0551 byte-identity): the
+        // fixture's pure-save rows (bestial-spirit-disk shape: save_dc 20, no
+        // attack_bonus key, no dice) must fold UNTOUCHED through the real
+        // summon lane — no fabricated attack_bonus (the
+        // isCompositeAttackSaveRow tripwire, MonsterCardModal.jsx:1530-1531),
+        // no invented damage_dice_primary, authored DC wins (the save_dc===20
+        // sentinel is retired). The disk primal-companion blocks carry no save
+        // rows today; the fixture rows are the byte-identical proxy.
+        it('MA-0551 byte-identity: pure-save rows fold untouched through the summon lane', async () => {
+            getRuntimeValue.mockImplementation((scope, key) => {
+                if (scope === 'campaign' && key === 'targetEffects') return [];
+                return null;
+            });
+            getCombatSummary.mockReturnValue({ creatures: [{ name: 'TestRanger', initiative: '15', initiativeBonus: 2 }] });
+            loadMonsters.mockResolvedValue(mockMonsters);
+
+            await confirmPrimalCompanionSummon(makeAction(), mockPlayerStats, mockCampaignName, 'Beast of the Land');
+
+            const creature = storage.set.mock.calls[0][1].creatures.find(c => c.name === 'Primal Companion (Beast of the Land)');
+            expect(creature.actions).toContainEqual({
+                name: "Beast's Strike — Charge",
+                description: 'The beast charges forward 20 ft. The target must succeed on a DC 20 Strength saving throw or be knocked prone.',
+                save_dc: 20,
+                save_type: 'Str',
+            });
+            const chargeRow = creature.actions.find(a => a.name === "Beast's Strike — Charge");
+            expect('attack_bonus' in chargeRow).toBe(false);
+            expect('damage_dice_primary' in chargeRow).toBe(false);
         });
 
         it('rolls the companion initiative through the canonical rollD20 lane when the caster has no initiative (fix#169)', async () => {
@@ -807,8 +841,10 @@ describe('primalCompanionHandler', () => {
                 actions: [
                     {
                         name: "Beast's Strike",
-                        // Damage-type prose folds to Force and the (twice per turn)
-                        // suffix rides the WEAPON row...
+                        // Damage-type prose folds to Force; the (twice per turn)
+                        // suffix + gate/rider stamps ride the WEAPON row only
+                        // (save_dc-gated, run2#1766 — the save-row twin below
+                        // stays byte-identical).
                         description: 'Melee Weapon Attack: ++9, reach 5 ft. Hit: 1d8+2+3 Force damage. (can be used twice per turn)',
                         attack_bonus: 9,
                         reach: '5 ft.',
@@ -818,15 +854,15 @@ describe('primalCompanionHandler', () => {
                         bestial_fury_bonus: { expression: '1d6', damageType: 'Force' },
                     },
                     {
-                        // ...and the save-row twin honestly inherits the same prose/type
-                        // fold but NEVER the gate/rider stamps.
+                        // run2#1766: the save-row twin folds BYTE-IDENTICAL —
+                        // the Bestial Fury treatment (twice-per-turn prose,
+                        // Force type, gate/rider stamps) gates on save_dc ==
+                        // null and never touches save rows (mirrors the
+                        // CLA-066 thrall gate in summonSpiritHandler).
                         name: "Beast's Strike — Charge",
-                        description: 'The beast charges forward 20 ft. The target must succeed on a DC 20 Strength saving throw or be knocked prone. (can be used twice per turn)',
-                        save_dc: 16,
+                        description: 'The beast charges forward 20 ft. The target must succeed on a DC 20 Strength saving throw or be knocked prone.',
+                        save_dc: 20,
                         save_type: 'Str',
-                        damage_dice_primary: '',
-                        attack_bonus: 9,
-                        damage_type_primary: 'Force',
                     },
                     exceptionalTrainingRow,
                 ],

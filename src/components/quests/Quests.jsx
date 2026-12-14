@@ -483,7 +483,11 @@ function Quests({ campaignName, isLocalhost }) {
       // Close the modal on success — mirrors NPCs/Notes/Factions/Sessions deletes.
       handleCloseModal();
     } catch (error) {
-      console.error('Failed to delete quest:', error);
+      // Zero console lines here (one-line-per-failure canon, improve
+      // 2026-12-05 run AS — delete leg converged 2026-12-14): questsService
+      // owns the ONE log per failed delete ('Error deleting quest:'), the
+      // funnel is silenced via logError:false, and the banner below owns
+      // user feedback. Census: Quests.save-error-single-log.test.jsx.
       showError(error.message || 'Failed to delete quest');
     } finally {
       setDeleting(null);

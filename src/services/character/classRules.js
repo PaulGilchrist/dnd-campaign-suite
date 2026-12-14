@@ -201,11 +201,21 @@ const classRules = {
                     showWizardFeatures: true
                 };
              },
-             getMonkFeatures: () => {
+             getMonkFeatures: (playerStats) => {
+                // 5e Rules: Monk features from the disk rows (public/data/
+                // classes.json class_specific, verbatim): martial_arts
+                // {dice_count, dice_value} ladder — d4 L1-4, d6 L5-10, d8
+                // L11-16, d10 L17-20 (dice_count is always 1 on disk) — plus
+                // ki_points and unarmored_movement. wisdomBonus has NO 5e
+                // disk key; the consumer (CharClassFeatures) derives the
+                // Focus Save DC from playerStats.abilities, so it stays an
+                // honest 0.
+                const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+                const classSpecific = classLevel?.class_specific;
                 return {
-                    martialArtsDie: 4,
-                    unarmoredMovementIncrease: 0,
-                    maxFocusPoints: 0,
+                    martialArtsDie: classSpecific?.martial_arts?.dice_value || 0,
+                    unarmoredMovementIncrease: classSpecific?.unarmored_movement || 0,
+                    maxFocusPoints: classSpecific?.ki_points || 0,
                     wisdomBonus: 0
                 };
              },

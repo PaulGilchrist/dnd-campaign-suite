@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 import classes2024 from '../../../../public/data/2024/classes.json' with { type: 'json' };
 import { buildStarryFormLuminousArrow } from './starryFormDamage.js';
+import { canRollExpression } from '../../dice/diceRoller.js';
 
 // Starry Form Archer (2024 Circle of Stars, public/data/2024/classes.json):
 // ranged spell attack, 1d8 + Wisdom modifier Radiant; Twinkling Constellations
@@ -61,16 +62,18 @@ describe('buildStarryFormLuminousArrow', () => {
     expect(buffed.autoDamageFormula).toBe('2d8+5');
     expect(buffed.damageFormula).toBe('Damage Formula = 2d8 + Wisdom Modifier (5)');
 
-    // Honest pin: a negative modifier composes literally as "2d8+-1" — and the
-    // dice engine's parseExpression regex REJECTS "+-" collisions (verified:
-    // "2d8-1" parses, "2d8+-1" does not), so this formula is unrollable.
-    // summonSpiritHandler.normalizeSigns is the precedent fix shape; pin the
-    // raw output here until the source folds double signs.
+    // Negative modifier folds to a single sign (source fix mirroring
+    // summonSpiritHandler.normalizeSigns' shape in-file): diceRoller's
+    // parseExpression tail rejects the "+-" collision ("2d8-1" parses,
+    // "2d8+-1" does not — node-verified), so the rollable rendering is
+    // "2d8-1". Pinned through the real production parser, not just strings.
     const cursed = buildStarryFormLuminousArrow(
       makePlayerStats({ abilities: [{ name: 'Wisdom', bonus: -1 }] }),
       ARCHER_BUFF,
     );
-    expect(cursed.damage).toBe('2d8+-1');
+    expect(cursed.damage).toBe('2d8-1');
+    expect(cursed.autoDamageFormula).toBe('2d8-1');
+    expect(canRollExpression(cursed.damage)).toBe(true);
   });
 
   it('returns null unless an Archer Starry Form buff is active', () => {

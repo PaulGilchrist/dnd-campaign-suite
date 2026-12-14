@@ -271,7 +271,9 @@ function EncounterModal({ isOpen, onClose, mode, onSave, onLoad, onDelete, onRen
       // Close the modal on success — mirrors the quest delete fix (752a00c43).
       onClose();
     } catch (err) {
-      console.error('Failed to delete encounter:', err);
+      // Delete lane converged onto the rename canon (c5d784d1f single-layer
+      // logging): the service already logs the one line — this leaf owns only
+      // the inline copy (mirrors handleRename's catch above).
       setError(err.message || 'Failed to delete encounter');
       setDeleteTarget(null);
     }

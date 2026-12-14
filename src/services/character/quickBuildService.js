@@ -74,13 +74,14 @@ async function computeRacialIncreases(race, ruleset) {
   const fullRace = await fetchRaceData(race.name, ruleset);
   if (!fullRace) return {};
   const increases = {};
-  const addBuffs = (buffs) => buffs.abilityScoreIncreases.forEach(b => {
-    increases[b.name] = (increases[b.name] || 0) + b.amount;
-  });
-  addBuffs(computeRaceBuffs(fullRace, { race: { name: fullRace.name, subrace: race.subrace || null }, rules: ruleset }, '5e'));
-  if (race.subrace?.name) {
-    addBuffs(computeRaceBuffs(fullRace, { race: { subrace: { name: race.subrace.name } } }, '5e'));
-  }
+  // ONE merged call: computeRaceBuffs already folds the resolved subrace's
+  // ability_bonuses into the race's (shared abilities summed, new ones
+  // appended). A second subrace-only pass re-adds the race bonuses on top and
+  // doubles every subrace draft's ASI (fixed 2026-12-14).
+  computeRaceBuffs(fullRace, { race: { name: fullRace.name, subrace: race.subrace || null }, rules: ruleset }, '5e')
+    .abilityScoreIncreases.forEach(b => {
+      increases[b.name] = (increases[b.name] || 0) + b.amount;
+    });
   return increases;
 }
 

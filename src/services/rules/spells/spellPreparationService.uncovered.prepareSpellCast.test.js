@@ -334,7 +334,7 @@ describe('prepareSpellCast — consume loop arms (post-auth shared/recharge coun
     expect(r2.metaCtx.slotConsumed).toBe(false);
   });
 
-  it('D2: list-backed free cast with a SPENT shared counter — the Natural Recovery grant pays (exact-of-2 writes) while the spent MI latch is consulted and stays WRITE-silent (no negative byte ever); zero console noise on the lane', async () => {
+  it('D2: list-backed free cast with a SPENT shared counter — the Natural Recovery grant pays (exact-of-2 writes) while the spent MI latch is consulted and stays WRITE-silent (no negative byte ever); zero console noise on the lane; the NR grant logs its own ability_use row', async () => {
     const stats = wizardStats({ automation: { actions: [miLevel1], bonusActions: [], specialActions: [], passives: [] } });
     freshStore({ [MI_LATCH]: 0, naturalRecoveryFreeCast: [DISK.burningHands.name] });
 
@@ -349,6 +349,21 @@ describe('prepareSpellCast — consume loop arms (post-auth shared/recharge coun
     ]); // MI latch WRITE-silent at spent-0 (shared op returns null — no negative ledger)
     expect(errSpy).toHaveBeenCalledTimes(0); // list-backed: no refutation noise, no stray refusals
     errSpy.mockRestore();
+    // every-automation-must-log: the NR grant nulls log their own row even while a
+    // shared-pool latch sits spent beside them — the SHARED lane itself stays
+    // log-silent (D1 pins that, owner-ruling class); this row is the granting
+    // channel's own (disk name 'Natural Recovery', 2024 Druid major lv6, note
+    // bytes verbatim). The stamp writes PRECEDE the log (#73 ledger-order idiom).
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+      type: 'ability_use',
+      characterName: TW,
+      abilityName: 'Natural Recovery',
+      spellName: DISK.burningHands.name,
+      note: 'Natural Recovery free cast of Burning Hands — no spell slot consumed. You can cast one level 1+ prepared spell from Circle Spells without expending a spell slot, once per Long Rest.',
+      timestamp: expect.any(Number),
+    });
+    expect(setRuntimeValue.mock.invocationCallOrder[1]).toBeLessThan(addEntry.mock.invocationCallOrder[0]);
   });
 
   it('D3: featureLevel-mismatch CONTINUES past a planted case-trail type that the case-EXACT type filter admits NOTHING — the verbatim HexWarlock recharge row alone consumes 1->0', async () => {
@@ -406,18 +421,20 @@ describe('prepareSpellCast — consumeSpecialFreeCastFlags named-feature ledgers
     automation: { actions: [favoredEntry], bonusActions: [], specialActions: [], passives: [] },
   });
 
-  it('Q: Favored Enemy decrement ledger (builder-shaped entry, LIST-derived payment) — decrement table: latch 3 -> latch 2 + ledger 1; latch 1 -> latch 0 and the ledger arm REFUSES LOUD (zero writes, negative impossible); absent latch falls back to builder usesMax 2 (REAL-null face) and drains 2 -> 1 + ledger 0. Then the store-faithful sequel on latch 2: two casts drain 2 -> 1 -> 0, the lawful ledger 0 survives the refused stamp, three latch reads per cast, reads precede writes', async () => {
+  it('Q: Favored Enemy decrement ledger (builder-shaped entry, LIST-derived payment) — decrement table: latch 3 -> latch 2 + ledger 1; latch 1 -> latch 0 and the ledger arm REFUSES LOUD (zero writes, negative impossible); absent latch falls back to builder usesMax 2 (REAL-null face) and drains 2 -> 1 + ledger 0. Then the store-faithful sequel on latch 2: two casts drain 2 -> 1 -> 0, the lawful ledger 0 survives the refused stamp, three latch reads per cast, reads precede writes. Each LANDED stamp logs its own ability_use row; the refused stamp logs NONE', async () => {
     const stats = favoredStats();
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
 
     // --- decrement table: one cast per fresh store ---
-    for (const [latch, expectedWrites, expectedRefusals] of [
+    for (const [latch, expectedWrites, expectedRefusals, expectedNote] of [
       // adjust LANDS 3->2; ledger stamp byte = post-adjust latch - 1
-      [3, [[TW, '_Favored_Enemy_freeCastCount', 2, CAMPAIGN], [TW, 'favoredEnemyUses', 1, CAMPAIGN]], 0],
-      // adjust LANDS 1->0; the ledger arm refuses LOUD on the spent read — no silent no-op stamp
-      [1, [[TW, '_Favored_Enemy_freeCastCount', 0, CAMPAIGN]], 1],
+      [3, [[TW, '_Favored_Enemy_freeCastCount', 2, CAMPAIGN], [TW, 'favoredEnemyUses', 1, CAMPAIGN]], 0,
+        "Favored Enemy free cast of Hunter's Mark — no spell slot consumed. 2 free casts remaining until your next Long Rest."],
+      // adjust LANDS 1->0; the ledger arm refuses LOUD on the spent read — no silent no-op stamp, NO log row
+      [1, [[TW, '_Favored_Enemy_freeCastCount', 0, CAMPAIGN]], 1, null],
       // absent latch -> ?? usesMax fallback 2: the first free cast drains from the cap
-      [null, [[TW, '_Favored_Enemy_freeCastCount', 1, CAMPAIGN], [TW, 'favoredEnemyUses', 0, CAMPAIGN]], 0],
+      [null, [[TW, '_Favored_Enemy_freeCastCount', 1, CAMPAIGN], [TW, 'favoredEnemyUses', 0, CAMPAIGN]], 0,
+        "Favored Enemy free cast of Hunter's Mark — no spell slot consumed. 1 free cast remaining until your next Long Rest."],
     ]) {
       freshStore(latch === null ? {} : { _Favored_Enemy_freeCastCount: latch });
       const errBefore = errSpy.mock.calls.length;
@@ -426,6 +443,25 @@ describe('prepareSpellCast — consumeSpecialFreeCastFlags named-feature ledgers
       expect(setRuntimeValue.mock.calls).toEqual(expectedWrites); // byte = post-adjust latch - 1
       const refused = errSpy.mock.calls.slice(errBefore).filter(c => String(c[0]).includes('Favored Enemy free-cast consume refused'));
       expect(refused.length).toBe(expectedRefusals); // LOUD exactly on the spent-after-adjust read, never silent
+      // every-automation-must-log: the ledger stamp logs its own ability_use row when
+      // the decrement LANDS (disk name 'Favored Enemy', 2024 Ranger lv1; the
+      // remaining-count + Long-Rest cadence condense the disk law "you regain all
+      // expended uses when you finish a Long Rest"). The loud refusal face logs
+      // NOTHING — rows never ride a refused stamp (#73 guard-census discipline).
+      if (expectedNote === null) {
+        expect(addEntry).not.toHaveBeenCalled();
+      } else {
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+          type: 'ability_use',
+          characterName: TW,
+          abilityName: 'Favored Enemy',
+          spellName: DISK.huntersMark.name,
+          note: expectedNote,
+          timestamp: expect.any(Number),
+        });
+        expect(setRuntimeValue.mock.invocationCallOrder[1]).toBeLessThan(addEntry.mock.invocationCallOrder[0]); // ledger stamp -> row
+      }
     }
 
     // --- store-faithful two-cast sequel: cast2 reads the byte cast1 wrote ---
@@ -436,6 +472,18 @@ describe('prepareSpellCast — consumeSpecialFreeCastFlags named-feature ledgers
       [TW, '_Favored_Enemy_freeCastCount', 1, CAMPAIGN], // adjust decrement LANDS on the latch (production drain channel)
       [TW, 'favoredEnemyUses', 0, CAMPAIGN], // special-flag ledger stamp, byte = post-adjust latch - 1
     ]);
+    // every-automation-must-log: cast1's landed stamp logs its own row (1 free
+    // cast remaining after the decrement); the stamp write PRECEDES the log.
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+      type: 'ability_use',
+      characterName: TW,
+      abilityName: 'Favored Enemy',
+      spellName: DISK.huntersMark.name,
+      note: "Favored Enemy free cast of Hunter's Mark — no spell slot consumed. 1 free cast remaining until your next Long Rest.",
+      timestamp: expect.any(Number),
+    });
+    expect(setRuntimeValue.mock.invocationCallOrder[1]).toBeLessThan(addEntry.mock.invocationCallOrder[0]);
 
     // cast2 on the drained latch byte 1: adjust 1->0 LANDS; the ledger arm READS 0
     // and REFUSES LOUD — the lawful ledger byte 0 is NOT double-decremented.
@@ -444,6 +492,7 @@ describe('prepareSpellCast — consumeSpecialFreeCastFlags named-feature ledgers
     expect(setRuntimeValue.mock.calls.length).toBe(3); // cumulative: latch 1, ledger 0, latch 0
     expect(setRuntimeValue.mock.calls[2]).toEqual([TW, '_Favored_Enemy_freeCastCount', 0, CAMPAIGN]);
     expect(__mem.get(`${TW}|favoredEnemyUses`)).toBe(0); // lawful ledger byte UNTOUCHED by the refused stamp
+    expect(addEntry).toHaveBeenCalledTimes(1); // the refused stamp logs NOTHING — the row count is unchanged
     expect(readsOf('_Favored_Enemy_freeCastCount')).toEqual([
       [TW, '_Favored_Enemy_freeCastCount', CAMPAIGN], // cast1 validator probe
       [TW, '_Favored_Enemy_freeCastCount', CAMPAIGN], // cast1 adjust read
@@ -457,7 +506,7 @@ describe('prepareSpellCast — consumeSpecialFreeCastFlags named-feature ledgers
     errSpy.mockRestore();
   });
 
-  it('X1: Natural Recovery grant pays AND the Signature used-flag stamps in the same consume pass — an NR-granted free cast of a Signature lv3 spell writes the exact-of-3 ledger (NR null + used true + SignatureSpells_<Spell>_used true), no slot, no log', async () => {
+  it('X1: Natural Recovery grant pays AND the Signature used-flag stamps in the same consume pass — an NR-granted free cast of a Signature lv3 spell writes the exact-of-3 ledger (NR null + used true + SignatureSpells_<Spell>_used true), no slot, one NR row + one Signature row (each stamp write PRECEDES its log)', async () => {
     const stats = wizardStats();
     freshStore({ naturalRecoveryFreeCast: [DISK.fireball.name], SignatureSpells_selection: [DISK.fireball.name] });
 
@@ -469,24 +518,74 @@ describe('prepareSpellCast — consumeSpecialFreeCastFlags named-feature ledgers
       [TW, 'naturalRecoveryFreeCastUsed', true, CAMPAIGN],
       [TW, 'SignatureSpells_Fireball_used', true, CAMPAIGN], // the once-per-rest stamp rides ANY granting list
     ]);
-    expect(addEntry).not.toHaveBeenCalled();
+    // every-automation-must-log: BOTH stamps log their own ability_use row (Quick
+    // Ritual / Shadow Arts idiom) — exact-of-2, campaign-locked, note bytes
+    // verbatim, and each stamp write PRECEDES its log (a log failure can never
+    // re-free the cast — the quickRitual.test.js ledger-order pin, same shape).
+    // Row order follows the consume-lane order: the NR grant nulls log BEFORE the
+    // Signature stamp (consumeSpecialFreeCastFlags lane order).
+    expect(addEntry).toHaveBeenCalledTimes(2);
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+      type: 'ability_use',
+      characterName: TW,
+      abilityName: 'Natural Recovery',
+      spellName: DISK.fireball.name,
+      note: 'Natural Recovery free cast of Fireball — no spell slot consumed. You can cast one level 1+ prepared spell from Circle Spells without expending a spell slot, once per Long Rest.',
+      timestamp: expect.any(Number),
+    });
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+      type: 'ability_use',
+      characterName: TW,
+      abilityName: 'Signature Spells',
+      spellName: DISK.fireball.name,
+      note: 'Signature Spells free cast of Fireball at level 3 — no spell slot consumed. You can\'t cast Fireball in this way again until you finish a Short or Long Rest.',
+      timestamp: expect.any(Number),
+    });
+    expect(setRuntimeValue.mock.invocationCallOrder[1]).toBeLessThan(addEntry.mock.invocationCallOrder[0]); // NR stamp writes -> NR row
+    expect(setRuntimeValue.mock.invocationCallOrder[2]).toBeLessThan(addEntry.mock.invocationCallOrder[1]); // Signature stamp -> Signature row
     // The spent-selection sequel (flag REFUTED, zero writes, no re-stamp) is
     // resource-flow.test.js's refutation mechanism + signatureUpcastPayment's
     // pair ledger — ceded there, not re-grown.
   });
 
-  it('X2: named-flag consumes — the Bewitching latch nulls ONLY on the case-exact Misty Step; a Natural-Recovery-granted cast of a foreign spell leaves the armed Bewitching latch untouched (the consume-side name gate); Divination Savant stamps its selection row', async () => {
+  it('X2: named-flag consumes — the Bewitching latch nulls ONLY on the case-exact Misty Step; a Natural-Recovery-granted cast of a foreign spell leaves the armed Bewitching latch untouched (the consume-side name gate); Divination Savant stamps its selection row; each firing consume logs its own row', async () => {
     const stats = wizardStats();
 
     freshStore({ _Bewitching_Magic_freeCast: true });
     const r1 = await cast(DISK.mistyStep, stats, { freeCastAuthorized: true });
     expect(r1.freeCastUsed).toBe(true);
     expect(setRuntimeValue.mock.calls).toEqual([[TW, '_Bewitching_Magic_freeCast', null, CAMPAIGN]]);
+    // every-automation-must-log: the Bewitching latch null logs its own row — disk
+    // name 'Bewitching Magic' (2024 Warlock Archfey Patron lv14), note bytes
+    // verbatim, stamp write PRECEDES the log (#73 ledger-order idiom).
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+      type: 'ability_use',
+      characterName: TW,
+      abilityName: 'Bewitching Magic',
+      spellName: DISK.mistyStep.name,
+      note: 'Bewitching Magic free cast of Misty Step — no spell slot consumed. Immediately after casting an Enchantment or Illusion spell using an action and a spell slot, cast Misty Step as part of the same action without expending a spell slot.',
+      timestamp: expect.any(Number),
+    });
+    expect(setRuntimeValue.mock.invocationCallOrder[0]).toBeLessThan(addEntry.mock.invocationCallOrder[0]);
 
     freshStore({ _Divination_Savant_selection: [DISK.detectThoughts.name] });
     const r2 = await cast(DISK.detectThoughts, stats, { freeCastAuthorized: true });
     expect(r2.freeCastUsed).toBe(true); // Savant selection LIST-grants it — backed
     expect(setRuntimeValue.mock.calls).toEqual([[TW, '_Divination_Savant_Detect_Thoughts_used', true, CAMPAIGN]]);
+    // every-automation-must-log: the Savant stamp logs its own row — FACTUAL note
+    // only (NO disk law: both classes.json Savant rows are spellbook-copy features,
+    // #72 owner residual keep-vs-remove pending), stamp write PRECEDES the log.
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+      type: 'ability_use',
+      characterName: TW,
+      abilityName: 'Divination Savant',
+      spellName: DISK.detectThoughts.name,
+      note: 'Divination Savant free cast of Detect Thoughts — no spell slot consumed.',
+      timestamp: expect.any(Number),
+    });
+    expect(setRuntimeValue.mock.invocationCallOrder[0]).toBeLessThan(addEntry.mock.invocationCallOrder[0]);
 
     // The armed Bewitching latch SURVIVES a foreign spell's free cast: only the
     // case-exact Misty Step name consumes it. (The authorize-side name gate —
@@ -499,6 +598,18 @@ describe('prepareSpellCast — consumeSpecialFreeCastFlags named-feature ledgers
       [TW, 'naturalRecoveryFreeCastUsed', true, CAMPAIGN],
     ]); // exact-of-2 — a foreign name steals nothing
     expect(__mem.get(`${TW}|_Bewitching_Magic_freeCast`)).toBe(true); // the armed latch survives
+    // every-automation-must-log: the NR grant nulls log their own row; the SURVIVING
+    // Bewitching latch's lane stays silent (its name gate refused — no row).
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+      type: 'ability_use',
+      characterName: TW,
+      abilityName: 'Natural Recovery',
+      spellName: DISK.fireball.name,
+      note: 'Natural Recovery free cast of Fireball — no spell slot consumed. You can cast one level 1+ prepared spell from Circle Spells without expending a spell slot, once per Long Rest.',
+      timestamp: expect.any(Number),
+    });
+    expect(setRuntimeValue.mock.invocationCallOrder[1]).toBeLessThan(addEntry.mock.invocationCallOrder[0]);
   });
 });
 

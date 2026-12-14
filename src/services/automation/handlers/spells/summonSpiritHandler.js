@@ -67,35 +67,52 @@ function normalizeSigns(text) {
     return out;
 }
 
+// MA-0551 twin law (run2#3423, mirrored in primalCompanionHandler): the fold
+// may only REWRITE keys the row already authors — it never invents them. A
+// pure-save row (no damage_dice_primary/description keys) has nowhere to fold
+// tokens and stays byte-identical.
 function foldRowDice(row, { slotLevel, spellAttackMod, wisModifier, spellcastingModifier }) {
     const resolved = { ...row };
-    resolved.damage_dice_primary = normalizeSigns(String(resolved.damage_dice_primary || '')
-        .replace(/WIS modifier/gi, String(wisModifier))
-        .replace(/spellcasting modifier/gi, String(spellcastingModifier))
-        .replace(/spell level/gi, String(slotLevel)));
+    if (resolved.damage_dice_primary != null) {
+        resolved.damage_dice_primary = normalizeSigns(String(resolved.damage_dice_primary)
+            .replace(/WIS modifier/gi, String(wisModifier))
+            .replace(/spellcasting modifier/gi, String(spellcastingModifier))
+            .replace(/spell level/gi, String(slotLevel)));
+    }
     if (resolved.damage_dice_secondary != null) {
         resolved.damage_dice_secondary = normalizeSigns(String(resolved.damage_dice_secondary)
             .replace(/WIS modifier/gi, String(wisModifier))
             .replace(/spellcasting modifier/gi, String(spellcastingModifier))
             .replace(/spell level/gi, String(slotLevel)));
     }
-    let desc = String(resolved.description || '');
-    desc = desc.replace(/WIS modifier/gi, String(wisModifier));
-    desc = desc.replace(/\+?spell attack modifier/gi, () => (spellAttackMod < 0 ? `-${Math.abs(spellAttackMod)}` : `+${spellAttackMod}`));
-    desc = desc.replace(/spell level/gi, String(slotLevel));
-    desc = desc.replace(/spellcasting modifier/gi, String(spellcastingModifier));
-    resolved.description = normalizeSigns(desc);
+    if (resolved.description != null) {
+        let desc = String(resolved.description);
+        desc = desc.replace(/WIS modifier/gi, String(wisModifier));
+        desc = desc.replace(/\+?spell attack modifier/gi, () => (spellAttackMod < 0 ? `-${Math.abs(spellAttackMod)}` : `+${spellAttackMod}`));
+        desc = desc.replace(/spell level/gi, String(slotLevel));
+        desc = desc.replace(/spellcasting modifier/gi, String(spellcastingModifier));
+        resolved.description = normalizeSigns(desc);
+    }
     return resolved;
 }
 
+// MA-0551 twin law (run2#3423, mirrored in primalCompanionHandler): the disk
+// authors caster-dependent attack rows with an EXPLICIT `attack_bonus: null`
+// placeholder — stamping those with the caster's spell attack modifier is the
+// fold's real contract. Rows that never authored the key (disk pure-save rows:
+// bestial-spirit-land "— Charge" / bestial-spirit-water "— Grapple" /
+// giant-spider "Web") stay BYTE-IDENTICAL: a fabricated attack_bonus beside a
+// save_dc trips isCompositeAttackSaveRow (MonsterCardModal.jsx:1530-1531) and
+// reclassifies the pure-save row as an attack+save fork, violating MA-0551's
+// "Pure-save rows (no attack_bonus) … are byte-identical" invariant. The
+// retired `save_dc === 20` magic sentinel stomped the disk's self-consistent
+// "DC 20" prose+data rows to the caster DC — disk rows are canonical, the
+// authored DC wins; no placeholder convention ever justified the swap.
 function resolveMonsterActions(monster, mods) {
     return (monster.actions || []).map(action => {
         const resolved = foldRowDice(action, mods);
-        if (resolved.attack_bonus === null || resolved.attack_bonus === undefined) {
+        if (resolved.attack_bonus === null) {
             resolved.attack_bonus = mods.spellAttackMod;
-        }
-        if (resolved.save_dc != null && resolved.save_dc === 20) {
-            resolved.save_dc = mods.spellSaveDc;
         }
         return resolved;
     });
@@ -143,12 +160,11 @@ function buildSpiritCreature({ monster, displayName, casterName, initiativeValue
     const ac = baseAc + (acScales ? slotLevel : 0);
     const hp = resolveSummonedHp({ baseHp, auto, slotLevel, scale, halveHp: options.halveHp });
 
-    const spellSaveDc = getSpellSaveDc(playerStats);
     const spellAttackMod = getSpellAttackModifier(playerStats);
     const wisModifier = getWisdomModifier(playerStats);
     const spellcastingModifier = getSpellcastingModifier(playerStats);
 
-    const actions = resolveMonsterActions(monster, { slotLevel, spellAttackMod, spellSaveDc, wisModifier, spellcastingModifier });
+    const actions = resolveMonsterActions(monster, { slotLevel, spellAttackMod, wisModifier, spellcastingModifier });
 
     if (options.createThrall) {
         // CLA-066: Hex rider transport (CLA-036 Bestial Fury byte-shape) —
@@ -191,7 +207,7 @@ function buildSpiritCreature({ monster, displayName, casterName, initiativeValue
         size: monster.size || 'Medium',
         speed: monster.speed || { walk: '30 ft.' },
         actions,
-        reactions: resolveMonsterReactions(monster, { slotLevel, spellAttackMod, spellSaveDc, wisModifier, spellcastingModifier }),
+        reactions: resolveMonsterReactions(monster, { slotLevel, spellAttackMod, wisModifier, spellcastingModifier }),
         summonedBy: casterName,
         summonSource: 'spell',
         createThrall: options.createThrall === true,

@@ -87,12 +87,12 @@ const computeRacialIncreases = (formData, racesData, ruleset) => {
   if (ruleset !== '5e' || !formData?.race?.name) return racialIncreases;
   const fullRace = (racesData || []).find(r => r.name === formData.race.name);
   if (!fullRace) return racialIncreases;
+  // ONE merged call: computeRaceBuffs already folds the resolved subrace's
+  // ability_bonuses into the race's (shared summed, new appended). A second
+  // subrace-only pass re-adds the race bonuses and inflates the gated totals,
+  // risking false cap rejections on subrace drafts (fixed 2026-12-14).
   const raceBuffs = computeRaceBuffs(fullRace, { race: { name: fullRace.name, subrace: formData.race.subrace || null }, rules: ruleset }, '5e');
   raceBuffs.abilityScoreIncreases.forEach(b => { racialIncreases[b.name] = (racialIncreases[b.name] || 0) + b.amount; });
-  if (formData.race.subrace?.name) {
-    const subraceBuffs = computeRaceBuffs(fullRace, { race: { subrace: { name: formData.race.subrace.name } } }, '5e');
-    subraceBuffs.abilityScoreIncreases.forEach(b => { racialIncreases[b.name] = (racialIncreases[b.name] || 0) + b.amount; });
-  }
   return racialIncreases;
 };
 

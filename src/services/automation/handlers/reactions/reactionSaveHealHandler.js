@@ -94,20 +94,12 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const usesKey = getRuntimeUsesKey(featureName);
     const currentUses = Number(getRuntimeValue(playerName, usesKey) ?? 0);
 
-    const maxUses = 1;
-
-    if (currentUses >= maxUses) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: featureName,
-                description: `${featureName} has no uses remaining. Recharges after a Short or Long Rest.`,
-                automation: auto,
-            },
-        };
-    }
-
+    // No uses cap: the disk automation block declares no uses/usesMax — the
+    // feature text makes the escalating DC the only limiter ("Each time you use
+    // this feature after the first, the DC increases by 5. When you finish a
+    // short or long rest, the DC resets to 10."), and the uses key re-arms on
+    // either rest. (The former hardcoded maxUses=1 gate refused every repeat
+    // and made dcScaling dead — removed with the fix.)
     const baseDc = auto.saveDc || 10;
     const scaling = auto.dcScaling || 0;
     const saveDc = baseDc + (currentUses * scaling);

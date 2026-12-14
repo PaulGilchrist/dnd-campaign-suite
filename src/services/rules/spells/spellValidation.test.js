@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-14
 // spellValidation.js contract suite — REAL disk rules data (both rulesets) served through a
 // version-aware dataLoader mock; expectations are byte-exact against disk so every row is
 // falsifiable.
@@ -20,11 +20,9 @@
 // removal; its tripwire rows were pruned with this pass.
 //
 // Pinned quirks (spellValidation.js file:line):
-//  - :79 extractRaceSpells joins ARRAY descriptions for 5e only; 2024 reads them raw.
+//  - :81 extractRaceSpells joins ARRAY descriptions for 5e only; 2024 reads them raw.
 //    Disk-inert today (no 2024 race carries an array description) but pinned via a STRUCT row.
-//  - :134-144 the <em> arm matches a HARDCODED spell-name list; em-marked spells outside it
-//    are missed (e.g. 2024 Deep Gnome lineage 'Magic Stone') — reported, pinned as current.
-//  - :450 hasMagicalSecretsAccess is a pure level-number gate (Bard+2024, lv>=10, parseInt
+//  - :454 hasMagicalSecretsAccess is a pure level-number gate (Bard+2024, lv>=10, parseInt
 //    coercion); it does NOT read class_levels.
 //
 // Fixture integrity: all rules data imported from public/data at load (drift throws);
@@ -114,17 +112,54 @@ describe('spellValidation', () => {
         class: { name: 'Wizard', spellList: ['Wizard'], isSpellcaster: true },
         race: {
           name: 'Gnome',
-          spells: ['Speak with Animals'],
-          // disk subrace prose "You know the Mending and Prestidigitation cantrips" splits on
-          // the conjunction; both parts catalog-match and dedupe against the trait-table hits.
+          // Gnomish Lineage table <em> grants bucketed by DISK level (the catalog is the
+          // only gate — no hardcoded name list): the lineage-table level 1/3/5 spells in
+          // table order. Forest/Rock Gnome subrace prose re-captures the cantrips and
+          // dedupes ("You know the Mending and Prestidigitation cantrips" splits on the
+          // conjunction; both parts already present from the trait-table hits).
+          spells: ['Nondetection', 'Passwall', 'Speak with Animals', 'Call Lightning', 'Protection from Energy'],
           cantrips: ['Minor Illusion', 'Mending', 'Prestidigitation'],
         },
         background: { name: '', spells: [], cantrips: [] },
         feats: { grantedSpells: [], grantedCantrips: [], spellListAccess: [] },
       });
+      // Magic Stone is <em>-marked in the Deep Gnome lineage row but ABSENT from BOTH
+      // spells.json files (owner-gated public/data item): the catalog-validated <em> arm
+      // reaches it and drops it LOUDLY instead of the pre-fix silent hardcoded-list miss.
+      expect(consoleError).toHaveBeenCalledTimes(1);
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining('dropping non-spell token "Magic Stone" captured from feature text (not in 2024 spell catalog)'),
+      );
+      expect(consoleDebug).not.toHaveBeenCalled();
       // catalog loaded exactly once (module-level cache) even with multiple captures
       expect(dataLoader.loadSpells).toHaveBeenCalledTimes(1);
       expect(dataLoader.loadSpells).toHaveBeenCalledWith('2024');
+    });
+
+    it('<em> grants OUTSIDE the old hardcoded list extract via the catalog, level-bucketed (STRUCT fixture)', async () => {
+      // Pre-fix discriminator: 'Cure Wounds' (level 1) and 'Fire Bolt' (level 0) sit in
+      // NEITHER old hardcoded arm list and were silently missed; '<em>light</em>' is
+      // case-fold rescued to the disk title; 'Mend' is a plausible miss that drops loud.
+      // No 'know/learn ... cantrip' phrasing, so only the <em> arm can fire.
+      vi.mocked(dataLoader.loadRaceData).mockResolvedValue([
+        {
+          name: 'STRUCT Race',
+          traits: [{
+            description: 'Your lineage grants you the <em>Cure Wounds</em> spell and the <em>Fire Bolt</em> cantrip. You also carry <em>light</em> and <em>Mend</em> magic.',
+          }],
+        },
+      ]);
+      const sources = await getSpellSources(
+        { class: { name: 'Wizard' }, race: { name: 'STRUCT Race' } },
+        '5e',
+      );
+      expect(sources.race.spells).toStrictEqual(['Cure Wounds']);
+      expect(sources.race.cantrips).toStrictEqual(['Fire Bolt', 'Light']);
+      expect(consoleError).toHaveBeenCalledTimes(1);
+      expect(consoleError).toHaveBeenCalledWith(
+        expect.stringContaining('dropping non-spell token "Mend" captured from feature text (not in 5e spell catalog)'),
+      );
+      expect(consoleDebug).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -172,8 +207,9 @@ describe('spellValidation', () => {
         { class: { name: 'Wizard' }, feats: ['STRUCT Feat'] },
         '5e',
       );
-      // em-arm (known-cantrip list) + catalog pattern-arm both fire on the joined text:
-      // pre-coercion this row extracted NOTHING (element-check gate -> early bypass).
+      // em-arm (catalog-validated, level-bucketed) + catalog pattern-arm both fire on the
+      // joined text: pre-coercion this row extracted NOTHING (element-check gate -> early
+      // bypass).
       expect(sources.feats.grantedCantrips).toStrictEqual(['Light', 'Guidance']);
       expect(sources.feats.grantedSpells).toStrictEqual([]);
     });
@@ -252,7 +288,8 @@ describe('spellValidation', () => {
       const formData = { class: { name: 'Wizard' }, background: { name: 'STRUCT Background' } };
 
       const sources = await getSpellSources(formData, '5e');
-      // pattern-arm captures are cantrip-bucket by construction and catalog-canonicalized
+      // row 1's <em> capture and row 2's pattern-arm capture both land cantrip-bucket via
+      // the disk catalog and are canonicalized to disk titles
       expect(sources.background.spells).toEqual([]);
       expect(sources.background.cantrips).toEqual(key === 'features' ? ['Guidance'] : ['Produce Flame']);
 

@@ -58,7 +58,7 @@
 //     disk pin with no behavioral consumer — data governance, not behavior);
 //   - MA-0516 Clay fold (disk-row byte-lock owned by
 //     MonsterCardHelpers.berserk-lashing.test.js; the fold paths — spell-level
-//     token, null attack_bonus backfill, reaction byte-shape — are owned by the
+//     token, explicit-null attack_bonus stamp, reaction byte-shape — are owned by the
 //     MA-0465/0466/0467 tests here and the mao sibling);
 //   - CLA-066 non-thrall control slimmed to the thrall-gate negatives + the
 //     concentration control (clock/te/log shape pins belong to the census test,
@@ -494,7 +494,7 @@ describe('summonSpiritHandler', () => {
             expect(mf.maxHp).toBe(40 + 5 * (5 - 4));
         });
 
-        it('resolves spell attack, WIS modifier, spell level and save DC placeholders end-to-end', async () => {
+        it('resolves spell attack, WIS modifier and spell level placeholders end-to-end; pure-save rows fold byte-identical', async () => {
             loadMonsters.mockResolvedValue(mockMonsters);
             const combatSummary = getCombatSummary(mockCampaignName);
             const action = makeAction({ metaCtx: { slotLevel: 3 } });
@@ -505,8 +505,15 @@ describe('summonSpiritHandler', () => {
             expect(added.actions[0].description).toBe('Melee Weapon Attack: +6, reach 5 ft. Hit: 1d8+2+3 damage.');
             expect(added.actions[0].damage_dice_primary).toBe('1d8+2+3');
             expect(added.actions[0].attack_bonus).toBe(6);
-            // save rows: DC 20 placeholder swaps to the caster's spell save DC.
-            expect(added.actions[1].save_dc).toBe(13);
+            // MA-0551 byte-identity (run2#3423): the pure-save row folds
+            // UNTOUCHED — the authored DC 20 wins (the save_dc===20 sentinel
+            // is retired), no fabricated attack_bonus, no invented keys.
+            expect(added.actions[1]).toEqual({
+                name: "Beast's Strike — Charge",
+                description: 'The target must succeed on a DC 20 Strength saving throw or be knocked prone.',
+                save_dc: 20,
+                save_type: 'Str',
+            });
         });
 
         describe('SP-114 Summon Aberration concentration + CLA-066 Create Thrall', () => {
@@ -1063,6 +1070,60 @@ describe('summonSpiritHandler', () => {
             expect(added.reactions[0].name).toBe('Healing Touch');
             expect(added.reactions[0].damage_dice_primary).toBe('2d8+5');
             expect(added.reactions[0].automation).toMatchObject({ type: 'reaction', trigger: 'touch', effect: 'heal' });
+        });
+    });
+
+    // run2#3423 / fixpass#9 twin dispatch (MA-0551 byte-identity): the disk
+    // authors caster-dependent attack rows with an EXPLICIT `attack_bonus: null`
+    // placeholder — stamping those with the caster's spell attack modifier is
+    // the fold's real contract. PURE-SAVE rows author NO attack_bonus key at
+    // all, and MA-0551 (MonsterCardModal.jsx:1527-1531) makes their
+    // byte-identity the code-side law: isCompositeAttackSaveRow =
+    // `attack_bonus != null && Number(save_dc) > 0`, so a fabricated
+    // attack_bonus riding a save_dc reclassifies the pure-save row as an
+    // attack+save fork. The `save_dc === 20` magic sentinel is RETIRED — disk
+    // rows are canonical, the authored DC wins (the sentinel stomped the
+    // disk's self-consistent "DC 20" prose+data rows to the caster DC).
+    describe('MA-0551 byte-identity: pure-save rows fold untouched, attack rows keep real stamps', () => {
+        const mods = { slotLevel: 2, spellAttackMod: 6, spellSaveDc: 13, wisModifier: 3, spellcastingModifier: 3 };
+
+        it.each([
+            ['bestial-spirit-land', "Beast's Strike — Charge"],
+            ['bestial-spirit-water', "Beast's Strike — Grapple"],
+            ['giant-spider', 'Web'],
+        ])('disk pure-save row %s "%s" folds BYTE-IDENTICAL (no fabricated attack_bonus, authored DC kept, no invented keys)', (monsterIndex, rowName) => {
+            const monster = summonFeyMonsters.find(m => m.index === monsterIndex);
+            const authored = monster.actions.find(a => a.name === rowName);
+            // Disk fingerprint: authored as a pure save row — the attack_bonus
+            // key is ABSENT and a real save_dc is present.
+            expect('attack_bonus' in authored).toBe(false);
+            expect(authored.save_dc).toBeGreaterThan(0);
+            const [folded] = resolveMonsterActions({ actions: [authored] }, mods);
+            expect(folded).toEqual(authored);
+            expect('attack_bonus' in folded).toBe(false);
+            expect('damage_dice_primary' in folded).toBe(false);
+        });
+
+        it('disk attack row (explicit attack_bonus: null placeholder) keeps the real caster stamp + folded legs', () => {
+            const monster = summonFeyMonsters.find(m => m.index === 'bestial-spirit-land');
+            const authored = monster.actions.find(a => a.name === "Beast's Strike");
+            expect(authored.attack_bonus).toBeNull();
+            const [folded] = resolveMonsterActions({ actions: [authored] }, mods);
+            expect(folded).toEqual({
+                name: "Beast's Strike",
+                description: 'Melee Weapon Attack: +6, reach 5 ft. Hit: 1d8+2+3 Bludgeoning/Piercing/Slashing damage.',
+                attack_bonus: 6,
+                reach: '5 ft.',
+                damage_dice_primary: '1d8+2+3',
+                damage_type_primary: 'bludgeoning/piercing/slashing',
+            });
+        });
+
+        it('foldRowDice invents NO keys on a token-free row lacking dice/description', () => {
+            const row = { name: 'Save Only', save_dc: 20, save_type: 'Str' };
+            const [folded] = resolveMonsterActions({ actions: [row] }, mods);
+            expect(folded).toEqual(row);
+            expect(Object.keys(folded)).toEqual(Object.keys(row));
         });
     });
 

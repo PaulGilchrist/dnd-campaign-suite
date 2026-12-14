@@ -553,7 +553,10 @@ function addClericDivineResources(resources, { playerStats }) {
   // becomes a KEY gate — non-clerics now carry no row at all, and the
   // CLA-382 long-rest "superset" null re-arm only fires for clerics, whose
   // seed puts the key in `_trackedResources`).
-  const maxWP = isCleric ? (wis ? Math.max(wis.bonus, 1) : 1) : 0
+  // WIS read mirrors the sibling wisGatedPool guard (:606) — a Wisdom entry
+  // present but bonus-less must not Math.max(undefined, 1) -> NaN; the
+  // Math.max floor-of-once (rule-defined) still applies.
+  const maxWP = isCleric ? Math.max(wis?.bonus || 0, 1) : 0
   seedOwned(resources, isCleric, 'warPriestUses', maxWP)
 }
 

@@ -47,8 +47,16 @@ function isWildShapeExhausted(playerStats, campaignName) {
     return resolvedWS <= 0;
 }
 
+// ONE lane-inactive law, shared by the exhaustion predicate and the
+// consumption lane: the tracked-uses lane is active ONLY when the automation
+// explicitly declares a budget (uses or usesMax). No declaration ⇒ inactive —
+// no read, no decrement, no refusal, no phantom <action>Uses write.
+function isTrackedUsesLaneActive(auto) {
+    return auto.uses !== undefined || auto.usesMax !== undefined;
+}
+
 function isTrackedUsesExhausted(action, auto, playerStats, campaignName) {
-    if (auto.uses === undefined && auto.usesMax === undefined) return false;
+    if (!isTrackedUsesLaneActive(auto)) return false;
     const maxUses = auto.usesMax ?? resolveUses(playerStats, auto.uses) ?? 1;
     const usesKey = auto.resourceKey || getRuntimeUsesKey(action.name);
     const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? maxUses);
@@ -190,6 +198,15 @@ function resolveAuthoredDurationClock(duration) {
 }
 
 async function consumeTrackedUses(action, auto, playerStats, campaignName) {
+    // Lane-inactive law (isTrackedUsesLaneActive, shared with
+    // isTrackedUsesExhausted): no uses/usesMax ⇒ the tracked-uses lane is
+    // INACTIVE — no read, no decrement, no refusal, no phantom <action>Uses
+    // write. Without this guard resolveUses' level fallthrough
+    // (automationExpressions.js:12) phantom-decremented the 4 uses-less data
+    // save_attack automations (Grease, Web ×2, Necrotic Shroud) and falsely
+    // refused the at-will spell after `level` casts.
+    if (!isTrackedUsesLaneActive(auto)) return null;
+
     const resolvedUses = auto.usesMax ?? resolveUses(playerStats, auto.uses) ?? playerStats.level;
     const maxUses = resolvedUses > 0 ? resolvedUses : 0;
 

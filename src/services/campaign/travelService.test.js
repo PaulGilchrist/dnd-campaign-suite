@@ -225,6 +225,37 @@ describe('travelService', () => {
       ]);
     });
 
+    it('should prefer the row-1 plains detour over the costlier roaded straight (admissible-heuristic pin)', () => {
+      // bug #83 regression — the filed empirical case (run2#3378): 10×10
+      // plains grid, road on (1,0)–(5,0), (0,0)→(5,0). A road on PLAINS is a
+      // TRAP: the floor-1 road cost (1) is MORE than off-road plains (0.75),
+      // so the row-0 straight pays 5 × 1 = 5.00 while the row-1 detour pays
+      // 5 off-road steps (0.75) + the roaded destination step (1) = 4.75.
+      // The old 1.0/step heuristic OVERestimated the 0.75 edges and A* popped
+      // the 5.00 straight; the MIN_HEX_MOVE_COST-scaled heuristic is
+      // admissible and returns the true optimum — which brute-force Dijkstra
+      // proves UNIQUE (backward-DP path count = 1), so the shape pin below is
+      // tie-break-independent. PRE-FIX this test failed (straight 5.00).
+      const roads = [{ hexes: ['1,0', '2,0', '3,0', '4,0', '5,0'] }];
+      const result = calculatePath({ col: 0, row: 0 }, { col: 5, row: 0 }, { hexCols: 10, hexRows: 10, terrain: {}, roads });
+      // Re-derive both candidate costs through the real cost function: the
+      // straight must be the LOSER (5.00 > 4.75), and the returned path the
+      // winner — pinning cost AND shape (contiguous, start/end included).
+      const straightCost = [1, 2, 3, 4, 5].reduce((sum, c) => sum + getHexMoveCostWithRoad('plains', c, 0, roads), 0);
+      const resultCost = result.slice(1).reduce((sum, h) => sum + getHexMoveCostWithRoad('plains', h.col, h.row, roads), 0);
+      expect(straightCost).toBe(5);
+      expect(resultCost).toBe(4.75);
+      expect(result).toEqual([
+        { col: 0, row: 0 },
+        { col: 0, row: 1 },
+        { col: 1, row: 1 },
+        { col: 2, row: 1 },
+        { col: 3, row: 1 },
+        { col: 4, row: 1 },
+        { col: 5, row: 0 },
+      ]);
+    });
+
     it('should return empty array when destination is unreachable', () => {
       const result = calculatePath({ col: 0, row: 0 }, { col: 5, row: 5 }, { hexCols: 2, hexRows: 2, terrain: {}, roads: [] });
       expect(result).toEqual([]);

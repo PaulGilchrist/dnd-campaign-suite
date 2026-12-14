@@ -391,7 +391,13 @@ function buildTavernBrawlerAttacks(playerStats, proficiency, hasBlessedWarrior) 
     const blessedWarriorHit = hasBlessedWarrior ? 2 : 0;
     return [{
         name: 'Unarmed Strike',
-        damage: `${tbDice}+${strMod}`,
+        // fixpass#69 follow-on: sign-fold the modifier — diceRoller's modifier
+        // regex ((?:[+-]\d+)+)? rejects the "+-" collision (node-verified:
+        // "1d4-1" parses, "1d4+-1" → null), so negative Str would ship an
+        // unrollable roller-fed damage field. Idiom mirrors the :231 sign-fold
+        // (starryFormDamage.js #69 landed); positive/zero faces stay
+        // byte-identical ("1d4+3" / "1d4+0").
+        damage: `${tbDice}${strMod < 0 ? '-' : '+'}${Math.abs(strMod)}`,
         damageType: 'Bludgeoning',
         damageFormula: `Damage Formula = Tavern Brawler Unarmed Strike (${tbDice}) + Strength Modifier (${strMod})`,
         hitBonus: strMod + proficiency + blessedWarriorHit,
@@ -516,13 +522,22 @@ function findSwiftQuiverBow(allEquipment, equippedWeapons) {
 
 function resolveSwiftQuiverStats(bowWeapon, dexMod, proficiency) {
     const weapon = bowWeapon?.weapon;
-    const rawRange = weapon?.range?.long || weapon?.range?.normal || '80_ft';
+    // fixpass#69 follow-on: hoisted the double `weapon?.range` read (same
+    // semantics on plain data, one optional-chain complexity point lower) so
+    // the sign-fold ternary below stays inside the eslint complexity budget.
+    const weaponRange = weapon?.range;
+    const rawRange = weaponRange?.long || weaponRange?.normal || '80_ft';
     const damageDie = weapon?.damage?.damage_dice || '1d8';
     const damageType = weapon?.damage?.damage_type || 'Piercing';
     return {
         range: typeof rawRange === 'number' ? rawRange : rawRange.replace(/_ft$/, '').replace(/_ft/g, ' ft'),
         damageType,
-        damage: `${damageDie}+${dexMod}`,
+        // fixpass#69 follow-on: sign-fold the modifier — same root cause as
+        // buildTavernBrawlerAttacks ("1d8+-1" is unrollable through
+        // diceRoller's ((?:[+-]\d+)+)? tail; "1d8-1" parses). Idiom mirrors
+        // the :231 sign-fold (starryFormDamage.js #69 landed); positive/zero
+        // faces stay byte-identical ("1d8+5" / "1d8+0").
+        damage: `${damageDie}${dexMod < 0 ? '-' : '+'}${Math.abs(dexMod)}`,
         hitBonusFormula: `To Hit Bonus = Dexterity Modifier (${dexMod}) + Proficiency (${proficiency})`,
         damageFormula: `Damage Formula = ${damageDie} + Dexterity Modifier (${dexMod})`,
     };

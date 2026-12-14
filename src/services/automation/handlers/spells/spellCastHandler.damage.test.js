@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-14
 // spellCastHandler .damage lane — SEPTET HEAD. Owns the damage-roll content of
 // spellCastHandler.js: buildSpellDamageRoll (L318-352), the damage feed of
 // lookupSpellData (L306-316), and the damage-vs-popup branch at L413-417.
@@ -21,7 +21,8 @@
 // handoff with exact test names and must NOT re-pin foreign-canonical content.
 //   lane (this, #1966) — .damage: buildSpellDamageRoll + damage branch —
 //       roll payload strict table, Empowered Evocation fold + CLA-120
-//       idempotence, first-key (lowest slot level) formula, Radiant default,
+//       idempotence, fix#1468(a) signed fold + #68 guard mirror (2026-12-14),
+//       first-key (lowest slot level) formula, Radiant default,
 //       known-spell short-circuit (fetch NOT called), damage-null→popup
 //       fallback (type only), delegation guards.
 //   #1967 .majesty       — isMantleOfMajestyCast (L370-372) + handleMantleOfMajesty
@@ -59,8 +60,10 @@
 // ── Handoff to later lanes (exact names) ──
 // • Owns-HERE (do not re-pin elsewhere): "returns the full strict-table damage
 //   roll payload…" (delegation contract), "Empowered Evocation folds…",
-//   "CLA-120 idempotent fold…", "uses the lowest listed slot level…",
-//   "…or ≤ 0 skip the fold", "defaults damageType to Radiant…",
+//   "CLA-120 idempotent fold…", "fix#1468(a): negative INT modifier folds
+//   SIGNED…", "fix#1468(a) guard (#68 mirror): absent passives degrades
+//   loud…", "uses the lowest listed slot level…",
+//   "…or 0 / absent feature all skip the fold", "defaults damageType to Radiant…",
 //   "known-spell lookup short-circuits…", "popup-only fallback…",
 //   "spells with no damage never touch diceRoller…", "every earlier branch
 //   short-circuits…".
@@ -129,6 +132,11 @@ function makePlayerStats(overrides = {}) {
   return {
     name: 'TestWizard',
     level: 10,
+    // #68 guard lane (2026-12-14): the EE resolver degrades loud when
+    // automation.passives is absent — the shared fixture carries the array so
+    // the guard stays quiet on the fold rows. Feature presence is the mocked
+    // selector's seam; the dedicated guard test below pins the absent face.
+    automation: { passives: [] },
     ...overrides,
   };
 }
@@ -238,6 +246,50 @@ describe('spellCastHandler.damage - roll payload contract (buildSpellDamageRoll 
     expect(result.payload.modifier).toBe(2);
   });
 
+  // fix#1468(a) signed-fold law (damageCalculation-cla120.test.js T4 twin): the
+  // gate is `!== 0`, NEVER `> 0` — a negative-INT caster folds ' - 1'. The ' - N'
+  // rendering is load-bearing: diceRoller.js:87 parses [+-]\d+ modifier segments
+  // only ('+-1' never rolls — #67 SaveAttackAoeModal lesson).
+  it('fix#1468(a): negative INT modifier folds SIGNED onto the Evocation formula', async () => {
+    const ps = wizardWith([makeKnownSpell()]);
+    postCastRiderService.getEmpoweredEvocationFeatures.mockReturnValue([{ type: 'empowered_evocation' }]);
+    postCastRiderService.getEmpoweredEvocationIntModifier.mockReturnValue(-1); // INT 8 -> mod -1
+    diceRoller.rollExpression.mockReturnValue({ total: 3, rolls: [4], modifier: -1 });
+
+    const result = await handle(makeAction({ spell: 'Fire Bolt' }), ps, campaignName, null);
+
+    expect(result.payload.formula).toBe('1d10 - 1 [Empowered Evocation]');
+    expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d10 - 1 [Empowered Evocation]');
+  });
+
+  // fix#1468(a) guard mirror (#68 census 2026-12-14): missing passives DEGRADE
+  // loud, never die — pre-fix the unguarded selector throw (postCastRiderService.js:243-246)
+  // killed the whole free-cast automation lane (no roll, no popup) for any caster
+  // whose automation.passives is absent (the #68 live-captured face). The
+  // byte-faithful selector mock below (throw branch included) makes the pre-fix
+  // crash observable; the resolver guard fires BEFORE the selector is reached.
+  it('fix#1468(a) guard (#68 mirror): absent passives degrades loud — selector never reached, raw formula rolls', async () => {
+    postCastRiderService.getEmpoweredEvocationFeatures.mockImplementation((playerStats) => {
+      const rawPassives = playerStats.automation?.passives;
+      if (rawPassives == null) throw new Error('Expected array, got ' + rawPassives);
+      return rawPassives.filter((p) => p.type === 'empowered_evocation');
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockReturnValue();
+    diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5], modifier: 0 });
+
+    const ps = wizardWith([makeKnownSpell()]);
+    delete ps.automation; // the #68 face: automation (and passives) absent
+
+    const result = await handle(makeAction({ spell: 'Fire Bolt' }), ps, campaignName, null);
+
+    // Zero-term degrade: the EE adder is forfeited, the spell rolls its raw formula.
+    expect(result.payload.formula).toBe('1d10');
+    expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d10');
+    expect(postCastRiderService.getEmpoweredEvocationFeatures).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith('[spellCastHandler] empoweredEvocationPassives: playerStats.automation.passives is missing');
+    errorSpy.mockRestore();
+  });
+
   it('CLA-120 idempotent fold: never stacks a second [Empowered Evocation] term onto an already-folded formula', async () => {
     const ps = wizardWith([makeKnownSpell({
       damage: { damage_at_slot_level: { '1': '1d10 + 2 [Empowered Evocation]' }, damage_type: 'Fire' },
@@ -252,13 +304,15 @@ describe('spellCastHandler.damage - roll payload contract (buildSpellDamageRoll 
     expect(result.payload.formula.split('[Empowered Evocation]').length - 1).toBe(1);
   });
 
-  it('non-Evocation school or INT modifier of 0 / negative / absent feature all skip the fold', async () => {
+  // fix#1468(a) flip (2026-12-14): the 'negative INT modifier' skip row is
+  // RETIRED — the signed-fold law folds negatives (dedicated test above). The
+  // zero / school / absent-feature deny rows stay: `!== 0` still skips 0.
+  it('non-Evocation school or INT modifier of 0 / absent feature all skip the fold', async () => {
     postCastRiderService.getEmpoweredEvocationFeatures.mockReturnValue([{ type: 'empowered_evocation' }]);
 
     const skipCases = [
       { label: 'Necromancy school', spell: makeKnownSpell({ name: 'Chill Touch', school: 'Necromancy' }), intMod: 2 },
       { label: 'INT modifier 0', spell: makeKnownSpell(), intMod: 0 },
-      { label: 'negative INT modifier', spell: makeKnownSpell(), intMod: -1 },
       { label: 'missing school', spell: makeKnownSpell({ school: undefined }), intMod: 2 },
     ];
 

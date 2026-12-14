@@ -137,6 +137,33 @@ describe('MagicInitiateModal', () => {
     });
   });
 
+  describe('spell option level labels', () => {
+    // fixpass#38 follow-on (naive-suffix family): the option face appended a
+    // naive 'rd' to every non-cantrip level ("Animal Friendship (1rd)").
+    // Magic Initiate's only non-cantrip face is level 1 (the selector is
+    // filtered by spell.level === 1); pinned exact here, both faces, default
+    // class Bard. The Cantrip face must stay byte-identical.
+    it('renders "(Cantrip)" for cantrips and "(1st)" for level 1 spells', () => {
+      const props = createProps();
+      render(<MagicInitiateModal {...props} />);
+
+      fireEvent.click(screen.getByText('Add Another Instance'));
+
+      const optionTexts = (labelText) =>
+        Array.from(selectFor(labelText).querySelectorAll('option')).map(o => o.textContent);
+
+      expect(optionTexts('Cantrip 1:')).toEqual([
+        'Select a spell...', 'Dancing Lights (Cantrip)',
+      ]);
+      expect(optionTexts('Level 1 Spell:')).toEqual([
+        'Select a spell...',
+        'Animal Friendship (1st)', 'Charm Person (1st)', 'Cure Wounds (1st)', 'Disguise Self (1st)',
+        'Feather Fall (1st)', 'Healing Word (1st)', 'Heroism (1st)', 'Identify (1st)', 'Silence (1st)',
+        'Sleep (1st)', 'Thunderwave (1st)',
+      ]);
+    });
+  });
+
   describe('duplicate cantrip prevention', () => {
     it('clears the other cantrip slot when a duplicate is selected', () => {
       const props = createProps();

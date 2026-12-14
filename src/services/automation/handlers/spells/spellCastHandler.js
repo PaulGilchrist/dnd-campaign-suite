@@ -327,21 +327,42 @@ async function lookupSpellData(playerStats, spellName) {
     return null;
 }
 
+// fix#1468(a) guard mirror (#68 census 2026-12-14): missing passives DEGRADE loud,
+// never die — pre-fix the unguarded selector throw (postCastRiderService.js:243-246)
+// killed the whole free-cast automation lane (no roll, no popup) for any caster whose
+// automation.passives is absent (the #68 live-captured face). Zero-term degrade: the
+// EE adder is forfeited, the spell rolls its raw formula. The canonical resolver
+// (damageCalculation.js:51 resolveEmpoweredEvocationIntMod) is not exported, so this
+// mirrors the #68 guard shape locally per the census directive. Signed fold: the
+// caller's gate is `!== 0`, never `> 0` (damageCalculation-cla120.test.js T4).
+function resolveEmpoweredEvocationIntMod(playerStats) {
+    const passives = playerStats.automation?.passives;
+    if (passives == null) {
+        console.error('[spellCastHandler] empoweredEvocationPassives: playerStats.automation.passives is missing');
+        return 0;
+    }
+    const hasEmpoweredEvoc = getEmpoweredEvocationFeatures(playerStats).length > 0;
+    return hasEmpoweredEvoc ? getEmpoweredEvocationIntModifier(playerStats) : 0;
+}
+
 function buildSpellDamageRoll(spellName, spellData, playerStats) {
     if (!spellData?.damage) return null;
     const slotDmg = spellData.damage.damage_at_slot_level;
     const formula = slotDmg?.[Object.keys(slotDmg)[0]];
     if (!formula) return null;
 
-    const hasEmpoweredEvoc = getEmpoweredEvocationFeatures(playerStats).length > 0;
-    const empEvocIntMod = hasEmpoweredEvoc ? getEmpoweredEvocationIntModifier(playerStats) : 0;
+    const empEvocIntMod = resolveEmpoweredEvocationIntMod(playerStats);
     const spellSchool = (spellData.school || '').toLowerCase();
     const isEvocation = spellSchool === 'evocation';
     // CLA-120: idempotent fold — never stack a second [Empowered Evocation] term.
-    const shouldApplyEmpoweredEvoc = hasEmpoweredEvoc && isEvocation && empEvocIntMod > 0 && !formula.includes('[Empowered Evocation]');
+    // fix#1468(a): `!== 0` so a negative INT mod still folds ('1d10 - 1 [Empowered
+    // Evocation]' — diceRoller.js:87 parses [+-]\d+ modifier segments only, so the
+    // negative face renders ' - N' via Math.abs); the no-feature face returns 0 from
+    // the resolver, so the old hasEmpoweredEvoc conjunct folds into the scalar.
+    const shouldApplyEmpoweredEvoc = isEvocation && empEvocIntMod !== 0 && !formula.includes('[Empowered Evocation]');
 
     const resolvedFormula = shouldApplyEmpoweredEvoc
-        ? `${formula} + ${empEvocIntMod} [Empowered Evocation]`
+        ? `${formula} ${empEvocIntMod > 0 ? '+' : '-'} ${Math.abs(empEvocIntMod)} [Empowered Evocation]`
         : formula;
     const result = rollExpression(resolvedFormula);
     if (!result) return null;

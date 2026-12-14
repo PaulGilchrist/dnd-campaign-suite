@@ -8,7 +8,7 @@
 // generic slot ladder + refuted-flag mechanism (resource-flow.test.js, featFreeCastBaseLevel.test.js),
 // rollback producer (incrementFreeCastResource.test.js — restoreSignatureLatch is LEVEL-UNGATED
 // after the #1512 follow-up; the old spellLevel===3 restore gate is gone), rest re-arm null writes
-// (restRules-shortRest/longRest.test.js), NR-granted stamp ride + no-log pin
+// (restRules-shortRest/longRest.test.js), NR-granted stamp ride + one-log-row pin
 // (uncovered.prepareSpellCast.test.js X1).
 //
 // DISK LAW (read at load, drift-throw): public/data/2024/classes.json Wizard .class_levels[19]
@@ -27,7 +27,10 @@
 //     intersection resolveFreeCastPayment :571-578 (flag && LIVE list re-read — a lying flag
 //     pays normally; the mechanism itself is resource-flow's, ceded).
 //   stamp — consumeSpecialFreeCastFlags :736, signature branch :770-774 (gate :771, stamp :773);
-//     reached ONLY on the free lane (consumeSpellResource chain :1154-1180).
+//     reached ONLY on the free lane (consumeSpellResource chain :1164-1190). fixpass#72 facet (b):
+//     the stamp's level input is the EFFECTIVE cast level — consumeFreeCast :1072 threads
+//     effectiveSpellLevel through decrementFreeCastResource :797 — so a free upcast never burns
+//     the lv3 entitlement; the cross-lane regression face is pinned at the foot of this file.
 //   pay — consumeUpcastSlot :1035-1043 (cast-level key :1036, banked-0 deny :1040), consumeBaseSlot
 //     :1090; effectiveSpellLevel :1304; modifiedSpell ternary :1344-1346; metaCtx payment stamps
 //     :1362-1363 (SP-005 carries the refusal truth).
@@ -48,6 +51,7 @@
 //   :337 `!used` -> true          | matrix spent-deny row fails
 //   :771 stamp gate dropped       | upcast rows' latch-null pins fail
 //   :773 stamp dropped            | pair-row exact-of-1 + store byte fail
+//   :830 effective->base level    | cross-lane free lv5 upcast row: Signature stamp fires — its latch-null + write-census pins fail (fixpass#72 facet b)
 //   :1159 drop `!isFreeCast`      | free lv3 also pays — pair-row zero-slot-read census fails
 //   :1036 key spell.level         | lv4/lv9 rows' write tuple fails
 //   :1040 `<=0` -> `<0`           | DENY row writes -1 — zero-writes census fails
@@ -93,10 +97,14 @@ for (const clause of [
 const diskFireball = spells2024.find(s => s.name === 'Fireball');
 const diskSlow = spells2024.find(s => s.name === 'Slow');
 const diskCounterspell = spells2024.find(s => s.name === 'Counterspell');
+const diskClairvoyance = spells2024.find(s => s.name === 'Clairvoyance');
 const fb5e = spells5e.find(s => s.name === 'Fireball');
 if (!diskFireball || diskFireball.level !== 3 || !diskSlow || diskSlow.level !== 3 ||
   !diskCounterspell || diskCounterspell.level !== 3 || !fb5e || fb5e.level !== 3) {
   throw new Error('disk drift: spell name/level bytes changed (both rulesets)');
+}
+if (!diskClairvoyance || diskClairvoyance.level !== 3 || diskClairvoyance.school !== 'Divination') {
+  throw new Error('disk drift: Clairvoyance lv3 Divination row missing (2024) — cross-lane regression face');
 }
 const lv20Bank = cloneDeep(
   Object.fromEntries(Object.entries(lv20.spellcasting).filter(([k]) => /^spell_slots_level_\d+$/.test(k))));
@@ -280,5 +288,45 @@ describe('CLA-312 — Signature Spells upcast payment (2024 Wizard lv20)', () =>
     expect(r.metaCtx).toStrictEqual({ oldConcentrationSpell: null, shouldSetConcentration: false, freeCastUsed: false, slotConsumed: false }); // SP-005 carries the refusal truth
     expect(r.modifiedSpell.level).toBe(5);                       // modifiedSpell still upcast — abort is caller-side via metaCtx
     expect(spell.level).toBe(3);
+  });
+
+  // CLA-312 CROSS-LANE regression (fixpass#72 facet b): a free UPCAST of a Signature-selected
+  // spell must NOT burn the once-per-rest lv3 entitlement. Reachability: the Divination Savant
+  // authorize branch is level-UNGATED (facet a — its disk law is ABSENT: both Savant rows are
+  // spellbook-copy features, report-only), so a spell sitting in BOTH _Divination_Savant_selection
+  // and SignatureSpells_selection rides free at any level; PRE-fix consumeFreeCast passed the BASE
+  // level (3) down, so consumeSpecialFreeCastFlags stamped SignatureSpells_<Spell>_used for a lv5
+  // cast that is not "in this way" per the disk law. POST-fix the stamp evaluates the EFFECTIVE
+  // level, so only the Savant entitlement is consumed and the lv3 Signature grant survives.
+  // Clairvoyance = lv3 Divination — legitimately in BOTH lanes (Savant level-up addition + the
+  // lv20 "two level 3 spells" Signature choice). The Savant AUTHORIZE itself stays ceded to
+  // isFreeCastAuthorized.test.js gate #3; this row pins the SIGNATURE stamp side only.
+  it('free lv5 upcast of a Signature-selected spell rides the Savant lane and leaves the lv3 Signature latch unburned', async () => {
+    const stats = makeStats();
+    const store = liveRuntime({
+      SignatureSpells_selection: [diskClairvoyance.name, diskSlow.name],
+      _Divination_Savant_selection: [diskClairvoyance.name],
+    });
+
+    const freeCastAuthorized = gate('Clairvoyance', 5, stats);   // caller gateLevel at the CAST level
+    expect(freeCastAuthorized).toBe(true);                        // Savant branch authorizes the lv5 upcast (level-ungated)
+
+    const r = await prepareSpellCast({ ...diskClairvoyance }, {}, {
+      playerName: CASTER, playerStats: stats, campaignName: CAMPAIGN,
+      isUpcast: true, upcastLevel: 5, freeCastAuthorized,
+    });
+
+    expect(r.freeCastUsed).toBe(true);                            // free via the Savant lane
+    expect(r.slotConsumed).toBe(false);                           // no slot expended
+    // The lv3 Signature entitlement SURVIVES a free upcast (CLA-312 fix — the core assertion):
+    expect(store['SignatureSpells_Clairvoyance_used'] ?? null).toBe(null);
+    // exact latch-write census: ONLY the Savant stamp — no Signature stamp, no slot write
+    expect(setRuntimeValue.mock.calls).toStrictEqual([
+      [CASTER, '_Divination_Savant_Clairvoyance_used', true, CAMPAIGN],
+    ]);
+    expect(store['_Divination_Savant_Clairvoyance_used']).toBe(true); // the cast rode the Savant grant
+    expect(gate('Clairvoyance', 3, stats)).toBe(true);            // the lv3 Signature grant is still fresh afterwards
+    expect(r.modifiedSpell.level).toBe(5);
+    expect(r.modifiedSpell.baseLevel).toBe(3);
   });
 });

@@ -198,8 +198,10 @@ describe('EncounterBuilder - handleLoadEncounter', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
-    // Silence the expected console.error on the rejection case (it is asserted
-    // behaviorally via unchanged state below).
+    // Noise insurance: the load leg converged onto single-layer logging
+    // (c5d784d1f — the service owns the one console.error, pinned in
+    // encountersService.test.js), so the rejection case below logs NO app
+    // line; the builder-silence census lives in toast.test.jsx.
     vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 

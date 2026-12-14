@@ -13,6 +13,16 @@ function getSpellClassList(spell) {
   return (spell.classes || []).map(c => c.charAt(0).toUpperCase() + c.slice(1));
 }
 
+// Spell-level option label with a proper English ordinal: 1st/2nd/3rd, 4th–9th
+// (fixpass#38 idiom, local to this modal: WizardStepSpells' sibling helper takes
+// 'levelN' keys and appends " level:", and that file imports this one — no cycle).
+// Magic Initiate only reaches level 1, but the chain stays complete for 1–9.
+function spellLevelLabel(level) {
+  const n = Number(level);
+  const ordinal = n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th';
+  return `${n}${ordinal}`;
+}
+
 function MagicInitiateModal({ formData, allSpells, onArrayFieldChange, onClose }) {
   const existingInstances = formData.magicInitiateInstances;
   const [instances, setInstances] = useState(() => {
@@ -191,7 +201,7 @@ function MagicInitiateModal({ formData, allSpells, onArrayFieldChange, onClose }
           <option value="">Select a spell...</option>
           {options.map(spell => (
             <option key={spell.name} value={spell.name}>
-              {spell.name} ({spell.level === 0 ? 'Cantrip' : spell.level + 'rd'})
+              {spell.name} ({spell.level === 0 ? 'Cantrip' : spellLevelLabel(spell.level)})
             </option>
           ))}
         </select>

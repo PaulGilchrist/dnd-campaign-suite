@@ -11,9 +11,11 @@
  *  - The ability-advice TABLE (priority order, owner rulings) is pinned in
  *    src/config/abilityAdvice.test.js; here only the table → score mapping
  *    and the draft's legality through the wizard gates are.
- *  - The 5e SUBRACE racial-increase path is deliberately NOT pinned: this
- *    service and src/config/utils.js both double-count race+subrace bonuses
- *    (reported 2026-12-13, unfixed). Only the race-only Human path is.
+ *  - The 5e SUBRACE racial-increase path IS pinned (fixed 2026-12-14): this
+ *    service and src/config/utils.js used to double-count race+subrace
+ *    bonuses (reported 2026-12-13 — every subrace draft got doubled ASI);
+ *    both now make the ONE merged computeRaceBuffs call the raceBuffService
+ *    merge contract defines. The 2024 lane never read race bonuses at all.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { generateQuickBuildDraft, deriveQuickBackground } from './quickBuildService.js';
@@ -145,12 +147,35 @@ describe('quickBuildService', () => {
       }
     );
 
-    // Race-only path: the 5e SUBRACE path is deliberately not pinned here —
-    // the service and src/config/utils.js both double-count race+subrace
-    // bonuses (reported 2026-12-13, unfixed); see the file header.
     it('5e: folds the race ability bonuses into racialIncrease (Human: +1 everywhere)', async () => {
       const draft = await generateQuickBuildDraft(seedForm({ ruleset: '5e', className: 'Wizard' }));
       draft.abilities.forEach(a => expect(a.racialIncrease, a.name).toBe(1));
+    });
+
+    // The withheld subrace wiring pin (fixed 2026-12-14; was deliberately
+    // unpinned per the doubled-ASI defect — see the file header). ONE merged
+    // computeRaceBuffs call: Elf (DEX+2) + High Elf subrace (INT+1) must land
+    // exactly DEX+2/INT+1 — never the old doubled {Dexterity: 4, Intelligence: 2}.
+    it('5e: a subrace draft folds race+subrace through ONE merged call (Elf/High Elf: DEX+2, INT+1)', async () => {
+      const draft = await generateQuickBuildDraft(
+        seedForm({ ruleset: '5e', race: 'Elf', subrace: 'High Elf', className: 'Wizard' })
+      );
+      expect(Object.fromEntries(draft.abilities.map(a => [a.name, a.racialIncrease]))).toEqual({
+        Strength: 0, Dexterity: 2, Constitution: 0, Intelligence: 1, Wisdom: 0, Charisma: 0,
+      });
+      // The honest totals still pass the wizard cap gate — the inflated
+      // double-pass face of false cap rejections is gone.
+      const { racesData, feats } = dataFor('5e');
+      expect(await validateAbilityTotals(draft, { allFeats: feats, racesData, ruleset: '5e' })).toEqual({});
+    });
+
+    // The 2024 lane never read race ability bonuses (the ASI lane is 5e-only):
+    // a 2024 subrace draft keeps racialIncrease at zero, unchanged by the fix.
+    it('2024: a subrace draft gets no racial increases (the 5e-only gate)', async () => {
+      const draft = await generateQuickBuildDraft(
+        seedForm({ ruleset: '2024', race: 'Elf', subrace: 'High Elf', className: 'Wizard' })
+      );
+      draft.abilities.forEach(a => expect(a.racialIncrease, a.name).toBe(0));
     });
   });
 

@@ -8,12 +8,32 @@ import { getChosenRuntimeValue } from '../../../services/automation/common/choic
 // CLA-120: cast-resolution (execution/index.js computeEmpoweredEvocation) is the
 // single owner of the INT fold — ctx.attack.damage may already carry the labeled
 // term via a pre-baked autoDamageFormula; never re-append (CLA-279 shape).
-function applyEmpoweredEvocation(formula, ctx, ps) {
+// fix#1468(a) guard mirror (#68 census 2026-12-14): missing passives DEGRADE loud,
+// never die — pre-fix the unguarded selector throw (postCastRiderService.js:243-246)
+// killed the whole spellContext step (every direct-spell damage roll) for a caster
+// whose automation.passives is absent (the #68 live-captured face). Zero-term
+// degrade: the adder is forfeited, the formula passes through untouched. The
+// canonical resolver (damageCalculation.js:51) is not exported, so this mirrors the
+// #68 guard shape locally per the census directive.
+function resolveEmpoweredEvocationIntMod(ps) {
+  const passives = ps.automation?.passives;
+  if (passives == null) {
+    console.error('[directSpellDamageSteps] empoweredEvocationPassives: playerStats.automation.passives is missing');
+    return 0;
+  }
   const hasEmpoweredEvoc = getEmpoweredEvocationFeatures(ps).length > 0;
-  const empEvocIntMod = hasEmpoweredEvoc ? getEmpoweredEvocationIntModifier(ps) : 0;
+  return hasEmpoweredEvoc ? getEmpoweredEvocationIntModifier(ps) : 0;
+}
+
+function applyEmpoweredEvocation(formula, ctx, ps) {
+  const empEvocIntMod = resolveEmpoweredEvocationIntMod(ps);
   const spellSchool = (ctx.autoDamageSchool || '').toLowerCase();
-  if (hasEmpoweredEvoc && spellSchool === 'evocation' && empEvocIntMod > 0 && !formula.includes('[Empowered Evocation]')) {
-    return `${formula} + ${empEvocIntMod} [Empowered Evocation]`;
+  // fix#1468(a) signed-fold law: `!== 0`, never `> 0` — a negative INT mod folds
+  // ' - N' (diceRoller.js:87 parses [+-]\d+ modifier segments only; '+-N' never
+  // rolls — #67 SaveAttackAoeModal lesson). The no-feature face returns 0 from the
+  // resolver, so the old hasEmpoweredEvoc conjunct folds into the scalar.
+  if (spellSchool === 'evocation' && empEvocIntMod !== 0 && !formula.includes('[Empowered Evocation]')) {
+    return `${formula} ${empEvocIntMod > 0 ? '+' : '-'} ${Math.abs(empEvocIntMod)} [Empowered Evocation]`;
   }
   return formula;
 }

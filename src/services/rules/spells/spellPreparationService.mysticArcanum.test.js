@@ -63,6 +63,7 @@ vi.mock('./metamagicRules.js', () => ({
 
 import { isFreeCastAuthorized, incrementFreeCastResource, prepareSpellCast } from './spellPreparationService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
+import { addEntry } from '../../../services/ui/logService.js';
 
 // ---------------------------------------------------------------------------
 // Fixture integrity (#1509-1514): every numeric byte re-verified vs disk here.
@@ -163,7 +164,7 @@ describe('CLA-231 — Mystic Arcanum per-level counter key select (authorize / c
     });
   });
 
-  describe('prepareSpellCast — consume census (exactly one arcanum write, or none)', () => {
+  describe('prepareSpellCast — consume census (exactly one arcanum write, or none; one log row on the drain, none on refuse/pay)', () => {
     // fix#341(a) (#337S ':1056' row): payment authority is the INTERSECTION — caller
     // flag AND live list (arcanumFreeCast :351-357, a FREE_CAST_CHECKS member at :508).
     // List-backed rows sail (freeCastUsed true) but now read their own-level key
@@ -212,6 +213,24 @@ describe('CLA-231 — Mystic Arcanum per-level counter key select (authorize / c
       expect(arcanumReads()).toEqual(expectedReads);
       const refuted = errSpy.mock.calls.filter(c => String(c[0]).includes('freeCastAuthorized flag REFUTED'));
       expect(refuted.length).toBe(expectedRefused); // exact-of-refused, never silent (spy restored by afterEach)
+      // every-automation-must-log (#73 idiom): the arcanum decrement logs exactly
+      // ONE ability_use row when the counter drains (disk name 'Mystic Arcanum',
+      // note carries the 2024 disk law verbatim); the refused/paid faces log
+      // NOTHING. The stamp write PRECEDES the log (ledger-order idiom).
+      if (expectedFree) {
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+          type: 'ability_use',
+          characterName: PLAYER,
+          abilityName: 'Mystic Arcanum',
+          spellName,
+          note: `Mystic Arcanum free cast of ${spellName} at level ${level} — no spell slot consumed. You must finish a Long Rest before you can cast it in this way again.`,
+          timestamp: expect.any(Number),
+        });
+        expect(setRuntimeValue.mock.invocationCallOrder[0]).toBeLessThan(addEntry.mock.invocationCallOrder[0]);
+      } else {
+        expect(addEntry).not.toHaveBeenCalled();
+      }
       // purity / input immutability (#1511/T4): inputs byte-identical after the cast
       expect(spell).toEqual(makeSpell(spellName, level));
       expect(stats).toEqual(makeWarlockStats());

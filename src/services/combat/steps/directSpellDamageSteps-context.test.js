@@ -1,8 +1,10 @@
-// @maintained-by-ai 2026-10-19
+// @maintained-by-ai 2026-12-14
 // Generic spellContext lane — directSpellDamageSteps.js steps[1] (direct-spell path):
 // base-formula selection + the three adders this step folds (Empowered Evocation,
 // Blessed Strikes, Elemental Affinity). spellContext only BUILDS formulas; it must
 // never roll, log, or write runtime state — every such callee throws a sentinel here.
+// fix#1468(a) faces added 2026-12-14 (#67/#68 census follow-on): the EE signed fold
+// (' - N' row) and the #68 guard mirror (absent passives degrade loud).
 //
 // directSpellDamageSteps family split (same module, other seams):
 //   directSpellDamageSteps-cla120-empowered-evocation.test.js  pre-baked '[EE]' dedupe guard (CLA-120) — owned there
@@ -130,6 +132,10 @@ describe('spellContext', () => {
       // PASS control (cited :142-152): unmarked '8d6' + live INT 3 evocation -> exact append.
       ['appends INT mod for Evocation school', 'Evocation', EE_FEATURE, 3, '8d6 + 3 [Empowered Evocation]'],
       ['school match is case-insensitive', 'evocation', EE_FEATURE, 2, '8d6 + 2 [Empowered Evocation]'],
+      // fix#1468(a) signed-fold law: negatives fold ' - N' — the old `> 0` gate
+      // silently buffed weak-caster damage. ' - N' rendering is load-bearing:
+      // diceRoller.js:87 parses [+-]\d+ modifier segments only ('+-2' never rolls).
+      ['negative INT modifier folds SIGNED (fix#1468(a))', 'Evocation', EE_FEATURE, -2, '8d6 - 2 [Empowered Evocation]'],
       // Falsifiers — every other precondition stays live, so only the named guard can flip the byte (#948).
       ['Necromancy school gate stays zero (cited :166-176)', 'Necromancy', EE_FEATURE, 3, '8d6'],
       ['INT mod of 0 is not appended', 'Evocation', EE_FEATURE, 0, '8d6'],
@@ -142,6 +148,33 @@ describe('spellContext', () => {
         autoDamageSchool: school,
       }));
       expect(result).toEqual({ data: { formula: expected } });
+    });
+
+    // fix#1468(a) guard mirror (#68 census 2026-12-14): missing passives DEGRADE
+    // loud, never die — pre-fix the unguarded selector throw (postCastRiderService.js:243-246)
+    // killed the whole spellContext step (every direct-spell damage roll) for a
+    // caster whose automation.passives is absent. The byte-faithful selector mock
+    // below (throw branch included) makes the pre-fix crash observable; the local
+    // resolver guard fires BEFORE the selector is reached.
+    it('fix#1468(a) guard (#68 mirror): absent passives degrades loud — selector never reached, formula passes through', async () => {
+      vi.mocked(getEmpoweredEvocationFeatures).mockImplementation((playerStats) => {
+        const rawPassives = playerStats.automation?.passives;
+        if (rawPassives == null) throw new Error('Expected array, got ' + rawPassives);
+        return rawPassives.filter((p) => p.type === 'empowered_evocation');
+      });
+      const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await steps[1].handler(makeCtx({
+        attack: { damage: '8d6' },
+        autoDamageSchool: 'Evocation',
+        playerStats: { name: 'PlainCaster', abilities: [] }, // automation absent — the #68 face
+      }));
+
+      // Zero-term degrade: the adder is forfeited, the formula passes through untouched.
+      expect(result).toEqual({ data: { formula: '8d6' } });
+      expect(getEmpoweredEvocationFeatures).not.toHaveBeenCalled();
+      expect(errorSpy).toHaveBeenCalledWith('[directSpellDamageSteps] empoweredEvocationPassives: playerStats.automation.passives is missing');
+      errorSpy.mockRestore();
     });
   });
 

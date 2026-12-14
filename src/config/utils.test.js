@@ -6,8 +6,8 @@
 //   thin JSON-fetch/cache wrappers. These tests pin the rules → verdict contract,
 //   including the documented fallbacks when the loaded rules are partial.
 // - raceBuffService.computeRaceBuffs is mocked to pin HOW validateAbilityTotals
-//   consumes racial increases (race+subrace accumulation, ruleset gating). Its own
-//   computation lives in the raceBuffService suite.
+//   consumes racial increases (ONE merged race+subrace call, ruleset gating).
+//   Its own computation lives in the raceBuffService suite.
 // - Duplicate-name gating is covered by utils.duplicate-name.test.js, the step-8
 //   feat cap by utils.feat-cap.test.js, and the step-10 skill cap by
 //   utils.skill-cap.test.js — deliberately NOT re-tested here.
@@ -356,16 +356,24 @@ describe('character-creation/utils', () => {
         .resolves.toEqual({ ability_0_totalScore: 'Wisdom total 21 exceeds the maximum of 20' }); // 18 + 3 = 21 > 20
     });
 
-    it('stacks subrace increases on top of race increases', async () => {
+    it('folds a subrace draft through ONE merged race+subrace call (never a second subrace-only pass)', async () => {
       const elf = { name: 'Elf', subrace: { name: 'High Elf' } };
-      computeRaceBuffs
-        .mockReturnValueOnce({ abilityScoreIncreases: [{ name: 'Wisdom', amount: 2 }] })
-        .mockReturnValueOnce({ abilityScoreIncreases: [{ name: 'Wisdom', amount: 1 }] });
+      const elfRow = { name: 'Elf', subraces: [{ name: 'High Elf' }] };
+      // The single merged call returns race+subrace ALREADY combined
+      // (raceBuffService's merge contract sums shared abilities); utils must
+      // add it exactly once. A second subrace-only pass would re-add the same
+      // return and flag "total 24" instead — the old doubled-ASI face.
+      computeRaceBuffs.mockReturnValue({ abilityScoreIncreases: [{ name: 'Wisdom', amount: 3 }] });
       await expect(utils.validateAbilityTotals({ level: 4, rules: '5e', race: elf, abilities: [wisdom18] }, {
-        racesData: [{ name: 'Elf', subraces: [{ name: 'High Elf' }] }],
+        racesData: [elfRow],
         ruleset: '5e',
-      })).resolves.toEqual({ ability_0_totalScore: 'Wisdom total 21 exceeds the maximum of 20' }); // 18 + 2 + 1 = 21
-      expect(computeRaceBuffs).toHaveBeenCalledTimes(2);
+      })).resolves.toEqual({ ability_0_totalScore: 'Wisdom total 21 exceeds the maximum of 20' }); // 18 + 3 = 21
+      expect(computeRaceBuffs).toHaveBeenCalledTimes(1);
+      expect(computeRaceBuffs).toHaveBeenCalledWith(
+        elfRow,
+        { race: { name: 'Elf', subrace: { name: 'High Elf' } }, rules: '5e' },
+        '5e'
+      );
     });
 
     it('ignores racial bonuses for 2024, unknown races, and no race selected — never consulting the races service', async () => {

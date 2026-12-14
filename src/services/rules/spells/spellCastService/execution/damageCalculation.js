@@ -49,6 +49,24 @@ function computeRange(spell, metaCtx, attackerPos, targetPos, featEffects) {
 // (postCastRiderService.js:217-220) already returns intAbility?.bonus verbatim —
 // modifiers are signed everywhere else in the house.
 function resolveEmpoweredEvocationIntMod(playerStats, spell) {
+    // fix#126-boundary (#1495 family, overchannel sibling mirror below): missing
+    // passives DEGRADE loud, never die. Pre-fix the unguarded selector call threw —
+    // BOTH production faces of computeEmpoweredEvocation (the AoE save lane
+    // savePath.js:170 resolveAoeEmpoweredEvocationMod, EVERY damageful AoE cast,
+    // and the single-target bake execution/index.js:1028) let the rejection kill
+    // executeSpellCast WHOLE: paid slot plus every post-cast rider. Law (fix#119/
+    // fix#126 mirror, stated at the sibling guard): a failing NON-CRITICAL
+    // resolution costs its own bonus, never the spell — the EE adder is forfeited
+    // (return 0: the bake gate and savePath.js:156's carrier gate both read
+    // `!== 0`, the formula passes through untouched) and the selector is NEVER
+    // reached, so a never-earned passive is never read. Guard bytes `== null`
+    // mirror the sibling's parity; non-array passives stays a loud selector
+    // TypeError — #1360 family contract violation.
+    const passives = playerStats.automation?.passives;
+    if (passives == null) {
+        console.error('[spellCast] empoweredEvocationPassives: playerStats.automation.passives is missing');
+        return 0;
+    }
     const hasEmpoweredEvoc = getEmpoweredEvocationFeatures(playerStats).length > 0;
     const empEvocIntMod = hasEmpoweredEvoc ? getEmpoweredEvocationIntModifier(playerStats) : 0;
     const spellSchool = (spell.school || '').toLowerCase();

@@ -6,8 +6,9 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { getCombatSummary } from '../../../encounters/combatData.js';
 import { getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
+import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
-import { resolveSpellDamageAtLevel, isAutoHitSpell, deriveMagicMissileDarts } from '../../../rules/core/spellDamageUtils.js';
+import { resolveSpellDamageAtLevel, isAutoHitSpell, deriveMagicMissileDarts, resolveHealExpression } from '../../../rules/core/spellDamageUtils.js';
 import { createSaveListener } from '../../common/savePrompt.js';
 import { endInvisibilityOnHostileAction } from '../../../rules/features/invisibilityService.js';
 import { DEBUG_FORCE_CRIT } from '../../../ui/utils.js';
@@ -48,13 +49,16 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     });
     if (!eligibleSpells.length) {
         // W13=G12c promotion (G11-a list): press-path refusal was popup-only.
+        // Popup wording derives from the same maxLevel as the refusal row's
+        // reason string (bug-ledger: it used to hardcode '1-2' regardless of
+        // the configured maxSpellLevel).
         logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_eligible_spells', why: `no Wizard spells of level 1-${maxLevel} available.` });
         return {
             type: 'popup',
             payload: {
                 type: 'automation_info',
                 name: action.name,
-                description: 'No Wizard spells of level 1-2 available.',
+                description: `No Wizard spells of level 1-${maxLevel} available.`,
             },
         };
     }
@@ -285,6 +289,74 @@ async function resolveWarMagicSpellDamage({ action, spell, selectedSpellName, pl
     return { spellDamage: finalDamage, spellFormula, spellRolls };
 }
 
+// Fleet heal MOD law (massHealUtils.js getSpellCastingMod :10-:22 twin): the
+// named casting-ability row wins, else the stamped spellAbilities.modifier.
+function resolveWarMagicSpellcastingMod(playerStats, spell) {
+    const spellCastingAbility = spell.spellCastingAbility || playerStats.spellAbilities?.spellCastingAbility;
+    if (spellCastingAbility && playerStats.abilities) {
+        const ability = playerStats.abilities.find(a => a.name === spellCastingAbility);
+        if (ability) return ability.bonus;
+    }
+    return playerStats.spellAbilities?.modifier || 0;
+}
+
+// Heal resolution for heal_at_slot_level spells (handoff #5, run2#3335):
+// the War Magic law on BOTH disks makes every level 1-2 action-casting
+// Wizard spell eligible — classes.json:6351 "When you use your action to
+// cast a spell, you can make one weapon attack…" / 2024/classes.json:5515
+// "Replace two attacks with level 1 or 2 Wizard spells (casting time:
+// action)" — the rider never required spell damage, so a heal spell paid
+// through confirmWarMagicSpell must HEAL, not pay-then-skip. The slot pays
+// at the spell's own level (no upcast selection exists in this lane), so the
+// heal ladder reads at that level (spellDamageUtils resolveHealExpression:
+// base key = cast level, MOD substituted). The roll rides the canonical
+// applyHealingToTarget chokepoint (dead-target / no_healing seam + max-HP
+// clamp + Infernal Wound close), then one hp_change row. An unresolvable
+// expression on a heal row is an authored data hole: LOUD skip — the slot is
+// already spent, so the refusal row says so (the execution-lane fix#126
+// post-payment idiom; logFeatureRefusal's "Nothing spent." wording would be
+// a lie here).
+async function resolveWarMagicSpellHealing({ action, spell, selectedSpellName, playerName, playerStats, campaignName, cs, targetName }) {
+    const spellCastingMod = resolveWarMagicSpellcastingMod(playerStats, spell);
+    const expression = resolveHealExpression(spell, spell.level, spellCastingMod);
+    if (!expression) {
+        console.error(`[warMagicSpellHandler] Spell "${selectedSpellName}" carries heal_at_slot_level but resolves no heal expression at level ${spell.level} — slot expended, no healing applied.`);
+        addEntry(campaignName, {
+            type: 'automation',
+            automationType: 'war_magic_refused',
+            reason: 'unresolved_heal_expression',
+            characterName: playerName,
+            abilityName: action.name,
+            spellName: selectedSpellName,
+            targetName,
+            description: `${action.name} refused: ${selectedSpellName} resolved no heal expression at level ${spell.level} — spell slot expended. No healing.`,
+            timestamp: Date.now(),
+        }).catch((e) => { console.error('[warMagicSpellHandler:heal-refusal-log-error]', e); });
+        return { healAmount: 0 };
+    }
+
+    const result = rollExpression(expression);
+    const healResult = applyHealingToTarget(cs, targetName, result?.total || 0, campaignName);
+    if (!healResult) {
+        console.error(`[warMagicSpellHandler] applyHealingToTarget resolved no result for ${targetName} — ${selectedSpellName} heal not applied (no target row in the combat summary).`);
+        return { healAmount: 0 };
+    }
+    const actualHeal = healResult.actualHeal ?? 0;
+    addEntry(campaignName, {
+        type: 'hp_change',
+        targetName,
+        delta: actualHeal,
+        currentHp: healResult.newHp,
+        maxHp: healResult.maxHp,
+        isHealing: true,
+        sourceName: playerName,
+        note: selectedSpellName,
+        formula: expression,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[warMagicSpellHandler:heal-log-error]', e); });
+    return { healAmount: actualHeal };
+}
+
 async function resolveWarMagicDamageRoll({ action, spell, selectedSpellName, playerName, playerStats, campaignName, cs, targetName }) {
     const isShieldActive = (getRuntimeValue(targetName, 'activeBuffs', campaignName) || [])
         .some(b => b.effect === 'shield');
@@ -343,10 +415,12 @@ function resolveWarMagicTargetName(cs, playerName) {
     return getTargetFromAttacker(cs, playerName)?.name || null;
 }
 
-function buildWarMagicPopupDescription({ action, selectedSpellName, spell, targetName, spellDamage, spellDamageType, weaponLine }) {
+function buildWarMagicPopupDescription({ action, selectedSpellName, spell, targetName, spellDamage, spellDamageType, healAmount, weaponLine }) {
     const spellPart = spellDamage > 0
         ? ` Spell dealt <b>${spellDamage}</b> ${spellDamageType} damage.`
-        : (spell.damage ? ' Spell dealt no damage.' : '');
+        : healAmount != null
+            ? (healAmount > 0 ? ` Spell healed <b>${healAmount}</b> hit points.` : ' Spell healed no hit points.')
+            : (spell.damage ? ' Spell dealt no damage.' : '');
     return `<b>${action.name}</b>: Cast <b>${selectedSpellName}</b> (level ${spell.level} spell slot expended) at <b>${targetName}</b>.` +
         spellPart +
         `<br/>Weapon attack: ${weaponLine}`;
@@ -424,13 +498,22 @@ export async function confirmWarMagicSpell(action, playerStats, campaignName, se
         description: `${action.name}: Expended a level ${spell.level} spell slot to cast "${selectedSpellName}" at ${targetName}.`,
     }).catch((e) => { console.error('[warMagicSpellHandler:slot-log-error]', e); });
 
-    // Resolve spell damage against the card target.
+    // Resolve the spell against the card target: damage lanes roll/save/
+    // attack; a heal spell (heal_at_slot_level — every level 1-2 action-
+    // casting Wizard spell is eligible per both disks' War Magic law, so the
+    // rider never required spell damage) HEALS through the canonical
+    // chokepoint. A damage-less utility spell (no damage, no heal row)
+    // resolves nothing — slot paid, rider fires.
     const spellDamageType = spell.damage?.damage_type || 'Force';
     let spellDamage = 0;
+    let healAmount = null;
 
     if (spell.damage) {
         const resolved = await resolveWarMagicSpellDamage({ action, spell, selectedSpellName, playerName, playerStats, campaignName, cs, targetName });
         spellDamage = resolved.spellDamage;
+    } else if (spell.heal_at_slot_level) {
+        const resolved = await resolveWarMagicSpellHealing({ action, spell, selectedSpellName, playerName, playerStats, campaignName, cs, targetName });
+        healAmount = resolved.healAmount;
     }
 
     // Grant and roll one weapon attack against the same target.
@@ -439,7 +522,7 @@ export async function confirmWarMagicSpell(action, playerStats, campaignName, se
 
     const weaponLine = buildWeaponLine(weapon);
 
-    const popupDescription = buildWarMagicPopupDescription({ action, selectedSpellName, spell, targetName, spellDamage, spellDamageType, weaponLine });
+    const popupDescription = buildWarMagicPopupDescription({ action, selectedSpellName, spell, targetName, spellDamage, spellDamageType, healAmount, weaponLine });
 
     return {
         type: 'popup',

@@ -411,13 +411,46 @@ describe('classRules (5e)', () => {
   });
 
   describe('getMonkFeatures', () => {
-    // FLAG (source-bug candidate, reported 2026-12-13 — do not "fix" in tests):
-    // hardcoded constants ignore the disk monk rows (classes.json: L1
-    // martial_arts {dice_count:1, dice_value:4}; L11 {1,8}, ki_points 11,
-    // unarmored_movement 20). Pinned as-is; the source fix belongs at its turn.
-    it('returns hardcoded 5e values', () => {
-      expect(classRules.getMonkFeatures()).toEqual({
-        martialArtsDie: 4,
+    // Live lane: FEATURE_GETTERS dispatch (classFeatures.js:12) →
+    // CharClassFeatures.jsx renders the die/focus/movement lines.
+    // Fixed 2026-12-14 (run2#3498): the getter previously hardcoded
+    // {martialArtsDie: 4, ...} ignoring the disk — an L11 Monk rendered
+    // "Martial Arts Die: d4" where the disk row says d8. Disk Monk rows
+    // verbatim (public/data/classes.json class_specific): martial_arts
+    // {dice_count: 1, dice_value} ladder d4 L1-4 / d6 L5-10 / d8 L11-16 /
+    // d10 L17-20; ki_points; unarmored_movement bands 0/10/15/20/25/30.
+    // The it.each rows pin every ladder seam (die steps 5/11/17, movement
+    // steps 2/6/10/14/18); L11 is the named regression face.
+    const monkStats = (level) => ({
+      class: { name: 'Monk', class_levels: diskLevels('Monk') },
+      level,
+    });
+
+    it.each([
+      [1, { martialArtsDie: 4, unarmoredMovementIncrease: 0, maxFocusPoints: 0 }],
+      [2, { martialArtsDie: 4, unarmoredMovementIncrease: 10, maxFocusPoints: 2 }],
+      [5, { martialArtsDie: 6, unarmoredMovementIncrease: 10, maxFocusPoints: 5 }], // first die step
+      [6, { martialArtsDie: 6, unarmoredMovementIncrease: 15, maxFocusPoints: 6 }], // first movement step
+      [10, { martialArtsDie: 6, unarmoredMovementIncrease: 20, maxFocusPoints: 10 }],
+      [11, { martialArtsDie: 8, unarmoredMovementIncrease: 20, maxFocusPoints: 11 }], // run2#3498 face
+      [14, { martialArtsDie: 8, unarmoredMovementIncrease: 25, maxFocusPoints: 14 }],
+      [17, { martialArtsDie: 10, unarmoredMovementIncrease: 25, maxFocusPoints: 17 }], // final die step
+      [18, { martialArtsDie: 10, unarmoredMovementIncrease: 30, maxFocusPoints: 18 }],
+      [20, { martialArtsDie: 10, unarmoredMovementIncrease: 30, maxFocusPoints: 20 }],
+    ])('reads disk Monk row verbatim at level %i', (level, expected) => {
+      // wisdomBonus: no 5e disk key exists — honest 0 on every level
+      expect(classRules.getMonkFeatures(monkStats(level))).toEqual({ ...expected, wisdomBonus: 0 });
+    });
+
+    it('returns zero defaults when no disk row matches (honest empty, not a fabricated d4)', () => {
+      expect(classRules.getMonkFeatures({ class: { name: 'Monk' }, level: 5 })).toEqual({
+        martialArtsDie: 0,
+        unarmoredMovementIncrease: 0,
+        maxFocusPoints: 0,
+        wisdomBonus: 0,
+      });
+      expect(classRules.getMonkFeatures({})).toEqual({
+        martialArtsDie: 0,
         unarmoredMovementIncrease: 0,
         maxFocusPoints: 0,
         wisdomBonus: 0,

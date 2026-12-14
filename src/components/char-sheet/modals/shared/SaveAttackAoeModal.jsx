@@ -624,7 +624,7 @@ function resolveRadiantSoulDamageRoll({ playerStats, action, damage, campaignNam
     const radiantSoulPending = getRuntimeValue(playerStats.name, 'pendingRadiantSoulTarget', campaignName);
     const isRadiantSoulTarget = radiantSoulChaMod > 0 && radiantSoulPending === targetName;
     let targetDamageFormula = isRadiantSoulTarget ? `${resolvedDamage} + ${radiantSoulChaMod} [Radiant Soul]` : resolvedDamage;
-    const isEmpoweredEvocationTarget = empoweredEvocationIntMod > 0 && getRuntimeValue(playerStats.name, 'pendingEmpoweredEvocationTarget', campaignName) === targetName;
+    const isEmpoweredEvocationTarget = !!empoweredEvocationIntMod && getRuntimeValue(playerStats.name, 'pendingEmpoweredEvocationTarget', campaignName) === targetName;
     targetDamageFormula = foldEmpoweredEvocationOnce(targetDamageFormula, empoweredEvocationIntMod, isEmpoweredEvocationTarget);
     const damageRoll = overchannelActive ? rollExpressionMaximized(targetDamageFormula) : rollExpression(targetDamageFormula);
     return { resolvedDamage, radiantSoulFlagKey, isRadiantSoulTarget, isEmpoweredEvocationTarget, targetDamageFormula, damageRoll };
@@ -635,13 +635,13 @@ function resolveRadiantSoulDamageRoll({ playerStats, action, damage, campaignNam
 // target folds the adder; every other target's roll stays dice-only (per-cast
 // stamp pendingEmpoweredEvocationTarget, pendingRadiantSoulTarget CLA-279 shape).
 function foldEmpoweredEvocationOnce(formula, intMod, isStampedTarget) {
-    if (!(intMod > 0) || !isStampedTarget) return formula;
-    return `${formula} + ${intMod} [Empowered Evocation]`;
+    if (!intMod || !isStampedTarget) return formula; // fix#1468(a) signed fold: gate is NONZERO (falsy 0/absent stays byte-inert), NEVER `> 0`
+    return `${formula} ${intMod > 0 ? '+' : '-'} ${Math.abs(intMod)} [Empowered Evocation]`; // negatives render ' - N' — diceRoller parses [+-]\d+ segments only ('+-N' never rolls); appendBonusTerm twin (damageCalculation.js:68-77)
 }
 
 // CLA-120: stamp the first selected target at cast — only it folds the INT adder.
 function stampEmpoweredEvocationTarget({ playerStats, campaignName, selectedNames, combatSummary, empoweredEvocationIntMod }) {
-    if (!(empoweredEvocationIntMod > 0)) return null;
+    if (!empoweredEvocationIntMod) return null; // fix#1468(a): stamp on ANY nonzero adder — a negative INT folds ' - N' too; falsy stays byte-inert
     const stamped = selectedNames.find(n => combatSummary.creatures.some(c => c.name === n)) || null;
     setRuntimeValue(playerStats.name, 'pendingEmpoweredEvocationTarget', stamped, campaignName);
     return stamped;
@@ -1630,8 +1630,8 @@ function SaveAttackAoeModal({
     secondaryDamage,
     secondaryDamageType,
     radiantSoulChaMod = 0,
-    // CLA-120: Empowered Evocation — +INT folded onto ONE damage roll per cast
-    // (first selected target); byte-inert 0 default for every other picker row.
+    // CLA-120: Empowered Evocation — signed INT (fix#1468(a)) folded onto ONE damage roll per cast
+    // (first selected target); byte-inert absent/0 for every other picker row.
     empoweredEvocationIntMod,
     saveType,
     saveDc,

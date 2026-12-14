@@ -17,7 +17,13 @@ export function buildStarryFormLuminousArrow(playerStats, activeBuffs) {
     const isTwinkled = level >= 10;
     const damageDice = isTwinkled ? '2d8' : '1d8';
     const spellAttackMod = playerStats.spellAbilities?.toHit || 0;
-    const damageFormula = `${damageDice}+${wisMod}`;
+    // Sign-fold (precedent shape: summonSpiritHandler.normalizeSigns, which is
+    // file-local there — mirrored in-file, extraction candidate reported):
+    // diceRoller's parseExpression tail ((?:[+-]\d+)+)? rejects the "+-"
+    // collision (node-verified: "2d8-1" parses, "2d8+-1" → null), so a
+    // debuffed Wisdom modifier must render as "2d8-1" or the Luminous Arrow
+    // damage chip is unrollable.
+    const damageFormula = `${damageDice}${wisMod < 0 ? '-' : '+'}${Math.abs(wisMod)}`;
     return {
         name: 'Starry Form: Luminous Arrow',
         attackType: 'spell',

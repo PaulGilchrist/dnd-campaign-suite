@@ -6,13 +6,15 @@
 
 import { loadClassData, loadRaceData, loadBackgroundData, loadFeatData, loadSpells } from '../../ui/dataLoader.js';
 
-// #1530: canonical spell-catalog index (one Map per ruleset version, lazily built once).
-// Prose-parser captures MUST match this catalog with a case-insensitive EXACT key
-// comparison (Map.get on the lowercased token — never substring: 'Armor' must not match
-// 'Mage Armor'). Matched tokens are canonicalized to the catalog's disk title; unmatched
-// tokens are dropped — benign prose quantifiers (see PROSE_QUANTIFIER_TOKENS) quietly via
-// console.debug, everything else loudly via console.error — and never enter a result
-// bucket / the allowed-spells set.
+// #1530: canonical spell-catalog index (one Map per ruleset version, lazily built once);
+// values are the disk spell entries, so captures canonicalize to the disk title AND read
+// the disk level (0 -> cantrips bucket, above -> spells bucket). BOTH prose-parser arms
+// (<em> and 'know/learn X cantrip') consult this one catalog. Prose-parser captures MUST
+// match it with a case-insensitive EXACT key comparison (Map.get on the lowercased token —
+// never substring: 'Armor' must not match 'Mage Armor'). Unmatched tokens are dropped —
+// benign prose quantifiers (see PROSE_QUANTIFIER_TOKENS) quietly via console.debug,
+// everything else loudly via console.error — and never enter a result bucket / the
+// allowed-spells set.
 const spellCatalogIndexCache = {};
 
 // Backlog 2026-11-06: the 'know/learn X cantrip' pattern also captures RAW quantity prose
@@ -30,8 +32,8 @@ async function getSpellCatalogIndex(version) {
     const spells = await loadSpells(version);
     const index = new Map();
     spells.forEach(spell => {
-      if (spell?.name) index.set(spell.name.toLowerCase(), spell.name);
-      if (spell?.index) index.set(spell.index.toLowerCase(), spell.name);
+      if (spell?.name) index.set(spell.name.toLowerCase(), spell);
+      if (spell?.index) index.set(spell.index.toLowerCase(), spell);
     });
     spellCatalogIndexCache[version] = index;
   }
@@ -83,37 +85,58 @@ async function extractRaceSpells(raceData, version = '5e') {
   return result;
 }
 
+// Case-insensitive EXACT catalog lookup for one captured token: a hit returns the disk
+// spell entry (canonical title + level); a miss drops on the channel that matches its kind
+// — stoplisted quantifiers (words that can never be spell names) -> console.debug, real
+// misses -> console.error (#1530 loud-drop contract). Shared by both prose arms.
+function lookupCatalogSpell(catalog, token, version) {
+  const spell = catalog.get(token.toLowerCase());
+  if (spell) return spell;
+  const dropMessage = `spellValidation: dropping non-spell token "${token}" captured from feature text (not in ${version} spell catalog)`;
+  if (PROSE_QUANTIFIER_TOKENS.has(token.toLowerCase())) {
+    console.debug(dropMessage);
+  } else {
+    console.error(dropMessage);
+  }
+  return null;
+}
+
 // One captured clause from the 'know/learn X cantrip' pattern: split on conjunctions/slashes,
 // case-fold EXACT-match each part against the spell catalog, and drop misses on the channel
-// that matches their kind (stoplisted quantifiers -> console.debug, real misses ->
-// console.error). Hoisted to keep the parser under the complexity cap (playbook §5).
+// that matches their kind. Hoisted to keep the parser under the complexity cap (playbook §5).
 function recordCantripCapture(catalog, captured, result, version) {
   for (const fragment of captured.split(/\s+and\s+|\s*\/\s*/)) {
     const token = fragment.trim();
     if (!token) continue;
-    const canonicalName = catalog.get(token.toLowerCase());
-    if (!canonicalName) {
-      const dropMessage = `spellValidation: dropping non-spell token "${token}" captured from feature text (not in ${version} spell catalog)`;
-      if (PROSE_QUANTIFIER_TOKENS.has(token.toLowerCase())) {
-        console.debug(dropMessage);
-      } else {
-        console.error(dropMessage);
-      }
-      continue;
-    }
-    if (!result.cantrips.includes(canonicalName) && !result.spells.includes(canonicalName)) {
-      result.cantrips.push(canonicalName);
+    const spell = lookupCatalogSpell(catalog, token, version);
+    if (!spell) continue;
+    if (!result.cantrips.includes(spell.name) && !result.spells.includes(spell.name)) {
+      result.cantrips.push(spell.name);
     }
   }
+}
+
+// One <em>-marked capture: the tags wrap a single author-marked spell name (no
+// conjunction/slash splitting — the markup delimits exactly one name). Catalog-validated
+// like the pattern arm; the disk entry's level picks the bucket (0 -> cantrips, above ->
+// spells) and the disk title is the stored name.
+function recordEmCapture(catalog, captured, result, version) {
+  const token = captured.trim();
+  if (!token) return;
+  const spell = lookupCatalogSpell(catalog, token, version);
+  if (!spell) return;
+  if (result.cantrips.includes(spell.name) || result.spells.includes(spell.name)) return;
+  (spell.level === 0 ? result.cantrips : result.spells).push(spell.name);
 }
 
 /**
  * Extracts spell names from a text description
  * This is a heuristic approach - looks for italicized spell names
- * #1530: pattern-arm captures are catalog-validated (case-fold EXACT match via
- * loadSpells), conjunction/slash fragments are split before matching, and junk
- * tokens are dropped (benign quantifiers console.debug'd, real misses
- * console.error'd) — never stored as pseudo-spells.
+ * #1530: BOTH prose arms are catalog-validated (case-fold EXACT match via loadSpells):
+ * the <em> arm buckets each capture by its disk level (0 -> cantrips) and the
+ * 'know/learn X cantrip' arm splits conjunction/slash fragments before matching. Junk
+ * tokens are dropped (benign quantifiers console.debug'd, real misses console.error'd)
+ * — never stored as pseudo-spells.
  * @param {string} description - The text description
  * @param {object} result - The result object to add spells to
  * @param {string} version - '5e' or '2024' (selects the spell catalog)
@@ -123,35 +146,17 @@ async function extractSpellsFromDescription(description, result, version = '5e')
   
   // Look for spell names in italics (HTML format)
   // Pattern: <em>Spell Name</em>
+  // Catalog-validated (#1530): every <em> capture matches the disk spell catalog
+  // case-insensitively EXACT — never a hardcoded name list — and is bucketed by its disk
+  // level (0 -> cantrips). Em-marked grants outside any hand-kept list extract or drop
+  // loud; they are never silently missed.
   const emPattern = /<em>([^<]+)<\/em>/gi;
   let match;
+  let catalog = null;
   
   while ((match = emPattern.exec(description)) !== null) {
-    const spellName = match[1].trim();
-    
-    // Check if this is likely a spell (not a race, class, or other game term)
-    // Common spell names that might appear in race descriptions
-    const knownCantrips = [
-      'Light', 'Prestidigitation', 'Druidcraft', 'Dancing Lights', 'Mending',
-      'Minor Illusion', 'Thaumaturgy', 'Blade Ward', 'Friends', 'Guidance',
-      'Illusory Script', 'Message', 'Resistance', 'Virtue', 'War Cry'
-    ];
-    
-    const knownSpells = [
-      'Speak with Animals', 'Detect Magic', 'Faerie Fire', 'Longstrider',
-      'Darkness', 'Misty Step', 'Pass Without Trace', 'Invisibility',
-      'Silent Image', 'Cursed Hunt', 'Ensnaring Strike'
-    ];
-    
-    if (knownCantrips.includes(spellName)) {
-      if (!result.cantrips.includes(spellName)) {
-        result.cantrips.push(spellName);
-      }
-    } else if (knownSpells.includes(spellName)) {
-      if (!result.spells.includes(spellName)) {
-        result.spells.push(spellName);
-      }
-    }
+    catalog = catalog || await getSpellCatalogIndex(version);
+    recordEmCapture(catalog, match[1], result, version);
   }
   
   // Also check for "you know the X cantrip" pattern — catalog-validated (#1530).
@@ -162,7 +167,6 @@ async function extractSpellsFromDescription(description, result, version = '5e')
   // 'another') drop at console.debug; any other miss is a real validation failure and stays
   // a console.error.
   const cantripPattern = /(?:know|learn)\s+(?:the\s+)?([\w\s/]+?)\s+cantrip/gi;
-  let catalog = null;
   while ((match = cantripPattern.exec(description)) !== null) {
     catalog = catalog || await getSpellCatalogIndex(version);
     recordCantripCapture(catalog, match[1], result, version);

@@ -358,7 +358,7 @@ describe('prepareSpellCast — Psionic payment refusals fall through to the slot
     expect(errSpy).toHaveBeenCalledTimes(0);
   });
 
-  it('PS + LIST-backed free (NR selection): free outranks SP — sorceryPoints never READ, slot never READ; the NR consume writes land (null + used true)', async () => {
+  it('PS + LIST-backed free (NR selection): free outranks SP — sorceryPoints never READ, slot never READ; the NR consume writes land (null + used true) and the grant logs its own row', async () => {
     const stats = casterStats(SORCERER, { rules: '2024', cls: 'Sorcerer', ability: 'Charisma', passives: [psionicSorceryPassive], max: { spell_slots_level_1: 2 } });
     seed(SORCERER, { sorceryPoints: 5, spell_slots_level_1: 2, naturalRecoveryFreeCast: ['Arms of Hadar'] });
 
@@ -375,7 +375,19 @@ describe('prepareSpellCast — Psionic payment refusals fall through to the slot
     ]);
     expect(getRuntimeValue.mock.calls.filter(c => c[1] === 'sorceryPoints')).toEqual([]);
     expect(getRuntimeValue.mock.calls.filter(c => /^spell_slots_level_/.test(String(c[1])))).toEqual([]);
-    expect(addEntry).toHaveBeenCalledTimes(0);
+    // every-automation-must-log: the NR grant nulls log their own ability_use row
+    // (disk name 'Natural Recovery', 2024 Druid major lv6 — note bytes verbatim);
+    // the stamp writes PRECEDE the log (#73 ledger-order idiom).
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+      type: 'ability_use',
+      characterName: SORCERER,
+      abilityName: 'Natural Recovery',
+      spellName: diskAoH24.name,
+      note: `Natural Recovery free cast of ${diskAoH24.name} — no spell slot consumed. You can cast one level 1+ prepared spell from Circle Spells without expending a spell slot, once per Long Rest.`,
+      timestamp: expect.any(Number),
+    });
+    expect(setRuntimeValue.mock.invocationCallOrder[1]).toBeLessThan(addEntry.mock.invocationCallOrder[0]);
     expect(errSpy).toHaveBeenCalledTimes(0);
   });
 

@@ -103,9 +103,21 @@ function isHexInBounds(col, row, hexCols, hexRows) {
   return col >= 0 && col < hexCols && row >= 0 && row < hexRows;
 }
 
+// A* heuristic scale — the GLOBAL MINIMUM traversable-edge cost, derived from
+// the cost model above, never assumed: off-road edges cost TERRAIN_MOVE_COST
+// (table min: plains 0.75; unmapped hexes resolve to DEFAULT_TERRAIN 'plains',
+// also 0.75), and on-road edges cost Math.max(1, base - 0.5) — the floor-1
+// quirk means roads can NEVER undercut the off-road floor. So no edge can
+// cost less than 0.75 and charging MIN_HEX_MOVE_COST per remaining hex step
+// keeps the offsetDistance heuristic ADMISSIBLE (never overestimates the true
+// remaining cost), which is what makes A*'s goal-pop optimal. A flat 1.0/step
+// OVERestimated the 0.75 plains edges and let A* pop a costlier roaded
+// straight over a cheaper plains detour (bug #83, run2#3378).
+const MIN_HEX_MOVE_COST = Math.min(...Object.values(TERRAIN_MOVE_COST));
+
 function relaxNeighbor(current, nb, to, open, tentativeG) {
   const nk = hexKey(nb.col, nb.row);
-  const f = tentativeG + offsetDistance(nb, to);
+  const f = tentativeG + offsetDistance(nb, to) * MIN_HEX_MOVE_COST;
   if (open.keys.has(nk)) {
     const existing = open.set.find(n => n.col === nb.col && n.row === nb.row);
     if (tentativeG < existing.g) {
@@ -139,7 +151,7 @@ export function calculatePath(from, to, grid) {
   if (from.col === to.col && from.row === to.row) return [];
 
   const { hexCols, hexRows, terrain, roads } = grid;
-  const openSet = [{ col: from.col, row: from.row, g: 0, f: offsetDistance(from, to), parent: null }];
+  const openSet = [{ col: from.col, row: from.row, g: 0, f: offsetDistance(from, to) * MIN_HEX_MOVE_COST, parent: null }];
   const closedKeys = new Set();
   const openKeys = new Set();
   openKeys.add(hexKey(from.col, from.row));

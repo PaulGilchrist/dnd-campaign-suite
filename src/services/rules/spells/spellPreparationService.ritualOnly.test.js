@@ -351,8 +351,20 @@ describe('spellPreparationService — CLA-234 _ritualOnly consume lane (Nature/A
       // arms of :745 observably differ: THIS lane writes its grant counter (no ledger silence)
       expect(setRuntimeValue.mock.calls).toStrictEqual([[CASTER, 'naturalRecoveryFreeCast', null, CAMPAIGN], [CASTER, 'naturalRecoveryFreeCastUsed', true, CAMPAIGN]]);
       expect(slotWrites()).toHaveLength(0);
-      // ...and emits NO Speaker/ritual ability_use row (kills the ':745 always-on' mutant)
-      expect(abilityUseLogs()).toHaveLength(0);
+      // ...and emits NO Speaker/ritual ability_use row (kills the ':745 always-on'
+      // mutant) — the NR grant logs its OWN row instead (every-automation-must-log:
+      // disk name 'Natural Recovery', note bytes verbatim; the stamp writes PRECEDE
+      // the log, #73 ledger-order idiom).
+      expect(abilityUseLogs()).toHaveLength(1);
+      expect(abilityUseLogs()[0]).toStrictEqual({
+        type: 'ability_use',
+        characterName: CASTER,
+        abilityName: 'Natural Recovery',
+        spellName: 'Healing Word',
+        note: 'Natural Recovery free cast of Healing Word — no spell slot consumed. You can cast one level 1+ prepared spell from Circle Spells without expending a spell slot, once per Long Rest.',
+        timestamp: expect.any(Number),
+      });
+      expect(setRuntimeValue.mock.invocationCallOrder[1]).toBeLessThan(addEntry.mock.invocationCallOrder[0]);
       expect(spell).toStrictEqual({ ...HEALING_WORD });
     });
   });

@@ -17,7 +17,7 @@
 //
 // test map (12→11→10: old t7 null-roll leg folded into t5's seed — the dice stub's
 // unparseable→null contract drives the identical `if (r)` skip branch, no override):
-// t1 all three conditions in one table; t2 TWF guard-arm table ×6 + zero-writes;
+// t1 all three conditions in one table; t2 TWF guard-arm table ×7 + zero-writes;
 // t3 TWF gain exact full-acc; t4 targetEffects guard table ×3 + BOTH write lanes silent;
 // t5 targetEffects label-ladder incl. expressionless drop leg + null-roll skip leg, exact
 // full-acc + exact consumed-clear write; t6 same_as_weapon fallback + drain-to-evict;
@@ -252,7 +252,11 @@ describe('attackRollDamageSteps basic-bonus lane — twoWeaponFighting, targetEf
       ['attack has no abilityName', true, { attack: { properties: ['Light'] }, playerStats: stats(3), formula: '1d6', total: 4, rolls: [1] }],
       ['ability modifier is 0', true, { attack: light, playerStats: stats(0), formula: '1d6', total: 4, rolls: [4] }],
       ['ability modifier is negative', true, { attack: light, playerStats: stats(-2), formula: '1d6', total: 4, rolls: [4] }],
-      ['modifier already folded into formula', true, { attack: light, playerStats: stats(3), formula: '1d8+3[Dexterity]', total: 11, rolls: [8] }],
+      ['modifier already folded into formula (compact form)', true, { attack: light, playerStats: stats(3), formula: '1d8+3[Dexterity]', total: 11, rolls: [8] }],
+      // run2#3482 regression face: the pipeline's OWN idiom is SPACED (` + N [Label]` —
+      // the step's own :195 output, rollBaseDamage's Empowered-Evocation fold, sneakAttack).
+      // A compact-only guard regex fails open here and APPENDS THE MODIFIER TWICE.
+      ['modifier already folded into formula (spaced pipeline idiom)', true, { attack: light, playerStats: stats(3), formula: '1d8 + 3 [Dexterity]', total: 11, rolls: [8] }],
     ];
 
     for (const [label, hasFeature, overrides] of cases) {

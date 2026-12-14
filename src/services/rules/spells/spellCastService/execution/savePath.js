@@ -150,10 +150,10 @@ function buildSaveAttackAoePopup({ fullSpell, spell, metaCtx, playerStats, campa
 }
 
 // CLA-120: INT mod when the fold would apply to this AoE spell (formula was
-// raw — empEvocFormula differs from it); 0 when gated off or pre-baked.
+// raw — empEvocFormula differs from it); 0 when gated off or pre-baked. fix#1468(a) signed-fold law: the gate is `!== 0`, NEVER `> 0` — a negative-INT evoker's AoE payload ships the SIGNED scalar (damageCalculation.js:44-50 twin).
 function resolveAoeEmpoweredEvocationMod(playerStats, fullSpell, damageExpression) {
     const { empEvocFormula, empEvocIntMod } = computeEmpoweredEvocation(playerStats, fullSpell, damageExpression || null);
-    return (empEvocIntMod > 0 && empEvocFormula && empEvocFormula !== (damageExpression || null)) ? empEvocIntMod : 0;
+    return (empEvocIntMod !== 0 && empEvocFormula && empEvocFormula !== (damageExpression || null)) ? empEvocIntMod : 0;
 }
 
 // CLA-120: the AoE picker rolls damage SEPARATELY per target, so the INT adder

@@ -18,13 +18,13 @@
 // dcSuccess:'half'. 'half then mod' would require the mod applied after :250 — it is
 // not. Matches RAW (halving applies to the total), so no 🔴.
 //
-// NEGATIVE-MOD STATUS (fix#1468(a) DIVERGENCE — honestly pinned, reported): the
+// NEGATIVE-MOD STATUS (fix#1468(a) signed-fold law — FIXED 2026-12-14): the
 // damageCalculation.js clamp is GONE — resolveEmpoweredEvocationIntMod (:51-57) returns
 // the SIGNED modifier and damageCalculation-cla120.test.js T4 pins the signed fold
-// ('2d10 - 1 [Empowered Evocation]'). The AoE lane still clamps to 0 at savePath.js:156
-// (`empEvocIntMod > 0`) and the modal fold/stamp gates (:627/:638/:644) — a negative-INT
-// caster's adder never rides an AoE payload. T2-r4 pins the shipped bytes; the
-// divergence from the signed-fold law is a SOURCE-BUG report, not a ruling.
+// ('2d10 - 1 [Empowered Evocation]'). The AoE lane's former `> 0` clamps (savePath.js:156
+// carrier gate + modal fold/stamp gates :627/:638/:644) are GONE with it — the payload
+// ships the SIGNED scalar (T2-r4) and the modal renders ' - N' onto the stamped target's
+// roll (diceRoller [+-]\d+ grammar; appendBonusTerm twin, damageCalculation.js:68-77).
 //
 // Quirk census (this span):
 //  - object-not-value presence gate: damageCalculation.js:56 reads spell.damage the
@@ -33,9 +33,11 @@
 //  - implicit-undefined-vs-explicit-null: empoweredEvocationIntMod is ALWAYS a number
 //    on this popup (savePath.js:156/:170 scalar arms) — 'null' rows are impossible;
 //    typeof pinned in T1 (#1488 family).
-//  - golden crash twin: automation.passives absent reaches the REAL selector's throw
-//    arm (postCastRiderService.js:243-246, byte-faithful mock below) and propagates out
-//    of handleSavePath uncaught (:19-26 try/catch wraps ONLY soulstitch) — T3.
+//  - golden degrade twin (fix#126-boundary): automation.passives absent is intercepted by
+//    the damageCalculation.js resolveEmpoweredEvocationIntMod guard BEFORE the REAL
+//    selector's throw arm (postCastRiderService.js:243-246, byte-faithful mock below) —
+//    the cast COMPLETES (raw dice + intMod 0, EE term forfeited), loud console.error
+//    once, selector never reached — T3.
 //  - chokepoint economics: the fold unit is evaluated ONCE per cast inside
 //    resolveAoeDamageInfo (:170) — NOT per target; exact call counts pinned T1/T2.
 //  - NO-CLOCK: payload carries strings + scalars only; duration rides only the
@@ -58,6 +60,10 @@
 //                         :20); the two EE selectors are BYTE-FAITHFUL COPIES of the real
 //                         :241-254 (incl. throw arm) so the collaborator cannot lie about
 //                         the holder fixture — canned mocks would make every gate vacuous.
+//                         The throw arm is now a regression tripwire: the fix#126 guard in
+//                         damageCalculation.js intercepts passives-absent holders BEFORE
+//                         the selector, so the arm is unreachable from this file's fixtures
+//                         by design (T3 pins the intercept).
 //   useRuntimeState       graph-required mock (damageCalculation.js:3 setRuntimeValue,
 //                         spellOverlayService getRuntimeValue); spy pinned 0-call — cast
 //                         resolution writes no stamp (modal :643-648 owns it).
@@ -77,8 +83,9 @@
 //      key, once-per-cast fold economics, zero rolls/writes, purity across casts.
 //   T2 gate/carrier table (7 rows): feature/school/INT/formula deny arms + the pre-baked
 //      marker carrier gate + the {3:'0'} object-gate quirk, on REAL disk rows.
-//   T3 golden crash twin: passives-absent holder rejects with the REAL selector byte,
-//      loud (console.error once), uncaught by the soulstitch try/catch.
+//   T3 golden degrade twin: passives-absent holder's cast COMPLETES (raw dice + intMod
+//      0 — slot paid + riders run upstream), guard loud (console.error once), selector
+//      never reached.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -184,7 +191,7 @@ const fetchSpy = vi.fn(() => Promise.resolve({ ok: false, json: () => Promise.re
 /* KILL MATRIX (this lane; fold-unit M-table lives in damageCalculation-cla120) */
 /* K1  school gate, case-normalized (damageCalculation.js:54-55)     -> T1 allow, T2-r2 deny */
 /* K2  feature gate: INT selector short-circuits when feature absent  -> T2-r1              */
-/* K3  INT arm: 0 and negative both ship scalar 0 (lane clamp)        -> T2-r3,r4           */
+/* K3  INT arm: 0 ships scalar 0; NEGATIVE ships SIGNED (fix#1468(a)) -> T2-r3,r4           */
 /* K4  spell.damage presence gate reads the OBJECT not the dice value -> T2-r5,r6           */
 /* K5  carrier dedupe: marker-bearing formula => intMod must NOT ride  -> T2-r7             */
 /*     (savePath.js:156 `!== damageExpression` — the exact anti-double- fold line of the    */
@@ -194,8 +201,8 @@ const fetchSpy = vi.fn(() => Promise.resolve({ ok: false, json: () => Promise.re
 /* K8  fold unit evaluated ONCE per cast, never per target              -> T1, T2           */
 /* K9  no stamp / no runtime write at cast resolution (modal owns it)   -> T1                */
 /* K10 dice never rolled at cast time — picker rolls per target         -> T1, T2            */
-/* K11 golden crash twin: passives-absent holder rejects with the real selector Error,      */
-/*     uncaught by the soulstitch try/catch, loud via console.error                          */
+/* K11 golden degrade twin: passives-absent holder's cast COMPLETES (zero-term EE, raw  */
+/*     dice), the fix#126 guard short-circuits before the selector, loud console.error   */
 /*                                                                                           -> T3         */
 
 describe('savePath AoE payload — CLA-120 Empowered Evocation one-roll-per-cast carriage (dice-only damage + gated INT scalar)', () => {
@@ -249,7 +256,7 @@ describe('savePath AoE payload — CLA-120 Empowered Evocation one-roll-per-cast
     expect(rider.getEmpoweredEvocationIntModifier).toHaveBeenCalledTimes(2);
   });
 
-  it('gate/carrier deny+allow table — exact (damage byte, INT scalar) pairs, and the CLA-120 invariant intMod>0 XOR marker-in-damage never coexists', async () => {
+  it('gate/carrier deny+allow table — exact (damage byte, INT scalar) pairs, and the CLA-120 invariant intMod!==0 XOR marker-in-damage never coexists', async () => {
     const rows = [
       { label: 'r1 feature-absent wizard (dead twin reachable): passives [] — INT selector never even called (short-circuit)',
         args: makeArgs({ playerStats: evoker(5, false) }),
@@ -260,9 +267,9 @@ describe('savePath AoE payload — CLA-120 Empowered Evocation one-roll-per-cast
       { label: 'r3 INT modifier 0',
         args: makeArgs({ playerStats: evoker(0) }),
         damage: '8d6', intMod: 0, intCalls: 1 },
-      { label: 'r4 NEGATIVE INT -5: the AoE lane still clamps (savePath.js:156 `> 0` + modal fold/stamp gates) even though fix#1468(a) made the single-target fold SIGNED — shipped byte honestly pinned, divergence reported as a source bug',
+      { label: 'r4 NEGATIVE INT -5: fix#1468(a) signed-fold law — the SIGNED scalar -5 rides the payload (clamp GONE); the modal renders \' - 5\' onto the stamped first target\'s roll (SaveAttackAoeModal.cla120 lane)',
         args: makeArgs({ playerStats: evoker(-5) }),
-        damage: '8d6', intMod: 0, intCalls: 1 },
+        damage: '8d6', intMod: -5, intCalls: 1 },
       { label: 'r5 no damage ladder: damage-object gate passes, fold skips the null formula — carrier gate needs a formula, payload falls to the "0" default',
         args: makeArgs({ spell: { ...FIREBALL_5E, damage: { damage_type: 'Fire' } }, fullSpell: { ...FIREBALL_5E, damage: { damage_type: 'Fire' } } }),
         damage: '0', intMod: 0, intCalls: 1 },
@@ -285,7 +292,7 @@ describe('savePath AoE payload — CLA-120 Empowered Evocation one-roll-per-cast
       expect(intMod, row.label).toBe(row.intMod);
       // CLA-120 INVARIANT: a marker inside damage and a rideable int scalar must
       // NEVER coexist — one of the two folds is always dead (XOR, per row).
-      expect(damage.includes('[Empowered Evocation]') && intMod > 0, row.label).toBe(false);
+      expect(damage.includes('[Empowered Evocation]') && intMod !== 0, row.label).toBe(false);
       expect(rider.getEmpoweredEvocationFeatures, row.label).toHaveBeenCalledTimes(1); // K8 ONE gate eval per cast
       expect(rider.getEmpoweredEvocationFeatures.mock.calls[0], row.label).toHaveLength(1); // full tuple vs REAL arity
       expect(rider.getEmpoweredEvocationIntModifier, row.label).toHaveBeenCalledTimes(row.intCalls);
@@ -294,10 +301,27 @@ describe('savePath AoE payload — CLA-120 Empowered Evocation one-roll-per-cast
     expect(consoleSpy).not.toHaveBeenCalled(); // every gate above is silent
   });
 
-  it('golden crash twin: playerStats without automation rejects with the REAL selector byte — soulstitch try/catch (savePath.js:19-26) does not swallow it, and the failure is loud (console.error once)', async () => {
+  it('golden degrade twin (fix#126-boundary): a holder WITHOUT automation COMPLETES the cast — raw dice + intMod 0 ride the payload (EE term forfeited, formula passthrough), the guard is loud (console.error once) and the throwing selector is NEVER reached', async () => {
     const args = makeArgs({ playerStats: { name: 'TestEvoker', abilities: [{ name: 'Intelligence', bonus: 5 }] } });
 
-    await expect(handleSavePath(args)).rejects.toThrow('Expected array, got undefined');
-    expect(consoleSpy).toHaveBeenCalledTimes(1); // no-fallback law: loud, never silent
+    // fix#126 law at THIS seam: handleSavePath RESOLVES with a well-formed popup
+    // instead of rejecting — upstream (index.js) consumes the result, so the slot is
+    // paid and runPostCastTriggersMerged runs the post-cast riders (pre-fix the
+    // rejection killed executeSpellCast WHOLE: paid slot + every rider).
+    const popup = (await handleSavePath(args)).automationPopup;
+
+    expect(popup.modalName).toBe('saveAttackAoe');
+    expect(popup.payload.damage).toBe('8d6'); // disk byte — raw dice, no EE marker baked
+    expect(popup.payload.empoweredEvocationIntMod).toBe(0); // zero-term EE — the adder is forfeited, never fatal
+    // The damageCalculation.js guard short-circuits BEFORE the selector: the
+    // byte-faithful mock's throw arm is unreachable. A regression that removes the
+    // guard fails THIS test with the old crash (rejection) — the pin flips loudly.
+    expect(rider.getEmpoweredEvocationFeatures).not.toHaveBeenCalled();
+    expect(rider.getEmpoweredEvocationIntModifier).not.toHaveBeenCalled();
+    expect(rollExpression).not.toHaveBeenCalled();
+    expect(rollExpressionMaximized).not.toHaveBeenCalled();
+    expect(setRuntimeValue).not.toHaveBeenCalled();
+    expect(consoleSpy).toHaveBeenCalledTimes(1); // no-fallback law: loud, never silent — the overchannel sibling degrades loud too
+    expect(consoleSpy).toHaveBeenCalledWith('[spellCast] empoweredEvocationPassives: playerStats.automation.passives is missing');
   });
 });

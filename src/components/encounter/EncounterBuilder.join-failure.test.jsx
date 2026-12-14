@@ -6,6 +6,13 @@
 // claimed a join the board never received. Fix: await the join FIRST; on
 // failure log nothing, show the error toast, keep the draft; only on success
 // clear + navigate.
+// 2026-12-14 (fixpass#74 follow-on): the join leg converged onto the
+// single-layer logging canon (c5d784d1f) — the builder wrapper's
+// 'Failed to join encounter:' console.error is GONE (the failing layer below
+// already owns the one app line: [storage:error] on a network drop, the
+// 409-refusal line in encounterToInitiative, or getCombatContext's fetch
+// line). This file's console pin flipped from to-have-been-called to the
+// silence census, mirroring the delete lane's EncounterModal.delete-close.
 // This file owns ONLY the failure lane. The success lane (exact joined-payload
 // dispatch, qty propagation, selection cleanup, navigation) is owned by
 // EncounterBuilder.additional-interactions.test.jsx; the board-write
@@ -106,15 +113,14 @@ describe('EncounterBuilder — Join Encounter failure honesty', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select Goblin' }));
     fireEvent.click(screen.getByRole('button', { name: 'Join Encounter' }));
 
-    // Honest feedback: visible error toast + one console line (was a fully
-    // silent unhandled rejection).
+    // Honest feedback: visible error toast (was a fully silent unhandled
+    // rejection). Single-layer logging census (c5d784d1f, mirrors the delete
+    // lane's delete-close errSpy census): the failing layer below the builder
+    // owns the one app console line — the builder wrapper logs NOTHING on top.
     await waitFor(() => {
       expect(screen.getByRole('status')).toHaveTextContent('Failed to join encounter');
     });
-    expect(consoleErrorSpy).toHaveBeenCalledWith(
-      'Failed to join encounter:',
-      expect.objectContaining({ message: expect.stringContaining("reading 'some'") })
-    );
+    expect(consoleErrorSpy).not.toHaveBeenCalled();
 
     // NO phantom join: the campaign log never hears about it…
     expect(addEntry).not.toHaveBeenCalled();

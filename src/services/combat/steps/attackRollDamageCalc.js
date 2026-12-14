@@ -186,7 +186,13 @@ export function buildTwoWeaponFightingStep() {
       const mod = ability?.bonus || 0;
       if (mod <= 0) return { data: {} };
 
-      const re = new RegExp(`\\+${mod}\\[${ctx.attack.abilityName}\\]`);
+      // run2#3482: the guard must recognize the pipeline's OWN spaced idiom (` + N [Label]`
+      // — this step's append below, rollBaseDamage's Empowered-Evocation fold, sneakAttack);
+      // the old compact-only `\+N\[Label\]` regex matched nothing the codebase emits, so a
+      // pre-folded spaced modifier failed open and was APPENDED TWICE. \s* on both sides
+      // accepts arbitrary spacing (the compact fixture shape stays guarded); a longer digit
+      // run (`+13 [Dexterity]`) still can't match — \s* never crosses digits.
+      const re = new RegExp(`\\+\\s*${mod}\\s*\\[${ctx.attack.abilityName}\\]`);
       if (ctx.formula.match(re)) return { data: {} };
 
       const rolls = [...(ctx.rolls || []), mod];

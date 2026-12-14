@@ -384,11 +384,15 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
         encounterName: encounterTitle || currentEncounterName || 'Unnamed Encounter',
         monsters: monsterLabels,
       }, { savedEncounterName: currentEncounterName ? encounterTitle : null });
-    } catch (error) {
+    } catch {
       // The join never reached the board — say so loudly and log NOTHING:
       // a pre-written `joined` row here left the durable campaign log
       // claiming an encounter join that never happened (log/board divergence).
-      console.error('Failed to join encounter:', error);
+      // No console.error either (c5d784d1f single-layer canon, fixpass#74
+      // follow-on 2026-12-14): the failing layer below already owns the one
+      // app line ([storage:error] on a network drop, the 409-refusal line in
+      // encounterToInitiative, or getCombatContext's fetch line) — this
+      // wrapper must not stack a duplicate. The toast is the feedback.
       showToast('Failed to join encounter', true);
       return;
     }
@@ -458,8 +462,10 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
         setEncounterTitle(formatEncounterName(name));
         setPendingEncounterData(null);
         showToast('Encounter saved');
-      } catch (error) {
-        console.error('Failed to save encounter:', error);
+      } catch {
+        // No console.error here — the service owns the single log line
+        // (c5d784d1f delete-lane fingerprint: 1 service, 0 wrappers; the
+        // create-save leg converged onto it in the fixpass#74 follow-on).
         showToast('Failed to save encounter', true);
       }
     }
@@ -506,8 +512,10 @@ function EncounterBuilder({ characters, campaignName, onJoinEncounter }) {
         showToast('Encounter loaded');
 
          }
-       } catch (error) {
-      console.error('Failed to load encounter:', error);
+       } catch {
+      // No console.error here — the service owns the single log line
+      // (c5d784d1f delete-lane fingerprint: 1 service, 0 wrappers; the
+      // load leg converged onto it in the fixpass#74 follow-on).
       showToast('Failed to load encounter', true);
      }
        };

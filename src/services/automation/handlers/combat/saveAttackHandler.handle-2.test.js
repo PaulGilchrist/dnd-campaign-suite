@@ -182,6 +182,74 @@ describe('saveAttackHandler - handle (part 2)', () => {
     });
   });
 
+  // Regression pin for the consumeTrackedUses phantom-decrement defect
+  // (bug ledger run2#3404): the 4 uses-less data save_attack automations —
+  // Grease (public/data/spells.json), Web ×2 (5e + 2024 spells.json),
+  // Necrotic Shroud (public/data/2024/races.json) — phantom-decremented a
+  // <action>Uses key on every cast, because resolveUses(ps, undefined) falls
+  // through to playerStats.level (automationExpressions.js:12) and the lane
+  // then false-refused the at-will spell after `level` casts ("has been used
+  // and cannot be used again until a long rest"). The lane-inactive law is
+  // the SHARED isTrackedUsesLaneActive predicate (saveAttackHandler.js —
+  // one law for isTrackedUsesExhausted AND consumeTrackedUses): no
+  // uses/usesMax ⇒ NO decrement, NO refusal, NO phantom <action>Uses write —
+  // the same face the usesMax: 0 at-will test above already pins for the
+  // explicit-zero shape.
+  describe('handle - tracked-uses lane INACTIVE for uses-less automations', () => {
+    // Stateful fake runtime store: setRuntimeValue writes, getRuntimeValue
+    // reads back — repeated casts are observable only this way (a static
+    // null mock cannot see the decrement land).
+    function seedStatefulStore() {
+      const store = new Map();
+      runtimeState.getRuntimeValue.mockImplementation((_name, key) => (store.has(key) ? store.get(key) : null));
+      runtimeState.setRuntimeValue.mockImplementation(async (_name, key, value) => { store.set(key, value); });
+      return store;
+    }
+
+    it.each([
+      {
+        title: 'Grease shape (5e spells.json — conditionInflicted + minute duration, no uses)',
+        automation: { shape: 'square', conditionInflicted: 'Prone', saveType: 'DEX', duration: '1 minute', dcSuccess: 'none' },
+      },
+      {
+        title: 'Necrotic Shroud shape (2024 races.json — recharge long_rest, no uses)',
+        automation: { saveType: 'CHA', conditionInflicted: 'frightened', shape: 'emanation_10_ft', range: '10_ft', duration: 'until_end_of_next_turn', recharge: 'long_rest', casting_time: '1 bonus action' },
+      },
+    ])('$title routes normally with an exact zero-write census on the phantom key', async ({ automation }) => {
+      const store = seedStatefulStore();
+
+      const result = await handle(makeAction(automation), makePlayerStats(), campaignName, null);
+
+      // Routes normally (condition modal) — never a uses-refusal popup.
+      expect(result.type).toBe('modal');
+      expect(result.modalName).toBe('setCondition');
+      // Exact zero-write census: the phantom <action>Uses key is never written…
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(store.has('breathWeaponUses')).toBe(false);
+      // …and never even read (the isTrackedUsesExhausted zero-read precedent).
+      expect(runtimeState.getRuntimeValue.mock.calls.some(([, key]) => key === 'breathWeaponUses')).toBe(false);
+    });
+
+    it('casts past `level` with no false refusal and no phantom decrement', async () => {
+      const store = seedStatefulStore();
+      diceRoller.rollExpression.mockReturnValue({ total: 5, rolls: [5], modifier: 0 });
+
+      const ps = makePlayerStats(); // level 5
+      const action = makeAction({ damage: '1d6' });
+
+      // level + 1 casts: pre-fix, casts 1-5 decremented breathWeaponUses
+      // 5→0 and cast 6 returned the false long-rest refusal popup.
+      for (let cast = 1; cast <= ps.level + 1; cast++) {
+        const result = await handle(action, ps, campaignName, null);
+        expect(result.type, `cast ${cast} must not false-refuse`).toBe('roll');
+      }
+
+      // Zero-write census across every cast: the phantom key is never written.
+      expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      expect(store.has('breathWeaponUses')).toBe(false);
+    });
+  });
+
   describe('handle - area + healing', () => {
     it('ships the full saveAttackHeal payload with default CON save and half dcSuccess', async () => {
       damageUtils.getCombatContext.mockResolvedValue({ round: 2 });

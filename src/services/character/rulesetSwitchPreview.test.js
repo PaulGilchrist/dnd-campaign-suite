@@ -178,6 +178,34 @@ describe('classifyRulesetSwitch — 2024 structured feat prerequisites', () => {
     expect(preview.feats.kept).toEqual(['Grappler']);
   });
 
+  it('checks MIXED-MINIMUM ability_scores alternatives per-entry, not against the group minimum', () => {
+    // Same shape as the real 2024 Charger row: Str 15 OR Dex 13. A Math.min
+    // idiom (min 13 applied to both) would wrongly pass Str 14 / Dex 12.
+    const mixed = [
+      { name: 'MixedMin', prerequisites: { level: 4, ability_scores: [{ name: 'Strength', minimum: 15 }, { name: 'Dexterity', minimum: 13 }] } },
+    ];
+    const classifyMixed = (strength, dexterity) => classifyRulesetSwitch({
+      formData: draft({ feats: ['MixedMin'], abilities: abilities({ strength, dexterity }) }),
+      targetRuleset: '2024',
+      targetSpells: [],
+      targetFeats: mixed,
+      targetClasses: TARGET_CLASSES,
+      targetBackgrounds: [],
+    });
+
+    // Neither alternative satisfied → dropped with an honest per-entry detail.
+    const neither = classifyMixed(14, 12);
+    expect(neither.feats.kept).toEqual([]);
+    const row = droppedByName(neither.feats, 'MixedMin');
+    expect(row.reason).toBe(DROP_REASONS.PREREQUISITE);
+    expect(row.detail).toContain('requires Strength 15 or higher or Dexterity 13 or higher');
+    expect(row.detail).toContain('your Strength is 14, your Dexterity is 12');
+
+    // Each satisfied alternative on its own → kept.
+    expect(classifyMixed(15, 12).feats.kept).toEqual(['MixedMin']); // Str 15 ≥ 15
+    expect(classifyMixed(14, 13).feats.kept).toEqual(['MixedMin']); // Dex 13 ≥ 13
+  });
+
   it('keeps a Fighting Style prereq when a style is chosen and drops it otherwise', () => {
     const kept = classify({ formData: { feats: ['StyleFeat'] } });
     expect(kept.feats.kept).toEqual(['StyleFeat']);
@@ -458,6 +486,35 @@ describe('classification against the REAL rules data', () => {
     expect(droppedByName(preview.feats, 'Actor').reason).toBe(DROP_REASONS.PREREQUISITE);
     expect(droppedByName(preview.feats, 'Actor').detail).toContain('Charisma');
     expect(preview.background.kept).toBe('Acolyte'); // exists in the 2024 data → survives
+  });
+
+  it('2024 Charger mixed-minimum prereq: a draft satisfying neither alternative is dropped, either one alone keeps it', () => {
+    // Real 2024 Charger row on disk: ability_scores [{Strength,15},{Dexterity,13}].
+    const classifyCharger = (strength, dexterity) => classifyRulesetSwitch({
+      formData: draft({
+        level: 4,
+        class: { name: 'Fighter', subclass: { name: '' } },
+        abilities: abilities({ strength, dexterity }),
+        feats: ['Charger'],
+      }),
+      targetRuleset: '2024',
+      targetSpells: realSpells2024,
+      targetFeats: realFeats2024,
+      targetClasses: realClasses2024,
+      targetBackgrounds: realBackgrounds2024,
+      targetFeatAllowed: 1,
+    });
+
+    // Str 14 / Dex 12 satisfies NEITHER {Str 15} nor {Dex 13} → dropped.
+    const neither = classifyCharger(14, 12);
+    expect(neither.feats.kept).toEqual([]);
+    const row = droppedByName(neither.feats, 'Charger');
+    expect(row.reason).toBe(DROP_REASONS.PREREQUISITE);
+    expect(row.detail).toContain('requires Strength 15 or higher or Dexterity 13 or higher');
+
+    // Each alternative satisfied on its own → kept.
+    expect(classifyCharger(15, 12).feats.kept).toEqual(['Charger']);
+    expect(classifyCharger(14, 13).feats.kept).toEqual(['Charger']);
   });
 
   it('2024 → 5e: names that exist in both survive; legality beyond existence is honestly unverifiable where 5e data cannot express it', () => {

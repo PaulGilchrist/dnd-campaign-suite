@@ -9,11 +9,14 @@
 //   shared dialog a11y tier (focus, trap, Escape/backdrop, Cancel/confirm
 //   callbacks) → common/DeleteConfirmModal.test.jsx
 //   in-flight "Deleting…" disabled face → Quests.test.jsx
-// The delete-lane console tally is intentionally NOT pinned here: the
-// service owns the single log line (questsService.deleteQuest); the
-// component's extra "Failed to delete quest:" line duplicates it — the
-// same law the save lane codified 2026-12-05 (see
-// Quests.save-error-single-log.test.jsx), reported to the orchestrator.
+// The delete-lane console census lives in Quests.save-error-single-log.test.jsx
+// (real hook + real questsService over a stubbed fetch — the end-to-end rig):
+// questsService.deleteQuest owns the ONE "Error deleting quest:" line; the
+// component's former "Failed to delete quest:" duplicate was converged onto
+// the save lane's one-line-per-failure canon 2026-12-14 (bug-list
+// run2#2969). This rig mocks the hook, so it can only see the component
+// layer — the console.error spy in the failure test below keeps output
+// clean; layer attribution is the census rig's job.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Quests from './Quests.jsx';

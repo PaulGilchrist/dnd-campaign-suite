@@ -3,9 +3,11 @@
 // after resetAllMocks, never factory-baked), full-shape result/log pins for
 // this handler's own composition (slot expenditure incl. the spellAbilities
 // fallback, Magic Missile auto-hit darts, shield block, save/dismissed/attack
-// lanes, damage-less spell skip, weapon-attack rider arms), exact-string
-// popup pins, timestamps via expect.any(Number), no timers/DOM; no churn
-// required when the app changes.
+// lanes, heal lane — Cure Wounds disk shape: slot → heal ladder at the paid
+// level → canonical applyHealingToTarget chokepoint → hp_change row, plus the
+// loud data-hole skip; damage-less utility spell skip, weapon-attack rider
+// arms), exact-string popup pins, timestamps via expect.any(Number), no
+// timers/DOM; no churn required when the app changes.
 // CLA-381 twin: the SPELL half (slot payment, weapon-attack rider, casting_time
 // token law owned here as the canonical export — the cantrip twin imports it).
 // Refusal-popup and save-prompt shapes mirror the cantrip twin
@@ -19,6 +21,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { getCombatSummary } from '../../../encounters/combatData.js'
 import { getTargetFromAttacker } from '../../../rules/combat/damageUtils.js'
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js'
+import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js'
 import { rollD20, rollExpression, rollExpressionDoubled } from '../../../dice/diceRoller.js'
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js'
 import { createSaveListener } from '../../common/savePrompt.js'
@@ -57,6 +60,10 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
 
 vi.mock('../../../rules/combat/applyDamage.js', () => ({
     applyDamageToTarget: vi.fn(),
+}))
+
+vi.mock('../../../rules/combat/applyHealing.js', () => ({
+    applyHealingToTarget: vi.fn(),
 }))
 
 vi.mock('../../../rules/combat/rangeCheck.js', () => ({
@@ -124,6 +131,23 @@ const detectMagic = {
     dc: null,
 }
 
+// Disk Cure Wounds (public/data/spells.json:2446 — level 1, '1 action',
+// heal_at_slot_level ladder, NO damage field). The War Magic law on BOTH
+// disks makes every level 1-2 action-casting Wizard spell eligible
+// (classes.json:6351 "When you use your action to cast a spell…" /
+// 2024/classes.json:5515 "Replace two attacks with level 1 or 2 Wizard
+// spells") — the rider never required spell damage, so a heal cast through
+// War Magic must HEAL through the canonical chokepoint + fire the rider.
+const cureWounds = {
+    name: 'Cure Wounds',
+    level: 1,
+    casting_time: '1 action',
+    range: 'Touch',
+    description: 'A creature you touch regains 1d8 + your spellcasting ability modifier.',
+    heal_at_slot_level: { 1: '1d8 + MOD' },
+    dc: null,
+}
+
 const combatSummary = {
     creatures: [
         { name: 'TestFighter', targetName: 'Wight 1' },
@@ -179,6 +203,9 @@ function setupConfirm({ spells = [magicMissile], target = { name: 'Wight 1' }, i
     rollExpression.mockImplementation(() => ({ total: 5, rolls: [4, 1], modifier: 1 }))
     rollExpressionDoubled.mockImplementation(() => ({ total: 12, rolls: [4, 1, 4, 1], modifier: 2 }))
     applyDamageToTarget.mockImplementation((_cs, _t, raw) => ({ finalDamage: raw }))
+    // Canonical heal chokepoint stub — honest against the Wight 1 fixture row
+    // (currentHp 50 / maxHp 58): a rolled 5 lands as 50 → 55.
+    applyHealingToTarget.mockReturnValue({ actualHeal: 5, oldHp: 50, newHp: 55, maxHp: 58 })
 }
 
 describe('warMagicSpellHandler', () => {
@@ -288,6 +315,38 @@ describe('warMagicSpellHandler', () => {
                 },
             })
             expect(addEntry.mock.calls).toEqual([[mockCampaignName, refusalRow('no_eligible_spells')]])
+        })
+
+        it('refuses the chooser with the CONFIGURED level wording (1-3) when maxSpellLevel is non-default, consistent with the refusal row', async () => {
+            // Non-default face of the chooser refusal (bug-ledger: the popup
+            // used to hardcode '1-2' regardless of config while the reason
+            // string correctly derived maxLevel). Fixtures fail the filters
+            // at maxSpellLevel 3: a cantrip (level 0) and a reaction spell.
+            loadSpellData.mockResolvedValue([
+                { name: 'Ray of Frost', level: 0, casting_time: 'Action' }, // cantrip — level filter
+                { name: 'Shield', level: 1, casting_time: 'Reaction' },     // casting-time gate
+            ])
+
+            const result = await handle(
+                makeAction({ automation: { type: 'war_magic_spell', maxSpellLevel: 3 } }),
+                makePlayerStats(),
+                mockCampaignName
+            )
+
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'War Magic',
+                    description: 'No Wizard spells of level 1-3 available.',
+                },
+            })
+            // Popup wording and the no_eligible_spels row's reason string name
+            // the SAME configured range (popup ↔ log consistency).
+            expect(addEntry.mock.calls).toEqual([[mockCampaignName, {
+                ...refusalRow('no_eligible_spells'),
+                description: 'War Magic refused: no Wizard spells of level 1-3 available. Nothing spent.',
+            }]])
         })
 
         it('honors custom spellList and maxSpellLevel from automation config', async () => {
@@ -595,8 +654,142 @@ describe('warMagicSpellHandler', () => {
             ])
             expect(endInvisibilityOnHostileAction.mock.calls).toEqual([['TestFighter', mockCampaignName]])
             expect(logEntries().some(e => e.name === 'Detect Magic (Wight 1)')).toBe(false)
+            // Utility face stays a pay → rider: the heal chokepoint never runs
+            // for a spell with no heal_at_slot_level row either.
+            expect(applyHealingToTarget.mock.calls).toEqual([])
             // No damage part in the popup sentence (spell.damage is falsy).
             expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Detect Magic</b> (level 1 spell slot expended) at <b>Wight 1</b>.<br/>Weapon attack: Hit — d20(15) + 0 = 15 vs AC 12, 5 Slashing damage')
+        })
+
+        it('resolves a heal spell end-to-end: pays the slot, rolls the heal ladder at the paid level, HEALS through the canonical chokepoint, then fires the weapon rider', async () => {
+            setupConfirm({ spells: [cureWounds] })
+            const action = makeAction()
+            const playerStats = makePlayerStats({ attacks, spellAbilities: { modifier: 3 } })
+
+            const result = await confirmWarMagicSpell(action, playerStats, mockCampaignName, 'Cure Wounds')
+
+            // Slot paid at the spell's own level before any resolution.
+            expect(setRuntimeValue.mock.calls).toEqual([['TestFighter', 'spell_slots_level_1', 2, mockCampaignName]])
+            // Heal ladder reads at the paid level (base key '1', MOD → 3), then the weapon formula.
+            expect(rollExpression.mock.calls).toEqual([['1d8+3'], ['1d6+2']])
+            // Heal rides the canonical applyHealingToTarget chokepoint BEFORE the weapon.
+            expect(applyHealingToTarget.mock.calls).toEqual([[combatSummary, 'Wight 1', 5, mockCampaignName]])
+            // No spell attack / save for a heal; the single d20 is the weapon rider.
+            expect(rollD20.mock.calls).toEqual([[]])
+            expect(createSaveListener.mock.calls).toEqual([])
+            expect(applyDamageToTarget.mock.calls).toEqual([
+                [combatSummary, 'Wight 1', 5, ['Piercing'], applyOpts],
+            ])
+            // Healing is not a hostile action — only the weapon hit ends invisibility.
+            expect(endInvisibilityOnHostileAction.mock.calls).toEqual([['TestFighter', mockCampaignName]])
+            // Touch range parses to no feet — no distance passed to the range check.
+            expect(isWithinRange).toHaveBeenCalledWith('TestFighter', 'Wight 1', null)
+            // Full-shape ordered commit census: ability_use → hp_change → attack → weapon damage.
+            expect(logEntries()).toEqual([
+                {
+                    type: 'ability_use',
+                    characterName: 'TestFighter',
+                    abilityName: 'War Magic',
+                    description: 'War Magic: Expended a level 1 spell slot to cast "Cure Wounds" at Wight 1.',
+                },
+                {
+                    type: 'hp_change',
+                    targetName: 'Wight 1',
+                    delta: 5,
+                    currentHp: 55,
+                    maxHp: 58,
+                    isHealing: true,
+                    sourceName: 'TestFighter',
+                    note: 'Cure Wounds',
+                    formula: '1d8+3',
+                    timestamp: expect.any(Number),
+                },
+                {
+                    type: 'roll',
+                    characterName: 'TestFighter',
+                    rollType: 'attack',
+                    name: 'War Magic (weapon attack)',
+                    rolls: [15],
+                    total: 20,
+                    bonus: 5,
+                    isNatural20: false,
+                    isNatural1: false,
+                    targetName: 'Wight 1',
+                    targetAc: 12,
+                    damageType: 'Piercing',
+                    hit: true,
+                    isCrit: false,
+                    timestamp: expect.any(Number),
+                },
+                {
+                    type: 'roll',
+                    characterName: 'TestFighter',
+                    rollType: 'damage',
+                    name: 'War Magic (weapon attack)',
+                    formula: '1d6+2',
+                    rolls: [4, 1],
+                    total: 5,
+                    modifier: 1,
+                    damageType: 'Piercing',
+                    targetName: 'Wight 1',
+                    finalDamage: 5,
+                    isCrit: false,
+                    timestamp: expect.any(Number),
+                },
+            ])
+            expect(result).toEqual({
+                type: 'popup',
+                payload: {
+                    type: 'automation_info',
+                    name: 'War Magic',
+                    automationType: 'war_magic_spell',
+                    description: '<b>War Magic</b>: Cast <b>Cure Wounds</b> (level 1 spell slot expended) at <b>Wight 1</b>. Spell healed <b>5</b> hit points.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12, 5 Piercing damage',
+                    automation: action.automation,
+                },
+            })
+        })
+
+        it('resolves the heal MOD through the named spellcasting ability when stamped (fleet heal MOD law: named row wins, else spellAbilities.modifier)', async () => {
+            setupConfirm({ spells: [cureWounds] })
+            const playerStats = makePlayerStats({
+                spellAbilities: { spellCastingAbility: 'Intelligence', modifier: 99 },
+                abilities: [{ name: 'Intelligence', bonus: 4 }],
+            })
+
+            await confirmWarMagicSpell(makeAction(), playerStats, mockCampaignName, 'Cure Wounds')
+
+            expect(rollExpression.mock.calls).toEqual([['1d8+4'], ['1d4+0']])
+        })
+
+        it('loud-skips a heal spell whose expression resolves to nothing — slot already spent, refusal row says so, weapon still fires', async () => {
+            const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+            setupConfirm({ spells: [{ ...cureWounds, name: 'Broken Heal', heal_at_slot_level: {} }] })
+
+            const result = await confirmWarMagicSpell(makeAction(), makePlayerStats({ attacks }), mockCampaignName, 'Broken Heal')
+
+            // Slot stays spent (paid before resolution) — the row names the hole.
+            expect(setRuntimeValue.mock.calls).toEqual([['TestFighter', 'spell_slots_level_1', 2, mockCampaignName]])
+            expect(spy).toHaveBeenCalledWith(expect.stringContaining('Broken Heal'))
+            // Zero heal writes: the chokepoint never runs, no heal formula rolls.
+            expect(applyHealingToTarget.mock.calls).toEqual([])
+            expect(rollExpression.mock.calls).toEqual([['1d6+2']])
+            // Weapon rider still fires.
+            expect(applyDamageToTarget.mock.calls).toEqual([
+                [combatSummary, 'Wight 1', 5, ['Piercing'], applyOpts],
+            ])
+            expect(logEntries().find(e => e.automationType === 'war_magic_refused')).toEqual({
+                type: 'automation',
+                automationType: 'war_magic_refused',
+                reason: 'unresolved_heal_expression',
+                characterName: 'TestFighter',
+                abilityName: 'War Magic',
+                spellName: 'Broken Heal',
+                targetName: 'Wight 1',
+                description: 'War Magic refused: Broken Heal resolved no heal expression at level 1 — spell slot expended. No healing.',
+                timestamp: expect.any(Number),
+            })
+            expect(result.payload.description).toBe('<b>War Magic</b>: Cast <b>Broken Heal</b> (level 1 spell slot expended) at <b>Wight 1</b>. Spell healed no hit points.<br/>Weapon attack: Hit — d20(15) + 5 = 20 vs AC 12, 5 Piercing damage')
+            spy.mockRestore()
         })
 
         it('falls back to the character slot table when the runtime slot key is unset', async () => {

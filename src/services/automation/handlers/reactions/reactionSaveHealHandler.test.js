@@ -7,11 +7,14 @@
 // never calls applyHealing, so applyHealing's batch laws are not covered here;
 // the handler-local heal-expression evaluator IS owned here.
 //
-// THIS lane owns: the four refusal gates (Rage stance name-match → combat
-// context → 0-HP → uses-exhausted, each pinned by its exact popup + zero side
-// effects), the trigger commit (createSaveListener args + ability_use trigger
-// log + full-shape popup + uses-key derivation via the REAL getRuntimeUsesKey,
-// proven by a custom-feature spend landing on 'unbreakableSpiritUses'),
+// THIS lane owns: the three refusal gates (Rage stance name-match → combat
+// context → 0-HP, each pinned by its exact popup + zero side effects), the
+// DC-escalation ladder (saveDc = baseDc + uses × dcScaling at exact values —
+// NO uses cap exists: the disk declares no uses/usesMax and the escalating DC
+// is the only limiter), the trigger commit (createSaveListener args +
+// ability_use trigger log + full-shape popup + uses-key derivation via the
+// REAL getRuntimeUsesKey, proven by a custom-feature spend landing on
+// 'unbreakableSpiritUses'),
 // getPlayersLastKnownHp branch legs, the save-outcome commit censuses (success:
 // HP write → success log → dispatch → uses spend; failure: log → death prompt →
 // uses spend, zero HP write), the post-fail HP gate, the death-save slot
@@ -19,15 +22,19 @@
 // resilience.
 //
 // SEAM MAP: relentlessRageService.js (rules/features/) is a DISTINCT parallel
-// module intercepted by applyDamage.js — its *.test.js lanes own that surface.
-// reactionDebuffHandler.uses owns keyed-budget router math; this handler's
-// budget is a hardcoded maxUses=1. No heal helper is mocked because none exists.
+// module intercepted by applyDamage.js — its *.test.js lanes own that surface,
+// and it carries the SAME capless escalating-DC law this handler now matches.
+// reactionDebuffHandler.uses owns keyed-budget router math; this handler has
+// NO uses budget (the disk declares no uses/usesMax — the fabricated
+// maxUses=1 gate was removed with the dead-dcScaling fix). No heal helper is
+// mocked because none exists.
 //
 // SOURCE QUIRK PINNED AS BEHAVIOR: a '<n> * <unknown_field>' expression matches
 // the generic numeric multiplier regex, looks up nothing, and heals 0 (see the
-// '3 * monk_level' row). `dcScaling` is inert: currentUses is always 0 at
-// DC-calc time because currentUses>=1 refuses upstream, so baseDc + 0*scaling
-// ≡ baseDc and the live data's dcScaling: 5 never applies.
+// '3 * monk_level' row). `dcScaling` was DEAD while the fabricated maxUses=1
+// gate stood (currentUses was always 0 at DC-calc time because uses>=1
+// refused upstream); the gate is removed and the ladder is pinned live with
+// exact DC values (uses × scaling added to baseDc, flat when scaling absent).
 //
 // HARNESS: bare vi.fn factories with ALL implementations re-installed in
 // beforeEach after vi.resetAllMocks (no clearAllMocks residue: the old file let
@@ -97,15 +104,16 @@ function makeAction(automation = {}, name = 'Relentless Rage') {
 // Expected shapes derived from the action (single derivation point).
 const featureOf = (action) => action.name || 'Relentless Rage';
 const saveTypeOf = (action) => action.automation.saveType || 'CON';
-const dcOf = (action) => action.automation.saveDc || 10;
+// DC mirrors the handler's ladder: baseDc + uses × dcScaling (uses defaults 0).
+const dcOf = (action, uses = 0) => (action.automation.saveDc || 10) + uses * (action.automation.dcScaling || 0);
 
-const commitPopup = (action) => ({
+const commitPopup = (action, uses = 0) => ({
   type: 'popup',
   payload: {
     type: 'automation_info',
     name: featureOf(action),
     targetName: P,
-    description: `${P} must make a ${saveTypeOf(action)} saving throw (DC ${dcOf(action)}).`,
+    description: `${P} must make a ${saveTypeOf(action)} saving throw (DC ${dcOf(action, uses)}).`,
     automation: action.automation,
   },
 });
@@ -120,11 +128,11 @@ const refusalPopup = (action, description) => ({
   },
 });
 
-const triggerLog = (action) => ({
+const triggerLog = (action, uses = 0) => ({
   type: 'ability_use',
   characterName: P,
   abilityName: featureOf(action),
-  description: `${featureOf(action)} triggered — ${P} must make ${saveTypeOf(action)} save (DC ${dcOf(action)})`,
+  description: `${featureOf(action)} triggered — ${P} must make ${saveTypeOf(action)} save (DC ${dcOf(action, uses)})`,
   source: featureOf(action),
   promptId: 'prompt-123',
 });
@@ -249,11 +257,6 @@ describe('reactionSaveHealHandler', () => {
       runtime: { currentHitPoints: 5 },
       desc: `${P} is not at 0 Hit Points.`,
     },
-    {
-      title: 'uses exhausted (hardcoded maxUses=1)',
-      runtime: { relentlessRageUses: 1 },
-      desc: 'Relentless Rage has no uses remaining. Recharges after a Short or Long Rest.',
-    },
   ])('refuses with $title: full-shape popup, zero spend, no listener or log', async ({ runtime, combatNull, desc }) => {
     if (runtime) mockRuntime(runtime);
     if (combatNull) damageUtils.getCombatContext.mockResolvedValue(null);
@@ -264,6 +267,69 @@ describe('reactionSaveHealHandler', () => {
     expect(savePrompt.createSaveListener).not.toHaveBeenCalled();
     expect(logService.addEntry).not.toHaveBeenCalled();
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+  });
+
+  // ── DC-escalation ladder (disk dcScaling: 5 — "the DC increases by 5") ──
+
+  it.each([
+    { uses: 0, dcScaling: 5, dc: 12 },
+    { uses: 1, dcScaling: 5, dc: 17 },
+    { uses: 2, dcScaling: 5, dc: 22 },
+    { uses: 3, dcScaling: 5, dc: 27 },
+    { uses: 3, dcScaling: null, dc: 12 }, // null/absent scaling stays flat (sibling-lane law)
+  ])('uses=$uses × dcScaling=$dcScaling → save DC $dc through prompt, trigger log, popup and outcome log', async ({ uses, dcScaling, dc }) => {
+    mockRuntime({ relentlessRageUses: uses });
+    const action = makeAction({ dcScaling });
+    const result = await handle(action, makePlayerStats(), campaignName, null);
+
+    expect(savePrompt.createSaveListener).toHaveBeenCalledWith(campaignName, { targetName: P, saveType: 'CON', saveDc: dc });
+    expect(logService.addEntry.mock.calls).toEqual([[campaignName, triggerLog(action, uses)]]);
+    expect(result).toEqual(commitPopup(action, uses));
+
+    triggerSaveResult(true);
+    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(2));
+    expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+      [P, 'currentHitPoints', 10, campaignName],
+      [P, 'relentlessRageUses', uses + 1, campaignName],
+    ]);
+    // The outcome log carries the escalated DC too.
+    expect(logService.addEntry.mock.calls[1][1].saveDc).toBe(dc);
+  });
+
+  it('the ladder survives the spend seam: trigger (DC 12) → spend → re-trigger (DC 17) → spend lands uses 2', async () => {
+    let usesSeed = 0;
+    runtimeState.getRuntimeValue.mockImplementation((_name, key) => {
+      if (key === 'relentlessRageUses') return usesSeed;
+      if (key === 'activeBuffs') return [{ name: 'Rage', effect: 'stance' }];
+      if (key === 'currentHitPoints') return 0;
+      if (key === 'deathSaves') return [false, false, false];
+      if (key === 'deathFailures') return [false, false, false];
+      return 0;
+    });
+    const action = makeAction({ dcScaling: 5 });
+
+    // First trigger of the rest: flat base DC 12.
+    await handle(action, makePlayerStats(), campaignName, null);
+    expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(1, campaignName, { targetName: P, saveType: 'CON', saveDc: 12 });
+    triggerSaveResult(true);
+    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(2));
+    usesSeed = 1; // the spend committed relentlessRageUses 0 → 1
+
+    // Second trigger inside the same rest: +5 per the disk text ("Each time you
+    // use this feature after the first, the DC increases by 5.").
+    const second = await handle(action, makePlayerStats(), campaignName, null);
+    expect(savePrompt.createSaveListener).toHaveBeenNthCalledWith(2, campaignName, { targetName: P, saveType: 'CON', saveDc: 17 });
+    expect(second).toEqual(commitPopup(action, 1));
+    expect(logService.addEntry.mock.calls[2]).toEqual([campaignName, triggerLog(action, 1)]);
+
+    triggerSaveResult(true);
+    await vi.waitFor(() => expect(runtimeState.setRuntimeValue.mock.calls).toHaveLength(4));
+    expect(runtimeState.setRuntimeValue.mock.calls).toEqual([
+      [P, 'currentHitPoints', 10, campaignName],
+      [P, 'relentlessRageUses', 1, campaignName],
+      [P, 'currentHitPoints', 10, campaignName],
+      [P, 'relentlessRageUses', 2, campaignName],
+    ]);
   });
 
   // ── Trigger commit: prompt args + trigger log + popup + uses-key ──

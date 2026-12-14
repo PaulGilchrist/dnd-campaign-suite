@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-24
+// @maintained-by-ai 2026-12-14
 /**
  * Regression lock for `bug-ruleset-switch-ledger-persists-overcap-feats-skills`.
  *
@@ -14,7 +14,10 @@
  * math — the same source WizardStepFeats uses for "N of M allowed") and
  * classifies legal rows past that cap as REMOVED (reason: over-cap), naming
  * the ruleset + level. It also proves the kept background's own Origin feat
- * still survives without consuming a slot (the switch toward 2024 lane).
+ * is exempt from the cap in BOTH directions: it survives without consuming a
+ * slot, and it never COUNTS against the slot total for the rows behind it
+ * (the getFeatLimits law — validateFeats excludes pre-selected feats from
+ * the allowed count; the switch toward 2024 lane).
  *
  * Real public/data files, real level-1 draft — no mocks in the classifier lane.
  */
@@ -134,5 +137,50 @@ describe('classifyRulesetSwitch — pre-selected origin feat is not over-cap (5e
     expect(preview.background.kept).toBe('Soldier');
     expect(preview.feats.kept).toEqual(['Savage Attacker']);
     expect(preview.feats.dropped).toEqual([]);
+  });
+
+  it('the origin feat does not COUNT against the cap: origin feat + one further legal feat at allowed=1 both survive', () => {
+    // getFeatLimits law: the user-selected count filters pre-selected rows
+    // OUT of the allowance, so at allowed=1 the kept background's origin feat
+    // plus ONE further legal feat (Alert, no prereqs on disk) are both within
+    // the build's slots. The cap check used to count the pre-selected row
+    // itself and wrongly dropped the legal feat as over-cap — reachable via
+    // uploaded/edited character JSON (the wizard flow clears the background
+    // toward 5e first, so it never met this shape there).
+    const formData = lv1Draft({ level: 4, rules: '5e', feats: ['Savage Attacker', 'Alert'], background: 'Soldier' });
+    const preview = classifyRulesetSwitch({
+      formData,
+      targetRuleset: '2024',
+      targetFeats: realFeats2024,
+      targetClasses: [],
+      targetBackgrounds: realBackgrounds2024,
+      targetFeatAllowed: 1, // canonical 2024 level-4 slot count (getFeatLimits math)
+    });
+
+    expect(preview.background.kept).toBe('Soldier');
+    expect(preview.feats.kept).toEqual(['Savage Attacker', 'Alert']);
+    expect(preview.feats.dropped).toEqual([]);
+    // The confirmed ledger is the state: the legal feat survives the commit.
+    expect(applyRulesetSwitchToFormData(formData, preview).feats).toEqual(['Savage Attacker', 'Alert']);
+  });
+
+  it('cap enforcement still bites at the corrected count: origin feat + TWO further legal feats at allowed=1 drops exactly the excess', () => {
+    // The exemption must not become a blanket keep: user-selected count is 2
+    // against allowed=1, so exactly the LAST row is over-cap — with the
+    // honest level + slot detail.
+    const preview = classifyRulesetSwitch({
+      formData: lv1Draft({ level: 4, rules: '5e', feats: ['Savage Attacker', 'Alert', 'Lucky'], background: 'Soldier' }),
+      targetRuleset: '2024',
+      targetFeats: realFeats2024,
+      targetClasses: [],
+      targetBackgrounds: realBackgrounds2024,
+      targetFeatAllowed: 1,
+    });
+
+    expect(preview.feats.kept).toEqual(['Savage Attacker', 'Alert']);
+    expect(preview.feats.dropped).toHaveLength(1);
+    const row = dropOf(preview.feats, 'Lucky');
+    expect(row.reason).toBe(DROP_REASONS.OVER_CAP);
+    expect(row.detail).toContain('grants only 1 feat(s) at level 4');
   });
 });

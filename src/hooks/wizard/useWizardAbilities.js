@@ -1,7 +1,33 @@
 import { useEffect, useCallback } from 'react';
 import { getPointBuyCosts, getPointBuyCostsSync } from '../../config/utils.js';
 import { computeRaceBuffs } from '../../services/character/raceBuffService.js';
-import { loadValidationRules } from '../../services/ui/dataLoader.js';
+import { loadValidationRules, fetchRaceData } from '../../services/ui/dataLoader.js';
+
+/**
+ * Resolve the wizard's SLIM formData.race ({ name, subrace } — the shape
+ * WizardStepRace writes) to the FULL race row on disk, then make ONE merged
+ * computeRaceBuffs call: the service already folds the resolved subrace's
+ * ability_bonuses into the race's (shared abilities summed, new ones appended).
+ * A second subrace-only pass re-adds the race bonuses and doubles every
+ * subrace draft's ASI — the #77 family (fixed here 2026-12-14; template:
+ * quickBuildService.computeRacialIncreases). Feeding the slim row straight to
+ * computeRaceBuffs (which reads race.ability_bonuses / race.subraces) computed
+ * [] → racialIncrease 0 → the sync effect overwrote service-computed values.
+ */
+async function computeRacialIncreases(race, ruleset) {
+  if (ruleset !== '5e' || !race?.name) return {};
+  const fullRace = await fetchRaceData(race.name, ruleset);
+  if (!fullRace) {
+    console.error(`[useWizardAbilities] Race "${race.name}" not found in ${ruleset} race data — racial increases not computed`);
+    return {};
+  }
+  const increases = {};
+  computeRaceBuffs(fullRace, { race: { name: fullRace.name, subrace: race.subrace || null }, rules: ruleset }, '5e')
+    .abilityScoreIncreases.forEach(b => {
+      increases[b.name] = (increases[b.name] || 0) + b.amount;
+    });
+  return increases;
+}
 
 function useWizardAbilities(formData, currentStep, setErrors, updateAbility) {
   const { rules: ruleset, race, abilities } = formData;
@@ -10,18 +36,16 @@ function useWizardAbilities(formData, currentStep, setErrors, updateAbility) {
     if (ruleset !== '5e' || !race?.name) {
       return;
     }
-    const raceBuffs = computeRaceBuffs(race, { race: { subrace: race.subrace }, rules: ruleset }, '5e');
-    const subraceBuffs = race.subrace?.name
-      ? computeRaceBuffs(race, { race: { subrace: { name: race.subrace.name } } }, '5e')
-      : { abilityScoreIncreases: [] };
-    abilities.forEach((ability, index) => {
-      const abilityBuffs = raceBuffs.abilityScoreIncreases.filter(b => b.name === ability.name);
-      const subraceAbilityBuffs = subraceBuffs.abilityScoreIncreases.filter(b => b.name === ability.name);
-      const racialIncrease = abilityBuffs.reduce((sum, b) => sum + b.amount, 0) + subraceAbilityBuffs.reduce((sum, b) => sum + b.amount, 0);
-      if (racialIncrease !== (ability.racialIncrease || 0)) {
-        updateAbility(index, 'racialIncrease', racialIncrease);
-      }
-    });
+    const syncRacialIncreases = async () => {
+      const racialIncreases = await computeRacialIncreases(race, ruleset);
+      abilities.forEach((ability, index) => {
+        const racialIncrease = racialIncreases[ability.name] || 0;
+        if (racialIncrease !== (ability.racialIncrease || 0)) {
+          updateAbility(index, 'racialIncrease', racialIncrease);
+        }
+      });
+    };
+    syncRacialIncreases();
   }, [race, ruleset, abilities, updateAbility]);
 
   useEffect(() => {
@@ -32,25 +56,15 @@ function useWizardAbilities(formData, currentStep, setErrors, updateAbility) {
         const rulesData = await loadValidationRules(ruleset || '5e');
         const maxPoints = rulesData?.point_buy?.total_points ?? 27;
         let totalPointsSpent = 0;
+        const racialIncreases = await computeRacialIncreases(race, ruleset);
 
         abilities.forEach((ability, index) => {
           const baseScore = parseInt(ability.baseScore) || 8;
           const featIncrease = parseInt(ability.featIncrease) || 0;
           const bgIncrease = parseInt(ability.backgroundIncrease) || 0;
           const misc = parseInt(ability.miscIncrease) || 0;
-          
-          let racialIncrease = 0;
-          if (ruleset === '5e' && race?.name) {
-            const raceBuffs = computeRaceBuffs(race, { race: { subrace: race.subrace }, rules: ruleset }, '5e');
-            const abilityBuffs = raceBuffs.abilityScoreIncreases.filter(b => b.name === ability.name);
-            racialIncrease = abilityBuffs.reduce((sum, b) => sum + b.amount, 0);
-            if (race.subrace?.name) {
-              const subraceBuffs = computeRaceBuffs(race, { race: { subrace: { name: race.subrace.name } } }, '5e');
-              const subraceAbilityBuffs = subraceBuffs.abilityScoreIncreases.filter(b => b.name === ability.name);
-              racialIncrease += subraceAbilityBuffs.reduce((sum, b) => sum + b.amount, 0);
-            }
-          }
-          
+          const racialIncrease = racialIncreases[ability.name] || 0;
+
           const totalScore = baseScore + featIncrease + bgIncrease + misc + racialIncrease;
 
           const cost = rules[baseScore] || 0;
@@ -123,25 +137,16 @@ function useWizardAbilities(formData, currentStep, setErrors, updateAbility) {
     updateAbility(index, 'baseScore', newBaseScore);
   }, [abilities, formData.rules, updateAbility]);
 
-  const onAbilityMiscIncreaseChange = useCallback((index, value) => {
+  const onAbilityMiscIncreaseChange = useCallback(async (index, value) => {
     const misc = parseInt(value) || 0;
     const ability = abilities[index];
     const baseScore = parseInt(ability.baseScore) || 8;
     const featIncrease = parseInt(ability.featIncrease) || 0;
     const bgIncrease = parseInt(ability.backgroundIncrease) || 0;
-    
-    let racialIncrease = 0;
-    if (ruleset === '5e' && race?.name) {
-      const raceBuffs = computeRaceBuffs(race, { race: { subrace: race.subrace }, rules: ruleset }, '5e');
-      const abilityBuffs = raceBuffs.abilityScoreIncreases.filter(b => b.name === ability.name);
-      racialIncrease = abilityBuffs.reduce((sum, b) => sum + b.amount, 0);
-      if (race.subrace?.name) {
-        const subraceBuffs = computeRaceBuffs(race, { race: { subrace: { name: race.subrace.name } } }, '5e');
-        const subraceAbilityBuffs = subraceBuffs.abilityScoreIncreases.filter(b => b.name === ability.name);
-        racialIncrease += subraceAbilityBuffs.reduce((sum, b) => sum + b.amount, 0);
-      }
-    }
-    
+
+    const racialIncreases = await computeRacialIncreases(race, ruleset);
+    const racialIncrease = racialIncreases[ability.name] || 0;
+
     const totalScore = baseScore + featIncrease + bgIncrease + misc + racialIncrease;
     if (misc < 0 || totalScore > 20) return;
     updateAbility(index, 'miscIncrease', misc);

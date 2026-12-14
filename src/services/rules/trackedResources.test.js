@@ -419,6 +419,11 @@ describe('computeTrackedResources', () => {
       ['warPriest WIS 3', basePlayerStats({ class: wizardClass({ name: 'Cleric' }), abilities: [{ name: 'Wisdom', bonus: 3 }] }), 'warPriestUses', { current: 3, max: 3 }],
       ['warPriest WIS -2 clamps to 1', basePlayerStats({ class: wizardClass({ name: 'Cleric' }), abilities: [{ name: 'Wisdom', bonus: -2 }] }), 'warPriestUses', { current: 1, max: 1 }],
       ['warPriest cleric no WIS entry -> 1', basePlayerStats({ class: wizardClass({ name: 'Cleric' }) }), 'warPriestUses', { current: 1, max: 1 }],
+      // Malformed ability shape (bug trackedResources.js:556, run2#2945): a
+      // Wisdom entry present but WITHOUT a bonus used to yield
+      // Math.max(undefined, 1) -> {current: NaN, max: NaN}. The WIS read now
+      // mirrors the wisGatedPool guard (:606) — floor of once, finite.
+      ['warPriest WIS entry without bonus -> 1 (finite, wisGatedPool guard)', basePlayerStats({ class: wizardClass({ name: 'Cleric' }), abilities: [{ name: 'Wisdom' }] }), 'warPriestUses', { current: 1, max: 1 }],
       // GATED (fix#336S value gate widened to a KEY gate by the owned-only
       // pass): warPriestUses is a cleric pool — non-clerics carry no row.
       ['warPriest gate: wizard, no WIS -> ABSENT', basePlayerStats(), 'warPriestUses', undefined],

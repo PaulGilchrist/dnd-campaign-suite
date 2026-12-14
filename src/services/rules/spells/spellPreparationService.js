@@ -748,6 +748,19 @@ function consumeSpecialFreeCastFlags(allActions, playerName, spellName, spellLev
     const newCount = Number(favoredEnemyCount);
     if (newCount > 0) {
       setRuntimeValue(playerName, 'favoredEnemyUses', newCount - 1, campaignName);
+      // every-automation-must-log: the ledger stamp rides the file's slotless-free
+      // logging idiom (#73 Signature precedent) — ONE ability_use row when the
+      // decrement LANDS, never on the loud refusal below. Disk name 'Favored Enemy'
+      // (2024 Ranger lv1); the remaining-count + Long-Rest cadence condense the
+      // disk law "you regain all expended uses when you finish a Long Rest".
+      addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerName,
+        abilityName: 'Favored Enemy',
+        spellName: spellName,
+        note: `Favored Enemy free cast of ${spellName} — no spell slot consumed. ${newCount} free cast${newCount === 1 ? '' : 's'} remaining until your next Long Rest.`,
+        timestamp: Date.now(),
+      }).catch((e) => { console.error('[spellPreparationService:log-error]', e); });
     } else {
       console.error('[spellPreparationService] Favored Enemy free-cast consume refused — latch already spent, no-op consumption (zero writes, negative impossible):', { playerName, favoredEnemyCount, spellName });
     }
@@ -756,9 +769,33 @@ function consumeSpecialFreeCastFlags(allActions, playerName, spellName, spellLev
   if (nrFreeCast && Array.isArray(nrFreeCast) && nrFreeCast.includes(spellName)) {
     setRuntimeValue(playerName, 'naturalRecoveryFreeCast', null, campaignName);
     setRuntimeValue(playerName, 'naturalRecoveryFreeCastUsed', true, campaignName);
+    // every-automation-must-log: the NR grant nulls log their own ability_use row
+    // (#73 Signature precedent) — disk name 'Natural Recovery' (2024 Druid major
+    // lv6); the note carries the disk law VERBATIM ("You can cast one level 1+
+    // prepared spell from Circle Spells without expending a spell slot, once per
+    // Long Rest").
+    addEntry(campaignName, {
+      type: 'ability_use',
+      characterName: playerName,
+      abilityName: 'Natural Recovery',
+      spellName: spellName,
+      note: `Natural Recovery free cast of ${spellName} — no spell slot consumed. You can cast one level 1+ prepared spell from Circle Spells without expending a spell slot, once per Long Rest.`,
+      timestamp: Date.now(),
+    }).catch((e) => { console.error('[spellPreparationService:log-error]', e); });
   }
   if (getRuntimeValue(playerName, '_Bewitching_Magic_freeCast', campaignName) && spellName === 'Misty Step') {
     setRuntimeValue(playerName, '_Bewitching_Magic_freeCast', null, campaignName);
+    // every-automation-must-log: the Bewitching latch null logs the free Misty Step
+    // (#73 Signature precedent) — disk name 'Bewitching Magic' (2024 Warlock
+    // Archfey Patron lv14); the note carries the disk law VERBATIM.
+    addEntry(campaignName, {
+      type: 'ability_use',
+      characterName: playerName,
+      abilityName: 'Bewitching Magic',
+      spellName: spellName,
+      note: `Bewitching Magic free cast of ${spellName} — no spell slot consumed. Immediately after casting an Enchantment or Illusion spell using an action and a spell slot, cast Misty Step as part of the same action without expending a spell slot.`,
+      timestamp: Date.now(),
+    }).catch((e) => { console.error('[spellPreparationService:log-error]', e); });
   }
 
   consumeWildCompanionGrant(allActions, playerName, spellName, campaignName);
@@ -771,12 +808,40 @@ function consumeSpecialFreeCastFlags(allActions, playerName, spellName, spellLev
   if (Array.isArray(sigSpells) && sigSpells.includes(spellName) && spellLevel === 3) {
     const usedKey = `SignatureSpells_${spellName.replace(/\s+/g, '_')}_used`;
     setRuntimeValue(playerName, usedKey, true, campaignName);
+    // every-automation-must-log: the once-per-rest stamp rides the file's slotless-free
+    // logging idiom (consumeQuickRitual / consumePerSpellFreeCastCounter) — one
+    // ability_use row when the latch fires, never on a refused (paid-lane) cast.
+    addEntry(campaignName, {
+      type: 'ability_use',
+      characterName: playerName,
+      abilityName: 'Signature Spells',
+      spellName: spellName,
+      note: `Signature Spells free cast of ${spellName} at level 3 — no spell slot consumed. You can't cast ${spellName} in this way again until you finish a Short or Long Rest.`,
+      timestamp: Date.now(),
+    }).catch((e) => { console.error('[spellPreparationService:log-error]', e); });
   }
 
   const divSpells = getRuntimeValue(playerName, '_Divination_Savant_selection', campaignName);
   if (Array.isArray(divSpells) && divSpells.includes(spellName)) {
     const divUsedKey = `_Divination_Savant_${spellName.replace(/\s+/g, '_')}_used`;
     setRuntimeValue(playerName, divUsedKey, true, campaignName);
+    // every-automation-must-log: the Savant stamp logs its own ability_use row
+    // (#73 Signature precedent). OWNER RESIDUAL (#72, ruling pending): this lane
+    // has NO disk backing — both classes.json 'Divination Savant' rows are
+    // spellbook-copy features (5e: copy cost halved; 2024: add Divination spells
+    // to the book for free), NEVER a free cast. The note is therefore FACTUAL app
+    // behavior only — no fabricated rules text (the re-arm cadence is the app's
+    // own: restRules-shortRest.js SAVANT_RESETS). Logged by default for
+    // auditability while the lane is live code; the row leaves with the lane if
+    // the owner's keep-vs-remove ruling removes it.
+    addEntry(campaignName, {
+      type: 'ability_use',
+      characterName: playerName,
+      abilityName: 'Divination Savant',
+      spellName: spellName,
+      note: `Divination Savant free cast of ${spellName} — no spell slot consumed.`,
+      timestamp: Date.now(),
+    }).catch((e) => { console.error('[spellPreparationService:log-error]', e); });
   }
 }
 
@@ -794,7 +859,7 @@ function isMysticArcanumLevel(spellLevel) {
   return spellLevel >= 6 && spellLevel <= 9;
 }
 
-function decrementFreeCastResource(playerName, spellName, spellLevel, playerStats, campaignName) {
+function decrementFreeCastResource({ playerName, spellName, spellLevel, playerStats, campaignName, effectiveSpellLevel }) {
   // CLA-356: Telekinetic Master's Telekinesis is an UNLIMITED slotless free cast
   // ("Cast without spell slot") — nothing to consume. Skip all counter decrements so the
   // row never drains; concentration (not a use counter) is the gate for the bonus attack.
@@ -815,12 +880,35 @@ function decrementFreeCastResource(playerName, spellName, spellLevel, playerStat
     const count = Number(getRuntimeValue(playerName, resourceKey, campaignName) ?? 1);
     if (count > 0) {
       setRuntimeValue(playerName, resourceKey, count - 1, campaignName);
+      // every-automation-must-log: the arcanum decrement rides the file's slotless-
+      // free logging idiom (#73 Signature precedent) — ONE ability_use row when the
+      // counter drains, never on the spent-0 no-write face (that face keeps its
+      // existing silent shape). Disk name 'Mystic Arcanum' (exact in 5e at every
+      // level and 2024 lv11; the 2024 lv13/15/17 rows are level-suffixed variants
+      // of the same feature — the service keys off the SPELL level, ruleset-agnostic);
+      // the note carries the 2024 disk law verbatim ("You must finish a Long Rest
+      // before you can cast it in this way again").
+      addEntry(campaignName, {
+        type: 'ability_use',
+        characterName: playerName,
+        abilityName: 'Mystic Arcanum',
+        spellName: spellName,
+        note: `Mystic Arcanum free cast of ${spellName} at level ${spellLevel} — no spell slot consumed. You must finish a Long Rest before you can cast it in this way again.`,
+        timestamp: Date.now(),
+      }).catch((e) => { console.error('[spellPreparationService:log-error]', e); });
     }
   }
 
   const allActions = collectAutomationActions(playerStats);
   consumeActionFreeCastCounters(allActions, playerName, spellName, spellLevel, campaignName);
-  consumeSpecialFreeCastFlags(allActions, playerName, spellName, spellLevel, campaignName);
+  // CLA-312: the named-flag lane evaluates the Signature once-per-rest stamp at the level
+  // ACTUALLY cast (effectiveSpellLevel), NOT the spell's base level. Disk law (2024 Wizard
+  // lv20 'Signature Spells'): "cast each of them once at level 3 without expending a spell
+  // slot. When you do so, you can't cast them in this way again ... To cast either spell at
+  // a higher level, you must expend a spell slot." A free upcast (effective > 3) is not "in
+  // this way", so it must never burn the lv3 entitlement stamp. spellLevel (base) still feeds
+  // the arcanum + counter lanes above — untouched by this facet.
+  consumeSpecialFreeCastFlags(allActions, playerName, spellName, effectiveSpellLevel, campaignName);
 }
 
 // Roll back the feature-keyed free-cast counter for the first matching automation entry
@@ -1059,8 +1147,11 @@ function consumeQuickRitual(spell, playerName, campaignName) {
   }).catch((e) => { console.error('[spellPreparationService:log-error]', e); });
 }
 
-function consumeFreeCast(spell, playerName, playerStats, campaignName) {
-  decrementFreeCastResource(playerName, spell.name, spell.level, playerStats, campaignName);
+// CLA-312: the EFFECTIVE cast level rides alongside the spell's base level so the
+// named-flag consume lane can evaluate once-per-rest entitlements at the level ACTUALLY
+// cast — a free upcast must never burn a base-level entitlement it did not use.
+function consumeFreeCast(spell, playerName, playerStats, campaignName, effectiveSpellLevel) {
+  decrementFreeCastResource({ playerName, spellName: spell.name, spellLevel: spell.level, playerStats, campaignName, effectiveSpellLevel });
   // Aura of Vitality (2024, "once per turn"): the round-scoped latch stamp moved
   // to the claim seam in prepareSpellCast (claimAuraOfVitalityFreeRecastLatch) —
   // it must be server-adjudicated BEFORE the cast commits, so this consume lane
@@ -1163,7 +1254,7 @@ function consumeSpellResource(spell, result, { isWgbSpell, isEyebiteRecast, isUp
     result.freeCastUsed = true;
     result.metaCtx.quickRitualUsed = true;
   } else if (isFreeCast) {
-    consumeFreeCast(spell, playerName, playerStats, campaignName);
+    consumeFreeCast(spell, playerName, playerStats, campaignName, effectiveSpellLevel);
     result.freeCastUsed = true;
     result.metaCtx.freeCastUsed = true;
   } else if (spell.ritualCast === true && !isUpcast && isWizardRitualAdeptSpell(playerStats, spell.name, spell.level)) {

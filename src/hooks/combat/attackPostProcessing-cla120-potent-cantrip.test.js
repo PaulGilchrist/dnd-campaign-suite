@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-14
 // CLA-120 lane (unit seam, processPotentCantrip): the potent-cantrip miss-half
 // formula rides the pre-baked autoDamageFormula — buildPotentMissFormula appends
 // the INT term ONLY when '[Empowered Evocation]' is absent (CLA-279 idempotency
@@ -6,6 +6,14 @@
 // '4d10 + 5 [EE] + 5 [EE]' (the CLA-120 defect) — and the two NON-fold gates:
 // non-evocation school, zero INT modifier (the third/fourth conjuncts of
 // shouldApplyEmpoweredEvoc in attackPostProcessing.js).
+// fix#1468(a) signed-fold face (2026-12-14, #67/#68 census follow-on): a
+// NEGATIVE INT modifier folds ' - N' (the old `> 0` gate clamped it away).
+// The guard face is deliberately NOT pinned here: the lane's own entry gate
+// hasPotentCantrip (loggedDiceRollUtils.js:43-47, armed via the :433 call in
+// processPotentCantrip) requires automation.passives to be a non-null array
+// containing the potent_cantrip row BEFORE buildPotentMissFormula can run —
+// the selector's throw branch is unreachable from this lane (adjudication
+// recorded at attackPostProcessing.js:455-459).
 // Family map: generic potent dispatch (flag false / hit / no formula / auto-miss
 // without saveDc gates, stored-vs-fresh half totals, popup reach) AND the
 // positive fold of an UNMARKED formula all run the REAL processPotentCantrip
@@ -175,5 +183,28 @@ describe('processPotentCantrip — CLA-120 miss-half formula folds INT exactly o
     expect(rollExpression).toHaveBeenCalledWith(autoDamageFormula);
     expect(logEntry).toHaveBeenCalledTimes(1);
     expect(logEntry).toHaveBeenCalledWith(expect.objectContaining({ formula: autoDamageFormula, total: 11 }));
+  });
+
+  // fix#1468(a) signed-fold law (damageCalculation.js:44-50 twin; canonical gate
+  // sibling useAttackDamageResolution.js:147 `!== 0`): a negative-INT Evoker's
+  // potent miss-half folds ' - 1', never clamped to +0. The ' - N' rendering is
+  // load-bearing — diceRoller.js:87 parses [+-]\d+ modifier segments only ('+-1'
+  // never rolls; #67 SaveAttackAoeModal lesson). Disk value space: 2024
+  // classes.json Wizard/Evoker carries Potent Cantrip (lv3) AND Empowered
+  // Evocation (lv10) in the same subclass — INT 8 (mod -1) is a legal holder.
+  it('fix#1468(a): negative INT modifier folds SIGNED onto the miss-half formula', async () => {
+    vi.mocked(getEmpoweredEvocationIntModifier).mockReturnValueOnce(-1); // INT 8 -> mod -1
+    const { logEntry } = await runMiss({
+      isAutoMiss: true,
+      context: { autoDamageFormula: '4d10', autoDamageSchool: 'Evocation', saveDc: 18 },
+    });
+
+    expect(rollExpression).toHaveBeenCalledTimes(1);
+    expect(rollExpression).toHaveBeenCalledWith('4d10 - 1 [Empowered Evocation]');
+    expect(logEntry).toHaveBeenCalledWith(expect.objectContaining({
+      rollType: 'cantrip-miss-half-damage',
+      formula: '4d10 - 1 [Empowered Evocation]',
+      isPotentCantrip: true,
+    }));
   });
 });

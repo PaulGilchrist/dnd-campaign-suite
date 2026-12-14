@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-26
+// @maintained-by-ai 2026-12-14
 // Deterministic hook-contract suite: encountersService is fully mocked, so this
 // file verifies the hook's state wiring (list/modal/loading state, service
 // delegation with call censuses, error propagation) with no network, timers,
@@ -26,18 +26,19 @@ vi.mock('../../services/encounters/encountersService.js', () => ({
 }));
 
 // Mutating operations that follow the same contract: delegate to the service
-// with (campaignName, ...args), then reload the encounter list. On failure they
-// console.error with their own prefix and re-throw — EXCEPT updateEncounter and
-// renameEncounterAction, whose wrappers stay 0-console (c5d784d1f single-layer
-// fingerprint, extended to rename by backlog 2026-10-28-U: the service logs
-// once, the leaf modal/builder own the user-facing copy).
+// with (campaignName, ...args), then reload the encounter list. On failure the
+// error propagates untouched (identity preserved) and EVERY wrapper stays
+// 0-console (c5d784d1f single-layer fingerprint, extended to rename by backlog
+// 2026-10-28-U, to delete by the single-layer-logging convergence, and to save
+// by the fixpass#74 follow-on 2026-12-14: the service logs once, the leaf
+// modal/builder own the user-facing copy).
 const mutatingOps = [
   {
     label: 'saveEncounter',
     service: mockSaveEncounter,
     hookFn: 'saveEncounter',
     args: ['goblin-ambush', { monsters: ['goblin'] }],
-    logPrefix: 'Failed to save encounter:',
+    logs: false,
   },
   {
     label: 'updateEncounter',
@@ -52,7 +53,7 @@ const mutatingOps = [
     service: mockDeleteEncounter,
     hookFn: 'deleteEncounterAction',
     args: ['goblin-ambush'],
-    logPrefix: 'Failed to delete encounter:',
+    logs: false,
   },
   {
     label: 'renameEncounterAction',
@@ -257,8 +258,9 @@ describe('useEncounterManagement', () => {
       expect(mockLoadEncounters).not.toHaveBeenCalled();
     });
 
-    it('throws error, logs, and clears loading when load fails', async () => {
-      mockLoadEncounter.mockRejectedValue(new Error('Load failed'));
+    it('throws error without a wrapper log and clears loading when load fails', async () => {
+      const failure = new Error('Load failed');
+      mockLoadEncounter.mockRejectedValue(failure);
 
       const { result } = renderHook(() => useEncounterManagement('test-campaign'));
 
@@ -271,12 +273,12 @@ describe('useEncounterManagement', () => {
         }
       });
 
-      expect(caughtError).toBeInstanceOf(Error);
-      expect(caughtError.message).toBe('Load failed');
-      expect(consoleSpy).toHaveBeenCalledWith(
-        'Failed to load encounter:',
-        expect.any(Error)
-      );
+      // Identity census (fixpass#74 idiom): the rejection passes through
+      // untouched — the SAME object the service threw.
+      expect(caughtError).toBe(failure);
+      // Single-layer logging (c5d784d1f fingerprint): the service owns the one
+      // console.error; this wrapper must stay silent.
+      expect(consoleSpy).not.toHaveBeenCalled();
       expect(result.current.loading).toBe(false);
     });
   });

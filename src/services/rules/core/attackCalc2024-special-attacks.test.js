@@ -33,6 +33,7 @@
 // census tests duplicated the source predicate and tested data, not code).
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { getAttacks } from './attackCalc2024.js';
+import { canRollExpression } from '../../dice/diceRoller.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
 import DISK_EQUIPMENT from '../../../../public/data/equipment.json';
 
@@ -129,6 +130,27 @@ describe('attackCalc2024 - Swift Quiver concentration gate & row bytes', () => {
     };
     expect(result[1]).toMatchObject({ name: 'Swift Quiver (1st Attack)', ...sqRow });
     expect(result[2]).toMatchObject({ name: 'Swift Quiver (2nd Attack)', ...sqRow });
+  });
+
+  // fixpass#69 follow-on: negative DEX folds to a single sign — the old
+  // `${damageDie}+${dexMod}` template shipped "1d8+-1", which diceRoller's
+  // ((?:[+-]\d+)+)? tail rejects (parse → null) → unrollable roller-fed
+  // chip. Pinned through the REAL parser (#69 idiom,
+  // starryFormDamage.test.js:74-76). Positive "1d8+5"/"1d8+3" pinned above/
+  // below; zero face "1d8+0" pinned in -abilities-guard.test.js:205.
+  it('negative DEX folds to "1d8-1" — rollable through the real parser', () => {
+    vi.mocked(getCombatSummary).mockReturnValue(concentrateOn('Swift Quiver'));
+
+    const result = getAttacks([LONGBOW], [], dexChar(5, -1));
+
+    const sq = result.filter(a => a.isSwiftQuiver);
+    expect(sq).toHaveLength(2);
+    for (const row of sq) {
+      expect(row.damage).toBe('1d8-1');
+      expect(canRollExpression(row.damage)).toBe(true);
+      // Display face unchanged: the formula string still shows the raw (-1).
+      expect(row.damageFormula).toBe('Damage Formula = 1d8 + Dexterity Modifier (-1)');
+    }
   });
 
   it.each([

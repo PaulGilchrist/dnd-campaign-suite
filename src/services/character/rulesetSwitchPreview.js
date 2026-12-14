@@ -19,7 +19,11 @@
  *    (`targetFeatAllowed` — the same count WizardStepFeats prints as
  *    "N of M allowed feat(s)"). A legal name past the cap is dropped as
  *    OVER_CAP — a 5e level-1 build cannot hold any feat, so a 2024 origin
- *    feat must never survive the switch as "kept".
+ *    feat must never survive the switch as "kept". The kept background's
+ *    pre-selected Origin feat is exempt from the cap in BOTH directions:
+ *    never dropped as OVER_CAP, and never counted against the slot total
+ *    (the getFeatLimits law — validateFeats excludes pre-selected feats
+ *    from the allowed count).
  *    A prerequisite the data cannot express as checkable is classified
  *    honestly as UNVERIFIABLE → dropped — we never guess keep.
  *  - Background: step 5 is 2024-only in this app, so switching TO 5e always
@@ -149,11 +153,28 @@ function evaluateSpellcasting(targetClasses, ctx, label) {
   return { status: 'unmet', detail: `${label} (the ${ctx.className} has no spellcasting at level ${ctx.charLevel} here)` };
 }
 
-/** 2024 `ability_scores` groups list alternatives (Str OR Dex) — met if one meets its minimum. */
+/**
+ * 2024 `ability_scores` groups list alternatives (e.g. Charger: Strength 15
+ * OR Dexterity 13) — met when ANY single { ability, minimum } alternative is
+ * satisfied against ITS OWN ability's score and ITS OWN minimum. Minimums may
+ * differ per entry, so a single Math.min across the group would let an
+ * unsatisfying draft pass through a too-low threshold.
+ */
 function evaluateAbilityScoresGroup(entries, formData) {
-  const names = entries.map(a => a.name);
-  const minimum = Math.min(...entries.map(a => a.minimum));
-  return evaluateAbilityMin(`requires ${names.join(' or ')}`, names, minimum, formData);
+  const rows = entries.map(entry => ({
+    name: entry.name,
+    minimum: entry.minimum,
+    total: abilityTotal(formData, entry.name),
+  }));
+  if (rows.some(({ total }) => total === null)) {
+    return { status: 'unverifiable', detail: `ability ${entries.map(a => a.name).join(' or ')} is not on the character sheet` };
+  }
+  if (rows.some(({ total, minimum }) => total >= minimum)) {
+    return { status: 'met', detail: '' };
+  }
+  const alternatives = rows.map(({ name, minimum }) => `${name} ${minimum} or higher`).join(' or ');
+  const actual = rows.map(({ name, total }) => `your ${name} is ${total}`).join(', ');
+  return { status: 'unmet', detail: `requires ${alternatives} (${actual})` };
 }
 
 /** 2024 structured prerequisites: { level, ability_scores, feature, armor_training }. */
@@ -323,9 +344,11 @@ function classifyFeats(formData, targetRuleset, targetFeats, targetClasses, ctx)
     } else if (name === ctx.preSelectedFeat) {
       // The kept background's own Origin feat: WizardStepFeats renders it as
       // "(Pre-selected)" outside the allowed-slot count, so it cannot be an
-      // over-cap removal.
+      // over-cap removal — and per the getFeatLimits law (validateFeats
+      // filters pre-selected rows out of the user-selected count) it must
+      // never COUNT against the cap for the rows behind it either.
       kept.push(name);
-    } else if (kept.length >= ctx.featAllowed) {
+    } else if (kept.filter(keptName => keptName !== ctx.preSelectedFeat).length >= ctx.featAllowed) {
       dropped.push({ name, reason: DROP_REASONS.OVER_CAP, detail: capDetail });
     } else {
       kept.push(name);

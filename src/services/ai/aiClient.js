@@ -202,17 +202,25 @@ export async function designerGenerate({ campaignName, scope }) {
  * Phase 6 per-entity refine: PROPOSAL ONLY — the caller feeds the returned
  * replacement into the editor form; the GM's normal save (with their echoed
  * stamp) is what persists, so concurrent-tab 409s keep protecting edits.
+ * A NETWORK rejection (server down, hiccup) degrades to the SAME ok:false
+ * shape the server path produces — askAiNarrate is the in-file precedent —
+ * so the caller's error lane surfaces it and releases its busy state instead
+ * of hanging (run2#3066: a stuck "Thinking…" modal).
  * @returns {Promise<{ok:true, replacement}|{ok:false, errors?|code?}>}
  */
 export async function refineEntity({ campaignName, kind, entity, instruction }) {
-    const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/refine/${encodeURIComponent(kind)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ entity, instruction }),
-    })
-    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
-    if (!res.ok && !data.code) return { ok: false, code: res.status === 403 ? 'AI_OFF' : 'AI_ERROR', error: data.error }
-    return data
+    try {
+        const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/refine/${encodeURIComponent(kind)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ entity, instruction }),
+        })
+        const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
+        if (!res.ok && !data.code) return { ok: false, code: res.status === 403 ? 'AI_OFF' : 'AI_ERROR', error: data.error }
+        return data
+    } catch (e) {
+        return { ok: false, code: 'AI_ERROR', error: String(e.message || e) }
+    }
 }
 
 /**

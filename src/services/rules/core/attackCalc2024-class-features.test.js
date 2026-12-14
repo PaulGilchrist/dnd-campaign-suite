@@ -11,6 +11,7 @@
 // - Nick / Dual Wielder off-hand lanes → attackCalc2024*.nick / -nick-dual-wielder.test.js
 import { describe, it, expect, vi } from 'vitest';
 import { getAttacks } from './attackCalc2024.js';
+import { canRollExpression } from '../../dice/diceRoller.js';
 import DISK_EQUIPMENT from '../../../../public/data/equipment.json';
 
 // Only combatData is stubbed — buildWeaponAttack / buildMonkAttacks /
@@ -64,6 +65,26 @@ describe('attackCalc2024 - class features', () => {
       expect(row.hitBonus).toBe(hitBonus); // str(3) + PB(3) [+ BW(2)]
       expect(row.hitBonusFormula).toContain(blessed ? 'Blessed Warrior (2)' : 'Proficiency (3)');
       if (!blessed) expect(row.hitBonusFormula).not.toContain('Blessed Warrior');
+    });
+
+    // fixpass#69 follow-on: negative Str folds to a single sign — the old
+    // `${tbDice}+${strMod}` template shipped "1d4+-1", which diceRoller's
+    // modifier regex ((?:[+-]\d+)+)? rejects (parse → null) → unrollable
+    // roller-fed damage chip. Pinned through the REAL parser (#69 idiom,
+    // starryFormDamage.test.js:74-76). Positive "1d4+3" pinned above; zero
+    // face "1d4+0" pinned in -abilities-guard.test.js:129.
+    it('negative Str folds to "1d4-1" — rollable through the real parser', () => {
+      const result = getAttacks([], [], char({
+        str: -1,
+        passives: [{ effect: 'tavern_brawler_push', name: 'Tavern Brawler' }],
+      }));
+
+      expect(result).toHaveLength(1);
+      const row = result[0];
+      expect(row.damage).toBe('1d4-1');
+      expect(canRollExpression(row.damage)).toBe(true);
+      // Display face unchanged: the formula string still shows the raw (-1).
+      expect(row.damageFormula).toBe('Damage Formula = Tavern Brawler Unarmed Strike (1d4) + Strength Modifier (-1)');
     });
 
     it('Monks get MA unarmed rows only — Tavern Brawler row suppressed (class guard)', () => {

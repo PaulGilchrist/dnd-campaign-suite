@@ -53,38 +53,45 @@ function useEncounterManagement(campaignName) {
     setModalMode(null);
   }, []);
 
+  // Save leg converged onto the delete/rename canon below (fixpass#74
+  // follow-on 2026-12-14, c5d784d1f single-layer logging): the service logs
+  // the one `Error saving encounter:` console.error; failures pass through
+  // untouched to EncounterBuilder.handleModalSave, which owns the user-facing
+  // toast. This wrapper must stay silent — one failed create-save used to
+  // emit THREE app lines (service + hook + builder, the last two sharing the
+  // 'Failed to save encounter:' prefix).
   const saveEncounter = useCallback(async (name, data) => {
-    try {
-      await saveEncounterService(campaignName, name, data);
-      await loadEncounterList();
-    } catch (error) {
-      console.error('Failed to save encounter:', error);
-      throw error;
-    }
+    await saveEncounterService(campaignName, name, data);
+    await loadEncounterList();
   }, [campaignName, loadEncounterList]);
 
+  // Load leg converged onto the same canon (fixpass#74 follow-on 2026-12-14,
+  // c5d784d1f): the service logs the one `Error loading encounter:`
+  // console.error; the failure passes through untouched to
+  // EncounterBuilder.handleLoadEncounter, which owns the toast copy. The
+  // try/finally stays for the loading-window gate ONLY (EncounterModal rows
+  // disable while a load is in flight) — never a wrapper log.
   const handleLoad = useCallback(async (name) => {
     setLoading(true);
     try {
       const data = await loadEncounter(campaignName, name);
       closeModal();
       return data;
-    } catch (error) {
-      console.error('Failed to load encounter:', error);
-      throw error;
     } finally {
       setLoading(false);
     }
   }, [campaignName, closeModal]);
 
+  // Delete lane converged onto the rename canon below (c5d784d1f single-layer
+  // logging, backlog 2026-10-28-U): the service logs the one
+  // `Error deleting encounter:` console.error; failures pass through untouched
+  // to the leaf EncounterModal, which owns the inline copy. This wrapper must
+  // stay silent — one failed delete used to emit THREE app lines (service +
+  // hook + modal, the last two sharing the 'Failed to delete encounter:'
+  // prefix).
   const handleDelete = useCallback(async (name) => {
-    try {
-      await deleteEncounter(campaignName, name);
-      await loadEncounterList();
-    } catch (error) {
-      console.error('Failed to delete encounter:', error);
-      throw error;
-    }
+    await deleteEncounter(campaignName, name);
+    await loadEncounterList();
   }, [campaignName, loadEncounterList]);
 
   // Backlog 2026-10-28-U: single-layer logging (c5d784d1f canon, mirroring

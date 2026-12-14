@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-14
 // ─── Lane: Map container composite event-handler ROUTING (dispatch bytes) ───
 // OWNED here: Map.jsx's SVG + toolbar dispatchers. Click tool button →
 // active-tool byte → EXACTLY ONE tool handler receives the pointerdown with
@@ -35,6 +35,13 @@
 //     false byte — the disarm twin of the MapToolbar unit census idiom.
 //   Selection-preview absence pin: toBeNull (was toFalsy — same verdict,
 //     exact intent).
+//
+// 2026-12-14 defect fix (Map.jsx handleItemPointerLeave eventless call):
+//   the leave lane's itemPointerLeave pins gained the event-argument byte
+//   (LEAVE) — pre-fix the container dropped the event and the real hook
+//   TypeErrored on e.pointerId mid-item-drag; the mid-stroke matrix also
+//   gained the third witness leg (item drag), the OR-gate term no other
+//   row exercised. 13 blocks / 20 cases.
 
 import { render, fireEvent, act, screen, createEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -315,6 +322,7 @@ const pointer = (type) => expect.objectContaining({ type });
 const DOWN = pointer('pointerdown');
 const MOVE = pointer('pointermove');
 const UP = pointer('pointerup');
+const LEAVE = pointer('pointerleave');
 
 // Shared reset (root-level: applies to every describe below). Mocked hooks
 // read mockState live, so mutations + rerender drive new container state.
@@ -485,7 +493,12 @@ describe('Map container - tool routing on pointerdown', () => {
         fireEvent.pointerLeave(container.querySelector('svg'));
 
         expect(handlers.flushSave).not.toHaveBeenCalled();
+        // The item-drag leave leg dereferences e.pointerId to release capture
+        // (useItemDragging.js) — the event MUST ride the call; the eventless
+        // invocation that shipped here TypeErrors mid-item-drag (Map.jsx
+        // handleToolPointerLeave, defect fixed 2026-12-14).
         expect(handlers.itemPointerLeave).toHaveBeenCalledTimes(1);
+        expect(handlers.itemPointerLeave).toHaveBeenCalledWith(LEAVE);
         expect(handlers.gridPointerLeave).toHaveBeenCalledTimes(1);
         // Leaving the canvas is a select-cancel with the same live args as pointerup
         expect(handlers.selectPointerUp).toHaveBeenCalledWith(expect.any(Object), mockState.placedItems, mockState.mapData, handlers.setMapData, handlers.setPlacedItems);
@@ -497,14 +510,17 @@ describe('Map container - tool routing on pointerdown', () => {
 
     // The leave lane stays the commit seam for a gesture that is STILL live
     // when the pointer leaves the canvas — flush once, then hand the gesture
-    // hooks their leave/up calls. Two witness legs of the same OR-gate: the
-    // wall-painting stroke and the token drag (the drag leg is the Item-6
+    // hooks their leave/up calls. Three witness legs of the same OR-gate: the
+    // wall-painting stroke, the token drag (the drag leg is the Item-6
     // commit seam — its up-leg skips the flush, see the token-drag row above,
     // so the leave flush is the only seam that can commit a drag-ended-
-    // outside-canvas stroke at gesture time).
+    // outside-canvas stroke at gesture time) and the item drag (the defect
+    // lane: its hook leave leg releases capture via e.pointerId, so every
+    // leg here also pins the event riding the itemPointerLeave call).
     it.each([
         { label: 'wall-painting stroke', stroke: { painting: { gridX: 1, gridY: 2 } } },
         { label: 'token drag', stroke: { dragging: { playerId: 'p1', pointerId: 1 } } },
+        { label: 'item drag', stroke: { itemDragging: { itemId: 'i1', pointerId: 1 } } },
     ])('mid-stroke pointerleave with a live $label flushes exactly once', async ({ stroke }) => {
         Object.assign(mockState, stroke);
         const { container } = await act(async () => renderMap());
@@ -512,6 +528,7 @@ describe('Map container - tool routing on pointerdown', () => {
 
         expect(handlers.flushSave).toHaveBeenCalledTimes(1);
         expect(handlers.gridPointerLeave).toHaveBeenCalledTimes(1);
+        expect(handlers.itemPointerLeave).toHaveBeenCalledWith(LEAVE);
     });
 
     it('suppresses native context menu and drag-over defaults and routes drop to useMapDrops', async () => {

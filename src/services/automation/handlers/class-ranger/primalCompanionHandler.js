@@ -43,7 +43,7 @@ function hasFeature(playerStats, featureName) {
     return allFeatureNames.includes(featureName);
 }
 
-function buildPrimalCompanionCreature({ monster, companionTypeConfig, displayName, initiativeValue, rangerLevel, wisModifier, spellAttackMod, proficiencyBonus, spellSaveDc, hasBestialFury, casterName = null, bestialFuryBonus = null }) {
+function buildPrimalCompanionCreature({ monster, companionTypeConfig, displayName, initiativeValue, rangerLevel, wisModifier, spellAttackMod, proficiencyBonus, hasBestialFury, casterName = null, bestialFuryBonus = null }) {
     const hp = companionTypeConfig.hpBase + (companionTypeConfig.hpPerLevel * rangerLevel);
 
     const baseSaves = getMonsterSaveBonuses(monster);
@@ -52,7 +52,7 @@ function buildPrimalCompanionCreature({ monster, companionTypeConfig, displayNam
         adjustedSaves[key] = value + proficiencyBonus;
     }
 
-    const actions = resolveMonsterActions(monster, wisModifier, spellAttackMod, spellSaveDc, { hasBestialFury, proficiencyBonus, bestialFuryBonus });
+    const actions = resolveMonsterActions(monster, wisModifier, spellAttackMod, { hasBestialFury, proficiencyBonus, bestialFuryBonus });
 
     const speed = {};
     const baseSpeed = companionTypeConfig.speed || '30 ft';
@@ -89,21 +89,25 @@ function buildPrimalCompanionCreature({ monster, companionTypeConfig, displayNam
     };
 }
 
-// CLA-036: Bestial Fury structured stamps. The prose "(can be used twice
-// per turn)" concat alone was inert — the double-strike economy and the
-// Hunter's Mark extra-Force rider need machine keys. The Beast's Strike cs
-// row is folded per-caster here (same seam as the WIS / spell-attack /
-// escape_dc folds), so `bestial_fury_double_strike` + `bestial_fury_bonus`
-// ride the action into MonsterCardModal's chip press (strike gate) and the
-// hit-confirmed auto-damage seam (mark rider transport). Non-Fury companions
-// and every non-Strike row stay byte-inert.
-function resolveMonsterActions(monster, wisModifier, spellAttackMod, spellSaveDc, { hasBestialFury = false, proficiencyBonus = 0, bestialFuryBonus = null } = {}) {
+// MA-0551 twin law (run2#3423, mirrored in summonSpiritHandler): the fold
+// may only REWRITE keys the row already authors — it never invents them.
+// Stamping/stomp law at the tail of the map: ONLY the disk's explicit
+// `attack_bonus: null` placeholder is stamped; pure-save rows (no key) fold
+// byte-identical; the save_dc===20 sentinel is RETIRED (authored DC wins).
+function resolveMonsterActions(monster, wisModifier, spellAttackMod, { hasBestialFury = false, proficiencyBonus = 0, bestialFuryBonus = null } = {}) {
     const actions = (monster.actions || []).map(action => {
         const resolved = { ...action };
-        resolved.damage_dice_primary = String(resolved.damage_dice_primary || '').replace(/WIS modifier/gi, String(wisModifier));
-        let desc = String(resolved.description || '');
-        desc = desc.replace(/WIS modifier/gi, String(wisModifier));
-        desc = desc.replace(/spell attack modifier/gi, `+${spellAttackMod}`);
+        // MA-0551 twin law (run2#3423, mirrored in summonSpiritHandler): the fold
+        // may only REWRITE keys the row already authors — it never invents them.
+        if (resolved.damage_dice_primary != null) {
+            resolved.damage_dice_primary = String(resolved.damage_dice_primary).replace(/WIS modifier/gi, String(wisModifier));
+        }
+        let desc = null;
+        if (resolved.description != null) {
+            desc = String(resolved.description);
+            desc = desc.replace(/WIS modifier/gi, String(wisModifier));
+            desc = desc.replace(/spell attack modifier/gi, `+${spellAttackMod}`);
+        }
         // MA-1344: caster-dependent grapple escape DC (Beast of the Sea —
         // "escape DC = 8 + Proficiency Bonus + WIS modifier"). Same caster-
         // fold seam as the WIS / spell-attack tokens above; the disk row
@@ -116,28 +120,48 @@ function resolveMonsterActions(monster, wisModifier, spellAttackMod, spellSaveDc
         if (Array.isArray(resolved.hit_conditions) && resolved.hit_conditions.length > 0 && resolved.escape_dc == null) {
             resolved.escape_dc = 8 + proficiencyBonus + wisModifier;
         }
-        if (hasBestialFury && resolved.name && resolved.name.includes("Beast's Strike")) {
-            desc += ' (can be used twice per turn)';
+        // CLA-036: Bestial Fury structured stamps. The prose "(can be used twice
+        // per turn)" concat alone was inert — the double-strike economy and the
+        // Hunter's Mark extra-Force rider need machine keys. The Beast's Strike cs
+        // row is folded per-caster here (same seam as the WIS / spell-attack /
+        // escape_dc folds), so `bestial_fury_double_strike` + `bestial_fury_bonus`
+        // ride the action into MonsterCardModal's chip press (strike gate) and the
+        // hit-confirmed auto-damage seam (mark rider transport). Non-Fury companions
+        // and every non-Strike row stay byte-inert.
+        // run2#1766: the gate covers the WHOLE treatment — the name match alone
+        // also caught the save-row twins ("Beast's Strike — Charge/Grapple") and
+        // leaked the twice-per-turn prose + Force type onto save rows,
+        // contradicting the chip-press law below. Save rows fold BYTE-IDENTICAL
+        // (mirrors the CLA-066 thrall gate's save_dc == null arm in
+        // summonSpiritHandler).
+        if (hasBestialFury && resolved.name && resolved.name.includes("Beast's Strike") && resolved.save_dc == null) {
             resolved.damage_type_primary = 'Force';
-            desc = desc.replace(/Bludgeoning\/Piercing\/Slashing/gi, 'Force')
-                .replace(/Bludgeoning\/Piercing/gi, 'Force')
-                .replace(/Slashing/gi, 'Force')
-                .replace(/Piercing/gi, 'Force')
-                .replace(/Bludgeoning/gi, 'Force');
-            // Gate/rider arm ONLY the weapon attack row — save rows
-            // ("Beast's Strike — Charge/Grapple", save_dc) never pass through
-            // the attack-chip press or hit-confirmed auto-damage seam.
-            if (resolved.save_dc == null) {
-                resolved.bestial_fury_double_strike = true;
-                resolved.bestial_fury_bonus = bestialFuryBonus || { expression: '1d6', damageType: 'Force' };
+            if (desc != null) {
+                desc += ' (can be used twice per turn)';
+                desc = desc.replace(/Bludgeoning\/Piercing\/Slashing/gi, 'Force')
+                    .replace(/Bludgeoning\/Piercing/gi, 'Force')
+                    .replace(/Slashing/gi, 'Force')
+                    .replace(/Piercing/gi, 'Force')
+                    .replace(/Bludgeoning/gi, 'Force');
             }
+            // Weapon attack row ONLY — save rows are gated out above, so they
+            // never pass through the attack-chip press or hit-confirmed
+            // auto-damage seam.
+            resolved.bestial_fury_double_strike = true;
+            resolved.bestial_fury_bonus = bestialFuryBonus || { expression: '1d6', damageType: 'Force' };
         }
-        resolved.description = desc;
-        if (resolved.attack_bonus === null || resolved.attack_bonus === undefined) {
+        if (desc != null) {
+            resolved.description = desc;
+        }
+        // MA-0551 twin law (mirror of the summonSpiritHandler copy): stamp ONLY
+        // the disk's explicit `attack_bonus: null` placeholder (caster-dependent
+        // attack rows). Rows that never authored the key (pure-save rows) stay
+        // BYTE-IDENTICAL — a fabricated attack_bonus beside a save_dc trips
+        // isCompositeAttackSaveRow (MonsterCardModal.jsx:1530-1531). The retired
+        // `save_dc === 20` sentinel stomped authored DCs — disk rows are
+        // canonical, the authored DC wins.
+        if (resolved.attack_bonus === null) {
             resolved.attack_bonus = spellAttackMod;
-        }
-        if (resolved.save_dc != null && resolved.save_dc === 20) {
-            resolved.save_dc = spellSaveDc;
         }
         return resolved;
     });
@@ -275,7 +299,6 @@ export async function confirmPrimalCompanionSummon(action, playerStats, campaign
     const wisModifier = getWisdomModifier(playerStats);
     const spellAttackMod = getSpellAttackModifier(playerStats);
     const proficiencyBonus = playerStats.proficiency || 2;
-    const spellSaveDc = playerStats.spellAbilities?.saveDc || (8 + proficiencyBonus + wisModifier);
 
     const casterCreature = combatSummary.creatures.find(c => c.name === casterName);
     const initiativeValue = resolveCompanionInitiative(casterCreature);
@@ -285,7 +308,7 @@ export async function confirmPrimalCompanionSummon(action, playerStats, campaign
     const hasBestialFury = hasFeature(playerStats, 'Bestial Fury');
     const bestialFuryBonus = resolveBestialFuryBonus(playerStats);
 
-    const creature = buildPrimalCompanionCreature({ monster, companionTypeConfig, displayName, initiativeValue, rangerLevel, wisModifier, spellAttackMod, proficiencyBonus, spellSaveDc, hasBestialFury, casterName, bestialFuryBonus });
+    const creature = buildPrimalCompanionCreature({ monster, companionTypeConfig, displayName, initiativeValue, rangerLevel, wisModifier, spellAttackMod, proficiencyBonus, hasBestialFury, casterName, bestialFuryBonus });
     combatSummary.creatures.push(creature);
 
     let targetEffects = getTargetEffects();
