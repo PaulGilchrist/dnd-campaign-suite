@@ -67,25 +67,6 @@ export const loadFactionStandings = async (campaignName) => {
   }
 };
 
-export const loadFaction = async (campaignName, factionId) => {
-  try {
-    const encodedCampaign = encodeURIComponent(campaignName);
-    const encodedFactionId = encodeURIComponent(factionId);
-    const response = await fetch(`/api/campaigns/${encodedCampaign}/factions/${encodedFactionId}`, {
-      method: 'GET',
-      headers: { 'Content-Type': 'application/json' },
-    });
-    if (!response.ok) {
-      const { error } = await response.json();
-      throw new Error(error || 'Failed to load Faction');
-    }
-    return await response.json();
-  } catch (error) {
-    console.error('Error loading Faction:', error);
-    throw error;
-  }
-};
-
 export const deleteFaction = async (campaignName, factionId) => {
   try {
     const encodedCampaign = encodeURIComponent(campaignName);

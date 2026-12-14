@@ -279,7 +279,7 @@ describe('incrementFreeCastResource — restore lane (rollback twin of the deple
     expect(setRuntimeValue).not.toHaveBeenCalled();
   });
 
-  it('used-flag rollbacks: Signature Spells restore is LEVEL-FREE #1512 (pre-fix hardcoded spellLevel===3 left lv5/7/9 cancels spent) — restore-merge refunds CONSUMED latches only; Divination Savant same shape', () => {
+  it('used-flag rollbacks: Signature Spells restore is LEVEL-FREE #1512 (pre-fix hardcoded spellLevel===3 left lv5/7/9 cancels spent) — restore-merge refunds CONSUMED latches only', () => {
     const stats = makePlayerStats();
     // consumed latch (consume side stamped true) at the paid lv3 — restored to false:
     seed({ 'SignatureSpells_selection': ['Teleportation Circle'], 'SignatureSpells_Teleportation_Circle_used': true });
@@ -305,14 +305,6 @@ describe('incrementFreeCastResource — restore lane (rollback twin of the deple
     seed({ 'SignatureSpells_selection': ['Teleportation Circle'], 'SignatureSpells_Counterspell_used': true });
     incrementFreeCastResource(PLAYER, 'Counterspell', 3, stats, CAMPAIGN);
     expect(setRuntimeValue).not.toHaveBeenCalled();
-
-    // Divination Savant: same selection-membership + consumed-byte shape:
-    seed({ '_Divination_Savant_selection': ['Warding Bond'] });
-    incrementFreeCastResource(PLAYER, 'Warding Bond', 2, stats, CAMPAIGN);
-    expect(setRuntimeValue.mock.calls).toEqual([[PLAYER, '_Divination_Savant_Warding_Bond_used', false, CAMPAIGN]]);
-    vi.clearAllMocks(); seed({ '_Divination_Savant_selection': ['Warding Bond'] });
-    incrementFreeCastResource(PLAYER, 'Leomund\'s Secret Chest', 2, stats, CAMPAIGN);
-    expect(setRuntimeValue).not.toHaveBeenCalled(); // spell-miss gate
   });
 
   it('recharge-kind rollback table (REAL disk rows, drift-throw): live arms restore number+1 clamped, blocked/inert arm shapes write nothing', () => {

@@ -1,6 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
-import { rollD20, rollExpression } from '../../../../services/dice/diceRoller.js';
+import { rollExpression } from '../../../../services/dice/diceRoller.js';
 import { infoPopup } from '../../common/infoPopup.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
@@ -231,14 +231,4 @@ async function applyMissToHitDamage(context, eventData, campaignName, playerName
     return null;
 }
 
-async function refreshPortentDice(playerName, campaignName, playerStats) {
-    const maxDice = (playerStats.level >= 14) ? 3 : 2;
-    const dice = [];
-    for (let i = 0; i < maxDice; i++) {
-        dice.push(rollD20());
-    }
-    setPortentDice(playerName, dice, campaignName);
-    return dice;
-}
-
-export { handle, applyPortentChoice, getPortentDice, setPortentDice, refreshPortentDice };
+export { handle, applyPortentChoice };

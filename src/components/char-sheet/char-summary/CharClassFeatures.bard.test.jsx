@@ -206,6 +206,10 @@ describe('BardFeatures', () => {
   });
 
   it('badges multi-minute buffs and filters shorter or unlisted durations', () => {
+    // run2#3346 / owner ruling A (2026-12-14): '1_hour' is the canonical
+    // token (peerlessAthleteHandler and siblings write it as the default
+    // buff duration) and MUST badge; the dead bare 'hour' token has zero
+    // producers in data/campaigns/handlers and is filtered (no-legacy law).
     mockBuffs([
       { name: 'Buff A', duration: '1_minute' },
       { name: 'Buff B', duration: 'hour' },
@@ -213,7 +217,7 @@ describe('BardFeatures', () => {
       { name: 'Buff D', duration: '1_hour' },
     ]);
     const badges = [...renderBard(bardStats(1)).querySelectorAll('.automation-badge')].map(el => el.textContent);
-    expect(badges).toEqual(['Buff A', 'Buff B']);
+    expect(badges).toEqual(['Buff A', 'Buff D']);
   });
 
   it.each([[[]], [undefined], ['corrupted']])(

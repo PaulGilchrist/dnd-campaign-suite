@@ -5,13 +5,14 @@
 // clearExpirationEffects.dragon-wings-expiry.test.js:16): endDragonWingsBuff
 // writes + log copy, isDragonWingsBuff, formatWingsDuration, and the four
 // name/key constants.
-// Expiry duplication (verified 2026-12-12): the live 'expired' producer is the
-// INLINE handler at clearExpirationEffects.js:554-566, which re-implements this
-// service's retire (same flag false-write, same log bytes at :563). No
-// production caller passes 'expired' (live call-sites: CharSummary.jsx:326 and
-// dragonWingsHandler.js:146, both 'retracted'), so the 'expired' case below is
-// an export-contract pin: a byte edit here fails this file, while the sibling
-// expiry lane independently pins the inline copy.
+// Expiry seam ownership (re-verified 2026-12-14, owner ruling item 3 = B): the
+// live 'expired' producer is the INLINE handler at clearExpirationEffects.js:554
+// -567 (the 'dragon_wings' EXPIRATION_HANDLERS entry), which re-implements
+// this service's retire (same flag false-write, same log copy). No production
+// caller passes 'expired' (live call-sites: CharSummary.jsx:324 badge remove
+// and dragonWingsHandler.js:146 re-click, both 'retracted'), so the zero-caller
+// 'expired' row + reason-parameter façade were DELETED from the service — the
+// sibling expiry lane independently pins the inline copy.
 // Buff row is DISK-DERIVED, not transcribed: 2024 classes.json:11316 automation
 // row { type:'dragon_wings', duration:'1_hour', flySpeed:60, hover:true }.
 // Latch contract: the handler writes uses=usesAfter + active=true
@@ -61,7 +62,7 @@ describe('CLA-099 dragonWingsService', () => {
   });
 
   it('exports the exact bytes the inline expiry copy and rest lane read as literals', () => {
-    // clearExpirationEffects.js:555-565 and the rest-rule key list match these
+    // clearExpirationEffects.js:554-567 and the rest-rule key list match these
     // against their own literals; drift here silently orphans their rows.
     expect(DRAGON_WINGS_BUFF_NAME).toBe('Dragon Wings');
     expect(DRAGON_WINGS_EFFECT).toBe('dragon_wings');
@@ -71,7 +72,8 @@ describe('CLA-099 dragonWingsService', () => {
 
   it('matches only the Dragon Wings buff — REAL near-miss disk names isolate each side', () => {
     expect(isDragonWingsBuff(WINGS_BUFF)).toBe(true);
-    // 'Draconic Flight': real buff name (races.json:244, draconicFlightService.js:10) — name side must fail
+    // 'Draconic Flight': real buff name (races.json:244, draconicFlightService.js
+    // DRACONIC_FLIGHT_BUFF_NAME) — name side must fail
     expect(isDragonWingsBuff({ name: 'Draconic Flight', effect: 'dragon_wings' })).toBe(false);
     // CLA-096's real effect byte (fly_speed_equals_walk_speed) — effect side must fail
     expect(isDragonWingsBuff({ name: 'Dragon Wings', effect: 'fly_speed_equals_walk_speed' })).toBe(false);
@@ -92,19 +94,16 @@ describe('CLA-099 dragonWingsService', () => {
     expect(formatWingsDuration('')).toBe('');
   });
 
-  it.each([
-    ['retracted', 'AberrantSorcerer dismisses the draconic wings — Dragon Wings deactivated.'],
-    // Bytes MUST stay identical to the live inline producer copy at
-    // clearExpirationEffects.js:563 (pinned by the sibling expiry lane).
-    ['expired', "AberrantSorcerer's draconic wings dissolve — Dragon Wings' duration has expired."],
-    // Unknown reason falls back to the retract copy — never silent, never a crash.
-    ['gm-adjudicated', 'AberrantSorcerer dismisses the draconic wings — Dragon Wings deactivated.'],
-  ])('endDragonWingsBuff("%s"): strips only the wings buff, clears the flag false, logs the exact envelope, refunds no use', (reason, description) => {
+  it('endDragonWingsBuff("retracted"): strips only the wings buff, clears the flag false, logs the exact envelope, refunds no use', () => {
     store[HOLDER].activeBuffs = [WINGS_BUFF, BLESS];
     store[HOLDER].dragonWingsActive = true;   // byte-written true by handler.js:101
     store[HOLDER].dragonWingsUses = 0;
 
-    const removed = endDragonWingsBuff(HOLDER, campaignName, reason);
+    // The third 'retracted' argument is the live call-site shape (CharSummary
+    // .jsx / dragonWingsHandler.js) — the 2-param signature must tolerate it.
+    // The 'expired' + unknown-reason fallback cases retired with the dead-leg
+    // deletion (owner ruling 2026-12-14 item 3B): the single face is the log.
+    const removed = endDragonWingsBuff(HOLDER, campaignName, 'retracted');
 
     expect(removed).toBe(true);
     expect(store[HOLDER].activeBuffs).toEqual([BLESS]);        // foreign buff survives
@@ -119,7 +118,7 @@ describe('CLA-099 dragonWingsService', () => {
       type: 'ability_use',
       characterName: HOLDER,
       abilityName: 'Dragon Wings',
-      description,
+      description: 'AberrantSorcerer dismisses the draconic wings — Dragon Wings deactivated.',
       timestamp: expect.any(Number),
     });
   });

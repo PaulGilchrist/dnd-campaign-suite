@@ -285,16 +285,20 @@ function Factions({ campaignName }) {
             missedListBroadcast.current = false;
             if (editingFaction?.id === faction.id) handleCloseModal();
           })
-          .catch(() => {
+          .catch((err) => {
             // Zero console lines here (one-line-per-failure canon, improve
             // 2026-12-05 — delete leg converged 2026-12-14, planner delete-
             // lane console-convergence family, fixpass#75 follow-on):
             // factionsService owns the ONE log per failed delete ('Error
             // deleting Faction:'), the funnel is silenced via logError:false,
-            // and the honest failure face — editor stays open, row survives,
-            // Delete re-armed — is the user feedback (this catch never raised
-            // a banner). Census:
+            // and the banner owns user feedback (owner ruling 2026-12-14 —
+            // silent-delete-banner family: this catch used to raise none).
+            // plainDeleteError rides the funnel OUTSIDE the logError gate —
+            // transport failures render the family's plain-English copy,
+            // server errors verbatim. The failure face is unchanged (editor
+            // stays open, row survives, Delete re-armed). Census:
             // Factions.delete-error-single-log.test.jsx.
+            showError(err.message || 'Failed to delete faction');
           })
           .finally(() => setDeleting(false));
       },

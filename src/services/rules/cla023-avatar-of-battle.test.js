@@ -14,12 +14,17 @@
 // and is NOT re-driven here. Producer emit (getDamageResistances ungated) ->
 // automationPassives.stormbornResistance.test.js; 2024 flattener envelope ->
 // automationInfoBuilder/core-handlers.test.js ('resistance' handler case).
-// The 5e prose qualifier 'from nonmagical weapons' is NOT modeled at this seam
-// — adjudicated: no magic-weapon signal exists anywhere in the applyDamage
-// payload/lastAttack/equipment chain (fix#356(b) census), so gating would mean
-// guessing magic from damage type alone — forbidden. 2024 disk prose is
-// unconditional, so ungated halving is correct for 2024 rows; the 5e-side gate
-// is QUEUED owner architecture (plumbing options reported).
+// The 5e prose qualifier 'from nonmagical weapons' (CLA-023) is NOW MODELED —
+// owner ruling 2026-12-14 option C: a GM-advisory per-character runtime flag
+// ('magicalWeaponAttacks' on the ATTACKER's store, the wrathOfTheSeaActive
+// gate idiom) suppresses the 5e nonmagical-only halving at hit-resolution; the
+// 2024 row stays ungated (the holder's `rules` provenance is the discriminator
+// — the two disk rows carry identical automation envelopes). Gate: applyDamage.js
+// suppressDeclaredMagicalWeaponResistances. Damage-seam regression faces ->
+// applyDamage.cla023MagicalWeapons.test.js; GM declaration surface ->
+// CreatureCard.magicalWeapons.test.jsx. Default-off keeps the ungated halving
+// pinned below byte-identical (the opt-in law): the flag only ever REMOVES
+// halving, never adds it.
 // This pass: 2 tests kept, arithmetic table 10 -> 5 rows. Dropped as owned by
 // applyDamage.helpers.test.js: odd-floor, mixed first-match, lowercase incoming,
 // Force/Radiant passthrough (same no-match branch as Fire). Zero-damage row

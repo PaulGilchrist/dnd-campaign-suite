@@ -64,8 +64,9 @@
 //   cosmicomen        level>=6 Stars gate. #1532-b "cap 1" claim
 //     DISPROVEN-BYTE-CITED: 2024 'Cosmic Omen' says "a number of times equal
 //     to your Wisdom modifier (minimum of once)" + automation uses_expression
-//     "WIS modifier" -> max(WIS,1) IS the disk law; the one-per-LR law rides
-//     the DIFFERENT key cosmicOmenEffect (restRules-longRest.js).
+//     "WIS modifier_min_1" (owner ruling 2026-12-14) -> max(WIS,1) IS the
+//     disk law; the one-per-LR law rides the DIFFERENT key cosmicOmenEffect
+//     (restRules-longRest.js).
 //   adrenalineRush    UA Thief-style: uses = proficiency bonus, gated on
 //     automation.specialActions effect 'bonus_action_dash'.
 //   featsOfChaos      one use until slot-cast or Long Rest -> cap 1; seeded
@@ -223,7 +224,7 @@ describe('computeTrackedResources — additional seed lanes', () => {
     const stars = classes2024.find((c) => c.name === 'Druid').majors.find((m) => m.name === 'Circle of the Stars');
     const omen = stars.features.find((f) => f.name === 'Cosmic Omen');
     expect(omen.level).toBe(6);
-    expect(omen.automation).toMatchObject({ type: 'cosmic_omen', uses_expression: 'WIS modifier', recharge: 'long_rest' });
+    expect(omen.automation).toMatchObject({ type: 'cosmic_omen', uses_expression: 'WIS modifier_min_1', recharge: 'long_rest' });
     expect(omen.description).toContain('You can use this Reaction a number of times equal to your Wisdom modifier (minimum of once), and you regain all expended uses when you finish a Long Rest.');
     expect(omen.description).toContain('Whenever you finish a Long Rest, you can consult your Star Map for omens and roll a die.');
   });

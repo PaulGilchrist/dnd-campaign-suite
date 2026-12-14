@@ -16,32 +16,17 @@
  * read through (never recomputed). The te's removal ('remove_target_effect')
  * is what ends this lane's fire.
  *
- * DEAD-API pins (deletion recommended — re-verified 2026-12-11: zero
- * production callers for both exports): applyEndOfTurnConfusionSave (its
- * 'confusion-end-turn-' promptId is consumed nowhere and could never resolve
- * a save — the real save lane registers pendingSavePrompts[promptId]; the
- * initiative-reroll WIS save lane, createRollConditionSaveHandler.
- * handleConfusionSuccess, performs its own removal) and removeConfusionEffect
- * (that same handler removes via its own removeCondition calls). Kept as
- * minimal API-surface pins until the owner confirms export deletion; deleting
- * the exports deletes these pins with zero coverage loss.
- * removeConfusionEffect's empty-bucket eviction is NOT re-pinned here —
- * writeTargetEffectsBucket is the canonical home of that contract and is
- * covered by targetEffectsBucket.test.js.
- *
  * Prod dupes flagged (owned by the turnStartEffects lane, NOT re-pinned here):
  * applyConfusionTurnStart re-logs type 'condition'/action 'turn_start_behavior'
  * with the same fields handleConfusionTurnStart already logged (double log).
  *
  * Rules note: 4-band d10 table (1=move_random, 2-6=do_nothing,
  * 7-8=attack_random, 9-10=choose) + d4 direction sub-table (1=N,2=E,3=S,4=W),
- * pinned strict over all rows. Turn-based only: the "end-of-turn save" is an
- * event seam; nothing here is a clock.
+ * pinned strict over all rows. Turn-based only: nothing here is a clock.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
-    deleteRuntimeKey: vi.fn(),
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
 }));
@@ -50,7 +35,7 @@ vi.mock('../../../../services/ui/logService.js', () => ({
     addEntry: vi.fn(() => Promise.resolve()),
 }));
 
-import { handleConfusionTurnStart, applyEndOfTurnConfusionSave, removeConfusionEffect } from './confusionTurnStartHandler.js';
+import { handleConfusionTurnStart } from './confusionTurnStartHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../../services/ui/logService.js';
 
@@ -217,69 +202,5 @@ describe('handleConfusionTurnStart (live lane)', () => {
         expect(result.d10Roll).toBe(3);
         expect(consoleSpy).toHaveBeenCalled();
         consoleSpy.mockRestore();
-    });
-});
-
-// ── DEAD API surface (see header audit — deletion recommended) ─
-
-describe('applyEndOfTurnConfusionSave [DEAD API — zero prod callers]', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('returns null and writes nothing when no confusion te exists', () => {
-        mockRuntime({ targetEffects: [makeConfusionEffect({ target: 'Orc', effect: 'fear' })] });
-
-        expect(applyEndOfTurnConfusionSave(TARGET, campaignName, 13, 'WIS')).toBeNull();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('returns the prompt stub (te dc wins, WIS fallback) and stamps the promptId onto pendingSaveListenerPrompts', () => {
-        mockRuntime({
-            targetEffects: [makeConfusionEffect({ dc: 17 })],
-            pendingSaveListenerPrompts: ['existing-prompt'],
-        });
-
-        const result = applyEndOfTurnConfusionSave(TARGET, campaignName, 13);
-
-        expect(result).toEqual({
-            promptId: expect.stringMatching(/^confusion-end-turn-/),
-            dc: 17,
-            saveType: 'WIS',
-            targetName: TARGET,
-        });
-        expect(setRuntimeValue).toHaveBeenCalledWith(
-            'campaign',
-            'pendingSaveListenerPrompts',
-            ['existing-prompt', result.promptId],
-            campaignName,
-        );
-    });
-});
-
-describe('removeConfusionEffect [DEAD API — removal is createRollConditionSaveHandler\'s own lane]', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('filters charmed/speed_zero (case-insensitive) and the confusion te, logging removal', () => {
-        const fearTe = { target: 'Orc', effect: 'fear', source: 'Caster' };
-        mockRuntime({
-            activeConditions: ['CHARMED', 'speed_zero', 'blinded'],
-            targetEffects: [makeConfusionEffect(), fearTe],
-        });
-
-        removeConfusionEffect(TARGET, campaignName);
-
-        expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['blinded'], campaignName);
-        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [fearTe], campaignName);
-        expect(addEntry).toHaveBeenCalledWith(campaignName, {
-            type: 'condition',
-            action: 'removed',
-            characterName: TARGET,
-            condition: 'Confused',
-            reason: 'Successful WIS save at end of turn',
-            timestamp: expect.any(Number),
-        });
     });
 });

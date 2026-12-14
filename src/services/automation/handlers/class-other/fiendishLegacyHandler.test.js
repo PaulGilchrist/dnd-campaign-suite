@@ -12,9 +12,9 @@
 //   suite mocks against live here.
 // - stampFiendishLegacyRuntime() CLA-139 wizard seam: suffix-strip, one
 //   merged write, unknown-subrace console.error guard.
-// - restoreUses() + the five getters: API-contract pins (exact key
-//   delegation tables). No production caller today — kept as the handler-lane
-//   rest/getter contract (same convention as elfish/gnomish/stonecunning).
+// - the five getters: API-contract pins (exact key delegation tables). No
+//   production caller today — kept as the handler-lane getter contract
+//   (same convention as elfish/gnomish/stonecunning).
 //
 // Owned ELSEWHERE (do not re-pin here):
 // - FiendishLegacyModal.test.jsx — modal UI (mocks confirmFiendishLegacy).
@@ -29,7 +29,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
     handle,
     confirmFiendishLegacy,
-    restoreUses,
     resolveFiendishLegacy,
     stampFiendishLegacyRuntime,
     getFiendishLegacySelection,
@@ -50,11 +49,10 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
         };
         return keyValues[key] || null;
     }),
-    setRuntimeValue: vi.fn(async () => {}),
     setRuntimeObject: vi.fn(async () => {}),
 }));
 
-const { getRuntimeValue, setRuntimeValue, setRuntimeObject } = await import('../../../../hooks/runtime/useRuntimeState.js');
+const { getRuntimeValue, setRuntimeObject } = await import('../../../../hooks/runtime/useRuntimeState.js');
 
 const campaignName = 'test-campaign';
 const playerName = 'Warlock1';
@@ -212,29 +210,6 @@ describe('stampFiendishLegacyRuntime (CLA-139 wizard seam)', () => {
         expect(setRuntimeObject).not.toHaveBeenCalled();
         expect(errorSpy).toHaveBeenCalled();
         errorSpy.mockRestore();
-    });
-});
-
-describe('restoreUses', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('clears all legacy runtime keys with null in exact order', () => {
-        restoreUses(playerName, campaignName);
-
-        const calls = setRuntimeValue.mock.calls;
-        const keys = calls.map((c) => c[1]);
-        expect(keys).toEqual([
-            '_fiendishLegacySelection',
-            '_fiendishLegacyAbility',
-            '_fiendishLegacyCantrip',
-            '_fiendishLegacyLevel3',
-            '_fiendishLegacyLevel5',
-        ]);
-        calls.forEach((c) => {
-            expect(c).toEqual([playerName, c[1], null, campaignName]);
-        });
     });
 });
 

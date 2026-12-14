@@ -1,4 +1,3 @@
-import React from 'react'
 import { executeHandler } from '../../../services/automation/index.js'
 import { consumeMaterial } from '../../../services/rules/spells/materialComponents.js'
 import { triggerForcecage } from '../../../services/rules/features/forcecageService.js'
@@ -44,9 +43,9 @@ export function useAreaEffectHandlers({ createConfirmHandler, createSkipHandler,
     // board-row addConcentration) that the 5e disk row (spells.json '1 hour',
     // concentration FALSE) forbids — bug-5e-forcecage-stamps-2024-concentration-
     // envelope. Delegate to the service exactly like the gated sibling lanes
-    // that call their trigger service (useComplexSpellHandlers.js:183
-    // handleBanishmentConfirm → triggerBanishment): same playerStats the sheet
-    // renders, one branch producer.
+    // that call their trigger service (the SIMPLE_SPELL_SPECS triggerSpell
+    // runners in useSimpleSpellHandlers.js, e.g. Banishment → triggerBanishment):
+    // same playerStats the sheet renders, one branch producer.
     const popup = await triggerForcecage(pending.spell, { creatures: result }, playerStats, campaignName, null)
 
     if (popup && setPopupHtml) {
@@ -74,40 +73,6 @@ export function useAreaEffectHandlers({ createConfirmHandler, createSkipHandler,
     }
   }, pickedTargets)
 
-  const handleStinkingCloudConfirm = React.useCallback(async (pending, result) => {
-    const action = {
-      name: pending.spellName,
-      spell: pending.spell,
-      automation: { type: 'stinking_cloud', saveDc: pending.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2), saveType: 'CON' },
-      metaCtx: { targets: result },
-    }
-    await executeHandler(action, playerStats, campaignName, null)
-  }, [playerStats, campaignName])
-
-  const handleConfusionConfirm = React.useCallback(async (pending, result) => {
-    const targetNames = Array.isArray(result) ? result : [result]
-    const action = {
-      name: pending.spellName,
-      spell: pending.spell,
-      automation: { type: 'confusion', saveDc: pending.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2), saveType: 'WIS' },
-      metaCtx: { targets: targetNames, metamagicHeighten: pending.metamagicHeighten },
-    }
-    const popup = await executeHandler(action, playerStats, campaignName, null)
-    if (popup?.payload && setPopupHtml) {
-      setPopupHtml(popup.payload)
-    }
-  }, [playerStats, campaignName, setPopupHtml])
-
-  const handleSleetStormConfirm = React.useCallback(async (pending, result) => {
-    const action = {
-      name: pending.spellName,
-      spell: pending.spell,
-      automation: { type: 'sleet_storm', saveDc: pending.spellSaveDc || playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2), saveType: 'DEX' },
-      metaCtx: { targets: result },
-    }
-    await executeHandler(action, playerStats, campaignName, null)
-  }, [playerStats, campaignName])
-
   const handleGlobeSkip = createSkipHandler('globe', (pending) => pending.creatureTargets)
   const handleForcecageSkip = createSkipHandler('forcecage', (pending) => pending.creatureTargets)
   const handleAntimagicFieldSkip = createSkipHandler('antimagicField', (pending) => pending.creatureTargets)
@@ -116,8 +81,5 @@ export function useAreaEffectHandlers({ createConfirmHandler, createSkipHandler,
     handleGlobeConfirm, handleGlobeSkip,
     handleForcecageConfirm, handleForcecageSkip,
     handleAntimagicFieldConfirm, handleAntimagicFieldSkip,
-    handleStinkingCloudConfirm,
-    handleConfusionConfirm,
-    handleSleetStormConfirm,
   }
 }

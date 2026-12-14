@@ -92,11 +92,3 @@ export function getGnomishLineageLevel3Spell(playerStats, campaignName) {
 export function getGnomishLineageLevel5Spell(playerStats, campaignName) {
     return getRuntimeValue(playerStats.name, LINEAGE_LEVEL5_KEY, campaignName);
 }
-
-export function restoreUses(playerName, campaignName) {
-    setRuntimeValue(playerName, LINEAGE_KEY, null, campaignName);
-    setRuntimeValue(playerName, LINEAGE_ABILITY_KEY, null, campaignName);
-    setRuntimeValue(playerName, LINEAGE_CANTRIP_KEY, null, campaignName);
-    setRuntimeValue(playerName, LINEAGE_LEVEL3_KEY, null, campaignName);
-    setRuntimeValue(playerName, LINEAGE_LEVEL5_KEY, null, campaignName);
-}

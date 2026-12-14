@@ -8,7 +8,7 @@
 // Cross-file coverage (not duplicated here): clauseDurationClock ladder math
 // (zoneDurationClock.test.js), refusal-row frame (refusalLog.test.js),
 // long-rest stonecunningUses reset (restRules-longRest.test.js — direct table
-// writes, NOT the unused restoreUses export).
+// writes).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './stonecunningHandler.js';
 import { isBuffActive } from '../../common/buffToggle.js';

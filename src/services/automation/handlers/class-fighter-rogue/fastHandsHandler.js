@@ -1,5 +1,4 @@
-import { addEntry } from '../../../ui/logService.js';
-import { checkOncePerTurn, markOncePerTurn } from '../../common/oncePerTurn.js';
+import { checkOncePerTurn } from '../../common/oncePerTurn.js';
 
 export async function handle(action, playerStats, campaignName) {
     const auto = action.automation;
@@ -33,55 +32,3 @@ export async function handle(action, playerStats, campaignName) {
     };
 }
 
-export async function applyFastHands(action, playerStats, campaignName, chosenOption) {
-    const auto = action.automation;
-    const option = auto.options?.find(o => o.name === chosenOption);
-    if (!option) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: action.name,
-                description: `Unknown option: ${chosenOption}`,
-                automation: auto,
-            },
-        };
-    }
-
-    // Track once-per-turn usage
-    if (auto.oncePerTurn) {
-        await markOncePerTurn(action.name, '_FastHands_usedRound', playerStats, campaignName);
-    }
-
-    await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: playerStats.name,
-        abilityName: action.name,
-        description: `${chosenOption} selected`,
-    }).catch((e) => { console.error("[fastHandsHandler:log-error]", e); });
-
-    let description;
-    switch (chosenOption) {
-        case 'Sleight of Hand':
-            description = `You use Fast Hands to make a Dexterity (Sleight of Hand) check — pick pocket, palming a small object, hiding a small item, etc.`;
-            break;
-        case 'Thieves\' Tools':
-            description = `You use Fast Hands to use thieves' tools to pick a lock or disarm a trap.`;
-            break;
-        case 'Use an Object':
-            description = `You use Fast Hands to use an object. Using a magic item that requires an action uses the Utilize action. Normal objects use the standard Action.`;
-            break;
-        default:
-            description = `${action.name}: ${option.description}`;
-    }
-
-    return {
-        type: 'popup',
-        payload: {
-            type: 'automation_info',
-            name: action.name,
-            description: `${chosenOption} selected: ${description}`,
-            automation: auto,
-        },
-    };
-}

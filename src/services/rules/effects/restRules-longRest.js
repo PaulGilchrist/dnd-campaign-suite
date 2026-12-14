@@ -729,6 +729,14 @@ export async function applyLongRest(playerStats, campaignName) {
     // relentlessEnduranceUsed, re-armed here (CLA-130 rule: a latch missing from
     // the LR reset lists never re-arms). Short Rest must NOT clear it (CLA-048).
     ['prayerOfHealingAffected', null],
+    // Healer-feat tend latch (5e feats.json benefit 2: "The creature can't
+    // regain hit points from this feat again until it finishes a short or long
+    // rest") — the SP-091 twin, but the disk text names BOTH rest seams: the
+    // Short-rest half lives in SHORT_REST_NULL_FLAG_KEYS
+    // (restRules-shortRest.js); this batch is the Long-rest half. The latch
+    // lives on the tended creature's own store (healingHandler.js
+    // HEALER_KIT_TENDED_KEY 'healerKitTended').
+    ['healerKitTended', null],
   ])
 
   resetSignatureSpells(name, campaignName)

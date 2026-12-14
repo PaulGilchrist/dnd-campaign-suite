@@ -24,7 +24,6 @@ vi.mock('../ui/dataLoader.js', async () => {
 import { readFileSync } from 'node:fs';
 import {
   validateFeats,
-  getFeatTypeInfo,
   getPreSelectedFeats,
   normalizeBackgroundFeatName,
 } from './featValidation.js';
@@ -57,14 +56,6 @@ const QUICK_BUILD_DRAFT = {
 };
 
 describe('2024 Origin-feat disk data (Alert tagging)', () => {
-  it('types Alert as an Origin feat (getFeatTypeInfo no longer reads it as General)', () => {
-    expect(getFeatTypeInfo('Alert', FEATS_2024)).toEqual({
-      type: 'Origin Feat',
-      isOrigin: true,
-      isEpicBoon: false,
-    });
-  });
-
   it('carries exactly the 2024 PHB Origin feat set on disk', () => {
     expect(ORIGIN_NAMES_ON_DISK).toEqual([...PHB_2024_ORIGIN_FEATS].sort());
   });

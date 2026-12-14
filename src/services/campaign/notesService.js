@@ -45,25 +45,6 @@ export const saveNotes = async (campaignName, notes) => {
   }
 };
 
-export const loadNote = async (campaignName, noteId) => {
-  try {
-    const encodedCampaign = encodeURIComponent(campaignName);
-    const encodedNoteId = encodeURIComponent(noteId);
-    const response = await fetch(`/api/campaigns/${encodedCampaign}/notes/${encodedNoteId}`, {
-      method: 'GET',
-      headers: { 'Content-Type': 'application/json' },
-    });
-    if (!response.ok) {
-      const { error } = await response.json();
-      throw new Error(error || 'Failed to load note');
-    }
-    return await response.json();
-  } catch (error) {
-    console.error('Error loading note:', error);
-    throw error;
-  }
-};
-
 export const deleteNote = async (campaignName, noteId) => {
   try {
     const encodedCampaign = encodeURIComponent(campaignName);

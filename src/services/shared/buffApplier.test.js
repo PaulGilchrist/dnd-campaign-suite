@@ -1,93 +1,19 @@
-// @maintained-by-ai 2026-12-12
-// Owns: unit canon for the two pure helpers in buffApplier.js — applyAbilityScoreIncreases
-// (additive featIncrease accumulation, case-insensitive name match, 'any'/unnamed skip) and
-// mergeDeduplicated (case-insensitive dedupe, append-not-replace, create-key-on-missing).
-// Delegated here by consumers: raceBuffService.test.js, useWizardFeatBuffs.test.js, and
-// featBuffService.applyFeatBuffsToFormData.test.js exercise mergeDeduplicated only through
-// service wiring (real, unmocked) — the pure-unit canon lives here.
-// Input provenance: increase objects come from featBuffService (pushAnyAbilityIncrease /
-// ASI parse), which emits the sentinel lowercase 'any' verbatim — that is why the guard's
-// case-sensitive `!== 'any'` is safe in production; the tests pin both the sentinel skip
-// AND the uppercase-'ANY' quirk (passes guard, matches via the case-insensitive find).
-// #1534 (2026-10-23): this export was a dead export with a drift-risk inline twin in
-// featBuffService; the twin was deleted and the live writer now imports this canonical home.
+// @maintained-by-ai 2026-12-14
+// Owns: unit canon for mergeDeduplicated in buffApplier.js (case-insensitive
+// dedupe, append-not-replace, create-key-on-missing) — the module's sole export.
+// Delegated here by consumers: raceBuffService.test.js and useWizardFeatBuffs.test.js
+// exercise mergeDeduplicated only through service wiring (real, unmocked) — the
+// pure-unit canon lives here.
 // No timers, no mocks: pure module (never mock the unit under test).
-// Kill matrix (mutants of buffApplier.js vs tests below):
-//   drop !abilities||!increases guard -> T1 TypeError | &&-flip -> T1 TypeError
-//   drop inc.name&& guard -> T2 undefined.toLowerCase TypeError
-//   drop !=='any' -> T2 'Any' gets bumped | drop either .toLowerCase (match side) -> T3 misses
-//   '=' not '+(||0)' -> T3 Strength/Wisdom wrong | drop ||0 -> T3 NaN | sign flip -> T3 Wisdom
-//   drop !newItems guard -> T4 TypeError | drop existing.add -> T4/T5 dup appends
-//   drop toLowerCase (target-map or item-has side) -> T5 appends cased dup
-//   replace-not-push / drop target[key]||[] -> T5 crash or lost sibling
-//   drop length===0 guard -> semantically equivalent no-op; declared unkillable.
+// Kill matrix (mutants of buffApplier.js vs tests below; T1-T3 = the three
+// mergeDeduplicated tests in file order):
+//   drop !newItems guard -> T1 TypeError | drop length===0 guard -> semantically
+//     equivalent no-op; declared unkillable
+//   drop existing.add -> T2/T3 dup appends (incl. within-newItems dups)
+//   drop toLowerCase (target-map or item-has side) -> T2/T3 appends cased dup
+//   replace-not-push -> T2 in-place identity fails | drop target[key]||[] -> T3 crash
 import { describe, it, expect } from 'vitest';
-import {
-  applyAbilityScoreIncreases,
-  mergeDeduplicated,
-} from './buffApplier.js';
-
-describe('applyAbilityScoreIncreases', () => {
-  it('mutates nothing and returns undefined when either argument is falsy', () => {
-    const inc = [{ name: 'Strength', amount: 2 }];
-    for (const abilities of [null, undefined]) {
-      // null/undefined abilities with VALID increases: kills guard removal and &&-flip
-      expect(applyAbilityScoreIncreases(abilities, inc)).toBeUndefined();
-    }
-    const abilities = [{ name: 'Strength', featIncrease: 0 }];
-    expect(applyAbilityScoreIncreases(abilities, null)).toBeUndefined();
-    expect(applyAbilityScoreIncreases(abilities, undefined)).toBeUndefined();
-    expect(abilities).toStrictEqual([{ name: 'Strength', featIncrease: 0 }]);
-  });
-
-  it('skips the "any" sentinel and unnamed increases; pins case-sensitive sentinel quirk', () => {
-    const abilities = [
-      { name: 'Strength', featIncrease: 0 },
-      { name: 'Any', featIncrease: 0 },
-    ];
-    applyAbilityScoreIncreases(abilities, [
-      { name: 'any', amount: 5 }, // sentinel: guard-skipped (without the guard it would
-                                  // match ability 'Any' via the case-insensitive find)
-      { amount: 5 },              // missing name === undefined name at runtime: without
-                                  // inc.name&& -> TypeError
-      { name: '', amount: 5 },    // falsy name, skipped by same guard
-      { name: 'ANY', amount: 3 }, // QUIRK: guard is case-sensitive so 'ANY' passes it and
-                                  // matches 'Any' case-insensitively. Upstream emits lowercase
-                                  // 'any' only, so prod is safe.
-    ]);
-    expect(abilities).toStrictEqual([
-      { name: 'Strength', featIncrease: 0 },
-      { name: 'Any', featIncrease: 3 },
-    ]);
-  });
-
-  it('accumulates additively into featIncrease, case-insensitive, defaulting missing to 0, skipping unmatched', () => {
-    const abilities = [
-      { name: 'Strength', featIncrease: 0 },
-      { name: 'Dexterity', featIncrease: 0 },
-      { name: 'Intelligence', featIncrease: 4 },
-      { name: 'Wisdom' },
-    ];
-    const originalRef = abilities;
-    const result = applyAbilityScoreIncreases(abilities, [
-      { name: 'strength', amount: 2 },      // lowercase match
-      { name: 'Strength', amount: 3 },      // second hit accumulates: 2+3=5 (kills replace)
-      { name: 'DEXTERITY', amount: 1 },     // uppercase trail matches
-      { name: 'intelligence', amount: 1 },  // 4+1=5
-      { name: 'Wisdom', amount: 2 },        // absent featIncrease -> (||0)+2 (kills NaN mutant)
-      { name: 'WISDOM', amount: -1 },       // negatives sum: 2-1=1 (kills sign flips)
-      { name: 'Constitution', amount: 5 },  // no such ability in table -> silently skipped
-    ]);
-    expect(result).toBeUndefined();
-    expect(abilities).toBe(originalRef); // mutated in place, never replaced
-    expect(abilities).toStrictEqual([
-      { name: 'Strength', featIncrease: 5 },
-      { name: 'Dexterity', featIncrease: 1 },
-      { name: 'Intelligence', featIncrease: 5 },
-      { name: 'Wisdom', featIncrease: 1 },
-    ]);
-  });
-});
+import { mergeDeduplicated } from './buffApplier.js';
 
 describe('mergeDeduplicated', () => {
   it('returns undefined and leaves target untouched when newItems is null, undefined, or empty', () => {

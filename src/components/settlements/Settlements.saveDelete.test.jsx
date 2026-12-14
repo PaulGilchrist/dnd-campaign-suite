@@ -220,7 +220,7 @@ describe('Settlements - save and delete behavior', () => {
       });
     });
 
-    it('re-enables Delete and keeps the editor open when a delete fails', async () => {
+    it('re-enables Delete, keeps the editor open, and shows the verbatim banner when a delete fails', async () => {
       settlementMockStore.deleteItem.mockRejectedValue(new Error('Delete failed'));
 
       openEditForm('Keep Me');
@@ -233,6 +233,13 @@ describe('Settlements - save and delete behavior', () => {
       });
 
       expect(screen.getByRole('heading', { name: 'Edit Settlement' })).toBeInTheDocument();
+      // FLIPPED 2026-12-14 (owner ruling — silent-delete-banner family): the
+      // delete catch now raises the banner; the mocked hook rejects with a
+      // plain (non-transport) Error, so its message renders VERBATIM — the
+      // server-error face (mirrors the Quests.delete-close template leg; the
+      // transport face's plain-English swap is pinned in the census rig).
+      const banner = screen.getByText('Delete failed');
+      expect(banner.closest('.settlements-form-error')).not.toBeNull();
     });
   });
 });

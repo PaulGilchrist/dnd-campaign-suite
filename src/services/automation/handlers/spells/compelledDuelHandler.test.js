@@ -1,6 +1,6 @@
 // @maintained-by-ai 2026-12-11
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { handle, isCompelledDuelActive, endCompelledDuel, checkCompelledDuelAttackExpiry } from './compelledDuelHandler.js';
+import { handle, endCompelledDuel, checkCompelledDuelAttackExpiry } from './compelledDuelHandler.js';
 
 // ── Mocks ──────────────────────────────────────────────────────
 
@@ -268,22 +268,6 @@ describe('compelledDuelHandler', () => {
                 success: true,
                 description: expect.stringContaining('succeeded on WIS save against Compelled Duel'),
             });
-        });
-    });
-
-    describe('isCompelledDuelActive', () => {
-        it('matches only the exact target+caster pair of an active duel', () => {
-            getRuntimeValue.mockReturnValue([
-                duelEffect,
-                { target: 'Orc', effect: 'compelled_duel', source: 'Paladin' },
-            ]);
-
-            expect(isCompelledDuelActive('Goblin', 'Paladin', 'test-campaign')).toBe(true);
-            expect(isCompelledDuelActive('Goblin', 'Other Paladin', 'test-campaign')).toBe(false);
-            expect(isCompelledDuelActive('Orc', 'Other Paladin', 'test-campaign')).toBe(false);
-
-            getRuntimeValue.mockReturnValue([]);
-            expect(isCompelledDuelActive('Goblin', 'Paladin', 'test-campaign')).toBe(false);
         });
     });
 

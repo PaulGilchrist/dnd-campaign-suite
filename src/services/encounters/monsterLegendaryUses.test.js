@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-14
 // CANON framework base for the monsterLegendaryUses family. Generic behavior
 // lives HERE; per-monster disk-byte tickets own their own lanes.
 //   MA-0021 header/max/remaining + expend gate + turn-latch + spend/refusal
@@ -627,8 +627,15 @@ describe('monsters.json legendary row census — delegates, saves, advisories', 
   // prose-hygiene strips (904314a00/c8e8ee73c): internal vocabulary
   // ("movement advisory", "no movement-distance consumer", "sphere selection
   // advisory") stripped; the GM-enforced directives the rules actually live
-  // on ("GM moves the token", "GM positions the center") are pinned instead,
-  // so a future strip that loses the register still fails here.
+  // on ("GM moves the token") are pinned instead, so a future strip that loses
+  // the register still fails here. 2026-12-14 (owner ruling 9:A): the ancient-
+  // blue Sonic Boom area clause is RESTORED on disk — its descRe now pins the
+  // restored "10-foot-radius sphere centered on a point the GM positions" clause
+  // (area token + GM-positioning directive in one regex; the degraded 2026-12-11
+  // pin "/\(level 3 version\)\. GM positions the center\./" recorded the strip).
+  // Radius 10 per PHB 2024 p. 316 / SRD 5.2 + the repo's 2024 spell data + the
+  // 09e0d2196 authoring; the "20-ft-radius" gloss in the bug chain was a
+  // Thunderclap conflation (git show 904314a00 proves the stripped token).
   it.each([
     ['adult-blue-dragon', 'Sonic Boom', { save_dc: 18, save_type: 'Constitution', damage_dice_primary: '3d8', damage_type_primary: 'Thunder' }, null, null, /Half damage/i, true],
     ['adult-blue-dragon', 'Cloaked Flight', { advisory: 'invisibility' }, ['attack_bonus', 'save_dc'], /(GM moves the token; invisibility is GM-enforced)/, null, true],
@@ -636,7 +643,7 @@ describe('monsters.json legendary row census — delegates, saves, advisories', 
     ['adult-white-dragon', 'Frightful Presence', { save_dc: 14, save_type: 'Charisma' }, null, null, null, true],
     ['adult-white-dragon', 'Pounce', { delegates_to: 'Rend' }, ['attack_bonus', 'save_dc', 'uses'], /GM moves the token\), and it makes one Rend attack/, null, false],
     ['ancient-black-dragon', 'Pounce', { delegates_to: 'Rend' }, ['attack_bonus', 'save_dc', 'uses'], /GM moves the token\), and it makes one Rend attack/, null, false],
-    ['ancient-blue-dragon', 'Sonic Boom', { save_dc: 22, save_type: 'Constitution', damage_dice_primary: '4d8', damage_type_primary: 'Thunder', dc_success: 'half' }, ['attack_bonus', 'delegates_to', 'advisory', 'uses'], /\(level 3 version\)\. GM positions the center\./, null, true],
+    ['ancient-blue-dragon', 'Sonic Boom', { save_dc: 22, save_type: 'Constitution', damage_dice_primary: '4d8', damage_type_primary: 'Thunder', dc_success: 'half' }, ['attack_bonus', 'delegates_to', 'advisory', 'uses'], /\(level 3 version\), a 10-foot-radius sphere centered on a point the GM positions\./, null, true],
     ['ancient-black-dragon', 'Cloud of Insects', { save_dc: 21, save_type: 'Dexterity', damage_dice_primary: '6d10', damage_type_primary: 'Poison' }, null, null, null, true],
     ['ancient-black-dragon', 'Frightful Presence', { save_dc: 21, save_type: 'Wisdom', repeat_save: { save_type: 'Wisdom' } }, ['delegates_to', 'uses'], /can't take this action again until the start of its next turn/, null, true],
     ['ancient-gold-dragon', 'Banish', { save_dc: 24, save_type: 'Charisma', damage_dice_primary: '7d6', damage_type_primary: 'Force' }, null, null, null, true],

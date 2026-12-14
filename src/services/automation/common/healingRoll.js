@@ -1,55 +1,7 @@
-import { rollExpression, rollExpressionMaximized } from '../../dice/diceRoller.js';
-import { hasHealingMaximizationForTarget } from '../../combat/automation/automationService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
-import { getCombatContext, getTargetFromAttacker } from '../../rules/combat/damageUtils.js';
-import { applyHealingToTarget } from '../../rules/combat/applyHealing.js';
 import { isHealingBlocked, isDeadPlayerHealRefused } from '../../rules/combat/healingBlock.js';
 import { removeInfernalWoundOnHeal } from '../../rules/features/infernalWoundService.js';
 import { addEntry } from '../../ui/logService.js';
-
-
-export function rollHealingForAction(auto, playerStats, campaignName, isSelf = false) {
-    const formula = auto.healExpression || '';
-    if (!formula) return Promise.resolve(null);
-
-    const targetName = isSelf ? playerStats.name : null;
-    const maximize = hasHealingMaximizationForTarget(playerStats, targetName, campaignName);
-    const result = maximize ? rollExpressionMaximized(formula) : rollExpression(formula);
-    if (!result) return Promise.resolve(null);
-
-    const healAmount = result.total;
-
-    getCombatContext(campaignName).then(cs => {
-        let targetName;
-        if (isSelf) {
-            targetName = playerStats.name;
-          } else {
-            const target = cs ? getTargetFromAttacker(cs, playerStats.name) : null;
-            targetName = target ? target.name : playerStats.name;
-         }
-
-         const result = applyHealingToTarget(cs, targetName, healAmount, campaignName);
-         if (result) {
-              addEntry(campaignName, {
-                  type: 'hp_change',
-                  targetName,
-                  // applyHealingToTarget returns actualHeal (there is no `delta`
-                  // key) — the old `result.delta` byte would have logged an
-                  // undefined delta. Sign-stamp law (healingRoll.js:88) applies
-                  // to this lane too: a heal clamped to 0 at full HP stamps
-                  // isHealing:false. (Zero call sites repo-wide — see
-                  // healingRoll.test.js header — but the bytes stay law-clean.)
-                  delta: result.actualHeal,
-                  currentHp: result.newHp,
-                  maxHp: result.maxHp,
-                  isHealing: result.actualHeal > 0,
-                  isUnconscious: false,
-              }).catch((e) => { console.error("[healingRoll] Error:", e); });
-         }
-      });
-
-    return { healAmount, formula, rolls: result.rolls };
-}
 
 export function applyHealingDirectly(playerStats, targetName, amount, campaignName, targetMaxHp) {
     const maxHp = targetMaxHp ?? playerStats.hitPoints;

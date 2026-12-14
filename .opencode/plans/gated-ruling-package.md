@@ -646,6 +646,97 @@ restore-side silence (×8) stands by design; the shared-pool/recharge counters s
 8. Item 12 (ADD the three delete banners — Factions/Settlements/NPCs; owner-approved UX change; small
    + independent — may slot anywhere in the order; directives in its section).
 
+**Dispatch log (resume-session 5, 2026-12-14; per-item stamps authoritative in test-maintain-bugs.md):**
+- fixpass#104 — item 5: **FIXED** (badge token 'hour'→'1_hour'; 0-hit/9-occurrence census exact; bard pin
+  flipped strongest form; scoped 95 tests green + eslint clean). Next per order: item 3.
+- fixpass#105 — item 3: **FIXED** (both twins' dead expired/incapacitated legs + END_LOG_TEXT tables +
+  reason-param façade deleted; retracted path byte-identical; headers re-documented retract-only; all
+  insurance lanes passed unmodified; 8 files/40 tests + eslint green). Next per order: item 10.
+- fixpass#106 — item 10: **FIXED** (free-cast machinery removed; selection key + SavantHandler producer +
+  disk-backed always-prepared consumer KEPT per the boundary resolution — census-confirmed; facet-b vehicle
+  → Natural Recovery, production threading byte-identical; 25 files/242 tests green). Next per order: item 1.
+- fixpass#107 — item 1: **FIXED** (GM-advisory `magicalWeaponAttacks` toggle mirroring the wrath idiom;
+  5e-only faithful suppression via holder-`rules` provenance — envelopes indistinguishable, provenance is;
+  per-character flag, persistent-until-GM-removes lifecycle, default-off byte-identical; new 17-face
+  regression coverage; 40 files/355 tests green). Sweep #17 launched in background after this 4th fix
+  (gating the next dispatch). Next per order: item 7 benefit-2 (healer_kit formula + per-creature latch).
+- **SWEEP #17 GREEN** (after 4 fixes: #104-#107 + item-4 triage): lint 0 warnings; 3921 files /
+  36,544 tests / 0 failures; 162.26s — verified baseline (the +2 files/+13 tests vs #16 are exactly the
+  two new CLA-023 lanes). Next dispatch unblocked: fixpass#108 (item 7 benefit-2).
+- fixpass#108 — item 7 benefit-2: **FIXED** (healer_kit token = target max-Hit-Dice addend via a contained
+  optional extraTokens binding; Hit-Dice data census PASSED — monsters.json hit_dice + monsterIndex lane,
+  PC=level per PHB; per-creature latch within the Prayer-of-Healing idiom, both rest seams; info lane +
+  2024 lane + disk untouched; 16 new tests + 1 retargeted; all scoped families green). Next per order:
+  item 7 benefit-1 (#109, stabilize +1 HP), then data-side items 2/6/8/9.
+- fixpass#109 — item 7 benefit-1: **STOP-REPORTED (ZERO edits, census branch (b))** — NO kit-stabilize
+  lane exists for benefit 1 to ride (full census table in the test-maintain-bugs.md item-7 stamp): every
+  stabilize write is self-attributed death saves / Spare the Dying (different feature) / feature-GM resets;
+  no Medicine lane; zero stabilize automation rows on disk; a fix = lane construction (new disk row =
+  data authoring) beyond handler-side authority. **NEW OWNER-ADJUDICATION ITEM:** options recorded —
+  (i) build a kit-stabilize automation lane (new disk row needs a data-authority ruling on shape),
+  (ii) GM-advisory toggle mirroring the item-1 magicalWeaponAttacks idiom, (iii) status quo (benefit 1
+  documented as unmodeled). Item 7 CLOSES as benefit-2 FIXED + benefit-1 pending-owner. Next per order:
+  data-side item 2 (fixpass#110).
+- fixpass#110 — item 2: **FIXED** (Deep Gnome option struck in BOTH manifestations — description `<tr>` +
+  automation.options; campaign-persistence census ZERO; Forest/Rock byte-intact proven vs git HEAD;
+  spellValidation + gnomishLineage pins flipped; 8 files/156 tests green). Code-side residue REPORTED
+  (handler hardcoded list + 2024.js Darkvision branch — now unreachable; follow-on purge candidate for
+  the owner). Next: data-side item 6 (fixpass#111).
+- fixpass#111 — item 6: **FIXED** (one-token data edit — :4421 "WIS modifier" → "WIS modifier_min_1";
+  mechanism trace proves the min-1 clamp resolves upstream (evaluateAutoExpression :265-268 + CLA-229
+  re-bake); campaign-persistence ZERO → no migration; 3 test files updated, 6 files/98 tests green).
+  Follow-ons reported: trackedResources.js:643 stale comment cite; Moonlight Step row-vs-code 1-floor
+  divergence (owner/data-lane question). Next: data-side item 8 (fixpass#112).
+- fixpass#112 — item 8: **FIXED** (effects array authored on the Crusher Push row matching the Charge
+  Attack push shape exactly; live-row end-to-end pin proven revert-sensitive; tree-wide bare-push census
+  found NO additional candidates; zero code changes; 29 files/431 tests green core+data lanes). Next:
+  data-side item 9 (fixpass#113) — sweep #18 becomes due after it (5 fixes since #17).
+- fixpass#113 — item 9: **FIXED** (area clause restored at :3502 — **drafted at 10-foot-radius** per
+  book + repo-canonical evidence with an OWNER-VETO flag; MA-0174 re-pinned to the picker face; 2 lanes
+  flipped; 9 files/163 tests green; adult-blue unchanged per ruling). **TWO CORRECTIONS RECORDED in the
+  test-maintain-bugs.md item-9 stamp: (1) the stripping commit is 904314a00, NOT c8e8ee73c (which never
+  touched this row); (2) this package's "20-foot-radius sphere (2024 PHB)" parenthetical is factually
+  WRONG — 2024 Shatter = 10-foot-radius sphere (PHB p.316/SRD 5.2.1, 5 web sources; the repo's own
+  2024/spells.json:11564 authors "10-foot-radius"; the owner's prior authoring + the stripped token were
+  both 10-ft; likely conflated with Adult Bronze Thunderclap). Owner: a 20-ft house-rule buff, if truly
+  wanted, is a one-token follow-up.** Sweep #18 launched in background (5 fixes since #17: #108/#110/
+  #111/#112/#113). Next after sweep: item 12 (the three delete banners — last ruling-authorized dispatch).
+- **SWEEP #18 GREEN** (after fixes #108/#110/#111/#112/#113): lint 0 warnings; 3924 files /
+  36,564 tests / 0 failures; 159.45s — verified baseline (+3 files/+20 tests vs #17 = exactly the
+  healerKit + restRules-latch + crusher.liveData lanes). Item 12 (fixpass#114) unblocked.
+- fixpass#114 — item 12: **FIXED** (three delete banners added — Factions/Settlements/NPCs, save-idiom
+  single-arg showError, plainDeleteError rides as-is, ZERO console additions, exact-copy pins flipped
+  ×5 rigs, 302 scoped tests green).
+
+## 🏁 RULING-AUTHORIZED QUEUE COMPLETE (2026-12-14, session 5)
+
+All 13 gated items are now resolved or adjudicated-pending: items 1/2/3/4/5/6/8/9/10/12 LANDED
+(fixpass#104–#114 + the item-4 triage ALREADY-FIXED); item 7 = benefit-2 FIXED + benefit-1
+STOP-REPORTED (owner adjudication pending: kit-stabilize options i/ii/iii — see the item-7 stamp);
+items 11/13 = no-action/discharged (owner-confirmed). **TIER PHASES NOW BEGIN** per the recorded
+go-ahead ("Proceed per recorded rulings"): 🗑 (blanket-approved; phase triage stamped in
+test-maintain-backlog.md 🗑 section — 5 entries ALREADY-DELETED via orchestrator existence triage,
+~44 live items dispatch per-item in list order + the gating-package named additions) → ⚠ Cat1 FIX ALL
+→ ⚠ Cat2 FIX per no-fallback → ⚠ Cat5 FIX ALL minus the two coverage-gap items → 📌 fix-all →
+residuals (live code-side). Session-5 tally so far: 10 FIXED + 1 ALREADY-FIXED (triage) + 1
+STOP-REPORTED (owner adjudication pending) + sweeps #17/#18 GREEN. ALL work remains UNCOMMITTED.
+- **SWEEP #19 GREEN** (after 🗑 fixes #115–#119): lint 0 warnings; 3924 files / 36,556 tests / 0 failures; 173.74s — verified baseline (−8 tests vs #18 = the retired dead-export pins from #117/#118/#119). 🗑 phase continues: next fixpass#120 (applyTelekineticLeap).
+- **SWEEP #20 GREEN** (after 🗑 fixes #120–#125): lint 0 warnings; 3922 files / 36,524 tests / 0 failures; 160.21s — verified baseline (−2 files = arcaneWardRestore + arcaneWardBonusActionRestore deleted in #122; −32 tests = the retired dead-export pins from #120/#121/#122/#124/#125). 🗑 phase continues: fixpass#126 (portent trio) dispatched.
+- **SWEEP #21 GREEN** (after 🗑 fixes #126/#127/#129/#130/#133): lint 0 warnings; 3921 files / 36,480 tests / 0 failures; 162.51s — verified baseline (−1 file = saveAttackHandler.exhausted.test.js deleted in #130; −44 tests = the retired orphan pins from #126 portent trio / #129 applyFastHands / #130 isExhausted / #133 isCompelledDuelActive). 🗑 phase continues: fixpass#134 (commandHalt) dispatched.
+
+## 🏁 SESSION 5 END STATE (2026-12-14, owner-directed stop — dispatch-only orchestrator)
+
+- **RULING-AUTHORIZED QUEUE: COMPLETE (13/13 resolved).** Items 1/2/3/5/6/8/9/10/12 = FIXED (fixpass#104–#114); item 4 = ALREADY-FIXED (triage — ruling-B shape landed via the 2026-11-18 owner decision 1a308c928); item 7 = benefit-2 FIXED (#108) + benefit-1 STOP-REPORTED (#109 — OWNER ADJUDICATION PENDING: options i/ii/iii in the test-maintain-bugs.md item-7 stamp); items 11/13 = no-action (owner-confirmed). Item 9 carries the radius correction + owner-veto flag (10-ft drafted per book + repo-canonical evidence; the package's "20-ft (2024 PHB)" gloss is disproven).
+- **🗑 TIER PHASE: MID-PROGRESS** — fixpass#115–#143 (29 dispatches): 24 deletions/demotions landed + 5 stale STOP-REPORTs + triage consumptions; full inventory + resume points in bug-fix-handoff-notes.md SESSION 5 HANDOFF.
+- **SWEEPS #17–#21 ALL GREEN.** Last verified baseline: **SWEEP #21** (3921 files / 36,480 tests / 0 failures; lint 0 warnings). **9 fixes (#134–#143) landed after it → SWEEP #22 OVERDUE — next session's first action.**
+- **Owner adjudications pending (collected):** item-7 benefit-1 kit-stabilize lane (i/ii/iii); #139 summonCreatureFromObject demotion (#1985 lane surgery); item-9 radius veto flag; report-only observations in the session stamps (CLA-023 prose family, Fiendish Resilience provenance, Moonlight Step floor, client-unreachable server legs).
+- **ALL work remains UNCOMMITTED** (no commit authority; git read-only).
+- triage (no dispatch spent) — item 4: **ALREADY-FIXED** (ruling B's popup-owns-hit shape landed wholesale
+  via the 2026-11-18 owner decision 1a308c928: rider step deleted, biPrompt modal lane deleted, 24-step
+  pipeline census has zero BI steps, both reader consumers pass objects, popup lane
+  CharSheet.handlers.js:212 is the sole spend+damage owner; evidence stamped in test-maintain-bugs.md).
+  Next per order after item 3: item 10.
+
 **No action:** items 11 (status quo — owner CONFIRMED "Item 11: A"; flag resolved), 13 (discharged —
 owner re-confirmed "Item 13: A").
 

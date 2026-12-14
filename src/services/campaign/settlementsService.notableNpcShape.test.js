@@ -13,8 +13,8 @@
  * THIS file owns the convergence seam in the canonical settlement lane:
  *  - `normalizeNotableNpc` / `normalizeSettlementRow` / `notableNpcName` units;
  *  - both READ legs (`loadSettlements`, `loadSettlement`) converge string ties;
- *  - both WRITE legs (`saveSettlement`, `saveSettlements`) PUT/POST canonical
- *    objects — never a string, never a character-indexed object.
+ *  - the WRITE leg (`saveSettlement`) PUTs canonical objects — never a string,
+ *    never a character-indexed object.
  * The face-level proof (names visible in the editor, save payload lossless)
  * rides the component lane in
  * src/components/settlements/Settlements.stringNotableNpcRows.test.jsx; the
@@ -31,7 +31,6 @@ import {
   normalizeSettlementRow,
   notableNpcName,
   saveSettlement,
-  saveSettlements,
   loadSettlements,
   loadSettlement,
 } from './settlementsService.js';
@@ -198,22 +197,6 @@ describe('settlementsService — canonical notableNPCs shape', () => {
       const [url, init] = fetchSpy.mock.calls[0];
       expect(url).toBe('/api/campaigns/c%2F1/settlements/Old%2FName');
       expect(JSON.parse(init.body).notableNPCs).toEqual([{ name: 'Oldhem', role: '', description: '' }]);
-    });
-  });
-
-  describe('saveSettlements — whole-array write seam', () => {
-    it('POSTs every row converged, leaving canonical rows untouched', async () => {
-      const canonical = { name: 'Ironhaven', notableNPCs: [{ name: 'Marta', role: '', description: '' }] };
-      fetchSpy.mockResolvedValue(response({ success: true }));
-
-      await saveSettlements('test-campaign', [STRING_TIE_ROW, canonical]);
-
-      const sent = JSON.parse(fetchSpy.mock.calls[0][1].body);
-      expect(sent.settlements[0].notableNPCs).toEqual([
-        { name: 'Oldhem the Ferryman', role: '', description: '' },
-        { name: 'Mastrun Brennor', role: '', description: '' },
-      ]);
-      expect(sent.settlements[1]).toEqual(canonical);
     });
   });
 });

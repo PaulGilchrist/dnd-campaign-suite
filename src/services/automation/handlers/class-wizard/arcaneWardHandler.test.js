@@ -1,20 +1,17 @@
 // @maintained-by-ai 2026-10-15
-// Lane: handle() seam ONLY — not-active guard (distinct-function twin of the
-// onArcaneWardBonusActionRestore not-active guard: keep both), arcane_ward_bonus_action →
+// Lane: handle() seam ONLY — not-active guard, arcane_ward_bonus_action →
 // 'arcaneWardRestore' modal routing, and the full projected_ward absorption lane
 // (no-combat / no-target / out-of-range / no-damage guards, absorption math,
 // damage-record consumption, target-HP rollback-skip).
-// Routing pins confirm the orphan flag: automation/index.js imports `handle` twice
-// (as handleArcaneWard AND handleArcaneWardBonusActionRestore) and maps all three keys
-// arcane_ward / projected_ward / arcane_ward_bonus_action to that SAME handle() — so the
-// exported onArcaneWardBonusActionRestore is dead code in production; only its dedicated
-// test file imports it.
+// Routing note: automation/index.js imports `handle` twice (as handleArcaneWard AND
+// handleArcaneWardBonusActionRestore) and maps all three keys arcane_ward /
+// projected_ward / arcane_ward_bonus_action to that SAME handle().
+// Census 2026-12-14 (module-census family item): the formerly orphan-flagged
+// onArcaneWardBonusActionRestore / onArcaneWardRestore / onArcaneWardDestroy /
+// onArcaneWardLevelUp exports and their dedicated pins were DELETED (zero production
+// consumers); this module now exports only handle() and onAbjurationSpellCast.
 // Sibling lanes (do not duplicate here):
-//   arcaneWardBonusActionRestore.test.js — onArcaneWardBonusActionRestore lowest-slot
-//                                            auto-select + slot consumption.
-//   arcaneWardRestore.test.js            — onArcaneWardRestore explicit-slot arithmetic +
-//                                            rethrows-on-addEntry-reject.
-//   arcaneWardLifecycle.test.js          — destroy / levelUp / onAbjurationSpellCast.
+//   arcaneWardLifecycle.test.js — onAbjurationSpellCast ward creation/restoration.
 import {
     handle,
 } from './arcaneWardHandler.js';

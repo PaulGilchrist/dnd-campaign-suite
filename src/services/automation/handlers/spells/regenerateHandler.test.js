@@ -2,9 +2,9 @@
 // ── regenerate QUARTET lane #1949 .test — handle() orchestration + registration ──
 // Shared seam map lives in regenerateHandler.active.test.js header (#1946, audit
 // lane, RE-VERIFIED 2026-11-27). Lanes:
-//   #1946 .active — load guard + dead-export census; isRegenerateActive (source
-//                 L192-195) is a DEAD export, unpinned by tally precedent #1916
-//                 (delete recommended there; NOTHING here pins it either).
+//   #1946 .active — load guard + dead-export census; isRegenerateActive was a
+//                 DEAD export (source L192-195), unpinned by tally precedent
+//                 #1916 — DELETED from source 2026-12-14 (NOTHING pinned it).
 //   #1947 .apply  — applyRegenerateEffect application incl. the exact one-write
 //                 regenerateActive flag census (subject's only flag-WRITE pin).
 //   #1948 .sp096  — fix locks: PC maxHp runtime truth, HP clamp, rolled notation.

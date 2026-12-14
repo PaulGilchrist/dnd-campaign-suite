@@ -259,7 +259,7 @@ describe('Factions', () => {
       nativeConfirm.mockRestore();
     });
 
-    it('stays in the modal when the delete fails — component console-SILENT (the service owns the one line)', async () => {
+    it('stays in the modal when the delete fails and shows the verbatim banner — component console-SILENT (the service owns the one line)', async () => {
       // FLIPPED 2026-12-14 (planner delete-lane console-convergence family,
       // fixpass#75 follow-on): the old pin cemented the component's duplicate
       // "Failed to delete faction:" console.error — the defect itself.
@@ -267,6 +267,11 @@ describe('Factions', () => {
       // the ONE line, pinned end-to-end over the REAL hook + service in
       // Factions.delete-error-single-log.test.jsx. The hook is mocked in this
       // rig, so a failed delete here must emit ZERO console lines.
+      // FLIPPED 2026-12-14 (owner ruling — silent-delete-banner family): the
+      // catch now raises the banner; the mocked hook rejects with a plain
+      // (non-transport) Error, so its message renders VERBATIM — the
+      // server-error face (the transport face's plain-English swap is pinned
+      // in the census rig).
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       factionsState.factions = [faction({ id: 'f1', name: 'ToDelete' })];
       factionsState.deleteFactionAction = vi.fn().mockRejectedValue(new Error('Delete failed'));
@@ -276,6 +281,8 @@ describe('Factions', () => {
       fireEvent.click(dialogConfirm());
       // The rejection settles when the .finally leg re-arms Delete.
       await waitFor(() => expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled());
+      const banner = screen.getByText('Delete failed');
+      expect(banner.closest('.factions-form-error')).not.toBeNull();
       expect(consoleSpy).not.toHaveBeenCalled();
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Edit Faction' })).toBeInTheDocument();

@@ -1,12 +1,9 @@
 // @maintained-by-ai 2026-10-15
 // telekineticLeapHandler — Psionic Shift: Telekinetic Leap (sorcerer lane).
-// handle() is the automation/index.js registry entry for type 'telekinetic_leap';
-// applyTelekineticLeap() is a direct export currently referenced ONLY by this
-// suite (dead-export candidate in source — if it is deleted there, delete that
-// block here too; its flySpeed/duration/popup logic is a near-copy of handle()).
+// handle() is the automation/index.js registry entry for type 'telekinetic_leap'.
 // Deterministic: runtime store fully mocked; popup payloads and buff arrays are
 // pinned exact (full-string own-composition). Turn-based only — no game timers.
-import { handle, applyTelekineticLeap } from './telekineticLeapHandler.js';
+import { handle } from './telekineticLeapHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -32,7 +29,7 @@ function makePlayerStats(overrides = {}) {
     };
 }
 
-// Exact buff shape written to activeBuffs (defaults per handle/applyTelekineticLeap).
+// Exact buff shape written to activeBuffs (defaults per handle).
 function leapBuff(overrides = {}) {
     return {
         name: 'Telekinetic Leap',
@@ -260,43 +257,6 @@ describe('telekineticLeapHandler', () => {
                 );
                 expect(result.payload.description).toBe(activatedDescription);
             });
-        });
-    });
-
-    // Direct export currently unused by the app (automation/index.js routes
-    // through handle()). Only its unique in-place-replace semantics are pinned;
-    // its shared flySpeed/duration/popup logic is covered via handle() above.
-    describe('applyTelekineticLeap', () => {
-        it('replaces the existing leap buff in place and preserves other buffs', async () => {
-            const other = { name: 'Other Buff', effect: 'other' };
-            const staleLeap = leapBuff({ flySpeed: 30, duration: 'stale' });
-            runtimeState.getRuntimeValue.mockReturnValue([other, staleLeap]);
-
-            const result = await applyTelekineticLeap(makeAction(), makePlayerStats(), campaignName);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toBe(activatedDescription);
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                playerName,
-                'activeBuffs',
-                [other, leapBuff()],
-                campaignName,
-            );
-        });
-
-        it('appends when no leap buff exists', async () => {
-            const other = { name: 'Other Buff', effect: 'other' };
-            runtimeState.getRuntimeValue.mockReturnValue([other]);
-
-            await applyTelekineticLeap(makeAction(), makePlayerStats(), campaignName);
-
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                playerName,
-                'activeBuffs',
-                [other, leapBuff()],
-                campaignName,
-            );
         });
     });
 });

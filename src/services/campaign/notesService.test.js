@@ -43,8 +43,6 @@
  * (GM notes panel) wires loadNotes/saveNotes/deleteNote via
  * useEntityManagement; src/components/sessions/Sessions.jsx loadResourceOptions
  * and src/components/handouts/SessionOnePager.jsx consume loadNotes read-only.
- * `loadNote` (singular) is a ZERO-CALLER export repo-wide — unpinned per dead-
- * export canon; flagged for source removal (no-legacy-compat policy).
  * No SSE consumer: routes/notes.js does NOT pass jsonEntityCrud's `broadcast`
  * option, so notes changes are not pushed — panels reload on mount.
  *

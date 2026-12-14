@@ -1,10 +1,10 @@
 // @maintained-by-ai 2026-10-16
 // Lane: target selection (targetNames inclusion/exclusion, caster exclusion,
 // no-creature / caster-only popups) and range parsing + default range 10 for
-// resolveMassFear. The handle() export was deleted from coverage as dead — it
-// has zero production importers (mass_fear routes via attackRiderHandler:728
-// → resolveMassFear, pinned in attackRiderHandler.test.js; stalkersFlurry.js
-// also calls resolveMassFear directly).
+// resolveMassFear — the module's only export (the former handle() registry
+// wrapper was deleted as dead: zero production importers; mass_fear routes via
+// attackRiderHandler → resolveMassFear, pinned in attackRiderHandler.test.js;
+// stalkersFlurry.js also calls resolveMassFear directly).
 // Sibling lanes: massFearHandler.summary.test.js owns popup summary text +
 // buildSaveDc/saveAbility/condition defaults + default ability name "Mass Fear";
 // massFearHandler.saveResults.test.js owns save-listener config + saveResults

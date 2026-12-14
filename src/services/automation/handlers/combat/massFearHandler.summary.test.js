@@ -2,7 +2,7 @@
 // Lane: popup/summary text composition (exact strings), buildSaveDc auto-object
 // saveDc/saveAbility defaults, condition-label capitalization, and the exact
 // defaulted single-target createSaveListener config for resolveMassFear.
-// Sibling lanes: massFearHandler.test.js owns handle() + target selection
+// Sibling lanes: massFearHandler.test.js owns target selection
 // (incl. range parsing and the caster-only 'No targets in range.' popup);
 // massFearHandler.saveResults.test.js owns save-listener config + saveResults
 // processing (full-string default target-log with 'Frightened', condition writes).

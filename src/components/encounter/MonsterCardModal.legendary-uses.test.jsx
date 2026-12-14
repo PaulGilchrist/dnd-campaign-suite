@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-14
 // Drift-resolution + audit pass 2026-12-11 (merge 09b68d2e2 owner prose-hygiene
 // commits b6fbb95eb/904314a00/c8e8ee73c stripped monsters.json internal vocabulary;
 // the service-side owner monsterLegendaryUses.test.js re-pinned the same strips the
@@ -10,13 +10,24 @@
 // extra-target directive ("(GM adjudicates the extra target)"), Chill concentration
 // directive ("concentration and duration are GM-enforced"). Removed the aboleth-header
 // test (strict subset of the 11-key header sweep). MA-0174 re-pinned to disk reality:
-// the strip ALSO removed the Sonic Boom row's "20-foot-radius sphere" area token, so
-// breathAoeShape no longer parses an area — the AoE picker cannot open and the row
-// degrades to the inline single-target save lane (SOURCE BUG reported: Shatter is a
-// 20-ft-radius sphere spell, the strip lost rules meaning; re-pin this leg to the
-// picker face when the owner restores the area clause). Hygiene: beforeEach now clears
-// the useLoggedDiceRoll popupHtml closure (it survives vi.clearAllMocks and leaked
-// MA-0173's refusal popup into later tests' DOM). 17 tests -> 16.
+// the strip ALSO removed the Sonic Boom row's "10-ft-radius sphere" area token (the
+// "20-foot-radius" gloss in the 2026-12-11 pin and the ruling package was a
+// Thunderclap conflation — git show 904314a00 proves the stripped token, and
+// PHB 2024 p. 316 / SRD 5.2 Shatter is a 10-foot-radius Sphere), so breathAoeShape
+// no longer parses an area — the AoE picker cannot open and the row degrades to the
+// inline single-target save lane (SOURCE BUG reported: the strip lost rules meaning;
+// re-pin this leg to the picker face when the owner restores the area clause).
+// Hygiene: beforeEach now clears the useLoggedDiceRoll popupHtml closure (it survives
+// vi.clearAllMocks and leaked MA-0173's refusal popup into later tests' DOM).
+// 17 tests -> 16.
+// MA-0174 RE-PIN 2026-12-14 (owner ruling 9:A — sanctioned public/data description
+// edit): the ancient-blue Sonic Boom area clause is RESTORED on disk ("...cast
+// Shatter (level 3 version), a 10-foot-radius sphere centered on a point the GM
+// positions."), breathAoeShape parses the radius token again ({shape:'Radius',
+// feet:10, rangeGateFt:null}), and the canonical press leg is re-pinned to the
+// PICKER FACE per the obligation above — .sp-overlay opens labeled "10-ft Radius"
+// carrying the save-leg contract; the inline single-target pin retires.
+// 16 tests -> 16 (one leg re-faced, none added/removed).
 // Trimmed 2026-11-28: 104 tests -> 17. The per-monster clone
 // army (brass/bronze/copper/gold/green/red/silver/white/ancient-black/ancient-blue each
 // re-asserting the same monster-agnostic gate) collapsed to: parameterized disk-data sweeps
@@ -30,8 +41,8 @@
 // cited owner), damageless charmed save + same-boundary latch (red Commanding Presence, MA-0125
 // "DC 20 Wisdom save chip" cited owner), spell-attack press + regain re-arm (red Fiery Rays,
 // MA-0126), advisory row press + refusal ladder (ancient-blue Cloaked Flight, MA-0173), and
-// the Sonic Boom gated press (ancient-blue, MA-0174 — re-pinned to the inline-save
-// regression, see above). Shed as duplicates: 8 exhausted clones, 9
+// the Sonic Boom gated press (ancient-blue, MA-0174 — picker face restored 2026-12-14,
+// see above). Shed as duplicates: 8 exhausted clones, 9
 // turn-latch clones, 2 regain clones, 6 Pounce-click clones (delegation seam owned here +
 // pounce-ancient-gold/pounce-dracolich siblings), 4 spell-attack-click clones (Fiery Rays
 // canonical; spell-attack seam also MonsterCardModal.scorching-ray.test.jsx), save-chip click
@@ -568,35 +579,39 @@ describe('MonsterCardModal legendary gated seams', () => {
   });
 
   // Canonical legendary save-row press face for the ancient-blue Sonic Boom row
-  // (SaveAttackAoeModal routing owned by the SaveAttackAoeModal.* lanes).
-  // DATA REGRESSION 2026-12-11 (SOURCE BUG, owner-reported): the prose-hygiene
-  // strip removed the row's "20-foot-radius sphere" area token — Shatter IS a
-  // 20-ft-radius sphere spell (2024 PHB) and the row's own "GM positions the
-  // center" only means something with an area, so the strip lost rules meaning.
-  // With no parseable area token breathAoeShape returns null, the AoE picker
-  // CANNOT open, and the row degrades to the inline single-target save lane.
-  // This leg pins disk reality honestly (spend + stamp + log, NO picker, inline
-  // CON leg). When the owner restores the area clause, re-pin this leg to the
-  // picker face (.sp-overlay opens; the inline roll must NOT fire).
-  it('MA-0174 ancient blue Sonic Boom: DC 22 Constitution chip (no expend chip); gated click spends 1 + stamps sonic_boom + logs; data regression — area token stripped, no AoE picker, inline CON DC 22 half 4d8 Thunder save leg', async () => {
+  // (SaveAttackAoeModal routing owned by the SaveAttackAoeModal.* lanes; here the
+  // gated spend + picker open is the face). MA-0174 RE-PIN 2026-12-14 (owner ruling
+  // 9:A): the area clause is RESTORED on disk — "...cast Shatter (level 3 version),
+  // a 10-foot-radius sphere centered on a point the GM positions." — so
+  // breathAoeShape parses the radius token again (sphereRadiusFeet →
+  // radiusAoeFallback → {shape:'Radius', feet:10, rangeGateFt:null}) and the AoE
+  // picker OPENS; the 2026-12-11 inline-save regression pin retires per the
+  // obligation this file carried. Radius 10 = the 2024 PHB Shatter area (PHB 2024
+  // p. 316 / SRD 5.2: 10-foot-radius Sphere — the repo's 2024 spell data and the
+  // row's own 09e0d2196 authoring agree; the ruling package's "20-ft" gloss was a
+  // Thunderclap conflation, reported for owner visibility). GM point-placed
+  // (rangeGateFt null) matches "the GM positions". Spend/stamp/log legs re-asserted
+  // on the picker flow (strongest form).
+  it('MA-0174 ancient blue Sonic Boom: DC 22 Constitution chip (no expend chip); gated click spends 1 + stamps sonic_boom + logs; area clause restored — 10-ft Radius AoE picker opens with the save-leg contract, inline single-target save retires', async () => {
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const creatureName = renderDiskLegendary('ancient-blue-dragon', { max: 3, used: 0 }, [ANCIENT_BLUE_REND], 22);
     expect(actionRow('Sonic Boom').querySelector('.mc-dice-link-legendary')).toBe(null);
     expect(saveChip('Sonic Boom').textContent).toMatch(/DC 22 Constitution/);
     fireEvent.click(saveChip('Sonic Boom'));
+    // Legendary economy re-asserted on the picker flow: spend + per-action stamp +
+    // spend log — the same legs the retired inline face carried.
     await waitFor(() => expect(runtime.store[`${creatureName}.monsterLegendaryUses`]).toEqual({ max: 3, used: 1 }));
     expect(runtime.store[`${creatureName}.monsterLegendaryActionCooldowns`]).toMatchObject({ sonic_boom: { round: 1 } });
     expect(spendLog('Sonic Boom').description).toMatch(/expends a legendary use for Sonic Boom/);
-    // Regression face: no area token on disk → no picker, inline save leg fires.
-    await waitFor(() => expect(ROLLERS.rollSavingThrow).toHaveBeenCalled());
-    expect(document.querySelector('.sp-overlay')).toBe(null);
-    expect(ROLLERS.rollSavingThrow.mock.calls[0][0]).toBe('CON');
-    const context = ROLLERS.rollSavingThrow.mock.calls[0][2];
-    expect(context.saveDc).toBe(22);
-    expect(context.saveType).toBe('Constitution');
-    expect(context.dcSuccess).toBe('half');
-    expect(context.autoDamageFormula).toBe('4d8');
-    expect(context.targetName).toBe('TestPC');
+    // Picker face: the AoE picker opens labeled with the PARSED radius and carries
+    // the save-leg contract; the inline single-target save NEVER fires (the picker
+    // IS target selection — MA-0633).
+    await waitFor(() => expect(document.querySelector('.sp-overlay')).toBeTruthy());
+    const overlayText = document.querySelector('.sp-overlay').textContent;
+    expect(overlayText).toMatch(/10-ft Radius/);
+    expect(overlayText).toMatch(/Constitution saving throw \(DC 22\)/);
+    expect(overlayText).toMatch(/4d8 Thunder damage/);
+    expect(ROLLERS.rollSavingThrow).not.toHaveBeenCalled();
     expect(ROLLERS.rollAttack).not.toHaveBeenCalled();
     expect(errSpy).not.toHaveBeenCalled();
     errSpy.mockRestore();

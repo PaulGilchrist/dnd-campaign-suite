@@ -9,7 +9,7 @@
 // automationExpressions.test.js 'reresolveAutomationUsesMax (CLA-229)' and
 // the misty_wanderer dispatch/UI legs by their lanes (no cross-file re-pin).
 // Fixture rows mirror REAL disk shapes, mutually distinguishable per lane:
-//   public/data/2024/classes.json  uses_expression "WIS modifier_min_1" (x6, Misty Wanderer family)
+//   public/data/2024/classes.json  uses_expression "WIS modifier_min_1" (x7 post owner-ruling-2026-12-14 Cosmic Omen fix; fixtures mirror this shape)
 //   public/data/classes.json       uses_expression "CHA modifier"      (x4, Bardic Inspiration, UNFLOORED)
 //   public/data/feats.json         uses_expression "1d6"                 (Martial Adept superiority pool)
 // Cited by spellCastHandler.resourceCost.test.js:26 — keep the usesMax=3 pin.

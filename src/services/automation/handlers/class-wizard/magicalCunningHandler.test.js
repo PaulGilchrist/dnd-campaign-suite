@@ -5,9 +5,8 @@
 // modal passthrough), and server-first setRuntimeValue write order.
 // Pure handler behaviour behind mocked runtime/log/celestial deps — stable, no
 // churn expected as the app evolves.
-// NOTE: isMagicalCunningUsed has NO production caller (orphaned export, flagged).
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { handle, isMagicalCunningUsed } from './magicalCunningHandler.js'
+import { handle } from './magicalCunningHandler.js'
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -381,24 +380,6 @@ describe('magicalCunningHandler', () => {
 
             expect(result.payload.description).not.toContain('Celestial Resilience')
             expect(result.payload.description).toContain('Regained 1')
-        })
-    })
-
-    describe('isMagicalCunningUsed', () => {
-        it('returns true when used', () => {
-            getRuntimeValue.mockReturnValue(true)
-            expect(isMagicalCunningUsed('TestWarlock', campaignName)).toBe(true)
-        })
-
-        it('returns false when not used or falsy', () => {
-            getRuntimeValue.mockReturnValue(null)
-            expect(isMagicalCunningUsed('TestWarlock', campaignName)).toBe(false)
-
-            getRuntimeValue.mockReturnValue(false)
-            expect(isMagicalCunningUsed('TestWarlock', campaignName)).toBe(false)
-
-            getRuntimeValue.mockReturnValue(undefined)
-            expect(isMagicalCunningUsed('TestWarlock', campaignName)).toBe(false)
         })
     })
 })

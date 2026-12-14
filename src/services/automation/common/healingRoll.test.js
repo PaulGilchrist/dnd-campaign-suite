@@ -1,13 +1,13 @@
-// @maintained-by-ai 2026-12-10
+// @maintained-by-ai 2026-12-14
 // Unit coverage for the LIVE exports of healingRoll.js: applyHealingDirectly +
 // logHealingToSSE (heal choke points used by healingHandler, bonusAttacksHandler,
 // initiativeHandler, postCastHealService, CharActionModals).
 //
 // Scope notes (test-suite trim, 2026-12-10):
-// - rollHealingForAction tests REMOVED: the export has zero call sites repo-wide
-//   (dead code — recommend deleting it from healingRoll.js along with its imports
-//   of diceRoller/automationService/damageUtils/applyHealing, kept here only as
-//   load guards).
+// - rollHealingForAction tests REMOVED: the export had zero call sites repo-wide
+//   and was deleted from healingRoll.js on 2026-12-14 (dead-export tier), along
+//   with its diceRoller/automationService/damageUtils/applyHealing imports and
+//   their load-guard mocks here.
 // - Heal-block refusal via the REAL applyHealingDirectly is covered in
 //   src/services/rules/combat/healingBlock.test.js (not duplicated here — the
 //   isHealingBlocked mock below is a hermetic load guard only).
@@ -23,31 +23,11 @@ import {
 // ── Dependency mocks ──────────────────────────────────────────────
 
 // Live behavior under test uses: useRuntimeState, logService, healingBlock,
-// infernalWoundService. The remaining mocks are load guards for healingRoll.js
-// top-level imports consumed only by the now-untested dead export.
-
-vi.mock('../../dice/diceRoller.js', () => ({
-    rollExpression: vi.fn(),
-    rollExpressionMaximized: vi.fn(),
-}));
-
-vi.mock('../../combat/automation/automationService.js', () => ({
-    hasHealingMaximization: vi.fn(),
-    hasHealingMaximizationForTarget: vi.fn(),
-}));
+// infernalWoundService.
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
     setRuntimeValue: vi.fn(),
-}));
-
-vi.mock('../../rules/combat/damageUtils.js', () => ({
-    getCombatContext: vi.fn(),
-    getTargetFromAttacker: vi.fn(),
-}));
-
-vi.mock('../../rules/combat/applyHealing.js', () => ({
-    applyHealingToTarget: vi.fn(),
 }));
 
 vi.mock('../../rules/combat/healingBlock.js', () => ({

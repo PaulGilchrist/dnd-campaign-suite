@@ -10,7 +10,7 @@
 //
 // LANE BOUNDARIES — ceded to siblings, cited here, never re-grown:
 //   AUTHORIZE scan (isFreeCastAuthorized gates: spent-counter deny, pooled
-//     ?? usesMax fallback, type-filter skip face, Bewitching/Savant/TK
+//     ?? usesMax fallback, type-filter skip face, Bewitching/TK
 //     authorize gates) ... uncovered.isFreeCastAuthorized.test.js +
 //     isFreeCastAuthorized.test.js
 //   perSpellTracking consumes (FT-070) / Shadow Arts ... shadowTouched /
@@ -385,7 +385,7 @@ describe('prepareSpellCast — consume loop arms (post-auth shared/recharge coun
 // ---------------------------------------------------------------------------
 // consumeSpecialFreeCastFlags — named-feature flag consumes: the Favored
 // Enemy decrement ledger (the old :491-496 vacuous self-copy quirk is FIXED
-// — the decrement LANDS), NR/Signature/Bewitching/Savant arms, and the
+// — the decrement LANDS), NR/Signature/Bewitching arms, and the
 // Bewitching consume-side name gate.
 // ---------------------------------------------------------------------------
 
@@ -548,7 +548,7 @@ describe('prepareSpellCast — consumeSpecialFreeCastFlags named-feature ledgers
     // pair ledger — ceded there, not re-grown.
   });
 
-  it('X2: named-flag consumes — the Bewitching latch nulls ONLY on the case-exact Misty Step; a Natural-Recovery-granted cast of a foreign spell leaves the armed Bewitching latch untouched (the consume-side name gate); Divination Savant stamps its selection row; each firing consume logs its own row', async () => {
+  it('X2: named-flag consumes — the Bewitching latch nulls ONLY on the case-exact Misty Step; a Natural-Recovery-granted cast of a foreign spell leaves the armed Bewitching latch untouched (the consume-side name gate); each firing consume logs its own row', async () => {
     const stats = wizardStats();
 
     freshStore({ _Bewitching_Magic_freeCast: true });
@@ -565,24 +565,6 @@ describe('prepareSpellCast — consumeSpecialFreeCastFlags named-feature ledgers
       abilityName: 'Bewitching Magic',
       spellName: DISK.mistyStep.name,
       note: 'Bewitching Magic free cast of Misty Step — no spell slot consumed. Immediately after casting an Enchantment or Illusion spell using an action and a spell slot, cast Misty Step as part of the same action without expending a spell slot.',
-      timestamp: expect.any(Number),
-    });
-    expect(setRuntimeValue.mock.invocationCallOrder[0]).toBeLessThan(addEntry.mock.invocationCallOrder[0]);
-
-    freshStore({ _Divination_Savant_selection: [DISK.detectThoughts.name] });
-    const r2 = await cast(DISK.detectThoughts, stats, { freeCastAuthorized: true });
-    expect(r2.freeCastUsed).toBe(true); // Savant selection LIST-grants it — backed
-    expect(setRuntimeValue.mock.calls).toEqual([[TW, '_Divination_Savant_Detect_Thoughts_used', true, CAMPAIGN]]);
-    // every-automation-must-log: the Savant stamp logs its own row — FACTUAL note
-    // only (NO disk law: both classes.json Savant rows are spellbook-copy features,
-    // #72 owner residual keep-vs-remove pending), stamp write PRECEDES the log.
-    expect(addEntry).toHaveBeenCalledTimes(1);
-    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
-      type: 'ability_use',
-      characterName: TW,
-      abilityName: 'Divination Savant',
-      spellName: DISK.detectThoughts.name,
-      note: 'Divination Savant free cast of Detect Thoughts — no spell slot consumed.',
       timestamp: expect.any(Number),
     });
     expect(setRuntimeValue.mock.invocationCallOrder[0]).toBeLessThan(addEntry.mock.invocationCallOrder[0]);

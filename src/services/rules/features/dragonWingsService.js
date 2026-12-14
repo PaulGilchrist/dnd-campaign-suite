@@ -1,10 +1,16 @@
-// BUG CLA-099: shared retirement seam for the 2024 Draconic Sorcery Dragon Wings
-// self-buff. One choke point for the RAW end clauses — retracted (re-click the
-// active row, verified affordance) and the 1-hour duration clock — so every path
-// strips the buff, clears the active flag, and logs (project rule: every
-// automation logs). The once-per-Long-Rest use is NOT refunded on retire; it
-// stands at 0 until LONG_REST_RESOURCES re-arms dragonWingsUses (CLA-130 rule:
-// any latch must be in LONG_REST_RESOURCES or the use dies permanently).
+// BUG CLA-099: retirement seam for the 2024 Draconic Sorcery Dragon Wings
+// self-buff — RETRACT PATH ONLY (re-click the active row, verified
+// affordance). Actual coverage (census re-verified 2026-12-14, owner ruling
+// item 3 = B): the live production callers are the CharSummary badge remove
+// button and dragonWingsHandler's re-click retraction, both on the retracted
+// face — every path strips the buff, clears the active flag, and logs
+// (project rule: every automation logs). The 1-hour duration clock does NOT
+// flow through here: the live expiry producer is the inline 'dragon_wings'
+// entry in clearExpirationEffects.js, so the former zero-caller 'expired'
+// reason leg was DELETED, not kept as fiction. The once-per-Long-Rest use is
+// NOT refunded on retire; it stands at 0 until LONG_REST_RESOURCES re-arms
+// dragonWingsUses (CLA-130 rule: any latch must be in LONG_REST_RESOURCES or
+// the use dies permanently).
 import { getRuntimeValue, setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../ui/logService.js';
 import { sweepClassForRounds, sweepClassEarlyEndCopy } from '../effects/durationLadder.js';
@@ -13,11 +19,6 @@ export const DRAGON_WINGS_BUFF_NAME = 'Dragon Wings';
 export const DRAGON_WINGS_EFFECT = 'dragon_wings';
 export const DRAGON_WINGS_USES_KEY = 'dragonWingsUses';
 export const DRAGON_WINGS_ACTIVE_KEY = 'dragonWingsActive';
-
-const END_LOG_TEXT = {
-    expired: (name) => `${name}'s draconic wings dissolve — Dragon Wings' duration has expired.`,
-    retracted: (name) => `${name} dismisses the draconic wings — Dragon Wings deactivated.`,
-};
 
 export function isDragonWingsBuff(buff) {
     return !!buff && buff.effect === DRAGON_WINGS_EFFECT && buff.name === DRAGON_WINGS_BUFF_NAME;
@@ -49,10 +50,14 @@ export function formatWingsDuration(duration) {
 }
 
 // Clears the active flag always (idempotent), removes the standing buff via one
-// spread write, and logs the end reason. Returns true when a standing buff was
+// spread write, and logs the retraction. Returns true when a standing buff was
 // taken down; false = no-op. The uses latch is deliberately untouched here —
-// retiring the wings never refunds the once-per-Long-Rest use.
-export function endDragonWingsBuff(characterName, campaignName, reason) {
+// retiring the wings never refunds the once-per-Long-Rest use. Call-shape
+// note: the retracted-face call sites (CharSummary.jsx, dragonWingsHandler.js)
+// pass a third 'retracted' argument that this signature no longer declares —
+// JavaScript ignores the extra argument; the single face is the honest shape
+// after the 2026-12-14 dead-leg deletion.
+export function endDragonWingsBuff(characterName, campaignName) {
     setRuntimeValue(characterName, DRAGON_WINGS_ACTIVE_KEY, false, campaignName);
     const stored = getRuntimeValue(characterName, 'activeBuffs', campaignName);
     const buffs = Array.isArray(stored) ? stored : [];
@@ -63,7 +68,7 @@ export function endDragonWingsBuff(characterName, campaignName, reason) {
         type: 'ability_use',
         characterName,
         abilityName: DRAGON_WINGS_BUFF_NAME,
-        description: (END_LOG_TEXT[reason] || END_LOG_TEXT.retracted)(characterName),
+        description: `${characterName} dismisses the draconic wings — Dragon Wings deactivated.`,
         timestamp: Date.now(),
     }).catch((e) => { console.error('[dragonWingsService] Error:', e); });
     return true;

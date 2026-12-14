@@ -1,27 +1,22 @@
-// @maintained-by-ai 2026-10-15
-// overchannelHandler: deterministic automation popup handler, pure use-count
-// helpers over the (mocked) runtime store, and the CLA-244 necrotic backlash
-// damage table. No timers, no DOM — stable contract, no churn as the app moves.
+// @maintained-by-ai 2026-12-14
+// overchannelHandler: deterministic automation popup handler and the CLA-244
+// necrotic backlash damage table over the (mocked) runtime store. No timers,
+// no DOM — stable contract, no churn as the app moves.
 //
-// EXPORT LIVENESS (verified by grep 2026-10-15):
+// EXPORT LIVENESS (verified by grep 2026-12-14; the four orphan helpers were
+// deleted alongside these pins in the module-census pass):
 // - handle                    LIVE — automation/index.js router ('overchannel')
 // - getOverchannelNecroticDamage LIVE — SpellDetailPopup.jsx (damage notice;
 //                              also exercised via UI in SpellDetailPopup.overchannel.test.jsx)
-// - getOverchannelUses      ORPHAN — popup reads 'Overchannel_useCount' directly
-// - hasOverchannelRemaining ORPHAN — eligibility computed inline in popup/damageCalculation
-// - consumeOverchannelUse   ORPHAN — live increment is computeOverchannel() in
-//                              spellCastService/execution/damageCalculation.js (spellCastService.test.js)
-// - restoreOverchannelOnLongRest ORPHAN — live reset is the restRules-longRest.js
-//                              key table (restRules-longRest.test.js)
-// Orphan helper tests kept as contract pins until a source-trim pass deletes
-// the helpers alongside them.
+// Live overchannel lanes that do NOT route through this file (verified at
+// current bytes): the use-count increment is computeOverchannel() in
+// spellCastService/execution/damageCalculation.js (pinned by
+// damageCalculation.test.js + aoeHealingSpecial.test.js), the popup reads
+// 'Overchannel_useCount' directly via useRuntimeValue, and the long-rest reset
+// is the restRules-longRest.js key table (restRules-longRest.test.js).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
     handle,
-    getOverchannelUses,
-    hasOverchannelRemaining,
-    consumeOverchannelUse,
-    restoreOverchannelOnLongRest,
     getOverchannelNecroticDamage,
 } from './overchannelHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
@@ -107,54 +102,6 @@ describe('overchannelHandler', () => {
             );
 
             expect(result.payload.automation).toBeUndefined();
-        });
-    });
-
-    describe('getOverchannelUses', () => {
-        it('returns default 0 when no value stored, or the stored use count', () => {
-            runtimeState.getRuntimeValue.mockReturnValue(undefined);
-            expect(getOverchannelUses(mockPlayerStats, campaignName)).toBe(0);
-
-            runtimeState.getRuntimeValue.mockReturnValue(3);
-            expect(getOverchannelUses(mockPlayerStats, campaignName)).toBe(3);
-        });
-    });
-
-    describe('hasOverchannelRemaining', () => {
-        it('always returns true (unlimited uses feature)', () => {
-            expect(hasOverchannelRemaining(mockPlayerStats, campaignName)).toBe(true);
-        });
-    });
-
-    describe('consumeOverchannelUse', () => {
-        it('increments the use count and persists it', async () => {
-            runtimeState.setRuntimeValue.mockResolvedValue(undefined);
-            runtimeState.getRuntimeValue.mockReturnValue(4);
-
-            const result = await consumeOverchannelUse(mockPlayerStats, campaignName);
-
-            expect(result).toBe(true);
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'TestWizard',
-                'Overchannel_useCount',
-                5,
-                campaignName
-            );
-        });
-    });
-
-    describe('restoreOverchannelOnLongRest', () => {
-        it('resets use count to 0', async () => {
-            runtimeState.setRuntimeValue.mockResolvedValue(undefined);
-
-            await restoreOverchannelOnLongRest(mockPlayerStats, campaignName);
-
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                'TestWizard',
-                'Overchannel_useCount',
-                0,
-                campaignName
-            );
         });
     });
 

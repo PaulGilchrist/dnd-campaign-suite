@@ -43,6 +43,12 @@ const fixture = () => [
   { name: 'Ironhaven', size: 'town', notes: 'old notes', updatedAt: 1 },
 ];
 
+// The funnel's canonical delete-failure copy — useEntityManagement.js keeps
+// DELETE_FAILED_COPY module-private on purpose (the planner rigs' factory
+// mocks provide `useEntityManagement` only), so it is pinned as a LITERAL
+// here exactly like the hook's own rig does.
+const DELETE_FAILED_COPY = 'Delete failed — nothing was deleted. Try again.';
+
 const okJson = (body) => ({ ok: true, status: 200, json: () => Promise.resolve(body) });
 
 // GET /settlements answers the WRAPPED envelope — the funnel unwraps via
@@ -146,9 +152,14 @@ describe('Settlements save-failure console census (one line per failure, lane-ho
 // a third "Failed to delete settlements:" line — one failed delete emitted
 // THREE red lines. Post-fix the funnel is silenced via logError:false and the
 // service owns the ONE line; this end-to-end rig is the tripwire — it FAILS
-// if the component or funnel line is ever re-added. Rides the row-chip arm
-// (Settlements.row-delete.test.jsx owns the chip mechanics; the in-form
-// footer arms the same requestSettlementDelete).
+// if the component or funnel line is ever re-added. FLIPPED 2026-12-14
+// (owner ruling — silent-delete-banner family): the delete catch now raises
+// the panel's banner (it used to be console-only). The panel's banner surface
+// is EDITOR-SCOPED (.settlements-form-error renders inside SettlementModal
+// only), so the console census keeps riding the row-chip arm (chip mechanics
+// owned by Settlements.row-delete.test.jsx) and the EXACT banner copy is
+// pinned on the editor-footer leg — both arms fire the same
+// requestSettlementDelete chain.
 describe('Settlements delete-failure console census (one line per failure, lane-honest)', () => {
   beforeEach(() => {
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -174,16 +185,62 @@ describe('Settlements delete-failure console census (one line per failure, lane-
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete Permanently' }));
 
     // Honest failure face: the confirm dialog closes, the editor never opened,
-    // and the row survives for a retry (this lane's delete catch is
-    // console-only — no banner — the row survival IS the user feedback).
+    // and the row survives for a retry. The delete catch now raises the
+    // banner (owner ruling 2026-12-14 — silent-delete-banner family), but the
+    // panel's banner surface is EDITOR-SCOPED, so on this row-chip arm with
+    // the editor closed the visible face remains row survival — the copy
+    // renders on the editor-footer leg below (surface law pinned here).
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByRole('heading', { name: 'Edit Settlement' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete "Ironhaven"' })).toBeInTheDocument();
+    expect(screen.queryByText(DELETE_FAILED_COPY)).not.toBeInTheDocument();
 
     // Exactly ONE red line, lane-honest settlement wording — the service site
     // ('Error deleting settlement:') is the canon survivor (save lane, improve
     // 2026-12-05 run AV); the funnel ("Failed to delete settlements:") and the
     // component's former "Failed to delete settlement:" duplicate stay silent.
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledWith('Error deleting settlement:', expect.any(TypeError));
+    const allRed = errorSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
+    expect(allRed).not.toMatch(/Failed to delete settlement:/);
+    expect(allRed).not.toMatch(/Failed to delete settlements:/);
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('the editor-footer arm renders the EXACT banner copy — plain-English transport swap, same one-line census', async () => {
+    stubFetch(
+      () => Promise.reject(new Error('PUT must not fire on the delete leg')),
+      () => Promise.reject(new TypeError('Failed to fetch'))
+    );
+    await renderSettlements();
+    // Mount-load legs are out of scope; judge the DELETE failure only.
+    errorSpy.mockClear();
+    warnSpy.mockClear();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit settlement: Ironhaven' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete Settlement' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete Permanently' }));
+
+    // The delete-failure banner owns user feedback (owner ruling 2026-12-14):
+    // the funnel's plainDeleteError swap rides OUTSIDE the logError gate, so
+    // the transport rejection renders the family's canonical plain-English
+    // copy and the raw transport string never surfaces.
+    const banner = await screen.findByText(DELETE_FAILED_COPY);
+    expect(banner.closest('.settlements-form-error')).not.toBeNull();
+    expect(document.body.textContent).not.toContain('Failed to fetch');
+
+    // Honest failure face: the confirm dialog closes, the editor stays open
+    // with its draft, the row survives behind it, and Delete is re-armed.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('heading', { name: 'Edit Settlement' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete "Ironhaven"' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+
+    // Exactly ONE red line, lane-honest settlement wording — the service site
+    // ('Error deleting settlement:') is the canon survivor; the funnel
+    // ("Failed to delete settlements:") and the component's former "Failed to
+    // delete settlement:" duplicate stay silent.
     expect(errorSpy).toHaveBeenCalledTimes(1);
     expect(errorSpy).toHaveBeenCalledWith('Error deleting settlement:', expect.any(TypeError));
     const allRed = errorSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');

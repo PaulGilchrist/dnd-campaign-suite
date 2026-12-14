@@ -14,34 +14,6 @@ import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffec
 const TRUE_POLYMORPH_EFFECT = 'true_polymorph';
 const OBJECT_TRANSFORM_EFFECT = 'object_transform';
 
-export function getActiveTruePolymorphs(campaignName) {
-    const effects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-    return effects.filter(te => te.effect === TRUE_POLYMORPH_EFFECT);
-}
-
-export function getActiveObjectTransforms(campaignName) {
-    const effects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-    return effects.filter(te => te.effect === OBJECT_TRANSFORM_EFFECT);
-}
-
-export function getTruePolymorphCaster(targetName, campaignName) {
-    const effects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-    const effect = effects.find(te => {
-        const teTarget = Array.isArray(te.target) ? te.target[0] : te.target;
-        return teTarget === targetName && te.effect === TRUE_POLYMORPH_EFFECT;
-    });
-    return effect?.source || null;
-}
-
-export function getObjectTransformCaster(targetName, campaignName) {
-    const effects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-    const effect = effects.find(te => {
-        const teTarget = Array.isArray(te.target) ? te.target[0] : te.target;
-        return teTarget === targetName && te.effect === OBJECT_TRANSFORM_EFFECT;
-    });
-    return effect?.source || null;
-}
-
 export async function applyTruePolymorph(spell, metaCtx, playerStats, campaignName, mapName) {
     if (!spell) {
         console.error('[truePolymorphService] applyTruePolymorph called without a spell (confirm wiring broken?)');

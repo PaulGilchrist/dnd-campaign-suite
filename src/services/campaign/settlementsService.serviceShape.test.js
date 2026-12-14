@@ -20,8 +20,8 @@
  * THIS file owns the services half of the convergence seam:
  *  - `normalizeService` / `normalizeSettlementRow` units;
  *  - both READ legs (`loadSettlements`, `loadSettlement`) converge string rows;
- *  - both WRITE legs (`saveSettlement`, `saveSettlements`) PUT/POST canonical
- *    objects — never a string, never a character-indexed object.
+ *  - the WRITE leg (`saveSettlement`) PUTs canonical objects — never a string,
+ *    never a character-indexed object.
  * The face-level proof (types visible in the editor, save payload lossless)
  * rides the component lane in
  * src/components/settlements/Settlements.stringServiceRows.test.jsx; the AI
@@ -37,7 +37,6 @@ import {
   normalizeService,
   normalizeSettlementRow,
   saveSettlement,
-  saveSettlements,
   loadSettlements,
   loadSettlement,
 } from './settlementsService.js';
@@ -212,22 +211,6 @@ describe('settlementsService — canonical services shape', () => {
       const [url, init] = fetchSpy.mock.calls[0];
       expect(url).toBe('/api/campaigns/c%2F1/settlements/Old%2FName');
       expect(JSON.parse(init.body).services).toEqual([{ type: 'temple', name: '', description: '' }]);
-    });
-  });
-
-  describe('saveSettlements — whole-array write seam', () => {
-    it('POSTs every row converged, leaving canonical rows untouched', async () => {
-      const canonical = { name: 'Ironhaven', services: [{ type: 'inn', name: 'The Rusty Anchor', description: '' }] };
-      fetchSpy.mockResolvedValue(response({ success: true }));
-
-      await saveSettlements('test-campaign', [STRING_SERVICE_ROW, canonical]);
-
-      const sent = JSON.parse(fetchSpy.mock.calls[0][1].body);
-      expect(sent.settlements[0].services).toEqual([
-        { type: 'blacksmith', name: '', description: '' },
-        { type: 'innkeep', name: '', description: '' },
-      ]);
-      expect(sent.settlements[1]).toEqual(canonical);
     });
   });
 });

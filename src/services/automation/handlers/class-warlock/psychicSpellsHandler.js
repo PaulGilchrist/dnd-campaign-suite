@@ -30,11 +30,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     };
 }
 
-export function isPsychicSpellsActive(playerStats) {
-    const passives = playerStats?.automation?.passives || [];
-    return passives.some(p => p.type === 'psychic_spells');
-}
-
 export function getPsychicSpellsConfig(playerStats) {
     const passives = playerStats?.automation?.passives || [];
     return passives.find(p => p.type === 'psychic_spells');

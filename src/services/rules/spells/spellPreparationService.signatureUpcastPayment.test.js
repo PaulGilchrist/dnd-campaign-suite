@@ -3,8 +3,8 @@
 // spellPreparationService: which EFFECTIVE cast levels ride free (exactly lv3, once per spell) and
 // which PAY a slot (every higher level).
 //
-// OTHER LANES, owned elsewhere (not re-grown here): authorization-oracle internals + Divination
-// Savant (isFreeCastAuthorized.test.js gate #3), lv1/lv2 Mastery pair (spellMasteryPayment.test.js),
+// OTHER LANES, owned elsewhere (not re-grown here): authorization-oracle internals
+// (isFreeCastAuthorized.test.js), lv1/lv2 Mastery pair (spellMasteryPayment.test.js),
 // generic slot ladder + refuted-flag mechanism (resource-flow.test.js, featFreeCastBaseLevel.test.js),
 // rollback producer (incrementFreeCastResource.test.js — restoreSignatureLatch is LEVEL-UNGATED
 // after the #1512 follow-up; the old spellLevel===3 restore gate is gone), rest re-arm null writes
@@ -291,40 +291,43 @@ describe('CLA-312 — Signature Spells upcast payment (2024 Wizard lv20)', () =>
   });
 
   // CLA-312 CROSS-LANE regression (fixpass#72 facet b): a free UPCAST of a Signature-selected
-  // spell must NOT burn the once-per-rest lv3 entitlement. Reachability: the Divination Savant
-  // authorize branch is level-UNGATED (facet a — its disk law is ABSENT: both Savant rows are
-  // spellbook-copy features, report-only), so a spell sitting in BOTH _Divination_Savant_selection
-  // and SignatureSpells_selection rides free at any level; PRE-fix consumeFreeCast passed the BASE
-  // level (3) down, so consumeSpecialFreeCastFlags stamped SignatureSpells_<Spell>_used for a lv5
-  // cast that is not "in this way" per the disk law. POST-fix the stamp evaluates the EFFECTIVE
-  // level, so only the Savant entitlement is consumed and the lv3 Signature grant survives.
-  // Clairvoyance = lv3 Divination — legitimately in BOTH lanes (Savant level-up addition + the
-  // lv20 "two level 3 spells" Signature choice). The Savant AUTHORIZE itself stays ceded to
-  // isFreeCastAuthorized.test.js gate #3; this row pins the SIGNATURE stamp side only.
-  it('free lv5 upcast of a Signature-selected spell rides the Savant lane and leaves the lv3 Signature latch unburned', async () => {
+  // spell must NOT burn the once-per-rest lv3 entitlement. Reachability: the Natural Recovery
+  // authorize branch (gate #1, runtimeSelectionFreeCast) is level-UNGATED — its disk law is
+  // "one level 1+ prepared spell ... without expending a spell slot, once per Long Rest" (no
+  // base-level restriction) — so a Signature-selected lv3 spell listed in naturalRecoveryFreeCast
+  // rides free at any level; PRE-fix consumeFreeCast passed the BASE level (3) down, so
+  // consumeSpecialFreeCastFlags stamped SignatureSpells_<Spell>_used for a lv5 cast that is not
+  // "in this way" per the disk law. POST-fix the stamp evaluates the EFFECTIVE level, so only the
+  // NR grant is consumed and the lv3 Signature grant survives. (This row's vehicle WAS the
+  // Divination Savant lane — removed un-backed by owner ruling 2026-12-14: both classes.json
+  // Savant rows grant spellbook COPY only, never a free cast.) Clairvoyance = lv3 Divination —
+  // the lv20 "two level 3 spells" Signature choice. The NR AUTHORIZE itself stays ceded to
+  // isFreeCastAuthorized.test.js gate #1; this row pins the SIGNATURE stamp side only.
+  it('free lv5 upcast of a Signature-selected spell rides the Natural Recovery lane and leaves the lv3 Signature latch unburned', async () => {
     const stats = makeStats();
     const store = liveRuntime({
       SignatureSpells_selection: [diskClairvoyance.name, diskSlow.name],
-      _Divination_Savant_selection: [diskClairvoyance.name],
+      naturalRecoveryFreeCast: [diskClairvoyance.name],
     });
 
     const freeCastAuthorized = gate('Clairvoyance', 5, stats);   // caller gateLevel at the CAST level
-    expect(freeCastAuthorized).toBe(true);                        // Savant branch authorizes the lv5 upcast (level-ungated)
+    expect(freeCastAuthorized).toBe(true);                        // NR branch authorizes the lv5 upcast (level-ungated)
 
     const r = await prepareSpellCast({ ...diskClairvoyance }, {}, {
       playerName: CASTER, playerStats: stats, campaignName: CAMPAIGN,
       isUpcast: true, upcastLevel: 5, freeCastAuthorized,
     });
 
-    expect(r.freeCastUsed).toBe(true);                            // free via the Savant lane
+    expect(r.freeCastUsed).toBe(true);                            // free via the NR lane
     expect(r.slotConsumed).toBe(false);                           // no slot expended
     // The lv3 Signature entitlement SURVIVES a free upcast (CLA-312 fix — the core assertion):
     expect(store['SignatureSpells_Clairvoyance_used'] ?? null).toBe(null);
-    // exact latch-write census: ONLY the Savant stamp — no Signature stamp, no slot write
+    // exact write census: ONLY the NR grant consume — no Signature stamp, no slot write
     expect(setRuntimeValue.mock.calls).toStrictEqual([
-      [CASTER, '_Divination_Savant_Clairvoyance_used', true, CAMPAIGN],
+      [CASTER, 'naturalRecoveryFreeCast', null, CAMPAIGN],
+      [CASTER, 'naturalRecoveryFreeCastUsed', true, CAMPAIGN],
     ]);
-    expect(store['_Divination_Savant_Clairvoyance_used']).toBe(true); // the cast rode the Savant grant
+    expect(store.naturalRecoveryFreeCast).toBe(null);              // the cast rode the NR grant
     expect(gate('Clairvoyance', 3, stats)).toBe(true);            // the lv3 Signature grant is still fresh afterwards
     expect(r.modifiedSpell.level).toBe(5);
     expect(r.modifiedSpell.baseLevel).toBe(3);

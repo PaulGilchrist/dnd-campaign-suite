@@ -73,6 +73,12 @@ const fixture = () => [
   { name: 'Marta Copperkettle', notes: 'old notes', updatedAt: 1 },
 ];
 
+// The funnel's canonical delete-failure copy — useEntityManagement.js keeps
+// DELETE_FAILED_COPY module-private on purpose (the planner rigs' factory
+// mocks provide `useEntityManagement` only), so it is pinned as a LITERAL
+// here exactly like the hook's own rig does.
+const DELETE_FAILED_COPY = 'Delete failed — nothing was deleted. Try again.';
+
 const okJson = (body) => ({ ok: true, status: 200, json: () => Promise.resolve(body) });
 
 // GET /npcs answers the WRAPPED envelope — the funnel unwraps via
@@ -178,7 +184,10 @@ describe('NPCs save-failure console census (one line per failure, lane-honest)',
 // "Failed to delete npcs:" line — one failed delete emitted THREE red lines.
 // Post-fix the funnel is silenced via logError:false and the service owns the
 // ONE line; this end-to-end rig is the tripwire — it FAILS if the component
-// or funnel line is ever re-added.
+// or funnel line is ever re-added. FLIPPED 2026-12-14 (owner ruling —
+// silent-delete-banner family): the delete catch now raises the panel's
+// banner (it used to be console-only), so this census additionally pins the
+// EXACT banner copy the transport leg renders.
 describe('NPCs delete-failure console census (one line per failure, lane-honest)', () => {
   beforeEach(() => {
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -205,14 +214,21 @@ describe('NPCs delete-failure console census (one line per failure, lane-honest)
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete Permanently' }));
 
     // Honest failure face: the confirm dialog closes, the editor stays open
-    // with its draft, the row survives, and Delete is re-armed (this lane's
-    // delete catch is console-only — no banner — the failure face IS the
-    // user feedback).
+    // with its draft, the row survives, and Delete is re-armed.
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByTestId('npc-form-modal')).toBeInTheDocument();
     expect(screen.getByTestId('npc-notes-input')).toHaveValue('old notes');
     expect(screen.getByText(/old notes/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+
+    // The delete-failure banner owns user feedback (owner ruling 2026-12-14
+    // — silent-delete-banner family): the funnel's plainDeleteError swap
+    // rides OUTSIDE the logError gate, so the transport rejection renders
+    // the family's canonical plain-English copy and the raw transport
+    // string never surfaces.
+    const banner = await screen.findByText(DELETE_FAILED_COPY);
+    expect(banner.closest('.npcs-form-error')).not.toBeNull();
+    expect(document.body.textContent).not.toContain('Failed to fetch');
 
     // Exactly ONE red line, lane-honest NPC wording — the service site
     // ('Error deleting NPC:') is the canon survivor (save lane, improve

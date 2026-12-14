@@ -104,7 +104,3 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     return infoPopup(action.name, description, auto);
 }
-
-export function isMagicalCunningUsed(playerName, campaignName) {
-    return getRuntimeValue(playerName, MAGICAL_CUNNING_KEY, campaignName) === true;
-}

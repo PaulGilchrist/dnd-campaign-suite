@@ -1,6 +1,5 @@
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../../services/ui/logService.js';
-import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 /**
  * Confusion turn-start effect handler.
@@ -63,71 +62,10 @@ export async function handleConfusionTurnStart(targetName, campaignName) {
         console.error('[confusionTurnStart] Error logging behavior:', e);
     }
 
-    // At end of turn, the creature should repeat the WIS save
-    // This is handled by the savePromptService - we set up a pending save
-    // The actual save prompt is triggered by the turn-end logic
-
     return {
         behavior: actionTaken,
         d10Roll,
         dc,
         behaviorText,
     };
-}
-
-export function applyEndOfTurnConfusionSave(targetName, campaignName, saveDc, saveType) {
-    const targetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-    const confusionEffect = targetEffects.find(
-        te => te.target === targetName && te.effect === 'confusion'
-    );
-
-    if (!confusionEffect) {
-        return null;
-    }
-
-    // Create a save prompt for the end-of-turn save
-    const promptId = `confusion-end-turn-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
-
-    // Store the save context so the save result handler can process it
-    const existingPrompts = Array.from(getRuntimeValue('campaign', 'pendingSaveListenerPrompts', campaignName) || []); // fix#339 (#1520-family): read/write symmetric channel vocabulary per fix#153/#198 — reader is arity-2 (useRuntimeState.js:63), scope = SSE-mirrored active-campaign store until #1520
-    existingPrompts.push(promptId);
-    setRuntimeValue('campaign', 'pendingSaveListenerPrompts', existingPrompts, campaignName);
-
-    return {
-        promptId,
-        dc: confusionEffect.dc || saveDc,
-        saveType: saveType || 'WIS',
-        targetName,
-    };
-}
-
-export function removeConfusionEffect(targetName, campaignName) {
-    // Remove charmed and speed_zero conditions
-    const storedConditions = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
-    const conditions = Array.isArray(storedConditions) ? storedConditions : [];
-    const filtered = conditions.filter(c =>
-        String(c).toLowerCase() !== 'charmed' &&
-        String(c).toLowerCase() !== 'speed_zero'
-    );
-    setRuntimeValue(targetName, 'activeConditions', filtered, campaignName);
-
-    // Remove confusion targetEffect
-    const targetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-    const effects = Array.isArray(targetEffects) ? targetEffects.filter(
-        te => !(te.target === targetName && te.effect === 'confusion')
-    ) : [];
-    writeTargetEffectsBucket(effects, campaignName);
-
-    try {
-        addEntry(campaignName, {
-            type: 'condition',
-            action: 'removed',
-            characterName: targetName,
-            condition: 'Confused',
-            reason: 'Successful WIS save at end of turn',
-            timestamp: Date.now(),
-        });
-    } catch (e) {
-        console.error('[confusionTurnStart] Error logging removal:', e);
-    }
 }

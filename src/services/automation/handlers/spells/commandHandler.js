@@ -40,10 +40,6 @@ async function applyCommandEffect(commandEffect, commandChoice, targetName, cast
         }).catch((e) => { console.error("[command] Error:", e); });
     }
 
-    if (commandEffect === 'halt') {
-        setRuntimeValue(targetName, 'commandHalt', true, campaignName);
-    }
-
     const description = commandLogDescription(commandEffect, commandChoice, targetName, casterName);
     if (description) {
         addEntry(campaignName, {

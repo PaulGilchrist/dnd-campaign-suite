@@ -31,44 +31,12 @@ function getEmanationRange(auto, playerStats, playerName, campaignName) {
     return fallback;
 }
 
-
-function isChannelDivinityExhausted(playerStats) {
-    const storedCharges = getRuntimeValue(playerStats.name, 'channelDivinityCharges');
-    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
-    const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
-    const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
-    return currentCharges <= 0;
-}
-
-function isWildShapeExhausted(playerStats, campaignName) {
-    const maxWS = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level)?.wild_shape || 0;
-    const currentWS = getRuntimeValue(playerStats.name, 'wildShapeUses', campaignName);
-    const resolvedWS = currentWS != null ? Number(currentWS) : maxWS;
-    return resolvedWS <= 0;
-}
-
-// ONE lane-inactive law, shared by the exhaustion predicate and the
-// consumption lane: the tracked-uses lane is active ONLY when the automation
-// explicitly declares a budget (uses or usesMax). No declaration ⇒ inactive —
-// no read, no decrement, no refusal, no phantom <action>Uses write.
+// Lane-inactive law: the tracked-uses consumption lane is active ONLY when
+// the automation explicitly declares a budget (uses or usesMax). No
+// declaration ⇒ inactive — no read, no decrement, no refusal, no phantom
+// <action>Uses write.
 function isTrackedUsesLaneActive(auto) {
     return auto.uses !== undefined || auto.usesMax !== undefined;
-}
-
-function isTrackedUsesExhausted(action, auto, playerStats, campaignName) {
-    if (!isTrackedUsesLaneActive(auto)) return false;
-    const maxUses = auto.usesMax ?? resolveUses(playerStats, auto.uses) ?? 1;
-    const usesKey = auto.resourceKey || getRuntimeUsesKey(action.name);
-    const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? maxUses);
-    return currentUses <= 0;
-}
-
-export function isExhausted(action, playerStats, campaignName) {
-    const auto = action.automation;
-    if (!auto) return false;
-    if (auto.resourceCost === 'channel_divinity') return isChannelDivinityExhausted(playerStats);
-    if (auto.resourceCost === 'wild_shape') return isWildShapeExhausted(playerStats, campaignName);
-    return isTrackedUsesExhausted(action, auto, playerStats, campaignName);
 }
 
 function getRiderDescription(effect, effectValue) {
@@ -198,13 +166,12 @@ function resolveAuthoredDurationClock(duration) {
 }
 
 async function consumeTrackedUses(action, auto, playerStats, campaignName) {
-    // Lane-inactive law (isTrackedUsesLaneActive, shared with
-    // isTrackedUsesExhausted): no uses/usesMax ⇒ the tracked-uses lane is
-    // INACTIVE — no read, no decrement, no refusal, no phantom <action>Uses
-    // write. Without this guard resolveUses' level fallthrough
-    // (automationExpressions.js:12) phantom-decremented the 4 uses-less data
-    // save_attack automations (Grease, Web ×2, Necrotic Shroud) and falsely
-    // refused the at-will spell after `level` casts.
+    // Lane-inactive law (isTrackedUsesLaneActive): no uses/usesMax ⇒ the
+    // tracked-uses lane is INACTIVE — no read, no decrement, no refusal, no
+    // phantom <action>Uses write. Without this guard resolveUses' level
+    // fallthrough (automationExpressions.js:12) phantom-decremented the 4
+    // uses-less data save_attack automations (Grease, Web ×2, Necrotic Shroud)
+    // and falsely refused the at-will spell after `level` casts.
     if (!isTrackedUsesLaneActive(auto)) return null;
 
     const resolvedUses = auto.usesMax ?? resolveUses(playerStats, auto.uses) ?? playerStats.level;

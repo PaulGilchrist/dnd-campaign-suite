@@ -6,6 +6,7 @@ import { applyHealingDirectly, logHealingToSSE } from '../../common/healingRoll.
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
+import { loadMonsters } from '../../../ui/dataLoader.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { resolveHealingBonusesWithDetails, hasHealingMaximizationForTarget, hasRerollHealingOnes, markFortifiedHealthUsed, hasTacticalShift } from '../../../combat/automation/automationService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
@@ -121,6 +122,80 @@ function resolveTargetMaxHp(targetName, campaignName) {
     if (storedMax != null && storedMax !== '' && Number.isFinite(Number(storedMax))) return Number(storedMax);
     if (Number.isFinite(rowMax)) return rowMax;
     return undefined;
+}
+
+// Healer-feat tend latch (benefit 2 disk text: "The creature can't regain hit
+// points from this feat again until it finishes a short or long rest"). The
+// SP-091 Prayer-of-Healing idiom (prayerOfHealingLatch.js /
+// restRules-longRest.js prayerOfHealingAffected): the latch lives on the
+// TARGET's own runtime store under a static key and is cleared ONLY by that
+// creature's own rest — the literal key is registered in SHORT_REST_NULL_FLAG_KEYS
+// (restRules-shortRest.js) AND the long-rest resetFlags batch
+// (restRules-longRest.js), the disk text naming both seams. Monsters have no
+// rest seam in the app (rest UI is char-sheet-only), so a tended monster's
+// latch persists — rules-honest (the text lifts it on a rest; a monster never
+// takes one). The restRules lists carry the literal (their registry idiom —
+// every key there is a literal); this export is the writer-side single source.
+export const HEALER_KIT_TENDED_KEY = 'healerKitTended';
+
+// The 'healer_kit' token's target-derived addend (owner formula ruling
+// 2026-12-14): the target's MAXIMUM number of Hit Dice. Resolution order —
+// no fabrication; unresolvable stays unresolvable (null → the tend lane
+// supplies no binding → the token survives verbatim → the lane's existing
+// roll-null console.error refusal fires):
+//   - self: playerStats.level — 5e law: a character gains one Hit Die per
+//     level (PHB ch.8 level table / ch.9 level-up: "roll your Hit Die"), so
+//     a PC's maximum Hit Dice count equals its level.
+//   - monster row: the combatSummary row's monsterIndex (stamped by the join
+//     lane encounterToInitiative.js and the summon lane monsterSummon.js) →
+//     monsters.json hit_dice (all 636 disk rows are 'Nd…'-shaped, e.g.
+//     "3d8", "12d8 + 12") → the leading die count.
+//   - PC: the character file's level via fetchTargetCharacterData (the same
+//     idiom resolveTargetHitDieSize uses above).
+// Custom-NPC rows (npcCombatService.buildNPCCreature) carry neither
+// monsterIndex nor a hit-die face → unresolvable → loud refusal, never a
+// guessed addend.
+async function resolveTargetMaxHitDice(targetName, playerStats, campaignName) {
+    if (targetName === playerStats.name) {
+        return Number.isFinite(playerStats.level) ? playerStats.level : null;
+    }
+    const row = getCombatSummary(campaignName)?.creatures?.find(c => c.name === targetName);
+    if (row?.monsterIndex) {
+        const monsters = await loadMonsters();
+        const hitDice = monsters.find(m => m.index === row.monsterIndex)?.hit_dice;
+        const match = String(hitDice ?? '').trim().match(/^(\d+)d/i);
+        if (match) return parseInt(match[1], 10);
+        return null;
+    }
+    const targetData = await fetchTargetCharacterData(targetName, campaignName);
+    if (targetData && Number.isFinite(targetData.level)) return targetData.level;
+    return null;
+}
+
+// Healer-feat tend detection: the disk expression's 'healer_kit' token is the
+// feat's marker — the only disk expression carrying it (public/data/feats.json
+// '1d6 + 4 + healer_kit'; the 2024 feat's 'healer_kit' is a TAG, not a token).
+function isHealerKitTendExpression(auto) {
+    return typeof auto.healExpression === 'string' && auto.healExpression.includes('healer_kit');
+}
+
+// Benefit-2 latch gate for the tend face: a latched target refuses BEFORE any
+// roll — refusal log row + popup, zero side effects (no roll, no heal, no
+// latch mutation). Returns the refusal popup, or null when the tend proceeds.
+function healerKitLatchRefusal(action, isHealerKitTend, targetName, campaignName) {
+    if (!isHealerKitTend) return null;
+    if (!getRuntimeValue(targetName, HEALER_KIT_TENDED_KEY, campaignName)) return null;
+    const why = `${targetName} can't regain hit points from this feat again until it finishes a short or long rest.`;
+    logFeatureRefusal(campaignName, { featureName: action.name, characterName: targetName, reason: 'healer_kit_latched', why });
+    return infoPopup(action, why);
+}
+
+// The 'healer_kit' token's binding: the target's maximum number of Hit Dice,
+// or undefined when unresolvable — the token then survives verbatim and the
+// lane's refusal seam fires loudly (never a fabricated 0).
+async function buildHealerKitTokens(targetName, playerStats, campaignName) {
+    const maxHitDice = await resolveTargetMaxHitDice(targetName, playerStats, campaignName);
+    return Number.isFinite(maxHitDice) ? { healerKit: maxHitDice } : undefined;
 }
 
 async function handleHealersKit(action, auto, playerStats, campaignName, characters) {
@@ -700,6 +775,13 @@ async function handleFlatHeal(action, auto, playerStats, campaignName, slotLevel
     const targetInfo = await resolveTarget(campaignName, playerStats.name);
     const targetName = targetInfo?.target?.name || playerStats.name;
 
+    // Healer-feat tend face (benefit 2): the 'healer_kit' token carries the
+    // per-creature rest latch (gate below), the target-derived max-Hit-Dice
+    // addend (token binding in the expression branch) and the post-tend stamp.
+    const isHealerKitTend = isHealerKitTendExpression(auto);
+    const latchRefusal = healerKitLatchRefusal(action, isHealerKitTend, targetName, campaignName);
+    if (latchRefusal) return latchRefusal;
+
     const { totalBonus: bonusHeal, details: bonusDetails } = resolveHealingBonusesWithDetails(playerStats, { prof: playerStats.proficiency || 0, level: playerStats.level || 1, slotLevel, campaignName });
 
     // The amount entering HP math MUST be a number (Healer-feat PROD BUG):
@@ -712,7 +794,14 @@ async function handleFlatHeal(action, auto, playerStats, campaignName, slotLevel
     let totalHealAmount;
     let rollInfo;
     if (auto.healExpression) {
-        const resolvedExpression = resolveDiceExpression(auto.healExpression, playerStats, slotLevel);
+        // The 'healer_kit' token is target-derived (owner formula ruling
+        // 2026-12-14): THIS caller holds the target context and supplies the
+        // binding — see buildHealerKitTokens. Unresolvable → no binding → the
+        // token survives verbatim and the refusal seam below fires loudly.
+        const extraTokens = isHealerKitTend
+            ? await buildHealerKitTokens(targetName, playerStats, campaignName)
+            : undefined;
+        const resolvedExpression = resolveDiceExpression(auto.healExpression, playerStats, slotLevel, extraTokens);
         const maximize = hasHealingMaximizationForTarget(playerStats, targetName, campaignName);
         const rerollOnes = hasRerollHealingOnes(playerStats);
         const evaluated = evaluateAutoExpression(resolvedExpression, playerStats, playerStats.proficiency || 0, playerStats.level || 1, slotLevel);
@@ -735,11 +824,16 @@ async function handleFlatHeal(action, auto, playerStats, campaignName, slotLevel
 
     const { newHp, maxHp, actualHeal } = applyHealingDirectly(playerStats, targetName, totalHealAmount, campaignName, resolveTargetMaxHp(targetName, campaignName));
 
-    if (actualHeal > 0) {
-        const hasFortifiedHealth = bonusDetails.some(d => d.name === 'Fortified Health');
-        if (hasFortifiedHealth) {
-            await markFortifiedHealthUsed(playerStats, campaignName);
-        }
+    // markFortifiedIfHealed — the shared self-lane helper (the inline
+    // duplicate this replaced was the same check; the uses lane keeps its own
+    // inline copy for now).
+    await markFortifiedIfHealed(playerStats, campaignName, actualHeal, bonusDetails);
+
+    // Latch stamp — the tend is spent even when the heal lands 0 (this lane's
+    // spend-on-zero law: the uses lane likewise spends the use on a zero-delta
+    // heal). Written BEFORE the SSE row (lane idiom: state write, then log).
+    if (isHealerKitTend) {
+        await setRuntimeValue(targetName, HEALER_KIT_TENDED_KEY, true, campaignName);
     }
 
     logHealingToSSE(campaignName, {

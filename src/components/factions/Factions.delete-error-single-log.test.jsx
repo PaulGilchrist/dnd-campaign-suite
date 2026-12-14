@@ -13,6 +13,10 @@
 // TRIPWIRE: this census FAILS if the component's former "Failed to delete
 // faction:" line or the funnel's "Failed to delete factions:" line is ever
 // re-added.
+// FLIPPED 2026-12-14 (owner ruling — silent-delete-banner family): the
+// delete catch now raises the panel's banner (it used to be console-only —
+// "this catch never raised a banner"), so this census additionally pins the
+// EXACT banner copy the transport leg renders.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import Factions from './Factions.jsx';
@@ -32,6 +36,12 @@ vi.mock('../common/PreviewToggle.jsx', () => ({
 }));
 
 const fixture = () => [{ id: 'f1', name: 'The Iron Consortium', influence: 3 }];
+
+// The funnel's canonical delete-failure copy — useEntityManagement.js keeps
+// DELETE_FAILED_COPY module-private on purpose (the planner rigs' factory
+// mocks provide `useEntityManagement` only), so it is pinned as a LITERAL
+// here exactly like the hook's own rig does.
+const DELETE_FAILED_COPY = 'Delete failed — nothing was deleted. Try again.';
 
 const okJson = (body) => ({ ok: true, status: 200, json: () => Promise.resolve(body) });
 
@@ -80,13 +90,20 @@ describe('Factions delete-failure console census (one line per failure, lane-hon
     fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete Permanently' }));
 
     // Honest failure face: the confirm dialog closes, the editor stays open
-    // with its draft, the row survives, and Delete is re-armed (this lane's
-    // delete catch is console-only — no banner — the failure face IS the
-    // user feedback).
+    // with its draft, the row survives, and Delete is re-armed.
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByRole('heading', { name: 'Edit Faction' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete "The Iron Consortium"' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+
+    // The delete-failure banner owns user feedback (owner ruling 2026-12-14
+    // — silent-delete-banner family): the funnel's plainDeleteError swap
+    // rides OUTSIDE the logError gate, so the transport rejection renders
+    // the family's canonical plain-English copy and the raw transport
+    // string never surfaces.
+    const banner = await screen.findByText(DELETE_FAILED_COPY);
+    expect(banner.closest('.factions-form-error')).not.toBeNull();
+    expect(document.body.textContent).not.toContain('Failed to fetch');
 
     // Exactly ONE red line, lane-honest faction wording — the service site
     // ('Error deleting Faction:') is the canon survivor; the funnel

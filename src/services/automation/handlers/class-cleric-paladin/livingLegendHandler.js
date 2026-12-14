@@ -2,7 +2,6 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addEntry } from '../../../ui/logService.js';
 
 const LIVING_LEGEND_KEY = 'livingLegendActive';
-const UNERRING_STRIKE_KEY = 'unerringStrikeUsed';
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
@@ -48,8 +47,4 @@ async function activateLivingLegend(action, playerStats, campaignName) {
         };
     }
     return null;
-}
-
-export async function setUnerringStrikeUsed(playerName, campaignName, used) {
-    await setRuntimeValue(playerName, UNERRING_STRIKE_KEY, used, campaignName);
 }

@@ -1,20 +1,6 @@
 // buffApplier.js — canonical single source for pure buff-application helpers.
-// applyAbilityScoreIncreases (#1534): LIVE — sole production caller is
-// featBuffService.applyFeatBuffsToFormData (its inline twin was deleted 2026-10-23).
-export function applyAbilityScoreIncreases(abilities, increases) {
-  if (!abilities || !increases) return;
-  increases.forEach(inc => {
-    if (inc.name && inc.name !== 'any') {
-      const ability = abilities.find(
-        a => a.name.toLowerCase() === inc.name.toLowerCase()
-      );
-      if (ability) {
-        ability.featIncrease = (ability.featIncrease || 0) + inc.amount;
-      }
-    }
-  });
-}
-
+// mergeDeduplicated: LIVE — production callers are raceBuffService.js and
+// useWizardFeatBuffs.js.
 export function mergeDeduplicated(target, key, newItems) {
   if (!newItems || newItems.length === 0) return;
   const existing = new Set((target[key] || []).map(i => i.toLowerCase()));

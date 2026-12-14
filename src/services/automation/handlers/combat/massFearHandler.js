@@ -1,23 +1,9 @@
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
-import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
+import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
-
-export async function handle(action, playerStats, campaignName, _mapName, _characters) {
-    const auto = action.automation || action;
-    const cs = await getCombatContext(campaignName);
-    const target = cs ? getTargetFromAttacker(cs, playerStats.name) : null;
-    const targetName = target?.name || null;
-    return resolveMassFear({
-    campaignName,
-    casterName: playerStats.name,
-    primaryTargetName: targetName,
-    option: auto,
-    playerStats,
-});
-}
 
 async function collectFearTargets(cs, casterName, primaryTargetName, primaryTarget, range) {
     const targets = [];

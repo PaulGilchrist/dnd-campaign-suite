@@ -12,9 +12,10 @@
 //       (_ritualOnly face -> ritualOnly sibling; stamp producer ->
 //        spellCalc2024-telekinetic-master sibling; consume half ->
 //        uncovered.prepareSpellCast TK1)
-//   #3  Divination Savant selection face ........................... HERE
-//       (Mastery name+level gate twins -> spellMasteryPayment CLA-323;
-//        Signature falsy-map + upcast ladder -> signatureUpcastPayment CLA-312)
+//   #3  Mastery + Signature faces -> spellMasteryPayment CLA-323 /
+//       signatureUpcastPayment CLA-312 (the Divination Savant selection face
+//       was removed un-backed — owner ruling 2026-12-14: both classes.json
+//       Savant rows grant spellbook COPY only, never a free cast)
 //   #4  arcanum DECISIVE tri-state (decide-and-halt vs fall-through)  HERE
 //       (per-level key select -> mysticArcanum sibling; counter cap/rollback
 //        -> incrementFreeCastResource sibling)
@@ -253,18 +254,6 @@ describe('isFreeCastAuthorized — gate #2 Telekinetic Master stamp (producer ow
     expect(isFreeCastAuthorized(CASTER, 'Telekinesis', 5, stamped, CAMPAIGN)).toBe(true);
     const unstamped = makePlayerStats({ spellAbilities: { spells: [{ name: 'Telekinesis', level: 5 }] } });
     expect(isFreeCastAuthorized(CASTER, 'Telekinesis', 5, unstamped, CAMPAIGN)).toBe(false);
-  });
-});
-
-describe('isFreeCastAuthorized — gate #3 Divination Savant selection (Mastery twins owned by spellMasteryPayment; Signature falsy-map + upcasts by signatureUpcastPayment)', () => {
-  it('selection allows while unused; used-latch, off-list and case-flipped deny', () => {
-    mem.set('_Divination_Savant_selection', ['Warding Bond']);
-    expect(isFreeCastAuthorized(CASTER, 'Warding Bond', 2, makePlayerStats(), CAMPAIGN)).toBe(true);
-    mem.set('_Divination_Savant_Warding_Bond_used', true);
-    expect(isFreeCastAuthorized(CASTER, 'Warding Bond', 2, makePlayerStats(), CAMPAIGN)).toBe(false); // once-per-rest latch
-    mem.delete('_Divination_Savant_Warding_Bond_used');
-    expect(isFreeCastAuthorized(CASTER, 'Shield', 1, makePlayerStats(), CAMPAIGN)).toBe(false); // off-list
-    expect(isFreeCastAuthorized(CASTER, 'warding bond', 2, makePlayerStats(), CAMPAIGN)).toBe(false); // selection is case-exact
   });
 });
 

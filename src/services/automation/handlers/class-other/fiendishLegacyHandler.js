@@ -1,4 +1,4 @@
-import { getRuntimeValue, setRuntimeObject, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeObject } from '../../../../hooks/runtime/useRuntimeState.js';
 
 const LEGACY_KEY = '_fiendishLegacySelection';
 const LEGACY_CANTRIP_KEY = '_fiendishLegacyCantrip';
@@ -126,12 +126,4 @@ export function getFiendishLegacyLevel3Spell(playerStats, campaignName) {
 
 export function getFiendishLegacyLevel5Spell(playerStats, campaignName) {
     return getRuntimeValue(playerStats.name, LEGACY_LEVEL5_KEY, campaignName);
-}
-
-export function restoreUses(playerName, campaignName) {
-    setRuntimeValue(playerName, LEGACY_KEY, null, campaignName);
-    setRuntimeValue(playerName, LEGACY_ABILITY_KEY, null, campaignName);
-    setRuntimeValue(playerName, LEGACY_CANTRIP_KEY, null, campaignName);
-    setRuntimeValue(playerName, LEGACY_LEVEL3_KEY, null, campaignName);
-    setRuntimeValue(playerName, LEGACY_LEVEL5_KEY, null, campaignName);
 }

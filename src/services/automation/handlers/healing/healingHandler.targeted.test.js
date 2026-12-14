@@ -66,11 +66,15 @@
 // string` concatenated, Math.min poisoned currentHitPoints with NaN, and the
 // NaN was written live. handleFlatHeal now resolves/rolls the expression to a
 // NUMBER (evaluate-or-roll seam shared with handleUsesExpressionHealing) and
-// refuses unparseable amounts with console.error; pinned below. NOTE the
-// residual DATA defect (out of scope): the 'healer_kit' token resolves
-// nowhere in buildDiceTokenPairs (automationExpressions.js), so that feat's
-// expression stays unrollable and refuses loudly instead of healing — data
-// fix is a separate lane.
+// refuses unparseable amounts with console.error; pinned below. The former
+// residual DATA defect (the 'healer_kit' token resolving nowhere) is FIXED
+// per the owner formula ruling 2026-12-14: the token is the resolver's
+// target-derived binding (automationExpressions.js extraTokens) — the tend
+// lane resolves it to the target's maximum number of Hit Dice and the feat
+// HEALS '1d6 + 4 + N' (healingHandler.healerKit.test.js owns the heal faces).
+// The refusal family below keeps the healer_kit expression as the MISSING-HD-
+// SOURCE face: a target with no resolvable Hit Dice source leaves the token
+// verbatim and the feat still refuses loudly.
 //
 // Sibling suites on this module:
 //   healingHandler.test.js (re-swept 2026-12-13) → self-lane dispatch,
@@ -672,10 +676,16 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
         consoleMessage: '[healingHandler] Cure Wounds: rollExpression returned null',
       },
       {
-        // Mirrors prod: diceRoller.rollExpression parses '1d6 + 4 +
-        // healer_kit' to null (the 'healer_kit' token resolves in no token
-        // table). The refusal must not feed the string into `currentHp +`.
-        case: 'flat lane: unrollable expression (Healer feat healer_kit token, uses:null)',
+        // Healer-feat tend face (owner formula ruling 2026-12-14): the
+        // 'healer_kit' token resolves ONLY through the caller-supplied
+        // target-derived binding (healingHandler.js resolveTargetMaxHitDice →
+        // automationExpressions extraTokens). This fixture's target has NO
+        // Hit Dice source — no board row (getCombatSummary null) and the inert
+        // fetch yields {} (no character level) — so the token survives
+        // verbatim and the real roller returns null for it (probe-verified):
+        // the MISSING-HD-SOURCE refusal face. The heal faces (resolvable
+        // target → '1d6 + 4 + N') live in healingHandler.healerKit.test.js.
+        case: 'flat lane: healer_kit expression, no resolvable Hit Dice source for the target (uses:null)',
         automation: { healExpression: '1d6 + 4 + healer_kit', uses: null },
         actionName: 'Healer',
         rollNull: true,

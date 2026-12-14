@@ -3499,7 +3499,7 @@
         "damage_type_primary": "Thunder",
         "dc_success": "half",
         "save_effect": "Failure: 4d8 Thunder damage. Success: Half damage.",
-        "description": "The dragon uses Spellcasting to cast <em>Shatter</em> (level 3 version). GM positions the center. The dragon can't take this action again until the start of its next turn."
+        "description": "The dragon uses Spellcasting to cast <em>Shatter</em> (level 3 version), a 10-foot-radius sphere centered on a point the GM positions. The dragon can't take this action again until the start of its next turn."
       },
       {
         "name": "Tail Swipe",

@@ -305,7 +305,6 @@ describe('applyShortRest', () => {
     it('nulls Signature Spell / Savant per-spell used flags and Improved Warding Flare uses', async () => {
       stubRuntime({
         SignatureSpells_selection: ['Fireball', 'Counterspell'],
-        _Divination_Savant_selection: ['Detect Magic', 'See Invisibility'],
         _Evocation_Savant_selection: ['Fireball'],
         _Illusion_Savant_selection: ['Major Image'],
       })
@@ -315,7 +314,6 @@ describe('applyShortRest', () => {
         automation: {
           specialActions: [{ type: 'signature_spells' }],
           passives: [
-            { type: 'passive_rule', effect: 'divination_savant' },
             { type: 'passive_rule', effect: 'evocation_savant' },
             { type: 'passive_rule', effect: 'illusion_savant' },
           ],
@@ -325,8 +323,6 @@ describe('applyShortRest', () => {
       const updates = batchUpdates()
       expect(updates.SignatureSpells_Fireball_used).toBeNull()
       expect(updates.SignatureSpells_Counterspell_used).toBeNull()
-      expect(updates._Divination_Savant_Detect_Magic_used).toBeNull()
-      expect(updates._Divination_Savant_See_Invisibility_used).toBeNull()
       expect(updates._Evocation_Savant_Fireball_used).toBeNull()
       expect(updates._Illusion_Savant_Major_Image_used).toBeNull()
       expect(updates.wardingFlareUses).toBeNull()
@@ -336,7 +332,7 @@ describe('applyShortRest', () => {
       await applyShortRest(makeStats({
         automation: {
           specialActions: [{ type: 'signature_spells' }],
-          passives: [{ type: 'passive_rule', effect: 'divination_savant' }],
+          passives: [{ type: 'passive_rule', effect: 'evocation_savant' }],
         },
       }), CAMPAIGN)
       const emptyUpdates = batchUpdates()

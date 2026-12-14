@@ -1,10 +1,9 @@
 import { findFeat } from '../shared/featFinder.js';
-import { applyAbilityScoreIncreases, mergeDeduplicated } from '../shared/buffApplier.js';
 import { resolveFeatChosenAbility } from '../shared/abilityLookup.js';
 
 /**
  * Feat Buff Service
- * Computes and applies stat buffs from feats for both 5e and 2024 rulesets.
+ * Computes stat buffs from feats for both 5e and 2024 rulesets.
  * Used by the wizard (during character creation) and the character sheet display.
  */
 
@@ -639,33 +638,4 @@ export function computeAllFeatBuffs(formData, allFeats) {
   });
 
   return aggregated;
-}
-
-export function applyFeatBuffsToFormData(formData, allFeats) {
-  const buffs = computeAllFeatBuffs(formData, allFeats);
-
-  // #1534: inline twin of buffApplier.applyAbilityScoreIncreases deleted (drift-risk duplicate).
-  // Normalized-diff was identical: same 'any'-sentinel + case-insensitive match, same additive
-  // `featIncrease = (featIncrease || 0) + amount`. The only shape delta was guard placement —
-  // export `if (!abilities || !increases) return` vs inline `formData.abilities?.find` + a
-  // pre-filter (buffs.abilityScoreIncreases is always an array, computeAllFeatBuffs:588) —
-  // net behavior identical for every input, so calling with (formData.abilities, increases) is safe.
-  // No import cycle: featBuffService.js already imports mergeDeduplicated from
-  // ../shared/buffApplier.js (line 2); buffApplier.js imports nothing.
-  applyAbilityScoreIncreases(formData.abilities, buffs.abilityScoreIncreases);
-
-  mergeDeduplicated(formData, 'resistances', buffs.resistances);
-
-  return buffs;
-}
-
-function resetFeatIncreases(abilities) {
-  if (!abilities) return;
-  abilities.forEach(ability => {
-    ability.featIncrease = 0;
-  });
-}
-
-export function clearAppliedFeatBuffs(formData) {
-  resetFeatIncreases(formData.abilities);
 }

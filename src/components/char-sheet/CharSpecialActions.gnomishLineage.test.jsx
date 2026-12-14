@@ -26,16 +26,16 @@ import { useDiceRollPopup } from '../../hooks/combat/DiceRollContext.js';
 
 let capturedPopup = null;
 
-// Mirrors the 2024 Gnomish Lineage special-action row: three lineages, one
-// chooser modal. Confirm data (ability/cantrip/ladder spells) is supplied by
-// the REAL handler's GNOME_LINEAGES, so Deep Gnome pins below mirror disk data.
+// Mirrors the 2024 Gnomish Lineage special-action row: two lineages (the Deep
+// Gnome option was struck from disk 2026-12-14, owner ruling B), one chooser
+// modal. Confirm data (ability/cantrip/ladder spells) is supplied by the REAL
+// handler's GNOME_LINEAGES — Forest Gnome is present in both disk and handler.
 const lineageRow = {
   name: 'Gnomish Lineage',
   description: 'Choose your gnomish lineage.',
   automation: {
     type: 'gnomish_lineage',
     options: [
-      { name: 'Deep Gnome', description: 'Darkvision 120 ft. + Magic Stone cantrip.' },
       { name: 'Forest Gnome', description: 'Hide behind larger creatures + Minor Illusion cantrip.' },
       { name: 'Rock Gnome', description: 'Move through larger creatures\' space + Mending cantrip.' },
     ],
@@ -86,7 +86,7 @@ describe('CharSpecialActions - Gnomish Lineage', () => {
     vi.mocked(isInteractiveAutomation).mockImplementation((action) => action?.automation?.type === 'gnomish_lineage');
   });
 
-  it('clicking the row opens the lineage chooser, and confirming Deep Gnome writes the selection and shows the confirmation popup', async () => {
+  it('clicking the row opens the lineage chooser with the post-strike option set (no Deep Gnome), and confirming Forest Gnome writes the selection and shows the confirmation popup', async () => {
     executeHandler.mockResolvedValue(modalResult());
 
     renderSheet();
@@ -99,24 +99,25 @@ describe('CharSpecialActions - Gnomish Lineage', () => {
       expect(executeHandler).toHaveBeenCalledWith(lineageRow, expect.objectContaining({ name: 'TestCharacter' }), 'test', undefined, undefined);
     });
 
-    // The real modal renders every lineage option from the dispatched payload.
-    expect(screen.getByRole('button', { name: 'Deep Gnome' })).toBeInTheDocument();
+    // The real modal renders every lineage option from the dispatched payload —
+    // and the struck Deep Gnome option is absent (owner ruling B, 2026-12-14).
     expect(screen.getByRole('button', { name: 'Forest Gnome' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Rock Gnome' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Deep Gnome' })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Deep Gnome' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Forest Gnome' }));
 
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'Rock Gnome' })).not.toBeInTheDocument();
       // Popup composed by the REAL handler over the sheet seam.
-      expect(capturedPopup).toContain('Selected Deep Gnome lineage');
+      expect(capturedPopup).toContain('Selected Forest Gnome lineage');
       expect(capturedPopup).toContain('Spellcasting ability: Intelligence');
       // The five runtime keys land in the store via the real confirmGnomishLineage.
-      expect(mockRuntimeStore['_gnomishLineageSelection']).toBe('Deep Gnome');
+      expect(mockRuntimeStore['_gnomishLineageSelection']).toBe('Forest Gnome');
       expect(mockRuntimeStore['_gnomishLineageAbility']).toBe('Intelligence');
-      expect(mockRuntimeStore['_gnomishLineageCantrip']).toBe('Magic Stone');
-      expect(mockRuntimeStore['_gnomishLineageLevel3']).toBe('Nondetection');
-      expect(mockRuntimeStore['_gnomishLineageLevel5']).toBe('Passwall');
+      expect(mockRuntimeStore['_gnomishLineageCantrip']).toBe('Minor Illusion');
+      expect(mockRuntimeStore['_gnomishLineageLevel3']).toBe('Speak with Animals');
+      expect(mockRuntimeStore['_gnomishLineageLevel5']).toBe('Call Lightning');
     });
   });
 

@@ -233,6 +233,39 @@ function getPlayerPassiveResistances(creature, playerComputed, playerStats) {
   return [];
 }
 
+// CLA-023 (owner ruling 2026-12-14 — option C: GM-advisory manual toggle): the 5e
+// 'Avatar of Battle' row is PROSE-QUALIFIED — "You gain resistance to bludgeoning,
+// piercing, and slashing damage from nonmagical weapons."
+// (public/data/classes.json:3676) — but the collection lanes emit its damageTypes
+// UNGATED (automationPassives.gatedResistanceTypes gates only Stormborn/Full of
+// Stars; rulesFactory's autoResistances merge mirrors that), halving ALL B/P/S.
+// The 2024 row ("Resistance to Bludgeoning, Piercing, and Slashing damage." — no
+// qualifier, public/data/2024/classes.json) carries the IDENTICAL automation
+// envelope and is CORRECTLY ungated, so the envelope alone cannot tell the two
+// apart: the HOLDER's `rules` provenance is the discriminator (5e characters
+// carry rules:'5e'). Guessing magic from damage type is FORBIDDEN — the GM IS the
+// signal source: a per-character runtime flag on the ATTACKER's store (the
+// wrathOfTheSeaActive gate idiom — one canonical key, GM-declared on the creature
+// card) declares "this character's weapon attacks count as magical". When the flag
+// is set, that attack's B/P/S bypass the 5e nonmagical-only halving; 2024 holders
+// are NEVER suppressed. Default-off = byte-identical (flag absent ⇒ gate never
+// fires). Census (fix#356): Avatar of Battle is the 5e data's ONLY
+// type:'resistance' passive carrying B/P/S (Aura of Warding = Necrotic/Psychic/
+// Radiant; no race/feat/spell B/P/S source), so filtering the baked+live-passive
+// union here is provenance-faithful — the FT-009/CLA-110 chooser folds and the
+// buff/aura/absorption lanes merge AFTER this seam and are never touched.
+function suppressDeclaredMagicalWeaponResistances({ resistances, playerStats, playerComputed, attackerName, campaignName }) {
+  if (!attackerName) return resistances;
+  if (!getRuntimeValue(attackerName, 'magicalWeaponAttacks', campaignName)) return resistances;
+  if (playerStats?.rules !== '5e') return resistances;
+  const statsForPassives = playerComputed?.automation || playerStats?.automation;
+  const passive = (statsForPassives?.passives || [])
+    .find(p => p.type === 'resistance' && p.name === 'Avatar of Battle');
+  if (!passive) return resistances;
+  const suppressedTypes = new Set((passive.damageTypes || []).map(t => String(t).toLowerCase()));
+  return resistances.filter(r => !suppressedTypes.has(String(r).toLowerCase()));
+}
+
 // FT-009: Boon Of Energy Resistance (2024 Epic Boon) — the Energy Resistances
 // benefit is a runtime chooser, not a static automation passive. Its chosen types
 // live ONLY under the runtime key `_Energy_Resistances_chosenTypes` (stamped by
@@ -830,8 +863,9 @@ function handleNpcConcentrationBreak(creature, characters, attackerName, combatS
 }
 
 // Resolve the defender's full resistance/immunity profile: computed stats (players),
-// passive passives (CLA-336, read LIVE), buff-granted resistances, Silence thunder
-// immunity, and aura-granted resistances.
+// passive passives (CLA-336, read LIVE), the CLA-023 GM-declared magical-weapon
+// suppression (5e nonmagical-only halving, attacker-keyed), buff-granted
+// resistances, Silence thunder immunity, and aura-granted resistances.
 function resolveBaseDefenses(creature, targetName, isPlayer, characters) {
   const playerStats = isPlayer ? characters.find(c => c.name === targetName || c.name.startsWith(targetName + ' ')) : null;
   const playerComputed = playerStats?.computedStats || playerStats;
@@ -840,7 +874,7 @@ function resolveBaseDefenses(creature, targetName, isPlayer, characters) {
   return { playerStats, playerComputed, resistances, immunities };
 }
 
-async function resolveCreatureDefenses(creature, targetName, isPlayer, characters, campaignName) {
+async function resolveCreatureDefenses({ creature, targetName, isPlayer, characters, campaignName, attackerName }) {
   const { playerStats, playerComputed, resistances: baseResistances, immunities: baseImmunities } = resolveBaseDefenses(creature, targetName, isPlayer, characters);
   let resistances = baseResistances;
   let immunities = baseImmunities;
@@ -850,6 +884,11 @@ async function resolveCreatureDefenses(creature, targetName, isPlayer, character
     if (passiveResistances.length > 0) {
       resistances = [...new Set([...resistances, ...passiveResistances])];
     }
+    // CLA-023: suppress the 5e nonmagical-only halving for a GM-declared magical
+    // weapon attack (5e holders ONLY — the 2024 ungated resistance is never
+    // touched). Sits BEFORE the FT-009/CLA-110 chooser folds so those 2024
+    // channels merge after the suppression and are structurally protected.
+    resistances = suppressDeclaredMagicalWeaponResistances({ resistances, playerStats, playerComputed, attackerName, campaignName });
     // FT-009: fold the Energy Resistances chooser types LIVE into both resistances
     // (halve the incoming damage) and passiveResistances (log the halving) so a
     // mid-session chooser re-pick takes effect without a computedStats recompute.
@@ -1160,7 +1199,7 @@ export async function applyDamageToTarget(combatSummary, targetName, rawDamage, 
   const playerStats = isPlayer ? findPlayerStatsForTarget(characters, targetName) : null;
   const playerComputed = getComputedStats(playerStats);
 
-  const defenses = await resolveCreatureDefenses(creature, targetName, isPlayer, characters, campaignName);
+  const defenses = await resolveCreatureDefenses({ creature, targetName, isPlayer, characters, campaignName, attackerName });
   if (!Array.isArray(damageTypes)) { throw new Error('damageTypes must be an array'); }
   const spellOrigin = isSpellOriginDamage(options, existingAttack);
   const resResult = computeDamageAfterResistancesWithDetails({ rawDamage, damageTypes, resistances: defenses.resistances, immunities: defenses.immunities, ignoreResistance, spellOrigin });

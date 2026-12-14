@@ -94,7 +94,3 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         },
     };
 }
-
-export function isLargeFormActive(playerName, campaignName) {
-    return getRuntimeValue(playerName, LARGE_FORM_KEY, campaignName) === true;
-}

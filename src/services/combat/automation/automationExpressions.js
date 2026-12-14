@@ -116,7 +116,7 @@ function buildAbilityModifierTokens(abilities) {
     }
 }
 
-function buildDiceTokenValues(playerStats, slotLevel) {
+function buildDiceTokenValues(playerStats, slotLevel, extraTokens) {
     const ps = playerStats || {}
     const classLevels = ps.class?.class_levels || []
     const levelEntry = pickClassLevelEntry(classLevels, ps)
@@ -129,6 +129,10 @@ function buildDiceTokenValues(playerStats, slotLevel) {
         spellcastingMod: getAbilityModifier(ps.abilities || [], spellcastingAbility),
         ...buildClassFeatureDiceTokens(playerStats, levelEntry, currentEntry),
         ...buildAbilityModifierTokens(ps.abilities || []),
+        // Caller-supplied token values (e.g. the target-derived healerKit
+        // binding the healing lane threads). Absent for every caster-only
+        // caller — their token set is byte-identical to pre-binding.
+        ...(extraTokens || {}),
     }
 }
 
@@ -160,6 +164,15 @@ function buildDiceTokenPairs(v) {
         [/martial_arts_die/g, v.martialArtsDie],
         [/favored_enemy/gi, v.favoredEnemy],
         [/ally_hit_die/g, v.allyHitDie],
+        // healer_kit (5e Healer feat, public/data/feats.json
+        // '1d6 + 4 + healer_kit'): the resolver's ONLY target-derived token —
+        // the value is the target's maximum number of Hit Dice, supplied by
+        // the caller that holds target context via resolveDiceExpression's
+        // optional extraTokens (healingHandler.js tend lane). No binding (or
+        // a non-finite one) → no pair → the token survives verbatim and the
+        // caller's unrollable-expression refusal fires loudly; never a
+        // fabricated value.
+        ...(Number.isFinite(v.healerKit) ? [[/healer_kit/g, v.healerKit]] : []),
         [/rogue_level/gi, v.level],
         [/warlock_level/gi, v.level],
         [/warlock level/gi, v.level],
@@ -176,9 +189,9 @@ function buildDiceTokenPairs(v) {
     ]
 }
 
-function resolveDiceExpression(expression, playerStats, slotLevel) {
+function resolveDiceExpression(expression, playerStats, slotLevel, extraTokens) {
     if (!expression) return expression
-    const tokens = buildDiceTokenPairs(buildDiceTokenValues(playerStats, slotLevel))
+    const tokens = buildDiceTokenPairs(buildDiceTokenValues(playerStats, slotLevel, extraTokens))
     let expr = expression
     for (const [token, value] of tokens) {
         expr = expr.replace(token, value)

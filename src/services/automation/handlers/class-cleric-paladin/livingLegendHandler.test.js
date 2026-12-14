@@ -1,7 +1,7 @@
 // @maintained-by-ai 2026-10-15
 // Contract tests for the living_legend activation handler: popup shape,
-// runtime-store write, campaign-log entry, already-active guard, and the
-// setUnerringStrikeUsed pass-through. Deterministic — boundaries fully mocked.
+// runtime-store write, campaign-log entry, and already-active guard.
+// Deterministic — boundaries fully mocked.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports ───────────────────────────────────────
@@ -17,10 +17,7 @@ vi.mock('../../../ui/logService.js', () => ({
 
 // ── Imports ────────────────────────────────────────────────────
 
-import {
-  handle,
-  setUnerringStrikeUsed,
-} from './livingLegendHandler.js';
+import { handle } from './livingLegendHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 
@@ -29,7 +26,6 @@ import { addEntry } from '../../../ui/logService.js';
 const campaignName = 'test-campaign';
 const playerName = 'TestCleric';
 const livingLegendKey = 'livingLegendActive';
-const unerringStrikeKey = 'unerringStrikeUsed';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -111,28 +107,6 @@ describe('livingLegendHandler', () => {
       expect(result.payload.description).toContain('already active');
       expect(setRuntimeValue).not.toHaveBeenCalled();
       expect(addEntry).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('setUnerringStrikeUsed', () => {
-    it('passes the used flag through to the runtime store', async () => {
-      await setUnerringStrikeUsed(playerName, campaignName, true);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        playerName,
-        unerringStrikeKey,
-        true,
-        campaignName,
-      );
-
-      await setUnerringStrikeUsed(playerName, campaignName, false);
-
-      expect(setRuntimeValue).toHaveBeenCalledWith(
-        playerName,
-        unerringStrikeKey,
-        false,
-        campaignName,
-      );
     });
   });
 });

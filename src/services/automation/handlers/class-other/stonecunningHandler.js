@@ -1,4 +1,4 @@
-import { getRuntimeValue, setRuntimeObject, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue, setRuntimeObject } from '../../../../hooks/runtime/useRuntimeState.js';
 import { isBuffActive } from '../../common/buffToggle.js';
 import { KEY as PENDING_EXPIRATIONS_KEY } from '../../../rules/effects/expirations.js';
 import { getCurrentCombatRound } from '../../../encounters/combatData.js';
@@ -134,8 +134,4 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             automation: auto,
         },
     };
-}
-
-export function restoreUses(playerName, campaignName) {
-    setRuntimeValue(playerName, STONECANNING_USES_KEY, null, campaignName);
 }

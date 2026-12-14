@@ -19,7 +19,6 @@ import { writeTargetEffectsBucket } from '../../combat/conditions/targetEffectsB
 // Wizard school savants: reset per-spell free cast tracking on short rest,
 // in original evaluation order.
 const SAVANT_RESETS = [
-  { effect: 'divination_savant', selectionKey: '_Divination_Savant_selection', usedPrefix: '_Divination_Savant' },
   { effect: 'evocation_savant', selectionKey: '_Evocation_Savant_selection', usedPrefix: '_Evocation_Savant' },
   { effect: 'illusion_savant', selectionKey: '_Illusion_Savant_selection', usedPrefix: '_Illusion_Savant' },
 ]
@@ -94,6 +93,16 @@ const SHORT_REST_NULL_FLAG_KEYS = [
   // Long Rest — confirmBolsteringPerformance stamps the latch; null here when
   // the rest finishes so the row re-arms (CLA-226 twin).
   'inspiringLeaderUsedSinceRest',
+  // Healer-feat tend latch (5e feats.json benefit 2: "The creature can't
+  // regain hit points from this feat again until it finishes a short or long
+  // rest") — the SP-091 Prayer-of-Healing twin on BOTH rest seams: the latch
+  // lives on the tended creature's own store (healingHandler.js
+  // HEALER_KIT_TENDED_KEY); a Short rest re-arms it like every key here, and
+  // the long-rest resetFlags batch (restRules-longRest.js) carries the other
+  // half. Monsters have no rest seam in the app, so a tended monster's latch
+  // persists — rules-honest (the text lifts it on a rest; a monster never
+  // takes one).
+  'healerKitTended',
 ]
 
 function findClassLevel(playerStats) {
@@ -252,7 +261,7 @@ function addSignatureSpellResets(name, playerStats, updates, campaignName) {
   }
 }
 
-// Divination/Evocation/Illusion Savant: Reset free cast tracking on short or long rest
+// Evocation/Illusion Savant: Reset free cast tracking on short or long rest
 function addSavantSelectionResets(name, playerStats, updates, campaignName) {
   const passives = playerStats.automation?.passives ?? []
   for (const savant of SAVANT_RESETS) {

@@ -189,8 +189,3 @@ export async function applyRegenerateEffect(action, playerStats, campaignName, m
         },
     };
 }
-
-export function isRegenerateActive(targetName, campaignName) {
-    const stored = getRuntimeValue(targetName, 'regenerateActive', campaignName);
-    return stored === true;
-}

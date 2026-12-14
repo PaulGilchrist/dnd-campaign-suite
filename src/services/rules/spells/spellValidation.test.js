@@ -113,23 +113,23 @@ describe('spellValidation', () => {
         race: {
           name: 'Gnome',
           // Gnomish Lineage table <em> grants bucketed by DISK level (the catalog is the
-          // only gate — no hardcoded name list): the lineage-table level 1/3/5 spells in
-          // table order. Forest/Rock Gnome subrace prose re-captures the cantrips and
-          // dedupes ("You know the Mending and Prestidigitation cantrips" splits on the
-          // conjunction; both parts already present from the trait-table hits).
-          spells: ['Nondetection', 'Passwall', 'Speak with Animals', 'Call Lightning', 'Protection from Energy'],
+          // only gate — no hardcoded name list): the Forest/Rock lineage-table level 1/3/5
+          // spells in table order. The Deep Gnome row (Nondetection/Passwall + the Magic
+          // Stone cantrip) was struck from disk 2026-12-14 (owner ruling B) — it dangled
+          // with no subrace entry and Magic Stone is absent from BOTH catalogs. Forest/
+          // Rock Gnome subrace prose re-captures the cantrips and dedupes ("You know the
+          // Mending and Prestidigitation cantrips" splits on the conjunction; both parts
+          // already present from the trait-table hits).
+          spells: ['Speak with Animals', 'Call Lightning', 'Protection from Energy'],
           cantrips: ['Minor Illusion', 'Mending', 'Prestidigitation'],
         },
         background: { name: '', spells: [], cantrips: [] },
         feats: { grantedSpells: [], grantedCantrips: [], spellListAccess: [] },
       });
-      // Magic Stone is <em>-marked in the Deep Gnome lineage row but ABSENT from BOTH
-      // spells.json files (owner-gated public/data item): the catalog-validated <em> arm
-      // reaches it and drops it LOUDLY instead of the pre-fix silent hardcoded-list miss.
-      expect(consoleError).toHaveBeenCalledTimes(1);
-      expect(consoleError).toHaveBeenCalledWith(
-        expect.stringContaining('dropping non-spell token "Magic Stone" captured from feature text (not in 2024 spell catalog)'),
-      );
+      // Post-strike (2026-12-14): the Gnome text carries no <em> token the 2024 catalog
+      // misses — the Magic Stone loud-drop face retired with the Deep Gnome row, so
+      // extraction is now drop-free.
+      expect(consoleError).not.toHaveBeenCalled();
       expect(consoleDebug).not.toHaveBeenCalled();
       // catalog loaded exactly once (module-level cache) even with multiple captures
       expect(dataLoader.loadSpells).toHaveBeenCalledTimes(1);

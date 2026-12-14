@@ -1,32 +1,10 @@
 import React from 'react'
 import { addEntry } from '../../../services/ui/logService.js'
-import { getRuntimeValue } from '../../runtime/useRuntimeState.js'
 import { isFreeCastAuthorized } from '../../../services/rules/spells/spellPreparationService.js'
 import { prepareSpellCast } from '../../../services/rules/spells/spellPreparationService.js'
 import { resolveUnpaidConfirmRefusal, addUnpaidCastRefusalRow } from '../useConfirmableFlow.js'
-import { triggerHealingWord } from '../../../services/rules/features/healingWordService.js'
-import { triggerHoldMonster } from '../../../services/rules/features/holdMonsterService.js'
-import { triggerCharmPerson } from '../../../services/rules/features/charmPersonService.js'
-import { triggerCharmMonster } from '../../../services/rules/features/charmMonsterService.js'
-import { triggerBanishment } from '../../../services/rules/features/banishmentService.js'
-import { triggerRevivify } from '../../../services/rules/features/revivifyService.js'
-import { applyPolymorph } from '../../../services/automation/handlers/spells/polymorphService.js'
 import { applyAnimalShapes } from '../../../services/automation/handlers/spells/animalShapesService.js'
 import { applyTruePolymorph } from '../../../services/automation/handlers/spells/truePolymorphService.js'
-
-// CLA-219: sheet-confirm charm lanes rebuild metaCtx — fold the Magical Ambush
-// gate (passive + caster invisible) onto the Heightened Spell transport so
-// charmSpellUtils honours it once. Null-safe for non-rogue casters.
-function hasMagicalAmbush(playerStats, campaignName) {
-  const passives = playerStats?.automation?.passives || []
-  if (!passives.some(p => p.type === 'passive_rule' && p.effect === 'magical_ambush')) return false
-  const conditions = getRuntimeValue(playerStats.name, 'activeConditions', campaignName) || []
-  return conditions.some(c => String(c).toLowerCase() === 'invisible')
-}
-
-function charmConfirmMetaCtx(pending, playerStats, campaignName, extra) {
-  return { ...extra, metamagicHeighten: hasMagicalAmbush(playerStats, campaignName) || !!pending?.metamagicHeighten }
-}
 
 // SP-005 unpaid-commit gate (bug-magic-missile-dart-confirm-commits-unpaid-at-
 // zero-slots, 2026-12-03): this lane pays at dart-popup Confirm (CLA-389), so a
@@ -45,65 +23,6 @@ function resolveUnpaidMagicMissileRefusal(metaCtx, slotLevel, spellName) {
 }
 
 export function useComplexSpellHandlers({ createConfirmHandler, playerStats, campaignName, cfClearPending, getPending, cfSetPending, setPopupHtml, onExecute }) {
-  const handleHealingWordConfirm = React.useCallback(async (pending, result) => {
-    const targetName = result.targetName
-    if (!targetName) return
-    const healResult = await triggerHealingWord(
-      pending.spell,
-      { targetName, slotLevel: pending.spellLevel },
-      playerStats,
-      campaignName,
-      null
-    )
-    if (healResult && setPopupHtml) {
-      const bonusHealDetail = healResult.bonusDetails?.length > 0
-        ? healResult.bonusDetails.map(d => `${d.amount} ${d.name}`).join(', ')
-        : ''
-      const rawTotal = healResult.rawTotal ?? healResult.healAmount
-      setPopupHtml({
-        type: 'heal',
-        name: pending.spellName,
-        formula: healResult.formula,
-        rolls: healResult.rolls || [],
-        total: rawTotal,
-        targetName: healResult.targetName,
-        finalHeal: healResult.healAmount,
-        bonusHeal: healResult.bonusHeal || 0,
-        bonusHealDetail,
-        healingRerollOriginalRolls: healResult.healingRerollOriginalRolls || null,
-        healingRerollDisplayRolls: healResult.healingRerollDisplayRolls || null,
-      })
-    }
-  }, [playerStats, campaignName, setPopupHtml])
-
-  const handleCureWoundsConfirm = React.useCallback(async (pending, result) => {
-    const targetName = result.targetName
-    if (!targetName) return
-    onExecute(pending.spell, { targetName, slotLevel: pending.spellLevel })
-  }, [onExecute])
-
-  const handleHoldMonsterConfirm = React.useCallback(async (pending, result) => {
-    const targetNames = Array.isArray(result) ? result : [result]
-    await triggerHoldMonster(pending.spell, { holdMonsterTargets: targetNames }, playerStats, campaignName, null)
-  }, [playerStats, campaignName])
-
-  const handleHoldPersonConfirm = React.useCallback(async (pending, result) => {
-    const targetNames = Array.isArray(result) ? result : [result]
-    await triggerHoldMonster(pending.spell, { holdPersonTargets: targetNames }, playerStats, campaignName, null)
-  }, [playerStats, campaignName])
-
-  const handlePolymorphConfirm = React.useCallback(async (pending, result) => {
-    const targetName = Array.isArray(result) ? result[0] : result
-    if (!targetName) return
-    const popup = await applyPolymorph(pending.spell, {
-      polymorphTarget: targetName,
-      characters: pending.characters || [],
-    }, playerStats, campaignName, null)
-    if (popup?.payload && setPopupHtml) {
-      setPopupHtml(popup.payload)
-    }
-  }, [playerStats, campaignName, setPopupHtml])
-
   const handleAnimalShapesTargetConfirm = createConfirmHandler('animalShapes', async (pending, result) => {
     const targetNames = Array.isArray(result) ? result : [result]
     if (!targetNames.length) return
@@ -196,45 +115,6 @@ export function useComplexSpellHandlers({ createConfirmHandler, playerStats, cam
     }
   }, (pending) => pending.creatureTargets)
 
-  const handleCharmPersonConfirm = React.useCallback(async (pending, result) => {
-    const targetNames = Array.isArray(result) ? result : [result]
-    await triggerCharmPerson(pending.spell, charmConfirmMetaCtx(pending, playerStats, campaignName, { charmPersonTargets: targetNames, characters: pending.characters || [] }), playerStats, campaignName, null)
-  }, [playerStats, campaignName])
-
-  const handleCharmMonsterConfirm = React.useCallback(async (pending, result) => {
-    const targetNames = Array.isArray(result) ? result : [result]
-    await triggerCharmMonster(pending.spell, charmConfirmMetaCtx(pending, playerStats, campaignName, { charmMonsterTargets: targetNames, characters: pending.characters || [] }), playerStats, campaignName, null)
-  }, [playerStats, campaignName])
-
-  const handleBanishmentConfirm = React.useCallback(async (pending, result) => {
-    const targetNames = Array.isArray(result) ? result : [result]
-    const popup = await triggerBanishment(pending.spell, { banishmentTargets: targetNames }, playerStats, campaignName, null)
-    if (popup?.payload && setPopupHtml) {
-      setPopupHtml(popup.payload)
-    }
-  }, [playerStats, campaignName, setPopupHtml])
-
-  const handlePrismaticSprayConfirm = React.useCallback(async (pending, result) => {
-    const targetNames = Array.isArray(result) ? result : [result]
-    const finalMetaCtx = { selectedTargets: targetNames }
-    onExecute(pending.spell, finalMetaCtx)
-  }, [onExecute])
-
-  const handleRevivifyConfirm = React.useCallback(async (pending, result) => {
-    const targetName = result.targetName
-    if (!targetName) return
-    const popup = await triggerRevivify(
-      pending.spell,
-      { targetName },
-      playerStats,
-      campaignName,
-      targetName
-    )
-    if (popup && setPopupHtml) {
-      setPopupHtml(popup.payload)
-    }
-  }, [playerStats, campaignName, setPopupHtml])
-
   const handleMagicMissileConfirm = React.useCallback(async (result) => {
     const pending = getPending('magicMissile')
     if (!pending) return
@@ -304,21 +184,11 @@ export function useComplexSpellHandlers({ createConfirmHandler, playerStats, cam
   }, [cfClearPending])
 
   return {
-    handleHealingWordConfirm,
-    handleCureWoundsConfirm,
-    handleHoldMonsterConfirm,
-    handleHoldPersonConfirm,
-    handlePolymorphConfirm,
     handleAnimalShapesTargetConfirm,
     handleAnimalShapesBeastConfirm,
     handleTruePolymorphPathSelect,
     handleTruePolymorphTargetConfirm,
     handleTruePolymorphSkip,
-    handleCharmPersonConfirm,
-    handleCharmMonsterConfirm,
-    handleBanishmentConfirm,
-    handlePrismaticSprayConfirm,
-    handleRevivifyConfirm,
     handleMagicMissileConfirm,
     handleMagicMissileSkip,
   }

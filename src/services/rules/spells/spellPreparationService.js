@@ -322,8 +322,8 @@ function runtimeSelectionFreeCast(playerName, spellName, campaignName) {
   return false;
 }
 
-// Spell Mastery (lv1/lv2 mastery selections) and the once-per-day choice Savants
-// (Signature Spells lv3, Divination Savant).
+// Spell Mastery (lv1/lv2 mastery selections) and the Signature Spells lv3 choice
+// (once per Short or Long Rest). Divination Savant free-cast lane: removed un-backed, ruling 2026-12-14.
 function masteryOrSavantFreeCast(playerName, spellName, spellLevel, campaignName) {
   const masteryLevel1 = getRuntimeValue(playerName, 'SpellMastery_level1', campaignName);
   const masteryLevel2 = getRuntimeValue(playerName, 'SpellMastery_level2', campaignName);
@@ -333,13 +333,6 @@ function masteryOrSavantFreeCast(playerName, spellName, spellLevel, campaignName
   const sigSpells = getRuntimeValue(playerName, 'SignatureSpells_selection', campaignName);
   if (Array.isArray(sigSpells) && sigSpells.includes(spellName) && spellLevel === 3) {
     const usedKey = `SignatureSpells_${spellName.replace(/\s+/g, '_')}_used`;
-    const used = getRuntimeValue(playerName, usedKey, campaignName);
-    if (!used) return true;
-  }
-
-  const divSpells = getRuntimeValue(playerName, '_Divination_Savant_selection', campaignName);
-  if (Array.isArray(divSpells) && divSpells.includes(spellName)) {
-    const usedKey = `_Divination_Savant_${spellName.replace(/\s+/g, '_')}_used`;
     const used = getRuntimeValue(playerName, usedKey, campaignName);
     if (!used) return true;
   }
@@ -820,29 +813,6 @@ function consumeSpecialFreeCastFlags(allActions, playerName, spellName, spellLev
       timestamp: Date.now(),
     }).catch((e) => { console.error('[spellPreparationService:log-error]', e); });
   }
-
-  const divSpells = getRuntimeValue(playerName, '_Divination_Savant_selection', campaignName);
-  if (Array.isArray(divSpells) && divSpells.includes(spellName)) {
-    const divUsedKey = `_Divination_Savant_${spellName.replace(/\s+/g, '_')}_used`;
-    setRuntimeValue(playerName, divUsedKey, true, campaignName);
-    // every-automation-must-log: the Savant stamp logs its own ability_use row
-    // (#73 Signature precedent). OWNER RESIDUAL (#72, ruling pending): this lane
-    // has NO disk backing — both classes.json 'Divination Savant' rows are
-    // spellbook-copy features (5e: copy cost halved; 2024: add Divination spells
-    // to the book for free), NEVER a free cast. The note is therefore FACTUAL app
-    // behavior only — no fabricated rules text (the re-arm cadence is the app's
-    // own: restRules-shortRest.js SAVANT_RESETS). Logged by default for
-    // auditability while the lane is live code; the row leaves with the lane if
-    // the owner's keep-vs-remove ruling removes it.
-    addEntry(campaignName, {
-      type: 'ability_use',
-      characterName: playerName,
-      abilityName: 'Divination Savant',
-      spellName: spellName,
-      note: `Divination Savant free cast of ${spellName} — no spell slot consumed.`,
-      timestamp: Date.now(),
-    }).catch((e) => { console.error('[spellPreparationService:log-error]', e); });
-  }
 }
 
 // Full automation entry list (actions/bonusActions/specialActions).
@@ -999,12 +969,6 @@ function restoreSpecialFreeCastFlags(playerName, spellName, spellLevel, campaign
 
   // #1512: LEVEL-FREE restore, see restoreSignatureLatch.
   restoreSignatureLatch(playerName, spellName, campaignName);
-
-  const divSpells = getRuntimeValue(playerName, '_Divination_Savant_selection', campaignName);
-  if (Array.isArray(divSpells) && divSpells.includes(spellName)) {
-    const divUsedKey = `_Divination_Savant_${spellName.replace(/\s+/g, '_')}_used`;
-    setRuntimeValue(playerName, divUsedKey, false, campaignName);
-  }
 }
 
 function incrementFreeCastResource(playerName, spellName, spellLevel, playerStats, campaignName) {

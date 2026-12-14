@@ -164,13 +164,3 @@ export function getElfisLineageLevel5Spell(playerStats, campaignName) {
 export function getElfisLineageWizardCantrip(playerStats, campaignName) {
     return getRuntimeValue(playerStats.name, LINEAGE_WIZARD_CANTRIP_KEY, campaignName);
 }
-
-export function restoreUses(playerName, campaignName) {
-    // No uses to restore — lineage spells are always known once selected
-    setRuntimeValue(playerName, LINEAGE_KEY, null, campaignName);
-    setRuntimeValue(playerName, LINEAGE_ABILITY_KEY, null, campaignName);
-    setRuntimeValue(playerName, LINEAGE_CANTRIP_KEY, null, campaignName);
-    setRuntimeValue(playerName, LINEAGE_LEVEL3_KEY, null, campaignName);
-    setRuntimeValue(playerName, LINEAGE_LEVEL5_KEY, null, campaignName);
-    setRuntimeValue(playerName, LINEAGE_WIZARD_CANTRIP_KEY, null, campaignName);
-}

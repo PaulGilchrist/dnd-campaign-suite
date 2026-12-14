@@ -470,18 +470,10 @@
             },
             {
                 "name": "Gnomish Lineage",
-                "description": "You are part of a lineage that grants you supernatural abilities. Choose one of the following options; whichever one you choose, Intelligence, Wisdom, or Charisma is your spellcasting ability for the spells you cast with this trait (choose the ability when you select the lineage):<br/><table class='table table-condensed table-striped table-hover'><thead><tr><th>Lineage</th><th>Level 1</th><th>Level 3</th><th>Level 5</th></tr></thead><tbody><tr><td>Deep Gnome</td><td>Your Darkvision range increases to 120 feet. You also know the <em>Magic Stone</em> cantrip.</td><td><em>Nondetection</em></td><td><em>Passwall</em></td></tr><tr><td>Forest Gnome</td><td>You can attempt to hide behind any creature that is at least one size larger than you. You also know the <em>Minor Illusion</em> cantrip.</td><td><em>Speak with Animals</em></td><td><em>Call Lightning</em></td></tr><tr><td>Rock Gnome</td><td>You can move through the space of any creature that is larger than yours. You also know the <em>Mending</em> cantrip.</td><td><em>Prestidigitation</em></td><td><em>Protection from Energy</em></td></tr></tbody></table>",
+                "description": "You are part of a lineage that grants you supernatural abilities. Choose one of the following options; whichever one you choose, Intelligence, Wisdom, or Charisma is your spellcasting ability for the spells you cast with this trait (choose the ability when you select the lineage):<br/><table class='table table-condensed table-striped table-hover'><thead><tr><th>Lineage</th><th>Level 1</th><th>Level 3</th><th>Level 5</th></tr></thead><tbody><tr><td>Forest Gnome</td><td>You can attempt to hide behind any creature that is at least one size larger than you. You also know the <em>Minor Illusion</em> cantrip.</td><td><em>Speak with Animals</em></td><td><em>Call Lightning</em></td></tr><tr><td>Rock Gnome</td><td>You can move through the space of any creature that is larger than yours. You also know the <em>Mending</em> cantrip.</td><td><em>Prestidigitation</em></td><td><em>Protection from Energy</em></td></tr></tbody></table>",
                 "automation": {
                     "type": "gnomish_lineage",
                     "options": [
-                        {
-                            "name": "Deep Gnome",
-                            "spellcastingAbility": "INT",
-                            "cantrip": "Magic Stone",
-                            "level3Spell": "Nondetection",
-                            "level5Spell": "Passwall",
-                            "darkvisionRange": "120"
-                        },
                         {
                             "name": "Forest Gnome",
                             "spellcastingAbility": "INT",

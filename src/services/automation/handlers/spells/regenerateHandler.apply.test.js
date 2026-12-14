@@ -1,7 +1,9 @@
 // @maintained-by-ai 2026-10-16
 // ── regenerate QUARTET lane #1947 .apply — applyRegenerateEffect application ─────
 // Seam map lives in regenerateHandler.active.test.js header (#1946). Lanes:
-//   #1946 .active — load guard (isRegenerateActive DEAD export removed there).
+//   #1946 .active — load guard (isRegenerateActive dead export DELETED from
+//                          source 2026-12-14; predicate describe removed there
+//                          earlier per #1916).
 //   #1947 .apply  (this) — expression resolution, HP source resolution (runtime vs
 //                          combatSummary), max-HP clamp, applyHealingToTarget
 //                          delegation, logs, regenerate stamp, regenerateActive pin.
@@ -13,9 +15,10 @@
 // Export liveness re-verified 2026-10-16 (grep incl. string dispatch):
 //   applyRegenerateEffect — LIVE: index.js imports L14 + re-exports L647; sole
 //   production consumer is regenerateService.js confirmRegenerate L27 (the
-//   regenerate_target_selection popup confirm). isRegenerateActive — dead, per
-//   #1946 header; every live 'regenerateActive' reader (turnStartEffects,
-//   restRules short/long, useInitiativeEffects, clearExpirationEffects) reads the
+//   regenerate_target_selection popup confirm). isRegenerateActive — DELETED
+//   2026-12-14 (dead, per #1946 header); every live 'regenerateActive' reader
+//   (turnStartEffects, restRules short/long, useInitiativeEffects,
+//   clearExpirationEffects) reads the
 //   runtime key directly, so THIS file's flag-write pin is the subject's only
 //   forward-contract pin for the key. Strengthened to an exact one-write table.
 //

@@ -275,15 +275,19 @@ function NPCs({ campaignName, onViewInitiative }) {
           await deleteNPCAction(editingNPC.name);
           missedListBroadcast.current = false;
           handleCloseModal();
-        } catch {
+        } catch (err) {
           // Zero console lines here (one-line-per-failure canon, improve
           // 2026-12-05 run AV — delete leg converged 2026-12-14, planner
           // delete-lane console-convergence family, fixpass#75 follow-on):
           // npcsService owns the ONE log per failed delete ('Error deleting
-          // NPC:'), the funnel is silenced via logError:false, and the honest
-          // failure face — editor stays open, row survives, Delete re-armed —
-          // is the user feedback (this catch never raised a banner). Census:
-          // NPCs.save-error-single-log.test.jsx.
+          // NPC:'), the funnel is silenced via logError:false, and the banner
+          // owns user feedback (owner ruling 2026-12-14 — silent-delete-banner
+          // family: this catch used to raise none). plainDeleteError rides the
+          // funnel OUTSIDE the logError gate — transport failures render the
+          // family's plain-English copy, server errors verbatim. The failure
+          // face is unchanged (editor stays open, row survives, Delete
+          // re-armed). Census: NPCs.save-error-single-log.test.jsx.
+          showError(err.message || 'Failed to delete NPC');
         } finally {
           setDeleting(false);
         }

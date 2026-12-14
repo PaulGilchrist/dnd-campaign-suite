@@ -11,7 +11,6 @@ vi.mock('../ui/dataLoader.js', () => ({
 import {
     getFeatLimits,
     validateFeats,
-    getFeatTypeInfo,
     getPreSelectedFeats,
     normalizeFeatDescription,
     getRaceFeatChoices,
@@ -316,21 +315,6 @@ describe('featValidation', () => {
 
             // Isolate prerequisite messages from the (already-covered) count warning
             expect(warnings.filter((w) => w.message.includes('requires'))).toEqual(expected);
-        });
-    });
-
-    describe('getFeatTypeInfo', () => {
-        it.each([
-            { feat: { name: 'Observer', type: 'Origin Feat' }, expected: { type: 'Origin Feat', isOrigin: true, isEpicBoon: false } },
-            { feat: { name: 'Master of Reality', type: 'Epic Boon' }, expected: { type: 'Epic Boon', isOrigin: false, isEpicBoon: true } },
-            { feat: { name: 'Awakened Mind', type: 'Epic Boon Feat' }, expected: { type: 'Epic Boon Feat', isOrigin: false, isEpicBoon: true } },
-            { feat: { name: 'Tough' }, expected: { type: 'General', isOrigin: false, isEpicBoon: false } },
-        ])('classifies $feat.name of type $feat.type', async ({ feat, expected }) => {
-            expect(getFeatTypeInfo(feat.name, [feat])).toEqual(expected);
-        });
-
-        it('classifies a feat missing from the catalogue as Unknown', () => {
-            expect(getFeatTypeInfo('Nonexistent Feat', [])).toEqual({ type: 'Unknown', isOrigin: false, isEpicBoon: false });
         });
     });
 

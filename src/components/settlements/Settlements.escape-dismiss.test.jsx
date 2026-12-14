@@ -34,7 +34,6 @@ vi.mock('../../services/campaign/settlementsService.js', () => ({
     saveCallCount += 1;
     return saveSettlementImpl(...args);
   }),
-  saveSettlements: vi.fn(async () => ({ success: true })),
   deleteSettlement: vi.fn(async () => {
     deleteCallCount += 1;
     return { success: true };

@@ -933,6 +933,13 @@
           "trigger": "bludgeoning_damage_hit",
           "effect": "push",
           "distance": "5 ft",
+          "effects": [
+            {
+              "option": "push",
+              "distance": "5 ft",
+              "sizeLimit": "one_size_larger"
+            }
+          ],
           "oncePerTurn": true,
           "sizeLimit": "one_size_larger",
           "casting_time": "1 action"

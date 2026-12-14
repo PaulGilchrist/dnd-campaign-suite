@@ -1,4 +1,4 @@
-import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 
 const OVERCHANNEL_KEY = 'Overchannel_useCount';
 
@@ -20,27 +20,6 @@ export async function handle(action, playerStats, _campaignName, _mapName) {
             automation: action.automation,
         },
     };
-}
-
-export function getOverchannelUses(playerStats, campaignName) {
-    const usesKey = OVERCHANNEL_KEY;
-    const value = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? 0);
-    return value;
-}
-
-export function hasOverchannelRemaining(_playerStats, _campaignName) {
-    return true;
-}
-
-export async function consumeOverchannelUse(playerStats, campaignName) {
-    const usesKey = OVERCHANNEL_KEY;
-    const currentUses = Number(getRuntimeValue(playerStats.name, usesKey) ?? 0);
-    await setRuntimeValue(playerStats.name, usesKey, currentUses + 1, campaignName);
-    return true;
-}
-
-export async function restoreOverchannelOnLongRest(playerStats, campaignName) {
-    await setRuntimeValue(playerStats.name, OVERCHANNEL_KEY, 0, campaignName);
 }
 
 export function getOverchannelNecroticDamage(spellLevel, useCount) {

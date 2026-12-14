@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-10-15
-// Deterministic contract tests for the Fast Hands bonus-action handler:
-// popup/modal shapes, exact '_FastHands_usedRound' latch delegation through
-// the oncePerTurn seam (latch internals are pinned in oncePerTurn.test.js —
-// here we pin only the handler seam), option-description composition, the
-// ability_use log contract, and addEntry-failure resilience. Pure
+// @maintained-by-ai 2026-12-14
+// Deterministic contract tests for the Fast Hands bonus-action handler's
+// handle lane: popup/modal shapes and exact '_FastHands_usedRound' latch
+// delegation through the oncePerTurn seam (latch internals are pinned in
+// oncePerTurn.test.js — here we pin only the handler seam). The apply side
+// (option selection → latch stamp → log row → description popup) lives in
+// bonusActionChoiceHandler and is pinned in its own lane. Pure
 // data-in/data-out over mocked seams — no timers, no DOM, no app churn.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -16,15 +17,17 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn(),
 }));
 
+// Module-graph insurance: oncePerTurn.js (real module, loaded through the
+// handle → checkOncePerTurn chain) imports addEntry from logService — the
+// mock keeps this lane hermetic. Inert here: the handle lane writes no rows.
 vi.mock('../../../ui/logService.js', () => ({
     addEntry: vi.fn(() => Promise.resolve()),
 }));
 
-import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
+import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
-import { addEntry } from '../../../ui/logService.js';
 
-import { handle, applyFastHands } from './fastHandsHandler.js';
+import { handle } from './fastHandsHandler.js';
 
 beforeEach(() => {
     vi.clearAllMocks();
@@ -134,100 +137,6 @@ describe('fastHandsHandler', () => {
 
             expect(result.type).toBe('modal');
             expect(result.modalName).toBe('bonusActionChoice');
-        });
-    });
-
-    describe('applyFastHands', () => {
-        it.each([
-            ['Sleight of Hand', 'Sleight of Hand selected', 'Dexterity (Sleight of Hand) check'],
-            ["Thieves' Tools", "Thieves' Tools selected", "pick a lock"],
-            ['Use an Object', 'Use an Object selected', 'Utilize action'],
-        ])('handles %s option', async (optionName, selectedText, descriptionFragment) => {
-            const action = makeAction();
-            const result = await applyFastHands(action, makePlayerStats(), 'test-campaign', optionName);
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.name).toBe('Fast Hands');
-            expect(result.payload.description).toContain(selectedText);
-            expect(result.payload.description).toContain(descriptionFragment);
-            expect(result.payload.automation).toEqual(action.automation);
-        });
-
-        it('returns error for unknown option', async () => {
-            const action = makeAction();
-            const result = await applyFastHands(action, makePlayerStats(), 'test-campaign', 'Nonexistent');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.name).toBe('Fast Hands');
-            expect(result.payload.description).toContain('Unknown option: Nonexistent');
-            expect(result.payload.automation).toEqual(action.automation);
-        });
-
-        it('uses option description and preserves custom action name for custom options', async () => {
-            const action = makeAction({
-                name: 'My Fast Hands',
-                automation: {
-                    type: 'fast_hands',
-                    options: [{ name: 'Custom Option', description: 'A custom description.' }],
-                },
-            });
-            const result = await applyFastHands(action, makePlayerStats(), 'test-campaign', 'Custom Option');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.name).toBe('My Fast Hands');
-            expect(result.payload.description).toContain('Custom Option selected');
-            expect(result.payload.description).toContain('My Fast Hands: A custom description.');
-            expect(result.payload.automation).toEqual(action.automation);
-        });
-
-        it('tracks oncePerTurn usage by calling setRuntimeValue', async () => {
-            getCombatContext.mockResolvedValue({ round: 7, activeCreatureName: 'TestRogue' });
-
-            const action = makeAction({ automation: { oncePerTurn: true } });
-            await applyFastHands(action, makePlayerStats(), 'test-campaign', 'Sleight of Hand');
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestRogue',
-                '_FastHands_usedRound',
-                { round: 7, activeCreature: 'TestRogue' },
-                'test-campaign'
-            );
-        });
-
-        it('does not call setRuntimeValue when oncePerTurn is false', async () => {
-            const action = makeAction({ automation: { oncePerTurn: false } });
-            const result = await applyFastHands(action, makePlayerStats(), 'test-campaign', 'Sleight of Hand');
-
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(result.payload.description).toContain('Sleight of Hand selected');
-        });
-
-        it('calls addEntry with correct parameters', async () => {
-            const action = makeAction();
-            await applyFastHands(action, makePlayerStats(), 'test-campaign', 'Sleight of Hand');
-
-            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
-                type: 'ability_use',
-                characterName: 'TestRogue',
-                abilityName: 'Fast Hands',
-                description: 'Sleight of Hand selected',
-            });
-        });
-
-        it('still returns the selection popup when the log call fails', async () => {
-            addEntry.mockRejectedValueOnce(new Error('log down'));
-            const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-            const action = makeAction();
-            const result = await applyFastHands(action, makePlayerStats(), 'test-campaign', 'Sleight of Hand');
-
-            expect(result.type).toBe('popup');
-            expect(result.payload.description).toContain('Sleight of Hand selected');
-            expect(errorSpy).toHaveBeenCalled();
-
-            errorSpy.mockRestore();
         });
     });
 });

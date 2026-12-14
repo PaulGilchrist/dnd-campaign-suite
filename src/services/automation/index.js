@@ -259,7 +259,7 @@ import { applyPassWithoutTraceEffect } from '../../services/rules/features/passW
 import { handle as handleProtectionFromEvilAndGood, applyProtectionFromEvilAndGood, isProtectionFromEvilAndGoodActive, isCreatureWarded } from './handlers/buffs/protectionFromEvilAndGoodHandler.js';
 import { handle as handleResistance, applyResistance as applyResistanceEffect, getResistanceDamageType, isResistanceUsedThisTurn } from './handlers/buffs/resistanceHandler.js';
 import { handle as handleRayOfEnfeeblement, isRayOfEnfeeblementActive } from './handlers/spells/rayOfEnfeeblementHandler.js';
-import { handle as handleCompelledDuel, isCompelledDuelActive, checkCompelledDuelAttackExpiry, endCompelledDuel } from './handlers/spells/compelledDuelHandler.js';
+import { handle as handleCompelledDuel, checkCompelledDuelAttackExpiry, endCompelledDuel } from './handlers/spells/compelledDuelHandler.js';
 import { handle as handleSanctuary, isSanctuaryActive, endSanctuary, getSanctuaryTarget } from './handlers/spells/sanctuaryHandler.js';
 import { handle as handleViciousMockery } from './handlers/spells/viciousMockeryHandler.js';
 import { handle as handleSentinelGuardian } from './handlers/combat/sentinelGuardianHandler.js';
@@ -608,7 +608,7 @@ export {
     applyStoneSkinHandler, isProtectionFromEvilAndGoodActive, isCreatureWarded, isProtectionFromPoisonActive,
     applyDeathWardEffect, isDeathWardActive,
     isStoneSkinActive, getStoneSkinDamageTypes, isRayOfEnfeeblementActive, getResistanceDamageType,
-    isCompelledDuelActive, checkCompelledDuelAttackExpiry, endCompelledDuel,
+    checkCompelledDuelAttackExpiry, endCompelledDuel,
     isSanctuaryActive, endSanctuary, getSanctuaryTarget, handleSanctuary,
     isResistanceUsedThisTurn, isShieldOfFaithActive, getShieldOfFaithBonus,
     getWardingBondTarget, getWardingBondSource,     isWardingBondActive,

@@ -298,6 +298,29 @@ describe('resolveDiceExpression', () => {
     expect(resolveDiceExpression('ally_hit_die', makePlayerStats({ level: 20 }), 1)).toBe('12')
   })
 
+  it('resolves healer_kit only through the caller-supplied target-derived binding (extraTokens)', () => {
+    // 5e Healer feat (public/data/feats.json '1d6 + 4 + healer_kit', owner
+    // formula ruling 2026-12-14): the resolver's ONLY target-derived token —
+    // the value is the target's maximum number of Hit Dice, threaded by the
+    // caller that holds target context (healingHandler.js tend lane). Every
+    // pre-existing caller passes no extraTokens: the token survives verbatim,
+    // byte-identical to the pre-binding behaviour (the caller's refusal seam
+    // then fires loudly — never a fabricated value).
+    const stats = makePlayerStats()
+    expect(resolveDiceExpression('1d6 + 4 + healer_kit', stats, 1, { healerKit: 7 })).toBe('1d6 + 4 + 7')
+    expect(resolveDiceExpression('1d6 + 4 + healer_kit', stats, 1)).toBe('1d6 + 4 + healer_kit')
+    expect(resolveDiceExpression('1d6 + 4 + healer_kit', stats, 1, {})).toBe('1d6 + 4 + healer_kit')
+    expect(resolveDiceExpression('1d6 + 4 + healer_kit', stats, 1, { healerKit: null })).toBe('1d6 + 4 + healer_kit')
+    expect(resolveDiceExpression('1d6 + 4 + healer_kit', stats, 1, { healerKit: NaN })).toBe('1d6 + 4 + healer_kit')
+    expect(resolveDiceExpression('1d6 + 4 + healer_kit', stats, 1, { healerKit: undefined })).toBe('1d6 + 4 + healer_kit')
+  })
+
+  it('composes the healer_kit binding with ordinary tokens in one expression', () => {
+    // The extraTokens merge is additive: proficiency_bonus still resolves,
+    // and the substituted number collides with no later token.
+    expect(resolveDiceExpression('1d6 + 4 + healer_kit + proficiency_bonus', makePlayerStats(), 1, { healerKit: 3 })).toBe('1d6 + 4 + 3 + 4')
+  })
+
   it('returns falsy expressions unchanged', () => {
     expect(resolveDiceExpression(null, makePlayerStats(), 1)).toBe(null)
     expect(resolveDiceExpression('', makePlayerStats(), 1)).toBe('')

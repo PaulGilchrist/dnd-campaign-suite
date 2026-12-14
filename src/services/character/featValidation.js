@@ -174,23 +174,6 @@ function checkOriginFeatRequirements(formData, allFeats, selectedFeats, warnings
 }
 
 /**
- * Gets feat type information for display
- * @param {string} featName - Name of the feat
- * @param {array} allFeats - All available feats data
- * @returns {object} - { type: string, isOrigin: boolean, isEpicBoon: boolean }
- */
-export function getFeatTypeInfo(featName, allFeats) {
-    const feat = allFeats.find(f => f.name === featName);
-    if (!feat) return { type: 'Unknown', isOrigin: false, isEpicBoon: false };
-
-    return {
-        type: feat.type || 'General',
-        isOrigin: feat.type === 'Origin Feat',
-        isEpicBoon: feat.type === 'Epic Boon' || feat.type === 'Epic Boon Feat'
-         };
-     }
-
-/**
  * Normalizes a feat name from background data by stripping parenthetical qualifiers.
  * e.g. "Magic Initiate (Druid)" → "Magic Initiate"
  * @param {string} rawName - The raw feat name from background data

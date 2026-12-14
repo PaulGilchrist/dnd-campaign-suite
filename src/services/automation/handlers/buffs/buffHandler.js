@@ -728,10 +728,6 @@ async function handleBonusActionDash(action, playerStats, campaignName, _mapName
     };
 }
 
-export function restoreAdrenalineRushUses(playerName, campaignName) {
-    setRuntimeValue(playerName, ADRENALINE_RUSH_USES_KEY, null, campaignName);
-}
-
 async function handleTricksterBlessing(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
     const playerName = playerStats.name;

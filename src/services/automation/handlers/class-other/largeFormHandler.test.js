@@ -6,7 +6,7 @@
 // (game is strictly turn-based). Update in step with handler source changes.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { handle, isLargeFormActive } from './largeFormHandler.js';
+import { handle } from './largeFormHandler.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn((_name, _key, _campaign) => null),
@@ -217,27 +217,6 @@ describe('largeFormHandler', () => {
             expect(result.type).toBe('popup');
             expect(consoleSpy).toHaveBeenCalledWith('[largeForm] Error:', new Error('db error'));
             consoleSpy.mockRestore();
-        });
-    });
-
-    describe('isLargeFormActive', () => {
-        // Strict table over the exported helper's === true guard.
-        // NOTE: export currently has no app consumers (only automation/index.js
-        // imports handle); trim alongside the export if it is ever removed.
-        it.each([
-            [true, true],
-            [false, false],
-            [null, false],
-            [undefined, false],
-        ])('returns %s for stored largeFormActive %s', (stored, expected) => {
-            getRuntimeValue.mockReturnValue(stored);
-            expect(isLargeFormActive(playerName, campaignName)).toBe(expected);
-        });
-
-        it('reads exactly the largeFormActive runtime key', () => {
-            getRuntimeValue.mockReturnValue(true);
-            isLargeFormActive(playerName, campaignName);
-            expect(getRuntimeValue).toHaveBeenCalledWith(playerName, 'largeFormActive', campaignName);
         });
     });
 });

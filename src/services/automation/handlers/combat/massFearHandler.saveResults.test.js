@@ -1,7 +1,7 @@
 // @maintained-by-ai 2026-12-11
 // Lane: save-prompt emission config + saveResults processing (condition writes
 // incl. dedupe, expiration write shape, mixed results) for resolveMassFear.
-// Sibling lanes: massFearHandler.test.js owns handle() + target selection;
+// Sibling lanes: massFearHandler.test.js owns target selection;
 // massFearHandler.summary.test.js owns popup summary text + buildSaveDc/option
 // defaults (its single-target test pins the defaulted listener config).
 // The expiration DRAIN/maturity matrix is deliberately NOT re-tested here:

@@ -12,17 +12,18 @@
  *
  * THIS file owns `/api/campaigns/:campaign/factions`,
  * `/api/campaigns/:campaign/factions/standings` and
- * `/api/campaigns/:campaign/factions/:id` (GET/POST list, GET/DELETE item,
+ * `/api/campaigns/:campaign/factions/:id` (GET/POST list, DELETE item,
  * GET standings).
  *
  * Response shapes pinned against the server, NOT canned JSON:
  * server/routes/factions.js delegates CRUD to server/utils/jsonEntityCrud.js:
  *  - GET list  → { factions: [...] } envelope, passed through untouched
  *    (Factions.jsx unwraps via useEntityManagement responseKey:'factions').
- *  - GET item  → { faction: entity }, 404 { error: 'Faction not found' }.
  *  - POST      → { success: true } only; 400 duplicate-name / 409
  *    concurrent-edit bodies.
- *  - DELETE    → { success: true } only; DELETE is sent with NO headers.
+ *  - DELETE    → { success: true } only; DELETE is sent with NO headers; a
+ *    missing id 404s { error: 'Faction not found' } (item-route face, pinned
+ *    on the delete table).
  *  - GET standings (factions.js:65) → { factions: whitelisted rows }; the
  *    field-whitelist and draft-filtering are SERVER-side behavior (pinned by
  *    server route tests) — this lane pins only the client's unwrap-to-array
@@ -42,7 +43,6 @@ import {
   loadFactions,
   saveFactions,
   loadFactionStandings,
-  loadFaction,
   deleteFaction,
 } from './factionsService.js';
 
@@ -240,41 +240,6 @@ describe('factionsService', () => {
       expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
       expect(consoleErrorSpy).toHaveBeenCalledWith('Error loading faction standings:', expect.any(Error));
     });
-  });
-
-  describe('loadFaction', () => {
-    // No production consumer today (Factions.jsx lists via loadFactions);
-    // pinned as the item-route contract against jsonEntityCrud's itemWrapper.
-    it('GETs the item route and passes the { faction } envelope through (campaign and id both URL-encoded)', async () => {
-      const faction = { id: 'faction/1', name: 'Harpers', description: 'Secret society' };
-      fetchSpy.mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: () => Promise.resolve({ faction }),
-      });
-
-      const result = await loadFaction('my campaign/1', 'faction/1');
-
-      expect(result).toEqual({ faction });
-      expect(fetchSpy).toHaveBeenCalledWith(
-        '/api/campaigns/my%20campaign%2F1/factions/faction%2F1',
-        {
-          method: 'GET',
-          headers: { 'Content-Type': 'application/json' },
-        }
-      );
-    });
-
-    it.each(errorFaces({ generic: 'Failed to load Faction', serverStatus: 404, serverMessage: 'Faction not found' }))(
-      '$title',
-      async ({ respond, expected }) => {
-        fetchSpy.mockImplementation(() => respond());
-
-        await expect(loadFaction('test-campaign', 'f-1')).rejects.toThrow(expected);
-        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-        expect(consoleErrorSpy).toHaveBeenCalledWith('Error loading Faction:', expect.any(Error));
-      }
-    );
   });
 
   describe('deleteFaction', () => {

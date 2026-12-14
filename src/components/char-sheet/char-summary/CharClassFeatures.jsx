@@ -182,7 +182,7 @@ const ClericFeatures = function ClericFeatures({ playerStats, campaignName }) {
 
 /* ─── Helpers for showing active buffs with multi-minute duration ─── */
  const MULTI_MINUTE_DURATIONS = new Set([
-      '1_minute', '10_minutes', 'hour', 'half_druid_level_hours',
+      '1_minute', '10_minutes', '1_hour', 'half_druid_level_hours',
       'long_rest', 'while_illusion_active'
   ]);
 

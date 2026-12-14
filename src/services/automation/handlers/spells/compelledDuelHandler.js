@@ -148,13 +148,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     };
 }
 
-export function isCompelledDuelActive(targetName, casterName, _campaignName) {
-    const allTargetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-    return allTargetEffects.some(
-        te => te.target === targetName && te.effect === EFFECT_KEY && te.source === casterName
-    );
-}
-
 export function endCompelledDuel(casterName, targetName, campaignName, reason) {
     const allTargetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const filtered = allTargetEffects.filter(

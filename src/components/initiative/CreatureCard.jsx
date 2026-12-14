@@ -528,6 +528,55 @@ function WrathOfTheSeaBadge({ creature, isLocalhost, campaignName }) {
     )
 }
 
+// CLA-023 (owner ruling 2026-12-14 — option C): GM-declared magical weapons.
+// Idiom twin of WrathOfTheSeaBadge (runtime-flag display + localhost removal),
+// minus the player-type gate — any row on the board can wield a magical weapon.
+// The halving-suppression gate that consumes this flag lives in applyDamage.js
+// (suppressDeclaredMagicalWeaponResistances): 5e nonmagical-only resistances
+// (Avatar of Battle) stop halving the declared holder's B/P/S; the 2024 ungated
+// resistance is never touched. The GM IS the signal source — no data authoring,
+// no invented magic detection.
+function MagicalWeaponBadge({ creature, isLocalhost, campaignName }) {
+    if (!getRuntimeValue(creature.name, 'magicalWeaponAttacks', campaignName)) return null
+    return (
+        <CreatureBadge
+            icon='fa-hat-wizard'
+            label='Magical Weapons'
+            cls='effect-buff'
+            tooltip='GM-declared: weapon attacks from this character count as magical — 5e resistances qualified "from nonmagical weapons" (e.g. Avatar of Battle) do not halve their Bludgeoning, Piercing, and Slashing damage'
+            removable={isLocalhost}
+            onRemove={() => setRuntimeValue(creature.name, 'magicalWeaponAttacks', false, campaignName)}
+        />
+    )
+}
+
+// CLA-023: the GM declaration door. Same authoring door as Add (isLocalhost &&
+// !isAway, all row types — any creature can wield a magical weapon); the
+// effect-add-btn base rides the existing CSS (TV declutter + light theme come
+// free), the active modifier is the only component-specific rule. Toggling OFF
+// here mirrors the badge × removal (both write the one canonical key); the gate
+// in applyDamage.js consumes it 5e-side only. Freshness: the card remounts on
+// the SSE runtimeStateTick, so the active face stays live (idiom badge law).
+function MagicalWeaponDeclareButton({ creature, isLocalhost, isAway, campaignName }) {
+    if (!isLocalhost || isAway) return null
+    const magicalWeaponAttacks = !!getRuntimeValue(creature.name, 'magicalWeaponAttacks', campaignName)
+    return (
+        <button
+            className={`effect-add-btn magic-weapon-toggle-btn${magicalWeaponAttacks ? ' magic-weapon-toggle-btn-active' : ''}`}
+            onClick={() => setRuntimeValue(creature.name, 'magicalWeaponAttacks', !magicalWeaponAttacks, campaignName)}
+            type='button'
+            title={magicalWeaponAttacks
+                ? `Revoke the magical-weapon declaration for ${creature.name} — their weapon attacks stop counting as magical`
+                : `Declare ${creature.name}'s weapon attacks magical — 5e resistances qualified "from nonmagical weapons" (e.g. Avatar of Battle) no longer halve their Bludgeoning, Piercing, and Slashing damage`}
+            aria-label={magicalWeaponAttacks
+                ? `Revoke the magical-weapon declaration for ${creature.name}`
+                : `Declare ${creature.name}'s weapon attacks magical`}
+        >
+            <i className='fa-solid fa-hat-wizard'></i> Magical weapons
+        </button>
+    )
+}
+
 function SanctuaryBadge({ creature, sanctuaryInfo, isLocalhost, campaignName }) {
     if (!sanctuaryInfo) return null
     return (
@@ -726,6 +775,7 @@ function ConditionsSection({
                     <i className='fa-solid fa-wand-magic-sparkles'></i> Add
                 </button>
             )}
+            <MagicalWeaponDeclareButton creature={creature} isLocalhost={isLocalhost} isAway={isAway} campaignName={campaignName} />
             {displayedConcentration ? (
                 <CreatureBadge
                     icon='fa-spinner'
@@ -748,6 +798,7 @@ function ConditionsSection({
             <ShapechangeBadge creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} active={shapechangeActive} />
             <StarryFormBadge creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} />
             <WrathOfTheSeaBadge creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} />
+            <MagicalWeaponBadge creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} />
             <SanctuaryBadge creature={creature} sanctuaryInfo={sanctuaryInfo} isLocalhost={isLocalhost} campaignName={campaignName} />
             <RecklessAttackBadge creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} active={recklessAttackActive} />
             <SummonedBadges creature={creature} isLocalhost={isLocalhost} campaignName={campaignName} myTargetEffects={myTargetEffects} />

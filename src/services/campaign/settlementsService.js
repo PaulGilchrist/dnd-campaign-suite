@@ -148,36 +148,6 @@ export const loadSettlementBoard = async (campaignName) => {
   }
 };
 
-export const saveSettlements = async (campaignName, settlements) => {
-  try {
-    // WRITE SEAM (whole-array lane) — same one-shape contract as the PUT leg.
-    const canonical = (settlements || []).map(normalizeSettlementRow);
-    const response = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/settlements`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ settlements: canonical }),
-    });
-    if (!response.ok) {
-      const body = await response.json();
-      const err = new Error(body.error || 'Failed to save settlements');
-      // Server 409 concurrent-edit conflicts carry { conflict: true } — the
-      // editor banner keys its one-click "Reload list" recovery off this flag.
-      err.conflict = body.conflict === true;
-      throw err;
-    }
-    return await response.json();
-  } catch (error) {
-    // Flagged 409 conflicts are benign rejected edits (banner handles them) —
-    // warn, never red ERROR; genuine failures still log at error.
-    if (error.conflict) {
-      console.warn('Concurrent-edit conflict saving settlements:', error.message);
-    } else {
-      console.error('Error saving settlements:', error);
-    }
-    throw error;
-  }
-};
-
 export const loadSettlement = async (campaignName, settlementName) => {
   try {
     const encodedCampaign = encodeURIComponent(campaignName);

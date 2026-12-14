@@ -39,7 +39,6 @@ vi.mock('../../services/campaign/settlementsService.js', () => ({
     return { settlements: settlementsFixture };
   }),
   saveSettlement: vi.fn(async () => ({ success: true })),
-  saveSettlements: vi.fn(async () => ({ success: true })),
   deleteSettlement: vi.fn(async () => ({ success: true })),
 }));
 

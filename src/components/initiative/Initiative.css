@@ -420,6 +420,21 @@
     font-size: 0.85em;
 }
 
+/* CLA-023 (owner ruling 2026-12-14): GM-declared magical-weapon toggle —
+   rides .effect-add-btn's card-authoring styling (TV declutter + light theme
+   inherited); these are the only component-specific rules: the declared-active
+   face + the icon-spacing twin of the wand rule above. */
+.initiative .magic-weapon-toggle-btn-active {
+    opacity: 1;
+    border-style: solid;
+    border-color: rgba(168, 85, 247, 0.9);
+}
+
+.initiative .magic-weapon-toggle-btn .fa-hat-wizard {
+    margin-right: 2px;
+    font-size: 0.85em;
+}
+
 .initiative .condition-effect-badge {
     display: inline-flex;
     align-items: center;

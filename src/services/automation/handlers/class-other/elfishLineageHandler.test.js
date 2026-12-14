@@ -4,7 +4,7 @@
 // This file OWNS:
 // - handle() router: modal when unselected, popup with subrace-authoritative
 //   lineage when already selected (CLA-118: never a stale runtime value).
-// - confirmElfisLineage() / changeElfisLineageCantrip() / restoreUses():
+// - confirmElfisLineage() / changeElfisLineageCantrip():
 //   exact runtime-key write pins (selection/ability/cantrip/level3/level5/
 //   wizardCantrip) — the keys other suites mock against live here.
 // - the six getters as one getter→key delegation table.
@@ -30,7 +30,6 @@ import {
     handle,
     confirmElfisLineage,
     changeElfisLineageCantrip,
-    restoreUses,
     resolveElfishLineage,
     elfishLineageSpeedBonus,
     stampElfishLineageRuntime,
@@ -183,25 +182,6 @@ describe('elfishLineageHandler', () => {
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 'TestHero', '_elfishLineageWizardCantrip', 'Fire Bolt', 'test-campaign'
             );
-        });
-    });
-
-    describe('restoreUses', () => {
-        it('clears all lineage keys including wizard cantrip', () => {
-            restoreUses('TestHero', 'test-campaign');
-
-            const calls = setRuntimeValue.mock.calls;
-            expect(calls.map((c) => c[1])).toEqual([
-                '_elfishLineageSelection',
-                '_elfishLineageAbility',
-                '_elfishLineageCantrip',
-                '_elfishLineageLevel3',
-                '_elfishLineageLevel5',
-                '_elfishLineageWizardCantrip',
-            ]);
-            calls.forEach((c) => {
-                expect(c).toEqual(['TestHero', c[1], null, 'test-campaign']);
-            });
         });
     });
 

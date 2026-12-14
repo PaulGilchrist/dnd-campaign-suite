@@ -78,10 +78,6 @@
  * seededCampaign.js (seed reroll reads the seeded row). loadSettlementBoard
  * is LIVE via usePoiStoryData.js (hex-map POI popover) — that component test
  * MOCKS this service module, so the board fetch contract is pinned HERE only.
- * `saveSettlements` (POST whole-array) is a ZERO-PRODUCTION-CALLER export
- * (repo grep 2026-12-13) — unpinned per dead-export canon; flagged for source
- * removal (no-legacy-compat policy). The shape siblings pin its convergence
- * behavior only.
  *
  * No timers, no localStorage game state — pure fetch boundary (server-first
  * state lives in settlements.json via these routes).

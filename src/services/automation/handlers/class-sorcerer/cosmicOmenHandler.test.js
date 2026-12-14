@@ -197,12 +197,12 @@ describe('cosmicOmenHandler.handle', () => {
         },
         {
             label: 'uses_expression evaluating to 0 is unlimited',
-            automation: { uses_expression: 'WIS modifier' }, exprValue: 0, uses: null,
+            automation: { uses_expression: 'WIS modifier_min_1' }, exprValue: 0, uses: null,
             expectedCalls: [pendingWrite(4, 'Weal')],
         },
         {
             label: 'uses_expression evaluating to 2 spends from the stored counter',
-            automation: { uses_expression: 'WIS modifier' }, exprValue: 2, uses: 2,
+            automation: { uses_expression: 'WIS modifier_min_1' }, exprValue: 2, uses: 2,
             expectedCalls: [['TestSorcerer', 'cosmicOmenUses', 1, CAMPAIGN], pendingWrite(4, 'Weal')],
         },
         {

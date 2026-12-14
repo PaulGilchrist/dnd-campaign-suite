@@ -17,8 +17,6 @@
 // - storeSpellLastAttack fires BEFORE resolveTarget and unconditionally — even a no-target
 //   cast registers the rollback (pinned). addTargetResult rejections propagate to the
 //   upstream commandService try/catch (out-of-file, by design).
-// - `commandHalt` (Halt latch): grep confirms NO in-repo consumer (sentinelHalt is a distinct
-//   key) — GM-adjudication marker. Write byte-pinned; consumer absence recorded honestly.
 // - Turn-based: latch writes only on failed save at cast time; no timers, no wall-clock decay.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -274,7 +272,7 @@ describe('commandHandler.handle', () => {
         commandLog: 'Goblin failed WIS save against Command. Command: Halt — Goblin shouldn\'t move or take actions on its next turn.',
         resultLog: 'Goblin failed WIS save against Command (Halt). Goblin shouldn\'t move or take actions or bonus actions on its next turn.',
         conditions: [],
-        runtime: 'commandHalt',
+        runtime: 'none',
       },
     ];
 
@@ -319,11 +317,9 @@ describe('commandHandler.handle', () => {
 
       expect(result.payload.description).toBe(resultLog);
 
-      // Turn-based latch: only Grovel/Halt touch the runtime store, and only at cast time.
+      // Turn-based latch: only Grovel touches the runtime store, and only at cast time.
       if (runtime === 'none') {
         expect(setRuntimeValue).not.toHaveBeenCalled();
-      } else if (runtime === 'commandHalt') {
-        expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'commandHalt', true, campaignName);
       } else {
         expect(setRuntimeValue).toHaveBeenCalledWith('Goblin', 'activeConditions', ['prone'], campaignName);
       }

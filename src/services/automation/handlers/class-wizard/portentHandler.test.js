@@ -1,14 +1,10 @@
 // @maintained-by-ai 2026-10-15
 // Portent (Divination Wizard) automation handler. Deterministic pure-behaviour suite:
-// dice-pool persistence format, popup/log composition, hit/save outcome math, and the
-// portentDiceChoice modal payload contract consumed by CharSpecialActions.jsx.
-// NOTE (report): exports getPortentDice/setPortentDice/refreshPortentDice are orphan
-// exports — no production caller imports them; long-rest refresh is duplicated by a
-// local refreshPortentDice in restRules-longRest.js (which also resets
-// portentUsedThisTurn, the orphan copy does not).
-import { handle, applyPortentChoice, getPortentDice, setPortentDice, refreshPortentDice } from './portentHandler.js';
+// guard clauses, portentDiceChoice modal payload contract, and applyPortentChoice
+// outcome math / pool / log behavior (consumed by CharSpecialActions.jsx).
+import { handle, applyPortentChoice } from './portentHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
-import { rollD20, rollExpression } from '../../../../services/dice/diceRoller.js';
+import { rollExpression } from '../../../../services/dice/diceRoller.js';
 import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
@@ -20,7 +16,6 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
 }));
 
 vi.mock('../../../../services/dice/diceRoller.js', () => ({
-    rollD20: vi.fn(),
     rollExpression: vi.fn(),
 }));
 
@@ -73,7 +68,6 @@ function setupMocks() {
     vi.clearAllMocks();
     getRuntimeValue.mockImplementation((_name, _key, _campaign) => undefined);
     setRuntimeValue.mockReturnValue(undefined);
-    rollD20.mockReturnValue(10);
     rollExpression.mockReturnValue(null);
     addEntry.mockResolvedValue(undefined);
     getCombatContext.mockResolvedValue(null);
@@ -100,69 +94,6 @@ function mockPortentDice(dice) {
 
 describe('Portent Handler', () => {
     beforeEach(setupMocks);
-
-    describe('getPortentDice', () => {
-        it.each([null, undefined])('returns empty array for falsy stored value: %p', (value) => {
-            getRuntimeValue.mockReturnValue(value);
-            expect(getPortentDice('TestWizard', mockCampaignName)).toEqual([]);
-        });
-
-        it.each([true, { value: 10 }, '42'])('returns empty array for truthy non-array value: %p', (value) => {
-            getRuntimeValue.mockReturnValue(value);
-            expect(getPortentDice('TestWizard', mockCampaignName)).toEqual([]);
-        });
-
-        it('returns parsed array from JSON string', () => {
-            getRuntimeValue.mockReturnValue('[15, 8]');
-            expect(getPortentDice('TestWizard', mockCampaignName)).toEqual([15, 8]);
-        });
-
-        it('returns array directly if already parsed', () => {
-            getRuntimeValue.mockReturnValue([12, 5, 18]);
-            expect(getPortentDice('TestWizard', mockCampaignName)).toEqual([12, 5, 18]);
-        });
-
-        it('returns empty array for invalid JSON string', () => {
-            getRuntimeValue.mockReturnValue('not valid json');
-            expect(getPortentDice('TestWizard', mockCampaignName)).toEqual([]);
-        });
-    });
-
-    describe('setPortentDice', () => {
-        it('stores dice as JSON string via setRuntimeValue', () => {
-            setPortentDice('TestWizard', [10, 15], mockCampaignName);
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestWizard',
-                'portentDice',
-                '[10,15]',
-                mockCampaignName
-            );
-        });
-    });
-
-    describe('refreshPortentDice', () => {
-        it('rolls 2 dice at level 13 (boundary) and stores them', async () => {
-            const boundaryStats = { ...mockPlayerStats, level: 13 };
-            rollD20.mockReturnValueOnce(5).mockReturnValueOnce(11);
-            const dice = await refreshPortentDice('TestWizard', mockCampaignName, boundaryStats);
-            expect(dice).toEqual([5, 11]);
-            expect(rollD20).toHaveBeenCalledTimes(2);
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                'TestWizard',
-                'portentDice',
-                '[5,11]',
-                mockCampaignName
-            );
-        });
-
-        it('rolls 3 dice at level 14', async () => {
-            const highLevelStats = { ...mockPlayerStats, level: 14 };
-            rollD20.mockReturnValueOnce(1).mockReturnValueOnce(20).mockReturnValueOnce(13);
-            const dice = await refreshPortentDice('TestWizard', mockCampaignName, highLevelStats);
-            expect(dice).toEqual([1, 20, 13]);
-            expect(rollD20).toHaveBeenCalledTimes(3);
-        });
-    });
 
     describe('handle - guard clauses', () => {
         it('returns popup when no portent dice', async () => {

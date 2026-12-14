@@ -22,24 +22,24 @@
 //                         regenerate_target_selection popup confirm via
 //                         regenerateService.confirmRegenerate. Owned by
 //                         #1947 (+ #1948 fix locks).
-//   · isRegenerateActive (source L192-195) — DEAD EXPORT, still unpinned. Zero
-//                         production callers (grep 2026-11-27: only the source
+//   · isRegenerateActive — DELETED 2026-12-14 (dead-export deletion tier,
+//                         owner-approved blanket; backlog "Proceed per recorded
+//                         rulings"). Was a DEAD EXPORT: zero production callers
+//                         (grep re-verified at deletion: only the source
 //                         definition + sibling-header prose). Every live reader
 //                         of the 'regenerateActive' runtime key reads it
-//                         directly (truthy, NOT via this strict-=== predicate):
-//                         turnStartEffects.js L279 (fallback tick gate) and L454
-//                         (typed-row gate), restRules-shortRest.js L409,
-//                         restRules-longRest.js L359, useInitiativeEffects.js
-//                         L274, clearExpirationEffects.js L575
-//                         ('remove_regenerate_buff' →
+//                         directly (truthy, NOT via the old strict-===
+//                         predicate): turnStartEffects.js (fallback tick gate +
+//                         typed-row gate), restRules-shortRest.js,
+//                         restRules-longRest.js, useInitiativeEffects.js,
+//                         clearExpirationEffects.js ('remove_regenerate_buff' →
 //                         clearFlagKeys(['regenerateActive','regenerateSource'])).
-//                         Per tally precedent #1916 the predicate describe stays
-//                         REMOVED — recommend deleting the export from
-//                         regenerateHandler.js; its removal also retires a
-//                         divergent second definition of "active" (strict
-//                         === true vs the truthy reads live consumers use) and
-//                         would orphan nothing (import at source L1 is shared
-//                         with the live stamp path).
+//                         Per tally precedent #1916 the predicate describe stayed
+//                         REMOVED; the deletion also retires the divergent second
+//                         definition of "active" (strict === true vs the truthy
+//                         reads live consumers use) and orphaned nothing (import
+//                         at source L1 shared with the live stamp path — still
+//                         live). Readers cited by NAME per run2 line-drift note.
 //
 // Duration/timers policy audit (RE-VERIFIED against current bytes 2026-11-27):
 // regenerateHandler.js stores NO duration — no addExpiration, no round

@@ -10,11 +10,11 @@
 //   keys other suites mock against live here — plus invalid-input no-write
 //   guards. Player name and campaign are varied per lineage row so the write
 //   pins prove parameterisation, not hardcoded arguments.
-// - restoreUses() + the five getters: API-contract pins (exact-key delegation
-//   table). Live production callers today are handle (automation/index.js
-//   router) and confirmGnomishLineage (CharSpecialActions.jsx); restoreUses
-//   and the getters have no production caller — kept as the handler-lane
-//   rest/getter contract (same convention as elfish/fiendish).
+// - the five getters: API-contract pins (exact-key delegation table). Live
+//   production callers today are handle (automation/index.js router) and
+//   confirmGnomishLineage (CharSpecialActions.jsx); the getters have no
+//   production caller — kept as the handler-lane getter contract (same
+//   convention as elfish/fiendish).
 //
 // Owned ELSEWHERE (do not re-pin here):
 // - CharSpecialActions.gnomishLineage.test.jsx — modal open/confirm/cancel
@@ -30,7 +30,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
     handle,
     confirmGnomishLineage,
-    restoreUses,
     getGnomishLineageSelection,
     getGnomishLineageAbility,
     getGnomishLineageCantrip,
@@ -152,24 +151,6 @@ describe('gnomishLineageHandler', () => {
                 ]),
             });
             expect(setRuntimeValue).not.toHaveBeenCalled();
-        });
-    });
-
-    describe('restoreUses', () => {
-        it('clears all five lineage keys to null in exact order', () => {
-            restoreUses('GnomeBoy', campaignName);
-
-            const calls = setRuntimeValue.mock.calls;
-            expect(calls.map((c) => c[1])).toEqual([
-                '_gnomishLineageSelection',
-                '_gnomishLineageAbility',
-                '_gnomishLineageCantrip',
-                '_gnomishLineageLevel3',
-                '_gnomishLineageLevel5',
-            ]);
-            calls.forEach((c) => {
-                expect(c).toEqual(['GnomeBoy', c[1], null, campaignName]);
-            });
         });
     });
 

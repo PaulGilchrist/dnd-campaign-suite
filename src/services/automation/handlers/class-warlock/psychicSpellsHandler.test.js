@@ -8,7 +8,7 @@
 // changes on purpose.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { isPsychicSpellsActive, getPsychicSpellsConfig, handle } from './psychicSpellsHandler.js';
+import { getPsychicSpellsConfig, handle } from './psychicSpellsHandler.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -52,27 +52,6 @@ beforeEach(() => {
 });
 
 describe('psychicSpellsHandler', () => {
-    describe('isPsychicSpellsActive', () => {
-        it('should return true when psychic_spells passive exists in automation.passives', () => {
-            const playerStats = makePlayerStats({
-                automation: {
-                    passives: [
-                        { type: 'psychic_spells', name: 'Psychic Spells', damageType: 'Psychic' },
-                    ],
-                },
-            });
-            expect(isPsychicSpellsActive(playerStats)).toBe(true);
-        });
-
-        it('should return false when playerStats or passives are null/undefined/missing', () => {
-            expect(isPsychicSpellsActive(null)).toBe(false);
-            expect(isPsychicSpellsActive(undefined)).toBe(false);
-            expect(isPsychicSpellsActive({ name: 'Test' })).toBe(false);
-            expect(isPsychicSpellsActive(makePlayerStats({ automation: null }))).toBe(false);
-            expect(isPsychicSpellsActive(makePlayerStats({ automation: { passives: [] } }))).toBe(false);
-        });
-    });
-
     describe('getPsychicSpellsConfig', () => {
         it('should return the psychic_spells passive config object', () => {
             const config = { type: 'psychic_spells', name: 'Psychic Spells', damageType: 'Psychic', componentReduction: ['V', 'S'] };
