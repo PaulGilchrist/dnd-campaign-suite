@@ -107,8 +107,16 @@ function DeleteSessionModal({ pending, onCancel, onConfirm }) {
 }
 
 function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative }) {
+  // logError: false — sessionsService logs every failed leg once itself with
+  // lane-honest copy ("Error loading sessions:" / "Error deleting session:";
+  // the per-row save leg's "Error saving session:" / 409 warn rides the
+  // service directly), so the shared funnel stays silent here (planner delete-
+  // lane console-convergence family, fixpass#75 follow-on, 2026-12-14,
+  // mirrors the quests/notes lanes: a failed delete used to log THREE lines —
+  // service + funnel + component duplicate — the service now owns the one
+  // line). Census: Sessions.save-error-single-log.test.jsx.
   const { items: sessions, loading, loadItems, updateItems, deleteItem: deleteSessionAction } =
-    useEntityManagement(campaignName, { load: loadSessions, save: saveSessions, delete: deleteSession }, { responseKey: 'sessions', loadOnMount: false });
+    useEntityManagement(campaignName, { load: loadSessions, save: saveSessions, delete: deleteSession }, { responseKey: 'sessions', loadOnMount: false, logError: false });
 
   const {
     searchQuery, setSearchQuery, filteredItems: filteredSessions,
@@ -327,9 +335,10 @@ function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative
       // quests/notes lanes e27e96aaa/7e7e872ac): sessionsService owns the
       // ONE log per failed save leg — console.error for genuine failures
       // ("Error saving session:"), console.warn for handled 409 conflicts
-      // (improve 2026-10-27-J). This lane calls the service directly (it
-      // bypasses the saveItems funnel), so no logError:false is needed. The
-      // banner below owns user feedback.
+      // (improve 2026-10-27-J). This save leg calls the service directly (it
+      // bypasses the saveItems funnel); the hook's logError:false (wired
+      // above) silences the funnel for the DELETE leg, where sessionsService
+      // owns the line. The banner below owns user feedback.
       // A rejected save means the server row moved on without us — the list
       // is stale; closing refreshes it (see handleCloseModal).
       missedListBroadcast.current = true;
@@ -356,7 +365,13 @@ function Sessions({ campaignName, characters = [], isLocalhost, onViewInitiative
           missedListBroadcast.current = false;
           handleCloseModal();
         } catch (err) {
-          console.error('Failed to delete session:', err);
+          // Zero console lines here (one-line-per-failure canon, improve
+          // 2026-12-05 run AV — delete leg converged 2026-12-14, planner
+          // delete-lane console-convergence family, fixpass#75 follow-on):
+          // sessionsService owns the ONE log per failed delete ('Error
+          // deleting session:'), the funnel is silenced via logError:false,
+          // and the banner below owns user feedback. Census:
+          // Sessions.save-error-single-log.test.jsx.
           showError(err.message || 'Failed to delete session');
         } finally {
           setDeleting(false);

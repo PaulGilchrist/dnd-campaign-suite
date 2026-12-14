@@ -203,3 +203,70 @@ describe('AiDirectorPanel', () => {
         expect(askButton('Goblin 1')).toBeInTheDocument();
     });
 });
+
+// fixpass#96 follow-on family — the PRIORITY face. The census-confirmed
+// permanent dead-end: a REJECTED director fetch (server down, hiccup) skipped
+// the askingRef.current = false / setAsking(false) release in ask — askingRef
+// latched TRUE, so every future ask (any creature, any round — the autopilot
+// seam included) early-returned for the whole mount lifetime. askNpcDirector
+// now degrades the rejection to the ok:false shape the server path produces
+// (transport contract: src/services/ai/aiClient.director-rejection.test.js);
+// these two lanes pin the consumer face end-to-end: freeze released AND the
+// dead-end gone (a second ask — manual or at the next round's seam — recovers).
+describe('AiDirectorPanel — network rejection (fixpass#96 follow-on family)', () => {
+    // The director POST rejects on the FIRST call, then answers honestly —
+    // the retry/seam legs prove the panel is not permanently dead. Strict on
+    // transport bytes, like stubFetch above.
+    function stubDirectorRejectThen(retryBody) {
+        let directorCalls = 0;
+        const fetchFn = vi.fn(async (url, opts) => {
+            if (url !== DIRECTOR_URL || opts?.method !== 'POST' || opts?.headers?.['Content-Type'] !== 'application/json')
+                throw new Error(`unexpected director transport: ${url} ${JSON.stringify(opts)}`);
+            directorCalls += 1;
+            if (directorCalls === 1) return Promise.reject(new TypeError('Failed to fetch'));
+            return { ok: true, status: 200, json: async () => retryBody };
+        });
+        vi.stubGlobal('fetch', fetchFn);
+        return fetchFn;
+    }
+
+    it('a rejected ask surfaces the notice, releases "AI deciding…", and the re-ask recovers', async () => {
+        synced.aiConfig = CONFIGURED;
+        const fetchFn = stubDirectorRejectThen(ATTACK);
+        const stamp = vi.fn();
+        render(<AiDirectorPanel campaignName={CN} activeCreature={NPC} isLocalhost onStampTarget={stamp} />);
+
+        fireEvent.click(askButton('Goblin 1'));
+
+        // Pre-fix: askingRef latched true — the button froze on "AI deciding…"
+        // (disabled) and no notice ever surfaced.
+        await waitFor(() => expect(screen.getByText(/Failed to fetch/)).toBeInTheDocument());
+        await waitFor(() => expect(askButton('Goblin 1')).toBeEnabled()); // label back from "AI deciding…"
+        expect(stamp).not.toHaveBeenCalled();
+
+        // The panel is NOT dead: a second ask re-fires and recovers.
+        fireEvent.click(askButton('Goblin 1'));
+        await waitFor(() => expect(screen.getByText(/Scimitar → Rakan/)).toBeInTheDocument());
+        expect(fetchFn).toHaveBeenCalledTimes(2);
+        expect(stamp).not.toHaveBeenCalled(); // suggest mode never auto-stamps
+    });
+
+    it('the askingRef dead-end is gone: after a rejected seam ask, the next round re-asks and auto-stamps', async () => {
+        synced.aiConfig = AUTO;
+        const fetchFn = stubDirectorRejectThen(ATTACK);
+        const stamp = vi.fn();
+        const view = render(<AiDirectorPanel campaignName={CN} activeCreature={NPC} isLocalhost onStampTarget={stamp} round={21} />);
+
+        // The seam's auto-ask rejected: the notice surfaces and — the dead-end
+        // fix — askingRef released, so the ask button comes back.
+        await waitFor(() => expect(screen.getByText(/Failed to fetch/)).toBeInTheDocument());
+        await waitFor(() => expect(askButton('Goblin 1')).toBeEnabled());
+
+        // Pre-fix: askingRef stayed latched true, so this next round's seam
+        // ask early-returned — no second fetch, no stamp, for the mount's
+        // whole lifetime. Round keys 21/22 stay disjoint from every test above.
+        view.rerender(<AiDirectorPanel campaignName={CN} activeCreature={NPC} isLocalhost onStampTarget={stamp} round={22} />);
+        await waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(2));
+        await waitFor(() => expect(stamp).toHaveBeenCalledWith('Goblin 1', 'Rakan'));
+    });
+});

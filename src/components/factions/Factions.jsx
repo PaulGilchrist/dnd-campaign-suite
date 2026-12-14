@@ -84,8 +84,16 @@ function truncateText(text, maxLength) {
 }
 
 function Factions({ campaignName }) {
+  // logError: false — factionsService logs every failed leg once itself with
+  // lane-honest copy ("Error saving Factions:" / 409 warn / "Error loading
+  // Factions:" / "Error deleting Faction:"), so the shared funnel stays silent
+  // here (planner delete-lane console-convergence family, fixpass#75
+  // follow-on, 2026-12-14, mirrors the quests/notes lanes: a failed delete
+  // used to log THREE lines — service + funnel + component duplicate — the
+  // service now owns the one line). Census:
+  // Factions.delete-error-single-log.test.jsx.
   const { items: factions, loading, loadItems: loadFactionsList, updateItems, saveItems: saveFactionsList, deleteItem: deleteFactionAction } =
-    useEntityManagement(campaignName, { load: loadFactions, save: saveFactions, delete: deleteFaction }, { responseKey: 'factions', loadOnMount: false });
+    useEntityManagement(campaignName, { load: loadFactions, save: saveFactions, delete: deleteFaction }, { responseKey: 'factions', loadOnMount: false, logError: false });
 
   const {
     searchQuery, setSearchQuery, filteredItems: filteredFactions,
@@ -246,12 +254,14 @@ function Factions({ campaignName }) {
       missedListBroadcast.current = false;
       flushSync(handleCloseModal);
     } catch (err) {
-      // The 409 concurrent-edit conflict is already logged once at warn by
-      // the service layer (improve 2026-10-27-J); only genuine failures get
-      // a red console line here. The banner below owns user feedback.
-      if (!err.conflict) {
-        console.error('Failed to save faction:', err);
-      }
+      // Zero console lines here (one-line-per-failure canon, improve
+      // 2026-12-05 — save leg converged 2026-12-14, planner delete-lane
+      // console-convergence family, fixpass#95 follow-on): factionsService
+      // owns the ONE log per failed save ('Error saving Factions:' / 409
+      // warn), the funnel is silenced via logError:false, and the banner
+      // below owns user feedback — the funnel's plainSaveError swap rides
+      // OUTSIDE the logError gate, so the banner copy is untouched. Census:
+      // Factions.save-error-single-log.test.jsx.
       missedListBroadcast.current = true;
       showError(err.message || 'Failed to save factions', err.conflict === true);
     } finally {
@@ -275,8 +285,16 @@ function Factions({ campaignName }) {
             missedListBroadcast.current = false;
             if (editingFaction?.id === faction.id) handleCloseModal();
           })
-          .catch((error) => {
-            console.error('Failed to delete faction:', error);
+          .catch(() => {
+            // Zero console lines here (one-line-per-failure canon, improve
+            // 2026-12-05 — delete leg converged 2026-12-14, planner delete-
+            // lane console-convergence family, fixpass#75 follow-on):
+            // factionsService owns the ONE log per failed delete ('Error
+            // deleting Faction:'), the funnel is silenced via logError:false,
+            // and the honest failure face — editor stays open, row survives,
+            // Delete re-armed — is the user feedback (this catch never raised
+            // a banner). Census:
+            // Factions.delete-error-single-log.test.jsx.
           })
           .finally(() => setDeleting(false));
       },

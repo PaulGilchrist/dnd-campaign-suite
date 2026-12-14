@@ -201,7 +201,7 @@ describe('Factions', () => {
       expect(factionsState.saveFactionsList).not.toHaveBeenCalled();
     });
 
-    it('surfaces the server rejection message exactly once, keeps the modal open, and logs the error', async () => {
+    it('surfaces the server rejection message exactly once, keeps the modal open, and stays console-silent', async () => {
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const refusal = 'Server rejected the faction save';
       factionsState.saveFactionsList = vi.fn().mockRejectedValue(new Error(refusal));
@@ -212,7 +212,13 @@ describe('Factions', () => {
       await waitFor(() => expect(screen.getByText(refusal)).toBeInTheDocument());
       expect(screen.queryByText(DUPLICATE_ERROR)).not.toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'New Faction' })).toBeInTheDocument();
-      expect(consoleSpy).toHaveBeenCalledWith('Failed to save faction:', expect.any(Error));
+      // The component's save catch is console-silent (one-line-per-failure
+      // canon, improve 2026-12-05 — save leg converged 2026-12-14, fixpass#95
+      // follow-on): factionsService owns the one line in production and this
+      // rig mocks the funnel, so the chain is silent end-to-end here. The
+      // exactly-one-service-line census lives in
+      // Factions.save-error-single-log.test.jsx.
+      expect(consoleSpy).not.toHaveBeenCalled();
       consoleSpy.mockRestore();
     });
   });
@@ -253,7 +259,14 @@ describe('Factions', () => {
       nativeConfirm.mockRestore();
     });
 
-    it('logs and stays in the modal when the delete fails', async () => {
+    it('stays in the modal when the delete fails — component console-SILENT (the service owns the one line)', async () => {
+      // FLIPPED 2026-12-14 (planner delete-lane console-convergence family,
+      // fixpass#75 follow-on): the old pin cemented the component's duplicate
+      // "Failed to delete faction:" console.error — the defect itself.
+      // Post-fix the component catch is console-silent; factionsService owns
+      // the ONE line, pinned end-to-end over the REAL hook + service in
+      // Factions.delete-error-single-log.test.jsx. The hook is mocked in this
+      // rig, so a failed delete here must emit ZERO console lines.
       const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       factionsState.factions = [faction({ id: 'f1', name: 'ToDelete' })];
       factionsState.deleteFactionAction = vi.fn().mockRejectedValue(new Error('Delete failed'));
@@ -261,7 +274,9 @@ describe('Factions', () => {
       fireEvent.click(editButton('ToDelete'));
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
       fireEvent.click(dialogConfirm());
-      await waitFor(() => expect(consoleSpy).toHaveBeenCalledWith('Failed to delete faction:', expect.any(Error)));
+      // The rejection settles when the .finally leg re-arms Delete.
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled());
+      expect(consoleSpy).not.toHaveBeenCalled();
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Edit Faction' })).toBeInTheDocument();
       consoleSpy.mockRestore();

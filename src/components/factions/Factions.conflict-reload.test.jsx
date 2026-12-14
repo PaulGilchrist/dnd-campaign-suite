@@ -102,8 +102,14 @@ describe('Factions 409 banner — conflict copy, action gating, silence', () => 
     // swap for the plain strip; pinned in Factions.save-transport-error).
     await screen.findByText('Failed to save Factions');
     expect(screen.queryByRole('button', { name: 'Reload list' })).not.toBeInTheDocument();
-    // Genuine failures still log red at the component lane.
-    expect(errorSpy).toHaveBeenCalledWith('Failed to save faction:', saveError);
+    // The component's save catch is console-silent (one-line-per-failure
+    // canon, improve 2026-12-05 — save leg converged 2026-12-14, fixpass#95
+    // follow-on): its former "Failed to save faction:" line duplicated the
+    // service's "Error saving Factions:"; with the service mocked here and
+    // the funnel silenced via logError:false, the chain is silent
+    // end-to-end. The exactly-one-service-line census lives in
+    // Factions.save-error-single-log.test.jsx.
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 
   it('the button vanishes once a live duplicate-name banner takes over the copy', async () => {

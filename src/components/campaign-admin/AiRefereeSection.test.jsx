@@ -597,3 +597,59 @@ describe('AiRefereeSection — composer clears on success', () => {
         });
     });
 });
+
+// fixpass#96 follow-on family — the transport-rejection freeze face. The
+// census-confirmed stuck busy face: a REJECTED referee fetch (server down,
+// hiccup) skipped setAsking(false) — the console froze on "AI thinking…" with
+// submit disabled, permanently. askAiReferee now degrades the rejection to
+// the ok:false shape the server path produces (transport contract:
+// src/services/ai/aiClient.referee-rejection.test.js); this lane pins the
+// consumer face end-to-end: the notice surfaces, the button comes back, the
+// thought survives, and the same ask recovers on retry. (The readiness panel's
+// runRuling face — the second askAiReferee consumer — is pinned in
+// AiReadinessPanel.network-rejection.test.jsx.)
+describe('AiRefereeSection — network rejection (fixpass#96 follow-on family)', () => {
+    // The referee POST rejects on the FIRST call, then answers honestly —
+    // the retry leg proves recovery without a remount. Status settles like
+    // stubFetch's; everything else the section touches stays inert.
+    function stubRefereeRejectThen(retryBody) {
+        let refereeCalls = 0;
+        const fetchMock = vi.fn(async (url) => {
+            const u = String(url);
+            if (u.includes('/ai/status')) {
+                return res({ configured: true, mode: 'suggest', model: 'llama3.1:8b', reachable: { reachable: true, models: ['x'] } });
+            }
+            if (u.endsWith('/ai/referee')) {
+                refereeCalls += 1;
+                if (refereeCalls === 1) return Promise.reject(new TypeError('Failed to fetch'));
+                return res(retryBody);
+            }
+            return res({});
+        });
+        vi.stubGlobal('fetch', fetchMock);
+        return fetchMock;
+    }
+
+    it('a rejected ask surfaces the notice, releases "AI thinking…", and the retry proposes again', async () => {
+        synced.aiConfig = CONFIGURED;
+        const fetchMock = stubRefereeRejectThen({ ok: true, ruling: DICE });
+        render(<AiRefereeSection campaignName={CN} characters={characters} />);
+        await waitFor(() => expect(screen.getByText(/· suggest/)).toBeInTheDocument()); // settle status fetch
+
+        askAbout('I swing my sword at the goblin');
+
+        // Pre-fix: the rejection skipped setAsking(false) — the button froze
+        // on "AI thinking…" (disabled) and no notice ever surfaced.
+        await waitFor(() => expect(screen.getByText(/Not applied: Failed to fetch/)).toBeInTheDocument());
+        expect(askButton()).toBeEnabled(); // label back from "AI thinking…"
+        expect(composer()).toHaveValue('I swing my sword at the goblin'); // the failed ask keeps the thought
+        expect(refereePosts(fetchMock)).toHaveLength(1);
+
+        // The retry recovers — the proposal card lands, suggest applies nothing.
+        fireEvent.click(askButton());
+        await waitFor(() => expect(screen.getByText(/AI proposes: dice/)).toBeInTheDocument());
+        expect(refereePosts(fetchMock)).toHaveLength(2);
+        expect(rollExpression).not.toHaveBeenCalled();
+        expect(auditEntries()).toHaveLength(0);
+    });
+});

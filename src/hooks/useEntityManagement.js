@@ -1,6 +1,32 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { plainSaveError } from '../services/ui/saveErrorCopy.js';
 
+// Plain-English banner copy for failed planner DELETES (fixpass#75
+// observation promoted by #95, dispatch #101) — the delete-lane counterpart
+// of the save lane's codified 2026-12-05 transform (improve 2026-12-05 run
+// AR: services/ui/saveErrorCopy.js plainSaveError / SAVE_FAILED_COPY,
+// "a raw transport string must NEVER render as visible strip copy"). Kept
+// HERE and module-private on purpose: the planner rigs factory-mock this
+// hook module with `{ useEntityManagement }` only, so the hook's export
+// surface must not grow, and the save-copy module owns SAVE-side copy. The
+// detection predicate mirrors plainSaveError exactly — transport rejections
+// only (fetch TypeError "Failed to fetch"/"Load failed", or AbortError);
+// server 4xx/5xx Errors pass through VERBATIM on every leg (non-transport
+// byte-identity). No conflict escape hatch: the delete lane has no 409
+// concurrent-edit class (409 is save-only; the delete services throw plain
+// Errors), and a flagged error is never a TypeError/AbortError, so the
+// predicate already passes it through untouched.
+const DELETE_FAILED_COPY = 'Delete failed — nothing was deleted. Try again.';
+
+function plainDeleteError(error) {
+  const isTransportFailure =
+    error instanceof TypeError || error?.name === 'AbortError';
+  if (!isTransportFailure) return error;
+  const plain = new Error(DELETE_FAILED_COPY);
+  plain.cause = error;
+  return plain;
+}
+
 export function useEntityManagement(campaignName, { load: loadFn, save: saveFn, delete: deleteFn }, options = {}) {
   const {
     responseKey,
@@ -89,7 +115,17 @@ export function useEntityManagement(campaignName, { load: loadFn, save: saveFn, 
       await loadItems();
     } catch (error) {
       if (logError) console.error(`Failed to delete ${responseKey || 'item'}:`, error);
-      throw error;
+      // A raw transport string ("Failed to fetch") must never reach the
+      // visible delete banner — the planner lanes render err.message
+      // verbatim (Quests/Notes/Sessions delete catches surface it; the
+      // Factions/Settlements/NPCs catches never raise a banner). This is
+      // the delete leg's counterpart to the save funnel's codified
+      // 2026-12-05 transform above (improve 2026-12-05 run AR —
+      // plainSaveError): the original error was just logged, or — on the
+      // six logError:false planner panels — by their service layer. The
+      // swap rides OUTSIDE the logError gate, exactly as the save funnel's
+      // does, so every consumer's banner converges at this one point.
+      throw plainDeleteError(error);
     }
   }, [campaignName, deleteFn, loadItems, responseKey, logError]);
 

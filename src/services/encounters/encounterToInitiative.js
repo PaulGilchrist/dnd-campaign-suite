@@ -552,6 +552,18 @@ async function joinMonstersAttempt(selectedMonsters, characters, campaignName, j
         throw new Error('combatSummary board write rejected — the initiative board kept changing in another tab, the joined creatures were not added');
     }
     if (writeFailed(result)) {
+        // fixpass#94 follow-on 2026-12-14 (c5d784d1f single-layer canon): a
+        // plain HTTP rejection (non-409) had ZERO console loggers at any layer
+        // — storage.set logs only its network catch ([storage:error]), the 409
+        // branch above owns the conflict line, and the builder's catch is
+        // console-silent by the same canon. The service owns the one line HERE,
+        // gated to the rejection class: status 0 is the network shape storage's
+        // network catch already logged (never double-log), and the legacy
+        // `false` mock shape represents that same network failure. The throw
+        // below is untouched — handleJoinEncounter's toast is unchanged.
+        if (result && result.status !== 0) {
+            console.error(`[addMonstersToInitiative] join write failed — the server rejected the board write with HTTP ${result.status}`);
+        }
         throw new Error('combatSummary board write failed — the server never received the joined creatures');
     }
     // Board (and, server-side, its companion rows) accepted — publish the

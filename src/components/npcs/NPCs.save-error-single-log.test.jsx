@@ -1,15 +1,18 @@
 // @maintained-by-ai 2026-12-05
-// Single console line per failed NPC SAVE (improve 2026-12-05 run AV, mirrors
-// the notes/quests lanes 7e7e872ac/e27e96aaa): the whole chain — NPCs.jsx
-// catch → npcsService — logs EXACTLY ONE console line per genuine save
-// failure, at the service, with lane-honest "NPC" copy, and exactly one
-// console.warn with ZERO console.error lines for a handled 409 concurrent-edit
-// conflict. This rig wires the REAL hook + the REAL npcsService over a stubbed
-// fetch (unlike the service-mocked sibling rigs, which only pin their own
-// layer's silence) — the end-to-end console census lives here. The per-row PUT
-// lane calls the service directly, bypassing the saveItems funnel, so the
-// funnel adds no line. Row/modal mocks mirror NPCs.stale-list-recovery.test.jsx.
-import { render, screen, fireEvent } from '@testing-library/react';
+// Single console line per failed NPC SAVE or DELETE (improve 2026-12-05 run
+// AV, mirrors the notes/quests lanes 7e7e872ac/e27e96aaa; the delete leg
+// converged 2026-12-14, planner delete-lane console-convergence family): the
+// whole chain — NPCs.jsx catch → useEntityManagement funnel → npcsService —
+// logs EXACTLY ONE console line per genuine failure, at the service, with
+// lane-honest "NPC" copy, and exactly one console.warn with ZERO console.error
+// lines for a handled 409 concurrent-edit conflict. This rig wires the REAL
+// hook + the REAL npcsService over a stubbed fetch (unlike the service-mocked
+// sibling rigs, which only pin their own layer's silence) — the end-to-end
+// console census for BOTH lanes lives here. The per-row PUT lane calls the
+// service directly, bypassing the saveItems funnel; the DELETE leg rides the
+// funnel, silenced via logError:false. Row/modal mocks mirror
+// NPCs.stale-list-recovery.test.jsx.
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import NPCs from './NPCs.jsx';
 import { SAVE_FAILED_COPY } from '../../services/ui/saveErrorCopy.js';
@@ -37,9 +40,11 @@ vi.mock('./NPCListItem.jsx', () => ({
 }));
 
 // Modal mock mirrors the sibling rigs: exposes the seeded draft, the inline
-// error banner + Reload list contract, and Save wired to the real handler.
+// error banner + Reload list contract, Save wired to the real handler, and
+// the footer Delete button (the real modal's deleting-aware label + onDelete
+// leg — the delete census below drives it).
 vi.mock('./NPCFormModal.jsx', () => ({
-  default: ({ formData, setFormData, error, errorConflict, onReloadList, onClose, onSave }) => (
+  default: ({ formData, setFormData, error, errorConflict, onReloadList, onClose, onSave, onDelete, deleting }) => (
     <div data-testid="npc-form-modal">
       {error ? (
         <div className="npcs-form-error">
@@ -55,6 +60,7 @@ vi.mock('./NPCFormModal.jsx', () => ({
         onChange={(e) => setFormData((prev) => ({ ...prev, notes: e.target.value }))}
       />
       <button onClick={onSave}>Save</button>
+      <button onClick={onDelete}>{deleting ? 'Deleting…' : 'Delete'}</button>
       <button onClick={onClose}>Cancel</button>
     </div>
   ),
@@ -77,11 +83,14 @@ let errorSpy;
 let warnSpy;
 
 // Fetch rig keyed on method: GETs serve the list (and the inert bestiary
-// name-set leg), PUTs (the per-row save lane) are per-test.
-function stubFetch(putLeg) {
-  vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) =>
-    init?.method === 'PUT' ? putLeg() : Promise.resolve(listGet())
-  );
+// name-set leg), PUTs (the per-row save lane) and DELETEs (the delete leg)
+// are per-test.
+function stubFetch(putLeg, deleteLeg) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation((url, init) => {
+    if (init?.method === 'PUT') return putLeg();
+    if (init?.method === 'DELETE') return deleteLeg();
+    return Promise.resolve(listGet());
+  });
 }
 
 const renderNPCs = async () => {
@@ -159,5 +168,61 @@ describe('NPCs save-failure console census (one line per failure, lane-honest)',
       'Concurrent-edit conflict saving NPC:',
       CONFLICT_MESSAGE
     );
+  });
+});
+
+// The DELETE leg's census (planner delete-lane console-convergence family,
+// fixpass#75 follow-on, converged 2026-12-14): the component's former
+// "Failed to delete NPC:" console.error duplicated the service's "Error
+// deleting NPC:", and the LIVE useEntityManagement funnel added a third
+// "Failed to delete npcs:" line — one failed delete emitted THREE red lines.
+// Post-fix the funnel is silenced via logError:false and the service owns the
+// ONE line; this end-to-end rig is the tripwire — it FAILS if the component
+// or funnel line is ever re-added.
+describe('NPCs delete-failure console census (one line per failure, lane-honest)', () => {
+  beforeEach(() => {
+    errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('a genuine transport failure logs EXACTLY ONE console.error — service copy, no funnel/component duplicates', async () => {
+    stubFetch(
+      () => Promise.reject(new Error('PUT must not fire on the delete leg')),
+      () => Promise.reject(new TypeError('Failed to fetch'))
+    );
+    await renderNPCs();
+    // Mount-load legs are out of scope; judge the DELETE failure only.
+    errorSpy.mockClear();
+    warnSpy.mockClear();
+
+    fireEvent.click(screen.getByText('Edit'));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete NPC' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, Delete Permanently' }));
+
+    // Honest failure face: the confirm dialog closes, the editor stays open
+    // with its draft, the row survives, and Delete is re-armed (this lane's
+    // delete catch is console-only — no banner — the failure face IS the
+    // user feedback).
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByTestId('npc-form-modal')).toBeInTheDocument();
+    expect(screen.getByTestId('npc-notes-input')).toHaveValue('old notes');
+    expect(screen.getByText(/old notes/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+
+    // Exactly ONE red line, lane-honest NPC wording — the service site
+    // ('Error deleting NPC:') is the canon survivor (save lane, improve
+    // 2026-12-05 run AV); the funnel ("Failed to delete npcs:") and the
+    // component's former "Failed to delete NPC:" duplicate stay silent.
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).toHaveBeenCalledWith('Error deleting NPC:', expect.any(TypeError));
+    const allRed = errorSpy.mock.calls.map((args) => args.map(String).join(' ')).join('\n');
+    expect(allRed).not.toMatch(/Failed to delete NPC:/);
+    expect(allRed).not.toMatch(/Failed to delete npcs:/);
+    expect(warnSpy).not.toHaveBeenCalled();
   });
 });

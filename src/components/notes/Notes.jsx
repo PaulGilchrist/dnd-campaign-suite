@@ -487,7 +487,13 @@ function Notes({ campaignName, characters, isLocalhost }) {
           showError(null);
           handleCloseModal();
         } catch (error) {
-          console.error('Failed to delete note:', error);
+          // Zero console lines here (one-line-per-failure canon, improve
+          // 2026-12-05 — delete leg converged 2026-12-14, planner delete-lane
+          // console-convergence family, fixpass#75 follow-on): notesService
+          // owns the ONE log per failed delete ('Error deleting note:'), the
+          // funnel was already silenced via logError:false, and the banner
+          // below owns user feedback. Census:
+          // Notes.save-error-single-log.test.jsx.
           showError(error.message || 'Failed to delete note');
         } finally {
           setDeleting(false);

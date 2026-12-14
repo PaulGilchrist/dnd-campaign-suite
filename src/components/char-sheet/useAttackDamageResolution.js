@@ -130,16 +130,30 @@ function buildNormalizedAttack(autoDamage, isUnarmed, weaponAttack) {
 }
 
 // Compute Empowered Evocation modifier.
-// fix#121 mirror (spell lane damageCalculation.js:77 `empEvocIntMod !== 0`): the RAW
+// fix#121 mirror (spell lane damageCalculation.js:105 `empEvocIntMod !== 0`): the RAW
 // law (2024/classes.json:13502 / 5e/classes.json:13454 — "add your Intelligence modifier
 // to one damage roll of that spell") ADDS the SIGNED modifier; negatives subtract per
 // d20 convention. The old `empEvocIntMod > 0` gate floored negative INT to +0 here,
 // silently buffing weak-caster damage in this attack-resolution lane (INT 8 → +0, -1).
-// The selector getEmpoweredEvocationIntModifier (postCastRiderService.js:217-220)
+// The selector getEmpoweredEvocationIntModifier (postCastRiderService.js:251-254)
 // returns intAbility?.bonus verbatim — signed. Damage-floor law lives downstream and
 // untouched: diceRoller.js:121 sums signed modifier into the total, and applyDamage.js
 // :990-999 isUsableRawDamage (fix#143) refuses a negative TOTAL (RAW: damage >= 0) —
 // intermediate terms stay signed, only the applied total floors at refusal.
+// NO absent-passives guard here (deliberate — fixpass#91 follow-on census, 2026-12-14):
+// the #68 face (playerStats WITHOUT automation.passives → getEmpoweredEvocationFeatures
+// throws 'Expected array, got undefined', postCastRiderService.js:241-249) is UNREACHABLE
+// from this lane: every production caller of normalizeAutoDamage (CharActions.jsx:288,
+// CharReactions.jsx:488, CharSpecialActions.jsx:732, CharSpells.jsx:144) receives
+// playerStats from CharSheet.jsx:336's rulesFactory.getPlayerStats state, where the
+// shared trunk (rules.js:486, both rulesets) unconditionally rebuilds automation via
+// collectAutomationFromFeatures — which seeds `passives: []` on every return path
+// (automationCollector.js:106-118) — and the factory gate (rulesFactory.js:108-111,
+// pinned by rulesFactory.test.js T10) throws 'Expected passives to be an array' before
+// stats without the array can escape (CharSheet catches, :347-358, and renders the
+// degraded card — the four consumers never render for such a character). The
+// `playerStats ?` guard below covers the NULL face only. Same adjudication shape as
+// attackPostProcessing.js:455-459: guarantee proven upstream, a local guard is dead code.
 function resolveEmpoweredEvocationModifier(autoDamage, playerStats) {
   const hasEmpoweredEvoc = playerStats ? getEmpoweredEvocationFeatures(playerStats).length > 0 : false;
   const empEvocIntMod = (hasEmpoweredEvoc && playerStats) ? getEmpoweredEvocationIntModifier(playerStats) : 0;

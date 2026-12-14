@@ -56,7 +56,10 @@ function EncounterPrintPreview({ campaignName, encounter, monsters, playerLevels
     loadEncounter(campaignName, encounter.name)
       .then((row) => { if (alive) setFullRow(row); })
       .catch((err) => {
-        console.error('Failed to fetch the saved encounter for the printed sheet:', err);
+        // No console.error here (c5d784d1f single-layer canon, fixpass#94
+        // follow-on 2026-12-14): the service already logs the one
+        // `Error loading encounter:` line — this leaf owns only the inline
+        // copy (mirrors handleRename/handleDelete's catches below).
         if (alive) setLoadError(err.message || 'Failed to load the saved roster');
       });
     return () => { alive = false; };

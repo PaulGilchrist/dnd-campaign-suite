@@ -6,7 +6,7 @@
  * must stay untouched and unreached). The list survives the preview (the
  * sheet is a sibling overlay), and Escape answers only the preview. */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import EncounterModal from './EncounterModal.jsx';
 
 const saved = [
@@ -77,5 +77,43 @@ describe('EncounterModal — printed sheet lane', () => {
   it('rows stay action-disabled during a list refresh, Print included', () => {
     renderLoadModal({ loading: true });
     expect(screen.getByRole('button', { name: 'Print sheet for "goblin-ambush"' })).toBeDisabled();
+  });
+
+  // fixpass#94 follow-on 2026-12-14 (c5d784d1f single-layer canon): the roster
+  // fetch leg stacked TWO console layers pre-fix — the service's one
+  // `Error loading encounter:` line plus this component's
+  // 'Failed to fetch the saved encounter for the printed sheet:' stacker. The
+  // component shed its layer: the service (REAL here — encountersService is not
+  // mocked in this file) owns the one line and this leaf owns only the inline
+  // copy. Targeted-prefix census (the #94 act-noise lesson): the async
+  // rejection can share console.error with React's act() warning, so the shed
+  // layer is pinned by its exact prefix, not a blanket not.toHaveBeenCalled().
+  it('a roster fetch failure shows the inline copy — component console-silent, service owns the one line', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      global.fetch = vi.fn(() => Promise.reject(new Error('roster fetch exploded')));
+      // A summary-shaped row (no selectedMonsters) takes the fetch lane.
+      renderLoadModal({
+        campaignName: 'test-campaign',
+        encounters: [{ name: 'summary-row', effectiveXP: 100 }],
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Print sheet for "summary-row"' }));
+
+      // Inline user copy unchanged (err.message lane of the loadError state).
+      await waitFor(() => {
+        const portal = document.body.querySelector('.handout-preview-portal');
+        expect(portal?.textContent).toContain('roster fetch exploded — reopen the sheet to retry.');
+      });
+
+      // The service's one line fired…
+      expect(errSpy).toHaveBeenCalledWith('Error loading encounter:', expect.any(Error));
+      // …and this component's former stacker never does.
+      expect(errSpy).not.toHaveBeenCalledWith(
+        'Failed to fetch the saved encounter for the printed sheet:',
+        expect.any(Error)
+      );
+    } finally {
+      errSpy.mockRestore();
+    }
   });
 });

@@ -527,8 +527,16 @@ function getSizeStyle(size) {
 }
 
 function Settlements({ campaignName }) {
+  // logError: false — settlementsService logs every failed leg once itself
+  // with lane-honest copy ("Error loading settlements:" / "Error deleting
+  // settlement:"; the per-row save leg's "Error saving settlement:" / 409 warn
+  // rides the service directly), so the shared funnel stays silent here
+  // (planner delete-lane console-convergence family, fixpass#75 follow-on,
+  // 2026-12-14, mirrors the quests/notes lanes: a failed delete used to log
+  // THREE lines — service + funnel + component duplicate — the service now
+  // owns the one line). Census: Settlements.save-error-single-log.test.jsx.
   const { items: settlements, loading, loadItems, updateItems, deleteItem: deleteSettlementAction } =
-    useEntityManagement(campaignName, { load: loadSettlements, save: saveSettlement, delete: deleteSettlement }, { responseKey: 'settlements', loadOnMount: false });
+    useEntityManagement(campaignName, { load: loadSettlements, save: saveSettlement, delete: deleteSettlement }, { responseKey: 'settlements', loadOnMount: false, logError: false });
 
   const {
     searchQuery, setSearchQuery, filteredItems,
@@ -828,9 +836,10 @@ function Settlements({ campaignName }) {
       // quests/notes lanes e27e96aaa/7e7e872ac): settlementsService owns the
       // ONE log per failed save leg — console.error for genuine failures
       // ("Error saving settlement:"), console.warn for handled 409 conflicts
-      // (improve 2026-10-27-J). This lane calls the service directly (it
-      // bypasses the saveItems funnel), so no logError:false is needed. The
-      // banner below owns user feedback.
+      // (improve 2026-10-27-J). This save leg calls the service directly (it
+      // bypasses the saveItems funnel); the hook's logError:false (wired
+      // above) silences the funnel for the DELETE leg, where settlementsService
+      // owns the line. The banner below owns user feedback.
       // A rejected save means the server row moved on without us — the list
       // is stale; closing refreshes it (see handleCloseModal).
       missedListBroadcast.current = true;
@@ -860,8 +869,16 @@ function Settlements({ campaignName }) {
             missedListBroadcast.current = false;
             if (editingSettlement?.name === settlement.name) handleCloseModal();
           })
-          .catch((error) => {
-            console.error('Failed to delete settlement:', error);
+          .catch(() => {
+            // Zero console lines here (one-line-per-failure canon, improve
+            // 2026-12-05 run AV — delete leg converged 2026-12-14, planner
+            // delete-lane console-convergence family, fixpass#75 follow-on):
+            // settlementsService owns the ONE log per failed delete ('Error
+            // deleting settlement:'), the funnel is silenced via logError:false,
+            // and the honest failure face — editor state unchanged, row
+            // survives, Delete re-armed — is the user feedback (this catch
+            // never raised a banner). Census:
+            // Settlements.save-error-single-log.test.jsx.
           })
           .finally(() => setDeleting(false));
       },

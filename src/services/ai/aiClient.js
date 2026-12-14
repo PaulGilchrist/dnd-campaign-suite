@@ -19,31 +19,52 @@ export async function getAiStatus(campaignName) {
  * Ask the referee for a ruling. actorStats is the compact projection from
  * actorStats.js (backlog 2026-10-31: stat-blind dice rulings) — omitted from
  * the body when absent, so non-projection asks stay byte-identical.
+ * A NETWORK rejection (server down, hiccup) degrades to the SAME ok:false
+ * shape the server path produces — refineEntity/dressMapProposal/askAiNarrate
+ * are the in-file precedents — so BOTH consumers' error lanes (AiAskConsole's
+ * notice, AiReadinessPanel's fail chip) surface it and release their busy
+ * state instead of freezing (fixpass#96 follow-on family).
  * @returns {Promise<{ok:boolean, ruling?:object, code?:string, mode?:string}>}
  */
 export async function askAiReferee({ campaignName, action, characterName, actorStats = null }) {
-    const payload = { action, characterName }
-    if (actorStats) payload.actorStats = actorStats
-    const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/referee`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-    })
-    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
-    if (!res.ok) return { ok: false, code: res.status === 403 ? 'AI_OFF' : 'AI_ERROR', error: data.error }
-    return data
+    try {
+        const payload = { action, characterName }
+        if (actorStats) payload.actorStats = actorStats
+        const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/referee`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        })
+        const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
+        if (!res.ok) return { ok: false, code: res.status === 403 ? 'AI_OFF' : 'AI_ERROR', error: data.error }
+        return data
+    } catch (e) {
+        return { ok: false, code: 'AI_ERROR', error: String(e.message || e) }
+    }
 }
 
-/** §9.3 — ask the AI director to decide an NPC's turn (proposal only). */
+/**
+ * §9.3 — ask the AI director to decide an NPC's turn (proposal only).
+ * A NETWORK rejection (server down, hiccup) degrades to the SAME ok:false
+ * shape the server path produces — refineEntity is the in-file precedent —
+ * so AiDirectorPanel's ask releases askingRef + busy and surfaces the
+ * notice: pre-fix the throw skipped the release, askingRef latched TRUE and
+ * every future ask early-returned — the panel was permanently dead for the
+ * mount (fixpass#96 follow-on family, the census PRIORITY face).
+ */
 export async function askNpcDirector({ campaignName, creatureName }) {
-    const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/director`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ creatureName }),
-    })
-    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
-    if (!res.ok && !data.code) return { ok: false, code: res.status === 403 ? 'AI_OFF' : 'AI_ERROR', error: data.error }
-    return data
+    try {
+        const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/director`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ creatureName }),
+        })
+        const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
+        if (!res.ok && !data.code) return { ok: false, code: res.status === 403 ? 'AI_OFF' : 'AI_ERROR', error: data.error }
+        return data
+    } catch (e) {
+        return { ok: false, code: 'AI_ERROR', error: String(e.message || e) }
+    }
 }
 
 /**
@@ -110,16 +131,26 @@ export async function askWorldKeeper({ campaignName, kind, focus = null }) {
  * Admin model discovery — asks the LOCAL endpoint (via the server, which
  * attaches the server-local bearer key) for its model list. Returns
  * { ok, models?, error? } so the config row can surface failures honestly.
+ * A NETWORK rejection (server down, hiccup) degrades to the SAME
+ * { ok:false, error } shape the server path produces — refineEntity is the
+ * in-file precedent — so BOTH consumer faces surface: AiReadinessPanel's
+ * runEndpoint chip leaves "checking…" for an honest fail, and AiConfigRow's
+ * probe effect reaches its existing setModelError branch instead of going
+ * silent (fixpass#96 follow-on family).
  */
 export async function fetchAiModels({ endpoint, provider }) {
-    const res = await fetch('/api/ai/models', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ endpoint, provider }),
-    })
-    const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
-    if (!res.ok) return { ok: false, error: data.error || `HTTP ${res.status}` }
-    return { ok: true, models: data.models || [] }
+    try {
+        const res = await fetch('/api/ai/models', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ endpoint, provider }),
+        })
+        const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }))
+        if (!res.ok) return { ok: false, error: data.error || `HTTP ${res.status}` }
+        return { ok: true, models: data.models || [] }
+    } catch (e) {
+        return { ok: false, error: String(e.message || e) }
+    }
 }
 
 // --- AI Campaign Authoring designer (plan Phase 4) -------------------------
@@ -137,14 +168,27 @@ export async function loadDesignerConversation({ campaignName }) {
  * through the dedicated clear lane — snapshots and every other campaign file
  * stay untouched. Returns { ok, notes? } so the section can reset from the
  * server's own blank shape.
+ * A NETWORK rejection (server down, hiccup) degrades to the SAME
+ * { ok:false, error } shape the server path produces — fetchAiModels is the
+ * in-file precedent for the codeless shape (this route's 403 is GM-only, not
+ * AI-off, so its failures carry no code) — so AiDesignerSection's
+ * clearConversation reaches its existing setError strip. Pre-fix the bare
+ * fetch REJECTED and the confirm modal's onConfirm (:496) DISCARDED the
+ * promise: an unhandled rejection with no error surface (fixpass#97
+ * follow-on, the SEVENTH export's silent face — the consumer sets no busy
+ * state, so nothing froze; the lane just died silently on network failure).
  */
 export async function clearDesignerConversation({ campaignName }) {
-    const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/designer/clear-conversation`, {
-        method: 'POST',
-    })
-    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
-    if (!res.ok) return { ok: false, error: data.error }
-    return data
+    try {
+        const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/designer/clear-conversation`, {
+            method: 'POST',
+        })
+        const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
+        if (!res.ok) return { ok: false, error: data.error }
+        return data
+    } catch (e) {
+        return { ok: false, error: String(e.message || e) }
+    }
 }
 
 /**
@@ -166,36 +210,68 @@ export async function saveDesignerPendingPlan({ campaignName, scope, savedAt = n
     return data
 }
 
+// The three designer exports below share one degrade law (fixpass#96
+// follow-on family): a NETWORK rejection (server down, hiccup) resolves to
+// the SAME ok:false shape the server path produces — refineEntity is the
+// in-file precedent — so AiDesignerSection's send/proposePlan/generate
+// surface the error strip and release busy instead of freezing.
+
+/**
+ * One designer chat turn. Degrades network rejections per the lane law above.
+ * @returns {Promise<{ok:boolean, reply?:string, code?:string, error?:string}>}
+ */
 export async function designerChat({ campaignName, message }) {
-    const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/designer/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message }),
-    })
-    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
-    if (!res.ok && !data.code) return { ok: false, code: res.status === 403 ? 'AI_OFF' : 'AI_ERROR', error: data.error }
-    return data
+    try {
+        const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/designer/chat`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message }),
+        })
+        const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
+        if (!res.ok && !data.code) return { ok: false, code: res.status === 403 ? 'AI_OFF' : 'AI_ERROR', error: data.error }
+        return data
+    } catch (e) {
+        return { ok: false, code: 'AI_ERROR', error: String(e.message || e) }
+    }
 }
 
+/**
+ * Ask for a fresh build-plan proposal. Degrades network rejections per the
+ * lane law above.
+ * @returns {Promise<{ok:boolean, scope?:object, savedAt?:number, code?:string, error?:string}>}
+ */
 export async function designerPlan({ campaignName }) {
-    const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/designer/plan`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-    })
-    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
-    if (!res.ok && !data.code) return { ok: false, code: res.status === 403 ? 'AI_OFF' : 'AI_ERROR', error: data.error }
-    return data
+    try {
+        const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/designer/plan`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+        })
+        const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
+        if (!res.ok && !data.code) return { ok: false, code: res.status === 403 ? 'AI_OFF' : 'AI_ERROR', error: data.error }
+        return data
+    } catch (e) {
+        return { ok: false, code: 'AI_ERROR', error: String(e.message || e) }
+    }
 }
 
+/**
+ * Draft every planned entity from the pending scope. Degrades network
+ * rejections per the lane law above.
+ * @returns {Promise<{ok:boolean, created?:object, snapshot?:string, errors?:string[], code?:string, error?:string}>}
+ */
 export async function designerGenerate({ campaignName, scope }) {
-    const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/designer/generate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ scope }),
-    })
-    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
-    if (!res.ok && !data.code) return { ok: false, code: res.status === 403 ? 'AI_OFF' : 'AI_ERROR', error: data.error }
-    return data
+    try {
+        const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/designer/generate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ scope }),
+        })
+        const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
+        if (!res.ok && !data.code) return { ok: false, code: res.status === 403 ? 'AI_OFF' : 'AI_ERROR', error: data.error }
+        return data
+    } catch (e) {
+        return { ok: false, code: 'AI_ERROR', error: String(e.message || e) }
+    }
 }
 
 /**
@@ -229,15 +305,25 @@ export async function refineEntity({ campaignName, kind, entity, instruction }) 
  * op list + human-readable preview + pre-validated merged document. Nothing
  * is saved here; the caller PUTs `updated` through the normal map lane only
  * after the GM applies the preview.
+ * A NETWORK rejection (server down, hiccup) degrades to the SAME ok:false
+ * shape the server path produces — refineEntity/askAiNarrate are the
+ * in-file precedents — so the caller's error lane surfaces it and releases
+ * its busy state instead of hanging (fixpass#76 follow-on: the twin of the
+ * run2#3066 stuck "Thinking…" modal — AiDressButton.ask releases busy and
+ * renders the error strip the moment this resolves).
  * @returns {Promise<{ok:true, map, ops, preview, updated}|{ok:false, errors?|code?}>}
  */
 export async function dressMapProposal({ campaignName, mapName, instruction }) {
-    const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/dress/${encodeURIComponent(mapName)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ instruction }),
-    })
-    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
-    if (!res.ok && !data.code) return { ok: false, code: res.status === 403 ? 'AI_OFF' : 'AI_ERROR', error: data.error }
-    return data
+    try {
+        const res = await fetch(`/api/campaigns/${encodeURIComponent(campaignName)}/ai/dress/${encodeURIComponent(mapName)}`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ instruction }),
+        })
+        const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
+        if (!res.ok && !data.code) return { ok: false, code: res.status === 403 ? 'AI_OFF' : 'AI_ERROR', error: data.error }
+        return data
+    } catch (e) {
+        return { ok: false, code: 'AI_ERROR', error: String(e.message || e) }
+    }
 }

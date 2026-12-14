@@ -26,8 +26,15 @@ function useEncounterManagement(campaignName) {
     try {
       const response = await loadEncounters(campaignName);
       setEncounters(response.encounters || []);
-    } catch (error) {
-      console.error('Failed to load encounter list:', error);
+    } catch {
+      // Single-layer logging (c5d784d1f canon, fixpass#94 follow-on
+      // 2026-12-14): the service owns the one `Error loading encounters:`
+      // console.error — this wrapper shed its 'Failed to load encounter
+      // list:' stacker (fires on openLoadModal + post-save/delete/rename
+      // reloads). The catch itself STAYS by design: a failed list reload
+      // must never reject the caller (openLoadModal resolves with the
+      // current list; the post-write reloads keep their success semantics).
+      // Console-only convergence — control flow byte-identical.
     } finally {
       setLoading(false);
     }

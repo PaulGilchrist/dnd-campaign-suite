@@ -132,7 +132,7 @@ describe('useEncounterManagement', () => {
       expect(result.current.encounters).toEqual([]);
     });
 
-    it('on failure logs once, keeps the previous list, clears loading, and does not re-throw', async () => {
+    it('on failure stays silent (service owns the log), keeps the previous list, clears loading, and does not re-throw', async () => {
       const { result } = renderHook(() => useEncounterManagement('test-campaign'));
 
       // Land a real list first so "keeps previous state" is proven, not vacuous.
@@ -147,11 +147,13 @@ describe('useEncounterManagement', () => {
         await expect(result.current.loadEncounterList()).resolves.toBeUndefined();
       });
 
-      expect(consoleSpy).toHaveBeenCalledTimes(1);
-      expect(consoleSpy).toHaveBeenCalledWith(
-        'Failed to load encounter list:',
-        expect.any(Error)
-      );
+      // Single-layer logging (c5d784d1f fingerprint, fixpass#94 follow-on
+      // 2026-12-14): the service owns the one console.error
+      // (`Error loading encounters:` — pinned in encountersService.test.js);
+      // this wrapper shed its 'Failed to load encounter list:' stacker. The
+      // swallow STAYS: a failed reload never rejects the caller (the same
+      // fingerprint as the loadEncounterData leg below).
+      expect(consoleSpy).not.toHaveBeenCalled();
       expect(result.current.encounters).toEqual([{ name: 'goblin-ambush' }]);
       // finally-branch gate: no stuck-disabled rows after a failed reload.
       expect(result.current.loading).toBe(false);
