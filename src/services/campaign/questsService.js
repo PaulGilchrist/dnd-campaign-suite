@@ -88,28 +88,6 @@ export async function loadQuestBoard(campaignName) {
 }
 
 /**
- * Load a single quest by ID.
- * @param {string} campaignName
- * @param {string} questId
- * @returns {Promise<Object>}
- */
-export async function loadQuest(campaignName, questId) {
-  const url = `/api/campaigns/${encodeURIComponent(campaignName)}/quests/${encodeURIComponent(questId)}`;
-  try {
-    const response = await fetch(url);
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.error || 'Failed to load quest');
-    }
-    const data = await response.json();
-    return data.quest;
-  } catch (error) {
-    console.error('Error loading quest:', error);
-    throw error;
-  }
-}
-
-/**
  * Delete a quest by ID.
  * @param {string} campaignName
  * @param {string} questId

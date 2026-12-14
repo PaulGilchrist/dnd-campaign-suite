@@ -82,7 +82,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         optionDetails[s.name] = {
             name: s.name,
             level: s.level,
-            casting_time: s.casting_time || '1 action',
+            casting_time: s.casting_time,
             range: s.range || '',
             description: s.description || '',
             damage: s.damage || null,

@@ -65,9 +65,7 @@
  * loadQuests; draftActions.js/seededCampaign.js use the CRUD trio for the
  * draft-approval and seeding lanes; applyWorldProposal.js appends onto
  * loadQuests then saveQuests; QuestBoard.jsx + FirstSessionChecklist.jsx
- * consume loadQuestBoard read-only. `loadQuest` (singular) is a
- * ZERO-CALLER export repo-wide — unpinned per dead-export canon (notes'
- * loadNote precedent); flagged for source removal (no-legacy-compat policy).
+ * consume loadQuestBoard read-only.
  * SSE: routes/quests.js DOES pass jsonEntityCrud a `broadcast` option
  * (broadcastQuestsList → `quests-list-<campaign>` events) — that is a
  * consumer re-fetch concern pinned by Quests.sse-sync.test.jsx, not part of

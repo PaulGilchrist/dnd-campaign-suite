@@ -13,11 +13,6 @@
 //  - getHighestSubclassLevel → spellCalc.js (subclass spellcasting rows)
 //  - get*Features        → classFeatures.getClassFeatures FEATURE_GETTERS dispatch
 //                          → CharClassFeatures.jsx, trackedResources.js, automation
-//  - FLAG getDruidWildShapeUses / getDruidBeastFlySpeed → only reachable via
-//                        rulesFactory delegators that have NO production call
-//                        sites; minimal pins kept, dead-export cleanup
-//                        candidates. getDruidBeastKnownForms (constant 0) is
-//                        pinned via getDruidFeatures instead.
 //
 // All class rows below are verbatim public/data/classes.json (5e home path).
 
@@ -125,26 +120,6 @@ describe('classRules (5e)', () => {
     it('returns 0 when class or class_levels is missing', () => {
       expect(classRules.getDruidMaxWildShapeChallengeRating({ class: { name: 'Druid' }, level: 3 })).toBe(0);
       expect(classRules.getDruidMaxWildShapeChallengeRating({})).toBe(0);
-    });
-  });
-
-  describe('Druid helper exports (dead-export candidates)', () => {
-    // rulesFactory delegators for these have no production call sites
-    // (verified 2026-12-13); minimal pins kept until the exports are deleted
-    // at their turn. getDruidBeastKnownForms (constant 0) is pinned via
-    // getDruidFeatures below instead.
-    it('wild shape uses: 2 per day until the L20 Archdruid row makes it unlimited', () => {
-      const stats = (level) => ({ rules: '5e', level, class: { name: 'Druid', class_levels: diskLevels('Druid') } });
-      expect(classRules.getDruidWildShapeUses(stats(19))).toBe(2); // disk has no Archdruid row before L20
-      expect(classRules.getDruidWildShapeUses(stats(20))).toBe(Infinity); // disk L20 features: ["Archdruid"] (CLA-013)
-    });
-
-    it('beast fly speed reads the disk wild_shape_fly tri-state (swim never counts as fly)', () => {
-      const stats = (classLevels, level) => ({ class: { name: 'Druid', class_levels: classLevels }, level });
-      expect(classRules.getDruidBeastFlySpeed(stats(diskLevels('Druid'), 4))).toBe(false); // disk L4: swim=true, fly=false
-      expect(classRules.getDruidBeastFlySpeed(stats(diskLevels('Druid'), 8))).toBe(true);
-      expect(classRules.getDruidBeastFlySpeed(stats([], 4))).toBeUndefined(); // no row matches the level
-      expect(classRules.getDruidBeastFlySpeed({})).toBeUndefined(); // no class
     });
   });
 

@@ -3,7 +3,7 @@
 // byte gates) + the getPlayerStats hub (lane routing, defense merges, shape guards,
 // CLA-110 stamp) + export-surface drift-pin. LIVE surface = getPlayerStats (App.jsx,
 // CharSheet.jsx) and getRules (charSummaryCalc.js + the internal router). DORMANT
-// exports (getRulesType, the five class-rule delegators, getSenses) have ZERO
+// exports (getRulesType, the two class-rule delegators, getSenses) have ZERO
 // production callers (verified src-wide 2026-12-12): the surface pin in T1 keeps them
 // visible, their behavior rows were removed as dead-code noise — deletion from source
 // is a report-only decision; getSenses duplicates the live senseUtils leg owned by
@@ -138,7 +138,7 @@ describe('rulesFactory', () => {
     vi.clearAllMocks()
   })
 
-  it('T1 selector matrix: every rules-form routes to the exact lane modules, and the export surface is the pinned nine', () => {
+  it('T1 selector matrix: every rules-form routes to the exact lane modules, and the export surface is the pinned six', () => {
     // Byte-gate rows: strict === '2024' after || '5e'. Trailing-space/'x'/numeric
     // forms SILENTLY route 5e (pinned honestly, not fixed).
     const rows = [
@@ -158,12 +158,11 @@ describe('rulesFactory', () => {
     }
     // missing-field row === undefined row, via || default
     expect(rulesFactory.getRules({}).raceRules).toBe(rules5e)
-    // Export surface drift-pin: nine keys, exact set. Drop an export -> red here.
+    // Export surface drift-pin: six keys, exact set. Drop an export -> red here.
     // (The sole surviving watch over the dormant exports — see header.)
     expect(Object.keys(rulesFactory)).toEqual([
       'getRules', 'getRulesType',
-      'getDruidMaxWildShapeChallengeRating', 'getDruidWildShapeUses',
-      'getDruidBeastKnownForms', 'getDruidBeastFlySpeed', 'getRogueSneakAttack',
+      'getDruidMaxWildShapeChallengeRating', 'getRogueSneakAttack',
       'getSenses', 'getPlayerStats',
     ])
   })

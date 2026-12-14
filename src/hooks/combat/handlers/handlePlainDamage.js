@@ -267,8 +267,8 @@ async function resolveDeathStrike({ applyResult, context, combatSummary, target,
         const dsSaveResult = await waitForSaveResult(promptId);
         // The live save-result dispatch (SavePromptModal buildResultDispatchDetail
         // and the App.jsx redispatch) emits saveBonus — never a bare bonus.
-        // ONE read shape shared by the failure delta row, the popup updater,
-        // and the success-verdict row.
+        // ONE read shape shared by the failure delta row and the
+        // success-verdict row.
         const dsSaveBonus = dsSaveResult.saveBonus ?? dsSaveResult.bonus;
         if (dsSaveResult.dismissed) {
             // Neutral refusal row (save-dismissed family): no roll was
@@ -321,7 +321,6 @@ async function resolveDeathStrike({ applyResult, context, combatSummary, target,
                 ...prev,
                 deathStrikeDoubled: true,
                 deathStrikeSaveRoll: dsSaveResult.roll,
-                deathStrikeSaveBonus: dsSaveBonus,
                 deathStrikeSaveDc: dsSaveDc,
                 deathStrikeFinalDamage: dsApplyResult?.finalDamage,
             }));

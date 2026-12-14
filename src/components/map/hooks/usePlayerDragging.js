@@ -259,7 +259,7 @@ export default function usePlayerDragging({
         // #910: capture only once the drag has verifiably started (house pattern:
         // useRuler.js guards, validates, then captures; mirrors the #883 fix in
         // useItemDragging.js). Capturing before the ctm/player guards stranded the
-        // pointer on failed starts — up/leave bail on null dragging, so release never
+        // pointer on failed starts — up bails on null dragging, so release never
         // ran and the implicit capture swallowed every later click. dragging !== null
         // now strictly implies a capture attempt.
         // Synthetic/assistive pointer events (evaluate-dispatched PointerEvents, some
@@ -414,12 +414,5 @@ export default function usePlayerDragging({
         finalizePlayerMove({ dragging, player, targetX, targetY, campaignName, budget, mapData, setPopupHtml });
     }, [dragging, mapData, gridSize, setMapData, svgRef, campaignName, walls, placedItems, characters, showSnapToast, setPopupHtml]);
 
-    const handlePointerLeave = useCallback((e) => {
-        if (!dragging) return;
-        const svg = svgRef.current;
-        if (svg) svg.releasePointerCapture(e.pointerId);
-        setDragging(null);
-    }, [dragging, svgRef]);
-
-    return { dragging, snapToast, handlePointerDown, handlePointerMove, handlePointerUp, handlePointerLeave };
+    return { dragging, snapToast, handlePointerDown, handlePointerMove, handlePointerUp };
 }

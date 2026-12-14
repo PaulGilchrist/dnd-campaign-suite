@@ -90,7 +90,6 @@ function makeState(overrides = {}) {
 function resolveAttack({ hit, effectiveD20 }) {
     return processAttackAfterResult({
         hit,
-        isAutoMiss: false,
         targetName: ARCANIST,
         characterName: ATTACKER,
         campaignName: CAMPAIGN,

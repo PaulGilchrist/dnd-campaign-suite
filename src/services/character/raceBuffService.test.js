@@ -9,14 +9,6 @@ import races2024 from '../../../public/data/2024/races.json';
 //   (src/config/utils.js, src/hooks/wizard/useWizardAbilities.js,
 //   src/components/character-creation/WizardStepAbilities.jsx) all vi.mock it in
 //   their own tests, so nothing here is duplicated elsewhere.
-// - Dead export unpinned (#1916, re-verified 2026-11-27): applyRaceBuffsToPlayerData
-//   has zero production callers (grep across src/ finds none) — its tests were
-//   removed. If the export is ever wired back up, mergeDeduplicated dedup/append/
-//   create semantics are canonically tested in src/services/shared/buffApplier.test.js.
-// - Source dead-branch flag (#1916): raceBuffService.js L111-113 re-pushes a
-//   'Trance' trait, but L94 already pushed every trait unconditionally, so the
-//   some() guard can never fire. The traits test pins the observable outcome
-//   (exactly one Trance entry).
 // - Serial-comma regex fix (bug-list item, fixed): the addSkillProficiencies2024
 //   capture class now includes commas, so serial-comma lists ("Insight,
 //   Perception, or Survival skill") parse. The prose lane is additionally

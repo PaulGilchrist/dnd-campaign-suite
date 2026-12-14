@@ -114,7 +114,6 @@ function makeState() {
 function runAttack(attacker) {
     return processAttackAfterResult({
         hit: true,
-        isAutoMiss: false,
         targetName: TARGET,
         characterName: attacker,
         campaignName: CAMPAIGN,

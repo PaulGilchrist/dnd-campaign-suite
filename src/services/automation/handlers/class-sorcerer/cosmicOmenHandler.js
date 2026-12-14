@@ -100,7 +100,3 @@ export async function handle(action, playerStats, campaignName) {
         },
     };
 }
-
-export async function clearCosmicOmenEffect(playerName, campaignName) {
-    await setRuntimeValue(playerName, 'cosmicOmenEffect', null, campaignName);
-}

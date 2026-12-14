@@ -167,7 +167,9 @@ export async function handleTamedSurge(action, playerStats, campaignName, _mapNa
 
 export async function onSurgeSelected(featureName, playerStats, campaignName, selectedRoll, surgeEntry) {
     const playerName = playerStats.name;
-    const auto = featureName ? { type: 'wild_magic_surge' } : { type: 'wild_magic_surge' };
+    // Fixed stamp (fixpass#175): the vacuous featureName ternary collapsed —
+    // both branches were byte-identical { type: 'wild_magic_surge' } literals.
+    const auto = { type: 'wild_magic_surge' };
 
     const existingEffects = await getSurgeEffects(playerName, campaignName);
     const alreadyApplied = existingEffects.some(e => e.roll === selectedRoll && e.effect === surgeEntry.effect);

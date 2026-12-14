@@ -93,9 +93,6 @@ async function handleDamageDebuff({ action, campaignName, attackerName, bardicDi
     }
 
     const defenderName = lastEvent.targetName;
-    if (!defenderName) {
-        return infoPopup(action.name, `Could not determine who ${attackerName} damaged. Cannot apply ${action.name}.`, auto);
-    }
 
     const originalDamage = attackResult.totalDamage;
     const reducedDamage = Math.max(0, originalDamage - biDieRoll);
@@ -468,7 +465,7 @@ async function handleAttacksVsAlly({ action, auto, playerName, campaignName, _ma
     const lastAttackerName = attackResult.attackerName;
 
     const rangeFt = auto.range ? parseInt(auto.range.replace(/[^0-9]/g, '')) || 5 : 5;
-    if (_mapName && rangeFt != null) {
+    if (_mapName) {
         const positions = await resolveMapPositions(campaignName, playerName);
         if (positions?.attackerPos && positions?.targetPos) {
             const inRange = await isWithinRange(playerName, lastAttackerName, rangeFt);

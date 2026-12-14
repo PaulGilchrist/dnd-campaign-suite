@@ -117,9 +117,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     } else {
         target.currentHp = healAmount;
         const summary = cs;
-        if (summary) {
-            storage.set('combatSummary', summary, campaignName);
-        }
+        storage.set('combatSummary', summary, campaignName);
         // Monster revive crossing: the condition bucket is a separate channel
         // from the summary row, so it gets its own (only-when-something-shed)
         // bucket write — see applyHealing.js's monster leg.

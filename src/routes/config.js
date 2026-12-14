@@ -160,7 +160,6 @@ export const VIEWS = {
     type: 'boolean',
     component: 'CharacterCreationWizard',
     overlay: true,
-    needsActiveCharacter: false,
     description: 'New character creation wizard overlay'
   },
   EDIT_CHARACTER_WIZARD: {
@@ -169,7 +168,6 @@ export const VIEWS = {
     type: 'boolean',
     component: 'CharacterCreationWizard',
     overlay: true,
-    needsActiveCharacter: true,
     description: 'Character editing wizard overlay'
   }
 };

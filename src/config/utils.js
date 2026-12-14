@@ -41,32 +41,6 @@ const calculateTotalScore = (ability) => {
   return base + feat + bg + misc;
 };
 
-/**
- * Validate ability scores (async, loads rules from JSON)
- * @param {object} ability - Ability object
- * @param {number} index - Index of the ability
- * @param {string} ruleset - '5e' or '2024'
- * @param {number} level - Character level
- * @returns {Promise<object>} - Errors object
- */
-const resolveAbilityThresholds = (rules, level) => {
-  const maxTotalRule = level >= 20
-    ? { path: 'ability_score_max.level_20', fallback: 24 }
-    : { path: 'point_buy.max_total_score', fallback: 20 };
-  return {
-    minBase: get(rules, 'point_buy.min_base_score') ?? 8,
-    maxBase: get(rules, 'point_buy.max_base_score') ?? 15,
-    maxTotal: get(rules, maxTotalRule.path) ?? maxTotalRule.fallback,
-  };
-};
-
-const abilityScoreChecks = (ability, baseScore, totalScore, thresholds) => [
-  { key: 'baseScore', failed: baseScore < thresholds.minBase, message: `Base score must be at least ${thresholds.minBase}` },
-  { key: 'baseScore', failed: baseScore > thresholds.maxBase, message: `Base score cannot exceed ${thresholds.maxBase} (point buy max)` },
-  { key: 'totalScore', failed: totalScore > thresholds.maxTotal, message: `Total score (base + improvements + misc) cannot exceed ${thresholds.maxTotal}` },
-  { key: 'miscIncrease', failed: parseInt(ability.miscIncrease) < 0, message: 'Misc bonus must be 0 or above' },
-];
-
 const computeAbilityTotalCap = (rules, level, allFeats, selectedFeats, ruleset) => {
   let cap = get(rules, level >= 20 ? 'ability_score_max.level_20' : 'point_buy.max_total_score') ?? (level >= 20 ? 24 : 20);
   const selectedNames = (selectedFeats || []).map(f => (typeof f === 'string' ? f : f?.name));
@@ -114,22 +88,6 @@ export async function validateAbilityTotals(formData, { allFeats = [], racesData
       errors[`ability_${index}_totalScore`] = `${ability.name} total ${totalScore} exceeds the maximum of ${cap}`;
     }
   });
-  return errors;
-}
-
-export async function validateAbility(ability, index, ruleset = '5e', level = 1) {
-  const rules = await loadValidationRules(ruleset);
-  const errors = {};
-  const baseScore = getBaseScore(ability);
-  const totalScore = calculateTotalScore(ability);
-  const thresholds = resolveAbilityThresholds(rules, level);
-
-  for (const check of abilityScoreChecks(ability, baseScore, totalScore, thresholds)) {
-    if (check.failed) {
-      errors[check.key] = check.message;
-    }
-  }
-
   return errors;
 }
 

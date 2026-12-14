@@ -10,7 +10,7 @@ import { readCoverShot } from '../../services/combat/coverService.js';
 // computeEffectiveAc (hitResolution.js), mirroring how getShieldAcBonus /
 // getParryAcBonus ride the defender's activeBuffs channel.
 export function isBarkskinAcFloorActive(targetName, campaignName) {
-    if (!targetName || !campaignName) return false;
+    if (!targetName) return false;
     const activeBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName) || [];
     return Array.isArray(activeBuffs) && activeBuffs.some(b => b && b.effect === 'barkskin');
 }

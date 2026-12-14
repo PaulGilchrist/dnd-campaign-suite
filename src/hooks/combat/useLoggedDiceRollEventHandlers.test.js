@@ -42,18 +42,13 @@ vi.mock('../../services/ui/logService.js', () => ({ addEntry: vi.fn(() => Promis
 vi.mock('../../services/automation/handlers/buffs/circleOfPowerHandler.js', () => ({ isCircleOfPowerActive: vi.fn(() => false) }));
 vi.mock('../../services/combat/concentration/concentrationService.js', () => ({ cleanupConcentrationEffects: vi.fn() }));
 
-let _registry = {};
-let _pendingSavesRegistry = {};
-vi.mock('../../services/combat/auras/pendingPopupRegistry.js', () => ({
-    registerPendingPopupSetter: vi.fn((id, fn) => { _registry[id] = fn; }),
-    getPendingPopupSetter: vi.fn((id) => { const fn = _registry[id]; if (fn) { delete _registry[id]; return fn; } return null; }),
-}));
-vi.mock('../../services/combat/auras/pendingSaveRegistry.js', () => ({
-    registerPendingSavePrompt: vi.fn((id, data) => { _pendingSavesRegistry[id] = data; }),
-    getPendingSavePrompt: vi.fn((id) => { const prompt = _pendingSavesRegistry[id]; if (prompt) { delete _pendingSavesRegistry[id]; return prompt; } return null; }),
-}));
-
-import { registerPendingPopupSetter } from '../../services/combat/auras/pendingPopupRegistry.js';
+// Registry modules imported REAL (no vi.mock): pure module-singleton Maps with
+// consume-once get semantics — their own behavior is pinned in their dedicated
+// lanes (src/services/combat/auras/pendingPopupRegistry.test.js and
+// pendingSaveRegistry.test.js). This lane exercises the hook against the real
+// registries, not a behavioral duplicate of register/get/consume-once.
+import { registerPendingPopupSetter, getPendingPopupSetter } from '../../services/combat/auras/pendingPopupRegistry.js';
+import { registerPendingSavePrompt, getPendingSavePrompt } from '../../services/combat/auras/pendingSaveRegistry.js';
 import { addExpiration } from '../../services/rules/effects/expirations.js';
 import { getCombatSummary } from '../../services/encounters/combatData.js';
 import { getRuntimeValue, setRuntimeValue, deleteRuntimeKey } from '../runtime/useRuntimeState.js';
@@ -79,11 +74,21 @@ const deps = { characterName: 'TestWizard', campaignName: CAMPAIGN, logEntry: vi
 window.__pendingResultHandlersInstalled = false;
 setupEventListeners(deps);
 
+// Real registries are module-singleton Maps with NO reset export: seeded ids
+// are tracked here and drained via the real consume-once get API in beforeEach
+// (the replacement for the fake's `_registry = {}` reset). Every fire() consumes
+// its own seed; the drain covers anything an early-return path leaves behind
+// (e.g. a popup setter stranded by a pre-popup short-circuit).
+const seededPromptIds = [];
+
 beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(Date, 'now').mockReturnValue(FROZEN_NOW);
-    _registry = {};
-    _pendingSavesRegistry = {};
+    for (const id of seededPromptIds) {
+        getPendingSavePrompt(id);
+        getPendingPopupSetter(id);
+    }
+    seededPromptIds.length = 0;
     deps.charactersRef.current = [];
     deps.logEntry.mockClear();
     getCombatSummary.mockReturnValue(null);
@@ -96,14 +101,17 @@ beforeEach(() => {
 });
 
 // Authored Fireball-style prompt (8d6, DC 15 DEX, half on save) — the canonical
-// generic save row this lane dispatches. Seeded straight into the registry mock.
+// generic save row this lane dispatches. Seeded through the REAL
+// pendingSaveRegistry register API; the hook's getPendingSavePrompt consumes it
+// (the id is tracked for the beforeEach drain).
 function createSavePrompt(promptId, overrides = {}) {
     const prompt = {
         promptId, targetName: 'Goblin', rawDamage: 15, saveDc: 15, saveType: 'DEX', dcSuccess: 'half',
         damageType: 'fire', attackerName: 'TestWizard', name: 'Fireball', formula: '8d6',
         rolls: [3, 4, 5, 2, 3, 3], modifier: 0, campaignName: CAMPAIGN, setPopupHtml: vi.fn(), ...overrides,
     };
-    _pendingSavesRegistry[promptId] = prompt;
+    registerPendingSavePrompt(promptId, prompt);
+    seededPromptIds.push(promptId);
     return prompt;
 }
 

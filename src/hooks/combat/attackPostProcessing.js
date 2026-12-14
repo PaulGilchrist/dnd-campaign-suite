@@ -9,7 +9,7 @@ import { addEntry } from '../../services/ui/logService.js';
 import { getKnownManeuvers } from './battleMaster.js';
 import { writeTargetEffectsBucket } from '../../services/combat/conditions/targetEffectsBucket.js'
 
-export async function processAttackAfterResult({ hit, isAutoMiss: _isAutoMiss, targetName, characterName, campaignName, context, combatSummary, characters, logEntry, setPopupHtml, state }) {
+export async function processAttackAfterResult({ hit, targetName, characterName, campaignName, context, combatSummary, characters, logEntry, setPopupHtml, state }) {
     if (context?.rollType !== 'attack') return;
     const { effectiveD20, r1, r2, bonus, effectiveD20Roll, isCrit, targetAc, effectiveAc, homingStrikesUsed, homingStrikesBonus, homingStrikesAttempted, hit: finalHit, isAutoMiss: finalAutoMiss } = state;
 

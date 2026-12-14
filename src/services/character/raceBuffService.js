@@ -1,5 +1,3 @@
-import { mergeDeduplicated } from '../shared/buffApplier.js';
-
 /**
  * Race Buff Service
  * Computes race-granted stat buffs for both 5e and 2024 rulesets.
@@ -107,10 +105,6 @@ function applyTraitBuffs(trait, result, ruleset) {
   if (ruleset === '5e') {
     add5eTraitResistances(trait, result);
   }
-
-  if (trait.name === 'Trance' && !result.traits.some(t => t.name === 'Trance')) {
-    result.traits.push({ name: 'Trance', description: trait.description });
-  }
 }
 
 function applySubraceBuffs(subrace, result, ruleset) {
@@ -163,15 +157,6 @@ function applySubraceBuffs(subrace, result, ruleset) {
       }
     });
   }
-}
-
-/**
- * Apply race buffs to formData/playerStats
- * @param {object} playerData - Character data (mutated in place)
- * @param {object} buffs - Buff result from computeRaceBuffs
- */
-export function applyRaceBuffsToPlayerData(playerData, buffs) {
-  mergeDeduplicated(playerData, 'languages', buffs.languages);
 }
 
 function add5eTraitProficiencies(trait, result) {

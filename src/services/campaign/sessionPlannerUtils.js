@@ -191,31 +191,3 @@ export async function copyTextToClipboard(text) {
     return false;
   }
 }
-
-/**
- * Move a linked resource from one session to another (mutating copies).
- * Returns updated copies of both sessions; auto checklists are regenerated.
- */
-export function moveLinkBetweenSessions(sourceSession, targetSession, linkType, name) {
-  const source = {
-    ...sourceSession,
-    links: {
-      ...emptyLinks(),
-      ...(sourceSession.links || {}),
-      [linkType]: (sourceSession.links?.[linkType] || []).filter(n => n !== name),
-    },
-  };
-  source.checklist = mergeChecklist(source.checklist, source.links);
-
-  const targetLinks = {
-    ...emptyLinks(),
-    ...(targetSession.links || {}),
-  };
-  if (!(targetLinks[linkType] || []).includes(name)) {
-    targetLinks[linkType] = [...(targetLinks[linkType] || []), name];
-  }
-  const target = { ...targetSession, links: targetLinks };
-  target.checklist = mergeChecklist(target.checklist, target.links);
-
-  return { source, target };
-}

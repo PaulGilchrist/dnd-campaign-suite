@@ -103,7 +103,6 @@ function runAttack({ hit, isAutoMiss }) {
     const d20 = isAutoMiss ? null : (hit ? 13 : 2);
     return processAttackAfterResult({
         hit,
-        isAutoMiss,
         targetName: TARGET,
         characterName: ATTACKER,
         campaignName: CAMPAIGN,

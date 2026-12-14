@@ -319,24 +319,4 @@ describe('damageReductionHandler - normal damage reduction', () => {
       });
     }
   });
-
-  // ── hasShield non-string guard (required-shield consumer probe) ──
-
-  it('handles non-string items in equipped array gracefully', async () => {
-    damageRollback.findLastAttack.mockResolvedValue({
-      attackEvent: { targetName: 'TestHero' },
-      targetName: 'TestHero',
-      totalDamage: 10,
-      damageTypes: ['Slashing'],
-    });
-    const ps = makePlayerStats({
-      inventory: { equipped: [null, 42, 'Shield'] },
-      equipment: [{ name: 'Shield', armor_category: 'Shield' }],
-    });
-
-    const result = await handle(makeAction({ requiresShield: true, reductionExpression: '2d6' }), ps, campaignName, null);
-
-    expect(result.type).toBe('popup');
-    expect(result.payload.description).toContain('Reduce damage by');
-  });
 });

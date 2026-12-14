@@ -47,21 +47,6 @@ const rulesFactory = {
         return cr.getDruidMaxWildShapeChallengeRating(playerStats);
       },
 
-    getDruidWildShapeUses: (playerStats, playerSummary) => {
-        const { classRules: cr } = rulesFactory.getRules(playerSummary);
-        return cr.getDruidWildShapeUses(playerStats);
-      },
-
-    getDruidBeastKnownForms: (playerStats, playerSummary) => {
-        const { classRules: cr } = rulesFactory.getRules(playerSummary);
-        return cr.getDruidBeastKnownForms(playerStats);
-      },
-
-    getDruidBeastFlySpeed: (playerStats, playerSummary) => {
-        const { classRules: cr } = rulesFactory.getRules(playerSummary);
-        return cr.getDruidBeastFlySpeed(playerStats);
-      },
-
     getRogueSneakAttack: (playerStats, playerSummary) => {
         const { classRules: cr } = rulesFactory.getRules(playerSummary);
         return cr.getRogueSneakAttack(playerStats);

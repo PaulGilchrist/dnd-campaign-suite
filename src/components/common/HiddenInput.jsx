@@ -2,7 +2,7 @@
 import React from 'react'
 import './HiddenInput.css'
 
-function HiddenInput({ handleInputToggle, handleValueChange, showInput, value, displayValue = true, max }) {
+function HiddenInput({ handleInputToggle, handleValueChange, showInput, value, max }) {
     const inputRef = React.useRef(null);
     const [localValue, setLocalValue] = React.useState(value ?? '');
     const isEditingRef = React.useRef(false);
@@ -66,7 +66,7 @@ function HiddenInput({ handleInputToggle, handleValueChange, showInput, value, d
                          value={localValue}
                        />
                   ) : (
-                                    displayValue ? value : null
+                                    value
                                    )
               }
           </span>

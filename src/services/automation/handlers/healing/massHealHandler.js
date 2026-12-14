@@ -85,7 +85,6 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const totalPool = resolveTotalHealPool(action, slotLevel);
 
     const { totalBonus: bonusHeal, details: bonusDetails } = resolveHealingBonusesWithDetails(playerStats, { prof: playerStats.proficiency || 0, level: playerStats.level || 1, slotLevel, campaignName });
-    void (totalPool + (bonusHeal > 0 ? bonusHeal * maxTargets : 0));
 
     const eligible = await collectAlliesInRange(combatSummary, playerName, rangeFt);
 

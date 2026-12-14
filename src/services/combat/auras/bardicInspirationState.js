@@ -1,6 +1,6 @@
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
 
-export function hasBardicInspiration(name, campaignName) {
+function hasBardicInspiration(name, campaignName) {
     const die = getRuntimeValue(name, 'bardicInspirationDie', campaignName);
     return !!die;
 }
@@ -49,8 +49,4 @@ export function getBardicInspirationDieSizeFromClass(playerStats) {
     const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
     const die = classLevel?.bardic_die || classLevel?.class_specific?.bardic_inspiration_die || 0;
     return die || null;
-}
-
-export function getBardicInspirationGrantedBy(name, campaignName) {
-    return getRuntimeValue(name, 'bardicInspirationGrantedBy', campaignName) || 'unknown';
 }

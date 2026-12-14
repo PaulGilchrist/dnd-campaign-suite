@@ -208,7 +208,6 @@ describe('Death Strike save face (plain damage lane)', () => {
         expect(popupUpdater[0]({})).toMatchObject({
             deathStrikeDoubled: true,
             deathStrikeSaveRoll: 5,
-            deathStrikeSaveBonus: 3,
             deathStrikeSaveDc: 15,
             deathStrikeFinalDamage: 10,
         });

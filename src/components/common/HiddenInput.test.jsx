@@ -26,13 +26,6 @@ describe('HiddenInput', () => {
       expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
     });
 
-    it('renders no value text when displayValue is false', () => {
-      setup({ showInput: false, value: 7, displayValue: false });
-
-      expect(screen.queryByText('7')).not.toBeInTheDocument();
-      expect(screen.queryByRole('spinbutton')).not.toBeInTheDocument();
-    });
-
     it('updates the displayed text when the value prop changes externally', () => {
       const { rerender } = setup({ showInput: false, value: 5 });
 

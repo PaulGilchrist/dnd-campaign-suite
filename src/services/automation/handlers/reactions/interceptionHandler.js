@@ -124,7 +124,6 @@ async function stampInterceptionRound({ playerName, currentRound, combatSummary,
 
 async function checkInterceptionRange({ auto, playerName, attackerName, featureName, _mapName, campaignName }) {
     const rangeFt = auto.range ? parseInt(auto.range.replace(/[^0-9]/g, '')) || 5 : 5;
-    if (rangeFt == null) return null;
     const positions = _mapName ? await resolveMapPositions(campaignName, playerName) : null;
     if (!(positions?.attackerPos && positions?.targetPos)) return null;
     const inRange = await isWithinRange(playerName, attackerName, rangeFt);

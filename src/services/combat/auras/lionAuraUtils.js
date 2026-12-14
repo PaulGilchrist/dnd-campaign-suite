@@ -86,15 +86,12 @@ export async function getLionDisadvantageAgainst({ attackerName, targetName, cam
         if (!attackerIsEnemyOfBearer(player.name, attackerName, partyNames)) continue;
         // Power of the Wilds (Lion) RAW: enemies have Disadvantage "on attack
         // rolls against targets other than you" — an attack aimed AT the bearer
-        // itself is exempt. Same per-bearer skip shape as the attacker check
-        // above and the taunting_step gate (conditionEffects.js:869); a null
-        // targetName stays lenient (bearers always carry a name — drop-seam
-        // law fix#39 refuses nameless players). The clause's second axis
-        // ("or another Barbarian who has this option active") is handled by
-        // the target-holder exemption before the loop — the deferral NOTE that
-        // used to sit here is now implemented (bug-lion-aura-second-barbarian-
-        // exemption-missing).
-        if (player.name === targetName) continue;
+        // itself is exempt; a null targetName stays lenient (bearers always
+        // carry a name — drop-seam law fix#39 refuses nameless players). The
+        // clause's second axis ("or another Barbarian who has this option
+        // active") is handled by the target-holder exemption before the loop —
+        // the deferral NOTE that used to sit here is now implemented
+        // (bug-lion-aura-second-barbarian-exemption-missing).
         const lionBuff = lionBuffFor(player, campaignName);
         if (!lionBuff) continue;
 

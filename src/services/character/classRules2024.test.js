@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-11-27 — audit+trim: full-shape pins on proficiencies/Wizard/Warlock, plateau cases cut, getClass major tests merged, getEnergy (dead export) minimal-pinned; header cites re-verified against source bytes
+// @maintained-by-ai 2026-11-27 — audit+trim: full-shape pins on proficiencies/Wizard/Warlock, plateau cases cut, getClass major tests merged; header cites re-verified against source bytes
 import { describe, it, expect, vi } from 'vitest';
 import classRules from './classRules2024.js';
 import classes2024 from '../../../public/data/2024/classes.json';
@@ -23,12 +23,6 @@ import classes2024 from '../../../public/data/2024/classes.json';
 //  - getClass            → rulesFactory.getPlayerStats (rules-core injects the
 //                         2024 module; cr.getClass call site is ruleset-agnostic)
 //  - getFeatures         → rules/rules-actions.js:55 (via injected classRules)
-//  - getHighestMajorLevel→ rules/core/spellCalc2024.js:532 (subclass
-//                         spellcasting). NOTE: that consumer reads
-//                         `getHighestMajorLevel(playerStats)?.spellcasting` —
-//                         always undefined on this module's number return
-//                         (cross-file SOURCE BUG, reported, not fixed here).
-//                         This lane pins the return contract: a plain number.
 //  - getMartialArtsDie   → rules/core/attackCalc2024.js:663 (Flurry of Blows dice)
 //  - getUnarmoredMovementIncrease → charSummaryCalc.js:75 (sheet)
 //  - get*Features (x10)  → classFeatures.js getClassFeatures FEATURE_GETTERS
@@ -36,10 +30,6 @@ import classes2024 from '../../../public/data/2024/classes.json';
 //                         automation
 //  - getRogueSneakAttack / getDruid* delegators → rulesFactory wrappers (live;
 //                         consumers incl. encounter/MonsterCardModal.jsx)
-//  - getEnergy         → DEAD EXPORT (verified 2026-11-27: zero non-test call
-//                         sites anywhere in src/). Deletion recommended; kept
-//                         minimally pinned (one disk-shape census + the three
-//                         null branches) until removed.
 //
 // Anti-pattern audit results (canned-vs-disk, 5e-lane block standard):
 //  - FIXED canned rows: every { level: N, <field>: X } synthetic progression row
@@ -68,9 +58,8 @@ import classes2024 from '../../../public/data/2024/classes.json';
 //    at exactly L11/13/15/17, matching the >10 / >=11/13/15/17 formula).
 //  - Quirks pinned: getRogueSneakAttack/getEldritchInvocations/getCleric-
 //    PaladinSorcererBardFeatures use positional [level-1] indexing (not
-//    find-by-level); getEnergy required_major check reads only
-//    class.major.name (raw subclass shape → null); getClass drops the runtime
-//    subclass customProp on the resolved major (disk clone wins).
+//    find-by-level); getClass drops the runtime subclass customProp on the
+//    resolved major (disk clone wins).
 //
 // Ladder-trim policy (2026-11-27 audit): it.each levels are kept only where the
 // level is discriminating (a bump boundary, a both-sides pair, a plateau cap
@@ -375,74 +364,6 @@ describe('classRules2024 (2024)', () => {
 
     it('throws TypeError when playerStats has no class property', () => {
       expect(() => classRules.getFeatures({ level: 1 })).toThrow(TypeError);
-    });
-  });
-
-  describe('getHighestMajorLevel', () => {
-    // disk Circle of the Moon feature levels: [3, 3, 6, 10, 14].
-    // Return contract is a PLAIN NUMBER (consumer spellCalc2024.js:532 wrongly
-    // reads ?.spellcasting off it — cross-file source bug, reported).
-    const moonStats = (level, key = 'major') => ({
-      class: { name: 'Druid', [key]: diskClass('Druid').majors.find((m) => m.name === 'Circle of the Moon') },
-      level,
-    });
-
-    it.each([
-      [2, 0],    // below first major feature
-      [5, 3],
-      [10, 10],
-      [13, 10], // gap level: 14-row not yet reached (pins <= semantics)
-      [14, 14],
-    ])('returns highest disk major feature level <= %i (%i)', (level, expected) => {
-      expect(classRules.getHighestMajorLevel(moonStats(level))).toBe(expected);
-    });
-
-    it('ignores the raw subclass shape — resolved major only (no persisted-subclass fallback)', () => {
-      expect(classRules.getHighestMajorLevel(moonStats(6, 'subclass'))).toBe(0);
-    });
-
-    it('returns 0 when major is missing or empty', () => {
-      expect(classRules.getHighestMajorLevel({ class: { name: 'Druid' }, level: 10 })).toBe(0);
-      expect(classRules.getHighestMajorLevel({ class: { major: null }, level: 10 })).toBe(0);
-      expect(classRules.getHighestMajorLevel({ class: { major: { features: [] } }, level: 10 })).toBe(0);
-    });
-
-    it('throws TypeError when class is missing', () => {
-      expect(() => classRules.getHighestMajorLevel({ level: 10 })).toThrow(TypeError);
-    });
-  });
-
-  describe('getEnergy', () => {
-    // DEAD EXPORT (zero non-test callers, verified 2026-11-27) — minimal pin:
-    // one disk-shape census (die bump L9→L11→L20 incl. the L11 num-stays-8
-    // quirk) + each null branch. Delete pin with the export.
-    const psiStats = (level) => ({
-      class: { name: 'Fighter', class_levels: diskLevels('Fighter'), major: { name: 'Psi Warrior' } },
-      level,
-    });
-
-    it('returns disk Fighter energy rows verbatim (full shape): L9 die bump, L11 type-only bump (num stays 8), L20 d12s', () => {
-      expect(classRules.getEnergy(psiStats(9))).toEqual({ required_major: 'Psi Warrior', energy_die_type: 8, energy_die_num: 8 });
-      expect(classRules.getEnergy(psiStats(11))).toEqual({ required_major: 'Psi Warrior', energy_die_type: 10, energy_die_num: 8 });
-      expect(classRules.getEnergy(psiStats(20))).toEqual({ required_major: 'Psi Warrior', energy_die_type: 12, energy_die_num: 12 });
-    });
-
-    it('returns null when required_major does not match the player major', () => {
-      const playerStats = { ...psiStats(3), class: { name: 'Fighter', class_levels: diskLevels('Fighter'), major: { name: 'Champion' } } };
-      expect(classRules.getEnergy(playerStats)).toBeNull();
-    });
-
-    it('returns null when required_major is set but major is absent (quirk: legacy subclass shape is not consulted)', () => {
-      const noMajor = { class: { name: 'Fighter', class_levels: diskLevels('Fighter') }, level: 3 };
-      expect(classRules.getEnergy(noMajor)).toBeNull();
-      const subclassShape = { class: { name: 'Fighter', class_levels: diskLevels('Fighter'), subclass: { name: 'Psi Warrior' } }, level: 3 };
-      expect(classRules.getEnergy(subclassShape)).toBeNull();
-    });
-
-    it('returns null for disk rows with no energy field (Fighter L1) and missing class_levels', () => {
-      const playerStats = { class: { name: 'Fighter', class_levels: diskLevels('Fighter'), major: { name: 'Psi Warrior' } }, level: 1 };
-      expect(classRules.getEnergy(playerStats)).toBeNull();
-      expect(classRules.getEnergy({ class: { major: { name: 'Psi Warrior' } }, level: 5 })).toBeNull();
     });
   });
 

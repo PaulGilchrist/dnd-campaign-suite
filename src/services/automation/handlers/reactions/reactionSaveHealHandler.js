@@ -202,7 +202,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                         roll: dsResult.roll,
                         isNatural20: dsResult.isNat20,
                         isNatural1: dsResult.isNat1,
-                        success: dsResult.success || dsResult.result === 'nat20' || dsResult.result === 'stable',
+                        // #1400 sibling idiom (relentlessRageService): the log matches the
+                        // slot machine's boolean decision — the dispatcher always sets boolean
+                        // success, so the former result==='nat20'/'stable' fallback was dead.
+                        success: dsResult.success === true,
                     }).catch((e) => { console.error("[reactionSaveHeal] Error:", e); });
                 };
 

@@ -218,7 +218,7 @@ export function HealingEntry({ entry }) {
           <i className={`fas ${isResurrection ? 'fa-dove' : 'fa-heart'}`}></i>
         </span>
         <span className="log-character">{entry.targetName}</span>
-        <span className="log-name">{isResurrection ? 'Brought Back to Life' : `Healed (${entry.sourceName || entry.healingName})`}</span>
+        <span className="log-name">{isResurrection ? 'Brought Back to Life' : `Healed (${entry.sourceName})`}</span>
         {isResurrection && <span className="log-resurrection-badge">Resurrection</span>}
         <span className="log-time">{formatTimestamp(entry.timestamp)}</span>
       </div>

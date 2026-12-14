@@ -61,22 +61,6 @@ const classRules = {
             }
             return maxWildShapeChallengeRating
          },
-     getDruidWildShapeUses: (playerStats) => {
-        // 5e Rules: 2 uses per day; lv20 Archdruid is unlimited (CLA-013)
-        return hasUnlimitedWildShape(playerStats) ? Infinity : 2;
-    },
-     getDruidBeastKnownForms: () => {
-        // 5e Rules: No limit on known forms (returns null or 0)
-        return 0;
-    },
-                getDruidBeastFlySpeed: (playerStats) => {
-          // 5e Rules: Use class_specific.wild_shape_fly
-          const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
-         const wildShapeFly = classLevel?.class_specific?.wild_shape_fly;
-         if (wildShapeFly === true) return true;
-         if (wildShapeFly === false) return false;
-         return undefined;
-        },
         getFeatures: (playerStats) => {
                // Dependencies: Class
             const classLevels = playerStats.class.class_levels.filter(classLevel => classLevel.level <= playerStats.level);

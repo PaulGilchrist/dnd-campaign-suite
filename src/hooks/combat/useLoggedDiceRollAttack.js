@@ -611,7 +611,7 @@ export function createLogAndShow(deps) {
         }
 
         // Process attack post-results (lastAttack storage, graze, potent cantrip, vex clearing)
-        await processAttackAfterResult({ hit: ctx.hit, isAutoMiss: ctx.isAutoMiss, targetName, characterName, campaignName, context: ctx, combatSummary, characters, logEntry, setPopupHtml, state: ctx });
+        await processAttackAfterResult({ hit: ctx.hit, targetName, characterName, campaignName, context: ctx, combatSummary, characters, logEntry, setPopupHtml, state: ctx });
 
         // Potent cantrip half-damage on miss
         await processPotentCantrip({ hit: ctx.hit, isAutoMiss: ctx.isAutoMiss, targetName, characterName, campaignName, context: ctx, characters, logEntry, setPopupHtml });

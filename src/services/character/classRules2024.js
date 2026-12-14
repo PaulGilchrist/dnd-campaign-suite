@@ -187,36 +187,6 @@ const classRules = {
 
              return features;
               },
-    getHighestMajorLevel: (playerStats) => {
-        let highestLevel = 0;
-
-        const major = playerStats.class.major; // resolved object — feature levels live ONLY here
-        if (major) {
-               // 2024 majors have features directly with level property, not class_levels
-             const majorFeatures = major.features || [];
-             for (const feature of majorFeatures) {
-                 if (feature.level <= playerStats.level && feature.level > highestLevel) {
-                     highestLevel = feature.level;
-                    }
-                }
-            }
-
-        return highestLevel;
-       },
-    getEnergy: (playerStats) => {
-           // 2024 Rules: Get energy properties for Psi Warrior and other classes with energy dice
-        const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-        if (!classLevel || !classLevel.energy) {
-            return null;
-           }
-
-           // Check if energy requires a specific major
-        if (classLevel.energy.required_major && classLevel.energy.required_major !== playerStats.class.major?.name) {
-            return null;
-           }
-
-        return classLevel.energy;
-       },
     getSecondWind: (playerStats) => {
             // 2024 Rules: Get second wind uses for Fighter
         const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);

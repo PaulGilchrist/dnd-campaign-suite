@@ -5,12 +5,11 @@
 //   up    → commit position write exact payload once + steadyAim stamp exactly once (#786)
 //           + onTokenMoveLanded exact args once (defender-detection internals owned by
 //           opportunityTrigger.test.js; items-lane parity #905) + capture release
-//   leave → cancel: release + clear, zero commit writes
 // #905/#910 capture discipline (FIXED this lane, mirrors the #883 fix in useItemDragging.js):
 // down validates through every guard then captures as its LAST statement before state —
 // pinned behaviorally on the down guard rows (failed arms capture NOTHING); up releases
 // BEFORE its own guards — pinned on the guard rows + the 'pointer capture discipline
-// (#910)' block (release-first under a tripped ctm guard, late leave never double-releases).
+// (#910)' block (release-first under a tripped ctm guard).
 // Do NOT duplicate here: useItemDragging.test.js — placedItems lane (commit contract #905);
 // useMapDrops.test.js — external drop-target lane; Map*.test.jsx — consume this hook fully mocked;
 // movementBudget.test.js / chargeEconomy.test.js — budget clamp math (every drop here runs with
@@ -226,13 +225,10 @@ describe('usePlayerDragging', () => {
       expect(setMapData).not.toHaveBeenCalled();
       const captured = svg ? svg.setPointerCapture.mock.calls.length > 0 : false;
       expect(captured).toBe(false);
-      // Terminals stay silent: up/leave bail on null dragging — safe only because
+      // Terminal stays silent: up bails on null dragging — safe only because
       // the failed down never captured.
       act(() => {
         result.current.handlePointerUp(mockEvent());
-      });
-      act(() => {
-        result.current.handlePointerLeave({ pointerId: 1 });
       });
       const releases = svg ? svg.releasePointerCapture.mock.calls.length : 0;
       expect(releases).toBe(0);
@@ -455,10 +451,9 @@ describe('usePlayerDragging', () => {
   // ever captures (capture is the down lane's last act — house pattern: useRuler.js,
   // mirrors the #883 fix in useItemDragging.js), so dragging !== null strictly
   // implies captured. This block pins the up half: a release-first up lets go of
-  // the held capture even when its own guards trip, and a late leave after that
-  // up never double-releases (state already cleared).
+  // the held capture even when its own guards trip.
   describe('pointer capture discipline (#910)', () => {
-    it('guarded up (capture held, ctm lost mid-drag) still releases exactly once, then leave stays silent', () => {
+    it('guarded up (capture held, ctm lost mid-drag) still releases exactly once', () => {
       const helpers = press();
       expect(svgRef.current.setPointerCapture).toHaveBeenCalledTimes(1);
       expect(svgRef.current.releasePointerCapture).not.toHaveBeenCalled();
@@ -471,11 +466,6 @@ describe('usePlayerDragging', () => {
       expect(upSvg.releasePointerCapture).toHaveBeenCalledTimes(1); // release precedes the bail
       expect(upSvg.releasePointerCapture).toHaveBeenCalledWith(1);
       expect(setMapData.mock.calls.filter(([fn]) => typeof fn === 'function').length).toBe(0);
-      // Late leave after up must not double-release (state already cleared).
-      act(() => {
-        helpers.result.current.handlePointerLeave({ pointerId: 1 });
-      });
-      expect(upSvg.releasePointerCapture).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -607,28 +597,6 @@ describe('usePlayerDragging', () => {
       expect(cellOf(mapDataHolder.current, 'p1')).toEqual({ gridX: 5, gridY: 5 });
       expect(setRuntimeValueSpy).not.toHaveBeenCalled(); // pinned in place ⇒ no move stamp
       expect(mocks.onTokenMoveLanded).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('handlePointerLeave', () => {
-    it.each([
-      ['during a drag', true],
-      ['without a drag', false],
-    ])('cancels cleanly with zero commit writes when leave fires %s', (_, startDrag) => {
-      if (!startDrag) svgRef.current = svgAt(60, 80);
-      const helpers = startDrag ? press() : getHook();
-      if (startDrag) moveTo(helpers, 150, 150);
-      act(() => {
-        helpers.result.current.handlePointerLeave({ pointerId: 1 });
-      });
-      expect(helpers.result.current.dragging).toBeNull();
-      expect(setRuntimeValueSpy).not.toHaveBeenCalled();
-      expect(mocks.onTokenMoveLanded).not.toHaveBeenCalled();
-      if (startDrag) {
-        expect(svgRef.current.releasePointerCapture).toHaveBeenCalledWith(1);
-      } else {
-        expect(svgRef.current.releasePointerCapture).not.toHaveBeenCalled();
-      }
     });
   });
 });

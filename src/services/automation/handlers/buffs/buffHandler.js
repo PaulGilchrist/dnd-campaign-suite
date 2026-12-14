@@ -353,10 +353,7 @@ function buildBuffTogglePopup({ action, auto, playerStats, targetName, wasActive
     // fabricated display for the 6 durationless temp_buff rows (Shadow Step
     // family) whose builder duration is now the ABSENT '' idiom. Absent
     // renders NO duration segment (usesDisplay conditional twin).
-    let durationDisplay = auto.duration || '';
-    if (auto.effect === 'shape_shift' && durationDisplay === 'half_druid_level_hours') {
-        durationDisplay = `${Math.floor((playerStats.level || 0) / 2)} hours`;
-    }
+    const durationDisplay = auto.duration || '';
     const usesDisplay = usesKey != null && !wasActive
         ? ` (${usesAfterActivation} use${usesAfterActivation !== 1 ? 's' : ''} remaining)`
         : '';

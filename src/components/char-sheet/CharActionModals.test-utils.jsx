@@ -15,9 +15,6 @@ export function createBaseProps(overrides) {
     characters: [],
     modalState,
     setModalState: vi.fn((fn) => {
-      if (typeof fn === 'function') {
-        return fn(modalState);
-      }
       Object.assign(modalState, fn);
     }),
     handleMasteryClose: vi.fn(),
