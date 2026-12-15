@@ -9,14 +9,15 @@ vi.mock('../../../services/automation/index.js', () => ({
 
 import * as automation from '../../../services/automation/index.js';
 
-// Mirrors applyMasterySelection's popup return shape; description carries markup
-// to pin the modal's dangerouslySetInnerHTML rendering path.
+// Mirrors applyMasterySelection's popup return shape (weaponMasteryChoiceHandler.js
+// :47 — plain-text template). The result face renders it as JSX text (Wave D1 #26
+// PLAIN-ESCAPE); the escaped-render census below is the hostile-input leg.
 const popupFor = (mastery) => ({
   type: 'popup',
   payload: {
     type: 'automation_info',
     name: 'Weapon Master',
-    description: `<p>Mastery property set to: ${mastery}. This will be applied to your next attack.</p>`,
+    description: `Mastery property set to: ${mastery}. This will be applied to your next attack.`,
   },
 });
 
@@ -97,7 +98,8 @@ describe('WeaponMasteryChoiceModal', () => {
     );
     expect(onConfirm).toHaveBeenCalledWith('Heavy');
 
-    // Result view: header + HTML description rendered as markup (not escaped text)
+    // Result view: header + plain-text description rendered as JSX text
+    // (producer-shape copy — see popupFor above; Wave D1 #26)
     expect(screen.getByText('Weapon Master')).toBeInTheDocument();
     expect(screen.getByText('Mastery property set to: Heavy. This will be applied to your next attack.')).toBeInTheDocument();
     // Choice UI is gone (positive result header gates these absences)
@@ -121,5 +123,35 @@ describe('WeaponMasteryChoiceModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Escaped-render regression (Wave D1 #26, injection-audit PLAIN-ESCAPE):
+  // the result face renders result.payload.description as JSX text — a
+  // markup-laden description (mastery property name, weapon-data face via
+  // weaponMasteryChoiceHandler.js) must render LITERALLY, never as injected
+  // elements. The old dangerouslySetInnerHTML sink (:28) parsed description
+  // markup as raw HTML. Both legs are mutant-discriminating against a sink
+  // regression: under the old sink getByText(full literal copy) fails (text
+  // split across injected elements) AND the element census bites independently.
+  it('result copy escapes markup — literal text, zero element injection', async () => {
+    const hostile = 'Mastery property set to: <b>Bolgor</b>, <img src=x>. This will be applied to your next attack.';
+    automation.applyWeaponMasteryChoice.mockResolvedValue({
+      type: 'popup',
+      payload: { type: 'automation_info', name: 'Weapon Master', description: hostile },
+    });
+
+    const { container } = render(<WeaponMasteryChoiceModal {...makeProps()} />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Heavy' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    });
+    // Literal render: the RAW markup string is one text node's content.
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    // Escaped bytes present, and NO element was injected into the body.
+    const body = container.querySelector('.sp-body');
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
   });
 });

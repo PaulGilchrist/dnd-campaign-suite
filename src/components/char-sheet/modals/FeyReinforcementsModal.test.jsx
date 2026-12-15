@@ -231,6 +231,10 @@ describe('FeyReinforcementsModal — arm flow through the live store', () => {
             expect(body.querySelectorAll('br')).toHaveLength(2);
             // Byte-exact markup structure (serializer emits void <br>; normalize to pin the
             // shipped template, then prove nothing was escaped into visible text).
+            // Wave B (#12, injection-wave-triage §3): the sp-body sink is now
+            // sanitizeHtml-wrapped; <br>/<em> are allowlisted (sanitize.js:19), so
+            // these pins SURVIVE byte-identically (comment-only migration — the
+            // assertions are unchanged).
             expect(body.innerHTML.replace(/<br>/g, '<br/>')).toBe(armedPopup('Fey Reinforcements', 'Summon Fey', 1, false));
             expect(body.innerHTML).not.toContain('&lt;em&gt;');
             expect(screen.queryByText(/<em>/)).not.toBeInTheDocument();

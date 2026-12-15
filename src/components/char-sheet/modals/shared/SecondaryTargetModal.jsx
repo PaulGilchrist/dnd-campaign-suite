@@ -1,5 +1,6 @@
 import { useRef, useState, useEffect } from 'react';
 import './SecondaryTargetModal.css';
+import { sanitizeHtml } from '../../../../services/ui/sanitize.js';
 import { getTargetMapStatuses, distanceBadgeText } from '../../../../services/maps/spellOverlayService.js';
 import { useRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { resolveLiveTargetHp } from '../../../../services/automation/handlers/healing/liveTargetHp.js';
@@ -289,7 +290,15 @@ function SecondaryTargetModal({ title, titleId, targets, onTargetSelected, onSki
                     <i className={`fa-solid ${iconClass}`}></i> {title}
                 </div>
                 <div className="sp-body">
-                    {description && <p dangerouslySetInnerHTML={{ __html: description }} />}
+                    {/* sanitizeHtml wrap (fixpass⚠#10 shape, fixpass#31 discovery): the
+                        description prop is supplier-authored with intentional markup —
+                        CharBonusActions.jsx:110 `<b>${targetName}</b>`, the AttackRider
+                        VT/Sudden-Strike picker headers, `<strong>${range}</strong>`
+                        restoration legs — over GM-authored names. The sink-level wrap
+                        covers EVERY consumer (allowlist sanitize.js:19 keeps the tags,
+                        strips hostile ones). Never return to a raw
+                        dangerouslySetInnerHTML here (GM-authored-data face). */}
+                    {description && <p dangerouslySetInnerHTML={{ __html: sanitizeHtml(description) }} />}
                     {!description && targets.length > 0 && <p>Choose a target from the {targets.length} available:</p>}
                     <div className="secondary-target-list">
                         {orderedTargets.map((target, i) => {

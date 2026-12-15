@@ -54,7 +54,7 @@ function useMapDrops({ isLocalhost, getGridFromEvent, setMapData, setPlacedItems
             // refuse silent rather than persist a nameless phantom player.
             if (!charName.trim()) return;
             setMapData(prev => {
-                const existing = prev.players || [];
+                const existing = prev.players;
                 if (existing.some(p => p.name === charName)) return prev;
                 // A new player must start on a passable cell: if the drop
                 // lands on a wall or closed door, snap to the nearest

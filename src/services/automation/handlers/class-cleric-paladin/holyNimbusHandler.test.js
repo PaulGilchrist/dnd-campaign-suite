@@ -36,7 +36,7 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
 const campaignName = 'TestCampaign';
 
 // Sibling idiom: a single-entry class_levels matched by level — the handler
-// reads class_levels[(playerStats.level || 1) - 1].
+// resolves via find(cl => cl.level === playerStats.level).
 function makePlayerStats(overrides = {}) {
   return {
     name: 'TestCleric',
@@ -233,13 +233,32 @@ describe('holyNimbusHandler.handle', () => {
 
     it('falls back to the class max charges when nothing is stored yet', async () => {
       mockActive(null);
-      // Distinctive max (3, not the hardcoded || 2 default): a broken
-      // class_levels[level-1] lookup would fall to 2 and write 1 instead.
+      // Distinctive max (3, not the ?? 2 terminal): a level-mismatched find()
+      // would fall to 2 and write 1 instead.
       const stats = makePlayerStats({ class: { class_levels: [{ level: 1, channel_divinity: 3 }] } });
 
       await handle(makeAction(), stats, campaignName, null);
 
       expect(setRuntimeValue).toHaveBeenNthCalledWith(1, 'TestCleric', 'channelDivinityCharges', 2, campaignName);
+    });
+
+    it('respects an AUTHORED channel_divinity: 0 (?? not ||) — refuses with zero writes, never falls through to the terminal 2', async () => {
+      // The `||` falsy quirk is FIXED: authored 0 is no longer absent → max 0 →
+      // refusal (a `||` chain would fall to the terminal 2 and spend 1).
+      mockActive(null);
+      const stats = makePlayerStats({ class: { class_levels: [{ level: 1, channel_divinity: 0 }] } });
+
+      const result = await handle(makeAction(), stats, campaignName, null);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      // W13=A (owner ruling 2026-11-30): table-visible refusal row.
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        automationType: 'holy_nimbus_refused',
+        reason: 'no_channel_divinity_charges',
+      }));
     });
   });
 

@@ -158,6 +158,33 @@ describe('ThirdEyeModal', () => {
     expect(applyThirdEye).toHaveBeenCalledTimes(1);
   });
 
+  // ── Escaped-render regression (Wave D2 #37, injection-audit PLAIN-ESCAPE):
+  // the result face renders result.payload.description as JSX text — a
+  // markup-laden description (feature + chosen benefit, rules-data face via
+  // thirdEyeHandler.js:100 + the static descriptions map :89-93) must render
+  // LITERALLY, never as injected elements. The old dangerouslySetInnerHTML
+  // sink parsed description markup as raw HTML. Both legs are
+  // mutant-discriminating against a sink regression: under the old sink
+  // getByText(full literal copy) fails (text split across injected elements)
+  // AND the element census bites independently.
+  it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
+    const hostile = 'Third Eye: <strong>Greater Comprehension</strong> chosen. You can read <em>any</em> language <img src=x>.';
+    applyThirdEye.mockResolvedValueOnce(thirdEyeResult(hostile));
+    const { container } = render(<ThirdEyeModal {...makeProps()} />);
+    fireEvent.click(screen.getByRole('radio', { name: /Greater Comprehension/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Use Bonus Action' }));
+    });
+
+    await screen.findByRole('button', { name: 'Done' });
+    // Literal render: the RAW markup string is one text node's content.
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    // Escaped bytes present, and NO element was injected into the body.
+    const body = container.querySelector('.sp-body');
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
+  });
+
   // ── Cancel / inertness ──
 
   it('Cancel closes once, discards a non-default selection, and never applies or logs', () => {

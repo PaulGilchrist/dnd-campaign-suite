@@ -206,7 +206,21 @@ describe('CLA-276 Psychic Whispers', () => {
       expect(result.payload.description).toContain('No Psionic Energy remaining');
       expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(logService.addEntry).not.toHaveBeenCalled();
+      // W13=A: the economy-exhausted refusal now leaves exactly ONE fleet
+      // refusal row (logFeatureRefusal) alongside the unchanged popup — the
+      // exhausted resource is the Psionic Energy pool, so the reason is the
+      // existing no_psionic_energy token guardedMindHandler's psionic gate
+      // carries (not the per-feature no_uses_remaining token).
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'automation',
+        automationType: 'psychic_whispers_refused',
+        reason: 'no_psionic_energy',
+        characterName: 'AasimarTest',
+        abilityName: 'Psychic Whispers',
+        description: 'Psychic Whispers refused: no Psionic Energy remaining (recharges on a Short or Long Rest). Nothing spent.',
+        timestamp: expect.any(Number),
+      });
     });
 
     it('caps selected targets at proficiency bonus', async () => {

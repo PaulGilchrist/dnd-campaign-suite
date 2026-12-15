@@ -25,8 +25,12 @@ function WeaponMasteryChoiceModal({ action: _action, playerStats, campaignName, 
                     <div className="sp-header">
                         <i className="fa-solid fa-crosshairs"></i> Weapon Master
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — description carries no markup: built by
+                        weaponMasteryChoiceHandler.js applyMasterySelection /
+                        handleMasterySelection (mastery property name, weapon-data
+                        derived). Never dangerouslySetInnerHTML — PLAIN-ESCAPE
+                        shape (Wave D1 #26; sibling of WeaponMasteryModal #23). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

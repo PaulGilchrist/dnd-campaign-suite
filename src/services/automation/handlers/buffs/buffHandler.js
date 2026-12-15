@@ -150,6 +150,15 @@ async function checkBuffGates(action, auto, playerStats, campaignName, _mapName)
 
     // Check requiredLevel before allowing the buff (e.g., Draconic Flight at level 5)
     if (auto?.requiredLevel && playerStats.level < auto.requiredLevel) {
+        // W13=A refusal row (popup kept): 'insufficient_level' — the fleet
+        // level-gate token (celestialRevelationHandler precedent). Before any
+        // activation — "Nothing spent." honest.
+        logFeatureRefusal(campaignName, {
+            featureName: action.name,
+            characterName: playerStats.name,
+            reason: 'insufficient_level',
+            why: `requires character level ${auto.requiredLevel} (you are level ${playerStats.level}).`,
+        });
         return {
             type: 'popup',
             payload: {
@@ -685,6 +694,16 @@ async function handleBonusActionDash(action, playerStats, campaignName, _mapName
     const canUse = usesRemaining > 0;
 
     if (!canUse) {
+        // Economy-exhausted refusal leaves a campaign log row (every-automation-
+        // logs constitution; W13=A fleet pattern via logFeatureRefusal — same
+        // no_uses_remaining token the sibling tracked-uses gates carry, why
+        // mirroring the popup's Short-or-Long-Rest recharge copy).
+        logFeatureRefusal(campaignName, {
+            featureName,
+            characterName: playerName,
+            reason: 'no_uses_remaining',
+            why: 'no uses remaining (recharges on a Short or Long Rest).',
+        });
         return {
             type: 'popup',
             payload: {
@@ -970,6 +989,18 @@ export async function confirmPsychicWhispers(action, playerStats, campaignName, 
     const poolBefore = Number(getRuntimeValue(playerName, 'psionicEnergy', campaignName) ?? defaultMax);
 
     if (!isFreeUse && poolBefore <= 0) {
+        // Economy-exhausted refusal leaves a campaign log row (every-automation-
+        // logs constitution; W13=A fleet pattern via logFeatureRefusal — the
+        // exhausted resource is the Psionic Energy pool, so the reason is the
+        // existing no_psionic_energy token guardedMindHandler's psionic gate
+        // carries, not the per-feature no_uses_remaining token; why mirrors the
+        // popup's Short-or-Long-Rest copy).
+        logFeatureRefusal(campaignName, {
+            featureName,
+            characterName: playerName,
+            reason: 'no_psionic_energy',
+            why: 'no Psionic Energy remaining (recharges on a Short or Long Rest).',
+        });
         return {
             type: 'popup',
             payload: {

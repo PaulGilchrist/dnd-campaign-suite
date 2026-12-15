@@ -122,7 +122,11 @@ describe('giantAncestry selection & dispatch', () => {
             }));
         });
 
-        it('returns popup when player was not the target', async () => {
+        // W13=A part iv-d: the gate refusals were popup-only while this file's
+        // sibling helpers log — they now route through the file's OWN
+        // attackerHitRefusal helper (stones_endurance_refused rows). One
+        // exactly-one-call + full-row census per face; popup text byte-identical.
+        it('refuses when the player was not the target and logs stones_endurance_refused', async () => {
             makeUsesMock('stonesEnduranceUses', 3);
             findLastAttack.mockResolvedValue({
                 attackEvent: { rollType: 'attack' },
@@ -135,10 +139,18 @@ describe('giantAncestry selection & dispatch', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('you were the target');
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+                type: 'automation',
+                characterName: 'TestHero',
+                automationType: 'stones_endurance_refused',
+                name: "Stone's Endurance",
+                description: "Stone's Endurance refused — not_target_of_last_attack: Stone's Endurance can only be used when you were the target of the attack and took damage.",
+            }));
             expectNoWrites();
         });
 
-        it('returns popup when no damage was dealt', async () => {
+        it('refuses when no damage was dealt and logs stones_endurance_refused', async () => {
             makeUsesMock('stonesEnduranceUses', 3);
             findLastAttack.mockResolvedValue({
                 attackEvent: { rollType: 'attack' },
@@ -151,6 +163,14 @@ describe('giantAncestry selection & dispatch', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('took damage');
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+                type: 'automation',
+                characterName: 'TestHero',
+                automationType: 'stones_endurance_refused',
+                name: "Stone's Endurance",
+                description: "Stone's Endurance refused — no_damage_dealt: Stone's Endurance requires that you took damage from the attack. No damage was dealt.",
+            }));
             expectNoWrites();
         });
 
@@ -164,7 +184,7 @@ describe('giantAncestry selection & dispatch', () => {
             expectNoWrites();
         });
 
-        it('returns popup when no lastAttack', async () => {
+        it('refuses when there is no lastAttack and logs stones_endurance_refused', async () => {
             makeUsesMock('stonesEnduranceUses', 3);
             findLastAttack.mockResolvedValue({ attackEvent: null });
 
@@ -172,6 +192,14 @@ describe('giantAncestry selection & dispatch', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('recent attack');
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+                type: 'automation',
+                characterName: 'TestHero',
+                automationType: 'stones_endurance_refused',
+                name: "Stone's Endurance",
+                description: "Stone's Endurance refused — no_recent_attack: Stone's Endurance requires a recent attack where you were the target and took damage.",
+            }));
             expectNoWrites();
         });
     });
@@ -228,7 +256,7 @@ describe('giantAncestry selection & dispatch', () => {
             }));
         });
 
-        it('wires the shared stonesEnduranceDamageGate: refuses wrong-target with zero spend', async () => {
+        it('wires the shared stonesEnduranceDamageGate: refuses wrong-target with zero spend and a logged refusal', async () => {
             makeUsesMock('stonesEnduranceUses', 3);
             findLastAttack.mockResolvedValue({
                 attackEvent: { rollType: 'attack' },
@@ -241,6 +269,16 @@ describe('giantAncestry selection & dispatch', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('you were the target');
+            // W13=A part iv-d: the direct lane's gate refusal now logs through the
+            // shared attackerHitRefusal helper (same row as the dispatch table above).
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+                type: 'automation',
+                characterName: 'TestHero',
+                automationType: 'stones_endurance_refused',
+                name: "Stone's Endurance",
+                description: "Stone's Endurance refused — not_target_of_last_attack: Stone's Endurance can only be used when you were the target of the attack and took damage.",
+            }));
             expectNoWrites();
         });
     });

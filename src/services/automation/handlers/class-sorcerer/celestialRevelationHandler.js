@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { toggleBuff } from '../../common/buffToggle.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { handle as handleCondition } from '../buffs/conditionHandler.js';
 
 const TRANSFORMATION_EFFECTS = {
@@ -25,6 +26,14 @@ const TRANSFORMATION_EFFECTS = {
 async function celestialRevelationGates(playerStats, auto, displayName, campaignName, consumeUses) {
     // Check level gate
     if (auto.minLevel && playerStats.level < auto.minLevel) {
+        // W13=A refusal row (popup kept): 'insufficient_level' — no fleet level
+        // token exists yet; why mirrors the popup copy. Before any spend.
+        logFeatureRefusal(campaignName, {
+            featureName: displayName,
+            characterName: playerStats.name,
+            reason: 'insufficient_level',
+            why: `requires character level ${auto.minLevel} (you are currently level ${playerStats.level}).`,
+        });
         return {
             type: 'popup',
             payload: {
@@ -42,6 +51,16 @@ async function celestialRevelationGates(playerStats, auto, displayName, campaign
         const usesKey = auto.resourceKey || '_celestialRevelationUses';
         const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? maxUses);
         if (currentUses <= 0) {
+            // W13=A refusal row (popup kept): no_uses_remaining, why matching
+            // the autoRerollHandler/tempHpBuffHandler Long Rest precedent.
+            // Sits BEFORE the consumeUses decrement — "Nothing spent." is
+            // honest on both entry legs (handle + confirm).
+            logFeatureRefusal(campaignName, {
+                featureName: displayName,
+                characterName: playerStats.name,
+                reason: 'no_uses_remaining',
+                why: 'no uses remaining (recharges on a Long Rest).',
+            });
             return {
                 type: 'popup',
                 payload: {

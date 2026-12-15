@@ -38,7 +38,11 @@ function ThirdEyeModal({ action, playerStats, campaignName, onClose }) {
                         <i className="fa-solid fa-eye"></i> {action.name}
                     </div>
                     <div className="sp-body">
-                        <div dangerouslySetInnerHTML={{ __html: result.payload.description }} />
+                        {/* JSX text render — description carries no markup: built by
+                            thirdEyeHandler.js applyThirdEye (:100) with the static
+                            descriptions map (:89-93). Never dangerouslySetInnerHTML —
+                            PLAIN-ESCAPE shape (Wave D2 #37). */}
+                        {result.payload.description}
                     </div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>

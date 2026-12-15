@@ -126,7 +126,7 @@ function usePlacedItems(setPlacedItems, setSelectedItem, placedItems, setMapData
     const handleCyclePlayerLight = (playerId) => {
         setMapData(prev => ({
             ...prev,
-            players: (prev.players || []).map(player => (player.id === playerId
+            players: prev.players.map(player => (player.id === playerId
                 ? { ...player, light: LIGHT_CYCLE[normalizeLightSetting(player.light)] }
                 : player)),
         }));

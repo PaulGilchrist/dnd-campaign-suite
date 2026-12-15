@@ -35,8 +35,13 @@ function ElementalAffinityModal({ action, playerStats, campaignName, onClose }) 
                     <div className="sp-header">
                         <i className="fa-solid fa-bolt"></i> {title}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — description carries no markup: built by
+                        elementalAffinityHandler.js applyTypeChoice popupDescription
+                        (:79-81) — feature name + chosen damage type, rules-data
+                        derived (the Fiendish Resilience delegation leg lands via
+                        fiendishResilienceHandler.js:107, also plain). Never
+                        dangerouslySetInnerHTML — PLAIN-ESCAPE shape (Wave D2 #35). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

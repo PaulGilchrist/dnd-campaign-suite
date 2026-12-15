@@ -225,10 +225,14 @@ const Players = ({ players, characters, gridCenterX, gridCenterY, isLocalhost, f
 
     return (
         <>
-            {/*players guard (backlog 2026-10-27-M): a whole-document PUT that
-              stripped `players` used to land here as undefined/null and throw —
-              the render path degrades to an empty token list instead. */}
-            {(players || []).map((player) => {
+            {/* Canonical array read (no-legacy law, fixpass#49 method): every
+              indoor creation path stamps `players` (the server builders, the
+              fresh-map lane), the write seam refuses any non-array shape (the
+              erasure guard's players arm + the create-leg container gate), and
+              the SSE lane coerces null/absent to [] — the 2026-10-27-M
+              stripping-PUT lane is closed server-side, so the render path
+              consumes the prop directly. */}
+            {players.map((player) => {
                 // Hide creature from players if cell is fogged
                 if (!isLocalhost && fog?.has(`${player.gridX},${player.gridY}`)) return null;
                 // Same-cell stacking: a non-zero offset (buried token) rides a

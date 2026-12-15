@@ -166,6 +166,21 @@ describe('bardicInspirationHandler.handle', () => {
 
       expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('requires a target');
+      // W13=A (unlogged-refusal family, tail-B): the target-picker denial now
+      // logs exactly one row via the fleet refusalLog canon (lane-idiom ruling:
+      // the file's only log idiom is the bespoke uses-gate row above, which
+      // stays byte-identical — fleet canon for new faces per the dispatch);
+      // token 'no_armed_target' REUSED (the psionicStrikeHandler composite
+      // twin: cs-null → target-null → no_armed_target). Unfrozen clock ⇒
+      // count + objectContaining (this file's idiom — the uses-gate census).
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'bardic_inspiration_refused',
+        reason: 'no_armed_target',
+        characterName: playerName,
+        description: 'Bardic Inspiration refused: requires a target. Select a creature in combat and try again. Nothing spent.',
+      }));
     });
   });
 
@@ -179,6 +194,17 @@ describe('bardicInspirationHandler.handle', () => {
 
       expect(result.type).toBe('popup');
       expect(result.payload.description).toContain('No valid targets');
+      // W13=A (tail-B): same press lane, seam, and token as the no-combat-
+      // context gate — the roster exists but self-exclusion leaves zero valid
+      // targets ("no target available" — the no_armed_target shape law).
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'bardic_inspiration_refused',
+        reason: 'no_armed_target',
+        characterName: playerName,
+        description: 'Bardic Inspiration refused: no valid targets available. There must be another creature in combat. Nothing spent.',
+      }));
     });
 
     it('allows self as target and flags hasCombatOptions when the passive is present', async () => {

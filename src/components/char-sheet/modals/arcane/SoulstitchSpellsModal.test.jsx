@@ -254,4 +254,28 @@ describe('SoulstitchSpellsModal', () => {
     expect(confirmSoulstitchSelection).toHaveBeenCalledTimes(1);
     expect(confirmSoulstitchSelection).toHaveBeenCalledWith(['Goblin Acolyte']);
   });
+
+  // Escaped-render regression (injection-audit Wave C #17, 2026-12-15): the
+  // result face renders the handler description as JSX text (the old
+  // dangerouslySetInnerHTML sink is gone) — markup-laden chosen-creature
+  // names (the GM-authored-data face soulstitchSpellsHandler interpolates via
+  // selectedNames.join) must render LITERALLY, never as injected elements.
+  // Mutant-discriminating against a sink regression: the raw literal copy
+  // fails getByText (text split across injected elements) and the element
+  // census bites independently.
+  it('result copy escapes markup in the chosen creature names — literal text, zero element injection', async () => {
+    const hostile = 'Soulstitch Spells: <b>Bolgor</b>, <i>Goblin Acolyte</i> automatically succeed on saves and take no damage.';
+    applySoulstitchSelection.mockResolvedValue(stampResult(hostile));
+    const { container } = render(<SoulstitchSpellsModal {...makeProps()} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Goblin Acolyte' }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Apply Soulstitch (1 chosen)' }));
+    });
+
+    const body = container.querySelector('.sp-body');
+    expect(body).not.toBeNull();
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
+  });
 });

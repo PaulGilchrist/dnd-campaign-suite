@@ -182,9 +182,12 @@ vi.mock('../modals/shared/SecondaryTargetModal.jsx', async () => {
 
 // Mirrors CreatureSelectionModal's multi-select contract: checkbox rows toggle
 // (disabled at maxTargets), Confirm dispatches the selected-name array with a
-// live count in its label, Skip closes.
+// live count in its label, Skip closes. Wave B stub-contract update
+// (injection-wave-triage §2): the description face mirrors the production
+// sanitizeHtml-wrapped sink (CreatureSelectionModal.jsx Wave B #14).
 vi.mock('../modals/shared/CreatureSelectionModal.jsx', async () => {
   const { useState } = await import('react');
+  const { sanitizeHtml } = await import('../../../services/ui/sanitize.js');
   return {
     default: function CreatureSelectionModalStub({ title, targets = [], description, maxTargets, confirmLabel, onConfirm, onSkip }) {
       const [selected, setSelected] = useState([]);
@@ -195,7 +198,7 @@ vi.mock('../modals/shared/CreatureSelectionModal.jsx', async () => {
           : (!maxTargets || prev.length < maxTargets ? [...prev, name] : prev));
       return (
         <div role="dialog" aria-label={title}>
-          {description && <p dangerouslySetInnerHTML={{ __html: description }} />}
+          {description && <p dangerouslySetInnerHTML={{ __html: sanitizeHtml(description) }} />}
           {targets.map((t) => {
             const name = nameOf(t);
             const isSelected = selected.includes(name);

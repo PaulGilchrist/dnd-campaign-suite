@@ -320,7 +320,9 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
 
   describe('successful save', () => {
     it('exact popup + save_result log + rollback ledger; zero condition/expiration writes; ?? 0 defaults', async () => {
-      setupBaseMocks({ success: true, roll: 12, total: 17 });
+      // Live lane-result shape: the awaited dispatch carries saveBonus (never a
+      // bare bonus) — the copy must render the REAL number, not the ?? 0 default.
+      setupBaseMocks({ success: true, roll: 12, total: 17, saveBonus: 5 });
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
@@ -329,7 +331,7 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
         payload: {
           type: 'automation_info',
           name: 'Dominate Beast',
-          description: 'Goblin succeeded on WIS save (DC 16) against Dominate Beast. Roll: 12 + 0 = 17.',
+          description: 'Goblin succeeded on WIS save (DC 16) against Dominate Beast. Roll: 12 + 5 = 17.',
         },
       });
       expect(addEntry).toHaveBeenCalledWith(campaignName, {
@@ -403,7 +405,9 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
     });
 
     it('ledger + condition/save_result logs + popup, full strings; roll/total default to 0', async () => {
-      setupBaseMocks({ success: false, roll: 5, total: 7 });
+      // Live lane-result shape: saveBonus rides the dispatch — the failed-leg
+      // copy renders the real number (fixpass#2 Cat-1 misread class).
+      setupBaseMocks({ success: false, roll: 5, total: 7, saveBonus: 2 });
 
       const result = await handle(makeAction(), makePlayerStats(), campaignName, null);
 
@@ -435,7 +439,7 @@ describe('dominateHandler.handle (Dominate Beast — trio canon)', () => {
         payload: {
           type: 'automation_info',
           name: 'Dominate Beast',
-          description: 'Goblin failed WIS save (DC 16) against Dominate Beast. Roll: 5 + 0 = 7 — Goblin is Charmed by TestCaster. You have a telepathic link with the target and can issue commands to it (no action required). The spell ends if concentration is lost. A new combat or a rest ends it earlier.',
+          description: 'Goblin failed WIS save (DC 16) against Dominate Beast. Roll: 5 + 2 = 7 — Goblin is Charmed by TestCaster. You have a telepathic link with the target and can issue commands to it (no action required). The spell ends if concentration is lost. A new combat or a rest ends it earlier.',
         },
       });
 

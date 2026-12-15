@@ -8,8 +8,9 @@
 // The regression sibling runs the REAL findLastAttack parser against campaign.lastAttack
 // record shapes (CLA-141 defect locks) — no parser-shape tests live here. The logged
 // miss / no-damage refusals (attackerHitRefusal branch, fires_burn_refused log row) are
-// locked there against the real parser and are NOT re-pinned here; only the four
-// UNLOGGED ancestryInfoPopup gate branches are pinned here.
+// locked there against the real parser and are NOT re-pinned here; the four
+// ancestryInfoPopup gate branches (popup-only until W13=A part iv-c — they now log
+// through attackerHitRefusal) are pinned here.
 //
 // The firesBurnUses exact-key spend is pinned per ENTRY POINT by design: dispatch
 // derives optName from `option.name`, direct hardcodes "Fire's Burn" and composes its
@@ -144,30 +145,33 @@ describe('giantAncestry Fire\'s Burn (mocked findLastAttack seam)', () => {
             });
         });
 
-        // Unlogged attackerRollGate branches — one assertion-identical table; only the
-        // branch input and the Fire's Burn-worded message differ per row.
+        // W13=A residue part iv-c: the four attackerRollGate trigger gates were
+        // popup-only while this gate's OWN hit/damage gates log (attackerHitRefusal,
+        // CLA-141) — they now route through the same in-file helper. One
+        // assertion-identical table; only the branch input, reason token, and the
+        // Fire's Burn-worded message differ per row.
         it.each([
-            ['there is no lastAttack', { attackEvent: null },
+            ['there is no lastAttack', { attackEvent: null }, 'no_recent_attack',
                 "Fire's Burn requires a recent attack. Use it after hitting a creature."],
             ['the last attack was made by another creature', {
                 attackEvent: { rollType: 'attack', hit: true },
                 attackerName: 'Orc',
                 targetName: 'Goblin',
-            },
+            }, 'not_your_attack',
             "Fire's Burn can only be used after you make an attack. Wait for your turn."],
             ['the last roll was not an attack roll', {
                 attackEvent: { rollType: 'check' },
                 attackerName: 'TestHero',
                 targetName: 'Goblin',
-            },
+            }, 'not_an_attack',
             "Fire's Burn can only be used after an attack roll."],
             ['the last attack has no target', {
                 attackEvent: { rollType: 'attack', hit: true },
                 attackerName: 'TestHero',
                 targetName: null,
-            },
+            }, 'no_armed_target',
             "Fire's Burn requires a target. No target found from the last attack."],
-        ])('refuses with zero spend when %s', async (_case, lastAttack, description) => {
+        ])('refuses with zero spend and logs fires_burn_refused when %s', async (_case, lastAttack, reasonToken, description) => {
             makeUsesMock('firesBurnUses', 3);
             findLastAttack.mockResolvedValue(lastAttack);
 
@@ -179,7 +183,14 @@ describe('giantAncestry Fire\'s Burn (mocked findLastAttack seam)', () => {
             expect(result.payload.description).toBe(description);
             expect(rollExpression).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+                type: 'automation',
+                characterName: 'TestHero',
+                automationType: 'fires_burn_refused',
+                name: "Fire's Burn",
+                description: `Fire's Burn refused — ${reasonToken}: ${description}`,
+            }));
         });
 
         it('refuses with zero spend and no gate probe when no uses remain', async () => {
@@ -262,7 +273,17 @@ describe('giantAncestry Fire\'s Burn (mocked findLastAttack seam)', () => {
             expect(result.payload.description).toBe("Fire's Burn can only be used after you make an attack. Wait for your turn.");
             expect(rollExpression).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=A part iv-c: the attacker-mismatch gate now logs through the
+            // file's OWN attackerHitRefusal helper (not_your_attack — the token
+            // IV-B minted for this exact attacker-mismatch semantics).
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+                type: 'automation',
+                characterName: 'TestHero',
+                automationType: 'fires_burn_refused',
+                name: "Fire's Burn",
+                description: "Fire's Burn refused — not_your_attack: Fire's Burn can only be used after you make an attack. Wait for your turn.",
+            }));
         });
     });
 });

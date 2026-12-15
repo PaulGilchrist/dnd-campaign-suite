@@ -378,14 +378,15 @@ describe('ElementalAttunementModal summary section', () => {
             await screen.findByRole('button', { name: /Close/ });
 
             const rows = summaryRows();
-            // DEFECT FACE (filed, jsx:257-vs-:258/:283-284 double-roll divergence): the '[5] = 8'
-            // bytes on the Player1 row are the summary RE-DISPLAYING the contradiction — rolls
-            // re-rolled from the mocked die, total taken from the event echo. Pinned as rendered;
-            // not laundered into self-consistent '[8] = 8'. (The log-side contradiction is
-            // .player-save's FLAG pin; this is the summary-face echo of the same defect.)
+            // FIXED (run2#1977 leg a): the Player1 row is now SELF-CONSISTENT — '[8] = 8':
+            // the summary re-displays the ECHOED rawDamage for BOTH the dice and the total
+            // (the resolver no longer re-rolls at resolve time; .player-save owns the
+            // log-side pin + the roll-count guard). Was: '[5] = 8' — this face re-displaying
+            // the double-roll contradiction (rolls re-rolled from the mocked die, total from
+            // the event echo). The Goblin1 row is the NPC lane — untouched by the fix.
             expect(rows.map(r => r.textContent)).toEqual([
                 'Goblin1: Saved (d20 19+5 = 24). 1d10 fire: 1d10 [5] = 5 → 2 fire damage',
-                'Player1: Failed (d20 3+2 = 5). 1d10 fire: 1d10 [5] = 8 → 8 fire damage',
+                'Player1: Failed (d20 3+2 = 5). 1d10 fire: 1d10 [8] = 8 → 8 fire damage',
             ]);
             expect(rows.map(r => r.className)).toEqual(['abjure-result-success', 'abjure-result-fail']);
             // Aggregate damage on the LIVE fixture: NPC halved on save (7−2), player full on fail (20−8).

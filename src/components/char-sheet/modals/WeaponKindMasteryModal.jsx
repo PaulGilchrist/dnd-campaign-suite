@@ -62,8 +62,13 @@ function WeaponKindMasteryModal({ action, playerStats, campaignName, meleeOnly, 
                     <div className="sp-header">
                         <i className="fa-solid fa-crosshairs"></i> Weapon Mastery
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — description carries no markup: built by
+                        weaponKindMasteryHandler.js applySelections (:46; log leg
+                        :38) interpolating checkbox-picked weapon names from the
+                        equipment.json catalog. Never dangerouslySetInnerHTML —
+                        PLAIN-ESCAPE shape (Wave D2 #33; sibling of WeaponMasteryModal
+                        #23 / WeaponMasteryChoiceModal #26 — family transferred clean). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

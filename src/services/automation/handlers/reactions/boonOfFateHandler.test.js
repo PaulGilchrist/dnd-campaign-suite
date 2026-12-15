@@ -95,9 +95,9 @@ describe('boonOfFateHandler.handle', () => {
     });
 
     it.each([
-        { label: 'no recent D20 test exists', lastAttack: null, text: 'No recent D20 test found' },
-        { label: 'the recent test has no attacker', lastAttack: { d20: 8, bonus: 5, attackerName: null }, text: 'No attacker found' },
-    ])('returns a popup when $label', async ({ lastAttack, text }) => {
+        { label: 'no recent D20 test exists', lastAttack: null, text: 'No recent D20 test found', reason: 'no_recent_roll', rowDescription: 'Improve Fate refused: no recent D20 test found. This feature can only be used shortly after a creature rolls a d20. Nothing spent.' },
+        { label: 'the recent test has no attacker', lastAttack: { d20: 8, bonus: 5, attackerName: null }, text: 'No attacker found', reason: 'no_attacker', rowDescription: 'Improve Fate refused: no attacker found in recent D20 test. Nothing spent.' },
+    ])('returns a popup when $label', async ({ lastAttack, text, reason, rowDescription }) => {
         defaultRuntime({ 'campaign|lastAttack': lastAttack });
 
         const result = await handle(ACTION, PLAYER_STATS, CAMPAIGN);
@@ -107,6 +107,22 @@ describe('boonOfFateHandler.handle', () => {
         expect(result.payload.description).toContain(text);
         expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
         expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        // W13=A (unlogged-refusal family, tail-B): both early-exit refusals now
+        // log exactly one '<improve_fate>_refused' row via the file's refusalLog
+        // canon (the no-uses + out-of-range legs' idiom) before the popup —
+        // 'no_recent_roll' (PP32 mint, record-missing) and 'no_attacker' (PP33
+        // mint, the record-exists gate above isolates the missing field).
+        // Unfrozen clock ⇒ count + objectContaining, no timestamp (this
+        // file's idiom — the out-of-range twin above).
+        const { addEntry } = await import('../../../ui/logService.js');
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            type: 'automation',
+            automationType: 'improve_fate_refused',
+            reason,
+            characterName: PLAYER_NAME,
+            description: rowDescription,
+        }));
     });
 
     it('returns popup and skips the roll when attacker is out of range', async () => {
@@ -121,6 +137,19 @@ describe('boonOfFateHandler.handle', () => {
         expect(result.payload.description).toContain('60 ft');
         expect(rangeCheck.isWithinRange).toHaveBeenCalledWith(PLAYER_NAME, 'Goblin', 60);
         expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+        // W13=A (unlogged-refusal family): the out-of-range refusal now logs
+        // exactly one '<improve_fate>_refused' row via the file's OWN
+        // refusalLog canon (the no-uses leg twin) before the popup; reason
+        // token 'out_of_range' REUSED (fleet reaction-family range token).
+        const { addEntry } = await import('../../../ui/logService.js');
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            type: 'automation',
+            automationType: 'improve_fate_refused',
+            reason: 'out_of_range',
+            characterName: PLAYER_NAME,
+            description: 'Improve Fate refused: Goblin is out of range (must be within 60 ft). Nothing spent.',
+        }));
     });
 
     it('returns popup when the 2d4 roll fails', async () => {

@@ -37,8 +37,12 @@ function CelestialRevelationModal({ action: _action, playerStats, campaignName, 
                     <div className="sp-header">
                         <i className="fa-solid fa-star"></i> Celestial Revelation
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — description carries no markup: built by
+                        celestialRevelationHandler.js confirmCelestialRevelation
+                        (chosen option + static TRANSFORMATION_EFFECTS copy, or
+                        the gate refusals — all plain). Never
+                        dangerouslySetInnerHTML — PLAIN-ESCAPE shape (Wave D1 #25). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

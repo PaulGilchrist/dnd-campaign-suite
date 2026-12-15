@@ -4,7 +4,7 @@
 // lines, icons) driven by the component's hardcoded FIENDISH_LEGACIES; the
 // disabled-until-selected gate on a radio group named 'fiendishLegacyOption';
 // the confirmFiendishLegacy seam with identity-pinned frozen props; the
-// handler-template-verbatim result view (popup description injected as HTML,
+// handler-template-verbatim result view (popup description rendered as JSX text,
 // exactly one Done closing exactly once); Cancel-only close; overlay/modal
 // inertness in both views; and the full error lifecycle (exact console.error +
 // inline message, single-message replacement, retry to success).
@@ -24,8 +24,10 @@
 //    "success" and inviting a re-click (pinned).
 // 3. Unguarded result.payload.description: a resolved result without payload
 //    throws mid-render (no error boundary at any mount site) — flag only.
-// 4. XSS sink: result.payload.description flows through dangerouslySetInnerHTML
-//    with no sanitize.js import (sink pinned; real handler emits plain text).
+// 4. XSS sink (FIXED — injection-audit Wave D2 #34): result.payload.description
+//    used to flow through dangerouslySetInnerHTML; the result face now renders
+//    it as JSX text (real handler emits plain text — fiendishLegacyHandler.js
+//    :54/:105). The escaped-render pin below guards the shape.
 // 5. `action` prop ignored (`action: _action`): header title and lineage rows
 //    are hardcoded, so a renamed feature or custom automation.options drifts
 //    silently (drift pinned; mirrors ElementalAffinity option-driven design).
@@ -273,11 +275,21 @@ describe('FiendishLegacyModal', () => {
     expect(confirmFiendishLegacy).toHaveBeenCalledTimes(1);
   });
 
-  it('renders result description as live HTML — un-sanitized dangerouslySetInnerHTML sink (defect 4)', async () => {
-    const html = '<strong>Fiendish Legacy:</strong> <em>Abyssal selected.</em>';
+  // ── Escaped-render regression (Wave D2 #34, injection-audit PLAIN-ESCAPE;
+  // MIGRATED from the old defect-4 fixture-markup pin that asserted
+  // <strong>/<em> injection): the result face renders result.payload.description
+  // as JSX text — a markup-laden description (legacy name + spellcasting
+  // ability, rules-data face via fiendishLegacyHandler.js:105) must render
+  // LITERALLY, never as injected elements. The old dangerouslySetInnerHTML
+  // sink parsed description markup as raw HTML. Both legs are
+  // mutant-discriminating against a sink regression: under the old sink
+  // getByText(full literal copy) fails (text split across injected elements)
+  // AND the element census bites independently.
+  it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
+    const hostile = '<strong>Fiendish Legacy:</strong> <em>Abyssal selected.</em> <img src=x>.';
     confirmFiendishLegacy.mockResolvedValueOnce({
       type: 'popup',
-      payload: { type: 'automation_info', name: 'Fiendish Legacy', description: html, automation: { type: 'fiendish_legacy' } },
+      payload: { type: 'automation_info', name: 'Fiendish Legacy', description: hostile, automation: { type: 'fiendish_legacy' } },
     });
     const { container } = render(<FiendishLegacyModal {...makeProps()} />);
     fireEvent.click(radioFor('Abyssal'));
@@ -286,9 +298,12 @@ describe('FiendishLegacyModal', () => {
     });
 
     await screen.findByRole('button', { name: 'Done' });
+    // Literal render: the RAW markup string is one text node's content.
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    // Escaped bytes present, and NO element was injected into the body.
     const body = container.querySelector('.sp-body');
-    expect(body.querySelector('strong')).toHaveTextContent('Fiendish Legacy:');
-    expect(body.querySelector('em')).toHaveTextContent('Abyssal selected.');
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
   });
 
   // ── Error lifecycle ──

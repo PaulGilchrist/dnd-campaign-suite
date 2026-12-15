@@ -124,8 +124,8 @@ function handleSaveRoll(action, bonus, lastAttack) {
 
 async function consumeChannelDivinity(action, auto, playerStats, campaignName) {
     const storedCharges = getRuntimeValue(playerStats.name, 'channelDivinityCharges');
-    const classLevel = playerStats.class?.class_levels?.[(playerStats.level || 1) - 1];
-    const maxCharges = classLevel?.channel_divinity || classLevel?.class_specific?.channel_divinity_charges || 2;
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
     if (currentCharges <= 0) {
@@ -406,6 +406,15 @@ async function handlePsionicEnergyDie({ action, auto, playerName, playerStats, l
     const currentUses = Number(getRuntimeValue(playerName, usesKey) ?? defaultMax);
 
     if (currentUses <= 0) {
+        // W13=A refusal row (popup kept): 'no_psionic_energy' — the shared
+        // Psionic Energy pool token (guardedMindHandler / confirmPsychicWhispers
+        // precedent), not the per-feature no_uses_remaining. Before any spend.
+        logFeatureRefusal(campaignName, {
+            featureName: action.name,
+            characterName: playerName,
+            reason: 'no_psionic_energy',
+            why: 'no Psionic Energy remaining (recharges on a Short or Long Rest).',
+        });
         return infoPopup(action.name, `${action.name}: No Psionic Energy remaining. Recharges on a Short or Long Rest.`, auto);
     }
 

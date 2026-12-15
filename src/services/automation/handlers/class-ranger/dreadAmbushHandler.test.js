@@ -190,6 +190,7 @@ describe('dreadAmbushHandler', () => {
                 key === 'dreadAmbushUses' ? 0 : key === 'characters' ? [] : undefined),
             makeAction().automation,
             'Dread Ambush has no uses remaining. Recharges on a Long Rest.',
+            { reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' },
         ],
         [
             'already used this turn',
@@ -197,12 +198,14 @@ describe('dreadAmbushHandler', () => {
                 key === 'dreadAmbushUsedThisTurn' ? 1 : key === 'characters' ? [] : undefined),
             makeAction({ automation: { damageExpression: '2d6', oncePerTurn: true } }).automation,
             'Dread Ambush: Already used this turn. Once per turn.',
+            { reason: 'already_used_this_turn', why: 'already used this turn (once per turn).' },
         ],
         [
             'no recent attack',
             () => findLastAttack.mockResolvedValue({ attackEvent: null, targetName: null }),
             makeAction().automation,
             'Dread Ambush: No recent attack found. Must be used after you deal damage with a weapon attack.',
+            { reason: 'no_recent_attack', why: 'no recent attack found.' },
         ],
         [
             'last attack made by another creature',
@@ -211,6 +214,7 @@ describe('dreadAmbushHandler', () => {
             ),
             makeAction().automation,
             'Dread Ambush: You must be the attacker to use this feature.',
+            { reason: 'not_your_attack', why: 'the last attack was not made by you.' },
         ],
         [
             'last attack applied no damage',
@@ -219,8 +223,9 @@ describe('dreadAmbushHandler', () => {
             ),
             makeAction().automation,
             'Dread Ambush: No damage was applied by your last attack.',
+            { reason: 'no_damage_dealt', why: 'the last attack dealt no damage.' },
         ],
-    ])('refuses with %s: exact refusal popup and zero-spend write census', async (_label, setup, automation, description) => {
+    ])('refuses with %s: exact refusal popup and zero-spend write census', async (_label, setup, automation, description, refusal) => {
         setup();
 
         const result = await handle({ automation }, makePlayerStats(), campaignName, null);
@@ -237,21 +242,22 @@ describe('dreadAmbushHandler', () => {
         });
         expect(rollExpression).not.toHaveBeenCalled();
         expect(applyDamageToTarget).not.toHaveBeenCalled();
-        // W13=G12c: the uses-exhausted arm now logs its '<feature>_refused'
-        // row (exactly one); the sibling refusals stay popup-only rows-free.
-        if (description.startsWith('Dread Ambush has no uses remaining')) {
-            expect(addEntry).toHaveBeenCalledTimes(1);
-            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                type: 'automation',
-                automationType: 'dread_ambush_refused',
-                reason: 'no_uses_remaining',
-                characterName: playerName,
-                abilityName: 'Dread Ambush',
-                description: 'Dread Ambush refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
-            }));
-        } else {
-            expect(addEntry).not.toHaveBeenCalled();
-        }
+        // W13=G12c + W13=A closure sweep (unlogged-refusal residue parts (iii) + (iv-b)):
+        // the uses-exhausted arm, the once-per-turn latch arm (PP18 E-face precedent),
+        // AND the three attack-gate siblings each log exactly one '<feature>_refused'
+        // row before the unchanged popup. Attack-gate token provenance (part iv-b):
+        // no_recent_attack / no_damage_dealt REUSED byte-exact (reactionDamageHandler
+        // fleet tokens); not_your_attack MINTED (no fleet twin names the attacker-
+        // mismatch blocker). Nothing spent on any arm (the decrement is downstream).
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'dread_ambush_refused',
+            reason: refusal.reason,
+            characterName: playerName,
+            abilityName: 'Dread Ambush',
+            description: `Dread Ambush refused: ${refusal.why} Nothing spent.`,
+        }));
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 

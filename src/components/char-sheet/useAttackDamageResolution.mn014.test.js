@@ -2,7 +2,8 @@
 // MN-014 lane — Precision Attack MISS die math (handlePrecisionAttackMiss +
 // precisionMissDieValue). Owns: consumed-die preference (executor dieValue, never a
 // phantom re-roll), the fallback chain (dieValue → rollExpression → evaluateAutoExpression),
-// the spent>0 guard, defensive popup defaults (missing rolls/bonus → 0, missing AC → 10),
+// the spent>0 guard, defensive popup defaults (missing rolls/bonus → 0), the tri-state
+// null-AC no-verdict face (fixpass#25 Cat-1 twin: no AC → no verdict, outcome preserved),
 // the >= AC equality boundary, spend-log flush ordered BEFORE the recalculated ability_use
 // entry, and the attack-roll-not-damage invariant (no attackRiderDieValue runtime write).
 // Lane ownership (do not duplicate here): dispatch popup/resume/stash-hit semantics →
@@ -213,23 +214,39 @@ describe('MN-014 — Precision miss die math', () => {
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 
-    it('defaults missing rolls/bonus to 0 and missing AC to 10 when the miss popup carries no dice', async () => {
-        executeAttackRiderManeuver.mockResolvedValue({ type: 'popup', dieValue: 8, logEntries: [] });
+    // fixpass#25 Cat-1 twin (null-AC coerces-to-miss): the pre-fix lane fabricated
+    // AC 10 for an AC-less popup (`popupHtml.targetAc || 10`) and claimed a verdict
+    // against it — die 8 → fabricated "still misses", die 12 → fabricated "now hits".
+    // Tri-state discipline (reactionBonusHandler.js:159/:168/:175 idiom): NO verdict
+    // on unknown AC, the standing miss is PRESERVED (never downgraded to null), the
+    // pipeline never resumes, and the copy carries the honest not-recomputed tail.
+    // Missing rolls/bonus still default to 0 (out of this class — dice, not AC).
+    it.each([
+        { branch: 'die total below the fabricated AC 10', dieValue: 8, total: 8 },
+        { branch: 'die total at/above the fabricated AC 10', dieValue: 12, total: 12 },
+    ])('yields NO hit/miss verdict when the miss popup carries no AC — $branch', async ({ dieValue, total }) => {
+        executeAttackRiderManeuver.mockResolvedValue({ type: 'popup', dieValue, logEntries: [] });
         const barePopup = { isCrit: false, hit: false, isMiss: true };
-        const { api, setPopupHtml } = UseAttackDamageResolution({ popupHtml: barePopup });
+        const stashCtx = { hit: false };
+        const { resume, resumeRef } = pausedAtManeuvers(stashCtx);
+        const { api, setPopupHtml } = UseAttackDamageResolution({ popupHtml: barePopup, resumeRef });
 
         const result = await api.handleAttackRiderManeuverUse(PRECISION, ATTACK, barePopup, CURRENT);
 
         expect(result).toEqual({
             formula: '1d8+3', total: 8, rolls: [5, 3],
             isMissResult: true, hit: false,
-            description: 'Precision Attack: Added 8 to the attack roll (0 + 0 + 8 = 8). The attack still misses.',
+            description: `Precision Attack: Added ${dieValue} to the attack roll (0 + 0 + ${dieValue} = ${total}). The attack outcome could not be recomputed (AC unknown).`,
         });
         expect(setPopupHtml).toHaveBeenCalledTimes(1);
         expect(setPopupHtml).toHaveBeenCalledWith({
             isCrit: false, hit: false, isMiss: true,
-            total: 8, isNatural20: false, superiorityDieAdded: 8, originalTotal: 0, originalD20: 0,
+            total, isNatural20: false, superiorityDieAdded: dieValue, originalTotal: 0, originalD20: 0,
         });
+        // The stash keeps its standing verdict (fixpass#25 face 2: never downgraded
+        // to unknown) and the pipeline never resumes on an unknown AC — no damage.
+        expect(stashCtx.hit).toBe(false);
+        expect(resume).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
     });
 

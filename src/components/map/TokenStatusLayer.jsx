@@ -39,7 +39,7 @@ function tokenChipTargets({ players, placedItems, isLocalhost, fog, gridCenterX,
         stack: tokenStackTransform(offsets, token.id),
     });
 
-    for (const player of players || []) {
+    for (const player of players) {
         if (!isLocalhost && foggedAt(player.gridX, player.gridY)) continue;
         push(`player-${player.id}`, player, playerOffsets);
     }

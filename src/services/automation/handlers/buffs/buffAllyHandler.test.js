@@ -24,6 +24,10 @@ vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
   setRuntimeValue: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock('../../../ui/logService.js', () => ({
+  addEntry: vi.fn(() => Promise.resolve(undefined)),
+}));
+
 // ── Imports ──────────────────────────────────────────────────────
 
 import { handle } from './buffAllyHandler.js';
@@ -31,6 +35,7 @@ import { handle } from './buffAllyHandler.js';
 import * as buffToggle from '../../common/buffToggle.js';
 import * as expirations from '../../../rules/effects/expirations.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
+import * as logService from '../../../ui/logService.js';
 
 // ── Helpers ──────────────────────────────────────────────────────
 
@@ -155,7 +160,7 @@ describe('buffAllyHandler.handle', () => {
       automation: { usesMax: 1, recharge: 'short_rest' },
       description: EXHAUSTED_DESCRIPTION,
     },
-  ])('returns the exhausted popup ($label) with zero store, toggle, or expiration writes', async ({ automation, description }) => {
+  ])('returns the exhausted popup ($label) with zero store, toggle, or expiration writes, and logs the fleet refusal row', async ({ automation, description }) => {
     const action = makeAction(automation);
     useRuntimeState.getRuntimeValue.mockReturnValue(0);
 
@@ -173,6 +178,20 @@ describe('buffAllyHandler.handle', () => {
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
     expect(expirations.addExpiration).not.toHaveBeenCalled();
+    // W13=A: the economy-exhausted refusal now leaves exactly ONE fleet
+    // refusal row (logFeatureRefusal) alongside the unchanged popup — zero
+    // spend, zero writes, log only (same no_uses_remaining token the sibling
+    // tracked-uses gates carry, why mirroring gateBuffUses' Long Rest copy).
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+      type: 'automation',
+      automationType: 'tactical_warning_refused',
+      reason: 'no_uses_remaining',
+      characterName: 'Fighter',
+      abilityName: ACTION_NAME,
+      description: `${ACTION_NAME} refused: no uses remaining (recharges on a Long Rest). Nothing spent.`,
+      timestamp: expect.any(Number),
+    });
   });
 
   // ── Uses tracking (not exhausted) ──────────────────────────────

@@ -6,6 +6,7 @@ import { addEntry } from '../../ui/logService.js';
 import { addConcentration } from '../../combat/concentration/concentrationService.js';
 import storage from '../../ui/storage.js';
 import { getCombatSummary } from '../../encounters/combatData.js';
+import { getAbilityModifier } from '../../shared/abilityLookup.js';
 
 /**
  * Check whether a creature (by name) is a Humanoid.
@@ -106,7 +107,7 @@ function resolveTargetHealth(targetCreature, targetName, playerStats, campaignNa
 
 // Set concentration on the caster so the badge shows in the initiative tracker
 function setFriendsConcentrationBadge(csForConc, playerStats, campaignName) {
-    const concentrationDc = 8 + (playerStats.proficiency || 2) + (playerStats.abilities?.CON?.bonus ?? 0);
+    const concentrationDc = 8 + (playerStats.proficiency || 2) + getAbilityModifier(playerStats.abilities, 'CON');
     addConcentration(csForConc, playerStats.name, 'Friends', concentrationDc);
     storage.set('combatSummary', csForConc, campaignName);
     window.dispatchEvent(new CustomEvent('combat-summary-updated'));

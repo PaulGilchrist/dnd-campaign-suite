@@ -186,10 +186,21 @@ async function consumeTrackedUses(action, auto, playerStats, campaignName) {
                 const storedRage = getRuntimeValue(playerStats.name, 'ragePoints', campaignName);
                 const currentRage = storedRage != null ? Number(storedRage) : (playerStats._trackedResources?.ragePoints?.current ?? 0);
                 if (currentRage <= 0) {
+                    // W13=A refusal row (popup kept): uses exhausted AND the rage
+                    // pool is empty — compound token per the illusorySelfHandler
+                    // no_uses_remaining_no_slots precedent (the same
+                    // long_rest_or_expend_rage mechanic zealousPresenceHandler.js
+                    // carries). Before the rage payment — "Nothing spent." honest.
+                    logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_uses_remaining_no_rage_points', why: 'no uses remaining and no Rage points available to expend instead (recharges on a Long Rest).' });
                     return refusalPopup(action, auto, `${action.name} has been used and cannot be used again until a long rest.`);
                 }
                 await setRuntimeValue(playerStats.name, 'ragePoints', currentRage - 1, campaignName);
             } else {
+                // W13=A refusal row (popup kept): uses-exhausted leg — the fleet
+                // tracked-uses token, why mirroring the popup's Long Rest copy
+                // (buffHandler gateBuffUses / zealousPresenceHandler precedents).
+                // Before any payment — "Nothing spent." stays honest on both legs.
+                logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
                 return refusalPopup(action, auto, `${action.name} has been used and cannot be used again until a long rest.`);
             }
         } else {

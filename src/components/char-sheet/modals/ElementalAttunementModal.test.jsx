@@ -91,25 +91,31 @@ vi.mock('../../../services/maps/mapsService.js', () => ({
     loadMapData: vi.fn(() => Promise.resolve(null)),
 }));
 
-vi.mock('./shared/CreatureSelectionModal.jsx', () => ({
-    default: vi.fn(({ title, icon, targets, description, note, confirmLabel, confirmIcon: _ci, onConfirm, onSkip }) => (
-        <div className="sp-overlay" onClick={onSkip}>
-            <div className="sp-modal" onClick={e => e.stopPropagation()}>
-                <div data-testid="creature-selection-modal">
-                    <span data-testid="cs-modal-title">{title}</span>
-                    <span data-testid="cs-modal-icon">{icon}</span>
-                    <span data-testid="cs-modal-target-count">{targets.length}</span>
-                    {description && <div data-testid="cs-modal-description" dangerouslySetInnerHTML={{ __html: description }} />}
-                    {note && <div data-testid="cs-modal-note" dangerouslySetInnerHTML={{ __html: note }} />}
-                    <button data-testid="cs-confirm-btn" onClick={() => onConfirm(targets.map(t => t.name))} disabled={targets.length === 0}>
-                        {confirmLabel || 'Confirm'}
-                    </button>
-                    <button data-testid="cs-skip-btn" onClick={onSkip}>Skip</button>
+// Wave B stub-contract update (injection-wave-triage §2): the stub mirrors the production
+// sanitizeHtml-wrapped description/note sinks (CreatureSelectionModal.jsx Wave B #14/#43)
+// so tests mirror the new contract.
+vi.mock('./shared/CreatureSelectionModal.jsx', async () => {
+    const { sanitizeHtml } = await import('../../../services/ui/sanitize.js');
+    return {
+        default: vi.fn(({ title, icon, targets, description, note, confirmLabel, confirmIcon: _ci, onConfirm, onSkip }) => (
+            <div className="sp-overlay" onClick={onSkip}>
+                <div className="sp-modal" onClick={e => e.stopPropagation()}>
+                    <div data-testid="creature-selection-modal">
+                        <span data-testid="cs-modal-title">{title}</span>
+                        <span data-testid="cs-modal-icon">{icon}</span>
+                        <span data-testid="cs-modal-target-count">{targets.length}</span>
+                        {description && <div data-testid="cs-modal-description" dangerouslySetInnerHTML={{ __html: sanitizeHtml(description) }} />}
+                        {note && <div data-testid="cs-modal-note" dangerouslySetInnerHTML={{ __html: sanitizeHtml(note) }} />}
+                        <button data-testid="cs-confirm-btn" onClick={() => onConfirm(targets.map(t => t.name))} disabled={targets.length === 0}>
+                            {confirmLabel || 'Confirm'}
+                        </button>
+                        <button data-testid="cs-skip-btn" onClick={onSkip}>Skip</button>
+                    </div>
                 </div>
             </div>
-        </div>
-    )),
-}));
+        )),
+    };
+});
 
 // ── Re-import mocked modules ──
 

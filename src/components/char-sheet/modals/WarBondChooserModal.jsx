@@ -31,7 +31,11 @@ function WarBondChooserModal({ title, icon, options, maxChoices, existing, confi
                     <div className="sp-header">
                         <i className={`fa-solid ${icon || 'fa-link'}`}></i> {title}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload?.description || '' }}></div>
+                    {/* JSX text render — description carries no markup: built by
+                        warBondHandler.js handleBond/handleSummon/handleBond-family
+                        refusals (inventory weapon names). Never
+                        dangerouslySetInnerHTML — PLAIN-ESCAPE shape (Wave D1 #28). */}
+                    <div className="sp-body">{result.payload?.description || ''}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

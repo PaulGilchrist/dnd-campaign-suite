@@ -47,8 +47,14 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         return handleVitalityOfTheTree(action, playerStats, campaignName, _mapName);
     }
 
-    const tempHpExpression = auto.tempHpExpression || '';
-    if (!tempHpExpression) {
+    // Bare-lane disk census (2026-12-15 wiring fix): the ONLY type temp_hp_buff
+    // rows that dispatch here without a special-route marker are the 5e Dark
+    // One's Blessing (classes.json) and Inspiring Leader (feats.json) — both
+    // carry `buffExpression`, no `tempHpExpression`. The 2024 `tempHpExpression`
+    // rows all route to the fixed lanes above. ONE canonical field per the
+    // census (no dual-read fallback).
+    const buffExpression = auto.buffExpression || '';
+    if (!buffExpression) {
         return {
             type: 'popup',
             payload: {
@@ -61,7 +67,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         };
     }
 
-    const amount = evaluateAutoExpression(tempHpExpression, playerStats);
+    const amount = evaluateAutoExpression(buffExpression, playerStats);
     if (typeof amount !== 'number' || amount <= 0) {
         return {
             type: 'popup',
@@ -69,7 +75,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
                 type: 'automation_info',
                 name: action.name,
                 automationType: auto.type,
-                description: `${action.name}: Could not calculate temp HP (${tempHpExpression}).`,
+                description: `${action.name}: Could not calculate temp HP (${buffExpression}).`,
                 automation: auto,
             },
         };

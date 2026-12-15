@@ -180,10 +180,10 @@ describe('conditionHandler.handle', () => {
       expect(result.modalName).toBe('setCondition');
     });
 
-    it('falls back to class charge data when no stored count exists', async () => {
+    it('falls back to class charge data when no stored count exists (level-matched find())', async () => {
       const cases = [
-        ['class_levels[].channel_divinity', { class_levels: [{}, {}, {}, { channel_divinity: 3 }] }, 3],
-        ['class_specific.channel_divinity_charges', { class_levels: [{}, {}, {}, { class_specific: { channel_divinity_charges: 5 } }] }, 5],
+        ['class_levels[].channel_divinity', { class_levels: [{ level: 1 }, { level: 2 }, { level: 3 }, { level: 4, channel_divinity: 3 }] }, 3],
+        ['class_specific.channel_divinity_charges', { class_levels: [{ level: 1 }, { level: 2 }, { level: 3 }, { level: 4, class_specific: { channel_divinity_charges: 5 } }] }, 5],
         ['missing class data', null, 2],
       ];
 
@@ -303,6 +303,28 @@ describe('conditionHandler.handle', () => {
         characterName: 'TestHero',
         abilityName: 'Divine Smite',
         description: 'Divine Smite refused: no Channel Divinity charges remaining. Nothing spent.',
+      }));
+    });
+
+    it('respects an AUTHORED channel_divinity: 0 (?? not ||) — refuses and never falls through to class_specific (disk-shaped 2024 Cleric L1 / 5e Cleric L1)', async () => {
+      // The `||` falsy quirk is FIXED: an authored 0 is no longer treated as
+      // absent, so the class_specific 5 does NOT win — the ?? chain respects the
+      // authored 0 → max 0 → refusal. Fixture is level-matched for find().
+      const ps = makePlayerStats({
+        level: 4,
+        class: { class_levels: [{ level: 1 }, { level: 2 }, { level: 3 }, { level: 4, channel_divinity: 0, class_specific: { channel_divinity_charges: 5 } }] },
+      });
+
+      getRuntimeValue.mockReturnValue(undefined);
+
+      const result = await handle(makeAction({}), ps, CAMPAIGN_NAME, null);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, expect.objectContaining({
+        automationType: 'divine_smite_refused',
+        reason: 'no_channel_divinity_charges',
       }));
     });
   });

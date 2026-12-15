@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
@@ -28,29 +29,57 @@ function infoPopup(name, description, auto) {
 // CLA-273 trigger gate: Psionic Strike may only fire immediately after the
 // attacker themselves hit a target with a weapon attack and dealt damage
 // (mirrors the verified lastAttack latch in reactionDebuffHandler).
+//
+// W13=A (unlogged-refusal residue part iv-b): all seven gates below were
+// popup-only while this file's zero-energy (:146-157, PP17) and once-per-turn
+// latch (:161-179, PP18) faces both log — the lane canon logs refusals.
+// ADJUDICATION (HEAVY): the "no Psionic Energy spent" tells are RESOURCE-
+// reassurance copy, NOT an advisory/no-op shape. Press-lane trace: psionic_strike
+// has NO auto-trigger lane (the only production entry is the reaction-row press —
+// CharReactions.handleReactionClick → handleAutomationReaction → executeHandler →
+// this gate; the denial popup renders via setPopupHtml), so the player PRESSES the
+// feature and each gate DENIES the press with nothing spent = Face-D. The spend
+// (setRuntimeValue psionicEnergy) is downstream of every gate, so "no Psionic
+// Energy spent" is the standard W13=A "Nothing spent." honest framing (PP17's
+// healingHandler full-HP leg carries the same in-popup tell and logs at_full_hp;
+// PP18: W13=A outranks copy framing; PP29: advisory copy ≠ Face-C). The fleet
+// no_psionic_energy token is deliberately NOT reused here — its semantics are
+// POOL EXHAUSTED (the :146 gate), not a missing trigger prerequisite. Token
+// provenance: no_recent_attack / out_of_range REUSED byte-exact
+// (reactionDamageHandler:155/:176); no_damage_dealt / attack_missed REUSED via the
+// giantAncestry attackerHitRefusal cross-shape (PP29 precedent); not_your_attack /
+// not_a_weapon_attack / wrong_target MINTED — no fleet twin names the
+// attacker-mismatch / non-weapon-attack / wrong-target blockers.
 async function checkTriggerGate(action, playerName, campaignName, targetName) {
     const attackResult = await findLastAttack(campaignName);
     const attackEvent = attackResult.attackEvent;
     if (!attackEvent) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_recent_attack', why: 'no recent attack found.' });
         return infoPopup(action.name, `${action.name} requires a weapon hit. No recent attack found — no Psionic Energy spent.`, action.automation);
     }
     if (attackEvent.attackerName !== playerName) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'not_your_attack', why: 'the last attack was not made by you.' });
         return infoPopup(action.name, `${action.name} requires a weapon hit made by you. Last attack was made by ${attackEvent.attackerName || 'another creature'} — no Psionic Energy spent.`, action.automation);
     }
     if (attackEvent.rollType !== 'attack' || attackEvent.isCantrip || attackEvent.isUnarmedStrike) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'not_a_weapon_attack', why: 'the last action was not a weapon attack.' });
         return infoPopup(action.name, `${action.name} requires a weapon attack — no Psionic Energy spent.`, action.automation);
     }
     if (attackEvent.hit !== true) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'attack_missed', why: 'the last attack missed.' });
         return infoPopup(action.name, `${action.name} requires a weapon hit. Your last attack missed — no Psionic Energy spent.`, action.automation);
     }
     if (attackResult.totalDamage <= 0) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_damage_dealt', why: 'the last attack dealt no damage.' });
         return infoPopup(action.name, `${action.name} requires your attack to deal damage — no Psionic Energy spent.`, action.automation);
     }
     if (attackEvent.targetName !== targetName) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'wrong_target', why: 'the selected target is not the creature you just hit.' });
         return infoPopup(action.name, `${action.name} must target the creature you just hit (${attackEvent.targetName}) — no Psionic Energy spent.`, action.automation);
     }
     const inRange = await isWithinRange(playerName, targetName, STRIKE_RANGE_FT);
     if (!inRange) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'out_of_range', why: `${targetName} is out of ${STRIKE_RANGE_FT} feet.` });
         return infoPopup(action.name, `${targetName} is out of ${STRIKE_RANGE_FT} feet — no Psionic Energy spent.`, action.automation);
     }
     return null;
@@ -143,6 +172,15 @@ async function knockThrustTargetProne({ cs, campaignName, targetName, saveDc, sa
 // Resource + once-per-turn gates. Returns a refusal popup, or null when clear.
 function gatePsionicStrikeUse({ auto, action, playerName, campaignName, currentRound, currentUses }) {
     if (currentUses <= 0) {
+        // W13=A refusal row (popup kept): 'no_psionic_energy' — the shared
+        // Psionic Energy pool token (guardedMindHandler / confirmPsychicWhispers
+        // precedent), not the per-feature no_uses_remaining. Before any spend.
+        logFeatureRefusal(campaignName, {
+            featureName: action.name,
+            characterName: playerName,
+            reason: 'no_psionic_energy',
+            why: 'no Psionic Energy remaining (recharges on a Short or Long Rest).',
+        });
         return infoPopup(action.name, `${action.name}: No Psionic Energy remaining. Recharges on a Short or Long Rest.`, auto);
     }
 
@@ -151,6 +189,19 @@ function gatePsionicStrikeUse({ auto, action, playerName, campaignName, currentR
     if (auto.oncePerTurn) {
         const usedRound = getRuntimeValue(playerName, 'psionicStrikeUsedThisTurn', campaignName);
         if (usedRound != null && Number(usedRound) === currentRound) {
+            // W13=A refusal row (popup kept): 'already_used_this_turn' — the
+            // fleet TURN-latch token (executeActionManeuvers.js commander-Strike
+            // lane, pinned at combatSuperiorityGrantAttack.mn003.test.js); the
+            // round-latch twin is 'already_used_this_round' (parry), the rest-
+            // latch is 'long_rest_latched' (largeFormHandler). The sibling
+            // zero-energy face above already logs (fixpass⚠#17) — the gates are
+            // sequential (energy-first), so no double-log. Before any spend.
+            logFeatureRefusal(campaignName, {
+                featureName: action.name,
+                characterName: playerName,
+                reason: 'already_used_this_turn',
+                why: 'already used this turn (once per turn).',
+            });
             return infoPopup(action.name, `${action.name}: Already used this turn. Once per turn.`, auto);
         }
     }
@@ -184,6 +235,18 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const targetName = target?.name || null;
 
     if (!targetName) {
+        // W13=A (unlogged-refusal residue part iv-c): this no-target face was the
+        // lane's last popup-only gate — the resource/turn gates (:174-207) and the
+        // seven trigger gates below (:53-86) all log on this same press lane.
+        // Press lane (PP30 trace, re-verified): psionic_strike has NO auto-trigger
+        // lane; the sole production entry is the reaction-row press (CharReactions.
+        // handleReactionClick → handleAutomationReaction → executeHandler →
+        // setPopupHtml), and the spend is downstream (:251) — the popup DENIES the
+        // press with nothing spent = Face-D. Token 'no_armed_target' REUSED
+        // byte-exact: the registry twins (warMagicSpellHandler:473 /
+        // reactionDamageHandler:255) carry identical getTargetFromAttacker-null
+        // semantics; why mirrors the popup copy minus the feature-name prefix.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_armed_target', why: 'no target available. Select a creature in combat and try again.' });
         return infoPopup(action.name, `${action.name}: No target available. Select a creature in combat and try again.`, auto);
     }
 

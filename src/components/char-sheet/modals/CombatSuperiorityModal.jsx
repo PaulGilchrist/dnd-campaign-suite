@@ -133,8 +133,16 @@ function AppliedResultView({ result, onClose }) {
             <div className="sp-header">
                 <i className="fa-solid fa-bolt"></i> {result.payload.name || 'Maneuver'}
             </div>
-            <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-            </div>
+            {/* JSX text render — the executeManeuver family (executeManeuver.js +
+                combatSuperiorityUtils.js) builds PLAIN prose (maneuver name, die
+                description, target/ally names, save outcome); zero intentional
+                markup — the markup-bearing executeActionManeuvers templates ride
+                OTHER lanes (SecondaryTargetModal descriptions / the sanitized
+                CharSheet popup), never this sink. Never dangerouslySetInnerHTML:
+                targetName/allyName are GM-authored-data (injection-audit Wave C
+                #20, PLAIN-ESCAPE class — HurlThroughHell/Clairvoyant precedent
+                shape). */}
+            <div className="sp-body">{result.payload.description}</div>
             <div className="sp-actions">
                 <button className="sp-roll-btn" onClick={onClose}>Done</button>
             </div>

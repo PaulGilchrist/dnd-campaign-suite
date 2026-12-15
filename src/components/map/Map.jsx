@@ -489,13 +489,13 @@ function Map({ campaignName, characters, isLocalhost, mapName, mapDisplayName, m
     // lane. The menu still closes at the request (the dialog owns the
     // decision now; same net UX as the retired native confirm).
     const handleRemovePlayer = useCallback((playerId) => {
-        const player = (mapData?.players || []).find(p => p.id === playerId);
+        const player = mapData.players.find(p => p.id === playerId);
         requestDelete({
             action: 'Remove',
             label: (player && (player.name || player.id)) || 'player',
             confirm: () => setMapData(prev => ({
                 ...prev,
-                players: (prev.players || []).filter(p => p.id !== playerId),
+                players: prev.players.filter(p => p.id !== playerId),
             })),
         });
         setSelectedPlayer(null);

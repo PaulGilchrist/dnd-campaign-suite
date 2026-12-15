@@ -10,8 +10,11 @@ vi.mock('../../../services/automation/handlers/class-ranger/primalCompanionHandl
       type: 'automation_info',
       name: 'Primal Companion',
       automationType: 'bonus_action',
-      // HTML so the apply-flow test can pin rich-text rendering of the result.
-      description: '<b>Commanded Wolf</b> to take a Dash action as a Bonus Action.',
+      // Producer-shape plain copy — mirrors primalCompanionHandler.js:654
+      // (`${action.name}: Commanded ${companionType} to take a ${selectedAction}…`).
+      // The result face renders it as JSX text (Wave D1 #30 PLAIN-ESCAPE);
+      // the escaped-render census below is the hostile-input leg.
+      description: 'Primal Companion: Commanded Wolf to take a Dash action as a Bonus Action.',
       automation: { type: 'bonus_action' },
     },
   })),
@@ -114,7 +117,7 @@ describe('PrimalCompanionBonusActionModal', () => {
   it.each([
     { command: 'Help', force: false, expectedForce: false },
     { command: 'Dash', force: true, expectedForce: true },
-  ])('commanding "$command" (force damage: $expectedForce) applies, shows the rich-text result, and Done closes', async ({ command, force, expectedForce }) => {
+  ])('commanding "$command" (force damage: $expectedForce) applies, shows the plain-text result, and Done closes', async ({ command, force, expectedForce }) => {
     const onClose = vi.fn();
     render(<PrimalCompanionBonusActionModal {...withAutomation({ forceDamageOption: true }, { onClose })} />);
     await act(async () => { fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${command}`) })); });
@@ -133,15 +136,56 @@ describe('PrimalCompanionBonusActionModal', () => {
       expectedForce,
     );
 
-    // Result screen renders the handler's description as HTML (not escaped).
+    // Result screen renders the handler's plain-text description as JSX text
+    // (Wave D1 #30 PLAIN-ESCAPE — migrated from the old fixture-markup pin
+    // that asserted a <b> element inside the result body).
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
     });
     const body = document.querySelector('.sp-body');
     expect(body.textContent).toContain('Commanded Wolf to take a Dash action');
-    expect(body.querySelector('b')).toBeInTheDocument();
+    expect(body.querySelector('b, i, img, script')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Escaped-render regression (Wave D1 #30, injection-audit PLAIN-ESCAPE):
+  // the result face renders result.payload.description as JSX text — a
+  // markup-laden description (action name + companion type + command,
+  // rules-data face via primalCompanionHandler.js applyBonusActionCommand)
+  // must render LITERALLY, never as injected elements. The old
+  // dangerouslySetInnerHTML sink (:39) parsed description markup as raw HTML.
+  // Both legs are mutant-discriminating against a sink regression: under the
+  // old sink getByText(full literal copy) fails (text split across injected
+  // elements) AND the element census bites independently.
+  it('result copy escapes markup — literal text, zero element injection', async () => {
+    const hostile = 'Primal Companion: Commanded <b>Wolf</b> to take a <img src=x> action as a Bonus Action.';
+    primalCompanionHandler.applyBonusActionCommand.mockResolvedValueOnce({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Primal Companion',
+        automationType: 'bonus_action',
+        description: hostile,
+        automation: { type: 'bonus_action' },
+      },
+    });
+
+    const { container } = render(<PrimalCompanionBonusActionModal {...makeProps()} />);
+    fireEvent.click(screen.getByRole('radio', { name: /^Dash/ }));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: /Command Companion/ }));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    });
+    // Literal render: the RAW markup string is one text node's content.
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    // Escaped bytes present, and NO element was injected into the body.
+    const body = container.querySelector('.sp-body');
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
   });
 });

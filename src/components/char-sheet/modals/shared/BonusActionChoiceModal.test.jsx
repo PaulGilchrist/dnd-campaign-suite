@@ -139,6 +139,29 @@ describe('BonusActionChoiceModal', () => {
       expect(document.querySelector('.sp-body').textContent).toBe('');
     });
 
+    // ── Escaped-render regression (Wave D2 #41, injection-audit PLAIN-ESCAPE):
+    // the result face renders result.payload.description as JSX text — a
+    // markup-laden description (chosen option + grant detail, rules-data face
+    // via bonusActionChoiceHandler.js:171 ← grant() legs :37/:53/:80/:82 +
+    // option.description data plain both disks) must render LITERALLY, never
+    // as injected elements. The old dangerouslySetInnerHTML sink parsed
+    // description markup as raw HTML. Both legs are mutant-discriminating
+    // against a sink regression: under the old sink getByText(full literal
+    // copy) fails (text split across injected elements) AND the element
+    // census bites independently.
+    it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
+      const hostile = 'Dash selected: You take the Dash bonus action. Speed doubled <strong>30</strong> → <em>60</em> ft <img src=x>.';
+      bonusActionHandler.applyBonusActionChoice.mockResolvedValueOnce(popupResult(hostile));
+      const { container } = render(<BonusActionChoiceModal {...makeProps()} />);
+      await applyBonusAction(0);
+      // Literal render: the RAW markup string is one text node's content.
+      expect(screen.getByText(hostile)).toBeInTheDocument();
+      // Escaped bytes present, and NO element was injected into the body.
+      const body = container.querySelector('.sp-body');
+      expect(body.innerHTML).toContain('&lt;');
+      expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
+    });
+
     it('closes only via Cancel — overlay and inner-modal clicks never close', () => {
       const onClose = vi.fn();
       render(<BonusActionChoiceModal {...makeProps({ onClose })} />);

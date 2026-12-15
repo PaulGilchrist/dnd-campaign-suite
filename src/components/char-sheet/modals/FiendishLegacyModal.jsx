@@ -37,8 +37,12 @@ function FiendishLegacyModal({ action: _action, playerStats, campaignName, onClo
                     <div className="sp-header">
                         <i className="fa-solid fa-dragon"></i> Fiendish Legacy
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — description carries no markup: built by
+                        fiendishLegacyHandler.js confirmFiendishLegacy (:105) and the
+                        handle() already-selected leg (:54) — legacy name +
+                        spellcasting ability, rules-data derived. Never
+                        dangerouslySetInnerHTML — PLAIN-ESCAPE shape (Wave D2 #34). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

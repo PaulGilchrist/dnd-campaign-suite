@@ -8,7 +8,7 @@
 //  - .damage.test.js:                computeInterceptionReduction + resolveInterceptionDamageBonus,
 //                                      applyHealingToTarget amounts and skip paths.
 //  - .description.test.js:           baseDescription + attackDetails popup text templates,
-//                                      combatSummary-null basic-description text.
+//                                      combatSummary-null refusal copy (suspect flip).
 //  - .logging.test.js:             addEntry ability_use entries (shape, names, amounts).
 //  - .returnValue.test.js (THIS):  envelope key set on EVERY return path (success + all
 //                                      early returns), payload.type constant, payload.name =

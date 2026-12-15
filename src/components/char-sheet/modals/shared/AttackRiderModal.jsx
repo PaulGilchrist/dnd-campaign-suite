@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { applyRiderOption } from '../../../../services/automation/handlers/combat/attackRiderHandler.js';
+import { sanitizeHtml } from '../../../../services/ui/sanitize.js';
 import { isCunningStrikeFeatureName } from '../../../../services/automation/handlers/combat/cunningStrikeUtils.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import utils from '../../../../services/ui/utils.js';
@@ -83,7 +84,13 @@ function RiderResultOverlay({ title, description, onClose }) {
                 <div className="sp-header">
                     <i className="fa-solid fa-bolt"></i> {title}
                 </div>
-                <div className="sp-body" dangerouslySetInnerHTML={{ __html: description }}>
+                {/* sanitizeHtml wrap (fixpass⚠#10 shape, fixpass#31 discovery): supplier
+                    descriptions carry intentional <b>/<strong> markup around GM-authored
+                    names (versatileTricksterHandler refusal, buildStalkersFlurryResult,
+                    applyRiderOption family) — the allowlist (sanitize.js:19) keeps the
+                    tags, strips hostile ones. Never return to a raw dangerouslySetInnerHTML
+                    here (GM-authored-data face). */}
+                <div className="sp-body" dangerouslySetInnerHTML={{ __html: sanitizeHtml(description) }}>
                 </div>
                 <div className="sp-actions">
                     <button className="sp-roll-btn" onClick={onClose}>Done</button>
@@ -303,7 +310,12 @@ function AttackRiderModal({ action, playerStats, campaignName, targetName, onClo
                     <i className="fa-solid fa-bolt"></i> {action.name}
                 </div>
                 <div className="sp-body">
-                    <p dangerouslySetInnerHTML={{ __html: labelText }}></p>
+                    {/* sanitizeHtml wrap (fixpass⚠#10 shape, fixpass#31 discovery):
+                        buildRiderLabelText (:55-59) is an intentional-markup template
+                        wrapping the GM-authored targetName in <b> — the allowlist
+                        (sanitize.js:19) keeps the tag, strips hostile ones. Never return
+                        to a raw dangerouslySetInnerHTML here (GM-authored-data face). */}
+                    <p dangerouslySetInnerHTML={{ __html: sanitizeHtml(labelText) }}></p>
                     <div style={{ textAlign: 'left', marginTop: '12px' }}>
                         {options.map((opt, i) => {
                             const effects = describeRiderOptionEffects(opt);

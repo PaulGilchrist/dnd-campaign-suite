@@ -2,7 +2,8 @@
 // interceptionHandler sextet — lane: DESCRIPTION COMPOSITION (baseDescription heading +
 // interposition template, attackDetails line templates incl. placeholder fallbacks
 // 'vs AC —', '+ 0', 'd20(undefined)', '→ <b>MISS</b>', and the actualHeal note
-// render/skip) + the combatSummary-null basic-description early path (L41-44).
+// render/skip) + the combatSummary-null refusal copy (fixpass⚠#32 suspect flip —
+// the null path no longer returns the success-shape basic description).
 // Bare-prefix pins only for reduction lines — full-string numeric reduction pins live
 // in .damage.test.js; popup envelope shape lives in .returnValue.test.js; consumption
 // gate text lives in .consumption.test.js; addEntry text lives in .logging.test.js.
@@ -224,17 +225,19 @@ describe('interceptionHandler description', () => {
         expect(result.payload.description).toContain('<b>MyInterception</b>');
     });
 
-    it('returns popup with basic description only when combatSummary is null', async () => {
+    it('returns the honest no-combat-context refusal copy when combatSummary is null', async () => {
         damageUtils.getCombatContext.mockResolvedValue(null);
 
         const result = await handle(makeAction(), makeShieldUser(), campaignName, mapName);
 
         expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toContain('interpose yourself between');
-        expect(result.payload.description).not.toContain('Attack roll:');
-        expect(result.payload.description).not.toContain('Original damage:');
-        expect(result.payload.description).not.toContain('Interception damage reduction:');
+        // fixpass⚠#32 suspect flip: the null path used to return the baseDescription
+        // SUCCESS copy ("interpose yourself between…") while applying nothing —
+        // success-reported-but-no-op. It now returns the fleet refusal copy
+        // (reactionDebuffHandler:854 twin); the success copy must never come back.
+        expect(result.payload.description).toBe('No combat context found. Cannot apply Interception.');
+        expect(result.payload.description).not.toContain('interpose yourself');
     });
 
     it('renders AC placeholder as em dash when targetAc is null', async () => {

@@ -111,4 +111,37 @@ describe('WarBondChooserModal (CLA-379)', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Done' }));
         expect(onClose).toHaveBeenCalledTimes(1);
     });
+
+    // ── Escaped-render regression (Wave D1 #28, injection-audit PLAIN-ESCAPE):
+    // the result face renders result.payload.description as JSX text — a
+    // markup-laden description (inventory weapon names via warBondHandler.js,
+    // §4.4 awareness flag: custom-magic-item names would make them
+    // player-authored) must render LITERALLY, never as injected elements.
+    // The old dangerouslySetInnerHTML sink (:34) parsed description markup
+    // as raw HTML. Both legs are mutant-discriminating against a sink
+    // regression: under the old sink getByText(full literal copy) fails
+    // (text split across injected elements) AND the element census bites
+    // independently.
+    it('result copy escapes markup — literal text, zero element injection', async () => {
+        const hostile = 'Bonded <b>Scimitar</b>, <img src=x> (2/2). Summon a bonded weapon as a Bonus Action.';
+        renderModal({
+            options: ['Scimitar', 'Longsword'],
+            maxChoices: 2,
+            confirmLabel: 'Bond',
+            onConfirm: vi.fn(async () => ({
+                type: 'popup',
+                payload: { type: 'automation_info', name: 'War Bond', description: hostile },
+            })),
+        });
+
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Scimitar' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Longsword' }));
+        fireEvent.click(screen.getByRole('button', { name: /Bond/ }));
+
+        await waitFor(() => expect(screen.getByText(hostile)).toBeInTheDocument());
+        // Escaped bytes present, and NO element was injected into the body.
+        const body = document.querySelector('.sp-body');
+        expect(body.innerHTML).toContain('&lt;');
+        expect(body.querySelector('b, i, img, script')).toBeNull();
+    });
 });

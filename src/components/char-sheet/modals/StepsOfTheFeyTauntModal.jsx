@@ -8,6 +8,7 @@ import { setTempHp } from '../../../services/automation/handlers/buffs/tempHpSer
 import { applyDamageToTarget } from '../../../services/rules/combat/applyDamage.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../services/rules/combat/damageUtils.js';
 import { applyTeleportTokenMove } from '../../../services/combat/teleportService.js';
+import { sanitizeHtml } from '../../../services/ui/sanitize.js';
 import '../CharSheet.css';
 import './StepsOfTheFeyTauntModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
@@ -595,7 +596,13 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
                     <div className="sp-header">
                         <i className="fa-solid fa-wand-sparkles"></i> {title || featureName}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.description }}>
+                    {/* sanitizeHtml wrap (fixpass⚠#10 shape, fixpass#31 discovery — Wave B
+                        SANITIZE bucket): result.description is a local template with
+                        intentional <br/><br/><b> markup around the data-derived featureName
+                        and modeLabel (steps :186/:213/:223/:380/:461). The allowlist
+                        (sanitize.js:19) keeps br/b, strips hostile tags. Never return to a
+                        raw dangerouslySetInnerHTML here (data-derived face). */}
+                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: sanitizeHtml(result.description) }}>
                     </div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>

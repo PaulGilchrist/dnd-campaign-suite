@@ -216,6 +216,34 @@ describe('CelestialRevelationModal - transformation popup flow', () => {
         expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
         expect(props.onClose).not.toHaveBeenCalled();
     });
+
+    // ── Escaped-render regression (Wave D1 #25, injection-audit PLAIN-ESCAPE):
+    // the result face renders result.payload.description as JSX text — a
+    // markup-laden description (chosen option + static TRANSFORMATION_EFFECTS
+    // copy, or gate refusals, via celestialRevelationHandler.js — all plain
+    // producers) must render LITERALLY, never as injected elements. The old
+    // dangerouslySetInnerHTML sink (:40) parsed description markup as raw
+    // HTML. Both legs are mutant-discriminating against a sink regression:
+    // under the old sink getByText(full literal copy) fails (text split across
+    // injected elements) AND the element census bites independently.
+    it('result copy escapes markup — literal text, zero element injection', async () => {
+        const hostile = 'Handler confirms <b>Inner Radiance</b> transformation armed. <img src=x>';
+        celestialRevelationHandler.confirmCelestialRevelation.mockResolvedValue({
+            type: 'popup',
+            payload: { type: 'automation_info', name: 'CLA mock popup', description: hostile },
+        });
+        const { container } = renderModal();
+        fireEvent.click(optionRadio('Inner Radiance'));
+        fireEvent.click(transformButton());
+
+        await screen.findByRole('button', { name: 'Done' });
+        // Literal render: the RAW markup string is one text node's content.
+        expect(screen.getByText(hostile)).toBeInTheDocument();
+        // Escaped bytes present, and NO element was injected into the body.
+        const body = container.querySelector('.sp-body');
+        expect(body.innerHTML).toContain('&lt;');
+        expect(body.querySelector('b, i, img, script')).toBeNull();
+    });
 });
 
 // ── setCondition routing lane ──

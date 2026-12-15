@@ -156,6 +156,10 @@ describe('StepsOfTheFeyTauntModal - Integration', () => {
         const body = screen.getByRole('button', { name: 'Done' }).closest('.sp-modal').querySelector('.sp-body');
         // Exact bytes: skipped choice is 'taunting', so the bold label must
         // be Taunting Step regardless of modal mode (derivation source: choice).
+        // Wave B (#11, injection-wave-triage §3): the sp-body sink is now
+        // sanitizeHtml-wrapped; <br>/<b> are allowlisted (sanitize.js:19), so
+        // this innerHTML toBe pin SURVIVES byte-identically (comment-only
+        // migration — the assertion is unchanged).
         expect(body.textContent).toBe(
             'Steps of the Fey: Cast Misty Step without expending a spell slot (5 remaining).Taunting Step: No targets selected.'
         );

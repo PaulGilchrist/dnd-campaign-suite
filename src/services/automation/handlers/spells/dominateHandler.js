@@ -80,7 +80,11 @@ async function recordDominateSuccess({ campaignName, casterName, spellName, targ
         payload: {
             type: 'automation_info',
             name: spellName,
-            description: `${targetName} succeeded on WIS save (DC ${dc}) against ${spellName}. Roll: ${saveResult.roll ?? 0} + ${saveResult.bonus ?? 0} = ${saveResult.total ?? 0}.`,
+            // The awaited lane result carries saveBonus (SavePromptModal
+            // buildResultDispatchDetail / App.jsx redispatch / createAutoResolvedSave
+            // detail) — never a bare bonus; the tolerant read mirrors the fixpass#2
+            // idiom (handlePlainDamage.js resolveDeathStrike).
+            description: `${targetName} succeeded on WIS save (DC ${dc}) against ${spellName}. Roll: ${saveResult.roll ?? 0} + ${saveResult.saveBonus ?? saveResult.bonus ?? 0} = ${saveResult.total ?? 0}.`,
         },
     };
 }
@@ -139,7 +143,9 @@ async function applyDominateCharm({ campaignName, casterName, spellName, targetN
         payload: {
             type: 'automation_info',
             name: spellName,
-            description: `${targetName} failed WIS save (DC ${dc}) against ${spellName}. Roll: ${saveResult.roll ?? 0} + ${saveResult.bonus ?? 0} = ${saveResult.total ?? 0} — ${targetName} is Charmed by ${casterName}. You have a telepathic link with the target and can issue commands to it (no action required). The spell ends if concentration is lost.${earlyEndCopy}`,
+            // saveBonus lane-result read — same shape as recordDominateSuccess
+            // (fixpass#2 idiom: the dispatch carries saveBonus, never bare bonus).
+            description: `${targetName} failed WIS save (DC ${dc}) against ${spellName}. Roll: ${saveResult.roll ?? 0} + ${saveResult.saveBonus ?? saveResult.bonus ?? 0} = ${saveResult.total ?? 0} — ${targetName} is Charmed by ${casterName}. You have a telepathic link with the target and can issue commands to it (no action required). The spell ends if concentration is lost.${earlyEndCopy}`,
         },
     };
 }

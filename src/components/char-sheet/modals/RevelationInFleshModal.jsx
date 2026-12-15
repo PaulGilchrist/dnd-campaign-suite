@@ -41,8 +41,11 @@ function RevelationInFleshModal({ action, playerStats, campaignName, onClose }) 
                     <div className="sp-header">
                         <i className="fa-solid fa-dna"></i> {action.name}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — description carries no markup: built by
+                        revelationInFleshHandler.js applyRevelationOptions (option
+                        names + action.name, rules-data derived). Never
+                        dangerouslySetInnerHTML — PLAIN-ESCAPE shape (Wave D1 #24). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

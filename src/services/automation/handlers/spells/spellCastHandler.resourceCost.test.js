@@ -27,9 +27,12 @@
 //   D2 (multiSpell lane's pin, not duplicated here): the multi exhausted
 //     ternary (L282-284) duplicates rechargeTextFor minus its short_rest arm —
 //     prose canon remains HERE.
-//   Q2: resolveChannelDivinityMaxCharges indexes class_levels[(level||1)-1] —
-//     it does NOT find() by entry.level, and the || chain lets a real 0 fall
-//     through to the hardcoded 2. Both locked + pinned.
+//   Q2 (FLIPPED — channel_divinity ||-chain family fix): resolveChannelDivinityMaxCharges
+//     now resolves via the level-matched find() idiom + a full ?? chain (the
+//     saveAttackHandler fixpass#14 shape). An authored channel_divinity: 0
+//     (disk-shaped 2024 Cleric L1 / 2024 Paladin L1-2; 5e Cleric L1 authors
+//     class_specific 0) is RESPECTED → refusal, zero writes; class_specific and
+//     the terminal 2 fire only on TRUE absence. Pinned below.
 //   Q3: on route[1] a multi-spell auto interpolates spellName as an ARRAY into
 //     the html — JS join gives 'False Life,Invisibility' (comma, NO space). Pinned.
 //   Q1 (verified non-issue, no pin): getRuntimeValue(characterKey, propertyName)
@@ -222,16 +225,15 @@ describe('spellCastHandler.resourceCost - Channel Divinity charge math (handleCh
     expect(storage.set).not.toHaveBeenCalled();
   });
 
-  it('resolveChannelDivinityMaxCharges (L149-152): index class_levels[level-1] NOT find(), class_specific fallback, missing class and falsy 0 default to 2 (Q2 locked)', async () => {
+  it('resolveChannelDivinityMaxCharges: level-matched find() idiom + ?? chain — class_specific + terminal 2 fire only on TRUE absence (Q2 flipped)', async () => {
     const action = makeAction('Radiant Authority', { spell: 'Shield of Faith', resourceCost: 'channel_divinity' });
     // stored null everywhere → the default IS the max, and the write is max - 1.
     runtimeState.getRuntimeValue.mockReturnValue(null);
 
     const cases = [
-      { label: 'missing class entirely → hardcoded 2', ps: makePlayerStats(), del: 'class', expectWrite: 1 },
-      { label: 'level-3 INDEX entry wins over level-matching position (indexing, not find())', ps: makePlayerStats({ level: 3, class: { class_levels: [{ level: 3, channel_divinity: 5 }, { level: 9, channel_divinity: 7 }, { level: 1, channel_divinity: 3 }] } }), expectWrite: 2 },
-      { label: 'class_specific.channel_divinity_charges fallback', ps: makePlayerStats({ level: 2, class: { class_levels: [{}, { class_specific: { channel_divinity_charges: 3 } }] } }), expectWrite: 2 },
-      { label: 'channel_divinity: 0 is falsy → || chain falls to 2 (locked)', ps: makePlayerStats({ level: 1, class: { class_levels: [{ channel_divinity: 0 }] } }), expectWrite: 1 },
+      { label: 'missing class entirely → terminal default 2', ps: makePlayerStats(), del: 'class', expectWrite: 1 },
+      { label: 'level-matched find() wins over array position (find(), not indexing)', ps: makePlayerStats({ level: 3, class: { class_levels: [{ level: 3, channel_divinity: 5 }, { level: 9, channel_divinity: 7 }, { level: 1, channel_divinity: 3 }] } }), expectWrite: 4 },
+      { label: 'absent channel_divinity falls through to class_specific charges (?? retains the fallback for TRUE absence)', ps: makePlayerStats({ level: 2, class: { class_levels: [{ level: 1 }, { level: 2, class_specific: { channel_divinity_charges: 3 } }] } }), expectWrite: 2 },
     ];
 
     for (const c of cases) {
@@ -242,6 +244,40 @@ describe('spellCastHandler.resourceCost - Channel Divinity charge math (handleCh
         ['TestWizard', 'channelDivinityCharges', c.expectWrite, campaignName],
       ]);
     }
+  });
+
+  it('resolveChannelDivinityMaxCharges: an AUTHORED channel_divinity: 0 is RESPECTED (?? not ||) — refuses with zero writes and never falls through to class_specific or the terminal 2 (disk-shaped 2024 Cleric L1 / 5e Cleric L1)', async () => {
+    const action = makeAction('Radiant Authority', { spell: 'Shield of Faith', resourceCost: 'channel_divinity' });
+    // Disk-shaped: the level entry authors channel_divinity: 0 AND carries a
+    // nonzero class_specific. A `||` chain would fall through to 5 (or the
+    // terminal 2); the `??` chain respects the authored 0 → max 0 → refusal.
+    const ps = makePlayerStats({ level: 1, class: { class_levels: [{ level: 1, channel_divinity: 0, class_specific: { channel_divinity_charges: 5 } }] } });
+    runtimeState.getRuntimeValue.mockReturnValue(null);
+
+    const result = await handle(action, ps, campaignName, null);
+
+    expect(result).toEqual({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Radiant Authority',
+        description: 'No Channel Divinity charges remaining.',
+        automation: action.automation,
+      },
+    });
+    // Zero-spend census: authored 0 max → refusal halts before any write or roll.
+    expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+    expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+    // W13=A (owner ruling 2026-11-30): exactly one table-visible refusal row.
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'radiant_authority_refused',
+      reason: 'no_channel_divinity_charges',
+      characterName: 'TestWizard',
+      abilityName: 'Radiant Authority',
+      description: 'Radiant Authority refused: no Channel Divinity charges remaining. Nothing spent.',
+    }));
   });
 
   it('War God\'s Blessing (prod live, 2024/classes.json): the charge decrement is the first write before the #1971 intercept — popup content stays theirs', async () => {

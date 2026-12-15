@@ -91,8 +91,12 @@ describe('WarMagicSpellModal', () => {
             'Web'
         )
 
-        // Handler descriptions arrive with markup — it must render as HTML, not escaped text.
-        // .sp-body is the contract class the modal uses for dangerouslySetInnerHTML.
+        // MIGRATED at the Wave A sanitize fix (fixpass⚠#11 triage #4): the handler
+        // description's intentional <b>/<br/> markup (warMagicSpellHandler
+        // buildWarMagicPopupDescription) still renders as HTML — the sink now routes
+        // through sanitizeHtml, and <b> is allowlisted (sanitize.js:19), so the
+        // innerHTML assertion below SURVIVES byte-identically. .sp-body is the
+        // contract class the modal uses for dangerouslySetInnerHTML.
         expect(container.querySelector('.sp-body').innerHTML).toContain('<b>Web</b>')
         // Kept as a text query on purpose: this is the <b>Web</b> inside the result body,
         // not an option row — the choice view (and its row buttons) is already gone here.
@@ -108,5 +112,51 @@ describe('WarMagicSpellModal', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
         expect(mockOnClose).toHaveBeenCalledTimes(1)
         expect(confirmWarMagicSpell).not.toHaveBeenCalled()
+    })
+
+    // ── Cat-1 injection face (fixpass⚠#11 Wave A #4): the result body is an
+    // INTENTIONAL dangerouslySetInnerHTML surface — buildWarMagicPopupDescription
+    // deliberately wraps action.name/selectedSpellName/targetName in <b> — so the
+    // sink routes the description through the real sanitizeHtml
+    // (src/services/ui/sanitize.js), NOT plain JSX text. sanitize.js runs
+    // UNMOCKED here, so the allowlist contract is exercised live: the intentional
+    // <b> survives, hostile tags strip with their content. The hostile fixtures
+    // mirror the producer template around a hostile targetName — exactly the
+    // bytes the real handler would interpolate.
+    describe('hostile targetName sanitization', () => {
+        async function applyWithDescription(description) {
+            confirmWarMagicSpell.mockResolvedValue({ type: 'popup', payload: { description } })
+            const { container } = render(<WarMagicSpellModal {...makeProps()} />)
+            fireEvent.click(screen.getByRole('button', { name: /Burning Hands/ }))
+            fireEvent.click(screen.getByRole('button', { name: /Web/ }))
+            fireEvent.click(replaceButton())
+            await screen.findByRole('button', { name: 'Done' })
+            return container.querySelector('.sp-body')
+        }
+
+        it.each([
+            { label: '<script>', name: '<script>alert(1)</script>', tag: 'script' },
+            { label: '<img src=x onerror=...>', name: '<img src=x onerror=alert(1)>', tag: 'img' },
+        ])('a hostile target name carrying $label injects zero elements into the intentional markup', async ({ name, tag }) => {
+            // Mirrors buildWarMagicPopupDescription's `at <b>${targetName}</b>` leg.
+            const body = await applyWithDescription(`<b>Improved War Magic</b>: Cast <b>Web</b> (level 2 spell slot expended) at <b>${name}</b>.<br/>Weapon attack: Hit`)
+            expect(body).not.toBeNull()
+            // Census: the hostile tag never becomes an element, and its raw bytes
+            // never survive. Mutant-discriminating against the unsanitized wrap:
+            // under the raw sink both bite.
+            expect(body.querySelector(tag)).toBeNull()
+            expect(body.innerHTML).not.toContain(`<${tag}`)
+            // The intentional wrappers still surround the inert copy.
+            expect(body.querySelector('b')).not.toBeNull()
+            expect(body).toHaveTextContent('Weapon attack: Hit')
+        })
+
+        it('keeps the intentional <b> wrappers as markup after sanitization, not escaped to literal text', async () => {
+            const body = await applyWithDescription('<b>Improved War Magic</b>: Cast <b>Web</b> at <b>Goblin</b>.<br/>Weapon attack: Hit')
+            // Mutant-discriminating against a whole-body plain-escape "fix": the
+            // wrappers must remain elements (TacticalMasterModal.test idiom).
+            expect(body.querySelectorAll('b')).toHaveLength(3)
+            expect(body.innerHTML).not.toContain('&lt;b&gt;')
+        })
     })
 })

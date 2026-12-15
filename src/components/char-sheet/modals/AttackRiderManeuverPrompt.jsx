@@ -29,8 +29,13 @@ function AttackRiderManeuverPrompt({ maneuvers, attack, popupHtml, onUse, onSkip
                         <div className="sp-header">
                             <i className="fa-solid fa-bolt"></i> Precision Attack
                         </div>
-                        <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.description }}>
-                        </div>
+                        {/* JSX text render — the precision-miss lane's dieDesc is
+                            PLAIN numeric-only prose (handlePrecisionAttackMiss);
+                            zero intentional markup. Never dangerouslySetInnerHTML
+                            (injection-audit Wave C #21, PLAIN-ESCAPE class —
+                            shape-uniform with the #22 payload face;
+                            HurlThroughHell/Clairvoyant precedent shape). */}
+                        <div className="sp-body">{result.description}</div>
                         <div className="sp-actions">
                             <button className="sp-roll-btn" onClick={onSkip}>Done</button>
                         </div>
@@ -45,8 +50,16 @@ function AttackRiderManeuverPrompt({ maneuvers, attack, popupHtml, onUse, onSkip
                         <div className="sp-header">
                             <i className="fa-solid fa-bolt"></i> {result.payload.name || 'Maneuver'}
                         </div>
-                        <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                        </div>
+                        {/* JSX text render — executeAttackRider.js builds PLAIN
+                            prose (maneuver name, die description, target/ally
+                            names, save outcome); zero intentional markup — the
+                            markup-bearing executeActionManeuvers templates ride
+                            OTHER lanes, never this sink (§4.1 supplier net).
+                            Never dangerouslySetInnerHTML: targetName/allyName
+                            are GM-authored-data (injection-audit Wave C #22,
+                            PLAIN-ESCAPE class — HurlThroughHell/Clairvoyant
+                            precedent shape). */}
+                        <div className="sp-body">{result.payload.description}</div>
                         <div className="sp-actions">
                             <button className="sp-roll-btn" onClick={onSkip}>Done</button>
                         </div>

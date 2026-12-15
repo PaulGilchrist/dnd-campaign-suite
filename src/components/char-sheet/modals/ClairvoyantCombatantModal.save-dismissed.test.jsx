@@ -20,6 +20,12 @@
 // so the strip is a real setRuntimeValue broadcast — no evict coupling).
 // Phantom mock keys getCombatSummary/loadCombatSummary/clearRuntimeState purged
 // (component + unmocked graph import none of them; sibling-lane house rule).
+//
+// Fixpass#31 injection-audit twin of #1957 (2026-12-15): ADDED the dismissed arm's
+// escaped-render regression (3 → 4 tests) — the result face renders the description
+// as JSX text (the old dangerouslySetInnerHTML sink is gone), so a markup-laden
+// targetName must render literally, never as injected elements. The fail/success
+// arms' escape coverage rides .result.test.jsx (sibling #1957 lane split).
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import ClairvoyantCombatantModal from './ClairvoyantCombatantModal.jsx';
@@ -161,6 +167,24 @@ describe('ClairvoyantCombatantModal — dismissed save prompt', () => {
     expect(teStore).toEqual([foreignTe]);
     expect(runtime.setRuntimeObject).toHaveBeenCalledWith(PLAYER, expect.objectContaining({ clairvoyantCombatantTarget: null }), CAMPAIGN);
     expect(ledger.open).toBe(0); // BOTH listeners detached on arrival
+  });
+
+  // Escaped-render regression (fixpass#31 injection-audit twin of #1957): the
+  // dismissed arm's copy shares the result face's JSX-text render — a markup-laden
+  // targetName (GM-authored-data face) must render LITERALLY, never as injected
+  // elements. Mutant-discriminating against a dangerouslySetInnerHTML sink
+  // regression: the raw literal copy fails findByText (text split across injected
+  // elements) and the element census bites independently.
+  it('the dismissed copy escapes markup in targetName — literal text, zero element injection', async () => {
+    const { container } = render(<ClairvoyantCombatantModal {...makeProps({ targetName: '<b>Bolgor</b>' })} />);
+    const promptId = await armPrompt();
+
+    await dispatchDismissed(promptId);
+
+    const body = container.querySelector('.sp-body');
+    expect(await screen.findByText(`<b>Bolgor</b>'s save was dismissed — ${FEATURE} has no effect.`)).toBeInTheDocument();
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
   });
 
   it('a save-dismissed for a DIFFERENT promptId stays inert (mismatch guard)', async () => {

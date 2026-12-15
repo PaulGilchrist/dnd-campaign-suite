@@ -26,9 +26,10 @@ function resolveFiendBlessingFeature(computed) {
     // silently declined every 5e-shape sheet at this first guard — total feature loss
     // confirmed LIVE: checkDarkOnesBlessing is the ONLY consumer of this feature's
     // kill-trigger (grep 'reduce_creature_to_0_hp' src/ = zero code readers; the disk
-    // trigger bytes are inert) and the bonusActions-click fallback dead-ends at
-    // tempHpBuffHandler.js:49-61 ("No temp HP expression defined" — disk carries
-    // buffExpression, the handler reads tempHpExpression; wiring report, not this lane).
+    // trigger bytes are inert). The bonusActions-click fallback field read LANDED
+    // 2026-12-15: tempHpBuffHandler's bare lane consumes buffExpression (the field
+    // these 5e rows carry); residual gap — the 5e expression vocabulary
+    // (cha_modifier) is unevaluatable by automationExpressions — reported, owner call.
     // major?.name mirrors the house dual-carrier idiom (restRules-celestialResilience.js:6).
     const patronNames = [computed.class?.subclass?.name, computed.class?.major?.name];
     const isFiendPatron = patronNames.includes('Fiend Patron') || patronNames.includes('Fiend');

@@ -17,12 +17,16 @@
  *                        until:'combat'), cancel-to-empty restored-list filtering,
  *                        foreign-source/foreign-target/other-creature trim clauses,
  *                        save-failure clock survival, null-queue-at-cancel key omission
- * - .save-dismissed.jsx — 3 tests: dismissed result view (:275-276 copy) + save_dismissed row
- *                        + mismatch guard + trailing-dismiss inertness; never save_result content
+ * - .save-dismissed.jsx — 4 tests: dismissed result view (:275-276 copy) + save_dismissed row
+ *                        + mismatch guard + trailing-dismiss inertness + the dismissed arm's
+ *                        escaped-render regression (rides its owning lane, sibling #1957 split);
+ *                        never save_result content
  * This lane owns ONLY the result screen: exact full-line result copy per branch, the exact
- * save_result log payload (confirm lane pins lifecycle COUNT only, never content), and the
+ * save_result log payload (confirm lane pins lifecycle COUNT only, never content), the
  * close contract — overlay/modal clicks inert, Done closes exactly once, result action set
- * is Done alone (Cancel absence pinned via query).
+ * is Done alone (Cancel absence pinned via query) — plus the fail/success arms'
+ * escaped-render regression (fixpass#31 injection-audit twin of #1957): the result body is
+ * JSX text, so markup-laden targetName/saveType render literally — never injected elements.
  *
  * Unmocked real modules (family convention): writeTargetEffectsBucket (canonical te write
  * seam — its store outlets setRuntimeValue/deleteRuntimeKey are the mocked useRuntimeState),
@@ -50,6 +54,12 @@
  *   now filter-counts save_result === 1 as well. REMOVED: cosmetic sp-roll-btn class pin on
  *   Done (role + name + sole-button + closes-once is the behavior; the CSS class is styling,
  *   not contract).
+ * - 2026-12-15 pass (fixpass#31 injection-audit twin of #1957): ADDED the fail/success
+ *   arms' escaped-render regression it.each (2 cases — the result body is now JSX text, so
+ *   markup-laden targetName/saveType render literally with zero injected elements; the old
+ *   dangerouslySetInnerHTML sink is gone, source comment pins why). arm() now also returns
+ *   the render result (additive — the copy/close arms ignore it). Result DOM cite refreshed
+ *   :283-296→:283-299 (sink lines replaced by the pinned JSX-text comment + render).
  */
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
@@ -157,9 +167,11 @@ afterEach(() => {
 
 // Render, click confirm, wait for the listener to be armed (no timers), and hand back a
 // dispatcher bound to THIS test's captured listener + promptId — never window.dispatchEvent.
+// Also returns the render result (additive — the copy/close-contract arms ignore it; the
+// escaped-render lane reads container to inspect the result body).
 async function arm(props = {}) {
   const onClose = props.onClose || vi.fn();
-  render(<ClairvoyantCombatantModal {...makeProps({ ...props, onClose })} />);
+  const renderResult = render(<ClairvoyantCombatantModal {...makeProps({ ...props, onClose })} />);
   const addSpy = vi.spyOn(window, 'addEventListener');
   fireEvent.click(screen.getByRole('button', { name: /Clairvoyant Combatant/ }));
   await waitFor(() => {
@@ -168,6 +180,7 @@ async function arm(props = {}) {
   const [, listener] = addSpy.mock.calls.filter(([type]) => type === 'save-result')[0];
   const promptId = createSaveListener.mock.results[0].value.promptId;
   return {
+    renderResult,
     onClose,
     resolveSave: async (success, roll, total) => {
       await act(async () => {
@@ -225,8 +238,43 @@ describe('ClairvoyantCombatantModal - result screen', () => {
     expect(addEntry).toHaveBeenLastCalledWith(CAMPAIGN, exactSaveResult(ctx, t.success, t.roll, t.total));
   });
 
+  // ── Escaped-render regression (fixpass#31 injection-audit twin of #1957): the result
+  //    face renders `description` as JSX text — a markup-laden targetName/saveType
+  //    (GM-authored-data face) must render LITERALLY, never as injected elements. The old
+  //    dangerouslySetInnerHTML sink parsed targetName markup as raw HTML; the info screen's
+  //    JSX escape pattern (:234-236) is the in-file anchor. Both legs are
+  //    mutant-discriminating against a sink regression: under the old sink
+  //    getByText(full literal copy) fails (text split across injected elements) AND the
+  //    element census bites independently. ──
+
+  it.each([
+    {
+      arm: 'failed save',
+      props: { targetName: '<b>Bolgor</b>', saveType: '<i>WIS</i>' },
+      resolve: [false, 8, 10],
+      copy: "<b>Bolgor</b> failed <i>WIS</i> save — Clairvoyant Combatant active. <b>Bolgor</b> has Disadvantage on attacks against you, you have Advantage on attacks against <b>Bolgor</b>.",
+    },
+    {
+      arm: 'succeeded save',
+      props: { targetName: '<img src=x>' },
+      resolve: [true, 15, 17],
+      copy: '<img src=x> succeeded on Wisdom save — Clairvoyant Combatant has no effect.',
+    },
+  ])('result copy escapes markup in the $arm arm — literal text, zero element injection', async ({ props: overrides, resolve, copy }) => {
+    const { renderResult, resolveSave } = await arm(overrides);
+    await resolveSave(resolve[0], resolve[1], resolve[2]);
+
+    const body = renderResult.container.querySelector('.sp-body');
+    expect(body).not.toBeNull();
+    // Literal render: the RAW markup string is one text node's content.
+    expect(screen.getByText(copy)).toBeInTheDocument();
+    // Escaped bytes present, and NO element was injected into the body.
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
+  });
+
   // ── Close contract: overlay + modal clicks inert, Done closes exactly once.
-  //    The result DOM (:283-296) is branch-invariant — only the description template differs
+  //    The result DOM (:283-299) is branch-invariant — only the description template differs
   //    and is pinned above — so one branch (default props) exercises the whole contract. ──
 
   it('result screen (failed save → resolved): overlay and modal clicks inert, Done is the only action and closes exactly once', async () => {

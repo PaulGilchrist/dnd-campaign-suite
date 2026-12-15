@@ -6,7 +6,12 @@
 // full-array zero-commit censuses, NOT key-filtered + gate-ORDER short-circuit pins:
 // every refusal sits after exactly ONE findLastAttack read, so the debuff executor —
 // which re-reads lastAttack — never ran, and pre-range legs never touch the range
-// channels); the upsert legs consolidated into one it.each with exact-array te-write
+// channels). W13=A tail-B (2026-12-15): each of the four refusals now ALSO carries
+// its '<blessed_defender>_refused' row via the fleet refusalLog seam (this lane has
+// no refusal helper of its own), pinned full-shape under the frozen clock — tokens
+// no_recent_attack / no_defender / out_of_range REUSED, self_is_target MINTED
+// (PP33 direction-split: this gate is the TARGET direction, IV-B self_attack the
+// ATTACKER direction). The upsert legs consolidated into one it.each with exact-array te-write
 // censuses under the frozen clock (the custom-duration leg doubles as the only
 // in-range-PASS gate pin, isWithinRange('Paladin','Goblin',30) proving both the
 // '30_ft' parseInt and that distance is checked against the ATTACKER); the success
@@ -295,18 +300,24 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
         options: { attackEvent: null },
         description: 'No recent attack found. Blessed Defender can only be used after an attack roll.',
         reachedRangeGate: false,
+        reason: 'no_recent_attack',
+        logDescription: 'Blessed Defender refused: no recent attack found. Nothing spent.',
       },
       {
         title: 'attack event with no defender',
         options: { attackEvent: { d20: 15, bonus: 5, hit: true, timestamp: FROZEN_NOW } },
         description: 'Could not determine who was attacked. Cannot apply Blessed Defender.',
         reachedRangeGate: false,
+        reason: 'no_defender',
+        logDescription: 'Blessed Defender refused: could not determine who was attacked. Nothing spent.',
       },
       {
         title: 'the attack targeted the player themselves',
         options: { attackEvent: { d20: 15, bonus: 5, targetName: 'Paladin', hit: true, timestamp: FROZEN_NOW } },
         description: 'Blessed Defender cannot be used when you are the one attacked. It can only be used when a creature attacks a target other than you.',
         reachedRangeGate: false,
+        reason: 'self_is_target',
+        logDescription: 'Blessed Defender refused: you are the one attacked — it can only be used when a creature attacks a target other than you. Nothing spent.',
       },
       {
         title: 'attacker out of the 30_ft range',
@@ -319,10 +330,12 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
         },
         description: 'Goblin is out of range.',
         reachedRangeGate: true,
+        reason: 'out_of_range',
+        logDescription: 'Blessed Defender refused: Goblin is out of range. Nothing spent.',
       },
     ])(
       'refuses with popup and commits nothing — $title',
-      async ({ options, description, reachedRangeGate }) => {
+      async ({ options, description, reachedRangeGate, reason, logDescription }) => {
         const result = await setupPath(options);
 
         expect(result).toEqual({
@@ -336,13 +349,33 @@ describe('reactionDebuffHandler — attacks-vs-ally gate (disadvantage_on_attack
         });
 
         // Full-array zero-commit census (NOT key-filtered): no te, no uses
-        // spend, no log row, no dice, no reversal heal.
+        // spend, no dice, no reversal heal (the W13=A refusal row is pinned
+        // per-case below).
         expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
         expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
-        expect(logService.addEntry.mock.calls).toEqual([]);
         expect(diceRoller.rollD20.mock.calls).toEqual([]);
         expect(diceRoller.rollDie.mock.calls).toEqual([]);
         expect(applyHealing.applyHealingToTarget.mock.calls).toEqual([]);
+
+        // W13=A (unlogged-refusal family, tail-B): each refusal now carries
+        // exactly one '<blessed_defender>_refused' row via the fleet
+        // refusalLog seam (this lane has no refusal helper of its own).
+        // FROZEN clock ⇒ full-shape pin incl. timestamp (this file's idiom —
+        // the success leg below). Tokens: no_recent_attack / no_defender /
+        // out_of_range REUSED; self_is_target MINTED (the PP33 direction-split
+        // law: IV-B self_attack is the ATTACKER direction — attackerName ===
+        // playerName; this gate is the TARGET direction — defenderName ===
+        // playerName — so cross-direction reuse is forbidden).
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+          type: 'automation',
+          automationType: 'blessed_defender_refused',
+          reason,
+          characterName: 'Paladin',
+          abilityName: 'Blessed Defender',
+          description: logDescription,
+          timestamp: FROZEN_NOW,
+        });
 
         // Gate ORDER (short-circuit): every refusal happens after exactly ONE
         // findLastAttack read, so handleDisadvantageDebuff — which re-reads

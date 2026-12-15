@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect } from 'react';
 import { MASTERY_EFFECTS } from '../../../services/automation/handlers/combat/weaponMasteryHandler.js';
 import { loadWeaponMasteries } from '../../../hooks/combat/useActionPopup.js';
+import { sanitizeHtml } from '../../../services/ui/sanitize.js';
 import '../CharSheet.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
@@ -77,7 +78,7 @@ function TacticalMasterModal({ attackName, baseMastery, replaceOptions, targetNa
                     <i className="fa-solid fa-crosshairs"></i> {featureTitle} — {attackName}
                 </div>
                 <div className="sp-body">
-                    <p dangerouslySetInnerHTML={{ __html: targetName ? `Choose a mastery property against <b>${targetName}</b>:` : 'Choose a mastery property:' }} />
+                    <p dangerouslySetInnerHTML={{ __html: targetName ? sanitizeHtml(`Choose a mastery property against <b>${targetName}</b>:`) : 'Choose a mastery property:' }} />
                     <p style={{ opacity: 0.7, fontSize: '0.85em' }}>
                         {isChoiceMode
                             ? 'When you hit with this weapon, you can activate one of these mastery properties in addition to the mastery property you are already using.'

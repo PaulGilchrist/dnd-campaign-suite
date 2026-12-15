@@ -153,18 +153,38 @@ describe('Thought Shield — manual reaction handler (CLA-361)', () => {
     stubRuntime({});
   });
 
-  it('popup-only early gates: refuses non-holders even with live combat, then no-combat-context', async () => {
+  it('early gates refuse AND log (CLA-361): non-holder even with live combat, then no-combat-context — zero spend', async () => {
     makeCs(); // combat IS available — proves the feature gate fires independently of state
     const fighter = { name: 'Fighter', level: 10, characterAdvancement: [] };
 
     const noFeature = await handle(tsAction(), fighter, 'TestCampaign');
     expect(noFeature.type).toBe('popup');
     expect(noFeature.payload.description).toContain('does not have Thought Shield');
+    // W13=A (unlogged-refusal residue part iv-a): the lane's CLA-361 comment
+    // ("every gate refusal now writes a thought_shield_refused log row") is now
+    // true for these early gates too — the lane's own refuse helper logs the row
+    // and returns the identical popup.
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
+      type: 'automation',
+      automationType: 'thought_shield_refused',
+      characterName: 'Fighter',
+      name: 'Thought Shield',
+      description: 'Fighter does not have Thought Shield.',
+    }));
 
     getCombatContext.mockResolvedValue(null);
     const noContext = await handle(tsAction(), makeWarlock(), 'TestCampaign');
     expect(noContext.type).toBe('popup');
     expect(noContext.payload.description).toBe('No combat context available.');
+    expect(addEntry).toHaveBeenCalledTimes(2);
+    expect(addEntry).toHaveBeenCalledWith('TestCampaign', expect.objectContaining({
+      type: 'automation',
+      automationType: 'thought_shield_refused',
+      characterName: 'Warlock',
+      name: 'Thought Shield',
+      description: 'No combat context available.',
+    }));
 
     expect(applyDamageToTarget).not.toHaveBeenCalled();
     expect(setRuntimeValue).not.toHaveBeenCalled();

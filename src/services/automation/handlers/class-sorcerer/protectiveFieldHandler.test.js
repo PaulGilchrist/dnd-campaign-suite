@@ -87,7 +87,7 @@ describe('protectiveFieldHandler', () => {
 
     describe('depleted energy', () => {
         it.each([0, -1])(
-            'returns error popup and does not mutate state or log when uses are %d',
+            'returns error popup, logs the refusal row, and does not mutate state when uses are %d',
             async (uses) => {
                 runtimeState.getRuntimeValue.mockReturnValue(uses);
 
@@ -99,9 +99,19 @@ describe('protectiveFieldHandler', () => {
                 expect(result.payload.description).toContain('No Psionic Energy remaining');
                 expect(result.payload.description).toContain('Short or Long Rest');
                 expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-                expect(logService.addEntry).not.toHaveBeenCalled();
                 expect(diceRoller.rollExpression).not.toHaveBeenCalled();
                 expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
+                // W13=A (unlogged-refusal fix 2026-12-15): the depleted-energy
+                // refusal now leaves exactly one campaign-log row (popup
+                // unchanged); "does not mutate state" still holds (no writes).
+                expect(logService.addEntry).toHaveBeenCalledTimes(1);
+                expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                    type: 'automation',
+                    automationType: 'protective_field_refused',
+                    reason: 'no_psionic_energy',
+                    characterName: playerName,
+                    description: 'Protective Field refused: no Psionic Energy remaining (recharges on a Short or Long Rest). Nothing spent.',
+                }));
             }
         );
     });

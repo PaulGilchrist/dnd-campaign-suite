@@ -27,6 +27,7 @@ import { mulberry32 } from '../maps/rng.js';
 import { generateDungeon } from '../maps/dungeonGenerator.js';
 import { generateHexTerrain } from '../maps/hexTerrainGenerator.js';
 import { offsetDistance, parseHexKey } from '../maps/hexMapUtils.js';
+import { hexColsForSquare } from '../../config/outdoorConfig.js';
 import { toKebabCase, createMap, saveMapData, loadMapData, activateMap, deleteMap } from '../maps/mapsService.js';
 import { saveEncounter, updateEncounter } from '../encounters/encountersService.js';
 import { generateSettlement } from './settlementGenerator.js';
@@ -391,6 +392,11 @@ const STARTER_PRESET = {
       displayName: hexMapName,
       type: 'outdoor',
       gridSize: hexGridSize,
+      // Whole-doc PUT is REPLACE and the create body above omits hexCols (the
+      // server derives it through the square law), so the stored doc carries
+      // hexColsForSquare(gridSize) — an erasure-guarded field the body must
+      // carry back or the PUT 400s (Cat-1, fixpass#52 2026-12-14).
+      hexCols: hexColsForSquare(hexGridSize),
       terrain,
       rivers,
       partyPosition: { col: pois.settlement.col, row: pois.settlement.row },

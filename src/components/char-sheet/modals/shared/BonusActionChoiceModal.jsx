@@ -76,8 +76,16 @@ function BonusActionChoiceModal({ action, options: optionsProp, playerStats, cam
                     <div className="sp-header">
                         <i className="fa-solid fa-hand"></i> {action.name}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload?.description || '' }}>
-                    </div>
+                    {/* JSX text render — description carries no markup: built by
+                        bonusActionChoiceHandler.js applyBonusActionChoice (:171) from
+                        the plain grant() legs (:37/:53/:80/:82), the Fast Hands
+                        statics (:154/:157/:160), and option.description (data plain
+                        both disks: classes.json:9287-9300, 2024/classes.json:9173-9186).
+                        No host-lane wrapper synthesizes markup around this description
+                        (CharActionModals.SecondaryModals.jsx:778 mount is plain
+                        prop-forward). Never dangerouslySetInnerHTML — PLAIN-ESCAPE
+                        shape (Wave D2 #41). */}
+                    <div className="sp-body">{result.payload?.description || ''}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

@@ -22,12 +22,14 @@
 //   3. no-combat-context gate (:768-770) — CANONICAL family-wide: siblings
 //      deliberately do not restate it,
 //   4. no-target-resolved gate on the DEFAULT_EFFECT_ROUTE (handleBardicRoll
-//      :628-629 'requires a target' refusal — CANONICAL full-string owner).
+//      'requires a target' refusal — CANONICAL full-string owner; W13=A now
+//      logs a no_armed_target row via the lane's bardicRefuse canon).
 // Every refusal leg pins the full-shape popup toEqual through the REAL
 // infoPopup builder + the exact own-composition string + commit censuses (zero
-// setRuntimeValue/setRuntimeObject/applyHealingToTarget everywhere; addEntry
-// zero except the exit-2 refusal row, pinned by count + shape) plus guard
-// ORDER: each exit proves the later seams never ran (ordered EXACT 2-arg
+// setRuntimeValue/setRuntimeObject/applyHealingToTarget everywhere; W13=A
+// tail-B: EVERY refusal leg now carries its '<cutting_words>_refused' row —
+// exits 1/2/3/4 all log, pinned by count + objectContaining) plus
+// guard ORDER: each exit proves the later seams never ran (ordered EXACT 2-arg
 // getRuntimeValue read censuses; zero resolveTarget/resolveMapPositions/
 // findLastAttack/isWithinRange calls; zero getCombatContext fetch where the
 // gate precedes it). Exact literals subsume the old not.toContain negatives.
@@ -53,8 +55,7 @@
 // dependency-free builder (family-wide mirror-mock purge); getDistanceFeet
 // dropped from the rangeValidation mock (nothing in this handler's import
 // graph consumes it). No FROZEN Date.now needed: every leg refuses at a gate
-// before any timestamp is read (the exit-2 refusal row is pinned by count +
-// objectContaining, not timestamp). getRuntimeValue is the 2-param (charKey,
+// (the refusal rows are pinned by count + objectContaining, not timestamp). getRuntimeValue is the 2-param (charKey,
 // key) function — read censuses pin the exact source arity (#1878). The
 // resolveMapPositions 2-arg call defect (handleAttacksVsAlly :457 /
 // wardingFlareRangeGate :499, reported family-wide, never cemented) is
@@ -173,7 +174,7 @@ function makeAction(automation = {}) {
 }
 
 // Full own-composition refusal strings (handle() :756/:765/:770,
-// handleBardicRoll :629) — the exact literals this lane canonicalises.
+// handleBardicRoll target gate) — the exact literals this lane canonicalises.
 const SHIELD_REFUSAL = 'Cutting Words: You must be holding a Shield to use this Reaction.';
 const TARGET_REFUSAL = 'Cutting Words requires a target. Select a creature in combat and try again.';
 const COMBAT_REFUSAL = 'No combat context found. Cannot apply Cutting Words.';
@@ -192,11 +193,13 @@ const refusalPopup = (description, action) => ({
   },
 });
 
-// Refusal touched nothing: no store write, no spend stamp, no log row, no heal.
+// Refusal touched no game state: no store write, no spend stamp, no heal.
+// (W13=A tail-B: EVERY front-door refusal now carries its '<cutting_words>_
+// refused' row — pinned per-lane by count + objectContaining, this file's
+// unfrozen-clock idiom; the zero-log era ended with the tail-B dispatch.)
 function expectZeroCommit() {
   expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
   expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
-  expect(logService.addEntry.mock.calls).toEqual([]);
   expect(applyHealing.applyHealingToTarget.mock.calls).toEqual([]);
 }
 
@@ -237,6 +240,20 @@ describe('reactionDebuffHandler — handle() front-door guards (before route dis
 
       expect(result).toEqual(refusalPopup(SHIELD_REFUSAL, action));
       expectZeroCommit();
+      // W13=A (unlogged-refusal family, tail-B): the shield refusal now logs
+      // exactly one '<cutting_words>_refused' row via the fleet refusalLog seam
+      // (this file's uses-gate canon) before the popup; token 'no_shield_
+      // equipped' MINTED (no fleet equipment-prerequisite token — the
+      // damageReductionHandler shape twin does not log). Count +
+      // objectContaining, this file's idiom.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'cutting_words_refused',
+        reason: 'no_shield_equipped',
+        characterName: PLAYER,
+        description: 'Cutting Words refused: you must be holding a Shield to use this Reaction. Nothing spent.',
+      }));
       // Guard order: the uses-budget channel was never READ and the combat
       // context never fetched.
       expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([]);
@@ -265,6 +282,17 @@ describe('reactionDebuffHandler — handle() front-door guards (before route dis
       expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([[PLAYER, 'bardicInspirationUses']]);
       expectZeroCommit();
       expectRouteSeamsUntouched();
+      // W13=A (tail-B): the fall-through lands on the no-combat-context gate,
+      // which now logs its fleet row ('no_combat_context' — the
+      // reactionDamageHandler:806 twin). Count + objectContaining.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'cutting_words_refused',
+        reason: 'no_combat_context',
+        characterName: PLAYER,
+        description: 'Cutting Words refused: no combat context found. Nothing spent.',
+      }));
     });
   });
 
@@ -327,6 +355,19 @@ describe('reactionDebuffHandler — handle() front-door guards (before route dis
       expectRouteSeamsUntouched();
       expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([[PLAYER, 'cuttingWordsUses']]);
       expectZeroCommit();
+      // W13=A (unlogged-refusal family, tail-B): the no-combat-context refusal
+      // now logs exactly one '<cutting_words>_refused' row via the fleet
+      // refusalLog seam before the popup; token 'no_combat_context' REUSED
+      // (fleet PP19 — the reactionDamageHandler:806 byte-structural twin).
+      // Count + objectContaining, this file's idiom.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'cutting_words_refused',
+        reason: 'no_combat_context',
+        characterName: PLAYER,
+        description: 'Cutting Words refused: no combat context found. Nothing spent.',
+      }));
     });
   });
 
@@ -343,14 +384,30 @@ describe('reactionDebuffHandler — handle() front-door guards (before route dis
 
       expect(result).toEqual(refusalPopup(TARGET_REFUSAL, action));
       expect(targetResolver.resolveTarget).toHaveBeenCalledWith(campaignName, PLAYER);
-      // Gate order INSIDE the route: the refusal at :629 precedes the range
+      // Gate order INSIDE the route: the target refusal precedes the range
       // seam, the attack-history fetch, and every latch/marker READ — only
       // the front-door budget read happened all test.
       expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
       expect(damageRollback.findLastAttack).not.toHaveBeenCalled();
       expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
       expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([[PLAYER, 'bardicInspirationUses']]);
-      expectZeroCommit();
+      // W13=A: the target gate now logs exactly one '<cutting_words>_refused'
+      // row via the lane's OWN bardicRefuse canon (the range +
+      // gateBardicReaction faces already route through it) before the popup;
+      // every other commit channel stays zero. Unfrozen clock ⇒ count +
+      // objectContaining, no timestamp (this file's idiom — exit-2 twin).
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        characterName: PLAYER,
+        automationType: 'cutting_words_refused',
+        name: 'Cutting Words',
+        reason: 'no_armed_target',
+        description: TARGET_REFUSAL,
+      }));
+      expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+      expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
+      expect(applyHealing.applyHealingToTarget.mock.calls).toEqual([]);
     });
   });
 });

@@ -256,7 +256,17 @@ function queuePlayerSavePrompt({ campaignName, targetName, saveType, saveDc, pla
 }
 
 function applyAttunementSaveDamage({ detail, targetName, success, saveBonus, rawDamage, combatSummary, logEntry, setResults, elementData, campaignName, playerName }) {
-    const damageRoll = rollExpression(elementData.damage);
+    // run2#1977 leg (a) FIXED — NO re-roll. This lane's damage was rolled ONCE
+    // at queue time (queuePlayerSavePrompt) and round-trips on the event echo
+    // (SavePromptModal buildResultDispatchDetail echoes current.rawDamage). The
+    // old rollExpression() here rolled a SECOND time whose dice could contradict
+    // the echoed total on the log row ([5] rolled, total 8). Fleet canon: the
+    // log echoes what the math consumes — grease/sleetStorm/web/reactionSaveHeal
+    // all echo the event's fields (never re-roll), and
+    // useLoggedDiceRollEventHandlers.buildSaveDamageLogData echoes the queue
+    // record's rolls+total as ONE consistent set. The echo IS the roll: the
+    // queue formulas are single-die, modifier-free (1d10/1d8/1d6 — ELEMENT_DATA
+    // is frozen in this file), so the echoed total IS the die face.
     const damageAfterSave = computeDamageAfterSave(rawDamage, success, elementData.dcSuccess);
     const targetCreature = combatSummary.creatures.find(c => c.name === targetName);
     const resResult = computeDamageAfterResistancesWithDetails({ rawDamage: damageAfterSave, damageTypes: [elementData.damageType], resistances: (targetCreature?.resistances || []), immunities: (targetCreature?.immunities || []) });
@@ -266,9 +276,9 @@ function applyAttunementSaveDamage({ detail, targetName, success, saveBonus, raw
     applyDamageToTarget(combatSummary, targetName, finalDamage, [elementData.damageType], { campaignName, characters: characters, ignoreResistance: false, attackerName: playerName, suppressHpLog: false });
 
     logEntry.formula = elementData.damage;
-    logEntry.rolls = damageRoll?.rolls ?? [];
+    logEntry.rolls = [rawDamage];
     logEntry.total = rawDamage;
-    logEntry.modifier = damageRoll?.modifier ?? 0;
+    logEntry.modifier = 0;
     logEntry.damageType = elementData.damageType;
     logEntry.finalDamage = finalDamage;
 
@@ -285,7 +295,7 @@ function applyAttunementSaveDamage({ detail, targetName, success, saveBonus, raw
         rawDamage,
         finalDamage,
         formula: elementData.damage,
-        rolls: damageRoll?.rolls ?? [],
+        rolls: [rawDamage],
         damageType: elementData.damageType,
     }]);
 }
@@ -320,6 +330,42 @@ function applyAttunementSaveEffect({ detail, targetName, success, saveBonus, set
         saveBonus,
         effect: elementData?.effect,
     }]);
+}
+
+// Neutral result row for a REFUSED save resolution — mirrors the shared
+// dismissedNoEffectResult drain shape (AreaEffectSaveFlow.utils.js) with a
+// `refused` flag: the processing/summary faces render an honest
+// "Save refused — no effect" line (both check `refused` ahead of
+// `dismissed`/`success`), and the row counts toward the all-resolved gate so
+// the modal drains instead of stranding.
+function refusedNoEffectResult(targetName) {
+    return { targetName, success: true, refused: true, roll: null, total: 0, saveBonus: 0 };
+}
+
+// Loud refusal for a player save result this lane cannot honestly resolve —
+// run2#1977 legs (b) missing rawDamage echo and (c) null combat summary at
+// resolve time. Two fleet idioms combined: this file's OWN refusal-row pattern
+// (the duration-abort lane's EAQ-2 comment — type 'automation' +
+// automationType '<slug>_refused', zero state writes) and the save-dismissed
+// drain discipline used by the sibling listener below (log row + neutral
+// result row + pending removal) so the processing gate still opens — a
+// refused prompt must never strand "Waiting for save roll..." forever.
+function refusePlayerSaveResolution({ campaignName, targetName, promptId, reason, playerStatsName, actionName, chosenElement, saveType, saveDc, setResults, setPendingPrompts }) {
+    const refusalMessage = `Elemental Attunement (${chosenElement}) refused for ${targetName} — ${reason}. No effect applied — no damage written.`;
+    console.error(`[ElementalAttunementModal] ${refusalMessage}`, { promptId });
+    addEntry(campaignName, {
+        type: 'automation',
+        automationType: 'elemental_attunement_refused',
+        characterName: playerStatsName,
+        abilityName: actionName,
+        targetName,
+        saveType,
+        saveDc,
+        description: refusalMessage,
+        timestamp: Date.now(),
+    }).catch((e) => { console.error('[ElementalAttunementModal] Error logging save refusal:', e); });
+    setResults(prev => (prev.some(r => r.targetName === targetName) ? prev : [...prev, refusedNoEffectResult(targetName)]));
+    setPendingPrompts(prev => prev.filter(p => p.promptId !== promptId));
 }
 
 function computeAttunementSaveDc(playerStats) {
@@ -503,12 +549,43 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
             if (pendingIndex === -1) return;
 
             const targetName = pendingPrompts[pendingIndex].targetName;
+
+            // run2#1977 leg (b) FIXED — no-fallback doctrine: the damage echo is
+            // the queue's rolled rawDamage round-tripped by SavePromptModal
+            // (buildResultDispatchDetail echoes current.rawDamage). A
+            // damage-branch result WITHOUT it refuses loudly instead of
+            // fabricating a zero — the old `detail.rawDamage ?? 0` silently
+            // zeroed the promised 1d10. The effect branch queues NO rawDamage
+            // by design (Cold pin) and is untouched by this guard.
+            if (elementData?.damage && detail.rawDamage == null) {
+                refusePlayerSaveResolution({
+                    campaignName, targetName, promptId: detail.promptId,
+                    reason: `the save result carried no rawDamage echo (the ${elementData.damage} prompt's rolled damage never arrived)`,
+                    playerStatsName: playerStats.name, actionName: action.name, chosenElement, saveType, saveDc,
+                    setResults, setPendingPrompts,
+                });
+                return;
+            }
+
             const success = detail.success;
             const saveBonus = detail.saveBonus ?? 0;
-            const rawDamage = detail.rawDamage ?? 0;
+            const rawDamage = detail.rawDamage;
 
+            // run2#1977 leg (c) FIXED — a null combat summary at resolve time
+            // used to drop the result silently (early return): the prompt
+            // stranded pending forever with no log. Now the same loud refusal
+            // shape. The guard stays PRE-BRANCH (its defect position): both
+            // the damage and effect lanes refuse rather than strand.
             const combatSummary = getCombatSummary(campaignName);
-            if (!combatSummary) return;
+            if (!combatSummary) {
+                refusePlayerSaveResolution({
+                    campaignName, targetName, promptId: detail.promptId,
+                    reason: 'the combat summary was unavailable when the save result arrived',
+                    playerStatsName: playerStats.name, actionName: action.name, chosenElement, saveType, saveDc,
+                    setResults, setPendingPrompts,
+                });
+                return;
+            }
 
             const logEntry = {
                 type: 'roll',
@@ -730,7 +807,9 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                         <div className="abjure-results-list">
                             {results.map(r => (
                                 <div key={r.targetName} className={`abjure-result ${r.success ? 'abjure-result-success' : 'abjure-result-fail'}`}>
-                                    <strong>{r.targetName}</strong>: {r.dismissed
+                                    <strong>{r.targetName}</strong>: {r.refused
+                                        ? 'Save refused — no effect'
+                                        : r.dismissed
                                         ? 'Save dismissed — unaffected'
                                         : r.success
                                         ? (r.finalDamage ?? 0) > 0
@@ -769,7 +848,9 @@ function ElementalAttunementModal({ action, playerStats, campaignName, mapName, 
                                     const resultClass = r.success ? 'abjure-result-success' : 'abjure-result-fail';
                                     return (
                                         <div key={r.targetName} className={resultClass}>
-                                            <strong>{r.targetName}</strong>: {r.dismissed
+                                            <strong>{r.targetName}</strong>: {r.refused
+                                                ? 'Save refused — no effect.'
+                                                : r.dismissed
                                                 ? 'Save dismissed — unaffected.'
                                                 : r.effect === 'speed_reduction'
                                                 ? r.success

@@ -12,16 +12,18 @@
 //     the targetAc fallback instead);
 //   - both ACs null: 'AC —' dash + N/A reduced outcome, no outcome prose.
 //   REFUSAL it.each (full-shape popup WITHOUT a defenderHp key, ordered
-//   exact-arity getRuntimeValue read censuses, full-array log/commit zero-
-//   spend censuses, zero findLastAttack re-read, zero dice):
+//   exact-arity getRuntimeValue read censuses, full-array log-row +
+//   commit zero-spend censuses, zero findLastAttack re-read, zero dice):
 //   - CANONICAL home of the damage-lane no_defender gate refusal (exact
 //     string + cutting_words_refused row full-shape under the frozen clock +
 //     reason token). gateBardicReaction refuses BEFORE dispatch, so the
 //     one-call findLastAttack census also proves handleDamageDebuff's own
 //     :94 no-targetName guard is unreachable;
 //   - the no-recent-roll/mismatch exits (exact full string, both trigger
-//     shapes) — the :638 gate short-circuits before gateBardicReaction, so
-//     the read census pins ZERO latch/marker reads (gate-ORDER pin).
+//     shapes; W13=A now logs one cutting_words_refused no_recent_roll row
+//     each) — the no-recent-roll gate short-circuits before
+//     gateBardicReaction, so the read census pins ZERO latch/marker reads
+//     (gate-ORDER pin).
 //
 // NOT this lane (nine-lane seam map in .attacksVsAlly.test.js header): damage
 // lane prose/full-shape content + targetAc-fallback + already-missed/now-
@@ -284,6 +286,18 @@ describe('reactionDebuffHandler — default path: attack-roll content + gate ref
   });
 
   const BUDGET_READ = [playerName, 'bardicInspirationUses'];
+  // W13=A: the no-recent-roll gate now logs one cutting_words_refused row
+  // (no_recent_roll MINT — roll-generic gate, not the attack-specific
+  // no_recent_attack) before the unchanged popup; frozen clock ⇒ full row.
+  const NO_RECENT_ROLL_ROWS = [[campaignName, {
+    type: 'automation',
+    characterName: playerName,
+    automationType: 'cutting_words_refused',
+    name: 'Cutting Words',
+    description: NO_RECENT_ROLL,
+    reason: 'no_recent_roll',
+    timestamp: FROZEN_NOW,
+  }]];
   const REFUSAL_CASES = [
     {
       title: 'no_defender (CANONICAL): damage lane without event targetName refuses at the gate — exact string, reason token, dispatch never ran',
@@ -316,21 +330,21 @@ describe('reactionDebuffHandler — default path: attack-roll content + gate ref
       }]],
     },
     {
-      title: 'attacker-name mismatch: :638 gate exits before the reaction gate — zero latch/marker reads, zero log',
+      title: 'attacker-name mismatch: no-recent-roll gate exits before the reaction gate — zero latch/marker reads, one refusal row',
       result: attackLaneResult(
         { d20: 15, bonus: 5, targetAc: 14, hit: true },
         { attackerName: 'Orc', totalDamage: 10, damageTypes: ['Piercing'] }
       ),
       description: NO_RECENT_ROLL,
       expectedReads: [BUDGET_READ],
-      logRows: [],
+      logRows: NO_RECENT_ROLL_ROWS,
     },
     {
-      title: 'no last attack event at all: same exit, same exact string, zero log',
+      title: 'no last attack event at all: same exit, same exact string, one refusal row',
       result: EMPTY_RESULT,
       description: NO_RECENT_ROLL,
       expectedReads: [BUDGET_READ],
-      logRows: [],
+      logRows: NO_RECENT_ROLL_ROWS,
     },
   ];
 
@@ -346,7 +360,8 @@ describe('reactionDebuffHandler — default path: attack-roll content + gate ref
     // branch short-circuited before never got read.
     expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual(c.expectedReads);
 
-    // Full-array log census (times(1) detector + zero-log contract for :638).
+    // Full-array log census: every refusal case carries exactly one
+    // cutting_words_refused row (frozen clock ⇒ full-row equality).
     expect(logService.addEntry.mock.calls).toEqual(c.logRows);
 
     // One findLastAttack read: the route never re-reads lastAttack, so the

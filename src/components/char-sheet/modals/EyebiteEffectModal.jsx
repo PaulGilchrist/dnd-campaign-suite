@@ -473,7 +473,16 @@ function EyebiteEffectModal({ combatSummary, attackerName, saveDc, campaignName,
                         <i className="fa-solid fa-eye"></i> {featureName}
                     </div>
                     <div className="sp-body">
-                        <p dangerouslySetInnerHTML={{ __html: popup.payload.description }} />
+                        {/* JSX text render — all six popup builds above are PLAIN
+                            prose (targetName/attackerName/featureName/conditionLabel
+                            interpolations); zero intentional markup. The stage-two
+                            `<strong>` description feeds SecondaryTargetModal's
+                            sanitized lane (Wave A), NOT this popup sink. Never
+                            dangerouslySetInnerHTML: targetName/attackerName are
+                            GM-authored-data (injection-audit Wave C #18,
+                            PLAIN-ESCAPE class — HurlThroughHell/Clairvoyant
+                            precedent shape). */}
+                        <p>{popup.payload.description}</p>
                     </div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose} type="button">

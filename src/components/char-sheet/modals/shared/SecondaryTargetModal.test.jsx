@@ -311,4 +311,49 @@ describe('SecondaryTargetModal', () => {
         expect(onDismiss).toHaveBeenCalledTimes(1);
         expect(onSkip).toHaveBeenCalledTimes(1);
     });
+
+    // ── Cat-1 injection face (fixpass⚠#11 Wave A #10): the description <p> is
+    // an INTENTIONAL dangerouslySetInnerHTML surface — markup-bearing suppliers
+    // interpolate GM-authored names into it (CharBonusActions.jsx:110
+    // `<b>${targetName}</b>`, the AttackRiderModal VT/Sudden-Strike picker
+    // headers, `<strong>${range}</strong>` restoration legs, chooserDescription
+    // lanes). The SINK-LEVEL sanitizeHtml wrap covers EVERY consumer;
+    // sanitize.js runs UNMOCKED here, so the allowlist contract is exercised
+    // live: the intentional tags survive, hostile tags strip with their
+    // content.
+    describe('hostile description sanitization', () => {
+        function renderWithDescription(description) {
+            const { container } = render(<SecondaryTargetModal {...baseProps} description={description} />);
+            return container.querySelector('.sp-body');
+        }
+
+        it.each([
+            { label: '<script>', name: '<script>alert(1)</script>', tag: 'script' },
+            { label: '<img src=x onerror=...>', name: '<img src=x onerror=alert(1)>', tag: 'img' },
+        ])('a hostile target name carrying $label injects zero elements into the supplier markup', ({ name, tag }) => {
+            // Mirrors CharBonusActions.jsx:110's `within 5 feet of
+            // <b>${targetName}</b>` leg.
+            const body = renderWithDescription(`Choose a different creature within 5 feet of <b>${name}</b> to attack with your weapon:`);
+            expect(body).not.toBeNull();
+            const p = body.querySelector('p');
+            // Census: the hostile tag never becomes an element, and its raw
+            // bytes never survive. Mutant-discriminating against the
+            // unsanitized wrap: under the raw sink both bite.
+            expect(p.querySelector(tag)).toBeNull();
+            expect(p.innerHTML).not.toContain(`<${tag}`);
+            // The intentional wrapper still surrounds the inert copy.
+            expect(p.querySelector('b')).not.toBeNull();
+            expect(p).toHaveTextContent('Choose a different creature within 5 feet of');
+        });
+
+        it('keeps the intentional <b> wrapper as markup after sanitization, not escaped to literal text', () => {
+            const body = renderWithDescription('Choose a different creature within 5 feet of <b>Goblin A</b> to attack with your warhammer:');
+            // Mutant-discriminating against a whole-body plain-escape "fix": the
+            // wrapper must remain an element (TacticalMasterModal.test idiom).
+            const wrapper = body.querySelector('p b');
+            expect(wrapper).not.toBeNull();
+            expect(wrapper).toHaveTextContent('Goblin A');
+            expect(body.querySelector('p').innerHTML).not.toContain('&lt;b&gt;');
+        });
+    });
 });

@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getCombatSummary, getActiveCreatureName, getCurrentCombatRound } from '../../../encounters/combatData.js';
 import { addExpiration } from '../../../rules/effects/expirationQueue.js';
 import { cancelStarryFormClock } from './starryFormHandler.js';
@@ -52,6 +53,17 @@ export async function handle(action, playerStats, campaignName) {
     };
 
     if (!isTwinkled) {
+        // W13=A refusal row (popup kept): 'insufficient_level' — the fleet
+        // level-gate token (celestialRevelationHandler precedent). The sibling
+        // Starry Form prerequisite gate below logs via this file's local
+        // logRefusal; the level gate carries the machine reason token the fleet
+        // standard requires. Before any spend.
+        logFeatureRefusal(campaignName, {
+            featureName: action.name,
+            characterName: playerName,
+            reason: 'insufficient_level',
+            why: 'requires level 10.',
+        });
         return {
             type: 'popup',
             payload: {

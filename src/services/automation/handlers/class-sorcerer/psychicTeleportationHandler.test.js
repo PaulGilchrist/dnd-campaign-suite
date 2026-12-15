@@ -196,7 +196,16 @@ describe('psychicTeleportationHandler', () => {
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
         expect(teleportService.applyTeleportTokenMove).not.toHaveBeenCalled();
-        expect(logService.addEntry).not.toHaveBeenCalled();
+        // W13=A (unlogged-refusal fix 2026-12-15): the depleted-energy refusal
+        // now leaves exactly one campaign-log row (popup unchanged).
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'soul_blades_refused',
+            reason: 'no_psionic_energy',
+            characterName: playerName,
+            description: 'Soul Blades refused: no Psionic Energy remaining (recharges on a Short or Long Rest). Nothing spent.',
+        }));
     });
 
     it('tokenMoving OFF (degrade leg): seam called with full args and null anchor, prose carries no coordinates', async () => {

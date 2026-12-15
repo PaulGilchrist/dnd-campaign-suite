@@ -331,4 +331,72 @@ describe('AttackRiderModal', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
+
+  // ── Cat-1 injection faces (fixpass⚠#11 Wave A #8/#9): TWO intentional
+  // dangerouslySetInnerHTML surfaces — the instruction line (buildRiderLabelText's
+  // `against <b>${targetName}</b>`, GM-authored targetName prop) and
+  // RiderResultOverlay's sp-body (supplier descriptions with <b>/<strong>
+  // markup: versatileTricksterHandler refusal, buildStalkersFlurryResult,
+  // applyRiderOption family). Both sinks route through the real sanitizeHtml
+  // (src/services/ui/sanitize.js); sanitize.js runs UNMOCKED here, so the
+  // allowlist contract is exercised live: the intentional tags survive, hostile
+  // tags strip with their content.
+  describe('hostile targetName sanitization', () => {
+    it.each([
+      { label: '<script>', targetName: '<script>alert(1)</script>', tag: 'script' },
+      { label: '<img src=x onerror=...>', targetName: '<img src=x onerror=alert(1)>', tag: 'img' },
+    ])('instruction: a hostile target name carrying $label injects zero elements', ({ targetName, tag }) => {
+      const { container } = render(<AttackRiderModal {...makeProps({ targetName })} />);
+      const body = container.querySelector('.sp-body');
+      expect(body).not.toBeNull();
+      // Census: the hostile tag never becomes an element, and its raw bytes
+      // never survive. Mutant-discriminating against the unsanitized wrap:
+      // under the raw sink both bite.
+      expect(body.querySelector(tag)).toBeNull();
+      expect(body.innerHTML).not.toContain(`<${tag}`);
+      // The intentional wrapper and instruction copy still surround the inert
+      // (stripped) name content.
+      expect(body.querySelector('p b')).not.toBeNull();
+      expect(body.querySelector('p')).toHaveTextContent('Choose an effect against');
+    });
+
+    it('instruction keeps the intentional <b> wrapper as markup, not escaped to literal text', () => {
+      const { container } = render(<AttackRiderModal {...makeProps({ targetName: '<i>Bolgor</i>' })} />);
+      const body = container.querySelector('.sp-body');
+      const wrapper = body.querySelector('p b');
+      // Mutant-discriminating against a whole-body plain-escape "fix": the
+      // wrapper must remain an element, and allowlisted name markup must pass
+      // through inertly inside it (TacticalMasterModal.test idiom).
+      expect(wrapper).not.toBeNull();
+      expect(wrapper).toHaveTextContent('Bolgor');
+      expect(wrapper.querySelector('i')).toHaveTextContent('Bolgor');
+      expect(body.innerHTML).not.toContain('&lt;b&gt;');
+    });
+
+    it.each([
+      { label: '<script>', name: '<script>alert(1)</script>', tag: 'script' },
+      { label: '<img src=x onerror=...>', name: '<img src=x onerror=alert(1)>', tag: 'img' },
+    ])('result overlay: a hostile name carrying $label injects zero elements into the supplier markup', async ({ name, tag }) => {
+      // Mirrors buildVersatileTricksterDescription's `Trip applied to
+      // <b>${targetName}</b>` leg arriving through the applyRiderOption result.
+      applyRiderOption.mockResolvedValue({
+        type: 'popup',
+        payload: { type: 'automation_info', name: 'Divine Smite', description: `Trip applied to <b>${name}</b>.` },
+      });
+      render(<AttackRiderModal {...makeProps()} />);
+      chooseRadio('Burning Hands Goblin A');
+      clickApplySingle();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument());
+      const body = document.querySelector('.sp-body');
+      expect(body).not.toBeNull();
+      // Census: the hostile tag never becomes an element, and its raw bytes
+      // never survive. Mutant-discriminating against the unsanitized wrap:
+      // under the raw sink both bite.
+      expect(body.querySelector(tag)).toBeNull();
+      expect(body.innerHTML).not.toContain(`<${tag}`);
+      // The intentional wrapper still surrounds the inert copy.
+      expect(body.querySelector('b')).not.toBeNull();
+      expect(body).toHaveTextContent('Trip applied to');
+    });
+  });
 });

@@ -80,7 +80,17 @@ describe('largeFormHandler', () => {
                 },
             });
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=A (unlogged-refusal fix 2026-12-15): the level-5 refusal
+            // now leaves exactly one campaign-log row (popup unchanged).
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'large_form_refused',
+                reason: 'insufficient_level',
+                characterName: playerName,
+                abilityName: 'Large Form',
+                description: 'Large Form refused: requires character level 5. Nothing spent.',
+            }));
         });
 
         it('blocks activation once used until a Long Rest — exact popup, no writes', async () => {
@@ -93,7 +103,17 @@ describe('largeFormHandler', () => {
                 'Large Form has been used and cannot be used again until a Long Rest.',
             );
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=A (unlogged-refusal fix 2026-12-15): the long-rest-latch
+            // refusal now leaves exactly one campaign-log row (popup unchanged).
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'large_form_refused',
+                reason: 'long_rest_latched',
+                characterName: playerName,
+                abilityName: 'Large Form',
+                description: 'Large Form refused: already used since the last Long Rest. Nothing spent.',
+            }));
         });
 
         it('toggles off when active — ends form, clears flag, preserves other buffs', async () => {

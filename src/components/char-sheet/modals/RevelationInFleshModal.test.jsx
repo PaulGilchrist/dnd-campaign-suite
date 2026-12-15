@@ -122,8 +122,10 @@ describe('RevelationInFleshModal', () => {
     expect(nameOnly.closest('label').querySelector('span')).toBeNull();
   });
 
-  it('activates with the selected names, logs each returned logEntry, then swaps the selection UI for an HTML result screen closed by Done', async () => {
-    const description = '<p>Charm Person <strong>activated</strong></p>';
+  it('activates with the selected names, logs each returned logEntry, then swaps the selection UI for a plain-text result screen closed by Done', async () => {
+    // Producer-shape plain copy — mirrors revelationInFleshHandler.js:116
+    // (`${action.name}: ${validOptions.join(', ')} chosen. (N SP spent, …)`).
+    const description = 'Revelation in Flesh: Charm Person, Detect Thoughts chosen. (2 SP spent, duration: 10 minutes)';
     const logEntry = { characterName: 'Warlock1', type: 'ability_use', description: 'Charm Person chosen. (1 SP spent, duration: 10 minutes)' };
     revelationHandler.applyRevelationOptions.mockResolvedValue(
       successResult(description, [logEntry, { ...logEntry, description: 'Detect Thoughts chosen. (1 SP spent, duration: 10 minutes)' }])
@@ -150,7 +152,7 @@ describe('RevelationInFleshModal', () => {
       expect(screen.queryByText(/Choose bodily alterations/)).not.toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
     });
-    expect(screen.getByText('activated').tagName).toBe('STRONG');
+    expect(screen.getByText(description)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
@@ -206,5 +208,31 @@ describe('RevelationInFleshModal', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(mockOnClose).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Escaped-render regression (Wave D1 #24, injection-audit PLAIN-ESCAPE):
+  // the result face renders result.payload.description as JSX text — a
+  // markup-laden description (rules-data face: option names + action.name via
+  // revelationInFleshHandler.js) must render LITERALLY, never as injected
+  // elements. The old dangerouslySetInnerHTML sink (:44) parsed description
+  // markup as raw HTML. Both legs are mutant-discriminating against a sink
+  // regression: under the old sink getByText(full literal copy) fails (text
+  // split across injected elements) AND the element census bites independently.
+  it('result copy escapes markup — literal text, zero element injection', async () => {
+    const hostile = 'Revelation in Flesh: <b>Bolgor</b>, <img src=x> chosen. (2 SP spent, duration: 10 minutes)';
+    revelationHandler.applyRevelationOptions.mockResolvedValue(successResult(hostile, []));
+
+    const { container } = render(<RevelationInFleshModal {...makeProps()} />);
+    await selectAndActivate(0);
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    });
+    // Literal render: the RAW markup string is one text node's content.
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    // Escaped bytes present, and NO element was injected into the body.
+    const body = container.querySelector('.sp-body');
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
   });
 });

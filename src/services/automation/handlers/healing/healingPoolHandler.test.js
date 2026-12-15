@@ -337,6 +337,7 @@ describe('healingPoolHandler — CLA-163 healing_pool lane', () => {
       ["stored '0' coerces and is NOT shadowed by the class max of 3", '0', clericStats, { currentCharges: 0, maxCharges: 3 }],
       ['unset runtime key mirrors the class-derived max', null, clericStats, { currentCharges: 3, maxCharges: 3 }],
       ['no class data at all floors max at 2', null, { name: 'BareHero', level: 1 }, { currentCharges: 2, maxCharges: 2 }],
+      ['authored channel_divinity: 0 is RESPECTED (?? not ||) — max 0, never falls through to class_specific 5 (disk-shaped 2024 Cleric L1 / 5e Cleric L1)', null, { name: 'Locked_Cleric', level: 1, class: { class_levels: [{ level: 1, channel_divinity: 0, class_specific: { channel_divinity_charges: 5 } }] } }, { currentCharges: 0, maxCharges: 0 }],
     ])('resolveChannelDivinityCharges: %s', (_label, stored, stats, expected) => {
       mockRuntime({ charges: stored });
 

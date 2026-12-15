@@ -116,4 +116,38 @@ describe('StealthAttackModal', () => {
         expect(screen.getByText(/3d6 available/)).toBeInTheDocument();
         expect(screen.queryByText(/3d8 available/)).not.toBeInTheDocument();
     });
+
+    // ── Escaped-render regression (Wave D2 #40, injection-audit PLAIN-ESCAPE):
+    // the result face renders result.payload.description as JSX text — a
+    // markup-laden description (action name + numeric dice cost, rules-data
+    // face via stealthAttackHandler.js:69) must render LITERALLY, never as
+    // injected elements. The old dangerouslySetInnerHTML sink parsed
+    // description markup as raw HTML. Both legs are mutant-discriminating
+    // against a sink regression: under the old sink getByText(full literal
+    // copy) fails (text split across injected elements) AND the element
+    // census bites independently.
+    it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
+        const hostile = 'Stealth Attack active. Next attack will cost <strong>1d6</strong> Sneak Attack dice <em>and preserve Invisible</em> <img src=x>.';
+        applyStealthAttack.mockResolvedValueOnce({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Stealth Attack',
+                automationType: 'stealth_attack',
+                description: hostile,
+            },
+        });
+        const { container } = render(<StealthAttackModal {...makeProps()} />);
+        fireEvent.click(screen.getByRole('button', { name: /Activate Stealth Attack/ }));
+
+        await waitFor(() => {
+            expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+        });
+        // Literal render: the RAW markup string is one text node's content.
+        expect(screen.getByText(hostile)).toBeInTheDocument();
+        // Escaped bytes present, and NO element was injected into the body.
+        const body = container.querySelector('.sp-body');
+        expect(body.innerHTML).toContain('&lt;');
+        expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
+    });
 });

@@ -26,7 +26,12 @@ export default function PrimalCompanionSummonModal({ action, playerStats, campai
                         <i className="fa-solid fa-paw"></i> {action.name}
                     </div>
                     <div className="sp-body">
-                        <div dangerouslySetInnerHTML={{ __html: result.payload.description }} />
+                        {/* JSX text render — description carries no markup: built by
+                            primalCompanionHandler.js confirmPrimalCompanionSummon
+                            (caster name + companion type, rules-data derived).
+                            Never dangerouslySetInnerHTML — PLAIN-ESCAPE shape
+                            (Wave D1 #27). */}
+                        {result.payload.description}
                     </div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>

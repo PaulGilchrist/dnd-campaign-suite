@@ -38,7 +38,7 @@ export function censusCounts({ walls, placedItems, players, fog, isLocalhost, gh
         items: items.filter((item) => !isCreatureToken(item)
             && (isLocalhost || item.type !== 'secretDoor')
             && liveToken(item)).length,
-        players: (players || []).filter((p) => isPlayerVisible(p, liveFog, isLocalhost)).length,
+        players: players.filter((p) => isPlayerVisible(p, liveFog, isLocalhost)).length,
         npcs: tokens.filter((i) => i.type === 'npc' && liveToken(i)).length,
         monsters: tokens.filter((i) => i.type === 'monster' && liveToken(i)).length,
         lastKnown: tokens.filter(ghosted).length,

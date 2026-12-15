@@ -158,7 +158,18 @@ describe('CLA-141 Fire Burn regression (real findLastAttack parser)', () => {
         expect(result.payload.type).toBe('automation_info');
         expect(applyDamageToTarget).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
+        // W13=A residue part iv-c: the stale skill-roll record trips the rollType
+        // gate (attackEvent survives the real parser with rollType 'skill'), which
+        // was popup-only — it now logs through attackerHitRefusal (not_an_attack,
+        // the IV-B minted token for the rollType blocker).
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+            type: 'automation',
+            characterName: PLAYER,
+            automationType: 'fires_burn_refused',
+            name: "Fire's Burn",
+            description: "Fire's Burn refused — not_an_attack: Fire's Burn can only be used after an attack roll.",
+        }));
     });
 
     it('rejects an attack lastAttack missing a target without consuming a use', async () => {

@@ -124,8 +124,11 @@ describe('useMapLoader — token-eviction feedback (backlog 2026-11-13 CF)', () 
     expect(saveMapDataSpy).not.toHaveBeenCalled();
   });
 
-  it('doc with no players: silent clean open', async () => {
-    loadMapDataSpy.mockResolvedValue({ walls: [], gridSize: DEFAULT_GRID_SIZE, placedItems: [] });
+  it('doc with empty players: silent clean open', async () => {
+    // Canonical shape: every indoor creation path stamps `players` — the
+    // players-less-doc variant was tolerated by the load lane's `|| []`,
+    // removed with the no-legacy sweep (fixpass#49 method).
+    loadMapDataSpy.mockResolvedValue(docWith([]));
 
     renderLoader();
     await act(async () => {});

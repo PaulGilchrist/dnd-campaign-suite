@@ -43,8 +43,13 @@ function MistyWandererModal({ action, playerStats, campaignName, usesMax, onClos
                     <div className="sp-header">
                         <i className="fa-solid fa-cloud"></i> {action.name}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — mistyWandererHandler builds PLAIN prose
+                        ("Cast Misty Step (N remaining)" + the bring-ally clause);
+                        zero intentional markup. Never dangerouslySetInnerHTML:
+                        allyName in the bring-ally clause is GM-authored-data
+                        (injection-audit Wave C #16, PLAIN-ESCAPE class —
+                        HurlThroughHell/Clairvoyant precedent shape). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

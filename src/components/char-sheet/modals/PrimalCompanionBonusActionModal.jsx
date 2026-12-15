@@ -36,8 +36,12 @@ function PrimalCompanionBonusActionModal({ action, playerStats, campaignName, co
                     <div className="sp-header">
                         <i className="fa-solid fa-hands"></i> {action.name}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — description carries no markup: built by
+                        primalCompanionHandler.js applyBonusActionCommand (action
+                        name + companion type + command, rules-data derived).
+                        Never dangerouslySetInnerHTML — PLAIN-ESCAPE shape
+                        (Wave D1 #30). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

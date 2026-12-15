@@ -93,8 +93,11 @@ describe('map3dCensus.censusCounts (per-origin live-visible counts)', () => {
         expect(counts.lastKnown).toBe(1);
     });
 
-    it('missing inputs are inert', () => {
-        expect(censusCounts(data({ walls: undefined, placedItems: undefined, players: undefined, fog: undefined })))
+    it('missing walls/placedItems/fog inputs are inert (players is canonical — fallback removed)', () => {
+        // The base fixture's players: [] rides through; censusCounts no longer
+        // tolerates a missing players array (no-legacy law — every caller feeds
+        // the map doc's array).
+        expect(censusCounts(data({ walls: undefined, placedItems: undefined, fog: undefined })))
             .toEqual({ walls: 0, items: 0, players: 0, npcs: 0, monsters: 0, lastKnown: 0 });
     });
 });

@@ -13,7 +13,10 @@
 // - unwritten-key default: uses fall back to proficiency max
 //   (`?? usesMax`, inline here — other traits ride resolveAncestryUses).
 // - full-string popup composition: success (automationType 'teleport') and
-//   the no-uses refusal, with a ZERO-side-effect guard (no write, no log).
+//   the no-uses refusal — W13=A part iv-d: the refusal was an inline
+//   popup-only build; both lanes now route through the shared
+//   ancestryNoUsesPopup helper (byte-identical popup + one logged
+//   clouds_jaunt_refused row), with a zero-write guard.
 // - exactly ONE ability_use log entry with the full teleport description
 //   (contrast Hill's Tumble, which logs two).
 //
@@ -142,7 +145,7 @@ describe("Cloud's Jaunt", () => {
             expect(result.type).toBe('popup');
         });
 
-        it('refuses at zero uses with the full Long-Rest message and ZERO side effects', async () => {
+        it('refuses at zero uses with the full Long-Rest message, logs clouds_jaunt_refused, zero writes', async () => {
             getRuntimeValue.mockReturnValue(0);
 
             const result = await invoke(makePlayerStats());
@@ -157,7 +160,19 @@ describe("Cloud's Jaunt", () => {
                 },
             });
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=A part iv-d: the zero-uses refusal now routes through the shared
+            // ancestryNoUsesPopup helper like every other ancestor — byte-identical
+            // popup + exactly one logged refusal row (no_uses_remaining); game
+            // writes stay zero (the row is the only log, before any spend).
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'clouds_jaunt_refused',
+                reason: 'no_uses_remaining',
+                characterName: 'TestHero',
+                abilityName: "Cloud's Jaunt",
+                description: "Cloud's Jaunt refused: no uses remaining (uses will reset on the next Long Rest). Nothing spent.",
+            }));
         });
     });
 });

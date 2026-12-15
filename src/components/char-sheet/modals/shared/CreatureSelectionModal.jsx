@@ -7,6 +7,7 @@ import { getWardEffectKeys } from '../../../../services/rules/spells/spellCastSe
 import { getEffectDefinition } from '../../../../services/combat/conditions/targetEffectDefinitions.js';
 import { getRuntimeValue, useRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { resolveLiveTargetHp } from '../../../../services/automation/handlers/healing/liveTargetHp.js';
+import { sanitizeHtml } from '../../../../services/ui/sanitize.js';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
 // SP-005 unpaid-commit refusal face (bug-complexspell-sibling-confirms-missing-
@@ -556,9 +557,24 @@ export default function CreatureSelectionModal({
                     <i className={`fa-solid ${icon}`}></i> {title}
                 </div>
                 <div className="sp-body">
-                    {description && <p dangerouslySetInnerHTML={{ __html: description }} />}
+                    {/* sanitizeHtml wrap (fixpass⚠#10 shape, fixpass#31 discovery — Wave B
+                        SANITIZE bucket #14): the description prop is supplier-authored with
+                        intentional <strong> markup over data-derived save types/ranges —
+                        ElementalAttunementModal:381, SaveAttackAoeModal buildPickerCopy/
+                        zoneOnlyPickerCopy, AOEConditionModal:697, HypnoticPatternModal:271,
+                        MassSuggestionModal:386, SleepModal:64, TashasLaughterModal:397,
+                        RadianceOfDawnModal:18. The sink-level wrap covers EVERY consumer
+                        (allowlist sanitize.js:19 keeps the tags, strips hostile ones).
+                        Never return to a raw dangerouslySetInnerHTML here (data-derived
+                        face). The note face below takes the SAME wrap by the wave's #43
+                        census override: the triage recorded note= as static/numeric-only,
+                        but the re-census found markup-bearing suppliers it missed —
+                        AOEConditionModal:698 `<strong>${conditionLabel}</strong>` plus the
+                        static-<strong> notes at HypnoticPatternModal:272,
+                        MassSuggestionModal:387, SleepModal:65, TashasLaughterModal:398. */}
+                    {description && <p dangerouslySetInnerHTML={{ __html: sanitizeHtml(description) }} />}
                     {!description && targets.length > 0 && <p>{description || `Choose ${maxTargets ? `up to ${maxTargets}` : 'multiple'} targets:`}</p>}
-                    {note && <p className="sp-note" dangerouslySetInnerHTML={{ __html: note }} />}
+                    {note && <p className="sp-note" dangerouslySetInnerHTML={{ __html: sanitizeHtml(note) }} />}
                     <UnpaidRefusalNote refusal={unpaidRefusal} />
                     {areaCenters.length > 0 && (
                         <div className="secondary-target-note">

@@ -30,8 +30,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  * - abilities-ARRAY prod-bug class (holdMonster #1924): this handler never
  *   reads playerStats.abilities (only .name; DC arrives numeric from
  *   applyPolymorph), so the array-shaped mock stats are inert here — the
- *   `.abilities?.CON?.bonus` object access on array stats lives in
- *   polymorphService.js:60 and is the service lane's concern.
+ *   `.abilities?.CON?.bonus` object access on array stats was FIXED
+ *   2026-11-28: polymorphService.js now reads CON via the
+ *   getAbilityModifier accessor (shared/abilityLookup.js); still the
+ *   service lane's concern.
  * - makeAction returns a fresh object each call; metaCtx replaces wholesale
  *   (no stale-merge trap).
  * - Turn-based only: no timers; the save adjudication is an awaited

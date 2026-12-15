@@ -7,6 +7,7 @@ import { loadCombatSummary, getCurrentCombatRound } from '../../../encounters/co
 import { createSaveListener, buildSaveDc } from '../../common/savePrompt.js';
 import { getAllyList } from '../../../../hooks/useAllySelection.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 /**
  * LANE GZ (GX4=C owner ruling 2026-11-30) — Guardian of Faith engine lane.
@@ -112,6 +113,15 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     if (damage == null) {
         // MA-1215 data hole — the row must author the 20-Radiant ladder.
         console.error(`[guardianOfFaithHandler] Disk damage ladder unresolvable for slot level ${spell.level || 4} — no guardian, no clock (never fabricate).`);
+        // W13=A (owner ruling 2026-11-30) refusal row — the identical
+        // unresolvable-ladder class as armorOfAgathysHandler MA-1215 (token +
+        // why byte-exact); popup kept, zero state writes, row BEFORE the return.
+        logFeatureRefusal(campaignName, {
+            featureName: GUARDIAN_BUFF_NAME,
+            characterName: playerStats.name,
+            reason: 'damage_ladder_unresolvable',
+            why: 'the spell row\'s damage ladder could not be resolved for the cast slot level',
+        });
         return {
             type: 'popup',
             payload: {

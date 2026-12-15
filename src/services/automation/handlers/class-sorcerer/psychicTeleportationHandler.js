@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
 import { applyTeleportTokenMove } from '../../../combat/teleportService.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
@@ -14,6 +15,15 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? defaultMax);
 
     if (currentUses <= 0) {
+        // W13=A refusal row (popup kept): 'no_psionic_energy' — the shared
+        // Psionic Energy pool token (guardedMindHandler / confirmPsychicWhispers
+        // precedent), not the per-feature no_uses_remaining. Before any spend.
+        logFeatureRefusal(campaignName, {
+            featureName,
+            characterName: playerName,
+            reason: 'no_psionic_energy',
+            why: 'no Psionic Energy remaining (recharges on a Short or Long Rest).',
+        });
         return {
             type: 'popup',
             payload: {

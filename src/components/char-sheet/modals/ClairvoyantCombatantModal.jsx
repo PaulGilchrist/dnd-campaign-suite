@@ -286,8 +286,11 @@ function ClairvoyantCombatantModal({ action, playerStats, campaignName, targetNa
                     <div className="sp-header">
                         <i className="fa-solid fa-eye"></i> {featureName}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: description }}>
-                    </div>
+                    {/* JSX text render — description carries no markup; the info
+                        screen's escape pattern (:234-236) is the anchor. Never
+                        dangerouslySetInnerHTML: targetName/saveType are
+                        GM-authored-data face (fixpass#31 injection-audit twin of #1957). */}
+                    <div className="sp-body">{description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

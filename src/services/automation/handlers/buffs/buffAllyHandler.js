@@ -2,6 +2,7 @@ import { toggleBuff } from '../../common/buffToggle.js';
 import { armBuffBackstopClock } from '../../common/buffBackstopClock.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
@@ -11,6 +12,17 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         const usesKey = auto.resourceKey || getRuntimeUsesKey(action.name);
         const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? maxUses);
         if (currentUses <= 0) {
+            // Economy-exhausted refusal leaves a campaign log row (every-
+            // automation-logs constitution; W13=A fleet pattern via
+            // logFeatureRefusal — same no_uses_remaining token the sibling
+            // tracked-uses gates carry, why mirroring gateBuffUses' Long Rest
+            // copy in buffHandler.js).
+            logFeatureRefusal(campaignName, {
+                featureName: action.name,
+                characterName: playerStats.name,
+                reason: 'no_uses_remaining',
+                why: 'no uses remaining (recharges on a Long Rest).',
+            });
             return {
                 type: 'popup',
                 payload: {

@@ -552,7 +552,16 @@ describe('autoRerollHandler', () => {
 
             expect(result.payload.description).toBe('Test Auto Reroll: No Psionic Energy remaining. Recharges on a Short or Long Rest.');
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=A (unlogged-refusal fix 2026-12-15): the zero-pool gate now
+            // leaves exactly one campaign-log refusal row (popup unchanged).
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'test_auto_reroll_refused',
+                reason: 'no_psionic_energy',
+                characterName: 'TestHero',
+                description: 'Test Auto Reroll refused: no Psionic Energy remaining (recharges on a Short or Long Rest). Nothing spent.',
+            }));
             expect(evaluateAutoExpression).not.toHaveBeenCalled();
         });
 

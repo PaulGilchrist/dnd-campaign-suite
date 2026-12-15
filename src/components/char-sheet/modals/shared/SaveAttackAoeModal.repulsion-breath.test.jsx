@@ -169,11 +169,14 @@ describe('MA-0079 Repulsion Breath picker — damageless prone + push adjudicati
     expect(header.textContent).toContain('30-ft Cone (GM positions tokens; selection advisory)');
     expect(header.textContent).not.toContain('Repulsion Breath');
     expect(header.querySelector('i.fa-smog')).toBeInTheDocument();
-    // Description head sentence with the <strong> byte surviving
-    // dangerouslySetInnerHTML (CreatureSelectionModal.jsx:179).
+    // Description head sentence with the <strong> byte surviving the
+    // sanitizeHtml-wrapped sink (CreatureSelectionModal.jsx:575, Wave B #14 —
+    // <strong> is allowlisted at sanitize.js:19, so this innerHTML pin
+    // SURVIVES byte-identically; the pre-wave cite was :179).
     const descP = [...document.querySelectorAll('.sp-body p')].find(p => p.textContent.includes('Select creatures'));
     expect(descP.innerHTML).toBe('Select creatures in the area of effect. Each must make a <strong>Strength</strong> saving throw (DC 19).');
-    // Note (.sp-note, CreatureSelectionModal.jsx:181): prone-on-fail prose,
+    // Note (.sp-note, CreatureSelectionModal.jsx:577 — Wave B #43 co-wrap;
+    // pre-wave cite was :181): prone-on-fail prose,
     // never half-damage, never a phantom damage phrase, never push copy.
     const note = document.querySelector('.sp-note');
     expect(note.textContent).toBe('On a failed save, target is Prone.');

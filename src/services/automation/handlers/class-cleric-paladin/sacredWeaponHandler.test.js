@@ -56,10 +56,9 @@ function makePlayerStats(overrides = {}) {
     name: 'TestHero',
     level: 5,
     class: {
-      class_levels: [
-        undefined, undefined, { channel_divinity: 2 },
-        undefined, undefined,
-      ],
+      // find()-compatible: a level-matched entry (the handler resolves via
+      // find(cl => cl.level === level), which throws on sparse undefined holes).
+      class_levels: [{ level: 5, channel_divinity: 2 }],
     },
     abilities: [
       { name: 'Charisma', bonus: 3 },
@@ -114,23 +113,33 @@ describe('sacredWeaponHandler', () => {
       );
     });
 
-    it('derives remaining charges from class_specific.channel_divinity_charges when channel_divinity is 0', async () => {
+    it('respects an AUTHORED channel_divinity: 0 (?? not ||) — refuses with zero writes and never falls through to class_specific (disk-shaped 2024 Cleric L1)', async () => {
+      // The `||` falsy quirk is FIXED: the authored 0 is no longer treated as
+      // absent, so the class_specific 3 does NOT win — the ?? chain respects the
+      // authored 0 → max 0 → refusal, zero spend. Fixture is find()-compatible.
       mockRuntime({ activeBuffs: [], channelDivinityCharges: null });
 
       const playerStats = makePlayerStats({
         level: 3,
         class: {
           class_levels: [
-            undefined, undefined, { channel_divinity: 0, class_specific: { channel_divinity_charges: 3 } },
-            undefined, undefined,
+            { level: 3, channel_divinity: 0, class_specific: { channel_divinity_charges: 3 } },
           ],
         },
       });
 
-      await handle(makeAction({ automation: { options: [] } }), playerStats, campaignName);
+      const result = await handle(makeAction({ automation: { options: [] } }), playerStats, campaignName);
 
-      // Fallback max = 3 ⇒ spend leaves 2 (a broken fallback would derive max 2 and write 1)
-      expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'channelDivinityCharges', 2, campaignName);
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+      // Zero-spend census: authored 0 max → refusal halts before any write.
+      expect(setRuntimeValue).not.toHaveBeenCalled();
+      // W13=A (owner ruling 2026-11-30): table-visible refusal row.
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        automationType: 'sacred_weapon_refused',
+        reason: 'no_channel_divinity_charges',
+      }));
     });
 
     it('activates immediately with NO damage type when the row has no options: charge spent, buff stamped damageTypeChoice null', async () => {

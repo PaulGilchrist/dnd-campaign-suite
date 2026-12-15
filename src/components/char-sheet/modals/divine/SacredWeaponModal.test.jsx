@@ -76,8 +76,8 @@ function renderModal(overrides) {
 const activateBtn = () => screen.getByRole('button', { name: 'Activate Sacred Weapon' });
 const radio = (name) => screen.getByRole('radio', { name });
 
-// Result descriptions are plain strings the component injects via
-// dangerouslySetInnerHTML into the sp-body div — getByText (exact) matches
+// Result descriptions are plain strings the component renders as JSX text in
+// the sp-body div (Wave D2 #36 PLAIN-ESCAPE) — getByText (exact) matches
 // the whole line against the node's text content.
 function makeResult(description = 'Sacred Weapon activated for 10 minutes.') {
   return {
@@ -106,9 +106,11 @@ function makeResult(description = 'Sacred Weapon activated for 10 minutes.') {
 // 4. Dead guard: `if (!selected) return;` is unreachable via the UI — the
 //    button carries disabled={!selected} (pinned: a disabled click never
 //    reaches the seam).
-// 5. Unsanitized sink: result.payload.description goes through
-//    dangerouslySetInnerHTML with no sanitize.js import — trusted handler
-//    constants today, an XSS seam if description ever becomes user-authored.
+// 5. Unsanitized sink (FIXED — injection-audit Wave D2 #36): result.payload.
+//    description used to go through dangerouslySetInnerHTML with no sanitize.js
+//    import; the result face now renders it as JSX text (trusted handler
+//    constants — sacredWeaponHandler.js:178 + static LIGHT_TEXT:12). The
+//    escaped-render pin below guards the shape.
 // 6. Missing-payload crash: a result without a `payload` key throws in
 //    render on result.payload.description (the applied guard checks result
 //    truthiness only).
@@ -282,6 +284,34 @@ describe('SacredWeaponModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     // Charge already spent by the handler — Done must NOT trigger the refund lane.
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  // ── Escaped-render regression (Wave D2 #36, injection-audit PLAIN-ESCAPE):
+  // the result face renders result.payload.description as JSX text — a
+  // markup-laden description (action name + static LIGHT_TEXT + chosen
+  // damageType/charges, rules-data face via sacredWeaponHandler.js:178) must
+  // render LITERALLY, never as injected elements. The old
+  // dangerouslySetInnerHTML sink parsed description markup as raw HTML. Both
+  // legs are mutant-discriminating against a sink regression: under the old
+  // sink getByText(full literal copy) fails (text split across injected
+  // elements) AND the element census bites independently.
+  it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
+    const hostile = 'Sacred Weapon activated for 10 minutes. <strong>Sheds bright light</strong> <img src=x> Channel Divinity: 1/2.';
+    sacredWeaponHandler.applyDamageTypeChoice.mockResolvedValueOnce(makeResult(hostile));
+    const { container } = renderModal();
+
+    fireEvent.click(radio('Fire'));
+    await act(async () => {
+      fireEvent.click(activateBtn());
+    });
+
+    await screen.findByRole('button', { name: 'Done' });
+    // Literal render: the RAW markup string is one text node's content.
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    // Escaped bytes present, and NO element was injected into the body.
+    const body = container.querySelector('.sp-body');
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
   });
 
   it('fires the apply seam again on a second click while the first await is in flight (defect 3)', async () => {

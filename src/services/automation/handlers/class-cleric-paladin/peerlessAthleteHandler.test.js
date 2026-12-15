@@ -177,6 +177,25 @@ describe('peerlessAthleteHandler', () => {
         expect(setRuntimeValue).toHaveBeenCalledWith('TestCleric', 'channelDivinityCharges', expectedRemaining, campaignName);
     });
 
+    it('respects an AUTHORED channel_divinity: 0 (?? not ||) — refuses with zero writes and never falls through to class_specific', async () => {
+        // The `||` falsy quirk is FIXED: authored 0 is no longer absent, so the
+        // class_specific 4 does NOT win — the ?? chain respects the authored 0 →
+        // max 0 → refusal, zero spend (disk-shaped 2024 Cleric L1).
+        mockRuntime({ charges: null });
+
+        const result = await handle(makeAction(), makePlayerStats({ channelDivinity: 0, classSpecificCharges: 4 }), campaignName, null);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        // W13=A (owner ruling 2026-11-30): table-visible refusal row.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            automationType: 'peerless_athlete_refused',
+            reason: 'no_channel_divinity_charges',
+        }));
+    });
+
     it('still returns the activation popup when the log entry rejects', async () => {
         mockRuntime();
         addEntry.mockRejectedValueOnce(new Error('log failed'));

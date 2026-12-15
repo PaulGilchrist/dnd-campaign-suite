@@ -3,6 +3,7 @@ import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 import { buildSaveDc, createSaveListener } from '../../common/savePrompt.js';
 import { buildResultMessage } from '../../common/buildResultMessage.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import storage from '../../../../services/ui/storage.js';
 import { addCondition } from '../../../combat/conditions/conditionSaveService.js';
 
@@ -39,6 +40,29 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             };
         }
         if (!targetName) {
+            // W13=A (unlogged-refusal residue part iv-c): adjudicated Face-D — a
+            // TERMINAL denial of a press, NOT the excluded rider-skip class. The
+            // PP19 STOP covered resolveThrustChain's SILENT null rider-skip (no
+            // popup/row/console surface, caller-discarded internal gate); this face
+            // carries a terminal popup instead. Press lane: production feature data
+            // authors `options` (2024 Telekinetic Adept L7), the router pushes
+            // telekinetic_thrust into reactions (automationRouter.js), and the sole
+            // entry is the reaction-row press (CharReactions.handleReactionClick →
+            // handleAutomationReaction → executeHandler → setPopupHtml — the
+            // 'after_attack_hit' trigger is data-only with NO auto-trigger lane, and
+            // the Psionic Strike chain inlines its own logic without calling this
+            // handle()). The uses gate has passed; the spend and the effect
+            // (applyTelekineticThrust) are DOWNSTREAM — the popup returns INSTEAD
+            // of applying, so "no use spent" is the standard W13=A framing on a
+            // DENIED press (PP30 soft-advisory law; PP18: W13=A outranks copy
+            // framing). Token 'no_armed_target' REUSED (warMagicSpellHandler:473 /
+            // reactionDamageHandler:255 registry twins); why is the
+            // hurlThroughHellHandler:86 byte-twin. The bespoke
+            // telekinetic_thrust_refused addEntry idiom above is owner-packet
+            // EXCLUDED and stays byte-identical — this row uses the fleet W13=A
+            // canon (refusalLog.js), the shape psionicStrikeHandler (same family)
+            // adopted for its IV-B faces.
+            logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_armed_target', why: 'no target selected.' });
             return {
                 type: 'popup',
                 payload: {

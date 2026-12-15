@@ -13,8 +13,9 @@ import DragonCompanionModal from './DragonCompanionModal.jsx';
 // exactly once; overlay/modal inertness before and after confirm (overlay-click
 // dismissal was removed app-wide in 15eb96d46 — pinned against regression);
 // refusal paths (handler resolving null leaves live cast controls).
-// The component holds all state locally — no runtime-store reads, no
-// sanitize.js import — so no live stores here; the handler seam is mocked.
+// The component holds all state locally — no runtime-store reads — so no live
+// stores here; the handler seam is mocked. (Wave B #13 added the sanitize.js
+// import for the result sink — a pure function, still no store access.)
 // Deferred to owners:
 // - CharActionModals.SecondaryModals.jsx render site (+ its secondary-targets
 //   / modal-closes-3 / async-confirm-handlers tests, which mock this
@@ -87,7 +88,8 @@ function paragraphWithText(text) {
   return screen.getByText((_, element) => element?.tagName === 'P' && element.textContent === text);
 }
 
-// NOTE — flagged product defects (DragonCompanionModal audit), NOT fixed here:
+// NOTE — flagged product defects (DragonCompanionModal audit; item 4 later
+// fixed by Wave B, the rest still open), NOT fixed by the audit lane:
 // 1. Unguarded await: handleConfirm awaits confirmDragonCompanion with no
 //    try/catch — a rejection (offline server, 5xx) leaves the modal stuck on
 //    the pre-confirm view with a live cast button and no error UI.
@@ -97,9 +99,12 @@ function paragraphWithText(text) {
 // 3. No in-flight guard: the Summon button is never disabled, so a double
 //    click fires confirmDragonCompanion twice before the result view swaps
 //    (pinned below) — two free casts consumed.
-// 4. XSS sink: result.payload.description renders through
-//    dangerouslySetInnerHTML with no sanitize.js import; feature/spell names
-//    from the action flow unescaped into HTML (pinned via the parsed <em>).
+// 4. XSS sink (FIXED Wave B #13, injection-wave-triage §3): the result
+//    description renders through dangerouslySetInnerHTML with a
+//    sanitizeHtml wrap (fixpass#31 discovery shape) — the data-derived
+//    feature/spell names' intentional <br>/<em> markup rides the allowlist
+//    (sanitize.js:19); hostile tags would be stripped (pinned via the parsed
+//    <em> below).
 // 5. House-rule violation: inline styles on the checkbox wrapper, label, and
 //    description paragraph (component-side, flagged only).
 
@@ -208,8 +213,9 @@ describe('DragonCompanionModal', () => {
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(screen.getAllByRole('button')).toHaveLength(1);
 
-    // Defect 4: the description is an unsanitized dangerouslySetInnerHTML
-    // sink — the <em> hint arrives PARSED, and raw tags must not leak as text.
+    // Defect 4 (FIXED Wave B #13): the description is a sanitizeHtml-WRAPPED
+    // dangerouslySetInnerHTML sink — the <em> hint still arrives PARSED
+    // (allowlisted), and raw tags must not leak as text.
     expect(container.querySelector('.sp-body em')).toHaveTextContent(CAST_HINT);
     expect(screen.queryByText(/<br/)).not.toBeInTheDocument();
     expect(screen.queryByText(/<\/?em>/)).not.toBeInTheDocument();

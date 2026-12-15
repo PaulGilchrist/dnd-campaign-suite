@@ -164,4 +164,36 @@ describe('ArcaneChargeModal', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(confirmArcaneCharge).toHaveBeenCalledTimes(1);
   });
+
+  // ── Escaped-render regression (Wave D2 #38, injection-audit PLAIN-ESCAPE):
+  // the result face renders result.payload.description as JSX text — a
+  // markup-laden description (action name + distance/reason strings,
+  // rules-data face via arcaneChargeHandler.js:78 confirmArcaneCharge / :42
+  // refusal leg) must render LITERALLY, never as injected elements. The old
+  // dangerouslySetInnerHTML sink parsed description markup as raw HTML. Both
+  // legs are mutant-discriminating against a sink regression: under the old
+  // sink getByText(full literal copy) fails (text split across injected
+  // elements) AND the element census bites independently.
+  it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
+    const hostile = 'Arcane Charge: Teleported <strong>30 ft</strong> to an unoccupied space <em>you can see</em> <img src=x>.';
+    confirmArcaneCharge.mockResolvedValueOnce({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: defaultAction.name,
+        automationType: defaultAction.automation.type,
+        description: hostile,
+        automation: defaultAction.automation,
+      },
+    });
+    const { container } = render(<ArcaneChargeModal {...makeProps()} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Teleport' }));
+    await screen.findByRole('button', { name: 'Done' });
+    // Literal render: the RAW markup string is one text node's content.
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    // Escaped bytes present, and NO element was injected into the body.
+    const body = container.querySelector('.sp-body');
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
+  });
 });

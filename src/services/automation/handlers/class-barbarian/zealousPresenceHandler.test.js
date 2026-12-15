@@ -5,9 +5,11 @@
 // expiration registration, campaign-log entry, confirmation popup). Consumer seam
 // (per-target buff attribution through the real buffToggle lookup) lives in
 // handlePlayerSaveDamage.zealousPresence.test.js — not duplicated here.
-// NOTE (family divergence, pinned honestly): like encouragingSongHandler, this
-// handler's refusal popups (already-active, exhausted) do NOT log to the campaign
-// log — the zero-write censuses below pin that vs. the every-automation-logs rule.
+// NOTE (W13=A, unlogged-refusal fix 2026-12-15): the exhausted refusal legs now
+// each log one campaign-log row via logFeatureRefusal (uses-exhausted vs
+// uses+rage-pool-both-empty compound token) — censuses pinned below. The
+// already-active popup remains unlogged (outside that fix's scope), still
+// pinned by the zero-write census in the first test.
 // Duration policy: the handler forwards authored combat-scoped duration strings
 // verbatim to toggleBuff (no minutes×10 clock); expiration carries no rounds field
 // and is keyed to the barbarian's next turn via expireOnCreatureName.
@@ -178,15 +180,29 @@ describe('zealousPresenceHandler.handle', () => {
         expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([expectedWrite]);
     });
 
+    // W13=A (unlogged-refusal fix 2026-12-15): each exhausted leg logs exactly
+    // one refusal row — the plain uses-exhausted leg vs. the compound
+    // uses+rage-pool-empty leg (illusorySelfHandler no_uses_remaining_no_slots
+    // token precedent). Popups and zero-write censuses unchanged.
+    const USES_EXHAUSTED_LOG = {
+        reason: 'no_uses_remaining',
+        description: 'Zealous Presence refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+    };
+    const RAGE_POOL_ALSO_EMPTY_LOG = {
+        reason: 'no_uses_remaining_no_rage_points',
+        description: 'Zealous Presence refused: no uses remaining and no Rage points available to expend instead (recharges on a Long Rest). Nothing spent.',
+    };
+
     it.each([
-        { label: 'no recharge config', automation: { uses: 1 }, runtime: { zealousPresenceUses: 0 } },
-        { label: 'recharge on_long_rest', automation: { uses: 1, recharge: 'on_long_rest' }, runtime: { zealousPresenceUses: 0 } },
+        { label: 'no recharge config', automation: { uses: 1 }, runtime: { zealousPresenceUses: 0 }, refusalLog: USES_EXHAUSTED_LOG },
+        { label: 'recharge on_long_rest', automation: { uses: 1, recharge: 'on_long_rest' }, runtime: { zealousPresenceUses: 0 }, refusalLog: USES_EXHAUSTED_LOG },
         {
             label: 'expend_rage recharge with zero rage (runtime and tracked)',
             automation: { uses: 1, recharge: 'long_rest_or_expend_rage' },
             runtime: { zealousPresenceUses: 0, ragePoints: 0 },
+            refusalLog: RAGE_POOL_ALSO_EMPTY_LOG,
         },
-    ])('exhausted ($label): returns the used-up popup with a zero-write census (and, family divergence, no log)', async ({ automation, runtime }) => {
+    ])('exhausted ($label): returns the used-up popup with a zero-write census and exactly one refusal row', async ({ automation, runtime, refusalLog }) => {
         mockRuntime(runtime);
         const action = makeAction(automation);
 
@@ -195,7 +211,14 @@ describe('zealousPresenceHandler.handle', () => {
         expect(result).toEqual(EXHAUSTED_POPUP(action));
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(getCombatContext).not.toHaveBeenCalled();
-        expect(addEntry).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'zealous_presence_refused',
+            characterName: playerName,
+            abilityName: 'Zealous Presence',
+            ...refusalLog,
+        }));
     });
 
     it('opens the chooser modal with the full payload: untracked (maxUses 0) writes nothing, lenient non-self targets pass the 60-ft gate, default maxTargets 10', async () => {

@@ -20,8 +20,11 @@ function ResistanceAppliedView({ title, icon, action, result, onClose }) {
         <div className="sp-overlay" ref={overlayRef}>
             <div className="sp-modal">
                 <ResistanceHeader title={title} icon={icon} action={action} />
-                <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                </div>
+                {/* JSX text render — description carries no markup: built by
+                    fiendishResilienceHandler.js applyTypeChoice (feature name +
+                    chosen damage type, rules-data derived). Never
+                    dangerouslySetInnerHTML — PLAIN-ESCAPE shape (Wave D1 #31). */}
+                <div className="sp-body">{result.payload.description}</div>
                 <div className="sp-actions">
                     <button className="sp-roll-btn" onClick={onClose}>Done</button>
                 </div>

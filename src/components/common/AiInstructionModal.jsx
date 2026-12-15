@@ -24,8 +24,27 @@ import './AiInstructionModal.css';
  * default (refine everywhere, list-row dress) stays centered, byte-identical.
  */
 function AiInstructionModal({ title, closeLabel, busy = false, onClose, overlayClassName, children }) {
+    // Escape ownership for the stranded-focus face (fixpass#26 follow-on to
+    // the run2#1906 AvatarModal double-answer, cross-modal here): a
+    // <body>/<html>-targeted keydown never traverses this overlay, so this
+    // document lane answers it — and it stops propagation AT document,
+    // because a hook-mounted host editor beneath (useCtModalDismiss →
+    // useModalDismiss) keeps its window rescue live for the whole stack:
+    // the refine dialog's open state is internal to AiRefineButton, so no
+    // host stackedDialogs gate can gate the rescue off. Without the stop,
+    // one body-targeted Escape answered BOTH lanes in one dispatch — the
+    // dialog closed AND the editor stray-closed beneath it (a busy textarea
+    // sheds focus to BODY when it disables, making the face reachable
+    // mid-request too). Busy keeps the lane inert but still OWNED: the host
+    // must not answer Escape for a dialog the GM cannot close. Same-node
+    // document lanes are unaffected (stopPropagation never stops sibling
+    // listeners on the same node).
     useEffect(() => {
-        const onKey = (e) => { if (e.key === 'Escape' && !busy) onClose(); };
+        const onKey = (e) => {
+            if (e.key !== 'Escape') return;
+            e.stopPropagation();
+            if (!busy) onClose();
+        };
         document.addEventListener('keydown', onKey);
         return () => document.removeEventListener('keydown', onKey);
     }, [busy, onClose]);

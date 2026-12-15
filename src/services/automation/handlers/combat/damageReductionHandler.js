@@ -1,5 +1,6 @@
 import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { findLastAttack } from '../../common/damageRollback.js';
 import { infoPopup } from '../../common/infoPopup.js';
@@ -147,11 +148,28 @@ function equipmentPopup(action, auto, description) {
 }
 
 // Equipment prerequisites. Returns a refusal popup, or null when equipped.
-function equipmentRefusal(action, auto, playerStats) {
+// W13=A (unlogged-refusal family, tail-C): both refusals are terminal denials
+// of the reaction-row press — CharReactions.handleReactionClick → handleAutomationReaction
+// → executeHandler → damage_reduction bucket (automation/index.js) → setPopupHtml —
+// and the gate sits BEFORE every spend/write in handle() = Face-D. Each fires a
+// fire-and-forget fleet refusalLog row before its unchanged popup: the file has
+// NO reusable refusal helper (triggerRefusal/gateFallingReaction are token-less
+// trigger/latch one-offs), so PP31/PP32 law — fleet canon, never bespoke.
+// campaignName is threaded per the PP33 positional precedent (sole call site:
+// handle()).
+function equipmentRefusal(action, auto, playerStats, campaignName) {
     if (auto.requiresShield && !hasShield(playerStats)) {
+        // Token 'no_shield_equipped' REUSED byte-exact — tail-B C2 twin
+        // (reactionDebuffHandler handle() front-door requiresShield gate:
+        // identical popup copy, shield-only semantics).
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_shield_equipped', why: 'you must be holding a Shield to use this Reaction.' });
         return equipmentPopup(action, auto, `${action.name}: You must be holding a Shield to use this Reaction.`);
     }
     if (auto.requiresShieldOrWeapon && !hasShieldOrWeapon(playerStats)) {
+        // Token 'no_shield_or_weapon_equipped' REUSED byte-exact — tail-B B2
+        // twin (interceptionHandler shield-or-weapon gate: identical popup
+        // copy, shield-or-weapon semantics).
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_shield_or_weapon_equipped', why: 'you must be holding a Shield or a Simple or Martial weapon to use this Reaction.' });
         return equipmentPopup(action, auto, `${action.name}: You must be holding a Shield or a Simple or Martial weapon to use this Reaction.`);
     }
     return null;
@@ -201,7 +219,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const playerName = playerStats.name;
     const featureName = action.name || 'Deflect Attacks';
 
-    const refuse = equipmentRefusal(action, auto, playerStats);
+    const refuse = equipmentRefusal(action, auto, playerStats, campaignName);
     if (refuse) return refuse;
 
     if (auto.effect === 'zero_on_success') {

@@ -44,8 +44,14 @@ function SoulstitchSpellsModal({ action, playerStats, campaignName, maxSelection
                     <div className="sp-header">
                         <i className="fa-solid fa-shield-halved"></i> {featureName}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — soulstitchSpellsHandler builds PLAIN prose
+                        (featureName + chosen-creature names + static outcome
+                        clauses); zero intentional markup. Never
+                        dangerouslySetInnerHTML: selectedNames are GM-authored-data
+                        (chosen creature names; injection-audit Wave C #17,
+                        PLAIN-ESCAPE class — HurlThroughHell/Clairvoyant precedent
+                        shape). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

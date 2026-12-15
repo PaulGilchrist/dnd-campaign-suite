@@ -199,4 +199,21 @@ describe('AttackRiderModal - Versatile Trickster', () => {
     expect(getBySplitText('Trip applied to Goblin A. Versatile Trickster allows you to also Trip another creature within 5 feet of the spectral hand:')).toBeInTheDocument();
     expect(screen.queryByText(/no trip/)).not.toBeInTheDocument();
   });
+
+  // fixpass⚠#11 Wave A #8/#10 supplier chain: the picker header flows
+  // buildVersatileTricksterDescription's `<b>${targetName}</b>` markup into
+  // SecondaryTargetModal's description sink — now sanitizeHtml-wrapped there.
+  // A hostile primary targetName must strip to inert text inside the surviving
+  // <b> wrapper (zero injected elements; sanitize.js runs UNMOCKED).
+  it('hostile primary targetName strips in the picker header via the SecondaryTargetModal sink', async () => {
+    mockFreshTripScan([{ name: 'Orc A', size: 'Medium' }], { success: false, saveType: 'DEX', saveDc: 15 });
+    const { container } = render(<AttackRiderModal {...makeProps({ targetName: '<img src=x onerror=alert(1)>' })} />);
+    await openChooser();
+    const p = container.querySelector('.sp-body p');
+    expect(p).not.toBeNull();
+    expect(p.querySelector('img')).toBeNull();
+    expect(p.innerHTML).not.toContain('<img');
+    expect(p.querySelector('b')).not.toBeNull();
+    expect(p).toHaveTextContent('Trip applied to');
+  });
 });

@@ -18,9 +18,11 @@
 //   dropping the param — the dispatch signature now matches its five siblings.
 //   This lane calls the two sub-handlers directly.
 // - This lane: the total damage-popup contract + applyDamageToTarget wiring, the
-//   exact-key spend including the no-clamp 1→0 edge, the four UNLOGGED
+//   exact-key spend including the no-clamp 1→0 edge, the four
 //   stormsThunderTargetGate branches (one assertion-identical it.each table with
-//   zero-spend probes — the trait stamps no targetEffect and no clock), the no-uses
+//   zero-spend probes + the logged storms_thunder_refused refusal row —
+//   popup-only until W13=A part iv-d — the trait stamps no targetEffect and no
+//   clock), the no-uses
 //   refusal (shared ancestryNoUsesPopup → storms_thunder_refused row with reason
 //   'no_uses_remaining'), and the direct lane's own log composition (lowercase
 //   'thunder damage' vs the shared logAncestryDamageRoll helper's 'Thunder damage').
@@ -154,33 +156,37 @@ describe('giantAncestry Storm\'s Thunder (mocked findLastAttack seam)', () => {
             });
         });
 
-        // Unlogged stormsThunderTargetGate info branches — one assertion-identical
-        // table; only the branch input and the Storm's Thunder-worded message differ.
+        // W13=A residue part iv-d: the four stormsThunderTargetGate trigger gates
+        // were popup-only while the sibling stormsThunderRangeRefusal (and this
+        // file's attackerHitRefusal) log — they now route through the file's OWN
+        // attackerHitRefusal helper (storms_thunder_refused rows). One
+        // assertion-identical table; only the branch input, reason token, and the
+        // Storm's Thunder-worded message differ per row.
         it.each([
-            ['there is no lastAttack', { attackEvent: null },
+            ['there is no lastAttack', { attackEvent: null }, 'no_recent_attack',
                 "Storm's Thunder requires a recent attack where you were the target and took damage."],
             ['the player was not the target', {
                 attackEvent: { rollType: 'attack' },
                 attackerName: 'Orc',
                 targetName: 'Goblin',
                 totalDamage: 10,
-            },
+            }, 'not_target_of_last_attack',
             "Storm's Thunder can only be used when you were the target of the attack and took damage."],
             ['no damage was dealt', {
                 attackEvent: { rollType: 'attack' },
                 attackerName: 'Orc',
                 targetName: 'TestHero',
                 totalDamage: 0,
-            },
+            }, 'no_damage_dealt',
             "Storm's Thunder requires that you took damage from the attack. No damage was dealt."],
             ['the last attack has no attacker name', {
                 attackEvent: { rollType: 'attack' },
                 attackerName: null,
                 targetName: 'TestHero',
                 totalDamage: 10,
-            },
+            }, 'no_attacker',
             "Storm's Thunder requires a target. No attacker found from the last attack."],
-        ])('refuses with zero spend when %s', async (_case, lastAttack, description) => {
+        ])('refuses with zero spend and logs storms_thunder_refused when %s', async (_case, lastAttack, reasonToken, description) => {
             makeUsesMock('stormsThunderUses', 3);
             findLastAttack.mockResolvedValue(lastAttack);
 
@@ -192,7 +198,14 @@ describe('giantAncestry Storm\'s Thunder (mocked findLastAttack seam)', () => {
             expect(result.payload.description).toBe(description);
             expect(rollExpression).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+                type: 'automation',
+                characterName: 'TestHero',
+                automationType: 'storms_thunder_refused',
+                name: "Storm's Thunder",
+                description: `Storm's Thunder refused — ${reasonToken}: ${description}`,
+            }));
             expect(addExpiration).not.toHaveBeenCalled();
         });
 
@@ -276,7 +289,10 @@ describe('giantAncestry Storm\'s Thunder (mocked findLastAttack seam)', () => {
         });
 
         // Single wiring pin: proves the shared stormsThunderTargetGate runs at the
-        // direct entry (branch content owned by the dispatch table above).
+        // direct entry (branch content owned by the dispatch table above). W13=A
+        // part iv-d: the no-attackerName branch now logs storms_thunder_refused
+        // (no_attacker — minted; rationale in the gate comment of
+        // giantAncestryUtils.js).
         it('runs the shared stormsThunderTargetGate at the direct entry with zero spend', async () => {
             makeUsesMock('stormsThunderUses', 3);
             findLastAttack.mockResolvedValue({
@@ -294,7 +310,14 @@ describe('giantAncestry Storm\'s Thunder (mocked findLastAttack seam)', () => {
             expect(result.payload.description).toBe("Storm's Thunder requires a target. No attacker found from the last attack.");
             expect(rollExpression).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
+                type: 'automation',
+                characterName: 'TestHero',
+                automationType: 'storms_thunder_refused',
+                name: "Storm's Thunder",
+                description: "Storm's Thunder refused — no_attacker: Storm's Thunder requires a target. No attacker found from the last attack.",
+            }));
             expect(addExpiration).not.toHaveBeenCalled();
         });
     });

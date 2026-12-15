@@ -142,7 +142,19 @@ describe('buffHandler.handle - basic effects', () => {
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.description).toContain('no uses remaining');
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-      expect(logService.addEntry).not.toHaveBeenCalled();
+      // W13=A: the economy-exhausted refusal now leaves exactly ONE fleet
+      // refusal row (logFeatureRefusal) alongside the unchanged popup —
+      // zero spend, zero writes, log only.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'automation',
+        automationType: 'test_buff_refused',
+        reason: 'no_uses_remaining',
+        characterName: ps.name,
+        abilityName: 'Test Buff',
+        description: 'Test Buff refused: no uses remaining (recharges on a Short or Long Rest). Nothing spent.',
+        timestamp: expect.any(Number),
+      });
     });
 
     it('blocks when proficiency_bonus resolves to 0 uses', async () => {

@@ -248,6 +248,9 @@ async function consumeStanceResource({ action, auto, playerStats, campaignName, 
         const activeBuffs = Array.isArray(stored) ? stored : [];
         const hasRageActive = activeBuffs.some(b => b.name === 'Rage');
         if (!hasRageActive) {
+            // W13=A refusal row (popup kept): 'not_raging' — fleet precedent
+            // reactionDebuffHandler branchesOfTheTree. Zero spend.
+            logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'not_raging', why: 'Rage is not active.' });
             return stanceRefusal(action, auto, `${action.name} requires Rage to be active.`);
         }
         return { currentUses: 0 };
@@ -257,6 +260,8 @@ async function consumeStanceResource({ action, auto, playerStats, campaignName, 
         const usesKey = auto.resourceKey || getRuntimeUsesKey(action.name);
         const currentUses = Number(getRuntimeValue(playerName, usesKey, campaignName) ?? maxUses);
         if (currentUses <= 0) {
+            // W13=A refusal row (popup kept): <stance-slug>_refused, zero spend.
+            logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
             return stanceRefusal(action, auto, `${action.name} has been used and cannot be used again until a Long Rest.`);
         }
         await setRuntimeValue(playerName, usesKey, currentUses - 1, campaignName);
@@ -272,8 +277,8 @@ async function consumeStanceResource({ action, auto, playerStats, campaignName, 
 
 async function consumeChannelDivinityCharge(action, auto, playerStats, campaignName, playerName) {
     const storedCharges = getRuntimeValue(playerName, 'channelDivinityCharges', campaignName);
-    const classLevel = playerStats.class?.class_levels?.[(playerStats.level || 1) - 1];
-    const maxCharges = classLevel?.channel_divinity || classLevel?.class_specific?.channel_divinity_charges || 2;
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
     const currentCharges = storedCharges != null ? Number(storedCharges) : maxCharges;
 
     if (currentCharges <= 0) {
@@ -297,6 +302,10 @@ async function consumeRagePointResource(action, auto, playerStats, campaignName,
     const currentResource = storedResource != null ? Number(storedResource) : (playerStats._trackedResources?.ragePoints?.current ?? maxRage);
 
     if (currentResource <= 0) {
+        // W13=A refusal row (popup kept): rage-point pool face — 'no_rage_uses'
+        // per the fleet no_<resource>_uses pattern (initiativeHandler's
+        // no_bardic_inspiration_uses); why mirrors the popup. Zero spend.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_rage_uses', why: `no ${action.name} uses remaining.` });
         return stanceRefusal(action, auto, `No ${action.name} uses remaining.`);
     }
 

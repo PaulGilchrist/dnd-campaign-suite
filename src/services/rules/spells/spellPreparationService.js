@@ -477,6 +477,24 @@ function consumeRitualAdeptCast(spell, playerName, campaignName) {
   }).catch((e) => { console.error('[spellPreparationService:log-error]', e); });
 }
 
+// War God's Blessing free-cast spell names — disk law: 2024 classes.json Cleric
+// War Domain row automation.spell (the oracle fixture pins the byte sequence
+// ["Shield of Faith","Spiritual Weapon"]). Single source of truth for the
+// FREE_CAST_CHECKS #9 authorization check and the isWarGodsBlessingSpell reader
+// (the two literal arrays were duplicates before this fold).
+const WGB_FREE_CAST_SPELLS = ['Shield of Faith', 'Spiritual Weapon'];
+
+// fixpass#61-census triage (adjacent case-strict list — ⚠ item): #1385 family
+// idiom (massHealSpellFactory.js:32-38 — fold case on BOTH sides; the
+// constants stay disk-canonical PascalCase). Case-drift admission is real at
+// the gate layer (tryGateSpell lowercases for the gate-map lookup) and
+// character rows/pending preserve the RAW casing, so a strict membership test
+// on the WGB faces would silently drop the WGB rules for an admitted casing.
+function spellNameIn(list, spellName) {
+  const needle = String(spellName || '').toLowerCase();
+  return list.some(name => name.toLowerCase() === needle);
+}
+
 // Checks consulted in order by isFreeCastAuthorized. Each returns true (authorized),
 // false (explicit deny — stop scanning), or undefined (not applicable — keep scanning).
 // Break/continue points are rule-significant: the scan order is preserved exactly.
@@ -522,7 +540,7 @@ const FREE_CAST_CHECKS = [
   (ctx) => scanFreeCastEntries(ctx.playerStats?.automation?.actions || [], ctx),
 
   ({ playerName, spellName, campaignName }) => activeBuffFreeCast(playerName, spellName, '_War_Gods_Blessing_active',
-    (active) => active && ['Shield of Faith', 'Spiritual Weapon'].includes(spellName), campaignName) || undefined,
+    (active) => active && spellNameIn(WGB_FREE_CAST_SPELLS, spellName), campaignName) || undefined,
 
   (ctx) => scanFreeCastEntries(ctx.playerStats?.automation?.bonusActions || [], ctx),
 
@@ -1207,7 +1225,7 @@ function stampPhantasmalCast(modifiedSpell, spellName, phantasmalPassive, player
 // Resource consumption branch chain — mutually exclusive, order is rule-significant.
 // Mutates result.slotConsumed / result.freeCastUsed / result.metaCtx in place.
 function consumeSpellResource(spell, result, { isWgbSpell, isEyebiteRecast, isUpcast, isFreeCast, isQuickRitualCast, isWarlock, effectiveSpellLevel, playerName, playerStats, campaignName }) {
-  if (isWgbSpell && spell.name === 'Spiritual Weapon') {
+  if (isWgbSpell && spellNameIn(['Spiritual Weapon'], spell.name)) {
     cleanupBuffsByName(playerName, 'Shield of Faith', campaignName);
   } else if (isEyebiteRecast) {
     // Recasting Eyebite while already concentrating on it — no slot consumed, no buff updated
@@ -1302,7 +1320,7 @@ function stampModifiedSpell({ modifiedSpell, spell, playerStats, usePsychicDamag
 
 function isWarGodsBlessingSpell(playerName, spellName, campaignName) {
   const isWgbActive = getRuntimeValue(playerName, '_War_Gods_Blessing_active', campaignName);
-  return !!(isWgbActive && ['Shield of Faith', 'Spiritual Weapon'].includes(spellName));
+  return !!(isWgbActive && spellNameIn(WGB_FREE_CAST_SPELLS, spellName));
 }
 
 // Concentration tracking applied after slot consumption: new concentration, Hunter's

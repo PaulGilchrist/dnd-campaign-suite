@@ -82,7 +82,7 @@ function makePlayerStats(overrides = {}) {
     name: 'TestCaster',
     level: 15,
     proficiency: 6,
-    abilities: [{ name: 'Intelligence', bonus: 4 }],
+    abilities: [{ name: 'Intelligence', totalScore: 18, bonus: 4 }, { name: 'Constitution', totalScore: 14, bonus: 2 }],
     spellAbilities: { saveDc: 17 },
     ...overrides,
   };
@@ -268,9 +268,10 @@ describe('mazeHandler.handle - activation telemetry', () => {
       until: 'combat',
     });
 
-    // concentrationDc = 8 + proficiency(6) + CON bonus(0 — abilities is an
-    // array on playerStats here, so the CON lookup misses) = 14.
-    expect(concentrationService.addConcentration).toHaveBeenCalledWith(baseCombatContext, 'TestCaster', 'Maze', 14);
+    // concentrationDc = 8 + proficiency(6) + CON bonus(2 — array-form CON on
+    // playerStats counts via getAbilityModifier(abilities, 'CON'); fixed
+    // 2026-12-15, Cat-1 family — the pre-fix object-read missed the ARRAY) = 16.
+    expect(concentrationService.addConcentration).toHaveBeenCalledWith(baseCombatContext, 'TestCaster', 'Maze', 16);
 
     expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
       type: 'ability_use',

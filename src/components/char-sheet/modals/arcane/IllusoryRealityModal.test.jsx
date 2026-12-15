@@ -205,4 +205,54 @@ describe('IllusoryRealityModal', () => {
     expect(props.onClose).toHaveBeenCalledTimes(1);
     expect(confirmIllusoryReality).toHaveBeenCalledTimes(1);
   });
+
+  // ── Cat-1 injection face (fixpass⚠#11 Wave A #1 — the strongest face): the
+  // result body is an INTENTIONAL dangerouslySetInnerHTML surface —
+  // illusoryRealityHandler.js:76 deliberately wraps the PLAYER-TYPED object
+  // name in <b>/<br/><em> — so the sink routes the description through the
+  // real sanitizeHtml (src/services/ui/sanitize.js), NOT plain JSX text.
+  // sanitize.js runs UNMOCKED here, so the allowlist contract is exercised
+  // live: the intentional tags survive, hostile tags strip with their content.
+  // The hostile fixtures mirror the handler template around a hostile
+  // objectName — exactly the bytes the real handler would interpolate.
+  describe('hostile objectName sanitization', () => {
+    async function applyWithObjectName(objectName) {
+      confirmIllusoryReality.mockResolvedValue(confirmResponse('Illusory Reality', objectName));
+      const { container } = render(<IllusoryRealityModal {...makeProps()} />);
+      fill(objectName);
+      fireEvent.click(screen.getByRole('button', { name: /Make Object Real/ }));
+      await screen.findByRole('button', { name: 'Done' });
+      return container.querySelector('.sp-body');
+    }
+
+    it.each([
+      { label: '<script>', objectName: '<script>alert(1)</script>', tag: 'script' },
+      { label: '<img src=x onerror=...>', objectName: '<img src=x onerror=alert(1)>', tag: 'img' },
+    ])('a hostile player-typed object name carrying $label injects zero elements into the intentional markup', async ({ objectName, tag }) => {
+      const body = await applyWithObjectName(objectName);
+      expect(body).not.toBeNull();
+      // Census: the hostile tag never becomes an element, and its raw bytes
+      // never survive. Mutant-discriminating against the unsanitized wrap:
+      // under the raw sink both bite.
+      expect(body.querySelector(tag)).toBeNull();
+      expect(body.innerHTML).not.toContain(`<${tag}`);
+      // The intentional wrappers still surround the inert (stripped) name content.
+      expect(body.querySelector('b')).not.toBeNull();
+      expect(body.querySelector('em')).not.toBeNull();
+      expect(body).toHaveTextContent(/You use your Bonus Action to make the object/);
+    });
+
+    it('keeps the intentional <b>/<em> wrappers as markup after sanitization, not escaped to literal text', async () => {
+      const body = await applyWithObjectName('a 5-foot cube of stone');
+      // Mutant-discriminating against a whole-body plain-escape "fix": both
+      // wrappers (featureName + object name) must remain elements
+      // (TacticalMasterModal.test idiom).
+      const bolds = body.querySelectorAll('b');
+      expect(bolds).toHaveLength(2);
+      expect(bolds[0]).toHaveTextContent('Illusory Reality');
+      expect(bolds[1]).toHaveTextContent('"a 5-foot cube of stone"');
+      expect(body.querySelector('em')).not.toBeNull();
+      expect(body.innerHTML).not.toContain('&lt;b&gt;');
+    });
+  });
 });

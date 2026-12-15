@@ -53,8 +53,15 @@ function CombatStanceModal({ action, playerStats, campaignName, onClose }) {
                     <div className="sp-header">
                         <i className="fa-solid fa-paw"></i> {action.name}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — description carries no markup: built by
+                        combatStanceHandler.js buildStanceDescription (:148-162) /
+                        describeChosenOption (:476-487) + the static
+                        STANCE_OPTION_DESCRIPTIONS map — option name + numeric
+                        speed/teleport/rage values. No host-lane wrapper synthesizes
+                        markup around this description (CharActionModals.jsx:539 mount
+                        is plain prop-forward). Never dangerouslySetInnerHTML —
+                        PLAIN-ESCAPE shape (Wave D2 #39). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

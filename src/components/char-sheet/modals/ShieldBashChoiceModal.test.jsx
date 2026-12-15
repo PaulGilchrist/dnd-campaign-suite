@@ -185,4 +185,27 @@ describe('ShieldBashChoiceModal', () => {
     expect(screen.queryByText(/Push target 5 feet away from you/)).not.toBeInTheDocument();
     expect(screen.getByText(/Target gains Prone condition/)).toBeInTheDocument();
   });
+
+  // Escaped-render regression (injection-audit Wave C #19, 2026-12-15): the
+  // result face renders the handler description as JSX text (the old
+  // dangerouslySetInnerHTML sink is gone) — a markup-laden targetName (the
+  // GM-authored-data face shieldBash.js interpolates) must render LITERALLY,
+  // never as injected elements. Mutant-discriminating against a sink
+  // regression: the raw literal copy fails getByText (text split across
+  // injected elements) and the element census bites independently.
+  it('result copy escapes markup in targetName — literal text, zero element injection', async () => {
+    const hostile = 'Shield Bash: <b>Bolgor</b> pushed 5 ft.';
+    shieldBash.applyShieldBashEffect.mockResolvedValue({ type: 'popup', payload: { description: hostile } });
+    const { container } = render(<ShieldBashChoiceModal {...makeProps()} />);
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Push Orc' }));
+    fireEvent.click(screen.getByRole('button', { name: /Apply Effect/ }));
+    await screen.findByRole('button', { name: 'Done' });
+
+    const body = container.querySelector('.sp-body');
+    expect(body).not.toBeNull();
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
+  });
 });

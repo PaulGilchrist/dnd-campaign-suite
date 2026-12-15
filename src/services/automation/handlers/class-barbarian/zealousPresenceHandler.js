@@ -1,6 +1,7 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getRuntimeUsesKey } from '../../../shared/usesKey.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { toggleBuff } from '../../common/buffToggle.js';
@@ -36,11 +37,22 @@ async function expendUseOrRage(action, auto, playerStats, campaignName) {
         return null;
     }
 
-    if (auto.recharge !== 'long_rest_or_expend_rage') return usedUpPopup;
+    if (auto.recharge !== 'long_rest_or_expend_rage') {
+        // W13=A refusal row (popup kept): uses-exhausted leg. Before any
+        // decrement/payment — "Nothing spent." stays honest on both legs.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
+        return usedUpPopup;
+    }
 
     const storedRage = getRuntimeValue(playerName, 'ragePoints', campaignName);
     const currentRage = storedRage != null ? Number(storedRage) : (playerStats._trackedResources?.ragePoints?.current ?? 0);
-    if (currentRage <= 0) return usedUpPopup;
+    if (currentRage <= 0) {
+        // W13=A refusal row (popup kept): uses exhausted AND the rage pool is
+        // empty — compound token per the illusorySelfHandler
+        // no_uses_remaining_no_slots precedent.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_uses_remaining_no_rage_points', why: 'no uses remaining and no Rage points available to expend instead (recharges on a Long Rest).' });
+        return usedUpPopup;
+    }
 
     await setRuntimeValue(playerName, 'ragePoints', currentRage - 1, campaignName);
     return null;

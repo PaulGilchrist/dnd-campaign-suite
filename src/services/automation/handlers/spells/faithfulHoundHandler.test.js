@@ -144,7 +144,7 @@ describe('faithfulHoundHandler (lane GZ)', () => {
       expect(expWrite[2]).toEqual([{ effects: [{ type: 'remove_active_buff', buffName: 'Bless' }] }]);
     });
 
-    it('MA-1215 data hole: missing damage ladder refuses with zero writes', async () => {
+    it('MA-1215 data hole: missing damage ladder refuses with a refusal row and zero state writes', async () => {
       const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
       const action = { name: 'Faithful Hound', spell: { ...HOUND_SPELL, damage: undefined } };
 
@@ -153,7 +153,20 @@ describe('faithfulHoundHandler (lane GZ)', () => {
       expect(errSpy).toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
       expect(expirations.addExpiration).not.toHaveBeenCalled();
-      expect(logPoster.addEntry).not.toHaveBeenCalled();
+      // W13=A flip (unlogged-refusal residue part (ii), session-6 handoff):
+      // the zero-log pin becomes exactly-one-call + full row census — the
+      // armorOfAgathys MA-1215 idiom for the identical unresolvable-ladder
+      // class (token + why byte-exact). console.error ≠ campaign log.
+      expect(logPoster.addEntry).toHaveBeenCalledTimes(1);
+      expect(logPoster.addEntry).toHaveBeenCalledWith(CAMPAIGN_NAME, {
+        type: 'automation',
+        automationType: 'faithful_hound_refused',
+        reason: 'damage_ladder_unresolvable',
+        characterName: PLAYER_NAME,
+        abilityName: 'Faithful Hound',
+        description: "Faithful Hound refused: the spell row's damage ladder could not be resolved for the cast slot level Nothing spent.",
+        timestamp: expect.any(Number),
+      });
       expect(result.payload.description).toContain('Nothing spent.');
       errSpy.mockRestore();
     });

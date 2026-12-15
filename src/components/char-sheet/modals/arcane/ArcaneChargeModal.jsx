@@ -23,8 +23,11 @@ function ArcaneChargeModal({ action, playerStats, campaignName, distance, onClos
                     <div className="sp-header">
                         <i className="fa-solid fa-wind"></i> {action.name}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — description carries no markup: built by
+                        arcaneChargeHandler.js confirmArcaneCharge (:78) and the
+                        refusal() leg (:42) — action.name + distance/reason strings.
+                        Never dangerouslySetInnerHTML — PLAIN-ESCAPE shape (Wave D2 #38). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

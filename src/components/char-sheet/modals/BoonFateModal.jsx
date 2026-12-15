@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { applyBoonFateChoice } from '../../../services/automation/handlers/reactions/boonOfFateHandler.js';
+import { sanitizeHtml } from '../../../services/ui/sanitize.js';
 import '../../common/SavePromptModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
@@ -29,7 +30,13 @@ function BoonFateModal({ action, playerStats, campaignName, roll2d4, lastAttack,
                     <div className="sp-header">
                         <i className="fa-solid fa-hand"></i> {action.name || 'Improve Fate'}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
+                    {/* sanitizeHtml wrap (fixpass⚠#10 shape, fixpass#31 discovery): the
+                        result description carries intentional <strong>/<b>/<br/><i> markup
+                        from reactionBonusHandler buildD20ModifierDescription around the
+                        GM-authored lastAttack.attackerName — the allowlist (sanitize.js:19)
+                        keeps the tags, strips hostile ones. Never return to a raw
+                        dangerouslySetInnerHTML here (GM-authored-data face). */}
+                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: sanitizeHtml(result.payload.description) }}>
                     </div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>

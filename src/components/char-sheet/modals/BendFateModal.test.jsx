@@ -255,3 +255,52 @@ describe('BendFateModal - error handling', () => {
         consoleSpy.mockRestore();
     });
 });
+
+// ── Cat-1 injection face (fixpass⚠#11 Wave A #3): the result body is an
+// INTENTIONAL dangerouslySetInnerHTML surface — the reactionBonusHandler
+// applyD20Modifier family (via applyBendFateChoice) deliberately wraps values
+// in <strong>/<b>/<br/><i> and interpolates lastAttack.attackerName
+// (GM-authored) — so the sink routes the description through the real
+// sanitizeHtml (src/services/ui/sanitize.js), NOT plain JSX text. sanitize.js
+// runs UNMOCKED here, so the allowlist contract is exercised live: the
+// intentional tags survive, hostile tags strip with their content. The hostile
+// fixture mirrors the producer template around a hostile attackerName —
+// exactly the bytes the real handler would interpolate.
+describe('BendFateModal - hostile description sanitization', () => {
+    async function applyAndReturnBody(description) {
+        reactionBonusHandler.applyBendFateChoice.mockResolvedValue({
+            type: 'popup',
+            payload: { type: 'automation_info', name: 'Bend Luck', description },
+        });
+        const { container } = renderModal();
+        fireEvent.click(screen.getByRole('button', { name: 'Apply +3 (Bonus)' }));
+        await screen.findByRole('button', { name: 'Done' });
+        return container.querySelector('.sp-body');
+    }
+
+    it.each([
+        { label: '<script>', name: '<script>alert(1)</script>', tag: 'script' },
+        { label: '<img src=x onerror=...>', name: '<img src=x onerror=alert(1)>', tag: 'img' },
+    ])('a hostile attacker name carrying $label injects zero elements into the intentional markup', async ({ name, tag }) => {
+        // Mirrors buildD20ModifierDescription's `Target: ${attackerName}<br/>` head.
+        const body = await applyAndReturnBody(`Target: ${name}<br/>Rolled <b>3</b><br/>Attack: d20(14) + 6+3 = <strong>23</strong> vs AC 17 → HIT`);
+        expect(body).not.toBeNull();
+        // Census: the hostile tag never becomes an element, and its raw bytes
+        // never survive. Mutant-discriminating against the unsanitized wrap:
+        // under the raw sink both bite.
+        expect(body.querySelector(tag)).toBeNull();
+        expect(body.innerHTML).not.toContain(`<${tag}`);
+        // The intentional wrappers still surround the inert copy.
+        expect(body.querySelector('strong')).not.toBeNull();
+        expect(body.querySelector('b')).not.toBeNull();
+        expect(body).toHaveTextContent('Rolled 3');
+    });
+
+    it('keeps the intentional <strong>/<b> wrappers as markup after sanitization, not escaped to literal text', async () => {
+        const body = await applyAndReturnBody('Attack: d20(14) + 6+3 = <strong>23</strong> vs AC 17 → HIT');
+        // Mutant-discriminating against a whole-body plain-escape "fix": the
+        // wrapper must remain an element (TacticalMasterModal.test idiom).
+        expect(body.querySelector('strong')).toHaveTextContent('23');
+        expect(body.innerHTML).not.toContain('&lt;strong&gt;');
+    });
+});

@@ -2,6 +2,9 @@
 // (missing expression, failed evaluation, grant + popup copy). Fixed lanes are owned by sibling
 // suites: bolsteringTreats (incl. the dispatch-boundary "treat lane not entered" pin),
 // mantleOfInspiration, multiTargetAlly, vitalityOfTheTree, grantTempHpOnRage.
+// 2026-12-15 wiring fix: the generic lane consumes `buffExpression` — the field the ONLY
+// bare-lane disk rows carry (5e Dark One's Blessing + Inspiring Leader); the 2024
+// `tempHpExpression` rows all special-route to the sibling lanes above.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -30,14 +33,14 @@ function resetMocks() {
   tempHpService.setTempHp.mockClear();
 }
 
-describe('handle — missing tempHpExpression', () => {
+describe('handle — missing buffExpression', () => {
   beforeEach(() => resetMocks());
 
   it.each([[''], [null], [undefined]])(
-    'returns info popup with correct metadata and zero side effects when tempHpExpression is %s',
-    async (tempHpExpression) => {
+    'returns info popup with correct metadata and zero side effects when buffExpression is %s',
+    async (buffExpression) => {
       const ps = makePlayerStats();
-      const action = makeAction({ tempHpExpression });
+      const action = makeAction({ buffExpression });
 
       const result = await handle(action, ps, campaignName);
 
@@ -51,6 +54,22 @@ describe('handle — missing tempHpExpression', () => {
       expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
     },
   );
+
+  // No-dual-read pin (no-fallback doctrine): the bare lane consumes ONE canonical
+  // field. A row carrying only `tempHpExpression` (the 2024 special-lane field —
+  // no disk row pairs it with the bare lane) still dead-ends here; it must NOT be
+  // laundered into a grant by a second field read.
+  it('does not read tempHpExpression as a fallback field', async () => {
+    const ps = makePlayerStats();
+    const action = makeAction({ tempHpExpression: 'level + 5', buffExpression: '' });
+
+    const result = await handle(action, ps, campaignName);
+
+    expect(result.type).toBe('popup');
+    expect(result.payload.description).toBe('Second Wind: No temp HP expression defined.');
+    expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
+    expect(tempHpService.setTempHp).not.toHaveBeenCalled();
+  });
 });
 
 describe('handle — invalid evaluation result', () => {
@@ -64,7 +83,7 @@ describe('handle — invalid evaluation result', () => {
     [0, '0'],
     [-3, '-3'],
   ])('returns popup when evaluateAutoExpression returns %p (expression: %s)', async (mockReturn, expression) => {
-    const action = makeAction({ tempHpExpression: expression });
+    const action = makeAction({ buffExpression: expression });
     const ps = makePlayerStats();
     automationService.evaluateAutoExpression.mockReturnValue(mockReturn);
 
@@ -84,7 +103,7 @@ describe('handle — successful temp HP', () => {
   beforeEach(() => resetMocks());
 
   it('calls setTempHp, returns popup with success description, and omits ongoing healing text', async () => {
-    const action = makeAction({ tempHpExpression: 'level + 5' });
+    const action = makeAction({ buffExpression: 'level + 5' });
     const ps = makePlayerStats();
     automationService.evaluateAutoExpression.mockReturnValue(8);
 
@@ -97,7 +116,31 @@ describe('handle — successful temp HP', () => {
     // Exact pin doubles as the "no ongoing healing text" negative when ongoingHealingExpression is empty.
     expect(result.payload.description).toBe('Gained 8 temporary hit points from Second Wind.');
     expect(result.payload.description).not.toContain('At the start of each turn');
+    // Exact expression consumed — the wiring fix pins the FIELD, not just the grant.
+    expect(automationService.evaluateAutoExpression).toHaveBeenCalledWith('level + 5', ps);
     expect(tempHpService.setTempHp).toHaveBeenCalledWith('Grog', 8, campaignName);
+  });
+
+  // Disk-row wiring pin (2026-12-15): the REAL 5e Dark One's Blessing automation
+  // row (public/data/classes.json — buffExpression + inert trigger bytes + bonus-action
+  // casting_time) reaches the evaluator with its exact disk expression and grants.
+  // NOTE: this pins the HANDLER contract (field consumed end-to-end, evaluator mocked);
+  // the evaluator's own `cha_modifier` token gap is a separate reported layer.
+  it('consumes the exact disk expression of the 5e Dark One\'s Blessing row and grants', async () => {
+    const action = makeAction({
+      buffExpression: 'cha_modifier + warlock level',
+      trigger: 'reduce_creature_to_0_hp',
+      casting_time: '1 bonus action',
+    });
+    const ps = makePlayerStats();
+    automationService.evaluateAutoExpression.mockReturnValue(8);
+
+    const result = await handle(action, ps, campaignName);
+
+    expect(automationService.evaluateAutoExpression).toHaveBeenCalledWith('cha_modifier + warlock level', ps);
+    expect(tempHpService.setTempHp).toHaveBeenCalledWith('Grog', 8, campaignName);
+    expect(result.type).toBe('popup');
+    expect(result.payload.description).toBe('Gained 8 temporary hit points from Second Wind.');
   });
 
   it.each([
@@ -108,7 +151,7 @@ describe('handle — successful temp HP', () => {
     'appends ongoing healing text with %s when ongoingHealingExpression is set',
     async (_label, healingRange, expectedRangeFragment) => {
       const action = makeAction({
-        tempHpExpression: 'level + 5',
+        buffExpression: 'level + 5',
         ongoingHealingExpression: '1d4',
         healingRange,
       });

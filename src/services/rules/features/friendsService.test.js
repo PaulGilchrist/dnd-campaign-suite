@@ -34,8 +34,9 @@
  * write) — NOT re-pinned here.
  *
  * Family-class scan, honest: | prof||0 (triggerFriends success uses
- * `8 + (proficiency || 2)` twice — saveDc fallback L127 AND concentrationDc L109;
- * the prof:0 row pins both leaks at once). :0-chains — `metaCtx?.slotLevel ||
+ * `8 + (proficiency || 2)` twice — saveDc fallback (resolveFriendsSaveContext)
+ * AND concentrationDc (setFriendsConcentrationBadge); the prof:0 row pins both
+ * leaks at once). :0-chains — `metaCtx?.slotLevel ||
  * spell.level || 0` leaks a falsy slotLevel 0 to spell.level (harmless for the lv0
  * cantrip both are 0; pinned honestly). Unguarded deref outside try — only
  * executeHandler is wrapped (runFriendsHandler); playerStats.name deref and the
@@ -82,7 +83,7 @@ const CASTER = 'Wizard';
 const casterStats = {
     name: CASTER,
     proficiency: 4,
-    abilities: { CON: { bonus: 2 } },
+    abilities: [{ name: 'Constitution', totalScore: 14, bonus: 2 }],
     spellAbilities: { saveDc: 15, modifier: 4, spellCastingAbility: 'Intelligence', toHit: 9 },
 };
 
@@ -357,7 +358,8 @@ describe('friendsService', () => {
             expect(executeHandler).toHaveBeenCalledWith(action, casterStats, campaignName, mapName);
             // cooldown store APPENDS (24h label — cleared by rest lanes, no clock here)
             spellSaved(CASTER, ['Shopkeeper'], 'Goblin');
-            // concentration stamp: caster-scoped, DC = 8 + (proficiency || 2) + CON bonus
+            // concentration stamp: caster-scoped, DC = 8 + (proficiency || 2) +
+            // getAbilityModifier(abilities, 'CON') — array-form CON counts
             const cs = getCombatSummary.mock.results[0].value;
             expect(addConcentration).toHaveBeenCalledTimes(1);
             expect(addConcentration).toHaveBeenCalledWith(cs, CASTER, 'Friends', 14);
@@ -386,10 +388,12 @@ describe('friendsService', () => {
         it.each([
             ['metaCtx spellSaveDc+slotLevel win over stats and spell.level',
                 { spellSaveDc: 18, slotLevel: 2 }, { level: 0 }, casterStats, 18, 2, 14],
-            ['no spellAbilities → 8 + proficiency',
-                {}, { level: 0 }, { name: CASTER, proficiency: 3, abilities: { CON: { bonus: 2 } } }, 11, 0, 13],
-            ['prof 0 AND no abilities → ||2 / ??0 leaks (saveDc 10, concDc 10)',
+            ['no spellAbilities → 8 + proficiency; array-form CON bonus counts by name',
+                {}, { level: 0 }, { name: CASTER, proficiency: 3, abilities: [{ name: 'Constitution', totalScore: 14, bonus: 2 }] }, 11, 0, 13],
+            ['prof 0 AND no abilities → ||2 / accessor ??0 (saveDc 10, concDc 10)',
                 {}, { level: 0 }, { name: CASTER }, 10, 0, 10],
+            ['array WITHOUT a Constitution entry → name lookup misses → accessor ??0 (concDc 10)',
+                {}, { level: 0 }, { name: CASTER, abilities: [{ name: 'Strength', totalScore: 16, bonus: 3 }] }, 10, 0, 10],
             ['slotLevel falsy :0-chain leaks to spell.level 3',
                 { slotLevel: 0 }, { level: 3 }, casterStats, 15, 3, 14],
         ])('%s', async (_label, metaCtx, spellLevel, stats, saveDc, slotLevel, concDc) => {

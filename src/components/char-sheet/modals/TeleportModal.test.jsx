@@ -200,4 +200,31 @@ describe('TeleportModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  // Escaped-render regression (injection-audit Wave C #15, 2026-12-15): the
+  // applied-result face renders the handler description as JSX text (the old
+  // dangerouslySetInnerHTML sink is gone) — a markup-laden targetName (the
+  // GM-authored-data face interpolated by tempTeleportHandler's
+  // Improved-Shadow-Step/Shared-Moonlight suffixes) must render LITERALLY,
+  // never as injected elements. Mutant-discriminating against a sink
+  // regression: the raw literal copy fails getByText (text split across
+  // injected elements) and the element census bites independently.
+  it('result copy escapes markup in targetName — literal text, zero element injection', async () => {
+    const hostile = 'Misty Step: Teleported 60 ft to an unoccupied space you can see. Improved Shadow Step: <b>Bolgor</b> has perception disadvantage and must make a WIS save (DC 13) or be Blinded.';
+    tempTeleportHandler.confirmTeleport.mockResolvedValue({
+      type: 'popup',
+      payload: { description: hostile },
+    });
+    const { container } = render(
+      <TeleportModal action={makeAction({ automation: { distance: '30 ft' } })} {...makeProps()} />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /Teleport/ }));
+
+    await screen.findByRole('button', { name: 'Done' });
+    const body = container.querySelector('.sp-body');
+    expect(body).not.toBeNull();
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
+  });
 });

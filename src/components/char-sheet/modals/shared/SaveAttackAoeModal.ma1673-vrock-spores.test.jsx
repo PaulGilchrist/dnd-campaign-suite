@@ -98,28 +98,35 @@ vi.mock('../../../../services/rules/combat/rangeCheck.js', () => ({
   isDistanceInRange: vi.fn(() => true),
 }));
 
-vi.mock('./CreatureSelectionModal.jsx', () => ({
-  default: ({ title, description, note, targets, onConfirm, onSkip }) => {
-    pickerCopy.current = `${title || ''} ${description || ''} ${note || ''}`;
-    return (
-      <div className="sp-overlay">
-        <div className="sp-header">{title}</div>
-        <div className="sp-body" dangerouslySetInnerHTML={{ __html: description || '' }} />
-        {note && <p className="sp-note">{note}</p>}
-        <div className="secondary-target-list">
-          {targets.map(t => (
-            <label key={t.name} className="secondary-target-row">
-              <input type="checkbox" data-name={t.name} />
-              {t.name}
-            </label>
-          ))}
+// Wave B stub-contract update (injection-wave-triage §2 census addition): the
+// stub's sp-body description face mirrors the production sanitizeHtml-wrapped
+// sink (CreatureSelectionModal.jsx Wave B #14). pickerCopy capture above stays
+// RAW by design — assertions read the pre-sanitize producer string.
+vi.mock('./CreatureSelectionModal.jsx', async () => {
+  const { sanitizeHtml } = await import('../../../../services/ui/sanitize.js');
+  return {
+    default: ({ title, description, note, targets, onConfirm, onSkip }) => {
+      pickerCopy.current = `${title || ''} ${description || ''} ${note || ''}`;
+      return (
+        <div className="sp-overlay">
+          <div className="sp-header">{title}</div>
+          <div className="sp-body" dangerouslySetInnerHTML={{ __html: sanitizeHtml(description || '') }} />
+          {note && <p className="sp-note">{note}</p>}
+          <div className="secondary-target-list">
+            {targets.map(t => (
+              <label key={t.name} className="secondary-target-row">
+                <input type="checkbox" data-name={t.name} />
+                {t.name}
+              </label>
+            ))}
+          </div>
+          <button className="sp-roll-btn" onClick={() => onConfirm(targets.map(t => t.name))} type="button">Confirm</button>
+          <button className="sp-dismiss-btn" onClick={onSkip} type="button">Skip</button>
         </div>
-        <button className="sp-roll-btn" onClick={() => onConfirm(targets.map(t => t.name))} type="button">Confirm</button>
-        <button className="sp-dismiss-btn" onClick={onSkip} type="button">Skip</button>
-      </div>
-    );
-  },
-}));
+      );
+    },
+  };
+});
 
 import { applyDamageToTarget } from '../../../../services/rules/combat/applyDamage.js';
 import { addEntry } from '../../../../services/ui/logService.js';

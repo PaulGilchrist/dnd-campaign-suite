@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-15
 import { describe, it, expect } from 'vitest';
 import { generateAdjacentDungeon } from './adjacentDungeonGenerator.js';
 
@@ -25,8 +25,9 @@ import { generateAdjacentDungeon } from './adjacentDungeonGenerator.js';
 //     envelope toEqual (exact key set, byte name/description — RNG-order tripwire #1076)
 //   deterministic output (3 its: same-seed self-compares, diff-seed, unseeded-differs) →
 //     removed (#1160): flagship + layout + degenerate fixtures are all byte-pinned; random-seed
-//     leg kept honestly (generator discards the random RNG draw, so a seedless map is NOT
-//     reproducible from its seed field — asserted, not hidden)
+//     leg kept honestly (2026-12-15: it now pins the TRUTHFULNESS law — the unseeded stamp is
+//     the real seed and the map replays from it; formerly the stamp was an unrelated second
+//     Math.random() draw and the leg asserted the map was NOT reproducible, decorative-seed-stamp)
 //   walls bounds/not-full + placedItems (16 its: fields, dedupe, stairs/torches/doors/NPCs
 //     presence, rotations, secret-door/trap prefixes, caps 3/2/7) → flagship full roster pin
 //     (every item id/type/pos/rotation/name/visible) + dense g30 census sweep (exact type
@@ -239,12 +240,28 @@ describe('generateAdjacentDungeon', () => {
     // (the no-arg call subsumes the `{}` call — it additionally requires the
     // `opts || {}` coercion, dropped 2026-12-11 as redundant).
     expect(generateAdjacentDungeon().gridSize).toBe(30);
-    // Unseeded runs draw a random integer seed and differ run-to-run. The seed field is
-    // decorative here: the RNG was already Math.random when it was stamped, so the map is
-    // NOT reproducible from the reported seed (source limitation, asserted not hidden).
+    // Unseeded runs draw a random integer seed and differ run-to-run. The seed
+    // field is REAL (migrated 2026-12-15, decorative-seed-stamp): the stamp is
+    // the single draw the generation RNG runs through, so a seedless map IS
+    // reproducible from its own seed field — asserted here, not hidden.
     const unseeded = generateAdjacentDungeon({ gridSize: 20 });
     expect(Number.isInteger(unseeded.seed) && unseeded.seed >= 0).toBe(true);
     expect(generateAdjacentDungeon({ gridSize: 20 }).seed).not.toBe(unseeded.seed);
+    // Truthfulness: regenerating with the captured seed replays the very map.
+    expect(generateAdjacentDungeon({ gridSize: 20, seed: unseeded.seed })).toEqual(unseeded);
+  });
+
+  // Decorative-seed-stamp regression (run2#2664 ⚠): the strongest form of the
+  // property the old code lacked — an unseeded run's stamped seed regenerates
+  // the identical map byte-for-byte (old shape: stamp was a second unrelated
+  // Math.random() draw while the map ran on Math.random, so the replay could
+  // never match). Seeded opts stay byte-identical: this path is pure
+  // mulberry32(seed) with no wall-clock anywhere (§ No Game Timers).
+  it('regression decorative-seed-stamp: unseeded map deep-equals its own stamped-seed replay', () => {
+    const first = generateAdjacentDungeon({ gridSize: 20, roomCount: 8 });
+    expect(Number.isInteger(first.seed) && first.seed >= 0).toBe(true);
+    const replay = generateAdjacentDungeon({ gridSize: 20, roomCount: 8, seed: first.seed });
+    expect(replay).toEqual(first);
   });
 
   it('degenerate g12 seed 7: roomCount 0 and 1 collapse to the identical one-room map', () => {

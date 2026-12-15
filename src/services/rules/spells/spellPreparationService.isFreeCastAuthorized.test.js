@@ -32,8 +32,9 @@
 //       (interleave order vs #10/#12 -> uncovered sibling L4)
 //   #11 Mantle of Majesty buff decision ........................... HERE
 //       (activation handler -> spellCastHandler.majesty sibling)
-//   #13 Aura of Vitality: campaign-tier bucket law + the table's ONLY
-//       case-INSENSITIVE spell-name gate .......................... HERE
+//   #13 Aura of Vitality: campaign-tier bucket law + case-INSENSITIVE
+//       spell-name gate (the table's SECOND after the #9 WGB fold —
+//       fixpass#61-census triage) ................................. HERE
 //       (once-per-turn latch + claim seam ->
 //        auraOfVitalityFreeRecastLatch sibling)
 //   #14 concentration recast table face ........................... HERE
@@ -326,6 +327,28 @@ describe('isFreeCastAuthorized — gate #9 War God\'s Blessing latch decision (i
     const stats = makePlayerStats({ automation: { actions: [wgbEntry], bonusActions: [], specialActions: [], passives: [] } });
     expect(isFreeCastAuthorized(CASTER, 'Spiritual Weapon', 2, stats, CAMPAIGN)).toBe(false); // entry lacks uses -> recharge gate inert; the buff flag is the grant
   });
+
+  // fixpass#61-census triage (adjacent case-strict list, ⚠ item): #1385 family
+  // idiom — the gate layer admits case-drifted spell names (tryGateSpell
+  // lowercases for the gate-map lookup; pending/rows preserve the RAW casing),
+  // so the WGB authorization verdict must NOT be casing-dependent. Constants
+  // stay disk-canonical PascalCase; the comparison folds BOTH sides
+  // (massHealSpellFactory.js:32-38 precedent). Empirical red pre-fix: every
+  // drifted casing below DENIED while the canonical control was admitted.
+  it('case-drift casings of BOTH WGB spell names are admitted identically — the verdict is casing-invariant; off-list names stay denied at any casing', () => {
+    mem.set('_War_Gods_Blessing_active', true);
+    // Spiritual Weapon (disk lv2): canonical control + drifted lowercase + drifted UPPER
+    expect(isFreeCastAuthorized(CASTER, 'Spiritual Weapon', 2, makePlayerStats(), CAMPAIGN)).toBe(true);
+    expect(isFreeCastAuthorized(CASTER, 'spiritual weapon', 2, makePlayerStats(), CAMPAIGN)).toBe(true);
+    expect(isFreeCastAuthorized(CASTER, 'SPIRITUAL WEAPON', 2, makePlayerStats(), CAMPAIGN)).toBe(true);
+    // Shield of Faith (disk lv1): canonical control + drifted lowercase + drifted UPPER
+    expect(isFreeCastAuthorized(CASTER, 'Shield of Faith', 1, makePlayerStats(), CAMPAIGN)).toBe(true);
+    expect(isFreeCastAuthorized(CASTER, 'shield of faith', 1, makePlayerStats(), CAMPAIGN)).toBe(true);
+    expect(isFreeCastAuthorized(CASTER, 'SHIELD OF FAITH', 1, makePlayerStats(), CAMPAIGN)).toBe(true);
+    // the spell gate stays decisive: an off-list name is denied at ANY casing
+    expect(isFreeCastAuthorized(CASTER, 'Fireball', 3, makePlayerStats(), CAMPAIGN)).toBe(false);
+    expect(isFreeCastAuthorized(CASTER, 'fireball', 3, makePlayerStats(), CAMPAIGN)).toBe(false);
+  });
 });
 
 describe('isFreeCastAuthorized — gate #11 Mantle of Majesty buff decision (activation handler owned by spellCastHandler.majesty)', () => {
@@ -341,7 +364,7 @@ describe('isFreeCastAuthorized — gate #11 Mantle of Majesty buff decision (act
 });
 
 describe('isFreeCastAuthorized — gate #13 Aura of Vitality: campaign-tier bucket law + case-INSENSITIVE spell gate (latch + claim seam owned by auraOfVitalityFreeRecastLatch sibling)', () => {
-  it('caster-owned aura row allows (case-insensitive name — the only one in the table); wrong target and empty bucket deny; the bucket is read at the literal "campaign" tier, never the playerName tier, and never written', () => {
+  it('caster-owned aura row allows (case-insensitive name — the table\'s second after the #9 WGB fold); wrong target and empty bucket deny; the bucket is read at the literal "campaign" tier, never the playerName tier, and never written', () => {
     mem.set('targetEffects', [{ effect: 'aura_of_vitality', target: CASTER }]);
     expect(isFreeCastAuthorized(CASTER, 'Aura of Vitality', 3, makePlayerStats(), CAMPAIGN)).toBe(true);
     // Tier law: EXACTLY-ONE read of the bucket per cast, at the store's declared

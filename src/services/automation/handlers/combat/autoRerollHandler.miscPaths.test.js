@@ -260,6 +260,28 @@ describe('autoRerollHandler - consumeResourceCost internals (Disciplined Survivo
         expect(rollExpression).not.toHaveBeenCalled();
         expect(getCombatContext).not.toHaveBeenCalled();
     });
+
+    it('respects an AUTHORED channel_divinity: 0 (?? not ||) — refuses with zero writes, never falls through to the terminal 2', async () => {
+        // The `||` falsy quirk is FIXED: authored 0 is no longer absent → max 0 →
+        // refusal (a `||` chain would fall to the terminal 2 and spend 1). The
+        // charge key is left unseeded (null) so the max derives from the class.
+        mockRuntime({
+            lastAttack: { rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false },
+        });
+
+        const action = makeAction({
+            automation: { type: 'auto_reroll', bonus: 10, resourceCost: 'channel_divinity', trigger: 'missed_attack_roll' },
+        });
+        const stats = makePlayerStats({ class: { class_levels: [{ level: 1, channel_divinity: 0 }] } });
+        const result = await handle(action, stats, CAMPAIGN, 'map');
+
+        expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            reason: 'no_channel_divinity_charges',
+        }));
+    });
 });
 
 describe('autoRerollHandler - handleAbilityCheck composition (numeric-bonus lane)', () => {

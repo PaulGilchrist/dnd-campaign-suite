@@ -48,6 +48,7 @@ vi.mock('../../../rules/combat/applyDamage.js', () => ({
 import { getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { buildSaveDc } from '../../common/savePrompt.js';
+import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext, getTargetFromAttacker } from '../../../rules/combat/damageUtils.js';
 
 // ── Helpers ────────────────────────────────────────────────────
@@ -141,6 +142,7 @@ describe('hurlThroughHellHandler.handle', () => {
 
     describe('guard: already used this turn', () => {
         it('should return popup when latch holds the current round number (exact runtime keys)', async () => {
+            vi.spyOn(Date, 'now').mockReturnValue(1735689600000);
             mockRuntime({ turnUsed: 5 });
 
             const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, MAP);
@@ -151,6 +153,20 @@ describe('hurlThroughHellHandler.handle', () => {
             expect(result.payload.description).toContain('Once per turn');
             expect(result.payload.automation).toEqual(makeAction().automation);
             expect(getRuntimeValue).toHaveBeenCalledWith(PLAYER_NAME, 'hurlThroughHellTurnUsed', CAMPAIGN);
+            // W13=A closure sweep (unlogged-refusal residue part (iii)): the latch
+            // refusal now logs its '<feature>_refused' row before the popup (fleet
+            // turn-latch token 'already_used_this_turn', PP18 E-face precedent).
+            // Nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+                type: 'automation',
+                automationType: 'hurl_through_hell_refused',
+                reason: 'already_used_this_turn',
+                characterName: PLAYER_NAME,
+                abilityName: 'Hurl Through Hell',
+                description: 'Hurl Through Hell refused: already used this turn (once per turn). Nothing spent.',
+                timestamp: 1735689600000,
+            });
         });
 
         it('should refuse on the latch before inspecting lastAttack (guard order)', async () => {
@@ -206,6 +222,18 @@ describe('hurlThroughHellHandler.handle', () => {
             expect(result.payload.description).toContain('No attack recorded');
             expect(result.payload.automation).toEqual(makeAction().automation);
             expect(getRuntimeValue).toHaveBeenCalledWith(expect.any(String), 'lastAttack', CAMPAIGN);
+            // W13=A residue part iv-b: the no-lastAttack trigger-gate denial now logs
+            // its '<feature>_refused' row before the popup (fleet token 'no_recent_attack',
+            // reactionDamageHandler twin). Nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                type: 'automation',
+                automationType: 'hurl_through_hell_refused',
+                reason: 'no_recent_attack',
+                characterName: PLAYER_NAME,
+                abilityName: 'Hurl Through Hell',
+                description: 'Hurl Through Hell refused: no recent attack found. Nothing spent.',
+            }));
         });
 
         it('should return popup when lastAttack was not from this player', async () => {
@@ -223,6 +251,17 @@ describe('hurlThroughHellHandler.handle', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('Last attack was not yours');
             expect(result.payload.automation).toEqual(makeAction().automation);
+            // W13=A residue part iv-b: attacker-mismatch gate now logs (MINTED token
+            // 'not_your_attack' — no fleet twin). Nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                type: 'automation',
+                automationType: 'hurl_through_hell_refused',
+                reason: 'not_your_attack',
+                characterName: PLAYER_NAME,
+                abilityName: 'Hurl Through Hell',
+                description: 'Hurl Through Hell refused: the last attack was not made by you. Nothing spent.',
+            }));
         });
 
         it('should return popup when lastAttack was not an attack roll', async () => {
@@ -239,6 +278,17 @@ describe('hurlThroughHellHandler.handle', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('Last action was not an attack');
+            // W13=A residue part iv-b: rollType gate now logs (MINTED token
+            // 'not_an_attack' — the last action was not an attack roll). Nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                type: 'automation',
+                automationType: 'hurl_through_hell_refused',
+                reason: 'not_an_attack',
+                characterName: PLAYER_NAME,
+                abilityName: 'Hurl Through Hell',
+                description: 'Hurl Through Hell refused: the last action was not an attack. Nothing spent.',
+            }));
         });
 
         it('should return popup when lastAttack missed', async () => {
@@ -256,6 +306,18 @@ describe('hurlThroughHellHandler.handle', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('Last attack missed');
             expect(result.payload.automation).toEqual(makeAction().automation);
+            // W13=A residue part iv-b: missed gate now logs (attack_missed REUSED via
+            // the giantAncestry attackerHitRefusal cross-shape, PP29 precedent).
+            // Nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                type: 'automation',
+                automationType: 'hurl_through_hell_refused',
+                reason: 'attack_missed',
+                characterName: PLAYER_NAME,
+                abilityName: 'Hurl Through Hell',
+                description: 'Hurl Through Hell refused: the last attack missed. Nothing spent.',
+            }));
         });
     });
 
@@ -272,6 +334,20 @@ describe('hurlThroughHellHandler.handle', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('No target selected');
             expect(result.payload.automation).toEqual(makeAction().automation);
+            // W13=A residue part iv-b: the no-target gate DENIES the press (the handler
+            // returns the popup instead of the modal, so the effect NEVER applies here —
+            // "effect noted for manual application" is advisory remedy copy, not a
+            // success-with-note). Logs 'no_armed_target' (registry twin: warMagicSpellHandler:473
+            // / reactionDamageHandler:255). Nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                type: 'automation',
+                automationType: 'hurl_through_hell_refused',
+                reason: 'no_armed_target',
+                characterName: PLAYER_NAME,
+                abilityName: 'Hurl Through Hell',
+                description: 'Hurl Through Hell refused: no target selected. Nothing spent.',
+            }));
         });
 
         it('should return popup when combat context is null', async () => {
@@ -310,6 +386,18 @@ describe('hurlThroughHellHandler.handle', () => {
             expect(result.payload.description).toContain('Long Rest');
             expect(result.payload.automation).toEqual(makeAction().automation);
             expect(getRuntimeValue).toHaveBeenCalledWith(PLAYER_NAME, 'hurlThroughHellUses', CAMPAIGN);
+            // W13=A residue part iv-b: the uses-exhausted denial now logs (PP1/PP2
+            // no_uses_remaining class, fleet-exact). Before the popup, nothing spent
+            // (the decrement lives in HurlThroughHellModal).
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                type: 'automation',
+                automationType: 'hurl_through_hell_refused',
+                reason: 'no_uses_remaining',
+                characterName: PLAYER_NAME,
+                abilityName: 'Hurl Through Hell',
+                description: 'Hurl Through Hell refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+            }));
         });
 
         it.each([
@@ -328,6 +416,19 @@ describe('hurlThroughHellHandler.handle', () => {
             expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('No Pact Magic slots available');
             expect(result.payload.automation).toEqual(makeAction({ automation: { pactMagicRecharge: true } }).automation);
+            // W13=A residue part iv-b: the pact-recharge arm of the uses-exhausted
+            // denial now logs the compound slot-restore token 'no_uses_remaining_no_slots'
+            // (illusorySelfHandler:67 twin — uses exhausted AND no slot to restore one).
+            // Nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                type: 'automation',
+                automationType: 'hurl_through_hell_refused',
+                reason: 'no_uses_remaining_no_slots',
+                characterName: PLAYER_NAME,
+                abilityName: 'Hurl Through Hell',
+                description: 'Hurl Through Hell refused: no uses remaining and no Pact Magic spell slot available to restore a use (recharges on a Long Rest). Nothing spent.',
+            }));
         });
     });
 

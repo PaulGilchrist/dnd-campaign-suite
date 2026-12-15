@@ -450,7 +450,14 @@ export function generateAdjacentDungeon(opts) {
   opts = opts || {};
   const gridSize = opts.gridSize || 30;
   const density = opts.density != null ? Math.max(0, Math.min(1, opts.density)) : 0.5;
-  const rng = opts.seed != null ? mulberry32(opts.seed) : Math.random.bind(Math);
+  // One seed, one stream: an unseeded run draws its seed ONCE and the whole
+  // generation runs through mulberry32(seed), so the stamped seed below is the
+  // REAL seed and any map is reproducible from its own metadata. (Old shape
+  // drew the stamp from a second, unrelated Math.random() while the map ran on
+  // Math.random — the seed field was decorative. Seeded path is untouched:
+  // mulberry32(opts.seed), byte-identical.)
+  const seed = opts.seed != null ? opts.seed : Math.floor(Math.random() * 2147483647);
+  const rng = mulberry32(seed);
 
   const layoutStyle = opts.layoutStyle || 'balanced';
 
@@ -520,7 +527,7 @@ export function generateAdjacentDungeon(opts) {
     name: generateName(rng),
     description: generateDescription(rng),
     gridSize: gridSize,
-    seed: opts.seed != null ? opts.seed : Math.floor(Math.random() * 2147483647),
+    seed,
     walls: collectWalls(grid, gridSize),
     placedItems: dedupeItems(placedItems),
     players: [],

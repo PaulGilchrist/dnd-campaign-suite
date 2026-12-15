@@ -173,7 +173,14 @@ describe('WeaponMasteryModal', () => {
 
   it('dispatches the selected mastery with stats, campaign, and target, then replaces the screen with the rendered result and closes via Done', async () => {
     const onClose = vi.fn();
-    applyMasteryEffect.mockResolvedValue(popup('<strong>Push</strong> applied to Goblin.'));
+    // Producer-shape plain copy — buildMasteryDescription builds plain prose.
+    // The fixture previously echoed the sink's HTML-parsing behavior with
+    // `<strong>` + a STRONG tagName pin; MIGRATED per the injection-audit wave
+    // rule (pins asserting injected-HTML behavior migrate, never delete) at
+    // Wave C #23 — the escaped-render test below carries the discriminating
+    // coverage. (The prompt-screen `<b>` pin is the JSX prompt face — not this
+    // sink — and stays.)
+    applyMasteryEffect.mockResolvedValue(popup('Push applied to Goblin — pushed up to 10 feet straight away from you.'));
     await renderModal({ targetName: 'Goblin', onClose });
 
     // Select the second option (Push), not the default-first Vex, so the
@@ -185,9 +192,8 @@ describe('WeaponMasteryModal', () => {
 
     const done = await screen.findByRole('button', { name: 'Done' });
     expect(screen.getByText('Weapon Mastery')).toBeInTheDocument();
-    // Result description renders as HTML: bold 'Push' element + trailing text node.
-    expect(screen.getByText('Push').tagName).toBe('STRONG');
-    expect(screen.getByText(/applied to Goblin\./)).toBeInTheDocument();
+    // Result description renders as literal JSX text (Wave C #23 fix).
+    expect(screen.getByText('Push applied to Goblin — pushed up to 10 feet straight away from you.')).toBeInTheDocument();
     // Selection UI fully replaced.
     expect(screen.queryAllByRole('radio')).toHaveLength(0);
     expect(screen.queryByRole('button', { name: 'Activate' })).not.toBeInTheDocument();
@@ -195,6 +201,27 @@ describe('WeaponMasteryModal', () => {
 
     fireEvent.click(done);
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // Escaped-render regression (injection-audit Wave C #23, 2026-12-15): the
+  // result face renders the handler description as JSX text (the old
+  // dangerouslySetInnerHTML sink is gone) — a markup-laden targetName (the
+  // GM-authored-data face buildMasteryDescription interpolates) must render
+  // LITERALLY, never as injected elements. Mutant-discriminating against a
+  // sink regression: the raw literal copy fails getByText (text split across
+  // injected elements) and the element census bites independently.
+  it('result copy escapes markup in targetName — literal text, zero element injection', async () => {
+    const hostile = 'Sap applied to <b>Bolgor</b> — Disadvantage on next attack roll.';
+    applyMasteryEffect.mockResolvedValue(popup(hostile));
+    const { container } = await renderModal({ targetName: 'Goblin' });
+
+    await selectAndActivate('Push');
+
+    const body = container.querySelector('.sp-body');
+    expect(body).not.toBeNull();
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
   });
 
   it('stays on the selection screen when applyMasteryEffect resolves null', async () => {

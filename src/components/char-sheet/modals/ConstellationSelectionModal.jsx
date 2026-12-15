@@ -42,8 +42,12 @@ function ConstellationSelectionModal({ action, playerStats, campaignName, isTwin
                     <div className="sp-header">
                         <i className="fa-solid fa-star"></i> {action.name}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — description carries no markup: built by
+                        starryFormHandler.js applyConstellationOption
+                        (CONSTELLATION_OPTION_DESCRIPTIONS + chosen option name,
+                        rules-data derived). Never dangerouslySetInnerHTML —
+                        PLAIN-ESCAPE shape (Wave D1 #32). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

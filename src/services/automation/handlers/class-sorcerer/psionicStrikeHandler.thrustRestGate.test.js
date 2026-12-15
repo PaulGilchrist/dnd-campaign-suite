@@ -14,8 +14,9 @@
 // What this file pins that nothing else does: the 0-uses refusal (popup +
 // logged refusal, zero writes) in both lanes, null = re-armed firing in both
 // lanes, fix#337S latch honesty (a refused strike writes NOTHING to any
-// telekinetic* key — not even the once-per-turn stamp), and the
-// no-target / options-free bypasses on the manual row.
+// telekinetic* key — not even the once-per-turn stamp), and the no-target
+// (a logged W13=A refusal since part iv-c) / options-free bypasses on the
+// manual row.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { handle as handleStrike } from './psionicStrikeHandler.js';
 import { handle as handleThrust } from './telekineticThrustHandler.js';
@@ -298,7 +299,7 @@ describe('CLA-355 manual thrust row gate', () => {
         });
     });
 
-    it('no target selected: refusal popup with zero writes and zero logs', async () => {
+    it('no target selected: refusal popup with zero writes and one W13=A refusal log', async () => {
         getTargetFromAttacker.mockReturnValue(null);
         stampRuntime({}); // null uses = re-armed, so the gate passes and the target check runs
 
@@ -306,7 +307,21 @@ describe('CLA-355 manual thrust row gate', () => {
 
         expect(result.payload.description).toContain('No target selected — no use spent');
         expect(setRuntimeValue.mock.calls).toEqual([]);
-        expect(addEntry).not.toHaveBeenCalled();
+        // W13=A residue part iv-c: the no-target face is a TERMINAL denial of the
+        // reaction-row press (Face-D — the PP19 STOP covered the SILENT rider-skip,
+        // not this popup face), so it now logs via the fleet W13=A canon. The
+        // bespoke telekinetic_thrust_refused addEntry idiom (zero-uses gate) is
+        // untouched. Frozen clock → full-row census.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+            type: 'automation',
+            automationType: 'telekinetic_thrust_refused',
+            reason: 'no_armed_target',
+            characterName: 'PsiTester',
+            abilityName: 'Telekinetic Thrust',
+            description: 'Telekinetic Thrust refused: no target selected. Nothing spent.',
+            timestamp: FROZEN_NOW,
+        });
     });
 
     it('options-free "ready" info path bypasses the uses gate entirely — no gate, no spend', async () => {

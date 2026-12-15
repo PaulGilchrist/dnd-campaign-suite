@@ -36,11 +36,872 @@
 > The 2026-11-29/30 program's ⚠1–⚠10 adjudications are all settled (fixes #15–#29; owner rulings
 > Q1–Q12, W1–W22, D1–D7; lanes G1–G12d, WW1–WW2). Full record in git history. The open ⚠ items
 > below are the batch-flush ones (chronological, newest at the bottom).
+>
+> **⚠ PHASE (SESSION 9, started 2026-12-15, dispatch-only orchestrator):** category rulings in
+> effect (owner 2026-12-13/14): Cat1 FIX ALL · Cat2 FIX per no-fallback · Cat3 SKIP+COLLECT ·
+> Cat4 DEFER · Cat5 FIX ALL except the two coverage-gap items; order Cat1 → Cat2 → Cat5 → 📌 →
+> residuals → final tally. Per-item class adjudication AT DISPATCH; data-gated → ruling package.
+> Sweep cadence: baseline SWEEP #50 green; SWEEP #51 GREEN 2026-12-15 after fixpass⚠#1–#5 (lint 0
+> warnings; 3916 files / 36,338 tests / 0 failures; 154.56s; delta +3 exact = PP4's erasure-guard
+> 4→5 + PP5's handler 11→13; PP1–PP3 count-neutral flips) — next sweep due after ~5 more fixes.
+> SWEEP #52 GREEN 2026-12-15 after fixpass⚠#6–#11 (lint 0 warnings; 3917 files / 36,354 tests / 0
+> failures; 154.16s; deltas exact: +1 file = PP7's maps.create-players-shape.test.jsx; +16 tests =
+> PP7's +9 + PP8's +1 + PP9's +3 + PP10's +3; PP6/PP11 zero-edit) — next sweep due after ~5 more
+> landings (Wave A dispatch next).
+> **⚠ PP12 (fixpass#12, 2026-12-15):** injection-audit WAVE A — **10/10 SITES FIXED** (8 source +
+> 9 test files; +532/−12): every GM-authored markup sink sanitizeHtml-wrapped — IllusoryReality
+> (player-typed name face) · BoonFate/BendFate (reactionBonusHandler family) · WarMagicSpell/
+> Cantrip · OpenHandTechnique ×2 sinks · AttackRiderModal ×2 sinks · SecondaryTargetModal sink-level
+> (covers all 19 consumers). Allowlist verified b/strong/i/em/br all present (sanitize.js:19/25) —
+> no widen, no STOP. MUTATION-PROVED per sink (revert → both hostile arms fail; #4's migrated :96
+> `<b>Web</b>` pin passes under mutation BY DESIGN — markup contract vs hostile discrimination; #10's
+> flip extends to the versatileTrickster supplier-chain pin proving ARM:128→STM:292). 29 tests added,
+> 1 pin migrated, ZERO deleted; pre-existing pins pass byte-identical (benign DOM identical under
+> wrap). Supplier net (§4.1): 19 STM consumers + un-enumerated lanes traced — all markup suppliers
+> allowlisted, zero non-allowlisted tags. 18 files/182 tests green; eslint 0 on 17 files. WAVE B
+> READINESS: FeyTaunt ×4 innerHTML pins survive (comment-only) · repulsion-breath:175 survives +
+> stale ref :179→:559 · CreatureSelectionModal:559 still RAW (distinct component, deliberately
+> untouched) · stub-shape updates deferred to Wave B · precedent fleet = 13 sanitize wraps.
+> **⚠ PP13 (fixpass#13, 2026-12-15):** injection-audit WAVE B — **5/5 SITES FIXED** (46 files/370
+> tests green; eslint 0 on 16): FeyTaunt:598(now :605) · FeyReinforcements:28(:35) ·
+> DragonCompanion:27(:34) · CreatureSelectionModal:559(:575) sink-level wrap + **#43 :561(:577)
+> CO-WRAPPED — override clause FIRED**: full byte-enumeration of all 28 CSM importers found **five
+> markup-capable note= suppliers the triage's SAMPLED census missed** (AOEConditionModal:698
+> `<strong>${conditionLabel}</strong>` markup+data · HypnoticPattern:272 · MassSuggestion:387 ·
+> Sleep:65 · TashasLaughter:398 static `<strong>`) — the entire shared/ SaveAttackAoe family was
+> never sampled; verdict+evidence documented in the CSM:560-574 comment block; live proof
+> AOEConditionModal.test:123-125 passes through the wrapped sink. Allowlist re-verified (br/b/em/
+> strong) — sanitize.js untouched, zero STOPs. Pins: comment-only migrations ×7 files — every
+> byte-exact pin SURVIVES (raw vs wrapped serialize identically for allowlisted tags — deliberately
+> non-discriminating, which is exactly why comment-only is correct here); hostile arms correctly
+> ABSENT (no player/GM-authored path on any Wave B sink). Stubs updated ×5 (EA ×3 +
+> CharSpells.Popups.targetSelection:198 + census-addition ma1673-vrock-spores:107); verified-
+> unaffected ×6. TRIAGE CORRECTIONS (recorded in injection-wave-triage.md status header):
+> CharActionSpellPopups:90 feeds SecondaryTargetModal (Wave A), NOT CSM · #43 bucket N SUPERSEDED →
+> co-wrap · Wave C must run the §4.1 supplier net for #22 AttackRiderManeuverPrompt (shared/
+> fan-out class).
+> **⚠ PP14 (fixpass#14, 2026-12-15):** injection-audit WAVE C — **9/9 SITES FIXED** (8 components;
+> 101/101 primary + 94/94 sibling + 26/26 #20 maneuver net + 36/36 supplier net + 40/40 ripple;
+> eslint 0 on 16 files; mutation proofs 9/9 via backup→restore harness, byte-exact). All plain-text
+> sinks → plain JSX text + never-return comments (class + GM face named per site). Zero STOPs/
+> re-routes — every producer template byte-plain. #22 supplier net (MANDATORY): executeActionManeuvers
+> .js carries 6 markup-capable templates (:158/:281/:323/:394/:661/:914) — NONE feed Wave C sinks
+> (modal descriptions → SecondaryTargetModal Wave A sanitize lane; popup results → CharSheet
+> sanitize lane); no missed injection face. TRIAGE UNDER-COUNT found + MIGRATED (never deleted):
+> AttackRiderManeuverPrompt.test:163 + WeaponMasteryModal.test:176/:189 fixture-markup pins DID
+> assert injected-HTML behavior (triage said "none") → producer-shape plain + escaped-render
+> coverage. Tests: 8 files +10 added, 2 in-place migrations, 0 deleted. WAVE D READINESS: trust
+> bytes over the pin-status column (grep fixture markup before accepting "none"); #26 shape
+> transfers from #23 (sibling handler family); #20 production-dormancy precedent (defense-in-depth
+> shape-unification, still correct); NEVER plain-escape a description= producer feeding
+> SecondaryTargetModal/CharSheet popup lanes (SANITIZE shape — EyebiteEffectModal:528 precedent).
+> **⚠ PP15 (fixpass#15, 2026-12-15):** injection-audit WAVE D1 — **9/9 SITES FIXED** (#24–#32;
+> 9 files/95 tests + ripple 8 files/104 green; eslint 0 on 18 files; mutation-proved 9/9 in ONE
+> scripted pass — each restored sink fails exactly one census pin, zero collateral, byte-exact
+> restores). Uniform plain-JSX-text shape + never-return comments (producer file+function + the
+> data-derived interpolations named). Critical gate passed everywhere (no producer feeds
+> SecondaryTargetModal/CharSheet markup lanes; the CharSpecialActionsModals:121 wrapper-synthesis is
+> host-lane markup around a plain producer description — sanitize lane intact). PIN-DISCIPLINE
+> DISCOVERIES beyond the triage column (under-count pattern — the "none" rows carried fixture-echo
+> pins): #24 test:126/:153 `<p>/<strong>` + tagName-STRONG behavioral pin MIGRATED · #26 :19
+> fixture-`<p>` + :102 shape-dependent assertion MIGRATED (its "comment-only" row under-counted) ·
+> #27 test:151/:159 `<p>` + closest('p') MIGRATED · known migrations #29/:147-161 + #30/:14+:142
+> confirmed and INVERTED (hostile-input census shape). ZERO deletions — every removed assertion
+> migrated to an equivalent-or-stronger census leg. Tests 87→95 (8 added + 1 inverted). D2
+> READINESS: run the same discovery grep (fixture markup strings PLUS querySelector/tagName/
+> closest/innerHTML assertion patterns) before accepting any "none"/"comment-only" verdict — #35
+> test:24 and #36 test:80/:110 deserve the same byte-level skepticism; #33 inherits the
+> weapon-mastery handler family shape from #26; repeat the wrapper-synthesis gate check for #39/
+> #41 (shared/ fan-out).
+> **⚠ PP16 (fixpass#16, 2026-12-15):** injection-audit WAVE D2 — **9/9 SITES FIXED** (#33–#41;
+> 15 files/141 tests green ×2 runs pre/post-mutation; eslint 0 on 18 files; mutation-proved 9/9
+> (D1's single-scripted-pass model — each restored sink fails exactly one census pin, zero
+> collateral, cmp byte-exact). Zero STOPs — every template/producer plain-verified (incl. #35's
+> Fiendish-Resilience delegation leg + #41's both-disks option data re-verified). Under-count
+> pattern continues: #39 CombatStanceModal fixture-markup pin at test:131/:152 MISSED by the "none"
+> column → migrated; #33's header posture comment (:13-20 "sanctioned trusted-content HTML"/fix#17)
+> rewritten; #35/#36 skepticism mandates came back CLEAN. Shared/ trio critical gates passed (host
+> mounts plain prop-forward only; supplier nets self-modal-only). Tests: 2 inverted + 7 census added;
+> ZERO deleted. #41 registry-extensibility REPORTED for the owner packet (preference-sensitive
+> shape — registry-proof vs plain-purity; no decision made). **INJECTION-AUDIT FAMILY COMPLETE:
+> Waves A+B+C+D1+D2 = 44/44 active sink sites adjudicated (14 SANITIZE wrapped · 27 PLAIN-ESCAPE
+> escaped · 3 NO-ACTION-SAFE); Wave E = documentation only (#42 verdict recorded PP11 · #43
+> co-wrapped via B · #44 ChoiceListModal dead component → OWNER PACKET, #139-shape test-LIVE).**
+> SWEEP #53 GREEN 2026-12-15 after fixpass⚠#12–#16 (lint 0 warnings; 3917 files / 36,408 tests / 0
+> failures; 186.45s). Delta +54 observed vs +53 tallied (Wave A +29 · B +0 pin-only · C +9 · D1 +8
+> · D2 +7) — the +1 sits in a Wave B/D2 file whose stamp recorded PIN counts / structural it.each
+> blocks instead of raw test counts; zero failures = no regression signal; reconciled-by-
+> elimination. LESSON recorded: future dispatch prompts mandate RAW per-file test counts (vitest
+> summary numbers), not pin counts. Next sweep due after ~5 more landings (⚠#17 in flight).
+> **⚠ PP17 (fixpass#17, 2026-12-15):** unlogged-refusal residue PART (i) — **8/9 FACES FIXED
+> (10 faces incl. healingHandler's four gates), 1 STOP-REPORTED**: buffHandler requiredLevel
+> (now :151-171) + twinklingConstellation level-10 (:54-73) + largeForm level-5 (:11-31) →
+> `insufficient_level` · healingHandler gateHitDiceCost/gateBloodied/selfHealingHpRefusal both legs
+> → `insufficient_hit_dice` / `not_bloodied` (campaignName threaded through the single call site) /
+> `at_zero_hp` / `at_full_hp` (full-HP leg carries the in-popup W13=A tell "No use spent.") ·
+> autoReroll :408-420 + psionicStrike :145-157 + psychicTeleportation :16-34 + protectiveField
+> :24-42 → `no_psionic_energy` (fleet twins guardedMind:79 / confirmPsychicWhispers:992). All
+> flips IN PLACE — RAW counts 145→145, zero adds/deletes (every face had a pin; secondWind.test
+> gained the logService mock to carry the new census). 145/145 + warm ripple 69 files/885 +
+> autoReroll siblings 38/38 green; eslint 0; no-timers-guard OK. STOP-REPORT: zealousPresence
+> already-active (:66-69) = NO-OP CONFIRMATION, not a W13=A refusal — fleet twins bulwarkOfForce
+> :14-25 / elementalAttunement :5-16 / reactionBonus :455-457 return the identical "already active"
+> popup with ZERO rows; no fleet already-active token exists; the honest no-log pin stays correct.
+> FOLLOW-ONS: psionicStrikeHandler :161-166 oncePerTurn latch gate = GENUINE unlogged refusal (not
+> named by PP2) → queued into the part-(ii) dispatch · OBSERVATION: fleet split on already-active
+> logging (toggle-aura family zero rows vs sorceryHandler:71-83 / tranceOfOrderHandler:21-42
+> bespoke `<feature>_refused already_active` rows — the resource-transformation family) — idiom
+> divergence, outside this family's scope.
+> **⚠ PP18 (fixpass#18, 2026-12-15):** unlogged-refusal residue PART (ii) — **5/6 FACES FIXED, 1
+> STOP-REPORTED**. A bonusAttacksHandler (PP58 reclassification): the live silent path
+> (resolveFlurryHealingHarm's `!handOfHarmAuto` block, directly after the KEPT console.error, once
+> per flurry) now emits `hand_of_harm_refused` / reason `automation_unresolvable`; dead branch
+> BYTE-IDENTICAL (diff = import + one hunk, confirmed); behavior carve-out honored (full-damage /
+> no-save pins). B1/B2 guardianOfFaith:112-123 + faithfulHound:105-116 → `damage_ladder_unresolvable`
+> byte-exact armorOfAgathys MA-1215 token+why. D reactionDamage length-0 gate →
+> `no_chosen_resistance_types` — GENUINE post-press refusal (disk row '1 reaction'; W13=A outranks
+> the "as intended" pin framing; holderHitRefuse entry not conflated; mid-chain ×5 zero-log rows
+> kept honest = residue). E psionicStrike :161-166 oncePerTurn → `already_used_this_turn` (EXISTING
+> fleet token — executeActionManeuvers:237, pinned combatSuperiorityGrantAttack.mn003.test.js:199;
+> round/rest latch near-misses documented in-comment). C primalCompanionSpellShareService :64-67
+> STOP-REPORTED zero edits: internal eligibility gate on a PASSIVE rider (casting_time:'passive');
+> both production callers (useCustomHandlers:204, execution/index.js:764) fire-and-forget discarding
+> the return — the handler popup lane is test-only reachable; sibling fleet norm identical
+> (smiteOfProtection:17-28, inspiringSmite:18-29); a row would deviate + add per-cast noise for
+> companion-less holders. RAW counts: cla144 11→12 (+1 Face-A census), rest in-place; 97/97 affected
+> + 13 files/185 ripple green; eslint 0; no-timers OK. FAMILY-CLOSURE: NOT closed — residue
+> inventory (report-only): reactionDamage mid-chain ×5 + :165 adjacent-damage round-latch
+> (divergence from the logging refuse()) · dreadAmbushHandler:56-63 latch (its zero-uses gate IS
+> logged — in-file divergence) · hurlThroughHellHandler:31 latch (file has no log import at all) ·
+> psionicStrike resolveThrustChain:68-70 silent rider-skip (semantically distinct) · Face-C
+> alive-gate family :69-75 (same STOP verdict) · toggle-aura idiom divergence (excluded). NEW OWNER
+> PACKET observations: (a) Face-A's no-CON-save behavior defect (unresolvable automation ⇒ flurry
+> silently lacks the Hand of Harm save — logging fixed, behavior NOT fixed, 🗑 carve-out per PP58);
+> (b) Share Spells success popup dead in production (both callers discard — caller-lane surfacing).
+> **⚠ PP19 (fixpass#19, 2026-12-15):** unlogged-refusal family CLOSURE SWEEP (part iii) —
+> **FAMILY CLOSED vs the named residue inventory. FIXED ×8 + 2 documented STOPs.** FIXED:
+> dreadAmbush latch (in-file divergence — its zero-uses gate logs) → `already_used_this_turn` ·
+> hurlThroughHell latch (file had NO refusal-log import — added) → same token · reactionDamage
+> adjacent-damage round-latch (divergence from the logging refuse()) → `already_used_this_round`
+> (parry fleet token, mn013.test:130-pinned) · Energy Redirection mid-chain ×5 ALL adjudicated
+> Face-D (press lane traced: handleReactionClick → disk row '1 reaction'; every gate = terminal
+> popup denial of a press; STOP branch evaluated per gate, fired nowhere) → `no_combat_context` /
+> `no_recent_attack` / `not_target_of_last_attack` (holder-hit-lane twin = in-file precedent) /
+> `damage_type_not_chosen` / `no_redirect_target`. STOPs: psionicStrike resolveThrustChain
+> rider-skip = Face-C silent internal gate (no popup/row/console surface; honest pins :506-513
+> stand, zero edits) · primalCompanion alive-gate family re-confirmed (zero re-litigation). All
+> flips IN PLACE, RAW 157→157, zero adds/deletes; 8 files/157 green both runs; eslint 0; no-timers
+> OK. **CLOSURE TALLY: PP1 (9 faces) + PP2 (3) + PP17 (10+1 STOP) + PP18 (5+1 STOP) + PP19 (8+2
+> STOP) = 35 faces fixed, 4 documented STOP verdicts.** Collected observations (NOT chased per the
+> closure rule) → FILED as the new ⚠ residue-batch entry below (part-iv candidate): reactionDamage
+> non-latch ×6 + melee popup + resolveSaveBranchTarget + thoughtShield ×2 (CLA-361 comment
+> divergence) · hurlThroughHell ×6 (no-target soft-advisory shape) · dreadAmbush attack gates ×3 ·
+> psionicStrike checkTriggerGate ×7 ("no Psionic Energy spent" tells — trigger-gate-vs-refusal
+> adjudication) + the bespoke telekinetic_thrust_refused row idiom (EXCLUDED — bespoke class, owner
+> packet candidate).
+> **⚠ PP20 (fixpass#20, 2026-12-15):** abilities-ARRAY ×3 — **3/3 FIXED** (mazeHandler
+> applyMazeBanishment concentration DC · expeditiousRetreatService triggerExpeditiousRetreat
+> concentration stamp · friendsService setFriendsConcentrationBadge — all three fed the caster
+> concentration DC; object-read `.CON?.bonus ?? 0` on the canonical ARRAY stats → CON never
+> counted). Accessor mirrored from the landed precedent (getAbilityModifier from
+> shared/abilityLookup.js; import depths per truePolymorphService.js:7). FLEET RE-GREP confirmed
+> the filing's exhaustiveness (zero production hits remain post-fix). Pins: expeditiousRetreat
+> .test 10→11 (CON SECOND in the array — kills object-read AND abilities[0] regressions; no-CON
+> row → ??0) · mazeHandler.test 20→20 (DC-14 honest pin → DC 16 = 8+6+2) · friendsService.test
+> 33→34 (golden DCs through the accessor; array-without-CON row) · polymorphHandler.test 37→37
+> comment-only (accessor sits at polymorphService.js:49 at current bytes — :63 is
+> truePolymorphService; symbol-anchored, drift moot). 6 files/120 green; eslint 0; confirmed-clean
+> four remain clean. FOLLOW-ON (collected per the deviation rule): **HealingPoolModal.jsx:371** —
+> object-read on the CHA *score* (`abilities?.CHA || 10`) + non-D&D formula
+> `Math.floor((chaScore - 1) / 2)` (score 16 → 7 instead of 3; standard = floor((score−10)/2)) —
+> different lane/shape → FILED as its own ⚠ entry. Cosmetic: truePolymorphService.apply.test:27
+> stale ":91" cite · commandingPresenceReaction.mn004.test:76 test-local mock reads
+> abilities.CHA object-style (migrate at that lane's next touch).
+> **⚠ PP21 (fixpass#21, 2026-12-15):** channel_divinity ||-chain FAMILY — **ALL 11 SITES FIXED**
+> (filed 4 files/5 sites: spellCastHandler resolveChannelDivinityMaxCharges · vowOfEnmityHandler
+> handle+applyTargetChoice · healingPoolHandler resolveChannelDivinityCharges · sacredWeaponHandler
+> getMaxCharges — PLUS six fleet-re-grep deviations fixed per the step-3 rule: peerlessAthlete ·
+> holyNimbus · divineSpark (CLA-092 level-table terminal PRESERVED) · conditionHandler · autoReroll ·
+> combatStance consumeChannelDivinityCharge). Precedent byte-consistent (saveAttackHandler :101-102
+> shape — bare find() + full ??-chain). Disk-proven (2024 Cleric L1 / Paladin L1+L2 author 0; 5e
+> Cleric L1 class_specific author 0 — `||` fell through to 2). Honest pins flipped: resourceCost Q2
+> split into write-table + NEW authored-0 refusal pin; vowOfEnmity/sacredWeapon quirk pins flipped;
+> six NEW authored-0 refusal pins (every fixture authors 0 ALONGSIDE a nonzero class_specific —
+> fall-through proof). Net +7 tests. FORCED RIPPLE (out-of-list, owner-ratify pending):
+> radianceOfDawnHandler.test.js:90 sparse class_levels fixture → level-matched entry (the bare
+> find() idiom THROWS TypeError on sparse arrays; the old entry was dead under positional
+> out-of-bounds anyway; effective max unchanged; 13→13 green). Awareness-only classRules spot-check
+> confirmed result-identical (single-operand `|| 0`, untouched). 40 files/446 tests green; eslint 0
+> on 22 files. FOLLOW-ONS: 5e Paladin DATA question (backlog :1246 — owner ruling, unchanged) ·
+> non-CD positional class_levels[level-1] reads (rage_damage contextBuilder-sync:133 · focus_points
+> autoReroll:142 · rages combatStance:297 · sneak_attack · SavePromptModal — DIFFERENT resources,
+> separate-family candidate) · the radianceOfDawn fixture migration ratification.
+> SWEEP #54 GREEN 2026-12-15 after fixpass⚠#17–#21 (lint 0 warnings; 3917 files / 36,418 tests / 0
+> failures; 163.39s). Delta +10 EXACT: PP17 +0 (all in-place) · PP18 +1 (cla144 11→12) · PP19 +0 ·
+> PP20 +2 (expeditiousRetreat +1, friendsService +1) · PP21 +7 (authored-0 refusal pins ×7). Next
+> sweep due after ~5 more landings (⚠#22 in flight).
+> **⚠ PP22 (fixpass#22, 2026-12-15):** regenerateHandler lane-verification (bugs.md :200) —
+> **VERDICT (ii) NOT-REACHABLE, ZERO EDITS (the verification is the deliverable; insurance 5
+> files/36 tests green, eslint clean).** Trace: case-drift admission IS real (tryGateSpell
+> lowercases → gate-map 'regenerate' → makePending carries the raw name) but it terminates in the
+> one lane with NO name gate (runRegenerate → confirmRegenerate → applyRegenerateEffect DIRECT —
+> slot paid BEFORE apply via createConfirmHandler; effect unconditional: a drifted cast pays the
+> slot and gets the full effect; only artifact = cosmetic drifted-case log rows). The ARM lane is
+> already #1385-folded (triggerSpells.js:67 toLowerCase) + SERVICE_HANDLED_SPELLS shield. The
+> case-strict face lives in handle() with ZERO production callers (the only dispatch edge was
+> excised as dead export in census #1398; no disk/campaign row carries automation.type
+> 'regenerate'; the composed popup type has zero component consumers). Same-file family sweep: no
+> exposed sibling. FOLLOW-ON → OWNER PACKET: handle() + isRegenerateSpell +
+> regenerate_target_selection popup composition are production-dead, BUT HANDLER_MAP['regenerate']
+> is the owner-cited registry shield (regenerateService.js:15-16) — removal needs an owner ruling
+> (#139/#179-shape; 🗑-class if retired).
+> PP22 CORRECTION (fixpass⚠#23 trace, 2026-12-15): PP22's confirm-lane claim "a drifted cast pays
+> the slot and gets the full effect" holds only for level-RETAINING rows — BARE (drifted) rows are
+> actually REFUSED at the SP-005 seam ("No spell slot available at level 0"). The NOT-REACHABLE
+> verdict stands UNCHANGED (reinforced: zero-caller face + SP-005 refusal both block harm).
+> **⚠ PP23 (fixpass#23, 2026-12-15):** case-strict TRIAGE LIST (bugs.md :201) — **1/13 faces
+> FIXED (WGB unit) · 4 REACHABLE-but-HARMLESS · 8 NOT-REACHABLE (all traced) · normalize-at-source
+> REJECTED (report-only)**. Load-bearing invariants (traced once, cited by every verdict): (1)
+> **drift ⇒ BARE row** — every disk-enrichment path matches names STRICTLY (remapSpellRow
+> spellCalc2024:729 · finalizeSpellList spellCalc:360 · lookupFullSpell execution/index:221 ·
+> resolveSpellDamage find · buildUpcastLevels) → a drifted-name row never enriches (no level /
+> damage / dc / concentration / casting_time / attack_type); the drift producer is LIVE (character
+> JSON `spells` is a user-editable string array — the player-authoring lane). (2) **SP-005 confirm
+> seam** (useConfirmableFlow:75-81/:198-208) refuses every leveled cast with slotConsumed===false —
+> bare rows can never pay (`spell_slots_level_undefined` → 0) → drifted rows are refused at every
+> GATED picker before executeSpellCast; the non-gated lane (handleNonSorcererCast:256-300) has no
+> SP-005 refusal. FIXED face: the spellPreparationService WGB unit (:540 auth / :1228 SoF-cleanup /
+> :1323 reader — 'Shield of Faith'/'Spiritual Weapon' compared with NO disk-field dependency → the
+> bare-row invariant does not protect them; harm = preparation rule lost: the SoF cleanup skipped +
+> the authorization verdict becomes casing-dependent) → WGB_FREE_CAST_SPELLS single source +
+> spellNameIn(list, spellName) MHW-fold helper; EMPIRICAL RED ×3 shapes (oracle DENIED / zero
+> cleanup writes / paid level-2 instead of cleanup) → all green post-fix; +3 tests (12→13, 12→14);
+> family insurance 24 files/193 + #1385 lanes 100 + WGB producer 11/11 green. HARMLESS faces:
+> execution/index :283 logGeneric suppression + :859/:860 HM/Hex rider arms + helpers.js:21
+> applyHexEffects guard (SP-005-block / no-target-no-rider traces). NOT-REACHABLE:
+> CONCENTRATION_RECAST_FREE_SPELLS :431/:435 · Summon Aberration :1038 · Eyebite/HM :1049/:1051 ·
+> CONCENTRATION_BUFF_EFFECTS :1173 · applyNewConcentration :1252 · Spell Breaker :1277
+> (casting_time enriched-only; normalizeCastingTime(undefined)≠'1 action') · :1320/:1334 ·
+> noSavePath:51 (doubly guarded — the filing's expectation verified). Normalize-at-source REJECTED:
+> covers gated spells only (every cited face lives on ungated/bare-row paths); comparisons read
+> spell.name, not pending.spellName; row-name normalization = a DATA-REPAIR branch (no-legacy
+> tension) that would silence the loud lookup console.error — the true source lever is
+> character-data hygiene. FOLLOW-ONS → OWNER PACKET: (a) the bare-row degradation class (drifted
+> rows = silent no-slot-payment + loud console.error + no-op execution; case-insensitive enrichment
+> = a data-repair ruling) · (b) CharBonusActions.jsx:936 Hex chooser-routing drift face (harmless
+> class; chooser-parity candidate) · (c) adjacent uncited same-file faces → fixpass⚠#24: :548
+> Majesty 'Command' (case-exact BY DESIGN, oracle-pinned — document only) + :1309 phantasmal
+> freeCastSpells.includes + :1214 'Summon Beast'.
+> **⚠ PP24 (fixpass#24, 2026-12-15):** adjacent uncited case-strict faces (PP23 follow-on (c)) —
+> **ZERO EDITS; all three resolved DESIGN-EXACT or NOT-REACHABLE.** Load-bearing design law
+> (triple-pinned, cited rulings): the free-cast AUTHORIZATION gates are **case-exact membership BY
+> INTENTIONAL DESIGN** — mysticArcanum.test:158 (#1457 exact-case membership) · shadowArts.test:194-198
+> ("a lowercase cast is NOT a grant") · cla138-fey-reinforcements.test:162-164 ("exact bytes"). The
+> #23 WGB fold is a **specific exception driven by a state-correction exploit** (a drifted
+> 'spiritual weapon' skipped the SoF cleanup — the WGB trade-off — so the player kept both; harm
+> class = skipped state-correction = player advantage), NOT a general fold-everything law. Per face:
+> :548 Majesty 'Command' = DESIGN-EXACT (composite; buff-name side is a code-literal runtime row —
+> no drift lane; spellName side is a WRITE-SILENT grant with no trade-off to exploit — folding would
+> swap an honest refusal for a misleading phantom commit over a no-op bare row) · :1309 phantasmal
+> stamp = NOT-REACHABLE (blocked by the case-exact auth gate :179 — freeCastAuthorized=false for
+> drifted rows; no check in the authorization chain admits a bare row: NR level filter / mastery
+> undefined level / arcanum case-exact / ritual disk-dependent) · :1214 'Summon Beast' =
+> NOT-REACHABLE (downstream of :1309; lockstep-fold dependency note reported for any future
+> data-repair ruling). Family insurance 24 files/193 green UNCHANGED; honest case-exact pins KEPT
+> (they pin intentional behavior — nothing to flip). COLLECTED: (1) the whole free-cast family is
+> case-exact by design — the large adjacent face list (:321/:797/:915 Misty Step · entrySpells
+> includes family · sigSpells · naturalRecovery · arcanums · wildCompanion · consume/restore +
+> disclosure lanes) NOT chased per the deviation rule — all deny write-silent grants BY DESIGN; the
+> bare-row class is the true lever. (2) **WGB-consistency question → OWNER PACKET**: the codebase
+> now holds case-invariant (WGB) + case-exact (Shadow Arts/Fey/Mystic Arcanum) lanes — report
+> recommendation: KEEP-SPLIT + document WGB as the exception. (3) bare-row degradation class = the
+> single root-cause lever for all drifted-name behavior here (owner packet (a)). CASE-STRICT
+> FAMILY CLOSED (cited census + adjacent faces).
+> **⚠ PP25 (fixpass#25, 2026-12-15):** the #84 logFeatureRefusal facet (= the backlog :2472
+> run2#3404 item — ONE face, TWO citations, BOTH CONSUMED) — **FIXED**. saveAttackHandler
+> consumeTrackedUses (now :168-211): both refusal legs now log W13=A rows before the popups —
+> plain → `no_uses_remaining` (fleet tracked-uses standard; why mirrors the leg's LR popup copy) ·
+> long_rest_or_expend_rage → `no_uses_remaining_no_rage_points` (compound fleet token — NOT
+> long_rest_latched, which belongs to the boolean LR-latch family; zealousPresence:53
+> identical-mechanic twin + the illusorySelf compound precedent) — the in-file exemplar shape
+> (:107 channel-divinity / :124 wild-shape) mirrored verbatim; logs BEFORE payments ("Nothing
+> spent." honest). handle-2 pins flipped (per-leg refusal rows + exactly-one-call + full census,
+> automationType 'breath_weapon_refused'); THREE adjacent non-refusal lanes gained zero-log census
+> pins (refusal-only insurance); handle.test 20→20 UNMODIFIED (exemplar pins pass as-is). 52/52
+> green; eslint 0; no-timers OK. CROSS-REFERENCE EVIDENCE: the run2#1813 phantom-decrement ⚠ item
+> (:1350-era) is CONSUMED by fixpass#84's isTrackedUsesLaneActive guard (:175, before the
+> resolveUses fallthrough; zero-write+zero-read censuses handle-2.test.js:198-251) — STAMPED
+> inline. FOLLOW-ON (📌 class, test-maintenance): stale test-lane header refs —
+> saveAttackHandler.exhausted.test.js is cited at handle.test.js:8 + handle-2.test.js:16 but
+> exists nowhere on disk or in git (git ls-files confirmed); isTrackedUsesExhausted survives only
+> in comments. The :2472 line is stamped CONSUMED inline.
+> **⚠ PP26 (fixpass#26, 2026-12-15):** antimagic IDENTITY SPLIT (run2#2525 ⚠ item) — **FIXED,
+> verdict (a): identity unified on action.name**. Face census: Side A (dynamic via buffName :27) =
+> toggleBuff/addExpiration/both popups; Side B (literal) = addConcentration :41 + FIVE log faces
+> (:104-105 per-creature automation, :116-117 ability_use, **plus :136-137 removeAntimagicField
+> removal log MISSED by the filing**) + the dead AMF_BUFF_NAME constant deleted. Harm face proved:
+> the name-keyed concentration↔buff join (cleanupBuffsByName, concentrationService:488 ←
+> cleanupConcentrationEffects:381) — a renamed cast's literal-keyed concentration missed its
+> custom-named buff (masked only by the clearPendingExpirations leg running first — fragile
+> redundancy, not design). EVERY other AMF consumer is effect-key-only (contextBuilder-sync:757 ·
+> blockChecks WARD_EFFECT_KEYS/te.effect · execution:114 · restRules ×2 · ConditionEffectBadges:409
+> · targetEffectDefinitions:671 · CreatureSelectionModal:176 · handleRemoveActiveBuff keyed by
+> effect.buffName = Side-A-consistent); ZERO production `=== 'Antimagic Field'` comparisons
+> (grep-proven). Q1 pin was "flagged, not cemented as intended" → flipped. DATA MIGRATION: none
+> needed — the only repo-wide 'Antimagic Field' occurrence is test-campaign DivinationWizard's
+> prepared-spells LIST (disk name, not runtime identity); zero stored AMF concentration/buff rows
+> (read-only census, all campaigns). Byte-identity: canonical casts write identical strings
+> (action.name === the literal) — the 12 canonical-name tests pass UNCHANGED (the proof). Tests
+> 14→15 (+renamed-cast deactivation pin); 10 files/154 green; eslint 0; 📌 Q4 DC-fallback untouched.
+> FOLLOW-ONS (reported): the block-check lane's own 'Antimagic Field' display copy (registry-label
+> territory — renamed fields still block with canonical copy; cosmetic owner-ruling candidate, NOT
+> a defect) · concentrationService break-logging now emits the custom name (intended unified
+> identity). Item stamped CONSUMED inline.
+> **⚠ PP27 (fixpass#27, 2026-12-15):** HealingPoolModal CHA face (PP20-filed entry) — **FIXED,
+> verdict (a)**. Disk intent unambiguous: 2024 Celestial Patron Warlock L3 Healing Light
+> (2024/classes.json:12282-12298) — `maxDicePerUse: "cha_mod"`; the cap is the CHA MODIFIER (no 5e
+> twin feature; no cross-ruleset contradiction). Combined defect proven: object-read
+> `abilities?.CHA` always undefined → `|| 10` fabricates a score + non-D&D `(chaScore-1)/2` → the
+> cap was a CONSTANT 4 for every character (empirical red ×4 cap faces all rendered "(Max 4
+> dice)"). Fix: name-key `.find(a => a.name === 'Charisma')` returning `.bonus` (fleet idiom —
+> `.bonus` IS the rules value; re-deriving floor((score−10)/2) would duplicate abilityCalc, the
+> real second-mechanism trap) + EXPLICIT loud absent-CHA handling (the lane's own console.error
+> guard shape → "(Max 0 dice)", rolls disabled, pool untouched — never fabricates a generous cap;
+> the shared getAbilityModifier was deliberately NOT imported — its `?? 0` hides the absence). The
+> value feeds resolveMaxDicePerUse → the "(Max N dice)" badge + Roll disable + the applyDiceHeal
+> hard commit gate (NOT pool size, NOT per-cast heal). Tests 8→10 (array-form fixture migration +
+> score-16 anchor at the disk token verbatim + absent-CHA face); insurance 44 files/480 green
+> (healingPoolHandler 29/29 unmodified — the ⚠#21 channel-divinity lane untouched); eslint 0.
+> Sibling census: this was the ONLY remaining production object-read of the abilities array
+> repo-wide. FOLLOW-ONS: 11 sibling test files still carry inert object-form `abilities:{CHA:n}`
+> fixtures (no-legacy sweep candidate) · resolveMaxDicePerUse treats ANY truthy prop as the CHA cap
+> (token generalization = owner call) · the negative-modifier edge follows the disk text faithfully
+> (a minimum-dice clause would be a data-owner ruling). Entry stamped CONSUMED inline.
+> **⚠ PP28 (fixpass#28, 2026-12-15):** decorative-seed-stamp (run2#2664; PP124 tier-routed ⚠ item;
+> ADJUDICATED at dispatch: Cat-1, direction (i) AUTO-SEED) — **FIXED**. Both cited faces resolve to
+> the SAME two lines of generateAdjacentDungeon (cites predate the 602→532-line shrink): the
+> rng-selection (old :521 → current :453, the Math.random.bind fallback) + the stamp face (old :593
+> → current :523, the unrelated second draw). Fix: one draw, one stream, one stamped value —
+> `const seed = opts.seed != null ? opts.seed : Math.floor(Math.random()*2147483647); const rng =
+> mulberry32(seed);` with the SAME variable stamped. Seeded path byte-identical — PROVEN by the
+> seeded-shuffle lane passing UNMODIFIED (4/4: 199-wall/42-item census, seed===42, 20× byte
+> replays) + flagship byte-pins + the 60-seed determinism sweep unmodified. The options-test pin was
+> MIGRATABLE, not fork-worthy (it required integer ≥0 + run-to-run distinctness, not the unrelated
+> draw) → migrated to the truthfulness law + replay assertion. NEW regression pin (strongest form):
+> unseeded run → captured stamped seed → regenerate → deep-equal. 18→19 (+1); 6 lanes/95 green
+> (consumer insurance: regenerateMap 14 · GenerateDungeonModal 43 · dungeonGenerator re-export 9);
+> eslint 0. regenerateMap is the BENEFICIARY (unseeded regenerations now truly reproduce the
+> recorded map). FOLLOW-ON (📌 phase inherits): the dungeonGenerator.js sibling carries the
+> identical two-face shape confirmed at current bytes (rng-selection :37 + stamp :63) — apply the
+> same unification there; GenerateDungeonModal:84's duplicate draw idiom is consumer-side (the modal
+> seeds explicitly — never defective; no action). Item stamped CONSUMED inline.
+> SWEEP #55 GREEN 2026-12-15 after fixpass⚠#22–#28 (lint 0 warnings; 3917 files / 36,425 tests / 0
+> failures; 155.16s). Delta +7 EXACT: PP23 +3 (WGB oracle + 2-shape pins) · PP24 +0 (zero-edit) ·
+> PP25 +0 (flips-only) · PP26 +1 · PP27 +2 · PP28 +1; PP22 +0 (zero-edit). The NAMED Cat-1 queue is
+> now exhausted except the part-iv residue batch; next sweep due after ~5 more landings (⚠#29 in
+> flight).
+> **⚠ PP29 (fixpass#29, 2026-12-15):** residue PART IV-A — reactionDamageHandler cluster —
+> **10/10 FIXED, 0 STOPs.** One shared Face-D trace adjudicated all four faces: press lane
+> CharReactions.handleReactionClick:540 → handleAutomationReaction:686 → executeHandler:693 →
+> popup+automation_info → setPopupHtml:715-725 — every popup is a terminal player-facing denial of
+> a press; NOTHING returned is discarded in production (sole caller = the registry
+> automation/index.js:32); the Face-C/zealous branch fired nowhere. Adjacent-damage ×6 gates:
+> `no_recent_attack`/`not_target_of_last_attack`/`out_of_range` REUSED byte-exact +
+> `no_damage_dealt` REUSED (giantAncestry cross-shape) + `self_attack`/`attack_was_ranged` MINTED
+> · melee popup → `no_melee_attack_available` MINTED (fleet no_spells_available model) ·
+> resolveSaveBranchTarget → `no_armed_target` REUSED (warMagicSpellHandler:473 identical semantics,
+> pinned at its test:416) — the in-file sibling resource refusals already log
+> (resource_cost_unavailable W13=G12c); advisory copy ≠ Face-C (PP18: W13=A outranks "as intended"
+> framing) · thoughtShield ×2 via the lane's OWN thoughtShieldRefuse() helper (NOT
+> logFeatureRefusal — the lane canon is description-only rows; the CLA-361 comment is now TRUE:
+> all 12 refusal faces route). Pins ALL in place (RAW 39→39 + 13→13; zero it-block churn); #19's
+> censuses protected+green. 78/78 + eslint 0 + no-timers OK. IV-B HANDOFF CANON: (1) four
+> co-existing row idioms, each its lane's canon (logFeatureRefusal generic / holderHitRefuse /
+> reactiveStrikeRefuse / thoughtShieldRefuse — new faces route through the LANE's own helper, never
+> logFeatureRefusal into a description-only lane); (2) gate-order law — identity/damage gates
+> short-circuit BEFORE isWithinRange/getCombatContext (pinned); log insertions must not introduce
+> earlier reads; (3) clock-idiom split — reactionDamageHandler.test.js freezes Date.now (full-row
+> toHaveBeenCalledWith), applyDamage.thoughtShield.test.js does not (objectContaining); match each
+> file's idiom; (4) stale comment cites attackCalc.js:217 + attackCalc2024.js:66 → the
+> reactionDamageHandler ranged-refusal lane now at :170 (📌 candidate).
+> **⚠ PP30 (fixpass#30, 2026-12-15):** residue PART IV-B — **16/16 faces FIXED, ZERO STOPs —
+> UNLOGGED-REFUSAL FAMILY FULLY CLOSED.** Tally: PP1 (9) + PP2 (3) + PP17 (10) + PP18 (5) + PP19
+> (8) + PP25 (2) + PP29 (10) + IV-B (16) = **63 faces fixed**. Documented STOP verdicts standing:
+> zealousPresence already-active (no-op confirmation) · primalCompanion alive-gate (Face-C) ·
+> psionicStrike thrust rider-skip (Face-C silent internal gate). Owner-packet exclusions honored
+> (bespoke telekinetic_thrust idiom · Face-C family). hurlThroughHell press-lane trace:
+> INTERACTIVE_HANDLER_TYPES → handleAutomationClick:818 → executeHandler → setPopupHtml:841 — every
+> gate a terminal press denial; the SOFT-ADVISORY adjudication decisive: "effect noted for manual
+> application" is advisory REMEDY copy on a DENIED press (the handler returns the popup INSTEAD OF
+> the modal — the effect never applies at this seam) → Face-D `no_armed_target`. psionicStrike
+> trigger gates: NO auto-trigger lane (press-only entry); "no Psionic Energy spent" tells are
+> W13=A resource-reassurance copy (the standard "Nothing spent." framing — PP17's at_full_hp twin),
+> not Face-C markers; the in-file canon logs both sibling faces on the same press lane;
+> `no_psionic_energy` deliberately NOT reused (pool-exhausted semantics ≠ missing prerequisite).
+> Tokens: 7 REUSED byte-exact · 4 MINTED (`not_your_attack` · `not_an_attack` ·
+> `not_a_weapon_attack` · `wrong_target` — documented in-handler). Pins ALL in place (RAW 26→26 /
+> 17→17 / 29→29); #19/#17/#18 pins green. 79/79 + ripple 159/159 + eslint 0 + no-timers OK.
+> COLLECTED (not chased per the closure rule) → DISPATCHED as iv-c (fixpass⚠#31): psionicStrike
+> :209-211 no-target face (honest pin test:554) · telekineticThrustHandler no-target face ("no use
+> spent" — trace adjudication; the bespoke rider-skip idiom stays excluded) · giantAncestryUtils
+> attackerRollGate :249-260 ×4 (divergence from the file's OWN logged attackerHitRefusal gates —
+> the token source IV-B reused).
+> **⚠ PP31 (fixpass#31, 2026-12-15):** residue PART IV-C — **6/6 faces FIXED — FINAL family-closure
+> declaration vs ALL known faces. Tally: PP1 (9) + PP2 (3) + PP17 (10) + PP18 (5) + PP19 (8) +
+> PP25 (2) + PP29 (10) + IV-B (16) + IV-C (6) = 69 faces fixed.** Documented STOP verdicts stand
+> (unchanged): zealousPresence already-active · primalCompanion alive-gate · psionicStrike thrust
+> rider-skip. IV-C adjudications: psionicStrike no-target → Face-D `no_armed_target` (PP30 trace
+> re-verified; honest pin test:554 flipped) · telekineticThrust no-target → Face-D — decisive: the
+> PP19 STOP covered the SILENT rider-skip (no surface, caller-discarded); this face carries a
+> TERMINAL popup on the press-reachable lane (the options.length>0 shape is authored by real data —
+> 2024 Telekinetic Adept L7; trigger:'after_attack_hit' is data-only, no auto-lane exists; spend +
+> effect sit DOWNSTREAM of the popup return) — "no use spent" is the standard W13=A framing (PP30
+> soft-advisory law); the row uses the fleet refusalLog canon because extending the owner-packet
+> EXCLUDED bespoke idiom would be a de-facto ruling (both bespoke rows diff-verified
+> byte-identical) · giantAncestry attackerRollGate ×4 → Face-D via the file's OWN attackerHitRefusal
+> helper (CLA-141 canon; tokens no_recent_attack + no_armed_target reused, not_your_attack +
+> not_an_attack from the IV-B mints). Logged faces byte-identical; insurance lanes unmodified+green
+> (frostsChill/firesBurn/hillsTumble). Pins ALL in place (RAW 99→99 affected + 51→51 family
+> insurance; delta 0). eslint 0; no-timers OK. COLLECTED (closure rule, not chased) → FILED as the
+> part-IV-D candidate entry: stonesEnduranceDamageGate ×3 (giantAncestryUtils :177-189 — signature
+> lacks campaignName; logging never wired) · stormsThunderTargetGate ×4 (:292-307 — same) · Cloud's
+> Jaunt zero-uses inline faces ×2 (giantAncestryTraits:17-27 + giantAncestryDispatch:18-28 —
+> bypassing the ancestryNoUsesPopup logging helper every other ancestor routes through) · 📌 stale
+> cross-ref comments (hurlThroughHell:52-54 / dreadAmbush:80-82 mint-rationale now historical) ·
+> dead-defense applyTelekineticThrust :96-107 (production-unreachable; no action).
+> **⚠ PP32 (fixpass#32, 2026-12-15):** fixpass#21 item (three popup-only refusal faces) — **3/3
+> FIXED, all Face-D with full press-lane traces** (reaction_debuff → routeCtPassiveOrReaction →
+> CharReactions row → handleReactionClick:540 → executeHandler:693 → setPopupHtml:715-726;
+> modify_d20_roll → routeModifyD20Roll ct '1 reaction' → same lane; interception → pushTo
+> ('reactions') → same lane). Tokens: `no_armed_target` REUSED — the item's `no_target` proposal
+> OVERRULED with evidence (the gate is the resolveTarget→getTargetFromAttacker-null shape;
+> reactionDamageHandler:246-256 is the byte-structural twin; `no_target` lives in different shapes)
+> · `no_recent_roll` MINTED — proposal VALIDATED (roll-generic: lastAttack.rollType spans
+> attack/check/skill/save/spell-save; grep-proven zero roll-token twin) · `out_of_range` REUSED ×2
+> (fleet reaction-family range token, 5 reuse sites). Lane-idiom routing: reactionDebuff → the
+> file's OWN bardicRefuse canon (backward-compatible title param; bare faces pass
+> title:featureName) · boonOfFate → the file's :32 logFeatureRefusal exemplar · interception →
+> NEW refusalLog import (no in-file helper — PP31 precedent: no lane helper → fleet canon, never
+> bespoke). Sequencing fences honored (boonOfFate latch untouched; interception self-exclusion gate
+> absent). Pins ALL in place (RAW 46→46; reactionDebuff octet 67/67 + interception sextet 59/59 +
+> BoonFateModal 26/26 green); eslint 0; no-timers OK. SIBLING-DISPATCH INTEL: the :1467 latch
+> function now sits ~:97-110 (latch write ~:101) · the :1470 gate belongs BEFORE
+> upsertProtectionEffect (:58), AFTER the isReactionSpent latch; in-repo precedent shape
+> reactionDebuffHandler.attacksVsAllyPreambleRefusal:452-454; the run2#1876 name-fallback (:18) is
+> a THIRD open facet in that file. COLLECTED (new same-family faces, honestly pinned) → FILED as
+> the part-IV-E entry: boonOfFate ×3 · interception ×3 logging faces · reactionDebuff ×6 ·
+> bardicInspiration ×2 (bespoke uses-gate idiom choice to adjudicate). BEHAVIORAL SUSPECT carved
+> out as its own entry: interceptionHandler's combatSummary-null path (~:44-46) returns the
+> baseDescription SUCCESS-shape popup without applying anything — not a logging gap; separate
+> adjudication class. 📌: stale test-comment cites (earlyExits header · defaultPath :94).
+> **⚠ PP33 (fixpass#33, 2026-12-15):** residue TAIL-A (part IV-D) — giantAncestry cluster —
+> **9/9 faces FIXED, 0 STOPs.** Press-lane traces: two production lanes, both terminal (chip lane
+> handleAutomationClick:818 / useCharActionsAutomation:502 / CharReactions → executeHandler →
+> HANDLER_MAP index.js:491-497 → findLastAttack → gate → setPopupHtml:840-842; option lane
+> resourcePoolHandler → entry-points handle/handleDirectType → Dispatch handler → gate) — spend
+> strictly downstream of EVERY gate; nothing discarded; Face-C branch fired nowhere. Signature
+> threading: both gates gained campaignName as the 5th param (the #31 attackerRollGate positional
+> precedent); FOUR call sites verified repo-wide (Traits :186/:256 + Dispatch :209/:240 — the only
+> call sites, grep-proven). TOKEN ADJUDICATIONS: `no_recent_attack`/`no_damage_dealt`/
+> `not_target_of_last_attack`/`no_uses_remaining` REUSED; **A2/B2 DEVIATION from the dispatch
+> suggestion — `not_target_of_last_attack` (TARGET direction) reused over `not_your_attack`**: the
+> gates check targetName !== playerName and the fleet documents the direction split in three landed
+> places (dreadAmbush:79-82 · psionicStrike.test:313-314 · reactionDamage:163/:834) —
+> not_your_attack stays reserved for attacker-mismatch. REGISTRY GUIDANCE for tail-B: adjudicate
+> direction/field semantics before reusing or minting. `no_attacker` MINTED — the family's first
+> missing-field-on-existing-record shape (verified distinct: no_recent_attack = missing record;
+> no_armed_target = missing TARGET field). Lane idioms: A/B ×7 via the file's OWN attackerHitRefusal
+> (CLA-141; optName slugs keep ONE automationType per feature — stones_endurance_refused /
+> storms_thunder_refused); C ×2 via ancestryNoUsesPopup in the HYBRID call shape (NaN-edge
+> behavior-neutral vs the inline `<= 0` check — the pure-helper shape would flip NaN behavior).
+> Pins ALL in place (RAW 96→96 delta 0; FULL family insurance 11 files/96 green incl. the #31 set +
+> siblings; adjacent consumers resourcePoolHandler + webDispatch 10/10); eslint 0; no-timers OK.
+> LOGGED FACES BYTE-IDENTICAL (diff hunks cover only the two reworked gates; every helper +
+> insurance pin unmodified = the proof; popup text verbatim). COLLECTED: thin no-uses census pins
+> (pre-existing — the faces log correctly, coverage is thin) · stormsThunder 4th-face authored copy
+> conflation ("requires a target" on an attacker gate — cosmetic owner candidate; no_attacker names
+> the true blocker) · Cloud's Jaunt inline uses-resolution divergence (pre-existing design note, not
+> a refusal face) · WORKING-TREE FOREIGN LANE FLAG: largeFormHandler.js/.test.js carry ⚠#1's
+> sibling-lane changes — the next sweep must not misattribute them. Item stamped CONSUMED inline.
+> SWEEP #56 GREEN 2026-12-15 after fixpass⚠#29–#33 (lint 0 warnings; 3917 files / 36,425 tests / 0
+> failures; 154.57s). Delta +0 EXACT — as predicted: all five dispatches were flips-in-place (PP29
+> 39→39 + 13→13 · PP30 26→26/17→17/29→29 · PP31 99→99 + 51→51 · PP32 46→46 · PP33 96→96). Next
+> sweep due after ~5 more landings (⚠#34 in flight).
+> **⚠ PP34 (fixpass#34, 2026-12-15):** residue TAIL-B (part IV-E) — handler cluster — **13/14
+> faces FIXED, 1 STOP-REPORTED; FAMILY TALLY 94 faces fixed** (PP31 close 69 + PP32 3 + PP33 9 +
+> TAIL-B 13). IV-E fully dispositioned. New STOP verdict: boonOfFate roll-failed (~:62) — double
+> grounds: DEAD DEFENSE (rollExpression('2d4') is a hardcoded literal — parseExpression's regex
+> always matches; the null path is unreachable, PP31 precedent) + SEMANTICS (an internal dice
+> failure is a system fault, not a rules refusal — the refusalLog header's three categories; the
+> popup reports an outcome, not a denial of a valid press). Honest pin kept byte-identical
+> (test:139-148). Token adjudications (PP33 direction/field law enforced): 10 REUSES across 7
+> tokens — `no_recent_roll` (A1) · `no_attacker` (A2 — UPGRADED from the filing's mint proposal:
+> PP33 minted exactly this shape; the stormsThunderTargetGate byte-structural twin with the
+> record-exists gate preceding) · `no_recent_attack` (B1 — missing-record dominant per
+> findLastAttack's nulling; the reactionDamage:154 compound gate is the fleet's adjudicated shape
+> for this exact check; NOT no_attacker without a preceding record gate) · `already_used_this_round`
+> (B3) · `no_combat_context` (C1 — reactionDamage:806 twin) · `no_defender` (C4 in-file canon) ·
+> `out_of_range` (C6 — the known 2-arg resolveMapPositions defect noted in-comment) ·
+> `no_armed_target` (D1/D2 — the psionicStrike:233-251 composite twin; combat-context absence as a
+> cause of unarmability is fleet-adjudicated no_armed_target, NOT no_combat_context). 3 MINTS:
+> `no_shield_or_weapon_equipped` (B2) · `no_shield_equipped` (C2) — no fleet
+> equipment-prerequisite token existed (grep-proven; the damageReductionHandler twins don't log) ·
+> `self_is_target` (C5 — the filing's `self_attack` candidate OVERRULED on direction evidence:
+> IV-B's self_attack = ATTACKER direction; this gate = TARGET direction; PP33's direction-split
+> law forbids cross-direction reuse). Lane-idiom rulings: boonOfFate → in-file logFeatureRefusal
+> exemplar · interception → fleet refusalLog (PP32 seam) · reactionDebuff ×6 → the FRONT-DOOR
+> logFeatureRefusal seam (the file's uses-gate canon — NOT bardicRefuse, which is the CLA-071
+> bardic-lane canon; attacksVsAlly has no helper → PP31/PP32 law) · bardicInspiration → fleet
+> canon for D1/D2 + the bespoke uses-gate row stays BYTE-IDENTICAL (no reason field = the W13=A
+> gap; extending an existing row's shape is a compatibility question — the dispatch recommendation
+> adopted, documented in-handler). Pins ALL in place (RAW 208→208 delta 0; 85/85 flipped + the
+> 20-file family insurance 208/208 green); eslint 0 on 10 files; no-timers OK. Fences honored
+> (latch-pairing · self-exclusion · name-fallback · combatSummary-null suspect · giantAncestry ·
+> refusalLog · reactionSpellHandler). COLLECTED → FILED: observation 1 (executor re-read guards ×3
+> — spend-without-effect class) as its own ⚠ entry (trace-first) · observations 2+3 (wardingFlare
+> token-less refuse rows ×4 + the in-file `reaction_spent` vs fleet `already_used_this_round`
+> divergence — BOTH logged, idiom/registry sweep candidates) as a 📌 entry · observation 4
+> (damageReductionHandler equipment gates ×2 — same family, tokens just minted) → dispatched as
+> micro TAIL-C (fixpass⚠#35). Observations 5–6 already documented in-lane.
+> **⚠ PP35 (fixpass#35, 2026-12-15):** residue TAIL-C — damageReductionHandler equipment gates —
+> **2/2 FIXED, ZERO MINTS — FAMILY CLOSED vs the ENTIRE filed inventory. TALLY: 96 faces fixed**
+> (PP1 9 + PP2 3 + PP17 10 + PP18 5 + PP19 8 + PP25 2 + PP29 10 + IV-B 16 + IV-C 6 + PP32 3 +
+> PP33 9 + TAIL-B 13 + TAIL-C 2). Both faces Face-D on one shared press-lane trace (CharReactions →
+> damage_reduction router bucket — the protectiveField branch needs cost.resource==='psionicEnergy'
+> and neither production row carries one → handleDamageReduction → equipmentRefusal at the TOP of
+> handle(), before every spend → equipmentPopup → setPopupHtml:723-724; no auto-trigger lane,
+> grep-proven; production rows = 2024 Interception (requiresShieldOrWeapon) + 2024 Shield Master
+> "Intervene Shield" (requiresShield, ct '1 reaction')). Tokens: `no_shield_equipped` +
+> `no_shield_or_weapon_equipped` REUSED byte-exact from tail-B (popup copy + why identical); zero
+> mints. Lane-idiom ruling: the file has NO reusable refusal helper (triggerRefusal/gateFallingReaction
+> are token-less one-offs — routing through them would reproduce the 📌-filed wardingFlare
+> divergence) → fleet refusalLog import in the C2 front-door-seam shape (the log fires inside
+> equipmentRefusal before each unchanged popup return; B2's call-site shape infeasible — one call
+> site can't distinguish gates without duplicating the flag conditions, a third source of truth);
+> campaignName threaded as the 4th positional param (PP33 precedent); sole call site grep-proven.
+> Pins ALL in place (family RAW 74→74 delta 0; 6 files/107 green incl. the router-bucket insurance);
+> eslint 0; no-timers OK; MUTATION-PROVED per-face independence (removing the shield-face call fails
+> exactly the 3 shield pins; the OR-token pins stay green). COLLECTED (closure rule — not chased) →
+> FILED as the tail-D candidate entry: handleZeroOnSuccess inner !hasShield gate (~:478 —
+> practically unreachable future-row defense) · interveneShieldTriggerRefusal ×6 (zero_on_success
+> lane trigger refusals, honestly pinned :146-164) · handleRedirect ×2 + executeRedirect's silent
+> !targetName return (Face-C silent-gate class shape).
+> **⚠ PP36 (fixpass#36, 2026-12-15):** behavioral SUSPECT (interceptionHandler combatSummary-null
+> path) — **VERDICT (b) FIXED — the suspect was REAL: success-reported-but-no-op.** Trace: the
+> :65-68-era null branch (cite drifted; symbol-located) returned `baseDescription` — the SUCCESS
+> copy ("You interpose yourself between X and Y… Disadvantage…") — while applying NOTHING (no
+> upsertProtectionEffect/addExpiration/heal/round-latch spend/rows); the press lane rendered it
+> straight via setPopupHtml:723-725. REACHABILITY PROVEN — two live windows: (1) ADMIN CLEAR →
+> PRESS (deterministic): campaigns-admin.js:343-377 null-echoes only combatSummary (:372) + prompt
+> keys — NEVER lastAttack — so the synchronous in-memory mirror (findLastAttack via getRuntimeValue,
+> useRuntimeState.js:141-154) keeps the attack record while the fresh getCombatContext fetch reads
+> the wiped store → null; characters survive (roster files aren't change-data), the sheet stays
+> pressable. (2) Transport fault at press (transient): fetch rejections map to lenient null
+> (damageUtils:55-69's documented "dozens of consumers treat null as no-combat" contract). Fix =
+> the fleet pure-!cs twin idiom: logFeatureRefusal `no_combat_context` (REUSED; why byte-identical
+> to the reactionDebuffHandler:854 tail-B twin / reactionDamageHandler:806 PP19) + honest "No
+> combat context found. Cannot apply X." popup; envelope unchanged (returnValue lane green
+> unedited); baseDescription still used by the success path (no dead code). EMPIRICAL RED ×2
+> (pre-fix proof of the lying behavior + non-vacuous pins). Tests 20→21 (+1 gate describe) + the
+> honest success-shape pin flipped (description.test:227); sextet 60/60 green; eslint 0. Fences
+> honored (self-exclusion absent · name-fallback · PP32/PP34 faces byte-identical). Entry stamped
+> CONSUMED-FIXED inline. FOLLOW-ON → FILED (fleet class, owner-call candidate): the ADMIN-CLEAR
+> MIRROR ASYMMETRY — every mirror-reading lastAttack consumer sees stale attack evidence post-clear
+> (sibling gates fail honestly-but-stale, e.g. reactionDamage no_recent_attack passes over a
+> cleared board); the clear-lane lastAttack retire-echo direction touches the admin-clear contract
+> = owner call. REPORT-ONLY: the zero-character entry hole (App.jsx:498 skips the fallback board
+> bake on an empty roster — narrow secondary null-summary window; interception is now honest about
+> it).
+> **⚠ PP37 (fixpass#37, 2026-12-15):** executor re-read guards ×3 (reactionDebuffHandler) —
+> **ZERO-EDIT TRACE VERDICTS; octet insurance re-proved 67/67 green at current bytes.** G1
+> (:64-68) **UNREACHABLE — document-and-close**: tautological re-read (the :704 gate passed the
+> identical expression on the identical synchronous mirror snapshot; ZERO macrotasks between gate
+> read and executor read — the :701 await-resume and the executor's findLastAttack run in ONE
+> synchronous continuation). G2 (:89-93) **REACHABLE — deterministic, no race → 🔴-class FILED
+> with the owner-adjudication fork**: `!attackResult.totalDamage` contradicts the FENCED
+> isDamageLane gate's OR-semantics (:662); the producer handlePlainDamage.storeDamageLastAttack
+> (:533-553 — sole writer of plural damageTypes; its call site gates only rolls && damageType, no
+> damage>0 condition) stamps actualDamage:0 on immunity/resistance-floor/feature-reduction hits —
+> ROUTINE play; fired = baked BI + reaction + latch + appliedAttack marker + contradictory
+> ability_use row, under a FALSE "No recent damage event found" copy. G3 (:115-119) **REACHABLE
+> via an ms-narrow cross-client window → ⚠ FILED (frequency VERY LOW)**: one real loadMapData HTTP
+> round-trip (caused by the FENCED 2-arg arity defect's 404 path — every press with an active map
+> fetches) sits between the gate read (:483) and the executor re-read (:533→:115); a concurrent
+> other-client lastAttack SSE echo landing in-window flips the attackerName check; fired face =
+> stale-target protection te + false tail use-row, NO resource spend (no uses budget) + no round
+> latch. PP36 DIRECTION VERIFIED: a stale mirror makes re-reads SUCCEED (admin clear cannot fire
+> any guard — it makes gates pass over stale evidence; G1/G2/G3 are three more census rows for that
+> facet). NO fixes landed: G2/G3 both require semantic/product adjudication (the fork options are
+> documented in the filed entries). Negative adjustedTotal inverse face (same OR-semantics family)
+> folded into the G2 entry. G3 same-attacker stale-identity misapplication (no per-instance marker
+> on the lane) = separate report-only facet.
+> **⚠ PP39 (fixpass#39, 2026-12-15):** null-AC coerces-to-miss twins (fixpass#25 item) —
+> **SITE 1 ALREADY-FIXED + SITE 2 FIXED (worse than filed: AC-10 FABRICATION, not mere coercion).**
+> useCombatSuperiorityModal: the caller guard `lastAttackRoll?.targetAc != null` (:96, landed
+> 26539409f 2026-06-24 — PRE-DATES the 2026-12-13 discovery) bails before the helper ever sees a
+> null AC; the raw `>=` at :85 is unreachable-with-undefined (module-private, single guarded call
+> site — tri-stating it would add a dead branch, constitution); the discipline face is already
+> pinned (precision-attack.test:223-235 skip-rewrite zero-write census). useAttackDamageResolution
+> handlePrecisionAttackMiss (cited :211 → :229-230): current bytes were `popupHtml.targetAc || 10`
+> (landed 2026-06-29, pre-discovery) — an AC-less popup FABRICATED AC 10 and claimed a verdict
+> against it (die 8 → fabricated "still misses"; die 12 → fabricated "now hits!" + PIPELINE
+> RESUME — both fabrication directions now dead). Fix = the landed fixpass#25 definitive-false
+> discipline mirrored across FIVE faces (hitResolution.js:173 + its reactionBonusHandler:156-190/
+> :241-253 origin): compute `targetAC != null ? (newTotal >= targetAC) : null` (`|| 10` DELETED —
+> no-fallback; AC 10 is not a rules default for any creature) · popup `hit: newHit ?? popupHtml.hit`
+> (standing verdict preserved, never downgraded) · copy via the new `precisionVerdictCopy` helper —
+> null renders the exact landed honest token "The attack outcome could not be recomputed (AC
+> unknown)." (the lint complexity-16→≤15 extraction is the idiom's own shape) · `stash.ctx.hit`
+> guarded (protects the skip lane's `hit !== false` gate from reading null as resume-eligible) ·
+> return mirrors; the resume gate `if (newHit)` stays as-is (null is falsy — already null-exact,
+> matching the idiom's truthy-gate style). AC-known faces byte-identical (the committed criterion —
+> maneuvers 14/14, precision-attack 11/11, soul-blades 6/6 pass unmodified). NOT-class spot-checks
+> CLEAN ×4 (reactionDebuff:73 already the exact tri-state idiom · portent:51/:165 proper guards ·
+> shadowyDodge:23 / gloriousDefense:84 legitimate forced-miss copy — deliberately not fixed). Pins:
+> the mn014 honest coerce pin FLIPPED (not deleted) into a discriminating it.each ×2 (die-8 old
+> fabricated-miss + die-12 old fabricated-hit+resume — both now assert honest (AC-unknown) copy +
+> hit:false preserved + stashCtx.hit === false + resume never called + no runtime writes; both
+> branches fail pre-fix). 29 files/212 green (baseline 211); eslint 0. Item stamped CONSUMED inline.
+> FOLLOW-ONS: **FILED** — reactionBonusHandler:166/:243 `||`-on-numeric-AC (legal targetAc:0 falls
+> through; same family, landed fixpass#25 origin file). REPORT-ONLY (owner-packet candidates):
+> rolls/bonus `?? 0` dice fabrication (useAttackDamageResolution:220-221 — dice-not-AC family, now
+> visibly pinned) · useCombatSuperiorityModal:96 guard side-effect (the bail also requires
+> damageFormula — a known-AC Precision with missing damageFormula silently bails AFTER the executor
+> rolled+spent the die = die-economy class, pinned precision-attack.test:226) · wasCrit
+> undefined-write (cosmetic).
+> **⚠ PP38 (fixpass#38, 2026-12-15):** double-Escape lane stacking (fixpass#26 part 1) —
+> **VERDICT (a) FIXED — probe-CONFIRMED, component-side fix mirroring the AvatarModal precedent;
+> the hook untouched (part-2 owner gate intact).** Probe: the stack is real and reachable —
+> AiInstructionModal mounts beneath the planner editors' hook hosts (AiRefineButton →
+> useCtModalDismiss → useModalDismiss; AiDressButton standalone), the refine dialog's open state
+> is INTERNAL to AiRefineButton:39 (no host array can include it → the window rescue at
+> useModalDismiss:70-80 stays live beneath the AI shell), and the textareas are
+> `disabled={busy}` → focus sheds to BODY mid-request. Measured pre-fix: ONE
+> body-targeted Escape → AI onClose ×1 AND host onCancel ×1 (stray-closed the editor beneath;
+> discarded an in-flight refine+draft when busy). The existing stacked-escape test did NOT cover
+> the face (its hostKeyDown stand-in was a React SUBTREE lane — unreachable by a body-targeted
+> Escape; the real rescue is window-level). Fix: the document lane `stopPropagation()`s on Escape
+> AT DOCUMENT (before the busy gate) — topmost dialog owns Escape for its whole mounted life;
+> busy keeps the lane inert but OWNED (the host must not answer Escape for a non-dismissible
+> dialog). AvatarModal's event-presence guard didn't transfer verbatim (two different components'
+> callbacks vs one handler) — the component asserts its own already-declared stacked-precedence
+> law instead. Blast radius audited (document-level stopPropagation blocks only window-level
+> lanes: useHeldKeys movement/keyup unaffected; HelpDrawer/useWizardEscape/context menus are
+> surfaces beneath/outside an aria-modal dialog = correct precedence). Tests: stacked-escape 4→6
+> (+2 live-ancestor pins; probe red→green, mutation-proved by construction); mounter/sibling sweep
+> 9 files/71 green; eslint 0. OWNER-PACKET STRENGTHENING: part (2) CONFIRMED + strengthened (the
+> hook rescue cannot know about ANY co-mounted lane — probe-proved in a cross-modal stray-close
+> shape; the durable same-modal fix remains the hook-side event-passing ruling; the stacked-
+> consumer workaround law: "a stacked dialog with its own document Escape lane must stop-at-
+> document" — AiInstructionModal is the first pinned instance) · adjacent host-input face
+> (Escape aimed at a host input while the dialog is open still reaches the host subtree lane —
+> contrived; autoFocus keeps focus in the dialog; packet-only) · CLASS-SCAN CORRECTION
+> (fixpass#26's "AvatarModal was the ONLY document-lane consumer" scan missed AiInstructionModal
+> as the second member — a STACKED consumer). Item stamped CONSUMED inline.
+> **⚠ PP1 (fixpass#1, 2026-12-15):** backlog :40 unlogged-refusal family ×6 — **FIXED (all six
+> reproduced; 9 refusal faces)**: celestialRevelation level+uses gates (gates now shared
+> celestialRevelationGates()), naturesVeil uses, largeForm LR-latch (level-5 gate :11-22 NOT named
+> by the item — untouched, reported), healing handleUsesHealing (drifted :854-861), combatStance ×3
+> faces (:281 CD precedent untouched), zealous usedUpPopup both legs. Idiom: logFeatureRefusal
+> fire-and-forget BEFORE every decrement (popup copy byte-identical, zero control-flow change);
+> reason tokens: no_uses_remaining (fleet-exact) · insufficient_level · long_rest_latched ·
+> no_rage_uses · not_raging (fleet-exact, branchesOfTheTree) · no_uses_remaining_no_rage_points
+> (compound, illusorySelf precedent). 13 files; 7 test files flipped IN PLACE (no adds/deletes,
+> counts unchanged); scoped 7 files/107 tests + ripple 85 files/1044 tests green; eslint 0 on all.
+> FOLLOW-ONS (reported, untouched): more popup-only faces exist — buffHandler:152-162 Draconic
+> Flight requiredLevel gate (pinned buffHandler.draconic-flight.test.js:220) ·
+> twinklingConstellationHandler:54-64 level gate (in-file divergence :68-72 logs) ·
+> largeFormHandler:11-22 level-5 gate · zealousPresenceHandler:55-57 already-active ·
+> healingHandler gateHitDiceCost/gateBloodied/selfHealingHpRefusal :535-607 (honestly pinned
+> refusalLog:null) — family residue; a follow-on ⚠ Cat-1 dispatch decision, not this item's scope.
+> NaN-GATE drift note for the :872 dispatch: zealous currentRage read ~:48-52, combatStance
+> consumeRagePointResource read ~:300-304 (post-#1 log insertions) — anchor on symbols.
+> **⚠ PP2 (fixpass#2, 2026-12-15):** backlog :41 unlogged-refusal companions ×3 — **FIXED (all
+> three reproduced)**: buffHandler handleBonusActionDash Adrenaline Rush (was ~:687) +
+> confirmPsychicWhispers Psionic Energy (was ~:972) + buffAllyHandler:13-24 tracked-uses. Idiom:
+> one fire-and-forget logFeatureRefusal BEFORE the unchanged popup (zero control-flow/payment
+> change, copy byte-identical). Tokens: no_uses_remaining ×2 (recharge copy mirrors each popup) +
+> no_psionic_energy (fleet-exact, guardedMindHandler:79 — shared pool not per-feature counter).
+> Pins flipped in place: basic-effects:145 + psychic-whispers:209 not-called → exactly-one-call +
+> full row census; buffAllyHandler.test.js had NO pin → census added on the existing it.each (3
+> cases). 5 files; 37/37 scoped + 59/59 buffHandler sibling ripple green; eslint 0. saveAttackHandler
+> untouched per the item's cross-reference-only note. FOLLOW-ONS (reported, untouched): more
+> exhaustion popups with no refusal row — autoRerollHandler.js:409 handlePsionicEnergyDie gate (file
+> has 4 logFeatureRefusal calls, none covering this branch) · psionicStrikeHandler.js:146
+> gatePsionicStrikeUse · psychicTeleportationHandler.js:22 · protectiveFieldHandler.js:30 — family
+> residue alongside the PP1 follow-on list; one follow-on ⚠ Cat-1 dispatch decision pending.
+> **⚠ PP3 (fixpass#3, 2026-12-15):** backlog .bonus-misread CLASS candidates — TRIAGE COMPLETE
+> (the filing's CAVEAT vindicated: most candidates were correct reads). FIXED ×2: dominateHandler.js
+> :83/:142 — saveResult is an AWAITED lane result (modal dispatch or createAutoResolvedSave detail,
+> both carry saveBonus, NEVER bare bonus) so `?? 0` always rendered "+ 0" → now
+> `saveResult.saveBonus ?? saveResult.bonus ?? 0` mirroring the landed fixpass#2 idiom. Verified
+> CORRECT-AS-IS ×7 with producer evidence (savePrompt.js:382 + handleNpcSaveDamage.js
+> :212/:316/:420/:484/:555/:578 + useLoggedDiceRollSaves.js:366 — producers are rollSaveForCreature
+> /local bonus-keyed builders; savePrompt re-keys bonus→saveBonus producer-side, pinned by
+> savePrompt.auto-resolved-save.test.js). handlePlainDamage:272 ALREADY-FIXED (fixpass#2,
+> 1d6b4679d); applyDamage:1320/:1345 tolerant confirmed. deathStrikeSaveBonus 🗑 half CONSUMED
+> (PP45/#158 + PP177/#289). Mask retired: dominateHandler.beast/person/monster fixtures flipped to
+> LIVE producer shape (saveBonus:5/2), pins → real numbers; bare-{success:true} ??0-default leg KEPT;
+> 30/30 green + eslint 0, zero deletes. FOLLOW-ONS (reported): aoeService.js:83 verified CORRECT;
+> different-class observation — useLoggedDiceRollSaves.js:335-366 bane/bless/attacker folds adjust
+> total but not bonus (dispatched saveBonus = base, never undefined) — file at its own turn.
+> **⚠ PP4 (fixpass#4, 2026-12-15):** backlog seededCampaign PUT shape (fixpass#52 discovery) —
+> **FIXED (verdict (a): reachable, body-side)**. Trace: buildOutdoorMapData stamps hexCols on every
+> outdoor create (hexColsForSquare square law; starter gridSize 12 → 10); STARTER_PRESET.seed issues
+> the hex whole-doc PUT on EVERY starter create (unconditional — it is the only lane landing rivers +
+> the settlement-hex party marker); ERASURE_GUARD_FIELDS.outdoor includes hexCols → stored-doc hit →
+> 400 → saveMapData throws → starter seeding dies half-way (and regenerateAdventure can't run after).
+> Root cause: d271f4cd3 (2026-12-08) added hexCols to the guard set AND touched the starter lane but
+> never added it to the PUT body; the erasure-guard fixture stored no hexCols so the guard test never
+> fired. Body wrong, guard right (whole-doc REPLACE would flatten a stored column count otherwise).
+> FIX: seededCampaign.js +6 lines — PUT body now carries hexCols: hexColsForSquare(hexGridSize) (same
+> shared function the server uses; terrain-bounds guard passes post-fix). Tests 4→5: fixture mirrors
+> real buildOutdoorMapData stamps (old body would now fail the pre-existing guard test), NEW
+> guard-names-hexCols regression pin, exact body-shape pin (hexCols literally 10). 40/40 scoped
+> green, eslint 0, zero campaign ops. FOLLOW-ON (reported, owner options → ruling package): miPerHex
+> flattening, same body/guard family different class — create stamps miPerHex:6, PUT omits it, it is
+> NOT in the guard set → PUT 200s but REPLACE flattens the stored scale stamp (legend reads miPerHex);
+> options: add to body and/or to ERASURE_GUARD_FIELDS.outdoor. Census: every other saveMapData call
+> site is a whole-doc echo carrying hexCols — the seed lane was the only hand-built outdoor body.
+> **⚠ PP5 (fixpass#5, 2026-12-15):** backlog tempHpBuffHandler wiring gap (fixpass#60) — **FIXED
+> (verdict (a): field read aligned to disk shape)** + BLOCKING follow-on. Census: type:"temp_hp_buff"
+> = exactly 6 rows repo-wide; EVERY row reaching the bare fallback is 5e carrying `buffExpression`
+> (Dark One's Blessing classes.json:12412 + Inspiring Leader feats.json:306); every
+> `tempHpExpression` row is consumed by a dedicated special-route gate BEFORE the fallback (2024
+> Bolstering Treats/Performance, Vitality of the Tree, Mantle of Inspiration + dedicated-type rows
+> heroism/power_word/celestial_resilience/create_thrall) — zero within-lane divergence. Fix: bare
+> fallback reads `auto.buffExpression` (no dual-read ??-chain — no-fallback); git log -S proof: the
+> 5e row carried buffExpression since origin and the handler never read it (lane was built around
+> the 2024 rows). Tests 11→13 (dead-end describe flipped + NEW no-dual-read doctrine pin + NEW
+> exact-disk-expression wiring pin); 124/124 across 6 files; eslint 0; fixpass#7 exemplar lane +
+> sibling lanes untouched (diff-verified). darkOnesBlessingService comment flipped minimally.
+> FOLLOW-ONS → ruling package: (1) **BLOCKING expression-vocabulary gap** — evaluateAutoExpression/
+> buildDiceTokenPairs knows "CHA modifier" (space) not "cha_modifier" (underscore) → 5e DOB/IL clicks
+> now reach the "Could not calculate" guard (better diagnostic, still no buff end-to-end); options:
+> add underscore tokens (code) vs migrate the 2 5e rows to house vocabulary (data — Data Authority;
+> 2024 vocab is the house norm, the 5e rows are the outliers). (2) 5e Inspiring Leader lacks the
+> multiTargetAlly marker its 2024 successor has (would self-buff the clicker only) — data/code
+> question. (3) inert trigger bytes "reduce_creature_to_0_hp" re-confirmed zero readers — cosmetic
+> data debt.
+> **⚠ PP6 (fixpass#6, 2026-12-15):** backlog ArcaneWardRestoreModal dead-UI lane (fixpass#55) —
+> **FALSE-POSITIVE CLOSED, ZERO EDITS (verdict (c): NEVER-BROKEN)**. The level radios' selection is
+> owned by the wrapping `<label>` onClick at :54 (`availableSlots[lvl] > 0 && setSelectedLevel(lvl)`
+> — clicks bubble from the radio/spans); the no-op `onChange={() => {}}` at :60 is the standard
+> controlled-input device. The Preview block is reachable AND pinned: the co-located
+> ArcaneWardRestoreModal.test.jsx pins the exact claimed-dead flow in strongest form (level-select
+> + exhausted-level blocking :105; it.each restore-flow :132 with exact setRuntimeBatch + onConfirm
+> payloads) — 12/12 green. Git history: the file was BORN WIRED (fd32ff57a 2026-06-21 "Arcane Ward";
+> 15eb96d46 only removed overlay-click dismissal). Import surface: react + useRuntimeState + CSS
+> only — no arcaneWardHandler imports (consistent with the PP8/#122 decoupling). Sibling idiom
+> census: FiendishLegacy/PrimalCompanionSummon/WildCompanion/SaveAttackHeal use input-level onChange
+> — both idioms valid, no single canonical. FOLLOW-ON (reported, no action): a11y polish note —
+> keyboard arrow-key radio navigation fires change (not always click) so controlled state may not
+> update; Space works; zero functional impact on the mouse flow. LogConditionEntry stray-0 note
+> stands (theoretical, owner-conditional).
+> **⚠ PP7 (fixpass#7, 2026-12-15):** backlog map-lane players-shape hardening (fixpass#49) —
+> **BOTH PARTS LANDED (fix #6 this phase)**. PART 1 FIXED: create-via-PUT `{players: null}` gap
+> reproduced then closed — `createPlayersShapeError` exported pure helper + `refuseCreatePlayersShape`
+> wrapper, one call site after the erasure guard (its create-leg twin); plain-English 400 naming the
+> field; key-ABSENT passes (outdoor necessity); existing leg/erasure guard/normalizePlayerIds
+> untouched. Complexity-ceiling fold `refusePutBoundsError` (terrain+walls bounds refusals folded per
+> the file's own fold law — ZERO behavior change, 480 maps-route tests byte-identity proof). NEW
+> route-harness pin file maps.create-players-shape.test.js 0→9 (400+zero-writes+audit-row; container
+> refusals; valid-array 200; players-absent open contract; leg separation ×2; helper units). PART 2:
+> 10/10 sites DEAD-LEGACY, ALL REMOVED (~12 removals: Players.jsx:231 · Map.jsx:492/:498 ·
+> TokenStatusLayer:42 · Map3D:13/:96 · map3dScene:839 · map3dCensus:41 · usePlacedItems:129 ·
+> useMapDrops:57 · useMapLoader:325 (drifted) · PlayerContextMenu:170 — the `|| selectedPlayer`
+> snapshot arm KEPT deliberately, different class), on a six-leg census chain: E1 writers stamp
+> arrays (POST ??[] + erasure-guard players arm + fresh-map []) · E2 disk census 20/20 indoor arrays,
+> 12/12 outdoor key-absent, ZERO nulls · E3 outdoor docs never reach any site (Map.jsx early-return)
+> · E4 SSE boundary coercion (mergedField ??[] + mergeUnflushedPlayers) · E5 live lanes already
+> bare-consume (usePlayerDragging) · E6 part-1 strengthening. 6 pins flipped (strongest form —
+> toThrow arms prevent fallback re-add), ZERO deleted. 172 files/1550 tests green + eslint 0 +
+> no-timers-guard OK. FOLLOW-ONS (reported): existing-leg null residual (players-less stored doc +
+> hand-crafted null PUT still writes null — pinned contract at players-entry-shape-guard:164-178;
+> full closure needs an owner ruling) · players-key-absent create lane stays pinned open (outdoor
+> necessity) — client face is now the loud rejected-load lane · out-of-list fallbacks untouched
+> (map3dCensus:30-31, Map3D:37/95/97, useMapLoader:310, mergeUnflushedPlayers guards) ·
+> refusePutBoundsError fold reviewer-worthy in the diff.
+> **⚠ PP8 (fixpass#8, 2026-12-15):** backlog EA player save-result listener integrity ×3 (fixpass#35
+> liveness-confirmed; GROUPING DECISION recorded at dispatch: ONE subagent — single entry, same
+> file/region/test-file; per-leg STOP branches; none triggered) — **ALL THREE LEGS FIXED**. (a)
+> double-roll divergence: resolve-time re-roll REMOVED; log row derives from the event echo
+> (rolls:[rawDamage] / total / modifier:0 — exact for the frozen single-die formulas); fleet census =
+> greaseArea:200-201 / sleetStorm:145-146 / webAreaSave:41-42 / reactionSaveHeal:126-128 echo-
+> consistency canon. (b) fabricated-zero: `?? 0` REMOVED (no new chain); damage-branch-scoped guard →
+> LOUD REFUSAL (named console.error + exact 'elemental_attunement_refused' row + neutral 'refused'
+> result row + prompt drain — the file's own duration-abort + save-dismissed disciplines); Cold
+> effect lane queues no rawDamage BY DESIGN — untouched, proven by unchanged pins. (c) null-
+> combatSummary silent drop: pre-branch early return → same loud-refusal shape; both lanes refuse
+> instead of stranding the prompt. Tests: player-save 19→20 (FLAG bullets → FIXED notes; NEW
+> rollExpression-exactly-once guard; (c) strengthened to 2-arm it.each pinning pre-branch
+> uniformity); summary 7→7 (honest [5]=8 → [8]=8 pin flipped — the file's own comment
+> pre-adjudicated the shape). 4 files/50 tests + EA ripple 6 files/29 green; eslint 0. FOLLOW-ONS
+> (reported): NPC-lane ??0 guards are atomic-roll construction + unreachable for frozen ELEMENT_DATA
+> constants (not a defect); fleet computeInitialSaveDamage :406-407 ??-chain falls back to the
+> queue's REAL rolled value (different class — reachable via the pending registry); excluded adjacent
+> items untouched (Cat-3 player-push gap → ruling package; zero-target stranding → separate item).
+> **⚠ PP9 (fixpass#9, 2026-12-15):** backlog injection-audit wave FACE (1) — ClairvoyantCombatantModal
+> twin — **FIXED**. Sink (old :289, dangerouslySetInnerHTML on the targetName/saveType-interpolated
+> description) → plain JSX text with the info-screen anchor + never-return comments (fixpass#31
+> mirror shape). Precondition verified: all three result branches are pure template strings, zero
+> intentional markup; NO test lane pinned injected-HTML behavior (nothing to migrate). Pins ADDED,
+> mutation-proved (restoring the sink fails all three): result lane 3→5 (escaped-render it.each over
+> BOTH arms — <b>/<i> failed, <img src=x> succeeded — literal copy + innerHTML &lt; + zero-element
+> census) + dismissed lane 3→4. 9/9 scoped + 7 files/60 ripple green; eslint 0. FAMILY STATUS: face
+> (2) TacticalMasterModal sanitizeHtml dispatch NEXT; face (3) ~40-sink investigation wave queued.
+> **⚠ PP10 (fixpass#10, 2026-12-15):** backlog injection-audit wave FACE (2) — TacticalMasterModal
+> .jsx:80 — **FIXED**. The intentional-markup template (`Choose a mastery property against
+> <b>${targetName}</b>:`) fed dangerouslySetInnerHTML with GM-authored targetName interpolated raw
+> (the ONLY GM-authored field at this sink; attackName/featureTitle/refusalText/mastery labels are
+> plain JSX). Fix: the DivineInterventionModal:3/:69 idiom — whole dynamic string wrapped in
+> sanitizeHtml(); the intentional <b> is allowlisted (sanitize.js:19) and survives; hostile tags
+> strip with content (sanitize.test.js:91 idiom). MUTATION-PROVED (restoring the unsanitized
+> interpolation → both census arms fail, 2 failed|16 passed). Tests 15→18 (2-arm hostile-name census
+> + wrapper-keep contract test discriminating the rejected whole-body-plain-escape mutation); no pin
+> migration needed (no injected-HTML pin existed in this file). 18/18 scoped + eslint 0. EVIDENCE
+> CORRECTION (recorded): MassHealModal:94 does NOT import sanitizeHtml at current bytes — its
+> interpolations are numeric-only; the true landed precedents are DivineIntervention +
+> InlineChoiceModals. FAMILY: face (3) ~40-sink investigation wave dispatched next.
+> **⚠ PP11 (fixpass#11, 2026-12-15):** backlog injection-audit wave FACE (3) — INVESTIGATION
+> DELIVERED, ZERO EDITS (census dispatch). Full per-sink triage persisted:
+> **.opencode/plans/injection-wave-triage.md (AUTHORITATIVE for waves A–E)**. Census: 95 production
+> dangerouslySetInnerHTML sites tree-wide → 3 landed + 49 already-sanitized/markdown + 40 test-local/
+> comment → **44 active modals-folder sites / 40 files: 14 SANITIZE · 27 PLAIN-ESCAPE · 3
+> NO-ACTION-SAFE**. Strongest face: #1 IllusoryRealityModal (player-typed object name in
+> sanitize-shape markup). Corrections confirmed: MassHealModal:94 NO-ACTION-SAFE; true precedents
+> DivineIntervention:69 + InlineChoiceModals:187. WAVE PLAN (risk order): **A** SANITIZE GM-authored
+> (10 sites/9 files; sanitizeHtml wrap; WarMagicSpell pin migration comment-only) → **B** SANITIZE
+> data-derived (4 sites + #43 co-fix decision; comment-only pin churn; EA stub files mirror new
+> shape) → **C** PLAIN-ESCAPE GM-authored (9 sites; additive escaped-render pins — none pin injected
+> HTML) → **D** PLAIN-ESCAPE data-derived (18 sites; FOUR fixture-echo behavioral pins MIGRATE-not-
+> delete: FiendishLegacy:276-291 · MultiResistance:147-161 · PrimalCompanionBonusAction:14/:142 ·
+> WeaponKindMastery:109-129 + comment-only updates; split candidate D1/D2 at dispatch) → **E**
+> documentation/adjudication (#42 verdict recorded here; **#44 ChoiceListModal dead component →
+> OWNER ADJUDICATION delete-vs-keep+wrap, #139-shape test-LIVE → ruling packet**; #43 folds into B).
+> 4 inconclusive traces flagged for at-dispatch adjudication: #10/#14 supplier census sampled
+> (re-grep description=|note= as net) · #20 executeManeuver ~10 branches sampled (run maneuver
+> suites as net) · #41 BonusActionChoice grant registry data-extensible (P now; sanitize-wrap =
+> defensive alternative — owner preference question) · #28 WarBond refusal legs interpolate inventory
+> weapon names (P; awareness). NEW owner adjudications pending: #44 ChoiceListModal (+ #41
+> registry-proof preference) → 22 total.
 
-- ⚠ (fixpass#8 discovery, 2026-12-13, Cat-1 class — unlogged-refusal family, literal-copy sweep "has been used and cannot be used again") SIX new instances: (1) class-sorcerer/celestialRevelationHandler.js:44-54 uses-exhausted refusal unlogged (success logs :173) + level-prerequisite gate :28-36 unlogged (W13=A prerequisite clause); (2) class-ranger/naturesVeilHandler.js:19-29; (3) class-other/largeFormHandler.js:46-58 long-rest-latch refusal; (4) healing/healingHandler.js:742-744 handleUsesHealing refusal — sibling gate :463 IS logged (in-file divergence); (5) combat/combatStanceHandler.js stanceRefusal() :226-239 pure popup builder — three unlogged faces :260 (uses/LR latch), :300 (rage pool), :251 (Wild Heart requires Rage), contrast :281-282 (CD charges) logged; (6) class-barbarian/zealousPresenceHandler.js:31/:39/:43 usedUpPopup both legs. Fix shape = landed fixpass#7/#8 idiom (logFeatureRefusal; flip not-called pins). Cleared neighbors (already log): initiativeHandler:185, buffHandler:285/:295, combatStanceHandler:281, healingHandler:463. Other refusal wordings may hide more — full sweep out of scope.
-- ⚠ (fixpass#7 discovery, 2026-12-13, Cat-1 class — unlogged-refusal family companions of the fixed buffHandler gateBuffUses lane) three more player-facing economy-exhausted refusals with NO log row: (1) buffHandler.js handleBonusActionDash (~:690) Adrenaline Rush "has no uses remaining…" popup — pinned not-called at buffHandler.basic-effects.test.js:145; (2) buffHandler.js confirmPsychicWhispers "No Psionic Energy remaining" refusal — pinned not-called at buffHandler.psychic-whispers.test.js:209; (3) buffAllyHandler.js:13-24 tracked-uses exhaustion refusal popup, no row. Fix shape = the landed fixpass#7 idiom (logFeatureRefusal, reason token, fire-and-forget; flip the not-called pins). NOTE: saveAttackHandler.js:205/:209 is the SAME class but ALREADY queued as the run2#3404 ⚠ item below — do not double-dispatch; cross-reference only.
+- ⚠ **CONSUMED — FIXED (fixpass⚠#33, 2026-12-15 — ⚠ PP33: 9/9 faces FIXED; signature threading ×4 call sites; `not_target_of_last_attack` REUSED on direction evidence (the prompt's `not_your_attack` overruled — fleet direction-split); `no_attacker` MINTED; Cloud's Jaunt via ancestryNoUsesPopup hybrid NaN-neutral shape; 96→96 pins in place; family insurance green)** (fixpass⚠#31 collection, 2026-12-15, Cat-1 class — unlogged-refusal RESIDUE BATCH part-IV-D candidate; the family is CLOSED at 69 faces per PP31 but these NINE same-class faces surfaced during the IV-C traces): (A) giantAncestryUtils.js `stonesEnduranceDamageGate` ×3 (:177-189: no-attackEvent / wrong-target / no-damage) — popup-only trigger gates, the same divergence class as the fixed attackerRollGate; the signature carries NO campaignName (logging never wired — the fix must thread the param; all six giantAncestry call sites already thread campaignName per the face-3 trace); in-file sibling `stonesEnduranceRoundRefusal` logs; honest popup-only pins giantAncestry-stonesEndurance.test.js:153/:174. (B) giantAncestryUtils.js `stormsThunderTargetGate` ×4 (:292-307: no-attackEvent / wrong-target / no-damage / no-attackerName) — same class; no campaignName in signature; sibling `stormsThunderRangeRefusal` logs; honest zero-log pins giantAncestry-stormsThunder.test.js:195 (it.each ×4) + :297. (C) Cloud's Jaunt zero-uses faces ×2 (giantAncestryTraits.js:17-27 + giantAncestryDispatch.js:18-28) — inline-built popup-only zero-uses refusals bypassing `ancestryNoUsesPopup`; every other ancestor routes this gate through the logging helper (W13=G12c). Rulebook: PP17/PP18/PP19/PP25/PP29/PP30/PP31 stamps; the token registry is current at PP31; signature-threading surgery requires per-call-site verification + the giantAncestry family insurance re-run.
+- ⚠ **CONSUMED — TAIL-B DISPOSITIONED (fixpass⚠#34, 2026-12-15 — ⚠ PP34: 13/14 FIXED + 1 STOP (boonOfFate roll-failed — dead defense + system-fault semantics, honest pin kept); family tally 94 faces; `self_is_target` minted on direction overrule; bardicInspiration fleet-canon ruling documented)** (fixpass⚠#32 collection, 2026-12-15, Cat-1 class — unlogged-refusal residue batch part-IV-E candidate; the family is closed vs its FILED inventories at 72 faces (PP31 69 + PP32 3); these FOURTEEN same-class faces surfaced during the #32 traces, honestly pinned): (A) boonOfFateHandler.js ×3 — no-lastAttack ("No recent D20 test found" ~:47) / no-attacker (~:52) / roll-failed (~:62); same press lane + same in-file divergence as the consumed out-of-range face; token candidates: `no_recent_roll` (PP32 mint — roll-generic d20-test semantics) + mints for the other two (document). (B) interceptionHandler.js ×3 LOGGING faces — no-attackerName gate :25-35 (attack-specific; the `no_recent_attack` twin exists) / shield-weapon gate :37-38 / round-latch :51-53 (`already_used_this_round` fleet token, PP19). (C) reactionDebuffHandler.js ×6 — handle()'s no-combat-context gate (~:787-789; the `no_combat_context` fleet token, PP19) + requiresShield gate (~:773-775); attacksVsAllyPreambleRefusal :446-454 (no-recent-attack / no-defender / self-attack — token candidates: `no_recent_attack` · `no_defender` (already canon in this file via gateBardicReaction:637) · `self_attack` (IV-B mint)); its range gate :472-474 (`out_of_range`). Honest pins kept at earlyExits exit-1/exit-3 + attacksVsAlly.test.js:342. (D) bardicInspirationHandler.js ×2 (class-bard) — :73-83 "requires a target" + :91-101 "No valid targets" popup-only while the uses-gate :49-56 logs a BESPOKE row (no reason token, `<feature>:`-prefixed description) — in-file divergence with an idiom choice to adjudicate at dispatch (PP31 precedent applies only to OWNER-EXCLUDED bespoke idioms; this one is not owner-excluded — adjudicate lane-canon vs fleet-canon and document). Rulebook: PP17–PP32 stamps; token registry current at PP32. STRICT closure rule: newly-discovered faces are COLLECTED, never chased.
+- ⚠ **CONSUMED — FIXED (fixpass⚠#36, 2026-12-15 — ⚠ PP36: verdict (b) — the suspect was REAL (success copy over a null summary, nothing applied); two live reachability windows proven (admin clear never null-echoes lastAttack + transport-fault lenient null); fixed via the fleet pure-!cs twin (no_combat_context reused, why byte-identical); empirical red ×2; tests 20→21 + honest pin flipped; sextet 60/60 green)** (fixpass⚠#32 collection, 2026-12-15 — BEHAVIORAL SUSPECT, separate adjudication class from the logging family): interceptionHandler.js combatSummary-null path (~:44-46) — returns the baseDescription SUCCESS-shape popup WITHOUT applying anything; not merely a logging gap (W13=A) — the face appears to report success over a null combat summary. Trace-first: establish actual behavior + reachability; category adjudication AT DISPATCH (possible 🔴-class success-reported-but-no-op). Do NOT conflate with the part-IV-E logging faces in the same file.
+- ⚠ (fixpass⚠#34 collection, 2026-12-15, behavioral candidate — spend-without-effect class, NOT a clean W13=A logging face): reactionDebuffHandler.js executor re-read guards ×3 (:66-67 / :91-92 / :117-118 — "No recent attack roll/damage event found" popups). Practically unreachable (defense-in-depth re-reads AFTER the upstream no_recent_roll gate) AND returned wrapped in `applied()` with `preSpent` — if they ever fire, the spend is already baked (a logging row would need a spend-refund adjudication). Trace-first for reachability; category adjudication AT DISPATCH.
+- 📌 (fixpass⚠#34 collection, 2026-12-15 — idiom/token-registry divergences, both LOGGED so NOT W13=A gaps): reactionDebuffHandler wardingFlare `refuse()` rows carry NO reason token (:555-565 — its four refusals log token-less; same class as bardicInspiration's bespoke uses-gate, which stays byte-identical per PP34) + the in-file `reaction_spent` vs fleet `already_used_this_round` round-latch token divergence (gateBardicReaction + branchesOfTheTree lanes vs reactionDamage/parry — both logged). Token-registry normalization sweep candidate — a future idiom sweep or owner ruling.
+- ⚠ (fixpass⚠#35 collection, 2026-12-15, Cat-1 class candidate — unlogged-refusal residue batch TAIL-D candidate; the family is CLOSED vs its filed inventories at 96 faces per PP35; these ~9 same-class faces surfaced during the tail-C trace, ALL honestly pinned): (A) damageReductionHandler.js `handleZeroOnSuccess` inner `!hasShield` gate (~:478) — popup-only shield refusal, copy byte-identical to the fixed equipmentRefusal face 1; practically production-unreachable TODAY (the outer equipmentRefusal gate fires first for the dataset's only zero_on_success row, which carries requiresShield:true; reachable only if a future zero_on_success row omits the flag) — pinned zero-on-success.test.js:134-143. (B) `interveneShieldTriggerRefusal` ×6 (~:451-471) — popup-only trigger refusals on the zero_on_success lane (no-lastAttack / not-save / not-target / not-DEX / save-failed / no-damage) — pinned zero-on-success.test.js:146-164. (C) `handleRedirect` ×2 — focus-points-insufficient + no-creature popup refusals, no rows; plus `executeRedirect`'s silent `!targetName` return (the Face-C silent-gate class — PP18 STOP-family shape if ever dispatched). Token registry current at PP34 (`no_shield_equipped`/`no_shield_or_weapon_equipped` exist for A). Rulebook PP17–PP35; per-face adjudication + the strict closure rule apply; A's future-row-defense reachability adjudication is part of the dispatch.
+- ⚠ (fixpass⚠#36 collection, 2026-12-15, fleet-class defect candidate — ADMIN-CLEAR MIRROR ASYMMETRY, owner-call candidate): server/routes/campaigns-admin.js:343-377 — the clear lane null-echoes `combatSummary` (:372) + prompt keys (:331-340) but NEVER `lastAttack`: the client synchronous in-memory mirror (findLastAttack via getRuntimeValue, useRuntimeState.js:141-154) keeps a STALE attack record after an admin clear while the fresh getCombatContext fetch reads the wiped store. Every mirror-reading lastAttack consumer sees stale evidence post-clear (sibling refusal gates fail honestly-but-stale — e.g. reactionDamageHandler's no_recent_attack passes over a cleared board). Fix direction (a clear-lane lastAttack retire-echo) touches the admin-clear contract = owner-call candidate; trace-first + the per-consumer impact census at dispatch. Origin: PP36 follow-on 1 (interceptionHandler is now honest about the window).
+- 🔴 (fixpass⚠#37 trace discovery, 2026-12-15 — G2: reactionDebuffHandler damage-debuff executor guard `!attackResult.totalDamage` (:91-92-era; Cutting Words damage lane) CONTRADICTS the upstream isDamageLane gate's OR-semantics (:662 `damageTypes?.length || totalDamage > 0`) — deterministic spend-without-effect + false refusal copy, ROUTINE-play reachable: handlePlainDamage.storeDamageLastAttack (:533-553 — sole writer of plural damageTypes; its call site gates only `rolls && damageType`, NO damage>0 condition) stamps `damageTypes:[X]` + `actualDamage:0` on immunity (applyDamage:83-84) / resistance-floor (:87/:94) / feature-reduction (Math.max(0,…) :445 — Heavy Armor Master / ward) hits → a bard with that monster armed presses Cutting Words → the gate PASSES (OR-semantics) → the executor fires on `!0` → baked BI spend + reaction + latch + `_appliedAttack` marker + a contradictory ability_use row (:873-880), all under the FALSE "No recent damage event found" copy. ADJACENT INVERSE FACE (same OR-semantics family): negative adjustedTotal (1d4 rolled 1, mod −1 → −3) PASSES the guard → reducedDamage 0 + negative healAmount (no heal) + spend consumed + "Original damage: −3" popup. Full trace: ⚠ PP37. FIX REQUIRES OWNER ADJUDICATION — fork: (i) gate-side lane selection (isDamageLane requires actual damage → 0-damage records route to the attack-roll lane where the guard is tautological) vs (ii) guard-side pass-through (drop `!totalDamage` → "Original damage: 0 / Reduced: 0" no-op, BI spent as the player chose) vs (iii) guard-side spend-refund on fire. Fold the 📌 run2#3408 coverage gap ("reachable only via a damageTypes-non-empty / totalDamage-0 event … PINNED NOWHERE in the octet") into whichever ruling lands — a defaultPath pass-pin on the immunity-0 → Cutting Words face is the natural insurance. G1 (:66-67) adjudicated UNREACHABLE (tautological re-read — zero macrotasks gate→executor): document-and-close, no action.
+- ⚠ (fixpass⚠#37 trace discovery, 2026-12-15 — G3: reactionDebuffHandler handleDisadvantageDebuff executor guard (:117-118-era; attacksVsAlly "Shield Interposition" lane, the only data consumer of disadvantage_on_attacks_vs_ally) — reachable via an ms-narrow CROSS-CLIENT window, practical frequency VERY LOW): one real loadMapData HTTP round-trip sits between the gate read (:483) and the executor re-read (:533→:115) WHEN A MAP IS ACTIVE — caused by the fenced 2-arg resolveMapPositions arity defect (:493; era-cites :455/:505 drifted) whose 404 path (.catch→null, targetResolver:41) makes the fetch happen on EVERY press with an active map; a concurrent other-client lastAttack overwrite landing its SSE echo in-window flips the attackerName check. Fired face: the protection te is ALREADY written (:515-531, pre-executor) against the gate-read defender (stale-target persistence) + the tail ability_use row carries the refusal copy (no defenderName in the popup) + NO resource spend (Protection has no uses budget) + no round-latch tracking (re-press re-upserts idempotently). ADJUDICATION FORK: owner rules the ms-window practically unreachable → downgrade to document-and-close (this trace is the record); otherwise product adjudication of the fired-face resolution (te rollback? refusal row instead of use-row? apply-to-gate-read record = the re-read becomes dead code?). INTERACTION: any arity-fix dispatch MUST re-examine this trace (a correct 3-arg call keeps the window width but removes the 404-certainty that makes it fire on every press). ADJACENT stale-identity facet (report-only): a same-attacker overwrite in-window makes G3 PASS and apply Disadvantage to the wrong attack instance (the lane has no per-instance marker — contrast the bardic `_appliedAttack`). Full trace: ⚠ PP37.
+- ⚠ (fixpass⚠#39 follow-on, 2026-12-15, Cat-1 class candidate — same fabricated-value family as the consumed null-AC twins, in the landed fixpass#25 ORIGIN file): reactionBonusHandler.js:166/:243 — `lastAttack.targetAc || lastAttack.effectiveAc` uses `||` on a NUMERIC AC: a legal `targetAc: 0` falls through to effectiveAc. Adjudicate at dispatch: mirror the landed tri-state idiom's exact shape (`!= null` checks — the file already carries the idiom at :156-190/:241-253) or an explicit `??`-per-operand chain respecting a legal 0; no-fallback doctrine (never fabricate a substitute AC). Census the effectiveAc semantics first (when is it authored vs derived?) so the fix respects both fields' legality.
+- ⚠ **CONSUMED — FIXED (fixpass⚠#29/#30/#31 — ⚠ PP29/PP30/PP31: 10+16+6 = 32 residue faces fixed; the family total is 69 faces; the part-IV-D collection is filed as the entry above)** (fixpass⚠#19 collection, 2026-12-15, Cat-1 class — unlogged-refusal RESIDUE BATCH, part-iv candidate; the family's FILED inventory is CLOSED via PP1–PP19, these are newly-discovered popup-only faces, honestly pinned zero-log): (A) reactionDamageHandler.js — gateAdjacentDamageReaction non-latch gates ×6 (~:142-160: no-recent-attack / self-attack / not-targeted / no-damage / ranged / not-adjacent — same divergence class as the closed round-latch face; the holder-hit lane logs its equivalents via refuse(); pinned reactionDamageHandler.test.js it.each :623-674) + handleMeleeReactionAttack 'No melee attack available' (:529-539, pinned :504-524) + resolveSaveBranchTarget non-holder 'requires a target' (:221-224 — sibling resource refusals log; pinned :678-696) + handleThoughtShield hasThoughtShield/!cs popups (:671-692 — diverges from the lane's OWN CLA-361 comment "every gate refusal now writes a thought_shield_refused log row"; !cs pinned applyDamage.thoughtShield.test.js:167). (B) hurlThroughHellHandler.js — popup-only gates ×6 (:37-56 no-lastAttack/not-yours/not-an-attack/missed/no-target + :93-106 uses-gate = the PP1/PP2 no_uses_remaining class; the no-target copy "effect noted for manual application" is a SOFT-ADVISORY shape — adjudicate). (C) dreadAmbushHandler.js — checkAmbushAttackGates ×3 (:65-78 no-recent-attack/not-attacker/no-damage; null-census rows pinned in the it.each). (D) psionicStrikeHandler.js — checkTriggerGate ×7 (:35-56, each carrying the "no Psionic Energy spent" tell — trigger-gate-vs-post-press-refusal adjudication per the Face-D/Face-C rulebook) + resolveThrustChain's bespoke `telekinetic_thrust_refused` row idiom (:75-85 — no reason token, no "Nothing spent." framing, for a SILENT rider skip; bespoke-idiom class EXCLUDED from the family → owner-packet candidate). Rulebook: PP17 zealous no-op precedent + PP18 Face-C/Face-D + PP19 per-gate adjudication model; per-face STOP branch MANDATORY; schedule within Cat-1 after the named items.
+- ⚠ **CONSUMED — FIXED (fixpass⚠#27, 2026-12-15 — ⚠ PP27: cap = Charisma modifier per the 2024 Celestial "Healing Light" `maxDicePerUse:"cha_mod"` disk row; name-key `.bonus` lookup + loud absent-CHA guard; empirical red ×4; last production object-read repo-wide)** (fixpass⚠#20 collection, 2026-12-15, Cat-1 class candidate — HealingPoolModal CHA object-read + non-D&D formula): HealingPoolModal.jsx:371 `playerStats.abilities?.CHA || 10` — object-read on the canonical ARRAY stats (CHA never counts; always falls back to 10) AND the downstream `Math.floor((chaScore - 1) / 2)` is non-D&D (score 16 → 7 instead of 3; the standard modifier is floor((score−10)/2)). Divine healing-pool lane — its OWN dispatch (not the abilities-ARRAY family's pattern: score-vs-.bonus, per the deviation rule). Verify-first: the lane's disk rules intent (what does the feature text prescribe for the CHA contribution?) BEFORE the fix; fix shape = a score-lookup accessor (check for an existing getAbilityScore-style helper — getAbilityModifier returns .bonus only) + formula correction per the rules; pin array-form scores in the lane's tests.
+- ⚠ **CONSUMED — FIXED (fixpass⚠#1, 2026-12-15 — ⚠ PP1: all six instances / 9 faces)** (fixpass#8 discovery, 2026-12-13, Cat-1 class — unlogged-refusal family, literal-copy sweep "has been used and cannot be used again") SIX new instances: (1) class-sorcerer/celestialRevelationHandler.js:44-54 uses-exhausted refusal unlogged (success logs :173) + level-prerequisite gate :28-36 unlogged (W13=A prerequisite clause); (2) class-ranger/naturesVeilHandler.js:19-29; (3) class-other/largeFormHandler.js:46-58 long-rest-latch refusal; (4) healing/healingHandler.js:742-744 handleUsesHealing refusal — sibling gate :463 IS logged (in-file divergence); (5) combat/combatStanceHandler.js stanceRefusal() :226-239 pure popup builder — three unlogged faces :260 (uses/LR latch), :300 (rage pool), :251 (Wild Heart requires Rage), contrast :281-282 (CD charges) logged; (6) class-barbarian/zealousPresenceHandler.js:31/:39/:43 usedUpPopup both legs. Fix shape = landed fixpass#7/#8 idiom (logFeatureRefusal; flip not-called pins). Cleared neighbors (already log): initiativeHandler:185, buffHandler:285/:295, combatStanceHandler:281, healingHandler:463. Other refusal wordings may hide more — full sweep out of scope.
+- ⚠ **CONSUMED — FIXED (fixpass⚠#2, 2026-12-15 — ⚠ PP2: all three companions)** (fixpass#7 discovery, 2026-12-13, Cat-1 class — unlogged-refusal family companions of the fixed buffHandler gateBuffUses lane) three more player-facing economy-exhausted refusals with NO log row: (1) buffHandler.js handleBonusActionDash (~:690) Adrenaline Rush "has no uses remaining…" popup — pinned not-called at buffHandler.basic-effects.test.js:145; (2) buffHandler.js confirmPsychicWhispers "No Psionic Energy remaining" refusal — pinned not-called at buffHandler.psychic-whispers.test.js:209; (3) buffAllyHandler.js:13-24 tracked-uses exhaustion refusal popup, no row. Fix shape = the landed fixpass#7 idiom (logFeatureRefusal, reason token, fire-and-forget; flip the not-called pins). NOTE: saveAttackHandler.js:205/:209 is the SAME class but ALREADY queued as the run2#3404 ⚠ item below — do not double-dispatch; cross-reference only.
 - ⚠ (fixpass#6 discovery, 2026-12-13, Cat-2 class — latent/defensive per no-fallback doctrine) useCustomHandlers.js unguarded-confirm twins of the fixed EA misfire: handleStoneSkinConfirm (:285) has NO target-presence guard — an undefined confirm would consume Diamond Dust (:290) AND the lv4 slot (:307), log targets:[undefined], apply with undefined target (production-unreachable via the same SecondaryTargetModal guard, but the un-guarded twin of useTwoStageHandlers EA); handleWardingBondConfirm (:377-383) guards but AFTER cfClearPending — a no-target confirm silently dismisses the pending instead of parking recoverable (guard-ordering divergence from the park precedent). Fix shape = the landed EA guard (zero-write park before any clear/pay).
-- ⚠ (fixpass#2 discovery, 2026-12-13, Cat-1 class — triage per site then fix the live ones) handlePlainDamage `.bonus`-misread CLASS candidates reported by the fixpass#2 subagent: savePrompt.js:382 `saveBonus: saveResult.bonus`; handleNpcSaveDamage.js:212/:316/:420/:484 `saveBonus: <x>SaveResult.bonus` (CAVEAT: :555/:578 build `bonus`-keyed objects LOCALLY — some reads may be correct; triage each); dominateHandler.js:83/:142 `saveResult.bonus ?? 0` in description copy; useLoggedDiceRollSaves.js:380 `saveBonus: saveResult.bonus`. applyDamage.js:1281/:1306 already tolerant (`?? bonus` chain) — no action. Separate 🗑 candidate from the same report: `deathStrikeSaveBonus` popup payload has NO production consumer in src/ (set-never-read) — zero-consumer re-verify then delete-or-keep ruling.
+- ⚠ **CONSUMED — TRIAGE COMPLETE (fixpass⚠#3, 2026-12-15 — ⚠ PP3: dominateHandler ×2 live misreads FIXED; 7 candidates CORRECT-AS-IS with producer evidence; deathStrikeSaveBonus 🗑 half consumed PP45/PP177)** (fixpass#2 discovery, 2026-12-13, Cat-1 class — triage per site then fix the live ones) handlePlainDamage `.bonus`-misread CLASS candidates reported by the fixpass#2 subagent: savePrompt.js:382 `saveBonus: saveResult.bonus`; handleNpcSaveDamage.js:212/:316/:420/:484 `saveBonus: <x>SaveResult.bonus` (CAVEAT: :555/:578 build `bonus`-keyed objects LOCALLY — some reads may be correct; triage each); dominateHandler.js:83/:142 `saveResult.bonus ?? 0` in description copy; useLoggedDiceRollSaves.js:380 `saveBonus: saveResult.bonus`. applyDamage.js:1281/:1306 already tolerant (`?? bonus` chain) — no action. Separate 🗑 candidate from the same report: `deathStrikeSaveBonus` popup payload has NO production consumer in src/ (set-never-read) — zero-consumer re-verify then delete-or-keep ruling.
 
 ## 🗑 Dead exports / zero-consumer code (delete + retire pins)
 
@@ -481,15 +1342,15 @@ classRules2024 getHighestMajorLevel (fixpass#27 discovery, 2026-12-13/14 — DEA
 ## 📌 Deferred tidy-ups (post-queue)
 > STRUCTURAL NOTE (fixpass orchestrator, 2026-12-14): mid-pass inserts stacked newer tier-tagged items in insertion order across the ⚠/🗑/📌 areas below — the in-text tier tag (⚠/📌/🗑) and "Cat-N class" markers are AUTHORITATIVE for phase routing, not the section header an item happens to sit under. Every item carries its fixpass stamp; grep the stamps for complete inventories.
 - 📌 (fixpass#59 stamp, 2026-12-14) The 5e off-hand TWF+Druidic concat face (attackCalc.js:414, '+3 + +2') has NO suite-wide test pin — the concat-parse fix corrects it but carries no regression guard (the item's obligation named only the 2024 combine row, which was added). Owner parity call: add the off-hand row pin.
-- ⚠ (fixpass#52 discovery, 2026-12-14, Cat-1 class pending investigation — seeded lane PUT shape) src/services/campaign/seededCampaign.js:389-401 — the starter-seed follow-up PUT body OMITS `hexCols` while the preceding createMap stamps it (derived 10); the server erasure guard (ERASURE_GUARD_FIELDS.outdoor, maps.js:417-420/:1649-1654) would 400 that PUT and saveMapData throws on non-OK (mapsService.js:233-239). Pre-existing POTENTIAL seed-lane defect (unrelated to the loader class; the doc on disk keeps both fields either way) — investigate whether the seed lane hits this PUT shape in practice (starter-seed flow) and whether the guard or the body is wrong. Also noted: Map3D.jsx:93 `gridSize: gridSize || 30` view-prop default (owner triage — view layer, not disk-load); dungeonGenerator.js:31/adjacentDungeonGenerator.js:519 `opts.gridSize || 30` = legitimate generator-knob defaults (no action).
+- ⚠ **CONSUMED — FIXED (fixpass⚠#4, 2026-12-15 — ⚠ PP4: reachable body-side defect; PUT body now carries hexCols via the shared hexColsForSquare law; guard right side; fixture corrected + regression pin; miPerHex flattening follow-up → owner packet)** (fixpass#52 discovery, 2026-12-14, Cat-1 class pending investigation — seeded lane PUT shape) src/services/campaign/seededCampaign.js:389-401 — the starter-seed follow-up PUT body OMITS `hexCols` while the preceding createMap stamps it (derived 10); the server erasure guard (ERASURE_GUARD_FIELDS.outdoor, maps.js:417-420/:1649-1654) would 400 that PUT and saveMapData throws on non-OK (mapsService.js:233-239). Pre-existing POTENTIAL seed-lane defect (unrelated to the loader class; the doc on disk keeps both fields either way) — investigate whether the seed lane hits this PUT shape in practice (starter-seed flow) and whether the guard or the body is wrong. Also noted: Map3D.jsx:93 `gridSize: gridSize || 30` view-prop default (owner triage — view layer, not disk-load); dungeonGenerator.js:31/adjacentDungeonGenerator.js:519 `opts.gridSize || 30` = legitimate generator-knob defaults (no action).
 - ⚠ (fixpass#65 census, 2026-12-14, owner-triage class — client-side timestamp uniformity) 144 of 274 non-test `addEntry(` call sites in src/services/rules/spells/ + src/services/automation/handlers/spells/ lack a client-side `timestamp` (helpers.js:344/:394, counterSpellHandler ×5, polymorphHandler ×6, sleepHandler ×5, sleetStormHandler ×7, stinkingCloudHandler ×7, webAreaSaveHandler ×6, truePolymorphService ×5, ~20 more files; 3 spot-checked genuine). SEVERITY CONTEXT: server/routes/log.js:105-110 unconditionally overwrites `timestamp: Date.now()` on POST-lane rows (regression pin log.test.js:812 — server stamp always wins, client can't forge audit ordering), so the disk-level impact is mitigated; the gap is row-shape uniformity + any pre-POST consumer. The fixpass#65 module-idiom fix (castHex) was the filed 🔴 item; a fleet sweep of the other 144 warrants owner triage first (cosmetic-at-disk, not data-loss).
 - ⚠ (fixpass#64 census, 2026-12-14, Cat-2 class — theoretical NB-1 squash gap) zoneDurationClock.js:244 writes `processed` WITHOUT a mergeAfterDispatch reload — a theoretical squash of mid-dispatch late arrivals (the clearAllExpirationEffects incoming lane's NB-1 law, different file/class). The fixpass#64 census proved :129 was the only UNGUARDED queue-rewrite lane; this is the reverse concern (a write that skips the reload-merge protection). Investigate whether the processed-write lane can co-occur with mid-dispatch arming before any fix.
-- ⚠ (fixpass#60 discovery, 2026-12-14, Cat-1 class — documented wiring gap, still open) tempHpBuffHandler.js:49-61 — the bonusActions-click fallback dead-ends: the disk carries `buffExpression` (5e row) but the handler reads `tempHpExpression` → "No temp HP expression defined". Documented in darkOnesBlessingService's own comment (:29-30) as "wiring report, not this lane" — the fix is aligning the handler's field read with the disk shape (verify which field the canonical 5e rows carry before choosing the direction; Data Authority). Adjacent cosmetic data debt (same report): inert disk trigger bytes `trigger: "reduce_creature_to_0_hp"` (5e automation row) have zero code readers — noted in service comment :26-28.
+- ⚠ **CONSUMED — FIXED (fixpass⚠#5, 2026-12-15 — ⚠ PP5: bare fallback now reads auto.buffExpression (6-row census, zero divergence); BLOCKING expression-vocabulary gap (cha_modifier vs "CHA modifier") + Inspiring Leader multiTargetAlly gap + inert trigger bytes → owner packet)** (fixpass#60 discovery, 2026-12-14, Cat-1 class — documented wiring gap, still open) tempHpBuffHandler.js:49-61 — the bonusActions-click fallback dead-ends: the disk carries `buffExpression` (5e row) but the handler reads `tempHpExpression` → "No temp HP expression defined". Documented in darkOnesBlessingService's own comment (:29-30) as "wiring report, not this lane" — the fix is aligning the handler's field read with the disk shape (verify which field the canonical 5e rows carry before choosing the direction; Data Authority). Adjacent cosmetic data debt (same report): inert disk trigger bytes `trigger: "reduce_creature_to_0_hp"` (5e automation row) have zero code readers — noted in service comment :26-28.
 - ⚠ (fixpass#58 discovery, 2026-12-14, DATA-AUTHORITY class — owner ruling, COLLECT not fix) Earth Genasi subrace: its resistance types (Bludgeoning/Piercing/Slashing) live ONLY in the structured `damage_resistance` field that no prose extractor reads — the validation lane grants it nothing. Same class as the lane header's existing Dragonborn/Tiefling FLAG. Fixing it is a data-authority/design question for the owner (should prose extractors also read structured fields? or is the structured field the canonical 5e lane and the prose extractors preview-only?), NOT a tokenizer fix.
 - ⚠ (fixpass#57 discovery, 2026-12-14, owner-call + latent candidates — resistance-tokenizer family residue) (1) featBuffService.js:23 `RESISTANCE_PATTERN = /(?:You have|You gain) resistance to (\w+)/i` — same single-token class; feat disk carries 8 "resistance to" hits but ZERO coordinated (grep-verified) → LATENT only; its test lane names the limitation ("firstWord", computeFeatBuffs.5e.test.js:376). Converge when the owner wants family uniformity. (2) applySubraceBuffs ROUTING BYPASS (raceBuffService.js:156-165): subrace `racial_traits` never reach the 5e resistance/proficiency prose tokenizers (raw push) — this is why the bug-list's Water Genasi wizard-flow claim mis-reproduced. Whether subrace prose SHOULD route through the tokenizers (or the structured damage_resistance field is the intended 5e canonical — the field already grants both types) is a DESIGN question for the owner; any future routing fix flips the Water Genasi pin's comment context. (3) resistancesValidation.js dead tokenizers (post-fix lines :85-86 Dragonborn subrace-trait, ~:106 addResistanceMatch, :292 collectLimits5e Dragonborn special case; class-immunity :191/:215/:241 — whitelist rejects all disk captures): risk-class only, converge with the no-legacy sweep if desired.
 - ⚠ (fixpass#56 discovery, 2026-12-14, Cat-2 class — travel-hook fixture hygiene) {q,r}-shape mocks in the travel-HOOK internal-state lanes (partyPosition/destination/path/calculatePath output — NOT log-entry hex fields): useTravelManagement.test.js + 13 useTravelManagement.*.test.js siblings (arm-budget, quiet-cancel, traveling-phase, first-roll-budget, quiet-arming, forced-march-budget, extreme-weather-copy, session-phase, cross-client-advance, forced-march-day-budget, trip-owner, map-writeback, weather-budget-init) + seededCampaign.erasure-guard.test.js:109. They contradict the documented {col,row} coordinate space (travelService.js:134-136) and the hooks' own .col/.row reads; they pass today only via shape-agnostic pass-through assertions. Fixture-hygiene sweep candidate (grep was truncated at 100 matches — re-census first); no stale travel-LOG-hex fixtures remain anywhere in src/.
-- ⚠ (fixpass#55 discovery, 2026-12-14, Cat-1 class pending investigation — dead UI lane) ArcaneWardRestoreModal.jsx:60/:69 — the level radios' `onChange={() => {}}` is a NO-OP: `selectedLevel` never leaves null, so the Preview block (:69 `{selectedLevel && ...}`) is DEAD UI — clicking a level does nothing. Investigate whether the lane was ever wired (git history / siblings' radio idiom) and what the Preview should render; wire-or-remove is a small product call — dispatch after the investigation notes. (Adjacent stray-0 class note: LogConditionEntry.jsx:48 `{showSaveDetails && entry.dc && ...}` — entry.dc is a persisted NUMBER; a dc:0 row would render a stray "0". THEORETICAL only (no legal 5e DC is 0) — same two-step shape as the fixed SpellDetailPopup gate; fold into the next log-renderer touch if the owner wants the theoretical face closed.)
-- ⚠ (fixpass#49 discovery, 2026-12-14, Cat-1 class + sweep candidate — map-lane players-shape hardening) (1) SERVER GAP: maps.js:1614 create-via-PUT with a hand-crafted `{players: null}` body on a NONEXISTENT doc writes null to disk (erasure guard skips — no stored doc; normalizePlayerIds :549 + playerTokenCoordsError :745 pass null through). External-API-abuse face, not an app path; an array-shape check on the create leg closes it. (2) NO-LEGACY SWEEP CANDIDATE: same-class `|| []`/`?.` fallbacks on mapData.players in the map lane — Players.jsx:231, Map.jsx:492/:498, TokenStatusLayer.jsx:42, Map3D/Map3D.jsx:13/:96, Map3D/map3dScene.js:839, Map3D/map3dCensus.js:41, hooks/usePlacedItems.js:129, hooks/useMapDrops.js:57, hooks/useMapLoader.js:321, PlayerContextMenu.jsx:170 (each needs its own census before deletion — the fixpass#49 method).
+- ⚠ **CLOSED — FALSE-POSITIVE (fixpass⚠#6, 2026-12-15, zero edits; evidence in ⚠ PP6): the wrapping label's onClick at :54 owns the selection (born wired fd32ff57a); the no-op onChange is the controlled-input device; the co-located suite pins the claimed-dead flow 12/12 green.** (fixpass#55 discovery, 2026-12-14, Cat-1 class pending investigation — dead UI lane) ArcaneWardRestoreModal.jsx:60/:69 — the level radios' `onChange={() => {}}` is a NO-OP: `selectedLevel` never leaves null, so the Preview block (:69 `{selectedLevel && ...}`) is DEAD UI — clicking a level does nothing. Investigate whether the lane was ever wired (git history / siblings' radio idiom) and what the Preview should render; wire-or-remove is a small product call — dispatch after the investigation notes. (Adjacent stray-0 class note: LogConditionEntry.jsx:48 `{showSaveDetails && entry.dc && ...}` — entry.dc is a persisted NUMBER; a dc:0 row would render a stray "0". THEORETICAL only (no legal 5e DC is 0) — same two-step shape as the fixed SpellDetailPopup gate; fold into the next log-renderer touch if the owner wants the theoretical face closed.)
+- ⚠ **CONSUMED — FIXED (fixpass⚠#7, 2026-12-15 — ⚠ PP7: part-1 create-leg players-shape validation + 9-test route-harness pin; part-2 10/10 sites DEAD-LEGACY removed on a six-leg census chain; existing-leg null residual → owner packet)** (fixpass#49 discovery, 2026-12-14, Cat-1 class + sweep candidate — map-lane players-shape hardening) (1) SERVER GAP: maps.js:1614 create-via-PUT with a hand-crafted `{players: null}` body on a NONEXISTENT doc writes null to disk (erasure guard skips — no stored doc; normalizePlayerIds :549 + playerTokenCoordsError :745 pass null through). External-API-abuse face, not an app path; an array-shape check on the create leg closes it. (2) NO-LEGACY SWEEP CANDIDATE: same-class `|| []`/`?.` fallbacks on mapData.players in the map lane — Players.jsx:231, Map.jsx:492/:498, TokenStatusLayer.jsx:42, Map3D/Map3D.jsx:13/:96, Map3D/map3dScene.js:839, Map3D/map3dCensus.js:41, hooks/usePlacedItems.js:129, hooks/useMapDrops.js:57, hooks/useMapLoader.js:321, PlayerContextMenu.jsx:170 (each needs its own census before deletion — the fixpass#49 method).
 - 📌 (fixpass#49 stamp, 2026-12-14) Map-handlers.test.jsx:13-16 header comment still describes "ItemsPanel's null-players slip-through" as a live face (branch deleted by fixpass#49); test assertions (absent-key mount smoke) remain valid — comment-only refresh at the lane's next touch.
 - ⚠ (fixpass#47 census, 2026-12-14, owner-call sweep candidates — no-legacy/unification class) (1) The `ability_use` lane `saveSuccess` is a FULLY LIVE SECOND convention: writers reactionSaveHealHandler.js:150,166 · relentlessRageService.js:214,230 · ElementalAttunementModal.jsx:134,312; consumer LogAbilityUseEntry.jsx:22-23; pin lanes LogMetamagicPool.test.jsx:157-182, reactionSaveHealHandler.test.js:378,416, relentlessRageService.saveResults/save-dismissed/errors.test.js, ElementalAttunementModal.npc-save/player-save.test.jsx. Unifying to saveResult would be its own dispatch (own renderer + pin set) — NOT covered by the LogRollEntry migration (#48). (2) MonsterCardHelpers.js:2896/:3091 + monsterSpellReflection.js:276 — dead-end `saveSuccess` RETURN fields nobody reads (MonsterCardModal:3074-3092 reads only popupHtml) — cosmetic cleanup candidate only. (3) saveProcessing.js buildSaveDamageLogData rows carry NO saveType/saveDc — SaveInfoBadge never renders on monster save-damage rows; stamping them during the #48 migration was considered and left OUT (minimal-migration scope; owner may want the badge parity as a follow-on).
 - ⚠ (fixpass#46 discovery, 2026-12-14, Cat-1 class pending product call — auto-success prose lane) logService.js:47-51 `saveOutcomeLabel` (used at :125/:137) — the roll-row PROSE lane: 'soulstitch_auto_success' falls through to `String(saveResult)`, so log text renders the raw machine token "— soulstitch_auto_success" for those rows. Same family as the fixed badge face (fixpass#46 allowlist), different lane; whether the prose should read "SUCCESS" or an auto-flavored label is a PRODUCT CALL — dispatch after the owner weights in (or fold into the next logService touch). audioCues.js:255-258 checked: silence for the auto variant is DOCUMENTED INTENT (:296-300), pinned audioCues.test.js:136 — not a defect.
@@ -857,27 +1718,27 @@ infoBuilder.test-utils stale-fabricated alignment if it re-surfaces.
 - 🗑 damageReductionHandler.normal.test.js:323-342 non-string-equipped probe duplicates THIS lane's canon row (same fixture) — delete at its turn (run2#1807).
 - 📌 buildAttackContext-map.test.js:316-320 mockSanctuary *Once chains — convert to keyed mockImplementation at its turn; :366 overlaps noMap test-2 (map version stronger, future trim may rely on noMap pin) (run2#1808).
 - ⚠ (fixpass#42 census, 2026-12-14, owner-call census candidate — NOT filed defects) ~35 SELF-CONTAINED numeric latch lanes sharing the legacy-numeric SHAPE but never routed through the oncePerTurn helper (their own `Number(x) === round` readers AND writers — internally consistent, so not dead-compat): warMagicCantripHandler (:292/:56/:275), executeActionManeuvers (_Commanders_Strike_/_Riposte_/_Parry_/_Commanding_Presence_usedRound), weaponMasteryHandler:259 (_Nick_UsedRound), twinklingConstellationHandler:108, counterSpellHandler:69, attackRollBonuses:322/:538, eldritchStrikes:36, attackRollHousekeeping:65, psionicStrikeHandler, wrathOfTheSeaHandler, shadowyDodgeHandler, dualWielderAttackHandler, reactionSpell/Debuff/DamageHandler, giantAncestryTraits/Dispatch, superiorHunterDefenseHandler, dreadAmbushHandler, damageTypeModifierHandler, damageReductionHandler, expeditiousRetreatDashHandler, knowEnemyHandler/combatSuperiorityUtils (relentlessUsedRound), extraActionHandler (actionSurgeUsedThisRound), combatStanceHandler, primalCompanionHandler:509, summonSpiritHandler:605, epitomeEmpoweredStrikes, crusher/colossusSlayer/superiorHuntersPrey/tavernBrawlerPush/assassinate, fleetStepService, boonOfCombatProwess, useCharActionsEventListeners:57. Whether to converge these onto markOncePerTurn's object shape is an owner consistency call (single-shape law per concept) — a conversion program, not a defect fix; NOT dispatched without a ruling. SWEEP ADDENDA (fixpass#44 report): useCharActionsAutomation.js:99 writes `_StunningStrike_usedRound` as a direct object literal instead of via markOncePerTurn (shape-compatible; one-writer-per-key uniformity candidate); cunningStrikeUtils.js:25-27 `resolveRoundStamp` (`raw && typeof raw === 'object' ? raw.round : raw`) retains a NUMERIC-FACE TOLERANCE on the read side with its consumer pin still live (attackRollRiders.test.js:242-247 'used stamp, legacy number form') — a direct-read lane (not the oncePerTurn helper), same legacy-tolerance class for the no-legacy sweep.
-- ⚠ (fixpass#35 liveness-confirmed, 2026-12-14, Cat-1 class — ElementalAttunementModal player save-result listener integrity, THREE distinct legs from run2#1977, all honest-pinned in .player-save) (a) :257/:267/:286 — applyAttunementSaveDamage RE-ROLLS rollExpression for the log's rolls while total/damage math uses the event-echoed rawDamage (log row can self-contradict); (b) :506 — `rawDamage ?? 0`: a save-result without the echo resolves ZERO damage despite the promised 1d10 (no-fallback violation); (c) :508-509 — save-result during null combatSummary SILENTLY DROPPED after the promptId lookup (prompt pending forever, no log). Dispatch grouping (one vs three subagents) decided at the Cat-1 phase — same listener region, distinct root causes.
+- ⚠ **CONSUMED — FIXED (fixpass⚠#8, 2026-12-15 — ⚠ PP8: all three legs — echo-consistent log rolls (no re-roll), loud refusal replacing the fabricated `rawDamage ?? 0`, pre-branch refusal replacing the null-combatSummary silent drop; fleet idioms censused)** (fixpass#35 liveness-confirmed, 2026-12-14, Cat-1 class — ElementalAttunementModal player save-result listener integrity, THREE distinct legs from run2#1977, all honest-pinned in .player-save) (a) :257/:267/:286 — applyAttunementSaveDamage RE-ROLLS rollExpression for the log's rolls while total/damage math uses the event-echoed rawDamage (log row can self-contradict); (b) :506 — `rawDamage ?? 0`: a save-result without the echo resolves ZERO damage despite the promised 1d10 (no-fallback violation); (c) :508-509 — save-result during null combatSummary SILENTLY DROPPED after the promptId lookup (prompt pending forever, no log). Dispatch grouping (one vs three subagents) decided at the Cat-1 phase — same listener region, distinct root causes.
 - ⚠ (fixpass#35 discovery, 2026-12-14, Cat-3 class — PRODUCT DECISION, COLLECT for ruling) ElementalAttunementModal player-side push implementation GAP: the player chain (queuePlayerSavePrompt → save-result → applyAttunementSaveDamage/applyAttunementSaveEffect) implements damage + speed_reduction ONLY — no player-side push resolver exists anywhere. fixpass#35 adjudicated the player face as damage-first (reordering would silently drop Thunder's 1d6 — strictly worse) with an adjudication comment guarding the site. Wiring the canonical registerTargetEffect push lane into the player face is a product decision for the owner.
 - ⚠ (fixpass#34 discovery, 2026-12-14, class pending investigation — modal lane stranding) ElementalAttunementModal zero-target overlay stranding in phase 'processing' — honestly pinned as a FLAG in ElementalAttunementModal.phase-flow.test.jsx (separate defect from the fixed double-commit; investigate the stranding face + whether the pin migrates with a fix).
 - ⚠ (fixpass#34 discovery, 2026-12-14, Cat-2 class — null-deref sibling) sessionPlannerUtils.js checklistProgress (:111-116): `items.filter(item => item.done)` dereferences rows with NO null filter — a checklist containing nulls throws here too (same class, same input source as the fixed mergeChecklist crash face). Trivial null-guard fix shape when dispatched.
-- ⚠ (fixpass#31 discovery, 2026-12-14, Cat-1 class — dangerouslySetInnerHTML injection face AUDIT WAVE) the HurlThroughHellModal fix established the class + fix shapes: (1) ClairvoyantCombatantModal.jsx:273-289 — near-identical twin (plain-text branches + sink; #1955-adjacent per sibling headers) — one dispatch, same fix shape; (2) TacticalMasterModal.jsx:80 — interpolates ${targetName} inside INTENTIONAL <b> markup → fix needs sanitizeHtml (src/services/ui/sanitize.js:40), NOT plain JSX text — one dispatch; (3) ~40 `result.payload.description` → sp-body sinks across the modals folder (StepsOfTheFeyTaunt, WarMagicSpell, WeaponKindMastery, DragonCompanion, Teleport, FiendishLegacy, ElementalAffinity, EyebiteEffect, shared/AttackRiderModal, shared/CreatureSelectionModal, …) — RECOMMENDED SHAPE: one investigation dispatch producing a per-file triage list (does the handler interpolate GM-authored strings? already-sanitized? pin-migration needed?), then scoped fix waves per the list. Some lanes already route through sanitizeHtml (InlineChoiceModals:187, MassHealModal:94, DivineInterventionModal:69). Several test lanes PIN the injected-HTML behavior (WarMagicSpellModal.test.jsx:96, WeaponKindMasteryModalResult.test.jsx:98, FeyReinforcementsModal.test.jsx:223) — those fixes must MIGRATE pins, not delete.
+- ⚠ **CONSUMED — WAVE COMPLETE (fixpass⚠#9–#16, 2026-12-15 — ⚠ PP9–PP16: 44/44 active sinks adjudicated (14 sanitize-wrapped · 27 plain-escaped · 3 no-action-safe); Clairvoyant + TacticalMaster + Waves A/B/C/D1/D2 all landed; .opencode/plans/injection-wave-triage.md is the authoritative record; Wave E = documentation only)** (fixpass#31 discovery, 2026-12-14, Cat-1 class — dangerouslySetInnerHTML injection face AUDIT WAVE) the HurlThroughHellModal fix established the class + fix shapes: (1) ClairvoyantCombatantModal.jsx:273-289 — near-identical twin (plain-text branches + sink; #1955-adjacent per sibling headers) — one dispatch, same fix shape; (2) TacticalMasterModal.jsx:80 — interpolates ${targetName} inside INTENTIONAL <b> markup → fix needs sanitizeHtml (src/services/ui/sanitize.js:40), NOT plain JSX text — one dispatch; (3) ~40 `result.payload.description` → sp-body sinks across the modals folder (StepsOfTheFeyTaunt, WarMagicSpell, WeaponKindMastery, DragonCompanion, Teleport, FiendishLegacy, ElementalAffinity, EyebiteEffect, shared/AttackRiderModal, shared/CreatureSelectionModal, …) — RECOMMENDED SHAPE: one investigation dispatch producing a per-file triage list (does the handler interpolate GM-authored strings? already-sanitized? pin-migration needed?), then scoped fix waves per the list. Some lanes already route through sanitizeHtml (InlineChoiceModals:187, MassHealModal:94, DivineInterventionModal:69). Several test lanes PIN the injected-HTML behavior (WarMagicSpellModal.test.jsx:96, WeaponKindMasteryModalResult.test.jsx:98, FeyReinforcementsModal.test.jsx:223) — those fixes must MIGRATE pins, not delete.
 - ⚠ (fixpass#30 discovery, 2026-12-14, Cat-3 class — design-intent adjudication, COLLECT not fix) buffHandler.js:340 (Draconic Flight), barkskinHandler.js:94, mageArmorHandler.js:103 share the summonSpirit `rounds: expiry?.rounds` silent-undefined shape — but their test lanes PIN rounds:undefined as documented "designed-immortal, honest path" (buffs persist until manual removal — no despawn clock intended). The fixpass#30 investigation showed an undefined-rounds entry is a DEAD never-maturing Infinity hold (store pollution, never fires) — whether the "designed-immortal" contract intends a dead hold or the entry should not be armed at all on unparseable durations is an OWNER-RULING question, not a mechanical twin. monsterSummon.js:440 checked: armDurationClockIfEnforced writes NOTHING on unparseable (documented design) — no action.
-- ⚠ (fixpass#26 discovery, 2026-12-13, Cat-1 class pending probe — double-Escape lane stacking) (1) AiInstructionModal.jsx:29 carries its OWN document-level keydown lane and its comment (:36) references ANCESTOR useModalDismiss lanes — if an ancestor hook-mounted modal is open beneath it, a body-targeted Escape could hit both lanes (same double-fire shape as the fixed AvatarModal face; unconfirmed — probe first; its stacked-escape test may or may not cover the face). (2) STRUCTURAL (owner ruling): useModalDismiss strips the event from every onCancel invocation (rescue :76, subtree, backdrop :91) — any FUTURE consumer layering a second Escape lane on the hook inherits the uncorrelatable double-fire; a hook-side improvement (pass the triggering event to onCancel) would enable true per-dispatch dedupe — hook behavior change, owner gate.
-- ⚠ (fixpass#25 discovery, 2026-12-13, Cat-1 class — null-AC coerces-to-miss twins) two Precision Attack lanes compute `newHit` with `>=` against a possibly-undefined AC, coercing unknown to false (miss): useCombatSuperiorityModal.js:85 `newTotal >= lastAttackRoll.targetAc` and useAttackDamageResolution.js:211 `newTotal >= targetAC` (sheet-side duplicate). Fix shape = the landed fixpass#25 definitive-false discipline (tri-state null-AC → no verdict / outcome preserved; idiom hitResolution.js:168-185). Verified-NOT-class: reactionDebuffHandler, portentHandler (proper null guards), shadowyDodge/gloriousDefense (legitimate forced-miss copy).
+- ⚠ **CONSUMED — PART 1 FIXED (fixpass⚠#38, 2026-12-15 — ⚠ PP38: probe-confirmed double-fire (stray editor close + in-flight-refine discard); component-side stop-at-document fix mirrors the AvatarModal precedent; hook untouched — part 2 owner-gated, observation strengthened for the packet)** (fixpass#26 discovery, 2026-12-13, Cat-1 class pending probe — double-Escape lane stacking) (1) AiInstructionModal.jsx:29 carries its OWN document-level keydown lane and its comment (:36) references ANCESTOR useModalDismiss lanes — if an ancestor hook-mounted modal is open beneath it, a body-targeted Escape could hit both lanes (same double-fire shape as the fixed AvatarModal face; unconfirmed — probe first; its stacked-escape test may or may not cover the face). (2) STRUCTURAL (owner ruling): useModalDismiss strips the event from every onCancel invocation (rescue :76, subtree, backdrop :91) — any FUTURE consumer layering a second Escape lane on the hook inherits the uncorrelatable double-fire; a hook-side improvement (pass the triggering event to onCancel) would enable true per-dispatch dedupe — hook behavior change, owner gate.
+- ⚠ **CONSUMED — SITE 1 ALREADY-FIXED + SITE 2 FIXED (fixpass⚠#39, 2026-12-15 — ⚠ PP39: the useCombatSuperiorityModal caller guard pre-dates the discovery (26539409f, 2026-06-24 — raw `>=` unreachable-with-undefined); the useAttackDamageResolution drifted `|| 10` AC FABRICATION (both directions — fabricated miss AND fabricated hit+pipeline-resume — now dead) fixed via the landed five-face tri-state idiom (`precisionVerdictCopy` honest (AC-unknown) token; mn014 pin flipped to a discriminating it.each); NOT-class ×4 clean; 29 files/212 green)** (fixpass#25 discovery, 2026-12-13, Cat-1 class — null-AC coerces-to-miss twins) two Precision Attack lanes compute `newHit` with `>=` against a possibly-undefined AC, coercing unknown to false (miss): useCombatSuperiorityModal.js:85 `newTotal >= lastAttackRoll.targetAc` and useAttackDamageResolution.js:211 `newTotal >= targetAC` (sheet-side duplicate). Fix shape = the landed fixpass#25 definitive-false discipline (tri-state null-AC → no verdict / outcome preserved; idiom hitResolution.js:168-185). Verified-NOT-class: reactionDebuffHandler, portentHandler (proper null guards), shadowyDodge/gloriousDefense (legitimate forced-miss copy).
 - ⚠ (fixpass#24 discovery, 2026-12-13, Cat-1 class — spend-without-effect sibling, SHARPENED by the #24 fix) boonOfFateHandler.applyBoonFateChoice (:88-101) writes the `boonOfFateUsed` latch BEFORE calling applyD20Modifier with a no-op onSpent — the latch is spent regardless of whether the modifier commits; post-fixpass#24 applyD20Modifier can REFUSE (uncommitted face), so the pre-written latch now concretely burns the feature on a no-effect refusal. Its tests mock applyD20Modifier wholesale (unaffected by #24). Fix shape: pair the latch with the commit (post-call, conditional on commitment) or refuse before latching — boonOfFateHandler.js only. NOTE: boonOfFateHandler.js:49's unlogged range refusal is ALREADY queued (fixpass#21 item) — same file, separate facet, sequence independently.
 - ⚠ (fixpass#23 discovery, 2026-12-13, Cat-1 class pending investigation — expiration-handler registry gap) clearExpirationEffects.js EXPIRATION_HANDLERS has NO 'blinded'/'restrained' entries (only 'charmed'/'dominated' among condition types). Post-saveOnlyHandler-fix, Color Spray/Entangle/Arms of Hadar clock entries loud-skip at the turn-anchor seam (:704) — the condition persists until another seam clears it. NOT a regression (pre-fix those clocks armed stun-lane bytes for conditions never applied — same net persist); the fixpass#23 payloads are honest and ready, the handler gap is the remaining leg. Investigate which condition types need entries + how the save/turn seams interact before fixing.
-- ⚠ (fixpass#21 discovery, 2026-12-13, Cat-1 class — unlogged-refusal family) three more popup-only refusal faces: (1) reactionDebuffHandler.js :648 (target-required) + :662 (no-recent-roll) in handleBardicRoll — bare refused(), same file's bardicRefuse logs every gate refusal; future tokens no_target/no_recent_roll per the orchestrator report; (2) boonOfFateHandler.js:49 out-of-range refusal popup-only (its no-uses leg DOES log via logFeatureRefusal :32 — in-file divergence); (3) interceptionHandler.js:41 range refusal bare popup (addEntry :87/:96 success-only) — NOTE: same file also carries the fixpass#20 self-exclusion twin (upsertProtectionEffect :57 region); sequence the two facets independently. CONTRAST (not a defect): reactionSpellHandler.js:135-137 War Caster logs its range refusal via logRefusal.
+- ⚠ **CONSUMED — FIXED (fixpass⚠#32, 2026-12-15 — ⚠ PP32: 3/3 faces FIXED, all Face-D; no_armed_target REUSED (item's no_target overruled with evidence) · no_recent_roll MINTED (validated) · out_of_range ×2; lane-idiom routing per file; fencing honored)** (fixpass#21 discovery, 2026-12-13, Cat-1 class — unlogged-refusal family) three more popup-only refusal faces: (1) reactionDebuffHandler.js :648 (target-required) + :662 (no-recent-roll) in handleBardicRoll — bare refused(), same file's bardicRefuse logs every gate refusal; future tokens no_target/no_recent_roll per the orchestrator report; (2) boonOfFateHandler.js:49 out-of-range refusal popup-only (its no-uses leg DOES log via logFeatureRefusal :32 — in-file divergence); (3) interceptionHandler.js:41 range refusal bare popup (addEntry :87/:96 success-only) — NOTE: same file also carries the fixpass#20 self-exclusion twin (upsertProtectionEffect :57 region); sequence the two facets independently. CONTRAST (not a defect): reactionSpellHandler.js:135-137 War Caster logs its range refusal via logRefusal.
 - ⚠ (fixpass#20 discovery, 2026-12-13, Cat-1 class — self-exclusion family twin) interceptionHandler.js — Interception carries the identical "target other than you" RAW (5e fighting-styles.json:24; 2024 "hits another creature" — rules-fightingStyles.js:94) but the handler resolves defenderName (:22) with only no-attack/range/round-latch gates — NO self-exclusion — before writing upsertProtectionEffect (:57). Fix shape = the landed fixpass#20 gate (refuse before any write, lane's own refusal idiom, disk-cited RAW ruling). Note: interceptionHandler also appears in the ⚠ backlog (name-fallback inconsistency, run2#1876) — separate facet, same file, sequence independently.
 - ⚠ (fixpass#18 discovery, 2026-12-13, Cat-2 class — NaN-GATE FAMILY, one grouped dispatch per family precedent; fix shape = the landed fixpass#18 validate-first finiteness guard, per-file verification required) corrupt-store faces where `Number(stored)` NaN passes a `<= 0` gate into a spend write: VERIFIED live siblings — (1) zealousPresenceHandler.js:42-45 (byte-identical pre-fix shape); (2) saveAttackHandler.js:199-207 (+ same idiom :39/:46/:127/:143 for charges/weapon slots) — NOTE: adjacent to the run2#3404 phantom-decrement 🔴 queue item; dispatch the NaN guard AFTER that one lands; (3) combatStanceHandler.js:297-304 — adjacent to the stanceRefusal Cat-1 unlogged-refusal item (sequence after it); (4) resourceCheck.js:12/17/25 SHARED helpers — spendResource writes `current - amount` with NO gate at all (NaN writes unconditionally); checkResourceRemaining fails closed but silently. 【CORRECTION (fixpass#197, 2026-12-14): premise FALSIFIED — the WHOLE resourceCheck.js module was deleted (zero production importers; module + orphan test + 8 stale vi.mock stub sites purged together); DROP member (4) from this family dispatch.】 BROADER CENSUS (verify per site, fix only where NaN can pass gate→write, report the rest): ~20 handlers with `stored != null ? Number(stored) : default` coercion — knowEnemy, spellThief, searingVengeance, dragonWings, sorceryHandler, tireless, naturesVeil, tranceOfOrder, holyNimbus, peerlessAthlete, divineSpark, conditionHandler, healingPool, autoReroll, vowOfEnmity :14/:67, etc. ADJACENT SUB-CLASS (silent-fallback coercion, no NaN leak — no-fallback doctrine): bardicInspirationHandler.js:12-17, countercharmHandler.js:86-87, guardedMindHandler.js:30.
 - ⚠ (fixpass#17 discovery, 2026-12-13, Cat-2 class — unresolvable-target-max heal faces) (1) postCastHealService.js:200 — Starry-Chalice off-board ALLY fallback calls `applyHealingDirectly({}, targetName, amount, campaignName, null)` → maxHp resolves undefined → `Math.min(undefined, …)` = **NaN written to currentHitPoints** for a bucket-seeded target; its test pins the 5-arg-null contract, so the fix shape (resolve properly vs loud refuse) needs care — fix per no-fallback doctrine if unambiguous, else route to ruling package. (2) massHealUtils.js:258 + massHealHandler.js:122 — their `resolveTargetMaxHp` ends in `playerStats.hitPoints || 0` (HEALER frame as last resort when the target carries no max anywhere) — the exact residual face fixpass#17 refused to fabricate; bucket/row legs are correct; same class, narrower.
-- ⚠ (CONFIRMED + EXPANDED by fixpass triage, 2026-12-13, Cat-1 class — GROUPED family dispatch, one same-root-cause fix) abilities-OBJECT-read on the canonical ARRAY stats: the CON modifier never counts (`.find` shape proves array canonical; truePolymorphService.js:91 is the LANDED precedent — getAbilityModifier accessor, FIXED 2026-11-28 with pinned math). Live members (fleet grep exhaustive — two patterns, zero others): mazeHandler.js:164 (the original ⚠ item's "if array-form is canonical" conditionality is now RESOLVED: it IS canonical), expeditiousRetreatService.js:31, friendsService.js:109. Honest pin to flip: expeditiousRetreatService.test.js:141 (describe names the broken formula). Stale comment to correct (comment-only): polymorphHandler.test.js:33-34 points at polymorphService.js:60 which uses the accessor since the 2026-11-28 fix (now :63). Confirmed-clean: rayOfEnfeeblementHandler, shapechangeService, truePolymorphService, polymorphService. Fix shape = getAbilityModifier(playerStats.abilities, 'CON') at all three sites + flip the pin + pin array-form CON counts in each lane.
-- ⚠ (fixpass#14 discovery, 2026-12-13, Cat-1 class — channel_divinity ||-chain FAMILY GROUPED DISPATCH, one same-root-cause fix per ASI-family precedent) the authored-0-vs-absent `||`-chain + positional-vs-find facets in FOUR files beyond the fixed saveAttackHandler: spellCastHandler.js:150-151 (NOTE: spellCastHandler.resourceCost.test.js:232-234 ACTIVELY PINS the old behavior — 'indexing, not find()', '|| chain falls to 2 (locked)' — flip with the fix), vowOfEnmityHandler.js:11-12 AND :64-65 (two sites), healingPoolHandler.js:11-12 (resolveChannelDivinityCharges), sacredWeaponHandler.js:15-16 (getMaxCharges). Fix shape = the landed fixpass#14 pair (full ??-chain respecting authored 0 at either operand + find() idiom; disk proof: 2024 Cleric L1 / Paladin L1+L2 authored 0, 5e Cleric L1 class_specific 0). Awareness-only (result-identical, no action): classRules.js:115/:145 + classRules2024.js:287/:308 `|| 0`.
+- ⚠ **CONSUMED — FIXED (fixpass⚠#20, 2026-12-15 — ⚠ PP20: 3/3 sites fixed via the getAbilityModifier accessor (fleet re-grep confirmed exhaustiveness); the HealingPoolModal deviation was filed and consumed by fixpass⚠#27)** (CONFIRMED + EXPANDED by fixpass triage, 2026-12-13, Cat-1 class — GROUPED family dispatch, one same-root-cause fix) abilities-OBJECT-read on the canonical ARRAY stats: the CON modifier never counts (`.find` shape proves array canonical; truePolymorphService.js:91 is the LANDED precedent — getAbilityModifier accessor, FIXED 2026-11-28 with pinned math). Live members (fleet grep exhaustive — two patterns, zero others): mazeHandler.js:164 (the original ⚠ item's "if array-form is canonical" conditionality is now RESOLVED: it IS canonical), expeditiousRetreatService.js:31, friendsService.js:109. Honest pin to flip: expeditiousRetreatService.test.js:141 (describe names the broken formula). Stale comment to correct (comment-only): polymorphHandler.test.js:33-34 points at polymorphService.js:60 which uses the accessor since the 2026-11-28 fix (now :63). Confirmed-clean: rayOfEnfeeblementHandler, shapechangeService, truePolymorphService, polymorphService. Fix shape = getAbilityModifier(playerStats.abilities, 'CON') at all three sites + flip the pin + pin array-form CON counts in each lane.
+- ⚠ **CONSUMED — FIXED (fixpass⚠#21, 2026-12-15 — ⚠ PP21: 11/11 sites fixed (filed 5 + six fleet re-grep deviations); radianceOfDawn test fixture ripple → owner ratification; classRules `|| 0` awareness sites confirmed result-identical)** (fixpass#14 discovery, 2026-12-13, Cat-1 class — channel_divinity ||-chain FAMILY GROUPED DISPATCH, one same-root-cause fix per ASI-family precedent) the authored-0-vs-absent `||`-chain + positional-vs-find facets in FOUR files beyond the fixed saveAttackHandler: spellCastHandler.js:150-151 (NOTE: spellCastHandler.resourceCost.test.js:232-234 ACTIVELY PINS the old behavior — 'indexing, not find()', '|| chain falls to 2 (locked)' — flip with the fix), vowOfEnmityHandler.js:11-12 AND :64-65 (two sites), healingPoolHandler.js:11-12 (resolveChannelDivinityCharges), sacredWeaponHandler.js:15-16 (getMaxCharges). Fix shape = the landed fixpass#14 pair (full ??-chain respecting authored 0 at either operand + find() idiom; disk proof: 2024 Cleric L1 / Paladin L1+L2 authored 0, 5e Cleric L1 class_specific 0). Awareness-only (result-identical, no action): classRules.js:115/:145 + classRules2024.js:287/:308 `|| 0`.
 - ⚠ (fixpass#14 discovery, 2026-12-13, DATA — owner ruling required per Data Authority, collect NOT fix) 5e Paladin rows (public/data/classes.json) author NO channel_divinity_charges at any level (Sacred Oath grants CD at L3), so 5e Paladins L1-2 fall to the code's default-2 fallback — data-vs-rules question for the owner (2024 rows author the 0s correctly).
 - ⚠ radianceOfDawnHandler.js:189 — results HTML hardcodes '(CON)' regardless of auto.saveType (hardcoded-label class) (run2#1810). EXTENDED (fixpass#13 report): the same buildRadianceResultsHtml damageWord logic (`r.success ? 'no' : 'full'`) now also mis-words 5e SUCCESS saves as "no damage: 10" — it doesn't know the half clause; fix both facets in one pass when dispatched.
 - 📌 defensiveTacticsHandler.js:7 — handle passes campaignName 3rd arg to getRuntimeValue whose real sig (useRuntimeState.js:62) is 2-param — silently ignored, misleading call site (vs misc-effects #1725 claim that 3-arg threading is the convention — two call conventions coexist; worth owner reconciliation). Sibling defensiveTacticsHandler.test.js:54-56/79-86 toBedefined/for-loop idiom upgrades queued (run2#1811).
 - 🗑 resistancesValidation.js:25,53 — 5e array-description join = legacy-shape tolerance (disk stores strings) #1916 deletion candidate; :71-77 Dragonborn branch permanently masked by generic regex at :62 — unobservable, deletion candidate (run2#1812).
-- ⚠ saveAttackHandler.js:176-181 consumeTrackedUses — actions WITHOUT uses/usesMax still fall through to ?? playerStats.level: every tracked-uses write silently decrements a derived <feature>Uses key even for features that never declared uses (live: heal-modal actions wrote breathWeaponUses:4) — owner review (run2#1813).
+- ⚠ **CONSUMED — FIXED by fixpass#84 (🔴 era; evidence: fixpass⚠#25 cross-reference check, 2026-12-15 — the lane-inactive guard isTrackedUsesLaneActive at saveAttackHandler.js:175 returns null BEFORE the resolveUses `?? playerStats.level` fallthrough for any uses-less automation; zero-write + zero-read censuses pinned at handle-2.test.js:198-251; the item's owner-review observation (Necrotic Shroud recharge-without-budget → at-will) is already routed to the owner packet via the fixpass#84 stamp)** saveAttackHandler.js:176-181 consumeTrackedUses — actions WITHOUT uses/usesMax still fall through to ?? playerStats.level: every tracked-uses write silently decrements a derived <feature>Uses key even for features that never declared uses (live: heal-modal actions wrote breathWeaponUses:4) — owner review (run2#1813).
 - 🗑 saveAttackHandler.js:329 — _mapName underscore-prefix naming lies (forwarded as mapName at :361) (run2#1813). Sibling recs: handle.test.js add setRuntimeValue census on wild-shape decrement + kill :154/:179 *Once pairs (next lane IS handle.test.js — queued).
 - ⚠ classifyBucket.js:19 FREE_BUCKETS omits 'legendary' though it claims to mirror turnState.js:24 — chargeSlot(legendary) passes gate, spend() ok:true unchanged => zero-diff turnState write (spurious SSE) instead of intended no-write path; no legendary rows today (run2#1815).
 - 📌 assertCanAct family tails: away.test.js marker 2026-11-08 + second-turn.test.js 2026-11-09 stale-ish (re-date at their turns); away lane's per-header 'fast-path untouched' re-pin now redundant w/ main it.each census — drop if touched (run2#1816).
@@ -1346,7 +2207,7 @@ NOTE: POILayer.enter-click:115 restatement deletion already in this file (#270 f
 ## RUN4 batch #286 flush (2026-12-11, lanes run2#2522-#2536)
 - ⚠ CelestialRevelationModal.jsx:23 — handleApply awaits confirmCelestialRevelation with NO try/catch (contrast BendFateModal.jsx's error/retry path): a handler rejection becomes an unhandled rejection with the chooser silently unchanged. Pre-existing, documented in the test header (run2#2523).
 - 🗑 antimagicFieldHandler.js:143-154 — dead exports: isAntimagicFieldActive, isCreatureAffectedByAntimagicField (+ applyAntimagicField/removeAntimagicField re-exports) have no callers anywhere outside the module; only handle is live (index.js:225). Their tests removed this lane (testing dead quirks cements them) (run2#2525).
-- ⚠ antimagicFieldHandler.js:41,104-105,116-117 vs :27,47 — identity split: addConcentration + ALL log entries hardcode the literal 'Antimagic Field' while toggleBuff/addExpiration/popup use action.name — a renamed cast splits its identity across stores (honestly pinned Q1) (run2#2525).
+- ⚠ **CONSUMED — FIXED (fixpass⚠#26, 2026-12-15 — ⚠ PP26: identity unified on action.name; 6 Side-B faces incl. the two the filing missed; name-keyed cleanupBuffsByName join was the harm face; no migration; Q1 pin flipped; +1 test)** antimagicFieldHandler.js:41,104-105,116-117 vs :27,47 — identity split: addConcentration + ALL log entries hardcode the literal 'Antimagic Field' while toggleBuff/addExpiration/popup use action.name — a renamed cast splits its identity across stores (honestly pinned Q1) (run2#2525).
 - 📌 antimagicFieldHandler.js:148 — isCreatureAffectedByAntimagicField ignores its campaignName param (moot once the dead export is removed); :40 — handler-local DC fallback `saveDc || 8 + (proficiency || 2)` deviates from the canonical PlayerStats saveDc pattern (pinned Q4) (run2#2525).
 - 📌 compelledDuel stale line-range comments: applyDamage.compelledDuel.test.js:5, compelledDuelService.test.js:14, execution/compelledDuelExpiry.test.js:14 point into the re-consolidated handler test with shifted refs — comment-only, their turns (run2#2526).
 - 🗑 globeOfInvulnerabilityHandler.js:121 — dead export pair: `export { applyGlobeEffect, removeGlobeEffect }` — used only internally (lines 40, 50); no importer anywhere in src/ (grep-verified) (run2#2527).
@@ -1369,13 +2230,13 @@ NOTE: POILayer.enter-click:115 restatement deletion already in this file (#270 f
 - 🗑 holdMonsterHandler.js:43 — dead branch: trailing `|| 'wis'` in `String(auto.saveType || 'WIS').toLowerCase() || 'wis'` is unreachable (toLowerCase of a non-empty string is never empty) (run2#2541).
 - 🗑 ottosDanceHandler.js:25 — dead export: `processOttoDanceSuccessSave` exported with zero external importers (only `handle` consumed, automation/index.js:251) (run2#2547).
 - 🗑 silenceHandler.js:133 + :212 — dead exports `handleTargetSelection` + `isSilenceActive`: zero production callers (grep-verified); they pin divergent legacy semantics (caster-fixed center, no outside-radius refusal, no buff grant) contradicting the live SilenceModal lane; removal already queued per the file's prior comments, still dead as of 2026-12-11; removal would drop the addSilencedTarget/isSilenceActive mocks in silenceHandler.test.js (run2#2550).
-- ⚠ mazeHandler.js:164 — reads `playerStats.abilities?.CON?.bonus` while `abilities` is authored as an ARRAY elsewhere in the same fixture shape; if array-form is canonical the lookup always misses and concentrationDc falls to 14; honestly pinned as-shipped (run2#2546).
+- ⚠ **DUP — CONSUMED (fixpass⚠#20, 2026-12-15 — ⚠ PP20's grouped family dispatch fixed the mazeHandler.js:164 object-read via the getAbilityModifier accessor; this batch-flush-era re-cite is the same defect)** mazeHandler.js:164 — reads `playerStats.abilities?.CON?.bonus` while `abilities` is authored as an ARRAY elsewhere in the same fixture shape; if array-form is canonical the lookup always misses and concentrationDc falls to 14; honestly pinned as-shipped (run2#2546).
 - 📌 fearHandler.saveDc.test.js — marker 2026-10-17 pre-dates content; header stale refs (fearHandler.js:81, handler:69); te.dc assertion rides the setRuntimeValue chain via the real writeTargetEffectsBucket (passes, but could re-pin to the mocked bucket for the clean boundary fearHandler.test.js now uses) — handle on its own turn (run2#2538).
 
 ## RUN4 batch #288 flush (2026-12-11, lanes run2#2552-#2566)
 - 🗑 slowHandler.js:24 — dead re-export: `SLOW_TE_EFFECTS`/`removeSlowEffectsForTarget` re-exported with no prod importer (only `handle` consumed, automation/index.js:246) (run2#2554).
 - ⚠ slowHandler.js:191 — `disadvantage: action.metaCtx?.heightenTarget === targetName` is prod-unreachable: neither producer (spellCast lane, metamagic confirm lane) ever stamps `heightenTarget` for slow (run2#2554).
-- ⚠ spellCastHandler.js:151 — `channel_divinity || class_specific || 2`: a real `channel_divinity: 0` falls through to default 2, granting 2 charges to a class with none (pinned as Q2) (run2#2556).
+- ⚠ **DUP — CONSUMED (fixpass⚠#21, 2026-12-15 — ⚠ PP21's ||-chain family fixed spellCastHandler resolveChannelDivinityMaxCharges (the authored-0 fall-through); same defect, era cite)** spellCastHandler.js:151 — `channel_divinity || class_specific || 2`: a real `channel_divinity: 0` falls through to default 2, granting 2 charges to a class with none (pinned as Q2) (run2#2556).
 - ⚠ spellCastHandler.js:397 + :224/:258 — array `auto.spell` interpolated into player html on route[1] renders `False Life,Invisibility` (comma, no space) (pinned as Q3) (run2#2556).
 - ⚠ spellCastHandler.js:282-284 — inline multi-exhausted recharge ternary duplicates `rechargeTextFor` (L229-233) but lacks its `short_rest` arm; a `short_rest` multi feature shows Long Rest prose (D2 — confirmed independently in two lanes) (run2#2556/#2557).
 - ⚠ spellCastHandler.js:313 — non-tracking multi popup hardcodes "Channel Divinity expended." regardless of `auto.resourceCost`; Star Map (no resourceCost) claims a Channel Divinity spend it never made (D1, pinned as-is) (run2#2557).
@@ -1479,7 +2340,7 @@ NOTE: POILayer.enter-click:115 restatement deletion already in this file (#270 f
 
 ## RUN4 batch #295 flush (2026-12-11, lanes run2#2657-#2671)
 - 🗑 adjacentDungeonGenerator.js:265 — `connectClusters` is effectively dead code (with helpers `findClusters:200`, `closestRoomPair:219`, `pushUnvisitedNeighbors:192`): `placeRooms` only pushes rooms connected to an earlier room (:174-176), so `findClusters` always returns exactly 1 cluster and the loop breaks at `clusters.length <= 1` — its corridor carving never executes. (run2#2664)
-- ⚠ adjacentDungeonGenerator.js:521,593 — unseeded runs stamp `seed` from a second independent `Math.random()` draw unrelated to the RNG actually used; the reported seed is decorative (map not reproducible from its own seed field). Currently honest-pinned by the options test ("asserted not hidden"), but misleading map metadata. (run2#2664)
+- ⚠ **CONSUMED — FIXED (fixpass⚠#28, 2026-12-15 — ⚠ PP28: auto-seed unification (one draw/stream/stamp); seeded path byte-identical (seeded-shuffle UNMODIFIED); +1 reproducibility regression pin; 📌 sibling dungeonGenerator.js:37/:63 inherits the same treatment in the 📌 phase)** adjacentDungeonGenerator.js:521,593 — unseeded runs stamp `seed` from a second independent `Math.random()` draw unrelated to the RNG actually used; the reported seed is decorative (map not reproducible from its own seed field). Currently honest-pinned by the options test ("asserted not hidden"), but misleading map metadata. (run2#2664)
 - 📌 adjacentDungeonGenerator.js:288 — `else if (sortedByConnections.length > 1)` is a redundant guard (already guaranteed at :284); minor dead condition. (run2#2664)
 - 📌 adjacentDungeonGenerator.js:91-100 — `winding` and `linear` share identical source-selection logic (`pickSourceRoomIndex` both return `rooms.length - 1`); they diverge only via one RNG draw on the first placement — the UI's "Winding" style has no meander-specific behavior. Test table pins this honestly. (run2#2664)
 - ⚠ monsterSelfAura.js:24 — `SELF_AURA_LIGHT_ADVISORY` fallback constant still reads "No illumination model (§70): darkness does not obscure, suppress darkvision, or block light in-engine — GM-enforced." — the same internal engine vocabulary ("§70", "in-engine") that data commit c8e8ee73c stripped from rendered monster prose in monsters.json; the data fix touched only the JSON and missed this code-side constant, which renders into the exact same arm-log/popup prose for rows without an authored advisory. (run2#2665)
@@ -1956,7 +2817,7 @@ NOTE: POILayer.enter-click:115 restatement deletion already in this file (#270 f
 - 📌 Non-defect observation: App.jsx:225's `'activeMap' in data &&` guard is behaviorally redundant (`data.activeMap === null` is equivalent since `undefined !== null`) but documents intent and costs nothing — not a bug, left alone. (run2#3325)
 
 ## RUN4 batch #338 flush (2026-12-13, lanes run2#3337-#3351)
-- ⚠ handlePlainDamage.js:303 + :319 — the failed-save path writes `saveBonus: dsSaveResult.bonus` while the modal emits `saveBonus` (the success path at :337 correctly reads `saveBonus ?? bonus`) → failure-path row/popup carry `undefined` for the bonus. KNOWN: already documented "defect reported 2026-12-10" in the sibling death-strike suite header; not newly discovered. (run2#3343)
+- ⚠ **DUP — CONSUMED (fixpass#2 🔴 era, bugs.md stamp: ONE dispatch covering all 5 re-cites incl. :303/:319; re-verified ALREADY-FIXED in the fixpass⚠#3 producer census — handlePlainDamage:272 carries the hoisted `dsSaveResult.saveBonus ?? dsSaveResult.bonus`)** handlePlainDamage.js:303 + :319 — the failed-save path writes `saveBonus: dsSaveResult.bonus` while the modal emits `saveBonus` (the success path at :337 correctly reads `saveBonus ?? bonus`) → failure-path row/popup carry `undefined` for the bonus. KNOWN: already documented "defect reported 2026-12-10" in the sibling death-strike suite header; not newly discovered. (run2#3343)
 - ⚠ CharSummary.jsx:703-705 — `handleXpModeToggle` mutates the `playerStats` prop IN PLACE (`playerStats.xpMode = newMode`); forces every consumer to spread-copy. Known and intentionally pinned (fixture-poisoning test), but a genuine defect worth a future owner ruling. (run2#3341)
 - 🗑 useComplexSpellHandlers.js:48-83 — `handleHealingWordConfirm`/`handleCureWoundsConfirm` factories (exported :307-308) are DEAD SHADOW CODE: index.js:64/72 takes the SIMPLE_SPELL_SPECS versions and index.js:110-118 never destructures these two. Re-verified live. (run2#3340)
 - 🗑 useConfirmableFlow.js:20,30 — `stampPaidSlotLevel` and `paidSpellLevel` are `export`ed with ZERO external consumers (only internal use; after the cla086 trim, not even a test imports them) — the export keywords are dead. (run2#3340)
@@ -1979,7 +2840,7 @@ NOTE: POILayer.enter-click:115 restatement deletion already in this file (#270 f
 ## RUN4 batch #340 flush (2026-12-13, lanes run2#3367-#3381)
 - 🗑 travelService.js:60 + :73 (+ the skip at :162) — dead `=== null` guards: `TERRAIN_MOVE_COST[unknown]` yields `undefined`, so the guards never fire; unknown terrain leaks NaN (honestly pinned in tests) and the impassable-terrain check at :162 is UNREACHABLE. Report-only. (run2#3378)
 - 🗑 primalCompanionSpellShareHandler.js:27-31 — DEAD CODE: the `companionType` re-read + `!companionType` check inside `applyShareEffects` is unreachable; `handle()` gates the same runtime key at :90-93 and returns first, and `applyShareEffects` is module-private, called only from `handle()` at :107. The popup 'No primal companion to share spell with.' can NEVER surface — yet the handler's own comment at :102-103 cites it as a live "sibling decline". Report-only. (run2#3372)
-- ⚠ buffHandler.js:545-556 — the `gateBuffUses` tracked-uses refusal returns a popup but writes NO campaign log, while the parallel `buildLongRestRechargePopup` refusal (:288-296) logs the same refusal event; project rule says every automation logs. Already flagged in the psychic-veil test's comment as a deliberate non-pin (unpinned either way to avoid cementing the divergence). Report-only. (run2#3371)
+- ⚠ **DUP — CONSUMED (fixpass#7 🔴 era, bugs.md stamp: the gateBuffUses refusal branch now writes the fleet logFeatureRefusal row; this re-cite predates the fix)** buffHandler.js:545-556 — the `gateBuffUses` tracked-uses refusal returns a popup but writes NO campaign log, while the parallel `buildLongRestRechargePopup` refusal (:288-296) logs the same refusal event; project rule says every automation logs. Already flagged in the psychic-veil test's comment as a deliberate non-pin (unpinned either way to avoid cementing the divergence). Report-only. (run2#3371)
 - 📌 MonsterCardHelpers.gaze-immunity.test.js:14-16 — the lane-canon comment says the FP siblings "only pin the armed leg for their own distinct disk FP rows"; POST-TRIM only the Smaug twin pins an armed leg (Tiamat's was removed as a byte-mirror in run2#3368) — the comment still implies both do. Reword on that file's turn. (run2#3367/3368)
 - 📌 CharSheet.test-utils.jsx:9 — `mockPlayerSummary` is a DEAD EXPORT (only `createDefaultProps` references it internally; zero import consumers, re-verified in run2#3374) — de-export candidate for a source-file pass. (run2#3374)
 - 📌 HandOfHealingModal.jsx:36-44 — the dedup Set in `getTargetConditions` is behaviorally UNOBSERVABLE through current consumers (harmless defensive code; the removed test that named it could not have detected its deletion — traced in run2#3381). (run2#3381)
@@ -1999,7 +2860,7 @@ NOTE: POILayer.enter-click:115 restatement deletion already in this file (#270 f
 ## RUN4 batch #342 flush (2026-12-13, lanes run2#3397-#3411)
 - ⚠ ElementalAttunementModal.jsx:426-446 + :478-481 — unguarded async surfaces: the map-path IIFE's setTargets/setPhase and the processing effect's `.then(setResults/setPendingPrompts)` fire on an UNMOUNTED component if the modal closes mid-load; no cancellation flag. Report-only. (run2#3400)
 - ⚠ wildMagicSurgeHandler.js:253-263 — `handleFeatsOfChaos` zero-uses refusal returns a popup with NO campaign log row, while the sibling `handleTamedSurge` refusal (:140-153) writes a W13=G12c refusal row ("Nothing spent."); inconsistent with the fleet-wide refusal-row pattern documented in refusalLog.js (W13=A ruling). Report-only. (run2#3403)
-- ⚠ saveAttackHandler.js:205,209 — tracked-uses refusals return the popup WITHOUT logFeatureRefusal, unlike the channel-divinity (:131) and wild-shape (:148) refusals in the same file; refusalLog.js header mandates a log row for player-facing "economy exhausted" refusals. Asymmetry — possibly intentional, report-only. (run2#3404)
+- ⚠ **CONSUMED — FIXED (fixpass⚠#25, 2026-12-15 — ⚠ PP25: both consumeTrackedUses refusal legs now log W13=A rows; tokens no_uses_remaining / no_uses_remaining_no_rage_points; in-file exemplar shape; pins flipped + refusal-only insurance censuses)** saveAttackHandler.js:205,209 — tracked-uses refusals return the popup WITHOUT logFeatureRefusal, unlike the channel-divinity (:131) and wild-shape (:148) refusals in the same file; refusalLog.js header mandates a log row for player-facing "economy exhausted" refusals. Asymmetry — possibly intentional, report-only. (run2#3404)
 - ⚠ healingRoll.js:55 + healingHandler.js:640,713 — ally-lane heals clamp against the HEALER's max HP: `applyHealingDirectly` uses `targetMaxHp ?? playerStats.hitPoints` and the ally-lane callers never pass targetMaxHp. Pre-existing, documented in healingHandler.test.js's header, pinned by healingHandler.targeted.test.js. Report-only. (run2#3406)
 - ⚠ useRuntimeState.js:141 — `getRuntimeValue(characterKey, propertyName)` takes only 2 params, yet nearly every call site passes a third `campaignName` that is SILENTLY DROPPED (reads are not campaign-scoped); stinkingCloudHandler.js is internally inconsistent about it (3-arg at :55/:115/:131, 2-arg at :538). Behaviorally identical today, but dead-arg smell / latent multi-campaign read leak. (Same shape as the savePrompt.js:275 third arg documented intentional pending #1520 in batch #338 — that one is deliberate; this one is fleet-wide.) Report-only. (run2#3411)
 - 🗑 wildMagicSurgeHandler.js:170 — vacuous ternary: `const auto = featureName ? { type: 'wild_magic_surge' } : { type: 'wild_magic_surge' };` both branches identical (dead conditional, likely residue of a removed tamed-vs-plain distinction). Report-only. (run2#3403)

@@ -185,6 +185,16 @@ function refuseIndoorWallsBounds(req, res, isOutdoor, doc, audit) {
   return true;
 }
 
+// PUT-lane bounds gates in one seam — the indoor twin of the create lane's
+// refuseCreateBoundsError fold (the handler's complexity-ceiling law): terrain
+// (outdoor, GM-checked) and walls (indoor) refuse in EXACTLY the order of the
+// two sequential calls this replaces — same messages, same audit rows, same
+// short-circuit (a terrain refusal never reaches the walls gate).
+function refusePutBoundsError(req, res, isOutdoor, doc, audit) {
+  return refuseOutdoorTerrainBoundsUnlessGm(req, res, isOutdoor, doc, audit)
+    || refuseIndoorWallsBounds(req, res, isOutdoor, doc, audit);
+}
+
 // Create-lane bounds gates in one seam — both builders take the authored
 // field verbatim, so a malformed row was just as plantable through POST as
 // through PUT: outdoor docs police terrain keys (QD backlog 2026-11-24),
@@ -755,6 +765,40 @@ export function playerTokenCoordsError(mapData) {
   const listed = offenders.slice(0, 5).join('; ');
   const more = offenders.length > 5 ? ` (+${offenders.length - 5} more)` : '';
   return `Map save rejected: ${listed}${more}.`;
+}
+
+// Create-leg players CONTAINER-shape gate (fixpass#49 Cat-1, 2026-12-15,
+// bug-map-lane-players-shape-hardening): the erasure guard protects a STORED
+// doc and skips create-via-PUT (no stored doc to protect), and BOTH
+// normalizePlayerIds and playerTokenCoordsError pass players: null through —
+// so a hand-crafted {players: null} body on a NONEXISTENT doc wrote
+// players: null to disk (external-API-abuse face; the write seam is where
+// every sibling guard in this file closes). A create body omits `players`
+// (the outdoor lane never carries tokens — the erasure guard's create-leg
+// openness stays pinned) or must carry an ARRAY; an explicit null is not a
+// sanctioned clear on a fresh doc (there is nothing to clear). Same register
+// as the rivers/roads and players-entry guards: plain-English 400, nothing
+// written, one audit row. The PUT-to-existing leg is UNTOUCHED — the
+// erasure guard's players arm (array-shape semantics) owns it there.
+export function createPlayersShapeError(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return null;
+  if (!('players' in body) || Array.isArray(body.players)) return null;
+  return 'Map save rejected: "players" must be a list of player token objects — got '
+    + rowKind(body.players) + '.';
+}
+
+// The create-leg gate folded into ONE refuse call for the PUT handler's
+// complexity-ceiling law (the refuseCreateRowsError precedent): create leg
+// only (a stored doc routes to the erasure guard's players arm), plain-English
+// 400, zero writes, one write_rejected audit row.
+function refuseCreatePlayersShape(req, res, storedData, body, audit) {
+  if (storedData) return false;
+  const error = createPlayersShapeError(body);
+  if (!error) return false;
+  console.log(`[maps] BLOCKED PUT ${req.originalUrl} — ${error}`);
+  auditWriteRejected(audit, error);
+  res.status(400).json({ error });
+  return true;
 }
 
 // Terrain-bounds guard (QD backlog 2026-11-24): outdoor terrain is keyed
@@ -1653,6 +1697,15 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
     return res.status(400).json({ error: erasureError });
   }
 
+  // Create-leg players container-shape gate (fixpass#49 Cat-1): the erasure
+  // guard above skips create-via-PUT (no stored doc), and both
+  // normalizePlayerIds and playerTokenCoordsError pass players: null through —
+  // a hand-crafted {players: null} body on a nonexistent doc used to write
+  // players: null to disk. A create body omits `players` (the outdoor lane)
+  // or must carry an ARRAY. Runs ONLY on the create leg — the PUT-to-existing
+  // lane keeps the erasure guard's players arm byte-identical.
+  if (refuseCreatePlayersShape(req, res, storedData, req.body, audit)) return;
+
   const rowsError = outdoorRowsShapeError(req.body);
   if (rowsError) {
     console.log(`[maps] BLOCKED PUT ${campaign}/${fileName} — ${rowsError}`);
@@ -1712,9 +1765,10 @@ router.put('/api/campaigns/:campaign/maps/:mapname', asyncHandler((req, res) => 
   // body can never persist terrain the stored grid cannot render. Walls ride
   // the sibling gate (refuseIndoorWallsBounds), the indoor twin — fed by the
   // walls hygiene pass first (dedupe + shrink-prune, see sanitizeIndoorWalls).
+  // Both gates ride ONE seam call (refusePutBoundsError — the handler's
+  // complexity-ceiling law, the refuseCreateBoundsError precedent).
   const wallsDoc = sanitizeIndoorWalls(isOutdoor, clampedDoc, storedData);
-  if (refuseOutdoorTerrainBoundsUnlessGm(req, res, isOutdoor, wallsDoc, audit)) return;
-  if (refuseIndoorWallsBounds(req, res, isOutdoor, wallsDoc, audit)) return;
+  if (refusePutBoundsError(req, res, isOutdoor, wallsDoc, audit)) return;
 
   const mapData = preserveAuthoredNames(
     storedData,

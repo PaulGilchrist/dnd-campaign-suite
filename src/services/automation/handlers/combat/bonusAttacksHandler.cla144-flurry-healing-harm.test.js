@@ -21,9 +21,12 @@
 // - cla143 sibling owns: unarmed-die selection (resolveFlurryWeaponStats) +
 //   rolled-vs-applied honesty. turnStartEffects pins the key's turn-start SET;
 //   this lane owns the in-flurry DECREMENT writes.
-// Note: the source's 'could not be resolved' refusal log is dead code —
-// isHandOfHarmStrike already requires a truthy handOfHarmAuto (see SOURCE
-// BUGS in the audit report), so only the live 0-damage refusal is pinned.
+// Note: the source's per-strike 'could not be resolved' refusal branch
+// (registerHandOfHarmSave) is DEAD CODE — isHandOfHarmStrike already requires
+// a truthy handOfHarmAuto — and stays BYTE-IDENTICAL as the PP58 fix template.
+// The LIVE unresolvable-automation face (resolveFlurryHealingHarm's
+// console-only error) now logs its W13=A refusal row (PP58 reclassification)
+// and is pinned below, alongside the live 0-damage refusal.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../../encounters/combatData.js', () => ({
@@ -348,6 +351,51 @@ describe('CLA-144 Hand of Harm — save arms from every automation home', () => 
     });
     // The save promise is surfaced to the caller so the UI can await it.
     expect(result.handOfHarmSavePromises).toHaveLength(1);
+  });
+
+  // PP58/W13=A (owner ruling 2026-11-30): the fourth lookup outcome — the
+  // feature-holder whose Hand of Harm automation misses ALL THREE homes — was
+  // console-only (the resolveFlurryHealingHarm error face; console ≠ campaign
+  // log). It now leaves exactly one hand_of_harm_refused row (dead-branch
+  // template shape: the automationType + the "could not be resolved — no CON
+  // save" clause) BEFORE any flurry damage write, while the damage/CON-save
+  // behavior stays EXACTLY as before (the 🗑 carve-out): full flurry damage,
+  // no save armed. Data-gated reachability (Cat-2 latent): both disk rows
+  // exist in 2024 classes.json (Flurry lv11 passive / Hand of Harm lv3).
+  it('unresolvable Hand of Harm automation: full flurry damage, no save armed, W13=A refusal row logged once', async () => {
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    strikeAndHarmRolls();
+    applyDamageToTarget.mockResolvedValue({ finalDamage: 14, newHp: 66 });
+
+    const result = await applyFlurryOfBlows({
+      action: flurryAction,
+      // Flurry of Healing and Harm held; Hand of Harm absent from all three
+      // homes (specialActions row, reactions row, built automation.reactions).
+      playerStats: makeMercyMonk({ reactions: [] }),
+      campaignName, _mapName: mapName, distribution: { 'Bandit 1': 1 }, numAttacks: 1,
+    });
+
+    // The loud console face survives alongside the row (MA-1215 idiom).
+    expect(errSpy).toHaveBeenCalled();
+    // Behavior unchanged (the 🗑 carve-out): the strike still deals full
+    // damage and arms NO Constitution save.
+    expect(applyDamageToTarget).toHaveBeenCalledTimes(1);
+    expect(createSaveListener).not.toHaveBeenCalled();
+    expect(result.handOfHarmSavePromises).toBeUndefined();
+    // Exactly one hand_of_harm_refused row — full census; the row fires in
+    // setup, BEFORE the flurry damage writes.
+    const refusals = addEntry.mock.calls.filter(c => c[1].automationType === 'hand_of_harm_refused');
+    expect(refusals).toHaveLength(1);
+    expect(refusals[0]).toEqual([campaignName, {
+      type: 'automation',
+      automationType: 'hand_of_harm_refused',
+      reason: 'automation_unresolvable',
+      characterName: 'Disciplined_Monk',
+      abilityName: 'Hand of Harm',
+      description: 'Hand of Harm refused: the automation could not be resolved — no Constitution save will be armed for this Flurry of Healing and Harm. Nothing spent.',
+      timestamp: expect.any(Number),
+    }]);
+    errSpy.mockRestore();
   });
 
   it('applies lv17+ scaled 3d6 Necrotic + disadvantage te on failed save', async () => {

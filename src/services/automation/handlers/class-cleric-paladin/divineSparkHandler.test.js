@@ -39,13 +39,9 @@ function makePlayerStats(overrides = {}) {
     name: 'TestHero',
     level: 5,
     class: {
-      class_levels: [
-        undefined,
-        undefined,
-        { channel_divinity: 2 },
-        undefined,
-        undefined,
-      ],
+      // find()-compatible: a level-matched entry (the handler resolves via
+      // find(cl => cl.level === level), which throws on sparse undefined holes).
+      class_levels: [{ level: 5, channel_divinity: 2 }],
     },
     abilities: [
       { name: 'Wisdom', bonus: 2 },
@@ -128,6 +124,26 @@ describe('divineSparkHandler.handle', () => {
       {
         label: 'derived pool is zero (lv1, no class entry, key absent) — same refusal',
         stats: makePlayerStats({ level: 1, class: undefined }),
+        stored: undefined,
+        armed: undefined,
+        description: 'No Channel Divinity charges remaining.',
+        targetCalls: [],
+        logCalls: [cdRefusalRow()],
+      },
+      {
+        label: 'authored channel_divinity: 0 at the level entry (?? not ||) — refuses, never falls through to class_specific',
+        stats: makePlayerStats({
+          level: 3,
+          class: {
+            class_levels: [
+              {
+                level: 3,
+                channel_divinity: 0,
+                class_specific: { channel_divinity_charges: 4 },
+              },
+            ],
+          },
+        }),
         stored: undefined,
         armed: undefined,
         description: 'No Channel Divinity charges remaining.',
@@ -236,24 +252,6 @@ describe('divineSparkHandler.handle', () => {
         stats: makePlayerStats({ level: 8, class: undefined }),
         stored: undefined,
         expected: 3,
-      },
-      {
-        label: 'channel_divinity 0 defers to class_specific.channel_divinity_charges',
-        stats: makePlayerStats({
-          level: 3,
-          class: {
-            class_levels: [
-              undefined,
-              undefined,
-              {
-                channel_divinity: 0,
-                class_specific: { channel_divinity_charges: 4 },
-              },
-            ],
-          },
-        }),
-        stored: undefined,
-        expected: 4,
       },
     ])('$label', async ({ stats, stored, expected }) => {
       useRuntimeState.getRuntimeValue.mockReturnValue(stored);

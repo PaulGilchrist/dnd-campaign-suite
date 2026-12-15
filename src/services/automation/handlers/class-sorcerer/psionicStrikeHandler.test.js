@@ -190,7 +190,20 @@ describe('psionicStrikeHandler', () => {
             expect(rollExpression).not.toHaveBeenCalled();
             expect(applyDamageToTarget).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=A residue part iv-b: the no-recent-attack trigger gate now logs
+            // (fleet token 'no_recent_attack', reactionDamageHandler twin). The
+            // "no Psionic Energy spent" tell is RESOURCE-reassurance copy, not an
+            // advisory/no-op — the player presses the reaction row and the gate
+            // DENIES the press (Face-D). Nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'psionic_strike_refused',
+                reason: 'no_recent_attack',
+                characterName: 'Test Fighter',
+                abilityName: 'Psionic Strike',
+                description: 'Psionic Strike refused: no recent attack found. Nothing spent.',
+            }));
         });
 
         it('refuses after a MISS — no die spent, no damage', async () => {
@@ -204,6 +217,18 @@ describe('psionicStrikeHandler', () => {
             expect(rollExpression).not.toHaveBeenCalled();
             expect(applyDamageToTarget).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // W13=A residue part iv-b: the missed gate now logs (attack_missed REUSED
+            // via the giantAncestry attackerHitRefusal cross-shape, PP29 precedent).
+            // Nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'psionic_strike_refused',
+                reason: 'attack_missed',
+                characterName: 'Test Fighter',
+                abilityName: 'Psionic Strike',
+                description: 'Psionic Strike refused: the last attack missed. Nothing spent.',
+            }));
         });
 
         it('refuses when the last attack was made by another creature', async () => {
@@ -215,6 +240,17 @@ describe('psionicStrikeHandler', () => {
             expect(result.payload.description).toContain('made by you');
             expect(rollExpression).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // W13=A residue part iv-b: the attacker-mismatch gate now logs (MINTED
+            // token 'not_your_attack' — no fleet twin). Nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'psionic_strike_refused',
+                reason: 'not_your_attack',
+                characterName: 'Test Fighter',
+                abilityName: 'Psionic Strike',
+                description: 'Psionic Strike refused: the last attack was not made by you. Nothing spent.',
+            }));
         });
 
         it('refuses unarmed strikes and cantrip attacks', async () => {
@@ -227,6 +263,19 @@ describe('psionicStrikeHandler', () => {
             result = await handle(makeAction(), makePlayerStats(), 'test-campaign');
             expect(result.payload.description).toContain('requires a weapon attack');
             expect(applyDamageToTarget).not.toHaveBeenCalled();
+            // W13=A residue part iv-b: the non-weapon-attack gate now logs (MINTED
+            // token 'not_a_weapon_attack' — cantrip/unarmed strikes ARE attacks, so
+            // 'not_an_attack' would misclassify; the unified blocker is "not a weapon
+            // attack"). Both refusals (unarmed + cantrip) log one row each. Nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(2);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'psionic_strike_refused',
+                reason: 'not_a_weapon_attack',
+                characterName: 'Test Fighter',
+                abilityName: 'Psionic Strike',
+                description: 'Psionic Strike refused: the last action was not a weapon attack. Nothing spent.',
+            }));
         });
 
         it('refuses when the attack dealt no damage', async () => {
@@ -238,6 +287,17 @@ describe('psionicStrikeHandler', () => {
             expect(result.payload.description).toContain('to deal damage');
             expect(rollExpression).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // W13=A residue part iv-b: the no-damage gate now logs (no_damage_dealt
+            // REUSED byte-exact — reactionDamageHandler:167 fleet token). Nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'psionic_strike_refused',
+                reason: 'no_damage_dealt',
+                characterName: 'Test Fighter',
+                abilityName: 'Psionic Strike',
+                description: 'Psionic Strike refused: the last attack dealt no damage. Nothing spent.',
+            }));
         });
 
         it('refuses when the strike target differs from the last attack target', async () => {
@@ -249,6 +309,19 @@ describe('psionicStrikeHandler', () => {
             expect(result.payload.description).toContain('must target the creature you just hit');
             expect(rollExpression).not.toHaveBeenCalled();
             expect(setRuntimeValue).not.toHaveBeenCalled();
+            // W13=A residue part iv-b: the wrong-target gate now logs (MINTED token
+            // 'wrong_target' — the SELECTED target is not the creature just hit; the
+            // fleet not_target_of_last_attack token is the opposite holder direction).
+            // Nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'psionic_strike_refused',
+                reason: 'wrong_target',
+                characterName: 'Test Fighter',
+                abilityName: 'Psionic Strike',
+                description: 'Psionic Strike refused: the selected target is not the creature you just hit. Nothing spent.',
+            }));
         });
 
         it('refuses when the target is out of 30 feet', async () => {
@@ -260,6 +333,18 @@ describe('psionicStrikeHandler', () => {
             expect(result.payload.description).toContain('out of 30 feet');
             expect(isWithinRange).toHaveBeenCalledWith('Test Fighter', 'Target Goblin', 30);
             expect(rollExpression).not.toHaveBeenCalled();
+            // W13=A residue part iv-b: the out-of-range gate now logs (out_of_range
+            // REUSED byte-exact — reactionDamageHandler:176 fleet token). The range
+            // read stays AFTER the identity/damage gates (gate-order law). Nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'psionic_strike_refused',
+                reason: 'out_of_range',
+                characterName: 'Test Fighter',
+                abilityName: 'Psionic Strike',
+                description: 'Psionic Strike refused: Target Goblin is out of 30 feet. Nothing spent.',
+            }));
         });
 
         it('fires after a qualifying weapon attack hit with exact math', async () => {
@@ -288,7 +373,16 @@ describe('psionicStrikeHandler', () => {
             expect(result.payload.description).toContain('Short or Long Rest');
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(rollExpression).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=A (unlogged-refusal fix 2026-12-15): the zero-energy refusal
+            // now leaves exactly one campaign-log row (popup unchanged).
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'psionic_strike_refused',
+                reason: 'no_psionic_energy',
+                characterName: 'Test Fighter',
+                description: 'Psionic Strike refused: no Psionic Energy remaining (recharges on a Short or Long Rest). Nothing spent.',
+            }));
         });
 
         it('uses default max when tracked resources is null or missing the resource key', async () => {
@@ -339,6 +433,22 @@ describe('psionicStrikeHandler', () => {
             expect(result.payload.description).toContain('Already used this turn');
             expect(setRuntimeValue).not.toHaveBeenCalledWith('Test Fighter', 'psionicEnergy', expect.any(Number), 'test-campaign');
             expect(rollExpression).not.toHaveBeenCalled();
+            // W13=A (owner ruling 2026-11-30; PP17 follow-on): the once-per-turn
+            // latch gate is a genuine unlogged refusal (turn economy exhausted) —
+            // it now leaves exactly one campaign-log row alongside the popup.
+            // Token 'already_used_this_turn' = the fleet turn-latch token
+            // (executeActionManeuvers.js commander-Strike lane); the sibling
+            // zero-energy face above logs 'no_psionic_energy' (fixpass⚠#17) —
+            // gates are sequential, no double-log. Before any spend.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'psionic_strike_refused',
+                reason: 'already_used_this_turn',
+                characterName: 'Test Fighter',
+                abilityName: 'Psionic Strike',
+                description: 'Psionic Strike refused: already used this turn (once per turn). Nothing spent.',
+            }));
         });
 
         it('blocks same-turn reuse even without a round on the latch (sentinel removal)', async () => {
@@ -526,7 +636,20 @@ describe('psionicStrikeHandler', () => {
             expect(result.payload.description).toContain('No target available');
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(rollExpression).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=A residue part iv-c: the no-target face was the lane's last
+            // popup-only gate — it now logs alongside the popup (fleet token
+            // 'no_armed_target', the warMagicSpellHandler/reactionDamageHandler
+            // registry twins — getTargetFromAttacker-null semantics). Face-D: the
+            // reaction-row press is DENIED, nothing spent.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
+                type: 'automation',
+                automationType: 'psionic_strike_refused',
+                reason: 'no_armed_target',
+                characterName: 'Test Fighter',
+                abilityName: 'Psionic Strike',
+                description: 'Psionic Strike refused: no target available. Select a creature in combat and try again. Nothing spent.',
+            }));
         });
 
         it('returns error popup when combat context is null', async () => {

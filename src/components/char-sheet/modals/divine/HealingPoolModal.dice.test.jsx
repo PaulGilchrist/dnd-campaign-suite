@@ -1,4 +1,12 @@
 // @maintained-by-ai 2026-11-27 dice lane: cap/drain gate census, distinct-face fixtures, zero-CD roll-anyway quirk
+// @maintained-by-ai 2026-12-15 CHA-cap fix pass (fixpass⚠#20 collection): the cap value is the
+// canonical CHARISMA MODIFIER per the disk law (2024 classes.json Healing Light: "expending dice
+// (max = Charisma modifier)"). Fixtures migrated OFF the object-form `abilities: { CHA: n }` shape
+// (which pinned the object-read bug — an ARRAY has no .CHA, so the old code always fabricated 10
+// through the non-D&D floor((score - 1) / 2), a constant cap of 4) onto array-form
+// { name, totalScore, bonus } rows with standard-modifier math; the score-16 face pins the rules
+// value 3 against BOTH retired numbers (7 = old formula on 16, 4 = old constant), and the
+// absent-Charisma face pins the loud console.error + disabled rolls (never a silent fallback).
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import HealingPoolModal from './HealingPoolModal.jsx';
@@ -110,7 +118,18 @@ const basePlayerStats = {
   name: 'Paladin1',
   level: 3,
   hitPoints: 40,
-  abilities: { CHA: 14 },
+  // Canonical abilities ARRAY (rulesFactory shape — { name, totalScore, bonus }
+  // rows, bonus = floor((totalScore - 10) / 2) per abilityCalc). The former
+  // object form `{ CHA: 14 }` is what pinned the object-read bug (fixpass⚠#20):
+  // `abilities?.CHA` on an array is always undefined.
+  abilities: [
+    { name: 'Strength', totalScore: 16, bonus: 3 },
+    { name: 'Dexterity', totalScore: 12, bonus: 1 },
+    { name: 'Constitution', totalScore: 14, bonus: 2 },
+    { name: 'Intelligence', totalScore: 8, bonus: -1 },
+    { name: 'Wisdom', totalScore: 10, bonus: 0 },
+    { name: 'Charisma', totalScore: 14, bonus: 2 },
+  ],
 };
 
 // Live mutable stores — tests mutate/read these directly instead of re-mocking.
@@ -264,10 +283,13 @@ describe('HealingPoolModal - Dice Pool', () => {
     expect(screen.queryByText(/HP to restore/)).not.toBeInTheDocument();
   });
 
-  it('caps rolls at the CHA modifier (CHA 3 → "(Max 1 dice)") and gates the button at the cap while the pool still has dice', async () => {
+  it('caps rolls at the CHA modifier (score 12 → "(Max 1 dice)") and gates the button at the cap while the pool still has dice', async () => {
     freezeRolls(12, [5]);
+    // Array-form canonical row: standard modifier floor((12 - 10) / 2) = 1.
+    // (The retired fixture pinned object-form "CHA 3 → Max 1" — floor((3 - 1)
+    // / 2) = 1 — a non-D&D formula; the standard modifier of score 3 is -4.)
     await renderModal(
-      { maxDicePerUse: 'true', playerStats: { ...basePlayerStats, abilities: { CHA: 3 } } },
+      { maxDicePerUse: 'true', playerStats: { ...basePlayerStats, abilities: [{ name: 'Charisma', totalScore: 12, bonus: 1 }] } },
       { current: 7, max: 7 },
     );
 
@@ -287,17 +309,21 @@ describe('HealingPoolModal - Dice Pool', () => {
     // guard is unreachable-by-click defense-in-depth (#1920 rule).
   });
 
-  it('shows "(Max 6 dice)" for CHA 14 but never gates below the cap, draining the pool die by die with exact ordered deductions', async () => {
+  it('shows "(Max 5 dice)" for score 20 but never gates below the cap, draining the pool die by die with exact ordered deductions', async () => {
     freezeRolls(12, [2, 5, 6, 3]);
-    await renderModal({ maxDicePerUse: 'true' }, { current: 4, max: 5 });
+    // Array-form canonical row: standard modifier floor((20 - 10) / 2) = 5.
+    await renderModal(
+      { maxDicePerUse: 'true', playerStats: { ...basePlayerStats, abilities: [{ name: 'Charisma', totalScore: 20, bonus: 5 }] } },
+      { current: 4, max: 5 },
+    );
 
-    // Exact CHA-modifier floor (Math.floor(13/2) = 6) — a ceil/off-by-one
-    // mutant renders (Max 7)/(Max 5) and dies here.
-    expect(screen.getByRole('heading', { level: 4 })).toHaveTextContent('(Max 6 dice)');
+    // Exact standard modifier (5) — a ceil/off-by-one mutant renders
+    // (Max 6)/(Max 4) and dies here.
+    expect(screen.getByRole('heading', { level: 4 })).toHaveTextContent('(Max 5 dice)');
 
     fireEvent.click(rollBtn());
     fireEvent.click(rollBtn());
-    // Finite cap 6 is NOT gating at 2 rolled faces with pool left.
+    // Finite cap 5 is NOT gating at 2 rolled faces with pool left.
     expect(rollBtn()).toBeEnabled();
     fireEvent.click(rollBtn());
     fireEvent.click(rollBtn());
@@ -311,8 +337,46 @@ describe('HealingPoolModal - Dice Pool', () => {
       total: ' = 16 HP to restore',
     });
     expect(screen.getByText('Remaining: 0 dice')).toBeInTheDocument();
-    // 4 faces < cap 6, so this disable is the empty-pool operand.
+    // 4 faces < cap 5, so this disable is the empty-pool operand.
     expect(rollBtn()).toBeDisabled();
+  });
+
+  // ── CHA-cap rules anchor (fixpass⚠#20) ──
+
+  it('caps score 16 at the rules modifier "(Max 3 dice)" — not the retired floor((score - 1) / 2) value 7 nor the old object-read constant 4 — and stays enabled below the cap', async () => {
+    freezeRolls(12, [4]);
+    // The disk token verbatim (2024 classes.json Healing Light
+    // "maxDicePerUse": "cha_mod"), array-form score-16 row: standard
+    // modifier floor((16 - 10) / 2) = 3. Pre-fix this fixture rendered
+    // "(Max 4 dice)" (object-read miss → fabricated 10 → floor(9/2)); the
+    // retired formula on a correctly-read 16 would have rendered 7.
+    await renderModal(
+      { maxDicePerUse: 'cha_mod', playerStats: { ...basePlayerStats, abilities: [{ name: 'Charisma', totalScore: 16, bonus: 3 }] } },
+      { current: 4, max: 4 },
+    );
+
+    expect(screen.getByRole('heading', { level: 4 })).toHaveTextContent('(Max 3 dice)');
+
+    fireEvent.click(rollBtn());
+    expect(poolUpdate.mock.calls).toEqual([[3]]);
+    // 1 face < cap 3 with pool left — the resolved cap flows into the gate,
+    // not just the badge.
+    expect(rollBtn()).toBeEnabled();
+  });
+
+  it('with no Charisma row, logs the loud console.error and disables rolls at "(Max 0 dice)" — never a silent fabricated modifier', async () => {
+    await renderModal(
+      { maxDicePerUse: 'cha_mod', playerStats: { ...basePlayerStats, abilities: [{ name: 'Strength', totalScore: 16, bonus: 3 }] } },
+      { current: 4, max: 4 },
+    );
+
+    expect(consoleErrorSpy).toHaveBeenCalledWith(
+      '[HealingPoolModal] Paladin1 has no Charisma ability row — the dice-per-use cap is unresolved; rolls are disabled.',
+    );
+    expect(screen.getByRole('heading', { level: 4 })).toHaveTextContent('(Max 0 dice)');
+    // 0 faces >= cap 0 — the roll gate is closed; the pool is untouched.
+    expect(rollBtn()).toBeDisabled();
+    expect(poolUpdate).not.toHaveBeenCalled();
   });
 
   // ── Accumulation and Done ──

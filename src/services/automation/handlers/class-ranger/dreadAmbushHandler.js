@@ -57,21 +57,41 @@ function checkAmbushOncePerTurn(auto, playerName, featureName, campaignName) {
     if (!auto.oncePerTurn) return null;
     const storedRound = getRuntimeValue(playerName, DREAD_AMBUSH_USED_THIS_TURN_KEY);
     if (storedRound === getCurrentCombatRound(campaignName)) {
+        // W13=A closure sweep (unlogged-refusal residue part (iii)): the once-per-turn
+        // latch denial was popup-only while the zero-uses gate above logs — mirror the
+        // in-file logged idiom + the fleet turn-latch token 'already_used_this_turn'
+        // (PP18 E-face precedent). Before the popup, nothing spent.
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'already_used_this_turn', why: 'already used this turn (once per turn).' });
         return ambushRefusal(featureName, `${featureName}: Already used this turn. Once per turn.`, auto);
     }
     return null;
 }
 
-function checkAmbushAttackGates(featureName, attackEvent, playerName, auto) {
+function checkAmbushAttackGates(featureName, attackEvent, playerName, auto, campaignName) {
+    // W13=A (unlogged-refusal residue part iv-b): the three attack gates below
+    // were popup-only while this file's zero-uses gate (:46-52) and once-per-turn
+    // latch (PP19) both log — the in-file lane canon is established. Press-lane
+    // trace: the sole production entry is the reaction-row press (CharReactions.
+    // handleReactionClick → executeHandler); each denial popup is the terminal
+    // player-facing surface, NOTHING returned is discarded, and the uses decrement
+    // is downstream — so each gate DENIES the press with nothing spent = Face-D.
+    // Token provenance: no_recent_attack / no_damage_dealt REUSED byte-exact
+    // (reactionDamageHandler:155/:167, PP29 fleet tokens); not_your_attack MINTED
+    // (no fleet twin names the attacker-mismatch blocker — giantAncestry's
+    // attackerRollGate attacker face is popup-only, reactionDamage's
+    // not_target_of_last_attack is the target direction).
     if (!attackEvent) {
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_recent_attack', why: 'no recent attack found.' });
         return ambushRefusal(featureName, `${featureName}: No recent attack found. Must be used after you deal damage with a weapon attack.`, auto);
     }
     // Verify character was the attacker
     if (attackEvent.attackerName !== playerName) {
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'not_your_attack', why: 'the last attack was not made by you.' });
         return ambushRefusal(featureName, `${featureName}: You must be the attacker to use this feature.`, auto);
     }
     // Verify damage was applied
     if (!attackEvent.damageApplied) {
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_damage_dealt', why: 'the last attack dealt no damage.' });
         return ambushRefusal(featureName, `${featureName}: No damage was applied by your last attack.`, auto);
     }
     return null;
@@ -92,7 +112,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     // Get last attack
     const attackResult = await findLastAttack(campaignName);
-    const gateRefusal = checkAmbushAttackGates(featureName, attackResult.attackEvent, playerName, auto);
+    const gateRefusal = checkAmbushAttackGates(featureName, attackResult.attackEvent, playerName, auto, campaignName);
     if (gateRefusal) return gateRefusal;
 
     // Resolve damage expression with scaling

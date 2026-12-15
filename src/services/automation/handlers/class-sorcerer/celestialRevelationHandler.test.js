@@ -105,7 +105,17 @@ describe('celestialRevelationHandler', () => {
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
         expect(expirations.addExpiration).not.toHaveBeenCalled();
         expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
-        expect(logService.addEntry).not.toHaveBeenCalled();
+        // W13=A (unlogged-refusal fix 2026-12-15): the prerequisite refusal now
+        // leaves a campaign-log row on BOTH entry points (popup unchanged).
+        expect(logService.addEntry).toHaveBeenCalledTimes(2);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'celestial_revelation_refused',
+            reason: 'insufficient_level',
+            characterName: playerName,
+            abilityName: 'Celestial Revelation',
+            description: 'Celestial Revelation refused: requires character level 3 (you are currently level 1). Nothing spent.',
+        }));
     });
 
     describe('handle', () => {
@@ -137,6 +147,16 @@ describe('celestialRevelationHandler', () => {
             expect(expirations.addExpiration).not.toHaveBeenCalled();
             expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            // W13=A (unlogged-refusal fix 2026-12-15): exactly one refusal row.
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'celestial_revelation_refused',
+                reason: 'no_uses_remaining',
+                characterName: playerName,
+                abilityName: 'Celestial Revelation',
+                description: 'Celestial Revelation refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+            }));
         });
 
         it('treats maxUses of 0 as unlimited (skips the uses check)', async () => {
@@ -203,7 +223,17 @@ describe('celestialRevelationHandler', () => {
             expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
             expect(expirations.addExpiration).not.toHaveBeenCalled();
             expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
-            expect(logService.addEntry).not.toHaveBeenCalled();
+            // W13=A (unlogged-refusal fix 2026-12-15): the confirm-leg refusal
+            // runs the same shared gate — one row, same shape as handle()'s.
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'celestial_revelation_refused',
+                reason: 'no_uses_remaining',
+                characterName: playerName,
+                abilityName: 'Celestial Revelation',
+                description: 'Celestial Revelation refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+            }));
         });
 
         // Known options map to their named buff effects; an unknown option falls

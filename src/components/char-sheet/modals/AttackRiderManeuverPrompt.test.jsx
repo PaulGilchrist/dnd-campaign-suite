@@ -159,8 +159,14 @@ describe('AttackRiderManeuverPrompt - selection and onUse contract', () => {
 describe('AttackRiderManeuverPrompt - result screens', () => {
     const appliedCases = [
         [
+            // Producer-shape plain copy — executeAttackRider.js builds plain
+            // prose. The fixture previously echoed the sink's HTML-parsing
+            // behavior with `<strong>` markup; MIGRATED per the injection-audit
+            // wave rule (pins asserting injected-HTML behavior migrate, never
+            // delete) at Wave C #22 — the escaped-render arms below carry the
+            // discriminating coverage.
             'payload screen',
-            { payload: { name: 'Rider Result', description: '<strong>Rider applied.</strong>' } },
+            { payload: { name: 'Rider Result', description: 'Rider applied.' } },
             'Rider Result',
             'Rider applied.',
         ],
@@ -204,6 +210,41 @@ describe('AttackRiderManeuverPrompt - result screens', () => {
         expect(screen.getByText(/Precision Attack/)).toBeInTheDocument();
         expect(screen.getByText('Turned into a hit!')).toBeInTheDocument();
         expect(screen.queryByText(/Attack Rider Maneuver/)).not.toBeInTheDocument();
+    });
+
+    // Escaped-render regressions (injection-audit Wave C #21/#22, 2026-12-15):
+    // both result faces render their copy as JSX text (the old
+    // dangerouslySetInnerHTML sinks are gone). Markup in the description must
+    // render LITERALLY, never as injected elements — #22's producer lane
+    // interpolates GM-authored targetName/allyName (executeAttackRider.js);
+    // #21's dieDesc is numeric-only (handlePrecisionAttackMiss), pinned
+    // shape-uniform so the sink cannot return on either face.
+    // Mutant-discriminating against a sink regression: the raw literal copy
+    // fails getByText (text split across injected elements) and the element
+    // census bites independently.
+    it.each([
+        [
+            'payload face (#22)',
+            { payload: { name: 'Rider Result', description: 'Disarming Attack: Rolled d8 for 5. Target: <b>Bolgor</b>.' } },
+            'Disarming Attack: Rolled d8 for 5. Target: <b>Bolgor</b>.',
+        ],
+        [
+            'isMissResult face (#21)',
+            { isMissResult: true, description: 'Precision Attack: Added 5 to the attack roll (12 + 3 + 5 = 20). <img src=x> The attack now hits!' },
+            'Precision Attack: Added 5 to the attack roll (12 + 3 + 5 = 20). <img src=x> The attack now hits!',
+        ],
+    ])('the %s escapes markup — literal text, zero element injection', async (_case, res, literal) => {
+        const onUse = vi.fn().mockResolvedValue(res);
+        const { container } = renderPrompt({ onUse });
+        fireEvent.click(getManeuverRadio('Disarming Attack'));
+        fireEvent.click(screen.getByRole('button', { name: /Use Maneuver/ }));
+
+        await screen.findByRole('button', { name: 'Done' });
+        const body = container.querySelector('.sp-body');
+        expect(body).not.toBeNull();
+        expect(screen.getByText(literal)).toBeInTheDocument();
+        expect(body.innerHTML).toContain('&lt;');
+        expect(body.querySelector('b, i, img, script')).toBeNull();
     });
 
     it.each([

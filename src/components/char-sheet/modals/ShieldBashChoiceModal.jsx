@@ -57,8 +57,13 @@ function ShieldBashChoiceModal({ action, playerStats, campaignName, targetName, 
                     <div className="sp-header">
                         <i className="fa-solid fa-shield-halved"></i> Shield Bash
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — shieldBash.js builds PLAIN prose
+                        ("Shield Bash: <target> pushed 5 ft / has Prone condition"
+                        + the skip arm); zero intentional markup. Never
+                        dangerouslySetInnerHTML: targetName is GM-authored-data
+                        (injection-audit Wave C #19, PLAIN-ESCAPE class —
+                        HurlThroughHell/Clairvoyant precedent shape). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

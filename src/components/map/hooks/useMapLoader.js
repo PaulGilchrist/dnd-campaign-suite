@@ -321,8 +321,13 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
                         // autosaves via the normal dirty lane; the helper now
                         // also emits the toast (count + reason) and the
                         // console.info of the evicted names.
+                        // Canonical players read (no-legacy law, the gridSize
+                        // precedent above): every indoor creation path stamps
+                        // `players` and the server write seam refuses non-array
+                        // shapes, so a loaded indoor doc always carries the
+                        // array.
                         const reconciled = reconcilePlayersWithRoster(
-                            loadedData.players || [], characters, onTokensEvictedRef.current);
+                            loadedData.players, characters, onTokensEvictedRef.current);
                         if (reconciled) {
                             setMapData(prev => ({ ...prev, players: reconciled }));
                         }

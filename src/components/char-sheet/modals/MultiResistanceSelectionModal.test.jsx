@@ -144,20 +144,35 @@ describe('MultiResistanceSelectionModal', () => {
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('renders HTML markup in the result description', async () => {
+  // ── Escaped-render regression (Wave D1 #29, injection-audit PLAIN-ESCAPE;
+  // MIGRATED from the old fixture-echo pin that asserted <strong>/<em>
+  // injection): the result face renders result.payload.description as JSX
+  // text — a markup-laden description (feature name + damage types,
+  // rules-data face via boonOfEnergyResistanceHandler.js) must render
+  // LITERALLY, never as injected elements. The old dangerouslySetInnerHTML
+  // sink (:16) parsed description markup as raw HTML. Both legs are
+  // mutant-discriminating against a sink regression: under the old sink
+  // getByText(full literal copy) fails (text split across injected elements)
+  // AND the element census bites independently.
+  it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
+    const hostile = '<strong>Resistance:</strong> Acid <em>selected</em> <img src=x>.';
     const props = makeProps();
     props.onConfirm.mockResolvedValue({
       ...defaultResult,
-      payload: { ...defaultResult.payload, description: '<strong>Resistance:</strong> Acid <em>selected</em>.' },
+      payload: { ...defaultResult.payload, description: hostile },
     });
-    render(<MultiResistanceSelectionModal {...props} />);
+    const { container } = render(<MultiResistanceSelectionModal {...props} />);
     fireEvent.click(screen.getByLabelText('Acid'));
     await clickConfirm();
     await waitFor(() => {
-      const body = document.querySelector('.sp-body');
-      expect(body.querySelector('strong')).toBeInTheDocument();
-      expect(body.querySelector('em')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
     });
+    // Literal render: the RAW markup string is one text node's content.
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    // Escaped bytes present, and NO element was injected into the body.
+    const body = container.querySelector('.sp-body');
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
   });
 
   it('stays on the selection screen when onConfirm resolves null', async () => {

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { applyOpenHandTechnique } from '../../../services/automation/handlers/class-fighter-rogue/openHandTechniqueHandler.js';
+import { sanitizeHtml } from '../../../services/ui/sanitize.js';
 import ChooserModalFooter from './shared/ChooserModalFooter.jsx';
 import { CHOOSER_FOOTER_LABELS } from './shared/chooserFooterLabels.js';
 import '../CharSheet.css';
@@ -41,7 +42,13 @@ function OpenHandTechniqueModal({ action, playerStats, campaignName, targetName,
                     <div className="sp-header">
                         <i className="fa-solid fa-hand-rock"></i> {action.name}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
+                    {/* sanitizeHtml wrap (fixpass⚠#10 shape, fixpass#31 discovery): the
+                        result description carries intentional <i> markup from
+                        openHandTechniqueHandler and interpolates the GM-authored
+                        targetName — the allowlist (sanitize.js:19) keeps the tags, strips
+                        hostile ones. Never return to a raw dangerouslySetInnerHTML here
+                        (GM-authored-data face). */}
+                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: sanitizeHtml(result.payload.description) }}>
                     </div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
@@ -62,7 +69,12 @@ function OpenHandTechniqueModal({ action, playerStats, campaignName, targetName,
                     <i className="fa-solid fa-hand-rock"></i> {action.name}
                 </div>
                 <div className="sp-body">
-                    <p dangerouslySetInnerHTML={{ __html: labelText }}></p>
+                    {/* sanitizeHtml wrap (fixpass⚠#10 shape, fixpass#31 discovery):
+                        labelText (:55-57) is an intentional-markup template wrapping the
+                        GM-authored targetName in <b> — the allowlist (sanitize.js:19)
+                        keeps the tag, strips hostile ones. Never return to a raw
+                        dangerouslySetInnerHTML here (GM-authored-data face). */}
+                    <p dangerouslySetInnerHTML={{ __html: sanitizeHtml(labelText) }}></p>
                     <div style={{ textAlign: 'left', marginTop: '12px' }}>
                         {options.map((opt, i) => {
                             const effects = [];

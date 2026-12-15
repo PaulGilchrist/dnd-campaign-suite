@@ -140,4 +140,30 @@ describe('MistyWandererModal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  // Escaped-render regression (injection-audit Wave C #16, 2026-12-15): the
+  // result face renders the handler description as JSX text (the old
+  // dangerouslySetInnerHTML sink is gone) — a markup-laden allyName (the
+  // GM-authored-data face interpolated by mistyWandererHandler's bring-ally
+  // clause) must render LITERALLY, never as injected elements.
+  // Mutant-discriminating against a sink regression: the raw literal copy
+  // fails getByText (text split across injected elements) and the element
+  // census bites independently.
+  it('result copy escapes markup in allyName — literal text, zero element injection', async () => {
+    const hostile = 'Misty Wanderer: Cast Misty Step (0 remaining). Brought <b>Bolgor</b> to an unoccupied space within 5 feet of your destination.';
+    confirmMistyWanderer.mockResolvedValue({
+      type: 'popup',
+      payload: { type: 'automation_info', name: 'Misty Wanderer', description: hostile },
+    });
+    const { container } = render(<MistyWandererModal {...makeProps()} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Cast Misty Step/ }));
+    await screen.findByRole('button', { name: 'Done' });
+
+    const body = container.querySelector('.sp-body');
+    expect(body).not.toBeNull();
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
+  });
 });

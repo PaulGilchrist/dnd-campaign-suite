@@ -116,7 +116,7 @@ afterEach(() => {
 
 describe('vowOfEnmityHandler fallbacks', () => {
 
-    it('handle: level undefined with empty class_levels falls back to level 1 and default maxCharges 2', async () => {
+    it('handle: level undefined with empty class_levels → no level match → terminal default maxCharges 2', async () => {
         setupRuntime(); // no stored charges → currentCharges = maxCharges = 2
         mockCombat({ creatures: [{ name: 'Goblin' }] }, { name: 'Goblin' });
 
@@ -148,7 +148,7 @@ describe('vowOfEnmityHandler fallbacks', () => {
 
         const ps = makePlayerStats({
             level: 3,
-            class: { class_levels: [undefined, undefined, { channel_divinity: 3 }] },
+            class: { class_levels: [{ level: 3, channel_divinity: 3 }] },
         });
         const result = await applyTargetChoice(makeAction(), ps, campaignName, 'Orc');
 

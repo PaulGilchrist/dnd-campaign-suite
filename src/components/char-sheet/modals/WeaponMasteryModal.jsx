@@ -63,8 +63,14 @@ function WeaponMasteryModal({ attackName, baseMastery, extraMasteries, playerSta
                     <div className="sp-header">
                         <i className="fa-solid fa-crosshairs"></i> Weapon Mastery
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — buildMasteryDescription
+                        (weaponMasteryHandler.js) builds PLAIN prose ("Mastery
+                        applied to <target> — effect"); zero intentional markup.
+                        Never dangerouslySetInnerHTML: targetName is
+                        GM-authored-data (injection-audit Wave C #23,
+                        PLAIN-ESCAPE class — HurlThroughHell/Clairvoyant precedent
+                        shape). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

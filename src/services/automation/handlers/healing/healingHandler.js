@@ -535,14 +535,30 @@ async function triggerTacticalShift(playerStats, campaignName) {
 function gateHitDiceCost(action, playerStats, campaignName, hitDiceCost) {
     const storedHitDice = Number(getRuntimeValue(playerStats.name, 'shortRestHitDice', campaignName) ?? playerStats.level);
     if (storedHitDice >= hitDiceCost) return null;
+    // W13=A refusal row (popup kept): 'insufficient_hit_dice' — semantic token
+    // (no fleet twin); why mirrors the popup. Before any spend.
+    logFeatureRefusal(campaignName, {
+        featureName: action.name,
+        characterName: playerStats.name,
+        reason: 'insufficient_hit_dice',
+        why: `requires ${hitDiceCost} hit die(s) (you have ${storedHitDice} remaining).`,
+    });
     return infoPopup(action, `${action.name} requires ${hitDiceCost} hit die(s) to use. You have ${storedHitDice} remaining.`);
 }
 
-function gateBloodied(action, playerStats) {
+function gateBloodied(action, playerStats, campaignName) {
     const currentHp = playerStats.currentHitPoints ?? 0;
     const maxHp = playerStats.maxHitPoints ?? 0;
     const isBloodied = currentHp > 0 && currentHp <= Math.floor(maxHp / 2);
     if (isBloodied) return null;
+    // W13=A refusal row (popup kept): 'not_bloodied' — semantic token (no
+    // fleet twin); why mirrors the popup. Before any spend.
+    logFeatureRefusal(campaignName, {
+        featureName: action.name,
+        characterName: playerStats.name,
+        reason: 'not_bloodied',
+        why: 'can only be used when Bloodied (at half HP or less).',
+    });
     return infoPopup(action, `${action.name} can only be used when Bloodied (at half HP or less).`);
 }
 
@@ -571,7 +587,7 @@ function gateSelfHealing({ action, auto, playerStats, campaignName, isHitDieRoll
     }
 
     if (auto.bloodiedOnly) {
-        const popup = gateBloodied(action, playerStats);
+        const popup = gateBloodied(action, playerStats, campaignName);
         if (popup) return { popup };
     }
 
@@ -595,11 +611,27 @@ function selfHealingHpRefusal(action, playerStats, campaignName, isHitDieRoll, c
     if (!hasHpTruth) return null;
 
     if (gateCurrentHp <= 0) {
+        // W13=A refusal row (popup kept): 'at_zero_hp' — semantic token (no
+        // fleet twin); why mirrors the popup. Before any spend.
+        logFeatureRefusal(campaignName, {
+            featureName: action.name,
+            characterName: playerStats.name,
+            reason: 'at_zero_hp',
+            why: "can't be used while unconscious at 0 Hit Points.",
+        });
         return infoPopup(action, `${action.name} can't be used while unconscious at 0 Hit Points.`);
     }
 
     if (gateCurrentHp >= gateMaxHp) {
         const refusalUses = isHitDieRoll ? undefined : ` (${currentUses} use${currentUses === 1 ? '' : 's'} remaining)`;
+        // W13=A refusal row (popup kept): 'at_full_hp' — semantic token (no
+        // fleet twin); why mirrors the popup. Before any spend.
+        logFeatureRefusal(campaignName, {
+            featureName: action.name,
+            characterName: playerStats.name,
+            reason: 'at_full_hp',
+            why: 'already at full HP.',
+        });
         return infoPopup(action, `${action.name}: Already at full HP${refusalUses ?? ''}. No use spent.`);
     }
 
@@ -857,6 +889,11 @@ async function handleUsesHealing(action, auto, playerStats, campaignName, slotLe
     const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? maxUses);
 
     if (currentUses <= 0) {
+        // W13=A refusal row (popup kept) — closes the in-file divergence with
+        // the self lane's gateTrackedUses (:561), which always logged this
+        // face. why is fixed Long Rest copy because THIS gate (unlike the
+        // sibling) ignores auto.recharge. Before the decrement — nothing spent.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' });
         return infoPopup(action, `${action.name} has been used and cannot be used again until you finish a Long Rest.`);
     }
 

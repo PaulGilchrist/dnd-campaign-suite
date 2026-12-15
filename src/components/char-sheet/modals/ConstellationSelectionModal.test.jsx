@@ -199,6 +199,40 @@ describe('ConstellationSelectionModal', () => {
       // so Done's contract here is exactly one onClose call.
       expect(props.onClose).toHaveBeenCalledTimes(1);
     });
+
+    // ── Escaped-render regression (Wave D1 #32, injection-audit PLAIN-ESCAPE):
+    // the result face renders result.payload.description as JSX text — a
+    // markup-laden description (chosen constellation + static
+    // CONSTELLATION_OPTION_DESCRIPTIONS copy via starryFormHandler.js — plain
+    // producers) must render LITERALLY, never as injected elements. The old
+    // dangerouslySetInnerHTML sink (:45) parsed description markup as raw
+    // HTML. Both legs are mutant-discriminating against a sink regression:
+    // under the old sink getByText(full literal copy) fails (text split across
+    // injected elements) AND the element census bites independently.
+    it('result copy escapes markup — literal text, zero element injection', async () => {
+      const hostile = '<b>Archer</b> constellation chosen. <img src=x>.';
+      starryFormHandler.applyConstellationOption.mockImplementationOnce(() => Promise.resolve({
+        type: 'popup',
+        payload: {
+          type: 'automation_info',
+          name: 'Starry Form',
+          automationType: 'constellation_selection',
+          description: hostile,
+        },
+      }));
+      const { container } = render(<ConstellationSelectionModal {...makeProps()} />);
+
+      fireEvent.click(optionButton('Archer'));
+      fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
+
+      await screen.findByRole('button', { name: 'Done' });
+      // Literal render: the RAW markup string is one text node's content.
+      expect(screen.getByText(hostile)).toBeInTheDocument();
+      // Escaped bytes present, and NO element was injected into the body.
+      const body = container.querySelector('.sp-body');
+      expect(body.innerHTML).toContain('&lt;');
+      expect(body.querySelector('b, i, img, script')).toBeNull();
+    });
   });
 
   describe('runtime restoration of the active constellation', () => {

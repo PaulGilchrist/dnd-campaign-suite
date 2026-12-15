@@ -130,6 +130,19 @@ describe('Power of the Wilds — activation gates', () => {
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalledWith(
             'TestBarbarian', 'activeBuffs', expect.anything(), campaignName,
         );
+        // W13=A (unlogged-refusal fix 2026-12-15): the prerequisite refusal
+        // leaves its row — 'not_raging', fleet precedent
+        // reactionDebuffHandler branchesOfTheTree. Zero spend.
+        const { addEntry } = await import('../../../ui/logService.js');
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'power_of_the_wilds_refused',
+            reason: 'not_raging',
+            characterName: 'TestBarbarian',
+            abilityName: 'Power of the Wilds',
+            description: 'Power of the Wilds refused: Rage is not active. Nothing spent.',
+        }));
     });
 
     it('stamps the Lion buff byte-matching the lionAuraUtils matcher, deducting no rage use', async () => {

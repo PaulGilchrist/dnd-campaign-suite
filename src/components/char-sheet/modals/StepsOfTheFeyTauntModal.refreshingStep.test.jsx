@@ -156,6 +156,10 @@ describe('StepsOfTheFeyTauntModal - Refreshing Step', () => {
         });
         expect(setTempHp.mock.invocationCallOrder.at(-1)).toBeLessThan(addEntry.mock.invocationCallOrder.at(-1));
         expect(setRuntimeValue.mock.invocationCallOrder.at(-1)).toBeLessThan(addEntry.mock.invocationCallOrder.at(-1));
+        // Wave B (#11, injection-wave-triage §3): the sp-body sink is now
+        // sanitizeHtml-wrapped; <br>/<b> are allowlisted (sanitize.js:19), so
+        // this innerHTML toBe pin SURVIVES byte-identically (comment-only
+        // migration — the assertion is unchanged).
         expect(document.querySelector('.sp-body').innerHTML).toBe(
             `${featureName}: Cast Misty Step without expending a spell slot (${expectedRemaining} remaining).<br><br><b>Refreshing Step:</b> Gained ${tempHp} Temporary Hit Points.`
         );

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { confirmIllusoryReality } from '../../../../services/automation/handlers/class-wizard/illusoryRealityHandler.js';
+import { sanitizeHtml } from '../../../../services/ui/sanitize.js';
 import '../../CharSheet.css';
 import { useOverlayEntranceFocus } from '../../../../hooks/ui/useOverlayEntranceFocus.js';
 
@@ -26,7 +27,12 @@ function IllusoryRealityModal({ action, playerStats, campaignName, onClose }) {
                     <div className="sp-header">
                         <i className="fa-solid fa-eye"></i> {featureName}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
+                    {/* sanitizeHtml wrap (fixpass⚠#10 shape, fixpass#31 discovery): the
+                        handler description carries intentional <b>/<br/><em> markup around
+                        the PLAYER-TYPED object name — the allowlist (sanitize.js:19) keeps
+                        the tags, strips hostile ones with their content. Never return to a
+                        raw dangerouslySetInnerHTML here (GM-authored-data face). */}
+                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: sanitizeHtml(result.payload.description) }}>
                     </div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>

@@ -367,9 +367,22 @@ function buildCurableEntries(alsoCures, restoringTouchConditions, targetConditio
     return entries;
 }
 
+// CHA contribution to the dice-per-use cap. Disk law (2024 classes.json —
+// Celestial Patron "Healing Light", the ONLY maxDicePerUse authoring):
+// "expending dice (max = Charisma modifier)". The canonical abilities ARRAY
+// already carries the rules modifier as .bonus (abilityCalc:
+// floor((totalScore - 10) / 2)) — read it, never re-derive it. The former
+// `abilities?.CHA` object-read on the array always missed, and `|| 10` fed
+// a fabricated score through a non-D&D floor((score - 1) / 2) — a constant
+// cap of 4 for EVERY character (fixpass⚠#20). Absent-Charisma is loud (the
+// lane's consumeChannelDivinity guard shape), never a silent fallback.
 function computeCharismaMod(playerStats) {
-    const chaScore = playerStats.abilities?.CHA || 10;
-    return Math.floor((chaScore - 1) / 2);
+    const charisma = playerStats.abilities?.find(a => a.name === 'Charisma');
+    if (!charisma) {
+        console.error(`[HealingPoolModal] ${playerStats.name} has no Charisma ability row — the dice-per-use cap is unresolved; rolls are disabled.`);
+        return 0;
+    }
+    return charisma.bonus;
 }
 
 function resolveEffectivePoolMax(isDicePool, poolMaxProp, level) {

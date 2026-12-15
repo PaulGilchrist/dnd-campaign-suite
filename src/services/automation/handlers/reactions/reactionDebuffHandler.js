@@ -442,14 +442,38 @@ function buildBardicStampPatch({ gate, auto, playerStats, playerName, featureNam
 // other than you" (defender-side analog of handleWardingFlare's attacker-side
 // self-attack refusal). Returns the refusal, or null when all gates pass;
 // helper form keeps handleAttacksVsAlly inside the complexity budget.
-function attacksVsAllyPreambleRefusal({ action, auto, attackEvent, defenderName, playerName }) {
+function attacksVsAllyPreambleRefusal({ action, auto, attackEvent, defenderName, playerName, campaignName }) {
     if (!attackEvent) {
+        // W13=A (unlogged-refusal family, tail-B): terminal denial of the
+        // reaction-row press (routeCtPassiveOrReaction → CharReactions row →
+        // handleReactionClick → executeHandler — PP32 trace) = Face-D. This
+        // lane has NO refusal helper of its own (bare refused() popups), so the
+        // row routes through the fleet refusalLog canon (PP32 interception
+        // precedent: no lane helper → fleet canon, never bespoke). Token
+        // 'no_recent_attack' REUSED (fleet — attackEvent null ⟺ no lastAttack
+        // record, findLastAttack:16-18). Row before the unchanged popup,
+        // nothing spent.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_recent_attack', why: 'no recent attack found.' });
         return refused(infoPopup(action.name, `No recent attack found. ${action.name} can only be used after an attack roll.`, auto));
     }
     if (!defenderName) {
+        // W13=A (tail-B): Face-D, same lane + seam. Token 'no_defender' REUSED
+        // (in-file canon — gateBardicReaction: record exists, targetName
+        // missing; the blocker is the missing defender field, not a missing
+        // record — the PP33 field-semantics law).
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_defender', why: 'could not determine who was attacked.' });
         return refused(infoPopup(action.name, `Could not determine who was attacked. Cannot apply ${action.name}.`, auto));
     }
     if (defenderName === playerName) {
+        // W13=A (tail-B): Face-D, same lane + seam. Token 'self_is_target'
+        // MINTED — direction adjudication per the PP33 direction-split law:
+        // IV-B 'self_attack' (reactionDamageHandler) is the ATTACKER direction
+        // (attackerName === playerName — "the triggering attack must come from
+        // another creature"); THIS gate is the TARGET direction (defenderName ===
+        // playerName — the triggering attack targeted the holder). Cross-
+        // direction reuse is forbidden; the target-direction self shape gets its
+        // own token.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'self_is_target', why: 'you are the one attacked — it can only be used when a creature attacks a target other than you.' });
         return refused(infoPopup(action.name, `${action.name} cannot be used when you are the one attacked. It can only be used when a creature attacks a target other than you.`, auto));
     }
     return null;
@@ -459,7 +483,7 @@ async function handleAttacksVsAlly({ action, auto, playerName, campaignName, _ma
     const attackResult = await findLastAttack(campaignName);
     const attackEvent = attackResult.attackEvent;
     const defenderName = attackEvent?.targetName;
-    const gateRefusal = attacksVsAllyPreambleRefusal({ action, auto, attackEvent, defenderName, playerName });
+    const gateRefusal = attacksVsAllyPreambleRefusal({ action, auto, attackEvent, defenderName, playerName, campaignName });
     if (gateRefusal) return gateRefusal;
 
     const lastAttackerName = attackResult.attackerName;
@@ -470,6 +494,17 @@ async function handleAttacksVsAlly({ action, auto, playerName, campaignName, _ma
         if (positions?.attackerPos && positions?.targetPos) {
             const inRange = await isWithinRange(playerName, lastAttackerName, rangeFt);
             if (!inRange) {
+                // W13=A (tail-B): range refusal on the same press lane (Face-D),
+                // fleet refusalLog seam (no in-lane helper). Token 'out_of_range'
+                // REUSED (fleet reaction-family range token — the in-file
+                // bardicRangeRefusal + CLA-071 comment twins; boonOfFate :57 and
+                // interception :140 landed siblings). Row before the unchanged
+                // popup, nothing spent. NOTE: live the gate is unreachable —
+                // resolveMapPositions is called with 2 args into its 3-arg
+                // signature (attacksVsAlly.test.js KNOWN DEFECT #1, pinned
+                // mock-level); the row rides the intended behaviour for whoever
+                // fixes the arity.
+                logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'out_of_range', why: `${lastAttackerName} is out of range.` });
                 return refused(infoPopup(action.name, `${lastAttackerName} is out of range.`, auto));
             }
         }
@@ -604,8 +639,10 @@ function bardicAttackIdentity(attackEvent, attackerName) {
 }
 
 // CLA-071: refusals log automation + cutting_words_refused + reason token,
-// zero spend, zero stamp (CLA-383 / playbook §5 shape).
-function bardicRefuse({ campaignName, playerName, featureName, action, auto, description, reason }) {
+// zero spend, zero stamp (CLA-383 / playbook §5 shape). title defaults to
+// action.name (every pre-W13=A caller); the handleBardicRoll gate faces pass
+// featureName (action.name || 'Feature') so their popups stay byte-identical.
+function bardicRefuse({ campaignName, playerName, featureName, action, auto, description, reason, title = action.name }) {
     addEntry(campaignName, {
         type: 'automation',
         characterName: playerName,
@@ -615,7 +652,7 @@ function bardicRefuse({ campaignName, playerName, featureName, action, auto, des
         reason,
         timestamp: Date.now(),
     }).catch((e) => { console.error("[reactionDebuff] Error:", e); });
-    return refused(infoPopup(action.name, description, auto));
+    return refused(infoPopup(title, description, auto));
 }
 
 // CLA-071: Reaction economy round latch (CLA-383 handleWardingFlare shape;
@@ -642,7 +679,16 @@ function gateBardicReaction({ attackEvent, attackResult, attackerName, campaignN
 async function handleBardicRoll({ action, auto, playerStats, playerName, featureName, campaignName, _mapName, combatSummary }) {
     const targetInfo = await resolveTarget(campaignName, playerName);
     if (!targetInfo?.target) {
-        return refused(infoPopup(featureName, `${featureName} requires a target. Select a creature in combat and try again.`, auto));
+        // W13=A (unlogged-refusal family): terminal denial of the reaction-row
+        // press (CharReactions.handleReactionClick → handleAutomationReaction →
+        // executeHandler → setPopupHtml — nothing returned is discarded) = Face-D;
+        // row before the unchanged popup via this lane's OWN refusal helper
+        // (bardicRefuse canon — the range + gateBardicReaction faces already
+        // route through it). Token 'no_armed_target' REUSED — the registry
+        // no-target token (reactionDamageHandler :255 twin: same
+        // resolveTarget→getTargetFromAttacker-null shape + copy); the item's
+        // proposed 'no_target' is not the fleet token for this shape.
+        return bardicRefuse({ campaignName, playerName, featureName, action, auto, title: featureName, reason: 'no_armed_target', description: `${featureName} requires a target. Select a creature in combat and try again.` });
     }
 
     const attackerName = targetInfo.target.name;
@@ -656,7 +702,14 @@ async function handleBardicRoll({ action, auto, playerStats, playerName, feature
     const attackEvent = attackResult.attackEvent;
 
     if (!attackEvent || attackResult.attackerName !== attackerName) {
-        return refused(infoPopup(featureName, `No recent roll found for ${attackerName} (attack, damage, or ability check). ${featureName} must be used shortly after the roll.`, auto));
+        // W13=A (unlogged-refusal family): Face-D on the same press lane (row
+        // before the unchanged popup, lane canon). Token 'no_recent_roll'
+        // MINTED — no twin exists: fleet 'no_recent_attack' is attack-specific
+        // (every site gates on attackEvent), but this gate + its copy are
+        // roll-generic (lastAttack rollType: attack/check/skill/save; the
+        // popup says "attack, damage, or ability check"). Item proposal
+        // validated; no roll-token twin found repo-wide.
+        return bardicRefuse({ campaignName, playerName, featureName, action, auto, title: featureName, reason: 'no_recent_roll', description: `No recent roll found for ${attackerName} (attack, damage, or ability check). ${featureName} must be used shortly after the roll.` });
     }
 
     const gate = gateBardicReaction({ attackEvent, attackResult, attackerName, campaignName, featureName, playerName, combatSummary });
@@ -771,6 +824,15 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const featureName = action.name || 'Feature';
 
     if (auto.requiresShield && !hasShield(playerStats)) {
+        // W13=A (unlogged-refusal family, tail-B): equipment-prerequisite refusal
+        // at the handle() front door (press lane: routeCtPassiveOrReaction →
+        // CharReactions row → handleReactionClick → executeHandler — PP32
+        // trace) = Face-D; row before the unchanged popup via the fleet
+        // refusalLog seam this file's uses-gate below already routes. Token
+        // 'no_shield_equipped' MINTED — no fleet equipment-prerequisite token
+        // exists (the damageReductionHandler:151 shape twin — identical popup
+        // copy — does not log; grep-proven).
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_shield_equipped', why: 'you must be holding a Shield to use this Reaction.' });
         return infoPopup(featureName, `${featureName}: You must be holding a Shield to use this Reaction.`, auto);
     }
 
@@ -785,6 +847,11 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const combatSummary = await getCombatContext(campaignName);
     if (!combatSummary) {
+        // W13=A (unlogged-refusal family, tail-B): no-combat-context refusal at
+        // the front door (same press lane, Face-D). Token 'no_combat_context'
+        // REUSED (fleet PP19 — reactionDamageHandler:806 byte-structural twin:
+        // the pure !cs gate). Row before the unchanged popup, nothing spent.
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_combat_context', why: 'no combat context found.' });
         return infoPopup(featureName, `No combat context found. Cannot apply ${featureName}.`, auto);
     }
 

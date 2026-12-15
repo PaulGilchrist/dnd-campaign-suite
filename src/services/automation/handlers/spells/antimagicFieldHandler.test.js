@@ -21,10 +21,14 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // window.dispatchEvent('combat-summary-updated') is real-DOM (benign UI
 // broadcast, no game-state timer) — spied, not mocked.
 //
+// Identity law (unified 2026-12-15, run2#2525 Q1 fix): ONE identity —
+// action.name — flows through EVERY store: buff (toggleBuff), backstop
+// expiration, concentration (addConcentration), both popups, and ALL log
+// entries. A renamed cast no longer splits across stores; disk-canonical
+// casts (action.name === 'Antimagic Field') are byte-identical to the
+// pre-fix literal/AMF_BUFF_NAME writes.
+//
 // Quirks pinned as-is (flagged, not cemented as intended):
-//  Q1 addConcentration + all log entries hardcode the literal 'Antimagic
-//     Field', while toggleBuff/addExpiration/popup use action.name. A
-//     renamed cast splits its identity across stores.
 //  Q4 concentration DC fallback `saveDc || 8 + (proficiency || 2)` is
 //     handler-local, unlike the canonical pattern.
 //  Q5 unpin-clean: getCombatSummary/addExpiration run on activation only;
@@ -173,8 +177,8 @@ describe('antimagicFieldHandler.handle — activation', () => {
         expect(noneSelected.payload.description).toBe('Antimagic Field activated — no creatures selected.');
     });
 
-    it('custom action name flows into toggleBuff, addExpiration, and popup — but NOT into addConcentration or logs (Q1)', async () => {
-        const action = makeAction({ name: 'My Custom AMF' });
+    it('renamed cast (custom action.name) carries ONE identity through EVERY store — buff, expiration, concentration, popup, and all logs (Q1 unified)', async () => {
+        const action = makeAction({ name: 'My Custom AMF', metaCtx: { creatures: ['Goblin'] } });
         const summary = { creatures: [] };
         stubActivate({ summary });
 
@@ -191,10 +195,25 @@ describe('antimagicFieldHandler.handle — activation', () => {
             rounds: 600,
             until: 'rest',
         });
-        // Q1: concentration + logs keep the literal spell name.
-        expect(concentrationService.addConcentration).toHaveBeenCalledWith(summary, 'TestWizard', 'Antimagic Field', 15);
+        // Q1 UNIFIED: concentration carries the custom name (was the literal
+        // 'Antimagic Field' — the split this pin replaced).
+        expect(concentrationService.addConcentration).toHaveBeenCalledWith(summary, 'TestWizard', 'My Custom AMF', 15);
         expect(result.payload.name).toBe('My Custom AMF');
         expect(result.payload.description).toContain('My Custom AMF');
+        // Every log face carries the custom name too — no split faces left.
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+            type: 'automation',
+            creatureName: 'TestWizard',
+            name: 'My Custom AMF',
+            description: 'Goblin is affected by My Custom AMF.',
+            timestamp: expect.any(Number),
+        });
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+            type: 'ability_use',
+            characterName: 'TestWizard',
+            abilityName: 'My Custom AMF',
+            description: 'TestWizard casts My Custom AMF! 1 creature(s) affected. Only weapon attacks allowed.',
+        });
     });
 
     it('registers concentration from summary saveDc, writes summary back, and dispatches combat-summary-updated', async () => {
@@ -405,6 +424,22 @@ describe('antimagicFieldHandler.handle — deactivation', () => {
             campaignName,
             automationLog('Antimagic Field ended. Affected creatures: Goblin, Orc.'),
         );
+    });
+
+    it('renamed cast (custom action.name) ends under the SAME name — removal log carries the custom name (Q1 unified)', async () => {
+        buffToggle.toggleBuff.mockReturnValue({ wasActive: true });
+        useRuntimeState.getRuntimeValue.mockReturnValue([amfTe('Goblin')]);
+
+        const result = await handle(makeAction({ name: 'My Custom AMF' }), makePlayerStats(), campaignName, null);
+
+        expect(result.payload.description).toBe('My Custom AMF ended');
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+            type: 'automation',
+            creatureName: 'TestWizard',
+            name: 'My Custom AMF',
+            description: 'My Custom AMF ended. Affected creatures: Goblin.',
+            timestamp: expect.any(Number),
+        });
     });
 
     it('writes back the unchanged store but logs nothing when the caster owns no AMF entries', async () => {

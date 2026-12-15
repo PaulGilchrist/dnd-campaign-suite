@@ -345,11 +345,14 @@ describe('Map container - player context menu', () => {
         expect(screen.queryByRole('dialog', { name: 'Remove from Map' })).not.toBeInTheDocument();
     });
 
-    it('renders the editor without throwing when the map document has no players (backlog 2026-10-27-M)', async () => {
-        // Legacy/externally-stripped doc: the mapData.players key is absent —
-        // the old `const { players } = mapData` handed Players.jsx undefined
-        // and the whole editor threw on mount.
-        mockState.mapData = { walls: new Set() };
+    it('renders the editor with an empty players array (canonical doc shape)', async () => {
+        // No-legacy law (fixpass#49 method): every indoor creation path stamps
+        // `players` and the server write seam refuses non-array shapes, so a
+        // mounted doc always carries the array. The players-less-doc tolerance
+        // (backlog 2026-10-27-M) guarded the now-closed stripping-PUT lane via
+        // the clients' `|| []` fallbacks — removed; the empty case renders zero
+        // token groups.
+        mockState.mapData = { walls: new Set(), players: [] };
         const { container } = await act(async () => renderMap());
         expect(container.querySelector('[data-testid="map-editor"]')).toBeInTheDocument();
         expect(playerCircles(container)).toHaveLength(0);

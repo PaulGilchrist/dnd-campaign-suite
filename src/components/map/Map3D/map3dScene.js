@@ -836,7 +836,7 @@ export class Map3DScene {
     }
 
     _buildPlayers(players, fog, isLocalhost, playerAvatars, gen) {
-        for (const p of players || []) {
+        for (const p of players) {
             if (!isPlayerVisible(p, fog, isLocalhost)) continue;
             const token = this._makeToken(p.name, COLORS.player, COLORS.playerStroke);
             token.userData.census = { kind: 'players' };

@@ -1,5 +1,6 @@
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getCombatSummary } from '../../../encounters/combatData.js';
 
@@ -17,6 +18,15 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     })();
     const currentUses = storedUses != null ? Number(storedUses) : maxUses;
     if (currentUses <= 0) {
+        // W13=A refusal row (popup kept): no_uses_remaining, why matching the
+        // autoRerollHandler/tempHpBuffHandler Long Rest precedent. Before the
+        // decrement below — "Nothing spent." stays honest.
+        logFeatureRefusal(campaignName, {
+            featureName,
+            characterName: playerName,
+            reason: 'no_uses_remaining',
+            why: 'no uses remaining (recharges on a Long Rest).',
+        });
         return {
             type: 'popup',
             payload: {

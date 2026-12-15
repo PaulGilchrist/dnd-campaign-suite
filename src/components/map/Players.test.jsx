@@ -52,15 +52,20 @@ const renderComponent = (props = {}, players = [makePlayer()], characters = []) 
     );
 
 describe('Players', () => {
-    // Backlog 2026-10-27-M: a whole-document PUT that stripped `players` used
-    // to land here as undefined/null and throw "players.map is not a
-    // function" — the render path must degrade to an empty token list.
-    it('degrades to an empty token list for [], undefined, and null players (players-less-doc guard)', () => {
-        for (const players of [[], undefined, null]) {
-            const { container, unmount } = renderComponent({ players });
-            expect(container.querySelectorAll('g.creature-group').length).toBe(0);
-            unmount();
-        }
+    // Canonical array read (no-legacy law, fixpass#49 method): the server
+    // write seam refuses any non-array players (erasure-guard players arm +
+    // create-leg container gate) and every indoor creation path stamps the
+    // key, so the backlog 2026-10-27-M stripping-PUT lane is closed
+    // server-side and the client carries no fallback.
+    it('renders an empty token list for [] players; non-array undefined/null fails loudly (fallback removed)', () => {
+        const { container, unmount } = renderComponent({ players: [] });
+        expect(container.querySelectorAll('g.creature-group').length).toBe(0);
+        unmount();
+        // The removed `|| []` must never come back: a non-array players prop
+        // is a contract violation, so the render path throws instead of
+        // silently degrading.
+        expect(() => renderComponent({ players: undefined })).toThrow();
+        expect(() => renderComponent({ players: null })).toThrow();
     });
 
     it('renders one token group with grab cursor and clipPath per player', () => {

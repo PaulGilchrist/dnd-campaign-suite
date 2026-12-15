@@ -147,8 +147,8 @@ async function activateWarGodsBlessing(action, auto, playerStats, campaignName) 
 }
 
 function resolveChannelDivinityMaxCharges(playerStats) {
-    const classLevel = playerStats.class?.class_levels?.[(playerStats.level || 1) - 1];
-    return classLevel?.channel_divinity || classLevel?.class_specific?.channel_divinity_charges || 2;
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    return classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
 }
 
 // Returns a popup response to return from handle, or null to continue the cast flow.

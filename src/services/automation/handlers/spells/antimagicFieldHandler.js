@@ -19,7 +19,6 @@ import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffec
 const ANTIMAGIC_BACKSTOP_AUTHORED_DURATION = 'Up to 1 hour'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
 const AMF_EFFECT = 'antimagic_field';
-const AMF_BUFF_NAME = 'Antimagic Field';
 
 export async function handle(action, playerStats, campaignName, _mapName) {
     const auto = action.automation;
@@ -38,7 +37,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         const combatSummary = getCombatSummary(campaignName);
         if (combatSummary) {
             const concentrationDc = playerStats.spellAbilities?.saveDc || 8 + (playerStats.proficiency || 2);
-            addConcentration(combatSummary, casterName, 'Antimagic Field', concentrationDc);
+            addConcentration(combatSummary, casterName, buffName, concentrationDc);
             storage.set('combatSummary', combatSummary, campaignName);
             window.dispatchEvent(new CustomEvent('combat-summary-updated'));
         }
@@ -47,7 +46,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             { type: 'remove_active_buff', buffName }
         ], campaignName, ...clauseDurationClock(ANTIMAGIC_BACKSTOP_AUTHORED_DURATION) });
 
-        await applyAntimagicField(selectedCreatures, casterName, campaignName);
+        await applyAntimagicField(selectedCreatures, casterName, buffName, campaignName);
 
         const creatureList = selectedCreatures.join(', ');
         const popupDescription = selectedCreatures.length > 0
@@ -65,7 +64,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             },
         };
     } else {
-        await removeAntimagicField(casterName, campaignName);
+        await removeAntimagicField(casterName, buffName, campaignName);
         return {
             type: 'popup',
             payload: {
@@ -77,7 +76,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 }
 
-async function applyAntimagicField(creatures, casterName, campaignName) {
+async function applyAntimagicField(creatures, casterName, buffName, campaignName) {
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const effects = [...storedEffects];
     let affectedCount = 0;
@@ -101,8 +100,8 @@ async function applyAntimagicField(creatures, casterName, campaignName) {
         await addEntry(campaignName, {
             type: 'automation',
             creatureName: casterName,
-            name: AMF_BUFF_NAME,
-            description: `${creatureName} is affected by Antimagic Field.`,
+            name: buffName,
+            description: `${creatureName} is affected by ${buffName}.`,
             timestamp: Date.now(),
         }).catch((e) => { console.error("[antimagicFieldHandler:log-error]", e); });
         affectedCount++;
@@ -113,12 +112,12 @@ async function applyAntimagicField(creatures, casterName, campaignName) {
     await addEntry(campaignName, {
         type: 'ability_use',
         characterName: casterName,
-        abilityName: AMF_BUFF_NAME,
-        description: `${casterName} casts Antimagic Field! ${affectedCount} creature(s) affected. Only weapon attacks allowed.`,
+        abilityName: buffName,
+        description: `${casterName} casts ${buffName}! ${affectedCount} creature(s) affected. Only weapon attacks allowed.`,
     }).catch((e) => { console.error("[antimagicFieldHandler:log-error]", e); });
 }
 
-async function removeAntimagicField(casterName, campaignName) {
+async function removeAntimagicField(casterName, buffName, campaignName) {
     const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
     const affectedCreatures = storedEffects
         .filter(te => te.effect === AMF_EFFECT && te.source === casterName)
@@ -133,8 +132,8 @@ async function removeAntimagicField(casterName, campaignName) {
         await addEntry(campaignName, {
             type: 'automation',
             creatureName: casterName,
-            name: AMF_BUFF_NAME,
-            description: `Antimagic Field ended. Affected creatures: ${affectedCreatures.join(', ')}.`,
+            name: buffName,
+            description: `${buffName} ended. Affected creatures: ${affectedCreatures.join(', ')}.`,
             timestamp: Date.now(),
         }).catch((e) => { console.error("[antimagicFieldHandler:log-error]", e); });
     }

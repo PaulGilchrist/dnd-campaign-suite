@@ -8,6 +8,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { DEBUG_FORCE_CRIT } from '../../../ui/utils.js';
 import { applyHealingDirectly } from '../../common/healingRoll.js';
 import { createSaveListener, buildSaveDc } from '../../common/savePrompt.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 // CLA-144: resolve EVERY token in the heal formula to a number before
@@ -483,6 +484,22 @@ function resolveFlurryHealingHarm(playerStats, campaignName) {
         handOfHealingAuto = resolveHandOfHealingAutomation(playerStats);
         if (!handOfHarmAuto) {
             console.error('[bonusAttacksHandler] Flurry of Healing and Harm held but Hand of Harm automation not found in specialActions/reactions/automation.reactions — harm saves will refuse:', playerStats.name);
+            // PP58/W13=A (owner ruling 2026-11-30): the console.error above was
+            // the ONLY trace of this refusal (console ≠ campaign log). Row shape
+            // mirrors the in-file dead-branch template in registerHandOfHarmSave
+            // (the hand_of_harm_refused automationType + the "automation could
+            // not be resolved — no CON save" clause), placed per
+            // armorOfAgathysHandler MA-1215 (refusal row BEFORE any write —
+            // this setup precedes every flurry damage write). Damage/CON-save
+            // behavior is UNCHANGED (the 🗑 carve-out): the flurry still deals
+            // full damage and arms no save; the dead branch stays byte-identical
+            // as the fix template.
+            logFeatureRefusal(campaignName, {
+                featureName: 'Hand of Harm',
+                characterName: playerStats.name,
+                reason: 'automation_unresolvable',
+                why: 'the automation could not be resolved — no Constitution save will be armed for this Flurry of Healing and Harm.',
+            });
         }
     }
 

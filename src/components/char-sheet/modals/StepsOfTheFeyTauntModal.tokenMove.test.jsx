@@ -226,6 +226,10 @@ describe('StepsOfTheFeyTauntModal - §8.1 teleport token-move seam', () => {
             expect(abilityUse.description).toBe('FeyTrickster cast Misty Step for free via Steps of the Fey — no spell slot consumed — teleporting up to 30 feet to an unoccupied space they can see (GM-positioned). Refreshing Step: FeyTrickster gained 1 Temporary Hit Points.');
             expect(abilityUse.description).not.toContain('Token moved');
             expect(tokenMoveEntries()).toHaveLength(0);
+            // Wave B (#11, injection-wave-triage §3): the sp-body sink is now
+            // sanitizeHtml-wrapped; <br>/<b> are allowlisted (sanitize.js:19),
+            // so this innerHTML toBe pin SURVIVES byte-identically
+            // (comment-only migration — the assertion is unchanged).
             expect(document.querySelector('.sp-body').innerHTML).toBe(
                 'Steps of the Fey: Cast Misty Step without expending a spell slot (2 remaining).<br><br><b>Refreshing Step:</b> Gained 1 Temporary Hit Points.'
             );

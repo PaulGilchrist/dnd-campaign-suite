@@ -15,8 +15,8 @@ function fallbackSparkChargesByLevel(level) {
 
 function resolveSparkCharges(playerStats) {
     const storedCharges = getRuntimeValue(playerStats.name, 'channelDivinityCharges');
-    const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
-    const maxCharges = classLevel?.channel_divinity || classLevel?.class_specific?.channel_divinity_charges || fallbackSparkChargesByLevel(playerStats.level || 1);
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? fallbackSparkChargesByLevel(playerStats.level || 1);
     return storedCharges != null ? Number(storedCharges) : maxCharges;
 }
 

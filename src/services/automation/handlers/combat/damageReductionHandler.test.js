@@ -9,8 +9,9 @@
 //   - 'falling' trigger gate + reaction round latch (Slow Fall) -> damageReductionHandler.slow-fall.test.js
 //   - flat/typed reduction, matchesTrigger, deflect heal/log/popup -> damageReductionHandler.normal.test.js
 //   - damage-reduced-to-0 redirect modal (redirect / executeRedirect / getMonkLevel) -> damageReductionHandler.redirect.test.js
-// Gate evidence only: refusals pin the full refusal-popup shape + a zero-spend census of
-// every downstream collaborator; pass-throughs only prove execution reached findLastAttack
+// Gate evidence only: refusals pin the full refusal-popup shape + exactly one W13=A
+// refusal row (fleet refusalLog canon, tail-C) + a zero-spend census of every other
+// downstream collaborator; pass-throughs only prove execution reached findLastAttack
 // without a refusal — downstream popup composition is normal's canon. Turn-based only; no
 // game timers.
 
@@ -96,14 +97,15 @@ function armGateDownstream() {
   });
 }
 
-// Every collaborator the gate must short-circuit before touching.
+// Every collaborator the gate must short-circuit before touching. addEntry is
+// NOT in the list: since tail-C the gate writes exactly one W13=A refusal row
+// (fleet refusalLog canon) before its popup — censused per-row below.
 const downstreamMocks = [
   ['findLastAttack', damageRollback.findLastAttack],
   ['evaluateAutoExpression', automationService.evaluateAutoExpression],
   ['rollExpression', diceRoller.rollExpression],
   ['getCombatContext', damageUtils.getCombatContext],
   ['applyHealingToTarget', applyHealing.applyHealingToTarget],
-  ['addEntry', logService.addEntry],
 ];
 
 // ── Tests ──────────────────────────────────────────────────────
@@ -122,6 +124,7 @@ describe('damageReductionHandler — equipment gates', () => {
       { inventory: { equipped: [] } },
       { requiresShield: true, reductionExpression: '2d6' },
       SHIELD_MSG,
+      { reason: 'no_shield_equipped', why: 'you must be holding a Shield to use this Reaction.' },
     ],
     [
       'requiresShieldOrWeapon refuses when only armour is equipped',
@@ -131,22 +134,25 @@ describe('damageReductionHandler — equipment gates', () => {
       },
       { requiresShieldOrWeapon: true, reductionExpression: '2d6' },
       SHIELD_OR_WEAPON_MSG,
+      { reason: 'no_shield_or_weapon_equipped', why: 'you must be holding a Shield or a Simple or Martial weapon to use this Reaction.' },
     ],
     [
       "requiresShield refuses a magic '+1 Shield' whose base name is missing from the equipment catalog",
       { inventory: { equipped: ['+1 Shield'] }, equipment: [] },
       { requiresShield: true, reductionExpression: '2d6' },
       SHIELD_MSG,
+      { reason: 'no_shield_equipped', why: 'you must be holding a Shield to use this Reaction.' },
     ],
     [
       "requiresShieldOrWeapon refuses a magic '+1 Longsword' whose base name is missing from the equipment catalog",
       { inventory: { equipped: ['+1 Longsword'] }, equipment: [] },
       { requiresShieldOrWeapon: true, reductionExpression: '2d6' },
       SHIELD_OR_WEAPON_MSG,
+      { reason: 'no_shield_or_weapon_equipped', why: 'you must be holding a Shield or a Simple or Martial weapon to use this Reaction.' },
     ],
   ];
 
-  it.each(refusalRows)('%s', async (_name, statsOverrides, automation, expectedDescription) => {
+  it.each(refusalRows)('%s', async (_name, statsOverrides, automation, expectedDescription, expectedRefusal) => {
     const ps = makePlayerStats(statsOverrides);
     const action = makeAction(automation);
 
@@ -163,6 +169,19 @@ describe('damageReductionHandler — equipment gates', () => {
         automation: action.automation,
       },
     });
+    // W13=A (unlogged-refusal family, tail-C): the refusal now logs exactly one
+    // row via the fleet refusalLog canon before the popup; tokens REUSED
+    // byte-exact from the tail-B twins (no_shield_equipped = reactionDebuff C2 ·
+    // no_shield_or_weapon_equipped = interception B2). Unfrozen clock ⇒ count +
+    // objectContaining (the twins' idiom).
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'defensive_reaction_refused',
+      reason: expectedRefusal.reason,
+      characterName: ps.name,
+      description: `Defensive Reaction refused: ${expectedRefusal.why} Nothing spent.`,
+    }));
     // Gate short-circuits: zero spend on every downstream collaborator.
     for (const [label, mock] of downstreamMocks) {
       expect(mock.mock.calls, label).toEqual([]);
@@ -192,6 +211,17 @@ describe('damageReductionHandler — equipment gates', () => {
         automation: action.automation,
       },
     });
+    // W13=A tail-C: the gate order is preserved in the row too — the shield row
+    // fires (no_shield_equipped, NOT the shield-or-weapon token) when both
+    // flags are set and only a weapon is equipped.
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'defensive_reaction_refused',
+      reason: 'no_shield_equipped',
+      characterName: 'TestHero',
+      description: 'Defensive Reaction refused: you must be holding a Shield to use this Reaction. Nothing spent.',
+    }));
     expect(damageRollback.findLastAttack.mock.calls).toEqual([]);
   });
 

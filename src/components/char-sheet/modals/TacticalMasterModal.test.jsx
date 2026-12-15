@@ -194,3 +194,44 @@ describe('TacticalMasterModal - close behavior', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+// ── Cat-1 injection face (fixpass#31 discovery, 2026-12-13): the instruction
+// body is an INTENTIONAL dangerouslySetInnerHTML surface — `<b>` deliberately
+// wraps the GM-authored targetName — so the fix routes targetName through the
+// real sanitizeHtml (src/services/ui/sanitize.js), NOT plain JSX text (the
+// Clairvoyant sibling's plain-escape shape does not apply: the <b> must stay
+// markup). sanitize.js runs UNMOCKED here, so the allowlist contract is
+// exercised live: the intentional <b> is allowlisted and survives, while
+// disallowed hostile tags are stripped with their content (sanitize.test.js:91).
+describe('TacticalMasterModal - hostile targetName sanitization', () => {
+  it.each([
+    { label: '<script>', targetName: '<script>alert(1)</script>', tag: 'script' },
+    { label: '<img src=x onerror=...>', targetName: '<img src=x onerror=alert(1)>', tag: 'img' },
+  ])('a hostile target name carrying $label injects zero elements into the intentional markup', ({ targetName, tag }) => {
+    const { container } = renderModal({ targetName });
+    const body = container.querySelector('.sp-body');
+    expect(body).not.toBeNull();
+    // Census: the hostile tag never becomes an element in the body, and its
+    // raw bytes never survive into the body HTML. Mutant-discriminating
+    // against the unsanitized interpolation: under the raw sink both bite.
+    expect(body.querySelector(tag)).toBeNull();
+    expect(body.innerHTML).not.toContain(`<${tag}`);
+    // The intentional wrapper and instruction copy still surround the inert
+    // (stripped) name content.
+    expect(body.querySelector('p b')).not.toBeNull();
+    expect(body.querySelector('p')).toHaveTextContent('Choose a mastery property against');
+  });
+
+  it('keeps the intentional <b> wrapper as markup after sanitization, not escaped to literal text', () => {
+    const { container } = renderModal({ targetName: '<i>Bolgor</i>' });
+    const body = container.querySelector('.sp-body');
+    const wrapper = body.querySelector('p b');
+    // Mutant-discriminating against a whole-body plain-escape "fix": the
+    // wrapper must remain an element, and allowlisted name markup must pass
+    // through inertly inside it (DivineInterventionModal.test.jsx idiom).
+    expect(wrapper).not.toBeNull();
+    expect(wrapper).toHaveTextContent('Bolgor');
+    expect(wrapper.querySelector('i')).toHaveTextContent('Bolgor');
+    expect(body.innerHTML).not.toContain('&lt;b&gt;');
+  });
+});

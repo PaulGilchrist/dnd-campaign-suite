@@ -8,7 +8,7 @@
 //  - .damage.test.js:                computeInterceptionReduction + resolveInterceptionDamageBonus,
 //                                      applyHealingToTarget amounts and skip paths.
 //  - .description.test.js:           baseDescription + attackDetails popup text templates,
-//                                      combatSummary-null basic-description text.
+//                                      combatSummary-null refusal copy (suspect flip).
 //  - .logging.test.js:             addEntry ability_use entries (shape, names, amounts).
 //  - .returnValue.test.js:         envelope key set on EVERY return path, automation
 //                                      pass-through by reference; probes the gate call seams
@@ -18,7 +18,9 @@
 //                                      (incl. magic-name parsing + equipment lookup miss),
 //                                      range gate parsed rangeFt passed to isWithinRange
 //                                      (default 5, custom, non-numeric fallback) and the
-//                                      skip paths (no map, unavailable positions).
+//                                      skip paths (no map, unavailable positions),
+//                                      combat-summary gate (fixpass⚠#32 suspect flip —
+//                                      honest refusal row + popup, zero commit writes).
 //
 // Range seam is isWithinRange (rangeValidation.js is NOT imported by the handler).
 // parseMagicItemName is intentionally NOT mocked — the magic-name arms exercise the
@@ -86,12 +88,14 @@ import * as logService from '../../../ui/logService.js';
 import * as expirations from '../../../rules/effects/expirations.js';
 import * as applyHealing from '../../../rules/combat/applyHealing.js';
 
-// Zero-spend census for every early-return refusal: no gate may read the spent-mark,
-// write the runtime store, log, schedule an expiration, or heal.
+// Non-log zero-commit census for the early-return refusals: no gate may read
+// the spent-mark, write the runtime store, schedule an expiration, or heal.
+// W13=A (tail-B): every early-return refusal now carries its
+// '<interception>_refused' row — each lane pins that row inline (count +
+// objectContaining, the range-lane idiom; unfrozen clock ⇒ no timestamp).
 function expectNoCommitWrites() {
     expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalled();
     expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
     expect(expirations.addExpiration).not.toHaveBeenCalled();
     expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
 }
@@ -184,10 +188,10 @@ describe('interceptionHandler', () => {
 
     describe('no recent attack gate', () => {
         it.each([
-            { label: 'action.name', overrides: {}, expected: 'Interception: No recent attack found. Can only be used after an attack roll.' },
-            { label: 'custom name', overrides: { name: 'CustomFeature' }, expected: 'CustomFeature: No recent attack found. Can only be used after an attack roll.' },
-            { label: 'Feature fallback', overrides: { name: undefined }, expected: 'Feature: No recent attack found. Can only be used after an attack roll.' },
-        ])('returns automation_info popup naming $label when no attack found', async ({ overrides, expected }) => {
+            { label: 'action.name', overrides: {}, expected: 'Interception: No recent attack found. Can only be used after an attack roll.', rowName: 'Interception', automationType: 'interception_refused' },
+            { label: 'custom name', overrides: { name: 'CustomFeature' }, expected: 'CustomFeature: No recent attack found. Can only be used after an attack roll.', rowName: 'CustomFeature', automationType: 'customfeature_refused' },
+            { label: 'Feature fallback', overrides: { name: undefined }, expected: 'Feature: No recent attack found. Can only be used after an attack roll.', rowName: 'Feature', automationType: 'feature_refused' },
+        ])('returns automation_info popup naming $label when no attack found', async ({ overrides, expected, rowName, automationType }) => {
             damageRollback.findLastAttack.mockResolvedValue({
                 attackEvent: null,
                 attackerName: null,
@@ -204,6 +208,20 @@ describe('interceptionHandler', () => {
             expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
             expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
             expectNoCommitWrites();
+            // W13=A (unlogged-refusal family, tail-B): the refusal now logs
+            // exactly one row via the fleet refusalLog canon (the range-gate
+            // leg's idiom) before the popup; token 'no_recent_attack' REUSED
+            // (fleet — findLastAttack nulls attackerName when the record is
+            // absent, the missing-record dominant shape). Unfrozen clock ⇒
+            // count + objectContaining, no timestamp.
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType,
+                reason: 'no_recent_attack',
+                characterName: playerName,
+                description: `${rowName} refused: no recent attack found. Nothing spent.`,
+            }));
         });
     });
 
@@ -229,6 +247,19 @@ describe('interceptionHandler', () => {
             expect(targetResolver.resolveMapPositions).not.toHaveBeenCalled();
             expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
             expectNoCommitWrites();
+            // W13=A (unlogged-refusal family, tail-B): the equipment refusal now
+            // logs exactly one row via the fleet refusalLog canon before the
+            // popup; token 'no_shield_or_weapon_equipped' MINTED (no fleet
+            // equipment-prerequisite token exists — the damageReductionHandler
+            // shape twin does not log). Unfrozen clock ⇒ count + objectContaining.
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'interception_refused',
+                reason: 'no_shield_or_weapon_equipped',
+                characterName: playerName,
+                description: 'Interception refused: you must be holding a Shield or a Simple or Martial weapon to use this Reaction. Nothing spent.',
+            }));
         });
 
         it.each([
@@ -265,7 +296,25 @@ describe('interceptionHandler', () => {
             expect(result.payload.description).toBe(`${attackerName} is out of range.`);
             expect(rangeCheck.isWithinRange).toHaveBeenCalledWith(playerName, attackerName, expectedFt);
             expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
-            expectNoCommitWrites();
+            // W13=A (unlogged-refusal family): the range refusal now logs
+            // exactly one '<interception>_refused' row via the fleet
+            // refusalLog canon (the file has NO refusal helper — its only
+            // addEntry rows are the success ability_use pair) before the
+            // popup; token 'out_of_range' REUSED (fleet reaction-family range
+            // token). Unfrozen clock ⇒ count + objectContaining, no
+            // timestamp; every other commit channel stays zero.
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'interception_refused',
+                reason: 'out_of_range',
+                characterName: playerName,
+                description: 'Interception refused: Goblin is out of range. Nothing spent.',
+            }));
+            expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalled();
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(expirations.addExpiration).not.toHaveBeenCalled();
+            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
         });
 
         it('skips range check when no map (no position lookup, no range call)', async () => {
@@ -292,6 +341,44 @@ describe('interceptionHandler', () => {
             expect(rangeCheck.isWithinRange).not.toHaveBeenCalled();
             expect(result.payload.description).not.toContain('out of range');
             expect(result.payload.description).toContain('interpose yourself');
+        });
+    });
+
+    describe('combat summary gate', () => {
+        it('refuses with the no-combat-context popup and logs the fleet refusal row when combatSummary is null', async () => {
+            damageUtils.getCombatContext.mockResolvedValue(null);
+
+            const result = await handle(makeAction(), makePlayerStats(shieldStats), campaignName, mapName);
+
+            // The press reached THIS gate (earlier gates passed, later gates never run).
+            expect(damageRollback.findLastAttack).toHaveBeenCalledWith(campaignName);
+            expect(rangeCheck.isWithinRange).toHaveBeenCalledWith(playerName, attackerName, 5);
+            expect(damageUtils.getCombatContext).toHaveBeenCalledWith(campaignName);
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Interception');
+            expect(result.payload.description).toBe('No combat context found. Cannot apply Interception.');
+            // fixpass⚠#32 suspect flip: the null path used to return the baseDescription
+            // SUCCESS copy while applying nothing (success-reported-but-no-op) —
+            // reachable from the production reaction press (Admin clear null-echoes
+            // combatSummary but NOT lastAttack, so the client mirror keeps the attack
+            // record while the fresh fetch reads the wiped server store; any transport
+            // fault also maps to lenient null). The success copy must never come back.
+            expect(result.payload.description).not.toContain('interpose yourself');
+            expectNoCommitWrites();
+            // W13=A (unlogged-refusal family, tail-B): the refusal logs exactly one
+            // row via the fleet refusalLog canon; token 'no_combat_context' REUSED
+            // (fleet — reactionDamageHandler:806 PP19 + the reactionDebuffHandler:854
+            // tail-B pure-!cs gate twin; why byte-identical). Unfrozen clock ⇒ count +
+            // objectContaining, no timestamp.
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'interception_refused',
+                reason: 'no_combat_context',
+                characterName: playerName,
+                description: 'Interception refused: no combat context found. Nothing spent.',
+            }));
         });
     });
 });

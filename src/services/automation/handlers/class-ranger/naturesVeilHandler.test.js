@@ -98,7 +98,17 @@ describe('naturesVeilHandler', () => {
             });
             expect(setRuntimeValue).not.toHaveBeenCalled();
             expect(addExpiration).not.toHaveBeenCalled();
-            expect(addEntry).not.toHaveBeenCalled();
+            // W13=A (unlogged-refusal fix 2026-12-15): the exhaustion refusal
+            // now leaves exactly one campaign-log row (popup unchanged).
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+                type: 'automation',
+                automationType: 'natures_veil_refused',
+                reason: 'no_uses_remaining',
+                characterName: 'RangerGirl',
+                abilityName: NAME,
+                description: `${NAME} refused: no uses remaining (recharges on a Long Rest). Nothing spent.`,
+            }));
         });
     });
 

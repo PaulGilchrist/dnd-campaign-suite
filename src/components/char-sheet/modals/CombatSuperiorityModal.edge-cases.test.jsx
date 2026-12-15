@@ -383,4 +383,31 @@ describe('CombatSuperiorityModal - applied result view after resolved use', () =
     fireEvent.click(done);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  // Escaped-render regression (injection-audit Wave C #20, 2026-12-15): the
+  // AppliedResultView face renders the payload description as JSX text (the
+  // old dangerouslySetInnerHTML sink is gone) — a markup-laden targetName
+  // (the GM-authored-data face the executeManeuver family interpolates) must
+  // render LITERALLY, never as injected elements. Mutant-discriminating
+  // against a sink regression: the raw literal copy fails getByText (text
+  // split across injected elements) and the element census bites
+  // independently.
+  it('result copy escapes markup in the description — literal text, zero element injection', async () => {
+    const hostile = 'Ki-Fueled Attack: Rolled d8 for 5. Target: <b>Bolgor</b>. The next attack against <b>Bolgor</b> by an ally has Advantage.';
+    const result = { payload: { name: 'Ki-Fueled Attack', description: hostile } };
+    const onConfirm = vi.fn().mockResolvedValue(result);
+    const { container } = renderModal(
+      { selectionMode: false, knownManeuvers: ['Ki-Fueled Attack'] },
+      { onConfirm },
+    );
+    fireEvent.click(screen.getByRole('radio', { name: /Ki-Fueled Attack/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Use Maneuver/ }));
+
+    await screen.findByRole('button', { name: 'Done' });
+    const body = container.querySelector('.sp-body');
+    expect(body).not.toBeNull();
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
+  });
 });

@@ -21,7 +21,9 @@
 //     until you finish a Long Rest.' INDEPENDENT of auto.recharge (quirk vs
 //     the self lane's recharge-aware gateTrackedUses message in
 //     healingHandler.test.js) — pinned with a short_rest fixture, the one
-//     probe that FAILS if the message ever becomes recharge-aware
+//     probe that FAILS if the message ever becomes recharge-aware. Since the
+//     unlogged-refusal fix 2026-12-15 the gate also writes its W13=A refusal
+//     row (reason no_uses_remaining, fixed Long Rest why) — census pinned below
 //   - handleUsesExpressionHealing: expression roll, bonus weaving, ally-
 //     scoped maximization/rerollOnes branch selection (one it.each, mirroring
 //     the self lane's branch family), evaluated-number expressions
@@ -165,6 +167,13 @@ vi.mock('../../../encounters/combatData.js', () => ({
   getCombatSummary: vi.fn(),
 }));
 
+// W13=G12c idiom (healingHandler.test.js): refusal rows (common/refusalLog.js
+// → addEntry) need a spy surface. Added for the unlogged-refusal fix
+// 2026-12-15 — the uses-lane exhaustion gate now logs like the self lane's.
+vi.mock('../../../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue({}),
+}));
+
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle } from './healingHandler.js';
@@ -174,6 +183,7 @@ import * as healingRoll from '../../common/healingRoll.js';
 import * as automationService from '../../../combat/automation/automationService.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as combatData from '../../../encounters/combatData.js';
+import { addEntry } from '../../../ui/logService.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -337,6 +347,19 @@ describe('healingHandler targeted lane (handleUsesHealing / handleFlatHeal)', ()
       expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
       expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
       expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
+      // W13=A (unlogged-refusal fix 2026-12-15): the gate now also writes the
+      // refusal row the sibling gateTrackedUses always had (in-file divergence
+      // closed; popup unchanged). why is fixed Long Rest copy — this gate
+      // ignores auto.recharge (the short_rest fixture above proves it).
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'cure_wounds_refused',
+        reason: 'no_uses_remaining',
+        characterName: 'TestHealer',
+        abilityName: 'Cure Wounds',
+        description: 'Cure Wounds refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+      }));
     });
   });
 

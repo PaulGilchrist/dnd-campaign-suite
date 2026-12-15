@@ -142,26 +142,60 @@ describe('PrimalCompanionSummonModal', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
-  it('replaces the selection UI with the HTML description and closes via Done after a successful summon', async () => {
+  it('replaces the selection UI with the plain-text result description and closes via Done after a successful summon', async () => {
+    // Producer-shape plain copy — mirrors primalCompanionHandler.js:353
+    // (`${casterName} summons a Primal Companion (${selectedType}). It acts on…`).
     primalCompanionHandler.confirmPrimalCompanionSummon.mockResolvedValue({
       type: 'popup',
       payload: {
         type: 'automation_info',
         name: 'Summon Primal Companion',
-        description: '<p>The beast appears and awaits your command.</p>',
+        description: 'Ranger1 summons a Primal Companion (Beast of the Sea). It acts on your turn, right after you.',
       },
     });
     const onClose = vi.fn();
-    renderModal({ onClose });
+    const { container } = renderModal({ onClose });
     await summonSelected();
 
-    await waitFor(() => expect(screen.getByText('The beast appears and awaits your command.')).toBeInTheDocument());
-    expect(screen.getByText('The beast appears and awaits your command.').closest('p')).toBeInTheDocument();
+    const copy = 'Ranger1 summons a Primal Companion (Beast of the Sea). It acts on your turn, right after you.';
+    await waitFor(() => expect(screen.getByText(copy)).toBeInTheDocument());
+    const body = container.querySelector('.sp-body');
+    expect(body).not.toBeNull();
+    expect(body.textContent).toContain(copy);
     expect(screen.queryByText('Choose a primal beast to bond with:')).not.toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: /Beast of the Sea/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Escaped-render regression (Wave D1 #27, injection-audit PLAIN-ESCAPE):
+  // the result face renders result.payload.description as JSX text — a
+  // markup-laden description (caster name + companion type, rules-data face
+  // via primalCompanionHandler.js confirmPrimalCompanionSummon) must render
+  // LITERALLY, never as injected elements. The old dangerouslySetInnerHTML
+  // sink (:29) parsed description markup as raw HTML. Both legs are
+  // mutant-discriminating against a sink regression: under the old sink
+  // getByText(full literal copy) fails (text split across injected elements)
+  // AND the element census bites independently.
+  it('result copy escapes markup — literal text, zero element injection', async () => {
+    primalCompanionHandler.confirmPrimalCompanionSummon.mockResolvedValue({
+      type: 'popup',
+      payload: {
+        type: 'automation_info',
+        name: 'Summon Primal Companion',
+        description: '<b>Bolgor</b> summons a Primal Companion (<img src=x>). It acts on your turn, right after you.',
+      },
+    });
+    const { container } = renderModal();
+    await summonSelected();
+
+    const hostile = '<b>Bolgor</b> summons a Primal Companion (<img src=x>). It acts on your turn, right after you.';
+    await waitFor(() => expect(screen.getByText(hostile)).toBeInTheDocument());
+    // Escaped bytes present, and NO element was injected into the body.
+    const body = container.querySelector('.sp-body');
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
   });
 
   it('closes on Cancel but not on overlay click', () => {

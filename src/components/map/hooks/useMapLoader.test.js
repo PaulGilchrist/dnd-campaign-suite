@@ -148,14 +148,16 @@ describe('useMapLoader', () => {
     // Missing fields default: empty walls Set, revealed [], placedItems [].
     // gridSize is NOT defaulted anymore (no-legacy law: every creation path
     // stamps it, the PUT erasure guard refuses its omission) — the probe
-    // carries one and the loader must adopt it verbatim.
-    loadMapDataSpy.mockResolvedValue({ gridSize: 40 });
+    // carries one and the loader must adopt it verbatim. players rides the
+    // same law (fixpass#49 players sweep): the canonical array is adopted
+    // verbatim, never defaulted.
+    loadMapDataSpy.mockResolvedValue({ gridSize: 40, players: [] });
     const sparse = renderLoader();
     await act(async () => {});
 
     expect(sparse.result.current.mapData.walls).toEqual(new Set());
     expect(sparse.result.current.mapData.revealed).toEqual([]);
-    expect(sparse.result.current.mapData.players).toBeUndefined();
+    expect(sparse.result.current.mapData.players).toEqual([]);
     expect(sparse.result.current.placedItems).toEqual([]);
     expect(sparse.result.current.gridSize).toBe(40);
   });

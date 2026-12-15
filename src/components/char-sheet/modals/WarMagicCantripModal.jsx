@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { confirmWarMagicCantrip } from '../../../services/automation/handlers/class-fighter-rogue/warMagicCantripHandler.js';
+import { sanitizeHtml } from '../../../services/ui/sanitize.js';
 import '../CharSheet.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
@@ -24,7 +25,13 @@ function WarMagicCantripModal({ action, playerStats, campaignName, options, opti
                     <div className="sp-header">
                         <i className="fa-solid fa-hat-wizard"></i> {action.name}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
+                    {/* sanitizeHtml wrap (fixpass⚠#10 shape, fixpass#31 discovery): the
+                        result description carries intentional <b>/<br/> markup from
+                        warMagicCantripHandler around the GM-authored targetName — the
+                        allowlist (sanitize.js:19) keeps the tags, strips hostile ones.
+                        Never return to a raw dangerouslySetInnerHTML here
+                        (GM-authored-data face). */}
+                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: sanitizeHtml(result.payload.description) }}>
                     </div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>

@@ -8,6 +8,7 @@ import { storeSpellLastAttack } from '../../common/damageRollback.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
+import { getAbilityModifier } from '../../../shared/abilityLookup.js';
 
 // G2 fix (owner ruling 2026-11-29 D1=B — fix#32-Hex BACKSTOP clock): Maze
 // authored 'Up to 10 minutes' (disk 5e spells.json, concentration:true) / 2024
@@ -161,7 +162,7 @@ function applyMazeBanishment({ campaignName, casterName, action, targetName, dc,
 
     // Track concentration
     if (casterCreature) {
-        const concentrationDc = 8 + (playerStats.proficiency || 2) + (playerStats.abilities?.CON?.bonus ?? 0);
+        const concentrationDc = 8 + (playerStats.proficiency || 2) + getAbilityModifier(playerStats.abilities, 'CON');
         addConcentration(cs, casterName, action.name, concentrationDc);
     }
 

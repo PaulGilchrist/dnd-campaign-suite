@@ -106,7 +106,7 @@ describe('twinklingConstellationHandler', () => {
   });
 
   describe('handle', () => {
-    it('returns automation_info popup when player is below level 10', async () => {
+    it('returns automation_info popup and logs the refusal when player is below level 10', async () => {
       const action = makeAction({ customField: 'test' });
 
       const result = await handle(action, makePlayerStats({ level: 9 }), campaignName);
@@ -121,7 +121,19 @@ describe('twinklingConstellationHandler', () => {
         },
       });
       expect(setRuntimeValue).not.toHaveBeenCalled();
-      expect(logService.addEntry).not.toHaveBeenCalled();
+      // W13=A (unlogged-refusal fix 2026-12-15): the level gate now leaves
+      // exactly one campaign-log refusal row (popup unchanged). The sibling
+      // gates log via this file's local logRefusal; the level gate carries the
+      // fleet logFeatureRefusal machine reason token.
+      expect(logService.addEntry).toHaveBeenCalledTimes(1);
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'twinkling_constellations_refused',
+        reason: 'insufficient_level',
+        characterName: playerName,
+        abilityName: 'Twinkling Constellations',
+        description: 'Twinkling Constellations refused: requires level 10. Nothing spent.',
+      }));
     });
 
     // CLA-368: pressing with no active Starry Form must never open the

@@ -10,14 +10,15 @@ import * as automation from '../../../services/automation/index.js';
 import WeaponKindMasteryModal from './WeaponKindMasteryModal.jsx';
 import { resetWeaponsCache } from './weapon-kind-mastery-cache.js';
 
-// XSS posture of the sp-body sink (WeaponKindMasteryModal.jsx:65):
+// XSS posture of the sp-body result face (WeaponKindMasteryModal.jsx):
 // payload.description is built by weaponKindMasteryHandler.applySelections (:46)
 // from a hard-coded template interpolating checkbox-picked weapon names sourced
-// from /data/equipment.json (trusted authored catalog). This is sanctioned
-// trusted-content-from-disk HTML (same verified class as the ~40 sibling sinks
-// audited in fix#17; cf. damageReductionHandler.js:272 <strong>) — no sanitizer
-// is needed today and none is faked here. If this lane ever carries user-editable
-// prose, DOMPurify must be added at the sink first.
+// from /data/equipment.json — plain text, no markup. The face renders it as JSX
+// text (injection-audit Wave D2 #33, PLAIN-ESCAPE shape — migrated from the old
+// "sanctioned trusted-content-from-disk HTML" dangerouslySetInnerHTML sink, the
+// same weapon-mastery family as Wave C #23 / Wave D1 #26). The escaped-render
+// regression below pins the contract: markup-bearing descriptions render
+// LITERALLY, never as injected elements.
 
 const mockPlayerStats = {
   name: 'Fighter1',
@@ -90,9 +91,11 @@ describe('WeaponKindMasteryModal — result state', () => {
 
     await selectAndApply();
 
-    // The result copy is injected into the modal body via dangerouslySetInnerHTML
-    // (WeaponKindMasteryModal.jsx:65) — pin the raw innerHTML of that exact
-    // container, not just that the words appear somewhere in the document.
+    // The result copy renders as JSX text in the modal body (WeaponKindMasteryModal
+    // result face — Wave D2 #33 PLAIN-ESCAPE) — pin the raw innerHTML of that exact
+    // container, not just that the words appear somewhere in the document. A plain
+    // string renders byte-identically through either shape, so this leg is
+    // shape-agnostic; the markup census below is the discriminating pin.
     const body = document.querySelector('.sp-modal .sp-body');
     expect(body).not.toBeNull();
     expect(body.innerHTML).toBe(RESULT_DESCRIPTION);
@@ -106,17 +109,24 @@ describe('WeaponKindMasteryModal — result state', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('renders markup in the result description as live HTML (sanctioned sp-body sink)', async () => {
-    // Discriminates the set-HTML sink from a children render: with plain text
-    // both render identically, so only a markup-bearing description can prove
-    // the tag structure survives verbatim (see the fix#17 posture note above;
-    // cf. markup-bearing siblings like damageReductionHandler.js:272).
+  // ── Escaped-render regression (Wave D2 #33, injection-audit PLAIN-ESCAPE;
+  // MIGRATED from the old fixture-markup pin that asserted <b> injection into
+  // the result body as "live HTML"): the result face renders
+  // result.payload.description as JSX text — a markup-laden description
+  // (weapon names, rules-data face via weaponKindMasteryHandler.applySelections)
+  // must render LITERALLY, never as injected elements. The old
+  // dangerouslySetInnerHTML sink parsed description markup as raw HTML. Both
+  // legs are mutant-discriminating against a sink regression: under the old sink
+  // getByText(full literal copy) fails (text split across injected elements)
+  // AND the element census bites independently.
+  it('renders markup in the result description as literal escaped text, zero element injection', async () => {
+    const hostile = 'Weapon kinds set to: <b>Battleaxe, Club</b>. <img src=x> Mastery properties will be available when attacking with these weapons.';
     automation.applyWeaponKindMastery.mockResolvedValue({
       type: 'popup',
       payload: {
         type: 'automation_info',
         name: 'Weapon Mastery',
-        description: 'Weapon kinds set to: <b>Battleaxe, Club</b>. Mastery properties will be available when attacking with these weapons.',
+        description: hostile,
       },
     });
     renderWithWeapons();
@@ -124,11 +134,12 @@ describe('WeaponKindMasteryModal — result state', () => {
 
     await selectAndApply();
 
+    // Literal render: the RAW markup string is one text node's content.
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    // Escaped bytes present, and NO element was injected into the body.
     const body = document.querySelector('.sp-modal .sp-body');
-    // set, not escaped: a children render would escape to &lt;b&gt; here
-    expect(body.innerHTML).toMatch(/^Weapon kinds set to: <b>Battleaxe, Club<\/b>\. Mastery properties will be available when attacking with these weapons\.$/);
-    // interpreted, not literal: a children render would leak the tag text here
-    expect(body.textContent).toBe(RESULT_DESCRIPTION);
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
   });
 
   it('closes without applying when Skip is clicked, even with a selection made', async () => {

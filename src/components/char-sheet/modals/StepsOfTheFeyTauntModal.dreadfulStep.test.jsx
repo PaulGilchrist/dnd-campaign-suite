@@ -137,6 +137,10 @@ describe('StepsOfTheFeyTauntModal - Dreadful Step', () => {
         const body = screen.getByText('Done').closest('.sp-modal').querySelector('.sp-body');
         // Fix pin: modeLabel derives from the skipped CHOICE ('dreadful'),
         // not the modal's mode — exact bytes of the full result description.
+        // Wave B (#11, injection-wave-triage §3): the sp-body sink is now
+        // sanitizeHtml-wrapped; <br>/<b> are allowlisted (sanitize.js:19), so
+        // this innerHTML toBe pin SURVIVES byte-identically (comment-only
+        // migration — the assertion is unchanged).
         expect(body.textContent).toBe(
             'Steps of the Fey: Cast Misty Step without expending a spell slot (3 remaining).Dreadful Step: No targets selected.'
         );

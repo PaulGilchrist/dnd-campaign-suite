@@ -290,7 +290,8 @@ describe('healingHandler self_healing', () => {
       // Short-Rest twin text is pinned by secondWind — not re-pinned here.
       description: 'Healing Touch has no uses remaining. Recharges on a Long Rest.',
       // W13=G12c promotion (G11-a list): the gateTrackedUses arm logs exactly
-      // one refusal row; the non-uses refusal cases stay row-free.
+      // one refusal row. W13=A (2026-12-15): the non-uses refusal cases
+      // (hit-dice / bloodied) now log their own rows too — see their refusalLog.
       refusalLog: {
         type: 'automation',
         automationType: 'healing_touch_refused',
@@ -304,7 +305,12 @@ describe('healingHandler self_healing', () => {
       psOverrides: {},
       runtime: { shortRestHitDice: 1 },
       description: 'Healing Touch requires 3 hit die(s) to use. You have 1 remaining.',
-      refusalLog: null,
+      refusalLog: {
+        type: 'automation',
+        automationType: 'healing_touch_refused',
+        reason: 'insufficient_hit_dice',
+        description: 'Healing Touch refused: requires 3 hit die(s) (you have 1 remaining). Nothing spent.',
+      },
     },
     {
       case: 'stored hit dice default to character level when uninitialized',
@@ -312,7 +318,12 @@ describe('healingHandler self_healing', () => {
       psOverrides: {},
       runtime: {},
       description: 'Healing Touch requires 6 hit die(s) to use. You have 5 remaining.',
-      refusalLog: null,
+      refusalLog: {
+        type: 'automation',
+        automationType: 'healing_touch_refused',
+        reason: 'insufficient_hit_dice',
+        description: 'Healing Touch refused: requires 6 hit die(s) (you have 5 remaining). Nothing spent.',
+      },
     },
     {
       case: 'bloodiedOnly while above half HP',
@@ -320,7 +331,12 @@ describe('healingHandler self_healing', () => {
       psOverrides: { currentHitPoints: 15, maxHitPoints: 20 },
       runtime: {},
       description: 'Healing Touch can only be used when Bloodied (at half HP or less).',
-      refusalLog: null,
+      refusalLog: {
+        type: 'automation',
+        automationType: 'healing_touch_refused',
+        reason: 'not_bloodied',
+        description: 'Healing Touch refused: can only be used when Bloodied (at half HP or less). Nothing spent.',
+      },
     },
   ])('refusal — $case touches nothing', async ({ automation, psOverrides, runtime, description, refusalLog }) => {
     runtimeMap(runtime);

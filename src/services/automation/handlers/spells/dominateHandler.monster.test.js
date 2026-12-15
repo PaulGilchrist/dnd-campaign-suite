@@ -139,7 +139,9 @@ describe('dominateHandler.handle (Dominate Monster — name-variant lane)', () =
   });
 
   it('saveType-less monster service shell: exact cast seam, WIS hardcoded, monster-name full strings', async () => {
-    setupBaseMocks({ success: true, roll: 12, total: 17 });
+    // Live lane-result shape: the awaited dispatch carries saveBonus (never a
+    // bare bonus) — the copy must render the REAL number (fixpass#2 idiom).
+    setupBaseMocks({ success: true, roll: 12, total: 17, saveBonus: 5 });
 
     const result = await handle(makeServiceShell(), makePlayerStats(), campaignName, null);
 
@@ -182,7 +184,7 @@ describe('dominateHandler.handle (Dominate Monster — name-variant lane)', () =
       payload: {
         type: 'automation_info',
         name: 'Dominate Monster',
-        description: 'Goblin succeeded on WIS save (DC 17) against Dominate Monster. Roll: 12 + 0 = 17.',
+        description: 'Goblin succeeded on WIS save (DC 17) against Dominate Monster. Roll: 12 + 5 = 17.',
       },
     });
     expect(addEntry).toHaveBeenCalledWith(campaignName, {
@@ -198,7 +200,9 @@ describe('dominateHandler.handle (Dominate Monster — name-variant lane)', () =
   });
 
   it('failed-save prose derives the monster name: rollType, reason, rest-rung early-end copy', async () => {
-    setupBaseMocks({ success: false, roll: 5, total: 7 });
+    // Live lane-result shape: saveBonus rides the dispatch — the failed-leg
+    // copy renders the real number (fixpass#2 Cat-1 misread class).
+    setupBaseMocks({ success: false, roll: 5, total: 7, saveBonus: 2 });
     getRuntimeValue.mockReturnValue([]);
 
     const result = await handle(makeServiceShell(), makePlayerStats(), campaignName, null);
@@ -223,7 +227,7 @@ describe('dominateHandler.handle (Dominate Monster — name-variant lane)', () =
       payload: {
         type: 'automation_info',
         name: 'Dominate Monster',
-        description: 'Goblin failed WIS save (DC 17) against Dominate Monster. Roll: 5 + 0 = 7 — Goblin is Charmed by TestCaster. You have a telepathic link with the target and can issue commands to it (no action required). The spell ends if concentration is lost. A rest ends it earlier.',
+        description: 'Goblin failed WIS save (DC 17) against Dominate Monster. Roll: 5 + 2 = 7 — Goblin is Charmed by TestCaster. You have a telepathic link with the target and can issue commands to it (no action required). The spell ends if concentration is lost. A rest ends it earlier.',
       },
     });
     // Charm mechanics themselves (dedup, latch shape, single-write count) are #1901 canon —

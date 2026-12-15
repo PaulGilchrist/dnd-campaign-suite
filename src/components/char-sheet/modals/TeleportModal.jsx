@@ -22,8 +22,14 @@ function TeleportAppliedView({ result, action, isSwap, triggeredByElementalStrid
             <div className="sp-header">
                 <i className={`fa-solid ${isSwap ? 'fa-arrows-rotate' : triggeredByElementalStride ? 'fa-wind' : 'fa-tree'}`}></i> {action.name}
             </div>
-            <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-            </div>
+            {/* JSX text render — every confirmTeleport leg builds PLAIN prose
+                (applyPlainTeleport / applyTranspositionOutcome + the
+                Improved-Shadow-Step / Shared-Moonlight suffixes); zero
+                intentional markup in any template. Never
+                dangerouslySetInnerHTML: targetName inside those suffixes is
+                GM-authored-data (injection-audit Wave C #15, PLAIN-ESCAPE
+                class — HurlThroughHell/Clairvoyant precedent shape). */}
+            <div className="sp-body">{result.payload.description}</div>
             <div className="sp-actions">
                 <button className="sp-roll-btn" onClick={onClose}>Done</button>
             </div>

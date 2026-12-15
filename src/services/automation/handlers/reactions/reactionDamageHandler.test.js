@@ -279,15 +279,24 @@ describe('reactionDamageHandler', () => {
         // do not (source shape asymmetry, pinned). Empty-array and non-array
         // (bare string) chosen types cover both refusal branches of
         // getChosenResistanceTypes (length-0 vs Array.isArray coercion).
+        // W13=A flip (unlogged-refusal residue part (ii), PP157 follow-on):
+        // the length-0 chosen-types gate is a GENUINE player-facing refusal —
+        // the reaction press is denied after it was made (the disk row is a
+        // '1 reaction' feature). W13=A closure sweep (part (iii)): the five
+        // mid-chain refusers were adjudicated POST-PRESS denials too — every
+        // gate surfaces a player-facing denial (the silent Face-C shape,
+        // caller-discarded null, does NOT apply) — so ALL SEVEN rows now carry
+        // exactly-one-call + full row census (`refusalReason` + `refusalWhy`).
+        // The zero-log residue is consumed.
         it.each([
-            { label: 'chosen types is empty', chosen: [], csCalls: 0, description: 'Reaction Strike requires you to have chosen damage types for Energy Resistances.', withAutomation: true },
-            { label: 'chosen types is a bare string', chosen: 'Fire', csCalls: 0, description: 'Reaction Strike requires you to have chosen damage types for Energy Resistances.', withAutomation: true },
-            { label: 'no combat context exists', chosen: ['Fire'], cs: null, csCalls: 1, description: 'No combat context available.' },
-            { label: 'no recent attack exists', chosen: ['Fire'], cs: {}, lastAttack: null, csCalls: 1, description: "No recent attack found. Energy Redirection requires you to have taken damage of a type you've chosen resistance against." },
-            { label: 'the holder was not the target', chosen: ['Fire'], cs: {}, lastAttack: { targetName: 'OtherPC', damageTypes: ['Fire'] }, csCalls: 1, description: 'You were not the target of the last attack (OtherPC was). Energy Redirection only works when you take damage.' },
-            { label: 'the damage type is not one of the chosen types', chosen: ['Fire'], cs: {}, lastAttack: { targetName: 'TestHero', damageTypes: ['Psychic'] }, csCalls: 1, description: 'The last attack dealt Psychic damage, not one of your chosen resistance types (Fire).' },
-            { label: 'no other creature exists to redirect to', chosen: ['Fire'], cs: { creatures: [{ name: 'TestHero', type: 'player', currentHp: 20 }] }, csCalls: 1, description: 'Reaction Strike: No other creatures available to redirect to.', withAutomation: true },
-        ])('refuses when $label — full popup shape, zero spend, zero log', async (c) => {
+            { label: 'chosen types is empty', chosen: [], csCalls: 0, description: 'Reaction Strike requires you to have chosen damage types for Energy Resistances.', withAutomation: true, refusalReason: 'no_chosen_resistance_types', refusalWhy: 'you have not chosen damage types for Energy Resistances.' },
+            { label: 'chosen types is a bare string', chosen: 'Fire', csCalls: 0, description: 'Reaction Strike requires you to have chosen damage types for Energy Resistances.', withAutomation: true, refusalReason: 'no_chosen_resistance_types', refusalWhy: 'you have not chosen damage types for Energy Resistances.' },
+            { label: 'no combat context exists', chosen: ['Fire'], cs: null, csCalls: 1, description: 'No combat context available.', refusalReason: 'no_combat_context', refusalWhy: 'no combat context available.' },
+            { label: 'no recent attack exists', chosen: ['Fire'], cs: {}, lastAttack: null, csCalls: 1, description: "No recent attack found. Energy Redirection requires you to have taken damage of a type you've chosen resistance against.", refusalReason: 'no_recent_attack', refusalWhy: 'no recent attack found.' },
+            { label: 'the holder was not the target', chosen: ['Fire'], cs: {}, lastAttack: { targetName: 'OtherPC', damageTypes: ['Fire'] }, csCalls: 1, description: 'You were not the target of the last attack (OtherPC was). Energy Redirection only works when you take damage.', refusalReason: 'not_target_of_last_attack', refusalWhy: 'you were not the target of the last attack.' },
+            { label: 'the damage type is not one of the chosen types', chosen: ['Fire'], cs: {}, lastAttack: { targetName: 'TestHero', damageTypes: ['Psychic'] }, csCalls: 1, description: 'The last attack dealt Psychic damage, not one of your chosen resistance types (Fire).', refusalReason: 'damage_type_not_chosen', refusalWhy: 'the last attack did not deal one of your chosen resistance types.' },
+            { label: 'no other creature exists to redirect to', chosen: ['Fire'], cs: { creatures: [{ name: 'TestHero', type: 'player', currentHp: 20 }] }, csCalls: 1, description: 'Reaction Strike: No other creatures available to redirect to.', withAutomation: true, refusalReason: 'no_redirect_target', refusalWhy: 'no other creatures available to redirect to.' },
+        ])('refuses when $label — full popup shape, zero spend, log census per row', async (c) => {
             armEnergy({ chosenTypes: c.chosen, lastAttack: c.lastAttack });
             getCombatContext.mockResolvedValue('cs' in c ? c.cs : heroAndGoblin());
 
@@ -296,7 +305,16 @@ describe('reactionDamageHandler', () => {
             expect(result).toEqual(REFUSE(c.description, c.withAutomation));
             expect(getCombatContext.mock.calls.length).toBe(c.csCalls);
             expect(setRuntimeValue.mock.calls).toEqual([]);
-            expect(addEntry.mock.calls).toEqual([]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'reaction_strike_refused',
+                reason: c.refusalReason,
+                characterName: 'TestHero',
+                abilityName: 'Reaction Strike',
+                description: `Reaction Strike refused: ${c.refusalWhy} Nothing spent.`,
+                timestamp: FROZEN_NOW,
+            });
             expect(createSaveListener).not.toHaveBeenCalled();
         });
 
@@ -482,10 +500,13 @@ describe('reactionDamageHandler', () => {
 
         // Empty covers the no-attack refusal; undefined covers the `|| []`
         // guard on a character with no attacks row (null is the same coercion).
+        // W13=A flip (part iv-a): the no-melee popup is the terminal denial of
+        // the press — exactly-one-call + full row census; the token mirrors the
+        // fleet 'no_spells_available' shape (no attack-side fleet twin exists).
         it.each([
             { label: 'empty', attacks: [] },
             { label: 'undefined', attacks: undefined },
-        ])('refuses with the no-melee-attack popup when attacks is $label', async ({ attacks }) => {
+        ])('refuses with the no-melee-attack popup when attacks is $label — zero spend, log census', async ({ attacks }) => {
             const ps = makePlayerStats({ attacks });
 
             const result = await handle(genericAction(), ps, 'test-campaign', null);
@@ -500,7 +521,16 @@ describe('reactionDamageHandler', () => {
                 },
             });
             expect(setRuntimeValue.mock.calls).toEqual([]);
-            expect(addEntry.mock.calls).toEqual([]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'reaction_strike_refused',
+                reason: 'no_melee_attack_available',
+                characterName: 'TestHero',
+                abilityName: 'Reaction Strike',
+                description: 'Reaction Strike refused: no melee attack available. Nothing spent.',
+                timestamp: FROZEN_NOW,
+            });
             expect(getCombatContext.mock.calls).toEqual([]);
         });
     });
@@ -581,7 +611,20 @@ describe('reactionDamageHandler', () => {
                 'You have already used Retaliation this round — your Reaction is spent until your next turn.',
             ));
             expect(setRuntimeValue.mock.calls).toEqual([]);
-            expect(addEntry.mock.calls).toEqual([]);
+            // W13=A closure sweep (unlogged-refusal residue part (iii)): the
+            // round-latch denial was popup-only — a divergence from the holder-hit
+            // lane's refuse() (which logs). Fleet round-latch token
+            // 'already_used_this_round'; row before the unchanged popup.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'retaliation_refused',
+                reason: 'already_used_this_round',
+                characterName: 'TestHero',
+                abilityName: 'Retaliation',
+                description: 'Retaliation refused: already used this round — your Reaction is spent until your next turn. Nothing spent.',
+                timestamp: FROZEN_NOW,
+            });
         });
 
         it('re-arms on the next round and re-stamps the latch at the fresh round', async () => {
@@ -599,42 +642,70 @@ describe('reactionDamageHandler', () => {
         });
 
         // Gate-order census: every identity/damage check short-circuits BEFORE
-        // isWithinRange and getCombatContext, and spends/logs nothing. The
+        // isWithinRange and getCombatContext, and spends nothing. The
         // 'no recent attack' case rides the beforeEach empty lastAttack default.
+        // W13=A flip (unlogged-refusal residue part iv-a): these five gates plus
+        // the not-adjacent gate below are POST-PRESS denials of the '1 reaction'
+        // press (same press path as the round-latch face fixed in part (iii)) —
+        // exactly-one-call + full row census per the part-(iii) idiom. Tokens:
+        // no_recent_attack / not_target_of_last_attack = in-file
+        // Energy-Redirection twins byte-exact; no_damage_dealt = giantAncestry
+        // attackerHitRefusal twin; out_of_range = reaction-family range token
+        // (bardic attacker-range / countercharm); self_attack / attack_was_ranged
+        // minted (no twin names those blockers).
         it.each([
             {
                 label: 'the holder was not the target',
                 arm: { attackEvent: { targetName: 'HexWarlock' }, result: { targetName: 'HexWarlock' } },
                 description: 'You were not the target of the last attack (HexWarlock was). Retaliation only triggers when you take damage.',
+                refusalReason: 'not_target_of_last_attack',
+                refusalWhy: 'you were not the target of the last attack.',
             },
             {
                 label: 'the attack came from the holder (stale lastAttack)',
                 arm: { attackEvent: { attackerName: 'TestHero', targetName: 'Thug 1' }, result: { attackerName: 'TestHero', targetName: 'Thug 1' } },
                 description: 'Retaliation: you cannot attack yourself — the triggering attack must come from another creature.',
+                refusalReason: 'self_attack',
+                refusalWhy: 'you cannot attack yourself — the triggering attack must come from another creature.',
             },
             {
                 label: 'the attack dealt no damage',
                 arm: { totalDamage: 0, attackEvent: { hit: false, actualDamage: null } },
                 description: 'The last attack dealt you no damage. Retaliation triggers only when you take damage.',
+                refusalReason: 'no_damage_dealt',
+                refusalWhy: 'the last attack dealt you no damage.',
             },
             {
                 label: 'the attack was ranged',
                 arm: { attackEvent: { weaponType: 'ranged' } },
                 description: 'The last attack was a Ranged attack. Retaliation only triggers when a creature within 5 feet of you deals damage to you.',
+                refusalReason: 'attack_was_ranged',
+                refusalWhy: 'the last attack was a Ranged attack.',
             },
             {
                 label: 'no recent attack exists',
                 arm: null,
                 description: 'Retaliation: No recent attack found. Retaliation triggers when a creature within 5 feet of you deals damage to you.',
+                refusalReason: 'no_recent_attack',
+                refusalWhy: 'no recent attack found.',
             },
-        ])('refuses when $label — full popup, zero spend, gated before range/context', async ({ arm, description }) => {
+        ])('refuses when $label — full popup, zero spend, gated before range/context, log census per row', async ({ arm, description, refusalReason, refusalWhy }) => {
             if (arm) armTrigger(arm);
 
             const result = await handle(makeRetaliation(), makeHero(), 'test-campaign', null, []);
 
             expect(result).toEqual(retaliationRefusal(description));
             expect(setRuntimeValue.mock.calls).toEqual([]);
-            expect(addEntry.mock.calls).toEqual([]);
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'retaliation_refused',
+                reason: refusalReason,
+                characterName: 'TestHero',
+                abilityName: 'Retaliation',
+                description: `Retaliation refused: ${refusalWhy} Nothing spent.`,
+                timestamp: FROZEN_NOW,
+            });
             expect(isWithinRange.mock.calls).toEqual([]);
             expect(getCombatContext.mock.calls).toEqual([]);
         });
@@ -651,7 +722,19 @@ describe('reactionDamageHandler', () => {
             expect(isWithinRange.mock.calls).toEqual([['TestHero', 'Thug 1', 5]]);
             expect(getCombatContext.mock.calls).toEqual([]);
             expect(setRuntimeValue.mock.calls).toEqual([]);
-            expect(addEntry.mock.calls).toEqual([]);
+            // W13=A flip (part iv-a): post-press denial — row before the popup.
+            // Fleet 'out_of_range' token (bardic attacker-range / countercharm
+            // lanes); why mirrors the popup's first sentence.
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'retaliation_refused',
+                reason: 'out_of_range',
+                characterName: 'TestHero',
+                abilityName: 'Retaliation',
+                description: 'Retaliation refused: Thug 1 is not within 5 feet of you. Nothing spent.',
+                timestamp: FROZEN_NOW,
+            });
         });
     });
 
@@ -673,7 +756,20 @@ describe('reactionDamageHandler', () => {
             expect(buildSaveDc).not.toHaveBeenCalled();
             expect(createSaveListener).not.toHaveBeenCalled();
             expect(setRuntimeValue.mock.calls).toEqual([]);
-            expect(addEntry.mock.calls).toEqual([]);
+            // W13=A flip (part iv-a): post-press denial — row before the popup;
+            // the sibling resource refusals below already logged
+            // (resource_cost_unavailable). Fleet token 'no_armed_target'
+            // (warMagicSpellHandler — same missing-armed-target semantics).
+            expect(addEntry).toHaveBeenCalledTimes(1);
+            expect(addEntry).toHaveBeenCalledWith('test-campaign', {
+                type: 'automation',
+                automationType: 'reaction_strike_refused',
+                reason: 'no_armed_target',
+                characterName: 'TestHero',
+                abilityName: 'Reaction Strike',
+                description: 'Reaction Strike refused: requires a target. Select a creature in combat and try again. Nothing spent.',
+                timestamp: FROZEN_NOW,
+            });
         });
 
         // FP read is `stored ?? maxFocus` — an unset row defaults to the class

@@ -151,7 +151,8 @@ vi.mock('../../../services/ui/storage.js', () => ({ default: { set: vi.fn() } })
 
 vi.mock('../../../services/ui/logService.js', () => ({ addEntry: vi.fn(() => Promise.resolve({})) }));
 
-import { prepareSpellCast } from './spellPreparationService.js';
+import { prepareSpellCast, isFreeCastAuthorized } from './spellPreparationService.js';
+import * as storageService from '../../../services/ui/storage.js';
 import { getRuntimeValue, setRuntimeValue, __mem } from '../../../hooks/runtime/useRuntimeState.js';
 import { getCombatSummary } from '../../../services/encounters/combatData.js';
 import { breakConcentration, addConcentration, cleanupConcentrationEffects } from '../../../services/combat/concentration/concentrationService.js';
@@ -259,6 +260,55 @@ describe('prepareSpellCast — WGB Spiritual Weapon cleanupBuffsByName (home lan
     expect(readsOf('activeBuffs')).toEqual([]);
     expect(addConcentration).not.toHaveBeenCalled(); // WGB concentration-guard cede cited in W1
     expect(addEntry).not.toHaveBeenCalled();
+  });
+
+  // fixpass#61-census triage (adjacent case-strict list, ⚠ item): #1385 family
+  // idiom — case-drift admission is real at the gate layer and rows/pending
+  // preserve the RAW casing, so the WGB rule faces (isWarGodsBlessingSpell
+  // :1305 include + the :1210 cleanup branch + the :525 authorization check)
+  // must not be casing-dependent. Empirical red pre-fix: the drifted trigger
+  // missed ALL THREE — no Shield of Faith cleanup (WGB trade-off rule unenforced),
+  // casing-dependent free-cast verdict. Constants stay disk-canonical PascalCase;
+  // the comparisons fold BOTH sides (massHealSpellFactory.js:32-38 precedent).
+  // Shapes: (A) the PRODUCTION bare row — remapSpellRow/finalizeSpellList match
+  // disk STRICTLY, so a drifted name never enriches and the row rides bare;
+  // (B) the #1385-family enriched+drifted test shape. The flag is wired through
+  // the REAL isFreeCastAuthorized (the gateMetamagic :397 production wiring).
+  it.each([
+    { label: 'A bare production row (drifted name — the enrichment-miss shape)', row: { name: 'spiritual weapon' }, slots: {} },
+    { label: 'B enriched+drifted row (the #1385 family shape)', row: { ...DISK.spiritualWeapon, name: 'SPIRITUAL WEAPON' }, slots: { spell_slots_level_2: 1 } },
+  ])('W3: WGB-armed case-drifted Spiritual Weapon ($label) runs the IDENTICAL W1 cleanup byte-sequence — SoF cleared across creatures, zero consumption, concentration services dark', async ({ row, slots }) => {
+    freshStore({ _War_Gods_Blessing_active: true, ...slots });
+    seed({ activeBuffs: [{ name: DISK.shieldOfFaith.name }, { name: DISK.bless.name }] });
+    seed({ activeBuffs: [{ name: DISK.shieldOfFaith.name }] }, 'Rival');
+    getCombatSummary.mockReturnValue({
+      creatures: [
+        { name: TW, concentration: null },
+        { name: 'Rival', concentration: null },
+      ],
+    });
+
+    const stats = wizardStats({ spellAbilities: { spell_slots_level_2: slots.spell_slots_level_2 } });
+    const freeCastAuthorized = isFreeCastAuthorized(TW, row.name, DISK.spiritualWeapon.level, stats, CAMPAIGN);
+    const result = await cast(row, stats, { freeCastAuthorized });
+
+    // The W1 cleanup census — byte-identical, triggered by the DRIFTED name.
+    expect(setRuntimeValue.mock.calls).toEqual([
+      [TW, 'activeBuffs', [{ name: DISK.bless.name }], CAMPAIGN],
+      ['Rival', 'activeBuffs', [], CAMPAIGN],
+    ]);
+    // The :1210 cleanup branch is the FIRST consumeSpellResource arm — it
+    // consumes nothing (W1 parity): no slot ever read or written, no free-cast
+    // stamp, and the WGB concentration-skip keeps every concentration service dark.
+    expect(slotReads()).toEqual([]);
+    expect(result.slotConsumed).toBe(false);
+    expect(result.freeCastUsed).toBe(false);
+    expect(breakConcentration).not.toHaveBeenCalled();
+    expect(addConcentration).not.toHaveBeenCalled();
+    expect(cleanupConcentrationEffects).not.toHaveBeenCalled();
+    expect(storageService.default.set).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
+    expect(result.metaCtx).toStrictEqual({ oldConcentrationSpell: null, shouldSetConcentration: false, slotConsumed: false, freeCastUsed: false });
   });
 });
 

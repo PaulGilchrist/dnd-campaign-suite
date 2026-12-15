@@ -124,11 +124,14 @@ describe('CombatStanceModal', () => {
     expect(radios()[1]).toBeChecked();
   });
 
-  it('submits the selection, replaces the picker with an HTML result screen, and Done closes', async () => {
+  it('submits the selection, replaces the picker with the plain-text result screen, and Done closes', async () => {
     const onClose = vi.fn();
+    // Real producer copy: combatStanceHandler.describeChosenOption (:476-487)
+    // emits `${option.name} chosen. ${effects} (${rage} Rage use(s) remaining)`
+    // — plain text, no markup (Wave D2 #39).
     combatStanceHandler.applyStanceOption.mockResolvedValue({
       type: 'popup',
-      payload: { type: 'automation_info', name: 'Rage', description: '<strong>Bear</strong> chosen.' },
+      payload: { type: 'automation_info', name: 'Rage', description: 'Bear chosen. Resistance to Acid, Bludgeoning, Cold, Fire, Lightning, Piercing, Poison, Slashing, Thunder (0 Rage use(s) remaining)' },
     });
 
     render(<CombatStanceModal {...makeProps({ onClose })} />);
@@ -145,16 +148,49 @@ describe('CombatStanceModal', () => {
       'Bear'
     );
 
-    // Result screen: selection UI and Cancel are gone, description is rendered as HTML.
+    // Result screen: selection UI and Cancel are gone, description is rendered
+    // as JSX text (Wave D2 #39 PLAIN-ESCAPE — migrated from the old fixture-markup
+    // pin that mocked `<strong>Bear</strong>` and asserted the injected element).
     expect(screen.queryByText(/Choose a primal aspect/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Activate Rage/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
-    const strongEl = document.querySelector('.sp-body strong');
-    expect(strongEl).toBeInTheDocument();
-    expect(strongEl.textContent).toBe('Bear');
+    const body = document.querySelector('.sp-body');
+    expect(body.textContent).toContain('Bear chosen. Resistance to Acid');
+    expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Escaped-render regression (Wave D2 #39, injection-audit PLAIN-ESCAPE):
+  // the result face renders result.payload.description as JSX text — a
+  // markup-laden description (option name + effect text, rules-data face via
+  // combatStanceHandler.js buildStanceDescription :148-162 / describeChosenOption
+  // :476-487) must render LITERALLY, never as injected elements. The old
+  // dangerouslySetInnerHTML sink parsed description markup as raw HTML. Both
+  // legs are mutant-discriminating against a sink regression: under the old
+  // sink getByText(full literal copy) fails (text split across injected
+  // elements) AND the element census bites independently.
+  it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
+    const hostile = '<strong>Bear</strong> chosen. Resistance to <em>Acid</em> <img src=x> (0 Rage use(s) remaining)';
+    combatStanceHandler.applyStanceOption.mockResolvedValue({
+      type: 'popup',
+      payload: { type: 'automation_info', name: 'Rage', description: hostile },
+    });
+
+    const { container } = render(<CombatStanceModal {...makeProps()} />);
+    fireEvent.click(radios()[0]);
+    fireEvent.click(screen.getByRole('button', { name: /Activate Rage/ }));
+
+    await waitFor(() => {
+      expect(screen.getByText('Done')).toBeInTheDocument();
+    });
+    // Literal render: the RAW markup string is one text node's content.
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    // Escaped bytes present, and NO element was injected into the body.
+    const body = container.querySelector('.sp-body');
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
   });
 
   it('stays in selection mode when applying fails or yields no description', async () => {

@@ -50,6 +50,11 @@ vi.mock('../../../rules/effects/expirations.js', () => ({
   addExpiration: vi.fn(),
 }));
 
+// W13=A refusal rows (refusalLog.js) ride logService — mocked for call capture.
+vi.mock('../../../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue(undefined),
+}));
+
 // NOTE: automationExpressions.js is intentionally NOT mocked — resolveScaling /
 // resolveUses are pure and exercise their real selection logic here (CLA-208
 // scaling). Its diceRoller import resolves to the mocked module above.
@@ -63,6 +68,7 @@ import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as mapsService from '../../../maps/mapsService.js';
 import * as rangeValidation from '../../../rules/combat/rangeValidation.js';
+import { addEntry } from '../../../ui/logService.js';
 
 // ── Helpers ────────────────────────────────────────────────────
 
@@ -109,9 +115,17 @@ describe('saveAttackHandler - handle (part 2)', () => {
 
   describe('handle - uses cost', () => {
     it.each([
-      { title: 'plain uses-exhausted', recharge: undefined },
-      { title: 'long_rest_or_expend_rage with no rage', recharge: 'long_rest_or_expend_rage' },
-    ])('refuses with popup when uses are 0 ($title)', async ({ recharge }) => {
+      {
+        title: 'plain uses-exhausted',
+        recharge: undefined,
+        refusal: { reason: 'no_uses_remaining', why: 'no uses remaining (recharges on a Long Rest).' },
+      },
+      {
+        title: 'long_rest_or_expend_rage with no rage',
+        recharge: 'long_rest_or_expend_rage',
+        refusal: { reason: 'no_uses_remaining_no_rage_points', why: 'no uses remaining and no Rage points available to expend instead (recharges on a Long Rest).' },
+      },
+    ])('refuses with popup when uses are 0 ($title)', async ({ recharge, refusal }) => {
       seedUses(0);
       const action = makeAction({ usesMax: 1, ...(recharge ? { recharge } : {}) });
 
@@ -127,6 +141,16 @@ describe('saveAttackHandler - handle (part 2)', () => {
         },
       });
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      // W13=A (owner ruling 2026-11-30): one table-visible breath_weapon_refused row.
+      expect(addEntry).toHaveBeenCalledTimes(1);
+      expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+        type: 'automation',
+        automationType: 'breath_weapon_refused',
+        reason: refusal.reason,
+        characterName: 'TestCaster',
+        abilityName: 'Breath Weapon',
+        description: `Breath Weapon refused: ${refusal.why} Nothing spent.`,
+      }));
     });
 
     it.each([
@@ -150,6 +174,8 @@ describe('saveAttackHandler - handle (part 2)', () => {
       // zero-spend census: rage is the ONLY write
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('TestCaster', 'ragePoints', spent, campaignName);
+      // the payment path leaves no W13=A refusal row — rows are refusal-only
+      expect(addEntry).not.toHaveBeenCalled();
     });
 
     it('decrements tracked uses by exactly one on successful use', async () => {
@@ -167,6 +193,8 @@ describe('saveAttackHandler - handle (part 2)', () => {
         0,
         campaignName,
       );
+      // the payment path leaves no W13=A refusal row — rows are refusal-only
+      expect(addEntry).not.toHaveBeenCalled();
     });
 
     it('skips the whole uses lane when maxUses is 0 (at-will action)', async () => {
@@ -179,6 +207,8 @@ describe('saveAttackHandler - handle (part 2)', () => {
       expect(result.type).toBe('roll');
       expect(result.payload.total).toBe(5);
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      // no refusal occurred, so no W13=A refusal row either
+      expect(addEntry).not.toHaveBeenCalled();
     });
   });
 

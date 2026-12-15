@@ -15,17 +15,11 @@ export async function handleCloudsJaunt(action, playerStats, campaignName, optio
     const usesMax = playerStats.proficiency || 0;
     const currentUses = Number(getRuntimeValue(playerStats.name, usesKey, campaignName) ?? usesMax);
 
-    if (currentUses <= 0) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: optName,
-                description: `${optName} has no uses remaining. Uses will reset on the next Long Rest.`,
-                automation: action.automation,
-            },
-        };
-    }
+    // W13=A part iv-d: the zero-uses refusal was an inline popup-only build
+    // bypassing ancestryNoUsesPopup — now routed through the shared helper like
+    // every other ancestor's uses gate (W13=G12c): byte-identical popup + the
+    // logged <opt>_refused row (reason no_uses_remaining), before any spend.
+    if (currentUses <= 0) return ancestryNoUsesPopup(optName, action.automation, currentUses, playerStats.name, campaignName);
 
     await setRuntimeValue(playerStats.name, usesKey, currentUses - 1, campaignName);
 
@@ -206,7 +200,7 @@ export async function handleStonesEndurance(action, playerStats, campaignName, o
     if (currentUses <= 0) return ancestryNoUsesPopup(optName, action.automation, currentUses, playerStats.name, campaignName);
 
     const lastAttack = await findLastAttack(campaignName);
-    const gateRefusal = stonesEnduranceDamageGate(optName, action.automation, playerStats, lastAttack);
+    const gateRefusal = stonesEnduranceDamageGate(optName, action.automation, playerStats, lastAttack, campaignName);
     if (gateRefusal) return gateRefusal;
 
     const totalDamage = lastAttack.totalDamage || 0;
@@ -237,7 +231,7 @@ export async function handleStormsThunder(action, playerStats, campaignName, opt
     if (noUses) return noUses;
 
     const lastAttack = await findLastAttack(campaignName);
-    const gateRefusal = stormsThunderTargetGate(optName, action.automation, playerStats, lastAttack);
+    const gateRefusal = stormsThunderTargetGate(optName, action.automation, playerStats, lastAttack, campaignName);
     if (gateRefusal) return gateRefusal;
 
     const attackerName = lastAttack.attackerName;

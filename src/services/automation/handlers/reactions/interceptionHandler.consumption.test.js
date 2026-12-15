@@ -76,6 +76,7 @@ import { handle } from './interceptionHandler.js';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
 import * as damageRollback from '../../common/damageRollback.js';
+import * as logService from '../../../ui/logService.js';
 import * as applyHealing from '../../../rules/combat/applyHealing.js';
 import * as diceRoller from '../../../dice/diceRoller.js';
 import * as expirations from '../../../rules/effects/expirations.js';
@@ -184,6 +185,18 @@ describe('interceptionHandler reaction consumption (FS-008)', () => {
             expect.anything(),
             campaignName
         );
+        // W13=A (unlogged-refusal family, tail-B): the round-latch refusal now
+        // logs exactly one row via the fleet refusalLog canon before the popup;
+        // token 'already_used_this_round' REUSED (fleet PP19 — the
+        // reactionDamage:189 twin). Unfrozen clock ⇒ count + objectContaining.
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'interception_refused',
+            reason: 'already_used_this_round',
+            characterName: playerName,
+            description: 'Interception refused: already used this round — your Reaction is spent until your next turn. Nothing spent.',
+        }));
     });
 
     it('blocks a different trigger while the reaction is spent this round', async () => {
@@ -197,6 +210,15 @@ describe('interceptionHandler reaction consumption (FS-008)', () => {
         expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
         expect(expirations.addExpiration).not.toHaveBeenCalled();
         expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // W13=A (tail-B): same latch row as the same-trigger leg above.
+        expect(logService.addEntry).toHaveBeenCalledTimes(1);
+        expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            type: 'automation',
+            automationType: 'interception_refused',
+            reason: 'already_used_this_round',
+            characterName: playerName,
+            description: 'Interception refused: already used this round — your Reaction is spent until your next turn. Nothing spent.',
+        }));
     });
 
     it('marks the reaction consumed with round and lastAttack timestamp', async () => {

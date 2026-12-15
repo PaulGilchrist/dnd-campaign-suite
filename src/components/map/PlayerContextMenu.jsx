@@ -167,7 +167,7 @@ function PlayerContextMenu({ selectedPlayer, players, gridCenterX, gridCenterY, 
     // (mirrors ItemContextMenu's placedItems lookup — every press relabels the
     // row in place while the menu stays open).
     const player = selectedPlayer
-        ? (players || []).find(p => p.id === selectedPlayer.id) || selectedPlayer
+        ? players.find(p => p.id === selectedPlayer.id) || selectedPlayer
         : null;
     const menuX = player ? gridCenterX(player.gridX) + 10 : 0;
     const menuY = player ? gridCenterY(player.gridY) + 10 : 0;

@@ -10,7 +10,7 @@ import './Map3D.css';
 // URL the TextureLoader can fetch (campaign-relative or absolute http).
 function computePlayerAvatars(players, characters, campaignName) {
     const avatars = {};
-    for (const player of players || []) {
+    for (const player of players) {
         const character = (characters || []).find((c) => c.name === player.name);
         const relativePath = character?.imagePath;
         if (!relativePath) continue;
@@ -93,7 +93,7 @@ function Map3D({ campaignName, mapData, placedItems, characters, isLocalhost, fo
             gridSize: gridSize || 30,
             walls: walls ? Array.from(walls) : [],
             items: placedItems || [],
-            players: players || [],
+            players,
             fog: fog || new Set(),
             isLocalhost,
             npcImages,

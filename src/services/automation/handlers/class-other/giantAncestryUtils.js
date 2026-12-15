@@ -174,16 +174,57 @@ export function applyHillsTumbleEffect(targetName, playerStats, campaignName) {
 
 // Shared Stone's Endurance trigger gate (dispatch handler).
 // Returns a refusal popup, or null when the trigger is valid.
-export function stonesEnduranceDamageGate(optName, automation, playerStats, lastAttack) {
+//
+// W13=A (unlogged-refusal residue part iv-d): the three trigger gates below were
+// popup-only while this file's sibling refusal helpers log (attackerHitRefusal /
+// stonesEnduranceRoundRefusal) — the same divergence class as the fixed
+// attackerRollGate (part iv-c). Press lane: the Actions-panel chip is always
+// clickable and both production callers (giantAncestryTraits
+// handleStonesEnduranceDirect, giantAncestryDispatch handleStonesEndurance)
+// thread campaignName; the refusal popup is the terminal surface (the CLA-335
+// round latch and the use spend are downstream of the gate), so each gate
+// DENIES the press with nothing spent = Face-D. All three now route through the
+// file's OWN attackerHitRefusal helper — automationType stays
+// 'stones_endurance_refused' (the optName slug, identical to the round-latch
+// sibling's) and the popup text is byte-identical. Tokens: no_recent_attack
+// REUSED (the iv-c attackerRollGate twin) · not_target_of_last_attack REUSED
+// (reactionDamageHandler:163 — the TARGET direction: this gate checks
+// lastAttack.targetName !== playerStats.name, the exact fleet semantics of that
+// token; not_your_attack is the ATTACKER direction — "the last attack was not
+// made by you" — and stays reserved for attackerName mismatches per the
+// dreadAmbushHandler:79-82 / psionicStrikeHandler.test.js:313-314 direction
+// notes) · no_damage_dealt REUSED (this file's attackerRollGate logged face).
+export function stonesEnduranceDamageGate(optName, automation, playerStats, lastAttack, campaignName) {
     if (!lastAttack?.attackEvent) {
-        return ancestryInfoPopup(optName, `${optName} requires a recent attack where you were the target and took damage.`, automation);
+        return attackerHitRefusal({
+            campaignName,
+            playerStats,
+            optName,
+            automation,
+            reasonToken: 'no_recent_attack',
+            refusalText: `${optName} requires a recent attack where you were the target and took damage.`,
+        });
     }
     if (lastAttack.targetName !== playerStats.name) {
-        return ancestryInfoPopup(optName, `${optName} can only be used when you were the target of the attack and took damage.`, automation);
+        return attackerHitRefusal({
+            campaignName,
+            playerStats,
+            optName,
+            automation,
+            reasonToken: 'not_target_of_last_attack',
+            refusalText: `${optName} can only be used when you were the target of the attack and took damage.`,
+        });
     }
     const totalDamage = lastAttack.totalDamage || 0;
     if (totalDamage <= 0) {
-        return ancestryInfoPopup(optName, `${optName} requires that you took damage from the attack. No damage was dealt.`, automation);
+        return attackerHitRefusal({
+            campaignName,
+            playerStats,
+            optName,
+            automation,
+            reasonToken: 'no_damage_dealt',
+            refusalText: `${optName} requires that you took damage from the attack. No damage was dealt.`,
+        });
     }
     return null;
 }
@@ -245,18 +286,60 @@ function attackerHitRefusal({ campaignName, playerStats, optName, automation, re
 // (canonical machine truth: attackEvent.hit + findLastAttack totalDamage,
 // mirroring the verified Psionic Strike CLA-273 gate).
 // Returns a refusal popup, or null when the trigger is valid.
+//
+// W13=A (unlogged-refusal residue part iv-c): the four trigger gates below were
+// popup-only while this gate's OWN hit/damage gates log through attackerHitRefusal
+// (CLA-141) — an in-file divergence, the same shape as hurlThroughHell's trigger
+// gates. Press lane: the Actions-panel chip is always clickable and every
+// production caller (giantAncestryTraits :57/:95/:141, giantAncestryDispatch
+// :59/:86/:119) threads campaignName; the refusal popup is the terminal surface
+// (the use spend is downstream of the gate), so each gate DENIES the press with
+// nothing spent = Face-D. All four now route through the file's OWN
+// attackerHitRefusal helper (LANE idiom — the logged attack_missed /
+// no_damage_dealt faces stay byte-identical). Tokens: no_recent_attack REUSED
+// (reactionDamageHandler:155 twin) · not_your_attack / not_an_attack MINTED IV-B
+// (hurlThroughHell:69/:73 attacker-mismatch / rollType semantics) ·
+// no_armed_target REUSED (the registry no-target token).
 export function attackerRollGate(optName, automation, playerStats, lastAttack, campaignName) {
     if (!lastAttack?.attackEvent) {
-        return ancestryInfoPopup(optName, `${optName} requires a recent attack. Use it after hitting a creature.`, automation);
+        return attackerHitRefusal({
+            campaignName,
+            playerStats,
+            optName,
+            automation,
+            reasonToken: 'no_recent_attack',
+            refusalText: `${optName} requires a recent attack. Use it after hitting a creature.`,
+        });
     }
     if (lastAttack.attackerName !== playerStats.name) {
-        return ancestryInfoPopup(optName, `${optName} can only be used after you make an attack. Wait for your turn.`, automation);
+        return attackerHitRefusal({
+            campaignName,
+            playerStats,
+            optName,
+            automation,
+            reasonToken: 'not_your_attack',
+            refusalText: `${optName} can only be used after you make an attack. Wait for your turn.`,
+        });
     }
     if (lastAttack.attackEvent.rollType !== 'attack') {
-        return ancestryInfoPopup(optName, `${optName} can only be used after an attack roll.`, automation);
+        return attackerHitRefusal({
+            campaignName,
+            playerStats,
+            optName,
+            automation,
+            reasonToken: 'not_an_attack',
+            refusalText: `${optName} can only be used after an attack roll.`,
+        });
     }
     if (!lastAttack.targetName) {
-        return ancestryInfoPopup(optName, `${optName} requires a target. No target found from the last attack.`, automation);
+        return attackerHitRefusal({
+            campaignName,
+            playerStats,
+            optName,
+            automation,
+            reasonToken: 'no_armed_target',
+            refusalText: `${optName} requires a target. No target found from the last attack.`,
+        });
     }
     if (lastAttack.attackEvent.hit !== true) {
         return attackerHitRefusal({
@@ -289,19 +372,68 @@ export function frostsChillAttackerGate(optName, automation, playerStats, lastAt
 
 // Shared Storm's Thunder trigger gate (dispatch + direct handlers).
 // Returns a refusal popup, or null when the trigger is valid.
-export function stormsThunderTargetGate(optName, automation, playerStats, lastAttack) {
+//
+// W13=A (unlogged-refusal residue part iv-d): same divergence class as the fixed
+// attackerRollGate (iv-c) and stonesEnduranceDamageGate above — the four trigger
+// gates below were popup-only while the sibling stormsThunderRangeRefusal (and
+// this file's attackerHitRefusal) log. Press lane: the Actions-panel chip is
+// always clickable and both production callers (giantAncestryTraits
+// handleStormsThunderDirect, giantAncestryDispatch handleStormsThunder) thread
+// campaignName; the refusal popup is the terminal surface (the CLA-337 60-ft
+// range gate and the use spend are downstream), so each gate DENIES the press
+// with nothing spent = Face-D. All four now route through the file's OWN
+// attackerHitRefusal helper — automationType stays 'storms_thunder_refused'
+// (the optName slug, identical to the range sibling's) and the popup text is
+// byte-identical. Tokens: no_recent_attack / not_target_of_last_attack /
+// no_damage_dealt REUSED (the stonesEnduranceDamageGate adjudications above —
+// byte-identical gate semantics) · no_attacker MINTED: this gate's semantics
+// are "the last attack record lacks attackerName" (the attacker cannot be
+// identified, so the downstream range gate cannot run) — grep-proven no fleet
+// twin (no_recent_attack names a MISSING record; a record exists here ·
+// no_armed_target names a missing TARGET; this gate checks the attacker field —
+// the popup's "requires a target" copy is a pre-existing authored conflation,
+// left byte-identical per the behavior-neutral law).
+export function stormsThunderTargetGate(optName, automation, playerStats, lastAttack, campaignName) {
     if (!lastAttack?.attackEvent) {
-        return ancestryInfoPopup(optName, `${optName} requires a recent attack where you were the target and took damage.`, automation);
+        return attackerHitRefusal({
+            campaignName,
+            playerStats,
+            optName,
+            automation,
+            reasonToken: 'no_recent_attack',
+            refusalText: `${optName} requires a recent attack where you were the target and took damage.`,
+        });
     }
     if (lastAttack.targetName !== playerStats.name) {
-        return ancestryInfoPopup(optName, `${optName} can only be used when you were the target of the attack and took damage.`, automation);
+        return attackerHitRefusal({
+            campaignName,
+            playerStats,
+            optName,
+            automation,
+            reasonToken: 'not_target_of_last_attack',
+            refusalText: `${optName} can only be used when you were the target of the attack and took damage.`,
+        });
     }
     const totalDamage = lastAttack.totalDamage || 0;
     if (totalDamage <= 0) {
-        return ancestryInfoPopup(optName, `${optName} requires that you took damage from the attack. No damage was dealt.`, automation);
+        return attackerHitRefusal({
+            campaignName,
+            playerStats,
+            optName,
+            automation,
+            reasonToken: 'no_damage_dealt',
+            refusalText: `${optName} requires that you took damage from the attack. No damage was dealt.`,
+        });
     }
     if (!lastAttack.attackerName) {
-        return ancestryInfoPopup(optName, `${optName} requires a target. No attacker found from the last attack.`, automation);
+        return attackerHitRefusal({
+            campaignName,
+            playerStats,
+            optName,
+            automation,
+            reasonToken: 'no_attacker',
+            refusalText: `${optName} requires a target. No attacker found from the last attack.`,
+        });
     }
     return null;
 }

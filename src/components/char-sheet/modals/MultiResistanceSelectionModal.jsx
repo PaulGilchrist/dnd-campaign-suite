@@ -13,8 +13,11 @@ function AppliedResultModal({ title, icon, result, onClose }) {
                 <div className="sp-header">
                     <i className={`fa-solid ${icon || 'fa-shield-halved'}`}></i> {title || 'Resistance Selection'}
                 </div>
-                <div className="sp-body" dangerouslySetInnerHTML={{ __html: result?.payload?.description || '' }}>
-                </div>
+                {/* JSX text render — description carries no markup: built by
+                    boonOfEnergyResistanceHandler.js applyTypeChoice (feature name
+                    + selected damage types, rules-data derived). Never
+                    dangerouslySetInnerHTML — PLAIN-ESCAPE shape (Wave D1 #29). */}
+                <div className="sp-body">{result?.payload?.description || ''}</div>
                 <div className="sp-actions">
                     <button className="sp-roll-btn" onClick={onClose}>Done</button>
                 </div>

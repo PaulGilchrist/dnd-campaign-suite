@@ -72,17 +72,31 @@
  *   speed_reduction lane and silently drop its damage — strictly worse. The Thunder arm below
  *   pins this honest post-fix player behavior (damage lands, push still absent — a gap, not
  *   dead-code dispatch ordering).
- * - ElementalAttunementModal.jsx:257 vs :267-268/:283 — DOUBLE-ROLL/divergence: the resolver
- *   re-rolls rollExpression(damage) for the log's `rolls` while `total`/damage math use the
- *   EVENT's echoed rawDamage (:497); with real dice the log row could contradict itself
- *   ([5] rolled, total 8). Pinned. Product fix: send the prompt's rawDamage+rolls back on the
- *   event, or stop re-rolling.
- * - ElementalAttunementModal.jsx:497 — save-result with NO rawDamage echo computes damage from
- *   `?? 0`: the player takes ZERO damage even though the prompt promised 1d10. The damage echo
- *   is an unenforced event contract. Pinned. Product fix: read rawDamage from the pending
- *   prompt record stored at queue time, not from the event.
- * - ElementalAttunementModal.jsx:499-500 — a save-result arriving while getCombatSummary is
- *   null is silently DROPPED (early return, prompt stays pending forever, no log). Pinned.
+ * FIXED (run2#1977 — ElementalAttunementModal player save-result listener integrity, THREE
+ * legs in ONE dispatch 2026-12-15; each leg re-verified live at current component bytes first,
+ * each honest pin below flipped to the FIXED behavior — never deleted):
+ * - LEG (a) FIXED — DOUBLE-ROLL/divergence GONE: applyAttunementSaveDamage no longer re-rolls
+ *   rollExpression for the log's `rolls`; the log row AND the damage math consume the SAME
+ *   event-echoed rawDamage (the queue rolled ONCE at prompt time — SavePromptModal
+ *   buildResultDispatchDetail round-trips current.rawDamage). Fleet canon: the four named
+ *   condition-lane siblings (greaseAreaSaveHandler/sleetStormHandler/webAreaSaveHandler/
+ *   reactionSaveHealHandler) all echo the event's fields (never re-roll);
+ *   useLoggedDiceRollEventHandlers.buildSaveDamageLogData echoes the queue record's
+ *   rolls+total as ONE consistent set; DivineSparkModal echoes its single roll everywhere.
+ *   rolls [rawDamage] (the queue formulas are single-die, modifier-free — 1d10/1d8/1d6),
+ *   total rawDamage, modifier 0 — the row can no longer contradict itself ([5] rolled,
+ *   total 8). The .summary face pin ([8] = 8) flips with it.
+ * - LEG (b) FIXED — `detail.rawDamage ?? 0` REMOVED (no-fallback doctrine: the fabricated
+ *   zero is gone and must never return as a ??-chain). A damage-branch save-result WITHOUT
+ *   the echo REFUSES loudly: named console.error + 'elemental_attunement_refused' log row
+ *   (this file's own refusal-row pattern, the duration-abort lane) + neutral refused result
+ *   row + prompt drain (the save-dismissed drain discipline) — zero damage writes, the
+ *   processing gate still opens. The Cold effect lane queues NO rawDamage by design and is
+ *   untouched by the guard (its normal-resolution pins below prove the guard does not misfire).
+ * - LEG (c) FIXED — a save-result arriving while getCombatSummary is null is no longer
+ *   silently DROPPED after the promptId lookup: same loud refusal shape (the guard stays
+ *   PRE-BRANCH — its defect position — so BOTH the damage and effect lanes refuse rather
+ *   than strand). The prompt can never strand pending forever with no log.
  * - ElementalAttunementModal.jsx:652-673,728 — inline styles (picker + resolved note): the
  *   same no-inline-styles flag as .deactivation/.elemental-data lanes (their headers cite the
  *   corrected ':652-671,728' / ':652-667,728'); inherited, not fixed here.
@@ -466,9 +480,10 @@ describe('ElementalAttunementModal — player save resolution', () => {
             expect(results.textContent).toBe(line);
         });
 
-        it('FLAG pinned: event rawDamage is AUTHORITATIVE — the log can contradict its own re-rolled dice', async () => {
-            // (header flag :257 vs :267-268/:283) The resolver re-rolls for `rolls` but takes
-            // damage math from detail.rawDamage. Feed an echo (8) that differs from the dice (5).
+        it('FIXED (leg a): the event rawDamage is the SINGLE source — the log row echoes it; no re-roll, no self-contradiction', async () => {
+            // (run2#1977 leg a — was: 'FLAG pinned: the log can contradict its own re-rolled
+            // dice') Feed an echo (8) that differs from the mocked queue dice (5): the resolver
+            // consumes the echo for BOTH the math AND the log — rolls [8] = total 8, consistent.
             const p1 = makePlayer('Player1', 20, 3);
             const summary = seedPlayers(p1);
 
@@ -477,8 +492,8 @@ describe('ElementalAttunementModal — player save resolution', () => {
 
             await dispatchSaveResult({ promptId: PROMPT_ID_1, targetName: 'Player1', success: false, roll: 5, saveBonus: 3, total: 8, rawDamage: 8 });
 
-            // rolls:[5] comes from the FRESH re-roll; total/finalDamage come from the ECHO (8).
-            // With real dice these can diverge — the current contradiction is pinned, not blessed.
+            // rolls:[8] is the ECHO projection — NOT a fresh re-roll; total/finalDamage come
+            // from the SAME echo. The row cannot contradict itself anymore.
             expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, {
                 type: 'roll',
                 characterName: PLAYER,
@@ -493,7 +508,7 @@ describe('ElementalAttunementModal — player save resolution', () => {
                 saveRawRolls: [5],
                 timestamp: FROZEN_TS,
                 formula: '1d10',
-                rolls: [5],
+                rolls: [8],
                 total: 8,
                 modifier: 0,
                 damageType: 'fire',
@@ -502,12 +517,25 @@ describe('ElementalAttunementModal — player save resolution', () => {
             expect(applyDamageToTarget).toHaveBeenCalledWith(summary, 'Player1', 8, ['fire'], {
                 campaignName: CAMPAIGN, characters: [p1], ignoreResistance: false, attackerName: PLAYER, suppressHpLog: false,
             });
-            expect(p1.currentHp).toBe(12); // 20 − echo(8), NOT 20 − dice(5)
+            expect(p1.currentHp).toBe(12); // 20 − echo(8), full on a failed save
+            // The dice rolled EXACTLY ONCE — at the queue. The resolver rolls NOTHING
+            // (the regression guard against re-introducing the resolve-time re-roll).
+            expect(diceRoller.rollExpression).toHaveBeenCalledTimes(1);
+            expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d10');
+            // The summary face re-displays the SAME echo — self-consistent [8] = 8
+            // (the .summary lane owns the NPC-mix face; this is the player-only face).
+            await screen.findByRole('button', { name: /Close/ });
+            const results = document.querySelector('.aoe-results');
+            expect(results.textContent).toBe('Player1: Failed (d20 5+3 = 8). 1d10 fire: 1d10 [8] = 8 → 8 fire damage');
         });
 
-        it('FLAG pinned: save-result with NO rawDamage echo resolves to ZERO damage despite the 1d10 the prompt promised', async () => {
-            // (header flag :497) `detail.rawDamage ?? 0` trusts the event echo; a save that
-            // answers without the echo silently zeroes the commit. Pinned as current behavior.
+        it('FIXED (leg b): a save-result with NO rawDamage echo REFUSES loudly — refusal row, ZERO fabricated damage, prompt drained', async () => {
+            // (run2#1977 leg b — was: 'FLAG pinned: resolves to ZERO damage despite the 1d10
+            // the prompt promised') The old `detail.rawDamage ?? 0` silently zeroed the commit.
+            // The echo-missing damage result now REFUSES: named console.error + the
+            // elemental_attunement_refused row + a neutral refused result row that drains the
+            // prompt — no strand, no fabricated zero, no damage write.
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             const p1 = makePlayer('Player1', 20, 3);
             seedPlayers(p1);
 
@@ -516,18 +544,36 @@ describe('ElementalAttunementModal — player save resolution', () => {
 
             await dispatchSaveResult({ promptId: PROMPT_ID_1, targetName: 'Player1', success: false, roll: 5, saveBonus: 3, total: 8 });
 
-            expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, expect.objectContaining({
-                type: 'roll',
+            // Exact named refusal console message + the offending promptId for diagnosis.
+            expect(consoleSpy).toHaveBeenCalledWith(
+                '[ElementalAttunementModal] Elemental Attunement (Fire) refused for Player1 — the save result carried no rawDamage echo (the 1d10 prompt\'s rolled damage never arrived). No effect applied — no damage written.',
+                { promptId: PROMPT_ID_1 }
+            );
+            // Exact refusal row — the file's own refusal-row pattern (type 'automation' +
+            // automationType '<slug>_refused'), the save-lane row vocabulary (targetName/
+            // saveType/saveDc), ONE row and nothing else.
+            expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, {
+                type: 'automation',
+                automationType: 'elemental_attunement_refused',
+                characterName: PLAYER,
+                abilityName: 'Elemental Attunement',
                 targetName: 'Player1',
-                saveResult: 'failure',
-                formula: '1d10',
-                rolls: [5],
-                total: 0,
-                damageType: 'fire',
-                finalDamage: 0,
-            })]]);
-            expect(p1.currentHp).toBe(20); // promised 1d10, took nothing — the ?? 0 hole
+                saveType: 'DEX',
+                saveDc: 12,
+                description: 'Elemental Attunement (Fire) refused for Player1 — the save result carried no rawDamage echo (the 1d10 prompt\'s rolled damage never arrived). No effect applied — no damage written.',
+                timestamp: FROZEN_TS,
+            }]]);
+            // ZERO damage: the promised 1d10 never lands — HP untouched, no conditions.
+            expect(applyDamageToTarget).not.toHaveBeenCalled();
+            expect(p1.currentHp).toBe(20);
             expect(cells.size).toBe(0);
+            // NOT stranded: the prompt drained, the gate opened, and the honest
+            // "Save refused — no effect." line renders on the summary face.
+            expect(pendingRows()).toHaveLength(0);
+            await screen.findByRole('button', { name: /Close/ });
+            const results = document.querySelector('.aoe-results');
+            expect(results.children).toHaveLength(1);
+            expect(results.textContent).toBe('Player1: Save refused — no effect.');
         });
 
         it('Thunder: failed save lands damage; the 10 ft push stays a DOCUMENTED GAP — the player chain has NO push implementation (adjudicated 2026-12-14)', async () => {
@@ -703,24 +749,51 @@ describe('ElementalAttunementModal — player save resolution', () => {
             expect(cells.size).toBe(0);
         });
 
-        it('FLAG pinned: a save-result arriving while getCombatSummary is null is silently dropped — prompt stays pending forever', async () => {
-            // (header flag :499-500) The listener early-returns with no log, no resolution,
-            // and no way out of the processing view. Pinned as current behavior.
+        it.each([
+            // The guard stays PRE-BRANCH (its defect position) — BOTH lanes refuse rather
+            // than strand. The Fire arm is the damage shape (echo present); the Cold arm is
+            // the effect shape (NO rawDamage by design — the (b) guard cannot misfire there,
+            // and the (c) guard must still catch the null summary instead of dropping it).
+            { label: 'damage-branch (Fire, echo present)', element: 'Fire', detail: { success: false, roll: 5, saveBonus: 3, total: 8, rawDamage: 5 } },
+            { label: 'effect-branch (Cold, no echo by design)', element: 'Cold', detail: { success: false, roll: 5, saveBonus: -10, total: -5 } },
+        ])('FIXED (leg c): a $label save-result arriving while getCombatSummary is null REFUSES loudly — prompt drained, no strand', async ({ element, detail }) => {
+            // (run2#1977 leg c — was: 'FLAG pinned: silently dropped — prompt stays pending
+            // forever') The old early-return stranded the prompt with no log. Now: named
+            // console.error + refusal row + neutral refused result row + prompt drain.
+            const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
             const p1 = makePlayer('Player1', 20, 3);
             seedPlayers(p1);
 
             render(<ElementalAttunementModal {...makeProps()} />);
-            await clickElementAndWaitForPrompt('Fire');
+            await clickElementAndWaitForPrompt(element);
 
             combatData.getCombatSummary.mockReturnValue(null); // summary vanishes before the save lands
-            await dispatchSaveResult({ promptId: PROMPT_ID_1, targetName: 'Player1', success: false, roll: 5, saveBonus: 3, total: 8, rawDamage: 5 });
+            await dispatchSaveResult({ promptId: PROMPT_ID_1, targetName: 'Player1', ...detail });
 
-            expect(screen.getByText(/Waiting for save roll/)).toBeInTheDocument();
-            expect(pendingRows()).toHaveLength(1);
-            expect(logService.addEntry).not.toHaveBeenCalled();
+            const refusalMessage = `Elemental Attunement (${element}) refused for Player1 — the combat summary was unavailable when the save result arrived. No effect applied — no damage written.`;
+            expect(consoleSpy).toHaveBeenCalledWith(`[ElementalAttunementModal] ${refusalMessage}`, { promptId: PROMPT_ID_1 });
+            expect(logService.addEntry.mock.calls).toEqual([[CAMPAIGN, {
+                type: 'automation',
+                automationType: 'elemental_attunement_refused',
+                characterName: PLAYER,
+                abilityName: 'Elemental Attunement',
+                targetName: 'Player1',
+                saveType: 'DEX',
+                saveDc: 12,
+                description: refusalMessage,
+                timestamp: FROZEN_TS,
+            }]]);
+            // Zero writes: no damage, no conditions, HP untouched.
             expect(applyDamageToTarget).not.toHaveBeenCalled();
             expect(cells.size).toBe(0);
             expect(p1.currentHp).toBe(20);
+            // NOT stranded: the prompt drained, the gate opened, the honest refusal line
+            // renders on the summary face.
+            expect(pendingRows()).toHaveLength(0);
+            await screen.findByRole('button', { name: /Close/ });
+            const results = document.querySelector('.aoe-results');
+            expect(results.children).toHaveLength(1);
+            expect(results.textContent).toBe('Player1: Save refused — no effect.');
         });
 
         it('pending-gate per promptId: out-of-order resolution commits ONLY the matching target; second save completes the summary', async () => {

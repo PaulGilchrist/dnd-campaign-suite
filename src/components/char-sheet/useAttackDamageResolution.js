@@ -211,6 +211,14 @@ function precisionMissDieValue(result, dieExpr, playerStats) {
     return rollExpression(dieExpr)?.total || evaluateAutoExpression(dieExpr, playerStats);
 }
 
+// fixpass#25 face 3 (tri-state copy): no HIT/MISS claim when AC is unknown —
+// the honest not-recomputed tail (reactionBonusHandler.js:159 token, the
+// attackOutcomeTail shape) replaces the verdict sentence.
+function precisionVerdictCopy(newHit) {
+    if (newHit === null) return 'The attack outcome could not be recomputed (AC unknown).';
+    return newHit ? 'The attack now hits!' : 'The attack still misses.';
+}
+
 async function handlePrecisionAttackMiss({ popupHtml, maneuver, result, campaignName, currentFormula, currentTotal, currentRolls, playerStats, resumeRef, setModalState, setPopupHtml, resumeAttackPipeline }) {
     // MN-014: the executor already rolled + expended the die — flush its
     // spend log ("Rolled dN for X (Relentless) / Expend 1 Superiority Die")
@@ -221,15 +229,22 @@ async function handlePrecisionAttackMiss({ popupHtml, maneuver, result, campaign
     const origBonus = popupHtml.bonus || 0;
     const origTotal = origD20 + origBonus;
     const newTotal = origTotal + dieValue;
-    const targetAC = popupHtml.targetAc || 10;
-    const newHit = newTotal >= targetAC;
+    // fixpass#25 Cat-1 twin (null-AC coerces-to-miss): tri-state discipline, the
+    // reactionBonusHandler.js:168 idiom — unknown AC yields NO hit/miss verdict.
+    // `newTotal >= undefined` would coerce to a fabricated miss, and a fallback AC
+    // would fabricate a verdict against an invented number. null preserves the
+    // standing outcome (this lane only ever runs on a miss popup).
+    const targetAC = popupHtml.targetAc;
+    const newHit = targetAC != null ? (newTotal >= targetAC) : null;
     const isNatural20 = origD20 === 20;
     const wasCrit = popupHtml.isCrit;
 
     const updatedPopup = {
         ...popupHtml,
         total: newTotal,
-        hit: newHit,
+        // null newHit = AC unknown → outcome not recomputed; the standing verdict
+        // is preserved, never downgraded (fixpass#25 face 2).
+        hit: newHit ?? popupHtml.hit,
         isCrit: isNatural20 || wasCrit,
         isNatural20: isNatural20,
         superiorityDieAdded: dieValue,
@@ -237,11 +252,13 @@ async function handlePrecisionAttackMiss({ popupHtml, maneuver, result, campaign
         originalD20: origD20,
     };
 
-    const dieDesc = `Precision Attack: Added ${dieValue} to the attack roll (${origD20} + ${origBonus} + ${dieValue} = ${newTotal}). ${newHit ? 'The attack now hits!' : 'The attack still misses.'}`;
+    const dieDesc = `Precision Attack: Added ${dieValue} to the attack roll (${origD20} + ${origBonus} + ${dieValue} = ${newTotal}). ${precisionVerdictCopy(newHit)}`;
 
     const stash = resumeRef.current?.pipelineStash;
     if (stash?.ctx) {
-        stash.ctx.hit = newHit;
+        // Stash keeps its standing verdict on the null face — the skip lane's
+        // `hit !== false` gate must never read null as resume-eligible.
+        stash.ctx.hit = newHit ?? stash.ctx.hit;
         stash.ctx.popupHtml = updatedPopup;
     }
 
@@ -264,7 +281,7 @@ async function handlePrecisionAttackMiss({ popupHtml, maneuver, result, campaign
         total: currentTotal,
         rolls: currentRolls,
         isMissResult: true,
-        hit: newHit,
+        hit: newHit ?? popupHtml.hit,
         description: dieDesc,
     };
 }

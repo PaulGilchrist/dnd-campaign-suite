@@ -388,6 +388,27 @@ describe('EyebiteEffectModal — NPC save resolution', () => {
         });
     });
 
+    // Escaped-render regression (injection-audit Wave C #18, 2026-12-15): the
+    // popup face renders the description as JSX text (the old
+    // dangerouslySetInnerHTML sink is gone) — a markup-laden targetName (the
+    // GM-authored-data face every popup build interpolates) must render
+    // LITERALLY, never as injected elements. Mutant-discriminating against a
+    // sink regression: the raw literal copy fails findByText (text split
+    // across injected elements) and the element census bites independently.
+    it('popup copy escapes markup in targetName — literal text, zero element injection', async () => {
+        const hostileName = '<b>Bolgor</b>';
+        const hostileNpc = Object.freeze({ name: hostileName, type: 'npc', saveBonuses: Object.freeze({ wis: -10 }) });
+        render(<EyebiteEffectModal {...makeProps({ combatSummary: summaryOf(hostileNpc) })} />);
+        await selectAndConfirm('Asleep');
+
+        const expected = `${hostileName} failed on WIS save against Eyebite. ${hostileName} gains the Unconscious condition.`;
+        const body = document.querySelector('.sp-body');
+        expect(body).not.toBeNull();
+        expect(await screen.findByText(expected)).toBeInTheDocument();
+        expect(body.innerHTML).toContain('&lt;');
+        expect(body.querySelector('b, i, img, script')).toBeNull();
+    });
+
     describe('LIVE store condition bookkeeping', () => {
         it('appends unconscious AFTER existing conditions — others survive byte-exact', async () => {
             const existing = ['frightened', 'poisoned'];

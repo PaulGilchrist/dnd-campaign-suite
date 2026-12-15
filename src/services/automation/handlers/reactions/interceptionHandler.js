@@ -2,6 +2,7 @@ import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useR
 import { resolveMapPositions } from '../../common/targetResolver.js';
 import { isWithinRange } from '../../../rules/combat/rangeCheck.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { applyHealingToTarget } from '../../../rules/combat/applyHealing.js';
 import { findLastAttack } from '../../common/damageRollback.js';
@@ -23,6 +24,19 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const attackerName = attackResult.attackerName;
 
     if (!attackerName) {
+        // W13=A (unlogged-refusal family, tail-B): terminal denial of the
+        // pushTo('reactions') press (PP32 trace: CharReactions.handleReactionClick
+        // → handleAutomationReaction → executeHandler → setPopupHtml) = Face-D;
+        // row before the unchanged popup via the fleet refusalLog canon (the
+        // range-gate leg below — the file has NO refusal helper). Token
+        // 'no_recent_attack' REUSED (fleet — dreadAmbush:84 / psionicStrike:57 /
+        // hurlThroughHell:65 / reactionDamage:155 twins; findLastAttack nulls
+        // attackerName when the record is absent, so the dominant shape is the
+        // missing-record one the reactionDamage:154 compound gate
+        // (!lastAttack || !attackerName) already adjudicated — NOT the PP33
+        // 'no_attacker' field-missing shape, which a record-exists gate must
+        // precede to isolate). why is the fleet byte-exact string.
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_recent_attack', why: 'no recent attack found.' });
         return {
             type: 'popup',
             payload: {
@@ -35,20 +49,49 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 
     const shieldOrWeaponResult = checkShieldOrWeapon(playerStats, auto, featureName);
-    if (shieldOrWeaponResult) return shieldOrWeaponResult;
+    if (shieldOrWeaponResult) {
+        // W13=A (tail-B): equipment-prerequisite refusal on the same press lane
+        // (Face-D). Token 'no_shield_or_weapon_equipped' MINTED — no fleet
+        // equipment-prerequisite token exists (the damageReductionHandler:154
+        // shape twin — identical popup copy — does not log; grep-proven). Row
+        // before the unchanged popup, nothing spent.
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_shield_or_weapon_equipped', why: 'you must be holding a Shield or a Simple or Martial weapon to use this Reaction.' });
+        return shieldOrWeaponResult;
+    }
 
     const rangePopup = await checkInterceptionRange({ auto, playerName, attackerName, featureName, _mapName, campaignName });
     if (rangePopup) return rangePopup;
 
     const combatSummary = await getCombatContext(campaignName);
     if (!combatSummary) {
-        return makePopup(action, auto, baseDescription(action, attackerName, defenderName));
+        // fixpass⚠#32 BEHAVIORAL SUSPECT (landed): this face used to return the
+        // baseDescription SUCCESS copy ("You interpose yourself between …") over a
+        // NULL combat summary while applying nothing — success-reported-but-no-op
+        // (no effect upsert, no heal, no round-latch spend, no log row; the press
+        // lane renders the payload straight to the player). Reachable with
+        // attackerName present from the production reaction press: (1) Admin clear
+        // wipes the server store but null-echoes ONLY combatSummary
+        // (campaigns-admin.js:372) — the client mirror keeps lastAttack while the
+        // fresh fetch here reads the wiped store; (2) any transport fault maps to
+        // lenient null (damageUtils.js getCombatContext catch). Now an honest
+        // refusal per the fleet canon: token 'no_combat_context' REUSED (fleet —
+        // reactionDamageHandler:806 PP19 + the reactionDebuffHandler:854 tail-B
+        // pure-!cs gate twin; why byte-identical). Row before the popup, nothing
+        // spent (the path already applied nothing).
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_combat_context', why: 'no combat context found.' });
+        return makePopup(action, auto, `No combat context found. Cannot apply ${featureName}.`);
     }
 
     // Reaction consumption: one Reaction per round (spent until your next turn).
     const currentRound = combatSummary.round || 1;
     const usedMark = getRuntimeValue(playerName, USED_ROUND_KEY);
     if (isReactionSpent(usedMark, attackEvent, currentRound)) {
+        // W13=A (unlogged-refusal family, tail-B): round-latch denial on the
+        // same press lane (Face-D; the latch is the reaction-economy spend
+        // check — nothing written below runs). Token 'already_used_this_round'
+        // REUSED (fleet PP19 — the reactionDamage:189 twin, why byte-identical;
+        // parry mn013-pinned). Row before the unchanged popup, nothing spent.
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'already_used_this_round', why: 'already used this round — your Reaction is spent until your next turn.' });
         return makePopup(action, auto, `${featureName} has already been used this round — your Reaction is spent until your next turn.`);
     }
 
@@ -128,6 +171,15 @@ async function checkInterceptionRange({ auto, playerName, attackerName, featureN
     if (!(positions?.attackerPos && positions?.targetPos)) return null;
     const inRange = await isWithinRange(playerName, attackerName, rangeFt);
     if (inRange) return null;
+    // W13=A (unlogged-refusal family): terminal denial of the reaction-row
+    // press (CharReactions.handleReactionClick → handleAutomationReaction →
+    // executeHandler → setPopupHtml — nothing returned is discarded) = Face-D;
+    // row before the unchanged popup. The file has NO refusal helper (its only
+    // addEntry rows are the success ability_use pair), so the row routes
+    // through the fleet refusalLog canon. Token 'out_of_range' REUSED (fleet
+    // reaction-family range token — the bardic sibling lane bardicRangeRefusal
+    // + reactionDamageHandler :176 twins).
+    logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'out_of_range', why: `${attackerName} is out of range.` });
     return {
         type: 'popup',
         payload: {

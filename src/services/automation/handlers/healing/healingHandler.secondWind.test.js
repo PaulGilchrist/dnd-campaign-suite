@@ -82,12 +82,19 @@ vi.mock('../../../rules/effects/restRules.js', () => ({
   computeHitDieRecovery: vi.fn(),
 }));
 
+// W13=A (unlogged-refusal fix 2026-12-15): selfHealingHpRefusal now writes a
+// refusal row via common/refusalLog.js → addEntry; give it a spy surface.
+vi.mock('../../../ui/logService.js', () => ({
+  addEntry: vi.fn().mockResolvedValue({}),
+}));
+
 import { handle } from './healingHandler.js';
 import * as diceRoller from '../../../dice/diceRoller.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as restRules from '../../../rules/effects/restRules.js';
 import * as healingRoll from '../../common/healingRoll.js';
 import * as automationService from '../../../combat/automation/automationService.js';
+import { addEntry } from '../../../ui/logService.js';
 
 const campaignName = 'TestCampaign';
 
@@ -240,13 +247,25 @@ describe('CLA-305 Second Wind generic self_healing branch', () => {
       case: 'full HP',
       currentHitPoints: 94,
       description: 'Second Wind: Already at full HP (4 uses remaining). No use spent.',
+      refusalLog: {
+        type: 'automation',
+        automationType: 'second_wind_refused',
+        reason: 'at_full_hp',
+        description: 'Second Wind refused: already at full HP. Nothing spent.',
+      },
     },
     {
       case: '0 HP (unconscious RAW refusal)',
       currentHitPoints: 0,
       description: "Second Wind can't be used while unconscious at 0 Hit Points.",
+      refusalLog: {
+        type: 'automation',
+        automationType: 'second_wind_refused',
+        reason: 'at_zero_hp',
+        description: "Second Wind refused: can't be used while unconscious at 0 Hit Points. Nothing spent.",
+      },
     },
-  ])('refuses at $case before any roll with zero side effects', async ({ currentHitPoints, description }) => {
+  ])('refuses at $case before any roll with zero side effects', async ({ currentHitPoints, description, refusalLog }) => {
     runtimeMap({ secondWindUses: 4, currentHitPoints });
 
     const result = await handle(
@@ -269,6 +288,10 @@ describe('CLA-305 Second Wind generic self_healing branch', () => {
     expect(healingRoll.applyHealingDirectly).not.toHaveBeenCalled();
     expect(healingRoll.logHealingToSSE).not.toHaveBeenCalled();
     expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
+    // W13=A (unlogged-refusal fix 2026-12-15): selfHealingHpRefusal now leaves
+    // exactly one campaign-log refusal row (popup unchanged).
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining(refusalLog));
   });
 
   it('refuses on the full-HP runtime bucket even when the dispatch snapshot still reads damaged (bucket outranks snapshot)', async () => {

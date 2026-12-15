@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { applyBendFateChoice } from '../../../services/automation/handlers/reactions/reactionBonusHandler.js';
+import { sanitizeHtml } from '../../../services/ui/sanitize.js';
 import '../../common/SavePromptModal.css';
 import { useOverlayEntranceFocus } from '../../../hooks/ui/useOverlayEntranceFocus.js';
 
@@ -37,7 +38,13 @@ function BendFateModal({ action, playerStats, campaignName, d4Roll, lastAttack, 
                     <div className="sp-header">
                         <i className="fa-solid fa-hand"></i> {action.name || 'Bend Luck'}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
+                    {/* sanitizeHtml wrap (fixpass⚠#10 shape, fixpass#31 discovery): the
+                        result description carries intentional <strong>/<b>/<br/><i> markup
+                        from the reactionBonusHandler applyD20Modifier family around the
+                        GM-authored lastAttack.attackerName — the allowlist (sanitize.js:19)
+                        keeps the tags, strips hostile ones. Never return to a raw
+                        dangerouslySetInnerHTML here (GM-authored-data face). */}
+                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: sanitizeHtml(result.payload.description) }}>
                     </div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>

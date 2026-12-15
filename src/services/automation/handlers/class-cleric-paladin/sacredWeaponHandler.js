@@ -12,8 +12,8 @@ const SACRED_WEAPON_ROUNDS = 100;
 const LIGHT_TEXT = 'Your melee weapon sheds bright light in a 20-foot radius and dim light for an additional 20 feet.';
 
 function getMaxCharges(playerStats) {
-    const classLevel = playerStats.class?.class_levels?.[(playerStats.level || 1) - 1];
-    return classLevel?.channel_divinity || classLevel?.class_specific?.channel_divinity_charges || 2;
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    return classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
 }
 
 function getRemainingCharges(playerStats, campaignName) {

@@ -55,7 +55,7 @@ const MAP = 'testMap';
 const CASTER = 'Wizard';
 const SPELL_ARGS = { name: 'Expeditious Retreat', level: 1 };
 
-function cast(stats = { name: CASTER, proficiency: 2, abilities: { CON: { bonus: 0 } } }) {
+function cast(stats = { name: CASTER, proficiency: 2, abilities: [{ name: 'Constitution', totalScore: 10, bonus: 0 }] }) {
     return triggerExpeditiousRetreat(SPELL_ARGS, {}, stats, CAMPAIGN, MAP);
 }
 
@@ -80,7 +80,7 @@ describe('expeditiousRetreatService.triggerExpeditiousRetreat', () => {
 
     it('casts in-combat: stamps concentration, grant flag, offer, log, popup — exact bytes', async () => {
         const result = await triggerExpeditiousRetreat(
-            { name: 'ExpEdItIoUs ReTrEaT' }, {}, { name: CASTER, proficiency: 2, abilities: { CON: { bonus: 0 } } }, CAMPAIGN, MAP,
+            { name: 'ExpEdItIoUs ReTrEaT' }, {}, { name: CASTER, proficiency: 2, abilities: [{ name: 'Constitution', totalScore: 10, bonus: 0 }] }, CAMPAIGN, MAP,
         );
 
         // Exact-bytes grant writes below pin the wire literals directly — the lane
@@ -126,7 +126,7 @@ describe('expeditiousRetreatService.triggerExpeditiousRetreat', () => {
             [{ name: 'not expeditious retreat' }, 'superstring'],
             [{}, 'no name property'],
         ])('returns null and touches nothing for %s (%s)', async (spell) => {
-            const result = await triggerExpeditiousRetreat(spell, {}, { name: CASTER, proficiency: 2, abilities: { CON: { bonus: 0 } } }, CAMPAIGN, MAP);
+            const result = await triggerExpeditiousRetreat(spell, {}, { name: CASTER, proficiency: 2, abilities: [{ name: 'Constitution', totalScore: 10, bonus: 0 }] }, CAMPAIGN, MAP);
 
             expect(result).toBeNull();
             expect(getCombatSummary).not.toHaveBeenCalled();
@@ -138,10 +138,16 @@ describe('expeditiousRetreatService.triggerExpeditiousRetreat', () => {
         });
     });
 
-    describe('concentration DC formula: 8 + (proficiency || 2) + (abilities?.CON?.bonus ?? 0)', () => {
+    describe("concentration DC formula: 8 + (proficiency || 2) + getAbilityModifier(abilities, 'CON')", () => {
+        // Pre-fix this lane silently dropped CON (object `.CON` access on the prod
+        // ARRAY → undefined → 0). Fixed 2026-12-15 (Cat-1 family) to the
+        // getAbilityModifier accessor — array find by full name → bonus. The
+        // array-form CON rows below ARE the regression: re-introducing an
+        // object-read fails the count row (array.CON → undefined → 0).
         it.each([
-            ['proficiency + CON bonus both flow', { proficiency: 2, abilities: { CON: { bonus: 3 } } }, 13],
-            ['prof 0 → || defaults 2; abilities missing → ?. crash-safe + ?? defaults 0', { proficiency: 0 }, 10],
+            ['proficiency + array-form CON bonus counts by name (CON not first in array)', { proficiency: 2, abilities: [{ name: 'Strength', totalScore: 10, bonus: 0 }, { name: 'Constitution', totalScore: 16, bonus: 3 }] }, 13],
+            ['prof 0 → || defaults 2; abilities missing → accessor ??0 crash-safe', { proficiency: 0 }, 10],
+            ['array WITHOUT a Constitution entry → name lookup misses → +0', { proficiency: 2, abilities: [{ name: 'Strength', totalScore: 16, bonus: 3 }] }, 10],
         ])('%s → DC %i', async (_label, statsPatch, expectedDc) => {
             await cast({ name: CASTER, ...statsPatch });
 

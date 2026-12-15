@@ -14,9 +14,9 @@
 //     (dispatch pinned here; the written bytes/log text live in
 //     draconicFlightService.test.js); used-and-inactive refuses + logs the
 //     refusal;
-//   • the requiredLevel BLOCK leg refuses side-effect-free (canonical owner;
-//     buffHandler.basic-effects.test.js pins only the inclusive
-//     level===requiredLevel allow leg).
+//   • the requiredLevel BLOCK leg refuses with no game-state writes but leaves
+//     one W13=A refusal row (canonical owner; buffHandler.basic-effects.test.js
+//     pins only the inclusive level===requiredLevel allow leg).
 // Latch re-arm (SR zero-write / LR null) is owned by
 // restRules-constants.cla096-draconic-flight.test.js; expiry logging by
 // clearExpirationEffects.draconic-flight-expiry.test.js.
@@ -212,7 +212,7 @@ describe('CLA-096 buffHandler — Draconic Flight (fly_speed_equals_walk_speed +
     }));
   });
 
-  it('requiredLevel gate stays in front: no flag stamp, no clock, no activation log', async () => {
+  it('requiredLevel gate stays in front: no flag stamp, no clock, logs the refusal', async () => {
     stubRuntime({ buffs: [], flag: null });
 
     const result = await handle(makeDraconicFlightAction(), makePlayerStats({ level: 1 }), campaignName, null);
@@ -220,6 +220,17 @@ describe('CLA-096 buffHandler — Draconic Flight (fly_speed_equals_walk_speed +
     expect(result.payload.description).toBe('Draconic Flight requires character level 5. You are level 1.');
     expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
     expect(expirations.addExpiration).not.toHaveBeenCalled();
-    expect(logService.addEntry).not.toHaveBeenCalled();
+    // W13=A (unlogged-refusal fix 2026-12-15): the requiredLevel block leg now
+    // leaves exactly one campaign-log refusal row (popup unchanged); it stays
+    // free of game-state writes (no flag stamp, no clock, no activation).
+    expect(logService.addEntry).toHaveBeenCalledTimes(1);
+    expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+      type: 'automation',
+      automationType: 'draconic_flight_refused',
+      reason: 'insufficient_level',
+      characterName: 'DragonbornTest',
+      abilityName: 'Draconic Flight',
+      description: 'Draconic Flight refused: requires character level 5 (you are level 1). Nothing spent.',
+    }));
   });
 });

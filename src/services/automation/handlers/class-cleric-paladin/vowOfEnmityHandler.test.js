@@ -6,10 +6,11 @@
 // paid activation (charge spend + vowOfEnmityTarget / vowOfEnmityCostPaid /
 // target activeBuffs full write census + campaign-log row), paid transfer,
 // and free reactivation on a removed previous target.
-// Quirk pinned (live defect, reported not fixed): `channel_divinity || ...`
-// treats an authored channel_divinity: 0 as absent — 2024 data (Cleric L1,
-// Paladin L1-2) falls through to the default 2 charges. listeners.test.js
-// covers the other maxCharges chain shapes.
+// Authored-0 RESPECTED (channel_divinity ||-chain family fix): the `??` chain
+// treats an authored channel_divinity: 0 as a real 0 (refusal), NOT as absent —
+// 2024 data (Cleric L1, Paladin L1-2) and 5e Cleric L1 class_specific 0 no
+// longer fall through to the default 2. listeners.test.js covers the other
+// maxCharges chain shapes.
 // Sibling lanes: vowOfEnmityHandler.applyTargetChoice.test.js owns
 // applyTargetChoice; vowOfEnmityHandler.listeners.test.js owns
 // setupVowTransferListener, the defeated-HP free-reactivation shapes
@@ -93,10 +94,11 @@ describe('vowOfEnmityHandler.handle', () => {
         }));
     });
 
-    it('maxCharges quirk: channel_divinity 0 falls through to class_specific.channel_divinity_charges', async () => {
-        // Honest pin of the `||` falsy quirk (see header): an authored 0 is
-        // treated as absent, so the 3-charge class_specific value wins and
-        // the vow resolves 3 -> 2. A correct `??` chain would refuse instead.
+    it('authored channel_divinity: 0 is RESPECTED (?? not ||) — refuses with zero writes and never falls through to class_specific (disk-shaped 2024 Cleric L1 / Paladin L1-2)', async () => {
+        // The `||` falsy quirk is FIXED: an authored 0 is no longer treated as
+        // absent, so the 3-charge class_specific value does NOT win — the ?? chain
+        // respects the authored 0 → max 0 → refusal, zero spend. The fixture is
+        // find()-compatible (level-matched entry, no sparse holes).
         mockRuntimeValues({});
         vi.spyOn(damageUtils, 'getCombatContext').mockResolvedValue({
             creatures: [{ name: 'Goblin' }],
@@ -107,19 +109,23 @@ describe('vowOfEnmityHandler.handle', () => {
             level: 3,
             class: {
                 class_levels: [
-                    undefined, undefined, { channel_divinity: 0, class_specific: { channel_divinity_charges: 3 } },
+                    { level: 3, channel_divinity: 0, class_specific: { channel_divinity_charges: 3 } },
                 ],
             },
         });
 
-        await handle(makeAction(), ps, campaignName);
+        const result = await handle(makeAction(), ps, campaignName);
 
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-            'Paladin1',
-            'channelDivinityCharges',
-            2,
-            campaignName,
-        );
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+        // Zero-spend census: authored 0 max → refusal halts before any write.
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // W13=A (owner ruling 2026-11-30): table-visible refusal row.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            automationType: 'vow_of_enmity_refused',
+            reason: 'no_channel_divinity_charges',
+        }));
     });
 
     it('returns the target-selection modal with pass-through payload when no combat target is available', async () => {

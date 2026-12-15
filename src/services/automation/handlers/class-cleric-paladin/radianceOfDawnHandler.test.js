@@ -87,7 +87,10 @@ function makePlayerStats(overrides = {}) {
       { name: 'Wisdom', bonus: 2 },
       { name: 'Constitution', bonus: 2 },
     ],
-    class: { class_levels: [undefined, undefined, { channel_divinity: 2 }] },
+    // find()-compatible: a level-matched entry (the shared
+    // resolveChannelDivinityCharges resolves via find(cl => cl.level === level),
+    // which throws on sparse undefined holes). Effective max stays 2.
+    class: { class_levels: [{ level: 5, channel_divinity: 2 }] },
     ...overrides,
   };
 }

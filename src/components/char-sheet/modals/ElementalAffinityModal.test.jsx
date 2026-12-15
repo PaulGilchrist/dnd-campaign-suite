@@ -21,9 +21,11 @@
 // 3. Null-result trap: the `applied && result` guard falls through to the live
 //    selection view when the handler resolves null (invalid type), keeping the
 //    stale selection and inviting a re-click (pinned).
-// 4. XSS sink: result.payload.description flows through dangerouslySetInnerHTML
-//    with no sanitize.js import — action.name reaches the HTML unescaped (the
-//    real handler emits plain text today; flag only, no markup fixture).
+// 4. XSS sink (FIXED — injection-audit Wave D2 #35): result.payload.description
+//    used to flow through dangerouslySetInnerHTML with no sanitize.js import;
+//    the result face now renders it as JSX text (real handler emits plain text —
+//    elementalAffinityHandler.js:79-81). The escaped-render pin below guards
+//    the shape.
 // 5. House-rule violation: inline styles on the options wrapper, radio inputs,
 //    intro spacer, and '(current)' span (component-side, flagged only).
 //
@@ -275,6 +277,36 @@ describe('ElementalAffinityModal', () => {
     fireEvent.click(container.querySelector('.sp-modal'));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(done).toBeInTheDocument();
+  });
+
+  // ── Escaped-render regression (Wave D2 #35, injection-audit PLAIN-ESCAPE):
+  // the result face renders result.payload.description as JSX text — a
+  // markup-laden description (feature name + chosen damage type, rules-data
+  // face via elementalAffinityHandler.js:79-81 popupDescription) must render
+  // LITERALLY, never as injected elements. The old dangerouslySetInnerHTML
+  // sink parsed description markup as raw HTML. Both legs are
+  // mutant-discriminating against a sink regression: under the old sink
+  // getByText(full literal copy) fails (text split across injected elements)
+  // AND the element census bites independently.
+  it('renders a markup-laden result description as literal escaped text, zero element injection', async () => {
+    const hostile = 'Elemental Affinity: <strong>Fire</strong> selected. You gain resistance to <em>Fire</em> damage <img src=x>.';
+    applyTypeChoice.mockResolvedValueOnce({
+      type: 'popup',
+      payload: { type: 'automation_info', name: 'Elemental Affinity', automationType: 'elemental_affinity', description: hostile, automation: ACTION },
+    });
+    const { container } = render(<ElementalAffinityModal {...makeProps()} />);
+    fireEvent.click(screen.getByLabelText('Fire'));
+    await act(async () => {
+      fireEvent.click(applyBtn());
+    });
+
+    await screen.findByRole('button', { name: 'Done' });
+    // Literal render: the RAW markup string is one text node's content.
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    // Escaped bytes present, and NO element was injected into the body.
+    const body = container.querySelector('.sp-body');
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, em, strong, img, script')).toBeNull();
   });
 
   // ── Close / dismiss inertness (pre-apply) ──

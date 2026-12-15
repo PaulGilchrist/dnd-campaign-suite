@@ -104,14 +104,14 @@ function makeRowEntry(playerStats) {
     return stats.specialActions[0];
 }
 
-// 2024 Paladin gets Sacred Weapon at lv3 (disk feature.level) — class_levels[2] is the real
-// getMaxCharges path, not the handler's || 2 fallback.
+// 2024 Paladin gets Sacred Weapon at lv3 (disk feature.level) — the level-matched
+// find() entry is the real getMaxCharges path, not the handler's ?? 2 terminal.
 function makePlayerStats(overrides = {}) {
     return {
         name: playerName,
         level: 3,
         automation: { passives: [] },
-        class: { class_levels: [undefined, undefined, { level: 3, channel_divinity: 3 }] },
+        class: { class_levels: [{ level: 3, channel_divinity: 3 }] },
         abilities: [{ name: 'Charisma', bonus: 5 }],
         ...overrides,
     };
@@ -236,7 +236,7 @@ describe('Sacred Weapon row activation → fingerprint delegation (CLA-301, pair
 
         await cancelSacredWeapon(makeRowEntry(playerStats), playerStats, campaignName);
 
-        // max = class_levels[2].channel_divinity = 3 (real data, not the || 2 fallback)
+        // max = the level-matched find() entry's channel_divinity = 3 (real data, not the ?? 2 terminal)
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, 'channelDivinityCharges', 2, campaignName);
         // Zero-write guard on the rest of the state: cancel refunds the CD only.
         expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledTimes(1);

@@ -134,34 +134,59 @@ function refusalPopup(action, auto, description) {
 // (Guardian's ally-defense OA) are NOT gated here; Reactive Strike's
 // creature_enters_reach_while_holding_polearm trigger rides its own dedicated
 // FT-103 lane (gateReactiveStrike) and never reaches handleMeleeReactionAttack.
+// W13=A (unlogged-refusal residue part iv-a): all six non-latch gates below are
+// POST-PRESS denials of the '1 reaction' press — the same press path as the
+// round-latch face fixed in part (iii) (CharReactions.handleReactionClick →
+// executeHandler; the popup denial renders via setPopupHtml). Each gets its
+// '<feature>_refused' row before the unchanged popup, nothing spent. Token
+// provenance: no_recent_attack / not_target_of_last_attack = the in-file
+// Energy-Redirection twins, byte-exact; no_damage_dealt = the giantAncestry
+// attackerHitRefusal token (direction-agnostic totalDamage-0 blocker, applied
+// here in the logFeatureRefusal reason-field shape); out_of_range = the
+// reaction-family range token (bardic attacker-range lane / countercharm);
+// self_attack / attack_was_ranged are MINTED — no fleet or in-file twin names
+// the self-attacker / ranged-attack blockers.
 async function gateAdjacentDamageReaction(action, auto, playerStats, lastAttackResult, campaignName) {
     const playerName = playerStats.name;
     const lastAttack = lastAttackResult.attackEvent;
     const attackerName = lastAttackResult.attackerName;
 
     if (!lastAttack || !attackerName) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_recent_attack', why: 'no recent attack found.' });
         return refusalPopup(action, auto, `${action.name}: No recent attack found. ${action.name} triggers when a creature within 5 feet of you deals damage to you.`);
     }
     if (attackerName === playerName) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'self_attack', why: 'you cannot attack yourself — the triggering attack must come from another creature.' });
         return refusalPopup(action, auto, `${action.name}: you cannot attack yourself — the triggering attack must come from another creature.`);
     }
     if (lastAttackResult.targetName !== playerName) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'not_target_of_last_attack', why: 'you were not the target of the last attack.' });
         return refusalPopup(action, auto, `You were not the target of the last attack (${lastAttackResult.targetName} was). ${action.name} only triggers when you take damage.`);
     }
     if (!(lastAttackResult.totalDamage > 0)) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_damage_dealt', why: 'the last attack dealt you no damage.' });
         return refusalPopup(action, auto, `The last attack dealt you no damage. ${action.name} triggers only when you take damage.`);
     }
     if (lastAttack.weaponType === 'ranged') {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'attack_was_ranged', why: 'the last attack was a Ranged attack.' });
         return refusalPopup(action, auto, `The last attack was a Ranged attack. ${action.name} only triggers when a creature within 5 feet of you deals damage to you.`);
     }
     const within5ft = await isWithinRange(playerName, attackerName, 5);
     if (!within5ft) {
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'out_of_range', why: `${attackerName} is not within 5 feet of you.` });
         return refusalPopup(action, auto, `${attackerName} is not within 5 feet of you. ${action.name} requires the attacker to be adjacent.`);
     }
     const combatContext = await getCombatContext(campaignName);
     const currentRound = combatContext?.round || 1;
     const usedRound = Number(getRuntimeValue(playerName, ADJACENT_DAMAGE_REACTION_ROUND_KEY, campaignName) ?? 0);
     if (usedRound === currentRound) {
+        // W13=A closure sweep (unlogged-refusal residue part (iii)): this round-latch
+        // denial was popup-only — a divergence from the holder-hit lane's refuse()
+        // (which logs). Row via the in-file house-rule helper (new rows via
+        // common/refusalLog.js, the W13=G12c promotion idiom) with the fleet
+        // round-latch token 'already_used_this_round' (parry / commandingPresence).
+        // Before the popup, nothing spent.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'already_used_this_round', why: 'already used this round — your Reaction is spent until your next turn.' });
         return refusalPopup(action, auto, `You have already used ${action.name} this round — your Reaction is spent until your next turn.`);
     }
     return null;
@@ -220,6 +245,14 @@ async function resolveSaveBranchTarget({ action, auto, playerStats, campaignName
     } else {
         const targetInfo = await resolveTarget(campaignName, playerStats.name);
         if (!targetInfo?.target) {
+            // W13=A (part iv-a): post-press denial — row before the unchanged
+            // popup. The sibling resource refusals below already log
+            // (resource_cost_unavailable, W13=G12c); this target gate was the
+            // lane's last popup-only face. Fleet token 'no_armed_target'
+            // (warMagicSpellHandler — same missing-armed-target semantics); why
+            // mirrors the popup copy minus the feature-name prefix (the helper
+            // frames it).
+            logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_armed_target', why: 'requires a target. Select a creature in combat and try again.' });
             return { refusal: refusalPopup(action, auto, `${action.name} requires a target. Select a creature in combat and try again.`) };
         }
         targetName = targetInfo.target.name;
@@ -527,6 +560,13 @@ async function handleMeleeReactionAttack(action, auto, playerStats, campaignName
     const attack = meleeAttacks.length > 0 ? meleeAttacks[0] : (playerStats.attacks || [])[0];
 
     if (!attack) {
+        // W13=A (part iv-a): post-press denial — the press reached here with the
+        // trigger satisfied (Retaliation sub-lane) or as the generic press; this
+        // is the terminal popup denial, so it gets its row before the unchanged
+        // popup. Nothing is stamped/spent (the round-latch stamp sits after this
+        // gate). Token mirrors the fleet 'no_spells_available' shape
+        // (warMagicSpellHandler) — no attack-side fleet twin exists.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_melee_attack_available', why: 'no melee attack available.' });
         return {
             type: 'popup',
             payload: {
@@ -669,26 +709,19 @@ async function handleThoughtShield(action, playerStats, campaignName) {
     ];
     const hasThoughtShield = allFeatures.some(f => f.name === 'Thought Shield');
     if (!hasThoughtShield) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: action.name,
-                description: `${warlockName} does not have Thought Shield.`,
-            },
-        };
+        // W13=A (part iv-a): the lane's own CLA-361 comment ("every gate refusal
+        // now writes a thought_shield_refused log row") claimed this — route the
+        // early gate through the lane's own refuse helper (the same row shape as
+        // the gate refusals below + byte-identical popup, zero control-flow
+        // change) so the comment is true for EVERY refusal face in the lane.
+        return thoughtShieldRefuse(action, warlockName, campaignName, `${warlockName} does not have Thought Shield.`);
     }
 
     const cs = await getCombatContext(campaignName);
     if (!cs) {
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: action.name,
-                description: 'No combat context available.',
-            },
-        };
+        // W13=A (part iv-a): same lane canon — thought_shield_refused row +
+        // identical popup (the CLA-361 comment covers this face too).
+        return thoughtShieldRefuse(action, warlockName, campaignName, 'No combat context available.');
     }
 
     const gate = await gateThoughtShieldTrigger(action, cs, warlockName, campaignName);
@@ -737,6 +770,19 @@ async function handleEnergyRedirection(action, playerStats, campaignName) {
 
     const chosenTypes = getChosenResistanceTypes(playerName, campaignName);
     if (chosenTypes.length === 0) {
+        // W13=A (owner ruling 2026-11-30) refusal row: the reaction press is
+        // denied by the gate (Energy Resistances chosen types absent — the disk
+        // row is a '1 reaction' feature), so the popup gets its campaign-log
+        // row alongside. Before any spend (the gate precedes every write);
+        // popup copy byte-identical. Sibling mid-chain refusers below were a
+        // reported family residue — consumed by the part-(iii) closure sweep
+        // (each mid-chain gate now logs; see the no_combat_context row).
+        logFeatureRefusal(campaignName, {
+            featureName: action.name,
+            characterName: playerName,
+            reason: 'no_chosen_resistance_types',
+            why: 'you have not chosen damage types for Energy Resistances.',
+        });
         return {
             type: 'popup',
             payload: {
@@ -750,6 +796,14 @@ async function handleEnergyRedirection(action, playerStats, campaignName) {
 
     const cs = await getCombatContext(campaignName);
     if (!cs) {
+        // W13=A closure sweep (unlogged-refusal residue part (iii)): the five mid-chain
+        // gates below are all POST-PRESS denials of the '1 reaction' press (press lane:
+        // CharReactions.handleReactionClick → executeHandler; trigger
+        // damage_taken_of_chosen_resistance_type) — each gets its '<feature>_refused'
+        // row alongside the unchanged popup, before any spend. The Face-C shape (silent
+        // internal eligibility, caller-discarded null) does NOT apply: every gate here
+        // surfaces a player-facing denial.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_combat_context', why: 'no combat context available.' });
         return {
             type: 'popup',
             payload: {
@@ -762,6 +816,8 @@ async function handleEnergyRedirection(action, playerStats, campaignName) {
 
     const lastAttack = await getRuntimeValue('campaign', 'lastAttack', campaignName);
     if (!lastAttack) {
+        // W13=A closure sweep: post-press denial — row before the unchanged popup.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_recent_attack', why: 'no recent attack found.' });
         return {
             type: 'popup',
             payload: {
@@ -773,6 +829,9 @@ async function handleEnergyRedirection(action, playerStats, campaignName) {
     }
 
     if (lastAttack.targetName !== playerName) {
+        // W13=A closure sweep: post-press denial — row before the unchanged popup
+        // (the holder-hit lane logs this identical semantic gate via refuse()).
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'not_target_of_last_attack', why: 'you were not the target of the last attack.' });
         return {
             type: 'popup',
             payload: {
@@ -788,6 +847,8 @@ async function handleEnergyRedirection(action, playerStats, campaignName) {
         chosenTypes.some(ct => ct.toLowerCase() === dt.toLowerCase())
     );
     if (matchingTypes.length === 0) {
+        // W13=A closure sweep: post-press denial — row before the unchanged popup.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'damage_type_not_chosen', why: 'the last attack did not deal one of your chosen resistance types.' });
         return {
             type: 'popup',
             payload: {
@@ -808,6 +869,8 @@ async function handleEnergyRedirection(action, playerStats, campaignName) {
         });
 
     if (targets.length === 0) {
+        // W13=A closure sweep: post-press denial — row before the unchanged popup.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerName, reason: 'no_redirect_target', why: 'no other creatures available to redirect to.' });
         return {
             type: 'popup',
             payload: {

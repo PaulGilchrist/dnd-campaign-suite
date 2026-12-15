@@ -23,8 +23,14 @@ function StealthAttackModal({ action, playerStats, campaignName, costD6, availab
                     <div className="sp-header">
                         <i className="fa-solid fa-eye-slash"></i> {action.name}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — description carries no markup: built by
+                        stealthAttackHandler.js applyStealthAttack (:69; the
+                        not-enough-dice leg :48 is plain too) — action.name + numeric
+                        dice cost. No host-lane wrapper synthesizes markup around this
+                        description (CharActionModals.SecondaryModals.jsx:427 mount is
+                        plain prop-forward). Never dangerouslySetInnerHTML —
+                        PLAIN-ESCAPE shape (Wave D2 #40). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

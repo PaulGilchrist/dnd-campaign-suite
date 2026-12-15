@@ -243,4 +243,32 @@ describe('SingleResistanceSelectionModal', () => {
     expect(coldRow.getAttribute('style') || '').toMatch(/transparent/);
     expect(document.querySelectorAll('.sp-body [style]')).toHaveLength(3);
   });
+
+  // ── Escaped-render regression (Wave D1 #31, injection-audit PLAIN-ESCAPE):
+  // the result face renders result.payload.description as JSX text — a
+  // markup-laden description (feature name + chosen damage type, rules-data
+  // face via fiendishResilienceHandler.js applyTypeChoice) must render
+  // LITERALLY, never as injected elements. The old dangerouslySetInnerHTML
+  // sink (:23) parsed description markup as raw HTML. Both legs are
+  // mutant-discriminating against a sink regression: under the old sink
+  // getByText(full literal copy) fails (text split across injected elements)
+  // AND the element census bites independently.
+  it('result copy escapes markup — literal text, zero element injection', async () => {
+    const hostile = 'Fiendish Resilience: <b>Acid</b> selected. You gain resistance to <img src=x> damage.';
+    fiendishResilienceHandler.applyTypeChoice.mockResolvedValue({
+      type: 'popup',
+      payload: { type: 'automation_info', name: 'Fiendish Resilience', description: hostile },
+    });
+    const { container } = render(<SingleResistanceSelectionModal {...defaultProps} />);
+    selectDamageType('Acid');
+    fireEvent.click(screen.getByRole('button', { name: 'Choose Damage Type' }));
+
+    await screen.findByRole('button', { name: 'Done' });
+    // Literal render: the RAW markup string is one text node's content.
+    expect(screen.getByText(hostile)).toBeInTheDocument();
+    // Escaped bytes present, and NO element was injected into the body.
+    const body = container.querySelector('.sp-body');
+    expect(body.innerHTML).toContain('&lt;');
+    expect(body.querySelector('b, i, img, script')).toBeNull();
+  });
 });

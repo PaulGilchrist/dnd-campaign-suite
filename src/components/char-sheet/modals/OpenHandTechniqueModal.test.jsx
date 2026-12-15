@@ -220,4 +220,84 @@ describe('OpenHandTechniqueModal', () => {
     // The confirm-routing branch must not also close the modal.
     expect(onClose).not.toHaveBeenCalled();
   });
+
+  // ── Cat-1 injection faces (fixpass⚠#11 Wave A #6/#7): TWO intentional
+  // dangerouslySetInnerHTML surfaces — the chooser instruction (labelText's
+  // `against <b>${targetName}</b>`, GM-authored targetName prop) and the
+  // result body (openHandTechniqueHandler.js:67 `<i>` markup; sibling branches
+  // :83/:92/:113 interpolate the GM-authored targetName). Both sinks route
+  // through the real sanitizeHtml (src/services/ui/sanitize.js); sanitize.js
+  // runs UNMOCKED here, so the allowlist contract is exercised live: the
+  // intentional tags survive, hostile tags strip with their content.
+  describe('hostile targetName sanitization', () => {
+    it.each([
+      { label: '<script>', targetName: '<script>alert(1)</script>', tag: 'script' },
+      { label: '<img src=x onerror=...>', targetName: '<img src=x onerror=alert(1)>', tag: 'img' },
+    ])('chooser instruction: a hostile target name carrying $label injects zero elements', ({ targetName, tag }) => {
+      const { container } = renderModal({ targetName });
+      const body = container.querySelector('.sp-body');
+      expect(body).not.toBeNull();
+      // Census: the hostile tag never becomes an element, and its raw bytes
+      // never survive. Mutant-discriminating against the unsanitized wrap:
+      // under the raw sink both bite.
+      expect(body.querySelector(tag)).toBeNull();
+      expect(body.innerHTML).not.toContain(`<${tag}`);
+      // The intentional wrapper and instruction copy still surround the inert
+      // (stripped) name content.
+      expect(body.querySelector('p b')).not.toBeNull();
+      expect(body.querySelector('p')).toHaveTextContent('Choose an effect against');
+    });
+
+    it('chooser instruction keeps the intentional <b> wrapper as markup, not escaped to literal text', () => {
+      const { container } = renderModal({ targetName: '<i>Bolgor</i>' });
+      const body = container.querySelector('.sp-body');
+      const wrapper = body.querySelector('p b');
+      // Mutant-discriminating against a whole-body plain-escape "fix": the
+      // wrapper must remain an element, and allowlisted name markup must pass
+      // through inertly inside it (TacticalMasterModal.test idiom).
+      expect(wrapper).not.toBeNull();
+      expect(wrapper).toHaveTextContent('Bolgor');
+      expect(wrapper.querySelector('i')).toHaveTextContent('Bolgor');
+      expect(body.innerHTML).not.toContain('&lt;b&gt;');
+    });
+
+    it.each([
+      { label: '<script>', name: '<script>alert(1)</script>', tag: 'script' },
+      { label: '<img src=x onerror=...>', name: '<img src=x onerror=alert(1)>', tag: 'img' },
+    ])('result body: a hostile name carrying $label injects zero elements', async ({ name, tag }) => {
+      // Mirrors the handler's :83 branch template (`${chosenOption.name} —
+      // ${targetName} cannot make Opportunity Attacks...`) around a hostile name.
+      openHandHandler.applyOpenHandTechnique.mockResolvedValue({
+        payload: { description: `Knock Down — ${name} cannot make Opportunity Attacks until the start of its next turn.` },
+      });
+      const { container } = renderModal();
+      await applyOption('Knock Down');
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument());
+      const body = container.querySelector('.sp-body');
+      expect(body).not.toBeNull();
+      // Census: the hostile tag never becomes an element, and its raw bytes
+      // never survive. Mutant-discriminating against the unsanitized wrap:
+      // under the raw sink both bite.
+      expect(body.querySelector(tag)).toBeNull();
+      expect(body.innerHTML).not.toContain(`<${tag}`);
+      // The outcome copy still renders inertly.
+      expect(body).toHaveTextContent('cannot make Opportunity Attacks');
+    });
+
+    it('result body keeps the handler <i> markup as an element after sanitization', async () => {
+      // Mirrors the handler's :67 no-target branch (the intentional-markup face).
+      openHandHandler.applyOpenHandTechnique.mockResolvedValue({
+        payload: { description: 'Knock Down — <i>No target selected — effect noted for manual application.</i>' },
+      });
+      const { container } = renderModal();
+      await applyOption('Knock Down');
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument());
+      const body = container.querySelector('.sp-body');
+      // Mutant-discriminating against a whole-body plain-escape "fix": the
+      // <i> must remain an element (TacticalMasterModal.test idiom).
+      expect(body.querySelector('i')).not.toBeNull();
+      expect(body.querySelector('i')).toHaveTextContent('No target selected');
+      expect(body.innerHTML).not.toContain('&lt;i&gt;');
+    });
+  });
 });

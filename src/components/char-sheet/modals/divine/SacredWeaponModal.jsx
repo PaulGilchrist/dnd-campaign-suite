@@ -36,8 +36,12 @@ function SacredWeaponModal({ action, playerStats, campaignName, onClose, onCance
                     <div className="sp-header">
                         <i className="fa-solid fa-sun"></i> {action.name}
                     </div>
-                    <div className="sp-body" dangerouslySetInnerHTML={{ __html: result.payload.description }}>
-                    </div>
+                    {/* JSX text render — description carries no markup: built by
+                        sacredWeaponHandler.js activateSacredWeapon (:178) from the
+                        static LIGHT_TEXT (:12), action.name, chosen damageType and
+                        numeric charges. Never dangerouslySetInnerHTML — PLAIN-ESCAPE
+                        shape (Wave D2 #36). */}
+                    <div className="sp-body">{result.payload.description}</div>
                     <div className="sp-actions">
                         <button className="sp-roll-btn" onClick={onClose}>Done</button>
                     </div>

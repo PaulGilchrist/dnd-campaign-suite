@@ -154,7 +154,9 @@ describe('dominateHandler.handle (Dominate Person — name-variant lane, trio cl
   });
 
   it('success cast on the real disk-row shell: resolveTarget beats decoy automation.targetName; save-dominate-person rollType + own-name strings', async () => {
-    setupBaseMocks({ success: true, roll: 12, total: 17 });
+    // Live lane-result shape: the awaited dispatch carries saveBonus (never a
+    // bare bonus) — the copy must render the REAL number (fixpass#2 idiom).
+    setupBaseMocks({ success: true, roll: 12, total: 17, saveBonus: 5 });
 
     const result = await handle(makeServiceShell(), makePlayerStats(), campaignName, null);
 
@@ -194,7 +196,7 @@ describe('dominateHandler.handle (Dominate Person — name-variant lane, trio cl
       payload: {
         type: 'automation_info',
         name: 'Dominate Person',
-        description: 'Goblin succeeded on WIS save (DC 18) against Dominate Person. Roll: 12 + 0 = 17.',
+        description: 'Goblin succeeded on WIS save (DC 18) against Dominate Person. Roll: 12 + 5 = 17.',
       },
     });
     expect(addEntry).toHaveBeenCalledWith(campaignName, {

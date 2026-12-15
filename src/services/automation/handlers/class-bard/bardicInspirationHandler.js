@@ -4,6 +4,7 @@ import { sweepClassForRounds } from '../../../rules/effects/durationLadder.js';
 import { evaluateAutoExpression } from '../../../combat/automation/automationService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { addEntry } from '../../../ui/logService.js';
+import { logFeatureRefusal } from '../../common/refusalLog.js';
 
 import { executeHandler } from '../../index.js';
 
@@ -71,6 +72,20 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     const combatSummary = await getCombatContext(campaignName);
     if (!combatSummary || !combatSummary.creatures || combatSummary.creatures.length === 0) {
+        // W13=A (unlogged-refusal family, tail-B): target-picker denial on the
+        // bonus-action press lane (routeCtPassiveBonusOrAction → bonusActions
+        // row → useCharActionsAutomation:502 executeHandler → :505
+        // dispatchAutomationResult → setPopupHtml; the success modal defers the
+        // spend to applyBardicInspiration) = Face-D. Token 'no_armed_target'
+        // REUSED — the psionicStrikeHandler composite twin (cs-null →
+        // target-null → no_armed_target; near-verbatim popup copy) owns this
+        // shape: no target can be armed, whether combat context is absent or
+        // the roster is empty. Lane-idiom ruling (this dispatch): fleet canon —
+        // the file's only log idiom is the bespoke uses-gate row above (no
+        // reason field, '<feature>:'-prefixed description), which stays
+        // byte-identical; extending an existing row's shape is a compatibility
+        // question, not this dispatch's (PP31 precedent).
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_armed_target', why: 'requires a target. Select a creature in combat and try again.' });
         return {
             type: 'popup',
             payload: {
@@ -89,6 +104,11 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     const creatureTargets = buildCreatureTargets(combatSummary.creatures, playerStats, hasCombatOptions);
 
     if (creatureTargets.length === 0) {
+        // W13=A (tail-B): same press lane, seam, and token as the gate above —
+        // the roster exists but self-exclusion leaves zero valid targets ("no
+        // target available" — the no_armed_target shape law). Row before the
+        // unchanged popup, nothing spent.
+        logFeatureRefusal(campaignName, { featureName: action.name, characterName: playerStats.name, reason: 'no_armed_target', why: 'no valid targets available. There must be another creature in combat.' });
         return {
             type: 'popup',
             payload: {

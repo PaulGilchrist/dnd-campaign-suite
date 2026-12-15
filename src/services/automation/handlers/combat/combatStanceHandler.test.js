@@ -6,8 +6,9 @@
 // buff-filter else-branch (keeps unrelated buffs, never clears the warlock
 // extended flag), the create_illusion+enhanced-passive healingIllusion modal
 // handoff; the options > 0 chooser modal; zero-write refusals for the
-// consumeStanceResource gates (tracked uses / rage-point pool, channel
-// divinity incl. its W13=A refusal-log row); null activeBuffs coalescing;
+// consumeStanceResource gates (tracked uses / rage-point pool / channel
+// divinity — each with its W13=A refusal-log row since the unlogged-refusal
+// fix 2026-12-15); null activeBuffs coalescing;
 // and applyStanceOption invalid-option refusal. Rage-END buff/THP/anchor
 // strip writes are cla378's; option-derived buff shapes and Rage of the
 // Wilds flows are the applyStanceOption lane's; successful resource
@@ -202,6 +203,14 @@ describe('combatStanceHandler - resource exhaustion', () => {
             },
             automation: { effect: 'stance', options: [], uses: 1, resourceKey: 'ragePoints' },
             refusal: 'Rage has been used and cannot be used again until a Long Rest.',
+            refusalLog: {
+                type: 'automation',
+                automationType: 'rage_refused',
+                reason: 'no_uses_remaining',
+                characterName: 'TestBarbarian',
+                abilityName: 'Rage',
+                description: 'Rage refused: no uses remaining (recharges on a Long Rest). Nothing spent.',
+            },
         },
         {
             // No uses → falls through to the rage-point pool gate (custom resourceKey).
@@ -212,8 +221,16 @@ describe('combatStanceHandler - resource exhaustion', () => {
             },
             automation: { effect: 'stance', options: [], resourceKey: 'customResource' },
             refusal: 'No Rage uses remaining.',
+            refusalLog: {
+                type: 'automation',
+                automationType: 'rage_refused',
+                reason: 'no_rage_uses',
+                characterName: 'TestBarbarian',
+                abilityName: 'Rage',
+                description: 'Rage refused: no Rage uses remaining. Nothing spent.',
+            },
         },
-    ])('blocks activation when $gate — zero writes', async ({ mocks, automation, refusal }) => {
+    ])('blocks activation when $gate — zero writes, one refusal row', async ({ mocks, automation, refusal, refusalLog }) => {
         setupRuntimeMocks(mocks);
 
         const result = await handle(makeAction(automation), makePlayerStats(), campaignName);
@@ -221,6 +238,10 @@ describe('combatStanceHandler - resource exhaustion', () => {
         expect(result.type).toBe('popup');
         expect(result.payload.description).toBe(refusal);
         expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        // W13=A (unlogged-refusal fix 2026-12-15): each refusal face now leaves
+        // its row, like the channel-divinity face below already did.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining(refusalLog));
     });
 
     it('blocks activation when channel divinity charges are 0', async () => {
@@ -244,6 +265,26 @@ describe('combatStanceHandler - resource exhaustion', () => {
             characterName: 'TestBarbarian',
             abilityName: 'Rage',
             description: 'Rage refused: no Channel Divinity charges remaining. Nothing spent.',
+        }));
+    });
+
+    it('respects an AUTHORED channel_divinity: 0 (?? not ||) — refuses with zero writes, never falls through to the terminal 2', async () => {
+        // The `||` falsy quirk is FIXED: authored 0 is no longer absent → max 0 →
+        // refusal (a `||` chain would fall to the terminal 2 and spend 1).
+        setupRuntimeMocks({
+            'TestBarbarian:activeBuffs:TestCampaign': [],
+        });
+
+        const ps = makePlayerStats({ class: { class_levels: [{ level: 5, channel_divinity: 0 }] } });
+        const action = makeAction({ effect: 'stance', options: [], resourceCost: 'channel_divinity' });
+        const result = await handle(action, ps, campaignName);
+
+        expect(result.type).toBe('popup');
+        expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+        expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+            reason: 'no_channel_divinity_charges',
         }));
     });
 });

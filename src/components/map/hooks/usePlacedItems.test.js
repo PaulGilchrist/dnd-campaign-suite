@@ -234,10 +234,12 @@ describe('usePlacedItems', () => {
     const before = doc.players[0];
     act(() => withMap.current.handleCyclePlayerLight('ghost'));
     expect(doc.players[0]).toBe(before);
-    // Players-less document: the honest empty write, no crash.
+    // Players-empty document: the honest empty write, no crash (canonical
+    // shape — every indoor creation path stamps `players`; the players-less
+    // variant was tolerated by the removed `|| []` fallback, no-legacy sweep).
     let emptyDoc = null;
     const bare = renderHook(() =>
-      usePlacedItems(setPlacedItems, setSelectedItem, [], (fn) => { emptyDoc = fn({}); })
+      usePlacedItems(setPlacedItems, setSelectedItem, [], (fn) => { emptyDoc = fn({ players: [] }); })
     ).result;
     act(() => bare.current.handleCyclePlayerLight('p1'));
     expect(emptyDoc).toEqual({ players: [] });

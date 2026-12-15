@@ -111,8 +111,8 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
 function resolveChannelDivinityCharges(playerStats) {
     const storedCharges = getRuntimeValue(playerStats.name, 'channelDivinityCharges');
-    const classLevel = playerStats.class?.class_levels?.[playerStats.level - 1];
-    const maxCharges = classLevel?.channel_divinity || classLevel?.class_specific?.channel_divinity_charges || 2;
+    const classLevel = playerStats.class?.class_levels?.find(cl => cl.level === playerStats.level);
+    const maxCharges = classLevel?.channel_divinity ?? classLevel?.class_specific?.channel_divinity_charges ?? 2;
     return storedCharges != null ? Number(storedCharges) : maxCharges;
 }
 
