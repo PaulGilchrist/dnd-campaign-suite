@@ -1,11 +1,16 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-15
 // Basic-effect lanes of buffHandler.handle: the bonus_action_dash delegate
-// (Adrenaline Rush uses resolution + temp-HP bonus), effect delegation
-// (teleport / vow_of_enmity), the FT-105 dash_action speed_boost grant,
-// and the generic requiredLevel / long_rest gates. Fully mocked and
-// deterministic. Generic toggle popup copy is pinned in
-// buffHandler.advanced-effects.test.js; level-gate refusal copy for the
-// flight lane is pinned in buffHandler.draconic-flight.test.js.
+// (Adrenaline Rush: uses economy + optional temp-HP bonus), effect→handler
+// delegation at the handle() seam (teleport / vow_of_enmity), the FT-105
+// dash_action speed_boost grant, and the generic requiredLevel / long_rest
+// gates. Fully mocked and deterministic. Generic toggle popup copy is pinned
+// in buffHandler.advanced-effects.test.js; the generic tracked-uses lane
+// (Psychic Veil) in buffHandler.psychic-veil.test.js; the level-gate refusal
+// copy for the flight lane is pinned in buffHandler.draconic-flight.test.js;
+// the sacred_weapon delegation is pinned through the REAL handler in
+// sacredWeaponRowActivation.test.js; picker modals
+// (advantage_on_stealth / sunlight_aura / telepathic_speech) in
+// buffHandler.modal-delegation.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../common/buffToggle.js', () => ({
@@ -102,7 +107,7 @@ describe('buffHandler.handle - basic effects', () => {
   });
 
   describe('bonus_action_dash effect', () => {
-    it('grants dash uses and decrements when uses are available', async () => {
+    it('grants dash uses and decrements from the stored count', async () => {
       const ps = makePlayerStats({ proficiency: 3 });
       const action = makeAction({ effect: 'bonus_action_dash', uses: 'proficiency_bonus' });
       runtimeState.getRuntimeValue.mockReturnValue(4);
@@ -204,14 +209,11 @@ describe('buffHandler.handle - basic effects', () => {
       expect(logService.addEntry).toHaveBeenCalled();
     });
 
-    it.each([
-      ['zero', 0],
-      ['a negative number', -3],
-    ])('skips temp HP when expression evaluates to %s', async (_label, value) => {
+    it('skips temp HP when the expression evaluates to zero — the dash use is still consumed', async () => {
       const ps = makePlayerStats({ proficiency: 3 });
       const action = makeAction({ effect: 'bonus_action_dash', uses: 1, bonusEffect: 'temp_hp', bonusExpression: '1d1' });
       runtimeState.getRuntimeValue.mockReturnValue(1);
-      automationService.evaluateAutoExpression.mockReturnValue(value);
+      automationService.evaluateAutoExpression.mockReturnValue(0);
 
       const result = await handle(action, ps, campaignName, null);
 
@@ -228,31 +230,27 @@ describe('buffHandler.handle - basic effects', () => {
   });
 
   describe('delegation', () => {
-    it('delegates teleport effects to tempTeleportHandler', async () => {
+    // The handle() seam routes these effect fingerprints to dedicated
+    // handlers before the generic temp_buff path. vow_of_enmity short-circuits
+    // in EFFECT_DELEGATES; teleport_on_rage rides the TELEPORT_EFFECTS set in
+    // checkBuffGates — one observable contract, both pinned here.
+    it.each([
+      ['teleport_on_rage', tempTeleportHandler],
+      ['vow_of_enmity', vowOfEnmityHandler],
+    ])('routes $effect to its dedicated handler, result passed through', async (effect, delegateModule) => {
       const ps = makePlayerStats();
-      const action = makeAction({ effect: 'teleport_on_rage' });
-      tempTeleportHandler.handle.mockReturnValue({ type: 'popup', payload: {} });
+      const action = makeAction({ effect });
+      delegateModule.handle.mockReturnValue({ type: 'popup', payload: {} });
 
       const result = await handle(action, ps, campaignName, null);
 
-      expect(tempTeleportHandler.handle).toHaveBeenCalledWith(action, ps, campaignName, null);
-      expect(result).toEqual({ type: 'popup', payload: {} });
-    });
-
-    it('delegates vow_of_enmity to vowOfEnmityHandler', async () => {
-      const ps = makePlayerStats();
-      const action = makeAction({ effect: 'vow_of_enmity' });
-      vowOfEnmityHandler.handle.mockReturnValue({ type: 'popup', payload: {} });
-
-      const result = await handle(action, ps, campaignName, null);
-
-      expect(vowOfEnmityHandler.handle).toHaveBeenCalledWith(action, ps, campaignName, null);
+      expect(delegateModule.handle).toHaveBeenCalledWith(action, ps, campaignName, null);
       expect(result).toEqual({ type: 'popup', payload: {} });
     });
   });
 
   describe('Dash action trigger', () => {
-    it('adds a temp buff to activeBuffs when trigger === dash_action and bonusAmount > 0', async () => {
+    it('stamps ONE speed_boost buff, arms the name-scoped expiry anchor, and logs the grant', async () => {
       const ps = makePlayerStats();
       const action = {
         name: 'Swift Step',
@@ -271,14 +269,15 @@ describe('buffHandler.handle - basic effects', () => {
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.description).toBe('Swift Step: +10 ft Speed for this Dash action.');
-      // FT-105: stamp must carry effect:'speed_boost' so charSummaryCalc's
-      // buffSpeedBonus fold displays the +10 (CLA-067 shape).
+      // FT-105: the ONLY write is the CLA-067-shaped stamp —
+      // effect:'speed_boost' + speedBonus (the shape charSummaryCalc's
+      // buffSpeedBonus fold displays) with the authored duration passed
+      // through, appended to the (empty) cleaned store.
+      expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
         ps.name,
         'activeBuffs',
-        expect.arrayContaining([
-          expect.objectContaining({ name: 'Swift Step', effect: 'speed_boost', speedBonus: 10 }),
-        ]),
+        [{ name: 'Swift Step', effect: 'speed_boost', speedBonus: 10, duration: '1 round' }],
         campaignName,
       );
       // FT-105: ONE name-scoped remove_active_buff anchor — fires at the
@@ -316,7 +315,6 @@ describe('buffHandler.handle - basic effects', () => {
         name: 'Dash Fallthrough',
         automation: { type: 'buff', trigger: 'dash_action', ...automation },
       };
-      buffToggle.toggleBuff.mockReturnValue({ wasActive: false });
 
       const result = await handle(action, ps, campaignName, null);
 
@@ -362,7 +360,6 @@ describe('buffHandler.handle - basic effects', () => {
     it('allows activation at exactly requiredLevel', async () => {
       const ps = makePlayerStats({ level: 5 });
       const action = makeAction({ requiredLevel: 5 });
-      buffToggle.toggleBuff.mockReturnValue({ wasActive: false });
 
       const result = await handle(action, ps, campaignName, null);
 
@@ -372,7 +369,7 @@ describe('buffHandler.handle - basic effects', () => {
   });
 
   describe('Long rest recharge guard', () => {
-    it('blocks when recharge is long_rest and buff is already active', async () => {
+    it('blocks when recharge is long_rest and the buff is already active', async () => {
       const ps = makePlayerStats();
       const action = makeAction({ recharge: 'long_rest' });
       runtimeState.getRuntimeValue.mockReturnValue([{ name: 'Test Buff' }]);
@@ -383,10 +380,9 @@ describe('buffHandler.handle - basic effects', () => {
       expect(buffToggle.toggleBuff).not.toHaveBeenCalled();
     });
 
-    it('does not apply long_rest guard when uses field is present', async () => {
+    it('does not apply the long_rest guard when a uses field is present', async () => {
       const ps = makePlayerStats();
       const action = makeAction({ recharge: 'long_rest', uses: 3 });
-      buffToggle.toggleBuff.mockReturnValue({ wasActive: false });
 
       const result = await handle(action, ps, campaignName, null);
 

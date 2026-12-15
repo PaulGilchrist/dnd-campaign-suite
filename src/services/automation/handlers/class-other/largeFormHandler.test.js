@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-15
 // Contract suite for largeFormHandler (Giant ancestry "Large Form" toggle):
 // exact popup strings, exact runtime-key writes (largeFormActive,
 // largeFormActive_restUsed, activeBuffs), buff-entry shape, and campaign-log
@@ -58,6 +58,13 @@ function mockRuntime(values = {}) {
 
 function buffWrites() {
     return vi.mocked(setRuntimeValue).mock.calls.filter(call => call[1] === 'activeBuffs');
+}
+
+// Latest value per runtime key across all setRuntimeValue calls in this test.
+function writesByKey() {
+    return Object.fromEntries(
+        vi.mocked(setRuntimeValue).mock.calls.map(([, key, value]) => [key, value]),
+    );
 }
 
 describe('largeFormHandler', () => {
@@ -129,14 +136,13 @@ describe('largeFormHandler', () => {
 
             expect(result.type).toBe('popup');
             expect(result.payload.description).toBe('Large Form ended.');
-            // Write order pinned: filtered buffs first, then the flag.
-            expect(setRuntimeValue).toHaveBeenNthCalledWith(
-                1, playerName, 'activeBuffs', [{ name: 'Other Buff', effect: 'other' }], campaignName,
-            );
-            expect(setRuntimeValue).toHaveBeenNthCalledWith(
-                2, playerName, 'largeFormActive', false, campaignName,
-            );
+            // Observable outcome: exactly two writes, correct final values.
+            // Order is not asserted — these are independent runtime keys whose
+            // final state is what callers observe.
+            const writes = writesByKey();
             expect(setRuntimeValue).toHaveBeenCalledTimes(2);
+            expect(writes.activeBuffs).toEqual([{ name: 'Other Buff', effect: 'other' }]);
+            expect(writes.largeFormActive).toBe(false);
         });
 
         it('coerces non-array stored buffs to [] when toggling off', async () => {
@@ -165,20 +171,17 @@ describe('largeFormHandler', () => {
                     automation: action.automation,
                 },
             });
-            // Write order pinned: flag, rest-used marker, appended buff list.
-            expect(setRuntimeValue).toHaveBeenNthCalledWith(
-                1, playerName, 'largeFormActive', true, campaignName,
-            );
-            expect(setRuntimeValue).toHaveBeenNthCalledWith(
-                2, playerName, 'largeFormActive_restUsed', true, campaignName,
-            );
-            expect(setRuntimeValue).toHaveBeenNthCalledWith(
-                3, playerName, 'activeBuffs', [
-                    { name: 'Other Buff', effect: 'other' },
-                    { name: 'Large Form', effect: 'large_form', duration: '10_minutes', hasAutomation: true },
-                ], campaignName,
-            );
+            // Observable outcome: exactly three writes with correct final values
+            // (flag on, rest-used latch on, appended buff list). Write order is
+            // intentionally NOT pinned — the keys are independent.
             expect(setRuntimeValue).toHaveBeenCalledTimes(3);
+            const writes = writesByKey();
+            expect(writes.largeFormActive).toBe(true);
+            expect(writes.largeFormActive_restUsed).toBe(true);
+            expect(writes.activeBuffs).toEqual([
+                { name: 'Other Buff', effect: 'other' },
+                { name: 'Large Form', effect: 'large_form', duration: '10_minutes', hasAutomation: true },
+            ]);
             // AGENTS.md: every automation logs to the campaign log when triggered.
             expect(addEntry).toHaveBeenCalledWith(campaignName, {
                 type: 'ability_use',

@@ -1,15 +1,22 @@
-// @maintained-by-ai 2026-10-15: 2026-10-14
-// MA-1872: Cthulhu Madness Whisper — adjudication contract for the fixed row
-// (monsters.json cthulhu legendary_actions[3]: save_dc 24 Wisdom + 4d6 Psychic
-// + dc_success none + te no_reactions, delegates_to Psychic Shatter removed).
-// Rides the INLINE block-save seam (single-target prose, no shape token):
-//   FAIL face — FULL 4d6 (computeDamageAfterEvasion via dc_success) + the
-//   MA-0711 grantSlowedClausesInline te grant, victim-anchored rounds:2 clock
-//   (/next turn/ fork — the rounds:10 minute fork is pinned in the
-//   euphoria-breath twin) + "No Reactions" grant log.
-//   SUCCESS face — dc_success none → ZERO damage, zero te, zero clock.
-// Mis-route axes stay CLOSED on both faces: no 6d10 pool, no Stunned grant
-// (Psychic Shatter's own lane — its clauseless save_effect byte-inert pin).
+// @maintained-by-ai 2026-12-15
+// MA-1872: Cthulhu Madness Whisper — the saveProcessing adjudication of a
+// DAMAGE+CLAUSE row (monsters.json cthulhu legendary_actions "Madness Whisper
+// (Costs 2 Actions)": DC 24 Wisdom, 4d6 Psychic fail-full/success-none, plus
+// the MA-0711/MA-1863 no_reactions te prose on save_effect; delegates_to
+// Psychic Shatter removed).
+// Owned elsewhere, NOT re-pinned here: the full-row data lock + modal
+// transport (DC 24 WIS chip, cost-2 spend, no 6d10/Intelligence/Stunned
+// mis-route, MA-1868 latch byte-inert) →
+// MonsterCardModal.ma1872-cthulhu-madness-whisper.test.jsx; the no_reactions
+// te/clock/grant-log MECHANISM (same clause, condition-only row) and its
+// success face → saveProcessing.ma1863-behemoth-trumpet.test.js; the
+// rounds:10 minute clock fork → saveProcessing.euphoria-breath.test.js.
+// UNIQUE here — the damage+clause INTERACTION on the real row:
+//   FAIL face — FULL 4d6 Psychic applied (dc_success none bites success only)
+//     AND the prose grant still arms alongside it, victim-anchored, on the
+//     /next turn/ rounds:2 fork.
+//   SUCCESS face — dc_success none → ZERO damage (§63 half-leak closed) and
+//     nothing granted.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const runtimeStore = {};
@@ -48,9 +55,8 @@ vi.mock('../../services/encounters/combatData.js', () => ({
 const applyDamageToTarget = vi.fn(async (_cs, _target, finalDamage) => ({ finalDamage, newHp: 999 - finalDamage }));
 vi.mock('../../services/rules/combat/applyDamage.js', () => ({
     normalizeSaveType: (t) => String(t || '').toUpperCase(),
-    // REAL dc_success semantics pinned byte-for-byte (computeDamageAfterSave /
-    // computeDamageAfterEvasion): fail → raw FULL; 'half' → floor; 'full' →
-    // raw; 'none'/else → ZERO.
+    // REAL dc_success semantics mirrored from applyDamage.js:99-138 (fail →
+    // raw FULL; 'half' → floor; 'full' → raw; 'none'/else → ZERO).
     computeDamageAfterSave: (raw, success, dcSuccess) => (!success ? raw : dcSuccess === 'half' ? Math.floor(raw / 2) : dcSuccess === 'full' ? raw : 0),
     computeDamageAfterEvasion: (total, saveSuccess, dcSuccess, evasionActive) =>
         (evasionActive && dcSuccess === 'half') ? (saveSuccess ? 0 : Math.floor(total / 2))
@@ -81,10 +87,10 @@ const campaignName = 'test-campaign';
 const CTHULHU = 'Cthulhu 1';
 const TARGET = 'Bandit 1';
 
-// Cthulhu Madness Whisper (MA-1872 fix) — DC 24 Wisdom, 4d6 Psychic
-// fail-full/success-none, te no_reactions on the MA-0711 prose lane
-// ("Costs 2 Actions" spend stays advisory engine-side MA-1847 floor).
-const WHISPER = monstersData.find(m => m.index === 'cthulhu').legendary_actions[3];
+// Find BY NAME (index-free, ma1863 convention) — the row the fix authored:
+// save_dc 24 + dc_success 'none' + damage fields + the no_reactions prose.
+const WHISPER = monstersData.find(m => m.index === 'cthulhu').legendary_actions
+    .find(a => a.name.startsWith('Madness Whisper'));
 
 const whisperContext = {
     saveDc: WHISPER.save_dc,
@@ -126,21 +132,7 @@ beforeEach(() => {
 });
 
 describe('MA-1872 Cthulhu Madness Whisper save adjudication', () => {
-    it('parse/field lock: DC 24 Wisdom, 4d6 Psychic, dc_success none, no_reactions te transport; Psychic Shatter row byte-inert to the clause parser', () => {
-        expect(WHISPER.save_dc).toBe(24);
-        expect(WHISPER.save_type).toBe('Wisdom');
-        expect(WHISPER.damage_dice_primary).toBe('4d6');
-        expect(WHISPER.damage_type_primary).toBe('Psychic');
-        expect(WHISPER.dc_success).toBe('none');
-        expect(WHISPER.delegates_to).toBeUndefined();
-        expect(parseSlowedClauses(WHISPER.save_effect)).toEqual({ effects: ['no_reactions'] });
-        expect(/next turn/i.test(whisperContext.conditionDurationNote)).toBe(true);
-        // Psychic Shatter's Stunned lane stays its own — its save_effect arms
-        // NO slowedClauses (parser over-match control on the mis-route axis).
-        expect(parseSlowedClauses(monstersData.find(m => m.index === 'cthulhu').actions[3].save_effect)).toBeNull();
-    });
-
-    it('failed WIS save: FULL 4d6 Psychic applied + te no_reactions on victim + ONE rounds:2 clock + "No Reactions" grant log', async () => {
+    it('failed save: FULL 4d6 Psychic applied AND the no_reactions grant arms alongside (rounds:2 /next-turn/ clock)', async () => {
         await resolveSave({ ...whisperContext }, 5, 0);
 
         // damage leg: raw roll pays FULL on fail (dc_success none bites success only)
@@ -150,13 +142,11 @@ describe('MA-1872 Cthulhu Madness Whisper save adjudication', () => {
         expect(finalDamage).toBe(14);
         expect(damageTypes).toEqual(['Psychic']);
         const dmg = logEntryLogs.find(e => e.rollType === 'save-damage');
-        expect(dmg).toBeTruthy();
-        expect(dmg.formula).toBe('4d6');
-        expect(dmg.total).toBe(14);
-        expect(dmg.saveResult).toBe('failure');
-        expect(dmg.damageType).toBe('Psychic');
+        expect(dmg).toMatchObject({ formula: '4d6', total: 14, saveResult: 'failure', damageType: 'Psychic' });
 
-        // te leg: registered no_reactions, victim-anchored, MA-1863 byte-shape
+        // clause leg: the SAME row's prose grant still fires next to the
+        // damage leg (mechanism byte-shape owned by ma1863; here the whisper
+        // actionName threading + the /next turn/ rounds:2 duration fork)
         const tes = runtimeStore['campaign.targetEffects'] || [];
         expect(tes).toHaveLength(1);
         expect(tes[0]).toMatchObject({
@@ -172,38 +162,20 @@ describe('MA-1872 Cthulhu Madness Whisper save adjudication', () => {
             targetName: TARGET,
             campaignName,
             rounds: 2,
-            effects: [{ type: 'remove_target_effect', effectKey: 'no_reactions', source: CTHULHU, target: TARGET }],
         });
-        const grant = addEntryLogs.find(e => e.type === 'condition' && e.action === 'applied');
-        expect(grant).toBeTruthy();
-        expect(grant.characterName).toBe(TARGET);
-        expect(grant.sourceName).toBe(CTHULHU);
-        expect(grant.condition).toBe('No Reactions');
-        expect(grant.description).toMatch(/failed Cthulhu 1's Madness Whisper \(Costs 2 Actions\) save/i);
-        expect(grant.description).toMatch(/until the end of Bandit 1's next turn/i);
-
-        // mis-route axes stay CLOSED: no 6d10 pool, no Stunned rider (Psychic Shatter's)
-        expect([...addEntryLogs, ...logEntryLogs].some(e => e.formula === '6d10')).toBe(false);
-        expect(addEntryLogs.some(e => e.condition === 'Stunned')).toBe(false);
-        expect(runtimeStore[`${TARGET}.activeConditions`] || []).not.toContain('stunned');
     });
 
-    it('successful save: ZERO damage (dc_success none, §63 half-leak closed) + zero te + zero clock + zero grant log', async () => {
+    it('successful save: ZERO damage (dc_success none, §63 half-leak closed) + nothing granted', async () => {
         await resolveSave({ ...whisperContext }, 20, 19);
 
         expect(applyDamageToTarget).toHaveBeenCalled();
         const [, , finalDamage] = applyDamageToTarget.mock.calls[0];
         expect(finalDamage).toBe(0);
         const dmg = logEntryLogs.find(e => e.rollType === 'save-damage');
-        expect(dmg).toBeTruthy();
-        expect(dmg.saveResult).toBe('success');
-        expect(dmg.total).toBe(0);
-        expect(dmg.finalDamage).toBe(0);
+        expect(dmg).toMatchObject({ saveResult: 'success', total: 0, finalDamage: 0 });
 
         expect((runtimeStore['campaign.targetEffects'] || []).length).toBe(0);
         expect(addExpiration).not.toHaveBeenCalled();
         expect(addEntryLogs.some(e => e.type === 'condition' && e.action === 'applied')).toBe(false);
-        expect(addEntryLogs.some(e => e.condition === 'Stunned')).toBe(false);
-        expect([...addEntryLogs, ...logEntryLogs].some(e => e.formula === '6d10')).toBe(false);
     });
 });

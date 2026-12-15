@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-15
 // giantAncestry-cloudsJaunt — Cloud's Jaunt lane seam map (simplest trait:
 // no attack gate, no damage, no targetEffects — pure uses-consumption).
 //
@@ -8,14 +8,17 @@
 //   (giantAncestryTraits.js, hardcoded). For the same uses state they emit
 //   byte-identical results, so each case runs over both lanes — a lane that
 //   drifts from the other fails here, naming itself.
-// - exact-key uses pin: getRuntimeUsesKey("Cloud's Jaunt") ===
-//   'cloudsJauntUses' (read AND the decrement write).
-// - unwritten-key default: uses fall back to proficiency max
-//   (`?? usesMax`, inline here — other traits ride resolveAncestryUses).
+// - uses resolution as ONE table: written counts spend normally (including
+//   the LAST use — a gate that over-refuses at 1 fails), and an unwritten key
+//   falls back to proficiency max (`?? usesMax`, inline here — other traits
+//   ride resolveAncestryUses). The fallback row uses proficiency 4 so a
+//   hardcoded 3 cannot pass. The exact key
+//   getRuntimeUsesKey("Cloud's Jaunt") === 'cloudsJauntUses' is pinned
+//   end-to-end here (read AND the decrement write); the derivation itself
+//   lives in src/services/shared/usesKey.test.js.
 // - full-string popup composition: success (automationType 'teleport') and
-//   the no-uses refusal — W13=A part iv-d: the refusal was an inline
-//   popup-only build; both lanes now route through the shared
-//   ancestryNoUsesPopup helper (byte-identical popup + one logged
+//   the no-uses refusal — W13=A part iv-d: the refusal routes through the
+//   shared ancestryNoUsesPopup helper (byte-identical popup + one logged
 //   clouds_jaunt_refused row), with a zero-write guard.
 // - exactly ONE ability_use log entry with the full teleport description
 //   (contrast Hill's Tumble, which logs two).
@@ -23,6 +26,7 @@
 // Owned ELSEWHERE (do not re-pin here):
 // - giantAncestry-selection.test.js — handle()/handleDirectType() routing,
 //   confirmGiantAncestry, option list, getters.
+// - usesKey.test.js — getRuntimeUsesKey derivation itself.
 // - targetEffectDefinitions.test.js — registry internals (Cloud's Jaunt
 //   creates no targetEffect at all).
 //
@@ -105,18 +109,27 @@ const LANES = [
     ['handleCloudsJauntDirect (trait lane)', DIRECT_ACTION, (stats) => handleCloudsJauntDirect(DIRECT_ACTION, stats, 'campaign')],
 ];
 
+// Uses-resolution rows. `written: null` = key absent from the runtime store,
+// so the handler falls back to proficiency max. The fallback row carries
+// proficiency 4: a hardcoded usesMax of 3 would write 2 instead of 3 and fail.
+const USES_ROWS = [
+    { label: '3 written uses', written: 3, proficiency: 3, remaining: 2 },
+    { label: 'the last written use', written: 1, proficiency: 3, remaining: 0 },
+    { label: 'an unwritten key (proficiency fallback)', written: null, proficiency: 4, remaining: 3 },
+];
+
 describe("Cloud's Jaunt", () => {
     beforeEach(() => { vi.resetAllMocks(); });
 
     describe.each(LANES)('%s', (_label, action, invoke) => {
-        it.each([3, 1])('consumes one of %i uses: exact-key decrement, full popup, one log', async (uses) => {
-            getRuntimeValue.mockImplementation((_name, key) => (key === 'cloudsJauntUses' ? uses : null));
+        it.each(USES_ROWS)('resolves $label and spends one: exact-key decrement, full popup, one log', async (row) => {
+            getRuntimeValue.mockImplementation((_name, key) => (key === 'cloudsJauntUses' ? row.written : null));
 
-            const result = await invoke(makePlayerStats());
+            const result = await invoke(makePlayerStats({ proficiency: row.proficiency }));
 
             expect(getRuntimeValue).toHaveBeenCalledWith('TestHero', 'cloudsJauntUses', 'campaign');
             expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'cloudsJauntUses', uses - 1, 'campaign');
+            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'cloudsJauntUses', row.remaining, 'campaign');
             expect(result).toEqual({
                 type: 'popup',
                 payload: {
@@ -136,15 +149,6 @@ describe("Cloud's Jaunt", () => {
             });
         });
 
-        it('defaults uses to the proficiency max when the uses key is unwritten', async () => {
-            // factory default getRuntimeValue → null: `?? usesMax` inline lane.
-            const result = await invoke(makePlayerStats({ proficiency: 3 }));
-
-            expect(setRuntimeValue).toHaveBeenCalledTimes(1);
-            expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'cloudsJauntUses', 2, 'campaign');
-            expect(result.type).toBe('popup');
-        });
-
         it('refuses at zero uses with the full Long-Rest message, logs clouds_jaunt_refused, zero writes', async () => {
             getRuntimeValue.mockReturnValue(0);
 
@@ -160,10 +164,11 @@ describe("Cloud's Jaunt", () => {
                 },
             });
             expect(setRuntimeValue).not.toHaveBeenCalled();
-            // W13=A part iv-d: the zero-uses refusal now routes through the shared
-            // ancestryNoUsesPopup helper like every other ancestor — byte-identical
-            // popup + exactly one logged refusal row (no_uses_remaining); game
-            // writes stay zero (the row is the only log, before any spend).
+            // W13=A part iv-d: the zero-uses refusal routes through the shared
+            // ancestryNoUsesPopup helper like every other ancestor — the popup
+            // is byte-identical and exactly one refusal row (no_uses_remaining)
+            // is logged; game writes stay zero (the row is the only log, before
+            // any spend). objectContaining: logFeatureRefusal adds a timestamp.
             expect(addEntry).toHaveBeenCalledTimes(1);
             expect(addEntry).toHaveBeenCalledWith('campaign', expect.objectContaining({
                 type: 'automation',

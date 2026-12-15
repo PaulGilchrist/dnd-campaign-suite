@@ -1,18 +1,16 @@
-// @maintained-by-ai 2026-10-15
-// Nature's Veil handler unit tests. Fully deterministic: every external
-// dependency (runtime store, expiration queue, log, combat summary) is mocked;
-// assertions are exact-key / full-args / full-string own-composition pins on
-// the handler's stable contract (resource accounting, invisible condition,
-// _activeInvisibility_ tracking key, expire-on-next-creature resolution).
-// Lanes owned elsewhere: _activeInvisibility_ CONSUMPTION by hostile-action
-// end-of-invisibility (invisibilityService.test.js), tracked-resource max
-// DEFINITION (trackedResourcesSubclass.test.js), sanctuary keys + land
-// resistance (naturesSanctuaryHandler.test.js — veil-scoped, no overlap),
-// expiration queue internals (expirations_expireStaleEffects.test.js).
-// Policy note (mirrors sanctuary lane): duration here is combat-scoped —
+// @maintained-by-ai 2026-12-15
+// Nature's Veil handler tests. Fully deterministic: the runtime store,
+// expiration queue, log service and combat summary are mocked; assertions pin
+// the handler's observable contract (resource accounting, Invisible condition,
+// _activeInvisibility_ latch, expire-on-next-creature resolution, popup copy,
+// campaign-log rows). Table-driven where several input shapes share one
+// behavior. Lanes owned elsewhere: _activeInvisibility_ CONSUMPTION by
+// hostile-action end-of-invisibility (invisibilityService.test.js), tracked-
+// resource max DEFINITION (trackedResourcesSubclass.test.js), sanctuary keys
+// (naturesSanctuaryHandler.test.js), expiration queue internals
+// (expirations_expireStaleEffects.test.js). Duration is combat-scoped:
 // addExpiration is called with rounds: undefined and expireOnCreatureName
-// resolved from initiative order, not a wall-clock or minutes×rounds timer.
-// Pinned as-is; no parseDurationRounds(1_minute→rounds:10) pattern present.
+// resolved from initiative order — no wall-clock/minutes×rounds timer.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './naturesVeilHandler.js';
 
@@ -81,235 +79,140 @@ beforeEach(() => {
 });
 
 describe('naturesVeilHandler', () => {
-    describe('guard: no uses remaining', () => {
-        it.each([0, -1])('returns popup and writes nothing when uses are %i', async (uses) => {
-            mockStore({ uses });
+    it.each([0, -1])('returns the exhaustion popup and writes nothing when uses are %i', async (uses) => {
+        mockStore({ uses });
 
-            const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+        const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
 
-            expect(result).toEqual({
-                type: 'popup',
-                payload: {
-                    type: 'automation_info',
-                    name: NAME,
-                    description: `${NAME} has been used and cannot be used again until a Long Rest.`,
-                    automation: makeAction().automation,
-                },
-            });
-            expect(setRuntimeValue).not.toHaveBeenCalled();
-            expect(addExpiration).not.toHaveBeenCalled();
-            // W13=A (unlogged-refusal fix 2026-12-15): the exhaustion refusal
-            // now leaves exactly one campaign-log row (popup unchanged).
-            expect(addEntry).toHaveBeenCalledTimes(1);
-            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
-                type: 'automation',
-                automationType: 'natures_veil_refused',
-                reason: 'no_uses_remaining',
-                characterName: 'RangerGirl',
-                abilityName: NAME,
-                description: `${NAME} refused: no uses remaining (recharges on a Long Rest). Nothing spent.`,
-            }));
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: NAME,
+                description: `${NAME} has been used and cannot be used again until a Long Rest.`,
+                automation: makeAction().automation,
+            },
+        });
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        expect(addExpiration).not.toHaveBeenCalled();
+        // Refusal lane (W13=A): exactly one campaign-log row, popup unchanged.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            type: 'automation',
+            automationType: 'natures_veil_refused',
+            reason: 'no_uses_remaining',
+            characterName: 'RangerGirl',
+            abilityName: NAME,
+            description: `${NAME} refused: no uses remaining (recharges on a Long Rest). Nothing spent.`,
+        }));
+    });
+
+    it('spends a use, applies the Invisible condition and latch, returns the popup, and logs the use', async () => {
+        const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+
+        // Resource decrement, Invisible condition, hostile-action latch.
+        expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'naturesVeilUses', 2, CAMPAIGN);
+        expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'activeConditions', ['invisible'], CAMPAIGN);
+        expect(setRuntimeValue).toHaveBeenCalledWith('campaign', '_activeInvisibility_RangerGirl', 'RangerGirl', CAMPAIGN);
+
+        // User-facing popup, fully composed.
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: NAME,
+                description: FULL_POPUP_DESC,
+                automation: makeAction().automation,
+            },
+        });
+
+        // Project law: every automation logs — exactly one row.
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+            type: 'ability_use',
+            characterName: 'RangerGirl',
+            abilityName: NAME,
+            description: `RangerGirl used ${NAME} — Bonus Action, gained Invisible condition until end of next turn. Uses remaining: 2.`,
         });
     });
 
-    describe('invisible condition', () => {
-        it('decrements uses and applies invisible condition', async () => {
-            await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+    it.each([
+        ['existing conditions are preserved', ['fatigued'], ['fatigued', 'invisible']],
+        ['null is coerced to an empty list', null, ['invisible']],
+        ['non-array is coerced to an empty list', 'invisible', ['invisible']],
+    ])('activeConditions: %s', async (_label, stored, expected) => {
+        mockStore({ conditions: stored });
 
-            expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'naturesVeilUses', 2, CAMPAIGN);
-            expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'activeConditions', ['invisible'], CAMPAIGN);
-        });
+        await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
 
-        it('adds invisible to existing conditions', async () => {
-            mockStore({ conditions: ['fatigued'] });
+        expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'activeConditions', expected, CAMPAIGN);
+    });
 
-            await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+    it.each(['invisible', 'Invisible'])('skips the condition write when %s is already active, but still spends the use', async (active) => {
+        mockStore({ conditions: [active] });
 
-            expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'activeConditions', ['fatigued', 'invisible'], CAMPAIGN);
-        });
+        await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
 
-        it('skips duplicate invisible condition', async () => {
-            mockStore({ conditions: ['invisible'] });
+        expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'naturesVeilUses', 2, CAMPAIGN);
+        const conditionCalls = vi.mocked(setRuntimeValue).mock.calls.filter(c => c[1] === 'activeConditions');
+        expect(conditionCalls).toHaveLength(0);
+    });
 
-            await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+    it.each([
+        ['a custom feature name', 'Veil of Shadows'],
+        ['the default name when the action has none', undefined],
+    ])('popup uses %s', async (_label, actionName) => {
+        const expected = actionName || NAME;
 
-            const conditionCalls = vi.mocked(setRuntimeValue).mock.calls.filter(
-                c => c[1] === 'activeConditions'
-            );
-            expect(conditionCalls.length).toBe(0);
-        });
+        const result = await handle(makeAction({ name: actionName }), makePlayerStats(), CAMPAIGN, null);
 
-        it('sets _activeInvisibility_ key for hostile action detection', async () => {
-            await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+        expect(result.payload.name).toBe(expected);
+        expect(result.payload.description).toContain(`<b>${expected}</b>`);
+    });
 
-            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', '_activeInvisibility_RangerGirl', 'RangerGirl', CAMPAIGN);
-        });
+    const creature = (name) => ({ name });
+    it.each([
+        ['no combat summary → null', null, null],
+        ['a creature follows the player → Goblin1', [creature('RangerGirl'), creature('Goblin1'), creature('Goblin2')], 'Goblin1'],
+        ['the player is last and wraps to first → Goblin1', [creature('Goblin1'), creature('RangerGirl')], 'Goblin1'],
+        ['the player is not in the summary → null', [creature('Goblin1'), creature('Goblin2')], null],
+    ])('expiration: %s', async (_label, creatures, expected) => {
+        getCombatSummary.mockReturnValue(creatures ? { creatures } : null);
 
-        it('sets expiration for invisible condition (1 round + next creature)', async () => {
-            await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+        await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
 
-            expect(addExpiration).toHaveBeenCalledWith({ attackerName: 'RangerGirl', targetName: 'RangerGirl', effects: [{ type: 'condition', condition: 'invisible' }], campaignName: CAMPAIGN, rounds: undefined, expireOnCreatureName: null });
+        expect(addExpiration).toHaveBeenCalledWith({
+            attackerName: 'RangerGirl',
+            targetName: 'RangerGirl',
+            effects: [{ type: 'condition', condition: 'invisible' }],
+            campaignName: CAMPAIGN,
+            rounds: undefined,
+            expireOnCreatureName: expected,
         });
     });
 
-    describe('popup result', () => {
-        it('returns automation_info popup with full composed name and description', async () => {
-            const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+    it.each([
+        ['tracked-resource max wins → decrements to 4', null, { _trackedResources: { naturesVeilUses: { current: 5 } } }, 4],
+        ['Wisdom bonus is the fallback max → decrements to 2', null, {}, 2],
+        ['no Wisdom ability floors the fallback at 1 use → decrements to 0', null, { abilities: [], _trackedResources: null }, 0],
+        ['string stored uses are coerced to a number → decrements to 2', '3', {}, 2],
+    ])('max uses: %s', async (_label, storedUses, statsOverrides, expected) => {
+        mockStore({ uses: storedUses });
 
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.name).toBe(NAME);
-            expect(result.payload.description).toBe(FULL_POPUP_DESC);
-        });
+        await handle(makeAction(), makePlayerStats(statsOverrides), CAMPAIGN, null);
 
-        it('respects custom feature name from action', async () => {
-            const result = await handle(
-                makeAction({ name: 'Veil of Shadows' }),
-                makePlayerStats(),
-                CAMPAIGN,
-                null
-            );
-
-            expect(result.payload.name).toBe('Veil of Shadows');
-            expect(result.payload.description).toContain('Veil of Shadows');
-        });
-
-        it('uses default feature name when action has no name', async () => {
-            const result = await handle(makeAction({ name: undefined }), makePlayerStats(), CAMPAIGN, null);
-
-            expect(result.payload.name).toBe(NAME);
-        });
+        expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'naturesVeilUses', expected, CAMPAIGN);
     });
 
-    describe('logging', () => {
-        it('logs ability use with full composed description', async () => {
-            await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
+    it.each([
+        ['a custom resourceKey is honored', { resourceKey: 'customVeilUses' }, 'customVeilUses'],
+        ['an absent resourceKey falls back to the default', {}, 'naturesVeilUses'],
+    ])('resource key: %s', async (_label, automationOverrides, expectedKey) => {
+        mockStore({ usesKey: expectedKey });
+        const action = { name: NAME, automation: { type: 'natures_veil', recharge: 'long_rest', ...automationOverrides } };
 
-            expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
-                type: 'ability_use',
-                characterName: 'RangerGirl',
-                abilityName: NAME,
-                description: 'RangerGirl used Nature\'s Veil — Bonus Action, gained Invisible condition until end of next turn. Uses remaining: 2.',
-            });
-        });
-    });
+        await handle(action, makePlayerStats(), CAMPAIGN, null);
 
-    describe('combat summary expiration', () => {
-        it('sets expireOnCreatureName when player is in combat summary', async () => {
-            getCombatSummary.mockReturnValue({
-                creatures: [
-                    { name: 'RangerGirl' },
-                    { name: 'Goblin1' },
-                    { name: 'Goblin2' },
-                ],
-            });
-
-            await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
-
-            expect(addExpiration).toHaveBeenCalledWith({ attackerName: 'RangerGirl', targetName: 'RangerGirl', effects: [{ type: 'condition', condition: 'invisible' }], campaignName: CAMPAIGN, rounds: undefined, expireOnCreatureName: 'Goblin1' });
-        });
-
-        it('wraps to start of list when player is last in combat summary', async () => {
-            getCombatSummary.mockReturnValue({
-                creatures: [
-                    { name: 'Goblin1' },
-                    { name: 'RangerGirl' },
-                ],
-            });
-
-            await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
-
-            expect(addExpiration).toHaveBeenCalledWith({ attackerName: 'RangerGirl', targetName: 'RangerGirl', effects: [{ type: 'condition', condition: 'invisible' }], campaignName: CAMPAIGN, rounds: undefined, expireOnCreatureName: 'Goblin1' });
-        });
-
-        it('sets expireOnCreatureName to null when player is not in combat summary', async () => {
-            getCombatSummary.mockReturnValue({
-                creatures: [
-                    { name: 'Goblin1' },
-                    { name: 'Goblin2' },
-                ],
-            });
-
-            await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
-
-            expect(addExpiration).toHaveBeenCalledWith({ attackerName: 'RangerGirl', targetName: 'RangerGirl', effects: [{ type: 'condition', condition: 'invisible' }], campaignName: CAMPAIGN, rounds: undefined, expireOnCreatureName: null });
-        });
-    });
-
-    describe('tracked resources', () => {
-        it('uses tracked resource max when no stored uses', async () => {
-            mockStore({ uses: null });
-
-            const playerStats = makePlayerStats({
-                _trackedResources: { naturesVeilUses: { current: 5 } },
-            });
-
-            await handle(makeAction(), playerStats, CAMPAIGN, null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'naturesVeilUses', 4, CAMPAIGN);
-        });
-
-        it('falls back to Wisdom bonus when no stored uses and no tracked resources', async () => {
-            mockStore({ uses: null });
-
-            await handle(makeAction(), makePlayerStats({ _trackedResources: null }), CAMPAIGN, null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'naturesVeilUses', 2, CAMPAIGN);
-        });
-
-        it('uses min 1 for Wisdom bonus fallback when Wisdom bonus is 0', async () => {
-            mockStore({ uses: null });
-
-            const playerStats = makePlayerStats({ abilities: [], _trackedResources: null });
-
-            await handle(makeAction(), playerStats, CAMPAIGN, null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'naturesVeilUses', 0, CAMPAIGN);
-        });
-
-        it('converts string stored uses to number', async () => {
-            mockStore({ uses: '3' });
-
-            const result = await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'naturesVeilUses', 2, CAMPAIGN);
-            expect(result.payload.description).toContain('Uses remaining: 2');
-        });
-    });
-
-    describe('resource key selection', () => {
-        it('uses custom resourceKey from automation config', async () => {
-            mockStore({ usesKey: 'customVeilUses' });
-
-            const action = makeAction({ automation: { resourceKey: 'customVeilUses' } });
-
-            await handle(action, makePlayerStats(), CAMPAIGN, null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'customVeilUses', 2, CAMPAIGN);
-        });
-
-        it('uses default resource key when no automation config', async () => {
-            await handle(makeAction({ automation: {} }), makePlayerStats(), CAMPAIGN, null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'naturesVeilUses', 2, CAMPAIGN);
-        });
-    });
-
-    describe('activeConditions coercion', () => {
-        it('handles null activeConditions from runtime store', async () => {
-            mockStore({ conditions: null });
-
-            await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'activeConditions', ['invisible'], CAMPAIGN);
-        });
-
-        it('handles non-array activeConditions from runtime store', async () => {
-            mockStore({ conditions: 'invisible' });
-
-            await handle(makeAction(), makePlayerStats(), CAMPAIGN, null);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', 'activeConditions', ['invisible'], CAMPAIGN);
-        });
+        expect(setRuntimeValue).toHaveBeenCalledWith('RangerGirl', expectedKey, 2, CAMPAIGN);
     });
 });

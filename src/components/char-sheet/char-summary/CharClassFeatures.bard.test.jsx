@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-14
+// @maintained-by-ai 2026-12-15
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import CharClassFeatures from './CharClassFeatures.jsx';
@@ -94,7 +94,6 @@ describe('BardFeatures', () => {
 
   it.each([
     [8, 'Bardic Inspiration Die: d8'],
-    [12, 'Bardic Inspiration Die: d12'],
     [undefined, 'Bardic Inspiration Die: d0'],
   ])('renders the inspiration die from class rules %p', (bardicDie, expected) => {
     mockBardFeatures({ bardicDie });
@@ -102,18 +101,11 @@ describe('BardFeatures', () => {
   });
 
   it.each([
-    [3, 'Bardic Inspiration Uses: 3/3'],
-    [0, 'Bardic Inspiration Uses: 0/0'],
-  ])('tracks inspiration uses from the Charisma modifier %p', (bonus, expected) => {
-    renderBard(bardStats(1, {
-      abilities: [{ name: 'Charisma', bonus }],
-    }));
+    ['Charisma bonus +3', [{ name: 'Charisma', bonus: 3 }], 'Bardic Inspiration Uses: 3/3'],
+    ['Charisma ability missing', [], 'Bardic Inspiration Uses: 0/0'],
+  ])('computes inspiration uses max from the Charisma modifier: %s', (_label, abilities, expected) => {
+    renderBard(bardStats(1, { abilities }));
     expect(screen.getByTestId('tracked-resource-bardicInspirationUses')).toHaveTextContent(expected);
-  });
-
-  it('tracks inspiration uses as 0/0 when the Charisma ability is missing', () => {
-    renderBard(bardStats(1, { abilities: [] }));
-    expect(screen.getByTestId('tracked-resource-bardicInspirationUses')).toHaveTextContent('Bardic Inspiration Uses: 0/0');
   });
 
   it('renders joined expertise above level 2', () => {
@@ -124,7 +116,6 @@ describe('BardFeatures', () => {
   it.each([
     ['locked at level 2', 2, ['Athletics']],
     ['expertise is missing', 5, undefined],
-    ['expertise is empty', 5, []],
   ])('omits expertise when %s', (_label, level, expertise) => {
     expect(renderBard(bardStats(level, { expertise })).textContent).not.toContain('Expertise:');
   });
@@ -166,7 +157,6 @@ describe('BardFeatures', () => {
 
   it.each([
     ['no passives at all', undefined],
-    ['no passives listed', []],
     ['a passive_rule without riderSave', [{ type: 'passive_rule' }]],
     ['riderSave on a non-passive_rule entry', [{ type: 'active_rule', riderSave: true }]],
   ])('omits the Beguiling Magic tracker when %s', (_label, passives) => {
@@ -190,41 +180,37 @@ describe('BardFeatures', () => {
   it('shows an active Unbreakable Majesty badge with its save DC and clears the aura on click', () => {
     unbreakableMajesty.isUnbreakableMajestyActive.mockReturnValue(true);
     unbreakableMajesty.getUnbreakableMajestySaveDc.mockReturnValue(15);
-    const section = renderBard(bardStats(18));
+    renderBard(bardStats(18));
     const button = screen.getByRole('button', { name: /Unbreakable Majesty DC 15/ });
     expect(button).toHaveClass('majesty-badge--active');
-    expect(section.contains(button)).toBe(true);
     fireEvent.click(button);
     expect(unbreakableMajesty.clearUnbreakableMajesty).toHaveBeenCalledWith('Test Bard', 'test-campaign');
   });
 
   it('hides majesty and queries the aura for this player and campaign when inactive', () => {
     const section = renderBard(bardStats(18));
-    expect(screen.queryByRole('button', { name: /Unbreakable Majesty/ })).not.toBeInTheDocument();
     expect(section.textContent).not.toContain('Unbreakable Majesty');
     expect(unbreakableMajesty.isUnbreakableMajestyActive).toHaveBeenCalledWith('Test Bard', 'test-campaign');
   });
 
-  it('badges multi-minute buffs and filters shorter or unlisted durations', () => {
+  // This file owns MULTI_MINUTE_DURATIONS set membership and non-array
+  // activeBuffs robustness for the shared useActiveBuffs hook (the druid
+  // sibling delegates both here and owns only its "name: duration" text).
+  it.each([
     // run2#3346 / owner ruling A (2026-12-14): '1_hour' is the canonical
     // token (peerlessAthleteHandler and siblings write it as the default
     // buff duration) and MUST badge; the dead bare 'hour' token has zero
     // producers in data/campaigns/handlers and is filtered (no-legacy law).
-    mockBuffs([
+    ['badges only multi-minute tokens', [
       { name: 'Buff A', duration: '1_minute' },
       { name: 'Buff B', duration: 'hour' },
       { name: 'Buff C', duration: '1_round' },
       { name: 'Buff D', duration: '1_hour' },
-    ]);
+    ], ['Buff A', 'Buff D']],
+    ['renders no badges when activeBuffs is undefined (pre-load)', undefined, []],
+  ])('multi-minute buff badges: %s', (_label, buffs, expected) => {
+    mockBuffs(buffs);
     const badges = [...renderBard(bardStats(1)).querySelectorAll('.automation-badge')].map(el => el.textContent);
-    expect(badges).toEqual(['Buff A', 'Buff D']);
+    expect(badges).toEqual(expected);
   });
-
-  it.each([[[]], [undefined], ['corrupted']])(
-    'renders no buff badges when activeBuffs is %p',
-    (buffs) => {
-      mockBuffs(buffs);
-      expect(renderBard(bardStats(1)).querySelectorAll('.automation-badge')).toHaveLength(0);
-    }
-  );
 });

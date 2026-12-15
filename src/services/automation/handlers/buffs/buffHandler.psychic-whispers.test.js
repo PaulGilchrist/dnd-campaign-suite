@@ -1,16 +1,17 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-15
 // CLA-276 Psychic Whispers (Soulknife lv3, 2024): multi-target telepathic
 // speech with psionic energy die cost + free first use after Long Rest.
 // Pins the psychic-whispers lane of buffHandler: multiTarget routing to the
 // psychicWhispersTarget picker (cap = proficiency, dieSize from psionic
 // expression), confirm-time cost ledger (free first use / die expenditure /
-// empty-pool refusal), stale-target relink, target slice, and the
-// psychicWhispersFreeUsed long-rest latch. Fully mocked + deterministic
-// (Math.random spied). Single-target telepathic siblings stay routed to the
-// telepathicSpeech modal — anti-regression pin kept here; the single-target
-// telepathicSpeech delegation/confirm contract lives in
-// buffHandler.modal-delegation.test.js; the generic tracked-uses lane
-// (Psychic Veil) lives in buffHandler.psychic-veil.test.js.
+// empty-pool refusal), stale-target relink, the target-cap grant slice, and
+// the psychicWhispersFreeUsed long-rest latch registration. Fully mocked;
+// Math.random spied only where a die roll is asserted.
+// Single-target telepathic siblings (no multiTarget) route to the
+// telepathicSpeech modal — that lane's pin lives in
+// buffHandler.modal-delegation.test.js (PICKER_LANES); the generic
+// tracked-uses lane (Psychic Veil) lives in buffHandler.psychic-veil.test.js;
+// the UI modal wiring lives in useCharActionsModalHandlers.test.js.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../../common/buffToggle.js', () => ({
@@ -130,21 +131,6 @@ describe('CLA-276 Psychic Whispers', () => {
       expect(result.payload.dieSize).toBe(10);
       expect(result.payload.creatureTargets.map(t => t.name)).toEqual(['Ally1', 'Ally2']);
     });
-
-    it('single-target telepathic siblings still use the telepathicSpeech modal', async () => {
-      stageRuntime({ activeBuffs: [] });
-      const sibling = {
-        name: 'Telepathic Speech',
-        automation: { type: 'temp_buff', effect: 'telepathic_speech', duration: 'sorcerer_level_minutes', action: 'bonus_action', casting_time: '1 bonus action' },
-      };
-
-      const result = await handle(sibling, makePlayerStats(), campaignName, null);
-
-      // Anti-regression (CLA-276): the picker branch is gated on auto.multiTarget —
-      // siblings without it must never be routed to psychicWhispersTarget.
-      expect(result.type).toBe('modal');
-      expect(result.modalName).toBe('telepathicSpeech');
-    });
   });
 
   describe('confirmPsychicWhispers', () => {
@@ -184,7 +170,7 @@ describe('CLA-276 Psychic Whispers', () => {
 
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('AasimarTest', 'psionicEnergy', 6, campaignName);
 
-      // Stale target link dropped, new link granted, caster buff refreshed
+      // Stale target dropped, new target linked.
       expect(buffToggle.toggleBuff).toHaveBeenCalledWith('Ally1', 'Psychic Whispers', expect.any(Object), campaignName);
       expect(buffToggle.toggleBuff).toHaveBeenCalledWith('Ally2', 'Psychic Whispers', expect.any(Object), campaignName);
 
@@ -223,14 +209,17 @@ describe('CLA-276 Psychic Whispers', () => {
       });
     });
 
-    it('caps selected targets at proficiency bonus', async () => {
-      vi.spyOn(Math, 'random').mockReturnValue(0); // d10 → 1
+    it('caps selected targets at proficiency bonus: excess targets get no buff, stored link holds only the cap', async () => {
       stageRuntime({ activeBuffs: [], psychicWhispersFreeUsed: null, psychicWhispersTargets: [], psionicEnergy: null });
       const many = ['Ally1', 'Ally2', 'Extra1', 'Extra2', 'Extra3', 'Extra4', 'Extra5'];
 
       await confirmPsychicWhispers(makeWhispersAction(), makePlayerStats(), campaignName, many);
 
       expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('AasimarTest', 'psychicWhispersTargets', many.slice(0, 6), campaignName);
+      // The cap gates WHO is granted, not just the stored link: the 6th
+      // target is linked, the 7th never sees toggleBuff.
+      expect(buffToggle.toggleBuff).toHaveBeenCalledWith('Extra4', 'Psychic Whispers', expect.objectContaining({ effect: 'telepathic_speech' }), campaignName);
+      expect(buffToggle.toggleBuff).not.toHaveBeenCalledWith('Extra5', 'Psychic Whispers', expect.anything(), campaignName);
     });
   });
 

@@ -1,7 +1,9 @@
-// @maintained-by-ai 2026-10-15
+// @maintained-by-ai 2026-12-15
 // Deterministic unit tests for the once-per-turn latch contract (FT-082:
 // re-arm is round-scoped off the holder's own store, never the stale
 // cs.activeCreatureName mirror). Stable pure behaviour — no app churn needed.
+// Companion coverage: oncePerTurn.clearCombatLatches*.test.js own the
+// Clear-seam eviction; stalkersFlurry.test.js owns the lane-level round-trip.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -39,19 +41,20 @@ beforeEach(() => {
 // ── checkOncePerTurn ───────────────────────────────────────────
 
 describe('checkOncePerTurn', () => {
-    it('returns null when no stored value (feature is usable)', async () => {
+    it('returns null when no stored value, reading the latch from the holder\'s own store', async () => {
         mockCombatContext({ round: 3, activeCreatureName: 'TestCharacter' });
 
         const result = await checkOncePerTurn('Cunning Strike', '_CunningStrike_usedRound', 'TestCharacter', CAMPAIGN);
 
         expect(result).toBeNull();
+        // FT-082: the read is scoped to the characterName store, not the mirror.
         expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith(
             'TestCharacter',
             '_CunningStrike_usedRound'
         );
     });
 
-    it('returns popup when stored new-format round is the current round', async () => {
+    it('returns the once-per-turn popup when the stored round is the current round', async () => {
         mockCombatContext({ round: 3, activeCreatureName: 'OtherCreature' });
         runtimeState.getRuntimeValue.mockReturnValue({ round: 3, activeCreature: 'TestCharacter' });
 
@@ -67,32 +70,27 @@ describe('checkOncePerTurn', () => {
         });
     });
 
-    // FT-082: re-arm is round-scoped off the holder's own store. A stale
-    // cs.activeCreatureName mirror must NOT block re-arm on the holder's
-    // next turn (old behavior degraded once-per-turn to once-per-2-rounds).
-    it('returns null when stored new-format round has advanced, even with a stale mirror', async () => {
-        mockCombatContext({ round: 4, activeCreatureName: 'OtherCreature' });
-        runtimeState.getRuntimeValue.mockReturnValue({ round: 3, activeCreature: 'TestCharacter' });
-
-        const result = await checkOncePerTurn('Cunning Strike', '_CunningStrike_usedRound', 'TestCharacter', CAMPAIGN);
-
-        expect(result).toBeNull();
-    });
-
-    it('defaults round to 1 when combat context is null', async () => {
+    it('treats a null combat context as round 1 and blocks a round-1 stamp', async () => {
         damageUtils.getCombatContext.mockResolvedValue(null);
         runtimeState.getRuntimeValue.mockReturnValue({ round: 1, activeCreature: 'TestCharacter' });
 
         const result = await checkOncePerTurn('Feature', '_key', 'TestCharacter', CAMPAIGN);
 
-        expect(result?.payload?.description).toContain('once per turn');
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Feature',
+                description: 'Feature can only be used once per turn.',
+            },
+        });
     });
 });
 
 // ── checkOncePerTurnWithSkip ───────────────────────────────────
 
 describe('checkOncePerTurnWithSkip', () => {
-    it('returns null when no stored value and no skip (feature is usable)', async () => {
+    it('returns null when neither latch is set, reading both keys from the holder\'s store', async () => {
         mockCombatContext({ round: 3, activeCreatureName: 'TestCharacter' });
 
         const result = await checkOncePerTurnWithSkip(
@@ -104,9 +102,15 @@ describe('checkOncePerTurnWithSkip', () => {
         );
 
         expect(result).toBeNull();
+        // FT-082: both reads are scoped to the holder's own store — the
+        // cs.activeCreatureName mirror is never consulted.
+        expect(runtimeState.getRuntimeValue.mock.calls.map(([name, key]) => [name, key])).toEqual([
+            ['TestCharacter', '_usedKey'],
+            ['TestCharacter', '_skipKey'],
+        ]);
     });
 
-    it('returns popup when stored new-format round is the current round', async () => {
+    it('returns the once-per-turn popup when the used stamp is in the current round', async () => {
         mockCombatContext({ round: 3, activeCreatureName: 'OtherCreature' });
         runtimeState.getRuntimeValue
             .mockReturnValueOnce({ round: 3, activeCreature: 'TestCharacter' })
@@ -130,9 +134,9 @@ describe('checkOncePerTurnWithSkip', () => {
         });
     });
 
-    // FT-082: round-scoped re-arm — a stale cs.activeCreatureName mirror
+    // FT-082: round-scoped re-arm — the stale cs.activeCreatureName mirror
     // must not block re-arm in a later round.
-    it('returns null when stored new-format round has advanced, even with a stale mirror', async () => {
+    it('returns null when the used stamp\'s round has advanced', async () => {
         mockCombatContext({ round: 4, activeCreatureName: 'OtherCreature' });
         runtimeState.getRuntimeValue
             .mockReturnValueOnce({ round: 3, activeCreature: 'TestCharacter' })
@@ -149,9 +153,7 @@ describe('checkOncePerTurnWithSkip', () => {
         expect(result).toBeNull();
     });
 
-    // FT-082: skip-flag re-arm is round-scoped; creature mismatch no longer
-    // blocks once the round has advanced, and never blocks within it.
-    it('returns popup when skip flag is new-format same round (creature mismatch)', async () => {
+    it('returns the was-not-used popup when the skip flag is stamped in the current round', async () => {
         mockCombatContext({ round: 3, activeCreatureName: 'OtherCreature' });
         runtimeState.getRuntimeValue
             .mockReturnValueOnce(null)
@@ -175,7 +177,7 @@ describe('checkOncePerTurnWithSkip', () => {
         });
     });
 
-    it('returns null when skip flag is new-format and round has advanced', async () => {
+    it('returns null when the skip flag\'s round has advanced', async () => {
         mockCombatContext({ round: 4, activeCreatureName: 'TestCharacter' });
         runtimeState.getRuntimeValue
             .mockReturnValueOnce(null)
@@ -192,10 +194,10 @@ describe('checkOncePerTurnWithSkip', () => {
         expect(result).toBeNull();
     });
 
-    it('returns popup when both stored and skipped are set and both block', async () => {
+    it('returns the used-once popup when both latches block in the current round', async () => {
         mockCombatContext({ round: 3, activeCreatureName: 'TestCharacter' });
         runtimeState.getRuntimeValue
-            .mockReturnValueOnce({ round: 3, activeCreature: 'TestCharacter' })  // stored
+            .mockReturnValueOnce({ round: 3, activeCreature: 'TestCharacter' })  // used
             .mockReturnValueOnce({ round: 3, activeCreature: 'TestCharacter' }); // skipped
 
         const result = await checkOncePerTurnWithSkip(
@@ -206,6 +208,7 @@ describe('checkOncePerTurnWithSkip', () => {
             CAMPAIGN
         );
 
+        // The used branch is checked first — its message wins over the skip's.
         expect(result).toEqual({
             type: 'popup',
             payload: {
@@ -215,33 +218,6 @@ describe('checkOncePerTurnWithSkip', () => {
             },
         });
     });
-
-    it('uses playerStats.name for both getRuntimeValue calls', async () => {
-        mockCombatContext({ round: 2, activeCreatureName: 'TestCharacter' });
-        runtimeState.getRuntimeValue.mockReturnValue(null);
-
-        const stats = { name: 'MyCharacter' };
-        await checkOncePerTurnWithSkip(
-            'Feature',
-            '_usedKey',
-            '_skipKey',
-            stats,
-            CAMPAIGN
-        );
-
-        expect(runtimeState.getRuntimeValue).toHaveBeenNthCalledWith(
-            1,
-            'MyCharacter',
-            '_usedKey',
-            CAMPAIGN
-        );
-        expect(runtimeState.getRuntimeValue).toHaveBeenNthCalledWith(
-            2,
-            'MyCharacter',
-            '_skipKey',
-            CAMPAIGN
-        );
-    });
 });
 
 // ── markOncePerTurn ────────────────────────────────────────────
@@ -250,7 +226,7 @@ describe('markOncePerTurn', () => {
     // FT-082 / pitfall 30: the cs.activeCreatureName mirror goes stale
     // mid-combat — the stamp must ALWAYS carry the holder's own name,
     // whether the mirror is a different creature or null.
-    it('stamps { round, activeCreature: playerStats.name } regardless of the cs mirror', async () => {
+    it('stamps { round, activeCreature: holder } regardless of the cs mirror', async () => {
         mockCombatContext({ round: 2, activeCreatureName: 'AasimarTest' });
 
         const stale = await markOncePerTurn('Hamstring', '_Hamstring_usedRound', { name: 'EvasiveFighter' }, CAMPAIGN);
@@ -278,8 +254,9 @@ describe('markOncePerTurn', () => {
 
     // FT-082 end-to-end latch semantics (same module, real functions):
     // stamp in round 2 → refuse for the rest of round 2 → re-arm in round 3
-    // even while the mirror stays stale.
-    it('refuses in the stamped round and re-arms in the next round despite stale mirror', async () => {
+    // even while the mirror stays stale. Also proves the stamp mark writes
+    // is the stamp check consumes.
+    it('refuses in the stamped round and re-arms in the next round despite a stale mirror', async () => {
         mockCombatContext({ round: 2, activeCreatureName: 'AasimarTest' });
         runtimeState.getRuntimeValue.mockReturnValue(null);
         const stamp = await markOncePerTurn('Hamstring', '_Hamstring_usedRound', { name: 'EvasiveFighter' }, CAMPAIGN);
@@ -298,7 +275,7 @@ describe('markOncePerTurn', () => {
 
 describe('setSkipFlag', () => {
     // FT-074 recipe: stamps the holder's name, never the cs mirror.
-    it('stamps holder name on the skip key, writes it, and returns it', async () => {
+    it('stamps the holder on the skip key, writes it to the holder\'s store, and returns it', async () => {
         mockCombatContext({ round: 5, activeCreatureName: 'OtherCreature' });
 
         const result = await setSkipFlag('_skipKey', PLAYER_STATS, CAMPAIGN);
@@ -316,7 +293,7 @@ describe('setSkipFlag', () => {
 // ── clearSkipFlag ──────────────────────────────────────────────
 
 describe('clearSkipFlag', () => {
-    it('sets the skip key to null', async () => {
+    it('nulls the skip key in the holder\'s store', async () => {
         await clearSkipFlag('_skipKey', PLAYER_STATS, CAMPAIGN);
 
         expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(

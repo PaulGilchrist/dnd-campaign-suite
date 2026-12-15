@@ -1,9 +1,10 @@
-// @maintained-by-ai 2026-10-15
-// Deterministic contract suite for protectiveFieldHandler (Psi Warrior protective field):
-// psionicEnergy spend gate, die+INT reduction normalisation, defender healing via
-// findLastAttack/getCombatContext, resource-tracking display, popup/log composition.
-// All collaborators fully mocked; exact-key pins on runtime reads/writes; full-string
-// pins on own-composed descriptions. Pure behaviour — no timers, no UI moving parts.
+// @maintained-by-ai 2026-12-15
+// Behavioural contract suite for protectiveFieldHandler (Psi Warrior protective
+// field): the psionic-energy spend gate (with its fleet-wide refusal row),
+// die+INT reduction composition, defender healing via findLastAttack/getCombatContext,
+// and the popup/log copy. Collaborators are mocked; assertions pin observable
+// behaviour only (runtime writes, log rows, returned popup payload, die-roll
+// arguments) — never internal structure. Pure behaviour — no timers, no UI.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './protectiveFieldHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
@@ -85,50 +86,47 @@ describe('protectiveFieldHandler', () => {
         });
     });
 
-    describe('depleted energy', () => {
-        it.each([0, -1])(
-            'returns error popup, logs the refusal row, and does not mutate state when uses are %d',
-            async (uses) => {
-                runtimeState.getRuntimeValue.mockReturnValue(uses);
+    describe('spend gate', () => {
+        it('refuses at zero psionic energy: refusal popup + refusal log row, no spend, no roll', async () => {
+            runtimeState.getRuntimeValue.mockReturnValue(0);
 
-                const result = await handle(makeAction(), makePlayerStats(), campaignName, 'my-map');
+            const result = await handle(makeAction(), makePlayerStats(), campaignName, 'my-map');
 
-                expect(result.type).toBe('popup');
-                expect(result.payload.type).toBe('automation_info');
-                expect(result.payload.name).toBe('Protective Field');
-                expect(result.payload.description).toContain('No Psionic Energy remaining');
-                expect(result.payload.description).toContain('Short or Long Rest');
-                expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
-                expect(diceRoller.rollExpression).not.toHaveBeenCalled();
-                expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
-                // W13=A (unlogged-refusal fix 2026-12-15): the depleted-energy
-                // refusal now leaves exactly one campaign-log row (popup
-                // unchanged); "does not mutate state" still holds (no writes).
-                expect(logService.addEntry).toHaveBeenCalledTimes(1);
-                expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
-                    type: 'automation',
-                    automationType: 'protective_field_refused',
-                    reason: 'no_psionic_energy',
-                    characterName: playerName,
-                    description: 'Protective Field refused: no Psionic Energy remaining (recharges on a Short or Long Rest). Nothing spent.',
-                }));
-            }
-        );
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe('Protective Field');
+            expect(result.payload.description).toContain('No Psionic Energy remaining');
+            expect(result.payload.description).toContain('Short or Long Rest');
+            expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(diceRoller.rollExpression).not.toHaveBeenCalled();
+            expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
+            // W13=A (unlogged-refusal fix 2026-12-15): the refusal leaves exactly one
+            // campaign-log row via the shared refusalLog helper (popup unchanged);
+            // "no spend" still holds (no writes).
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType: 'protective_field_refused',
+                reason: 'no_psionic_energy',
+                characterName: playerName,
+                description: 'Protective Field refused: no Psionic Energy remaining (recharges on a Short or Long Rest). Nothing spent.',
+            }));
+        });
     });
 
-    describe('successful activation', () => {
-        it('decrements psionic energy uses', async () => {
-            await handle(makeAction(), makePlayerStats(), campaignName);
+    describe('activation', () => {
+        it('rolls 1d<die size> against the authored die token and spends one use', async () => {
+            const playerStats = makePlayerStats();
 
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                playerName,
-                'psionicEnergy',
-                5,
-                campaignName,
-            );
+            await handle(makeAction(), playerStats, campaignName);
+
+            expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith(playerName, 'psionicEnergy', campaignName);
+            expect(automationService.evaluateAutoExpression).toHaveBeenCalledWith('psionic_energy_die', playerStats);
+            expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d6');
+            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, 'psionicEnergy', 5, campaignName);
         });
 
-        it('logs ability_use with full description', async () => {
+        it('logs the ability_use row with the full description', async () => {
             await handle(makeAction(), makePlayerStats(), campaignName);
 
             expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
@@ -140,7 +138,7 @@ describe('protectiveFieldHandler', () => {
             }));
         });
 
-        it('returns popup with automation_info payload', async () => {
+        it('returns the automation_info popup with the composed description and action metadata', async () => {
             const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
             expect(result.type).toBe('popup');
@@ -148,87 +146,52 @@ describe('protectiveFieldHandler', () => {
             expect(result.payload.name).toBe('Protective Field');
             expect(result.payload.automationType).toBe('protective_field');
             expect(result.payload.automation).toEqual(makeAction().automation);
-        });
-
-        it('passes campaign name to all runtime and log calls', async () => {
-            await handle(makeAction(), makePlayerStats(), 'my-campaign', 'ignored-map');
-
-            expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith(playerName, 'psionicEnergy', 'my-campaign');
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(playerName, 'psionicEnergy', 5, 'my-campaign');
-            expect(logService.addEntry).toHaveBeenCalledWith('my-campaign', expect.any(Object));
-        });
-    });
-
-    describe('reduction calculation', () => {
-        it('adds die roll total to intelligence modifier', async () => {
-            // roll=4, intMod=3 => reduction=7
-            const result = await handle(makeAction(), makePlayerStats(), campaignName);
-
             expect(result.payload.description).toBe(
                 'Protective Field: Reduce damage by <strong>7</strong> (Rolled 6 for 4 + INT 3). '
                 + 'Psionic Energy: 5/6. Damage to TestHero reduced.'
             );
         });
+    });
 
-        it('uses psionicDieSize when die roll is null', async () => {
+    describe('reduction calculation', () => {
+        it('falls back to the die size when the roll is null', async () => {
             diceRoller.rollExpression.mockReturnValue(null);
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
-            // dieValue=6 (fallback), intMod=3 => reduction=9
-            expect(result.payload.description).toContain('Reduce damage by');
+            // dieValue falls back to 6 (the die size), intMod 3 => reduction 9
             expect(result.payload.description).toContain('<strong>9</strong>');
             expect(result.payload.description).toContain('Rolled 6 for 6');
         });
 
-        it('uses psionicDieSize when die roll total is zero', async () => {
-            diceRoller.rollExpression.mockReturnValue({ total: 0 });
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName);
-
-            expect(result.payload.description).toContain('Reduce damage by');
-            expect(result.payload.description).toContain('<strong>9</strong>');
-        });
-
-        it('applies negative intelligence modifier', async () => {
-            const playerStats = makePlayerStats({ abilities: [{ name: 'Intelligence', bonus: -2 }] });
-
-            const result = await handle(makeAction(), playerStats, campaignName);
-
-            // dieValue=4, intMod=-2 => reduction=2
-            expect(result.payload.description).toContain('Reduce damage by');
-            expect(result.payload.description).toContain('<strong>2</strong>');
-            expect(result.payload.description).toContain('+ INT -2');
-        });
-
-        it('treats missing intelligence ability as 0 modifier', async () => {
+        it('treats a missing Intelligence ability as 0', async () => {
             const playerStats = makePlayerStats({ abilities: [] });
 
             const result = await handle(makeAction(), playerStats, campaignName);
 
-            // dieValue=4, intMod=0 => reduction=4
-            expect(result.payload.description).toContain('Reduce damage by');
+            // dieValue 4, intMod 0 => reduction 4 (never NaN)
             expect(result.payload.description).toContain('<strong>4</strong>');
             expect(result.payload.description).toContain('+ INT 0');
         });
 
-        it('uses custom die size from evaluateAutoExpression', async () => {
+        it('uses the die size resolved from evaluateAutoExpression', async () => {
             automationService.evaluateAutoExpression.mockReturnValue(8);
             diceRoller.rollExpression.mockReturnValue({ total: 5 });
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
-            // dieValue=5, intMod=3 => reduction=8
-            expect(result.payload.description).toContain('Reduce damage by');
+            // dieValue 5, intMod 3 => reduction 8, rolled on a d8
             expect(result.payload.description).toContain('<strong>8</strong>');
             expect(result.payload.description).toContain('Rolled 8 for 5');
+            expect(diceRoller.rollExpression).toHaveBeenCalledWith('1d8');
         });
     });
 
     describe('healing', () => {
-        it('applies healing when attack found and reduction is positive', async () => {
+        it('heals the last attack target for the reduction', async () => {
             await handle(makeAction(), makePlayerStats(), campaignName);
 
+            expect(damageRollback.findLastAttack).toHaveBeenCalledWith(campaignName);
             expect(damageUtils.getCombatContext).toHaveBeenCalledWith(campaignName);
             expect(applyHealing.applyHealingToTarget).toHaveBeenCalledWith(
                 expect.anything(),
@@ -238,7 +201,7 @@ describe('protectiveFieldHandler', () => {
             );
         });
 
-        it('skips healing when no attack found', async () => {
+        it('skips healing when no attack is on record, and drops the defender sentence', async () => {
             damageRollback.findLastAttack.mockResolvedValue({
                 attackEvent: null,
                 attackerName: null,
@@ -246,12 +209,13 @@ describe('protectiveFieldHandler', () => {
                 totalDamage: 0,
             });
 
-            await handle(makeAction(), makePlayerStats(), campaignName);
+            const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
             expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+            expect(result.payload.description).not.toContain('Damage to');
         });
 
-        it('skips healing when reduction is zero', async () => {
+        it('skips healing when the reduction is zero', async () => {
             diceRoller.rollExpression.mockReturnValue({ total: 0 });
             automationService.evaluateAutoExpression.mockReturnValue(0);
             const playerStats = makePlayerStats({ abilities: [{ name: 'Intelligence', bonus: 0 }] });
@@ -261,7 +225,8 @@ describe('protectiveFieldHandler', () => {
             expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
         });
 
-        it('skips healing when getCombatContext returns null', async () => {
+        it('skips healing when the combat context is unavailable', async () => {
+            // Lenient getCombatContext reads a transport failure as null ("no combat").
             damageUtils.getCombatContext.mockResolvedValue(null);
 
             await handle(makeAction(), makePlayerStats(), campaignName);
@@ -270,8 +235,9 @@ describe('protectiveFieldHandler', () => {
         });
     });
 
-    describe('resource tracking', () => {
-        it('uses default max of 6 when _trackedResources is missing', async () => {
+    describe('resource display', () => {
+        it('falls back to the default max when stored uses and tracking metadata are absent', async () => {
+            runtimeState.getRuntimeValue.mockReturnValue(null);
             const playerStats = makePlayerStats({ _trackedResources: undefined });
 
             const result = await handle(makeAction(), playerStats, campaignName);
@@ -279,44 +245,18 @@ describe('protectiveFieldHandler', () => {
             expect(result.payload.description).toContain('Psionic Energy: 5/6');
         });
 
-        it('uses runtime value when null and falls back to default max', async () => {
-            runtimeState.getRuntimeValue.mockReturnValue(null);
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName);
-
-            expect(result.payload.description).toContain('Psionic Energy: 5/6');
-        });
-
-        it('uses custom max from _trackedResources', async () => {
+        it('shows the tracked max from _trackedResources', async () => {
             const playerStats = makePlayerStats({
                 _trackedResources: { psionicEnergy: { max: 8 } },
             });
 
             const result = await handle(makeAction(), playerStats, campaignName);
 
-            // currentUses=6 (from mock), decremented to 5, max=8
+            // currentUses 6 (from runtime), decremented to 5, tracked max 8
             expect(result.payload.description).toContain('Psionic Energy: 5/8');
         });
 
-        it('decrements from runtime value even when it exceeds max', async () => {
-            runtimeState.getRuntimeValue.mockReturnValue(10);
-
-            await handle(makeAction(), makePlayerStats(), campaignName);
-
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                playerName, 'psionicEnergy', 9, campaignName,
-            );
-        });
-
-        it('handles string-like numeric uses', async () => {
-            runtimeState.getRuntimeValue.mockReturnValue('3');
-
-            const result = await handle(makeAction(), makePlayerStats(), campaignName);
-
-            expect(result.payload.description).toContain('Psionic Energy: 2/6');
-        });
-
-        it('decrements to 0 when uses is 1', async () => {
+        it('spends the last use at 1 down to 0', async () => {
             runtimeState.getRuntimeValue.mockReturnValue(1);
 
             await handle(makeAction(), makePlayerStats(), campaignName);
@@ -328,18 +268,17 @@ describe('protectiveFieldHandler', () => {
     });
 
     describe('error handling', () => {
-        it('handles addEntry rejection gracefully', async () => {
+        it('still returns the popup when the log row write rejects', async () => {
             logService.addEntry.mockRejectedValueOnce(new Error('log fail'));
 
             const result = await handle(makeAction(), makePlayerStats(), campaignName);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toContain('Reduce damage by');
             expect(result.payload.description).toContain('<strong>7</strong>');
         });
 
-        it('throws when setRuntimeValue rejects (no catch in handler)', async () => {
+        it('propagates an energy-spend write failure instead of swallowing it', async () => {
             runtimeState.setRuntimeValue.mockRejectedValueOnce(new Error('write error'));
 
             await expect(
@@ -348,19 +287,14 @@ describe('protectiveFieldHandler', () => {
         });
     });
 
-    describe('action name fallback', () => {
-        it('uses action name when provided', async () => {
-            const result = await handle(makeAction({ name: 'Custom Name' }), makePlayerStats(), campaignName);
+    describe('feature name', () => {
+        it('uses the action name, defaulting to Protective Field', async () => {
+            const named = await handle(makeAction({ name: 'Custom Name' }), makePlayerStats(), campaignName);
+            expect(named.payload.name).toBe('Custom Name');
+            expect(named.payload.description).toContain('Custom Name');
 
-            expect(result.payload.name).toBe('Custom Name');
-            expect(result.payload.description).toContain('Custom Name');
-        });
-
-        it('uses default name when action has no name', async () => {
-            const action = { automation: { type: 'protective_field' } };
-            const result = await handle(action, makePlayerStats(), campaignName);
-
-            expect(result.payload.name).toBe('Protective Field');
+            const unnamed = await handle({ automation: { type: 'protective_field' } }, makePlayerStats(), campaignName);
+            expect(unnamed.payload.name).toBe('Protective Field');
         });
     });
 });

@@ -1,23 +1,23 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15 — deterministic defect lock; every external
-// module is mocked and only the pure findLastAttack parser + attackerRollGate
-// run unmocked, so no churn is needed unless the CLA-141 contract itself moves.
+// @maintained-by-ai 2026-12-15
+// Regression test for CLA-141: Fire's Burn – Goliath (real findLastAttack parser).
 //
-// Regression test for CLA-141: Fire's Burn – Goliath.
-//
-// The original verification stalled because the character's attack did not
-// populate `campaign.lastAttack` with a valid `targetName` + `rollType:'attack'`,
-// so the Fire's Burn handler rejected it ("requires a target"). These tests lock
-// in the full pipeline contract observed end-to-end in the running app:
-//   info-builder -> router categorization -> registry handler,
-// using the REAL findLastAttack parser (not mocked) against the exact
-// lastAttack record shapes that `processAttackAfterResult` writes.
+// The handler must fire ONLY when campaign.lastAttack is the record shape
+// `processAttackAfterResult` writes for a hit that dealt damage — the original
+// defect was a stale skill-roll record satisfying the trigger ("requires a
+// target" refusal). These tests run the REAL parser + attackerRollGate (every
+// external module mocked) against those exact record shapes: the positive path
+// and the hit/damage gate refusals (miss, no-damage) plus the original
+// skill-roll blocker.
 //
 // Seam vs. giantAncestry-firesBurn.test.js (main lane): the main lane MOCKS
-// findLastAttack, so it cannot catch parser/record-shape drift — this file is
-// the defect lock keeping the real parser + hit/damage gate (miss, no-damage,
-// stale skill-roll, missing-target refusals, zero-spend). The main lane also
-// pins the firesBurnUses key end-to-end via its exact-key setRuntimeValue
-// spend assertions, so no standalone getRuntimeUsesKey pin lives here.
+// findLastAttack and owns the steady-state spend pins, the zero-uses gate, and
+// the four trigger-gate refusals via dispatch (no_recent_attack /
+// not_your_attack / not_an_attack / no_armed_target — mocked shapes); it
+// explicitly defers the logged miss / no-damage refusals and every
+// record-shape pin to this file. The fire_burn info-builder envelope and
+// routeAutomation routing are pinned by
+// automationInfoBuilder/elemental-handlers.test.js and
+// automationCollector.types.test.js — not re-routed here.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
@@ -46,13 +46,11 @@ vi.mock('../../../rules/combat/applyHealing.js', () => ({
     applyHealingToTarget: vi.fn(() => ({ actualHeal: 0, oldHp: 60, newHp: 60 })),
 }));
 
-import { handleFiresBurn, handleFiresBurnDirect } from './giantAncestryHandler.js';
+import { handleFiresBurnDirect } from './giantAncestryHandler.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
 import { rollExpression } from '../../../dice/diceRoller.js';
 import { applyDamageToTarget } from '../../../rules/combat/applyDamage.js';
-import { elementalHandlers } from '../../../combat/automation/automationInfoBuilder/elemental-handlers.js';
-import { routeAutomation } from '../../../combat/automation/automationRouter.js';
 
 const PLAYER = 'GoliathFireGiant';
 const TARGET = 'Ogre 1';
@@ -90,21 +88,6 @@ beforeEach(() => {
 });
 
 describe('CLA-141 Fire Burn regression (real findLastAttack parser)', () => {
-    it('routes fire_burn (1 action) into the actions list, not passives/reactions', () => {
-        const feature = {
-            name: "Fire's Burn",
-            automation: { type: 'fire_burn', damage: '1d10', damageType: 'Fire', trigger: 'hit', uses: 'proficiency_bonus', recharge: 'long_rest', casting_time: '1 action' },
-        };
-        const info = elementalHandlers.fire_burn(feature, makePlayerStats());
-        expect(info).toMatchObject({ type: 'fire_burn', damage: '1d10', damageType: 'Fire', casting_time: '1 action' });
-
-        const result = { actions: [], bonusActions: [], reactions: [], passives: [], specialActions: [] };
-        routeAutomation(info, feature.automation, result);
-        expect(result.actions).toHaveLength(1);
-        expect(result.passives).toHaveLength(0);
-        expect(result.reactions).toHaveLength(0);
-    });
-
     it('applies 1d10 Fire damage, consumes a use, and logs after a real hit', async () => {
         seedRuntime({
             uses: 3,
@@ -131,6 +114,7 @@ describe('CLA-141 Fire Burn regression (real findLastAttack parser)', () => {
         expect(result.payload.targetName).toBe(TARGET);
         expect(applyDamageToTarget).toHaveBeenCalledWith(null, TARGET, 5, ['Fire'], { campaignName: 'test-campaign', characters: [], ignoreResistance: false, attackerName: PLAYER });
         expect(setRuntimeValue).toHaveBeenCalledWith(PLAYER, 'firesBurnUses', 2, 'test-campaign');
+        expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
             type: 'roll',
             rollType: 'damage',
@@ -141,134 +125,49 @@ describe('CLA-141 Fire Burn regression (real findLastAttack parser)', () => {
         }));
     });
 
-    it('rejects a stale skill-roll lastAttack without consuming a use (original blocker)', async () => {
-        seedRuntime({
-            uses: 3,
-            lastAttack: {
-                attackerName: PLAYER,
-                targetName: null,
-                checkName: 'Sleight of Hand',
-                rollType: 'skill',
-                total: 0,
-            },
-        });
+    // Gate refusals through the REAL parser. The hit/damage gates are owned by
+    // this lane (the main lane mocks findLastAttack and defers them here), plus
+    // the original CLA-141 blocker shape (stale skill-roll record). One
+    // assertion-identical table — only the record, reason token, and popup copy
+    // differ per row. attackerRollGate composes the logged row as
+    // "<name> refused — <token>: <text>" (giantAncestryUtils attackerHitRefusal).
+    it.each([
+        [
+            'a stale skill-roll record (the original blocker)',
+            { attackerName: PLAYER, targetName: null, checkName: 'Sleight of Hand', rollType: 'skill', total: 0 },
+            'not_an_attack',
+            "Fire's Burn can only be used after an attack roll.",
+        ],
+        [
+            'a MISS attack',
+            { attackerName: PLAYER, targetName: TARGET, d20: 7, bonus: 11, total: 18, targetAc: 22, hit: false, rollType: 'attack' },
+            'attack_missed',
+            `Your last attack missed ${TARGET}. Fire's Burn triggers only when you hit a target with an attack roll and deal damage to it.`,
+        ],
+        [
+            'a hit that dealt no damage',
+            { attackerName: PLAYER, targetName: TARGET, d20: 15, bonus: 11, total: 26, targetAc: 22, hit: true, rollType: 'attack' },
+            'no_damage_dealt',
+            `Fire's Burn requires your attack to deal damage. No damage was dealt to ${TARGET}.`,
+        ],
+    ])('refuses %s with zero spend and logs fires_burn_refused', async (_label, lastAttack, reasonToken, refusalText) => {
+        seedRuntime({ uses: 3, lastAttack });
 
         const result = await handleFiresBurnDirect(makeDirectAction(), makePlayerStats(), 'test-campaign');
 
+        expect(result.type).toBe('popup');
         expect(result.payload.type).toBe('automation_info');
+        expect(result.payload.description).toBe(refusalText);
+        expect(rollExpression).not.toHaveBeenCalled();
         expect(applyDamageToTarget).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
-        // W13=A residue part iv-c: the stale skill-roll record trips the rollType
-        // gate (attackEvent survives the real parser with rollType 'skill'), which
-        // was popup-only — it now logs through attackerHitRefusal (not_an_attack,
-        // the IV-B minted token for the rollType blocker).
         expect(addEntry).toHaveBeenCalledTimes(1);
         expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
             type: 'automation',
             characterName: PLAYER,
             automationType: 'fires_burn_refused',
             name: "Fire's Burn",
-            description: "Fire's Burn refused — not_an_attack: Fire's Burn can only be used after an attack roll.",
-        }));
-    });
-
-    it('rejects an attack lastAttack missing a target without consuming a use', async () => {
-        seedRuntime({
-            uses: 3,
-            lastAttack: {
-                attackerName: PLAYER,
-                targetName: null,
-                rollType: 'attack',
-                hit: true,
-            },
-        });
-
-        const result = await handleFiresBurnDirect(makeDirectAction(), makePlayerStats(), 'test-campaign');
-
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toContain('requires a target');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-    });
-
-    it('CLA-141: a MISS lastAttack refuses with zero delta and logs fires_burn_refused', async () => {
-        seedRuntime({
-            uses: 3,
-            lastAttack: {
-                attackerName: PLAYER,
-                targetName: TARGET,
-                d20: 7,
-                bonus: 11,
-                total: 18,
-                targetAc: 22,
-                hit: false,
-                rollType: 'attack',
-            },
-        });
-
-        const result = await handleFiresBurnDirect(makeDirectAction(), makePlayerStats(), 'test-campaign');
-
-        expect(result.type).toBe('popup');
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toContain('missed');
-        expect(rollExpression).not.toHaveBeenCalled();
-        expect(applyDamageToTarget).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-            type: 'automation',
-            characterName: PLAYER,
-            automationType: 'fires_burn_refused',
-            name: "Fire's Burn",
-        }));
-    });
-
-    it('CLA-141: a hit that dealt no damage refuses with zero delta and logs fires_burn_refused', async () => {
-        seedRuntime({
-            uses: 3,
-            lastAttack: {
-                attackerName: PLAYER,
-                targetName: TARGET,
-                d20: 15,
-                bonus: 11,
-                total: 26,
-                targetAc: 22,
-                hit: true,
-                rollType: 'attack',
-            },
-        });
-
-        const result = await handleFiresBurnDirect(makeDirectAction(), makePlayerStats(), 'test-campaign');
-
-        expect(result.payload.type).toBe('automation_info');
-        expect(result.payload.description).toContain('deal damage');
-        expect(applyDamageToTarget).not.toHaveBeenCalled();
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-            automationType: 'fires_burn_refused',
-        }));
-    });
-
-    it('CLA-141: direct MISS also refuses via the shared gate used by handleFiresBurn (dispatch)', async () => {
-        seedRuntime({
-            uses: 3,
-            lastAttack: {
-                attackerName: PLAYER,
-                targetName: TARGET,
-                d20: 7,
-                bonus: 11,
-                total: 18,
-                targetAc: 22,
-                hit: false,
-                rollType: 'attack',
-            },
-        });
-
-        const option = { name: "Fire's Burn", type: 'damage', damage: '1d10', damageType: 'Fire' };
-        const result = await handleFiresBurn(makeDirectAction(), makePlayerStats(), 'test-campaign', option);
-
-        expect(result.payload.type).toBe('automation_info');
-        expect(setRuntimeValue).not.toHaveBeenCalled();
-        expect(addEntry).toHaveBeenCalledWith('test-campaign', expect.objectContaining({
-            automationType: 'fires_burn_refused',
+            description: `Fire's Burn refused — ${reasonToken}: ${refusalText}`,
         }));
     });
 });

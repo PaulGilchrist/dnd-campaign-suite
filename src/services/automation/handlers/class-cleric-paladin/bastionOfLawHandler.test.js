@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-10-15: 2026-10-15
+// @maintained-by-ai 2026-12-15
 // Unit lane for the Bastion of Law handler (sorcery-point-funded ward cast on an ally).
 // Pins the runtime-key write contract (exact keys: bastionOfLawActive/WardDice/WardSource/
 // WardUsed/LastAttackDamage/WardTarget), modal/popup shapes, SP clamp/deduct semantics,
@@ -164,10 +164,12 @@ describe('bastionOfLawHandler', () => {
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
-        it('deducts sorcery points and creates ward on target', async () => {
-            await handleApply(makeAction(), makePlayerStats(), campaignName, 3, targetName);
+        it('deducts SP, creates the ward on the target, and returns the ward-info popup', async () => {
+            const result = await handleApply(makeAction(), makePlayerStats(), campaignName, 3, targetName);
 
+            // SP deducted from the sorcerer's pool
             expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'sorceryPoints', 2, campaignName);
+            // Ward state lives on the TARGET
             expect(setRuntimeValue).toHaveBeenCalledWith(targetName, 'bastionOfLawActive', true, campaignName);
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 targetName,
@@ -193,17 +195,14 @@ describe('bastionOfLawHandler', () => {
                 0,
                 campaignName
             );
+            // Sorcerer-side tracking key (used for long-rest cleanup)
             expect(setRuntimeValue).toHaveBeenCalledWith(
                 playerName,
                 'bastionOfLawWardTarget',
                 targetName,
                 campaignName
             );
-        });
-
-        it('returns popup with ward info on success', async () => {
-            const result = await handleApply(makeAction(), makePlayerStats(), campaignName, 3, targetName);
-
+            // Confirmation popup
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
             expect(result.payload.name).toBe('Bastion of Law');
@@ -261,42 +260,30 @@ describe('bastionOfLawHandler', () => {
     });
 
     describe('handleSpendDice', () => {
-        it('returns popup when lastAttack is null', async () => {
-            mockRuntime({ lastAttack: null });
+        it.each([
+            { label: 'no last attack is recorded', lastAttack: null },
+            { label: 'the last attack targeted another creature', lastAttack: makeLastAttack({ targetName: targetName }) },
+        ])('refuses to spend dice when $label', async ({ lastAttack }) => {
+            mockRuntime({ lastAttack });
 
             const result = await handleSpendDice(makeAction({ numDice: 1 }), makePlayerStats(), campaignName);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toContain('did not target you');
-        });
-
-        it('returns popup when lastAttack targeted another creature', async () => {
-            mockRuntime({ lastAttack: makeLastAttack({ targetName: targetName }) });
-
-            const result = await handleSpendDice(makeAction({ numDice: 1 }), makePlayerStats(), campaignName);
-
-            expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('did not target you');
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
-        it('returns popup when no ward active', async () => {
-            mockRuntime({ bastionOfLawActive: false, bastionOfLawWardDice: [] });
+        it.each([
+            { label: 'inactive', ward: { bastionOfLawActive: false, bastionOfLawWardDice: [] } },
+            { label: 'active but out of dice', ward: { bastionOfLawActive: true, bastionOfLawWardDice: [] } },
+        ])('refuses to spend dice when the ward is $label', async ({ ward }) => {
+            mockRuntime({ ...ward });
 
             const result = await handleSpendDice(makeAction({ numDice: 1 }), makePlayerStats(), campaignName);
 
             expect(result.type).toBe('popup');
             expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.description).toContain('No ward active');
-        });
-
-        it('returns popup when ward is active but dice pool is empty', async () => {
-            mockRuntime({ bastionOfLawActive: true, bastionOfLawWardDice: [] });
-
-            const result = await handleSpendDice(makeAction({ numDice: 1 }), makePlayerStats(), campaignName);
-
-            expect(result.type).toBe('popup');
             expect(result.payload.description).toContain('No ward active');
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
@@ -390,41 +377,27 @@ describe('bastionOfLawHandler', () => {
             expect(result.actualHeal).toBe(5);
         });
 
-        it('updates HP when healing is applied', async () => {
+        it.each([
+            { label: 'below max HP', currentHitPoints: 30, expectedNewHp: 40, expectedActualHeal: 10 },
+            { label: 'capped at max HP', currentHitPoints: 45, expectedNewHp: 50, expectedActualHeal: 5 },
+        ])('heals the ward target $label', async ({ currentHitPoints, expectedNewHp, expectedActualHeal }) => {
             mockRuntime({
                 bastionOfLawActive: true,
                 bastionOfLawWardDice: ['1d8'],
                 bastionOfLawLastAttackDamage: 50,
                 bastionOfLawWardUsed: 0,
-                currentHitPoints: 30,
-                hitPoints: 50,
-            });
-            rollExpression.mockReturnValue({ total: 10 });
-
-            await handleSpendDice(makeAction({ numDice: 1 }), makePlayerStats(), campaignName);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'currentHitPoints', 40, campaignName);
-        });
-
-        it('caps healing so HP never exceeds max HP', async () => {
-            mockRuntime({
-                bastionOfLawActive: true,
-                bastionOfLawWardDice: ['1d8'],
-                bastionOfLawLastAttackDamage: 50,
-                bastionOfLawWardUsed: 0,
-                currentHitPoints: 45,
+                currentHitPoints,
                 hitPoints: 50,
             });
             rollExpression.mockReturnValue({ total: 10 });
 
             const result = await handleSpendDice(makeAction({ numDice: 1 }), makePlayerStats(), campaignName);
 
-            expect(result.damageReduction).toBe(10);
-            expect(result.actualHeal).toBe(5);
-            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'currentHitPoints', 50, campaignName);
+            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'currentHitPoints', expectedNewHp, campaignName);
+            expect(result.actualHeal).toBe(expectedActualHeal);
         });
 
-        it('deactivates ward when no dice remain after spending', async () => {
+        it('clamps numDice to the pool, empties it, and deactivates the ward', async () => {
             mockRuntime({
                 bastionOfLawActive: true,
                 bastionOfLawWardDice: ['1d8', '1d8'],
@@ -434,8 +407,19 @@ describe('bastionOfLawHandler', () => {
             });
             rollExpression.mockReturnValue({ total: 9 });
 
-            await handleSpendDice(makeAction({ numDice: 2 }), makePlayerStats(), campaignName);
+            const result = await handleSpendDice(makeAction({ numDice: 5 }), makePlayerStats(), campaignName);
 
+            // numDice 5 clamped to the 2 dice available: pool joined, rolled, emptied
+            expect(rollExpression).toHaveBeenCalledWith('1d8+1d8');
+            expect(setRuntimeValue).toHaveBeenCalledWith(
+                playerName,
+                'bastionOfLawWardDice',
+                [],
+                campaignName
+            );
+            expect(result.remainingDice).toBe(0);
+
+            // Last dice spent → full deactivation cleanup on sorcerer + target keys
             expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'bastionOfLawActive', false, campaignName);
             expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'bastionOfLawWardSource', null, campaignName);
             expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'bastionOfLawWardUsed', null, campaignName);
@@ -458,26 +442,6 @@ describe('bastionOfLawHandler', () => {
 
             expect(result.damageReduction).toBe(99);
             expect(rollExpression).not.toHaveBeenCalled();
-        });
-
-        it('clamps numDice to available dice count', async () => {
-            mockRuntime({
-                bastionOfLawActive: true,
-                bastionOfLawWardDice: ['1d8', '1d8'],
-                bastionOfLawLastAttackDamage: 50,
-                bastionOfLawWardUsed: 0,
-            });
-            rollExpression.mockReturnValue({ total: 10 });
-
-            await handleSpendDice(makeAction({ numDice: 5 }), makePlayerStats(), campaignName);
-
-            expect(rollExpression).toHaveBeenCalledWith('1d8+1d8');
-            expect(setRuntimeValue).toHaveBeenCalledWith(
-                playerName,
-                'bastionOfLawWardDice',
-                [],
-                campaignName
-            );
         });
 
         it('logs ability use on spend', async () => {
