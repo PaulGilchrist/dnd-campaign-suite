@@ -404,3 +404,61 @@ NEW from SESSION 9 (the PP stamps carry the evidence):
 
 ### Standing rules recap (unchanged)
 One fresh subagent per bug (family exceptions per the handoff groupings + single-heading-entry families); scoped `npx vitest run --bail=1` + `npx eslint` per lane, NEVER the full suite; `npm run lint && npm run test:run` ONCE per ~5 fixes in the background, gating the next dispatch (**SWEEP #57 = the last verified baseline; #40 landed zero changes and the owner committed the tree, so the next session may open with a cheap sanity run instead — the boonOfFate lane was verified green at close**); record every outcome next to its item (the ⚠ PP stamps are the phase record); campaign lockdown (test-campaign only — never Frostfall / Testing G1/G2/G3 via UI/routes; the ONLY sanctioned campaign-file operation is cold-disk no-legacy migration when a dispatch's census demands it); public/data/** read-only (Data Authority) EXCEPT owner-sanctioned ruling edits (quote the ruling verbatim in the dispatch prompt); git read-only (no commits without fresh owner permission); no game-state timers; server-first runtime state; registry-first effect keys; turn-seam duration ladder (1 round = 6s; <1min no marker; ≥1min<1h 'combat'; ≥1h<24h 'rest'; ≥24h 'longRest'; indeterminate = manual GM only); RAW per-file test counts in every dispatch report.
+
+---
+
+## SESSION 10 HANDOFF (owner-packet adjudication session, 2026-12-15 — G2 ruled + owner packet adjudicated; the NEW session runs the adjudicated queue WITHOUT stopping)
+
+### Session shape
+Session 10 was an ADJUDICATION + handoff session — NO fix dispatches landed. The owner reviewed the full 33-item owner-packet catalog and ruled: ACCEPTED the session-10 recommendations EXCEPT four overrides — **A2 expression-vocabulary gap = "fix data"** · **D21 item-7 benefit-1 = "i new disk row"** · **D26 5e Paladin channel-divinity = "fix data"** · **D22 warMagic = HELD for detailed adjudication**. G2 was ruled (ii + floor) and stamped in the backlog 🔴 G2 entry. The deferred items (#7, #22, #25, #28/#44, #29/#41) received detailed in-session adjudication — see the Held-items-Ruled section below. **SWEEP #58 = verified GREEN baseline at session close** (3917 files / 36,429 tests / 0 failures; lint 0 warnings; 171.10s; delta +0 EXACT vs SWEEP #57 — no landings since #57; the owner committed the tree at 9275360e1). Working tree at close = plan-file stamps only (adjudication-only session — zero source/test work landed).
+
+### G2 ruling (DONE — stamped in the backlog 🔴 G2 entry, 2026-12-15)
+Fork **(ii) guard-side pass-through + the negative-face floor**. Dispatch: in `reactionDebuffHandler.js` drop the `!attackResult.totalDamage` conjunct from the handleDamageDebuff executor guard (:91) — leaving `!lastEvent || attackResult.attackerName !== attackerName` (the G1-adjudicated tautological re-read shape) — AND read originalDamage as `Math.max(0, attackResult.totalDamage)` (the floor; makes the negative inverse face honest; a no-op on every verified non-negative path). The shared isDamageLane gate (:662) is UNTOUCHED → zero routing change. ZERO test flips (the refusal copy is source-only, grep-proven); ADD the run2#3408 coverage-gap defaultPath pass-pin on the immunity-0 → Cutting Words face (gate passes → executor fires → exact "Original damage: 0 / Reduced damage: 0" popup → spend baked → ability_use row written).
+
+### Owner-packet adjudications (2026-12-15) — the 33-item catalog
+The owner accepted the session-10 recommendations except the four overrides. Rulings:
+
+**FIX — join the new session's dispatch queue:**
+- **#265 prototype-lookup hardening** — `Object.hasOwn` / null-prototype maps on BOTH sides (client `SpellOverlay.js:137` + server `spell-overlay.js:126`). [crash vector — highest priority]
+- **#264 usePoiWeave guard** — tighten :111 to BOTH dims > 2·inset (the HexMap.jsx:196 law).
+- **miPerHex flattening (PP4)** — add to the seededCampaign PUT body and/or ERASURE_GUARD_FIELDS.outdoor.
+- **admin-clear mirror asymmetry (PP36)** — add the clear-lane retire-echo for lastAttack (fleet-wide stale attack evidence after a clear).
+- **Share Spells success popup (PP18)** — render the discarded return at both call sites.
+- **#199 lootItems dead field-arm** — retire (census-first; disk clean → no migration).
+- **#240 dangling JSDoc** (attackCalc.js:182-188) — delete the orphan doc.
+- **#238 monsterJinx** — keep the six test-only exports as unit-test surface + ADD the handlePlainDamage.js:1296 consumePendingJinxOnResolve wiring test.
+- **#272 isRoadConnectable pair** — verify-first dispatch (is the same-type call :34 a real bug or a test artifact?); the 7-file handlePOIDrop mock trims = optional 📌.
+- **WGB consistency (PP24)** — keep-split + document WGB-as-exception (the report's recommendation).
+- **radianceOfDawn fixture migration (PP21)** — ratify the one-line out-of-list test edit.
+- **#33 collector pull-outs** — FIX the die-economy bail (useCombatSuperiorityModal:96 — a die spent on a bail) + the dice `?? 0` fabrication (useAttackDamageResolution:220-221). The rest of the collector bundle = skip+collect.
+
+**DATA FIXES — owner-sanctioned (Data Authority; quote the ruling VERBATIM in the dispatch prompt):**
+- **Expression-vocabulary gap (PP5, BLOCKING)** — owner ruling verbatim: **"fix data"**. Migrate the 2 offending 5e rows (Draconic Origin Breath / Inspiring Leader `cha_modifier` underscore tokens) to the house vocabulary. Fold in or re-file the Inspiring Leader multiTargetAlly gap + the inert trigger bytes.
+- **item-7 benefit-1 (Healer kit-stabilize +1 HP)** — owner ruling verbatim: **"i new disk row"** = option (i): build a kit-stabilize automation lane (NEW disk row). [STOP-REPORT #109 census: no existing kit-stabilize lane — every stabilize write is self-attributed death saves / Spare the Dying / GM resets]
+- **5e Paladin channel-divinity data** — owner ruling verbatim: **"fix data"**.
+- **#177(a) Forest Gnome "Natural Illusionist"** — migrate the row to string (the session-10 recommendation; enables the no-legacy join + Tiefling fixture cleanup).
+
+**STATUS QUO / SKIP — no dispatch, collect for the final tally:**
+- **G3 fork** — document-and-close (ms-narrow cross-client race, downstream of the fenced 2-arg arity defect; VERY LOW frequency).
+- **item-9 radius veto** — 10-ft radius stands (book-verified; the ruling already landed).
+- **#140 server-leg symmetry** — keep (jsonEntityCrud symmetry; DELETE legs live).
+- **#139 summonCreatureFromObject** — keep LIVE (#1985 lane surgery not worth it for a harmless dead export).
+- **#144 matchesExtraReachCondition** — status quo (LIVE in-file via resolveMeleeReachBonus).
+- **#203 parseSheetDeepLink** — status quo (lenient contract intentional + load-bearing, 2 lines).
+- **#241 findNPCByName** — keep (deliberate dormant API; "Deliberately NOT" comments).
+- **#289 updater-call** — keep the no-op (prior (c): LEFT adjudication; deletion not mechanically provable).
+- **#183 coronaAuraUtils mapData** — status quo until ⚠:653 (test-LIVE + design-entangled).
+- **wire-vs-delete wiring** — leave (deletions landed; wiring = feature requests).
+- **CharBonusActions:936** — skip (harmless class).
+- **#33 rest of the collector bundle** — skip+collect (copy conflation, undefined-writes, stale comments).
+- **#279 hardcoded damage-type** — covered by the 📌 fix-all ruling (no separate dispatch).
+
+### Held items — ALL RULED in-session (session 10, 2026-12-15)
+- **#22 warMagic trio → (A) MODEL THE DYNAMIC HEAL.** Root issue: Vampiric Touch's `heal_at_slot_level: "half_damage"` (2024/spells.json:14127 — "regain HP equal to half the Necrotic damage dealt") is a DYNAMIC heal the engine cannot resolve (`resolveHealExpression`→`rollExpression` handles only static dice expressions), so VT's heal is silently dropped EVERYWHERE. ONE dedicated dispatch: build a dynamic-heal capability (after damage applies, heal `floor(finalDamage/2)` for `half_damage` spells at the damage/heal chokepoint) + fix warMagicSpellHandler's `if (spell.damage) … else if (heal_at_slot_level)` branch (:511-517) so a damage+heal spell does BOTH + align the three fleet `isAutoHitSpell` consumers (CharBonusActions.jsx:331 / CharReactions.jsx:343 / CharActions.jsx:61). NOTE: VT is L3 and War Magic's `maxSpellLevel` defaults to 2, so the War-Magic leg is config-dependent — the ALWAYS-REACHABLE leg is VT's heal in the NORMAL casting lane. LARGEST-scope item on the list; rationale = rules-fidelity (a signature mechanic silently dropped on a real spell).
+- **#7 Face-A no-CON-save (PP18) → (A) REFUSE CLEANLY.** When a feature's automation is unresolvable (e.g. "Flurry of Healing and Harm" / Hand of Harm) the handler applies FULL damage with NO CON save (logging was fixed session 9; the behavior was 🗑-carved-out). Ruling: refuse the feature cleanly (no damage, no save) + log the refusal — the no-fallback doctrine forbids silently applying a degraded effect. The dispatch censuses the exact feature's intended behavior FIRST (confirm it isn't a niche/homebrew edge the owner wants handled differently).
+- **#25 bare-row degradation class (PP23) → SILENT NORMALIZATION AT THE DATA BOUNDARY (character-data hygiene).** Mechanism (PP23): the character JSON `spells` is a user-editable string array; disk-enrichment paths match names STRICTLY, so a drifted name ("fireball") never enriches → a BARE row (no level/damage/dc) → fails SAFE (refused at gated pickers / no-op + loud console.error on the ungated lane). The creation wizard is ALREADY a PICKER (WizardStepSpells.jsx stores the clicked canonical `spell.name`), so the wizard is NOT the drift source — the live drift producer is direct character-JSON Edit/Upload (a player-authoring lane). Ruling: when a character's spell list is entered by ANY route, normalize each name against the master spell list (case/space-insensitive match → canonical spelling; unknown/homebrew names pass through untouched). This is the "character-data hygiene — the true source lever" PP23 named; it is DISTINCT from (and does not revive) the case-insensitive ENRICHMENT inside game logic that PP23 rejected. The "closest match + ask the player" prompt approach was considered and REJECTED (no interactive moment during a JSON upload; the wizard is already safe). Current behavior fails safe, so this is polish, not urgent.
+- **#44 ChoiceListModal (injection Wave E) → CENSUS-FIRST DISPOSITION.** Standard 🗑/injection-wave law, no deep ruling: zero live callers AND not test-LIVE → delete; test-LIVE (#139-shape) → keep + sanitize-wrap. The census decides at dispatch.
+- **#41 BonusActionChoice (triage §4.3) → FOLLOW THE INJECTION-TRIAGE DISPOSITION.** `.opencode/plans/injection-wave-triage.md` is the authoritative record for the Wave items; this is code-hygiene (registry-proof sanitize-wrap vs plain-shape purity), settled by the triage's §4.3 reasoning, not a product decision.
+
+### NEW SESSION mandate
+Run the ⚠ queue (resume point: the SESSION 9 HANDOFF §Resume point — position 0 = the boonOfFate ⚠#40 re-run) per the recorded category rulings WITHOUT STOPPING for questions. Skip+collect anything unadjudicated into the final tally. The owner-packet items ruled above join the queue per their disposition (FIX / DATA-FIX = dispatch; STATUS-QUO = collect). DATA edits require the quoted owner ruling (Data-Authority sanction — the rulings above ARE the sanction). The held items (#22, #7, #25, #44, #41) were adjudicated in session 10 — see the Held-items-Ruled section above + the backlog. Campaign lockdown (test-campaign only — never Frostfall / Testing G1/G2/G3); git read-only (no commits without fresh owner permission); public/data/** read-only EXCEPT the owner-sanctioned data fixes above. Standing rules unchanged from the SESSION 9 recap.

@@ -492,3 +492,7 @@ src/components/common/SavePromptModal.evasion-note-selection.test.jsx
 - Batch check running → /tmp/batch351.log (GREEN/RED recorded on completion; the RUN ENDS there with this report).
 - Run #350→#351 arc: batches #345–#351 in this session consumed 105 queue files (15+15+15+15+15+15+9) with 50+ consecutive exact -15 drops; the full queue recount at session start was QUEUE 99 → 0.
 - BATCH #351 GREEN recorded: /tmp/batch351.log EXIT:0 (lint clean; 3905 files, 36,358 passed, zero failures, 154s). Test total 36,371 -> 36,358 (net -13). *** RUN COMPLETE — QUEUE 0. NO FURTHER DISPATCH. Next run starts from a fresh queue rebuild. ***
+
+## RUN5 batch #352 START (2026-12-15)
+- Recovery rebuilt from disk: prior run COMPLETE (2026-12-13, queue 0 of 3685). Fresh recount 2026-12-15: total 3696 | QUEUE 325 (all changed-since-maintained; new work landed since the #351 sweep). Marker canon today: 2026-12-15.
+- Batch #352 lanes run2#3541–#3555 (continuing run2 numbering from run2#3540, the last lane of batch #351). Head: src/components/char-sheet/char-summary/CharClassFeatures.bard.test.jsx.
