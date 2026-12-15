@@ -85,13 +85,15 @@ function resolveOverrideThreshold(oldHp, newHp, maxHp) {
 // Guarded board-write result classification (storage.js combatSummary opts
 // lane): a plain-object { ok, status } arrives only from opted-in writers;
 // undefined/true (legacy mocks, un-awaited fire-and-forget semantics) is
-// success, `false` the honest transport-failure signal (26ffb4aa5 contract).
+// success. The guarded lane never resolves bare `false` — a transport failure
+// arrives as { ok: false, status: 0 } — so `ok === false` is the whole
+// failure contract here (26ffb4aa5, guarded leg).
 function writeConflict(result) {
     return !!result && typeof result === 'object' && result.ok === false && result.status === 409
 }
 
 function writeFailed(result) {
-    return result === false || (!!result && typeof result === 'object' && result.ok === false)
+    return !!result && typeof result === 'object' && result.ok === false
 }
 
 /**

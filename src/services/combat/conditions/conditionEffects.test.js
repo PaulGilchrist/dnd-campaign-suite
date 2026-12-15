@@ -1,6 +1,6 @@
 // @maintained-by-ai 2026-12-11
 // Base-canon lane for the conditionEffects engine (conditionEffects.js).
-// Owned HERE: the CONDITIONS_THAT_* data sets, the per-condition handler census
+// Owned HERE: the CONDITIONS_THAT_CANNOT_ACT data set, the per-condition handler census
 // (exact changed-fields diff vs defaults = zero-leak falsifier), the
 // applyTargetEffect dispatch-order faces (early handler + both generic channels
 // in one te; LATE overwriting the generic save branch), the #996
@@ -45,7 +45,6 @@ import {
   getNetAttackMode,
   combineAttackModes,
   CONDITIONS_THAT_CANNOT_ACT,
-  CONDITIONS_THAT_SPEED_ZERO,
   hasSaveModifier,
   hasSaveAdvantage,
   hasBeaconOfHope,
@@ -73,13 +72,6 @@ describe('conditionEffects', () => {
     it('contains exactly the expected incapacitating conditions', () => {
       const expected = new Set(['incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious']);
       expect(CONDITIONS_THAT_CANNOT_ACT).toEqual(expected);
-    });
-  });
-
-  describe('CONDITIONS_THAT_SPEED_ZERO', () => {
-    it('contains exactly the expected speed-zero conditions', () => {
-      const expected = new Set(['grappled', 'paralyzed', 'petrified', 'restrained', 'stunned', 'unconscious', 'speed_zero', 'forcecaged', 'mazed']);
-      expect(CONDITIONS_THAT_SPEED_ZERO).toEqual(expected);
     });
   });
 

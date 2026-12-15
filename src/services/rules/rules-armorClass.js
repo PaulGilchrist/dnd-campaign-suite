@@ -113,14 +113,11 @@ function applyMediumArmorMaster({ armorClass, armorName, dexterity, mediumArmorM
     return armorClass;
 }
 
-function applyShield(armorClass, equipped, shield, contributions) {
+function applyShield(armorClass, shield, contributions) {
     if (shield) {
         const parsedShield = parseMagicItemName(shield);
         armorClass += 2 + parsedShield.magicBonus;
         contributions.push(`Shield (2) + Shield Magic Bonus (${parsedShield.magicBonus})`);
-    } else if (equipped.find(item => item === 'Shield')) {
-        armorClass += 2;
-        contributions.push(`Shield (2)`);
     }
     return armorClass;
 }
@@ -258,7 +255,7 @@ export function getArmorClass(allEquipment, playerStats, playerSummary) {
         }
     }
 
-    armorClass = applyShield(armorClass, playerStats.inventory.equipped, shield, contributions);
+    armorClass = applyShield(armorClass, shield, contributions);
 
     if (!is2024(playerStats, playerSummary)) {
         armorClass = applyProtectionItems(armorClass, playerStats, contributions);

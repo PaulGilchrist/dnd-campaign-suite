@@ -1,61 +1,9 @@
 import { getMaxSorceryPoints, getCurrentSorceryPoints, spendSorceryPoints, logMetamagicUse } from '../../../hooks/combat/useMetamagic.js';
-import { getChaModifier } from './metamagicRules.js';
 import { parseExpression } from '../../dice/diceRoller.js';
 import { getCombatContext } from '../combat/damageUtils.js';
 import { applyDamageToTarget } from '../combat/applyDamage.js';
 import { applyHealingToTarget } from '../combat/applyHealing.js';
 import { endInvisibilityOnHostileAction } from '../features/invisibilityService.js';
-import { findLastAttack } from '../../automation/common/damageRollback.js';
-
-export async function buildEmpoweredSpellState(playerStats) {
-    const name = playerStats.name;
-    const maxSP = getMaxSorceryPoints(playerStats);
-    const currentSP = getCurrentSorceryPoints(name, maxSP);
-    const attackResult = await findLastAttack();
-    const lastEvent = attackResult.attackEvent;
-    const chaMod = getChaModifier(playerStats);
-
-    const base = {
-        type: 'empowered_spell',
-        name: 'Metamagic - Empowered Spell',
-        currentSP,
-        maxSP,
-        chaMod,
-    };
-
-    if (lastEvent && lastEvent.damageTypes?.length && lastEvent.damageFormula) {
-        const parsed = parseExpression(lastEvent.damageFormula);
-        if (!parsed) {
-            return {
-                ...base,
-                lastEvent: null,
-                error: 'Could not parse damage formula',
-            };
-        }
-        if (playerStats.rules === '2024') {
-            return {
-                ...base,
-                lastEvent,
-                maxReroll: (lastEvent.rolls || []).filter(r => r <= 2).length,
-                formulaParsed: parsed,
-            };
-        }
-        return {
-            ...base,
-            lastEvent,
-            chaMod: Math.min(chaMod, parsed.count),
-            formulaParsed: parsed,
-        };
-    }
-
-    return {
-        ...base,
-        lastEvent: null,
-        error: lastEvent
-            ? 'No dice roll data available'
-            : 'No recent damage event found. Cast a spell that deals damage first.',
-    };
-}
 
 export async function executeEmpoweredReroll({ campaignName, playerStats, lastEvent, chaMod, characters }) {
     const parsed = parseExpression(lastEvent.damageFormula);

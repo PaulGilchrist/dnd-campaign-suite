@@ -448,14 +448,6 @@ function handleBreakConcentration(_effect, targetName, _attackerName, campaignNa
     }
 }
 
-function handleRemoveAuraOfLifeBuff(effect, targetName, attackerName, campaignName) {
-    removeBuffByName(targetName, effect.buffName, campaignName);
-    const cleanup = ACTIVE_BUFF_NAME_CLEANUP['Aura of Life'];
-    if (cleanup) {
-        cleanup(targetName, campaignName, attackerName);
-    }
-}
-
 // Rally (Fighter superiority maneuver): the anchor clock armed by
 // executeRallyChoice (combatSuperiorityUtils.js) fires at the maneuver
 // holder's next turn start and clears the granted temp HP here. A silent
@@ -605,7 +597,6 @@ const EXPIRATION_HANDLERS = {
     'remove_summoned_creatures': handleRemoveSummonedCreatures,
     'break_concentration': handleBreakConcentration,
     'remove_regenerate_buff': clearFlagKeys(['regenerateActive', 'regenerateSource']),
-    'remove_aura_of_life_buff': handleRemoveAuraOfLifeBuff,
     'calm_emotions_end': handleCalmEmotionsEnd,
     'aura_of_life_hp_protection_end': (_effect, targetName, _attackerName, campaignName) => setRuntimeValue(targetName, 'auraOfLifeHpMaxProtected', false, campaignName),
     'bait_and_switch_clear': handleBaitAndSwitchClear,
@@ -649,7 +640,7 @@ const EXPIRATION_HANDLERS = {
     // zero weakening_breath rows in public/campaigns — no legacy null data.
     'weakening_breath_auto_success': (effect, targetName, attackerName, campaignName) => {
         const effects = [...(getRuntimeValue('campaign', 'targetEffects', campaignName) || [])];
-        const filtered = effects.filter(te => !(te.effect === (effect.effectKey || 'weakening_breath') && te.target === targetName && te.source === effect.source));
+        const filtered = effects.filter(te => !(te.effect === effect.effectKey && te.target === targetName && te.source === effect.source));
         if (filtered.length !== effects.length) {
             writeTargetEffectsBucket(filtered, campaignName);
         }
@@ -719,13 +710,12 @@ function reportUnknownExpirationEffect(effect, targetName, attackerName, campaig
 /**
  * Clear expiration effects from a target when an expiration entry is removed.
  * This is the large switch that handles all effect type cleanup.
- * `clock` (optional) is the pendingExpirations entry being fired
+ * `clock` is the pendingExpirations entry being fired
  * ({ target, effects, appliedRound, expiryRounds, expireOnCreatureName }):
  * the condition-stripping legs use its shape to log round-anchor vs
- * rounds-clock provenance in the `condition removed` row. Legacy 4-arg
- * callers keep working — they fall back to the duration-expiry copy.
+ * rounds-clock provenance in the `condition removed` row.
  */
-export function clearExpirationEffects(effects, targetName, attackerName, campaignName, clock = null) {
+export function clearExpirationEffects(effects, targetName, attackerName, campaignName, clock) {
     if (!effects || !Array.isArray(effects)) return;
 
     for (const effect of effects) {

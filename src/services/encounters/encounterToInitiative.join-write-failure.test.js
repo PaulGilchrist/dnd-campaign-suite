@@ -92,10 +92,11 @@ describe('addMonstersToInitiative — swallowed network-failure phantom join', (
     expect(addEntry).not.toHaveBeenCalled(); // zero phantom rows of any kind
   });
 
-  it('board write rejected (resolves false) THROWS — no activeCreatureName, no navigate event, and the cached board object is never mutated (no client-side phantom rows)', async () => {
+  it('board write rejected (resolves { ok: false, status: 0 }) THROWS — no activeCreatureName, no navigate event, and the cached board object is never mutated (no client-side phantom rows)', async () => {
     const board = liveBoard();
     loadCombatSummary.mockResolvedValue(board);
-    storage.set.mockResolvedValue(false); // storage.js honest status after network failure
+    // Production guarded-write network-failure shape (storage.js:187).
+    storage.set.mockResolvedValue({ ok: false, status: 0 });
     const rolledListener = vi.fn();
     window.addEventListener('initiative-rolled', rolledListener);
 
@@ -144,16 +145,6 @@ describe('addMonstersToInitiative — failure-class console census (fixpass#94 f
 
   it('the network shape (status 0) stays SILENT here — storage.js owns that one line', async () => {
     storage.set.mockResolvedValue({ ok: false, status: 0 });
-
-    await expect(
-      addMonstersToInitiative(GOBLIN, [], 'TestCampaign')
-    ).rejects.toThrow('combatSummary board write failed');
-
-    expect(consoleSpy).not.toHaveBeenCalled();
-  });
-
-  it('the legacy false mock shape stays silent — it represents the same network failure', async () => {
-    storage.set.mockResolvedValue(false);
 
     await expect(
       addMonstersToInitiative(GOBLIN, [], 'TestCampaign')

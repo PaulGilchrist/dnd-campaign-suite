@@ -41,26 +41,6 @@ async function getSpellCatalogIndex(version) {
 }
 
 /**
- * Gets the spell list for a given class
- * @param {string} className - The name of the class
- * @param {string} version - '5e' or '2024'
- * @returns {Promise<string[]>} - Array of class names that have this spell list
- */
-export async function getClassSpellList(className, version = '5e') {
-  const classData = await loadClassData(version);
-  const found = classData.find(c => c.name === className || c.index === className.toLowerCase());
-  
-  if (!found) {
-    return [];
-  }
-  
-   // For full casters, the spell list is the class name itself
-   // For half casters and third casters, we need to check the subclass
-   // The spell list is typically the class name for most purposes
-  return [className];
-}
-
-/**
  * Checks if a race grants any spells
  * @param {object} raceData - The race data object
  * @param {string} version - '5e' or '2024'

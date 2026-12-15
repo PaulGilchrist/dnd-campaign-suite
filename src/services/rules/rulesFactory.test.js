@@ -2,12 +2,16 @@
 // rulesFactory BASE lane: the dual-ruleset SELECTOR MATRIX (getRules strict-equality
 // byte gates) + the getPlayerStats hub (lane routing, defense merges, shape guards,
 // CLA-110 stamp) + export-surface drift-pin. LIVE surface = getPlayerStats (App.jsx,
-// CharSheet.jsx) and getRules (charSummaryCalc.js + the internal router). DORMANT
-// exports (getRulesType, the two class-rule delegators, getSenses) have ZERO
-// production callers (verified src-wide 2026-12-12): the surface pin in T1 keeps them
-// visible, their behavior rows were removed as dead-code noise — deletion from source
-// is a report-only decision; getSenses duplicates the live senseUtils leg owned by
-// core/senseUtils.test.js. Sibling owners (cited, not duplicated):
+// CharSheet.jsx) and getRules (charSummaryCalc.js + the internal router). The four
+// DORMANT delegators (getRulesType, getDruidMaxWildShapeChallengeRating,
+// getRogueSneakAttack, getSenses) had ZERO production callers (verified src-wide
+// 2026-12-12) and were DELETED as the dead-code tail of the test-maintain fix-pass
+// (owner blanket approval 2026-12-13) — T1's pin now watches the two-key live
+// surface. Their live legs stay owned elsewhere, untouched: rules-helpers
+// .getRulesType (rules.helpers.test.js); the classRules/classRules2024 getters
+// (classRules.test.js / classRules2024.test.js); the truesight/blindsight merge in
+// core/senseUtils.js via rules-senses.js (core/senseUtils.test.js). Sibling owners
+// (cited, not duplicated):
 // rulesFactory.naturesWard.test.js — runtime _circleOfTheLandType governance/flip,
 // poisoned conditionImmunity leg, :162 call census; automationPassives.stormbornResistance.
 // test.js — COMBAT-lane Stormborn/Full-of-Stars gates (the COMPUTE-time gates at
@@ -138,7 +142,7 @@ describe('rulesFactory', () => {
     vi.clearAllMocks()
   })
 
-  it('T1 selector matrix: every rules-form routes to the exact lane modules, and the export surface is the pinned six', () => {
+  it('T1 selector matrix: every rules-form routes to the exact lane modules, and the export surface is the pinned two', () => {
     // Byte-gate rows: strict === '2024' after || '5e'. Trailing-space/'x'/numeric
     // forms SILENTLY route 5e (pinned honestly, not fixed).
     const rows = [
@@ -158,12 +162,10 @@ describe('rulesFactory', () => {
     }
     // missing-field row === undefined row, via || default
     expect(rulesFactory.getRules({}).raceRules).toBe(rules5e)
-    // Export surface drift-pin: six keys, exact set. Drop an export -> red here.
-    // (The sole surviving watch over the dormant exports — see header.)
+    // Export surface drift-pin: two keys, exact set (post-deletion truth — the four
+    // dormant delegators are gone; see header). Drop or re-add an export -> red.
     expect(Object.keys(rulesFactory)).toEqual([
-      'getRules', 'getRulesType',
-      'getDruidMaxWildShapeChallengeRating', 'getRogueSneakAttack',
-      'getSenses', 'getPlayerStats',
+      'getRules', 'getPlayerStats',
     ])
   })
 

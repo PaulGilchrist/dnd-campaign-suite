@@ -118,10 +118,11 @@ function buildHealingWordExpression(spell, metaCtx, playerStats) {
     const healAtSlotLevel = spell.heal_at_slot_level;
     if (!healAtSlotLevel || !healAtSlotLevel[slotLevel]) return null;
     let healExpression = healAtSlotLevel[slotLevel];
+    // resolveSpellCastingMod always returns a number (0 init; the ability arm reads
+    // getAbilities' computed `bonus`; the spellAbilities arm ends in `|| 0`), so the
+    // retired `!== undefined` guard was always true — deleted, not kept "just in case".
     const spellCastingMod = resolveSpellCastingMod(spell, playerStats);
-    if (spellCastingMod !== undefined) {
-        healExpression = healExpression.replace(/\bMOD\b/g, String(spellCastingMod));
-    }
+    healExpression = healExpression.replace(/\bMOD\b/g, String(spellCastingMod));
     return { slotLevel, healExpression };
 }
 

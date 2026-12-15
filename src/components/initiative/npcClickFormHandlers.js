@@ -39,7 +39,7 @@ function applyDruidRetainedTraits(merged, druidCharacter) {
 }
 
 // Wild Shape retains the caster's creature type (canonical: Humanoid, not the Beast's).
-export async function applyDruidRetainedCreatureType(merged, druidCharacter, characterRules) {
+async function applyDruidRetainedCreatureType(merged, druidCharacter, characterRules) {
     if (!druidCharacter?.race) return
     const raceName = druidCharacter.race?.name || druidCharacter.race
     const raceData = await fetchRaceData(raceName, characterRules || '2024')

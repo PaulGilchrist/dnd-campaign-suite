@@ -317,14 +317,12 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
         let failedCount = 0;
         let savedCount = 0;
         let dismissedCount = 0;
-        const resultsDetail = [];
 
         for (const { targetName, success, dismissed } of saveResults) {
             if (dismissed) {
                 // Neutral dismiss outcome: no effect applied, honest log row.
                 dismissedCount++;
                 await logSaveDismissed(campaignName, { casterName: playerName, abilityName: featureName, targetName, saveDc, saveType: 'WIS', logPrefix: '[stepsOfTheFey]' });
-                resultsDetail.push(`${targetName} save dismissed — no effect.`);
                 continue;
             }
             if (success) {
@@ -339,7 +337,6 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
                     success: true,
                     description: `${targetName} succeeded on WIS save from ${featureName}. No effect.`,
                 }).catch((e) => { console.error("[stepsOfTheFey] Error:", e); });
-                resultsDetail.push(`${targetName} saved.`);
             } else {
                 failedCount++;
 
@@ -377,7 +374,6 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
                     description: `${targetName} failed WIS save. ${targetName} has Disadvantage on attack rolls against creatures other than ${playerName} until start of ${playerName}'s next turn.`,
                 }).catch((e) => { console.error("[stepsOfTheFey] Error:", e); });
 
-                resultsDetail.push(`${targetName} failed — Disadvantage on attacks vs others.`);
             }
         }
 
@@ -419,14 +415,12 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
         let savedCount = 0;
         let dismissedCount = 0;
         let totalDamage = 0;
-        const resultsDetail = [];
 
         for (const { targetName, success, dismissed } of saveResults) {
             if (dismissed) {
                 // Neutral dismiss outcome: no damage, honest log row.
                 dismissedCount++;
                 await logSaveDismissed(campaignName, { casterName: playerName, abilityName: featureName, targetName, saveDc, saveType: 'WIS', logPrefix: '[dreadfulStep]' });
-                resultsDetail.push(`${targetName} save dismissed — no effect.`);
                 continue;
             }
             if (success) {
@@ -441,7 +435,6 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
                     success: true,
                     description: `${targetName} succeeded on WIS save from ${featureName}. No effect.`,
                 }).catch((e) => { console.error("[dreadfulStep] Error:", e); });
-                resultsDetail.push(`${targetName} saved.`);
             } else {
                 failedCount++;
                 const damageRoll = Math.floor(Math.random() * 10) + 1 + Math.floor(Math.random() * 10) + 1;
@@ -462,7 +455,6 @@ function StepsOfTheFeyTauntModal({ mode, title, targets, action, playerStats, ca
                     description: `${targetName} failed WIS save. ${targetName} takes ${damageRoll} Psychic damage.`,
                 }).catch((e) => { console.error("[dreadfulStep] Error:", e); });
 
-                resultsDetail.push(`${targetName} failed — ${damageRoll} Psychic damage.`);
             }
         }
 

@@ -323,9 +323,7 @@ export default function useCharActionsAttackHandlers({
                 setRuntimeValue(playerName, '_brutalStrikeNoAdvantage', null, campaignName);
                 // CLA-044 sticky safety: the sticky is consumed synchronously
                 // inside buildCtx; anything left after this lane is stale — clear it.
-                if (brutalStrikeChoice?.useBrutalStrike) {
-                    clearBrutalStrikeSticky();
-                }
+                clearBrutalStrikeSticky();
             }
         });
     }

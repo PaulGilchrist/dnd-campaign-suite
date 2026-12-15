@@ -1,7 +1,8 @@
 // @maintained-by-ai 2026-12-11
 /**
  * ray of enfeeblement — SINGLE spells lane on rayOfEnfeeblementHandler.js
- * (211 lines, read fully 2026-12-11; 25 → 21 by consolidation).
+ * (204 lines — was 211 at the 2026-12-11 full read, fixpass#292 cut the dead
+ * export; 25 → 21 by consolidation).
  *
  * LIVE DISPATCH (verified): rules/spells/spellCastService/execution/
  * triggerSpells.js L327 → rayOfEnfeeblementService.js triggerRayOfEnfeeblement
@@ -37,13 +38,17 @@
  * runtime-store mock below) and clauseDurationClock/sweepClassForRounds (pure
  * parser) run for real, pinning the authored-duration → law-shape integration.
  *
- * DEAD-API FLAG — isRayOfEnfeeblementActive (handler L206-211): automation/
- * index.js imports it L261 and re-exports it L610, but grep finds ZERO
- * consumers of that import repo-wide (incl. bracket-string dispatch and
- * barrels). The te lane is consumed directly via the key/flags above, never
+ * DEAD-API FLAG — isRayOfEnfeeblementActive (was handler L206-211): the
+ * handler's OWN export RETIRED (fixpass#292, owner 🗑 blanket 2026-12-13) —
+ * whole-export cut, handler 211 → 204 lines. fixpass#291 had retired the dead
+ * BARREL PLUMBING first (automation/index.js's import member, was L261, and
+ * re-export member, was L610 — deleted, lines surviving with their live
+ * siblings), which left the export with ZERO consumers repo-wide
+ * (direct/barrel/namespace/bracket grep-empty); #292 re-verified that census
+ * independently before cutting — no test retired (this file imports only
+ * `handle`). The te lane is consumed directly via the key/flags above, never
  * via this predicate. Same pattern as #1916 isCreatureTrappedInForcecage /
- * isCompelledDuelActive — test block removed; export deletion flagged for
- * owner sign-off.
+ * isCompelledDuelActive — test block already removed.
  *
  * abilities-ARRAY inspection (polymorph #prod-bug class): handler never reads
  * playerStats.abilities; savePrompt.js buildSaveDc consumes the ARRAY via
@@ -610,9 +615,10 @@ describe('rayOfEnfeeblementHandler', () => {
     });
 
     // DEAD-API (flag comment, #1916 precedent): isRayOfEnfeeblementActive
-    // (handler L206-211) — its former 6-test block removed. index.js imports
-    // and re-exports it (L261/L610) but nothing consumes it; debuff liveness
+    // (was handler L206-211) — its former 6-test block removed; the export
+    // itself RETIRED (fixpass#292, owner 🗑 blanket 2026-12-13 — whole-export
+    // cut after fixpass#291 retired the dead barrel plumbing). Debuff liveness
     // is read directly from the te key/flags by d20RollComputation,
-    // handlePlainDamage, conditionEffects and the badge. Export deletion is
-    // flagged for owner sign-off — nothing here depends on it.
+    // handlePlainDamage, conditionEffects and the badge. Nothing here depends
+    // on it.
 });

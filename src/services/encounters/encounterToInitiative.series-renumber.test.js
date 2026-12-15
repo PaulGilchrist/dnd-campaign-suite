@@ -173,18 +173,21 @@ describe('EB join species-series renumbering law', () => {
 // ── Direct unit of the helper ───────────────────────────────────
 
 describe('normalizeMonsterSeries', () => {
+  // Side-effect pins only (2026-12-14 dead-boolean removal): the helper is
+  // void — both call sites discard any return — so the rows assert the RENAME
+  // (the live behavior), never a return value.
   it.each([
     [
       'a plain row takes the LOWEST FREE number in its series, not max+1 (Kobold 2 already taken → plain becomes Kobold 1)',
-      [{ name: 'Kobold' }, { name: 'Kobold 2' }], 'Kobold', true, ['Kobold 1', 'Kobold 2'],
+      [{ name: 'Kobold' }, { name: 'Kobold 2' }], 'Kobold', ['Kobold 1', 'Kobold 2'],
     ],
     [
       'similarly-named species are never rename candidates',
-      [{ name: 'Kobold King' }], 'Kobold', false, ['Kobold King'],
+      [{ name: 'Kobold King' }], 'Kobold', ['Kobold King'],
     ],
-  ])('%s', (_label, creatures, base, expectedChanged, expectedNames) => {
+  ])('%s', (_label, creatures, base, expectedNames) => {
     const rows = creatures.map((c) => ({ type: 'npc', ...c }));
-    expect(normalizeMonsterSeries(base, rows)).toBe(expectedChanged);
+    normalizeMonsterSeries(base, rows);
     expect(rows.map((c) => c.name)).toEqual(expectedNames);
   });
 });

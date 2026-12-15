@@ -53,7 +53,7 @@ vi.mock('../maps/mapsService.js', () => ({
 
 // ── Imports ───────────────────────────────────────────────────────────────
 
-import { quickSpawnMonster, predictSpawnedNames, QUICK_SPAWN_ENCOUNTER_NAME } from './quickMonsterSpawn.js';
+import { quickSpawnMonster, QUICK_SPAWN_ENCOUNTER_NAME } from './quickMonsterSpawn.js';
 import { rollD20 } from '../dice/diceRoller.js';
 import storage from '../ui/storage.js';
 import { loadCombatSummary } from './combatData.js';
@@ -268,23 +268,33 @@ describe('quickSpawnMonster — opt-in map-token stamp', () => {
     expect(mapsService.loadMapData).not.toHaveBeenCalled();
     expect(mapsService.saveMapData).not.toHaveBeenCalled();
   });
-});
 
-describe('predictSpawnedNames — mirrors the join lane numbering law exactly', () => {
-  it('token names equal the board names the join will mint: plain, fan-out, continuation, renumber, player guard', () => {
-    // Fresh series: one keeps the plain name, N fans out 1..N.
-    expect(predictSpawnedNames('Goblin', 1, [])).toEqual(['Goblin']);
-    expect(predictSpawnedNames('Goblin', 3, [])).toEqual(['Goblin 1', 'Goblin 2', 'Goblin 3']);
-    // Continuation past an existing numbered series.
-    expect(predictSpawnedNames('Goblin', 2, [{ name: 'Goblin 1', type: 'npc' }]))
-      .toEqual(['Goblin 2', 'Goblin 3']);
-    // A colliding plain row renumbers first (plain → 1), the join takes 2.
-    expect(predictSpawnedNames('Goblin', 1, [
-      { name: 'Alice', type: 'player' }, { name: 'Goblin', type: 'npc' },
-    ])).toEqual(['Goblin 2']);
-    // A PLAYER named Goblin is never renamed (the plain-row probe skips
-    // players) — but the draw still avoids the collision.
-    expect(predictSpawnedNames('Goblin', 1, [{ name: 'Goblin', type: 'player' }]))
-      .toEqual(['Goblin 1']);
+  // The mirror law's player-name guard face — the one face of the join-lane
+  // numbering law the stamp tests above never exercise: a PLAYER named Goblin
+  // is never renamed (normalizeMonsterSeries skips player rows) but the draw
+  // still avoids the collision, so the spawn mints 'Goblin 1' beside the
+  // player. The mirror helper is module-private, so this pins the law through
+  // the production surface: the token's very existence proves prediction and
+  // join AGREED on the guarded name (a guard break on either side flips the
+  // token name or trips the board-race skip above), and the summary pin proves
+  // the player row itself survived un-renamed.
+  it('ON + a PLAYER named Goblin: the player keeps its name, the spawn mints Goblin 1 and its token follows', async () => {
+    loadCombatSummary.mockResolvedValue({ round: 1, creatures: [
+      { name: 'Goblin', type: 'player', initiative: '15', targetName: null },
+    ] });
+    getRuntimeValue.mockImplementation((entity, key) =>
+      (entity === '__map__' && key === 'activeMapName') ? 'qa-sandbox' : null);
+    mapsService.loadMapData.mockResolvedValue(indoorDoc());
+    mapsService.saveMapData.mockResolvedValue({ ok: true });
+
+    const summary = await quickSpawnMonster(GOBLIN, 1, [], 'test-campaign', { placeToken: true });
+
+    // Guard face 1: the plain-row probe skips players — the player is never renamed.
+    expect(summary.creatures.map(c => c.name).sort()).toEqual(['Goblin', 'Goblin 1']);
+    // Guard face 2: the draw avoids the player collision — and the token follows.
+    const rows = putBody().placedItems;
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ type: 'npc', name: 'Goblin 1', visible: true });
+    expect(errorSpy).not.toHaveBeenCalled();
   });
 });

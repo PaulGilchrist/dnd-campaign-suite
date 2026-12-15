@@ -319,10 +319,6 @@ async function resolveDeathStrike({ applyResult, context, combatSummary, target,
 
             setPopupHtml(prev => ({
                 ...prev,
-                deathStrikeDoubled: true,
-                deathStrikeSaveRoll: dsSaveResult.roll,
-                deathStrikeSaveDc: dsSaveDc,
-                deathStrikeFinalDamage: dsApplyResult?.finalDamage,
             }));
         } else {
             // Every adjudicated resolution logs: the success verdict gets its

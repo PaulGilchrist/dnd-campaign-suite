@@ -1,10 +1,11 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-15
 /**
  * OWNER of the wizard step-numbering contract: one canonical index drives the
  * sidebar indicator, the content headings, and the Next/Back walk order.
  * - The flows table below is the exhaustive numbering pin (exact
- *   [canonicalStep, displayNumber] pairs + hidden steps); steps-config.test.js
- *   delegates the per-flow table here and owns only the no-arg default,
+ *   [canonicalStep, displayNumber] pairs — hidden steps are pinned by their
+ *   absence from the exact list); steps-config.test.js delegates the per-flow
+ *   table here and owns only the no-arg default,
  *   WizardSidebar.test.jsx owns the rendered tab list — titles, gap-free
  *   1..N numbers, ✓ Save, and order — plus enablement, and
  *   useWizardNavigation.test.js owns validation/enablement semantics and
@@ -22,7 +23,7 @@
  */
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
-import { getVisibleSteps, getDisplayNumber } from '../../config/steps-config.js';
+import { getVisibleSteps } from '../../config/steps-config.js';
 import useWizardNavigation from '../../hooks/wizard/useWizardNavigation.js';
 
 // useWizardNavigation validates through this boundary; its rules live in utils.test.js.
@@ -31,7 +32,10 @@ vi.mock('../../config/utils.js', () => ({
 }));
 
 describe('wizard step numbering (indicator, headings, and walk share one index)', () => {
-  // Exhaustive contract: exact visible steps and consecutive display numbers per create flow.
+  // Exhaustive contract: exact visible steps and consecutive display numbers per
+  // create flow; hidden steps are pinned by their absence from the exact pairs
+  // list. (The former per-pair getDisplayNumber re-assertions were orphan pins
+  // on a dead export — every pair they checked is implied by the exact toEqual.)
   describe.each([
     {
       flow: '2024 create',
@@ -40,7 +44,6 @@ describe('wizard step numbering (indicator, headings, and walk share one index)'
         [1, 1], [2, 2], [3, 3], [4, 4], [5, 5], [6, 6], [7, 7], [8, 8], [9, 9],
         [10, 10], [11, 11], [12, 12], [13, 13], [14, 14], [15, 15], [16, 16], [17, 17],
       ],
-      hidden: [],
     },
     {
       flow: '5e create (Background absent, 6+ shift down)',
@@ -49,18 +52,11 @@ describe('wizard step numbering (indicator, headings, and walk share one index)'
         [1, 1], [2, 2], [3, 3], [4, 4], [6, 5], [7, 6], [8, 7], [9, 8], [10, 9],
         [11, 10], [12, 11], [13, 12], [14, 13], [15, 14], [16, 15], [17, 16],
       ],
-      hidden: [5],
     },
-  ])('$flow', ({ ctx, pairs, hidden }) => {
+  ])('$flow', ({ ctx, pairs }) => {
     it('numbers every visible step consecutively and hides non-flow steps', () => {
       const steps = getVisibleSteps(ctx);
       expect(steps.map(({ step, displayNumber }) => [step, displayNumber])).toEqual(pairs);
-      pairs.forEach(([step, display]) => {
-        expect(getDisplayNumber(step, ctx)).toBe(display);
-      });
-      hidden.forEach((step) => {
-        expect(getDisplayNumber(step, ctx)).toBeUndefined();
-      });
     });
   });
 

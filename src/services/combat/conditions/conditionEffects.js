@@ -5,10 +5,6 @@ const CONDITIONS_THAT_CANNOT_ACT = new Set([
    'incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious',
  ])
 
-const CONDITIONS_THAT_SPEED_ZERO = new Set([
-    'grappled', 'paralyzed', 'petrified', 'restrained', 'stunned', 'unconscious', 'speed_zero', 'forcecaged', 'mazed',
- ])
-
 const SAVE_MODIFIER_TARGETS = new Set([
   'saving_throw', 'save', 'concentration_saving_throws', 'death_saving_throws',
 ])
@@ -925,6 +921,5 @@ export {
   getNetAttackMode,
   combineAttackModes,
   CONDITIONS_THAT_CANNOT_ACT,
-  CONDITIONS_THAT_SPEED_ZERO,
   hasSaveAdvantage,
 }

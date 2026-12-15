@@ -33,15 +33,6 @@ export function getPostCastRiderSaves(playerStats) {
     return passives.filter(p => p.type === 'post_cast_rider' || (p.type === 'passive_rule' && p.riderSave));
 }
 
-export function getSpellThiefFeatures(playerStats) {
-    const reactions = playerStats.automation?.reactions;
-    if (reactions == null) {
-        console.error('[postCastRiderService] Missing array:', reactions);
-        throw new Error('Expected array, got ' + reactions);
-    }
-    return reactions.filter(r => r.type === 'spell_thief');
-}
-
 // fix#356(c): disk-nested shape reaches the rider. 2024/classes.json Bard
 // "Words of Creation" nests the spread INSIDE its automation:
 // {type:'passive_rule', effect:'always_prepared_spells', spells:[

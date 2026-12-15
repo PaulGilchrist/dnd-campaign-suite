@@ -792,13 +792,9 @@ async function runPostCastTriggers({ spell, metaCtx, playerStats, campaignName, 
 // Sanctuary: casting any spell ends Sanctuary on the caster.
 function endSanctuaryOnCast(playerStats, characters, campaignName) {
     const sanctuaryEffects = (function () {
-        try {
-            return (getRuntimeValue('campaign', 'targetEffects') || []).filter(
-                te => te.effect === 'sanctuary' && te.target === playerStats.name
-            );
-        } catch {
-            return [];
-        }
+        return (getRuntimeValue('campaign', 'targetEffects') || []).filter(
+            te => te.effect === 'sanctuary' && te.target === playerStats.name
+        );
     })();
     if (sanctuaryEffects.length === 0) return;
     for (const se of sanctuaryEffects) {

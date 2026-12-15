@@ -12,14 +12,6 @@ vi.mock('../../../hooks/combat/useMetamagic.js', () => ({
   logMetamagicUse: vi.fn(),
 }));
 
-vi.mock('../../automation/common/damageRollback.js', () => ({
-  findLastAttack: vi.fn(),
-}));
-
-vi.mock('./metamagicRules.js', () => ({
-  getChaModifier: vi.fn(),
-}));
-
 vi.mock('../../dice/diceRoller.js', () => ({
   parseExpression: vi.fn(),
 }));
@@ -49,7 +41,6 @@ vi.mock('../combat/applyHealing.js', () => ({
 // ── Imports ─────────────────────────────────────────────────────
 
 import {
-  buildEmpoweredSpellState,
   executeEmpoweredReroll,
   hasEmpoweredSpell,
   getEmpoweredSpellDescription,
@@ -61,8 +52,6 @@ import {
   spendSorceryPoints,
   logMetamagicUse,
 } from '../../../hooks/combat/useMetamagic.js';
-import { findLastAttack } from '../../automation/common/damageRollback.js';
-import { getChaModifier } from './metamagicRules.js';
 import { parseExpression } from '../../dice/diceRoller.js';
 import { getCombatContext } from '../combat/damageUtils.js';
 import { applyDamageToTarget } from '../combat/applyDamage.js';
@@ -120,86 +109,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
-});
-
-// ── buildEmpoweredSpellState ────────────────────────────────────
-
-describe('buildEmpoweredSpellState — refusal/error state shapes', () => {
-  it.each([
-    ['no recent attack', null, 'No recent damage event found. Cast a spell that deals damage first.', false],
-    ['event without damageFormula', makeEvent({ damageFormula: undefined }), 'No dice roll data available', false],
-    ['event with empty damageTypes', makeEvent({ damageTypes: [] }), 'No dice roll data available', false],
-    ['unparseable formula', makeEvent({ damageFormula: 'invalid' }), 'Could not parse damage formula', true],
-  ])('%s: full error state, formulaParsed absent', async (_label, attackEvent, error, parseCalled) => {
-    const playerStats = makePlayerStats();
-    getMaxSorceryPoints.mockReturnValue(5);
-    getCurrentSorceryPoints.mockReturnValue(3);
-    getChaModifier.mockReturnValue(2);
-    findLastAttack.mockResolvedValue({ attackEvent });
-    parseExpression.mockReturnValue(null);
-
-    const result = await buildEmpoweredSpellState(playerStats);
-
-    expect(result).toEqual({
-      type: 'empowered_spell',
-      name: 'Metamagic - Empowered Spell',
-      currentSP: 3,
-      maxSP: 5,
-      chaMod: 2,
-      lastEvent: null,
-      error,
-    });
-    expect(parseExpression).toHaveBeenCalledTimes(parseCalled ? 1 : 0);
-  });
-});
-
-describe('buildEmpoweredSpellState — ready states per ruleset (CLA-122 split)', () => {
-  it('5e: caps advertised chaMod at parsed dice count and passes event by identity', async () => {
-    const lastEvent = makeEvent({ damageFormula: '3d6+2', rolls: [4, 6, 3] });
-    const parsed = { count: 3, sides: 6, modifier: 2 };
-    getMaxSorceryPoints.mockReturnValue(4);
-    getCurrentSorceryPoints.mockReturnValue(2);
-    getChaModifier.mockReturnValue(5);
-    findLastAttack.mockResolvedValue({ attackEvent: lastEvent });
-    parseExpression.mockReturnValue(parsed);
-
-    const result = await buildEmpoweredSpellState(makePlayerStats());
-
-    expect(result).toEqual({
-      type: 'empowered_spell',
-      name: 'Metamagic - Empowered Spell',
-      currentSP: 2,
-      maxSP: 4,
-      chaMod: 3, // min(5 chaMod, 3 dice)
-      lastEvent,
-      formulaParsed: parsed,
-    });
-    expect(result.lastEvent).toBe(lastEvent);
-  });
-
-  it('2024: exposes uncapped 1-or-2 eligible count via maxReroll, chaMod untouched, no chaMod cap applied', async () => {
-    const lastEvent = makeEvent({ damageFormula: '4d6', rolls: [1, 2, 3, 5], rawDamage: 11 });
-    const parsed = { count: 4, sides: 6, modifier: 0 };
-    getMaxSorceryPoints.mockReturnValue(20);
-    getCurrentSorceryPoints.mockReturnValue(10);
-    getChaModifier.mockReturnValue(5);
-    findLastAttack.mockResolvedValue({ attackEvent: lastEvent });
-    parseExpression.mockReturnValue(parsed);
-
-    const result = await buildEmpoweredSpellState(makePlayerStats({ rules: '2024' }));
-
-    // threshold exactness: only the 1 and the 2 qualify (3 must not)
-    expect(result).toEqual({
-      type: 'empowered_spell',
-      name: 'Metamagic - Empowered Spell',
-      currentSP: 10,
-      maxSP: 20,
-      chaMod: 5, // uncapped — mutant applying Math.min would yield 4
-      lastEvent,
-      maxReroll: 2,
-      formulaParsed: parsed,
-    });
-  });
 });
 
 // ── executeEmpoweredReroll — refusal lanes (no phantom spend) ─────

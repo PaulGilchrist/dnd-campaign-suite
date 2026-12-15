@@ -972,13 +972,13 @@ function CampaignAdmin({ campaignName, theme, toggleTheme, onRenameCampaign, res
     const handleConfirmModalClose = () => {
         // Dismissing the Upload confirmation without confirming must reset the
         // file input, otherwise it keeps the cancelled file and re-choosing the
-        // SAME file fires no change event (the button looks dead). Clearing the
-        // status too keeps the line honest about the latest action. (The
+        // SAME file fires no change event (the button looks dead). (The
         // confirm path holds its own File reference, so resetting the input
-        // here never affects an in-flight upload.)
+        // here never affects an in-flight upload.) No status clear here: the
+        // pre-flight released the status line before this modal could open
+        // (inspectUploadArchive), so it is always already null at dismiss.
         if (confirmModal?.title === 'Upload Campaign') {
             clearFileInput(uploadInputRef.current);
-            setStatus(null);
         }
         setConfirmModal(null);
     };

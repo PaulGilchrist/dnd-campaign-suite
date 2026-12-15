@@ -26,7 +26,7 @@ export function buildRuntimeConditions(creature, lookupName) {
     })
 }
 
-export function computePlayerAc(creature, stats, lookupName) {
+function computePlayerAc(creature, stats, lookupName) {
     const activeBuffs = getRuntimeValue(lookupName, 'activeBuffs') || []
     const shieldOfFaithBonus = Array.isArray(activeBuffs) && activeBuffs.some(b => b.effect === 'shield_of_faith') ? 2 : 0
     const wardingBondBuff = Array.isArray(activeBuffs) ? activeBuffs.find(b => b.effect === 'warding_bond' && b.acBonus) : null

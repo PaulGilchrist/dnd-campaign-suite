@@ -34,49 +34,6 @@ const rulesFactory = {
           };
       },
 
-      /**
-       * Get the full ruleset name from a player summary.
-       */
-    getRulesType(playerSummary) {
-        return playerSummary.rules || '5e';
-      },
-
-      // Class rules delegation - dispatches to classRules which varies by ruleset
-    getDruidMaxWildShapeChallengeRating: (playerStats, playerSummary) => {
-        const { classRules: cr } = rulesFactory.getRules(playerSummary);
-        return cr.getDruidMaxWildShapeChallengeRating(playerStats);
-      },
-
-    getRogueSneakAttack: (playerStats, playerSummary) => {
-        const { classRules: cr } = rulesFactory.getRules(playerSummary);
-        return cr.getRogueSneakAttack(playerStats);
-      },
-
-    getSenses: (playerStats, playerSummary) => {
-        const { raceRules: rr } = rulesFactory.getRules(playerSummary);
-        const senses = rr.getSenses(playerStats);
-        // Apply Truesight from passive_buff automation (e.g., Boon of Truesight)
-        const passives = playerStats.automation?.passives;
-        if (!Array.isArray(passives)) {
-            console.error('rulesFactory.getSenses: expected passives array');
-            throw new Error('Expected passives to be an array');
-        }
-        const truesightPassive = passives.find(p => p.type === 'passive_buff' && p.effect === 'truesight');
-        if (truesightPassive && !senses.some(s => s.name === 'Truesight')) {
-            const rangeMatch = String(truesightPassive.range || '').match(/(\d+)\s*ft/i);
-            const range = rangeMatch ? `${rangeMatch[1]} ft.` : '60 ft.';
-            senses.push({ name: 'Truesight', value: range });
-        }
-        // Apply Blindsight from passive_buff automation (e.g., Skulker feat)
-        const blindsightPassive = passives.find(p => p.type === 'passive_buff' && p.effect === 'blindsight');
-        if (blindsightPassive && !senses.some(s => s.name === 'Blindsight')) {
-            const rangeMatch = String(blindsightPassive.range || '').match(/(\d+)\s*ft/i);
-            const range = rangeMatch ? `${rangeMatch[1]} ft.` : '10 ft.';
-            senses.push({ name: 'Blindsight', value: range });
-        }
-        return senses;
-      },
-
       // Master method - delegates to unified rules
     getPlayerStats: async ({ allClasses, allEquipment, allMagicItems, allRaces, allSpells, playerSummary }) => {
         const playerStats = await rules.getPlayerStats({ allClasses, allEquipment, allMagicItems, allRaces, allSpells, playerSummary });

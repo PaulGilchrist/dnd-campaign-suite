@@ -151,8 +151,9 @@ const SpellOverlayRenderer = ({ overlays = [], pendingOverlay = null, onRotateSt
                 return renderCone(overlay, interactive ? onRotateStart : null);
             case OverlayShape.LINE:
                 return renderLine(overlay, interactive ? onRotateStart : null);
-            default:
-                return null;
+            // Exhaustive by guard: isValidOverlay above admits only the five
+            // SHAPE_SIZE_KEYS shapes, each with a case here (dead default
+            // removed — run2#3332).
         }
     };
 

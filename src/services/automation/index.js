@@ -103,7 +103,7 @@ import { handle as handlePeerlessAthlete } from './handlers/class-cleric-paladin
 import { handle as handleGloriousDefense } from './handlers/class-cleric-paladin/gloriousDefenseHandler.js';
 import { handle as handleProtectionFromEnergy, applyProtectionFromEnergy as applyProtectionFromEnergyHandler } from './handlers/buffs/protectionFromEnergyHandler.js';
 import { handle as handleProtectionFromPoison, applyProtectionFromPoison as applyProtectionFromPoisonHandler, isProtectionFromPoisonActive } from './handlers/buffs/protectionFromPoisonHandler.js';
-import { applyStoneSkin as applyStoneSkinHandler, isStoneSkinActive, getStoneSkinDamageTypes } from './handlers/buffs/stoneSkinHandler.js';
+import { applyStoneSkin as applyStoneSkinHandler, getStoneSkinDamageTypes } from './handlers/buffs/stoneSkinHandler.js';
 import { handle as handleLivingLegend } from './handlers/class-cleric-paladin/livingLegendHandler.js';
 import { handle as handleElderChampion } from './handlers/class-cleric-paladin/elderChampionHandler.js';
 import { handle as handleRelentlessAvenger } from './handlers/class-cleric-paladin/relentlessAvengerHandler.js';
@@ -258,8 +258,8 @@ import { handle as handlePassWithoutTrace } from './handlers/buffs/passWithoutTr
 import { applyPassWithoutTraceEffect } from '../../services/rules/features/passWithoutTraceService.js';
 import { handle as handleProtectionFromEvilAndGood, applyProtectionFromEvilAndGood, isProtectionFromEvilAndGoodActive, isCreatureWarded } from './handlers/buffs/protectionFromEvilAndGoodHandler.js';
 import { handle as handleResistance, applyResistance as applyResistanceEffect, getResistanceDamageType, isResistanceUsedThisTurn } from './handlers/buffs/resistanceHandler.js';
-import { handle as handleRayOfEnfeeblement, isRayOfEnfeeblementActive } from './handlers/spells/rayOfEnfeeblementHandler.js';
-import { handle as handleCompelledDuel, checkCompelledDuelAttackExpiry, endCompelledDuel } from './handlers/spells/compelledDuelHandler.js';
+import { handle as handleRayOfEnfeeblement } from './handlers/spells/rayOfEnfeeblementHandler.js';
+import { handle as handleCompelledDuel, checkCompelledDuelAttackExpiry } from './handlers/spells/compelledDuelHandler.js';
 import { handle as handleSanctuary, isSanctuaryActive, endSanctuary, getSanctuaryTarget } from './handlers/spells/sanctuaryHandler.js';
 import { handle as handleViciousMockery } from './handlers/spells/viciousMockeryHandler.js';
 import { handle as handleSentinelGuardian } from './handlers/combat/sentinelGuardianHandler.js';
@@ -607,8 +607,8 @@ export {
     applyRemoveCurseEffect, applyBoonOfEnergyResistance, applyWeaponMasteryChoice, applyWeaponKindMastery, applyResistanceEffect,
     applyStoneSkinHandler, isProtectionFromEvilAndGoodActive, isCreatureWarded, isProtectionFromPoisonActive,
     applyDeathWardEffect, isDeathWardActive,
-    isStoneSkinActive, getStoneSkinDamageTypes, isRayOfEnfeeblementActive, getResistanceDamageType,
-    checkCompelledDuelAttackExpiry, endCompelledDuel,
+    getStoneSkinDamageTypes, getResistanceDamageType,
+    checkCompelledDuelAttackExpiry,
     isSanctuaryActive, endSanctuary, getSanctuaryTarget, handleSanctuary,
     isResistanceUsedThisTurn, isShieldOfFaithActive, getShieldOfFaithBonus,
     applyHaste,

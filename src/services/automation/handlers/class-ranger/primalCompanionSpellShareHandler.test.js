@@ -12,6 +12,8 @@
 // (2026-12-13 re-verify after the 2026-12-01 writeTargetEffectsBucket refactor: the te write now runs
 // through the REAL bucket module against the mocked setRuntimeValue — census unchanged; the mock also
 // mirrors deleteRuntimeKey; the no-spell guard gained its zero-spend + gate-order census.)
+// (2026-12-15 dead-guard purge: applyShareEffects' unreachable !companionType guard was deleted —
+// handle()'s type gate is the sole no-companion refusal; the type-gate pin below stands.)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle } from './primalCompanionSpellShareHandler.js';
 
@@ -231,8 +233,8 @@ describe('primalCompanionSpellShareHandler', () => {
         });
 
         // Popup-identity pin: the handler's OWN type gate answers ('No primal companion summoned.')
-        // — distinct from applyShareEffects' sibling message — with a zero-spend census consistent
-        // with the other guard tests (no range consult, no writes, no log).
+        // — the sole no-companion popup since the dead applyShareEffects guard was purged — with a
+        // zero-spend census consistent with the other guard tests (no range consult, no writes, no log).
         it('declines with the summoned-popup when no companion type is set, even while alive=true', async () => {
             store[`${PLAYER}.primalCompanionAlive`] = true;
             store['campaign.targetEffects'] = [{ ...PWT_TE }];

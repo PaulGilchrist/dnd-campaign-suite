@@ -76,8 +76,8 @@ function HypnoticPatternModal({
         const combatSummary = getCombatSummary(campaignName);
 
         const state = resolveAllSavesPreamble(campaignName, { casterName, spellName: action.name, saveType, saveDc, combatSummary });
-        if (!state) return { results: [], prompts: [] };
-        const { results, prompts } = state;
+        if (!state) return { prompts: [] };
+        const { prompts } = state;
 
         for (const targetName of selectedNames) {
             const target = combatSummary.creatures.find(c => c.name === targetName);
@@ -90,9 +90,9 @@ function HypnoticPatternModal({
                 const save = rollNpcSave(target, saveType, saveDc, heightenTarget === targetName);
 
                 if (carefulSpellProtected) {
-                    results.push(await resolveNpcCarefulSave(campaignName, { casterName, targetName, saveDc, saveType, roll: save.saveRoll, total: save.saveTotal, saveBonus: save.saveBonus, logPrefix: '[HypnoticPatternModal]' }));
+                    await resolveNpcCarefulSave(campaignName, { casterName, targetName, saveDc, saveType, roll: save.saveRoll, total: save.saveTotal, saveBonus: save.saveBonus, logPrefix: '[HypnoticPatternModal]' });
                 } else if (!save.success) {
-                    results.push(await resolveNpcSaveFailure(campaignName, {
+                    await resolveNpcSaveFailure(campaignName, {
                         casterName,
                         targetName,
                         saveDc,
@@ -116,9 +116,9 @@ function HypnoticPatternModal({
                             note: `${targetName} is Charmed, Incapacitated, and has Speed 0. The spell ends if the creature takes damage or someone uses an action to shake it free.`,
                         },
                         conditions: ['charmed', 'incapacitated', 'speed_zero'],
-                    }));
+                    });
                 } else {
-                    results.push(await resolveNpcSaveSuccess(campaignName, { casterName, targetName, saveDc, saveType, roll: save.saveRoll, total: save.saveTotal, saveBonus: save.saveBonus, logPrefix: '[HypnoticPatternModal]' }));
+                    await resolveNpcSaveSuccess(campaignName, { casterName, targetName, saveDc, saveType, roll: save.saveRoll, total: save.saveTotal, saveBonus: save.saveBonus, logPrefix: '[HypnoticPatternModal]' });
                 }
             } else {
                 const carefulSpellProtected = isCarefulSpell && isCarefulAlly(targetName);
@@ -140,7 +140,6 @@ function HypnoticPatternModal({
                         conditions: [],
                         appliedDamage: 0,
                     });
-                    results.push(result);
                 } else {
                     prompts.push(issuePlayerSavePrompt(campaignName, { targetName, saveType, saveDc, casterName }));
                 }
@@ -149,7 +148,7 @@ function HypnoticPatternModal({
 
         persistAndNotify(getCombatSummary(campaignName), campaignName);
 
-        return { results, prompts };
+        return { prompts };
     }, [campaignName, playerStats.name, action.name, saveDc, saveType, isCarefulSpell, isCarefulAlly, heightenTarget, applyHypnoticConditionsToTarget]);
 
     const handleSaveResult = useCallback(async (event) => {

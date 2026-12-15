@@ -11,6 +11,8 @@
 // producer ever declaring type 'stone_skin' — and its target-selection-popup legs were
 // DEAD-DELETED; the live lane is useCustomHandlers -> applyStoneSkin via the
 // automation/index.js barrel.)
+// (2026-12-15 dead-purge: isStoneSkinActive — DEAD EXPORT, barrel re-export only,
+// zero consumers repo-wide; deleted with its orphan behavior pin per #66.)
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Mocks BEFORE imports (hoisted by vitest) ─────────────────────
@@ -38,7 +40,7 @@ vi.mock('../../../encounters/combatData.js', () => ({
 
 // ── Imports (Vite returns mocked versions) ───────────────────────
 
-import { applyStoneSkin, isStoneSkinActive, getStoneSkinDamageTypes } from './stoneSkinHandler.js';
+import { applyStoneSkin, getStoneSkinDamageTypes } from './stoneSkinHandler.js';
 
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as expirations from '../../../rules/effects/expirations.js';
@@ -282,34 +284,6 @@ describe('stoneSkinHandler', () => {
         targetName: TARGET_NAME,
         timestamp: expect.any(Number),
       });
-    });
-  });
-
-  describe('isStoneSkinActive', () => {
-    it('is true only for a Stone Skin damage_resistance buff in the target activeBuffs', () => {
-      const cases = [
-        [[{ name: 'Stone Skin', effect: 'damage_resistance' }], true],
-        [[
-          { name: 'Mage Armor', effect: 'ac_bonus' },
-          { name: 'Stone Skin', effect: 'damage_resistance' },
-          { name: 'Shield', effect: 'ac_bonus' },
-        ], true],
-        [[{ name: 'Protection from Energy', effect: 'damage_resistance' }], false],
-        [[{ name: 'Stone Skin', effect: 'ac_bonus' }], false],
-        [[
-          { name: 'Mage Armor', effect: 'ac_bonus' },
-          { name: 'Shield', effect: 'ac_bonus' },
-        ], false],
-        [[], false],
-        [null, false],
-        [undefined, false],
-      ];
-      for (const [buffs, expected] of cases) {
-        useRuntimeState.getRuntimeValue.mockReturnValue(buffs);
-        expect(isStoneSkinActive(TARGET_NAME, CAMPAIGN_NAME)).toBe(expected);
-      }
-
-      expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith(TARGET_NAME, 'activeBuffs', CAMPAIGN_NAME);
     });
   });
 

@@ -63,7 +63,7 @@ export function computeGwfAdjustedSecondaryTotal(secondaryRollResult, playerStat
     return applyMinDamageAdjustment(gwfSecondaryTotal, gwfSecondaryRolls, playerStats, secondaryDamageType);
 }
 
-export function buildDamageBreakdownEntry(applyResult, damageType, amount) {
+function buildDamageBreakdownEntry(applyResult, damageType, amount) {
     return {
         damageType,
         amount,

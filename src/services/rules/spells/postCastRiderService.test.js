@@ -8,8 +8,7 @@
 // (full-set identity), rider envelope shapes BOTH formats (inline unique producer —
 // save creation delegates to generic savePrompt lane via post_cast_rider →
 // handlePostCastRider, automation/index.js:363; this service stamps NO te.repeatSave),
-// soulstitch/bewitching gates + envelopes + modal bridges, spell_thief discovery
-// (deferred to here by spellThiefHandler.test.js:7) + CLA-325 inertness, and the
+// soulstitch/bewitching gates + envelopes + modal bridges, CLA-325 inertness, and the
 // multi_target_spread selector — nested passive_rule disk shape ONLY (fix#356(c);
 // the flat type clause was retired 2026-11-29 with its last builder producer,
 // fix#17 — full history lives in the service header).
@@ -25,7 +24,6 @@ import { executeHandler } from '../../automation/index.js'
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
 import {
   getPostCastRiderSaves,
-  getSpellThiefFeatures,
   getMultiTargetSpreads,
   getMultiTargetSpreadForSpell,
   triggerPostCastRiderSaves,
@@ -90,19 +88,6 @@ describe('postCastRiderService', () => {
       expect(result).toHaveLength(2)
       expect(result[0]).toBe(custom)
       expect(result[1]).toBe(bard)
-    })
-  })
-
-  describe('getSpellThiefFeatures selector', () => {
-    it('scans reactions only, matching spell_thief type by identity', () => {
-      // Disk byte fidelity: 2024 Rogue "Spell Thief" automation row.
-      const thief = { type: 'spell_thief', name: 'Spell Thief', saveType: 'INT', saveDc: 'ability', saveAbility: 'INT', trigger: 'spell_cast', oncePerLongRest: true, casting_time: '1 reaction' }
-      const otherReaction = { type: 'opportunity_attack', name: 'OA' }
-      const passiveLookalike = { type: 'spell_thief', name: 'Passive Lane Thief' }
-      const stats = { automation: { reactions: [otherReaction, thief], passives: [passiveLookalike] } }
-      const result = getSpellThiefFeatures(stats)
-      expect(result).toHaveLength(1)
-      expect(result[0]).toBe(thief)
     })
   })
 

@@ -245,10 +245,6 @@ function computePreparedSpellsLimit(className, spellcasting, abilityScores, char
 
   // Find the ability index and compute total score + modifier
   const abilityIndex = abilityOrder.indexOf(spellcastingAbility);
-  if (abilityIndex === -1) {
-    return null;
-  }
-
   const abilityData = abilityScores[abilityIndex];
   if (!abilityData) {
     return null;

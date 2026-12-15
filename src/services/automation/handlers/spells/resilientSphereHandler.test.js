@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-15
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ── Liveness (verified 2026-10-16, re-verified 2026-12-13) ──────────
@@ -8,14 +8,15 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 //   (automation/index.js) → executeHandler on cast.
 
 // ── Findings for owner follow-up (reported, not fixed here) ─────────
-// 1. DEAD duplicate exports: isResilientSphereActive / getResilientSphereSource
-//    at the tail of resilientSphereHandler.js are verbatim duplicates of
-//    automationPassives.js. Every production consumer (CreatureCard.jsx,
-//    useLoggedDiceRollAttack.js, useLoggedDiceRollEventHandlers.js,
-//    contextBuilder-sync.js, d20RollComputation.js) imports the
-//    automationPassives copies — covered by automationPassives.test.js.
-//    Only `handle` is ever imported (automation/index.js). Recommend
-//    deleting the dead exports.
+// 1. RESOLVED (fixpass#277, 2026-12-15): the dead verbatim duplicate exports
+//    isResilientSphereActive / getResilientSphereSource were deleted from
+//    the tail of this module — zero in-file callers, and the only import of
+//    the module anywhere is `handle` (automation/index.js). The canonical
+//    copies live in automationPassives.js, which is what every production
+//    consumer imports (CreatureCard.jsx, useLoggedDiceRollAttack.js,
+//    useLoggedDiceRollEventHandlers.js, contextBuilder-sync.js) — covered by
+//    automationPassives.test.js. d20RollComputation.js receives the check as
+//    an injected parameter (computeD20Roll), not an import.
 // 2. Benign arity: getRuntimeValue is 2-arg (characterKey, propertyName) but
 //    the handler passes a 3rd campaignName arg. Silently ignored (the store
 //    is characterKey-scoped), so behavior is correct today.

@@ -216,6 +216,10 @@ async function resolveCreatureTargetMode({ action, campaignName, casterName, dc,
         return buildModePopup({ mode, action, targetName, casterName, campaignName });
     }
 
+    if (mode === 'creature_to_object') {
+        return buildModePopup({ mode, action, targetName, casterName, campaignName });
+    }
+
     const characters = action.metaCtx?.characters || [];
     const maxCR = await resolveTruePolymorphMaxCR(targetName, campaignName, characters);
 

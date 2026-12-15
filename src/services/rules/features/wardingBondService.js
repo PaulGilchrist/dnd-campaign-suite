@@ -141,9 +141,6 @@ export function applyWardingBond(creature, combatSummary, campaignName, wardDama
         endWardingBond(creature.name, casterName, campaignName, `${creature.name} separated from ${casterName} by more than 60 feet`);
         return;
     }
-    if (!isDistanceInRange(distance, 60)) {
-        return;
-    }
 
     const casterIsPlayer = !casterCreature || casterCreature.type === 'player' || typeof casterCreature.currentHp === 'undefined';
     const casterHp = casterIsPlayer

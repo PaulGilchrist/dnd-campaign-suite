@@ -151,7 +151,7 @@ describe('addMonstersToInitiative — PC-party fan-out disclosure row', () => {
 
   it('failed board write throws — the trio rode the never-accepted POST, zero phantom log rows', async () => {
     loadCombatSummary.mockResolvedValue(partyBoard());
-    storage.set.mockResolvedValue(false);
+    storage.set.mockResolvedValue({ ok: false, status: 0 });
 
     await expect(
       addMonstersToInitiative(
@@ -226,8 +226,8 @@ describe('loadEncounterToInitiative — replace-lane party disclosure (accept pa
     expect(rows).toHaveLength(2); // started opener + one roll row
   });
 
-  it('a replace the server refused (transport false) throws — the party row rode the never-accepted POST', async () => {
-    storage.set.mockResolvedValue(false);
+  it('a replace the server refused (transport failure) throws — the party row rode the never-accepted POST', async () => {
+    storage.set.mockResolvedValue({ ok: false, status: 0 });
 
     await expect(loadEncounterToInitiative(
       [{ name: 'Goblin', qty: 1, armor_class: 15 }], party(), 'TestCampaign', SEAM,

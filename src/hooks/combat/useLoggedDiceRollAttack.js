@@ -18,10 +18,6 @@ import { endSanctuary } from '../../services/automation/handlers/spells/sanctuar
 import { getManeuversForRules } from '../../services/automation/handlers/class-fighter-rogue/combatSuperiorityHandler.js';
 import { getKnownManeuvers } from './battleMaster.js';
 
-// Re-export standalone helpers
-export { hasStarryDragonActive, starryDragonAppliesToRoll } from './starryDragon.js';
-export { getKnownManeuvers, getSuperiorityDice } from './battleMaster.js';
-
 // Import extracted modules
 import { checkAttackBlockers } from './attackBlockers.js';
 import { handleSanctuarySave } from './handlers/sanctuarySave.js';

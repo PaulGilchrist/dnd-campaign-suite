@@ -3,7 +3,7 @@
 // unknown proper names are named by the advisory, ledger-known names stay
 // silent, and an empty/missing ledger degrades gracefully (never guesses).
 // Component rendering of the chip is AiWorldConsole.name-scrutiny.test.jsx.
-import { extractProperNameRuns, findUnknownLedgerNames, ledgerNameList } from './proposalNameAudit.js';
+import { extractProperNameCandidates, findUnknownLedgerNames, ledgerNameList } from './proposalNameAudit.js';
 
 const LEDGERS = {
     npcNames: ['Marta Copperkettle'],
@@ -12,26 +12,31 @@ const LEDGERS = {
 
 const quest = (description, rewards) => ({ kind: 'quest_draft', name: 'The Sunken Vault', description, rewards });
 
-describe('extractProperNameRuns — the prose scrub', () => {
+// Scrub-lane glue: the extractor returns { run, sentenceStart } candidates;
+// the describes below pin the PHRASES. sentenceStart rides on the candidate
+// objects and is pinned through the grounding face (findUnknownLedgerNames).
+const runs = text => extractProperNameCandidates(text).map(candidate => candidate.run);
+
+describe('extractProperNameCandidates — the prose scrub', () => {
     it('finds multi-word and hyphenated candidates, joined as phrases', () => {
-        expect(extractProperNameRuns('Deliver the seal to Nobody McFakeface beneath Nowhere-on-Sea.'))
+        expect(runs('Deliver the seal to Nobody McFakeface beneath Nowhere-on-Sea.'))
             .toEqual(['Nobody McFakeface', 'Nowhere-on-Sea']);
     });
 
     it('skips sentence-initial single words (verbs capitalise too) but not sentence-initial phrases', () => {
-        expect(extractProperNameRuns('Recover the ledger.')).toEqual([]);
-        expect(extractProperNameRuns('Nobody McFakeface wants it back.')).toEqual(['Nobody McFakeface']);
-        expect(extractProperNameRuns('Nowhere-on-Sea lies below.')).toEqual(['Nowhere-on-Sea']); // hyphen = name signal
+        expect(runs('Recover the ledger.')).toEqual([]);
+        expect(runs('Nobody McFakeface wants it back.')).toEqual(['Nobody McFakeface']);
+        expect(runs('Nowhere-on-Sea lies below.')).toEqual(['Nowhere-on-Sea']); // hyphen = name signal
     });
 
     it('skips acronyms/Roman numerals and lone tokens (I, A)', () => {
-        expect(extractProperNameRuns('Pay II at DC 15 for I and A.')).toEqual([]);
+        expect(runs('Pay II at DC 15 for I and A.')).toEqual([]);
     });
 
     it('non-string / empty input is graceful', () => {
-        expect(extractProperNameRuns(null)).toEqual([]);
-        expect(extractProperNameRuns('')).toEqual([]);
-        expect(extractProperNameRuns(42)).toEqual([]);
+        expect(runs(null)).toEqual([]);
+        expect(runs('')).toEqual([]);
+        expect(runs(42)).toEqual([]);
     });
 });
 
@@ -110,32 +115,32 @@ describe('findUnknownLedgerNames — possessive/plural face (YB 2026-11-13)', ()
     });
 });
 
-describe('extractProperNameRuns — epithet-particle fusion (MMM 2026-11-21)', () => {
+describe('extractProperNameCandidates — epithet-particle fusion (MMM 2026-11-21)', () => {
     it('a single lowercase the/of/son between capitalised tokens joins one candidate', () => {
-        expect(extractProperNameRuns('Bring it to Zorvath the Unminted quietly.'))
+        expect(runs('Bring it to Zorvath the Unminted quietly.'))
             .toEqual(['Zorvath the Unminted']);
-        expect(extractProperNameRuns('Pledge to the Legion of Doom first.'))
+        expect(runs('Pledge to the Legion of Doom first.'))
             .toEqual(['Legion of Doom']);
-        expect(extractProperNameRuns('Bring it to Aldric son Bard.'))
+        expect(runs('Bring it to Aldric son Bard.'))
             .toEqual(['Aldric son Bard']);
     });
 
     it('two consecutive lowercase words never fuse', () => {
-        expect(extractProperNameRuns('kneel before Zorvath the great Unminted.'))
+        expect(runs('kneel before Zorvath the great Unminted.'))
             .toEqual(['Zorvath', 'Unminted']);
     });
 
     it('a particle only fuses onto a following clean capitalised name token', () => {
         // run end with no tail, punctuation break, and an acronym tail all refuse
-        expect(extractProperNameRuns('Bring it to Zorvath the')).toEqual(['Zorvath']);
-        expect(extractProperNameRuns('Bend the knee to Zorvath the. Unminted watches.')).toEqual(['Zorvath']);
-        expect(extractProperNameRuns('Bring it to Zorvath the II.')).toEqual(['Zorvath']);
+        expect(runs('Bring it to Zorvath the')).toEqual(['Zorvath']);
+        expect(runs('Bend the knee to Zorvath the. Unminted watches.')).toEqual(['Zorvath']);
+        expect(runs('Bring it to Zorvath the II.')).toEqual(['Zorvath']);
     });
 
     it('a sentence-initial fused phrase keeps its lead verb token in the phrase', () => {
         // The scrub keeps the phrase whole; the grounding face (pinned below)
         // is what drops the lead token.
-        expect(extractProperNameRuns('Find Zorvath the Unminted.'))
+        expect(runs('Find Zorvath the Unminted.'))
             .toEqual(['Find Zorvath the Unminted']);
     });
 });

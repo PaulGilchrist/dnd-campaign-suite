@@ -31,15 +31,6 @@ import { reresolveAutomationUsesMax } from '../combat/automation/automationExpre
 import { loadFeatData, loadSkills, loadWildMagicSurgeTable } from '../ui/dataLoader.js';
 import { computeAllFeatBuffs } from '../character/featBuffService.js';
 
-// Re-export everything for consumers
-export { getSubModules } from './rules-core.js';
-export { is2024, getRulesType, mergeAutomationSpecialActions } from './rules-helpers.js';
-export { getActions } from './rules-actions.js';
-export { getProficiencies } from './rules-proficiencies.js';
-export { getArmorClass } from './rules-armorClass.js';
-export { getLanguages } from './rules-languages.js';
-export { getMagicItems } from './rules-magicItems.js';
-
 const byName = (a, b) => a.name.localeCompare(b.name);
 
 function resortActionArrays(playerStats) {

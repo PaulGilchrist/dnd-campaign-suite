@@ -11,20 +11,6 @@ import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffec
 
 const POLYMORPH_EFFECT = 'polymorph';
 
-export function getActivePolymorphs(campaignName) {
-    const effects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-    return effects.filter(te => te.effect === POLYMORPH_EFFECT);
-}
-
-export function getPolymorphCaster(targetName, campaignName) {
-    const effects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-    const effect = effects.find(te => {
-        const teTarget = Array.isArray(te.target) ? te.target[0] : te.target;
-        return teTarget === targetName && te.effect === POLYMORPH_EFFECT;
-    });
-    return effect?.source || null;
-}
-
 export async function applyPolymorph(spell, metaCtx, playerStats, campaignName, mapName) {
     const spellName = (spell.name || '').toLowerCase();
     if (spellName !== 'polymorph') return null;

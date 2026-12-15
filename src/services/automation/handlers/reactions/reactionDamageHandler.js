@@ -736,7 +736,7 @@ async function handleEnergyRedirection(action, playerStats, campaignName) {
     const auto = action.automation;
 
     const chosenTypes = getChosenResistanceTypes(playerName, campaignName);
-    if (!chosenTypes || chosenTypes.length === 0) {
+    if (chosenTypes.length === 0) {
         return {
             type: 'popup',
             payload: {

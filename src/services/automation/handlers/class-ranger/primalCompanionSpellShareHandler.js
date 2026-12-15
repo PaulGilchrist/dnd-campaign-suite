@@ -24,11 +24,8 @@ function spellEffectKey(spellName) {
 async function applyShareEffects(action, playerStats, campaignName) {
     const playerName = playerStats.name;
     const spell = action.spell;
+    // Feeds companionName only — handle()'s type gate already refuses a falsy companionType with a popup.
     const companionType = getRuntimeValue(playerName, 'primalCompanionType', campaignName);
-
-    if (!companionType) {
-        return infoPopup(action, 'No primal companion to share spell with.');
-    }
 
     if (!spell) {
         return infoPopup(action, 'No spell cast to share.');
@@ -99,8 +96,7 @@ export async function handle(action, playerStats, campaignName) {
         // and never false, so the old `=== false` gate never armed — an unknown-alive companion (null/
         // undefined) kept this handler live and shared casts onto a possibly-dead companion. Anything not
         // explicitly true is NOT alive: decline with the handler-local infoPopup vocabulary
-        // (sibling declines: 'No primal companion summoned.' at :91, applyShareEffects'
-        // 'No primal companion to share spell with.' at :29).
+        // (sibling decline: 'No primal companion summoned.' at :88).
         return infoPopup(action, 'Primal companion is not alive.');
     }
 

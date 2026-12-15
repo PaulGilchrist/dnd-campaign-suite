@@ -76,10 +76,9 @@ async function resolveCalmNpcSave(ctx, targetName, target) {
     return { targetName, success: true, roll: saveRoll, total: saveTotal, saveBonus, conditionApplied: false };
 }
 
-async function resolveCalmPlayerSave(ctx, targetName, results, prompts) {
+async function resolveCalmPlayerSave(ctx, targetName, prompts) {
     const { campaignName, casterName, saveType, saveDc, isCarefulSpell, isCarefulAlly, choice } = ctx;
     if (isCarefulSpell && isCarefulAlly(targetName)) {
-        results.push({ targetName, success: true, roll: null, total: 0, saveBonus: 0, conditionApplied: false });
         return;
     }
     // SP-020 B1: every target (players included) rolls before any effect.
@@ -153,7 +152,6 @@ function CalmEmotionsModal({
         // SP-020 B5: 1-minute concentration duration clock (10 rounds).
         registerCalmEmotionsExpiration({ casterName, campaignName });
 
-        const results = [];
         const prompts = [];
 
         const saveCtx = { campaignName, casterName, saveType, saveDc, isCarefulSpell, isCarefulAlly, heightenTarget };
@@ -167,16 +165,16 @@ function CalmEmotionsModal({
 
             // SP-020 B1: everyone saves first — effects only on a failed save.
             if (target.type === 'npc') {
-                results.push(await resolveCalmNpcSave(ctx, targetName, target));
+                await resolveCalmNpcSave(ctx, targetName, target);
             } else {
                 // Player — send save prompt
-                await resolveCalmPlayerSave(ctx, targetName, results, prompts);
+                await resolveCalmPlayerSave(ctx, targetName, prompts);
             }
         }
 
         persistAndNotify(getCombatSummary(campaignName), campaignName);
 
-        return { results, prompts };
+        return { prompts };
     }, [campaignName, playerStats.name, action.name, saveDc, saveType, isCarefulSpell, isCarefulAlly, heightenTarget, targetChoices, combatSummary, gate]);
 
     const handleSaveResult = useCallback(async (event) => {

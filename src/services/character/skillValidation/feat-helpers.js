@@ -5,7 +5,7 @@ import { loadFeatData } from '../../ui/dataLoader.js';
  * @param {object} feat - The feat data object
  * @returns {boolean}
  */
-export function featGrantsAllSkillProficiencies(feat) {
+function featGrantsAllSkillProficiencies(feat) {
   if (!feat || !feat.benefits) return false;
   return feat.benefits.some(benefit =>
     benefit.type === 'proficiency' &&
@@ -19,7 +19,7 @@ export function featGrantsAllSkillProficiencies(feat) {
  * @param {object} feat - The feat data object
  * @returns {number} Number of expertise slots granted (0 or 1)
  */
-export function featGrantsExpertise(feat) {
+function featGrantsExpertise(feat) {
   if (!feat || !feat.benefits) return 0;
   return feat.benefits.reduce((count, benefit) => {
     if (

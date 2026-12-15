@@ -206,14 +206,16 @@ export async function expandMonstersToCreatures(selectedMonsters, characters, _c
 // createCreatureHandlers.js — kept module-local so the many storage.js mock
 // factories in this graph keep their default-only shape): a plain-object
 // { ok, status } arrives only from opted-in writers; undefined/true (legacy
-// mocks, fire-and-forget semantics) is success, `false` the honest
-// transport-failure signal (26ffb4aa5 contract).
+// mocks, fire-and-forget semantics) is success. The guarded lane never
+// resolves bare `false` — a transport failure arrives as { ok: false,
+// status: 0 } — so `ok === false` is the whole failure contract here
+// (26ffb4aa5, guarded leg).
 function writeConflict(result) {
     return !!result && typeof result === 'object' && result.ok === false && result.status === 409;
 }
 
 function writeFailed(result) {
-    return result === false || (!!result && typeof result === 'object' && result.ok === false);
+    return !!result && typeof result === 'object' && result.ok === false;
 }
 
 /**
@@ -323,12 +325,11 @@ export function hasMonsterVariant(baseName, creatures) {
 
 export function getNextUniqueMonsterName(baseName, creatures) {
     const escaped = baseName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const exactMatch = new RegExp(`^${escaped}$`).test(baseName);
     const numberedPattern = new RegExp(`^${escaped} (\\d+)$`);
     let maxNum = 0;
     let hasExact = false;
     for (const creature of creatures) {
-        if (exactMatch && creature.name === baseName) {
+        if (creature.name === baseName) {
             hasExact = true;
         }
         const match = creature.name.match(numberedPattern);
@@ -358,7 +359,7 @@ export function getNextUniqueMonsterName(baseName, creatures) {
 // names are always 'NPC N', never the plain base name a candidate needs.
 export function normalizeMonsterSeries(baseName, creatures) {
     const plainRow = creatures.find(c => c.type !== 'player' && c.name === baseName);
-    if (!plainRow) return false;
+    if (!plainRow) return;
     const escaped = baseName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const seriesNumber = new RegExp(`^${escaped} (\\d+)$`);
     const used = new Set(creatures
@@ -368,7 +369,6 @@ export function normalizeMonsterSeries(baseName, creatures) {
     let next = 1;
     while (used.has(String(next))) next += 1;
     plainRow.name = `${baseName} ${next}`;
-    return true;
 }
 
 // `joinLogEntry` (optional): the producer's `encounter/joined` disclosure row

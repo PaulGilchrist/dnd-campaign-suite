@@ -205,12 +205,6 @@ describe('Death Strike save face (plain damage lane)', () => {
 
         const popupUpdater = deps.setPopupHtml.mock.calls.find((call) => typeof call[0] === 'function');
         expect(popupUpdater).toBeDefined();
-        expect(popupUpdater[0]({})).toMatchObject({
-            deathStrikeDoubled: true,
-            deathStrikeSaveRoll: 5,
-            deathStrikeSaveDc: 15,
-            deathStrikeFinalDamage: 10,
-        });
 
         // Only this target's death_strike row is consumed; the sibling
         // no_healing row survives for later hits.

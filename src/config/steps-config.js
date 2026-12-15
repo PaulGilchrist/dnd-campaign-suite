@@ -275,13 +275,6 @@ export const getVisibleSteps = ({ ruleset } = {}) =>
     .map((step, index) => ({ ...step, displayNumber: index + 1 }));
 
 /**
- * Get the consecutive display number for a canonical step number in a given flow.
- * Returns undefined when the step is not part of the flow.
- */
-export const getDisplayNumber = (stepNumber, { ruleset } = {}) =>
-  getVisibleSteps({ ruleset }).find((step) => step.step === stepNumber)?.displayNumber;
-
-/**
  * Get the step configuration for a given step number.
  */
 export const getStepConfig = (stepNumber) => WIZARD_STEPS.find((step) => step.step === stepNumber);

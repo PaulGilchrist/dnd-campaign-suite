@@ -117,7 +117,8 @@ describe('new initiative roll — pendingOAs drop law at the PRODUCER (Initiativ
     ['load lane', () => loadEncounterToInitiative(WOLF, [], CAMPAIGN)],
     ['join lane', () => addMonstersToInitiative(WOLF, [], CAMPAIGN)],
   ])('a REJECTED board write on the %s drops nothing — the pre-ack throw still outranks the seam', async (_desc, run) => {
-    storage.set.mockResolvedValue(false); // storage.js honest status after network failure
+    // Production guarded-write network-failure shape (storage.js:187).
+    storage.set.mockResolvedValue({ ok: false, status: 0 });
 
     await expect(run()).rejects.toThrow('combatSummary board write failed');
 

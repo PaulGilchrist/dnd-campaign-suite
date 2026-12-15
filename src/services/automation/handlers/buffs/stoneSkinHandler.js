@@ -75,12 +75,6 @@ export async function applyStoneSkin(action, playerStats, campaignName, targetNa
     };
 }
 
-export function isStoneSkinActive(playerName, campaignName) {
-    const stored = getRuntimeValue(playerName, 'activeBuffs', campaignName);
-    const activeBuffs = Array.isArray(stored) ? stored : [];
-    return activeBuffs.some(b => b.name === 'Stone Skin' && b.effect === 'damage_resistance');
-}
-
 export function getStoneSkinDamageTypes(playerName, campaignName) {
     return getRuntimeValue(playerName, STONE_SKIN_KEY, campaignName);
 }

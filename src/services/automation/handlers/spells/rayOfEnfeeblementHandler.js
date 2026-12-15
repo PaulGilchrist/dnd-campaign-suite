@@ -202,10 +202,3 @@ async function handleRaySaveSuccess({ playerStats, campaignName, targetName, dc,
         },
     };
 }
-
-export function isRayOfEnfeeblementActive(targetName, casterName, _campaignName) {
-    const allTargetEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-    return allTargetEffects.some(
-        te => te.target === targetName && te.effect === 'ray_of_enfeeble_debuff' && te.source === casterName
-    );
-}

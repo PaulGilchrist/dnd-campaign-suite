@@ -576,7 +576,7 @@ async function performSummon(action, playerStats, campaignName, variant) {
 // sneak-step convention, round from FRESH getCurrentCombatRound) when the
 // target carries the hex te (top-level targetEffects channel). Separate roll
 // + own `roll damage` log leg; dice NEVER doubled on crit.
-export const THRALL_HEX_RIDER_LATCH_KEY = '_CreateThrall_usedRound';
+const THRALL_HEX_RIDER_LATCH_KEY = '_CreateThrall_usedRound';
 
 export async function resolveCreateThrallRiderHit({ campaignName, monsterName, autoDamage, rollDamage }) {
     if (autoDamage?.thrallHexRider !== true) return null;
@@ -653,4 +653,4 @@ export async function confirmSummonSpirit(action, playerStats, campaignName, var
     return performSummon(action, playerStats, campaignName, variant);
 }
 
-export { buildSpiritCreature, resolveMonsterActions, resolveMonsterReactions };
+export { resolveMonsterActions, resolveMonsterReactions };

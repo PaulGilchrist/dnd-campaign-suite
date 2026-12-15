@@ -73,9 +73,8 @@ function usePoiManagement({ pois, setPois, roads, setRoads, terrain, hexCols, he
             return;
         }
 
-        const poi = pois.find(p => p.id === poiId);
-        if (!poi) return;
-        setPoiDragging({ poiId, startCol: poi.col, startRow: poi.row });
+        if (!pois.some(p => p.id === poiId)) return;
+        setPoiDragging({ poiId });
     }, [pois, tool, roadStartPoiId, roads, terrain, hexCols, hexRows, setRoads]);
 
     const handlePoiPointerMove = useCallback((e) => {

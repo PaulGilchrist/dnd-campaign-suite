@@ -51,8 +51,14 @@ export const QUICK_SPAWN_ENCOUNTER_NAME = 'Quick spawn';
  * of a plain row, then one getNextUniqueMonsterName draw per instance. Reusing
  * the join lane's OWN helpers is what guarantees the token names equal the
  * board names the spawn will mint.
+ *
+ * Module-private by design: quickSpawnMonster's opt-in stamp lane below is its
+ * ONLY caller — the export was a test-only seam (dead-export filing, resolved
+ * 2026-12-14). The mirror law (including the player-name guard face) is pinned
+ * through that production surface in quickMonsterSpawn.test.js — do NOT
+ * re-export this as a test seam.
  */
-export function predictSpawnedNames(baseName, count, boardCreatures) {
+function predictSpawnedNames(baseName, count, boardCreatures) {
     const creatures = (boardCreatures || []).map(c => ({ name: c.name, type: c.type }));
     const needsNumbering = count > 1 || hasMonsterVariant(baseName, creatures);
     normalizeMonsterSeries(baseName, creatures);

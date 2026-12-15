@@ -682,9 +682,7 @@ function ShortRestModal({ playerStats, campaignName, onClose, onComplete }) {
             return;
         }
         const newPrepared = preparedSpells.filter(n => n !== memorizeSpellFrom);
-        if (!newPrepared.includes(memorizeSpellTo)) {
-            newPrepared.push(memorizeSpellTo);
-        }
+        newPrepared.push(memorizeSpellTo);
         // CLA-226: prepared list + latch ride ONE merged batch write (§39).
         setRuntimeBatch(playerStats.name, { preparedSpells: newPrepared, memorizeSpellUsedSinceRest: true }, campaignName);
         addEntry(campaignName, {

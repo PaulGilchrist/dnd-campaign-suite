@@ -45,7 +45,6 @@ const parseOverlayEvent = (data) => {
 function useSpellOverlay(campaignName, mapName, { onWriteRejected } = {}) {
     const [overlays, setOverlays] = useState([]);
     const setOverlaysG = useSSEEqualityGuard(setOverlays);
-    const [pendingOverlay, setPendingOverlay] = useState(null);
     const debounceTimerRef = useRef(null);
     const pendingRef = useRef(null);
     const campaignRef = useRef(campaignName);
@@ -251,8 +250,6 @@ function useSpellOverlay(campaignName, mapName, { onWriteRejected } = {}) {
         // This board's view: campaign-wide store filtered to rows stamped
         // with the active map's slug (per-map scope law).
         overlays: visibleOverlays,
-        pendingOverlay,
-        setPendingOverlay,
         addOverlay,
         updateOverlay,
         updateOverlayImmediate,

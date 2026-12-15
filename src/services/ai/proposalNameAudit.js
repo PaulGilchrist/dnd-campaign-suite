@@ -84,6 +84,9 @@ function collectRun(text, start, firstToken) {
  * "Nowhere-on-Sea"), each tagged sentenceStart when the run opens its
  * sentence. Heuristic scrub: sentence-initial single words and all-caps
  * tokens are skipped to keep the advisory quiet in honest prose.
+ * Exported solely as the test seam for these heuristics
+ * (proposalNameAudit.test.js); production consumption is in-file via
+ * findUnknownLedgerNames — do not un-export without retargeting that lane.
  */
 export function extractProperNameCandidates(text) {
     const runs = []
@@ -99,10 +102,6 @@ export function extractProperNameCandidates(text) {
         }
     }
     return runs
-}
-
-export function extractProperNameRuns(text) {
-    return extractProperNameCandidates(text).map(candidate => candidate.run)
 }
 
 /** Ledger GET payloads arrive as { npcs: [...] } / { settlements: [...] } /

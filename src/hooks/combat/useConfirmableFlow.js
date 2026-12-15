@@ -17,7 +17,7 @@ const FREE_CAST_SPELLS = [
 // pending.spellLevel written by makePending — so an upcast paid a higher slot
 // yet resolved at the base level. Stamp the paid level onto the pending metaCtx
 // carrier before applyFn so downstream resolvers see the slot actually consumed.
-export function stampPaidSlotLevel(pending) {
+function stampPaidSlotLevel(pending) {
   if (!pending.spell || pending.spell.level === 0) return;
   if (!pending.metaCtx) pending.metaCtx = {};
   if (!pending.metaCtx.slotLevel && pending.spell.upcastLevel) {
@@ -27,7 +27,7 @@ export function stampPaidSlotLevel(pending) {
 
 // CLA-086: the slot level the confirm lane actually pays — the stamped upcast
 // level when present, else the base makePending spellLevel.
-export function paidSpellLevel(pending) {
+function paidSpellLevel(pending) {
   return pending.metaCtx?.slotLevel || pending.spellLevel || 0;
 }
 
