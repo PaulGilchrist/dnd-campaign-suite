@@ -8,8 +8,7 @@ import { logFeatureRefusal } from '../../common/refusalLog.js';
 import { clearInitiativeArrival } from '../../../combat/creaturePresence.js';
 
 function resolveBardicMax(playerStats) {
-    return playerStats?.class?.class_levels?.[(playerStats.level || 1) - 1]?.bardic_inspiration_uses
-        || playerStats?.proficiency || 0;
+    return playerStats?.proficiency || 0;
 }
 
 async function applyInitiativeBonusToAllies(combatSummary, bonusValue, campaignName) {
@@ -131,8 +130,7 @@ async function handleWildShapeRegenOnInitiative(action, auto, playerStats, campa
 
 async function handleRegainBardicInspirationOnInitiative(action, auto, playerStats, campaignName) {
         const minTarget = auto.minTarget || 2;
-        const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-        const maxBI = classLevel?.bardic_inspiration_uses ?? playerStats?.proficiency ?? 0;
+        const maxBI = playerStats?.proficiency ?? 0;
         const currentBI = Number(getRuntimeValue(playerStats.name, 'bardicInspirationUses', campaignName) ?? maxBI);
 
         if (currentBI >= minTarget) {

@@ -2,17 +2,17 @@
 // Deterministic unit coverage for the Trance of Order handler (CLA-364): the
 // runtime-store state machine (free press → uses 0 + active true + refresh
 // event, 5 SP restore at the exact >= 5 boundary, refusals with a zero-spend
-// census) plus isActive/deactivate contracts. Every popup and log row is
+// census). Every popup and log row is
 // pinned full-shape (activation payloads carry NO automationType; refusals do)
 // with a frozen Date.now on the two refusal rows. Adjacent seams live in
 // sibling suites and are NOT duplicated here: modifier rows
 // (automationModifiers.test.js), the info-builder card (automationInfoBuilder/
 // sorcery.test.js), the never-seeded uses latch (trackedResourcesAdditional),
-// Long-Rest null re-arm (restRules-longRest), and initiative clear-down via
-// deactivate (useInitiativeEffects.activeStateClearing). No timers or
+// Long-Rest null re-arm (restRules-longRest), and initiative clear-down
+// (useInitiativeEffects.activeStateClearing). No timers or
 // wall-clock coupling — durations here are static popup text only.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { handle, isActive, deactivate } from './tranceOfOrderHandler.js';
+import { handle } from './tranceOfOrderHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as metamagic from '../../../../hooks/combat/useMetamagic.js';
 import * as classFeatures from '../../../character/classFeatures.js';
@@ -280,34 +280,5 @@ describe('tranceOfOrderHandler', () => {
         expect(consoleSpy).toHaveBeenCalledTimes(3);
         expect(consoleSpy).toHaveBeenCalledWith('[tranceOfOrder] Error:', expect.any(Error));
         consoleSpy.mockRestore();
-    });
-
-    describe('isActive()', () => {
-        it('reads the active key and is strictly true-only', () => {
-            runtimeState.getRuntimeValue.mockReturnValue(true);
-            expect(isActive(playerName)).toBe(true);
-            expect(runtimeState.getRuntimeValue).toHaveBeenLastCalledWith(playerName, activeKey, null);
-
-            // `=== true` law: truthy non-booleans are NOT active.
-            runtimeState.getRuntimeValue.mockReturnValue(1);
-            expect(isActive(playerName)).toBe(false);
-
-            runtimeState.getRuntimeValue.mockReturnValue(null);
-            expect(isActive(playerName)).toBe(false);
-        });
-    });
-
-    describe('deactivate()', () => {
-        it('writes exactly one active=false for the given player', () => {
-            deactivate(playerName, campaignName);
-
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-            expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(
-                playerName,
-                activeKey,
-                false,
-                campaignName,
-            );
-        });
     });
 });

@@ -18,11 +18,6 @@
  *        The behavioral surface (te row duration 'Until dispelled', zero
  *        conditions, single state write) is pinned in the failure-corridor
  *        tests; the ONLY ender is the GM badge-✕ release.
- *      · diceRoller.rollD20 — rollNpcImprisonmentSave's fallback branch
- *        (null creature → rollD20 ×2) is UNREACHABLE through handle
- *        (targetCreature is null-guarded before the lone call site); the mock
- *        isolated dead code, not behavior. Dead-branch flag stands (report-
- *        only; deletion would also orphan the rollD20 import).
  *  - writeTargetEffectsBucket runs UNMOCKED (thin pass-through onto the
  *    mocked setRuntimeValue — mocking it would test the mock).
  *  - Class-5 duration law: 'Until dispelled' is indeterminate — cleared ONLY

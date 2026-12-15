@@ -460,7 +460,7 @@ function addPatronPoolResources(resources, { playerStats, isWarlock, charisma, i
   // `healinglightPool: 0` into every non-Celestial bucket (persisted by the
   // first full-store POST after campaign-select). Key absence is a
   // first-class state in every read path (useTrackedResource.resolveCurrent
-  // store → _trackedResources → maxGetter; resourceCheck null-tolerant).
+  // store → _trackedResources → maxGetter; null-tolerant).
   const isCelestialPatron = isWarlock && matchesPatron(playerStats, ['Celestial Patron'])
   if (isCelestialPatron) {
     const maxHealingLight = 1 + (playerStats.level || 0)

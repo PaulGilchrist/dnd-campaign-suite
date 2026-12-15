@@ -244,7 +244,7 @@ export async function handleCharmSpell(action, playerStats, campaignName, config
         spellName: action.name,
         saveType: 'WIS',
         saveDc: dc,
-        attackScope: targetNames.length > 1 ? 'single' : 'single',
+        attackScope: 'single',
     });
 
     const charmAdvantages = action.metaCtx?.[config.advantagesKey] || {};

@@ -283,8 +283,7 @@ function bardicAbilityCheckOutcome(action, playerName, lastAttack, biDieRoll, ba
 }
 
 async function handleBardicInspiration({ action, auto, playerName, playerStats, lastAttack, campaignName, bardicDieSize }) {
-    const usesMax = playerStats?.class?.class_levels?.[(playerStats.level || 1) - 1]?.bardic_inspiration_uses
-        ?? (playerStats.proficiency || 0);
+    const usesMax = playerStats.proficiency || 0;
 
     let currentUses = usesMax;
     if (usesMax > 0) {

@@ -83,7 +83,6 @@ function modifierListGrantsAdvantage(current, saveModifiers, campaignName) {
       if (spellOrigin) return true;
     }
     if (mod.condition && saveConditions.includes(mod.condition)) return true;
-    if (mod.saveType && current.condition && mod.condition === current.condition) return true;
   }
   return false;
 }
@@ -243,8 +242,8 @@ function computeHasEvasion(current, campaignName, hasOwnEvasion, isIncapacitated
   return hasOwnEvasion || sharedEvasion || isCircleOfPowerActive(current.targetName, campaignName);
 }
 
-function rollSaveDice(forceRollTo20, hasAdvantage, hasDisadvantage) {
-  const roll1 = forceRollTo20 ? 20 : rollD20();
+function rollSaveDice(hasAdvantage, hasDisadvantage) {
+  const roll1 = rollD20();
   const roll2 = (hasDisadvantage || hasAdvantage) ? rollD20() : roll1;
   const finalRoll = hasDisadvantage ? Math.min(roll1, roll2) : hasAdvantage ? Math.max(roll1, roll2) : roll1;
   return { roll1, roll2, finalRoll };
@@ -263,7 +262,7 @@ function auraBonusString(aura) {
 
 // Full save-roll resolution: evasion, advantage/disadvantage, dice, and all
 // bonus contributions (aura, cosmic omen, bane, bless, warding bond).
-async function computeSaveRollOutcome({ current, characters, campaignName, activeMapName, hasSelectedEvasion, forceRollTo20 }) {
+async function computeSaveRollOutcome({ current, characters, campaignName, activeMapName, hasSelectedEvasion }) {
   const { saveBonus, saveModifiers } = resolveTargetSaveBonus(current, characters, campaignName);
 
   const aura = await computeAuraBonus({ targetName: current.targetName, characters, campaignName, activeMapName, allCreatures: getCombatSummary(campaignName)?.creatures });
@@ -275,7 +274,7 @@ async function computeSaveRollOutcome({ current, characters, campaignName, activ
   const hasDisadvantage = getSaveDisadvantage(current, campaignName);
   const hasAdvantage = computeSaveAdvantage({ current, campaignName, hasDisadvantage, saveModifiers, characters });
 
-  const { roll1, roll2, finalRoll } = rollSaveDice(forceRollTo20, hasAdvantage, hasDisadvantage);
+  const { roll1, roll2, finalRoll } = rollSaveDice(hasAdvantage, hasDisadvantage);
   const { bonus: cosmicOmenAppliedBonus, detail: cosmicOmenDetail } = consumeCosmicOmen(campaignName);
 
   // Bane (target + attacker) and bless effect dice, then Warding Bond flat bonus.
@@ -797,7 +796,6 @@ function SavePromptModal({ campaignName, characters, activeMapName }) {
   const [evasionSelection, setEvasionSelection] = useState(null);
   const [rerollUsedForSave, setRerollUsedForSave] = useState(false);
   const [lastEvasionState, setLastEvasionState] = useState(false);
-  const forceRollTo20Ref = useRef(false);
   const selectedAlliesRef = useRef(new Set());
 
   const current = prompts.length > 0 ? prompts[0] : null;
@@ -961,7 +959,6 @@ function SavePromptModal({ campaignName, characters, activeMapName }) {
     const { hasEvasion, ...roll } = await computeSaveRollOutcome({
       current, characters, campaignName, activeMapName,
       hasSelectedEvasion: selectedAlliesRef.current.has(current.targetName),
-      forceRollTo20: forceRollTo20Ref.current,
     });
     setLastEvasionState(hasEvasion);
 
@@ -973,8 +970,6 @@ function SavePromptModal({ campaignName, characters, activeMapName }) {
     setPrompts(prev => prev.map((p, i) =>
       i === 0 ? { ...p, result: roll.result } : p
     ));
-
-    forceRollTo20Ref.current = false;
   }, [campaignName, current, characters, activeMapName, selectedAlliesRef]);
 
   const handleDone = useCallback(() => {

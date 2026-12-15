@@ -56,29 +56,36 @@ vi.mock('./AreaEffectTargetModalBase.utils.jsx', () => ({
 // The base renders inside a map/selection context far too heavy for this lane.
 // Stub it as the contract it is: forwarded display props plus the Apply button that
 // feeds the modal its selection context (exactly what the real base does on click).
+// The modal's own eligibleTargets gate imports the shared trap core
+// (TRAP_BLOCKING_EFFECTS / trapEffectBlocksAttack) from this module, so keep the
+// real exports via importOriginal and stub ONLY the component.
 const { overlayHarness } = vi.hoisted(() => ({
     overlayHarness: { props: null, ctx: null },
 }));
 
-vi.mock('./AreaEffectTargetModalBase.jsx', () => ({
-    default: function MockAreaEffectTargetModalBase(props) {
-        overlayHarness.props = props;
-        return (
-            <div data-testid="area-effect-target-modal-base">
-                <div data-testid="feature-name">{props.featureName}</div>
-                <div data-testid="save-type">{props.saveType}</div>
-                <div data-testid="save-dc">{props.saveDc}</div>
-                <button
-                    data-testid="apply-btn"
-                    onClick={() => props.handleApplyOverride(overlayHarness.ctx)}
-                    type="button"
-                >
-                    Apply
-                </button>
-            </div>
-        );
-    },
-}));
+vi.mock('./AreaEffectTargetModalBase.jsx', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        default: function MockAreaEffectTargetModalBase(props) {
+            overlayHarness.props = props;
+            return (
+                <div data-testid="area-effect-target-modal-base">
+                    <div data-testid="feature-name">{props.featureName}</div>
+                    <div data-testid="save-type">{props.saveType}</div>
+                    <div data-testid="save-dc">{props.saveDc}</div>
+                    <button
+                        data-testid="apply-btn"
+                        onClick={() => props.handleApplyOverride(overlayHarness.ctx)}
+                        type="button"
+                    >
+                        Apply
+                    </button>
+                </div>
+            );
+        },
+    };
+});
 
 // Re-import mocked modules
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';

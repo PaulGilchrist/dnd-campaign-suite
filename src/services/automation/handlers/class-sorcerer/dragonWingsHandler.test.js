@@ -1,6 +1,6 @@
 // @maintained-by-ai 2026-12-11
 // BUG CLA-099 handler lane: activation economy, the 0-uses SP gate/refusal,
-// the ONE expiry-clock registration, the retract DELEGATION pin, and isActive.
+// the ONE expiry-clock registration, the retract DELEGATION pin.
 // Owner duration law (AGENTS.md restated 2026-11-29): '1_hour' ⇒ FINITE
 // hours×600 = 600 rounds at 1 round = 6 s + ladder class until:'rest' (lane C —
 // an initiative roll NEVER drains an hour-scale clock); the 2026-10 Infinity
@@ -13,7 +13,7 @@
 // re-arm → restRules-constants.cla099-dragon-wings.test.js; exhaustive ladder
 // proofs → expirationQueue.test.js.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { handle, isActive } from './dragonWingsHandler.js';
+import { handle } from './dragonWingsHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as metamagic from '../../../../hooks/combat/useMetamagic.js';
 import * as classFeatures from '../../../character/classFeatures.js';
@@ -240,18 +240,6 @@ describe('CLA-099 dragonWingsHandler', () => {
                 type: 'ability_use',
                 description: `${playerName} restored Dragon Wings by spending ${expectedCost} Sorcery Points.`,
             }));
-        });
-    });
-
-    describe('isActive', () => {
-        it.each([
-            [true, true],
-            [false, false],
-            [null, false],
-        ])('reads the plain dragonWingsActive key (%s → %s)', (value, expected) => {
-            runtimeState.getRuntimeValue.mockReturnValue(value);
-            expect(isActive(playerName, campaignName)).toBe(expected);
-            expect(runtimeState.getRuntimeValue).toHaveBeenCalledWith(playerName, activeKey, campaignName);
         });
     });
 });

@@ -201,6 +201,5 @@ export function useSpellMetamagicFlow({ playerStats, campaignName, onExecute, se
     handleProtectionFromPoisonConfirm, handleProtectionFromPoisonSkip, handleStoneSkinConfirm,
     handleStoneSkinSkip, handlePassWithoutTraceConfirm, handlePassWithoutTraceSkip, handleGreaterRestorationNoEffects,
     handleMagicMissileConfirm, handleMagicMissileSkip,
-    cfClearPending,
   }
 }

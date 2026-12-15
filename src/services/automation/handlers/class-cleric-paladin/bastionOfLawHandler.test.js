@@ -7,7 +7,7 @@
 // Long-rest cleanup of these keys is covered by restRules-longRest.test.js; modal UI
 // wiring lives in CharActionModals/CharReactions suites (handler mocked there).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { handle, handleApply, handleSpendDice, handleClearWard } from './bastionOfLawHandler.js';
+import { handle, handleApply, handleSpendDice } from './bastionOfLawHandler.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js', () => ({
     getRuntimeValue: vi.fn(),
@@ -497,19 +497,6 @@ describe('bastionOfLawHandler', () => {
                 abilityName: 'Bastion of Law',
                 description: expect.stringContaining('spent 1d8'),
             }));
-        });
-    });
-
-    describe('handleClearWard', () => {
-        it('clears ward tracking from sorcerer and returns popup', async () => {
-            const result = await handleClearWard(makeAction(), makePlayerStats(), campaignName);
-
-            expect(setRuntimeValue).toHaveBeenCalledWith(playerName, 'bastionOfLawWardTarget', null, campaignName);
-            expect(result.type).toBe('popup');
-            expect(result.payload.type).toBe('automation_info');
-            expect(result.payload.name).toBe('Bastion of Law');
-            expect(result.payload.description).toContain('ward tracking cleared');
-            expect(result.payload.automation).toEqual(makeAction().automation);
         });
     });
 });

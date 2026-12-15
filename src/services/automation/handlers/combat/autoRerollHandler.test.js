@@ -132,7 +132,7 @@ function makePlayerStats(overrides = {}) {
     return {
         name: 'TestHero',
         proficiency: 3,
-        class: { class_levels: [{ level: 1, bardic_inspiration_uses: 3 }] },
+        class: { class_levels: [{ level: 1 }] },
         level: 1,
         resources: {},
         ...overrides,
@@ -387,7 +387,7 @@ describe('autoRerollHandler', () => {
         it('should roll bardic die and apply to own failed attack', async () => {
             mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false });
 
-            const stats = makePlayerStatsForLevel(1, { bardic_inspiration_uses: 3, bardic_die: 6 });
+            const stats = makePlayerStatsForLevel(1, { bardic_die: 6 });
             const result = await handle(bardicAction(), stats, 'campaign', 'map');
 
             expect(result.type).toBe('popup');
@@ -406,7 +406,7 @@ describe('autoRerollHandler', () => {
         it('should roll bardic die and apply to own failed ability check', async () => {
             mockLastAttack({ rollType: 'check', attackerName: 'TestHero', d20: 8, bonus: 3, checkName: 'Athletics' });
 
-            const stats = makePlayerStatsForLevel(3, { bardic_inspiration_uses: 4, bardic_die: 6 });
+            const stats = makePlayerStatsForLevel(3, { bardic_die: 6 });
             const result = await handle(bardicAction(), stats, 'campaign', 'map');
 
             expect(result.type).toBe('popup');
@@ -427,7 +427,7 @@ describe('autoRerollHandler', () => {
                 return null;
             });
 
-            const stats = makePlayerStatsForLevel(1, { bardic_inspiration_uses: 3, bardic_die: 6 });
+            const stats = makePlayerStatsForLevel(1, { bardic_die: 6 });
             await handle(bardicAction(), stats, 'campaign', 'map');
 
             expect(setRuntimeValue).toHaveBeenCalledWith('TestHero', 'bardicInspirationUses', 2, 'campaign');
@@ -440,7 +440,7 @@ describe('autoRerollHandler', () => {
                 return null;
             });
 
-            const stats = makePlayerStatsForLevel(1, { bardic_inspiration_uses: 3, bardic_die: 6 });
+            const stats = makePlayerStatsForLevel(1, { bardic_die: 6 });
             const result = await handle(bardicAction(), stats, 'campaign', 'map');
 
             expect(result.payload.description).toBe('Test Auto Reroll has no uses remaining. Recharges on a Long Rest.');
@@ -461,7 +461,7 @@ describe('autoRerollHandler', () => {
             // the lane — with no numeric bonus the row lands on automationInfoPopup.
             mockLastAttack({ rollType: 'attack', attackerName: 'TestHero', d20: 5, bonus: 5, targetAc: 15, hit: false });
 
-            const stats = makePlayerStatsForLevel(1, { bardic_inspiration_uses: 3, bardic_die: 0 });
+            const stats = makePlayerStatsForLevel(1, { bardic_die: 0 });
             const result = await handle(bardicAction(), stats, 'campaign', 'map');
 
             expect(result.type).toBe('popup');

@@ -82,7 +82,7 @@ export const ds = (o = {}) => ({
 
 export const heal = (o = {}) => ({
   id: 'h', type: 'healing', targetName: 'Frodo', sourceName: 'Cleric',
-  amount: 10, resurrection: false, timestamp: Date.now(), ...o,
+  amount: 10, timestamp: Date.now(), ...o,
 });
 
 export const spell = (o = {}) => ({

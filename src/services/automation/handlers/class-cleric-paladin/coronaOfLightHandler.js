@@ -52,7 +52,3 @@ export async function activateCoronaOfLight(action, playerStats, campaignName, s
         },
     };
 }
-
-export function removeCoronaEnemies(playerName, campaignName) {
-    setRuntimeValue(playerName, CORONA_ENEMIES_KEY, null, campaignName);
-}

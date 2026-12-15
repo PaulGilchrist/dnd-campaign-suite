@@ -29,12 +29,6 @@ export function readSessionPhase(campaignName) {
     return isSessionPhase(state?.phase) ? state.phase : DEFAULT_SESSION_PHASE;
 }
 
-/** Sync read of the ACTIVE SESSION name (log memory stamp, 2026-11-21); null when no session is tracked. */
-export function readActiveSessionName(campaignName) {
-    const state = getRuntimeValue('campaign', 'sessionState', campaignName);
-    return typeof state?.name === 'string' && state.name.trim() ? state.name : null;
-}
-
 /**
  * Set (or clear with name=null) the campaign's active session. Every campaign
  * log row the server stamps from here on carries this name (addEntry in

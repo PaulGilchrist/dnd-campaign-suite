@@ -5,7 +5,6 @@ import { addEntry } from '../../../ui/logService.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
-import { rollD20 } from '../../../dice/diceRoller.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
 
 function getImprisonmentEffects() {
@@ -42,13 +41,7 @@ export function isImprisonmentBlocked(attackerName, targetName, _campaignName) {
 }
 
 function rollNpcImprisonmentSave(targetCreature, dc) {
-    if (targetCreature) return rollSaveForCreature(targetCreature, 'WIS', dc, false, false);
-    const r1 = rollD20();
-    const r2 = rollD20();
-    const roll = Math.max(r1, r2);
-    const total = roll;
-    const success = total >= dc;
-    return { roll, total, bonus: 0, success, rawRolls: [r1, r2] };
+    return rollSaveForCreature(targetCreature, 'WIS', dc, false, false);
 }
 
 async function applyImprisonmentEffect({ action, auto, casterName, targetName, dc, saveResult, campaignName }) {

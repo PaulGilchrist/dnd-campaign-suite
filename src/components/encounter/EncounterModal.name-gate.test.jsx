@@ -5,10 +5,10 @@
  * NPCs.jsx `disabled={saving || !formData.name.trim()}`, Quests.jsx
  * `saveDisabled: saving || !formData.name.trim() || ...`).
  * OWNED HERE: both commit buttons (save-mode `#encounter-name`, rename-mode
- * `#encounter-rename` via the production pen path AND the prop-mode arm) are
- * disabled while the name is blank and enable the instant a non-blank name is
- * typed; the Enter-key lane keeps the inline refusal reachable (the disabled
- * button only absorbs the click lane — Enter never persists a blank); and a
+ * `#encounter-rename` via the production pen path) are disabled while the
+ * name is blank and enable the instant a non-blank name is typed; the
+ * Enter-key lane keeps the inline refusal reachable (the disabled button
+ * only absorbs the click lane — Enter never persists a blank); and a
  * non-blank commit through the enabled button is byte-identical to the old
  * flow (trimmed payload, modal close). Zero-monsters toolbar gate
  * (`.encounter-modal-error` "Encounter has no monsters to save") is a
@@ -147,26 +147,6 @@ describe('EncounterModal — name-gate disabled family (2026-11-16 convergence)'
             expect(mockOnRename).toHaveBeenCalledTimes(1);
             expect(mockOnRename).toHaveBeenCalledWith('goblin-ambush', 'Goblin Remix');
             expect(mockOnClose).toHaveBeenCalledTimes(1);
-        });
-    });
-
-    describe('rename mode via prop (mode="rename" + renameTarget arm)', () => {
-        it('the prop-mode rename button follows the same disable family', () => {
-            render(
-                <EncounterModal
-                    {...createProps({ mode: 'rename', renameTarget: { name: 'old-prop', savedAt: '2024-01-01T00:00:00Z' } })}
-                />
-            );
-            const input = screen.getByLabelText('New Name');
-            const rename = screen.getByRole('button', { name: 'Rename' });
-            expect(input).toHaveValue('old-prop');
-            expect(rename).toBeEnabled();
-
-            fireEvent.change(input, { target: { value: '   ' } });
-            expect(rename).toBeDisabled();
-
-            fireEvent.change(input, { target: { value: 'New Prop' } });
-            expect(rename).toBeEnabled();
         });
     });
 });

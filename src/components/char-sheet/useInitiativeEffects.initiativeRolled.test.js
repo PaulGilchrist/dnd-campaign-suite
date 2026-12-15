@@ -230,7 +230,7 @@ describe('useInitiativeEffects - initiative-rolled guards and recoveries', () =>
     describe('Bardic Inspiration recovery (Superior Inspiration)', () => {
         it.each([
             ['to 2 via the proficiency fallback when class_levels declare no uses', 'Bard', { level: 15 }, 6, 0, 2],
-            ['capped at max 1 when declared uses sit below the target', 'Bard', { level: 15, bardic_inspiration_uses: 1 }, 6, 0, 1],
+            ['capped at max 1 when proficiency sits below the target', 'Bard', { level: 15 }, 1, 0, 1],
             ['not at all when already at the 2-use target', 'Bard', { level: 15 }, 6, 2, null],
             ['not at all for a non-Bard class', 'Monk', { level: 15 }, 6, 0, null],
         ])('recovers bardicInspirationUses %s', (_label, className, classLevelRow, proficiency, storedBI, expected) => {

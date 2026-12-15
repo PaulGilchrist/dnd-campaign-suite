@@ -194,8 +194,6 @@ async function resolveFrightfulAura(action, playerStats, campaignName) {
 
     const allies = getAllyList(playerName);
     const auraTargets = [];
-    const npcResults = [];
-    const pendingPlayerSaves = [];
 
     for (const creature of combatSummary.creatures) {
         if (creature.name === playerName) continue;
@@ -230,10 +228,8 @@ async function resolveFrightfulAura(action, playerStats, campaignName) {
                     { type: 'avenging_angel_aura' },
                 ], campaignName, rounds: featWindow.rounds, until: sweepClassForRounds(featWindow.rounds) });
             }
-
-            npcResults.push({ targetName: creature.name, success, roll: roll1, total, saveBonus });
         } else {
-            const { promptId, promise } = createSaveListener(campaignName, {
+            const { promise } = createSaveListener(campaignName, {
                 targetName: creature.name,
                 saveType: 'WIS',
                 saveDc,
@@ -276,8 +272,6 @@ async function resolveFrightfulAura(action, playerStats, campaignName) {
                     }).catch((e) => { console.error("[avengingAngel] Error:", e); });
                 }
             }).catch((e) => { console.error("[avengingAngel] Error handling player save result:", e); });
-
-            pendingPlayerSaves.push({ promptId, targetName: creature.name });
         }
     }
 

@@ -26,10 +26,7 @@
 // Every test pins the FULL visible breakdown and total strings (#1936 idiom),
 // dice rigged so each roll mode yields a different total or token string — a
 // collapsed or swapped roll mode changes the on-screen bytes, not just a call
-// count. NOTE (source bug, reported not fixed): SavePromptModal.jsx:121
-// (mod.saveType + condition-equality leg) is unreachable — :120 already
-// returns true whenever its predicate could hold — so it is intentionally
-// unpinned.
+// count.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';

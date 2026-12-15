@@ -572,11 +572,4 @@ describe('createNarrationQueue — serialized, capped, cancellable', () => {
         await vi.waitFor(() => expect(spoken).toEqual(['line-2']));
         expect(errorSpy).toHaveBeenCalled();
     });
-
-    it('falsy events are ignored', () => {
-        const queue = createNarrationQueue({ resolveLine: async () => 'x', speakLine: async () => {} });
-        queue.push(null);
-        queue.push(undefined);
-        expect(queue.pendingCount).toBe(0);
-    });
 });

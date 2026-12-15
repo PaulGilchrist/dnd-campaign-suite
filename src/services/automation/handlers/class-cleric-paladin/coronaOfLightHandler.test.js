@@ -26,7 +26,7 @@ const { setRuntimeValue } = await import('../../../../hooks/runtime/useRuntimeSt
 const { addExpiration } = await import('../../../rules/effects/expirations.js');
 const { addEntry } = await import('../../../ui/logService.js');
 
-const { activateCoronaOfLight, removeCoronaEnemies } = await import('./coronaOfLightHandler.js');
+const { activateCoronaOfLight } = await import('./coronaOfLightHandler.js');
 
 const campaignName = 'TestCampaign';
 const playerStats = { name: 'TestCleric' };
@@ -128,22 +128,5 @@ describe('coronaOfLightHandler.activateCoronaOfLight', () => {
         expect(consoleErrorSpy).toHaveBeenCalled();
 
         consoleErrorSpy.mockRestore();
-    });
-});
-
-describe('coronaOfLightHandler.removeCoronaEnemies', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('clears the enemy list for the given player and campaign', () => {
-        removeCoronaEnemies('TestCleric', campaignName);
-
-        expect(setRuntimeValue).toHaveBeenCalledWith(
-            'TestCleric',
-            'coronaOfLightEnemies',
-            null,
-            campaignName,
-        );
     });
 });

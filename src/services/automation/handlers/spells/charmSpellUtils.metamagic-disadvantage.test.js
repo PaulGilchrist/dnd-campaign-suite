@@ -314,8 +314,7 @@ describe('storeSpellLastAttack — once per cast, before the target loop', () =>
         await cast({ metaCtx: { charmMonsterTargets: ['Bandit 1', 'Bandit 2'] } });
 
         // The snapshot the rollback lane consumes. attackScope stays 'single' even
-        // multi-target (banishment precedent); the source ternary here is dead — both
-        // branches yield 'single' — pinned honestly, flagged to the owner.
+        // multi-target (banishment precedent).
         expect(storeSpellLastAttack).toHaveBeenCalledTimes(1);
         expect(storeSpellLastAttack).toHaveBeenCalledWith(CAMPAIGN, {
             casterName: CASTER,

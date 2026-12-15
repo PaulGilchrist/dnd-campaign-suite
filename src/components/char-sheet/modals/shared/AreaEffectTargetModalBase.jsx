@@ -42,9 +42,11 @@ function shapeOverlayCovers({ shape, gridX, gridY, targetPos, rangeFeet, coneAng
 // #171 clone consolidation (fix#227 house pattern, sibling AOEConditionModal.jsx:15-33):
 // four get*Blocked useCallback clones proved byte-identical under effect-name normalization —
 // single genuine axis is the te.effect name literal. One core, four effect keys looped.
-const TRAP_BLOCKING_EFFECTS = ['forcecage', 'maze', 'banishment', 'imprisonment'];
+// eslint-disable-next-line react-refresh/only-export-components
+export const TRAP_BLOCKING_EFFECTS = ['forcecage', 'maze', 'banishment', 'imprisonment'];
 
-function trapEffectBlocksAttack(effects, effectName, attackerName, targetName) {
+// eslint-disable-next-line react-refresh/only-export-components
+export function trapEffectBlocksAttack(effects, effectName, attackerName, targetName) {
   if (!Array.isArray(effects) || effects.length === 0) return false;
   const attackerTrapped = effects.some(te => te.effect === effectName && te.target === attackerName);
   const targetTrapped = effects.some(te => te.effect === effectName && te.target === targetName);

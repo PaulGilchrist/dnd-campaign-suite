@@ -22,8 +22,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
  *   shapechangeHandler.handle DIRECTLY via modalSpells.js). service.js:7's
  *   static handler import exists ONLY for it — the ./shapechangeHandler.js mock
  *   below is a load-guard until those exports die.
- * - getActiveShapechanges / getShapechangeCaster: ZERO callers outside this
- *   module; the revert lane re-implements the caster lookup inline.
  *
  * DURATION POLICY (owner law 2026-11-29, AGENTS.md): "Concentration, up to
  * 1 hour" arms a FINITE clock at 1 round = 6 seconds — expiryRounds: 600 +

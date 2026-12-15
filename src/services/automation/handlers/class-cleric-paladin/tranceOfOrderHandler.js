@@ -116,11 +116,3 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         },
     };
 }
-
-export function isActive(playerName) {
-    return getRuntimeValue(playerName, 'tranceOfOrderActive', null) === true;
-}
-
-export function deactivate(playerName, campaignName) {
-    setRuntimeValue(playerName, 'tranceOfOrderActive', false, campaignName);
-}

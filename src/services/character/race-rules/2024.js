@@ -74,12 +74,10 @@ const raceRules = {
                  }
 
                  // Merge with player summary data
-            if (playerSummary.race) {
-                Object.assign(race, playerSummary.race);
-                 }
+            Object.assign(race, playerSummary.race);
 
             // Resolve subrace from JSON data to get full subrace fields (e.g. damage_resistance)
-            if (race.subraces && playerSummary.race && playerSummary.race.subrace) {
+            if (race.subraces && playerSummary.race.subrace) {
                 const foundSubrace = race.subraces.find((sr) => sr.name === playerSummary.race.subrace.name);
                 if (foundSubrace) {
                     race.subrace = Object.assign(cloneDeep(foundSubrace), playerSummary.race.subrace);

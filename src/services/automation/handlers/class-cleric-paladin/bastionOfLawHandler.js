@@ -241,22 +241,3 @@ export async function handleSpendDice(action, playerStats, campaignName, _mapNam
         remainingDice: remainingDice.length,
     };
 }
-
-export async function handleClearWard(action, playerStats, campaignName) {
-    const auto = action.automation;
-    const playerName = playerStats.name;
-    const featureName = action.name || 'Bastion of Law';
-
-    // Clear ward tracking from sorcerer
-    await setRuntimeValue(playerName, WARD_TARGET_KEY, null, campaignName);
-
-    return {
-        type: 'popup',
-        payload: {
-            type: 'automation_info',
-            name: featureName,
-            description: `${featureName} ward tracking cleared.`,
-            automation: auto,
-        },
-    };
-}

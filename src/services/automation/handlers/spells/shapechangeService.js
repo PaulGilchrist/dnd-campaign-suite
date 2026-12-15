@@ -10,20 +10,6 @@ import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffec
 
 const SHAPECHANGE_EFFECT = 'shapechange';
 
-export function getActiveShapechanges(campaignName) {
-    const effects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-    return effects.filter(te => te.effect === SHAPECHANGE_EFFECT);
-}
-
-export function getShapechangeCaster(targetName, campaignName) {
-    const effects = getRuntimeValue('campaign', 'targetEffects', campaignName) || [];
-    const effect = effects.find(te => {
-        const teTarget = Array.isArray(te.target) ? te.target[0] : te.target;
-        return teTarget === targetName && te.effect === SHAPECHANGE_EFFECT;
-    });
-    return effect?.source || null;
-}
-
 export async function applyShapechange(spell, metaCtx, playerStats, campaignName, mapName) {
     const spellName = (spell.name || '').toLowerCase();
     if (spellName !== 'shapechange') return null;

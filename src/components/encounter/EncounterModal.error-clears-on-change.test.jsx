@@ -11,7 +11,7 @@
  * byte-identical. Disabled-gate family itself is owned by
  * EncounterModal.name-gate.test.jsx; this file owns only the error lifecycle
  * across the change lane, on both the save input (#encounter-name) and the
- * rename input (#encounter-rename, pen path and prop-mode arm). */
+ * rename input (#encounter-rename, pen path). */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import EncounterModal from './EncounterModal.jsx';
@@ -102,17 +102,10 @@ describe('EncounterModal — inline error clears on the name change lane (XB 202
             expect(screen.getByRole('button', { name: 'Rename' })).toBeEnabled();
             expect(mockOnRename).not.toHaveBeenCalled();
         });
-    });
 
-    describe('rename mode via prop (mode="rename" + renameTarget arm)', () => {
         it('a failed rename error also clears the moment the name field is edited', async () => {
             mockOnRename.mockRejectedValueOnce(new Error('Rename exploded'));
-            render(
-                <EncounterModal
-                    {...createProps({ mode: 'rename', renameTarget: { name: 'old-prop', savedAt: '2024-01-01T00:00:00Z' } })}
-                />
-            );
-            const input = screen.getByLabelText('New Name');
+            const input = openRenameViaPen();
             await act(async () => {
                 fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
             });

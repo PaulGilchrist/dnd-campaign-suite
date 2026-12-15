@@ -89,7 +89,7 @@ function EncounterPrintPreview({ campaignName, encounter, monsters, playerLevels
   );
 }
 
-function EncounterModal({ isOpen, onClose, mode, onSave, onLoad, onDelete, onRename, encounters, loading, highlightName, renameTarget: renameTargetProp, monsters, playerLevels, campaignName }) {
+function EncounterModal({ isOpen, onClose, mode, onSave, onLoad, onDelete, onRename, encounters, loading, highlightName, monsters, playerLevels, campaignName }) {
   const [name, setName] = useState('');
   const [newName, setNewName] = useState('');
   const [error, setError] = useState('');
@@ -123,20 +123,12 @@ function EncounterModal({ isOpen, onClose, mode, onSave, onLoad, onDelete, onRen
       setName('');
       setError('');
     } else if (renameTarget) {
-      // Fix#38 (#410): the pen (:145) sets modal-local renameTarget while the
-      // sole caller's prop mode stays 'load' — seed the form from local state so
-      // the rename UI is reachable in the prod path (was mode === 'rename' only).
+      // Fix#38 (#410): the pen sets modal-local renameTarget — seed the form
+      // from local state so the rename UI is reachable in the prod path.
       setNewName(renameTarget.name);
       setError('');
     }
   }, [mode, renameTarget]);
-
-  useEffect(() => {
-    if (mode === 'rename' && renameTargetProp) {
-      setNewName(renameTargetProp.name);
-      setError('');
-    }
-  }, [mode, renameTargetProp]);
 
   // QA backlog 2026-11-02: Escape closes, mirroring the house overlay-dismiss
   // pattern (DiceTray.jsx:42-48, FontOfMagicModal.jsx:75) — Escape is ×-parity.
@@ -242,7 +234,7 @@ function EncounterModal({ isOpen, onClose, mode, onSave, onLoad, onDelete, onRen
       return;
     }
     setError('');
-    const targetName = renameTargetProp ? renameTargetProp.name : renameTarget?.name;
+    const targetName = renameTarget?.name;
     try {
       // Parent reloads the encounter list before resolving and throws on
       // non-2xx/network failure, so a resolved await here is a true success.
@@ -308,7 +300,7 @@ function EncounterModal({ isOpen, onClose, mode, onSave, onLoad, onDelete, onRen
             <h3>
               {mode === 'save' && 'Save Encounter'}
               {mode === 'load' && !renameTarget && 'Load Encounter'}
-              {(mode === 'rename' || renameTarget) && 'Rename Encounter'}
+              {renameTarget && 'Rename Encounter'}
             </h3>
             <button className="ct-modal-close" onClick={onClose} aria-label="Close">
               &times;
@@ -340,9 +332,7 @@ function EncounterModal({ isOpen, onClose, mode, onSave, onLoad, onDelete, onRen
               </div>
             )}
 
-            {/* Fix#38 (#410): reachable via local renameTarget (pen click) OR prop
-                mode==='rename' (prop path preserved for renameTargetProp consumers). */}
-            {(mode === 'rename' || renameTarget) && (
+            {renameTarget && (
               <div className="encounter-modal-rename">
                 <label htmlFor="encounter-rename" className="ct-label">New Name</label>
                 <input

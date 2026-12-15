@@ -79,10 +79,6 @@ vi.mock('../../services/combat/auras/bardicInspirationState.js', () => ({
   getBardicInspirationDieSize: vi.fn(() => null),
 }));
 
-vi.mock('../../services/automation/common/resourceCheck.js', () => ({
-  spendResource: vi.fn(),
-}));
-
 vi.mock('../../services/automation/common/buffToggle.js', () => ({
   getActiveBuffs: vi.fn(() => []),
 }));

@@ -340,8 +340,7 @@ function regainBardicInspiration(playerStats, campaignName) {
     const hasSuperiorInspiration = (playerStats.automation?.specialActions ?? []).some(a => a.type === 'initiative_action' && a.effect === 'regain_bardic_inspiration_on_initiative');
     if (!hasSuperiorInspiration || playerStats.class?.name !== 'Bard') return;
 
-    const classLevel = (playerStats.class?.class_levels || []).find(cl => cl.level === playerStats.level);
-    const maxBI = classLevel?.bardic_inspiration_uses ?? playerStats?.proficiency ?? 0;
+    const maxBI = playerStats?.proficiency ?? 0;
     const currentBI = Number(getRuntimeValue(playerStats.name, 'bardicInspirationUses', campaignName) ?? maxBI);
     const minTarget = 2;
     if (currentBI < minTarget) {

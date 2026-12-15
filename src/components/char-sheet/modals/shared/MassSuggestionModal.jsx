@@ -83,9 +83,8 @@ function MassSuggestionModal({
 
     const resolveAllSaves = useCallback(async (selectedNames) => {
         const combatSummary = getCombatSummary(campaignName);
-        if (!combatSummary) return { results: [], prompts: [] };
+        if (!combatSummary) return { prompts: [] };
 
-        const results = [];
         const prompts = [];
         const casterName = playerStats.name;
 
@@ -158,25 +157,7 @@ function MassSuggestionModal({
                         conditions: ['charmed'],
                         appliedDamage: 0,
                     });
-
-                    results.push({
-                        targetName,
-                        success: false,
-                        roll: saveRoll,
-                        total: saveTotal,
-                        saveBonus,
-                        conditionApplied: true,
-                    });
                 } else {
-                    results.push({
-                        targetName,
-                        success: true,
-                        roll: saveRoll,
-                        total: saveTotal,
-                        saveBonus,
-                        conditionApplied: false,
-                    });
-
                     await addEntry(campaignName, {
                         type: 'save_result',
                         characterName: casterName,
@@ -226,7 +207,7 @@ function MassSuggestionModal({
 
         persistAndNotify(getCombatSummary(campaignName), campaignName);
 
-        return { results, prompts };
+        return { prompts };
     }, [campaignName, playerStats.name, action.name, saveDc, saveType, applyCharmedToTarget]);
 
     const handleSaveResult = useCallback(async (event) => {

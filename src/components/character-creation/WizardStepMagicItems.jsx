@@ -233,15 +233,7 @@ function WizardStepMagicItems({ stepNumber, formData, allMagicItems, classSubtyp
                                     <div
                                         className="magic-item-description"
                                         dangerouslySetInnerHTML={{
-                                            __html: descriptionHtml(Array.isArray(item.description) ? item.description[0] : item.description)
-                                        }}
-                                    />
-                                )}
-                                {item.description && Array.isArray(item.description) && item.description.length > 1 && (
-                                    <div
-                                       className="magic-item-more-description"
-                                       dangerouslySetInnerHTML={{
-                                            __html: sanitizeHtml(item.description.slice(1).join('\n'))
+                                            __html: descriptionHtml(item.description)
                                         }}
                                     />
                                 )}

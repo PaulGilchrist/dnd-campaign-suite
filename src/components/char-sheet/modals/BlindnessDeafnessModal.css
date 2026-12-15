@@ -25,12 +25,6 @@
     border-color: var(--color-header);
 }
 
-.blindness-deafness-effect-selected {
-    border-color: var(--color-header);
-    background: var(--background-color-header-inner);
-    color: var(--color-header-inner);
-}
-
 .blindness-deafness-effect-desc {
     font-size: 0.85em;
     opacity: 0.7;

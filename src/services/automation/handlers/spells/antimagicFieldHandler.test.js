@@ -29,10 +29,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 //     handler-local, unlike the canonical pattern.
 //  Q5 unpin-clean: getCombatSummary/addExpiration run on activation only;
 //     deactivation touches exactly targetEffects (+ conditional log).
-//
-// NOT pinned here: isAntimagicFieldActive, isCreatureAffectedByAntimagicField,
-// applyAntimagicField, removeAntimagicField are exported but have zero
-// callers outside this module — dead exports, reported for source removal.
 
 // ── Mocks ──────────────────────────────────────────────────────
 

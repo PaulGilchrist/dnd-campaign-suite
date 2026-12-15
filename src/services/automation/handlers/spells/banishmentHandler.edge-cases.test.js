@@ -39,10 +39,6 @@
  *        every assertion is pinned elsewhere — promise-driven resolution off-initiative +
  *        the dead-d20 pins live in the banish variant below; the saved-leg `?? 0` +
  *        summary in the saved-branch test; 'no writes on save' in #1872's save-success test.
- *  - npcBanishmentSaveResult's null-target d20 fallback (L174-179) is DEAD via handle():
- *        dispatch is gated on isTargetNpc (L246), which requires a truthy targetCreature,
- *        and the function is only called under that gate (L258/L261). rollD20.not pins it
- *        stays dead. [reported as dead code — never fix from a test file]
  *  - 'Concentration, up to 1 minute' parses through the REAL clauseDurationClock (pure
  *        parser, deliberately unmocked): the addExpiration pin is rounds:10/until:'combat'
  *        (owner duration law — 1 round = 6 s, combat-class ladder).
@@ -111,7 +107,6 @@ import { buildSaveDc, createSaveListener, createAutoResolvedSave } from '../../c
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
-import { rollD20 } from '../../../dice/diceRoller.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { addExpiration } from '../../../rules/effects/expirations.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -473,11 +468,8 @@ describe('banishmentHandler.handle edge cases', () => {
       const action = makeBanishmentAction({ automation: { targetName: 'Goblin' } });
       const result = await handle(action, makePlayerStats(), campaignName, null);
 
-      // No creature found → listener lane, no rollSaveForCreature; the d20 fallback
-      // (L174-179) is dead via handle() because dispatch (L246) requires a truthy
-      // targetCreature and npcBanishmentSaveResult is only called under that gate.
+      // No creature found → listener lane, no rollSaveForCreature.
       expect(rollSaveForCreature).not.toHaveBeenCalled();
-      expect(rollD20).not.toHaveBeenCalled();
       expect(result.payload.description).toBe('1 creature(s) banished: Goblin. 0 creature(s) saved: .');
       expect(lastTargetEffectsWrite()).toEqual([{
         effect: 'banishment', target: 'Goblin', source: 'TestCaster',

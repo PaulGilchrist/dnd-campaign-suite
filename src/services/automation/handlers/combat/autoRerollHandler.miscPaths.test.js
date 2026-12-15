@@ -361,7 +361,7 @@ describe('autoRerollHandler - getBardicDieSize guard + bardic not-fresh refusal 
     it('refuses bardic inspiration when the last roll is not the player\'s failed roll — no expends, no log', async () => {
         mockRuntime({ lastAttack: { rollType: 'attack', attackerName: 'Ally', d20: 5, bonus: 5, targetAc: 15, hit: false } });
 
-        const stats = makePlayerStats({ class: { class_levels: [{ level: 1, bardic_inspiration_uses: 3, bardic_die: 6 }] } });
+        const stats = makePlayerStats({ class: { class_levels: [{ level: 1, bardic_die: 6 }] } });
         const action = makeAction({
             automation: { type: 'auto_reroll', bonus: undefined, bonusExpression: 'bardic_inspiration_die', trigger: 'failed_ability_check_or_attack_roll' },
         });

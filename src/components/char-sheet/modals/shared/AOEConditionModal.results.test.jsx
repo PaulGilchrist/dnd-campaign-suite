@@ -1,9 +1,13 @@
-// @maintained-by-ai 2026-10-17
+// @maintained-by-ai 2026-12-14
 // Results lane for AOEConditionModal: (1) activeConditions deduplication on fail-apply,
-// (2) trap blocking exclusion of eligible targets (full source-distinguishing branch
-// matrix of the component-local isTargetExcludedByTraps). Save resolution/prompts/logging
-// lives in save-flow, overlay seams in overlay, SP-024 clocks in expiry, Heightened
-// Spell in integration, render/selection in test.jsx.
+// (2) trap-blocking exclusion WIRING — the modal applies the SHARED trap core
+// (TRAP_BLOCKING_EFFECTS / trapEffectBlocksAttack imported from
+// AreaEffectTargetModalBase.jsx) through its own isTargetExcludedByTraps →
+// eligibleTargets → CreatureSelectionModal gate. The core's own logic (same-source
+// cage semantics, per-key membership) is owned by AreaEffectTargetModalBase.targets.test.jsx
+// — this lane must NOT re-test it. Save resolution/prompts/logging lives in save-flow,
+// overlay seams in overlay, SP-024 clocks in expiry, Heightened Spell in integration,
+// render/selection in test.jsx.
 
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -143,57 +147,40 @@ describe('AOEConditionModal - Results & Behavior', () => {
         }
     });
 
-    // ── Trap blocking exclusion (component-local isTargetExcludedByTraps) ──
+    // ── Trap blocking exclusion (wiring-only: the shared core is owned by AreaEffectTargetModalBase.targets.test.jsx) ──
 
     describe('blocking effects exclude creatures from eligible targets', () => {
-        // Each TRAP_BLOCKING_EFFECTS entry blocks a trapped target, and the source
-        // field distinguishes allowed (same-source cage-mates) from blocked attacks.
-        const blockingCases = [
-            ...['forcecage', 'maze', 'banishment', 'imprisonment'].map(effect => ({
-                label: `${effect}: trapped target excluded, untrapped targets remain`,
-                targetEffects: [{ effect, target: 'Goblin', source: 'CasterA' }],
-                expectGoblin: false,
-                expectOrc: true,
-            })),
-            {
-                label: 'trapped attacker excludes every target',
-                targetEffects: [{ effect: 'forcecage', target: 'Wizard1', source: 'CasterA' }],
-                expectGoblin: false,
-                expectOrc: false,
-            },
-            {
-                label: 'same-source trap allows attack on cage-mate',
-                targetEffects: [
-                    { effect: 'forcecage', target: 'Wizard1', source: 'CasterA' },
-                    { effect: 'forcecage', target: 'Goblin', source: 'CasterA' },
+        it('excludes every target trapped by any trap effect; untrapped and non-trap-effect creatures stay selectable', () => {
+            // One creature per TRAP_BLOCKING_EFFECTS entry (forcecage/maze/banishment/imprisonment)
+            // plus a non-trap effect holder and a free creature as selectable negatives.
+            getCombatSummary.mockReturnValue({
+                creatures: [
+                    { name: 'Goblin A', type: 'npc', currentHp: 5, maxHp: 7, saveBonuses: { con: 0 } },
+                    { name: 'Goblin B', type: 'npc', currentHp: 5, maxHp: 7, saveBonuses: { con: 0 } },
+                    { name: 'Orc', type: 'npc', currentHp: 15, maxHp: 22, saveBonuses: { con: 2 } },
+                    { name: 'Ogre', type: 'npc', currentHp: 20, maxHp: 23, saveBonuses: { con: 0 } },
+                    { name: 'Zombie', type: 'npc', currentHp: 11, maxHp: 22, saveBonuses: { con: 0 } },
+                    { name: 'PlayerAlly', type: 'player', currentHp: 30, maxHp: 30, saveBonuses: { con: 1 } },
                 ],
-                expectGoblin: true,
-                expectOrc: false,
-            },
-            {
-                label: 'different-source traps block the attack',
+            });
+            mockRuntime({
                 targetEffects: [
-                    { effect: 'forcecage', target: 'Wizard1', source: 'CasterA' },
-                    { effect: 'forcecage', target: 'Goblin', source: 'CasterB' },
+                    { effect: 'forcecage', target: 'Goblin A', source: 'Wizard2' },
+                    { effect: 'maze', target: 'Goblin B', source: 'Wizard2' },
+                    { effect: 'banishment', target: 'Orc', source: 'Wizard2' },
+                    { effect: 'imprisonment', target: 'Ogre', source: 'Wizard2' },
+                    { effect: 'restrained', target: 'Zombie', source: 'Wizard2' },
                 ],
-                expectGoblin: false,
-                expectOrc: false,
-            },
-        ];
+            });
 
-        it.each(blockingCases)('$label', ({ targetEffects, expectGoblin, expectOrc }) => {
-            mockRuntime({ targetEffects });
             render(<AOEConditionModal {...makeProps()} />);
-            if (expectGoblin) {
-                expect(screen.getByText('Goblin')).toBeInTheDocument();
-            } else {
-                expect(screen.queryByText('Goblin')).not.toBeInTheDocument();
-            }
-            if (expectOrc) {
-                expect(screen.getByText('Orc')).toBeInTheDocument();
-            } else {
-                expect(screen.queryByText('Orc')).not.toBeInTheDocument();
-            }
+
+            expect(screen.queryByText('Goblin A')).not.toBeInTheDocument();
+            expect(screen.queryByText('Goblin B')).not.toBeInTheDocument();
+            expect(screen.queryByText('Orc')).not.toBeInTheDocument();
+            expect(screen.queryByText('Ogre')).not.toBeInTheDocument();
+            expect(screen.getByText('Zombie')).toBeInTheDocument();
+            expect(screen.getByText('PlayerAlly')).toBeInTheDocument();
         });
     });
 });

@@ -10,24 +10,10 @@ import { logSaveDismissed } from '../../../../services/automation/common/savePro
 import { dismissedNoEffectResult, saveEquationText } from './AreaEffectSaveFlow.utils.js';
 import { addExpiration } from '../../../../services/rules/effects/expirations.js';
 import CreatureSelectionModal from './CreatureSelectionModal.jsx';
-import AreaEffectTargetModalBase from './AreaEffectTargetModalBase.jsx';
+import AreaEffectTargetModalBase, { TRAP_BLOCKING_EFFECTS, trapEffectBlocksAttack } from './AreaEffectTargetModalBase.jsx';
 import { persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
 import { ResultsSummaryModal, TargetListRenderer } from './AOEConditionModal.subcomponents.jsx';
 import './AOEConditionModal.css';
-
-const TRAP_BLOCKING_EFFECTS = ['forcecage', 'maze', 'banishment', 'imprisonment'];
-
-function trapEffectBlocksAttack(effects, effectName, attackerName, targetName) {
-    if (!Array.isArray(effects) || effects.length === 0) return false;
-    const attackerTrapped = effects.some(te => te.effect === effectName && te.target === attackerName);
-    const targetTrapped = effects.some(te => te.effect === effectName && te.target === targetName);
-    if (!attackerTrapped && !targetTrapped) return false;
-    if (!attackerTrapped || !targetTrapped) return true;
-    const attackerSources = effects
-        .filter(te => te.effect === effectName && te.target === attackerName)
-        .map(te => te.source);
-    return !effects.some(te => te.effect === effectName && te.target === targetName && attackerSources.includes(te.source));
-}
 
 function isTargetExcludedByTraps(c, attackerName) {
     if (!attackerName || !c.name) return false;

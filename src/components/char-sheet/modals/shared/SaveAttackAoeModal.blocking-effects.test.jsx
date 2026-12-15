@@ -1,10 +1,12 @@
-// @maintained-by-ai 2026-10-17
-// Blocking-effects lane for SaveAttackAoeModal: the component-local trap blocking truth
-// table (TRAP_BLOCKING_EFFECTS / trapEffectBlocksAttack applied via buildEligibleTargets,
-// SaveAttackAoeModal.jsx:523-541) driven through the REAL CreatureSelectionModal picker
-// (no component stub — overlay lane is inert here: no targetName on playerStats).
-// The base modal's own trap table is owned by AreaEffectTargetModalBase.targets.test.jsx
-// and AOEConditionModal.results.test.jsx; lane split noted in SaveAttackAoeModal.test.jsx.
+// @maintained-by-ai 2026-12-14
+// Wiring-only lane for SaveAttackAoeModal: pins that the modal applies the SHARED
+// trap-blocking core (TRAP_BLOCKING_EFFECTS / trapEffectBlocksAttack imported from
+// AreaEffectTargetModalBase.jsx — pass #1992 clone dedup) through its own
+// isTargetExcludedByTraps → buildEligibleTargets gate, driven through the REAL
+// CreatureSelectionModal picker (no component stub — overlay lane is inert here:
+// no targetName on playerStats). The core's own logic (same-source cage semantics,
+// per-key membership) is owned by AreaEffectTargetModalBase.targets.test.jsx —
+// this lane must NOT re-test it.
 
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -131,28 +133,5 @@ describe('SaveAttackAoeModal - Blocking effects', () => {
     expect(screen.getAllByRole('checkbox')).toHaveLength(2);
     expect(checkboxFor('Zombie')).toBeInTheDocument();
     expect(checkboxFor('Player One')).toBeInTheDocument();
-  });
-
-  it('when the attacker is trapped, only a creature sharing the same trap effect AND source remains selectable', () => {
-    // Attacker Cleric1 is forcecaged by Wizard1.
-    // Goblin A: same effect + same source → shared cage, targetable.
-    // Goblin B: same effect, different source → blocked.
-    // Orc: same source, different effect → blocked.
-    // Everyone untrapped → blocked while the attacker is trapped.
-    setTargetEffects([
-      { effect: 'forcecage', target: 'Cleric1', source: 'Wizard1' },
-      { effect: 'forcecage', target: 'Goblin A', source: 'Wizard1' },
-      { effect: 'forcecage', target: 'Goblin B', source: 'Wizard2' },
-      { effect: 'maze', target: 'Orc', source: 'Wizard1' },
-    ]);
-
-    render(<SaveAttackAoeModal {...baseProps} />);
-
-    expect(screen.getAllByRole('checkbox')).toHaveLength(1);
-    expect(checkboxFor('Goblin A')).toBeInTheDocument();
-    expect(checkboxFor('Goblin B')).toBeNull();
-    expect(checkboxFor('Orc')).toBeNull();
-    expect(checkboxFor('Ogre')).toBeNull();
-    expect(checkboxFor('Player One')).toBeNull();
   });
 });

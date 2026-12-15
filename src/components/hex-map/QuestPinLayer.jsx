@@ -35,7 +35,7 @@ const PIN_FAN_STEP = 10;
 
 function QuestPin({ quest, cx, cy }) {
     const status = normalizeQuestStatus(quest.status);
-    const fill = PIN_STATUS_FILL[status] || PIN_STATUS_FILL.active;
+    const fill = PIN_STATUS_FILL[status];
     const settled = status !== 'active';
     return (
         <g

@@ -63,11 +63,7 @@ export default function PrimalCompanionSummonModal({ action, playerStats, campai
                                 />
                                 <strong>{ct.name}</strong> ({ct.size})
                                 <div style={{ marginTop: '4px', opacity: 0.8, fontSize: '0.9em', lineHeight: '1.4' }}>
-                                    {ct.description ? (
-                                        <div dangerouslySetInnerHTML={{ __html: ct.description }} />
-                                    ) : (
-                                        <>{statBits.join(', ')}</>
-                                    )}
+                                    {statBits.join(', ')}
                                     {ct.speed && <><br/>Speed: {ct.speed}{ct.specialSpeed ? `, ${ct.specialSpeed}` : ''}</>}
                                     {ct.attacks && ct.attacks.length > 0 && (
                                         <><br/>{ct.attacks[0].name}: {ct.attacks[0].damageDice}{ct.attacks[0].damageFlat} {ct.attacks[0].damageType}</>

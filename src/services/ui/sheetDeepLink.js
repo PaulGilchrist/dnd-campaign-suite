@@ -34,12 +34,7 @@ export function parseSheetDeepLink(location = globalThis.location) {
 
     const match = pathname.match(SHEET_PATH);
     const characterName = match ? decodeSegment(match[1]) : '';
-    let campaign = '';
-    try {
-        campaign = (new URLSearchParams(search).get('campaign') || '').trim();
-    } catch {
-        campaign = '';
-    }
+    const campaign = (new URLSearchParams(search).get('campaign') || '').trim();
     return {
         campaign: campaign || null,
         characterName: characterName || null,

@@ -63,27 +63,34 @@ vi.mock('../../../../services/rules/effects/expirations.js', () => ({
 
 // Contract stub of the base (overlay.test.jsx harness): captures the forwarded
 // props so renderBody(ctx) — the ONLY executable route to the overlay-lane row
-// branch — can be driven with the base-populated ctx.
+// branch — can be driven with the base-populated ctx. The modal's own
+// eligibleTargets gate imports the shared trap core (TRAP_BLOCKING_EFFECTS /
+// trapEffectBlocksAttack) from this module, so keep the real exports via
+// importOriginal and stub ONLY the component.
 const { overlayHarness } = vi.hoisted(() => ({
     overlayHarness: { props: null, ctx: null },
 }));
 
-vi.mock('./AreaEffectTargetModalBase.jsx', () => ({
-    default: function MockAreaEffectTargetModalBase(props) {
-        overlayHarness.props = props;
-        return (
-            <div data-testid="area-effect-target-modal-base">
-                <button
-                    data-testid="apply-btn"
-                    onClick={() => props.handleApplyOverride(overlayHarness.ctx)}
-                    type="button"
-                >
-                    Apply
-                </button>
-            </div>
-        );
-    },
-}));
+vi.mock('./AreaEffectTargetModalBase.jsx', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        default: function MockAreaEffectTargetModalBase(props) {
+            overlayHarness.props = props;
+            return (
+                <div data-testid="area-effect-target-modal-base">
+                    <button
+                        data-testid="apply-btn"
+                        onClick={() => props.handleApplyOverride(overlayHarness.ctx)}
+                        type="button"
+                    >
+                        Apply
+                    </button>
+                </div>
+            );
+        },
+    };
+});
 
 // Re-import mocked modules
 import { getCombatSummary } from '../../../../services/encounters/combatData.js';

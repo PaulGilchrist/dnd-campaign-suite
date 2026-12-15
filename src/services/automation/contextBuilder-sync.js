@@ -453,18 +453,6 @@ function hasBlurOrForesightWithoutCounter(playerStats, targetName) {
         || storedEffects.some(te => te.effect === 'foresight' && te.target === targetName);
 }
 
-function computeSunderingBonus(targetName) {
-    if (!targetName) return 0;
-    const bonusEffects = campaignTargetEffects().filter(
-        te => te.effect === 'next_attack_bonus' && te.target === targetName
-    );
-    let sunderingBonus = 0;
-    for (const be of bonusEffects) {
-        sunderingBonus += (parseInt(be.value, 10) || 5);
-    }
-    return sunderingBonus;
-}
-
 // Compute critical range from passives (e.g., Improved Critical, Superior Critical)
 function computeCriticalRange(playerStats) {
     const passives = playerStats.automation?.passives || [];
@@ -486,11 +474,10 @@ function computeGraze(attack, playerStats) {
     return { grazeDamage: true, grazeAbilityName, grazeAbilityMod: grazeAbility?.bonus || 0 };
 }
 
-function buildHitBonusFormula(attack, sacredWeaponBonus, blessedWarriorBonus, sunderingBonus) {
+function buildHitBonusFormula(attack, sacredWeaponBonus, blessedWarriorBonus) {
     const hitBonusFormulaParts = [attack.hitBonusFormula];
     if (sacredWeaponBonus > 0) hitBonusFormulaParts.push(`Sacred Weapon (${sacredWeaponBonus})`);
     if (blessedWarriorBonus > 0) hitBonusFormulaParts.push(`Blessed Warrior (${blessedWarriorBonus})`);
-    if (sunderingBonus > 0) hitBonusFormulaParts.push(`Sundering Blow (+${sunderingBonus})`);
     return hitBonusFormulaParts.join(' + ');
 }
 
@@ -710,12 +697,8 @@ export async function buildAttackContextSync(attack, playerStats, campaignName, 
 
         const autoDamageFormula = buildAutoDamageFormula(attack, stanceDamageBonus, brutalStrikeFormulaPart);
 
-        let sunderingBonus = 0;
-        const effectiveHitBonus = (attack.hitBonus ?? 0) + sacredWeaponBonus + blessedWarriorBonus + sunderingBonus;
-        const hitBonusFormula = buildHitBonusFormula(attack, sacredWeaponBonus, blessedWarriorBonus, sunderingBonus);
-
-        // Sundering Blow: accumulate next_attack_bonus effects on the target (post-formula, as before)
-        sunderingBonus += computeSunderingBonus(targetName);
+        const effectiveHitBonus = (attack.hitBonus ?? 0) + sacredWeaponBonus + blessedWarriorBonus;
+        const hitBonusFormula = buildHitBonusFormula(attack, sacredWeaponBonus, blessedWarriorBonus);
 
         const criticalRange = computeCriticalRange(playerStats);
 

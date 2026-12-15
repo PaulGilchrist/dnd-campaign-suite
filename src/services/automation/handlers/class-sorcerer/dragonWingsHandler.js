@@ -169,7 +169,3 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     return activateWings({ playerName, featureName, campaignName, auto, usesMax, spentSP, expiry });
 }
-
-export function isActive(playerName, campaignName) {
-    return getRuntimeValue(playerName, DRAGON_WINGS_ACTIVE_KEY, campaignName) === true;
-}

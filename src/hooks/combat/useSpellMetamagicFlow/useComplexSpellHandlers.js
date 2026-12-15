@@ -41,7 +41,6 @@ export function useComplexSpellHandlers({ createConfirmHandler, playerStats, cam
     await applyAnimalShapes({
       targetBeastMap,
       casterName: playerStats.name,
-      spell: getPending('animalShapes')?.spell,
       playerStats,
       campaignName,
     })
@@ -52,7 +51,7 @@ export function useComplexSpellHandlers({ createConfirmHandler, playerStats, cam
     // concentration-stamp twin the service itself owns
     // (animalShapesService.js stampShapechangeConcentration posture).
     setPopupHtml(null)
-  }, [playerStats, campaignName, setPopupHtml, getPending])
+  }, [playerStats, campaignName, setPopupHtml])
 
   const handleTruePolymorphPathSelect = React.useCallback(async (path) => {
     const pending = getPending('truePolymorph')

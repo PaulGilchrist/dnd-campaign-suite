@@ -497,7 +497,6 @@ export function createNarrationQueue({ resolveLine, speakLine, depthCap = 8 }) {
 
     return {
         push(event) {
-            if (!event) return;
             pending.push(event);
             while (pending.length > depthCap) pending.shift(); // drop OLDEST
             drain(generation);
@@ -506,9 +505,6 @@ export function createNarrationQueue({ resolveLine, speakLine, depthCap = 8 }) {
             generation += 1;
             pending = [];
             running = false;
-        },
-        get pendingCount() {
-            return pending.length;
         },
     };
 }

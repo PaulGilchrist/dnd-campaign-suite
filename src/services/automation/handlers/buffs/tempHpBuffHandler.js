@@ -231,8 +231,7 @@ export async function handleMantleOfInspiration(action, playerStats, campaignNam
     const playerName = playerStats.name;
 
     const bardicDieSize = getBardicDieSize(playerStats);
-    const usesMax = playerStats?.class?.class_levels?.[(playerStats.level || 1) - 1]?.bardic_inspiration_uses
-        || getAbilityModifier(playerStats, 'Charisma');
+    const usesMax = getAbilityModifier(playerStats, 'Charisma');
 
     if (usesMax > 0) {
         const currentUses = Number(getRuntimeValue(playerName, 'bardicInspirationUses') ?? usesMax);

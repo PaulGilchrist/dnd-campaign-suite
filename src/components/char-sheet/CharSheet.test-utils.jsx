@@ -6,7 +6,7 @@
 export const createMockStore = () => new Map();
 
 // Mock player summary
-export const mockPlayerSummary = {
+const mockPlayerSummary = {
   name: 'Test Character',
   rules: '5e',
 };

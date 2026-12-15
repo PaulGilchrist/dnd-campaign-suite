@@ -236,7 +236,7 @@ function BlindnessDeafnessModal({ combatSummary, attackerName, attackerPos, save
                         {effectOptions.map(effect => (
                             <button
                                 key={effect.key}
-                                className={`blindness-deafness-effect-btn ${selectedEffect?.key === effect.key ? 'blindness-deafness-effect-selected' : ''}`}
+                                className="blindness-deafness-effect-btn"
                                 onClick={() => handleSelectEffect(effect)}
                                 type="button"
                             >

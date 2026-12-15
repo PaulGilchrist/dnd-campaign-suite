@@ -65,9 +65,9 @@ function makePlayerStats(overrides = {}) {
     class: {
       name: 'Bard',
       class_levels: [
-        { level: 1, bardic_die: 6, bardic_inspiration_uses: 2 },
-        { level: 2, bardic_die: 6, bardic_inspiration_uses: 3 },
-        { level: 3, bardic_die: 8, bardic_inspiration_uses: 4 },
+        { level: 1, bardic_die: 6 },
+        { level: 2, bardic_die: 6 },
+        { level: 3, bardic_die: 8 },
       ],
     },
     ...overrides,
@@ -427,7 +427,7 @@ describe('initiativeHandler.handle', () => {
       expect(result.type).toBe('popup');
       expect(result.payload.type).toBe('automation_info');
       expect(result.payload.description).toContain('Regained Bardic Inspiration uses');
-      expect(result.payload.description).toContain('Now have 2/4');
+      expect(result.payload.description).toContain('Now have 2/2');
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Bard',
         'bardicInspirationUses',
@@ -436,7 +436,7 @@ describe('initiativeHandler.handle', () => {
       );
     });
 
-    it('caps regained uses at the class max when the target exceeds it', async () => {
+    it('caps regained uses at the proficiency max when the target exceeds it', async () => {
       const ps = makePlayerStats();
       const action = makeAction({
         effect: 'regain_bardic_inspiration_on_initiative',
@@ -448,10 +448,11 @@ describe('initiativeHandler.handle', () => {
 
       await handle(action, ps, campaignName, null);
 
+      // maxBI = proficiency (2) → min(2, 10) = 2; uncapped would write 10.
       expect(useRuntimeState.setRuntimeValue).toHaveBeenCalledWith(
         'Bard',
         'bardicInspirationUses',
-        4,
+        2,
         campaignName,
       );
     });

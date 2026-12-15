@@ -6,7 +6,6 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 import { storeSpellLastAttack, addTargetResult } from '../../common/damageRollback.js';
 import { rollSaveForCreature } from '../../../rules/combat/applyDamage.js';
-import { rollD20 } from '../../../dice/diceRoller.js';
 import { addConcentration } from '../../../combat/concentration/concentrationService.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffectsBucket.js'
@@ -170,13 +169,7 @@ async function resolveBanishmentTargets(action, auto, campaignName, casterName) 
 }
 
 function npcBanishmentSaveResult(targetCreature, dc) {
-    if (targetCreature) return rollSaveForCreature(targetCreature, 'CHA', dc, false, false);
-    const r1 = rollD20();
-    const r2 = rollD20();
-    const roll = Math.max(r1, r2);
-    const total = roll;
-    const success = total >= dc;
-    return { roll, total, bonus: 0, success, rawRolls: [r1, r2] };
+    return rollSaveForCreature(targetCreature, 'CHA', dc, false, false);
 }
 
 async function banishmentSavedLeg({ campaignName, casterName, action, targetName, dc, saveResult }) {

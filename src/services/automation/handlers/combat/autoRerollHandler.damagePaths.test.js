@@ -98,7 +98,7 @@ function makePlayerStats(overrides = {}) {
     return {
         name: 'TestHero',
         proficiency: 3,
-        class: { class_levels: [{ level: 1, bardic_inspiration_uses: 3 }] },
+        class: { class_levels: [{ level: 1 }] },
         level: 1,
         resources: {},
         ...overrides,

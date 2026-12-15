@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-13
+// @maintained-by-ai 2026-12-14
 // Healing lane (LogHpHealingEntry.jsx): owned contract = HEALING-side entry CONTENT
 // bytes for the reachable arms of both exports — HpChangeEntry player-heal rows
 // (bare 'Healed', source-paren '(<sourceName>)', note span, '— Dice maximized by
@@ -14,12 +14,15 @@
 // row renders 'Healed (undefined)' — filed as a SOURCE BUG, deliberately not
 // pinned here (never enshrine broken bytes; the fix + its test land together).
 // The healingName leg of the label expression (LogHpHealingEntry.jsx:221) is dead
-// code pending that source cleanup. Prior cuts still stand: HealingEntry
-// resurrection arm, popupText leg, amount-absent leg (no producer emits them on
-// type:'healing'; HoUoM stamps resurrection on hp_change —
-// class-cleric-paladin/handOfUltimateMercyHandler.js:175-187; healingRoll.js:109-127
-// and spellCast helpers.js:245-251 carry popupText/healingName on POPUP payloads
-// only; no disk campaign log holds healing-resurrection rows).
+// code pending that source cleanup. Cut pass 2026-12-14 (fixpass#198):
+// HealingEntry resurrection arm (fa-dove / 'Brought Back to Life'), popupText
+// leg and amount-absent leg REMOVED as live-proof dead — the producer census
+// above (the sole two type:'healing' writers) emits none of those fields and
+// always stamps a numeric amount; HoUoM stamps resurrection:true on hp_change
+// (class-cleric-paladin/handOfUltimateMercyHandler.js:175-187, rendered by
+// HpChangeEntry); healingRoll.js:61-80 and spellCast helpers.js:244-253 carry
+// popupText/healingName on POPUP payloads only; no on-disk campaign-log.json
+// holds a healing row at all.
 // CUT (owners cited): damage/temp legs + bare-zero arm + breakdown matrix →
 // LogHpChange.test.jsx; zero-with-source header bytes →
 // LogHpHealing.header-separators.test.jsx; type→component routing + healing vs
@@ -101,7 +104,7 @@ describe('Log > healing lane (LogHpHealingEntry)', () => {
   });
 
   // HealingEntry (type healing) reachable arm: plain heal bytes — source-paren
-  // label + 'Healed for N HP' details + no resurrection chrome. (The
+  // label + 'Healed for N HP' details. (The
   // healingName-fallback row was removed 2026-12-13 as dead — see header census;
   // the live producer shape is a filed source bug, not pinned here.)
   it('renders HealingEntry plain heal bytes', () => {
@@ -111,8 +114,6 @@ describe('Log > healing lane (LogHpHealingEntry)', () => {
     expect(q('.log-character').textContent).toBe('Frodo');
     expect(q('.log-time').textContent).toMatch(/\d{2}:\d{2}:\d{2}/);
     expect(q('.log-name').textContent).toBe('Healed (Cleric)');
-    expect([...document.querySelectorAll('.log-resurrection-badge')].map((n) => n.textContent))
-      .toEqual([]);
     expect(q('.log-hp-details').textContent).toBe('Healed for 10 HP');
   });
 });

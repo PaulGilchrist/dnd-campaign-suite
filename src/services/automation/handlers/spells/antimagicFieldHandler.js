@@ -139,16 +139,3 @@ async function removeAntimagicField(casterName, campaignName) {
         }).catch((e) => { console.error("[antimagicFieldHandler:log-error]", e); });
     }
 }
-
-export function isAntimagicFieldActive(playerName, campaignName) {
-    const activeBuffs = getRuntimeValue(playerName, 'activeBuffs', campaignName) || [];
-    return activeBuffs.some(b => b.name === AMF_BUFF_NAME && b.effect === 'antimagic_field');
-}
-
-export function isCreatureAffectedByAntimagicField(creatureName, _campaignName) {
-    const storedEffects = getRuntimeValue('campaign', 'targetEffects') || [];
-    const effects = Array.isArray(storedEffects) ? storedEffects : [];
-    return effects.some(te => te.target === creatureName && te.effect === AMF_EFFECT);
-}
-
-export { applyAntimagicField, removeAntimagicField };

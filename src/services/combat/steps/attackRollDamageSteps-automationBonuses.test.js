@@ -90,7 +90,6 @@ vi.mock('../../combat/auras/bardicInspirationState.js', () => ({
   hasBardicInspirationOffense: vi.fn(() => false),
   getBardicInspirationDieSize: vi.fn(() => null),
 }));
-vi.mock('../../automation/common/resourceCheck.js', () => ({ spendResource: vi.fn() }));
 vi.mock('../../automation/common/buffToggle.js', () => ({ getActiveBuffs: vi.fn(() => []) }));
 vi.mock('../../ui/utils.js', () => ({ default: { guid: () => 'test-guid-123' } }));
 vi.mock('./features/index.js', () => ({ featureModules: [] }));

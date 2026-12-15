@@ -13,7 +13,7 @@ import './AreaEffectTargetModalBase.utils.css';
 // the escape lane. The disabled input + explanatory title are the refusal
 // cue: the base's toggleTarget clamp stays the commit-side backstop, so what
 // gets written to the store is unchanged.
-export function renderTargetList({ eligibleTargets, selected, toggleTarget, _isCarefulAlly, heightenTarget, setHeightenTarget, metamagicHeighten, maxTargets = Infinity }) {
+export function renderTargetList({ eligibleTargets, selected, toggleTarget, heightenTarget, setHeightenTarget, metamagicHeighten, maxTargets = Infinity }) {
   const handleHeightenSelect = (name) => {
     if (setHeightenTarget) {
       // #174 dead-path cleanup: browsers never fire change on a re-click of an
@@ -69,14 +69,14 @@ export function renderTargetList({ eligibleTargets, selected, toggleTarget, _isC
   );
 }
 
-export function renderResultsSection({ results, pendingPrompts, allResolved, saveType, saveDc, getResultText }) {
+export function renderResultsSection({ results, pendingPrompts, allResolved, saveType, saveDc }) {
   return (
     <>
       <p>Resolving {saveType} saving throws (DC {saveDc})...</p>
       <div className="abjure-results-list">
         {results.map(r => (
           <div key={r.targetName} className={`abjure-result ${r.success ? 'abjure-result-success' : 'abjure-result-fail'}`}>
-            <strong>{r.targetName}</strong>: {typeof getResultText === 'function' ? getResultText(r) : (r.dismissed ? 'Save dismissed — unaffected' : (r.success ? 'Saved — unaffected' : 'Failed!'))}
+            <strong>{r.targetName}</strong>: {r.dismissed ? 'Save dismissed — unaffected' : (r.success ? 'Saved — unaffected' : 'Failed!')}
             {!r.dismissed && typeof r.roll === 'number' && <> (Roll: {r.roll}{r.saveBonus !== 0 ? ' +' + r.saveBonus : ''} = {r.total})</>}
           </div>
         ))}

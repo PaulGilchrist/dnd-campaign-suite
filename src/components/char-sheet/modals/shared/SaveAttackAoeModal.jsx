@@ -24,7 +24,7 @@ import { grantWeakeningBreath } from '../../../../services/rules/features/weaken
 import { stagePetrifyingBiteTargets } from '../../../../services/rules/features/cockatricePetrifyService.js';
 import { armDurationClockIfEnforced, durationArmNote } from '../../../../services/rules/effects/zoneDurationClock.js';
 import CreatureSelectionModal from './CreatureSelectionModal.jsx';
-import AreaEffectTargetModalBase from './AreaEffectTargetModalBase.jsx';
+import AreaEffectTargetModalBase, { TRAP_BLOCKING_EFFECTS, trapEffectBlocksAttack } from './AreaEffectTargetModalBase.jsx';
 import { renderTargetList, persistAndNotify } from './AreaEffectTargetModalBase.utils.jsx';
 import { saveEquationText } from './AreaEffectSaveFlow.utils.js';
 import { handleOverchannelSelfDamage } from '../../../../hooks/combat/handlers/handleOverchannelSelfDamage.js';
@@ -593,20 +593,6 @@ function isExcludedByName(name, excludeNames) {
 
 function isInAllowedRange(name, rangeAllowed) {
     return rangeAllowed == null || rangeAllowed.has(name);
-}
-
-const TRAP_BLOCKING_EFFECTS = ['forcecage', 'maze', 'banishment', 'imprisonment'];
-
-function trapEffectBlocksAttack(effects, effectName, attackerName, targetName) {
-    if (!Array.isArray(effects) || effects.length === 0) return false;
-    const attackerTrapped = effects.some(te => te.effect === effectName && te.target === attackerName);
-    const targetTrapped = effects.some(te => te.effect === effectName && te.target === targetName);
-    if (!attackerTrapped && !targetTrapped) return false;
-    if (!attackerTrapped || !targetTrapped) return true;
-    const attackerSources = effects
-        .filter(te => te.effect === effectName && te.target === attackerName)
-        .map(te => te.source);
-    return !effects.some(te => te.effect === effectName && te.target === targetName && attackerSources.includes(te.source));
 }
 
 function isTargetExcludedByTraps(c, attackerName) {
@@ -2201,7 +2187,7 @@ function SaveAttackAoeModal({
                     <DamageNote damage={damage} damageType={damageType} secondaryDamage={secondaryDamage} secondaryDamageType={secondaryDamageType} dcSuccess={dcSuccess} />
                     {metamagicHeighten && <p className="sp-note">Heightened Spell: select one target for disadvantage on its first save.</p>}
                     <p className="sp-note">Targets selected: {ctx.selected.size}/{ctx.eligibleTargets.length}</p>
-                    {metamagicCareful && renderTargetList({ eligibleTargets: ctx.eligibleTargets, selected: ctx.selected, toggleTarget: ctx.toggleTarget, isCarefulAlly: ctx.isCarefulAlly, heightenTarget: ctx.heightenTarget, setHeightenTarget: ctx.setHeightenTarget, metamagicHeighten: metamagicHeighten })}
+                    {metamagicCareful && renderTargetList({ eligibleTargets: ctx.eligibleTargets, selected: ctx.selected, toggleTarget: ctx.toggleTarget, heightenTarget: ctx.heightenTarget, setHeightenTarget: ctx.setHeightenTarget, metamagicHeighten: metamagicHeighten })}
                     {!metamagicCareful && renderTargetList({ eligibleTargets: ctx.eligibleTargets, selected: ctx.selected, toggleTarget: ctx.toggleTarget, heightenTarget: ctx.heightenTarget, setHeightenTarget: ctx.setHeightenTarget, metamagicHeighten: metamagicHeighten })}
                 </>
             );

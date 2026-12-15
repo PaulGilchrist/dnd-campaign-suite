@@ -40,7 +40,7 @@ async function applyParalyzedOnFail({ campaignName, auto, playerStats, action, c
     setRuntimeValue(targetName, 'activeConditions', [...filtered, 'paralyzed'], campaignName);
 
     // Store condition metadata with DC and ability for recurring save (Hold Person/Monster repeat the WIS save)
-    const repeatSaveAbility = String(auto.saveType || 'WIS').toLowerCase() || 'wis';
+    const repeatSaveAbility = String(auto.saveType || 'WIS').toLowerCase();
     const existingMeta = getRuntimeValue(targetName, 'activeConditionMeta', campaignName) || {};
     setRuntimeValue(targetName, 'activeConditionMeta', {
         ...existingMeta,
