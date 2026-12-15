@@ -1,16 +1,12 @@
-// @maintained-by-ai 2026-12-11
+// @maintained-by-ai 2026-12-14
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-// Silence automation seam map (re-verified 2026-12-11):
+// Silence automation seam map (re-verified 2026-12-14):
 //   handle() is LIVE — registered in automation/index.js as `silence: handleSilence`.
 //   On activation it opens the `silence_target_selection` popup, which
 //   useSpellCastExecutor.js routes to SilenceModal.jsx; the modal owns
 //   target-selection execution (point-model center pick, outside-radius refusal,
 //   per-target Thunder immunity + VERBAL gate) — covered by SilenceModal.test.jsx.
-//   The handler's `handleTargetSelection`/`isSilenceActive` exports are DEAD code
-//   (no production caller, grep-verified 2026-12-11) and pin divergent legacy
-//   semantics (caster-fixed center, no refusal, no buff grant); their tests stay
-//   trimmed here, source removal is queued separately.
 //   Expiry backstop clock: authored 'Up to 10 minutes' ⇒ clauseDurationClock ⇒
 //   {rounds: 100, until: 'combat'}. The parser is pinned in zoneDurationClock.test.js
 //   and the combat-class drain seams in concentrationBackstopDrainMatrix.test.js /
@@ -37,12 +33,9 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
     getCombatContext: vi.fn(),
 }));
 
-// silenceService must stay fully mocked: silenceHandler.js imports these three
-// names at module load even though addSilencedTarget is only reached by the
-// now-trimmed dead lane.
+// silenceService is mocked because silenceHandler.js imports removeSilencedTargets
+// at module load.
 vi.mock('../../../rules/features/silenceService.js', () => ({
-    isSilenceActive: vi.fn(() => false),
-    addSilencedTarget: vi.fn(),
     removeSilencedTargets: vi.fn(() => []),
 }));
 

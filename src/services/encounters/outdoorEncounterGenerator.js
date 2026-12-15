@@ -1,5 +1,3 @@
-import { TERRAIN_TYPES } from '../../config/outdoorConfig.js';
-
 function mulberry32(seed) {
   let t = seed + 0x6d2b79f5;
   return function () {
@@ -90,11 +88,6 @@ const BIOME_FEATURES = {
     bgFill: '#356090',
   },
 };
-
-const TERRAIN_TO_BIOME = {};
-for (const t of TERRAIN_TYPES) {
-  TERRAIN_TO_BIOME[t.id] = t.id;
-}
 
 function pickWeighted(features, rng) {
   const total = features.reduce((s, f) => s + f.weight, 0);

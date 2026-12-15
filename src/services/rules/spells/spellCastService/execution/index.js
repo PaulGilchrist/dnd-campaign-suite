@@ -5,7 +5,6 @@ import { featureSlug } from '../../../../automation/common/refusalLog.js';
 // SP-026: direct handler import (mirrors targetResolution.js:4) — keeps the heavily-mocked
 // automation/index.js barrel out of the new consumer edge.
 import { checkCompelledDuelAttackExpiry } from '../../../../automation/handlers/spells/compelledDuelHandler.js';
-import { triggerHealingWord } from '../../../features/healingWordService.js';
 import { triggerPostCastSelfHeals, triggerPostCastAllyHeals } from '../../postCastHealService.js';
 import { triggerSmiteOfProtection } from '../../../features/smiteOfProtectionService.js';
 import { triggerInspiringSmite } from '../../../features/inspiringSmiteService.js';
@@ -448,10 +447,6 @@ async function runNoDamagePath(spell, { fullSpell, metaCtx, playerStats, campaig
         // no longer refires them at runPostCastTriggers (:519/:522).
         return { handled: true, value: await runGenericHealPath({ spell, metaCtx, playerStats, campaignName, mapName, characters, getTargetInfo, spellCastingMod }), healRidersRun: 'pair' };
     }
-
-    triggerHealingWord(spell, metaCtx, playerStats, campaignName, mapName).catch(e => {
-        console.error('[spellCast] Healing Word trigger failed:', e);
-    });
 
     const protectionOutcome = await runTriggerChain([
         async () => swallow(await handleProtectionFromEnergy(spell, playerStats, campaignName, mapName, executeHandler)),

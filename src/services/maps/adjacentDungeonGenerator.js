@@ -166,8 +166,8 @@ function placeRooms({ rooms, grid, gridSize, minRoom, maxRoom, targetRooms, layo
         }
       } else {
         // Rooms spaced further apart join via a carved hall instead of a single
-        // door cell — same centre-to-centre L-corridor the cluster connector
-        // already uses, so the layout grows longer halls with the gap.
+        // door cell — centre-to-centre L-corridor, so the layout grows longer
+        // halls with the gap.
         carveCorridor(grid, gridSize, rectCenter(srcRoom.rect), rectCenter(newRect), rng() < 0.5);
       }
 
@@ -189,57 +189,6 @@ function placeRooms({ rooms, grid, gridSize, minRoom, maxRoom, targetRooms, layo
   return placedItems;
 }
 
-function pushUnvisitedNeighbors(queue, rooms, id, visited) {
-  const r = rooms.find(rr => rr.id === id);
-  if (!r) return;
-  for (const cid of r.connected) {
-    if (!visited.has(cid)) queue.push(cid);
-  }
-}
-
-function findClusters(rooms) {
-  const visited = new Set();
-  const clusters = [];
-  for (const room of rooms) {
-    if (visited.has(room.id)) continue;
-    const cluster = [];
-    const queue = [room.id];
-    while (queue.length > 0) {
-      const id = queue.shift();
-      if (visited.has(id)) continue;
-      visited.add(id);
-      cluster.push(id);
-      pushUnvisitedNeighbors(queue, rooms, id, visited);
-    }
-    clusters.push(cluster);
-  }
-  return clusters;
-}
-
-function closestRoomPair(c1, c2, rooms) {
-  let bestDist = Infinity;
-  let bestA = null, bestB = null;
-
-  for (const id1 of c1) {
-    const r1 = rooms.find(r => r.id === id1);
-    if (!r1) continue;
-    for (const id2 of c2) {
-      const r2 = rooms.find(r => r.id === id2);
-      if (!r2) continue;
-      const c1pos = rectCenter(r1.rect);
-      const c2pos = rectCenter(r2.rect);
-      const dist = Math.abs(c1pos[0] - c2pos[0]) + Math.abs(c1pos[1] - c2pos[1]);
-      if (dist < bestDist) {
-        bestDist = dist;
-        bestA = r1;
-        bestB = r2;
-      }
-    }
-  }
-
-  return { bestA, bestB };
-}
-
 function carveRow(grid, gridSize, y, x1, x2) {
   for (let x = Math.min(x1, x2); x <= Math.max(x1, x2); x++) {
     if (x >= 0 && x < gridSize && y >= 0 && y < gridSize) grid[y][x] = false;
@@ -259,23 +208,6 @@ function carveCorridor(grid, gridSize, ca, cb, horizontalFirst) {
   } else {
     carveColumn(grid, gridSize, ca[0], ca[1], cb[1]);
     carveRow(grid, gridSize, cb[1], ca[0], cb[0]);
-  }
-}
-
-function connectClusters({ rooms, grid, gridSize, rng }) {
-  for (let ci = 0; ci < 5; ci++) {
-    const clusters = findClusters(rooms);
-    if (clusters.length <= 1) break;
-
-    const { bestA, bestB } = closestRoomPair(clusters[0], clusters[1], rooms);
-
-    if (bestA && bestB) {
-      const ca = rectCenter(bestA.rect);
-      const cb = rectCenter(bestB.rect);
-      carveCorridor(grid, gridSize, ca, cb, rng() < 0.5);
-      bestA.connected.push(bestB.id);
-      bestB.connected.push(bestA.id);
-    }
   }
 }
 
@@ -559,8 +491,6 @@ export function generateAdjacentDungeon(opts) {
   carveRoomRect(grid, gridSize, rooms[0].rect);
 
   const placedItems = placeRooms({ rooms, grid, gridSize, minRoom, maxRoom, targetRooms, layoutStyle, corridorGap, rng });
-
-  connectClusters({ rooms, grid, gridSize, rng });
 
   assignRoomTypes(rooms, minRoom, maxRoom, rng);
 

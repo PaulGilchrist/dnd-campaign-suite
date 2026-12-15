@@ -247,7 +247,7 @@ import { handle as handleSlow } from './handlers/spells/slowHandler.js';
 import { handle as handleResilientSphere } from './handlers/spells/resilientSphereHandler.js';
 import { handle as handleFreezingSphere } from './handlers/spells/freezingSphereHandler.js';
 import { handle as handlePowerWordStun } from './handlers/spells/powerWordStunHandler.js';
-import { handle as handleWardingBond, getWardingBondTarget, getWardingBondSource, isWardingBondActive } from './handlers/spells/wardingBondHandler.js';
+import { handle as handleWardingBond } from './handlers/spells/wardingBondHandler.js';
 import { handle as handleOttoDance } from './handlers/spells/ottosDanceHandler.js';
 import { handle as handleStinkingCloud } from './handlers/spells/stinkingCloudHandler.js';
 import { handle as handleConfusion } from './handlers/spells/confusionHandler.js';
@@ -611,7 +611,6 @@ export {
     checkCompelledDuelAttackExpiry, endCompelledDuel,
     isSanctuaryActive, endSanctuary, getSanctuaryTarget, handleSanctuary,
     isResistanceUsedThisTurn, isShieldOfFaithActive, getShieldOfFaithBonus,
-    getWardingBondTarget, getWardingBondSource,     isWardingBondActive,
     applyHaste,
     isHasteActive,
     applyBarkskinEffect,

@@ -119,14 +119,29 @@ export const createMapDropsMocks = () => ({
     handleDrop: vi.fn(),
 });
 
-// Shared mocks setup — call this in each test file's beforeEach or inline
+// Shared mock registrations — CALL-TIME semantics: every vi.mock below lands
+// in the mocker when this function RUNS, so only modules imported AFTER the
+// call (dynamic import) see them. A test file's static imports — evaluated
+// before its module body can call this — always keep the real modules (the
+// map editor testid lane was the cautionary case: its registrations were
+// inert there; it now runs the real hooks — fixpass#233 census 2026-12-14).
+// The behavioral coverage is map.test-utils.test.js, which imports
+// dynamically after calling this. Never call this expecting it to rebind
+// already-imported modules.
 export const setupMapMocks = (overrides = {}) => {
-    const _vi = vi; // ensure vi is available
+    // Load-bearing alias: vitest's hoist transform only recognizes bare
+    // `vi.mock(`/`vitest.mock(` specifiers, and a bare vi.mock NESTED in
+    // this function would be collected as a hoist candidate and rejected
+    // ("defined outside of the module's top level scope"). The alias keeps
+    // every registration below at call time — the intended, test-pinned
+    // semantics (see map.test-utils.test.js mechanism notes).
+    const _vi = vi;
 
-    globalThis.EventSource = class MockEventSource {
-        constructor() { this.onmessage = null; this.onerror = null; }
-        close() {}
-    };
+    // No EventSource stub here on purpose: src/test/setup.js installs the
+    // global InertEventSource (addEventListener/removeEventListener/
+    // readyState/statics) for every test file; the weaker local override
+    // that used to sit here only downgraded that global (retired
+    // fixpass#233, 2026-12-14).
 
     _vi.mock('../../services/ui/dataLoader.js', () => ({
         loadMonsters: _vi.fn(() => Promise.resolve([])),

@@ -39,7 +39,7 @@ export function npcHasAttacks(npc) {
 }
 
 // Guaranteed fallback so an NPC in combat always has something to do.
-export function defaultUnarmedStrike(npc) {
+function defaultUnarmedStrike(npc) {
   const strMod = calculateAbilityModifier(npc?.abilityScores?.str ?? 10);
   const fmt = n => `${n >= 0 ? '+' : ''}${n}`;
   return {

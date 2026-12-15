@@ -6,13 +6,6 @@ import { getRuntimeValue } from '../../hooks/runtime/useRuntimeState.js'
 import { isCreaturePresent, sortCreaturesForBoard, clearInitiativeArrival } from '../combat/creaturePresence.js'
 import { monsterSpeedToFeet } from '../combat/turnState.js'
 
-function parseInitBonus(monster) {
-    const initStr = monster.initiative_details
-    if (!initStr) return 0
-    const match = initStr.match(/^([+-]\d+)/)
-    return match ? parseInt(match[1], 10) : 0
-}
-
 // Players only: a fresh board never carries NPC rows. Bare "+NPC" placeholders
 // are combat-time spawns (addNpc) — no Clear rebuild re-bakes them
 // (backlog 2026-11-18: the closing-board placeholder count used to be re-seeded
@@ -384,7 +377,6 @@ function mergeCombatSummaryWithCharacters(initialSummary, characters, getName) {
 }
 
 export {
-    parseInitBonus,
     setupCreatures,
     addNpc,
     removeNpc,

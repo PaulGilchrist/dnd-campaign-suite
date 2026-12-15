@@ -3,13 +3,7 @@ import { addExpiration } from '../../../rules/effects/expirations.js';
 import { clauseDurationClock } from '../../../rules/effects/zoneDurationClock.js';
 import { setRuntimeValue, getRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { getCombatContext } from '../../../rules/combat/damageUtils.js';
-import { addEntry } from '../../../ui/logService.js';
-
-import {
-    isSilenceActive as isSilenceActiveService,
-    addSilencedTarget,
-    removeSilencedTargets,
-} from '../../../rules/features/silenceService.js';
+import { removeSilencedTargets } from '../../../rules/features/silenceService.js';
 
 const SILENCE_EFFECT = 'silence';
 const SILENCE_KEY = 'silenceCaster';
@@ -128,87 +122,4 @@ export async function handle(action, playerStats, campaignName, _mapName) {
             automation: auto,
         },
     };
-}
-
-export async function handleTargetSelection(casterName, selectedTargets, campaignName, aoeRadius) {
-    const buffName = 'Silence';
-    const targetedNames = Array.isArray(selectedTargets) ? selectedTargets.map(t => t.name || t) : [];
-
-    if (targetedNames.length === 0) {
-        clearSilenceZone(casterName, campaignName);
-        return {
-            type: 'popup',
-            payload: {
-                type: 'automation_info',
-                name: buffName,
-                description: 'No targets selected. Silence not cast.',
-            },
-        };
-    }
-
-    setRuntimeValue(casterName, SILENCE_KEY, true, campaignName);
-
-    const combatSummary = await getCombatContext(campaignName);
-    setRuntimeValue(casterName, SILENCE_CENTER_KEY, resolveSilenceCenter(combatSummary, casterName), campaignName);
-    setRuntimeValue(casterName, SILENCE_RADIUS_KEY, aoeRadius, campaignName);
-
-    const results = [];
-    const silencedTargets = [];
-
-    for (const targetName of targetedNames) {
-        const storedConditions = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
-        const conditions = Array.isArray(storedConditions) ? storedConditions : [];
-        const filtered = conditions.filter(c => String(c).toLowerCase() !== 'deafened');
-        const newConditions = [...filtered, 'deafened'];
-        setRuntimeValue(targetName, 'activeConditions', newConditions, campaignName);
-
-        addSilencedTarget(casterName, targetName, campaignName);
-        silencedTargets.push(targetName);
-
-        addExpiration({ attackerName: casterName, targetName, effects: [
-            { type: 'condition', condition: 'deafened' },
-        ], campaignName, ...clauseDurationClock(SILENCE_AUTHORED_DURATION) });
-
-        await addEntry(campaignName, {
-            type: 'condition',
-            action: 'applied',
-            characterName: targetName,
-            condition: 'Deafened',
-            reason: 'Silence spell',
-            note: `${targetName} is Deafened by Silence and cannot hear or cast spells with Verbal components.`,
-            timestamp: Date.now(),
-        }).catch((e) => { console.error("[silence] Error logging condition:", e); });
-
-        results.push(`${targetName} is Deafened.`);
-    }
-
-    addExpiration({ attackerName: casterName, targetName: casterName, effects: [
-        { type: 'remove_active_buff', buffName },
-        { type: 'clear_silence_zone', casterName },
-    ], campaignName, ...clauseDurationClock(SILENCE_AUTHORED_DURATION) });
-
-    await addEntry(campaignName, {
-        type: 'ability_use',
-        characterName: casterName,
-        abilityName: buffName,
-        description: `${casterName} cast ${buffName} — a ${aoeRadius}-foot-radius sphere of silence is created. ${results.join(' ')} Creatures inside are immune to Thunder damage. Verbal spell components cannot be used inside.`,
-        timestamp: Date.now(),
-    }).catch((e) => { console.error("[silence] Error:", e); });
-
-    const summary = targetedNames.length > 0
-        ? `Silence affects ${targetedNames.length} creature(s). ${results.join(' ')}`
-        : 'No creatures affected by Silence.';
-
-    return {
-        type: 'popup',
-        payload: {
-            type: 'automation_info',
-            name: buffName,
-            description: summary,
-        },
-    };
-}
-
-export function isSilenceActive(playerName, campaignName) {
-    return isSilenceActiveService(playerName, campaignName);
 }

@@ -101,7 +101,7 @@ const REDIRECT_REFUSAL_MESSAGES = {
   'already-active': (m, allyName) => `Redirect Attack: ${allyName} is already carrying ${m}'s redirect te — refused.`,
 };
 
-export function redirectGate({ lastAttack, monsterName, currentRound, storedUses, usedRound, action }) {
+function redirectGate({ lastAttack, monsterName, currentRound, storedUses, usedRound, action }) {
   const round = Number(currentRound) || 0;
   if (round > 0 && Number(usedRound) === round) {
     return { ok: false, reason: 'round', message: REDIRECT_REFUSAL_MESSAGES.round() };
@@ -121,7 +121,7 @@ export function redirectGate({ lastAttack, monsterName, currentRound, storedUses
 // Armed-ally gate on the GM-armed cs.targetName seam (MA-0882 getTargetFromAttacker
 // shape — the press reads the Goblin Boss's OWN card-armed target as the chosen
 // ally): refuse no_target / self_target / already-active / size, all zero-spend.
-export function redirectAllyGate({ cs, monsterName, action, campaignName, deps = {} }) {
+function redirectAllyGate({ cs, monsterName, action, campaignName, deps = {} }) {
   const armed = getTargetFromAttacker(cs, monsterName);
   if (!armed) return { ally: null, reason: 'no_target' };
   if (armed.name === monsterName) return { ally: null, reason: 'self_target' };
@@ -132,11 +132,11 @@ export function redirectAllyGate({ cs, monsterName, action, campaignName, deps =
   return { ally: armed, reason: null };
 }
 
-export function buildRedirectRefusalPopup({ monsterName, message }) {
+function buildRedirectRefusalPopup({ monsterName, message }) {
   return `<div class="mc-prerequisite-refusal"><h3>Redirect Attack Refused</h3><p>${message} ${monsterName} keeps its place — nothing spent, the pending attack stays as it is.</p></div>`;
 }
 
-export function buildRedirectRefusalLog({ monsterName, action, reason, message }) {
+function buildRedirectRefusalLog({ monsterName, action, reason, message }) {
   return {
     type: 'automation',
     automationType: 'redirect_attack_refused',
@@ -148,7 +148,7 @@ export function buildRedirectRefusalLog({ monsterName, action, reason, message }
   };
 }
 
-export function buildRedirectSpendLog({ monsterName, action, lastAttack, allyName }) {
+function buildRedirectSpendLog({ monsterName, action, lastAttack, allyName }) {
   return {
     type: 'ability_use',
     characterName: monsterName,
@@ -158,7 +158,7 @@ export function buildRedirectSpendLog({ monsterName, action, lastAttack, allyNam
   };
 }
 
-export function buildRedirectGrantedLog({ monsterName, action, lastAttack, allyName, rangeFt }) {
+function buildRedirectGrantedLog({ monsterName, action, lastAttack, allyName, rangeFt }) {
   return {
     type: 'automation',
     automationType: 'redirect_attack_granted',
@@ -169,7 +169,7 @@ export function buildRedirectGrantedLog({ monsterName, action, lastAttack, allyN
   };
 }
 
-export function buildRedirectPendingStamp({ monsterName, lastAttack, allyName, currentRound }) {
+function buildRedirectPendingStamp({ monsterName, lastAttack, allyName, currentRound }) {
   return {
     attackerName: lastAttack.attackerName,
     originalTarget: monsterName,

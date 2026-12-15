@@ -120,7 +120,7 @@ export function jinxGate({ lastAttack, monsterName, currentRound, storedUses, us
   return { ok: true, used, limit, attackerName: lastAttack.attackerName, spec };
 }
 
-export function buildJinxRefusalLog({ monsterName, action, reason, message }) {
+function buildJinxRefusalLog({ monsterName, action, reason, message }) {
   return {
     type: 'automation',
     automationType: 'jinx_refused',
@@ -132,7 +132,7 @@ export function buildJinxRefusalLog({ monsterName, action, reason, message }) {
   };
 }
 
-export function buildJinxSaveRollLog({ monsterName, attackerName, spec, roll, modifier, total, success }) {
+function buildJinxSaveRollLog({ monsterName, attackerName, spec, roll, modifier, total, success }) {
   return {
     type: 'roll',
     rollType: 'save',
@@ -152,7 +152,7 @@ export function buildJinxSaveRollLog({ monsterName, attackerName, spec, roll, mo
   };
 }
 
-export function buildJinxSpendLog({ monsterName, attackerName, spec, success, limit, remaining }) {
+function buildJinxSpendLog({ monsterName, attackerName, spec, success, limit, remaining }) {
   return {
     type: 'ability_use',
     characterName: monsterName,
@@ -162,7 +162,7 @@ export function buildJinxSpendLog({ monsterName, attackerName, spec, success, li
   };
 }
 
-export function buildJinxPendingStamp({ monsterName, lastAttack, spec, roll, modifier, total, currentRound }) {
+function buildJinxPendingStamp({ monsterName, lastAttack, spec, roll, modifier, total, currentRound }) {
   return {
     attackerName: lastAttack.attackerName,
     targetName: monsterName,

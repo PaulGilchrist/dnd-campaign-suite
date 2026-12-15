@@ -8,13 +8,13 @@
 /*     (passThrough), Spare the Dying (passThrough), Enhance Ability */
 /*     (passThrough).                                                  */
 /*   - mass-heal swallow chain: Mass Cure Wounds, False Life —         */
-/*     consumed BEFORE the generic-heal gate (heal_at_slot_level) and */
-/*     the Healing-Word fire-and-forget. The retired Mass Healing      */
-/*     Word / Prayer of Healing legs (fix#121(c) — both disk rows      */
-/*     carry automation.type on BOTH rulesets and are consumed at the */
-/*     early generic-automation arm) stay mocked as zero-dispatch      */
-/*     landmines on EVERY row below.                                   */
-/*   - tail arms after the Healing-Word fire: Protection From Energy  */
+/*     consumed BEFORE the generic-heal gate (heal_at_slot_level). The */
+/*     retired Mass Healing Word / Prayer of Healing legs (fix#121(c)  */
+/*     — both disk rows carry automation.type on BOTH rulesets and are */
+/*     consumed at the early generic-automation arm) stay mocked as    */
+/*     zero-dispatch landmines on EVERY row below, alongside the mock  */
+/*     of the deleted structurally dead Healing-Word execution leg.    */
+/*   - tail arms: Protection From Energy                               */
 /*     + Protection from Poison (swallow), Remove Curse (passThrough — */
 /*     fix#358 forwards its popup; the inline dispel fallback stays    */
 /*     name-gated), Resistance (swallow, final arm).                   */
@@ -389,7 +389,7 @@ const MASS_ARMS = [mockMassCureWounds, mockFalseLife];
 const RETIRED_HEAL_LEGS = [mockMassHealingWord, mockPrayerOfHealing];
 const TAIL_ARMS = [mockProtectionFromEnergy, mockProtectionFromPoison, mockRemoveCurse, mockResistance];
 // Lanes that every handled no-damage arm must bypass (the generic-heal gate,
-// the word fire, the save/damage tails).
+// the save/damage tails).
 const HEAL_LANE_INERT = [rollExpression, resolveHealingBonusesWithDetails, applyHealingToTarget, markFortifiedHealthUsedIfGranted];
 const DAMAGE_LANE_INERT = [computeRange, handleSavePath, handleNoSavePath];
 
@@ -444,14 +444,9 @@ async function runRow(row) {
   for (const m of RETIRED_HEAL_LEGS) expect(m).toHaveBeenCalledTimes(0);
   expectAscending(row.order);
 
-  // Healing-Word fire-and-forget: skipped by the first-chain and mass-heal
-  // returns; MUST precede every tail-arm intercept.
-  if (row.wordBefore) {
-    expect(triggerHealingWord).toHaveBeenCalledTimes(1);
-    expect(triggerHealingWord).toHaveBeenCalledWith(row.spell, stampedMeta(row.spell.level), playerStats, CAMPAIGN, undefined);
-  } else {
-    expect(triggerHealingWord).toHaveBeenCalledTimes(0);
-  }
+  // Healing-Word landmine: the structurally dead execution leg is deleted —
+  // its mock never dispatches, from any row.
+  expect(triggerHealingWord).toHaveBeenCalledTimes(0);
 
   for (const m of [...HEAL_LANE_INERT, ...DAMAGE_LANE_INERT]) expect(m).toHaveBeenCalledTimes(0);
   expect(services.rollDamage).toHaveBeenCalledTimes(0);
@@ -495,7 +490,7 @@ describe('executeSpellCast — noDamage mass-heal chain: swallow arms consume be
       before: FIRST_TAIL,
       after: [mockMassHealingWord, mockPrayerOfHealing, mockFalseLife, ...TAIL_ARMS],
       order: [mockGenericAutomation, ...FIRST_TAIL, mockMassCureWounds, triggerWildMagicSurge],
-      wordBefore: false,
+
     },
     // REAL disk bytes, automation null on BOTH rulesets (verified): the LIVE
     // disk intercept at the chain's second position. The hub chain never
@@ -506,12 +501,12 @@ describe('executeSpellCast — noDamage mass-heal chain: swallow arms consume be
       before: [...FIRST_TAIL, mockMassCureWounds],
       after: [...TAIL_ARMS],
       order: [mockGenericAutomation, mockMassCureWounds, mockFalseLife, triggerWildMagicSurge],
-      wordBefore: false,
+
     },
   ];
 
   for (const row of rows) {
-    it(`mass-heal swallow — ${row.rules ?? '5e'} "${row.spell.name}" intercepts at its chain position, skips the generic-heal gate + word fire, resolves undefined, riders run post-payment`, async () => {
+    it(`mass-heal swallow — ${row.rules ?? '5e'} "${row.spell.name}" intercepts at its chain position, skips the generic-heal gate, resolves undefined, riders run post-payment`, async () => {
       await runRow(row);
     });
   }
@@ -522,7 +517,7 @@ describe('executeSpellCast — noDamage mass-heal chain: swallow arms consume be
   // Disk bytes are consumed at the early generic-automation arm — census owned
   // by aoeHealingSpecial.test.js + earlyReturns-generic.test.js. Both retired
   // names share one name-blind hub path, so one test pins both.
-  it('fix#121(c) — lightweight "Mass Healing Word" / "Prayer of Healing" miss the trimmed mass chain and the ladder-less generic-heal gate, fire the word once, reach the no-save tail, produce zero heals, and run merged post-cast riders once', async () => {
+  it('fix#121(c) — lightweight "Mass Healing Word" / "Prayer of Healing" miss the trimmed mass chain and the ladder-less generic-heal gate, reach the no-save tail, produce zero heals, and run merged post-cast riders once', async () => {
     for (const [name, slotLevel] of [['Mass Healing Word', 3], ['Prayer of Healing', 2]]) {
       resetAllMocks();
       const services = makeServices(makePlayerStats());
@@ -534,7 +529,7 @@ describe('executeSpellCast — noDamage mass-heal chain: swallow arms consume be
       expect(mockFalseLife).toHaveBeenCalledTimes(1); // name-missed — chain no longer short-circuits at the retired positions
       expect(mockGenericAutomation).toHaveBeenCalledTimes(1); // declined here (mocked); REAL disk bytes ARE consumed there (#1463 hijack)
       for (const m of FIRST_TAIL) expect(m).toHaveBeenCalledTimes(1); // declined first-chain arms
-      expect(triggerHealingWord).toHaveBeenCalledTimes(1); // word fire reachable post-deletion (was skipped by the retired legs)
+      expect(triggerHealingWord).toHaveBeenCalledTimes(0); // deleted-leg landmine: the dead execution leg never fires
       for (const m of TAIL_ARMS) expect(m).toHaveBeenCalledTimes(1); // declined tail
       for (const m of HEAL_LANE_INERT) expect(m).toHaveBeenCalledTimes(0); // zero heal production — no ladder on the lightweight envelope
       expect(handleSavePath).toHaveBeenCalledTimes(0); // lightweight carries no dc
@@ -583,7 +578,7 @@ describe('executeSpellCast — noDamage first-chain tail: each heal-family arm i
       before: [],
       after: [mockHolyAura, mockLongstrider, mockSpareTheDying, mockEnhanceAbility, ...ALL_DOWNSTREAM],
       order: [mockGenericAutomation, mockHeroism, triggerWildMagicSurge],
-      wordBefore: false,
+
     },
     // Holy Aura stores automation.type='holy_aura' on BOTH rulesets -> same
     // hijack; lightweight-only arm. The span's ONLY swallow arm — its
@@ -595,7 +590,7 @@ describe('executeSpellCast — noDamage first-chain tail: each heal-family arm i
       before: [mockHeroism],
       after: [mockLongstrider, mockSpareTheDying, mockEnhanceAbility, ...ALL_DOWNSTREAM],
       order: [mockGenericAutomation, mockHeroism, mockHolyAura, triggerWildMagicSurge],
-      wordBefore: false,
+
     },
     // REAL disk row, automation null on BOTH rulesets -> LIVE disk intercept
     // (the rules-blind hub chain needs only one ruleset row).
@@ -604,7 +599,7 @@ describe('executeSpellCast — noDamage first-chain tail: each heal-family arm i
       before: [mockHeroism, mockHolyAura],
       after: [mockSpareTheDying, mockEnhanceAbility, ...ALL_DOWNSTREAM],
       order: [mockHeroism, mockHolyAura, mockLongstrider, triggerWildMagicSurge],
-      wordBefore: false,
+
     },
     // Spare the Dying automation-null 5e only (2024 hijacked — census-owned).
     {
@@ -612,7 +607,7 @@ describe('executeSpellCast — noDamage first-chain tail: each heal-family arm i
       before: [mockHeroism, mockHolyAura, mockLongstrider],
       after: [mockEnhanceAbility, ...ALL_DOWNSTREAM],
       order: [mockHeroism, mockHolyAura, mockLongstrider, mockSpareTheDying, triggerWildMagicSurge],
-      wordBefore: false,
+
     },
     // Enhance Ability automation-null 5e only (2024 hijacked — census-owned).
     {
@@ -620,18 +615,18 @@ describe('executeSpellCast — noDamage first-chain tail: each heal-family arm i
       before: [mockHeroism, mockHolyAura, mockLongstrider, mockSpareTheDying],
       after: [...ALL_DOWNSTREAM],
       order: [mockHeroism, mockHolyAura, mockLongstrider, mockSpareTheDying, mockEnhanceAbility, triggerWildMagicSurge],
-      wordBefore: false,
+
     },
   ];
 
   for (const row of rows) {
-    it(`first-chain tail — ${row.rules ?? '5e'} "${row.spell.name}" (${row.lane}) intercepts at its chain position, ${row.lane === 'passThrough' ? 'forwards the lane popup verbatim and outranks the surge' : 'resolves undefined (swallow)'}, never reaches the mass-heal chain, the generic-heal gate or the word fire`, async () => {
+    it(`first-chain tail — ${row.rules ?? '5e'} "${row.spell.name}" (${row.lane}) intercepts at its chain position, ${row.lane === 'passThrough' ? 'forwards the lane popup verbatim and outranks the surge' : 'resolves undefined (swallow)'}, never reaches the mass-heal chain or the generic-heal gate`, async () => {
       await runRow(row);
     });
   }
 });
 
-describe('executeSpellCast — noDamage tail arms after the Healing-Word fire: Protections and Resistance swallow undefined; Remove Curse FORWARDS its popup (fix#358); none reaches the damage lane', () => {
+describe('executeSpellCast — noDamage tail arms: Protections and Resistance swallow undefined; Remove Curse FORWARDS its popup (fix#358); none reaches the damage lane', () => {
   beforeEach(resetAllMocks);
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (url) => ({
@@ -657,22 +652,22 @@ describe('executeSpellCast — noDamage tail arms after the Healing-Word fire: P
       spell: lightweight(diskRow(spells5e, 'Protection From Energy')), lane: 'swallow', arm: mockProtectionFromEnergy, tuple: posBuff,
       before: [mockGenericAutomation, ...FIRST_TAIL, ...MASS_ARMS],
       after: [mockProtectionFromPoison, mockRemoveCurse, mockResistance],
-      order: [...MASS_ARMS, triggerHealingWord, mockProtectionFromEnergy, triggerWildMagicSurge],
-      wordBefore: true,
+      order: [...MASS_ARMS, mockProtectionFromEnergy, triggerWildMagicSurge],
+
     },
     {
       spell: lightweight(diskRow(spells5e, 'Protection from Poison')), lane: 'swallow', arm: mockProtectionFromPoison, tuple: posBuff,
       before: [mockGenericAutomation, ...FIRST_TAIL, ...MASS_ARMS, mockProtectionFromEnergy],
       after: [mockRemoveCurse, mockResistance],
-      order: [...MASS_ARMS, triggerHealingWord, mockProtectionFromEnergy, mockProtectionFromPoison, triggerWildMagicSurge],
-      wordBefore: true,
+      order: [...MASS_ARMS, mockProtectionFromEnergy, mockProtectionFromPoison, triggerWildMagicSurge],
+
     },
     {
       spell: lightweight(diskRow(spells5e, 'Remove Curse')), lane: 'passThrough', arm: mockRemoveCurse, tuple: posHeal, // fix#358 (#1459): the remove-curse leg FORWARDS the handler result — pre-fix this lane swallowed undefined (the bare { handled:true } half of the DOUBLE-DISCARD)
       before: [mockGenericAutomation, ...FIRST_TAIL, ...MASS_ARMS, mockProtectionFromEnergy, mockProtectionFromPoison],
       after: [mockResistance],
-      order: [...MASS_ARMS, triggerHealingWord, mockProtectionFromEnergy, mockProtectionFromPoison, mockRemoveCurse, triggerWildMagicSurge],
-      wordBefore: true,
+      order: [...MASS_ARMS, mockProtectionFromEnergy, mockProtectionFromPoison, mockRemoveCurse, triggerWildMagicSurge],
+
       extra: () => {
         // REAL inline dispel-name gate (local function, not mocked): the
         // dispel fallback runs but its name gate declines "Remove Curse",
@@ -684,13 +679,13 @@ describe('executeSpellCast — noDamage tail arms after the Healing-Word fire: P
       spell: lightweight(diskRow(spells5e, 'Resistance')), lane: 'swallow', arm: mockResistance, tuple: objRes,
       before: [mockGenericAutomation, ...FIRST_TAIL, ...MASS_ARMS, mockProtectionFromEnergy, mockProtectionFromPoison, mockRemoveCurse],
       after: [],
-      order: [...MASS_ARMS, triggerHealingWord, mockProtectionFromEnergy, mockProtectionFromPoison, mockRemoveCurse, mockResistance, triggerWildMagicSurge],
-      wordBefore: true,
+      order: [...MASS_ARMS, mockProtectionFromEnergy, mockProtectionFromPoison, mockRemoveCurse, mockResistance, triggerWildMagicSurge],
+
     },
   ];
 
   for (const row of rows) {
-    it(`tail lane — lightweight "${row.spell.name}" intercepts after the Healing-Word fire, ${row.lane === 'passThrough' ? 'forwards its popup verbatim' : 'swallows undefined'}, short-circuits ${row.after.length ? `and skips [${row.after.length} later arm(s)]` : 'as the final arm'}`, async () => {
+    it(`tail lane — lightweight "${row.spell.name}" intercepts at its chain position, ${row.lane === 'passThrough' ? 'forwards its popup verbatim' : 'swallows undefined'}, short-circuits ${row.after.length ? `and skips [${row.after.length} later arm(s)]` : 'as the final arm'}`, async () => {
       await runRow(row);
       if (row.extra) row.extra();
     });

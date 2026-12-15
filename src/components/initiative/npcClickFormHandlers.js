@@ -8,7 +8,7 @@ const MOON_CIRCLE = 'Circle of the Moon'
 
 // CLA-391: raw character ability entries carry baseScore (+feat/background/... increases),
 // never a computed `.score`. Prefer an explicit score, else derive from baseScore + increases.
-export function getDruidAbilityScore(druidCharacter, abilityName) {
+function getDruidAbilityScore(druidCharacter, abilityName) {
     const abilities = druidCharacter?.computedStats?.abilities || druidCharacter?.abilities || []
     const ability = abilities.find(a => a.name === abilityName)
     if (!ability) return null
@@ -23,7 +23,7 @@ export function getDruidAbilityScore(druidCharacter, abilityName) {
 // Retain the caster's INT/WIS/CHA scores, creature type, and languages on a
 // merged beast stat block (CLA-391 canonical: "retain your creature type,
 // Intelligence/Wisdom/Charisma scores, ... languages").
-export function applyDruidRetainedTraits(merged, druidCharacter) {
+function applyDruidRetainedTraits(merged, druidCharacter) {
     if (!druidCharacter) return
     const retained = { int: 'Intelligence', wis: 'Wisdom', cha: 'Charisma' }
     for (const [abbr, name] of Object.entries(retained)) {
@@ -47,7 +47,7 @@ export async function applyDruidRetainedCreatureType(merged, druidCharacter, cha
     if (creatureType) merged.type = creatureType
 }
 
-export function findCasterCharacter(characters, casterName) {
+function findCasterCharacter(characters, casterName) {
     return characters.find(c => c.name === casterName || c.name.startsWith(casterName + ' '))
 }
 

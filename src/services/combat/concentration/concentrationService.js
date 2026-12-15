@@ -70,20 +70,6 @@ function removeTargetEffectsByEffect(effectKey, source, campaignName) {
     }
 }
 
-function clearBaneEffects(campaignName, casterName) {
-    removeTargetEffectsByEffect('bane_penalty', casterName, campaignName);
-}
-
-// Blade Ward uses the same bane_penalty effect, so clearBaneEffects handles it too
-// This is kept for backwards compatibility and clarity
-function clearBladeWardEffects(campaignName, casterName) {
-    return clearBaneEffects(campaignName, casterName);
-}
-
-function clearBlessEffects(campaignName, casterName) {
-    removeTargetEffectsByEffect('bless_bonus', casterName, campaignName);
-}
-
 function clearRayOfEnfeeblementEffects(campaignName, casterName) {
     removeTargetEffectsByEffect('ray_of_enfeeble_debuff', casterName, campaignName);
 }
@@ -529,9 +515,6 @@ export {
     rollConcentrationSave,
     breakConcentration,
     clearAllConcentrations,
-    clearBaneEffects,
-    clearBladeWardEffects,
-    clearBlessEffects,
     clearRayOfEnfeeblementEffects,
     addConcentration,
     buildConcentrationPopup,

@@ -1,5 +1,5 @@
 import { getRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js';
-import { saveModifierApplies, applySaveModifiers } from './conditionEffectsInternal.js';
+import { applySaveModifiers } from './conditionEffectsInternal.js';
 
 const CONDITIONS_THAT_CANNOT_ACT = new Set([
    'incapacitated', 'paralyzed', 'petrified', 'stunned', 'unconscious',
@@ -926,7 +926,5 @@ export {
   combineAttackModes,
   CONDITIONS_THAT_CANNOT_ACT,
   CONDITIONS_THAT_SPEED_ZERO,
-  applySaveModifiers,
-  saveModifierApplies,
   hasSaveAdvantage,
 }

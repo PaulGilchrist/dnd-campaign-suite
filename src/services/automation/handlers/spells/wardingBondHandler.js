@@ -152,23 +152,3 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         },
     };
 }
-
-export function getWardingBondTarget(casterName, campaignName) {
-    const casterBuffs = getRuntimeValue(casterName, 'activeBuffs', campaignName);
-    const casterActiveBuffs = Array.isArray(casterBuffs) ? casterBuffs : [];
-    const bondBuff = casterActiveBuffs.find(b => b.effect === 'warding_bond');
-    return bondBuff?.bondTarget || null;
-}
-
-export function getWardingBondSource(targetName, campaignName) {
-    const targetBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName);
-    const targetActiveBuffs = Array.isArray(targetBuffs) ? targetBuffs : [];
-    const bondBuff = targetActiveBuffs.find(b => b.effect === 'warding_bond');
-    return bondBuff?.sourceCharacter || null;
-}
-
-export function isWardingBondActive(targetName, campaignName) {
-    const targetBuffs = getRuntimeValue(targetName, 'activeBuffs', campaignName);
-    const targetActiveBuffs = Array.isArray(targetBuffs) ? targetBuffs : [];
-    return targetActiveBuffs.some(b => b.effect === 'warding_bond');
-}

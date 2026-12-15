@@ -1,4 +1,4 @@
-// @maintained-by-ai 2026-12-12
+// @maintained-by-ai 2026-12-14
 // Lane: mount-proof testid for the maps list → editor navigation.
 //
 // The editor root carries data-testid="map-editor" (Map.jsx indoor root;
@@ -23,14 +23,18 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MapsManager from '../maps-manager/MapsManager.jsx';
 import Map from './Map.jsx';
 import { clearRuntimeState } from '../../hooks/runtime/useRuntimeState.js';
-import {
-    setupMapMocks,
-    createDefaultMocks,
-} from './map.test-utils.js';
 
-// Real useMapLoader is mocked to a loaded indoor map, so the editor root
-// (and its testid) lands the moment Map mounts — tokens are irrelevant here.
-setupMapMocks({ mapLoader: createDefaultMocks() });
+// Rig note (fixpass#233 census, 2026-12-14): deliberately NO map.test-utils
+// setupMapMocks call — its vi.mock registrations land at call time (this
+// file's module body), AFTER the static imports above (Map.jsx + its hook
+// chain) have already evaluated, so they never reach the real modules this
+// lane mounts (inert here — probe-verified run2#2633; the comment this
+// replaced falsely claimed useMapLoader was mocked). What actually runs: the
+// hoisted mapsService mock below (loadMapData → null feeds useMapLoader's
+// falsy-resolve empty-document lane), Map.jsx's `if (!mapData) return null`
+// gate until that async load resolves (waitFor covers the seam), and
+// setup.js's inert fetch/EventSource globals. Tokens and map content stay
+// irrelevant to the testid lifecycle.
 
 vi.mock('../../services/maps/mapsService.js', () => ({
     toKebabCase: (name) => name,

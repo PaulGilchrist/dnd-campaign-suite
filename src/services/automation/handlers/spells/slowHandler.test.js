@@ -45,9 +45,6 @@
 //     'single_attack_limit', 'somatic_failure_chance' (AGENTS.md registry
 //     rule); mechanics ride the condition, tes are markers. Consolidation
 //     candidate for the conditions lane.
-//   • slowHandler.js re-export of SLOW_TE_EFFECTS/removeSlowEffectsForTarget
-//     has no prod importer (consumers import combat/conditions/slowEffects.js
-//     directly) — dead convenience export.
 //   • heightenTarget save-disadvantage branch is prod-unreachable: neither
 //     producer ever stamps metaCtx.heightenTarget. The disadvantage:false
 //     pin documents the prod-reachable shape.

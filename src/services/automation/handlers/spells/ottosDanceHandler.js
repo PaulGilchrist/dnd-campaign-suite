@@ -22,7 +22,7 @@ const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Concentration, up to 1 minute'
 /**
  * Process the initial save success: target dances until end of next turn, speed_zero.
  */
-export async function processOttoDanceSuccessSave(casterName, targetName, spellName, campaignName) {
+async function processOttoDanceSuccessSave(casterName, targetName, spellName, campaignName) {
     const storedConds = getRuntimeValue(targetName, 'activeConditions', campaignName) || [];
     const conds = Array.isArray(storedConds) ? storedConds : [];
     const filtered = conds.filter(c =>

@@ -21,8 +21,6 @@ import { writeTargetEffectsBucket } from '../../../combat/conditions/targetEffec
 // end-of-turn repeat-WIS-save lane ends it earlier by RAW; first seam wins.
 const CONCENTRATION_BACKSTOP_AUTHORED_DURATION = 'Up to 1 minute'; // disk-authored duration — PARSED AT CAST TIME via clauseDurationClock (lazy: import-time parses break lanes whose tests mock expirationQueue)
 
-export { SLOW_TE_EFFECTS, removeSlowEffectsForTarget } from '../../../combat/conditions/slowEffects.js';
-
 async function recordSlowSaveSuccess(campaignName, casterName, targetName, dc, saveResult) {
     await addTargetResult(campaignName, {
         targetName,

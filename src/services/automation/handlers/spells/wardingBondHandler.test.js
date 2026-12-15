@@ -24,12 +24,7 @@ vi.mock('../../../rules/combat/damageUtils.js', () => ({
     getTargetFromAttacker: vi.fn(),
 }));
 
-import {
-    handle,
-    getWardingBondTarget,
-    getWardingBondSource,
-    isWardingBondActive,
-} from './wardingBondHandler.js';
+import { handle } from './wardingBondHandler.js';
 
 import { getRuntimeValue, setRuntimeValue } from '../../../../hooks/runtime/useRuntimeState.js';
 import { addEntry } from '../../../ui/logService.js';
@@ -241,32 +236,5 @@ describe('wardingBondHandler.handle', () => {
 
         expect(buffWrites(targetName)[0][2][0].duration).toBe('1_hour');
         expect(buffWrites(casterName)[0][2][0].duration).toBe('1_hour');
-    });
-});
-
-// ─── lookup exports ───
-
-describe('warding bond lookups (getWardingBondTarget / getWardingBondSource / isWardingBondActive)', () => {
-    beforeEach(() => {
-        vi.clearAllMocks();
-    });
-
-    it('return null/false when no warding bond is present (unrelated buff or non-array store)', () => {
-        getRuntimeValue.mockImplementation((name) =>
-            (name === casterName ? [{ effect: 'shield' }] : undefined));
-
-        expect(getWardingBondTarget(casterName, campaignName)).toBeNull();
-        expect(getWardingBondSource(targetName, campaignName)).toBeNull();
-        expect(isWardingBondActive(targetName, campaignName)).toBe(false);
-    });
-
-    it('resolve the bond link when the ward is active', () => {
-        getRuntimeValue.mockImplementation((name) => (name === casterName
-            ? [{ effect: 'warding_bond', bondTarget: targetName }]
-            : [{ effect: 'warding_bond', sourceCharacter: casterName }]));
-
-        expect(getWardingBondTarget(casterName, campaignName)).toBe(targetName);
-        expect(getWardingBondSource(targetName, campaignName)).toBe(casterName);
-        expect(isWardingBondActive(targetName, campaignName)).toBe(true);
     });
 });

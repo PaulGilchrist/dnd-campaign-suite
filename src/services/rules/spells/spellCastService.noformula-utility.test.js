@@ -560,12 +560,11 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
   // S3 — Dispel Magic fallback: the CONSUMING face — consumed through
   // the real helpers.js ability check via the window 'spell-result'
   // side-channel (vs the popup-discard remove-curse face pinned
-  // per-row above). Also pins the fire-and-forget healing-word rider
-  // (utility-roster heal face) firing BEFORE the fallback. The
-  // case-gate quirk (lowercased gate vs exact-case lookup console.error)
-  // is owned by .noformula-services (:589 'HOLD MONSTER', same hop).
+  // per-row above). The case-gate quirk (lowercased gate vs exact-case
+  // lookup console.error) is owned by .noformula-services (:589 'HOLD
+  // MONSTER', same hop).
   // ------------------------------------------------------------------
-  it('Dispel Magic routes through the runDispelMagicFallback consuming lane: one exact spell-result check event after the fire-and-forget healing-word rider, ordered cast+check logs, and the unhandled fallthrough resolves null', async () => {
+  it('Dispel Magic routes through the runDispelMagicFallback consuming lane: one exact spell-result check event, ordered cast+check logs, and the unhandled fallthrough resolves null', async () => {
     const envelope = envelopeFor('5e', 'Dispel Magic') // disk-clean, no strip needed
     const playerStats = makePlayerStats('5e')
     const services = makeServices({ playerStats })
@@ -573,10 +572,10 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
 
     const res = await executeSpellCast(envelope, callerMetaCtx, services)
 
-    // :341 healing rider fires fire-and-forget BEFORE the fallback :357.
+    // Deleted-leg landmine: the structurally dead Healing-Word execution
+    // leg never fires, even on the utility-roster fall-through face.
     const { triggerHealingWord } = await import('../features/healingWordService.js')
-    expect(triggerHealingWord).toHaveBeenCalledTimes(1)
-    expect(triggerHealingWord).toHaveBeenCalledWith(envelope, stamped(callerMetaCtx), playerStats, CAMPAIGN, MAP)
+    expect(triggerHealingWord).toHaveBeenCalledTimes(0)
     // Consuming fallback: exactly one check event, exact detail bytes
     // (d20 fixed by the dice factory; DC = 10 + slot).
     expect(dispelEvents).toHaveLength(1)
@@ -615,7 +614,7 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
   // #1360/#1458). Null target -> ZERO dispel events/checks; the cast
   // still pays post-cast triggers and falls through to null.
   // ------------------------------------------------------------------
-  it('a null getTargetInfo trips the runDispelMagicFallback backstop (:270): zero check events, zero dispel log, but the :341 rider still fires and the cast resolves null', async () => {
+  it('a null getTargetInfo trips the runDispelMagicFallback backstop (:270): zero check events, zero dispel log, and the cast resolves null', async () => {
     const envelope = envelopeFor('5e', 'Dispel Magic')
     const services = makeServices({ getTargetInfo: async () => null })
 
@@ -627,7 +626,7 @@ describe('executeSpellCast - noformula utility lane: no-damage-chain remainder s
     expect(log.addEntry.mock.calls[0][1].type).toBe('spell')
     expect(log.addEntry.mock.calls[0][1].targetName).toBeNull()
     const { triggerHealingWord } = await import('../features/healingWordService.js')
-    expect(triggerHealingWord).toHaveBeenCalledTimes(1) // rider sits BEFORE the backstop (:341 vs :357)
+    expect(triggerHealingWord).toHaveBeenCalledTimes(0) // deleted-leg landmine
     expect(automation.executeHandler).not.toHaveBeenCalled()
     expect(res).toBeNull()
     expect(errSpy).not.toHaveBeenCalled()

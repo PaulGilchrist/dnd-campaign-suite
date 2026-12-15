@@ -9,8 +9,8 @@
 //  - concentrationService.sp128-er-purge.test.js ...... Expeditious Retreat purge payload + ER wrong-spell leg (#993).
 //  - THIS FILE ........................................ roll/save orchestration, break-generic, addConcentration
 //                                                       add/track/replace, popup builder, removeTargetEffectsByEffect
-//                                                       FACTORY machinery (source|caster channels, one-write guard,
-//                                                       keyed-wrapper census), SPELL_RUNTIME_CLEANERS dispatch-table
+//                                                       FACTORY machinery (source|caster channels, one-write guard),
+//                                                       SPELL_RUNTIME_CLEANERS dispatch-table
 //                                                       WIRING (map keying only — payload bytes belong to #990/#993).
 //  Break canon user-trio #833-#835 owns the *moment* of break; expiry payload exactness is #951.
 //
@@ -19,7 +19,7 @@
 // logging/storage collaborators stubbed; campaign-pinned writes (#934); exact bytes (#829); turn-based, no
 // wall-clock (#app); guards falsified by zero-match controls (#921); honest titles (#910).
 //
-// Old -> new map (22 -> 12 it-blocks / 15 cases):
+// Old -> new map (22 -> 11 it-blocks / 12 cases):
 //  roll combined-bonus / collaborator-args / displayRolls-fallback .... -> R1 (+allCreatures roster forwarding pin)
 //  roll aura-zero detail / negative bonus ................................. -> R2
 //  roll dragon char / dragon store-only / starry result-shape ........... -> R3 (it.each supply-source census;
@@ -34,12 +34,12 @@
 //                                                                                       shape + armed-floor leg; the former
 //                                                                                       P2 'failed' payload pinned no branch
 //                                                                                       the base+floor legs miss)
-//  bane armed / bane no-match guard ....................................... -> F1 (factory leg; SP-014 caster
-//                                                                                       channel + unarmed re-run guard)
-//  blade-ward/bless/ray armed rows + per-key dispatch .................... -> F2 (keyed-map it.each census, 3 rows —
-//                                                                                       the bane row folded into F1:
-//                                                                                       same execution path, pinned
-//                                                                                       strictly deeper there)
+//  ray armed / ray no-match guard ......................................... -> F1 (factory leg; SP-014 caster
+//                                                                                       channel + unarmed re-run guard —
+//                                                                                       fixpass#234 retargeted the vehicle
+//                                                                                       bane→ray; F2's keyed-wrapper
+//                                                                                       census retired with the deleted
+//                                                                                       bane/blade-ward/bless exports)
 //  (NEW) dispatch-table wiring ............................................... -> D1 (registered 4-key census +
 //                                                                                       unregistered-spell inertness)
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -100,9 +100,6 @@ import {
     breakConcentration as breakConcentrationSvc,
     addConcentration,
     buildConcentrationPopup,
-    clearBaneEffects,
-    clearBladeWardEffects,
-    clearBlessEffects,
     clearRayOfEnfeeblementEffects,
     cleanupConcentrationEffects,
 } from './concentrationService.js'
@@ -308,45 +305,22 @@ describe('buildConcentrationPopup — popup payload', () => {
 
 describe('removeTargetEffectsByEffect — te factory machinery', () => {
     it('factory leg drains the caster-keyed tes across source AND caster channels with one campaign-pinned write, then writes nothing when re-run unarmed', () => {
-        const OWN_SRC = { effect: 'bane_penalty', source: 'Alice', target: 'Bob' }
-        const OWN_CHANNEL = { effect: 'bane_penalty', caster: 'Alice', target: 'Eve' } // SP-014: producer stamps te.caster
-        const OWN_KEY_OTHER = { effect: 'bane_penalty', source: 'Charlie' }
-        const OWN_CASTER_OTHER_KEY = { effect: 'bless_bonus', source: 'Alice' }
+        const OWN_SRC = { effect: 'ray_of_enfeeble_debuff', source: 'Alice', target: 'Bob' }
+        const OWN_CHANNEL = { effect: 'ray_of_enfeeble_debuff', caster: 'Alice', target: 'Eve' } // SP-014: factory matches the te.caster channel too
+        const OWN_KEY_OTHER = { effect: 'ray_of_enfeeble_debuff', source: 'Charlie' }
+        const OWN_CASTER_OTHER_KEY = { effect: 'bane_penalty', source: 'Alice' }
         const FOREIGN = { effect: 'faerie_fire', source: 'Dan' }
         h.doc('campaign').targetEffects = [OWN_SRC, OWN_CHANNEL, OWN_KEY_OTHER, OWN_CASTER_OTHER_KEY, FOREIGN]
 
-        clearBaneEffects(CAMPAIGN, 'Alice')
+        clearRayOfEnfeeblementEffects(CAMPAIGN, 'Alice')
 
         expect(teWrites()).toEqual([['campaign', 'targetEffects', [OWN_KEY_OTHER, OWN_CASTER_OTHER_KEY, FOREIGN], CAMPAIGN, true]])
         expect(h.doc('campaign').targetEffects).toEqual([OWN_KEY_OTHER, OWN_CASTER_OTHER_KEY, FOREIGN])
 
         // Unarmed re-run (#921): no remaining match ⇒ zero additional writes.
         vi.mocked(setRuntimeValue).mockClear()
-        clearBaneEffects(CAMPAIGN, 'Alice')
+        clearRayOfEnfeeblementEffects(CAMPAIGN, 'Alice')
         expect(setRuntimeValue).not.toHaveBeenCalled()
-    })
-
-    // clearBaneEffects deliberately absent from the census: F1 above pins it strictly
-    // deeper (both source|caster channels, exact single write bytes, unarmed re-run
-    // guard) — re-running the same execution path here would be a duplicate.
-    it.each([
-        ['clearBladeWardEffects', 'bane_penalty'], // Blade Ward alias — delegates to bane by design
-        ['clearBlessEffects', 'bless_bonus'],
-        ['clearRayOfEnfeeblementEffects', 'ray_of_enfeeble_debuff'],
-    ])('%s drains exactly its own effect key for the caster', (fnName, key) => {
-        const ALL_KEYS = ['bane_penalty', 'bless_bonus', 'ray_of_enfeeble_debuff']
-        const seed = ALL_KEYS.flatMap(k => [
-            { effect: k, source: 'Alice', target: 'Bob' },
-            { effect: k, source: 'Charlie' },
-        ])
-        seed.push({ effect: 'holy_aura', source: 'Alice' })
-        h.doc('campaign').targetEffects = seed
-        const clear = { clearBaneEffects, clearBladeWardEffects, clearBlessEffects, clearRayOfEnfeeblementEffects }[fnName]
-
-        clear(CAMPAIGN, 'Alice')
-
-        const survivors = seed.filter(te => !(te.effect === key && te.source === 'Alice'))
-        expect(teWrites()).toEqual([['campaign', 'targetEffects', survivors, CAMPAIGN, true]])
     })
 })
 

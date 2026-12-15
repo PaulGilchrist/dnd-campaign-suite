@@ -9,6 +9,7 @@ import utils from '../../../ui/utils.js';
 
 const TRUE_POLYMORPH_EFFECT = 'true_polymorph';
 const DEFAULT_MAX_CR = 1;
+const OBJECT_INTO_CREATURE_MAX_CR = 9;
 
 function parseChallengeRating(crString) {
     if (!crString) return 0;
@@ -160,7 +161,7 @@ function buildModePopup({ mode, action, targetName, casterName, campaignName, ma
             payload: {
                 type: 'true_polymorph_select',
                 targetName,
-                maxCR: 9,
+                maxCR: OBJECT_INTO_CREATURE_MAX_CR,
                 casterName,
                 campaignName,
                 spell: action.spell,
@@ -209,6 +210,10 @@ async function resolveCreatureTargetMode({ action, campaignName, casterName, dc,
     if (!isAlly) {
         const resisted = await runTransformationSave(action, campaignName, casterName, targetName, dc);
         if (resisted) return resisted;
+    }
+
+    if (mode === 'object_into_creature') {
+        return buildModePopup({ mode, action, targetName, casterName, campaignName });
     }
 
     const characters = action.metaCtx?.characters || [];
@@ -274,7 +279,7 @@ function buildObjectIntoCreaturePopup(action, casterName, campaignName) {
         payload: {
             type: 'true_polymorph_select',
             targetName: null,
-            maxCR: 9,
+            maxCR: OBJECT_INTO_CREATURE_MAX_CR,
             casterName,
             campaignName,
             spell: action.spell,

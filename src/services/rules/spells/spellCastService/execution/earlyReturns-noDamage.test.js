@@ -614,7 +614,7 @@ describe('executeSpellCast noDamage base chain — LIVE disk route: automation-n
   }
 });
 
-describe('executeSpellCast noDamage base chain — deleted-twin fall-through: a dc-bearing name no arm handles runs the FULL chain declined, fires the Healing Word, lands on the save seam; the fix#296 twins never dispatch', () => {
+describe('executeSpellCast noDamage base chain — deleted-twin fall-through: a dc-bearing name no arm handles runs the FULL chain declined, lands on the save seam; the fix#296 twins never dispatch', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (url) => ({
       ok: true,
@@ -627,7 +627,7 @@ describe('executeSpellCast noDamage base chain — deleted-twin fall-through: a 
     consoleError.mockRestore();
   });
 
-  it('lightweight "Fear" falls through all 34 arms unhandled — every arm ran once declined, the word fires, the dc-bearing save seam runs (lookup merged the disk dc), riders merge once, resolves null; fear/confusion/hypnotic/mass-suggestion twins stay ZERO', async () => {
+  it('lightweight "Fear" falls through all 34 arms unhandled — every arm ran once declined, the dc-bearing save seam runs (lookup merged the disk dc), riders merge once, resolves null; fear/confusion/hypnotic/mass-suggestion twins stay ZERO', async () => {
     // fix#296 (#1473): the :279-era handleFear hub arm is DELETED — the host
     // no longer dispatches it. Lightweight Fear ({name, level, baseLevel})
     // carries no spell.dc for the early modal gate, and disk-full Fear is
@@ -649,12 +649,11 @@ describe('executeSpellCast noDamage base chain — deleted-twin fall-through: a 
     // names (any resurrection of a hub dispatch flips these red).
     for (const twin of DELETED_TWINS) expect(twin).toHaveBeenCalledTimes(0);
 
-    // Unhandled fall-through (runNoDamagePath tail): the Healing Word
-    // fire-and-forget runs ONLY here (the exact inverse of every handled
-    // row above), then the dc-bearing save seam — lookupFullSpell merged the
-    // disk dc into the lightweight envelope, so handleSavePath runs and the
-    // no-save path never does.
-    expect(triggerHealingWord).toHaveBeenCalledTimes(1);
+    // Unhandled fall-through (runNoDamagePath tail): the dc-bearing save
+    // seam — lookupFullSpell merged the disk dc into the lightweight
+    // envelope, so handleSavePath runs and the no-save path never does.
+    // Deleted-leg landmine: the dead Healing-Word execution leg never fires.
+    expect(triggerHealingWord).toHaveBeenCalledTimes(0);
     expect(handleSavePath).toHaveBeenCalledTimes(1);
     expect(handleNoSavePath).toHaveBeenCalledTimes(0);
     expect(computeRange).toHaveBeenCalledTimes(1);
