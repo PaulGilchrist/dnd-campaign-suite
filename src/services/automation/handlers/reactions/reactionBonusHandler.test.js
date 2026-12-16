@@ -28,6 +28,16 @@
 // with "could not be recomputed (AC unknown)" wording, and describeAttackShift renders
 // no HIT/MISS verdict when AC is unknown. The old quirk pin flipped to the honest face;
 // the "unknown AC + unknown hit flag" no-shift case now expects the not-recomputed copy.
+// @maintained-by-ai 2026-12-15 — fixpass⚠#39 follow-on (||-on-numeric-AC): the two
+// AC-resolution faces (shiftAttackOutcome + describeAttackShift) used || on a NUMERIC
+// AC — a legal targetAc: 0 fell through to effectiveAc, substituting a different AC
+// than the record authoritatively carries (same fabricated-value family as the
+// consumed null-AC twins). Both faces now resolve ?? per operand (a legal 0 wins;
+// nullish falls through ONLY when targetAc is genuinely absent, honoring the derived
+// effectiveAc fallback), and describeAttackShift's '—' placeholder renders ONLY for
+// a genuinely absent AC. AC-known faces byte-identical; the run2#1877 AC-unknown
+// tri-state faces untouched. Pins added: legal-0 no-fallthrough + nullish-fallback
+// honored (null + undefined variants).
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { handle, applyBendFateChoice } from './reactionBonusHandler.js';
@@ -700,6 +710,43 @@ describe('reactionBonusHandler main lane', () => {
                 abilityName: 'Bend Luck',
                 description: "TestHero used Bend Luck on Goblin. Dice: 3. Applied as bonus. Goblin's roll: d20(12) + 5 = 17 → 20. Outcome: The attack outcome could not be recomputed (AC unknown)..",
             }));
+        });
+
+        // fixpass⚠#39 follow-on (the filed ||-on-numeric-AC faces): a LEGAL
+        // targetAc: 0 is the record's authoritative AC and must NOT fall through
+        // to effectiveAc. The old || substituted effectiveAc 18 for the record's
+        // 0 and reversed a still-hit into a healed miss; the fixed ?? chain
+        // resolves AC 0 on BOTH faces (verdict computation + popup display).
+        it('legal targetAc: 0 does not fall through to effectiveAc — authoritative AC 0 keeps the hit', async () => {
+            const lastAttack = { ...baseLastAttack, targetAc: 0, effectiveAc: 18, hit: true, primaryDamage: 8, rawDamage: 8 };
+            getCombatContext.mockReturnValue({ lastAttack });
+
+            const result = await invokeChoice({ lastAttack, mode: 'penalty' });
+
+            // Zero rollback: the shifted total (14) still beats the authoritative
+            // AC 0 — the substituted effectiveAc 18 never gates the reversal.
+            expect(applyHealingToTarget.mock.calls).toEqual([]);
+            expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack',
+                expect.objectContaining({ total: 14, hit: true }), CAMPAIGN);
+            expect(result.payload.description).toBe(
+                'Target: Goblin<br/>Rolled <b>3</b><br/>Applied as <b>penalty</b>: <b>-3</b><br/><br/>Attack: d20(12) + 5-3 = <strong>14</strong> vs AC 0 → HIT → The attack still hits.');
+        });
+
+        it.each([
+            { label: 'null', targetAc: null },
+            { label: 'undefined', targetAc: undefined },
+        ])('nullish targetAc ($label) falls through to effectiveAc — derived fallback honored, not AC-unknown', async (c) => {
+            const lastAttack = { ...baseLastAttack, targetAc: c.targetAc, effectiveAc: 14, hit: true };
+            getCombatContext.mockReturnValue({ lastAttack });
+
+            const result = await invokeChoice({ lastAttack, mode: 'bonus' });
+
+            // The derived effectiveAc 14 IS the resolved AC: real verdict + real
+            // display, no '—' placeholder and no not-recomputed tail (the
+            // both-fields-absent faces above pin the AC-unknown shape).
+            expect(result.payload.description).toBe(
+                'Target: Goblin<br/>Rolled <b>3</b><br/>Applied as <b>bonus</b>: <b>+3</b><br/><br/>Attack: d20(12) + 5+3 = <strong>20</strong> vs AC 14 → HIT → The attack still hits.');
+            expect(result.payload.description).not.toContain('recomputed');
         });
     });
 

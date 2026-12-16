@@ -200,6 +200,37 @@ describe('handleMultiTargetAllyTempHp', () => {
     // CHA/WIS not found, both modifiers default to 0, so level + max(0, 0) = 10
     expect(result.payload.tempHp).toBe(10);
   });
+
+  // Non-finite refusal: resolveInspiringLeaderTempHp yields NaN when the chosen
+  // ability's score is non-numeric (the file-local modifier arithmetic
+  // Math.floor(('not-a-number' - 10) / 2) = NaN, threaded through level +
+  // modifier) — the guard's Number.isFinite arm refuses it instead of opening
+  // the modal with tempHp: NaN (pre-fix both guard arms pass NaN: typeof is
+  // 'number', NaN <= 0 is false). The evaluator's own NaN can NOT reach this
+  // guard — resolveInspiringLeaderTempHp absorbs it into the modifier fallback;
+  // the corrupt-score modifier path is the only NaN source here.
+  it('refuses with the "Could not calculate" popup when the resolved amount is NaN (non-numeric ability score)', async () => {
+    const ps = makePlayerStats({
+      level: 5,
+      name: 'Leader',
+      featAbilityChoices: { 'Inspiring Leader-0': { assignment: 'Wisdom' } },
+      abilities: [{ name: 'Wisdom', score: 'not-a-number' }],
+    });
+    const action = makeAction(
+      { multiTargetAlly: true },
+      { name: 'Bolstering Performance', featName: 'Inspiring Leader' },
+    );
+
+    const result = await handle(action, ps, campaignName, 'test-map');
+
+    expect(result.type).toBe('popup');
+    expect(result.modalName).toBeUndefined();
+    expect(result.payload.description).toBe('Bolstering Performance: Could not calculate temp HP.');
+    // The chosenAbility path drove the NaN — no expression was evaluated.
+    expect(automationService.evaluateAutoExpression).not.toHaveBeenCalled();
+    expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+    expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+  });
 });
 
 // ────────────────────────────────────────────────────────────────

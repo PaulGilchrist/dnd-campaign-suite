@@ -1,7 +1,7 @@
 import { useState, useCallback, useMemo } from 'react';
 import { HEX_SIZE } from '../../../config/outdoorConfig';
 import { hexToPixel, offsetDistance } from '../../../services/maps/hexMapUtils';
-import { fitHexView, fitPointSetView, hexGridPixelBounds } from '../../../services/maps/hexViewMath';
+import { HEX_FIT_INSET_PX, fitHexView, fitPointSetView, hexGridPixelBounds } from '../../../services/maps/hexViewMath';
 import usePoiStoryData from './usePoiStoryData.js';
 import { buildPoiStory } from '../../../services/maps/poiStory.js';
 import useDeleteRequest from '../../common/useDeleteRequest.js';
@@ -107,8 +107,12 @@ export default function usePoiWeave({
         }
         const boardBounds = hexGridPixelBounds(hexCols, hexRows);
         const rect = svgRef.current?.getBoundingClientRect();
+        // Whole-board fallback: BOTH dims must clear 2×HEX_FIT_INSET_PX —
+        // the same two-dim law as HexMap.jsx's consumeMountFit (fixpass#264
+        // owner ruling; a height-degenerate rect would otherwise reach
+        // fitHexView and commit a degenerate zoom).
         const fit = fitPointSetView(points, boardBounds)
-            || (rect && rect.width > 0
+            || (rect && rect.width > 2 * HEX_FIT_INSET_PX && rect.height > 2 * HEX_FIT_INSET_PX
                 ? fitHexView(hexCols, hexRows, rect.width, rect.height)
                 : null);
         if (fit) {

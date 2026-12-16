@@ -335,6 +335,15 @@ async function handleRedirect(action, auto, playerStats, campaignName, featureNa
     const currentResource = Number(getRuntimeValue(playerName, resource, campaignName) ?? maxResource);
 
     if (currentResource < cost) {
+        // W13=A (unlogged-refusal family, tail-D): pre-spend denial of the
+        // redirect press — the setRuntimeValue spend below this gate never runs
+        // = Face-D, nothing spent. Token 'resource_cost_unavailable' REUSED
+        // (W13=G12c, reactionDamageHandler:273 — the fleet cost-payment-failure
+        // token; resource-agnostic by design because the resource is data-driven:
+        // the 5e Monk row pays ki_points, the 2024 rows focus_points — a
+        // focus-points-named token would misdescribe the 5e row, and the
+        // no_focus_points fleet twins are <=0 empty-pool gates, not cost gates).
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'resource_cost_unavailable', why: `you need ${cost} ${resource.replace('_', ' ')} to redirect force. You only have ${currentResource}.` });
         return {
             type: 'popup',
             payload: {
@@ -448,25 +457,47 @@ async function executeRedirect({ playerName, targetName, campaignName, redirectD
 }
 
 // Intervene Shield trigger gates — returns a refusal popup, or null when valid.
-function interveneShieldTriggerRefusal(featureName, auto, playerName, lastAttack) {
-    const refuse = (reason) => ({
-        type: 'popup',
-        payload: {
-            type: 'automation_info',
-            name: featureName,
-            description: `${featureName}: ${reason}`,
-            automation: auto,
-        },
-    });
+// W13=A (unlogged-refusal family, tail-D): all six gates DENY the zero_on_success
+// press (CharReactions → damage_reduction bucket → handleZeroOnSuccess) with the
+// heal/log writes strictly downstream = Face-D terminal refusals; each fires its
+// fleet row inside refuse() before the unchanged popup return (the PP35
+// equipmentRefusal shape). campaignName threaded as the 5th positional param
+// (PP33 precedent); sole call site: handleZeroOnSuccess. Tokens (PP33
+// direction/field law, from the gate code): no_recent_roll REUSED (PP32 mint;
+// PP34 A1 boonOfFate byte-structural twin — the pure !record gate on the
+// roll-generic campaign lastAttack key; this lane's record is a SAVE and all ten
+// no_recent_attack fleet sites are attack-domain lanes) · not_a_saving_throw
+// MINTED (rollType gate; not_an_attack is the attack-direction twin, no save-side
+// token exists) · not_target_of_last_attack REUSED (targetName !== holder — the
+// exact fleet check semantics; the record is a save, but the fleet vocabulary
+// calls the findLastAttack record "lastAttack" on every lane) ·
+// not_a_dexterity_save MINTED (saveType gate; no save-type token in the registry)
+// · save_failed REUSED (forcecageHandler:314 — saveResult-failure blocker; the
+// countercharm save_succeeded mirror proves the fleet result-token pair) ·
+// no_damage_dealt REUSED (reactionDamageHandler:167 — direction-agnostic
+// damage-zero blocker).
+function interveneShieldTriggerRefusal(featureName, auto, playerName, lastAttack, campaignName) {
+    const refuse = (reason, token) => {
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: token, why: reason.charAt(0).toLowerCase() + reason.slice(1) });
+        return {
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: featureName,
+                description: `${featureName}: ${reason}`,
+                automation: auto,
+            },
+        };
+    };
 
-    if (!lastAttack) return refuse('No recent attack or saving throw found.');
-    if (lastAttack.rollType !== 'save') return refuse('The last roll was not a saving throw.');
-    if (lastAttack.targetName !== playerName) return refuse('You were not the target of the last saving throw.');
-    if (lastAttack.saveType !== 'DEX') return refuse('The last saving throw was not a Dexterity save.');
-    if (lastAttack.saveResult !== 'success') return refuse('The last saving throw did not succeed.');
+    if (!lastAttack) return refuse('No recent attack or saving throw found.', 'no_recent_roll');
+    if (lastAttack.rollType !== 'save') return refuse('The last roll was not a saving throw.', 'not_a_saving_throw');
+    if (lastAttack.targetName !== playerName) return refuse('You were not the target of the last saving throw.', 'not_target_of_last_attack');
+    if (lastAttack.saveType !== 'DEX') return refuse('The last saving throw was not a Dexterity save.', 'not_a_dexterity_save');
+    if (lastAttack.saveResult !== 'success') return refuse('The last saving throw did not succeed.', 'save_failed');
 
     const rawDamage = lastAttack.rawDamage || lastAttack.primaryDamage || 0;
-    if (rawDamage <= 0) return refuse('No damage was dealt by the last attack.');
+    if (rawDamage <= 0) return refuse('No damage was dealt by the last attack.', 'no_damage_dealt');
     return null;
 }
 
@@ -476,6 +507,20 @@ async function handleZeroOnSuccess(action, playerStats, campaignName) {
     const featureName = action.name || 'Intervene Shield';
 
     if (!hasShield(playerStats)) {
+        // W13=A (unlogged-refusal family, tail-D): copy-identical twin of the
+        // equipmentRefusal shield leg (same hasShield check, same popup copy) —
+        // the file's idiom is uniform: every press-lane refusal popup carries its
+        // fleet row first. Reachability ruling: the dataset's only zero_on_success
+        // row (2024 Shield Master) carries requiresShield, so the outer LOGGED gate
+        // fires first for every current row; this inner gate is future-row defense
+        // (any zero_on_success row omitting the flag). FIXED rather than
+        // boonOfFate-roll-failed STOPped: that STOP's grounds were structural
+        // unreachability (hardcoded literal) + system-fault semantics; here the
+        // unreachability is per-row authored data and the blocker is a genuine
+        // rules refusal (prerequisite missing). Gate precedes every heal/write =
+        // nothing spent. Token 'no_shield_equipped' REUSED byte-exact (this file's
+        // equipmentRefusal shield leg, tail-B C2 twin).
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_shield_equipped', why: 'you must be holding a Shield to use this Reaction.' });
         return {
             type: 'popup',
             payload: {
@@ -490,7 +535,7 @@ async function handleZeroOnSuccess(action, playerStats, campaignName) {
     const lastAttackResult = await findLastAttack(campaignName);
     const lastAttack = lastAttackResult.attackEvent;
 
-    const refusal = interveneShieldTriggerRefusal(featureName, auto, playerName, lastAttack);
+    const refusal = interveneShieldTriggerRefusal(featureName, auto, playerName, lastAttack, campaignName);
     if (refusal) return refusal;
 
     const rawDamage = lastAttack.rawDamage || lastAttack.primaryDamage || 0;

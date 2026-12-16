@@ -23,6 +23,9 @@
 //     zero-read-of-later-channel pin (refusal never reaches combat scan),
 //     non-CD bypass (no runtime read at all), class_levels default when the
 //     runtime key is unset
+//   - 5e Paladin DISK-row end-to-end proof (public/data/classes.json authored
+//     ladder L1-2: 0 / L3-20: 1 → resolveChannelDivinityCharges → gate
+//     refusal/pass — the authored 0 kills the default-2 fall-through)
 //   - resolveChannelDivinityCharges exported contract — this module is its home
 //     (radianceOfDawn + inspiringSmite suites pin their own consumption lanes)
 //   - creatureTargets scan wiring: getCombatContext(campaign), per-creature
@@ -76,6 +79,7 @@ vi.mock('../../../rules/combat/rangeCheck.js', () => ({
 // ── Imports ────────────────────────────────────────────────────
 
 import { handle, resolveChannelDivinityCharges } from './healingPoolHandler.js';
+import classes5e from '../../../../../public/data/classes.json';
 import * as useRuntimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as logService from '../../../ui/logService.js';
 import * as damageUtils from '../../../rules/combat/damageUtils.js';
@@ -329,6 +333,55 @@ describe('healingPoolHandler — CLA-163 healing_pool lane', () => {
 
       expect(result.type).toBe('modal');
       expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith('Divine_Cleric', 'channelDivinityCharges');
+    });
+
+    // ── 5e Paladin disk rows (public/data/classes.json) — end-to-end proof ──
+    // The authored ladder (L1-2: 0, L3-20: 1 — Sacred Oath grants CD at L3)
+    // flows disk → getClass merge → resolveChannelDivinityCharges ??-chain →
+    // this gate. L1-2 refuse on the authored 0 (the default-2 fallback
+    // survives ONLY for TRUE absence); L3+ pass with the authored 1.
+    const diskPaladinLevels = classes5e.find((c) => c.name === 'Paladin').class_levels;
+    const diskPaladinAt = (level) => ({
+      name: 'Disk_Paladin',
+      level,
+      class: { name: 'Paladin', class_levels: diskPaladinLevels },
+    });
+
+    it.each([
+      [1, { currentCharges: 0, maxCharges: 0 }],
+      [2, { currentCharges: 0, maxCharges: 0 }],
+      [3, { currentCharges: 1, maxCharges: 1 }],
+      [20, { currentCharges: 1, maxCharges: 1 }],
+    ])('resolveChannelDivinityCharges reads the authored disk ladder at L%i', (level, expected) => {
+      mockRuntime(); // nothing stored → mirrors the disk-derived max
+      expect(resolveChannelDivinityCharges(diskPaladinAt(level))).toEqual(expected);
+    });
+
+    it('L1 disk paladin refuses the CD gate end-to-end (authored 0 → popup + full log row, no spend)', async () => {
+      mockRuntime();
+
+      const result = await handle(preserveLifeAction, diskPaladinAt(1), campaignName, mapName);
+
+      expect(result.type).toBe('popup');
+      expect(result.payload.description).toBe('No Channel Divinity charges remaining.');
+      expect(logService.addEntry).toHaveBeenCalledWith(campaignName, {
+        type: 'ability_use',
+        characterName: 'Disk_Paladin',
+        abilityName: 'Preserve Life',
+        description: 'Disk_Paladin attempted to use Preserve Life but has no Channel Divinity charges remaining.',
+        timestamp: FROZEN_NOW,
+      });
+      expect(damageUtils.getCombatContext).not.toHaveBeenCalled();
+    });
+
+    it('L3 disk paladin passes the gate with the authored 1 (modal, no log)', async () => {
+      mockRuntime();
+
+      const result = await handle(preserveLifeAction, diskPaladinAt(3), campaignName, mapName);
+
+      expect(result.type).toBe('modal');
+      expect(result.payload.resourceCost).toBe('channel_divinity');
+      expect(logService.addEntry).not.toHaveBeenCalled();
     });
   });
 

@@ -28,7 +28,8 @@ import {
 } from './resistancesValidation.js';
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
-// Race trait matches public/data/races.json verbatim (array description form).
+// Race trait matches public/data/races.json verbatim (string description form — #177(a)
+// migrated the disk's sole array-form row to string; no array tolerance exists anymore).
 
 const emptyRaceData = () => ({ name: 'Human', traits: [] });
 const emptyClassData = () => ({ class_levels: [] });
@@ -36,7 +37,7 @@ const emptyClassData = () => ({ class_levels: [] });
 const tieflingRaceData = () => ({
   name: 'Tiefling',
   traits: [
-    { name: 'Hellish Resistance', description: ['You have resistance to fire damage.'] },
+    { name: 'Hellish Resistance', description: 'You have resistance to fire damage.' },
   ],
 });
 

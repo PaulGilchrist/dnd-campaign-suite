@@ -79,7 +79,7 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         // pure-!cs gate twin; why byte-identical). Row before the popup, nothing
         // spent (the path already applied nothing).
         logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'no_combat_context', why: 'no combat context found.' });
-        return makePopup(action, auto, `No combat context found. Cannot apply ${featureName}.`);
+        return makePopup(featureName, auto, `No combat context found. Cannot apply ${featureName}.`);
     }
 
     // Reaction consumption: one Reaction per round (spent until your next turn).
@@ -92,7 +92,25 @@ export async function handle(action, playerStats, campaignName, _mapName) {
         // REUSED (fleet PP19 — the reactionDamage:189 twin, why byte-identical;
         // parry mn013-pinned). Row before the unchanged popup, nothing spent.
         logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'already_used_this_round', why: 'already used this round — your Reaction is spent until your next turn.' });
-        return makePopup(action, auto, `${featureName} has already been used this round — your Reaction is spent until your next turn.`);
+        return makePopup(featureName, auto, `${featureName} has already been used this round — your Reaction is spent until your next turn.`);
+    }
+
+    if (defenderName === playerName) {
+        // fixpass#20 self-exclusion twin (the reactionDebuffHandler
+        // attacksVsAllyPreambleRefusal gate): Interception RAW fires only when
+        // the hit creature is NOT the holder — 5e public/data/fighting-
+        // styles.json:24 "attacks a target other than you"; 2024
+        // rules-fightingStyles.js:94 "hits another creature". Placement per
+        // the SESSION-9 fence: AFTER the isReactionSpent latch, BEFORE
+        // upsertProtectionEffect — the refusal precedes EVERY write (zero te
+        // upsert, zero addExpiration, zero heal, zero round-latch spend).
+        // Token 'self_is_target' REUSED (PP34 mint — the gate-code direction
+        // matches exactly: defenderName === playerName, the TARGET direction
+        // that mint note reserves it for; cross-direction reuse of
+        // 'self_attack' stays forbidden). Why byte-identical to the precedent
+        // — the same RAW semantics in both rulesets.
+        logFeatureRefusal(campaignName, { featureName, characterName: playerName, reason: 'self_is_target', why: 'you are the one attacked — it can only be used when a creature attacks a target other than you.' });
+        return makePopup(featureName, auto, `${featureName} cannot be used when you are the one attacked. It can only be used when a creature attacks a target other than you.`);
     }
 
     // Campaign-scoped targetEffects: consumers (MonsterCardModal → conditionEffects
@@ -115,13 +133,13 @@ export async function handle(action, playerStats, campaignName, _mapName) {
 
     await stampInterceptionRound({ playerName, currentRound, combatSummary, attackerName, attackEvent, campaignName });
 
-    const description = baseDescription(action, attackerName, defenderName) + attackDetails({ attackEvent, originalDamage, damageRoll, damageBonus, reductionAmount, reducedDamage, actualHeal });
+    const description = baseDescription(featureName, attackerName, defenderName) + attackDetails({ attackEvent, originalDamage, damageRoll, damageBonus, reductionAmount, reducedDamage, actualHeal });
 
     const result = {
         type: 'popup',
         payload: {
             type: 'automation_info',
-            name: action.name,
+            name: featureName,
             description,
             automation: auto,
         },
@@ -255,20 +273,20 @@ function checkShieldOrWeapon(playerStats, auto, featureName) {
     };
 }
 
-function makePopup(action, automation, description) {
+function makePopup(featureName, automation, description) {
     return {
         type: 'popup',
         payload: {
             type: 'automation_info',
-            name: action.name,
+            name: featureName,
             description,
             automation,
         },
     };
 }
 
-function baseDescription(action, attackerName, defenderName) {
-    return `<b>${action.name}</b><br/>You interpose yourself between ${attackerName} and ${defenderName}. ${attackerName} and all other creatures have Disadvantage on attack rolls against ${defenderName} until the start of your next turn.`;
+function baseDescription(featureName, attackerName, defenderName) {
+    return `<b>${featureName}</b><br/>You interpose yourself between ${attackerName} and ${defenderName}. ${attackerName} and all other creatures have Disadvantage on attack rolls against ${defenderName} until the start of your next turn.`;
 }
 
 function attackDetails({ attackEvent, originalDamage, damageRoll, damageBonus, reductionAmount, reducedDamage, actualHeal }) {

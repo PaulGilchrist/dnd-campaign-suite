@@ -225,6 +225,17 @@ describe('interceptionHandler description', () => {
         expect(result.payload.description).toContain('<b>MyInterception</b>');
     });
 
+    // run2#1876 name-fallback facet: the heading drew the RAW action.name while
+    // the log rows used the `featureName || 'Feature'` copy idiom — an absent
+    // name rendered the literal "undefined" into the popup heading next to
+    // "Feature" log copy. The heading must draw the SAME resolved value.
+    it('resolves an absent action.name to the Feature fallback heading (never undefined)', async () => {
+        const result = await handle(makeAction({ name: undefined }), makeShieldUser(), campaignName, mapName);
+
+        expect(result.payload.description).toContain('<b>Feature</b><br/>You interpose yourself');
+        expect(result.payload.description).not.toContain('undefined');
+    });
+
     it('returns the honest no-combat-context refusal copy when combatSummary is null', async () => {
         damageUtils.getCombatContext.mockResolvedValue(null);
 

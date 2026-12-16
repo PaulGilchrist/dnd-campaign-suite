@@ -220,10 +220,13 @@ describe('useCombatSuperiorityModal - Precision Attack', () => {
     );
   });
 
+  // PP39 zero-write census — the null-roll legs only. The damageFormula face
+  // was adjudicated OUT of this census (#33 die-economy bail): executeManeuver
+  // spends the die BEFORE this handler runs, so a missing formula must deliver
+  // the amendment, not burn the die — pinned below.
   it.each([
     ['missing d20', lastAttackRoll({ d20: null }), lastAttack],
     ['missing targetAc', lastAttackRoll({ targetAc: null }), lastAttack],
-    ['lastAttack without damageFormula', lastAttackRoll(), { damageFormula: null }],
   ])('skips the precision rewrite when %s', async (_label, roll, attack) => {
     await openAndConfirmPrecision({ roll, attack });
 
@@ -232,6 +235,68 @@ describe('useCombatSuperiorityModal - Precision Attack', () => {
       mockCampaignName,
       expect.objectContaining({ abilityName: 'Precision Attack' })
     );
+  });
+
+  // #33 die-economy fix: a known-AC Precision attack with a missing
+  // damageFormula no longer bails post-spend — the amendment lands and the
+  // damage leg's own guard declines the auto roll (never a silent die burn).
+  it('delivers the amendment when damageFormula is missing: rewrite + log land, auto damage declined', async () => {
+    const rollDamage = vi.fn();
+    await openAndConfirmPrecision({ attack: { ...lastAttack, damageFormula: null }, dieValue: 4, rollDamage });
+
+    expect(setRuntimeValue).toHaveBeenCalledWith(
+      'Thorin',
+      'lastAttackRoll',
+      expect.objectContaining({ bonus: 9, total: 17, hit: true, isCrit: false }),
+      mockCampaignName
+    );
+    expect(setRuntimeValue).toHaveBeenCalledWith(
+      'campaign',
+      'lastAttack',
+      expect.objectContaining({ total: 17, hit: true, isCrit: false }),
+      mockCampaignName
+    );
+    expect(addEntry).toHaveBeenCalledWith(
+      mockCampaignName,
+      expect.objectContaining({
+        abilityName: 'Precision Attack',
+        description: 'Precision Attack: Added 4 to the attack roll (8 + 5 + 4 = 17). The attack now hits!',
+      })
+    );
+    expect(setRuntimeValue).toHaveBeenCalledWith(
+      'Thorin',
+      'pendingCombatSuperiorityPrompt',
+      null,
+      mockCampaignName
+    );
+    // The damage leg declines on its own guard — no formula, no fabricated roll.
+    expect(rollExpression).not.toHaveBeenCalled();
+    expect(rollDamage).not.toHaveBeenCalled();
+  });
+
+  it('re-resolves a still-miss when damageFormula is missing: amended miss + popup land (the formula never mattered)', async () => {
+    const rollDamage = vi.fn();
+    const { onPopupHtml } = await openAndConfirmPrecision({
+      roll: lastAttackRoll({ d20: 8, bonus: 2, targetAc: 18 }),
+      attack: { ...lastAttack, damageFormula: null },
+      dieValue: 3,
+      rollDamage,
+    });
+
+    expect(setRuntimeValue).toHaveBeenCalledWith(
+      'Thorin',
+      'lastAttackRoll',
+      expect.objectContaining({ hit: false, total: 13 }),
+      mockCampaignName
+    );
+    expect(onPopupHtml).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'automation_info',
+        name: 'Precision Attack',
+        description: 'Precision Attack: Added 3 to the attack roll (8 + 2 + 3 = 13). The attack still misses.',
+      })
+    );
+    expect(rollDamage).not.toHaveBeenCalled();
   });
 
   it('logs the ability_use entry with full description for the confirmed character', async () => {

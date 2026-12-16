@@ -20,7 +20,12 @@
 //                                      (default 5, custom, non-numeric fallback) and the
 //                                      skip paths (no map, unavailable positions),
 //                                      combat-summary gate (fixpass⚠#32 suspect flip —
-//                                      honest refusal row + popup, zero commit writes).
+//                                      honest refusal row + popup, zero commit writes),
+//                                      self-exclusion gate (fixpass#20 twin — the
+//                                      "target other than you" RAW: defender === the
+//                                      holder refuses with the REUSED 'self_is_target'
+//                                      token before any write; zero-write census past
+//                                      the latch read).
 //
 // Range seam is isWithinRange (rangeValidation.js is NOT imported by the handler).
 // parseMagicItemName is intentionally NOT mocked — the magic-name arms exercise the
@@ -378,6 +383,68 @@ describe('interceptionHandler', () => {
                 reason: 'no_combat_context',
                 characterName: playerName,
                 description: 'Interception refused: no combat context found. Nothing spent.',
+            }));
+        });
+    });
+
+    describe('self-exclusion gate (fixpass#20 twin)', () => {
+        // The RAW: Interception fires only when the hit creature is "a target
+        // other than you" (5e fighting-styles.json:24; 2024
+        // rules-fightingStyles.js:94 "hits another creature"). The holder being
+        // the attacked target must refuse BEFORE any write — the reaction-
+        // DebuffHandler attacksVsAllyPreambleRefusal twin, replanted here after
+        // the isReactionSpent latch per the SESSION-9 fence.
+        it.each([
+            { label: 'default name', overrides: {}, rowName: 'Interception', automationType: 'interception_refused' },
+            { label: 'custom name', overrides: { name: 'CustomIntercept' }, rowName: 'CustomIntercept', automationType: 'customintercept_refused' },
+        ])('refuses when the attack targeted the player ($label): exact popup + refusal row, zero writes past the latch read', async ({ overrides, rowName, automationType }) => {
+            // The press reaches THIS gate: every earlier gate passes (attack
+            // record present, shield equipped, in range, combat summary present,
+            // latch unspent) — only the defender is the holder.
+            damageRollback.findLastAttack.mockResolvedValue({
+                attackEvent: { ...makeCombatSummary().lastAttack, targetName: playerName },
+                attackerName,
+                targetName: playerName,
+                primaryDamage: 12,
+                secondaryDamage: 0,
+                totalDamage: 12,
+                damageTypes: ['slashing'],
+            });
+
+            const result = await handle(makeAction(overrides), makePlayerStats(shieldStats), campaignName, mapName);
+
+            expect(damageRollback.findLastAttack).toHaveBeenCalledWith(campaignName);
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.name).toBe(rowName);
+            expect(result.payload.description).toBe(
+                `${rowName} cannot be used when you are the one attacked. It can only be used when a creature attacks a target other than you.`
+            );
+            // The success copy must never appear (the #32 suspect-flip law).
+            expect(result.payload.description).not.toContain('interpose yourself');
+            // Zero-write census — strongest form for a POST-latch-read gate, so
+            // expectNoCommitWrites (which pins getRuntimeValue NEVER called) does
+            // not fit: the ONLY runtime-store touch is the latch read itself. The
+            // te bucket is never read (upsertProtectionEffect unrun) nor written,
+            // no expiration, no heal, no round-latch spend, and the single log
+            // row is the refusal (no success ability_use pair).
+            expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledTimes(1);
+            expect(useRuntimeState.getRuntimeValue).toHaveBeenCalledWith(playerName, 'interceptionUsedRound');
+            expect(useRuntimeState.getRuntimeValue).not.toHaveBeenCalledWith('campaign', 'targetEffects');
+            expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            expect(expirations.addExpiration).not.toHaveBeenCalled();
+            expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+            // W13=A (unlogged-refusal family) idiom: exactly one row via the
+            // fleet refusalLog canon before the popup. Token 'self_is_target'
+            // REUSED (PP34 — target-direction gate-code twin). Unfrozen clock ⇒
+            // count + objectContaining, no timestamp.
+            expect(logService.addEntry).toHaveBeenCalledTimes(1);
+            expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+                type: 'automation',
+                automationType,
+                reason: 'self_is_target',
+                characterName: playerName,
+                description: `${rowName} refused: you are the one attacked — it can only be used when a creature attacks a target other than you. Nothing spent.`,
             }));
         });
     });

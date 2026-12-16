@@ -262,14 +262,19 @@ describe('modal payload', () => {
   });
 
   // Every failure arm of rollDiceExpression's guard (≤0 number, non-string,
-  // unparseable string): shape-only pins per lane ownership — the error popup
-  // copy lives with the generic handle lane. Ordering pin: the guard fires
-  // before any combat-context read or store write.
+  // unparseable string, non-finite number): shape-only pins per lane ownership
+  // — the error popup copy lives with the generic handle lane. NaN/Infinity
+  // slip past the two-arm `typeof !== 'number' || <= 0` guard (rollDiceExpression
+  // passes the evaluator's number through verbatim) — the Number.isFinite arm
+  // refuses them. Ordering pin: the guard fires before any combat-context read
+  // or store write.
   it.each([
     ['zero', 0],
     ['negative', -1],
     ['null', null],
     ['unparseable string', 'not_a_dice'],
+    ['NaN', NaN],
+    ['Infinity', Infinity],
   ])('returns popup with zero side effects when evaluation yields %p', async (_label, evalResult) => {
     gateMocks({ rageRound: 1 });
     combatData.getCurrentCombatRound.mockReturnValue(2);

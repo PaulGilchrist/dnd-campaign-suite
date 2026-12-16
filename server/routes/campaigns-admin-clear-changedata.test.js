@@ -119,6 +119,17 @@ describe('campaignsAdmin - POST /api/campaigns/:campaign/admin/clear-change-data
         expect(publish).toHaveBeenCalledWith('change-test-campaign-combatSummary', null, 'test-campaign');
     });
 
+    // Owner ruling 2026-12-15 (PP36 follow-on — admin-clear mirror asymmetry):
+    // lastAttack joins the clear lane's retire set so the client mirror
+    // (findLastAttack via getRuntimeValue) cannot survive the wipe with stale
+    // attack evidence. Same publish idiom as the combatSummary pin above.
+    it('should null-echo lastAttack so mounted mirrors retire the stale attack record', async () => {
+        const { publish } = await import('../utils/changeData.js');
+        ensureCampaign('test-campaign');
+        await request(createTestApp()).post('/api/campaigns/test-campaign/admin/clear-change-data').set('Host', 'localhost');
+        expect(publish).toHaveBeenCalledWith('change-test-campaign-lastAttack', null, 'test-campaign');
+    });
+
     it('should return 500 on filesystem error', async () => {
         ensureCampaign('test-campaign');
         const filePath = getChangeDataPath('test-campaign');

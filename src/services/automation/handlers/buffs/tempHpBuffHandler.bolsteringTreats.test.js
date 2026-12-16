@@ -198,11 +198,16 @@ describe('handle — Bolstering Treats', () => {
   });
 
   describe('temp HP evaluation errors', () => {
+    // NaN/Infinity rows: the non-finite face slips past the two-arm
+    // `typeof !== 'number' || <= 0` guard — the Number.isFinite arm refuses
+    // them (pre-fix: setTempHp would write NaN to the tempHp store key).
     it.each([
       ['not-a-number', 'invalid_expr'],
       [0, '0'],
       [-5, '-1'],
       [undefined, 'undefined_expr'],
+      [NaN, 'NaN_expr'],
+      [Infinity, 'Infinity_expr'],
     ])('returns error popup when evaluateAutoExpression returns %p (expression: %s)', async (mockReturn, expression) => {
       const action = makeBolsteringAction({ tempHpExpression: expression });
       const ps = makePlayerStats({ proficiency: 2 });

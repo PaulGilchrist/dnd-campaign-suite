@@ -482,6 +482,24 @@ function consumeRitualAdeptCast(spell, playerName, campaignName) {
 // ["Shield of Faith","Spiritual Weapon"]). Single source of truth for the
 // FREE_CAST_CHECKS #9 authorization check and the isWarGodsBlessingSpell reader
 // (the two literal arrays were duplicates before this fold).
+// DESIGN LAW + WGB EXCEPTION — owner ruling 2026-12-15 (session-10 packet; PP23/PP24
+// stamps in test-maintain-backlog.md): the free-cast AUTHORIZATION gates in this file
+// are case-exact membership BY INTENTIONAL DESIGN — pinned by
+// spellPreparationService.mysticArcanum.test.js (#1457 exact-case membership),
+// spellPreparationService.shadowArts.test.js ("a lowercase cast is NOT a grant"), and
+// spellPreparationService.cla138-fey-reinforcements.test.js ("exact bytes"). The WGB
+// fold below (WGB_FREE_CAST_SPELLS + spellNameIn at the #9 auth check and the
+// isWarGodsBlessingSpell reader) is a SPECIFIC EXCEPTION driven by a state-correction
+// exploit — NOT a fold-everything license: these two names carry NO disk-field
+// dependency (the bare-row invariant can't protect them), and the harm was a skipped
+// state-correction — a drifted 'Spiritual Weapon' skipped the SoF cleanup in
+// consumeSpellResource, so the player kept BOTH buffs (player advantage). KEEP-SPLIT —
+// do NOT "converge" the adjacent faces onto spellNameIn without an owner ruling: the
+// Mantle of Majesty 'Command' check below is composite DESIGN-EXACT (folding would swap
+// an honest refusal for a misleading phantom commit); the phantasmal
+// freeCastSpells.includes stamp face (applyPhantasmalStamp) and the 'Summon Beast' face
+// inside stampPhantasmalCast are NOT-REACHABLE, blocked upstream by the case-exact
+// authorization gate.
 const WGB_FREE_CAST_SPELLS = ['Shield of Faith', 'Spiritual Weapon'];
 
 // fixpass#61-census triage (adjacent case-strict list — ⚠ item): #1385 family
@@ -1318,6 +1336,8 @@ function stampModifiedSpell({ modifiedSpell, spell, playerStats, usePsychicDamag
   applyPhantasmalStamp({ modifiedSpell, spell, playerStats, freeCastAuthorized, playerName, campaignName });
 }
 
+// WGB exception face — folded case-exact membership via WGB_FREE_CAST_SPELLS; see the
+// design-law/exception block above the const.
 function isWarGodsBlessingSpell(playerName, spellName, campaignName) {
   const isWgbActive = getRuntimeValue(playerName, '_War_Gods_Blessing_active', campaignName);
   return !!(isWgbActive && spellNameIn(WGB_FREE_CAST_SPELLS, spellName));

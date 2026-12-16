@@ -70,12 +70,17 @@ describe('handle — missing buffExpression', () => {
 describe('handle — invalid evaluation result', () => {
   beforeEach(() => resetMocks());
 
-  // One case per arm of the `typeof amount !== 'number' || amount <= 0` guard:
-  // a non-number (string or null — same arm) and a non-positive number (0 is the
-  // boundary; negatives take the same comparison).
+  // One case per refusal face of the amount guard: the non-number arm (a string
+  // — null takes the same arm) and the non-positive arm (0 is the boundary;
+  // negatives take the same comparison). NaN/Infinity slip past
+  // `typeof !== 'number' || <= 0` — the !Number.isFinite clause (grantTempHpOnRage's
+  // finiteness guard) refuses them instead of granting non-finite temp HP with a
+  // "Gained NaN temporary hit points" popup.
   it.each([
     ['not-a-number', 'INVALID_EXPR'],
     [0, '0'],
+    [NaN, 'NaN_expr'],
+    [Infinity, 'Infinity_expr'],
   ])('returns popup when evaluateAutoExpression returns %p (expression: %s)', async (mockReturn, expression) => {
     const action = makeAction({ buffExpression: expression });
     const ps = makePlayerStats();

@@ -9,9 +9,10 @@
 // useSpellMetamagicFlow.skip.test.js.
 import { readFileSync } from 'fs'
 import { renderHook, act } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useCustomHandlers } from './useCustomHandlers.js'
 import { applyPassWithoutTraceEffect as mockedApply } from '../../../services/automation/index.js'
+import { triggerPrimalCompanionSpellShare as mockedShare } from '../../../services/rules/features/primalCompanionSpellShareService.js'
 import { setRuntimeValue } from '../../../hooks/runtime/useRuntimeState.js'
 import { addEntry } from '../../../services/ui/logService.js'
 import { addConcentration } from '../../../services/combat/concentration/concentrationService.js'
@@ -34,6 +35,13 @@ vi.mock('../../../services/automation/index.js', () => ({
   applyBarkskinEffect: vi.fn(() => Promise.resolve(null)),
   applyProtectionFromPoisonHandler: vi.fn(() => Promise.resolve(null)),
   applyStoneSkinHandler: vi.fn(() => Promise.resolve(null)),
+}))
+
+// PP18: the Share Spells trigger is a CALL-SITE seam here — the service's own
+// gates/refusal silence live in primalCompanionSpellShareService.test.js; the
+// default null mirrors the service's refusal contract (C-face STOP silence).
+vi.mock('../../../services/rules/features/primalCompanionSpellShareService.js', () => ({
+  triggerPrimalCompanionSpellShare: vi.fn(() => Promise.resolve(null)),
 }))
 
 vi.mock('../../../services/rules/spells/materialComponents.js', () => ({
@@ -106,7 +114,7 @@ function renderPWT() {
   const { result } = renderHook(() =>
     useCustomHandlers({ playerStats, campaignName: CAMPAIGN, cfClearPending, getPending: () => pending, setPopupHtml, characters: [] })
   )
-  return { result, cfClearPending, setPopupHtml }
+  return { result, cfClearPending, setPopupHtml, playerStats }
 }
 
 const getByPath = (obj, path) => path.split('.').reduce((o, k) => o?.[k], obj)
@@ -171,6 +179,67 @@ describe('SP-085 handlePassWithoutTraceConfirm — positional apply + slot payme
 
   it('resolves the lane: clears pending and shows the apply popup payload', () => {
     expect(ctx.cfClearPending).toHaveBeenCalledWith('passWithoutTrace')
+    expect(ctx.setPopupHtml).toHaveBeenCalledWith('pwt-popup')
+  })
+})
+
+// PP18 owner ruling (bug-fix-handoff-notes SESSION 10): the Share Spells success
+// popup return renders through this lane's setPopupHtml idiom. Pins: the success
+// payload surfaces AFTER the spell popup (single slot, last write wins), the
+// null refusal faces stay silent (C-face STOP contract — no popup, no console
+// byte), and the rejection leg logs its exact console byte without breaking the
+// lane. The service's trigger gates live in primalCompanionSpellShareService.test.js.
+describe('PP18 handlePassWithoutTraceConfirm — Share Spells success popup surfacing', () => {
+  let consoleError
+
+  const renderAndConfirm = async (shareImpl) => {
+    mockedShare.mockImplementation(shareImpl)
+    const ctx = renderPWT()
+    await act(async () => {
+      await ctx.result.current.handlePassWithoutTraceConfirm(TARGETS)
+    })
+    return ctx
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    for (const k of Object.keys(store)) delete store[k]
+    store.spell_slots_level_2 = 3
+    sharedCombatSummary.creatures[0].concentration = null
+    consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    consoleError.mockRestore()
+  })
+
+  it('surfaces the share success popup payload after the spell popup, with the exact trigger tuple', async () => {
+    const sharePopup = { type: 'popup', payload: { type: 'automation_info', name: 'Share Spells', description: 'Pass Without Trace shared with Primal Companion (Wolf).' } }
+    const ctx = await renderAndConfirm(() => Promise.resolve(sharePopup))
+
+    expect(mockedShare).toHaveBeenCalledTimes(1)
+    expect(mockedShare).toHaveBeenCalledWith(pwtSpell, { slotLevel: 2 }, ctx.playerStats, CAMPAIGN, null)
+    expect(ctx.setPopupHtml).toHaveBeenNthCalledWith(1, 'pwt-popup')
+    expect(ctx.setPopupHtml).toHaveBeenNthCalledWith(2, sharePopup.payload)
+    expect(ctx.setPopupHtml).toHaveBeenCalledTimes(2)
+  })
+
+  it('refusal faces stay silent: a null return shows only the spell popup (C-face STOP contract)', async () => {
+    const ctx = await renderAndConfirm(() => Promise.resolve(null))
+
+    expect(mockedShare).toHaveBeenCalledTimes(1)
+    expect(ctx.setPopupHtml).toHaveBeenCalledTimes(1)
+    expect(ctx.setPopupHtml).toHaveBeenCalledWith('pwt-popup')
+    expect(consoleError).not.toHaveBeenCalled()
+  })
+
+  it('error leg: a rejecting trigger logs its exact console byte and the lane still resolves', async () => {
+    const err = new Error('share boom')
+    const ctx = await renderAndConfirm(() => Promise.reject(err))
+
+    expect(consoleError).toHaveBeenCalledWith('[useCustomHandlers] Share Spells trigger failed:', err)
+    expect(ctx.cfClearPending).toHaveBeenCalledWith('passWithoutTrace')
+    expect(ctx.setPopupHtml).toHaveBeenCalledTimes(1)
     expect(ctx.setPopupHtml).toHaveBeenCalledWith('pwt-popup')
   })
 })

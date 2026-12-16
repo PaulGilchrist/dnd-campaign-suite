@@ -662,9 +662,7 @@
                     {
                         "index": "natural-illusionist",
                         "name": "Natural Illusionist",
-                        "description": [
-                            "You know the minor illusion cantrip. Intelligence is your spellcasting ability for it."
-                        ],
+                        "description": "You know the minor illusion cantrip. Intelligence is your spellcasting ability for it.",
                         "proficiencies": []
                     },
                     {

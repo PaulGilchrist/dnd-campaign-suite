@@ -12,7 +12,9 @@
 //  - .logging.test.js:             addEntry ability_use entries (shape, names, amounts).
 //  - .returnValue.test.js (THIS):  envelope key set on EVERY return path (success + all
 //                                      early returns), payload.type constant, payload.name =
-//                                      action.name, automation passed through by reference.
+//                                      the resolved featureName (action.name || 'Feature' —
+//                                      the file's copy idiom; no face ever sees undefined),
+//                                      automation passed through by reference.
 //                                      Shape only — description/log content owned elsewhere.
 //  - .test.js (main):              early-return gate behavior (no attack, shield/weapon,
 //                                      range checks).
@@ -163,6 +165,41 @@ describe('interceptionHandler return value envelope', () => {
         expectEnvelope(result, action);
     });
 
+    // run2#1876 name-fallback facet: the file resolves the identity ONCE
+    // (`featureName = action.name || 'Feature'` at the top of handle) and every
+    // consumer-visible face draws from it — the popup header renders
+    // payload.name directly (CharSheet.modals.jsx renderPopup automation_info
+    // face), so a raw `action.name` face rendered an EMPTY header next to
+    // "Feature" copy. Pin: with the name absent, BOTH the success payload.name
+    // and the makePopup refusal faces carry the resolved 'Feature'.
+    it('absent action.name resolves to the Feature fallback on the success AND refusal envelopes', async () => {
+        const act = makeAction({ name: undefined });
+        const success = await handle(act, makePlayerStats(), campaignName, mapName);
+
+        expect(success.type).toBe('popup');
+        expect(success.payload.type).toBe('automation_info');
+        expect(success.payload.name).toBe('Feature');
+        expect(typeof success.payload.description).toBe('string');
+        expect(success.payload.automation).toBe(act.automation);
+
+        // The makePopup refusal face (the already-used gate — the refusal that
+        // routes through makePopup rather than an inline popup literal).
+        useRuntimeState.getRuntimeValue.mockImplementation((characterKey, propertyName) => {
+            if (characterKey === playerName && propertyName === 'interceptionUsedRound') {
+                return { round: 4, activeCreature: attackerName, lastAttackTimestamp: 1000 };
+            }
+            return null;
+        });
+        const refusalAct = makeAction({ name: undefined });
+        const refusal = await handle(refusalAct, makePlayerStats(), campaignName, mapName);
+
+        expect(refusal.type).toBe('popup');
+        expect(refusal.payload.type).toBe('automation_info');
+        expect(refusal.payload.name).toBe('Feature');
+        expect(typeof refusal.payload.description).toBe('string');
+        expect(refusal.payload.automation).toBe(refusalAct.automation);
+    });
+
     // One row per early-return path in handle(). Each pins only the envelope +
     // automation identity — gate behavior and description text are other lanes' seams.
     // `probe` is a call-seam identifier proving the row actually short-circuited at
@@ -203,6 +240,33 @@ describe('interceptionHandler return value envelope', () => {
                 return null;
             }),
             probe: () => expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled(),
+        },
+        {
+            // fixpass#20 twin: the RAW "target other than you" self-exclusion —
+            // the last early return in handle(), after the isReactionSpent latch.
+            label: 'the attack targeted the player (self-exclusion)',
+            divert: () => damageRollback.findLastAttack.mockResolvedValue({
+                attackEvent: {
+                    attackerName,
+                    targetName: playerName,
+                    d20: 15,
+                    bonus: 5,
+                    hit: true,
+                    targetAc: 16,
+                    damageTypes: ['slashing'],
+                    timestamp: 1000,
+                },
+                attackerName,
+                targetName: playerName,
+                primaryDamage: 12,
+                secondaryDamage: 0,
+                totalDamage: 12,
+                damageTypes: ['slashing'],
+            }),
+            probe: () => {
+                expect(damageUtils.getCombatContext).toHaveBeenCalledWith(campaignName);
+                expect(useRuntimeState.setRuntimeValue).not.toHaveBeenCalled();
+            },
         },
     ];
 

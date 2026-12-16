@@ -27,7 +27,7 @@ import { mulberry32 } from '../maps/rng.js';
 import { generateDungeon } from '../maps/dungeonGenerator.js';
 import { generateHexTerrain } from '../maps/hexTerrainGenerator.js';
 import { offsetDistance, parseHexKey } from '../maps/hexMapUtils.js';
-import { hexColsForSquare } from '../../config/outdoorConfig.js';
+import { hexColsForSquare, DEFAULT_MI_PER_HEX } from '../../config/outdoorConfig.js';
 import { toKebabCase, createMap, saveMapData, loadMapData, activateMap, deleteMap } from '../maps/mapsService.js';
 import { saveEncounter, updateEncounter } from '../encounters/encountersService.js';
 import { generateSettlement } from './settlementGenerator.js';
@@ -397,6 +397,13 @@ const STARTER_PRESET = {
       // hexColsForSquare(gridSize) — an erasure-guarded field the body must
       // carry back or the PUT 400s (Cat-1, fixpass#52 2026-12-14).
       hexCols: hexColsForSquare(hexGridSize),
+      // miPerHex rides the same REPLACE law: the create leg's server builder
+      // stamps DEFAULT_MI_PER_HEX unconditionally (buildOutdoorMapData — the
+      // shared create-lane scale stamp), so the body carries the SAME constant
+      // back. Omitting it used to 200 and silently flatten the stored scale
+      // the legend renders (PP4 follow-on, 2026-12-15); the erasure guard now
+      // names the omission instead.
+      miPerHex: DEFAULT_MI_PER_HEX,
       terrain,
       rivers,
       partyPosition: { col: pois.settlement.col, row: pois.settlement.row },

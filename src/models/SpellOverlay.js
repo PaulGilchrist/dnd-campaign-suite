@@ -134,8 +134,13 @@ export const isValidOverlayId = (id) =>
 export const isValidOverlay = (overlay) => {
   if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay)) return false;
   if (!isValidOverlayId(overlay.id)) return false;
+  // Object.hasOwn gate (owner ticket #265): a bare bracket lookup resolves
+  // Object.prototype members ('constructor', '__proto__', 'toString' are all
+  // truthy) — they passed the known-shape check and then THREW at
+  // sizeKeys.every below (render-phase crash → ErrorBoundary). Gated, a
+  // crafted shape is rejected here exactly like any unknown one.
+  if (!Object.hasOwn(SHAPE_SIZE_KEYS, overlay.shape)) return false;
   const sizeKeys = SHAPE_SIZE_KEYS[overlay.shape];
-  if (!sizeKeys) return false;
   if (!Number.isFinite(overlay.startGridX) || !Number.isFinite(overlay.startGridY)) return false;
   if (!sizeKeys.every((key) => Number.isFinite(overlay[key]) && overlay[key] > 0
         && isParamInBounds(key, overlay[key]))) return false;

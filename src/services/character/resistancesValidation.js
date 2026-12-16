@@ -22,7 +22,7 @@ function extract5eRaceResistances(raceData, subraceName) {
 
   // Check base race traits
   raceData.traits.forEach(trait => {
-    const desc = Array.isArray(trait.description) ? trait.description.join(' ') : (trait.description || '');
+    const desc = trait.description || '';
     const name = trait.name || '';
 
      // Tiefling: Hellish Resistance - fire damage resistance
@@ -50,7 +50,7 @@ function extract5eRaceResistances(raceData, subraceName) {
     );
     if (subrace && subrace.racial_traits) {
       subrace.racial_traits.forEach(trait => {
-        const desc = Array.isArray(trait.description) ? trait.description.join(' ') : (trait.description || '');
+        const desc = trait.description || '';
         const name = trait.name || '';
 
           // Stout Halfling: Scout Resilience - poison damage resistance

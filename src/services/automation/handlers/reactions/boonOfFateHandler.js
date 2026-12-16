@@ -114,13 +114,17 @@ export async function applyBoonFateChoice({ action, playerStats, campaignName, r
     const playerName = playerStats.name;
     const diceValue = typeof roll2d4 === 'object' ? roll2d4.total : roll2d4;
 
-    await setRuntimeValue(playerName, 'boonOfFateUsed', true, campaignName);
-
     return applyD20Modifier({
         action, playerName, campaignName, diceValue, lastAttack, mode,
         options: {
             featureName: action.name || 'Improve Fate',
-            onSpent: () => {},
+            // The latch is PAIRED with the commit (fixpass#24 committed
+            // contract): onSpent fires ONLY when applyD20Modifier committed an
+            // outcome shift. The uncommitted refusal face (null combat context /
+            // unrecognized roll type) commits nothing and never calls onSpent,
+            // so the boon survives a no-effect refusal — the pre-fix
+            // pre-written latch burned the feature there (fixpass⚠#40).
+            onSpent: () => setRuntimeValue(playerName, 'boonOfFateUsed', true, campaignName),
         },
     });
 }

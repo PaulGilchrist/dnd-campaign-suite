@@ -263,14 +263,23 @@
       "When you use a healer's kit to stabilize a dying creature, that creature also regains 1 hit point.",
       "As an action, you can spend one use of a healer's kit to tend to a creature and restore 1d6 + 4 hit points to it, plus additional hit points equal to the creature's maximum number of Hit Dice. The creature can't regain hit points from this feat again until it finishes a short or long rest."
     ],
-    "automation": {
-      "type": "healing",
-      "healExpression": "1d6 + 4 + healer_kit",
-      "action": "action",
-      "uses": null,
-      "recharge": "short_rest",
-      "casting_time": "1 action"
-    }
+    "automation": [
+      {
+        "type": "healing",
+        "healExpression": "1d6 + 4 + healer_kit",
+        "action": "action",
+        "uses": null,
+        "recharge": "short_rest",
+        "casting_time": "1 action"
+      },
+      {
+        "type": "kit_stabilize",
+        "healExpression": "1",
+        "requiresHealersKit": true,
+        "action": "action",
+        "casting_time": "1 action"
+      }
+    ]
   },
   {
     "index": "heavily-armored",
@@ -312,7 +321,7 @@
     "prerequisite": "Charisma 13 or higher",
     "automation": {
       "type": "temp_hp_buff",
-      "buffExpression": "level + cha_modifier",
+      "buffExpression": "level + CHA modifier",
       "range": "30 ft",
       "targets": 6,
       "action": "action",

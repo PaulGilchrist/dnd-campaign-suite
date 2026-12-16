@@ -164,3 +164,40 @@ describe('isValidOverlay — row-identity (id) law', () => {
     expect(isValidOverlay(createOverlay('sphere', 1, 1, 0, { mapName: 'test-map' }))).toBe(true);
   });
 });
+
+// Prototype-lookup hardening (owner ticket #265): the shape check used to be a
+// bare SHAPE_SIZE_KEYS[shape] bracket access — Object.prototype members
+// ('constructor', '__proto__', 'toString' …) resolve truthy through the
+// literal's prototype, so a JSON-expressible crafted row PASSED the
+// known-shape check and then THREW at sizeKeys.every (a render-phase crash →
+// ErrorBoundary, and a pre-guard persisted row could wedge the boot screen).
+// The lookup is now Object.hasOwn-gated, so these rows are rejected exactly
+// like any unknown shape — cleanly, never thrown. The server twin
+// (overlayShapeProblem in server/routes/spell-overlay.js) rides the same law
+// with its named-400 copy.
+describe('isValidOverlay — shape law: prototype-chain names rejected, never thrown', () => {
+  const base = {
+    id: 'ov-1', startGridX: 3, startGridY: 4, angle: 0,
+    radiusFt: 20, color: 'rgba(255,80,60,0.07)', mapName: 'test-map',
+  };
+
+  it.each([
+    ['constructor', 'constructor'],
+    ['__proto__', '__proto__'],
+    ['toString', 'toString'],
+    ['hasOwnProperty', 'hasOwnProperty'],
+    ['valueOf', 'valueOf'],
+  ])('rejects shape %s cleanly — false, no throw', (_label, shape) => {
+    const row = { ...base, shape };
+    expect(() => isValidOverlay(row)).not.toThrow();
+    expect(isValidOverlay(row)).toBe(false);
+  });
+
+  it('every real OverlayShape value is still accepted (verdicts byte-identical)', () => {
+    expect(isValidOverlay(createOverlay('sphere', 1, 1, 0, { mapName: 'test-map' }))).toBe(true);
+    expect(isValidOverlay(createOverlay('cylinder', 1, 1, 0, { mapName: 'test-map' }))).toBe(true);
+    expect(isValidOverlay(createOverlay('cube', 1, 1, 0, { mapName: 'test-map' }))).toBe(true);
+    expect(isValidOverlay(createOverlay('cone', 1, 1, 0, { mapName: 'test-map' }))).toBe(true);
+    expect(isValidOverlay(createOverlay('line', 1, 1, 0, { mapName: 'test-map' }))).toBe(true);
+  });
+});

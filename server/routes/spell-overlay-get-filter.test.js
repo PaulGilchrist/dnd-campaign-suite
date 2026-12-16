@@ -166,6 +166,25 @@ describe('spell-overlay - GET read-path filter', () => {
         expect(res.body.overlays.map(o => o.id)).toEqual(['sph-1']);
         expect(spellOverlayData.get('test-campaign')).toEqual(doc);
     });
+
+    // Prototype-lookup hardening (owner ticket #265): a row persisted on disk
+    // BEFORE the guard with an Object.prototype-member shape used to THROW
+    // inside filterRenderableOverlays (bare SHAPE_SIZE_KEYS lookup →
+    // sizeKeys.find TypeError), 500-ing GET and wedging the boot screen. The
+    // Object.hasOwn-gated lookup drops it like any unknown shape — 200,
+    // response-only screen, memory kept.
+    it('drops persisted prototype-chain shape rows (constructor/__proto__/toString) — GET 200s, memory kept', async () => {
+        const crafted = ['constructor', '__proto__', 'toString'].map((shape, i) =>
+            validSphere({ id: `proto-${i}`, shape }));
+        const doc = [validSphere({ id: 'sph-1' }), ...crafted];
+        spellOverlayData.set('test-campaign', doc);
+
+        const res = await get();
+
+        expect(res.status).toBe(200);
+        expect(res.body.overlays.map(o => o.id)).toEqual(['sph-1']);
+        expect(spellOverlayData.get('test-campaign')).toEqual(doc);
+    });
 });
 
 describe('spell-overlay - filterRenderableOverlays helper', () => {
@@ -186,6 +205,11 @@ describe('spell-overlay - filterRenderableOverlays helper', () => {
             { id: 'c', shape: 'sphere', startGridX: 'x', startGridY: 1, radiusFt: 5, color: 'red' },
             { id: 'd', shape: 'sphere', startGridX: 1, startGridY: 1, radiusFt: 5 },
             { id: 'e', shape: 'cone', startGridX: 1, startGridY: 1, distanceFt: 60, coneAngle: 400, color: 'red' },
+            // Prototype-chain names (owner ticket #265): rejected like any
+            // unknown shape — the bare lookup used to THROW at sizeKeys.find.
+            { id: 'f', shape: 'constructor', startGridX: 1, startGridY: 1, radiusFt: 5, color: 'red' },
+            { id: 'g', shape: '__proto__', startGridX: 1, startGridY: 1, radiusFt: 5, color: 'red' },
+            { id: 'h', shape: 'toString', startGridX: 1, startGridY: 1, radiusFt: 5, color: 'red' },
         ];
         expect(filterRenderableOverlays('c', bad)).toEqual([]);
     });

@@ -93,7 +93,12 @@ async function handlePrecisionAttack({ result, playerStats, campaignName, rollAt
     if (!(result?.effect === 'attack_roll_bonus' && result?.dieValue && rollAttack)) return false;
     const lastAttackRoll = await getRuntimeValue(playerStats.name, 'lastAttackRoll', campaignName);
     const lastAttack = await getRuntimeValue('campaign', 'lastAttack', campaignName);
-    if (!(lastAttackRoll?.d20 != null && lastAttackRoll?.targetAc != null && lastAttack?.damageFormula)) return false;
+    // d20/targetAc legs keep an unknown AC away from the raw >= in
+    // buildPrecisionRolls (PP39). damageFormula is NOT a pre-resolve leg —
+    // executeManeuver already spent the die before this handler runs, and
+    // rollPrecisionAttackDamage declines the auto roll itself when the
+    // formula is missing (#33 die-economy bail).
+    if (!(lastAttackRoll?.d20 != null && lastAttackRoll?.targetAc != null)) return false;
 
     const dieValue = result.dieValue;
     const { origBonus, newTotal, newHit, wasCrit } = buildPrecisionRolls(lastAttackRoll, dieValue);

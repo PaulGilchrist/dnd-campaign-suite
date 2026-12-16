@@ -163,7 +163,11 @@ function attackOutcomeTail(oldHit, newHit) {
 
 async function shiftAttackOutcome({ action, cs, lastAttack, playerName, attackerName, shift, campaignName }) {
     const { originalTotal, newTotal, modifier, diceValue, mode } = shift;
-    const targetAc = lastAttack.targetAc || lastAttack.effectiveAc;
+    // ?? not || — a legal targetAc: 0 is an authoritative AC and must NOT fall
+    // through to effectiveAc (substituted-AC fabrication); nullish falls through
+    // ONLY when targetAc is genuinely absent, and the tri-state below then renders
+    // the honest AC-unknown face.
+    const targetAc = lastAttack.targetAc ?? lastAttack.effectiveAc;
     const oldHit = lastAttack.hit ?? (targetAc != null ? originalTotal >= targetAc : null);
     const newHit = targetAc != null ? newTotal >= targetAc : null;
 
@@ -240,8 +244,11 @@ async function shiftSaveOutcome(lastAttack, shift, campaignName) {
 
 function describeAttackShift(lastAttack, rollInfo, outcomeNote) {
     const { newTotal, d20, bonus, modifierLabel } = rollInfo;
-    const acValue = lastAttack.targetAc || lastAttack.effectiveAc;
-    const ac = acValue || '—';
+    // ?? not || — same legal-0 discipline as shiftAttackOutcome: an authoritative
+    // targetAc: 0 displays as 0; the '—' placeholder renders ONLY for a genuinely
+    // absent AC (nullish), never for a real 0.
+    const acValue = lastAttack.targetAc ?? lastAttack.effectiveAc;
+    const ac = acValue ?? '—';
     // AC unknown → no HIT/MISS verdict (newTotal >= undefined would falsely read
     // MISS); the outcomeNote carries the honest not-recomputed face instead.
     const hitStatus = acValue != null ? (newTotal >= acValue ? 'HIT' : 'MISS') : null;

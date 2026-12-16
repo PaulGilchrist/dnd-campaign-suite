@@ -390,6 +390,42 @@ describe('executeSpellCast post-cast tail lane — direct runPostCastTriggers, s
   });
 
   /* ---------------------------------------------------------------- */
+  /*  PP18 owner ruling: the Share Spells success popup return renders  */
+  /*  through the hub's awaited-trigger channel (the wmsResult twin).   */
+  /*  Refusal faces (null) stay silent — C-face STOP, no row, no log.   */
+  /* ---------------------------------------------------------------- */
+
+  it('PP18 Share Spells: null refusal stays silent, a popup return surfaces by identity on the direct tail, and the surge keeps precedence on a shared cast', async () => {
+    const spell = { ...fireball5e };
+    const playerStats = makePlayerStats();
+    const cast = () => executeSpellCast(spell, { targetName: 'Goblin' }, {
+      rollAttack: vi.fn(), rollDamage: vi.fn(), playerStats,
+      getTargetInfo: vi.fn(async () => ({ name: 'Goblin' })),
+      campaignName: 'test-campaign',
+    });
+    getRuntimeValue.mockReturnValue([]);
+
+    // Refusal face (C-face STOP): the service returns null — no popup, no
+    // console byte, the paid cast still resolves null.
+    triggerPrimalCompanionSpellShare.mockResolvedValue(null);
+    expect(await cast()).toBeNull();
+    expect(consoleError).toHaveBeenCalledTimes(0);
+
+    // Success face: the popup return rides the awaited-trigger channel and
+    // surfaces on the direct return by identity (same seam as the surge).
+    const sharePopup = { type: 'popup', payload: { type: 'automation_info', name: 'Share Spells', description: 'Pass Without Trace shared with Primal Companion (Wolf).' } };
+    triggerPrimalCompanionSpellShare.mockResolvedValueOnce(sharePopup);
+    expect(await cast()).toBe(sharePopup);
+
+    // Shared cast: the surge keeps precedence — assigned after share
+    // (last-assignment-wins in the hub's triggerResult chain).
+    const surgePopup = { automationPopup: { type: 'popup', payload: { type: 'automation_info', name: 'Wild Magic Surge' } } };
+    triggerPrimalCompanionSpellShare.mockResolvedValueOnce(sharePopup);
+    triggerWildMagicSurge.mockResolvedValueOnce(surgePopup);
+    expect(await cast()).toBe(surgePopup);
+  });
+
+  /* ---------------------------------------------------------------- */
   /*  CLA-200: a no-dc disk spell routes to the no-save lane, then     */
   /*  FALLS THROUGH to the tail — pre-fix the post-cast gates were     */
   /*  structurally unreachable on these casts.                         */

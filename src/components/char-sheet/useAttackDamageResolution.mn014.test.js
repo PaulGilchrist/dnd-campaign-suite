@@ -2,7 +2,7 @@
 // MN-014 lane — Precision Attack MISS die math (handlePrecisionAttackMiss +
 // precisionMissDieValue). Owns: consumed-die preference (executor dieValue, never a
 // phantom re-roll), the fallback chain (dieValue → rollExpression → evaluateAutoExpression),
-// the spent>0 guard, defensive popup defaults (missing rolls/bonus → 0), the tri-state
+// the spent>0 guard, the dice-missing loud refusal (#33b — no fabricated 0/0), the tri-state
 // null-AC no-verdict face (fixpass#25 Cat-1 twin: no AC → no verdict, outcome preserved),
 // the >= AC equality boundary, spend-log flush ordered BEFORE the recalculated ability_use
 // entry, and the attack-roll-not-damage invariant (no attackRiderDieValue runtime write).
@@ -220,34 +220,75 @@ describe('MN-014 — Precision miss die math', () => {
     // Tri-state discipline (reactionBonusHandler.js:159/:168/:175 idiom): NO verdict
     // on unknown AC, the standing miss is PRESERVED (never downgraded to null), the
     // pipeline never resumes, and the copy carries the honest not-recomputed tail.
-    // Missing rolls/bonus still default to 0 (out of this class — dice, not AC).
+    // #33b re-target: the fixture now carries REAL dice — the AC-unknown face is
+    // pinned on the popup's true arithmetic (the fabricated `(0 + 0 + N)` era is
+    // dead); the dice-missing face is its own loud refusal, pinned below.
     it.each([
-        { branch: 'die total below the fabricated AC 10', dieValue: 8, total: 8 },
-        { branch: 'die total at/above the fabricated AC 10', dieValue: 12, total: 12 },
-    ])('yields NO hit/miss verdict when the miss popup carries no AC — $branch', async ({ dieValue, total }) => {
+        { branch: 'small die', dieValue: 8 },
+        { branch: 'large die', dieValue: 12 },
+    ])('yields NO hit/miss verdict when the miss popup carries no AC — $branch', async ({ dieValue }) => {
         executeAttackRiderManeuver.mockResolvedValue({ type: 'popup', dieValue, logEntries: [] });
-        const barePopup = { isCrit: false, hit: false, isMiss: true };
+        const noAcPopup = { rolls: [8], bonus: 2, isCrit: false, hit: false, isMiss: true };
         const stashCtx = { hit: false };
         const { resume, resumeRef } = pausedAtManeuvers(stashCtx);
-        const { api, setPopupHtml } = UseAttackDamageResolution({ popupHtml: barePopup, resumeRef });
+        const { api, setPopupHtml } = UseAttackDamageResolution({ popupHtml: noAcPopup, resumeRef });
 
-        const result = await api.handleAttackRiderManeuverUse(PRECISION, ATTACK, barePopup, CURRENT);
+        const result = await api.handleAttackRiderManeuverUse(PRECISION, ATTACK, noAcPopup, CURRENT);
 
         expect(result).toEqual({
             formula: '1d8+3', total: 8, rolls: [5, 3],
             isMissResult: true, hit: false,
-            description: `Precision Attack: Added ${dieValue} to the attack roll (0 + 0 + ${dieValue} = ${total}). The attack outcome could not be recomputed (AC unknown).`,
+            description: `Precision Attack: Added ${dieValue} to the attack roll (8 + 2 + ${dieValue} = ${10 + dieValue}). The attack outcome could not be recomputed (AC unknown).`,
         });
         expect(setPopupHtml).toHaveBeenCalledTimes(1);
         expect(setPopupHtml).toHaveBeenCalledWith({
-            isCrit: false, hit: false, isMiss: true,
-            total, isNatural20: false, superiorityDieAdded: dieValue, originalTotal: 0, originalD20: 0,
+            rolls: [8], bonus: 2, isCrit: false, hit: false, isMiss: true,
+            total: 10 + dieValue, isNatural20: false, superiorityDieAdded: dieValue, originalTotal: 10, originalD20: 8,
         });
         // The stash keeps its standing verdict (fixpass#25 face 2: never downgraded
         // to unknown) and the pipeline never resumes on an unknown AC — no damage.
         expect(stashCtx.hit).toBe(false);
         expect(resume).not.toHaveBeenCalled();
         expect(setRuntimeValue).not.toHaveBeenCalled();
+    });
+
+    // #33b (dice-not-AC family — the PP39 `targetAc || 10` fabrication's dice twin):
+    // `rolls?.[0] ?? 0` / `bonus || 0` FABRICATED a d20 of 0 / bonus of 0 on a
+    // dice-less popup, then compared the fabricated total against the AC — a KNOWN-AC
+    // popup claimed a fake verdict (die 21 → fabricated "now hits!" + pipeline RESUME
+    // into damage), and the ledger printed the invented "(0 + 0 + N)" arithmetic.
+    // The face is unreachable from the real popup producers (buildPopupData always
+    // stamps numeric rolls/bonus), so the no-fallback ending is the loud refusal:
+    // the die is already spent (the MN-014 flush owns the spend trail), the standing
+    // miss is preserved, and NOTHING fabricated reaches the popup, the stash, the
+    // ledger, or the pipeline (the fix#167 in-file Number.isFinite idiom).
+    it.each([
+        { branch: 'known AC + die above it (the fabricated-hit face)', popup: { targetAc: 20, isCrit: false, hit: false, isMiss: true }, dieValue: 21 },
+        { branch: 'unknown AC (the fabricated-arithmetic face)', popup: { isCrit: false, hit: false, isMiss: true }, dieValue: 5 },
+    ])('refuses the conversion loudly when the miss popup carries no dice — $branch', async ({ popup, dieValue }) => {
+        executeAttackRiderManeuver.mockResolvedValue({ type: 'popup', dieValue, logEntries: [] });
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const stashCtx = { hit: false };
+        const { resume, resumeRef } = pausedAtManeuvers(stashCtx);
+        const { api, setPopupHtml, setModalState } = UseAttackDamageResolution({ popupHtml: popup, resumeRef });
+
+        const result = await api.handleAttackRiderManeuverUse(PRECISION, ATTACK, popup, CURRENT);
+
+        // Loud refusal — never a silent fake conversion.
+        expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('no numeric d20/bonus'));
+        // Standing miss preserved; the prompt closes; nothing fabricated lands anywhere.
+        expect(result).toEqual({
+            formula: '1d8+3', total: 8, rolls: [5, 3],
+            isMissResult: true, hit: false,
+            description: 'Precision Attack: the attack roll carries no d20/bonus — no conversion was computed; the standing outcome is preserved.',
+        });
+        expect(setModalState).toHaveBeenCalledWith({ attackRiderManeuverPrompt: null });
+        expect(setPopupHtml).not.toHaveBeenCalled();
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(stashCtx.hit).toBe(false);
+        expect(resume).not.toHaveBeenCalled();
+        expect(setRuntimeValue).not.toHaveBeenCalled();
+        errorSpy.mockRestore();
     });
 
     it('counts newTotal exactly equal to AC as a hit and carries the recalculated popup into the stash', async () => {

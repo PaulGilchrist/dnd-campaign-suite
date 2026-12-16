@@ -79,7 +79,9 @@ function clockStripConditionNames(clock, conditionName) {
     for (const e of clock.effects) {
         const name = e.type === 'condition' ? e.condition
             : (e.type === 'charmed' || e.type === 'dominated' ? 'charmed'
-                : e.type === 'speed_zero' ? 'speed_zero' : null);
+                : e.type === 'speed_zero' ? 'speed_zero'
+                : e.type === 'blinded' ? 'blinded'
+                : e.type === 'restrained' ? 'restrained' : null);
         if (name && !names.includes(name)) names.push(name);
     }
     return names;
@@ -585,6 +587,14 @@ const EXPIRATION_HANDLERS = {
     'shapechange': (_effect, targetName, _attackerName, campaignName) => revertShapechange(targetName, campaignName),
     'charmed': clearConditionEverywhere('charmed'),
     'dominated': clearConditionEverywhere('charmed'),
+    // fixpass#23 follow-on (2026-12-15): the save_only fail clocks ride the
+    // RESOLVED effects shape — Color Spray {type:'blinded'}, Entangle/Arms of
+    // Hadar {type:'restrained'} — so these condition-name types need registry
+    // entries of their own (the charmed/speed_zero idiom). Pre-fix the
+    // turn-anchor seam loud-skipped them (reportUnknownExpirationEffect) and
+    // the applied condition persisted until some other seam cleared it.
+    'blinded': clearConditionEverywhere('blinded'),
+    'restrained': clearConditionEverywhere('restrained'),
     'tashas_laughter_expiration': (_effect, targetName, _attackerName, campaignName) => setRuntimeValue(targetName, `tashas_laughter_${targetName.replace(/\s+/g, '_')}_damageTrigger`, false, campaignName),
     'speed_zero': clearConditionEverywhere('speed_zero'),
     'remove_feign_death_buff': handleRemoveFeignDeathBuff,

@@ -170,6 +170,47 @@ describe('usePoiWeave — big-picture mode', () => {
         expect(setPanX).toHaveBeenCalledTimes(1);
         expect(setPanY).toHaveBeenCalledTimes(1);
     });
+
+    // fixpass#264 owner ruling: the whole-board fallback (reached when
+    // fitPointSetView has no anchors — empty trail, no party, no bound POIs)
+    // admits ONLY rects clearing BOTH dims > 2·HEX_FIT_INSET_PX — the same
+    // two-dim law as HexMap.jsx's consumeMountFit. A height-degenerate rect
+    // (the column-flex layout resolving shorter than the toolbar) must take
+    // the no-fit path, never fitHexView's degenerate zoom.
+    const fitFallback = (rect) => ({
+        journeyTrail: { visitedHexes: [], visitedPois: [] },
+        svgRef: { current: { getBoundingClientRect: () => ({ ...rect }) } },
+    });
+
+    it.each([
+        ['height-degenerate {width>0, height=0}', { width: 600, height: 0 }],
+        ['width-degenerate {width=0, height>0}', { width: 0, height: 400 }],
+        ['sub-inset 50×50 (clears the old >0 guard, not 2·inset)', { width: 50, height: 50 }],
+    ])('ON with a %s rect commits NO view write', (_label, rect) => {
+        const { result, setZoom, setPanX, setPanY } = renderWeave(fitFallback(rect));
+
+        act(() => { result.current.handleToggleBigPicture(); });
+
+        // The mode still toggles — only the VIEW write is refused.
+        expect(result.current.bigPicture).toBe(true);
+        expect(setZoom).not.toHaveBeenCalled();
+        expect(setPanX).not.toHaveBeenCalled();
+        expect(setPanY).not.toHaveBeenCalled();
+    });
+
+    it('ON with a healthy rect still fits the whole board (the normal face is unchanged)', () => {
+        const { result, setZoom, setPanX, setPanY } = renderWeave(fitFallback({ width: 600, height: 400 }));
+
+        act(() => { result.current.handleToggleBigPicture(); });
+
+        // The fit math itself is pinned in hexViewMath.test.js — here the
+        // law is that a BOTH-dims-healthy rect commits one finite framed view.
+        expect(setZoom).toHaveBeenCalledTimes(1);
+        expect(setPanX).toHaveBeenCalledTimes(1);
+        expect(setPanY).toHaveBeenCalledTimes(1);
+        expect(Number.isFinite(setZoom.mock.calls[0][0])).toBe(true);
+        expect(setZoom.mock.calls[0][0]).toBeGreaterThan(0);
+    });
 });
 
 describe('usePoiWeave — journey-trail reset', () => {

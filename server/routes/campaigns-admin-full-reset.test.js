@@ -144,6 +144,16 @@ describe('campaignsAdmin - POST /api/campaigns/:campaign/admin/full-reset', () =
         expect(publish).toHaveBeenCalledWith('log-test-campaign', null, 'test-campaign');
     });
 
+    // Owner ruling 2026-12-15 (PP36 follow-on — admin-clear mirror asymmetry):
+    // the reset shares the clear lane's retire-echo seam, so lastAttack joins
+    // its retire set too — same publish idiom as the combatSummary pin above.
+    it('should null-echo lastAttack so mounted mirrors retire the stale attack record', async () => {
+        ensureCampaign('test-campaign');
+        const { publish } = await import('../utils/changeData.js');
+        await request(createTestApp()).post('/api/campaigns/test-campaign/admin/full-reset').set('Host', 'localhost');
+        expect(publish).toHaveBeenCalledWith('change-test-campaign-lastAttack', null, 'test-campaign');
+    });
+
     it('should succeed even if change data file does not exist', async () => {
         ensureCampaign('test-campaign');
         const res = await request(createTestApp()).post('/api/campaigns/test-campaign/admin/full-reset').set('Host', 'localhost');

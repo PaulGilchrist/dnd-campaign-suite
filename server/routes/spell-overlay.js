@@ -123,10 +123,16 @@ function overlayShapeProblem(overlay) {
     if (!isValidOverlayId(overlay.id)) {
         return 'id must be a non-empty string uniquely identifying the overlay (the remove lane needs an id to lift a single row)';
     }
-    const sizeKeys = SHAPE_SIZE_KEYS[overlay.shape];
-    if (!sizeKeys) {
+    // Object.hasOwn gate (owner ticket #265): a bare bracket lookup resolves
+    // Object.prototype members ('constructor', '__proto__', 'toString' are all
+    // truthy) — they passed the unknown-shape check and then THREW at
+    // sizeKeys.find below (a 500 instead of this named-400 family; a
+    // pre-guard persisted row could wedge the boot screen). Gated, a crafted
+    // shape is rejected here exactly like any unknown one.
+    if (!Object.hasOwn(SHAPE_SIZE_KEYS, overlay.shape)) {
         return `shape ${JSON.stringify(overlay.shape) ?? String(overlay.shape)} is not a known overlay shape (sphere, cylinder, cube, cone, line)`;
     }
+    const sizeKeys = SHAPE_SIZE_KEYS[overlay.shape];
     if (!Number.isFinite(overlay.startGridX) || !Number.isFinite(overlay.startGridY)) {
         return 'startGridX/startGridY must be finite numbers';
     }

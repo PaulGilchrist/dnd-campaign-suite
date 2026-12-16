@@ -5,7 +5,7 @@
 // it and the LIST builder's `type || 'indoor'` fallback re-routed the hex
 // board into the WRONG editor. The players guard pinned the pattern for
 // tokens; this lane pins its generalization: per-type required-key sets
-// (outdoor type/gridSize/terrain/pois, indoor type/gridSize/walls/
+// (outdoor type/gridSize/miPerHex/terrain/pois, indoor type/gridSize/walls/
 // placedItems) 400 with the same plain-English register and stay byte-inert,
 // while an explicit null passes (omission is NOT clearing — same asymmetry),
 // and every legitimate full-document lane (hex settle envelope, encounter/
@@ -91,6 +91,10 @@ const storedOutdoor = () => ({
     name: 'wilds',
     type: 'outdoor',
     gridSize: 20,
+    // Guarded since the PP4 follow-on (2026-12-15): every real stored outdoor
+    // doc carries the create builder's DEFAULT_MI_PER_HEX stamp, so the lane's
+    // stored fixture must too or the stored-doc-has-key test never fires here.
+    miPerHex: 6,
     terrain: { '1,1': 'forest' },
     rivers: ['2,2', '3,2'],
     roads: [{ id: 'road-1', hexes: ['4,4', '5,4'] }],
@@ -115,7 +119,7 @@ beforeEach(() => {
 describe('maps - generalized whole-map PUT erasure guard', () => {
     describe.each([
         ['indoor', storedIndoor, 'test-map', ['type', 'gridSize', 'walls', 'placedItems']],
-        ['outdoor', storedOutdoor, 'wilds', ['type', 'gridSize', 'terrain', 'pois']],
+        ['outdoor', storedOutdoor, 'wilds', ['type', 'gridSize', 'miPerHex', 'terrain', 'pois']],
     ])('%s documents', (_type, stored, slug, guardedFields) => {
         it.each(guardedFields)('400s a body omitting "%s" while the stored doc has it — disk byte-inert, no echo', async (field) => {
             const file = `${MAPS_DIR}/${slug}.json`;

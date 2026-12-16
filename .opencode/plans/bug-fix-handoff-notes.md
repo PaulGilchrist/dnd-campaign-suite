@@ -462,3 +462,40 @@ The owner accepted the session-10 recommendations except the four overrides. Rul
 
 ### NEW SESSION mandate
 Run the ⚠ queue (resume point: the SESSION 9 HANDOFF §Resume point — position 0 = the boonOfFate ⚠#40 re-run) per the recorded category rulings WITHOUT STOPPING for questions. Skip+collect anything unadjudicated into the final tally. The owner-packet items ruled above join the queue per their disposition (FIX / DATA-FIX = dispatch; STATUS-QUO = collect). DATA edits require the quoted owner ruling (Data-Authority sanction — the rulings above ARE the sanction). The held items (#22, #7, #25, #44, #41) were adjudicated in session 10 — see the Held-items-Ruled section above + the backlog. Campaign lockdown (test-campaign only — never Frostfall / Testing G1/G2/G3); git read-only (no commits without fresh owner permission); public/data/** read-only EXCEPT the owner-sanctioned data fixes above. Standing rules unchanged from the SESSION 9 recap.
+
+## SESSION 11 HANDOFF (fix-pass dispatch orchestrator, 2026-12-15 — ⚠ phase CONTINUED + DATA block CLOSED except the item-7 surface (RULED (a) at close); retroactive plan-file prune applied; owner restarting cold via /test-bug-fix)
+
+### Session record (26 dispatches + 1 owner ruling at close; ALL work UNCOMMITTED — the owner commits between sessions)
+- **⚠ tier:** fixpass⚠#41–#62 = 22 dispatches (20 LANDED incl. the Tail-D family split 8F/2S, G2 owner-ruling (ii)+floor per the session-10 adjudication, the 4 owner-packet items, 2 data migrations, the Forest Gnome migration; ⚠#56 ZERO-EDIT verdict — #272 INTENTIONAL, 6-leg proof; ⚠#57 comment-only WGB doc).
+- **Stop-session 🔴 flush COMPLETE 3/3:** fixpass#295 tempHpBuffHandler NaN/Infinity (4 guard sites — PP63) · #296 SoE copy 1d10→1d12 (PP64) · #297 bastionOfLawHandler fabricated Sorcery Points (PP65).
+- **fixpass#298 = item-7 benefit-1:** the kit-stabilize lane BUILT (disk row + kitStabilizeHandler + registry + ×16 tests; all insurance green; the hasHealersKit one-word export deviation reported) — press surface STOP-REPORTED (🔴 PP66).
+- **OWNER RULING at close (🔴 PP67, verbatim):** "I agree with option A and ratify it" → the item-7 surface = option (a): ONE additive automationInfoBuilder entry → specialActions lane (the bonus_healing precedent); the hasHealersKit export is RATIFIED. **fixpass#299 (surface wiring) = FIRST dispatch of the next session.**
+- **Sweeps #59–#64 ALL GREEN. LATEST BASELINE — SWEEP #64: 3919 files / 36,443 tests / 0 failures; lint 0 warnings; every delta reconciled EXACT.** #298 landed after it → sweep #65 due after ~4 more landings (#299 counts as one).
+- **Retroactive prune applied at close** (owner directive 2026-12-15; standing practice persisted in ~/.config/opencode/commands/test-bugs-fix.md §PERSISTED FILE CLEANUP): bugs.md 376→98 lines (127 settled blocks + the SESSION 2–10 banner deleted; kept: item-7 + 5 cross-ref anchors + owner decisions + protocol + residuals + the PROGRAM STATE routing block); backlog.md 3859→3216 lines (40 terminal item lines + 174 🗑 lines + 188 🗑-phase PHASE stamps deleted; 🗑 section stubbed — milestone kept; 3 QUEUED-OWNER 🗑 lines retained in the Batch #220 final-flush section). Open tiers after prune: **238 ⚠ / 791 📌 / 3 🗑 retained / 0 🔴** (the 7 delta-deleted ⚠ lines were strikethrough-CONSUMED / DUP—CONSUMED shapes verified terminal at full text; 5 open-looking delta 📌 lines were reviewed and KEPT).
+
+### Resume point (in order — WITHOUT STOPPING per the recorded go-ahead)
+0. Cold boot: read bugs.md (PROGRAM STATE block) → this handoff → the backlog's latest PP stamps + SWEEP baseline. Verify the counts above still hold.
+1. **fixpass#299 — item-7 surface wiring (RULED — PP67):** ONE additive automationInfoBuilder entry (mirror spare_the_dying's envelope; the healing builder module) → the kit_stabilize row collects → mergeAutomationSpecialActions → CharSpecialActions. Quote the PP67 ruling verbatim in the dispatch prompt. Handler/registry/disk row + the ×16 lane tests UNTOUCHED. Scoped verification only; never the full suite.
+2. **Held ×4** (all ruled session 10 — full ruling text in the SESSION 10 HANDOFF §Held items): #22 warMagic dynamic-heal (ruling A — MODEL THE DYNAMIC HEAL; largest scope; the VT heal_at_slot_level half_damage dynamic heal) → #7 Face-A refuse-cleanly (ruling A; census-first) → #25 spell-name normalization (silent normalization at the data boundary) → #44 ChoiceListModal census-first (injection-wave-triage.md law).
+3. **Position-7: the systematic ⚠ sweep** — 238 open ⚠ lines in the backlog, list order, per the category rulings (Cat1 FIX ALL · Cat2 no-fallback · Cat3 SKIP+COLLECT · Cat4 DEFER · Cat5 FIX ALL minus coverage-gap items; unadjudicated = skip+collect).
+4. **Cat-2** lines (the 6 filed + the celestialResilience NaN-guard member filed this session).
+5. **Cat-5** (minus the two coverage-gap items).
+6. **📌 tier** (791 lines — fix-all ruling; QUEUED-OWNER continuations are owner-gated → skip+collect).
+7. **Carried-forward open residuals** (bugs.md §Carried-forward + PARKED REGISTRY).
+8. **FINAL TALLY** (fixed / skipped-by-choice / already-fixed / STOP) + the uncommitted-work reminder.
+
+### Pending owner adjudications (collect — do NOT dispatch)
+- **item-7: none** — ruled (PP67); #299 executes the ruling.
+- **3 retained QUEUED-OWNER 🗑 classes** (Batch #220 final-flush section; test-maintain kit queue fix#336S/363/364/366): helper-direct-import ×20 lanes · useWizardFeatBuffs additive twin · sp-note static-clone ×3 survivors — ratify-delete or route-to-📌 when convenient; nothing blocked on them.
+- **Collected observations (filed ⚠/📌 — worked per category rulings):** 7 latent vocabulary-gap rows + 2 re-filed PP60 discretions · celestialResilienceHandler.js:28/:55 NaN guards (Cat-2) · giantAncestryModal no-renderer · BastionOfLawModal.jsx:19 falsy twin · 7 dice-fabrication faces (PP59) · 22 name-split candidates (PP45) · Bend Luck bare popup (PP44) · admin-clear whole-store omissions (PP51) · mistyEscapeHandler 0-damage rules question (PP47) · STD monster-face stamp/predicate mismatch + tend-lane monster-heal observation (PP66 — pre-existing, mirrored verbatim; recommendation: leave as-is absent a ruling).
+
+### Cleanup practice (STANDING — owner directive 2026-12-15)
+Every dispatch: record the outcome → IMMEDIATELY delete the settled entry from the persisted files (same turn). Rules + keep-list + never-guess + post-prune verification: ~/.config/opencode/commands/test-bugs-fix.md §PERSISTED FILE CLEANUP. The retroactive pass was DONE at SESSION 11 close — a fresh session verifies (re-grep terminal markers; if clean, proceed).
+
+### Lessons (session 11)
+- **Marker-shape gaps are real:** the bold-terminal regex missed `**DUP — CONSUMED`, `~~…~~ CONSUMED`, `**TWIN FIXED`, `**RESOLVED` shapes — any prune runs an expanded word-set DELTA review (full-text) before deleting; 7 settled ⚠ lines hid behind the shape gap.
+- **Terminal-sounding words can describe CONTENT, not status:** 5 open 📌 lines carried RETIRED/DUPLICATES/DUPLICATED in their subject matter — the delta review's value was as much in what it SPARED as what it deleted.
+- **Bare re-cite lines carry NO stamps** — marker-only rules misclassify them; content-match cross-referenced anchors explicitly (the 5 kept bugs.md lines).
+- **A built lane can be surface-inert** — when the display lane dedupes/blocks a new row, REPORT the facet with options; never invent UI (#298 precedent → PP67 ruling).
+- **"Report-only" markers are filing-time classifications** — the fix pass still dispatches them (:301→FIXED pattern).
+- **Prune with CONTENT anchors, never line numbers** — stamp edits shift lines within the same session.

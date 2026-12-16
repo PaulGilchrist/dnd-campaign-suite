@@ -164,6 +164,20 @@ describe('bastionOfLawHandler', () => {
             expect(setRuntimeValue).not.toHaveBeenCalled();
         });
 
+        it('refuses with honest "have 0" and zero writes when stored sorceryPoints is 0 (all SP spent)', async () => {
+            // A stored 0 is a LEGITIMATE state (every writer clamps to >= 0); it must not
+            // fall back to the max pool — that would fabricate currency and pass affordability.
+            getRuntimeValue.mockReturnValue(0);
+
+            const result = await handleApply(makeAction(), makePlayerStats(), campaignName, 1, targetName);
+
+            expect(result.type).toBe('popup');
+            expect(result.payload.type).toBe('automation_info');
+            expect(result.payload.description).toContain('Not enough Sorcery Points');
+            expect(result.payload.description).toContain('Need 1, have 0');
+            expect(setRuntimeValue).not.toHaveBeenCalled();
+        });
+
         it('deducts SP, creates the ward on the target, and returns the ward-info popup', async () => {
             const result = await handleApply(makeAction(), makePlayerStats(), campaignName, 3, targetName);
 

@@ -110,6 +110,10 @@ import { handle as handleRelentlessAvenger } from './handlers/class-cleric-palad
 import { handle as handleSoulOfVengeance } from './handlers/class-cleric-paladin/soulOfVengeanceHandler.js';
 import { handle as handleAvengingAngel } from './handlers/class-cleric-paladin/avengingAngelHandler.js';
 import { handle as handleRadianceOfDawn } from './handlers/class-cleric-paladin/radianceOfDawnHandler.js';
+// 5e Healer feat benefit-1 kit-stabilize lane (owner ruling "i new disk row",
+// SESSION 10 2026-12-15): stabilize a dying creature with a healer's kit +
+// regains 1 HP — the feat-row registry entry for the kit_stabilize disk row.
+import { handle as handleKitStabilize } from './handlers/class-cleric-paladin/kitStabilizeHandler.js';
 import { handle as handlePrimalCompanionSummon, handleCommand as handlePrimalCompanionCommand, handleRestore as handlePrimalCompanionRestore, handleBonusActionCommand as handlePrimalCompanionBonusActionCommand } from './handlers/class-ranger/primalCompanionHandler.js';
 import { handle as handlePrimalCompanionSpellShare } from './handlers/class-ranger/primalCompanionSpellShareHandler.js';
 import { handle as handleBeguilingTwist } from './handlers/class-ranger/beguilingTwistHandler.js';
@@ -543,6 +547,11 @@ const HANDLER_MAP = {
         remove_curse: handleRemoveCurse,
         longstrider: handleLongstrider,
         spare_the_dying: handleSpareTheDying,
+        // 5e Healer feat benefit-1 kit-stabilize lane (owner ruling "i new disk
+        // row", SESSION 10 2026-12-15) — the stabilize-adjacent sibling of
+        // spare_the_dying: kit-attributed, 0-HP-not-dead-living target gate,
+        // deathSaves [true,true,true] stamp + the benefit-1 "+1 HP" rider.
+        kit_stabilize: handleKitStabilize,
         feather_fall: handleFeatherFall,
         mage_armor: handleMageArmor,
         heroes_feast: handleHeroesFeast,

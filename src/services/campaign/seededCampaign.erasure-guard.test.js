@@ -17,7 +17,10 @@
 // NO hexCols, so the guard's stored-doc-has-key test never fired here and the
 // defect hid behind a stale fixture; the fixture now mirrors the real
 // buildOutdoorMapData stamps and the starter pin asserts the body carries
-// hexCols back.
+// hexCols back. PP4 follow-on (2026-12-15): the SAME body on the same PUT
+// also omitted miPerHex — then UNGUARDED, so the REPLACE 200'd and silently
+// flattened the stored scale stamp; the body now carries DEFAULT_MI_PER_HEX
+// back and the outdoor guard set names the omission.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { createSeededCampaign, regenerateAdventure } from './seededCampaign.js';
@@ -117,8 +120,9 @@ const createdOutdoorDoc = (mapName, gridSize) => ({
   // hexCols through the square law when the create body omits it (the seed
   // lane's create body does — Cat-1: the fixture stored no hexCols, so the
   // guard's stored-doc-has-key test never fired and the body's omission hid),
-  // and miPerHex at the default scale (unguarded — a body omitting it flattens
-  // the stored stamp; noted, out of Cat-1 scope).
+  // and miPerHex at the default scale — a guarded member since the PP4
+  // follow-on (2026-12-15): before it, a body omitting the scale 200'd and
+  // the REPLACE silently flattened the stamp the legend renders.
   hexCols: hexColsForSquare(gridSize),
   miPerHex: DEFAULT_MI_PER_HEX,
   terrain: {},
@@ -154,6 +158,20 @@ describe('seed dungeon PUT vs the whole-map erasure guard', () => {
     expect(message).toContain('"hexCols"');
   });
 
+  it('pins the PP4 regression: an outdoor body without miPerHex trips the guard against the real stored doc', () => {
+    // The create leg stamps DEFAULT_MI_PER_HEX on the stored doc and the guard
+    // set now names it — a follow-up whole-doc PUT that drops the scale 400s
+    // instead of 200-ing into a REPLACE that flattens the legend's stamp
+    // (PP4 follow-on, 2026-12-15; the body must carry the stamp back).
+    const stored = createdOutdoorDoc('wilds', 12);
+    expect(stored.miPerHex).toBe(DEFAULT_MI_PER_HEX);
+    const bodyWithoutMiPerHex = { type: 'outdoor', gridSize: 12, hexCols: 10, terrain: {}, pois: [] };
+    const message = wholeMapErasureError(stored, bodyWithoutMiPerHex, true);
+    expect(message).toMatch(/^Map save rejected: a whole-map save must include the /);
+    expect(message).toContain('"miPerHex"');
+    expect(message).toContain('how many miles one hex spans');
+  });
+
   it('arena preset: both carved-hall PUT bodies pass the guards', async () => {
     await createSeededCampaign('arena', { name: 'qa-arena', seed: 3 });
     expect(mapsService.saveMapData).toHaveBeenCalledTimes(2);
@@ -175,6 +193,12 @@ describe('seed dungeon PUT vs the whole-map erasure guard', () => {
     // 10) — omitting it 400'd the whole-doc REPLACE against the erasure guard.
     expect(hexPut[2].hexCols).toBe(hexColsForSquare(hexPut[2].gridSize));
     expect(hexPut[2].hexCols).toBe(10);
+    // Exact PUT-body shape pin (PP4): the hex body carries the SAME scale
+    // stamp the create leg stored (DEFAULT_MI_PER_HEX, literally 6) — the
+    // create builder stamps it unconditionally, so the REPLACE body must echo
+    // it back or the stored stamp the legend renders is flattened.
+    expect(hexPut[2].miPerHex).toBe(DEFAULT_MI_PER_HEX);
+    expect(hexPut[2].miPerHex).toBe(6);
     expectGuardsPass(createdIndoorDoc(dungeonPut[1], dungeonPut[2].gridSize), dungeonPut[2], false);
     expectGuardsPass(createdOutdoorDoc(hexPut[1], hexPut[2].gridSize), hexPut[2], true);
   });

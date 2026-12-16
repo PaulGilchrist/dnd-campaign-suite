@@ -223,6 +223,23 @@ describe('damageReductionHandler - redirect flow', () => {
         'Deflect Attacks: You need 2 focus points to redirect force. You only have 0.',
       );
       expect(runtimeState.setRuntimeValue).not.toHaveBeenCalled();
+      // W13=A (unlogged-refusal family, tail-D): the pre-spend denial now carries
+      // its fleet refusal row before the unchanged popup (token REUSED —
+      // resource_cost_unavailable, W13=G12c; resource-agnostic because the
+      // redirectCost resource is data-driven). The reduction's hp_change heal row
+      // is a separate entry type and stays out of this census. Unfrozen clock ⇒
+      // filtered count + objectContaining (the main lane's PP35 idiom).
+      const refusalRows = logService.addEntry.mock.calls
+        .map(([, entry]) => entry)
+        .filter(e => e.type === 'automation');
+      expect(refusalRows).toHaveLength(1);
+      expect(refusalRows[0]).toEqual(expect.objectContaining({
+        type: 'automation',
+        automationType: 'deflect_attacks_refused',
+        reason: 'resource_cost_unavailable',
+        characterName: 'MonkHero',
+        description: 'Deflect Attacks refused: you need 2 focus points to redirect force. You only have 0. Nothing spent.',
+      }));
     });
   });
 

@@ -130,7 +130,13 @@ describe('campaignsAdmin — admin clears retire armed prompt overlays (backlog 
             expect(characterChangeData.has('test-campaign')).toBe(false);
             const res = await request(createTestApp()).post('/api/campaigns/test-campaign/admin/clear-change-data').set('Host', 'localhost');
             expect(res.status).toBe(200);
-            expect(nullEchoKeys(publish)).toEqual(['change-test-campaign-combatSummary']);
+            // Exact census (owner ruling 2026-12-15, PP36 follow-on): the
+            // cold-store clear's null-echo set is combatSummary + lastAttack.
+            // The prompt families echo nothing when the store is cold;
+            // lastAttack retires unconditionally like combatSummary so the
+            // client mirror cannot survive the clear with stale attack
+            // evidence (the pre-ruling census pinned combatSummary alone).
+            expect(nullEchoKeys(publish)).toEqual(['change-test-campaign-combatSummary', 'change-test-campaign-lastAttack']);
         });
 
         it('echoes BEFORE the store map is deleted (helper reads it live)', async () => {

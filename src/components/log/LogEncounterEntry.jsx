@@ -7,10 +7,7 @@ import { formatTimestamp } from './log-utils.js';
 //                   roster (render the roster, NEVER the completion trophy/xp/loot).
 //   'loot_awarded'  useLootHandlers.js, autoRewardService.js — rewards pushed
 //                   onto a running encounter; payload carries xpPerChar (+
-//                   totalEncounterXp + auto on the auto lane). Since 2026-10-29-AC
-//                   producers suppress the duplicate lootItems list when the
-//                   sibling type:'loot' row already owns the per-line record;
-//                   legacy rows WITH lootItems still render below. Rewards leg.
+//                   totalEncounterXp + auto on the auto lane). Rewards leg.
 //   'started'       Encounter-seam opener (owner ruling 2026-12-08, wired by
 //                   bug-encounter-seam-never-stamped-in-live-play):
 //                   encounterToInitiative.js joinMonstersAttempt stamps it as
@@ -75,13 +72,6 @@ export function EncounterEntry({ entry }) {
           <span className="log-encounter-xp">
             <i className="fas fa-star"></i>&nbsp;{entry.xpPerChar.toLocaleString()} XP per character
           </span>
-        )}
-        {showRewards && entry.lootItems && entry.lootItems.length > 0 && (
-          <ul className="log-encounter-loot">
-            {entry.lootItems.map((item, i) => (
-              <li key={i} className="log-encounter-loot-item">{item}</li>
-            ))}
-          </ul>
         )}
       </div>
     </div>

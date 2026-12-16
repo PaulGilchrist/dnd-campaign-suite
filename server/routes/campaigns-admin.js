@@ -370,6 +370,17 @@ router.post('/api/campaigns/:campaign/admin/clear-change-data', asyncHandler((re
     activeMaps.delete(campaign);
     spellOverlayData.delete(campaign);
     publish(`change-${campaign}-combatSummary`, null, campaign);
+    // Mirror retire for lastAttack (owner ruling 2026-12-15, PP36 follow-on —
+    // admin-clear mirror asymmetry): the client's synchronous in-memory mirror
+    // (findLastAttack reads campaign lastAttack via getRuntimeValue) would
+    // otherwise keep a STALE attack record after this wipe, so every
+    // mirror-reading refusal gate (no_recent_attack / no_recent_roll family —
+    // reactionDamage/interception/reactionDebuff/reactionBonus, riposte/parry,
+    // portent, Tactical Mind, …) would pass over evidence the server no longer
+    // holds. The null echo REMOVEs the key from the campaign store on every
+    // mounted tab (App.jsx applyStoreUpdate) — same retire set and publish
+    // idiom as combatSummary above: one more key, no new machinery.
+    publish(`change-${campaign}-lastAttack`, null, campaign);
     // Mounted map tabs must retire overlay geometry the server just wiped
     publish(`spell-overlay-${campaign}`, { action: 'clear' }, campaign);
 
@@ -424,6 +435,10 @@ async function fullResetClearFiles(campaign, dir, safetyPath) {
     activeMaps.delete(campaign);
     spellOverlayData.delete(campaign);
     publish(`change-${campaign}-combatSummary`, null, campaign);
+    // Same lastAttack mirror retire as the clear lane (owner ruling 2026-12-15
+    // — see the clear lane's comment): the wipe leaves the client mirror's
+    // stale attack record unless the key is retired with it.
+    publish(`change-${campaign}-lastAttack`, null, campaign);
     // Mounted map tabs must retire overlay geometry the server just wiped
     publish(`spell-overlay-${campaign}`, { action: 'clear' }, campaign);
 

@@ -199,9 +199,18 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
       result
     )
 
+    if (popup && setPopupHtml) {
+      setPopupHtml(popup.payload)
+    }
+
     // CLA-311: Share Spells — self-range spell confirmed on targets; mirror the
     // spell's targetEffects onto the active Primal Companion (within 30 ft).
-    triggerPrimalCompanionSpellShare(
+    // PP18 owner ruling: the success popup return renders through this lane's
+    // setPopupHtml idiom — AFTER the spell's own popup (single popup slot,
+    // last write wins, so the share success stays visible). Refusal faces
+    // return null and stay silent (C-face STOP: passive-rider lane, sibling
+    // fleet norm — no refusal row here).
+    const sharePopup = await triggerPrimalCompanionSpellShare(
       pending.spell,
       { slotLevel: pending.spellLevel || 0 },
       playerStats,
@@ -209,8 +218,8 @@ export function useCustomHandlers({ playerStats, campaignName, cfClearPending, g
       null
     ).catch((e) => { console.error('[useCustomHandlers] Share Spells trigger failed:', e) })
 
-    if (popup && setPopupHtml) {
-      setPopupHtml(popup.payload)
+    if (sharePopup && setPopupHtml) {
+      setPopupHtml(sharePopup.payload)
     }
   }, [playerStats, campaignName, cfClearPending, getPending, setPopupHtml])
 

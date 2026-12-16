@@ -424,8 +424,14 @@ export function erasesStoredPlayers(storedData, incomingData) {
 // honest app save. `players` rides the indoor set with its OWN array-shape
 // test (see the special arm in wholeMapErasureError) so one refusal names it
 // alongside every other omitted field instead of short-circuiting the list.
+// miPerHex joined the outdoor set with the PP4 follow-on (2026-12-15): the
+// create builder stamps it on every ordinary outdoor create and EVERY legitimate
+// save envelope carries it (hex buildHexEnvelope, whole-doc echoes of the stored
+// doc, the seeded lane's body) — so an omission is always a flatten, and the
+// guard must name it instead of letting the REPLACE silently drop the legend's
+// scale stamp (the seeded lane's hand-built body was the one face that did).
 const ERASURE_GUARD_FIELDS = {
-  outdoor: ['type', 'gridSize', 'hexCols', 'terrain', 'pois'],
+  outdoor: ['type', 'gridSize', 'hexCols', 'miPerHex', 'terrain', 'pois'],
   indoor: ['type', 'gridSize', 'players', 'walls', 'placedItems'],
 };
 
@@ -436,6 +442,7 @@ const ERASURE_HARM = {
   type: 'the map would be reclassified and reopen in the wrong editor',
   gridSize: 'its grid dimensions would be lost',
   hexCols: 'the board column count would be lost and the rectangle could not render at its true width',
+  miPerHex: 'the board scale would be lost and the legend could not state how many miles one hex spans',
   walls: 'every wall would be erased from the map',
   placedItems: 'every placed item would be erased from the map',
   terrain: 'the entire terrain layout would be erased from the map',

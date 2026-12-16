@@ -247,7 +247,7 @@ describe('Dark One\'s Blessing — rider ACTIVE: KILLER face (grant + log census
       warlock: () => makeFiendWarlock('Fi5eWarlock', 3, 5, {
         patron: 'Fiend',
         specialActions: [],
-        bonusActions: [{ name: BLESSING, automation: { type: 'temp_hp_buff', buffExpression: 'cha_modifier + warlock level', trigger: 'reduce_creature_to_0_hp', casting_time: '1 bonus action' } }],
+        bonusActions: [{ name: BLESSING, automation: { type: 'temp_hp_buff', buffExpression: 'CHA modifier + warlock level', trigger: 'reduce_creature_to_0_hp', casting_time: '1 bonus action' } }],
       }),
       overrides: {}, allyList: [],
       expectedWrite: ['Fi5eWarlock', 8, CAMPAIGN], logAmount: 8,

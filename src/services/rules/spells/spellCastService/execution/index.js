@@ -761,13 +761,19 @@ async function runPostCastTriggers({ spell, metaCtx, playerStats, campaignName, 
     triggerInspiringSmite(spell, metaCtx, playerStats, campaignName, mapName).catch(e => {
         console.error('[spellCast] Inspiring Smite trigger failed:', e);
     });
-    triggerPrimalCompanionSpellShare(spell, metaCtx, playerStats, campaignName, mapName).catch(e => {
+    // PP18 owner ruling: the Share Spells success popup return renders through
+    // the hub's awaited-trigger idiom (the wmsResult twin below) — assigned
+    // before the surge, which keeps precedence by last-assignment-wins.
+    // Refusal faces return null and stay silent (C-face STOP: passive-rider
+    // lane, sibling fleet norm — no refusal row here).
+    const shareResult = await triggerPrimalCompanionSpellShare(spell, metaCtx, playerStats, campaignName, mapName).catch(e => {
         console.error('[spellCast] Primal companion spell share failed:', e);
     });
     triggerSpellThief(spell, metaCtx, playerStats, campaignName, mapName).catch(e => {
         console.error('[spellCast] Spell Thief failed:', e);
     });
     let triggerResult = null;
+    if (shareResult) triggerResult = shareResult;
     const wmsResult = await triggerWildMagicSurge(spell, metaCtx, playerStats, campaignName, mapName).catch(e => {
         console.error('[spellCast] Wild Magic Surge trigger failed:', e);
     });

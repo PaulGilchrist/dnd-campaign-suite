@@ -180,14 +180,6 @@ export function buildMonkAttacks(opts) {
 }
 
 /**
- * Build spell attack entries from prepared/always spells.
- * @param {Array} playerSpells - player's spell list with .name and .prepared
- * @param {Array} allSpells - full spell catalog
- * @param {Object} spellAbilities - { modifier }
- * @returns {Object[]}
- */
-
-/**
  * Build an Action attack for a ranged weapon with Archery / Thrown Weapon Fighting bonuses.
  * @param {Object} weapon
  * @param {string} weaponName

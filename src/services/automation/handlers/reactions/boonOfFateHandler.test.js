@@ -5,15 +5,27 @@
 // (used flag, missing lastAttack, missing attacker, out of range, roll failed)
 // with no-side-effect guards, the boonFateChoice modal payload composition, and
 // roll-type/event-label classification. applyBoonFateChoice pins the
-// boonOfFateUsed latch and DELEGATION to reactionBonus.applyD20Modifier only —
-// modifier/log/description internals are canonical in reactionBonusHandler.test.js;
-// rest resets of the latch flag live in restRules-*.test.js.
+// boonOfFateUsed latch PAIRED WITH THE COMMIT (via applyD20Modifier's onSpent —
+// the fixpass#24 committed contract) and DELEGATION to
+// reactionBonus.applyD20Modifier — modifier/log/description internals are
+// canonical in reactionBonusHandler.test.js; rest resets of the latch flag live
+// in restRules-*.test.js.
+// @maintained-by-ai 2026-12-15 — fixpass⚠#40 (fixpass#24 spend-without-effect
+// sibling): the old pin ("latches boonOfFateUsed BEFORE delegating") flipped —
+// the pre-written latch burned the feature on applyD20Modifier's uncommitted
+// refusal face. applyD20Modifier is now a spy over the REAL function (dep mocks
+// mirror reactionBonusHandler.test.js's census): the delegation tests keep the
+// stub, and the pairing lane runs the REAL modifier — committed face (attack +
+// combat context): latch written exactly once on commit; refusal face (null
+// combat context): latch NOT written, zero writes, zero log rows, honest popup.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { handle, applyBoonFateChoice } from './boonOfFateHandler.js';
 import * as runtimeState from '../../../../hooks/runtime/useRuntimeState.js';
 import * as diceRoller from '../../../dice/diceRoller.js';
 import * as rangeCheck from '../../../rules/combat/rangeCheck.js';
 import * as reactionBonus from './reactionBonusHandler.js';
+import { addEntry } from '../../../ui/logService.js';
+import { getCombatContext } from '../../../rules/combat/damageUtils.js';
 
 vi.mock('../../../../hooks/runtime/useRuntimeState.js');
 vi.mock('../../../ui/logService.js', () => ({
@@ -21,9 +33,33 @@ vi.mock('../../../ui/logService.js', () => ({
 }));
 vi.mock('../../../dice/diceRoller.js');
 vi.mock('../../../rules/combat/rangeCheck.js');
-vi.mock('./reactionBonusHandler.js', () => ({
-    applyD20Modifier: vi.fn(),
+// Dep mocks for the REAL reactionBonusHandler module (census mirrors
+// reactionBonusHandler.test.js) so the pairing lane can run the real
+// applyD20Modifier. index.js / zoneDurationClock / infoPopup / refusalLog /
+// attackWeaponUtils stay REAL, per the sibling lane's idiom.
+vi.mock('../../../rules/effects/expirations.js', () => ({ addExpiration: vi.fn() }));
+vi.mock('../../../../../hooks/combat/useMetamagic.js', () => ({
+    spendSorceryPoints: vi.fn(),
+    getCurrentSorceryPoints: vi.fn(),
 }));
+vi.mock('../../../rules/combat/damageUtils.js', () => ({
+    getCombatContext: vi.fn(),
+    getTargetFromAttacker: vi.fn(),
+}));
+vi.mock('../../../../services/character/classFeatures.js', () => ({ getClassFeatures: vi.fn() }));
+vi.mock('../../common/damageRollback.js', () => ({ findAttackRollAgainstTarget: vi.fn() }));
+vi.mock('../../common/buffToggle.js', () => ({ toggleBuff: vi.fn() }));
+vi.mock('../../../rules/combat/applyDamage.js', () => ({ applyDamageToTarget: vi.fn() }));
+vi.mock('../../../rules/combat/applyHealing.js', () => ({ applyHealingToTarget: vi.fn() }));
+// Spy over the REAL applyD20Modifier: the delegation tests stub it per-test;
+// the pairing lane installs the captured real function. The old wholesale mock
+// hid the real refusal face from this file (fixpass⚠#40).
+const rbMock = vi.hoisted(() => ({ realApplyD20Modifier: null }));
+vi.mock('./reactionBonusHandler.js', async (importOriginal) => {
+    const actual = await importOriginal();
+    rbMock.realApplyD20Modifier = actual.applyD20Modifier;
+    return { ...actual, applyD20Modifier: vi.fn() };
+});
 
 const PLAYER_NAME = 'TestFighter';
 const CAMPAIGN = 'TestCampaign';
@@ -244,16 +280,13 @@ describe('boonOfFateHandler.handle', () => {
 
 describe('boonOfFateHandler.applyBoonFateChoice', () => {
     const DELEGATED = { type: 'popup', payload: { type: 'automation_info', name: 'Improve Fate' } };
-    let callOrder;
 
     beforeEach(() => {
         vi.clearAllMocks();
-        callOrder = [];
-        runtimeState.setRuntimeValue.mockImplementation(async () => { callOrder.push('latch'); });
-        reactionBonus.applyD20Modifier.mockImplementation(() => { callOrder.push('delegate'); return DELEGATED; });
+        reactionBonus.applyD20Modifier.mockImplementation(() => DELEGATED);
     });
 
-    it('latches boonOfFateUsed before delegating, delegates with exact args, and passes the result through', async () => {
+    it('delegates with exact args and passes the result through', async () => {
         const result = await applyBoonFateChoice({
             action: ACTION,
             playerStats: PLAYER_STATS,
@@ -263,9 +296,6 @@ describe('boonOfFateHandler.applyBoonFateChoice', () => {
             mode: 'bonus',
         });
 
-        expect(callOrder).toEqual(['latch', 'delegate']);
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledTimes(1);
-        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith(PLAYER_NAME, 'boonOfFateUsed', true, CAMPAIGN);
         expect(reactionBonus.applyD20Modifier).toHaveBeenCalledWith({
             action: ACTION,
             playerName: PLAYER_NAME,
@@ -296,5 +326,87 @@ describe('boonOfFateHandler.applyBoonFateChoice', () => {
             mode: 'penalty',
             options: expect.objectContaining({ featureName: 'Improve Fate' }),
         }));
+    });
+});
+
+// fixpass⚠#40: the latch pairing against the REAL applyD20Modifier — the old
+// wholesale mock hid the real refusal face. These run the real fixpass#24
+// committed contract: onSpent fires ONLY when a commit branch committed.
+describe('boonOfFateHandler.applyBoonFateChoice — latch paired with commit (REAL applyD20Modifier)', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        reactionBonus.applyD20Modifier.mockImplementation(rbMock.realApplyD20Modifier);
+    });
+
+    it('committed face (attack + combat context): latch written exactly once on commit, commit + used row + committed popup pass through', async () => {
+        getCombatContext.mockReturnValue({ lastAttack: LAST_ATTACK });
+
+        const result = await applyBoonFateChoice({
+            action: ACTION,
+            playerStats: PLAYER_STATS,
+            campaignName: CAMPAIGN,
+            roll2d4: { total: 6 },
+            lastAttack: LAST_ATTACK,
+            mode: 'bonus',
+        });
+
+        // The boonOfFateUsed latch: exactly one write, exact args — fired via
+        // onSpent AFTER the commit, never before.
+        const latchWrites = runtimeState.setRuntimeValue.mock.calls.filter(call => call[1] === 'boonOfFateUsed');
+        expect(latchWrites).toEqual([[PLAYER_NAME, 'boonOfFateUsed', true, CAMPAIGN]]);
+        // The commit itself (canonical in reactionBonusHandler.test.js): the
+        // shifted lastAttack write rides the same commit.
+        expect(runtimeState.setRuntimeValue).toHaveBeenCalledWith('campaign', 'lastAttack',
+            expect.objectContaining({ total: 19, hit: true, bendFateApplied: true, bendFateModifier: 6, bendFateD4: 6, bendFateMode: 'bonus' }),
+            CAMPAIGN);
+        // The 'used' log row rides the commit (unfrozen clock ⇒ count +
+        // objectContaining, no timestamp — this file's idiom).
+        expect(addEntry).toHaveBeenCalledTimes(1);
+        expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, expect.objectContaining({
+            type: 'ability_use',
+            characterName: PLAYER_NAME,
+            abilityName: 'Improve Fate',
+            description: "TestFighter used Improve Fate on Goblin. Dice: 6. Applied as bonus. Goblin's roll: d20(8) + 5 = 13 → 19. Outcome: The attack now hits!.",
+        }));
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Improve Fate',
+                description: 'Target: Goblin<br/>Rolled <b>6</b><br/>Applied as <b>bonus</b>: <b>+6</b><br/><br/>Attack: d20(8) + 5+6 = <strong>19</strong> vs AC 15 → HIT → The attack now hits!',
+                automation: ACTION.automation,
+            },
+        });
+    });
+
+    it('refusal face (null combat context — REAL uncommitted branch): latch NOT written, zero writes, zero log rows, honest popup', async () => {
+        // The REAL fixpass#24 refusal face: an attack roll with null combat
+        // context commits nothing, so applyD20Modifier pops up without calling
+        // onSpent. The pre-fix source pre-wrote the latch before delegating,
+        // burning the feature on this no-effect refusal (spend-without-effect).
+        getCombatContext.mockReturnValue(null);
+
+        const result = await applyBoonFateChoice({
+            action: ACTION,
+            playerStats: PLAYER_STATS,
+            campaignName: CAMPAIGN,
+            roll2d4: { total: 6 },
+            lastAttack: LAST_ATTACK,
+            mode: 'bonus',
+        });
+
+        // Zero spend: the boonOfFateUsed latch survives the no-effect refusal.
+        expect(runtimeState.setRuntimeValue.mock.calls).toEqual([]);
+        // Zero log rows (the lane's pre-commit refusal idiom is popup-only).
+        expect(addEntry).not.toHaveBeenCalled();
+        expect(result).toEqual({
+            type: 'popup',
+            payload: {
+                type: 'automation_info',
+                name: 'Improve Fate',
+                description: 'Improve Fate: This roll can no longer be modified.',
+                automation: ACTION.automation,
+            },
+        });
     });
 });

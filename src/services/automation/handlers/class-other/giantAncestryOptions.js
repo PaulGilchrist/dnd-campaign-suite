@@ -37,8 +37,8 @@ export const GIANT_OPTIONS = [
     {
         name: "Stone's Endurance",
         type: 'damage_reduction',
-        reductionExpression: '1d10 + CON modifier',
-        description: 'When you take damage, you can reduce it by 1d10 + CON modifier.',
+        reductionExpression: '1d12 + CON modifier',
+        description: 'When you take damage, you can reduce it by 1d12 + CON modifier.',
         icon: 'fa-shield',
     },
     {

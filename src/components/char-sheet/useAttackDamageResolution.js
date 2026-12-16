@@ -225,8 +225,30 @@ async function handlePrecisionAttackMiss({ popupHtml, maneuver, result, campaign
     // so the miss conversion leaves a full ledger trail.
     await flushRiderManeuverLogEntries(result, campaignName);
     const dieValue = precisionMissDieValue(result, maneuver.dieExpression || 'superiority_die', playerStats);
-    const origD20 = popupHtml.rolls?.[0] ?? 0;
-    const origBonus = popupHtml.bonus || 0;
+    const origD20 = popupHtml.rolls?.[0];
+    const origBonus = popupHtml.bonus;
+    // #33b (dice-not-AC family — the PP39 `targetAc || 10` fabrication's dice twin):
+    // `rolls?.[0] ?? 0` / `bonus || 0` FABRICATED a d20 of 0 / bonus of 0 on a
+    // dice-less popup, then compared the fabricated total against the AC — a
+    // KNOWN-AC popup claimed a fake verdict (and a possible pipeline RESUME into
+    // damage), and the ledger printed the invented "(0 + 0 + N)" arithmetic.
+    // Unreachable from the real popup producers (buildPopupData always stamps
+    // numeric rolls/bonus), so the no-fallback ending is the loud refusal: the
+    // die is already spent (the MN-014 flush above owns the spend trail), the
+    // standing miss is preserved, and nothing fabricated reaches the popup, the
+    // stash, the ledger, or the pipeline (the fix#167 in-file Number.isFinite idiom).
+    if (!(Number.isFinite(origD20) && Number.isFinite(origBonus))) {
+        console.error(`[precisionAttackMiss] miss popup carries no numeric d20/bonus (rolls: ${JSON.stringify(popupHtml.rolls)}, bonus: ${JSON.stringify(popupHtml.bonus)}) — conversion refused, standing outcome preserved`);
+        setModalState({ attackRiderManeuverPrompt: null });
+        return {
+            formula: currentFormula,
+            total: currentTotal,
+            rolls: currentRolls,
+            isMissResult: true,
+            hit: popupHtml.hit,
+            description: 'Precision Attack: the attack roll carries no d20/bonus — no conversion was computed; the standing outcome is preserved.',
+        };
+    }
     const origTotal = origD20 + origBonus;
     const newTotal = origTotal + dieValue;
     // fixpass#25 Cat-1 twin (null-AC coerces-to-miss): tri-state discipline, the

@@ -66,7 +66,7 @@ export const cond = (o = {}) => ({
 
 export const enc = (o = {}) => ({
   id: 'e', type: 'encounter', action: 'started', encounterName: 'Orc Ambush',
-  monsters: [], xpPerChar: 0, lootItems: [], timestamp: Date.now(), ...o,
+  monsters: [], xpPerChar: 0, timestamp: Date.now(), ...o,
 });
 
 export const hp = (o = {}) => ({

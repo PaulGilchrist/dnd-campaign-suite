@@ -13,10 +13,10 @@
 //   "…resistance against poison damage."); the 5e 'Damage Resistance' base-trait branch in the
 //   source is an empty no-op — pinned to extract nothing via the verbatim disk-anchor row below
 //   (a standalone no-subrace row is masked by it: the anchor carries the same base prose).
-//   Array-`description` tolerance in extract5eRaceResistances is NOT re-proven here: disk never
-//   stores arrays (no-legacy policy) and the wrapper pin in resistancesValidation.test.js
-//   (array-form Tiefling fixture → preSelected ['Fire']) already exercises the branch — the
-//   tolerance itself is a #1916 legacy-shape candidate for the source owner.
+//   extract5eRaceResistances carries NO array-`description` tolerance: #177(a) owner ruling
+//   (SESSION 10) migrated the disk's sole array row (Forest Gnome 'Natural Illusionist') to
+//   string, and the no-legacy law then deleted both Array.isArray joins — the canonical shape
+//   is string; the Forest Gnome deletion-chain pin below proves the wizard lane no longer throws.
 //   FLAG: disk stores Dragonborn/Tiefling subrace ancestry types ONLY in a structured
 //   damage_resistance field ('Fire'/'Poison') — the prose extractors never read it, so
 //   verbatim Dragonborn/Tiefling subrace data yields NO resistance today (pinned below).
@@ -278,6 +278,39 @@ describe('getResistanceLimits — 5e race extraction (canonical)', () => {
     const result = await getResistanceLimits(baseArgs({ race }));
 
     expectRaceResistances(result, expected);
+  });
+
+  // PP177 deletion chain (#177(a) owner ruling, SESSION 10): the wizard resistance lane
+  // (useWizardResistances.js:2 + quickBuildService.js:37 → getResistanceLimits →
+  // extract5eRaceResistances, no try/catch anywhere) threw `desc.matchAll is not a function`
+  // at the subrace matchAll while Forest Gnome 'Natural Illusionist' was an array on disk —
+  // a 5e Gnome→Forest Gnome character broke the whole lane. The row migrated to string and
+  // the Array.isArray joins were deleted (no-legacy); this pin flows the disk-verbatim
+  // post-migration Gnome data through BOTH former join sites (base traits + subrace
+  // racial_traits) and proves the chain no longer throws.
+  it('PP177 deletion chain: Forest Gnome disk-verbatim data extracts nothing and never throws', async () => {
+    mockRace({
+      name: 'Gnome',
+      traits: [
+        { index: 'darkvision', name: 'Darkvision', description: 'You have superior vision in dark and dim conditions. You can see in dim light within 60 feet of you as if it were bright light, and in darkness as if it were dim light. You cannot discern color in darkness, only shades of gray.' },
+        { index: 'gnome-cunning', name: 'Gnome Cunning', description: 'You have advantage on all Intelligence, Wisdom, and Charisma saving throws against magic.' },
+      ],
+      subraces: [{
+        index: 'forest-gnome',
+        name: 'Forest Gnome',
+        description: 'As a forest gnome, you have a natural knack for illusion and inherent quickness and stealth.',
+        racial_traits: [
+          { index: 'natural-illusionist', name: 'Natural Illusionist', description: 'You know the minor illusion cantrip. Intelligence is your spellcasting ability for it.' },
+          { index: 'speak-with-small-beasts', name: 'Speak with Small Beasts', description: 'Through sounds and gestures, you can communicate simple ideas with Small or smaller beasts. Forest gnomes love animals and often keep squirrels, badgers, rabbits, moles, woodpeckers, and other creatures as beloved pets.' },
+        ],
+      }],
+    });
+
+    const result = await getResistanceLimits(baseArgs({ race: { name: 'Gnome', subrace: { name: 'Forest Gnome' } } }));
+
+    // Forest Gnome grants no resistances; the pin IS the no-throw proof (a throw rejects
+    // the promise and fails this row).
+    expectRaceResistances(result, []);
   });
 });
 

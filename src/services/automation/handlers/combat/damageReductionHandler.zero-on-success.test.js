@@ -96,15 +96,30 @@ function armSave(overrides) {
   damageRollback.findLastAttack.mockResolvedValue({ attackEvent: validSaveEvent(overrides) });
 }
 
-// Refusal popups carry no automationType — only handleZeroOnSuccess's inner gate omits it,
-// so this distinguishes inner-gate refusals from the outer equipmentRefusal shape.
+// Refusal popups carry no automationType — handleZeroOnSuccess's inner gate and
+// interveneShieldTriggerRefusal omit it, so this distinguishes them from the outer
+// equipmentRefusal shape. The row census lives in expectRefusalRow: since tail-D
+// every gate on this lane logs exactly one W13=A row before its popup.
 function expectRefusal(result, description) {
   expect(result.type).toBe('popup');
   expect(result.payload.type).toBe('automation_info');
   expect(result.payload.name).toBe('Defensive Reaction');
   expect(result.payload.description).toBe(description);
-  expect(logService.addEntry).not.toHaveBeenCalled();
   expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+}
+
+// Exact one-row census for the fleet refusal row (W13=A tail-D): one
+// '<feature-slug>_refused' row with the gated reason token + the framed why.
+// Unfrozen clock ⇒ count + objectContaining (the main lane's PP35 idiom).
+function expectRefusalRow(reason, why) {
+  expect(logService.addEntry).toHaveBeenCalledTimes(1);
+  expect(logService.addEntry).toHaveBeenCalledWith(campaignName, expect.objectContaining({
+    type: 'automation',
+    automationType: 'defensive_reaction_refused',
+    reason,
+    characterName: 'TestHero',
+    description: `Defensive Reaction refused: ${why} Nothing spent.`,
+  }));
 }
 
 function loggedEntries(type) {
@@ -131,7 +146,7 @@ describe('damageReductionHandler — zero_on_success (Intervene Shield)', () => 
   });
 
   describe('internal shield gate', () => {
-    it('refuses without a shield, before findLastAttack or any log', async () => {
+    it('refuses without a shield, before findLastAttack or any heal', async () => {
       // No requiresShield flag: the outer equipmentRefusal is inert, so this refusal can
       // only have come from handleZeroOnSuccess's own hasShield check.
       const ps = shieldHolder({ inventory: { equipped: [] }, equipment: [] });
@@ -140,20 +155,26 @@ describe('damageReductionHandler — zero_on_success (Intervene Shield)', () => 
 
       expectRefusal(result, 'Defensive Reaction: You must be holding a Shield to use this Reaction.');
       expect(damageRollback.findLastAttack).not.toHaveBeenCalled();
+      // W13=A tail-D: the inner gate now carries the fleet row (token REUSED
+      // byte-exact from the outer equipmentRefusal shield leg).
+      expectRefusalRow('no_shield_equipped', 'you must be holding a Shield to use this Reaction.');
     });
   });
 
   describe('interveneShieldTriggerRefusal gate table', () => {
+    // Columns: label / record override / popup copy / W13=A reason token / row why
+    // (the popup copy minus the feature prefix, first letter lowercased — the
+    // handler derives it from the copy inside refuse()).
     const rows = [
-      ['no lastAttack event', null, 'No recent attack or saving throw found.'],
-      ['not a saving throw', { rollType: 'attack' }, 'The last roll was not a saving throw.'],
-      ['holder not the target', { targetName: 'Ally' }, 'You were not the target of the last saving throw.'],
-      ['not a DEX save', { saveType: 'CON' }, 'The last saving throw was not a Dexterity save.'],
-      ['save did not succeed', { saveResult: 'failure' }, 'The last saving throw did not succeed.'],
-      ['no damage dealt', { rawDamage: 0 }, 'No damage was dealt by the last attack.'],
+      ['no lastAttack event', null, 'No recent attack or saving throw found.', 'no_recent_roll', 'no recent attack or saving throw found.'],
+      ['not a saving throw', { rollType: 'attack' }, 'The last roll was not a saving throw.', 'not_a_saving_throw', 'the last roll was not a saving throw.'],
+      ['holder not the target', { targetName: 'Ally' }, 'You were not the target of the last saving throw.', 'not_target_of_last_attack', 'you were not the target of the last saving throw.'],
+      ['not a DEX save', { saveType: 'CON' }, 'The last saving throw was not a Dexterity save.', 'not_a_dexterity_save', 'the last saving throw was not a Dexterity save.'],
+      ['save did not succeed', { saveResult: 'failure' }, 'The last saving throw did not succeed.', 'save_failed', 'the last saving throw did not succeed.'],
+      ['no damage dealt', { rawDamage: 0 }, 'No damage was dealt by the last attack.', 'no_damage_dealt', 'no damage was dealt by the last attack.'],
     ];
 
-    it.each(rows)('refuses when %s', async (_name, override, message) => {
+    it.each(rows)('refuses when %s', async (_name, override, message, reason, why) => {
       damageRollback.findLastAttack.mockResolvedValue(
         override === null ? { attackEvent: null } : { attackEvent: validSaveEvent(override) },
       );
@@ -161,6 +182,7 @@ describe('damageReductionHandler — zero_on_success (Intervene Shield)', () => 
       const result = await handle(makeAction(), shieldHolder(), campaignName, null);
 
       expectRefusal(result, `Defensive Reaction: ${message}`);
+      expectRefusalRow(reason, why);
     });
 
     it('first failing gate wins when several conditions fail', async () => {
@@ -169,6 +191,9 @@ describe('damageReductionHandler — zero_on_success (Intervene Shield)', () => 
       const result = await handle(makeAction(), shieldHolder(), campaignName, null);
 
       expect(result.payload.description).toBe('Defensive Reaction: The last roll was not a saving throw.');
+      // W13=A tail-D: the row censuses the FIRST failing gate's token (rollType),
+      // not the later target/saveType ones.
+      expectRefusalRow('not_a_saving_throw', 'the last roll was not a saving throw.');
     });
   });
 

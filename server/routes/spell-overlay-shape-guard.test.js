@@ -73,6 +73,27 @@ describe('spell-overlay - transport-shape guard', () => {
         expect(spellOverlayData.has('test-campaign')).toBe(false);
     });
 
+    // Prototype-lookup hardening (owner ticket #265): a crafted row naming an
+    // Object.prototype member used to pass the bare SHAPE_SIZE_KEYS bracket
+    // lookup (prototype members are truthy) and then THROW at sizeKeys.find —
+    // asyncHandler answered a 500 instead of this named-400 family. The
+    // Object.hasOwn-gated lookup rejects these rows with the same
+    // unknown-shape copy, mutating nothing.
+    it.each([
+        ['constructor', 'constructor'],
+        ['__proto__', '__proto__'],
+        ['toString', 'toString'],
+    ])('400s an add with shape %s — named unknown-shape copy, never a thrown 500', async (_label, shape) => {
+        const res = await post({ action: 'add', overlays: [validSphere({ shape })] });
+
+        expect(res.status).toBe(400);
+        expect(res.body.error).toMatch(/Spell overlay rejected/);
+        expect(res.body.error).toContain(`"${shape}" is not a known overlay shape`);
+        expect(spellOverlayData.has('test-campaign')).toBe(false);
+        expect(markDirtySpy).not.toHaveBeenCalled();
+        expect(publishSpy).not.toHaveBeenCalled();
+    });
+
     it('400s a legacy name/level row with no transport keys at all', async () => {
         const res = await post({ action: 'add', overlays: [{ id: 'legacy-1', name: 'Fireball', level: 3 }] });
 

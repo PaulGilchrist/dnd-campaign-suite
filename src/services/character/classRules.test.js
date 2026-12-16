@@ -260,11 +260,25 @@ describe('classRules (5e)', () => {
   });
 
   describe('getPaladinFeatures', () => {
-    // FLAG: disk Paladin class_specific has only aura_range — maxChannelDivinity
-    // never populates from the main class table (channel oath lives in subclasses).
+    // Disk Paladin class_specific authors channel_divinity_charges per level
+    // (bug-fix 2026-12-15, owner ruling "fix data"): L1-2 = 0 (Sacred Oath
+    // grants CD at L3), L3-20 = 1 — the L3 feature text ("You must then finish
+    // a short or long rest to use your Channel Divinity again") carries NO
+    // upgrade text at any level, so the 5e count is flat 1. The Cleric idiom's
+    // 1/2/3 ladder is Cleric-text-driven ("twice between rests" @L6,
+    // "three times" @L18) and does not transfer to the Paladin row.
+    it.each([
+      [1, 0],
+      [2, 0],
+      [3, 1],
+      [20, 1],
+    ])('maxChannelDivinity reads the authored disk ladder at level %i', (level, expected) => {
+      const playerStats = { class: { name: 'Paladin', class_levels: diskLevels('Paladin') }, level };
+      expect(classRules.getPaladinFeatures(playerStats).maxChannelDivinity).toBe(expected);
+    });
     it('reads disk rows: L5 aura_range 0 → null with extraAttacks 1; L6 aura 10 verbatim', () => {
       const stats = (level) => ({ class: { name: 'Paladin', class_levels: diskLevels('Paladin') }, level });
-      expect(classRules.getPaladinFeatures(stats(5))).toEqual({ maxChannelDivinity: 0, auraRange: null, extraAttacks: 1 });
+      expect(classRules.getPaladinFeatures(stats(5))).toEqual({ maxChannelDivinity: 1, auraRange: null, extraAttacks: 1 });
       expect(classRules.getPaladinFeatures(stats(6)).auraRange).toBe(10);
     });
 

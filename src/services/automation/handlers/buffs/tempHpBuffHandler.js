@@ -68,7 +68,10 @@ export async function handle(action, playerStats, campaignName, _mapName) {
     }
 
     const amount = evaluateAutoExpression(buffExpression, playerStats);
-    if (typeof amount !== 'number' || amount <= 0) {
+    // !Number.isFinite subsumes the former typeof arm — refuses NaN AND
+    // Infinity (the evaluator's 1/0 face) — at the same decision count:
+    // handle sits at the complexity ratchet (cf. grantTempHpOnRage below).
+    if (!Number.isFinite(amount) || amount <= 0) {
         return {
             type: 'popup',
             payload: {
@@ -154,7 +157,7 @@ async function handleMultiTargetAllyTempHp(action, playerStats, campaignName) {
     }
 
     const amount = resolveInspiringLeaderTempHp(action, playerStats);
-    if (typeof amount !== 'number' || amount <= 0) {
+    if (!Number.isFinite(amount) || amount <= 0) {
         return {
             type: 'popup',
             payload: {
@@ -396,7 +399,7 @@ export async function handleVitalityOfTheTree(action, playerStats, campaignName,
     const maxTargets = 1;
 
     const tempHpAmount = rollDiceExpression(auto.ongoingHealingExpression, playerStats);
-    if (typeof tempHpAmount !== 'number' || tempHpAmount <= 0) {
+    if (!Number.isFinite(tempHpAmount) || tempHpAmount <= 0) {
         return {
             type: 'popup',
             payload: {
@@ -572,7 +575,7 @@ async function handleBolsteringTreats(action, playerStats, campaignName, _mapNam
         ? (playerStats.proficiency || 0)
         : evaluateAutoExpression(auto.tempHpExpression, playerStats);
 
-    if (typeof tempHpAmount !== 'number' || tempHpAmount <= 0) {
+    if (!Number.isFinite(tempHpAmount) || tempHpAmount <= 0) {
         return {
             type: 'popup',
             payload: {

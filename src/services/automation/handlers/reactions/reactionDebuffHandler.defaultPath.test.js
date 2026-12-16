@@ -1,7 +1,7 @@
 // @maintained-by-ai 2026-11-27 — DEFAULT-ROUTE detail lane over
 // reactionDebuffHandler.js (handle → DEFAULT_EFFECT_ROUTE → handleBardicRoll →
 // handleAttackRollDebuff; automation/index.js `reaction_debuff` → handle,
-// auto.effect '' → default route). This file owns, in two $-titled families:
+// auto.effect '' → default route). This file owns, in three $-titled families:
 //   APPLIED-CONTENT it.each (full-shape popup toEqual via the REAL infoPopup
 //   builder, seed-pinned 1d8 face 4 through the canonical rollDie lane):
 //   - 'still hits': the canonical 'Attack still hits.' prose + exact HIT
@@ -24,6 +24,14 @@
 //     each) — the no-recent-roll gate short-circuits before
 //     gateBardicReaction, so the read census pins ZERO latch/marker reads
 //     (gate-ORDER pin).
+//   G2 PASS it.each (owner ruling 2026-12-15 session 10 / run2#3408
+//   coverage gap): the immunity-0 damage face — the shared isDamageLane gate
+//   (:671, untouched) passes a damageTypes-stamped totalDamage-0 event →
+//   handleDamageDebuff's executor guard (conjunct dropped by the ruling)
+//   fires → exact 'Original damage: 0 / Reduced damage: 0' popup, zero heal,
+//   spend baked, ability_use row written; the negative-totalDamage
+//   Math.max(0) floor rides the same census as a PASS-FACE (formula-level
+//   reachability unverified per the ruling — no behavior-change claim).
 //
 // NOT this lane (nine-lane seam map in .attacksVsAlly.test.js header): damage
 // lane prose/full-shape content + targetAc-fallback + already-missed/now-
@@ -116,6 +124,7 @@ const campaignName = 'test-campaign';
 const mapName = 'TestMap';
 const playerName = 'Bard';
 const attackerName = 'Goblin';
+const defenderName = 'Orc';
 const FROZEN_NOW = 1735689600000;
 const BI_FACE = 4;
 const HEAL_BASE_HP = 157;
@@ -373,5 +382,101 @@ describe('reactionDebuffHandler — default path: attack-roll content + gate ref
     expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([]);
     expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
     expect(diceRoller.rollDie).not.toHaveBeenCalled();
+  });
+
+  // G2 fixture: the immunity-0 damage face — damageTypes stamped on the
+  // EVENT (the real findLastAttack spreads the stored record into
+  // attackEvent, damageRollback.js:26-30) with a zero (or negative)
+  // totalDamage, so the shared isDamageLane gate's first leg
+  // (attackEvent.damageTypes?.length, :671 untouched) routes the event to
+  // handleDamageDebuff while the executor guard no longer re-checks damage.
+  // Merged through the lane's attackLaneResult override helper.
+  function zeroDamageResult(totalDamage) {
+    return attackLaneResult(
+      { rawDamage: 0, targetName: defenderName, damageTypes: ['Fire'] },
+      { primaryDamage: 0, totalDamage }
+    );
+  }
+
+  // The honest copy falls out of the EXISTING description template: floored
+  // original 0 → reduced max(0, 0−4) = 0 → healAmount 0 → no heal prose, no
+  // HP suffix, defenderHp null. Nothing hardcoded.
+  const ZERO_DAMAGE_DESCRIPTION =
+    `<b>Cutting Words</b><br/>Attacker: ${attackerName}<br/>Defender: ${defenderName}<br/>` +
+    `Bardic Inspiration die: 1d8 = <b>${BI_FACE}</b><br/>` +
+    'Original damage: 0<br/>Reduced damage: <b>0</b><br/>';
+
+  // Round 1, event timestamp FROZEN_NOW ⇒ identity String(FROZEN_NOW);
+  // bardic channel max 4, stored undefined ⇒ current 4 ⇒ stamp 3.
+  const G2_STAMP = {
+    _Cutting_Words_usedRound: 1,
+    _Cutting_Words_appliedAttack: String(FROZEN_NOW),
+    bardicInspirationUses: 3,
+  };
+
+  const G2_PASS_CASES = [
+    {
+      title: 'immunity-0 face (G2 fix): gate passes → executor fires → exact 0/0 popup, zero heal, spend baked, ability_use row',
+      totalDamage: 0,
+    },
+    {
+      title: 'negative totalDamage renders the same honest floored 0/0 copy (Math.max(0) floor PASS-FACE; formula-level reachability unverified per ruling — no behavior-change claim)',
+      totalDamage: -3,
+    },
+  ];
+
+  it.each(G2_PASS_CASES)('$title', async (c) => {
+    damageRollback.findLastAttack.mockResolvedValue(zeroDamageResult(c.totalDamage));
+
+    const result = await handle(makeAction(), makePlayerStats(), campaignName, mapName);
+
+    // Full-shape popup via the REAL builder: envelope, automation echo, exact
+    // 0/0 description literal, defenderHp present-and-null (no heal fired).
+    expect(result).toEqual(popupFor(ZERO_DAMAGE_DESCRIPTION, null));
+
+    // Gate + executor each read the last attack once: the two-call census
+    // proves the executor FIRED (the pre-fix guard refused after the single
+    // gate read under false "No recent damage event found" copy).
+    expect(damageRollback.findLastAttack.mock.calls).toEqual([[campaignName], [campaignName]]);
+
+    // Ordered read census: front-door budget probe (2-arg) → latch (3-arg) →
+    // marker (3-arg) → stamp budget re-read (2-arg) — the family arity truth.
+    expect(useRuntimeState.getRuntimeValue.mock.calls).toEqual([
+      [playerName, 'bardicInspirationUses'],
+      [playerName, '_Cutting_Words_usedRound', campaignName],
+      [playerName, '_Cutting_Words_appliedAttack', campaignName],
+      [playerName, 'bardicInspirationUses'],
+    ]);
+
+    // §39 ordered bake→flush census: latch + marker + spend baked into the
+    // stamp BEFORE dispatch (skipSync=true), then flushed byte-identical +
+    // the frozen flushTs.
+    expect(useRuntimeState.setRuntimeObject.mock.calls).toEqual([
+      [playerName, G2_STAMP, campaignName, true],
+      [playerName, { ...G2_STAMP, _Cutting_Words_flushTs: FROZEN_NOW }, campaignName],
+    ]);
+
+    // preSpent route: the post-route spendUse never fires (no double-spend).
+    expect(useRuntimeState.setRuntimeValue.mock.calls).toEqual([]);
+
+    // Zero heal: healAmount 0 never reaches applyHealingToTarget.
+    expect(applyHealing.applyHealingToTarget).not.toHaveBeenCalled();
+
+    // Canonical dice lane: exactly one d8 roll (level-3 class lookup),
+    // never the second-d20 lane.
+    expect(diceRoller.rollDie.mock.calls).toEqual([[8]]);
+    expect(diceRoller.rollD20).not.toHaveBeenCalled();
+
+    // The generic ability_use tail carries the HONEST copy under the frozen
+    // clock — full-array census doubles as the times(1) detector; the
+    // contradiction with a "No recent damage event found" refusal is gone.
+    expect(logService.addEntry.mock.calls).toEqual([[campaignName, {
+      type: 'ability_use',
+      characterName: playerName,
+      abilityName: 'Cutting Words',
+      description: ZERO_DAMAGE_DESCRIPTION,
+      targetName: attackerName,
+      timestamp: FROZEN_NOW,
+    }]]);
   });
 });

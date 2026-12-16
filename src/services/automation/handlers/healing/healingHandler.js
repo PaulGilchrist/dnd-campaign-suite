@@ -74,7 +74,11 @@ async function markFortifiedIfHealed(playerStats, campaignName, actualHeal, bonu
     }
 }
 
-function hasHealersKit(playerStats) {
+// Exported for the 5e Healer-feat kit-stabilize lane (owner ruling "i new disk
+// row", SESSION 10 2026-12-15): the kit-possession gate is ONE law with one
+// definition — the kit-stabilize handler reuses this predicate rather than
+// duplicating the inventory scan (no-duplication law).
+export function hasHealersKit(playerStats) {
     const allItems = [...(playerStats.inventory?.equipped || []), ...(playerStats.inventory?.backpack || [])];
     return allItems.some(item => {
         const name = typeof item === 'string' ? item : (item.name || '');

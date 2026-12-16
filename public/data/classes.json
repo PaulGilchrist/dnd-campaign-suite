@@ -7291,6 +7291,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 0,
           "aura_range": 0
         }
       },
@@ -7348,6 +7349,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 0,
           "aura_range": 0
         },
         "feature_specific": {
@@ -7403,6 +7405,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 0
         }
       },
@@ -7420,6 +7423,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 0
         }
       },
@@ -7444,6 +7448,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 0
         }
       },
@@ -7476,6 +7481,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 10
         }
       },
@@ -7493,6 +7499,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 10
         }
       },
@@ -7510,6 +7517,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 10
         }
       },
@@ -7527,6 +7535,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 10
         }
       },
@@ -7558,6 +7567,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 10
         }
       },
@@ -7582,6 +7592,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 10
         }
       },
@@ -7599,6 +7610,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 10
         }
       },
@@ -7616,6 +7628,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 10
         }
       },
@@ -7640,6 +7653,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 10
         }
       },
@@ -7657,6 +7671,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 10
         }
       },
@@ -7674,6 +7689,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 10
         }
       },
@@ -7691,6 +7707,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 10
         }
       },
@@ -7721,6 +7738,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 30
         }
       },
@@ -7738,6 +7756,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 30
         }
       },
@@ -7755,6 +7774,7 @@
           "spell_type": "prepared"
         },
         "class_specific": {
+          "channel_divinity_charges": 1,
           "aura_range": 30
         }
       }
@@ -12415,7 +12435,7 @@
                 "description": "When you reduce a hostile creature to 0 hit points, you gain temporary hit points equal to your Charisma modifier + your warlock level (minimum of 1).",
                 "automation": {
                   "type": "temp_hp_buff",
-                  "buffExpression": "cha_modifier + warlock level",
+                  "buffExpression": "CHA modifier + warlock level",
                   "trigger": "reduce_creature_to_0_hp",
                   "casting_time": "1 bonus action"
                 }

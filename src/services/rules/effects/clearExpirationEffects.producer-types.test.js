@@ -1,6 +1,6 @@
-// @maintained-by-ai 2026-11-30
+// @maintained-by-ai 2026-12-15
 /**
- * Regression pin for bug-expiration-producer-types-without-handlers: four
+ * Regression pin for bug-expiration-producer-types-without-handlers: five
  * REAL producers used to arm effects[] types with no EXPIRATION_HANDLERS
  * entry, so their clocks drained with zero cleanup (and, post the loud-skip
  * leg, one `[clearExpirationEffects:no-handler]` console.error per drain):
@@ -18,6 +18,14 @@
  *      → producer now arms the canonical {type:'remove_target_effect',
  *      effectKey, source, target} leg (confusionHandler shape) so the
  *      taunting_step te strips at the anchor's turn start.
+ *   5. 'blinded' / 'restrained' — saveOnlyHandler.js fail legs (fixpass#23
+ *      follow-on, filed 2026-12-13): Color Spray (5e+2024 spells.json) arms
+ *      {type:'blinded'}, Entangle (5e+2024) and Arms of Hadar (2024) arm
+ *      {type:'restrained'}; the post-fixpass#23 "payloads ride the RESOLVED
+ *      effects" law forbids a producer-side shape conversion, so the registry
+ *      gained condition-name entries (the charmed/speed_zero idiom). Pre-fix
+ *      the turn-anchor seam loud-skipped the clock and the applied condition
+ *      persisted until some other seam cleared it.
  *
  * This file pins the DRAIN side: every armed tuple below is byte-identical to
  * what the producers now write (each producer's own suite pins its tuple), and
@@ -256,5 +264,118 @@ describe('clearExpirationEffects — confusion + taunting_step tuples drain clea
     expect(setRuntimeValue).toHaveBeenCalledWith('campaign', 'targetEffects', [
       { effect: 'taunting_step', target: 'SomeoneElse', source: 'HexWarlock' },
     ], CAMPAIGN);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 5. save_only fail tuples (saveOnlyHandler.js:150/:180 — the fixpass#23
+//    "payloads ride the RESOLVED effects" lane): Color Spray (5e+2024
+//    spells.json) arms {type:'blinded'}, Entangle (5e+2024) and Arms of Hadar
+//    (2024) arm {type:'restrained'}. The registry's condition-name entries
+//    (clearConditionEverywhere — the charmed/speed_zero idiom) must drain them
+//    at the turn-anchor seam with zero no-handler errors.
+// ---------------------------------------------------------------------------
+describe('clearExpirationEffects — save_only condition-name tuples (Color Spray / Entangle / Arms of Hadar)', () => {
+  it.each([
+    { spell: 'Color Spray', type: 'blinded', label: 'Blinded' },
+    { spell: 'Entangle / Arms of Hadar', type: 'restrained', label: 'Restrained' },
+  ])('$spell fail tuple strips $label at the turn-anchor seam with zero no-handler errors', ({ type, label }) => {
+    // The real saveOnlyHandler clock: effects = the resolved fail-lane bytes,
+    // rounds undefined (Infinity → null through the JSON store), anchored on
+    // the TARGET's next turn start.
+    const tuple = [{ type, condition: type }];
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (name === 'Goblin' && key === 'activeConditions') return [type, 'poisoned'];
+      return null;
+    });
+
+    const clock = {
+      target: 'Goblin',
+      effects: tuple,
+      appliedRound: 2,
+      expiryRounds: null,
+      expireOnCreatureName: 'Goblin',
+    };
+    clearExpirationEffects(tuple, 'Goblin', 'TestCaster', CAMPAIGN, clock);
+
+    expect(errorSpy).not.toHaveBeenCalled();
+    // ONE merged strip (§5 MA-0809 same-endpoint reorder law): the granted
+    // condition is gone in the single write, poisoned survives, and no
+    // per-key activeConditions write may accompany it.
+    expect(setRuntimeObject).toHaveBeenCalledTimes(1);
+    expect(setRuntimeObject).toHaveBeenCalledWith('Goblin', { activeConditions: ['poisoned'] }, CAMPAIGN);
+    expect(setRuntimeValue.mock.calls.filter((c) => c[1] === 'activeConditions')).toHaveLength(0);
+    // ONE removed row with round-anchor provenance — the saveOnlyHandler copy
+    // names the same condition ("Blinded until start of next turn").
+    expect(addEntry).toHaveBeenCalledTimes(1);
+    expect(addEntry).toHaveBeenCalledWith(CAMPAIGN, {
+      type: 'condition',
+      action: 'removed',
+      characterName: 'Goblin',
+      condition: label,
+      reason: `${label} ends (round-anchor clock expired at Goblin's turn start)`,
+      sourceName: 'TestCaster',
+      timestamp: expect.any(Number),
+    });
+  });
+
+  it('condition already gone → the silent no-op stays silent (zero rows), zero no-handler errors', () => {
+    const tuple = [{ type: 'blinded', condition: 'blinded' }];
+    getRuntimeValue.mockImplementation((name, key) => {
+      if (name === 'Goblin' && key === 'activeConditions') return ['poisoned'];
+      return null;
+    });
+
+    clearExpirationEffects(tuple, 'Goblin', 'TestCaster', CAMPAIGN, {
+      target: 'Goblin',
+      effects: tuple,
+      appliedRound: 2,
+      expiryRounds: null,
+      expireOnCreatureName: 'Goblin',
+    });
+
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(addEntry).not.toHaveBeenCalled();
+  });
+
+  it('a custom twin blinded+restrained fail clock strips BOTH in one snapshot — no intermediate resurrection write', () => {
+    // Stateful store: leg 2 READS leg 1's write, so the census below proves
+    // the clockStripConditionNames union strip (the removeConditionWithExpiryLog
+    // family contract) and not a static-mock artifact.
+    const store = { 'Goblin::activeConditions': ['blinded', 'restrained', 'poisoned'] };
+    getRuntimeValue.mockImplementation((name, key) => store[`${name}::${key}`] ?? null);
+    setRuntimeObject.mockImplementation((name, obj) => {
+      for (const [key, value] of Object.entries(obj)) store[`${name}::${key}`] = value;
+    });
+    const tuple = [
+      { type: 'blinded', condition: 'blinded' },
+      { type: 'restrained', condition: 'restrained' },
+    ];
+
+    clearExpirationEffects(tuple, 'Goblin', 'TestCaster', CAMPAIGN, {
+      target: 'Goblin',
+      effects: tuple,
+      appliedRound: 2,
+      expiryRounds: null,
+      expireOnCreatureName: 'Goblin',
+    });
+
+    expect(errorSpy).not.toHaveBeenCalled();
+    // EVERY merged write is free of BOTH stripped conditions — an un-unioned
+    // leg would issue an intermediate snapshot still carrying its sibling
+    // condition (the §5 MA-0809 resurrection family: a stale snapshot landing
+    // last resurrects the sibling's key).
+    const condWrites = setRuntimeObject.mock.calls
+      .filter((c) => c[1] && Array.isArray(c[1].activeConditions))
+      .map((c) => c[1].activeConditions);
+    expect(condWrites.length).toBeGreaterThan(0);
+    for (const written of condWrites) {
+      expect(written).not.toContain('blinded');
+      expect(written).not.toContain('restrained');
+      expect(written).toContain('poisoned');
+    }
+    expect(store['Goblin::activeConditions']).toEqual(['poisoned']);
+    // One row per ACTIVE stripped condition — leg 2's re-strip no-ops silently.
+    expect(addEntry.mock.calls.map(([, e]) => e.condition)).toEqual(['Blinded', 'Restrained']);
   });
 });

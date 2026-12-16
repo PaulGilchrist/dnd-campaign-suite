@@ -88,13 +88,22 @@ async function handleDamageDebuff({ action, campaignName, attackerName, bardicDi
 
     const attackResult = await findLastAttack(campaignName);
     const lastEvent = attackResult.attackEvent;
-    if (!lastEvent || !attackResult.totalDamage || attackResult.attackerName !== attackerName) {
+    // G2 (owner ruling 2026-12-15 session 10): the !totalDamage conjunct is
+    // dropped — shape-identical to the attack-roll lane's guard above (:66).
+    // The shared isDamageLane gate (:671, untouched) already routed a
+    // damageTypes-stamped 0-damage hit here; the conjunct refused it under
+    // false "No recent damage" copy while the spend/latch had already baked.
+    if (!lastEvent || attackResult.attackerName !== attackerName) {
         return infoPopup(action.name, `No recent damage event found for ${attackerName}. ${action.name} can only be used shortly after a damage roll.`, auto);
     }
 
     const defenderName = lastEvent.targetName;
 
-    const originalDamage = attackResult.totalDamage;
+    // G2 floor (same ruling): no-op on every verified non-negative path
+    // (immunity/resistance/feature-reduction already floor at 0); makes the
+    // negative inverse face render the same honest floored copy. Pinned as a
+    // pass-face — formula-level reachability is unverified, not claimed.
+    const originalDamage = Math.max(0, attackResult.totalDamage);
     const reducedDamage = Math.max(0, originalDamage - biDieRoll);
     const healAmount = originalDamage - reducedDamage;
 
