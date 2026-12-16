@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- @maintained-by-ai 2026-12-16
+     Settlement sprite contact sheet (settlement-maps plan Phase 1 Step-2
+     Playwright gate, ruling 11): every registered building type's top-down
+     ortho PNG, one card each, over a checkerboard so transparent film reads.
+     DEV/QA ONLY — Vite serves it in dev; the production build only bundles
+     index.html, so this page never ships. -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Settlement sprites — contact sheet</title>
+<style>
+  body { margin: 0; padding: 24px; background: #241f19; color: #e8dfc8;
+         font-family: system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  #sheet-status { font-size: 12px; color: #a89f8d; margin-bottom: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .card { background: #322b22; border: 1px solid #4a4136; border-radius: 8px;
+          padding: 10px; }
+  .card .art { display: block; width: 100%;
+    background: repeating-conic-gradient(#3d362c 0% 25%, #2a241d 0% 50%) 0 0 / 16px 16px;
+    border-radius: 4px; }
+  .card .name { font-size: 13px; font-weight: 600; margin-top: 8px; }
+  .card .meta { font-size: 11px; color: #a89f8d; margin-top: 2px; }
+</style>
+</head>
+<body>
+<h1>Settlement sprites — 23 types (top-down ortho)</h1>
+<div id="sheet-status">loading…</div>
+<div class="grid" id="grid"></div>
+<script type="module" src="/qa/settlement-contact-sheet.js"></script>
+</body>
+</html>

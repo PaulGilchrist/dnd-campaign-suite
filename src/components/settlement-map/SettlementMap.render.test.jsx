@@ -182,3 +182,26 @@ describe('SettlementMap — load states + SSE', () => {
         expect(screen.getByTestId('settlement-map-title').textContent).toBe('Phandalin Reforged');
     });
 });
+
+describe('SettlementMap — Phase-1 sprite faces', () => {
+    it('renders the top-down ortho sprite for a registered type', async () => {
+        await renderMap();
+
+        const inn = screen.getByText('The Prancing Pony').closest('g.settlement-building');
+        const img = inn.querySelector('image.settlement-building-sprite');
+        expect(img).toBeTruthy();
+        expect(img.getAttribute('href')).toBe('/images/settlements/inn.png');
+        // the sprite is stretched across the footprint in the rotated group
+        expect(img.getAttribute('width')).toBe('160'); // 4 cells * 40
+        expect(img.getAttribute('height')).toBe('120'); // 3 cells * 40
+        expect(img.getAttribute('preserveAspectRatio')).toBe('none');
+    });
+
+    it('falls back to the generic tinted rect for an unknown type (no sprite)', async () => {
+        await renderMap();
+
+        const unknown = screen.getByText('Unknown Shell').closest('g.settlement-building');
+        expect(unknown.querySelector('image')).toBeNull();
+        expect(unknown.querySelector('rect')).toBeTruthy();
+    });
+});

@@ -1,7 +1,7 @@
 # Settlement Maps — Implementation Plan
 
 **Origin:** owner request 2026-12-16 (planning session, nine owner rulings recorded below).
-**Status:** IN PROGRESS — Phase 0 COMPLETE (2026-12-16): config + registry + geometry module + all ten server seams + MapsManager entry + minimal SettlementMap board; lint clean, timers guard clean, full suite green (36,899 tests), and the create/GET/GM-PUT/visitor-403/visitor-players-200/list/400/DELETE lanes live-verified against a running server in test-campaign (smoke map deleted after). Phase 1 (2D authoring) is next.
+**Status:** IN PROGRESS — Phase 0 COMPLETE (2026-12-16): config + registry + geometry module + all ten server seams + MapsManager entry + minimal SettlementMap board; lint clean, timers guard clean, full suite green (36,899 tests), and the create/GET/GM-PUT/visitor-403/visitor-players-200/list/400/DELETE lanes live-verified against a running server in test-campaign (smoke map deleted after). **Ordering restructured per owner rulings 10–11 (2026-12-16): the Blender art batch runs BEFORE 2D authoring (hex POI precedent — one 3D source of truth per type), and every visual phase closes with a Playwright screenshot review.** Phase 1 **Step 1 (one-archetype proof) COMPLETE 2026-12-16** — the ortho sprite pipeline is proven on the live board at 0°/32°/90° (§9.5); the full art batch (Step 2) is next.
 
 Settlement maps are a third map type sitting between outdoor (6 mi/hex) and indoor (5 ft/square): town-scale boards where the GM authors roads and named building POIs, players move their own icons, NPCs can be placed, and everything weaves into the existing outdoor-POI / settlement-record / indoor-map link lattice.
 
@@ -14,10 +14,13 @@ Settlement maps are a third map type sitting between outdoor (6 mi/hex) and indo
 3. **3D art = ~12–14 Blender archetypes + per-type variants** (wall/roof tint + hanging-sign icon), NOT 21 bespoke models. 2D gets a sprite/icon per type.
 4. **Settlement ↔ map link = `settlementId` on the map doc**, 1 map ↔ 1 settlement. Settlement records are untouched (zero migration). Sidebar deep-link is a derived lookup.
 5. **Roads = painted cell strokes, stored raw, rendered as smoothed curves** (Catmull-Rom), per-road width (1|2 cells) and surface (dirt|cobble).
-6. **Procedural generator is IN the core plan** (Phase 5), not deferred.
+6. **Procedural generator is IN the core plan** (Phase 6), not deferred.
 7. **Rotation = free-angle.** Anchor snaps to cells; building art rotates at any angle; rotation auto-derives from the nearest road's curve tangent (auto-facing) and the GM can override with a slider; token occupancy is computed from the rotated footprint. Precedent: indoor `placedItems` already render arbitrary-angle rotation transforms (`PlacedItems.test.jsx` pins rotation 45).
 8. **Player-token lane is open to all origins** (client-enforced "own token" convention; server guards shape/erasure/bounds; roads/buildings stay GM-only). Trust model = the owner-ratified `/spell-overlay` shared-table precedent (AGENTS.md "Map Lane Write Authority"). The server has no per-player identity (no auth in the app) — identity enforcement is impossible and not attempted.
 9. **Token movement on settlement maps is FREE** — no BFS movement budget (indoor's `resolveMovementBudgetDrop` does not apply). Settlement maps are social/exploration spaces, not tactical boards.
+10. **Art BEFORE authoring** (2026-12-16). The Blender archetype batch + top-down flatten runs before the 2D authoring tools, following the hex POI precedent (`poiSprites.js`: one Blender GLB is the source of truth per type; the 2D sprite is a derived render). Because settlement buildings **free-angle rotate** (ruling 7) — hex POIs never rotate — the flatten render must be a **true top-down orthographic projection** (a plan view valid at any rotation), not a fixed-camera render. Old Phase 4 (3D + art) splits: art → Phase 1, 3D scene wiring → Phase 5.
+11. **Per-phase Playwright visual gates** (2026-12-16). Every phase that produces visual artifacts — all 2D sprites, all 3D models, and the boards/maps themselves — closes with a Playwright screenshot capture reviewed frame-by-frame in `tests/e2e/screenshots/settlement-maps-2026-12/` BEFORE the phase is called done. "Looks great" is a per-phase gate, not a final checkbox; Phase 7 remains the comprehensive matrix + discoverability pass.
+12. **Bespoke-vs-shared GLB checkpoint** (2026-12-16). After the ~12–14 archetype GLBs land in Phase 1 Step 2, if time and context permit, STOP and consult the owner on upgrading to fully bespoke per-type GLBs (one model per building type, tint/sign baked in) rather than shared archetypes with scene-time tinting. The bespoke set is NOT started without that ruling.
 
 ---
 
@@ -143,7 +146,7 @@ Vocabulary alignment note: the settlements lane's 13 `SERVICE_TYPE_LABELS` (inn,
   - `buildingCorners(building)` → rotated-rect corner set
   - `occupiedCells(building, gridSize)` → `Set<'x,y'>` (rotated-rect rasterization — token collision source)
   - `footprintFeet(building, feetPerCell)` / ruler conversions
-- **`src/services/maps/settlementGenerator.js`** — seeded deterministic generator (§7).
+- **`src/services/maps/settlementGenerator.js`** — seeded deterministic generator (Phase 6).
 - **`src/services/maps/settlementSprites.js`** — sprite resolution (`public/images/settlements/<typeId>.png` → else inline SVG symbol), mirroring `poiSprites.js` / `itemSprites.js`.
 
 ### 3.3 Reuse map (reuse services and idioms; do NOT fork indoor component internals)
@@ -182,51 +185,76 @@ Vocabulary alignment note: the settlements lane's 13 `SERVICE_TYPE_LABELS` (inn,
 
 Every phase: co-located Vitest coverage, `npm run lint` (zero warnings) + `npm run test:run` green, `node .opencode/plans/no-timers-guard.mjs` clean. One subagent at a time. No backward-compat branches anywhere (new feature — there IS no legacy settlement data; any fixture pinned during development is updated in-place, never dual-read).
 
-### Phase 0 — Foundation (doc exists, creates, saves, loads read-only)
-- `src/config/settlementConfig.js` (full registry + constants, §2.2/§2.3).
-- `settlementGeometry.js` + unit tests (smoothing, nearest-point, auto-facing angles, rotated-rect occupancy rasterization at 0/30/45/90°, bounds).
-- Server: all ten seams from §3.4 + server route tests (create/settlement builder, buildings/roads shape 400s, erasure guard, editor-delta 403 for visitors + own-player 200, clamp echoes, `write_rejected` audit rows).
-- Client: `mapsService.createMap` options pass-through; `Map.jsx` dispatch branch; minimal `SettlementMap.jsx` (grid render + doc load/save + MapSaveStatus + visitors read-only); MapsManager third radio "Settlement" + badge + create modal (gridSize, feetPerCell picker, settlement dropdown §5.3).
-- **Exit:** an empty settlement map can be created from MapsManager, opened, saved, and is read-only from a LAN-visitor context.
+**Ordering (owner ruling 10, 2026-12-16): art before authoring.** The Blender archetype batch + top-down flatten runs BEFORE the 2D authoring tools, following the hex POI precedent (`poiSprites.js`: one GLB is the source of truth per type, the 2D sprite is derived). This retires the two biggest visual risks early — the "looks great" gate and the free-angle rotation pipeline (settlement buildings rotate to ANY angle; hex POIs never rotate, so the flatten render must be a true top-down orthographic projection). Old Phase 4 (3D + art) splits: art → Phase 1, 3D scene wiring → Phase 5.
 
-### Phase 1 — 2D authoring (roads + buildings)
+**Visual-verification law (owner ruling 11, 2026-12-16): every phase that produces visual artifacts ends with a Playwright capture + frame-by-frame review** — screenshots land in `tests/e2e/screenshots/settlement-maps-2026-12/` and are reviewed BEFORE the phase is called done ("looks great" is a gate, not a checkbox). This covers all 2D sprites, all 3D models, and the boards/maps themselves — caught per phase, not deferred to the final sweep. Phase 7 remains the comprehensive matrix + discoverability pass.
+
+### Phase 0 — Foundation (doc exists, creates, saves, loads read-only) — COMPLETE 2026-12-16
+- Shipped + live-verified; the full implementation record is §9. `src/config/settlementConfig.js` (registry + constants), `settlementGeometry.js` + tests, all ten server seams (`server/routes/maps.js`) + `maps.settlement-lane.test.js`, `Map.jsx` dispatch, minimal `SettlementMap.jsx` + layers + loader, MapsManager settlement radio + create modal.
+- **Exit:** MET — an empty settlement map can be created from MapsManager, opened, saved, and is read-only from a LAN-visitor context.
+
+### Phase 1 — Art batch (Blender archetypes + top-down ortho flatten)
+**Ruling 10: art before authoring.** Hex precedent (`poiSprites.js`): one Blender GLB per type is the source of truth; the 2D sprite is a derived render. Settlements follow the same pipeline — with the one constraint hex never faced: **buildings free-angle rotate** (ruling 7), so the flatten render must be a **true top-down orthographic projection** (valid at any rotation), not a fixed-camera render.
+
+**Step 1 — one-archetype proof (gates the whole batch):**
+- Model ONE archetype (tavern) in Blender to the locked conventions (footprint length axis = `w`, door on the local +y face, origin at footprint center — the Phase 0 geometry laws).
+- Flatten it to a top-down ortho PNG (`public/images/settlements/inn.png`).
+- Build `settlementSprites.js` (type id → `/images/settlements/<id>.png`, unknown → null → generic face) + rewire `SettlementBuildingLayer` to render sprite-when-resolved / generic-face-otherwise (a poison guard, NOT a legacy branch).
+- **Playwright gate:** render it on a live board at 0° / 32° / 90°, screenshot, confirm rotation reads true (ridge line, door tick, tint all rotate). **If the ortho flatten does not survive rotation, fix the render pipeline HERE — before committing to 14 models.**
+
+**Step 2 — full batch:**
+- ~12–14 archetype GLBs → `public/models/settlements/` (static-served, the `public/models/pois/` precedent): tavern, shop, workshop, cottage, temple, hall, barracks, jail, stable, tower, mill, warehouse, manor, generic. **Archetypes are stretch-friendly** (repeating roof bays along the length axis, fixed height/depth) so one asset serves every footprint of its type.
+- Per-type wall/roof tint + hanging-sign canvas texture (type icon) for instant recognition (23 types share ~14 archetypes).
+- Flatten ALL 23 types to top-down ortho PNGs (`public/images/settlements/<typeId>.png`, the `poiSprites.js`/`itemSprites.js` precedent). Area-type props (stall, tombstone, well) reuse existing `src/assets/3d-map/` GLBs (crate/table/fountain…) where possible.
+- Generated in-repo via the Blender MCP; art-batch recipe recorded in `docs/test-setup-playbook.md`.
+- `settlementSprites` census test: every registry type resolves a sprite href AND the PNG exists on disk (the missing-asset proof, `map3dCensus` pattern).
+- **Playwright gate:** 2D contact sheet (all 23 types) + 3D gallery (all archetypes), screenshots reviewed frame-by-frame.
+
+**Exit:** 23 top-down ortho sprites on disk, all resolve via `settlementSprites.js`, census green; the proof validated free-angle rotation on a live board; the contact sheet + 3D gallery are reviewed.
+
+### Phase 2 — 2D authoring (roads + buildings)
 - Road paint/erase tool (cell runs → road rows), smoothed ribbon render (dirt/cobble, width 1|2), road select/erase/delete.
-- Building place (palette drag, default footprint, name = type label), drag-move (cell-snapped anchor), resize (cell-step handles), free-angle rotate (slider + 90° buttons; sets `autoFacing:false`), rename (inline), Change type… (retype persists name/footprint/rotation), hide/reveal (`visible`), delete.
+- Building place (palette drag, default footprint, name = type label), drag-move (cell-snapped anchor), resize (cell-step handles), free-angle rotate (slider + 90° buttons; sets `autoFacing:false`), rename (inline), Change type… (retype persists name/footprint/rotation), hide/reveal (`visible`), delete. Buildings render as the Phase 1 sprites.
 - Auto-facing: on place/move/road-edit, `autoFacing:true` buildings re-derive rotation + setback from `nearestRoadPoint`; "Snap to road" context action re-faces a manual building.
 - Area types render as plaza/graveyard quads (no roof), still rotatable/renameable.
 - `SettlementMapToolbar` complete (tools, ruler with feet conversion via feetPerCell, zoom, coords).
-- **Exit:** a GM can paint a wandering road network and populate it with named, auto-faced, rotated buildings; a visitor tab sees it read-only and changes nothing.
+- **Playwright gate:** authoring-flow capture — a painted road network, named auto-faced + rotated buildings, toolbar/palette open, ruler with feet conversion, the visitor read-only face; screenshots reviewed.
+- **Exit:** a GM can paint a wandering road network and populate it with named, auto-faced, rotated buildings; a visitor tab sees it read-only and changes nothing; the authoring capture is reviewed.
 
-### Phase 2 — Tokens (players + NPCs, shared cells)
+### Phase 3 — Tokens (players + NPCs, shared cells)
 - `SettlementTokenLayer`: player chips (ItemsPanel-style "Characters" section — chars not yet on the map), drop-to-place (dedupe by name, snap off building-occupied cells), per-player drag via extended `usePlayerDragging` (building occupancy obstacles, NO budget), `TOKEN_SCALE` icons, `tokenStackOffsets` fan stacking (the shared-square requirement), cosmetics rings, own-token context-menu rule for visitors.
 - All-origin `players[]` write lane verified end-to-end (ruling 8): visitor moves own token → SSE echo moves it on every tab; visitor PUT touching roads/buildings → 403 + audit row.
 - GM NPC/monster tokens in `placedItems` (npc chip → rename via `MonsterNameAutocomplete` → bestiary image via `useNpcImageCache`; monster rows same as indoor).
-- **Exit:** two devices each move their own icon; a cell holding 3+ tokens stays individually grabbable (stack fan); GM places and renames NPC tokens.
+- **Playwright gate:** stacked tokens (3–4 in one cell, grabbable fan) + two-device player movement over SSE; screenshots reviewed.
+- **Exit:** two devices each move their own icon; a cell holding 3+ tokens stays individually grabbable (stack fan); GM places and renames NPC tokens; the token capture is reviewed.
 
-### Phase 3 — Weave (the four links + story bindings)
+### Phase 4 — Weave (the four links + story bindings)
 - **5.1 Outdoor → settlement map:** link picker on `city`/`settlement` POI context menus offers **settlement maps only** (clean hierarchy: outdoor POI → settlement map → building → interior; other POI types keep the indoor-only picker unchanged). The existing Enter lane works as-is (party-adjacency gate + `validLinkedMaps` probe are type-blind); back button returns to the outdoor map.
 - **5.2 Building → indoor map:** `linkedMap` via context-menu picker (indoor maps); Enter from building popover/context menu — GM free, players gated on their token adjacent to the building's occupied cells (consistent with the outdoor adjacency law); enter/back via the shared history chain.
 - **5.3 Map ↔ Settlements sidebar:** "Open Map" row action on `Settlements.jsx` (lookup: maps list where `type==='settlement' && settlementId===row.name`; 1 hit → activate+navigate; >1 → picker; 0 → offer Create Map pre-filled); "Part of <settlement>" chip on the settlement map chrome (name visible to all origins — settlement names are public via the board lane; deep-link button GM-only, `POIPopover` "Open in Settlements" precedent); creation-modal settlement dropdown stamps `settlementId`.
 - **5.4 Building story bindings:** `questIds`/`npcIds`/`factionTags`/`settlementId` on building rows via the generalized bind guard + a `POIBindModal`-pattern bind editor; building popover (read-only, every origin) resolves bindings through `buildPoiStory` generalized to building rows — quest status pills, NPC chips, faction chips; dangling ids omit sections (existing law).
 - Dangling-link sweep extended to settlement `buildings[]` on map DELETE.
-- **Exit:** all four link directions work live with SSE convergence; a deleted interior map leaves no ghost Enter buttons anywhere.
+- **Playwright gate:** all four links — outdoor→settlement Enter, building→interior Enter + back, the Settlements "Open Map" deep link + "Part of" chip, the building popover with bindings; screenshots reviewed.
+- **Exit:** all four link directions work live with SSE convergence; a deleted interior map leaves no ghost Enter buttons anywhere; the link capture is reviewed.
 
-### Phase 4 — 3D + Blender art
-- **2D assets:** per-type icons/sprites → `public/images/settlements/<typeId>.png` (the `public/images/pois/` precedent) + inline SVG fallbacks.
-- **3D assets:** ~12–14 archetype GLBs → `public/models/settlements/` (static-served, the `public/models/pois/` precedent): tavern, shop, workshop, cottage, temple, hall, barracks, jail, stable, tower, mill, warehouse, manor, generic. **Archetypes are stretch-friendly** (repeating roof bays along the length axis, fixed height/depth) so one asset serves every footprint of its type; per-type wall/roof tint + hanging-sign canvas texture (type icon) for instant recognition. Area-type props (stall, tombstone, well) reuse existing `src/assets/3d-map/` GLBs (crate/table/fountain…) where possible.
-- Generated in-repo via the Blender MCP; art-batch recipe recorded in `docs/test-setup-playbook.md` (art batches are external-style work per the playbook precedent).
+### Phase 5 — 3D scene (Settlement3D)
+- The assets ALREADY EXIST from Phase 1 (GLBs + sprites) — this phase is scene wiring only.
 - `Settlement3D` scene: ground plane; roads as extruded ribbons from sampled centerlines (surface-colored); buildings = archetype GLB at anchor, rotated, length-axis-scaled to footprint (procedural box stand-in until the GLB streams — `hex3dScene` precedent); area quads; tokens as discs + label sprites with the 2D stack fan mirrored; read-only camera (`useHeldKeys` + pointer).
-- `settlement3dCensus.js` + census test (the `map3dCensus`/`hex3dScene.census` pattern): every registry type resolves its sprite + archetype and the scene builds without missing-asset errors.
-- **Exit:** 2D⇄3D toggle on a populated town; every type renders identically identifiable in both views.
+- `settlement3dCensus.js` + census test (the `map3dCensus`/`hex3dScene.census` pattern): every registry type resolves its archetype and the scene builds without missing-asset errors.
+- **Playwright gate:** 2D⇄3D toggle on a populated town + a 3D gallery of every type; screenshots reviewed frame-by-frame.
+- **Exit:** 2D⇄3D toggle works; every type renders identically identifiable in both views; the 3D capture is reviewed.
 
-### Phase 5 — Generator (core, per ruling 6)
+### Phase 6 — Generator (core, per ruling 6)
 - `settlementGenerator.js` — seeded, deterministic (`rng.js`): wandering main-road spine (momentum random walk between edge points) + 1–3 curved branch alleys → plots sampled along both sides with jitter → buildings auto-faced at setback → type distribution weighted by size class (village: inn/blacksmith/temple/stables…; metropolis: everything incl. guildhall/noble_estate/thieves_hideout hidden) → some plots left empty for realism → market_square biased near the center → names from `shop-names.json` + type-suffix patterns → `seed`/`generationOpts` stamped on the doc.
 - Unit tests: seed → byte-identical doc; size-weighted type distribution; all buildings' `autoFacing` derivations valid; determinism across module re-import (the `adjacentDungeonGenerator` test idiom).
 - UI: `GenerateSettlementMapModal` in MapsManager (name, seed, gridSize, feetPerCell, settlement dropdown, size class — the `GenerateTerrainModal` pattern) + "Create Map" action on `Settlements.jsx` rows (pre-fills settlementId + size class from the record).
 - Optional polish: `qa-starter`/seeded-campaign quick-create seeds one small settlement map (verify against the throwaway-campaign scope law before touching).
-- **Exit:** "Generate Settlement" produces a coherent, road-facing town from a seed in one click; the same seed reproduces byte-identically.
+- **Playwright gate:** a generated village + a generated metropolis from seed + the generator modal; screenshots reviewed.
+- **Exit:** "Generate Settlement" produces a coherent, road-facing town from a seed in one click; the same seed reproduces byte-identically; the generated-board capture is reviewed.
 
-### Phase 6 — QA & discoverability (the owner's MUST-haves)
+### Phase 7 — QA & discoverability (the owner's MUST-haves)
+
+The per-phase Playwright gates (ruling 11) have already captured most of the matrix below along the way; this phase is the comprehensive review + the discoverability wiring. Re-capture any frame that drifted.
 
 **Playwright visual matrix** — `tests/e2e/screenshots/settlement-maps-2026-12/`, reviewed frame-by-frame; "looks great" is an explicit gate, not a checkbox:
 
@@ -333,7 +361,113 @@ Delete sweeps: deleting any map rewrites `pois[].linkedMap` (existing) AND `buil
 - **Dispatch test**: `Map.settlement-dispatch.test.jsx` mocks the whole indoor hook set (copied from `Map.outdoor-switch.test.jsx`) + a capitalized `SettlementStub` in the `vi.mock` factory (rules-of-hooks requires the component name) with a mount census proving `key={mapName}` remounts.
 - **Live API smoke**: `PORT=8484 node server.js` (background; :8484 free), bounded curl loop until UP, then create → GET → GM-PUT (road+building) → visitor building-delta PUT (expect 403) → visitor players-only PUT (expect 200, editor bytes untouched) → list row check → bad-enum 400 → DELETE → `ls` the maps dir. test-campaign ONLY; delete the smoke map after.
 
-### 9.4 Phase 1 entry points (what to build first)
+### 9.4 Authoring entry points (Phase 2 — the art batch, Phase 1, runs FIRST per rulings 10–11)
 
-Server authority is DONE (`settlementEditorDelta` already 403s visitor editor deltas + audits them) — Phase 1 is client-only + tests: road paint/erase hook (`useSettlementRoadPainting` — cell runs → road rows with width/surface stamps), building placement (palette drag → default footprint + `autoFacing:true` + name = type label), drag-move / resize handles / rotate (slider + 45° steps → `autoFacing:false`), rename inline, Change type…, hide/reveal, delete, the auto-facing re-derive hook on road/building changes, `SettlementMapToolbar` (tools + palette + ruler), and the visitor read-only gate on every tool. Existing seeds to re-use: `POIPanel.jsx` (palette drag rows), `ItemContextMenu.jsx` (menu idiom), `useTerrainPainting.js` (paint-tool gate idiom `isPaintTool`), `MapToolbar.jsx` (chrome). Phase 1's exit gate per §4: a GM paints a wandering road network and populates it with named, auto-faced, rotated buildings; a visitor sees it read-only and changes nothing.
+Server authority is DONE (`settlementEditorDelta` already 403s visitor editor deltas + audits them) — authoring is client-only + tests: road paint/erase hook (`useSettlementRoadPainting` — cell runs → road rows with width/surface stamps), building placement (palette drag → default footprint + `autoFacing:true` + name = type label), drag-move / resize handles / rotate (slider + 45° steps → `autoFacing:false`), rename inline, Change type…, hide/reveal, delete, the auto-facing re-derive on road/building changes, `SettlementMapToolbar` (tools + palette + ruler), and the visitor read-only gate on every tool. Buildings render as the Phase 1 sprites via `settlementSprites.js`. Existing seeds to re-use: `POIPanel.jsx` (palette drag rows), `ItemContextMenu.jsx` (menu idiom), `useTerrainPainting.js` (paint-tool gate idiom `isPaintTool`), `MapToolbar.jsx` (chrome). Phase 2's exit gate per §4: a GM paints a wandering road network and populates it with named, auto-faced, rotated buildings; a visitor sees it read-only and changes nothing; the Playwright authoring capture is reviewed.
+
+### 9.5 Phase 1 Step-1 proof record + the ortho render recipe (2026-12-16)
+
+**Proof PASSED.** The one-archetype tavern rendered as a top-down ortho sprite and validated on the live board at 0° / 32° / 90° — the porch/door swept clockwise exactly per the rotation convention (screenshot `tests/e2e/screenshots/settlement-maps-2026-12/00-proof-rotation-0-32-90.png`; proof map `rotation-proof` in test-campaign is a live re-check fixture). The ortho-flatten pipeline is proven; the Step-2 batch reproduces it per type.
+
+**The proven render recipe (Blender MCP — Blender 5.2.2 LTS, addon 2.9, protocol 22):**
+- Model in a dedicated `SettlementArt` collection (idempotent: wipe its objects on re-run); never delete the user's startup Cube/Light (hide via `hide_render`). 1 cell = 1 unit; footprint `w` along +x (the length axis), `h` along +y; door on the **+y (south)** face; origin at footprint center; z-up. Gable roof prism (ridge along the length axis) + ridge cap + chimney + door + **canopy/porch step on the +y face** — a pure top-down view cannot see a vertical door, so the porch/canopy is what marks the front.
+- Camera: `ORTHO`, `rotation_euler = (0, 0, π)`, above the footprint+porch mass. The π roll puts world +Y (the door) at the BOTTOM of the image = SVG/board south. (A pure rotation cannot put +Y down without also mirroring X — that is a reflection; the 2D sprite accepts the X mirror, the 3D GLB stays canonical.)
+- Sun: `rotation_euler = (−26°, 0, 15°)`, energy ~2.6, angle ~20° — a HIGH sun keeps both roof slopes mid-tone (the ridge cap draws the ridge line); a low side-sun splits the roof into two harsh bands and reads the chimney shadow as an artifact. World background strength ~0.85 as ambient fill.
+- Render: engine `BLENDER_EEVEE` (read the enum, never hardcode); `view_transform = 'Standard'` — the TYPE-level enum under-reports (`['NONE']`), so assign inside `try/except TypeError` (the instance accepts it; AgX would wash the registry tints); `film_transparent = True` (verified corner alpha 0.0 / center 1.0); resolution = the type's footprint aspect (tavern 4:3 → 512×384) so the board's stretch-to-footprint stays undistorted.
+- Output: `public/images/settlements/<typeId>.png` (2D board) and `public/models/settlements/<archetype>.glb` (3D, consumed in Phase 5).
+
+**Wiring shipped (Step 1):** `src/services/maps/settlementSprites.js` — `ART_TYPES` = the full registry, `settlementSpriteHref(typeId)` → `/images/settlements/<id>.png` or null (the poiSprites contract) — plus `SettlementBuildingLayer` renders `<image preserveAspectRatio="none">` stretched across the w×h footprint inside the rotated group when a sprite resolves, else the generic tinted face (poison guard, never a crash). Hidden-building law + counter-rotated name label unchanged. The batch census test pins `ART_TYPES` ↔ PNG-on-disk.
+
+**Batch carry-forward:** each type's PNG rendered at ITS OWN footprint aspect; archetypes shared across the types that share one (per-type wall/roof tint + hanging sign for recognition); the proof validated the conventions (door +y, length axis = w, origin center) — author every archetype to them so auto-facing/setback stay true.
+
+### 9.6 Step-2 batch state + owner checkpoint + the proven Blender skeleton (2026-12-16)
+
+**Live state at the checkpoint:** Step 1 complete — `public/images/settlements/inn.png` on disk (the proof sprite, transparent + Standard-managed). The `SettlementArt` collection in the owner's Blender STILL HOLDS the tavern mesh; its GLB has NOT been exported yet — on batch start export it as `public/models/settlements/tavern.glb` (or re-model it via the skeleton below). Dev server running (`npm run dev`, Vite :5173 / API :80). Proof map `rotation-proof` (test-campaign) is the live re-check fixture. The browser dwells on the settlement board.
+
+**Owner checkpoint (ruling 12):** after the ~12–14 archetype GLBs land, if time/context permit, STOP and consult the owner on bespoke per-type GLBs vs shared archetypes before any bespoke modeling.
+
+**Batch loop (per archetype):** wipe `SettlementArt` → model the archetype to the §9.5 conventions → export `public/models/settlements/<archetype>.glb` → for each member type apply that type's registry tint (+ sign) and flatten a top-down ortho PNG at that type's footprint aspect to `public/images/settlements/<typeId>.png`. Once all 23 PNGs are on disk: add the census test (`ART_TYPES` ↔ PNG-on-disk) + the Step-2 Playwright gate (2D contact sheet of all 23 + 3D gallery of all archetypes), reviewed frame-by-frame.
+
+**Proven Blender skeleton (Blender 5.2.2 / addon 2.9 / protocol 22) — reuse verbatim; geometry is per-archetype:**
+```python
+import bpy, bmesh, math, os
+
+def srgb_to_linear(c): return c/12.92 if c <= 0.04045 else ((c+0.055)/1.055)**2.4
+def hex_to_linear(h):
+    h = h.lstrip('#')
+    return tuple(srgb_to_linear(int(h[i:i+2], 16)/255) for i in (0, 2, 4)) + (1.0,)
+
+def make_mat(name, hexcolor, rough=0.85):
+    old = bpy.data.materials.get(name)
+    if old: bpy.data.materials.remove(old)
+    mat = bpy.data.materials.new(name); mat.use_nodes = True
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+    bsdf.inputs['Base Color'].default_value = hex_to_linear(hexcolor)
+    bsdf.inputs['Roughness'].default_value = rough
+    return mat
+
+def art_collection():                      # idempotent: wipe on re-run
+    scene = bpy.context.scene
+    art = bpy.data.collections.get('SettlementArt')
+    if art is None:
+        art = bpy.data.collections.new('SettlementArt'); scene.collection.children.link(art)
+    for o in list(art.objects): bpy.data.objects.remove(o, do_unlink=True)
+    return art
+
+def box(art, name, cx, cy, cz, sx, sy, sz, mat):
+    mesh = bpy.data.meshes.new(name); bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1)
+    for v in bm.verts:
+        v.co.x = v.co.x*sx + cx; v.co.y = v.co.y*sy + cy; v.co.z = v.co.z*sz + cz
+    bm.to_mesh(mesh); bm.free()
+    obj = bpy.data.objects.new(name, mesh); obj.data.materials.append(mat)
+    art.objects.link(obj); return obj
+
+def render_ortho(ortho_scale, cx, cy, path, res_x, res_y):
+    # (0,0,pi) roll => world +Y (the door) lands at the image BOTTOM = board south.
+    scene = bpy.context.scene
+    for nm in ('st_cam', 'st_sun'):
+        old = bpy.data.objects.get(nm)
+        if old: bpy.data.objects.remove(old, do_unlink=True)
+    cd = bpy.data.cameras.new('st_cam'); cd.type = 'ORTHO'; cd.ortho_scale = ortho_scale
+    cam = bpy.data.objects.new('st_cam', cd); cam.location = (cx, cy, 10)
+    cam.rotation_euler = (0, 0, math.pi)
+    scene.collection.objects.link(cam); scene.camera = cam
+    sd = bpy.data.lights.new('st_sun', type='SUN'); sd.energy = 2.6; sd.angle = math.radians(20)
+    sun = bpy.data.objects.new('st_sun', sd); sun.location = (0, 0, 8)
+    sun.rotation_euler = (math.radians(-26), 0, math.radians(15))
+    scene.collection.objects.link(sun)
+    bg = next(n for n in scene.world.node_tree.nodes if n.type == 'BACKGROUND')
+    bg.inputs['Color'].default_value = (0.62, 0.64, 0.68, 1.0); bg.inputs['Strength'].default_value = 0.85
+    engines = [i.identifier for i in bpy.types.RenderSettings.bl_rna.properties['engine'].enum_items]
+    scene.render.engine = next(e for e in engines if 'EEVEE' in e)
+    scene.render.resolution_x, scene.render.resolution_y = res_x, res_y
+    scene.render.resolution_percentage = 100
+    scene.render.film_transparent = True
+    scene.render.image_settings.file_format = 'PNG'; scene.render.image_settings.color_mode = 'RGBA'
+    try: scene.view_settings.view_transform = 'Standard'   # type-enum under-reports; instance accepts
+    except TypeError: pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+```
+
+### 9.7 Phase 1 Step 2 COMPLETE — full batch + texture pass + yard features (2026-12-16)
+
+**Delivered on disk:** 16 archetype GLBs (`public/models/settlements/`) + 23 top-down ortho sprites (`public/images/settlements/`) + 5 tileable textures (`scripts/settlement-art/textures/`). Census test pins registry ↔ disk (`settlementSprites.test.js`: every type's PNG + every archetype's GLB exists). Lint clean, 3,936 files / 36,905 tests green, timers guard OK.
+
+**The batch code lives in `scripts/settlement-art/` (in-repo, re-runnable):** `set_helpers.py` (primitives, UV pass, render/export), `set_builders.py` (16 parametric archetypes), `set_features.py` (per-type yard features), `set_batch.py` (MEMBERS mirror of the registry + driver), `make_textures.py` (numpy texture gen). The §9.6 skeleton is SUPERSEDED by these files — the skeleton's fixed settings are baked in there (ortho margin ×1.16, front_band porch, multiply-node textures).
+
+**Owner rulings added this step (2026-12-16):**
+- **Textures over flat colors** (owner question → ruling): GLB embeds image textures; GLTFLoader loads them free; Phase 5 tint lane becomes `map × color` multiply. Route: script-generated tileable PNGs (procedural nodes do NOT survive glTF export). Per-slot maps: roof=shingles, wall=plaster|stone|planks (per-archetype WALL_STYLE: temple/barracks/jail=stone, stable/workshop/warehouse=planks, rest=plaster), trim/wood=planks, stone=stone, ground=paving. Textures average ~1.0 so registry tints stay authoritative. **Gotchas learned:** a direct tex→BaseColor link REPLACES the tint (must Mix-multiply); bmesh primitives ship WITHOUT UVs (dominant-axis projection in `uv_all`; Blender 5.2 dropped `bmesh.ops.uv_cube_project`).
+- **Per-type identifiability from above** (owner: "each building as identifiable as possible… from the top they do not all look the same" + owner's stables-outside-stalls/water-trough, blacksmith-fire-pit, granary-grain-piles, warehouse-crates-by-door, barracks-archery-targets ideas): 21 of 23 types carry a yard feature dispatched by type id (`set_features.FEATURES`) — inn barrels+trough, blacksmith forge-ring/anvil/quench/scrap, alchemist herb rows, temple braziers, town_hall flag, barracks archery butts, jail cage, stables stall dividers+trough+hay, arcane rune circles, healer laundry+tub, bakery dome oven+bread rack, butcher block+hook rack, tailor cloth bolts, mill grain sacks, warehouse crates flanking the dock door, granary grain piles, guildhall training dummy, cemetery iron fence, noble_estate garden fountain+topiaries, thieves_hideout cellar hatch, general_store crates+barrel. plaza/market_square, mill wheel, cemetery rows and the generic shell keep archetype signatures; `custom` stays plain by design.
+- **Placement law (the bug that taught it):** a full-footprint wall slab swallows every yard prop from the top-down camera — walls AND roof stop at `front_band`, and the band gets a thin stone `yard_floor` so features sit on ground, not on the transparent film. Shop-family awnings hug the front edge so features behind them read. GLB export SKIPS features (type_id=None) — shared archetype GLBs stay pure; Phase 5 may re-add yard props per type at scene time.
+
+**Step-2 Playwright gates (ruling 11), all reviewed frame-by-frame:** `08-contact-sheet-yards.png` (23 sprites, native-res spot checks on inn/blacksmith), `09-gallery-3d-yards.png` (23 tinted GLB instances). QA pages live at `qa/settlement-contact-sheet.html` + `qa/settlement-gallery.html` (dev-only; the production build bundles only index.html).
+
+**Owner ruling added 2026-12-16 (display copy):** human-facing text that names a building type is **Title Case with spaces** ("General Store", "Thieves Hideout") — the snake_case id stays the DATA key (registry ids, `buildings[].type`, sprite/model paths, census) and is never converted there. The map board labels use the authored `building.name` (Phase 2 defaults it to the registry's already-title-cased `name`); the QA gallery labels Title Case the id at render (`typeLabel` in `qa/settlement-gallery.js`).
+
+**Ruling 12 RESOLVED (owner, 2026-12-16): bespoke per-type GLBs.** One GLB per building type — `public/models/settlements/<typeId>.glb` (23 files) with tint AND yard features baked in; the 16 archetype GLBs are RETIRED (census now pins per-type GLBs; the QA gallery loads per-type files with no scene-time tinting; Phase 5 loads `<typeId>.glb` at the type's exact footprint — no length-axis stretching, no tint lane). The per-type scene the sprite renders IS the GLB, so 2D and 3D never drift. Gotcha learned: five type ids share a name with a retired archetype (`temple`, `mill`, `jail`, `barracks`, `warehouse`) — a bulk delete of archetype files also deletes those five fresh type GLBs; re-export those archetypes after any such sweep.
+
+**Next: Phase 2 — 2D authoring (roads + buildings), per §9.4.**
 

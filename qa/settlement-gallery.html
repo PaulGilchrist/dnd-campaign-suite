@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- @maintained-by-ai 2026-12-16
+     Settlement 3D gallery (settlement-maps plan Phase 1 Step-2 Playwright
+     gate, ruling 11): the 23 bespoke per-type GLBs from
+     public/models/settlements/ (owner ruling 12 outcome — tint + yard
+     features baked in), one slot per registry type — the proof the GLBs load
+     and read as the right building in 3D. DEV/QA ONLY — never bundled by the
+     production build (index.html is the only entry). -->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Settlement 3D gallery</title>
+<style>
+  body { margin: 0; padding: 16px; background: #241f19; color: #e8dfc8;
+         font-family: system-ui, sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  #gallery-status { font-size: 12px; color: #a89f8d; margin-bottom: 10px; }
+  #stage { width: 1720px; height: 1080px; }
+</style>
+</head>
+<body>
+<h1>Settlement 3D gallery — 23 bespoke type GLBs (tint + yard features baked)</h1>
+<div id="gallery-status">loading…</div>
+<div id="stage"></div>
+<script type="module" src="/qa/settlement-gallery.js"></script>
+</body>
+</html>
