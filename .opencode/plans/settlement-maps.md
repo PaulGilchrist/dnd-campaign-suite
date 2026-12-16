@@ -745,6 +745,8 @@ def render_ortho(ortho_scale, cx, cy, path, res_x, res_y):
 - **Single-spine design:** the plan's contract is one crossing spine + 1–3 alleys; the metropolis therefore reads as a dense STREET town with board margin east. A branching spine network would be a generator-v2 idea — NOT in the contract, recorded so nobody mistakes the margin for a bug.
 - The first gate run's 30s timeout on the radio locator cost one debug cycle — the label-click idiom is now the gate's standing law for these radios.
 
+**Full battery (2026-12-16, GREEN):** lint zero warnings · **3,947 test files / 37,113 tests passed** (= Phase-5 baseline 3,945/37,087 + 2 new test files + 26 pins, exactly as predicted) · timers guard OK (53 sites).
+
 **Next: Phase 7 — the QA/discoverability matrix per §4 (re-capture the drifted frames, the 23-type contact sheets, phone/visitor/light-theme faces; the generated samples + `3d-gallery` fixture are already on disk for it).**
 
 ### 9.19 Pre-Phase-7 anchor (2026-12-16 — post-compact entry point)
@@ -763,3 +765,21 @@ def render_ortho(ortho_scale, cx, cy, path, res_x, res_y):
 **Environment:** dev stack runs in background shell `sh_280c4d5ff001bv4PY2RlB9T6QN` (`npm run dev`, 4h bound — if it died, relaunch with a bounded background timeout and health-poll `:5173` + `:80`). LAN visitor origin `192.168.0.224:5173`. test-campaign lockdown stands: it is the ONLY campaign any agent touches.
 
 **Open owner items (unchanged):** the capped-fan ruling (§9.11 — 4+ tokens in one cell overlap at the -20 step; fixing means changing the INDOOR fan law); the Phase-6 commit ruling (this anchor); the map-type radio a11y observation (Phase 7 verifies); the single-spine generator-v2 idea (recorded in §9.18, NOT in the contract).
+
+### 9.20 Door-art fix pass (owner report 2026-12-16), 2026-12-16
+
+**Owner saw two defects live in the 3D scene:** (1) "a black wall on the front of every 3D building where the door would be"; (2) "some of those doors are not even on the wall of the building but rather the edge of the 3D object which may be the outer porch or other outside item." Both confirmed from the GLB geometry itself — and both were invisible to the Phase 5 gate by construction: the all-types gallery was TOP-DOWN (doors face away from the camera) and the orbit frames were town-scale (the door panel is 0.9×0.9 at ground level).
+
+**Root cause 1 — material:** every GLB's `door` mesh rode `st_trim` (baseColor 0.05, 0.04, 0.03 — near-black; 21 of 23 types), and the cemetery's `crypt_door` rode `st_dark` (0.03, 0.02, 0.02 — blacker). `st_trim` is a legitimate dark accent elsewhere (ridge caps, barrel rims, canopy posts); the door was the one large PANEL wearing it.
+
+**Root cause 2 — placement:** 17 of the 21 door nodes stood at the OUTER EDGE of their porch/yard slab — 0.58–1.14 units in front of the wall face (inn: door z −1.53…−1.43 vs wall front −0.85) — reading as a slab at the object's edge under the canopy posts. FOUR models already embed the door in the wall face and are the layout law: mill (door straddles −1.2), noble_estate (straddles −0.85, canopy over it — the correct porch-over-entrance layout), arcane_shop (straddles the tower face −1.15), cemetery crypt (straddles +1.25). `market_square` and `stables` ship no door mesh at all.
+
+**Fix — two idempotent surgical GLB JSON-chunk patches (kept at `.opencode/fix-door-material.mjs` + `.opencode/fix-door-placement.mjs`; there is NO .blend source — the GLBs ARE the art source, committed in Phase 1 `695ccd17b`):**
+- `fix-door-material`: adds ONE warm-wood material `st_door` (baseColor 0.42, 0.26, 0.14, roughness 0.75) and re-points ONLY the `door`/`crypt_door` primitives from st_trim/st_dark at it. Geometry, UVs, every other material and the BIN chunk stay byte-identical.
+- `fix-door-placement`: translates the 17 off-wall door nodes (all identity-transformed, geometry baked) by the per-model delta = wallFrontZ − doorCenterZ (0.63 for most, 0.58 blacksmith, 1.14 temple) so the door center lands ON the wall face — half-embedded, matching the four law models. The container is rebuilt with the glTF padding law (JSON chunk space-padded to 4 bytes); the BIN chunk rides byte-identical.
+
+**Verification:** per-file world-space bbox dump — all 21 door centers on their wall face (the four untouched straddle within 0.03); live orbit gate **frames 48/48b** reviewed: warm-brown doors sitting on the walls under the canopies, no slabs, zero console errors. 2D sprites untouched (GLB-only fix).
+
+**Full battery (2026-12-16, GREEN):** lint zero warnings (after deleting the throwaway gate script — its `page.evaluate` callbacks tripped `no-undef` on `document`, the `.mjs` globals block has no DOM identifiers) · **3,947 test files / 37,113 tests passed** (unchanged — GLB binaries no test reads) · timers guard OK (53 sites).
+
+**Lesson for the art gate:** an all-types gallery must include a STREET-LEVEL orbit frame per archetype row, not only top-down — a ground-level defect is invisible from above. Phase 7's matrix re-captures carry this.
