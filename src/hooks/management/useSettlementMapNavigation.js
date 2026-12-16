@@ -7,8 +7,10 @@
 //     happened in Settlements (the GM lane); this is the navigate half, the
 //     same mapsView contract the manager's Open row uses;
 //   • handleCreateSettlementMap — the 0-hit offer: stage the pre-filled
-//     create intent (settlement type + the 1:1 link) and land on the
-//     manager; MapsManager consumes the intent once armed.
+//     generator intent (settlement type + the 1:1 link + the record's size
+//     class — the Phase-6 pre-fill contract) and land on the manager;
+//     MapsManager consumes the intent once armed (it opens the generator
+//     modal pre-filled).
 import { useState, useCallback } from 'react';
 
 export default function useSettlementMapNavigation({ setMapsView, setActiveMapName, setActiveView }) {
@@ -20,8 +22,8 @@ export default function useSettlementMapNavigation({ setMapsView, setActiveMapNa
     setActiveView('mapsManager');
   }, [setMapsView, setActiveMapName, setActiveView]);
 
-  const handleCreateSettlementMap = useCallback((settlementName) => {
-    setSettlementMapIntent({ type: 'settlement', settlementId: settlementName });
+  const handleCreateSettlementMap = useCallback((settlementName, sizeClass) => {
+    setSettlementMapIntent({ type: 'settlement', settlementId: settlementName, sizeClass });
     // The manager LISTING must be armed alongside the view (the
     // handleMapsClick lockstep law): arriving from another view, mapsView can
     // still be 'none' — and MapsAreaView renders null for the GM on 'none'.

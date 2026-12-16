@@ -2,8 +2,8 @@
 // Lane: MapsManager settlement create face (settlement-maps plan §3.4 seam 8/10)
 // — the THIRD type radio, the per-doc board scale + board size + the OPTIONAL
 // settlement dropdown (GM lane only), the createMap payload law, the generator
-// button gate (settlement has no generator until Phase 5 — an honest absence,
-// not a dead button) and the list-row Settlement badge.
+// button + modal door (Phase 6 — the settlement type carries its generator)
+// and the list-row Settlement badge.
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import MapsManager from './MapsManager.jsx';
@@ -85,12 +85,16 @@ describe('MapsManager — settlement type selection', () => {
         expect(loadSettlements).not.toHaveBeenCalled();
     });
 
-    it('hides the generator button for the settlement type (no generator until Phase 5)', async () => {
+    it('the settlement type carries its generator button and opens the generator modal (Phase 6)', async () => {
         renderManager();
 
         expect(screen.getByRole('button', { name: 'Generate Dungeon' })).toBeTruthy();
         fireEvent.click(screen.getByRole('radio', { name: /settlement/i }));
-        expect(screen.queryByRole('button', { name: /Generate/ })).toBeNull();
+        const generatorButton = screen.getByRole('button', { name: 'Generate Settlement' });
+        fireEvent.click(generatorButton);
+        expect(await screen.findByRole('heading', { name: 'Generate Settlement Map' })).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(screen.queryByRole('heading', { name: 'Generate Settlement Map' })).toBeNull();
         fireEvent.click(screen.getByRole('radio', { name: /indoor/i }));
         expect(screen.getByRole('button', { name: 'Generate Dungeon' })).toBeTruthy();
     });

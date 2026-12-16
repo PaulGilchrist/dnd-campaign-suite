@@ -12,16 +12,15 @@ import Subscriber from '../common/Subscriber.jsx';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import useDeleteRequest from '../common/useDeleteRequest.js';
 import { generateSettlement } from '../../services/campaign/settlementGenerator.js';
+import { SETTLEMENT_SIZE_CLASSES } from '../../config/settlementConfig.js';
 import './Settlements.css';
 import DraftFlag from '../common/DraftFlag.jsx';
 import AiRefineButton from '../common/AiRefineButton.jsx';
 
-const SIZE_OPTIONS = [
-  { value: 'village', label: 'Village' },
-  { value: 'town', label: 'Town' },
-  { value: 'city', label: 'City' },
-  { value: 'metropolis', label: 'Metropolis' },
-];
+// The size vocabulary is the generator's ONE source (settlement-maps Phase 6:
+// the planner's size field, the generator modal's select, and the map
+// generator's profiles all read this list); the display icons stay local.
+const SIZE_OPTIONS = SETTLEMENT_SIZE_CLASSES.map((c) => ({ value: c.id, label: c.label }));
 
 const SIZE_ICONS = {
   village: 'fa-house-chimney',
@@ -908,7 +907,9 @@ function Settlements({
       } else if (matches.length > 1) {
         setMapPickerEntry({ settlement, matches });
       } else {
-        onCreateSettlementMap(settlement.name);
+        // The 0-hit offer pre-fills the generator's size class from the record
+        // (the Phase-6 pre-fill contract — the size class is a generator knob).
+        onCreateSettlementMap(settlement.name, settlement.size);
       }
     } catch (err) {
       console.error('Error loading campaign maps:', err);

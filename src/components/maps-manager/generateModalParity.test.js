@@ -1,5 +1,7 @@
 // @maintained-by-ai 2026-11-14
-// Twin-parity pin (UF backlog 2026-11-12): the Dungeon/Terrain generate modals
+// @maintained-by-ai 2026-12-16
+// Twin-parity pin (UF backlog 2026-11-12, extended to the settlement TRIPLET
+// in settlement-maps Phase 6): the Dungeon/Terrain/Settlement generate modals
 // share their child styling through the neutral `gen-modal-*` prefix, defined
 // ONCE in gen-modal-shared.css. jsdom cannot resolve the CSS cascade, so these
 // source greps are the only way to keep the twins copy-identical:
@@ -27,8 +29,10 @@ const read = (name) => readFileSync(path.join(DIR, name), 'utf8');
 
 const dungeonJsx = read('GenerateDungeonModal.jsx');
 const terrainJsx = read('GenerateTerrainModal.jsx');
+const settlementJsx = read('GenerateSettlementMapModal.jsx');
 const dungeonCss = read('GenerateDungeonModal.css');
 const terrainCss = read('GenerateTerrainModal.css');
+const settlementCss = read('GenerateSettlementMapModal.css');
 const sharedCss = read('gen-modal-shared.css');
 
 // Child classes used by BOTH twins' JSX — their rules must resolve from the
@@ -50,18 +54,21 @@ describe('generate-modal twin class parity', () => {
   it.each([
     ['GenerateDungeonModal.jsx', dungeonJsx],
     ['GenerateTerrainModal.jsx', terrainJsx],
+    ['GenerateSettlementMapModal.jsx', settlementJsx],
     ['GenerateDungeonModal.css', dungeonCss],
     ['GenerateTerrainModal.css', terrainCss],
+    ['GenerateSettlementMapModal.css', settlementCss],
     ['gen-modal-shared.css', sharedCss],
   ])('%s keeps no dungeon-gen- child-class tokens (root literal excepted)', (file, src) => {
     expect(rogueChildTokens(src)).toEqual([]);
   });
 
-  it('keeps both ROOT identifiers present for the harnesses to scope by', () => {
+  it('keeps all THREE ROOT identifiers present for the harnesses to scope by', () => {
     // Token-presence only: class order/formatting is free, the roots must exist.
     for (const [file, src, root] of [
       ['GenerateDungeonModal.jsx', dungeonJsx, 'dungeon-gen-modal'],
       ['GenerateTerrainModal.jsx', terrainJsx, 'terrain-gen-modal'],
+      ['GenerateSettlementMapModal.jsx', settlementJsx, 'settlement-gen-modal'],
     ]) {
       expect(src, `${file} must keep the shared maps-manager-modal root`).toContain(
         'maps-manager-modal'
@@ -73,7 +80,8 @@ describe('generate-modal twin class parity', () => {
   it.each([
     ['GenerateDungeonModal.jsx', dungeonJsx],
     ['GenerateTerrainModal.jsx', terrainJsx],
-  ])('%s matches its twin: shared CSS import, shared tokens, shared seed placeholder', (file, src) => {
+    ['GenerateSettlementMapModal.jsx', settlementJsx],
+  ])('%s matches its twins: shared CSS import, shared tokens, shared seed placeholder', (file, src) => {
     expect(src, `${file} must import the shared stylesheet`).toContain(
       "import './gen-modal-shared.css';"
     );
@@ -83,7 +91,7 @@ describe('generate-modal twin class parity', () => {
     expect(src, `${file} must use the shared constant as the seed placeholder`).toContain(
       'placeholder={SEED_INPUT_PLACEHOLDER}'
     );
-    // No loose "Random…" placeholder strings may creep back into either twin.
+    // No loose "Random…" placeholder strings may creep back into any twin.
     const looseSeedPlaceholders = [...src.matchAll(/placeholder="Random[^"]*"/g)]
       .map((match) => match[0]);
     expect(looseSeedPlaceholders, `${file} hard-codes a seed placeholder`).toEqual([]);
@@ -96,6 +104,7 @@ describe('generate-modal twin class parity', () => {
       expect(defines(sharedCss, token), `shared CSS must define .${token}`).toBe(true);
       expect(defines(dungeonCss, token), `dungeon CSS must not redefine .${token}`).toBe(false);
       expect(defines(terrainCss, token), `terrain CSS must not redefine .${token}`).toBe(false);
+      expect(defines(settlementCss, token), `settlement CSS must not redefine .${token}`).toBe(false);
     }
   });
 });

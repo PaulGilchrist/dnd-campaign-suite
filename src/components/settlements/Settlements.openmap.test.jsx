@@ -112,7 +112,7 @@ describe('Settlements — the map deep-link lane', () => {
     expect(mapsService.activateMap).not.toHaveBeenCalled();
   });
 
-  it('no matching map: offers the pre-filled Create lane with the settlement name', async () => {
+  it('no matching map: offers the pre-filled generator lane with the settlement name + size class', async () => {
     mapsService.loadMaps.mockResolvedValue({
       maps: [{ name: 'Dungeon Vault', slug: 'dungeon-vault', type: 'indoor', settlementId: 'Other' }],
     });
@@ -120,7 +120,9 @@ describe('Settlements — the map deep-link lane', () => {
 
     fireEvent.click(screen.getByTestId('settlement-open-map-Ironhaven'));
 
-    await waitFor(() => expect(onCreateSettlementMap).toHaveBeenCalledWith('Ironhaven'));
+    // The Phase-6 pre-fill: the record's size class rides the intent so the
+    // generator modal opens at the settlement's own scale.
+    await waitFor(() => expect(onCreateSettlementMap).toHaveBeenCalledWith('Ironhaven', 'town'));
     expect(onOpenSettlementMap).not.toHaveBeenCalled();
     expect(mapsService.activateMap).not.toHaveBeenCalled();
   });

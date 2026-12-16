@@ -8,16 +8,24 @@
 // the affordance and never reach this lane.
 import { generateDungeon, generateAdjacentDungeon } from './dungeonGenerator.js';
 import { generateHexTerrain } from './hexTerrainGenerator.js';
+import {
+    generateSettlementMapSync, primeSettlementShopNames, getCachedSettlementShopNames,
+} from './settlementMapGenerator.js';
 import * as mapsService from './mapsService.js';
 import { addEntry } from '../ui/logService.js';
 
-// One generator per stamped mode — the exact trio Generate{Dungeon,Terrain}Modal call.
-// The stamped object is passed VERBATIM: each generator reads only the keys it knows
-// and ignores the display-only stamp extras (mode, roomSize).
+// One generator per stamped mode — the exact trio Generate{Dungeon,Terrain}Modal
+// call, plus the settlement map generator (settlement-maps Phase 6). The
+// stamped object is passed VERBATIM: each generator reads only the keys it knows
+// and ignores the display-only stamp extras (mode, roomSize). The settlement
+// entry reads the PRIMED shop-names cache — regenerateMapDocument primes it
+// before the sync dispatch (the generator's own throw names the seam if a
+// future lane forgets).
 const GENERATORS = {
     adjacent: generateAdjacentDungeon,
     bsp: generateDungeon,
     terrain: generateHexTerrain,
+    settlement: (opts) => generateSettlementMapSync({ ...opts, shopNames: getCachedSettlementShopNames() }),
 };
 
 // Layout fields each generator produces and a regenerate therefore REPLACES. Everything
@@ -32,12 +40,17 @@ const LAYOUT_FIELDS_BY_MODE = {
     adjacent: ['gridSize', 'walls', 'placedItems', 'generationMode'],
     bsp: ['gridSize', 'walls', 'placedItems'],
     terrain: ['terrain', 'rivers'],
+    // Settlement: roads + buildings ONLY — players[] and placedItems[] are the
+    // GM's tokens riding the town (the generator authors no tokens), and
+    // settlementId/feetPerCell/description are identity (the spread keeps them).
+    settlement: ['roads', 'buildings'],
 };
 
 const MODE_LABELS = {
     adjacent: 'Room Adjacent',
     bsp: 'BSP Dungeon',
     terrain: 'Terrain',
+    settlement: 'Settlement',
 };
 
 // Mode-specific display keys — exactly the knobs the create modal shows per mode
@@ -51,6 +64,7 @@ const MODE_DISPLAY_KEYS = {
     adjacent: ['roomSize', 'roomCount', 'roomBounds', 'corridorLength', 'layoutStyle'],
     bsp: ['density'],
     terrain: [],
+    settlement: ['sizeClass'],
 };
 
 const titleCase = (value) => String(value).charAt(0).toUpperCase() + String(value).slice(1);
@@ -64,6 +78,7 @@ const OPT_FRAGMENT_RENDERERS = {
     roomBounds: opts => opts.minRoom !== undefined ? `Room bounds: ${opts.minRoom}-${opts.maxRoom}` : null,
     corridorLength: opts => opts.corridorLength ? `Corridors: ${titleCase(opts.corridorLength)}` : null,
     layoutStyle: opts => opts.layoutStyle ? `Layout: ${titleCase(opts.layoutStyle)}` : null,
+    sizeClass: opts => opts.sizeClass ? `Size: ${titleCase(opts.sizeClass)}` : null,
 };
 
 // Read-only "Generated with: …" tooltip copy (criterion: mode, seed, gridSize plus the
@@ -126,6 +141,10 @@ export function buildRegeneratedDocument(doc, generationOpts) {
 // nothing; a failed PUT logs nothing.
 export async function regenerateMapDocument(campaignName, fileName, generationOpts) {
     const doc = await mapsService.loadMapData(campaignName, fileName);
+    // The settlement generator's sync core reads the primed shop-names cache —
+    // prime it before the dispatch (the async entry point of the generator
+    // module owns the fetch + cache law).
+    if (generationOpts?.mode === 'settlement') await primeSettlementShopNames();
     const updated = buildRegeneratedDocument(doc, generationOpts);
     await mapsService.saveMapData(campaignName, fileName, updated);
     const label = doc.displayName || doc.name || fileName.replace(/\.json$/, '');

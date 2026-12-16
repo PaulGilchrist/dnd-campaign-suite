@@ -82,6 +82,21 @@ export const BUILDING_OVERLAP_STROKE = '#e05252';
 // (-sin r, cos r) — see settlementGeometry.js.
 export const ROTATION_STEP_DEGREES = 45;
 
+// ── Settlement size classes (settlement-maps plan Phase 6) ────────────────
+// The ONE vocabulary shared by the Settlements planner's size field, the
+// generator modal's size-class select, and the map generator's type-distribution
+// profiles. The planner's display icons stay local to Settlements.jsx; the
+// VALUES live here so a record's size always resolves a generator profile.
+export const SETTLEMENT_SIZE_CLASSES = [
+  { id: 'village', label: 'Village' },
+  { id: 'town', label: 'Town' },
+  { id: 'city', label: 'City' },
+  { id: 'metropolis', label: 'Metropolis' },
+];
+
+export const getSettlementSizeClass = (id) =>
+  SETTLEMENT_SIZE_CLASSES.find((c) => c.id === id) || null;
+
 // ── Building type registry (owner requirement list, 2026-12-16) ───────────
 // The 21 requirement entries; the two double-named bullets (Bakery/Butcher,
 // Warehouse/Granary) ship as separate ids sharing one archetype (plan §2.3 —

@@ -47,6 +47,29 @@ vi.mock('./hexTerrainGenerator.js', () => ({
     })),
 }));
 
+// The settlement generator's sync core + cache seams (settlement-maps Phase
+// 6): the dispatch reads the PRIMED cache, and regenerateMapDocument primes
+// it — both mocked here so the lane's replace/keep law is pinned without the
+// real walk or a fetch.
+const { settlementOutput, settlementShopNames } = vi.hoisted(() => {
+    const settlementOutput = {
+        roads: [{ id: 'r-new', cells: ['1,1', '2,1'], width: 2, surface: 'cobble' }],
+        buildings: [{
+            id: 'b-new', type: 'inn', name: 'The New Tankard', x: 5, y: 5, w: 4, h: 3,
+            rotation: 0, autoFacing: true, visible: true, linkedMap: null,
+        }],
+        seed: 99,
+        generationOpts: { mode: 'settlement', seed: 99, sizeClass: 'village', gridSize: 40 },
+    };
+    return { settlementOutput, settlementShopNames: { inn: ['The New Tankard'] } };
+});
+
+vi.mock('./settlementMapGenerator.js', () => ({
+    generateSettlementMapSync: vi.fn(() => settlementOutput),
+    primeSettlementShopNames: vi.fn(() => Promise.resolve(settlementShopNames)),
+    getCachedSettlementShopNames: vi.fn(() => settlementShopNames),
+}));
+
 vi.mock('./mapsService.js', () => ({
     loadMapData: vi.fn(),
     saveMapData: vi.fn(),
@@ -60,6 +83,7 @@ import * as mapsService from './mapsService.js';
 import { addEntry } from '../ui/logService.js';
 import { generateDungeon, generateAdjacentDungeon } from './dungeonGenerator.js';
 import { generateHexTerrain } from './hexTerrainGenerator.js';
+import { primeSettlementShopNames } from './settlementMapGenerator.js';
 import { describeGenerationOpts, regenerateMapDocument } from './regenerateMap.js';
 
 const CAMPAIGN = 'test-campaign';
@@ -153,6 +177,57 @@ describe('regenerateMapDocument — generator dispatch with stamped opts verbati
         ).rejects.toThrow('unknown generation mode');
         expect(mapsService.saveMapData).not.toHaveBeenCalled();
         expect(addEntry).not.toHaveBeenCalled();
+    });
+});
+
+describe('regenerateMapDocument — settlement mode (settlement-maps Phase 6)', () => {
+    const SETTLEMENT_OPTS = { mode: 'settlement', gridSize: 40, seed: 42, sizeClass: 'village' };
+
+    const storedTown = () => ({
+        displayName: 'Ironhaven Town',
+        name: 'ironhaven-town',
+        type: 'settlement',
+        gridSize: 40,
+        feetPerCell: 10,
+        settlementId: 'Ironhaven',
+        roads: [{ id: 'r-old', cells: ['9,9', '10,9'], width: 1, surface: 'dirt' }],
+        buildings: [{
+            id: 'b-old', type: 'bakery', name: 'Old Bakery', x: 12, y: 12, w: 2, h: 2,
+            rotation: 0, autoFacing: true, visible: true, linkedMap: null,
+        }],
+        players: [{ id: 'p1', name: 'AasimarTest', gridX: 3, gridY: 3 }],
+        placedItems: [{ id: 'gm-token', type: 'npc', name: 'Gatekeeper', gridX: 4, gridY: 4, visible: true }],
+        description: 'Authored blurb',
+        seed: 42,
+        generationOpts: SETTLEMENT_OPTS,
+    });
+
+    it('primes the shop-names cache, replaces roads/buildings, keeps tokens + identity', async () => {
+        const doc = storedTown();
+        mapsService.loadMapData.mockResolvedValue(doc);
+        await regenerateMapDocument(CAMPAIGN, 'ironhaven-town.json', SETTLEMENT_OPTS);
+
+        expect(primeSettlementShopNames).toHaveBeenCalledTimes(1);
+        expect(mapsService.saveMapData).toHaveBeenCalledTimes(1);
+        const [, , body] = mapsService.saveMapData.mock.calls[0];
+        // The layout fields the stamp owns are replaced…
+        expect(body.roads).toEqual(settlementOutput.roads);
+        expect(body.buildings).toEqual(settlementOutput.buildings);
+        // …and everything else is identity or the GM's tokens: players[] and
+        // placedItems[] ride the town untouched, the 1:1 link + scale + blurb
+        // survive, and the stamp itself never re-writes.
+        expect(body.players).toEqual(doc.players);
+        expect(body.placedItems).toEqual(doc.placedItems);
+        expect(body.settlementId).toBe('Ironhaven');
+        expect(body.feetPerCell).toBe(10);
+        expect(body.description).toBe('Authored blurb');
+        expect(body.generationOpts).toEqual(SETTLEMENT_OPTS);
+        expect(addEntry).toHaveBeenCalledTimes(1);
+    });
+
+    it('describeGenerationOpts names the size class', () => {
+        expect(describeGenerationOpts({ mode: 'settlement', seed: 42, gridSize: 40, sizeClass: 'village' }))
+            .toBe('Generated with: Mode: Settlement · Seed: 42 · Grid size: 40 · Size: Village');
     });
 });
 

@@ -15,6 +15,7 @@ import Subscriber from '../common/Subscriber.jsx';
 import DeleteConfirmModal from '../common/DeleteConfirmModal.jsx';
 import GenerateDungeonModal from './GenerateDungeonModal.jsx';
 import GenerateTerrainModal from './GenerateTerrainModal.jsx';
+import GenerateSettlementMapModal from './GenerateSettlementMapModal.jsx';
 import CarveWorldMapModal from './CarveWorldMapModal.jsx';
 import AiDressButton from './AiDressButton.jsx';
 import { regenerateMapDocument, describeGenerationOpts } from '../../services/maps/regenerateMap.js';
@@ -22,6 +23,26 @@ import './MapsManager.css';
 import DraftFlag from '../common/DraftFlag.jsx';
 import GMCopilot from '../GMCopilot/GMCopilot.jsx';
 import { getViewLabel } from '../../services/ui/sidebarNav.js';
+
+// The settlement generator's modal dock (Phase 6), hoisted so the swap's
+// branch + the intent's `||` defaults never inflate MapsManager's own
+// complexity (the file's hoist precedent). Renders nothing while closed.
+function SettlementGenModalDock({
+    campaignName, createName, intent, open, isLocalhost, onClose, onMapCreated,
+}) {
+    if (!open) return null;
+    return (
+        <GenerateSettlementMapModal
+            campaignName={campaignName}
+            initialMapName={createName}
+            initialSettlementId={intent?.settlementId || ''}
+            initialSizeClass={intent?.sizeClass || 'village'}
+            isLocalhost={isLocalhost}
+            onClose={onClose}
+            onMapCreated={onMapCreated}
+        />
+    );
+}
 
 const GENERATE_BUTTONS = {
     indoor: {
@@ -34,9 +55,11 @@ const GENERATE_BUTTONS = {
         label: 'Generate Terrain',
         title: 'Generate a terrain map with biomes',
     },
-    // Settlement generation lands in Phase 5 of the settlement-maps plan —
-    // until then the type has NO generator entry and the create row hides the
-    // button (generateModalOpeners[mapType] is the render gate below).
+    settlement: {
+        icon: 'fa-solid fa-city',
+        label: 'Generate Settlement',
+        title: 'Generate a town with roads, plots and named buildings',
+    },
 };
 
 // The map-kind labels shared by the create radios and the list-row badges —
@@ -339,6 +362,10 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
     const [settlementLink, setSettlementLink] = useState('');
     const [showGenerateModal, setShowGenerateModal] = useState(false);
     const [showTerrainModal, setShowTerrainModal] = useState(false);
+    const [showSettlementModal, setShowSettlementModal] = useState(false);
+    // The Settlements deep link's pre-fill (size class + 1:1 link) — read once
+    // when the intent opens the generator modal (see the intent effect).
+    const [settlementGenIntent, setSettlementGenIntent] = useState(null);
     const [editModalOpen, setEditModalOpen] = useState(false);
     const [editingMap, setEditingMap] = useState(null);
     const [editDescription, setEditDescription] = useState('');
@@ -356,17 +383,26 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
     const [justActivated, setJustActivated] = useState(false);
 
     // The Settlements "no map yet" deep link (settlement-maps plan §4 item
-    // 5.3): a create intent arms the settlement type + the 1:1 link dropdown
-    // ONCE (the consumer retires the intent — a later manual flip is the
-    // GM's own). The name field stays for the GM to type.
+    // 5.3 + Phase 6): a create intent opens the GENERATOR modal pre-filled
+    // (settlementId + the record's size class — the plan's pre-fill contract;
+    // the size class is a generator knob, so the generator is the landing).
+    // The intent is consumed ONCE (a later manual flip is the GM's own); the
+    // empty-map create form stays one radio click away behind the modal.
     useEffect(() => {
         if (!createIntent || createIntent.type !== 'settlement') return;
-        setMapType('settlement');
-        if (createIntent.settlementId) setSettlementLink(createIntent.settlementId);
+        setSettlementGenIntent({
+            settlementId: createIntent.settlementId || '',
+            sizeClass: createIntent.sizeClass || 'village',
+        });
+        setShowSettlementModal(true);
         if (onCreateIntentConsumed) onCreateIntentConsumed();
     }, [createIntent, onCreateIntentConsumed]);
 
-    const generateModalOpeners = { indoor: setShowGenerateModal, outdoor: setShowTerrainModal };
+    const generateModalOpeners = {
+        indoor: setShowGenerateModal,
+        outdoor: setShowTerrainModal,
+        settlement: setShowSettlementModal,
+    };
 
     const loadMapsList = useCallback(async () => {
         try {
@@ -920,6 +956,16 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
                     onMapCreated={handleMapCreated}
                 />
             )}
+
+            <SettlementGenModalDock
+                campaignName={campaignName}
+                createName={createName}
+                intent={settlementGenIntent}
+                open={showSettlementModal}
+                isLocalhost={isLocalhost}
+                onClose={() => setShowSettlementModal(false)}
+                onMapCreated={handleMapCreated}
+            />
 
             {editModalOpen && (
                 <DescriptionEditModal

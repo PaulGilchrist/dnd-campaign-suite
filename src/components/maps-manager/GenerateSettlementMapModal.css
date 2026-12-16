@@ -1,0 +1,27 @@
+/* Generate Settlement Modal — root-scoped rules + the triplet's OWN select
+   class. All shared child styling lives in the twins' shared stylesheet,
+   gen-modal-shared.css (imported explicitly by the JSX), pinned by
+   generateModalParity.test.js — the select controls are the settlement
+   twin's addition (the dungeon/terrain twins ride inputs and button groups),
+   so they carry a dedicated class styled here, mirroring the shared input
+   bytes (a selector reaching INTO a shared token would read as a
+   redefinition to the parity guard — hence the dedicated class). */
+
+.maps-manager-modal-overlay .settlement-gen-modal h3 {
+    color: var(--color-header);
+}
+
+.maps-manager-modal-overlay .settlement-gen-select {
+    padding: 8px 12px;
+    border: 1px solid var(--border-color-input);
+    border-radius: 6px;
+    background: var(--background-color-input);
+    color: var(--color-text);
+    font-size: 14px;
+    max-width: 220px;
+}
+
+.maps-manager-modal-overlay .settlement-gen-select:focus {
+    outline: none;
+    border-color: var(--border-color-focus);
+}
