@@ -43,7 +43,7 @@ describe('POIContextMenu', () => {
             onRemoveRoads: vi.fn(),
             setShowRename: vi.fn(),
             onClose: vi.fn(),
-            indoorMaps: [],
+            linkMapsByKind: { indoor: [], settlement: [] },
             viewPortBounds: null,
             roads: [],
         };
@@ -171,8 +171,33 @@ describe('POIContextMenu', () => {
     });
 
     describe('link picker', () => {
+        // The source lists follow poiLinkSourceKind (settlement-maps plan §4
+        // item 5.1): city/settlement POIs offer SETTLEMENT maps only, every
+        // other type keeps the indoor-only picker.
+        const BOTH_KINDS = {
+            indoor: ['dungeon-map.json'],
+            settlement: ['phandalin.json'],
+        };
+
+        it('city POI offers only the settlement maps', () => {
+            renderMenu({ linkMapsByKind: BOTH_KINDS });
+            fireEvent.click(screen.getByText('Link to Map...'));
+            expect(screen.getByText('Phandalin')).toBeInTheDocument();
+            expect(screen.queryByText('Dungeon Map')).not.toBeInTheDocument();
+        });
+
+        it('non-city POI keeps the indoor-only picker', () => {
+            renderMenu({
+                pois: [{ ...BASE_POI, type: 'dungeon' }],
+                linkMapsByKind: BOTH_KINDS,
+            });
+            fireEvent.click(screen.getByText('Link to Map...'));
+            expect(screen.getByText('Dungeon Map')).toBeInTheDocument();
+            expect(screen.queryByText('Phandalin')).not.toBeInTheDocument();
+        });
+
         it('opens showing formatted map names between Link and Delete, then links and closes on pick', () => {
-            renderMenu({ indoorMaps: ['dungeon-map.json'] });
+            renderMenu({ linkMapsByKind: { indoor: [], settlement: ['dungeon-map.json'] } });
             fireEvent.click(screen.getByText('Link to Map...'));
             expect(menuitemNames()).toEqual(['Hide', 'Rename', 'Link to Map...', 'Dungeon Map', 'Delete', '✕']);
             fireEvent.click(screen.getByText('Dungeon Map'));
@@ -181,23 +206,32 @@ describe('POIContextMenu', () => {
             expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
         });
 
-        it('shows a hint when there are no indoor maps to link', () => {
-            renderMenu({ indoorMaps: [] });
+        it('shows the settlement hint when a city has no settlement maps to link', () => {
+            renderMenu({ linkMapsByKind: { indoor: ['dungeon-map.json'], settlement: [] } });
             fireEvent.click(screen.getByText('Link to Map...'));
-            expect(screen.getByText('No indoor maps available')).toBeInTheDocument();
+            expect(screen.getByText('No settlement maps available')).toBeInTheDocument();
             expect(defaultProps.onLinkMap).not.toHaveBeenCalled();
         });
 
+        it('shows the indoor hint when a non-city POI has no indoor maps', () => {
+            renderMenu({
+                pois: [{ ...BASE_POI, type: 'tower' }],
+                linkMapsByKind: { indoor: [], settlement: ['phandalin.json'] },
+            });
+            fireEvent.click(screen.getByText('Link to Map...'));
+            expect(screen.getByText('No indoor maps available')).toBeInTheDocument();
+        });
+
         it('caps the picker at six items', () => {
-            const indoorMaps = Array.from({ length: 7 }, (_, i) => `map-0${i + 1}.json`);
-            renderMenu({ indoorMaps });
+            const settlementMaps = Array.from({ length: 7 }, (_, i) => `map-0${i + 1}.json`);
+            renderMenu({ linkMapsByKind: { indoor: [], settlement: settlementMaps } });
             fireEvent.click(screen.getByText('Link to Map...'));
             expect(screen.getByText('Map 06')).toBeInTheDocument();
             expect(screen.queryByText('Map 07')).not.toBeInTheDocument();
         });
 
         it('closes the picker and the menu when the close button is clicked with the picker open', () => {
-            renderMenu({ indoorMaps: ['dungeon-map.json'] });
+            renderMenu({ linkMapsByKind: { indoor: [], settlement: ['dungeon-map.json'] } });
             fireEvent.click(screen.getByText('Link to Map...'));
             fireEvent.click(screen.getByText('✕'));
             expect(screen.queryByText('Dungeon Map')).not.toBeInTheDocument();
@@ -235,7 +269,7 @@ describe('POIContextMenu', () => {
         });
 
         it('opens the link picker on Enter on Link to Map... and links exactly once on Enter on a map row', () => {
-            renderMenu({ indoorMaps: ['dungeon-map.json'] });
+            renderMenu({ linkMapsByKind: { indoor: [], settlement: ['dungeon-map.json'] } });
             fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Link to Map...', exact: true }), { key: 'Enter' });
             expect(menuitemNames()).toEqual(['Hide', 'Rename', 'Link to Map...', 'Dungeon Map', 'Delete', '✕']);
             fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Dungeon Map', exact: true }), { key: 'Enter' });
@@ -271,7 +305,8 @@ describe('POIContextMenu', () => {
         });
 
         it('closes an open link picker and re-opens cleanly after an Escape dismissal', () => {
-            const { rerender } = renderMenu({ indoorMaps: ['dungeon-map.json'] });
+            const pickerProps = { linkMapsByKind: { indoor: [], settlement: ['dungeon-map.json'] } };
+            const { rerender } = renderMenu(pickerProps);
             fireEvent.click(screen.getByText('Link to Map...'));
             expect(screen.getByText('Dungeon Map')).toBeInTheDocument();
             fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Dungeon Map', exact: true }), { key: 'Escape' });
@@ -279,8 +314,8 @@ describe('POIContextMenu', () => {
             expect(defaultProps.onClose).toHaveBeenCalledTimes(1);
             // Parent re-opens the same POI (selectedPoi toggled null → set):
             // the stale picker must not resurface.
-            rerender(<POIContextMenu {...defaultProps} indoorMaps={['dungeon-map.json']} selectedPoi={null} />);
-            rerender(<POIContextMenu {...defaultProps} indoorMaps={['dungeon-map.json']} />);
+            rerender(<POIContextMenu {...defaultProps} {...pickerProps} selectedPoi={null} />);
+            rerender(<POIContextMenu {...defaultProps} {...pickerProps} />);
             expect(screen.getByRole('menu')).toBeInTheDocument();
             expect(screen.queryByText('Dungeon Map')).not.toBeInTheDocument();
         });

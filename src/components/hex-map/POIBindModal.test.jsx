@@ -48,7 +48,7 @@ const renderModal = (props = {}) => {
     const onClose = vi.fn();
     const onApply = vi.fn();
     render(
-        <POIBindModal campaignName="test-campaign" poi={POI} onClose={onClose} onApply={onApply} {...props} />,
+        <POIBindModal campaignName="test-campaign" entity={POI} onClose={onClose} onApply={onApply} {...props} />,
     );
     return { onClose, onApply };
 };
@@ -106,7 +106,7 @@ describe('POIBindModal — load + name-match assist', () => {
     });
 
     it('an already-bound settlement shows the Bound row + Unbind; the name-match hides while bound to it', async () => {
-        renderModal({ poi: { ...POI, settlementId: 'Ironhaven' } });
+        renderModal({ entity: { ...POI, settlementId: 'Ironhaven' } });
         await waitLoaded();
 
         expect(screen.getByText(/Bound:/)).toBeInTheDocument();
@@ -127,7 +127,7 @@ describe('POIBindModal — search, toggles, apply/cancel', () => {
     it('settlement search filters the pick list and clicking a pick binds it', async () => {
         // A non-matching POI label keeps the header out of the text collision
         // the Ironhaven-named fixture creates (header + pick row).
-        const { onApply } = renderModal({ poi: { ...POI, label: 'The Hold' } });
+        const { onApply } = renderModal({ entity: { ...POI, label: 'The Hold' } });
         await waitLoaded();
 
         fireEvent.change(screen.getByTestId('poi-bind-settlement-search'), { target: { value: 'river' } });
@@ -140,7 +140,7 @@ describe('POIBindModal — search, toggles, apply/cancel', () => {
     });
 
     it('checkboxes pre-check existing bindings, toggles edit the draft, and Apply carries the full toggled draft', async () => {
-        const { onApply } = renderModal({ poi: { ...POI, questIds: ['q-1'], npcIds: ['Marta Copperkettle'], factionTags: [] } });
+        const { onApply } = renderModal({ entity: { ...POI, questIds: ['q-1'], npcIds: ['Marta Copperkettle'], factionTags: [] } });
         await waitLoaded();
 
         const questOne = screen.getByTestId('poi-bind-quest-q-1');

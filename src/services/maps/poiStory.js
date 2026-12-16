@@ -26,6 +26,21 @@ export function hasAnyBinding(poi) {
 
 const stringList = (value) => (Array.isArray(value) ? value.filter((entry) => typeof entry === 'string' && entry !== '') : []);
 
+// The bind-editor apply merge (settlement-maps plan §4 item 5.4 generalizes
+// this past POI rows): copy the row, write each binding key when the draft
+// carries one and DELETE the key when it doesn't — the canonical unbound
+// shape is absence, so the stored row and the in-memory row never carry a
+// second "empty" shape (the usePoiWeave law, now shared by the POI menu and
+// the settlement building inspector).
+export function rowWithBindings(row, draft) {
+  const next = { ...row };
+  if (draft.settlementId) next.settlementId = draft.settlementId; else delete next.settlementId;
+  if (draft.questIds.length > 0) next.questIds = [...draft.questIds]; else delete next.questIds;
+  if (draft.npcIds.length > 0) next.npcIds = [...draft.npcIds]; else delete next.npcIds;
+  if (draft.factionTags.length > 0) next.factionTags = [...draft.factionTags]; else delete next.factionTags;
+  return next;
+}
+
 // Build the story index every weave surface reads from. `lanes` carries the
 // four board-lane row arrays ({ settlements, npcs, quests, factions } — each
 // already field-whitelisted server-side). Returns:

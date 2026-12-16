@@ -27,7 +27,7 @@ const defaultProps = () => ({
     onRemoveRoads: vi.fn(),
     setShowRename: vi.fn(),
     onClose: vi.fn(),
-    indoorMaps: [],
+    linkMapsByKind: { indoor: [], settlement: [] },
     viewPortBounds: null,
     roads: [],
 });

@@ -4,7 +4,7 @@
 // (buildPoiStory → usePoiWeave → POIPopover/QuestPinLayer/trail): resolution
 // against the four board lanes, dangling-binding honesty (never ghosts), and
 // the quest-pin feed. Pure functions.
-import { hasAnyBinding, buildPoiStory } from './poiStory.js';
+import { hasAnyBinding, buildPoiStory, rowWithBindings } from './poiStory.js';
 
 const LANES = {
     settlements: [
@@ -109,5 +109,59 @@ describe('poiStory — buildPoiStory', () => {
         // status — the lane row (status included) rides through on every pin.
         expect(pins[0].quest.status).toBe('active');
         expect(pins[1].quest.status).toBe('completed');
+    });
+});
+
+// The bind-editor apply merge (settlement-maps plan §4 item 5.4 generalizes
+// it past POI rows): set-on-presence, DELETE-on-absence — the canonical
+// unbound shape is key absence, so the stored row never carries a second
+// "empty" shape. One merge, two boards (the POI menu + the building
+// inspector) — these pins ARE the shared contract.
+describe('poiStory — rowWithBindings', () => {
+    const FULL_DRAFT = {
+        settlementId: 'Ironhaven',
+        questIds: ['q-1', 'q-2'],
+        npcIds: ['Marta'],
+        factionTags: ['f-1'],
+    };
+
+    it('writes every binding key the draft carries onto a COPY of the row', () => {
+        const row = { id: 'b1', type: 'inn', name: 'Inn', linkedMap: null };
+        const next = rowWithBindings(row, FULL_DRAFT);
+        expect(next.settlementId).toBe('Ironhaven');
+        expect(next.questIds).toEqual(['q-1', 'q-2']);
+        expect(next.npcIds).toEqual(['Marta']);
+        expect(next.factionTags).toEqual(['f-1']);
+        // The source row is untouched (the merge copies, never mutates)…
+        expect(row.settlementId).toBeUndefined();
+        // …and the list fields are fresh arrays (the draft's arrays are not
+        // aliased into the document).
+        expect(next.questIds).not.toBe(FULL_DRAFT.questIds);
+    });
+
+    it('DELETES every key the draft leaves empty — absence is the unbound shape', () => {
+        const bound = {
+            id: 'b1', name: 'Inn',
+            settlementId: 'Old', questIds: ['q-9'], npcIds: ['Ghost'], factionTags: ['f-9'],
+        };
+        const next = rowWithBindings(bound, {
+            settlementId: '', questIds: [], npcIds: [], factionTags: [],
+        });
+        expect('settlementId' in next).toBe(false);
+        expect('questIds' in next).toBe(false);
+        expect('npcIds' in next).toBe(false);
+        expect('factionTags' in next).toBe(false);
+        // Non-binding fields ride through byte-identical.
+        expect(next.id).toBe('b1');
+        expect(next.name).toBe('Inn');
+    });
+
+    it('a partial draft leaves the untouched keys alone', () => {
+        const row = { id: 'b1', questIds: ['q-1'] };
+        const next = rowWithBindings(row, {
+            settlementId: 'Phandalin', questIds: [], npcIds: [], factionTags: [],
+        });
+        expect(next.settlementId).toBe('Phandalin');
+        expect('questIds' in next).toBe(false);
     });
 });

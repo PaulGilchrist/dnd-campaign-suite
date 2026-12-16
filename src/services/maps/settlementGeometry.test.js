@@ -18,6 +18,7 @@ import {
     pointInBuilding,
     occupiedCells,
     footprintFeet,
+    isAdjacentToBuilding,
     smoothRoadCenterline,
     smoothRoads,
     nearestRoadPoint,
@@ -267,5 +268,61 @@ describe('anchorForFacing', () => {
 
     it('returns null without a road point', () => {
         expect(anchorForFacing(building(), null)).toBeNull();
+    });
+});
+
+// The building-adjacency law (settlement-maps plan §4 item 5.2): the visitor
+// building-Enter gate — a cell touches the building at Chebyshev ≤ 1 from any
+// occupied cell (diagonals count; the outdoor offsetDistance===1 twin).
+describe('settlementGeometry — isAdjacentToBuilding', () => {
+    const building = (overrides = {}) => ({
+        id: 'b1', type: 'inn', name: 'Inn', x: 10, y: 26, w: 4, h: 3,
+        rotation: 0, autoFacing: false, visible: true, linkedMap: null, ...overrides,
+    });
+
+    it('a cell on any of the four edges is adjacent (orthogonal touch)', () => {
+        const b = building(); // occupies x 10..13, y 26..28
+        expect(isAdjacentToBuilding(9, 27, b)).toBe(true);   // west edge
+        expect(isAdjacentToBuilding(14, 27, b)).toBe(true);  // east edge
+        expect(isAdjacentToBuilding(11, 25, b)).toBe(true);  // north edge
+        expect(isAdjacentToBuilding(11, 29, b)).toBe(true);  // south edge
+    });
+
+    it('a DIAGONAL corner cell is adjacent (Chebyshev touch)', () => {
+        const b = building();
+        expect(isAdjacentToBuilding(9, 25, b)).toBe(true);
+        expect(isAdjacentToBuilding(14, 29, b)).toBe(true);
+    });
+
+    it('a cell two rings out is NOT adjacent', () => {
+        const b = building();
+        expect(isAdjacentToBuilding(8, 27, b)).toBe(false);
+        expect(isAdjacentToBuilding(11, 30, b)).toBe(false);
+    });
+
+    it('an interior cell satisfies the ring trivially (the token drag obstacle keeps tokens off occupied cells anyway)', () => {
+        const b = building();
+        expect(isAdjacentToBuilding(11, 27, b)).toBe(true);
+    });
+
+    it('follows the ROTATED footprint (occupancy-derived, never the anchor rect)', () => {
+        // A 90°-rotated 4×3 building swaps its occupied span; the ring test
+        // reads the rasterized cells, so adjacency moves with the rotation.
+        const rotated = building({ rotation: 90 });
+        const cells = [...occupiedCells(rotated)];
+        expect(cells.length).toBeGreaterThan(0);
+        const [firstKey] = cells;
+        const [fx, fy] = firstKey.split(',').map(Number);
+        // A cell one step out from an occupied cell is adjacent…
+        expect(isAdjacentToBuilding(fx + 2, fy, rotated)).toBe(true);
+        // …and a cell far from EVERY occupied cell is not.
+        expect(isAdjacentToBuilding(fx + 6, fy + 6, rotated)).toBe(false);
+    });
+
+    it('refuses malformed inputs honestly (null building, non-integer coords)', () => {
+        const b = building();
+        expect(isAdjacentToBuilding(9, 27, null)).toBe(false);
+        expect(isAdjacentToBuilding(9.5, 27, b)).toBe(false);
+        expect(isAdjacentToBuilding(NaN, 27, b)).toBe(false);
     });
 });

@@ -74,7 +74,7 @@ function popoverHasContent(resolved, enterable) {
         || enterable;
 }
 
-function SettlementSection({ settlement, isLocalhost, onOpenSettlements }) {
+export function SettlementSection({ settlement, isLocalhost, onOpenSettlements }) {
     const facts = settlementCardFacts(settlement);
     return (
         <div className="poi-popover-section" data-testid="poi-popover-settlement">
@@ -116,7 +116,7 @@ function SettlementSection({ settlement, isLocalhost, onOpenSettlements }) {
     );
 }
 
-function QuestSection({ quests }) {
+export function QuestSection({ quests }) {
     return (
         <div className="poi-popover-section" data-testid="poi-popover-quests">
             {quests.map((quest, index) => (
@@ -137,7 +137,7 @@ function QuestSection({ quests }) {
     );
 }
 
-function NpcSection({ npcs }) {
+export function NpcSection({ npcs }) {
     return (
         <div className="poi-popover-section" data-testid="poi-popover-npcs">
             <span className="poi-popover-section-label">Present here</span>
@@ -157,7 +157,7 @@ function NpcSection({ npcs }) {
     );
 }
 
-function FactionSection({ factions }) {
+export function FactionSection({ factions }) {
     return (
         <div className="poi-popover-section" data-testid="poi-popover-factions">
             <span className="poi-popover-section-label">Faction interest</span>

@@ -212,3 +212,46 @@
   margin-top: 8px;
   padding: 4px 10px;
 }
+
+/* ── Phase 4 map deep-link lane (settlement-maps plan §4 item 5.3) ─────── */
+
+/* The row action cluster: the settlement→map deep link + the delete chip,
+   sitting together at the meta row's right edge. */
+.settlements-list-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.settlements-openmap-btn {
+  padding: 4px 10px;
+  white-space: nowrap;
+}
+
+/* The >1-hit picker (the ct-modal family chrome): a compact list of the
+   settlement's maps — click activates + opens, backdrop/Escape cancels. */
+.settlements-map-picker-overlay {
+  z-index: 1200;
+}
+
+.settlements-map-picker {
+  max-width: 420px;
+  width: 90vw;
+}
+
+.settlements-map-picker-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px;
+}
+
+.settlements-map-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-start;
+  padding: 10px 12px;
+  text-align: left;
+}

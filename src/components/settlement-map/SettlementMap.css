@@ -53,6 +53,76 @@
     white-space: nowrap;
 }
 
+/* ── Phase 4 weave chrome (settlement-maps plan §4 items 5.2–5.4) ─────── */
+
+/* The 1:1 "Part of <settlement>" chip — every origin reads it (settlement
+   names are public via the board lane); the deep-link button inside is
+   GM-only (the POIPopover "Open in Settlements" precedent). */
+.settlement-partof-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 10px;
+    border: 1px solid #4d8f86;
+    border-radius: 999px;
+    background: rgba(77, 143, 134, 0.16);
+    color: #9fd4cc;
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.settlement-partof-open {
+    display: inline-flex;
+    align-items: center;
+    background: none;
+    border: none;
+    color: #9fd4cc;
+    cursor: pointer;
+    padding: 0 2px;
+    font-size: 11px;
+}
+
+.settlement-partof-open:hover {
+    color: #d5efe9;
+}
+
+[data-theme="light"] .settlement-partof-chip {
+    background: #e0f2f0;
+    border-color: #2c6e64;
+    color: #1e4f48;
+}
+
+[data-theme="light"] .settlement-partof-open {
+    color: #1e4f48;
+}
+
+/* Transient notice strip (the stale-Enter refusal family) — the amber
+   advisory coat, one notch BELOW the red save strip (104px) so the two
+   never stack on the same line; display-only, never eats a gesture. */
+.settlement-map-notice {
+    position: fixed;
+    bottom: 64px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(255, 179, 0, 0.16);
+    border: 1px solid #b8860b;
+    color: #e8c46a;
+    border-radius: 6px;
+    padding: 6px 12px;
+    font-size: 0.85rem;
+    pointer-events: none;
+    z-index: 30;
+    max-width: 80vw;
+}
+
+[data-theme="light"] .settlement-map-notice {
+    background: #fff8e1;
+    border-color: #b8860b;
+    color: #6d4c00;
+}
+
 /* ── Phase 2 authoring chrome (settlement-maps plan §9.4) ─────────────── */
 
 /* The right-hand control cluster (tools · zoom · coords) — pushed right of

@@ -84,12 +84,14 @@ function SettlementBuildingFace({ building, def, isArea, cell }) {
 }
 
 // Phase 2 authoring props (plan §9.4): `onBuildingPointerDown` arms the
-// select-lane drag/selection (the GM only — visitors get no handler, the
-// read-only face); `selectedId` draws the selection outline; `dragPreview`
-// ({ id, x, y } — the live anchor mid-drag) overrides ONE building's anchor
-// so the drag follows the cursor without touching the document;
-// `onResizePointerDown` arms the SE corner handle (plan §4 "cell-step
-// handles") — the anchor corner is the resize's fixed point.
+// select-lane drag/selection (the GM only — the visitor's press rides the
+// SAME seam into the read-only popover lane in the board controls, since a
+// click event can never survive the pan's pointer capture); `selectedId`
+// draws the selection outline; `dragPreview` ({ id, x, y } — the live anchor
+// mid-drag) overrides ONE building's anchor so the drag follows the cursor
+// without touching the document; `onResizePointerDown` arms the SE corner
+// handle (plan §4 "cell-step handles") — the anchor corner is the resize's
+// fixed point.
 function SettlementBuildingLayer({
     buildings, isLocalhost, onBuildingPointerDown, onResizePointerDown, selectedId, dragPreview,
 }) {

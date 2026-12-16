@@ -82,6 +82,19 @@ export const POI_TYPES = [
   { id: 'tower',         name: 'Tower',         label: 'Tower',         svgId: 'poi-tower',         description: 'Watchtower, mage tower' },
 ];
 
+// POI → link-source law (settlement-maps plan §4 item 5.1): the clean
+// hierarchy is outdoor POI → settlement map → building → interior, so the
+// city/settlement POI menus offer SETTLEMENT maps only and every other POI
+// type keeps the indoor-only picker. The Enter lane (party-adjacency gate +
+// validLinkedMaps probe) is type-blind and works for either target kind.
+export const SETTLEMENT_LINK_POI_TYPES = new Set(['city', 'settlement']);
+
+// The picker list kind for one POI type: 'settlement' | 'indoor'. ONE source
+// — HexMap loads both lists, POIContextMenu picks by this verdict.
+export const poiLinkSourceKind = (poiType) => (
+  SETTLEMENT_LINK_POI_TYPES.has(poiType) ? 'settlement' : 'indoor'
+);
+
 // Tool mode constants
 export const TOOL_NONE = 'none';
 export const TOOL_PAINT = 'paint';

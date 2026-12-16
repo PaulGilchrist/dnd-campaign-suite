@@ -29,7 +29,7 @@ import {
     refaceRotationOnly,
 } from '../../../services/maps/settlementAuthoring.js';
 
-function useSettlementBuildingEditing({ mapData, setMapData, isLocalhost, getGridFromEvent, svgRef }) {
+function useSettlementBuildingEditing({ mapData, setMapData, isLocalhost, getGridFromEvent, svgRef, onPureSelect }) {
     // Ephemeral per-client UI state (the AGENTS.md "stays local" category):
     // selection, palette arming and the drag ghost are view state, never
     // game state — the document itself rides the loader's setMapData lane.
@@ -98,9 +98,14 @@ function useSettlementBuildingEditing({ mapData, setMapData, isLocalhost, getGri
                     return b.autoFacing === true ? refaceRotationOnly(movedRow, prev.roads) : movedRow;
                 }),
             }));
+        } else if (!drag.moved && onPureSelect) {
+            // The pure click (settlement-maps plan §4 item 5.4): selection
+            // already happened on press — the host opens the read-only story
+            // popover for it here (the drag never arms the popover).
+            onPureSelect(drag.id);
         }
         setDragPreview(null);
-    }, [dragPreview, svgRef, setMapData]);
+    }, [dragPreview, svgRef, setMapData, onPureSelect]);
 
     // ── SE resize handle (the board's cell-step resize affordance) ─────────
 
@@ -178,6 +183,11 @@ function useSettlementBuildingEditing({ mapData, setMapData, isLocalhost, getGri
         onSnapToRoad: () => transformSelected((row) => snapToRoad(row, roads, gridSize)),
         onResize: (w, h) => transformSelected((row) => resizeBuilding(row, w, h, gridSize)),
         onToggleVisible: () => transformSelected(toggleBuildingVisible),
+        // The building→interior link (settlement-maps plan §4 item 5.2): the
+        // canonical unlinked shape for a building row is `linkedMap: null`
+        // (the row is stamped with it at creation — unlike the POI binding
+        // keys, whose unbound shape is ABSENCE).
+        onLinkMap: (name) => transformSelected((row) => ({ ...row, linkedMap: name || null })),
         onDelete: () => {
             if (!selection) return;
             setMapData((prev) => deleteBuilding(prev, selection.id));

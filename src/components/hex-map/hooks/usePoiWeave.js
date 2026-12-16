@@ -3,7 +3,7 @@ import { HEX_SIZE } from '../../../config/outdoorConfig';
 import { hexToPixel, offsetDistance } from '../../../services/maps/hexMapUtils';
 import { HEX_FIT_INSET_PX, fitHexView, fitPointSetView, hexGridPixelBounds } from '../../../services/maps/hexViewMath';
 import usePoiStoryData from './usePoiStoryData.js';
-import { buildPoiStory } from '../../../services/maps/poiStory.js';
+import { buildPoiStory, rowWithBindings } from '../../../services/maps/poiStory.js';
 import useDeleteRequest from '../../common/useDeleteRequest.js';
 
 /**
@@ -79,15 +79,7 @@ export default function usePoiWeave({
         setBindPoiId(poiId);
     }, []);
     const handleApplyBinding = useCallback((poiId, draft) => {
-        setPois((prev) => prev.map((p) => {
-            if (p.id !== poiId) return p;
-            const next = { ...p };
-            if (draft.settlementId) next.settlementId = draft.settlementId; else delete next.settlementId;
-            if (draft.questIds.length > 0) next.questIds = [...draft.questIds]; else delete next.questIds;
-            if (draft.npcIds.length > 0) next.npcIds = [...draft.npcIds]; else delete next.npcIds;
-            if (draft.factionTags.length > 0) next.factionTags = [...draft.factionTags]; else delete next.factionTags;
-            return next;
-        }));
+        setPois((prev) => prev.map((p) => (p.id === poiId ? rowWithBindings(p, draft) : p)));
         setBindPoiId(null);
     }, [setPois]);
 

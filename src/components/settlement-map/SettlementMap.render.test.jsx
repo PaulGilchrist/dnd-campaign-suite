@@ -20,8 +20,39 @@ const mocks = vi.hoisted(() => ({ handleEvent: null }));
 
 vi.mock('../../services/maps/mapsService.js', () => ({
     loadMapData: vi.fn(),
+    loadMaps: vi.fn(),
     saveMapData: vi.fn(),
     saveMapDataKeepalive: vi.fn(),
+    toKebabCase: (name) => name.toLowerCase().replace(/\.json$/i, '').replace(/\s+/g, '-').replace(/[^a-z0-9-]/g, ''),
+}));
+
+// The weave hook's four board lanes (usePoiStoryData) — empty rows keep the
+// story index empty; the binding tests drive their own resolutions. The
+// FULL-lane twins (loadSettlements/loadQuests/loadNPCs/loadFactions) serve
+// the bind modal when the tests arm it.
+vi.mock('../../services/campaign/settlementsService.js', () => ({
+    loadSettlementBoard: vi.fn(() => Promise.resolve([])),
+    loadSettlements: vi.fn(() => Promise.resolve({ settlements: [] })),
+}));
+vi.mock('../../services/npcs/npcsService.js', () => ({
+    loadNpcBoard: vi.fn(() => Promise.resolve([])),
+    loadNPCs: vi.fn(() => Promise.resolve({ npcs: [] })),
+}));
+vi.mock('../../services/campaign/questsService.js', () => ({
+    loadQuestBoard: vi.fn(() => Promise.resolve([])),
+    loadQuests: vi.fn(() => Promise.resolve([])),
+}));
+vi.mock('../../services/campaign/factionsService.js', () => ({
+    loadFactionStandings: vi.fn(() => Promise.resolve([])),
+    loadFactions: vi.fn(() => Promise.resolve({ factions: [] })),
+}));
+
+// The bestiary image seam (useNpcImageCache) — the token tests own the
+// INITIAL-fallback face, not the image resolution; the real lane crashes on
+// jsdom's inert `{}` JSON (an unhandled rejection per NPC item), so the seam
+// is stubbed to its honest null answer here.
+vi.mock('../../services/npcs/monsterUtils.js', () => ({
+    getMonsterImageUrl: vi.fn(() => Promise.resolve(null)),
 }));
 
 vi.mock('../common/Subscriber.jsx', () => ({
@@ -71,8 +102,10 @@ const HIDDEN_TOWN = {
     ],
 };
 
-const renderMap = async (props = {}) => {
-    mapsService.loadMapData.mockResolvedValue(TOWN);
+const renderMap = async (props = {}, doc = TOWN, loadMapsImpl) => {
+    mapsService.loadMapData.mockResolvedValue(doc);
+    if (loadMapsImpl) mapsService.loadMaps.mockImplementation(loadMapsImpl);
+    else mapsService.loadMaps.mockResolvedValue({ maps: [] });
     const onBack = vi.fn();
     const utils = render(
         <SettlementMap
@@ -685,5 +718,211 @@ describe('SettlementMap — Phase-3 token menus', () => {
         // The cosmetics block is the visitor's whole face — no authoring rows.
         expect(menu.querySelector('.token-ring-swatches')).toBeTruthy();
         expect(screen.queryByText('Remove from Map')).toBeNull();
+    });
+});
+
+// ── Phase 4 weave lanes (settlement-maps plan §4 items 5.2–5.4) ─────────────
+// The "Part of" chip, the building inspector's link + bindings doors, the
+// read-only story popover on BOTH click faces (the GM's pure click alongside
+// the selection; the visitor's content-gated click), and the Enter law's
+// render face (GM free; the confirmed-missing self-heal + the notice).
+
+const DUNGEON_ROW = { name: 'Dungeon Vault', slug: 'dungeon-vault', type: 'indoor' };
+
+const LINKED_TOWN = {
+    ...TOWN,
+    buildings: TOWN.buildings.map((b) => (
+        b.id === 'b1' ? { ...b, linkedMap: 'Dungeon Vault' } : b
+    )),
+};
+
+const BOUND_TOWN = {
+    ...TOWN,
+    buildings: TOWN.buildings.map((b) => (
+        b.id === 'b1' ? { ...b, questIds: ['q-1'] } : b
+    )),
+};
+
+describe('SettlementMap — Phase-4 "Part of" chip', () => {
+    it('names the bound settlement on the GM face with the deep-link button', async () => {
+        const onOpenSettlements = vi.fn();
+        await renderMap({ onOpenSettlements });
+
+        const chip = screen.getByTestId('settlement-partof-chip');
+        expect(chip.textContent).toContain('Part of Ironhaven');
+        fireEvent.click(screen.getByTestId('settlement-partof-open'));
+        expect(onOpenSettlements).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads on a visitor face too — but WITHOUT the deep-link button', async () => {
+        await renderMap({ isLocalhost: false, onOpenSettlements: vi.fn() });
+
+        expect(screen.getByTestId('settlement-partof-chip').textContent).toContain('Part of Ironhaven');
+        expect(screen.queryByTestId('settlement-partof-open')).toBeNull();
+    });
+
+    it('is absent when the document carries no settlementId', async () => {
+        await renderMap({}, { ...TOWN, settlementId: undefined });
+        expect(screen.queryByTestId('settlement-partof-chip')).toBeNull();
+    });
+});
+
+describe('SettlementMap — Phase-4 inspector link + bindings doors', () => {
+    const selectBuilding = async (props = {}, doc = TOWN, loadMapsImpl) => {
+        await renderMap(props, doc, loadMapsImpl);
+        const svg = screen.getByTestId('settlement-map-board');
+        stubBoardPointer(svg);
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+        return svg;
+    };
+
+    it('the link picker offers the indoor maps and writes the row (null = unlink)', async () => {
+        await selectBuilding(
+            {},
+            TOWN,
+            vi.fn().mockResolvedValue({ maps: [DUNGEON_ROW] }),
+        );
+
+        const select = screen.getByTestId('inspector-linked-map');
+        expect(select.value).toBe('');
+        fireEvent.change(select, { target: { value: 'Dungeon Vault' } });
+        expect(select.value).toBe('Dungeon Vault');
+        fireEvent.change(select, { target: { value: '' } });
+        expect(select.value).toBe('');
+    });
+
+    it('a dangling link shows honestly in the picker (the deleted interior)', async () => {
+        const dangling = {
+            ...TOWN,
+            buildings: TOWN.buildings.map((b) => (
+                b.id === 'b1' ? { ...b, linkedMap: 'Ghost Map' } : b
+            )),
+        };
+        await selectBuilding({}, dangling);
+
+        const select = screen.getByTestId('inspector-linked-map');
+        expect(select.value).toBe('Ghost Map');
+        expect(screen.getByText('Ghost Map (no longer exists)')).toBeTruthy();
+    });
+
+    it('the Story bindings button opens the shared bind modal for the row', async () => {
+        await selectBuilding();
+        fireEvent.click(screen.getByTestId('inspector-bind'));
+
+        expect(await screen.findByTestId('poi-bind-modal')).toBeTruthy();
+        // Cancel dismisses with zero writes (the modal-family law).
+        fireEvent.click(screen.getByTestId('poi-bind-cancel'));
+        await waitFor(() => expect(screen.queryByTestId('poi-bind-modal')).toBeNull());
+    });
+});
+
+describe('SettlementMap — Phase-4 story popover faces', () => {
+    it('the GM pure click opens the popover ALONGSIDE the selection', async () => {
+        await renderMap();
+        const svg = screen.getByTestId('settlement-map-board');
+        stubBoardPointer(svg);
+
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+        fireEvent.pointerUp(svg, { pointerId: 1 });
+
+        expect(screen.getByTestId('settlement-inspector')).toBeTruthy();
+        expect(screen.getByTestId('settlement-building-popover')).toBeTruthy();
+    });
+
+    it('the GM drag never arms the popover (moved = authoring, not reading)', async () => {
+        await renderMap();
+        const svg = screen.getByTestId('settlement-map-board');
+        const state = stubBoardPointer(svg);
+
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+        state.x = 500; state.y = 500;
+        fireEvent.pointerMove(svg, { pointerId: 1 });
+        fireEvent.pointerUp(svg, { pointerId: 1 });
+
+        expect(screen.getByTestId('settlement-inspector')).toBeTruthy();
+        expect(screen.queryByTestId('settlement-building-popover')).toBeNull();
+    });
+
+    // The visitor's lane arms on the PRESS (settlement-maps plan §4 item
+    // 5.4): a click event can never survive the pan's pointer capture (the
+    // POILayer hit-area law), so the press is the only honest seam.
+    it('a visitor press opens the popover for a BOUND building…', async () => {
+        await renderMap({ isLocalhost: false }, BOUND_TOWN);
+        stubBoardPointer(screen.getByTestId('settlement-map-board'));
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+        expect(screen.getByTestId('settlement-building-popover')).toBeTruthy();
+    });
+
+    it('…but NOT for bare architecture (nothing to show, nothing opens)', async () => {
+        await renderMap({ isLocalhost: false });
+        stubBoardPointer(screen.getByTestId('settlement-map-board'));
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+        expect(screen.queryByTestId('settlement-building-popover')).toBeNull();
+    });
+
+    it('the visitor popover carries the Enter lane only with a valid adjacent link', async () => {
+        // Linked but the probe says the interior is gone → no Enter button.
+        mapsService.loadMapData.mockImplementation((campaign, name) => (
+            name === 'phandalin' ? Promise.resolve(LINKED_TOWN) : Promise.reject(new Error('gone'))
+        ));
+        mapsService.loadMaps.mockResolvedValue({ maps: [] });
+        render(
+            <SettlementMap
+                campaignName="test-campaign"
+                mapName="phandalin"
+                parentDisplayName="Phandalin"
+                onBack={vi.fn()}
+                isLocalhost={false}
+                localCharacterName="Thorin"
+            />,
+        );
+        await waitFor(() => expect(screen.getByTestId('settlement-map-board')).toBeTruthy());
+        stubBoardPointer(screen.getByTestId('settlement-map-board'));
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+        expect(screen.getByTestId('settlement-building-popover')).toBeTruthy();
+        expect(screen.queryByTestId('settlement-building-enter')).toBeNull();
+    });
+});
+
+describe('SettlementMap — Phase-4 Enter law (render face)', () => {
+    it('the GM enters the linked interior through the shared history chain', async () => {
+        const onPoiEntered = vi.fn();
+        await renderMap(
+            { onPoiEntered },
+            LINKED_TOWN,
+            vi.fn().mockResolvedValue({ maps: [DUNGEON_ROW] }),
+        );
+        stubBoardPointer(screen.getByTestId('settlement-map-board'));
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+        fireEvent.pointerUp(screen.getByTestId('settlement-map-board'), { pointerId: 1 });
+
+        fireEvent.click(screen.getByTestId('settlement-building-enter'));
+        await waitFor(() => expect(onPoiEntered).toHaveBeenCalledWith('Dungeon Vault'));
+    });
+
+    it('a confirmed-missing target self-heals the row (GM) with the named notice', async () => {
+        const onPoiEntered = vi.fn();
+        const loadMapsFn = vi.fn()
+            .mockResolvedValueOnce({ maps: [DUNGEON_ROW] })  // the picker list
+            .mockResolvedValue({ maps: [] });                 // the re-check: gone
+        // The probe snapshot says VALID (loadMapData resolves for any name),
+        // so the Enter button arms — and the click's re-check is the honest
+        // last line: confirmed missing ⇒ refuse + unlink + name it.
+        await renderMap({ onPoiEntered }, LINKED_TOWN, loadMapsFn);
+
+        stubBoardPointer(screen.getByTestId('settlement-map-board'));
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+        fireEvent.pointerUp(screen.getByTestId('settlement-map-board'), { pointerId: 1 });
+        fireEvent.click(screen.getByTestId('settlement-building-enter'));
+
+        await waitFor(() => expect(screen.getByTestId('settlement-map-notice').textContent)
+            .toContain('no longer exists'));
+        expect(onPoiEntered).not.toHaveBeenCalled();
+        // The self-heal: the row's linkedMap is null — the popover's Enter
+        // retires at once and the inspector's picker reads "— None —".
+        expect(screen.queryByTestId('settlement-building-enter')).toBeNull();
+        fireEvent.click(screen.getByTestId('settlement-building-popover-close'));
+        fireEvent.pointerDown(screen.getByText('The Prancing Pony'), { pointerId: 1 });
+        expect(screen.getByTestId('inspector-linked-map').value).toBe('');
     });
 });

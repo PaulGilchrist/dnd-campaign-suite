@@ -24,6 +24,7 @@ const SRC = 'src'
 const BENIGN = [
     { why: 'drag-ghost / DOM cleanup', re: /removeChild|ghost/i },
     { why: 'toast or feedback auto-hide (display only)', re: /setToast|setCopied|setLastRoll|setPointsFeedback|setShowExpertiseFeedback|setRollResult|setShowSuggestions|toast/i },
+    { why: 'settlement board notice-strip auto-hide — the showMapToast twin (stale-Enter refusal copy, display only; settlement-maps plan §4 5.2)', re: /setNotice\(null\)/ },
     { why: 'close animation after a selection was already made', re: /onClose\(\)/ },
     { why: 'network/save debounce', re: /debounce|flushSave|autosave|AUTOSAVE/i },
     { why: 'event-loop yield (sub-second, no state decision)', re: /setTimeout\(\s*(\(\)\s*=>\s*)?resolve\s*,\s*\d{1,3}\s*\)/ },

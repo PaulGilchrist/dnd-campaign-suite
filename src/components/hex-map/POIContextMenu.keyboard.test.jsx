@@ -39,7 +39,7 @@ describe('POIContextMenu keyboard tier (useMenuRoving)', () => {
             onRemoveRoads: vi.fn(),
             setShowRename: vi.fn(),
             onClose: vi.fn(),
-            indoorMaps: [],
+            linkMapsByKind: { indoor: [], settlement: [] },
             viewPortBounds: null,
             roads: [],
         };
@@ -139,7 +139,7 @@ describe('POIContextMenu keyboard tier (useMenuRoving)', () => {
         });
 
         it('the rove re-queries rows per commit face: an opened link picker joins the walk', () => {
-            const { container } = renderMenu({ indoorMaps: ['dungeon-map.json'] });
+            const { container } = renderMenu({ linkMapsByKind: { indoor: [], settlement: ['dungeon-map.json'] } });
             fireEvent.click(screen.getByText('Link to Map...'));
             const rows = menuItems(container); // ..., Link to Map..., Dungeon Map, Delete, ✕
             expect(rows.map((r) => r.textContent.trim())).toEqual([

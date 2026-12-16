@@ -17,6 +17,7 @@ import { footprintFeet } from '../../services/maps/settlementGeometry.js';
 function SettlementBuildingInspector({
     building,
     feetPerCell,
+    indoorMaps = [],
     onRename,
     onRetype,
     onRotate,
@@ -24,6 +25,8 @@ function SettlementBuildingInspector({
     onSnapToRoad,
     onResize,
     onToggleVisible,
+    onLinkMap,
+    onOpenBind,
     onDelete,
     onClose,
 }) {
@@ -32,6 +35,10 @@ function SettlementBuildingInspector({
     const rotation = Number.isFinite(building.rotation) ? building.rotation : 0;
     const autoFacing = building.autoFacing === true;
     const hidden = building.visible === false;
+    // The dangling-link face: a linkedMap the indoor list no longer carries
+    // (deleted under the board) still shows in the select — honestly marked —
+    // so the GM can see and clear it instead of it vanishing.
+    const dangling = !!building.linkedMap && !indoorMaps.includes(building.linkedMap);
 
     return (
         <div className="settlement-inspector" data-testid="settlement-inspector">
@@ -123,11 +130,38 @@ function SettlementBuildingInspector({
                 </div>
             </div>
 
+            {/* The building→interior link (settlement-maps plan §4 item 5.2):
+                the picker offers INDOOR maps only (the clean hierarchy —
+                settlement maps are reached from the outdoor POI lane, never
+                from a building). The canonical unlinked shape is null. */}
+            <div className="settlement-inspector-field">
+                <span>Linked interior map</span>
+                <select
+                    value={building.linkedMap || ''}
+                    onChange={(e) => onLinkMap(e.target.value || null)}
+                    data-testid="inspector-linked-map"
+                    aria-label="Linked interior map"
+                >
+                    <option value="">— None —</option>
+                    {indoorMaps.map((m) => (
+                        <option key={m} value={m}>{m}</option>
+                    ))}
+                    {dangling && (
+                        <option value={building.linkedMap}>{building.linkedMap} (no longer exists)</option>
+                    )}
+                </select>
+            </div>
+
             <div className="settlement-inspector-actions">
                 <button type="button" onClick={onToggleVisible} data-testid="inspector-visibility">
                     <i className={`fa-solid ${hidden ? 'fa-eye' : 'fa-eye-slash'}`} aria-hidden="true"></i>
                     {' '}{hidden ? 'Reveal to players' : 'Hide from players'}
                 </button>
+                {typeof onOpenBind === 'function' && (
+                    <button type="button" onClick={onOpenBind} data-testid="inspector-bind">
+                        <i className="fa-solid fa-link" aria-hidden="true"></i> Story bindings…
+                    </button>
+                )}
                 <button type="button" className="settlement-inspector-delete" onClick={onDelete} data-testid="inspector-delete">
                     <i className="fa-solid fa-trash" aria-hidden="true"></i> Delete
                 </button>

@@ -36,7 +36,7 @@ const defaultProps = () => ({
     onRemoveRoads: vi.fn(),
     setShowRename: vi.fn(),
     onClose: vi.fn(),
-    indoorMaps: [],
+    linkMapsByKind: { indoor: [], settlement: [] },
     viewPortBounds: BOUNDS,
     roads: [],
 });
@@ -84,7 +84,7 @@ describe('viewport clamp — menu fully inside the visible board', () => {
             selectedPoi: { id: 'poi-1', col: 0, row: 20 },
             pois: [{ ...BASE_POI, col: 0, row: 20 }],
             roads: [{ fromPoiId: 'poi-1', toPoiId: 'poi-2' }],
-            indoorMaps: ['dungeon-map.json'],
+            linkMapsByKind: { indoor: [], settlement: ['dungeon-map.json'] },
         });
         fireEvent.click(screen.getByText('Link to Map...'));
         const rect = rectAttrs(panelRect(container));

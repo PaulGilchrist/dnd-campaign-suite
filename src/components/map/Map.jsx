@@ -206,6 +206,12 @@ function DelegatedBoard({
             // visitor drags ONLY their own token — ruling 8's client convention).
             characters={characters}
             localCharacterName={localCharacterName}
+            // Phase 4 weave (plan §4 items 5.2/5.3): the building→interior
+            // Enter rides the SAME shared-history chain the outdoor POI lane
+            // uses (App pushes the board's history entry + switches views);
+            // the "Part of" chip's deep link is the Settlements planner hop.
+            onPoiEntered={onPoiEntered}
+            onOpenSettlements={onOpenSettlements}
         />
     );
 }

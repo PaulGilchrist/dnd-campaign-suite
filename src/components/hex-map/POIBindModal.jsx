@@ -6,11 +6,17 @@ import { loadFactions } from '../../services/campaign/factionsService.js';
 import QuestStatusPill from '../common/QuestStatusPill.jsx';
 
 /**
- * POI bind editor (map-campaign-weave plan §1) — the GM-authored binding
- * surface opened from the POI context menu's Bind… row. Staged-draft modal:
+ * POI bind editor (map-campaign-weave plan §1; generalized for settlement
+ * BUILDING rows in settlement-maps plan §4 item 5.4) — the GM-authored
+ * binding surface opened from the POI context menu's Bind… row and the
+ * settlement building inspector's bindings button. Staged-draft modal:
  * every toggle edits a local draft, Apply commits it through the caller's
- * setPois merge (ONE autosave PUT rides the loader's debounce), Cancel/Escape
- * discard with zero writes (the modal-family dismiss law).
+ * row merge (`rowWithBindings` — the shared absence-is-unbound law),
+ * Cancel/Escape discard with zero writes (the modal-family dismiss law).
+ *
+ * The entity is row-shaped: anything carrying { id, label?|name? } plus the
+ * four binding keys — a hex POI row or a settlement building row. The
+ * display name resolves label-first, then name.
  *
  * WHY GM LANES, NOT BOARD LANES: this is a GM authoring surface — the picker
  * lists come from the full entity lanes (drafts included: the GM's choice to
@@ -29,12 +35,16 @@ import QuestStatusPill from '../common/QuestStatusPill.jsx';
  * complexity-ceiling law — the main export stays a composition of them).
  */
 
-const emptyDraft = (poi) => ({
-    settlementId: poi.settlementId || '',
-    questIds: Array.isArray(poi.questIds) ? [...poi.questIds] : [],
-    npcIds: Array.isArray(poi.npcIds) ? [...poi.npcIds] : [],
-    factionTags: Array.isArray(poi.factionTags) ? [...poi.factionTags] : [],
+const emptyDraft = (entity) => ({
+    settlementId: entity.settlementId || '',
+    questIds: Array.isArray(entity.questIds) ? [...entity.questIds] : [],
+    npcIds: Array.isArray(entity.npcIds) ? [...entity.npcIds] : [],
+    factionTags: Array.isArray(entity.factionTags) ? [...entity.factionTags] : [],
 });
+
+// The display name of any bindable row (a POI carries `label`, a settlement
+// building carries `name` — the generalized entity law).
+const entityName = (entity) => entity.label || entity.name || '';
 
 const unwrap = (body, key) => (Array.isArray(body) ? body : (Array.isArray(body?.[key]) ? body[key] : []));
 
@@ -193,10 +203,10 @@ function FactionBindSection({ factions, draft, onDraft }) {
     );
 }
 
-function POIBindModal({ campaignName, poi, onClose, onApply }) {
+function POIBindModal({ campaignName, entity, onClose, onApply }) {
     const [loading, setLoading] = useState(true);
     const [lanes, setLanes] = useState({ settlements: [], quests: [], npcs: [], factions: [] });
-    const [draft, setDraft] = useState(() => emptyDraft(poi));
+    const [draft, setDraft] = useState(() => emptyDraft(entity));
 
     // Lane load on open (the modal is transient — zero cost when unused).
     useEffect(() => {
@@ -236,14 +246,14 @@ function POIBindModal({ campaignName, poi, onClose, onApply }) {
                 data-testid="poi-bind-modal"
                 role="dialog"
                 aria-modal="true"
-                aria-label={`Bind story links to ${poi.label || 'POI'}`}
+                aria-label={`Bind story links to ${entityName(entity) || 'POI'}`}
             >
                 <div className="poi-bind-header">
                     <div className="poi-bind-title-group">
                         <span className="poi-bind-kind">
                             <i className="fa-solid fa-link"></i> Story bindings · GM only
                         </span>
-                        <span className="poi-bind-title">{poi.label}</span>
+                        <span className="poi-bind-title">{entityName(entity)}</span>
                     </div>
                     <button
                         type="button"
@@ -261,7 +271,7 @@ function POIBindModal({ campaignName, poi, onClose, onApply }) {
                     {!loading && (
                         <SettlementBindSection
                             settlements={lanes.settlements}
-                            poiLabel={poi.label}
+                            poiLabel={entityName(entity)}
                             draft={draft}
                             onDraft={setDraft}
                         />
@@ -285,7 +295,7 @@ function POIBindModal({ campaignName, poi, onClose, onApply }) {
                         type="button"
                         className="poi-bind-apply"
                         data-testid="poi-bind-apply"
-                        onClick={() => onApply(poi.id, draft)}
+                        onClick={() => onApply(entity.id, draft)}
                         title="Write the bindings to the map (one autosave)"
                     >
                         Apply bindings

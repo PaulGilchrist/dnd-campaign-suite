@@ -319,7 +319,7 @@ function MapToggleNotice({ message }) {
     );
 }
 
-function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true }) {
+function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true, createIntent, onCreateIntentConsumed }) {
     const [maps, setMaps] = useState([]);
     const setMapsGuarded = useSSEEqualityGuard(setMaps);
     const [loading, setLoading] = useState(true);
@@ -354,6 +354,17 @@ function MapsManager({ campaignName, onOpenMap, onMapDeleted, isLocalhost = true
     // after a successful activation. Per-tab trigger; the settled state is
     // the shared gmCopilot campaign key, so it never repeats on any device.
     const [justActivated, setJustActivated] = useState(false);
+
+    // The Settlements "no map yet" deep link (settlement-maps plan §4 item
+    // 5.3): a create intent arms the settlement type + the 1:1 link dropdown
+    // ONCE (the consumer retires the intent — a later manual flip is the
+    // GM's own). The name field stays for the GM to type.
+    useEffect(() => {
+        if (!createIntent || createIntent.type !== 'settlement') return;
+        setMapType('settlement');
+        if (createIntent.settlementId) setSettlementLink(createIntent.settlementId);
+        if (onCreateIntentConsumed) onCreateIntentConsumed();
+    }, [createIntent, onCreateIntentConsumed]);
 
     const generateModalOpeners = { indoor: setShowGenerateModal, outdoor: setShowTerrainModal };
 

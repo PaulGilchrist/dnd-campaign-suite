@@ -315,7 +315,18 @@ function useMapLoader({ campaignName, characters, mapName, mapDisplayName, gridS
                     // baseline so the autosave effect sees a zero-edit open as clean.
                     lastSavedRef.current = buildSavePayload(loadedData, loadedGridSize, loadedPlacedItems);
 
-                    if (characters && characters.length > 0) {
+                    // The players-reconcile is a PLAYERS-LANE operation: indoor
+                    // AND settlement docs always carry `players` (creation
+                    // stamps it; the server write seam refuses non-array
+                    // shapes), but OUTDOOR docs never do — this loader stays
+                    // mounted for the delegated boards (Map.jsx's DelegatedBoard
+                    // pattern), so the reconcile SCOPES to docs that HAVE the
+                    // lane (a players-less outdoor doc has nothing to reconcile)
+                    // instead of tolerating a second "no players" shape inside
+                    // it. Regression 1ff0a8a57 removed the bare `|| []` and
+                    // blanked every outdoor open post-hydration; the scope
+                    // guard is the kind-honest form of that guard.
+                    if (characters && characters.length > 0 && Array.isArray(loadedData.players)) {
                         // Eviction feedback (backlog 2026-11-13 CF): filter
                         // behavior untouched — the reconciled array still
                         // autosaves via the normal dirty lane; the helper now

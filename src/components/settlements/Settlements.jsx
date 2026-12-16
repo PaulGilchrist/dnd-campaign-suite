@@ -5,6 +5,7 @@ import { plainSaveError } from '../../services/ui/saveErrorCopy.js';
 import { useReloadGuard } from '../../hooks/management/useReloadGuard.js';
 import { useModalDismiss } from '../../hooks/ui/useModalDismiss.js';
 import { loadSettlements, saveSettlement, deleteSettlement } from '../../services/campaign/settlementsService.js';
+import * as mapsService from '../../services/maps/mapsService.js';
 import { applyListFrame } from '../../services/ui/listFrameAdoption.js';
 import PreviewToggle from '../common/PreviewToggle.jsx';
 import Subscriber from '../common/Subscriber.jsx';
@@ -111,7 +112,51 @@ const SERVICE_TYPE_LABELS = {
   bank: 'Bank',
 };
 
-function SettlementListItem({ settlement, onEdit, onDelete }) {
+// The >1-hit picker (settlement-maps plan §4 item 5.3): a settlement may
+// carry several settlement maps (the 1:1 link is per MAP → settlement; two
+// boards may name the same settlement). Clicking a row activates + opens it;
+// Cancel/backdrop/Escape dismiss with zero wire (the modal-family law via
+// useModalDismiss).
+function SettlementMapPickerModal({ entry, onPick, onCancel }) {
+    const dismiss = useModalDismiss(onCancel, { panelSelector: '.settlements-map-picker' });
+    if (!entry) return null;
+    return (
+        <div
+            className="ct-modal-overlay settlements-map-picker-overlay"
+            onKeyDown={dismiss.handleKeyDown}
+            onMouseDown={dismiss.handleOverlayMouseDown}
+            onClick={dismiss.handleOverlayClick}
+        >
+            <div
+                className="ct-modal settlements-map-picker"
+                role="dialog"
+                aria-modal="true"
+                aria-label={`Settlement maps for ${entry.settlement.name}`}
+                data-testid="settlement-map-picker"
+            >
+                <div className="ct-modal-header no-print">
+                    <h3>{entry.settlement.name} — {entry.matches.length} settlement maps</h3>
+                    <button className="ct-modal-close" onClick={onCancel} aria-label="Close">&times;</button>
+                </div>
+                <div className="settlements-map-picker-list">
+                    {entry.matches.map((mapRow) => (
+                        <button
+                            key={mapRow.slug}
+                            type="button"
+                            className="ct-btn settlements-map-picker-row"
+                            data-testid={`settlement-map-pick-${mapRow.slug}`}
+                            onClick={() => onPick(mapRow)}
+                        >
+                            <i className="fa-solid fa-map" /> {mapRow.name}
+                        </button>
+                    ))}
+                </div>
+            </div>
+        </div>
+    );
+}
+
+function SettlementListItem({ settlement, onEdit, onDelete, onOpenMap }) {
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' || e.key === ' ') {
       onEdit(settlement);
@@ -146,20 +191,38 @@ function SettlementListItem({ settlement, onEdit, onDelete }) {
               {settlement.size}
             </span>
           )}
-          {/* Row-level delete affordance (mirrors the MapsManager "Delete"
-              chip): stopPropagation keeps the click from bubbling to the
-              row's open-editor handler. */}
-          <button
-            className="ct-btn ct-btn-sm ct-btn-danger settlements-delete-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete(settlement);
-            }}
-            onKeyDown={(e) => e.stopPropagation()}
-            aria-label={`Delete "${settlement.name}"`}
-          >
-            <i className="fa-solid fa-trash-can" />
-          </button>
+          {/* Row-level actions: the settlement→map deep link (settlement-maps
+              plan §4 item 5.3 — 1 hit activates + opens, >1 opens the picker,
+              0 offers the pre-filled Create lane) and the delete affordance
+              (mirrors the MapsManager "Delete" chip). stopPropagation keeps
+              both clicks off the row's open-editor handler. */}
+          <div className="settlements-list-actions">
+            {onOpenMap && (
+              <button
+                className="ct-btn ct-btn-sm settlements-openmap-btn"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenMap(settlement);
+                }}
+                onKeyDown={(e) => e.stopPropagation()}
+                aria-label={`Open map for "${settlement.name}"`}
+                data-testid={`settlement-open-map-${settlement.name}`}
+              >
+                <i className="fa-solid fa-map" /> Open Map
+              </button>
+            )}
+            <button
+              className="ct-btn ct-btn-sm ct-btn-danger settlements-delete-btn"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete(settlement);
+              }}
+              onKeyDown={(e) => e.stopPropagation()}
+              aria-label={`Delete "${settlement.name}"`}
+            >
+              <i className="fa-solid fa-trash-can" />
+            </button>
+          </div>
         </div>
       </div>
       <div className="ct-list-details">
@@ -526,7 +589,15 @@ function getSizeStyle(size) {
   };
 }
 
-function Settlements({ campaignName }) {
+function Settlements({
+  campaignName,
+  // The map deep-link lane (settlement-maps plan §4 item 5.3): the row chip
+  // advertises ONLY when both handlers ride in (the App wires activate +
+  // navigate and the pre-filled Create lane) — a bare mount (tests) keeps
+  // the pre-Phase-4 face.
+  onOpenSettlementMap,
+  onCreateSettlementMap,
+}) {
   // logError: false — settlementsService logs every failed leg once itself
   // with lane-honest copy ("Error loading settlements:" / "Error deleting
   // settlement:"; the per-row save leg's "Error saving settlement:" / 409 warn
@@ -810,6 +881,41 @@ function Settlements({ campaignName }) {
   // the discard toll itself — owns Escape.
   const stackedDialogOpen = Boolean(pendingDelete) || Boolean(discardDialog);
 
+  // ── The map deep-link lane (settlement-maps plan §4 item 5.3) ───────────
+  // The lookup resolves from the maps list ALONE — the list row carries
+  // settlementId (the server stamp), so no per-row whole-doc GET. 1 hit:
+  // activate + open; >1: the picker; 0: offer the pre-filled Create lane.
+  const [mapPickerEntry, setMapPickerEntry] = useState(null);
+
+  const openSettlementMap = async (mapRow) => {
+    try {
+      await mapsService.activateMap(campaignName, mapRow.slug);
+      setMapPickerEntry(null);
+      onOpenSettlementMap(mapRow);
+    } catch (err) {
+      console.error('Error activating settlement map:', err);
+      showError(err.message || 'Failed to open the settlement map');
+    }
+  };
+
+  const handleOpenMap = async (settlement) => {
+    try {
+      const result = await mapsService.loadMaps(campaignName);
+      const matches = (result.maps || []).filter(
+        (m) => m.type === 'settlement' && m.settlementId === settlement.name);
+      if (matches.length === 1) {
+        await openSettlementMap(matches[0]);
+      } else if (matches.length > 1) {
+        setMapPickerEntry({ settlement, matches });
+      } else {
+        onCreateSettlementMap(settlement.name);
+      }
+    } catch (err) {
+      console.error('Error loading campaign maps:', err);
+      showError(err.message || 'Failed to load campaign maps');
+    }
+  };
+
   // Derived duplicate-name error: shown while typing, cleared as soon as the
   // name changes (mirrors Factions.jsx/Quests.jsx).
   const { visibleError, saveDisabled, showErrorReload } = getDuplicateState({
@@ -968,6 +1074,9 @@ function Settlements({ campaignName }) {
               settlement={settlement}
               onEdit={handleEditSettlement}
               onDelete={requestSettlementDelete}
+              onOpenMap={onOpenSettlementMap && onCreateSettlementMap
+                ? handleOpenMap
+                : null}
             />
           ))}
         </ul>
@@ -1009,6 +1118,13 @@ function Settlements({ campaignName }) {
       {/* Dirty-draft toll (QA backlog 2026-11-24): SIBLING mount above the
           editor — its backdrop/Escape answer only the toll. */}
       {discardDialog}
+
+      {/* The >1-hit settlement-map picker (sibling tier above the editor). */}
+      <SettlementMapPickerModal
+        entry={mapPickerEntry}
+        onPick={openSettlementMap}
+        onCancel={() => setMapPickerEntry(null)}
+      />
     </div>
   );
 }

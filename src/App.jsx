@@ -27,6 +27,7 @@ import useAppData from './hooks/runtime/useAppData.js';
 import useCharacterManagement from './hooks/management/useCharacterManagement.js';
 import useCampaignManagement from './hooks/management/useCampaignManagement.js';
 import useMapHistory from './hooks/management/useMapHistory.js';
+import useSettlementMapNavigation from './hooks/management/useSettlementMapNavigation.js';
 import { useCharacterWizard } from './hooks/wizard/useCharacterWizard.js';
 import rulesFactory from './services/rules/rulesFactory.js';
 import Subscriber from './components/common/Subscriber.jsx';
@@ -738,7 +739,7 @@ function useCampaignScopeRescope(campaignName, showCampaignSelection) {
   }, [campaignName, showCampaignSelection]);
 }
 
-function MapsAreaView({ campaignName, characters, npcs, isLocalhost, mapsView, activeMapName, activeCharacter, onBackFromMap, backMapTarget, onEncounterCreated, setMapsView, setActiveMapName, onRetryActiveMap, onOpenSettlements }) {
+function MapsAreaView({ campaignName, characters, npcs, isLocalhost, mapsView, activeMapName, activeCharacter, onBackFromMap, backMapTarget, onEncounterCreated, setMapsView, setActiveMapName, onRetryActiveMap, onOpenSettlements, settlementMapIntent, onCreateIntentConsumed }) {
   if (mapsView.type === 'manager') {
     return (
       <MapsManager
@@ -750,6 +751,11 @@ function MapsAreaView({ campaignName, characters, npcs, isLocalhost, mapsView, a
         // name can't keep arming modal mapData for a deleted file
         // (bug-gm-activate-without-open-gridless-roller-lane, delete face).
         onMapDeleted={(fileName) => setActiveMapName(prev => (prev === fileName ? null : prev))}
+        // The Settlements "no map yet" deep link (settlement-maps plan §4
+        // item 5.3): the intent arms the create lane once (settlement type +
+        // the 1:1 link pre-stamped), then the consumer retires it.
+        createIntent={settlementMapIntent}
+        onCreateIntentConsumed={onCreateIntentConsumed}
       />
     );
   }
@@ -840,7 +846,7 @@ function handleChecklistNavigate(view, intent, target, setActiveView) {
   setActiveView(view);
 }
 
-function OverlayViews({ activeView, campaignName, characters, isLocalhost, theme, toggleTheme, onRenameCampaign, onDeleteCampaign, setActiveView, restoredSnapshot, hiddenViews }) {
+function OverlayViews({ activeView, campaignName, characters, isLocalhost, theme, toggleTheme, onRenameCampaign, onDeleteCampaign, setActiveView, restoredSnapshot, hiddenViews, onOpenSettlementMap, onCreateSettlementMap }) {
   const views = {
     encounter: <EncounterBuilder characters={characters} campaignName={campaignName} onJoinEncounter={() => setActiveView('initiative')} />,
     notes: <Notes campaignName={campaignName} characters={characters} isLocalhost={isLocalhost} />,
@@ -849,7 +855,16 @@ function OverlayViews({ activeView, campaignName, characters, isLocalhost, theme
     // the GM sees the same board plus the GM-only Quests planner above).
     questBoard: <QuestBoard campaignName={campaignName} />,
     npcs: <NPCs campaignName={campaignName} characters={characters} onViewInitiative={() => setActiveView('initiative')} />,
-    settlements: <Settlements campaignName={campaignName} />,
+    // The map deep-link lane (settlement-maps plan §4 item 5.3): the row chip
+    // activates + opens the settlement's map, or offers the pre-filled Create
+    // lane when the settlement has none yet.
+    settlements: (
+      <Settlements
+        campaignName={campaignName}
+        onOpenSettlementMap={onOpenSettlementMap}
+        onCreateSettlementMap={onCreateSettlementMap}
+      />
+    ),
     sessions: <Sessions campaignName={campaignName} characters={characters} isLocalhost={isLocalhost} onViewInitiative={() => setActiveView('initiative')} />,
     factions: <Factions campaignName={campaignName} characters={characters} isLocalhost={isLocalhost} />,
     campaignBuilder: <CampaignBuilder campaignName={campaignName} />,
@@ -997,6 +1012,15 @@ function App() {
   const [mapsView, setMapsView] = useState({ type: 'none' });
   const [activeMapName, setActiveMapName] = useState(null);
   const [npcs, setNpcs] = useState([]);
+  // The Settlements → map deep-link lane (settlement-maps plan §4 item 5.3)
+  // lives in its own hook (App's statement ceiling — EmptyCampaignStage
+  // precedent): create-intent state + the two navigation handlers.
+  const {
+    settlementMapIntent,
+    handleOpenSettlementMap,
+    handleCreateSettlementMap,
+    consumeCreateIntent,
+  } = useSettlementMapNavigation({ setMapsView, setActiveMapName, setActiveView });
 
   const handleEnterMap = useCallback((mapName) => {
     if (mapsView.type === 'map' && mapsView.mapName) {
@@ -1489,6 +1513,10 @@ function App() {
             // POI popover deep link (map-campaign-weave §2) — the same view
             // switch the sidebar's Settlements handler performs.
             onOpenSettlements={() => setActiveView('settlements')}
+            // The Settlements "no map yet" deep link (settlement-maps plan
+            // §4 item 5.3) — consumed once the create lane arms.
+            settlementMapIntent={settlementMapIntent}
+            onCreateIntentConsumed={consumeCreateIntent}
           />
         )}
         <OverlayViews
@@ -1503,6 +1531,8 @@ function App() {
           setActiveView={setActiveView}
           restoredSnapshot={restoredSnapshot}
           hiddenViews={hiddenViews}
+          onOpenSettlementMap={handleOpenSettlementMap}
+          onCreateSettlementMap={handleCreateSettlementMap}
         />
         </ErrorBoundary>
         </NarrationProvider>

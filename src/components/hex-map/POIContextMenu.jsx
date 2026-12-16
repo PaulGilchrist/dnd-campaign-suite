@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { HEX_SIZE } from '../../config/outdoorConfig';
+import { HEX_SIZE, poiLinkSourceKind } from '../../config/outdoorConfig';
 import { hexToPixel } from '../../services/maps/hexMapUtils';
 import * as mapsService from '../../services/maps/mapsService.js';
 import { useMenuRoving } from '../../hooks/ui/useMenuRoving.js';
@@ -9,9 +9,9 @@ const MENU_WIDTH = 160;
 const PICKER_ITEM_HEIGHT = 20;
 const MAX_PICKER_ITEMS = 6;
 
-function getLinkPickerLayout(showLinkPicker, indoorMaps) {
+function getLinkPickerLayout(showLinkPicker, linkMaps) {
     if (!showLinkPicker) return { count: 0, offset: 0, extraHeight: 0 };
-    const count = indoorMaps.length === 0 ? 1 : Math.min(indoorMaps.length, MAX_PICKER_ITEMS);
+    const count = linkMaps.length === 0 ? 1 : Math.min(linkMaps.length, MAX_PICKER_ITEMS);
     return { count, offset: count * PICKER_ITEM_HEIGHT, extraHeight: count * PICKER_ITEM_HEIGHT + 8 };
 }
 
@@ -99,16 +99,16 @@ function LinkOption({ menuX, menuY, hasLink, linkedMap, onUnlinkMap, onShowPicke
     );
 }
 
-function LinkPicker({ showLinkPicker, menuX, menuY, menuWidth, layout, indoorMaps, onPickMap, topOffset = 0 }) {
+function LinkPicker({ showLinkPicker, menuX, menuY, menuWidth, layout, linkMaps, linkKind, onPickMap, topOffset = 0 }) {
     if (!showLinkPicker) return null;
     const pickerStart = menuY + 86 + topOffset;
     const pickerBgHeight = layout.count * PICKER_ITEM_HEIGHT + 8;
     return (
         <g>
             <rect x={menuX + 4} y={pickerStart - 4} width={menuWidth - 8} height={pickerBgHeight} rx="2" fill="#383838" />
-            {indoorMaps.length === 0 ? (
-                <text x={menuX + 10} y={pickerStart + 14} fill="#888" fontSize="10">No indoor maps available</text>
-            ) : indoorMaps.slice(0, MAX_PICKER_ITEMS).map((m, i) => (
+            {linkMaps.length === 0 ? (
+                <text x={menuX + 10} y={pickerStart + 14} fill="#888" fontSize="10">No {linkKind} maps available</text>
+            ) : linkMaps.slice(0, MAX_PICKER_ITEMS).map((m, i) => (
                 <MenuOption
                     key={m}
                     x={menuX + 10}
@@ -133,7 +133,7 @@ function poiMenuMetrics(hasLink, hasRoads, showBindRow) {
     return { bindRowOffset, rowCount };
 }
 
-function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onDelete, onRename, onLinkMap, onUnlinkMap, onRemoveRoads, setShowRename, onClose, indoorMaps = [], viewPortBounds, roads = [], isLocalhost = false, onBind }) {
+function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onDelete, onRename, onLinkMap, onUnlinkMap, onRemoveRoads, setShowRename, onClose, linkMapsByKind = { indoor: [], settlement: [] }, viewPortBounds, roads = [], isLocalhost = false, onBind }) {
     const [showLinkPicker, setShowLinkPicker] = useState(false);
 
     // Escape = dismiss-zero-write (backlog 2026-11-13, REPLACING the
@@ -191,6 +191,12 @@ function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onD
     const hasLink = !!selectedItem.linkedMap;
     const connectedRoads = roads.filter(r => r.fromPoiId === selectedPoi.id || r.toPoiId === selectedPoi.id);
     const hasRoads = connectedRoads.length > 0;
+    // The picker's source list (settlement-maps plan §4 item 5.1): city/
+    // settlement POIs offer SETTLEMENT maps only, every other type keeps the
+    // indoor list — poiLinkSourceKind is the ONE law, applied here where the
+    // list is chosen.
+    const linkKind = poiLinkSourceKind(selectedItem.type);
+    const linkMaps = linkMapsByKind[linkKind] || [];
     // Bind… row (map-campaign-weave §1): GM-only — bindings are GM-authored
     // map content, so a visitor menu never offers it (the server's
     // outdoorEditorDelta refuses the write anyway; the lane simply doesn't
@@ -198,7 +204,7 @@ function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onD
     const showBindRow = isLocalhost && typeof onBind === 'function';
     const { bindRowOffset, rowCount } = poiMenuMetrics(hasLink, hasRoads, showBindRow);
     const baseMenuHeight = rowCount * 22 + 8; // 22px per row + padding
-    const pickerLayout = getLinkPickerLayout(showLinkPicker, indoorMaps);
+    const pickerLayout = getLinkPickerLayout(showLinkPicker, linkMaps);
     const menuHeight = baseMenuHeight + pickerLayout.extraHeight;
 
     // Clamp to viewport so menu doesn't overflow the visible SVG area
@@ -293,7 +299,8 @@ function POIContextMenu({ selectedPoi, pois, showRename, onToggleVisibility, onD
                     menuY={menuY}
                     menuWidth={MENU_WIDTH}
                     layout={pickerLayout}
-                    indoorMaps={indoorMaps}
+                    linkMaps={linkMaps}
+                    linkKind={linkKind}
                     onPickMap={handleLinkMap}
                     topOffset={bindRowOffset}
                 />

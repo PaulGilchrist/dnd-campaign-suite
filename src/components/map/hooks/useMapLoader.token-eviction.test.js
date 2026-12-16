@@ -138,6 +138,29 @@ describe('useMapLoader — token-eviction feedback (backlog 2026-11-13 CF)', () 
     expect(consoleInfoSpy).not.toHaveBeenCalled();
   });
 
+  it('doc with NO players lane (outdoor): the reconcile skips — silent clean open, no write', async () => {
+    // Regression pin (1ff0a8a57): the no-legacy sweep removed the bare
+    // `|| []` on the premise that every loaded doc carries `players` — but
+    // this loader stays mounted for the DELEGATED boards (Map.jsx's
+    // DelegatedBoard pattern) and outdoor docs never carry the lane. The
+    // reconcile scopes to docs that HAVE it; a players-less outdoor doc must
+    // open clean (the un-guarded read blanked every outdoor open
+    // post-hydration through the rejected-load fall-through).
+    loadMapDataSpy.mockResolvedValue({
+        walls: [], gridSize: 20, placedItems: [], type: 'outdoor',
+    });
+
+    const { result } = renderLoader();
+    await act(async () => {});
+    await act(async () => { vi.advanceTimersByTime(5000); });
+
+    expect(evictToastSpy).not.toHaveBeenCalled();
+    expect(consoleInfoSpy).not.toHaveBeenCalled();
+    expect(saveMapDataSpy).not.toHaveBeenCalled();
+    // The document itself survives the open (no blank fall-through).
+    expect(result.current.mapData.type).toBe('outdoor');
+  });
+
   it('empty characters list: reconcile skipped entirely — silent, no eviction', async () => {
     loadMapDataSpy.mockResolvedValue(docWith([{ name: 'ZZGhostToken', x: 2, y: 2 }]));
 

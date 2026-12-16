@@ -120,6 +120,22 @@ export function footprintFeet(building, feetPerCell) {
   return { wFeet: building.w * feetPerCell, hFeet: building.h * feetPerCell };
 }
 
+// The building-adjacency law (settlement-maps plan §4 item 5.2): a cell
+// TOUCHES the building when its Chebyshev distance to ANY occupied cell is
+// ≤ 1 — diagonals count (the square-grid touch idiom; the outdoor twin is
+// offsetDistance === 1). This gates the visitor building-Enter lane: a player
+// may enter the linked interior only while their own token stands at the
+// door's doorstep. Pure — the token rows and the occupancy come from callers.
+export function isAdjacentToBuilding(x, y, building) {
+  if (!building || !Number.isInteger(x) || !Number.isInteger(y)) return false;
+  for (const key of occupiedCells(building)) {
+    const cell = parseCellKey(key);
+    if (!cell) continue;
+    if (Math.max(Math.abs(cell.x - x), Math.abs(cell.y - y)) <= 1) return true;
+  }
+  return false;
+}
+
 // ── Roads ───────────────────────────────────────────────────────────────────
 // Roads store painted CELL runs raw; this smooths them into a centerline the
 // render ribbon, the nearest-road query and the generator all share.

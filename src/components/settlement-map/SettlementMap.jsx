@@ -13,11 +13,13 @@
 // "View only" chip — every mutating control is gated at the handler seams
 // (the controls/editing/painting hooks) AND at the server (settlementEditorDelta).
 // Phase 3 adds the token layer.
-import { useRef, useState, useMemo } from 'react';
+import { useRef, useState, useMemo, useCallback } from 'react';
 import Subscriber from '../common/Subscriber.jsx';
 import MapSaveStatus from '../map/MapSaveStatus.jsx';
 import MonsterNameAutocomplete from '../common/MonsterNameAutocomplete.jsx';
+import POIBindModal from '../hex-map/POIBindModal.jsx';
 import { backToMapLabel } from '../../services/maps/backToMapLabel.js';
+import { hasAnyBinding } from '../../services/maps/poiStory.js';
 import {
     SETTLEMENT_CELL_SIZE,
     TOOL_SELECT,
@@ -38,12 +40,14 @@ import useSettlementBuildingEditing from './hooks/useSettlementBuildingEditing.j
 import useSettlementBoardControls from './hooks/useSettlementBoardControls.js';
 import useSettlementTokenDragging from './hooks/useSettlementTokenDragging.js';
 import useSettlementTokenActions from './hooks/useSettlementTokenActions.js';
+import useSettlementWeave from './hooks/useSettlementWeave.js';
 import SettlementGridLayer from './SettlementGridLayer.jsx';
 import SettlementRoadLayer from './SettlementRoadLayer.jsx';
 import SettlementBuildingLayer from './SettlementBuildingLayer.jsx';
 import SettlementTokenLayer from './SettlementTokenLayer.jsx';
 import SettlementTokenPanel from './SettlementTokenPanel.jsx';
 import SettlementTokenContextMenu from './SettlementTokenContextMenu.jsx';
+import SettlementBuildingPopover from './SettlementBuildingPopover.jsx';
 import SettlementMapToolbar from './SettlementMapToolbar.jsx';
 import SettlementBuildingPalette from './SettlementBuildingPalette.jsx';
 import SettlementBuildingInspector from './SettlementBuildingInspector.jsx';
@@ -114,6 +118,74 @@ function SettlementBoardError({ backLabel, onBack, parentDisplayName, mapName, l
     );
 }
 
+// The "Part of <settlement>" chip (settlement-maps plan §4 item 5.3),
+// hoisted for the board body's complexity budget: the bound settlement name
+// reads on EVERY origin (settlement names are public via the board lane);
+// the deep-link button rides the POIPopover "Open in Settlements" precedent —
+// GM-only. Null when the document carries no settlementId.
+function SettlementPartOfChip({ settlementId, isLocalhost, onOpenSettlements }) {
+    if (!settlementId) return null;
+    return (
+        <span className="settlement-partof-chip" data-testid="settlement-partof-chip">
+            <i className="fa-solid fa-city" aria-hidden="true"></i>
+            {' '}Part of {settlementId}
+            {isLocalhost && typeof onOpenSettlements === 'function' && (
+                <button
+                    type="button"
+                    className="settlement-partof-open"
+                    data-testid="settlement-partof-open"
+                    onClick={onOpenSettlements}
+                    title="Open in Settlements"
+                    aria-label="Open in Settlements"
+                >
+                    <i className="fa-solid fa-arrow-up-right-from-square" aria-hidden="true"></i>
+                </button>
+            )}
+        </span>
+    );
+}
+
+// The weave dock (settlement-maps plan §4 items 5.2/5.4, hoisted for the
+// board body's complexity ceiling): the read-only story popover, the GM bind
+// editor and the transient notice strip — each gate lives INSIDE the mount
+// condition, and every face is null when its state is.
+function SettlementWeaveDock({
+    campaignName, popoverBuilding, popoverStory, popoverView, svgRef,
+    isLocalhost, onOpenSettlements, popoverEnterable, onEnterBuilding, onClosePopover,
+    bindBuilding, onCloseBind, onApplyBinding, notice,
+}) {
+    return (
+        <>
+            {popoverBuilding && (
+                <SettlementBuildingPopover
+                    building={popoverBuilding}
+                    story={popoverStory}
+                    view={popoverView}
+                    svgRef={svgRef}
+                    isLocalhost={isLocalhost}
+                    onOpenSettlements={onOpenSettlements}
+                    enterable={popoverEnterable}
+                    onEnter={() => onEnterBuilding(popoverBuilding)}
+                    onClose={onClosePopover}
+                />
+            )}
+            {bindBuilding && (
+                <POIBindModal
+                    campaignName={campaignName}
+                    entity={bindBuilding}
+                    onClose={onCloseBind}
+                    onApply={onApplyBinding}
+                />
+            )}
+            {notice && (
+                <div className="settlement-map-notice" data-testid="settlement-map-notice" role="status">
+                    {notice}
+                </div>
+            )}
+        </>
+    );
+}
+
 // The DOM token chrome (hoisted for the complexity ceiling): the GM token
 // panel + the rename autocomplete popover, both anchored in the board
 // container (the SVG menu lives INSIDE the svg — it cannot ride this dock).
@@ -145,7 +217,7 @@ function SettlementTokenDock({
 
 function SettlementMap({
     campaignName, mapName, parentDisplayName, onBack, backMapTarget, isLocalhost = true,
-    characters = [], localCharacterName = null,
+    characters = [], localCharacterName = null, onPoiEntered, onOpenSettlements,
 }) {
     const {
         mapData, setMapData, updatePlayers, loading, loadError, saveFailed, flushSave, flushPlayers, handleSSEEvent,
@@ -182,12 +254,66 @@ function SettlementMap({
         handleRulerPointerDown, handleRulerPointerMove, handleRulerPointerUp,
     } = useRuler();
 
+    // ── Phase 4 weave lane (plan §4 items 5.2/5.4) ─────────────────────────
+    // The story index + popover + bind editor + building-Enter law all live
+    // in useSettlementWeave (the usePoiWeave precedent) — the board wires its
+    // faces into the render and nothing more. The faces are destructured so
+    // the board's callbacks carry stable identities (no `weave.` member reads
+    // inside dep arrays).
+    const {
+        popoverBuilding, popoverStory, popoverEnterable,
+        openPopover, closePopover,
+        indoorMaps, handleEnterBuilding,
+        bindBuilding, openBind, closeBind, handleApplyBinding,
+        handleWeaveEvent, notice,
+    } = useSettlementWeave({
+        campaignName, mapData, setMapData,
+        isLocalhost, localCharacterName, onEnterBuilding: onPoiEntered,
+    });
+
+    // The GM's pure click (press + release with no drag movement) opens the
+    // read-only popover ALONGSIDE the selection — the authoring preview of
+    // the player face. The drag itself never arms it (moved = no popover).
+    const handlePureBuildingSelect = useCallback((id) => {
+        const building = (mapData?.buildings || []).find((b) => b.id === id);
+        if (building) openPopover(building);
+    }, [mapData, openPopover]);
+
+    // The visitor's building lane is the read-only story popover — armed on
+    // the PRESS (the pan's pointer capture would retarget any click event to
+    // the svg — the POILayer hit-area law), content-gated so clicking bare
+    // architecture opens nothing. The GM gate lives HERE (a nested branch in
+    // the render would ride the board's complexity budget).
+    const handleVisitorBuildingPress = useCallback((building) => {
+        if (isLocalhost) return;
+        if (!hasAnyBinding(building) && !building.linkedMap) return;
+        openPopover(building);
+    }, [isLocalhost, openPopover]);
+
+    // The popover anchor's projection inputs (the board is square: the
+    // viewBox window is svgSize on both axes).
+    const viewDims = mapData ? mapData.gridSize * SETTLEMENT_CELL_SIZE : 0;
+    const popoverView = useMemo(
+        () => ({ panX, panY, zoom, svgWidth: viewDims, svgHeight: viewDims }),
+        [panX, panY, zoom, viewDims],
+    );
+
+    // ONE funnel for the board's Subscriber: the loader's map-data adoption
+    // AND the weave's lane frames + maps-list version bump.
+    const handleBoardEvent = useCallback((event) => {
+        handleSSEEvent(event);
+        handleWeaveEvent(event);
+    }, [handleSSEEvent, handleWeaveEvent]);
+
     const [tool, setTool] = useState(TOOL_SELECT);
     const [paletteOpen, setPaletteOpen] = useState(false);
     const [roadWidth, setRoadWidth] = useState(DEFAULT_ROAD_WIDTH);
     const [roadSurface, setRoadSurface] = useState(DEFAULT_ROAD_SURFACE);
 
-    const editing = useSettlementBuildingEditing({ mapData, setMapData, isLocalhost, getGridFromEvent, svgRef });
+    const editing = useSettlementBuildingEditing({
+        mapData, setMapData, isLocalhost, getGridFromEvent, svgRef,
+        onPureSelect: handlePureBuildingSelect,
+    });
 
     const painting = useSettlementRoadPainting({
         getGridFromEvent,
@@ -221,6 +347,7 @@ function SettlementMap({
         painting,
         editing,
         setPaletteOpen,
+        onVisitorBuildingPress: handleVisitorBuildingPress,
     });
 
     // ── Phase 3 token lane ──────────────────────────────────────────────────
@@ -285,12 +412,17 @@ function SettlementMap({
         // ONLY while a map editor is mounted (the Maps-list Open-navigation
         // proof works identically across all three kinds).
         <div className="settlement-map" data-testid="map-editor">
-            <Subscriber campaignName={campaignName} handleEvent={handleSSEEvent} />
+            <Subscriber campaignName={campaignName} handleEvent={handleBoardEvent} />
             <div className="settlement-map-toolbar">
                 <button onClick={onBack} title={backLabel} aria-label={backLabel} className="no-print">
                     <i className="fa-solid fa-arrow-left"></i>
                 </button>
                 <span className="settlement-map-title" data-testid="settlement-map-title">{title}</span>
+                <SettlementPartOfChip
+                    settlementId={mapData.settlementId}
+                    isLocalhost={isLocalhost}
+                    onOpenSettlements={onOpenSettlements}
+                />
                 <SettlementMapToolbar
                     isLocalhost={isLocalhost}
                     tool={tool}
@@ -431,10 +563,28 @@ function SettlementMap({
                     <SettlementBuildingInspector
                         building={editing.selectedBuilding}
                         feetPerCell={mapData.feetPerCell}
+                        indoorMaps={indoorMaps}
+                        onOpenBind={() => openBind(editing.selectedBuilding.id)}
                         {...editing.inspector}
                         onClose={() => editing.setSelection(null)}
                     />
                 )}
+                <SettlementWeaveDock
+                    campaignName={campaignName}
+                    popoverBuilding={popoverBuilding}
+                    popoverStory={popoverStory}
+                    popoverView={popoverView}
+                    svgRef={svgRef}
+                    isLocalhost={isLocalhost}
+                    onOpenSettlements={onOpenSettlements}
+                    popoverEnterable={popoverEnterable}
+                    onEnterBuilding={handleEnterBuilding}
+                    onClosePopover={closePopover}
+                    bindBuilding={bindBuilding}
+                    onCloseBind={closeBind}
+                    onApplyBinding={handleApplyBinding}
+                    notice={notice}
+                />
                 <SettlementTokenDock
                     tokensOpen={tokensOpen}
                     characters={characters}

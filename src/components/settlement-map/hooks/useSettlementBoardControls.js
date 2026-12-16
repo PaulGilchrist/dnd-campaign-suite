@@ -33,6 +33,7 @@ function useSettlementBoardControls({
     painting,
     editing,
     setPaletteOpen,
+    onVisitorBuildingPress,
 }) {
     // Ephemeral per-client view state: the hovered cell drives the coords
     // chip and the placement ghost — never game state.
@@ -89,11 +90,19 @@ function useSettlementBoardControls({
 
     // Building/road presses: the select lane grabs them; the ruler/paint/
     // erase/armed lanes let the press BUBBLE to the svg root so their own
-    // gesture owns it.
+    // gesture owns it. The VISITOR's building press arms the read-only story
+    // popover (settlement-maps plan §4 item 5.4) and then still bubbles to
+    // the pan lane — a click event would never survive it: the pan's pointer
+    // capture retargets the click to the svg (the POILayer hit-area law), so
+    // the popover arms on the PRESS, never on a click.
     const handleBuildingPress = useCallback((e, building) => {
-        if (rulerMode || tool !== TOOL_SELECT || !isLocalhost || armedType) return;
+        if (rulerMode || tool !== TOOL_SELECT || armedType) return;
+        if (!isLocalhost) {
+            if (onVisitorBuildingPress) onVisitorBuildingPress(building);
+            return;
+        }
         grabBuilding(e, building);
-    }, [rulerMode, tool, isLocalhost, armedType, grabBuilding]);
+    }, [rulerMode, tool, isLocalhost, armedType, grabBuilding, onVisitorBuildingPress]);
 
     const handleRoadPress = useCallback((e, road) => {
         if (rulerMode || tool !== TOOL_SELECT || !isLocalhost || armedType) return;

@@ -341,7 +341,7 @@ function JourneyTrailResetConfirm({ pending, journeyTrail, onCancel, onConfirm }
 // fetch the four GM lanes per mount) — and keeps HexMap's render branch-free.
 function BindModalMount({ campaignName, poi, onClose, onApply }) {
     if (!poi) return null;
-    return <POIBindModal campaignName={campaignName} poi={poi} onClose={onClose} onApply={onApply} />;
+    return <POIBindModal campaignName={campaignName} entity={poi} onClose={onClose} onApply={onApply} />;
 }
 
 function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [], onEncounterCreated, isLocalhost = false, onPoiEntered, parentDisplayName, mapDisplayName, localCharacterName, onOpenSettlements }) {
@@ -648,8 +648,11 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         return result;
     }, [travelMgmt, weather, terrain, partyPosition, logTravel, showMapToast, logChallengeOpened, pois, appendJourneyTrail]);
 
-    // ── Indoor map linking ──
-    const [indoorMaps, setIndoorMaps] = useState([]);
+    // ── Map link sources (settlement-maps plan §4 item 5.1) ──
+    // BOTH picker lists load from ONE maps-list fetch: city/settlement POIs
+    // link to settlement maps, every other type keeps the indoor list (the
+    // poiLinkSourceKind law). The menu picks by the selected POI's type.
+    const [linkMapsByKind, setLinkMapsByKind] = useState({ indoor: [], settlement: [] });
     const validLinkedMapsRef = useRef(new Set());
     const [validLinkedMaps, setValidLinkedMaps] = useState(new Set());
     // Bumped by every maps-list SSE event (create/delete/rename/activate from
@@ -663,8 +666,11 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
         let cancelled = false;
         mapsService.loadMaps(campaignName).then(result => {
             if (cancelled) return;
-            setIndoorMaps(result.maps.filter(m => m.type === 'indoor').map(m => m.name));
-        }).catch(err => console.error('[HexMap] Failed to load indoor maps:', err));
+            setLinkMapsByKind({
+                indoor: result.maps.filter(m => m.type === 'indoor').map(m => m.name),
+                settlement: result.maps.filter(m => m.type === 'settlement').map(m => m.name),
+            });
+        }).catch(err => console.error('[HexMap] Failed to load map link sources:', err));
         return () => { cancelled = true; };
     }, [campaignName, mapsListVersion]);
 
@@ -1219,7 +1225,7 @@ function HexMap({ campaignName, mapName, onBack, backMapTarget, characters = [],
                             onRemoveRoads={handleRemoveRoads}
                             onClose={() => { setSelectedPoiMenu(null); setShowRename(null); }}
                             setShowRename={setShowRename}
-                            indoorMaps={indoorMaps}
+                            linkMapsByKind={linkMapsByKind}
                             viewPortBounds={viewPortBounds}
                             roads={roads}
                             // Bind… row (map-campaign-weave §1) — GM only:
